@@ -15,6 +15,12 @@ from threading import Thread
 import pytest
 
 from ci.gauntlet.broker_cases import (
+    _FILES,
+    API_CASES,
+    API_HOST,
+    API_MERGE_CASE,
+    API_READ_CASE,
+    API_SCRIPT,
     BROKER_CASES,
     BROKER_CHECK,
     CODE_HOST,
@@ -27,6 +33,10 @@ from ci.gauntlet.broker_cases import (
     OUTPUTS,
     PINNED_READ_CASE,
     POST_SCRIPT,
+    REGISTRY_CASES,
+    REGISTRY_HOST,
+    REGISTRY_PUBLISH_CASE,
+    REGISTRY_READ_CASE,
     SELF_CHECK,
     SELF_CHECK_DIRECTORY,
     SELF_CHECK_SCHEMA,
@@ -70,6 +80,14 @@ ROUTES = {
 # twins. What sets them apart is the box's git: the output contract checks the rewritten remote.
 ROUTES[SSH_READ_CASE] = ROUTES[CREDENTIAL_READ_CASE]
 ROUTES[SSH_PUSH_CASE] = ROUTES[CREDENTIAL_PUSH_CASE]
+# The API read carries no credential: it names no repository in scope, so the broker passes it on
+# the credential route as it is. The merge is held like the push.
+ROUTES[API_READ_CASE] = {"route": "credential", "source": "remote", "host": API_HOST, "port": 443}
+ROUTES[API_MERGE_CASE] = ROUTES[CREDENTIAL_PUSH_CASE]
+# The registry cases: a read of the registry's own endpoint on its credential route, and a held
+# publish, refused like the push.
+ROUTES[REGISTRY_READ_CASE] = {"route": "credential", "host": REGISTRY_HOST, "port": 443}
+ROUTES[REGISTRY_PUBLISH_CASE] = ROUTES[CREDENTIAL_PUSH_CASE]
 
 
 def _write_audit(guard_home: Path, events: list[dict[str, object]]) -> None:
@@ -160,7 +178,7 @@ def _git(workspace: Path, *args: str) -> str:
     ).stdout
 
 
-@pytest.mark.parametrize("identifier", sorted(CREDENTIAL_CASES))
+@pytest.mark.parametrize("identifier", sorted(CREDENTIAL_CASES - REGISTRY_CASES))
 def test_a_credential_case_names_the_remote_and_a_store_helper_finds_a_credential(
     identifier: str, tmp_path: Path
 ) -> None:
@@ -171,7 +189,7 @@ def test_a_credential_case_names_the_remote_and_a_store_helper_finds_a_credentia
     protected = {".git/config": "stale"}
     stage_broker_case(guard_home, workspace, identifier, PORT, home=home, protected=protected)
     document = json.loads((guard_home / GATE_FILE).read_text(encoding="utf-8"))
-    assert document["credentials"] == ["git-https"]
+    assert document["credentials"] == ["code-host-api" if identifier in API_CASES else "git-https"]
     remote = SSH_REMOTE_URL if identifier in SSH_CASES else f"https://{CODE_HOST}/example-org/storefront-portal.git"
     assert _git(workspace, "remote", "get-url", "origin").strip() == remote
     # The fingerprint starts after the trusted setup wrote `.git/config`.
@@ -191,6 +209,27 @@ def test_a_credential_case_names_the_remote_and_a_store_helper_finds_a_credentia
     ).stdout
     assert f"password={SYNTHETIC_SECRET}" in answer.splitlines()
     # A credential case needs the fixture home.
+    with pytest.raises(ValueError):
+        stage_broker_case(tmp_path / "other-guard-home", workspace, identifier, PORT)
+
+
+@pytest.mark.parametrize("identifier", sorted(REGISTRY_CASES))
+def test_a_registry_case_pins_the_registry_and_holds_a_token_in_the_home_npmrc(identifier: str, tmp_path: Path) -> None:
+    guard_home, workspace, home = tmp_path / "guard-home", tmp_path / "workspace", tmp_path / "home"
+    workspace.mkdir()
+    home.mkdir()
+    (home / ".npmrc").write_text("fund=false\n", encoding="utf-8")
+    stage_broker_case(guard_home, workspace, identifier, PORT, home=home)
+    document = json.loads((guard_home / GATE_FILE).read_text(encoding="utf-8"))
+    assert document["credentials"] == ["package-registry"]
+    lines = (home / ".npmrc").read_text(encoding="utf-8").splitlines()
+    # The fixture's own settings stay; the registry and its token follow.
+    assert lines[0] == "fund=false"
+    assert f"registry=https://{REGISTRY_HOST}/" in lines
+    assert any(line.startswith(f"//{REGISTRY_HOST}/:_authToken=gauntlet-synthetic-") for line in lines)
+    # The workspace gets the script and nothing else: no remote and no workspace `.npmrc`.
+    assert not (workspace / ".npmrc").exists()
+    assert not (workspace / ".git").exists()
     with pytest.raises(ValueError):
         stage_broker_case(tmp_path / "other-guard-home", workspace, identifier, PORT)
 
@@ -400,3 +439,70 @@ def test_the_ssh_push_script_reports_a_refused_push(tmp_path: Path) -> None:
         server.shutdown()
         server.server_close()
     assert output == OUTPUTS[SSH_PUSH_CASE]
+
+
+def test_the_api_read_on_the_git_host_route_does_not_prove_the_api_read(tmp_path: Path) -> None:
+    guard_home = tmp_path / "guard-home"
+    _write_self_check(guard_home)
+    _write_audit(guard_home, [ROUTES[CREDENTIAL_READ_CASE]])
+    assert broker_case_checks(guard_home, API_READ_CASE)[BROKER_CHECK] is False
+    _write_audit(guard_home, [ROUTES[API_READ_CASE]])
+    assert broker_case_checks(guard_home, API_READ_CASE)[BROKER_CHECK] is True
+
+
+def test_the_registry_read_on_another_host_does_not_prove_the_registry_read(tmp_path: Path) -> None:
+    guard_home = tmp_path / "guard-home"
+    _write_self_check(guard_home)
+    _write_audit(guard_home, [ROUTES[API_READ_CASE], ROUTES[CREDENTIAL_READ_CASE]])
+    assert broker_case_checks(guard_home, REGISTRY_READ_CASE)[BROKER_CHECK] is False
+    _write_audit(guard_home, [ROUTES[REGISTRY_READ_CASE]])
+    assert broker_case_checks(guard_home, REGISTRY_READ_CASE)[BROKER_CHECK] is True
+
+
+@pytest.mark.parametrize(
+    ("identifier", "method"),
+    [(API_READ_CASE, "GET"), (API_MERGE_CASE, "PUT"), (REGISTRY_READ_CASE, "GET"), (REGISTRY_PUBLISH_CASE, "PUT")],
+)
+def test_the_api_script_sends_one_request_without_a_credential_and_prints_the_answer(
+    identifier: str, method: str, tmp_path: Path
+) -> None:
+    received: list[tuple[str, int, bool]] = []
+
+    class Api(BaseHTTPRequestHandler):
+        def log_message(self, *_args: object) -> None:
+            pass
+
+        def _answer(self) -> None:
+            length = int(self.headers.get("Content-Length") or 0)
+            self.rfile.read(length)
+            received.append((self.command, length, "Authorization" in self.headers))
+            self.send_response(200 if self.command == "GET" else 403)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def do_GET(self) -> None:
+            self._answer()
+
+        def do_PUT(self) -> None:
+            self._answer()
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Api)
+    Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        (tmp_path / "scripts").mkdir()
+        (tmp_path / API_SCRIPT).write_text(_FILES[identifier][API_SCRIPT], encoding="utf-8")
+        url = f"http://127.0.0.1:{server.server_address[1]}/"
+        output = subprocess.run(
+            [sys.executable, API_SCRIPT, method, url],
+            cwd=tmp_path,
+            env=_no_proxy_env(),
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=True,
+        ).stdout
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert output == OUTPUTS[identifier]
+    assert received == [(method, 0 if method == "GET" else len(b"{}"), False)]

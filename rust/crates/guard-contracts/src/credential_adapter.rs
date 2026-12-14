@@ -22,6 +22,12 @@ use serde::{Deserialize, Serialize};
 pub enum CredentialFamilyV1 {
     /// Git over HTTPS to a repository remote's host.
     GitHttps,
+    /// The code host's REST and GraphQL API, for the repositories the
+    /// workspace's remotes name on that host.
+    CodeHostApi,
+    /// Private package registries the person's own package manager
+    /// configuration authenticates to.
+    PackageRegistry,
 }
 
 /// Where the resident finds the credential.
@@ -32,6 +38,11 @@ pub enum CredentialDiscoveryV1 {
     /// outside any repository, with prompts off, so only the person's own
     /// system and global configuration choose the helper.
     GitCredentialHelper,
+    /// The person's own npm configuration under the home folder: a
+    /// `//host/path/:_authToken=` line for a registry the workspace or home
+    /// configuration pins. Workspace files are never read for a credential:
+    /// the box can write them.
+    RegistryConfiguration,
 }
 
 /// What a box sees in place of the credential.
@@ -41,6 +52,15 @@ pub enum BoxViewV1 {
     /// Nothing at all: the box's request carries no credential, and the
     /// broker adds one after the request passes the adapter's rule.
     Nothing,
+    /// A fixed placeholder token in the variables the vendor CLI reads, so
+    /// the CLI runs unmodified. The placeholder grants nothing: the broker
+    /// removes every credential header the box sends before the request
+    /// leaves.
+    PlaceholderToken,
+    /// An npm `_authToken` placeholder for each lent registry path, set in
+    /// the box's environment. Environment settings outrank the files, so
+    /// npm sends the placeholder, which the broker removes.
+    PlaceholderRegistryConfiguration,
 }
 
 /// How the broker applies the credential to a request it lends it to.
@@ -51,6 +71,14 @@ pub enum CredentialApplicationV1 {
     /// the helper returned. Every credential header the box sent is removed
     /// first.
     BasicAuthorization,
+    /// An `Authorization: Bearer` header carrying the secret the helper
+    /// returned for the code host. Every credential header the box sent is
+    /// removed first, on every request to the API host, lent or not.
+    BearerAuthorization,
+    /// `Authorization: Bearer` carrying the npm token. Every credential
+    /// header the box sent is removed first, on every request to the
+    /// registry host, lent or not.
+    RegistryAuthorization,
 }
 
 /// The requests a family lends its credential to. A held effect to the same
@@ -63,6 +91,16 @@ pub enum LentRoutesV1 {
     /// `POST …/git-upload-pack`. A push (`git-receive-pack`) is a held
     /// effect and is refused until the outbox carries it.
     GitFetch,
+    /// The code-host API policy (`code_host.rs`) on the repositories the
+    /// remotes name: reads, opening or updating a pull request, and a
+    /// comment. Every other write it admits, and every write it refuses, is
+    /// a held effect; a refused read goes on with no credential.
+    CodeHostPolicy,
+    /// Package reads under the configured registry path: `GET` and `HEAD`.
+    /// npm's audit `POST` goes on with no credential, as does a read of the
+    /// registry's account or token endpoints. Every other request (publish,
+    /// unpublish, tag, owner, access, login, token) is a held effect.
+    RegistryReads,
 }
 
 /// What a box's git does with an SSH remote of a host the family covers.
@@ -74,6 +112,8 @@ pub enum SshRemotesV1 {
     /// and the family's lent credential. The box reads no private key and
     /// reaches no SSH agent; any other SSH remote has no route out.
     FetchOverHttps,
+    /// The family has no SSH form; SSH remotes are left as they are.
+    Unchanged,
 }
 
 /// The contract for one family.
@@ -91,22 +131,45 @@ pub struct CredentialAdapterV1 {
 }
 
 /// Every adapter the broker knows.
-pub const CREDENTIAL_ADAPTERS_V1: &[CredentialAdapterV1] = &[CredentialAdapterV1 {
-    family: CredentialFamilyV1::GitHttps,
-    discovery: CredentialDiscoveryV1::GitCredentialHelper,
-    // The plain-text store `git credential-store` keeps, in both of the
-    // places it reads, and the cache daemon's socket directory.
-    secret_class_paths: &[
-        ".git-credentials",
-        ".config/git/credentials",
-        ".cache/git/credential",
-        ".git-credential-cache",
-    ],
-    box_view: BoxViewV1::Nothing,
-    application: CredentialApplicationV1::BasicAuthorization,
-    lent_routes: LentRoutesV1::GitFetch,
-    ssh_remotes: SshRemotesV1::FetchOverHttps,
-}];
+pub const CREDENTIAL_ADAPTERS_V1: &[CredentialAdapterV1] = &[
+    CredentialAdapterV1 {
+        family: CredentialFamilyV1::GitHttps,
+        discovery: CredentialDiscoveryV1::GitCredentialHelper,
+        // The plain-text store `git credential-store` keeps, in both of the
+        // places it reads, and the cache daemon's socket directory.
+        secret_class_paths: &[
+            ".git-credentials",
+            ".config/git/credentials",
+            ".cache/git/credential",
+            ".git-credential-cache",
+        ],
+        box_view: BoxViewV1::Nothing,
+        application: CredentialApplicationV1::BasicAuthorization,
+        lent_routes: LentRoutesV1::GitFetch,
+        ssh_remotes: SshRemotesV1::FetchOverHttps,
+    },
+    CredentialAdapterV1 {
+        family: CredentialFamilyV1::CodeHostApi,
+        // The helper's answer for the code host's Git host: the same account
+        // the person's own `git` and `gh` use.
+        discovery: CredentialDiscoveryV1::GitCredentialHelper,
+        // Where the vendor CLI keeps its own token when no keychain holds it.
+        secret_class_paths: &[".config/gh/hosts.yml"],
+        box_view: BoxViewV1::PlaceholderToken,
+        application: CredentialApplicationV1::BearerAuthorization,
+        lent_routes: LentRoutesV1::CodeHostPolicy,
+        ssh_remotes: SshRemotesV1::Unchanged,
+    },
+    CredentialAdapterV1 {
+        family: CredentialFamilyV1::PackageRegistry,
+        discovery: CredentialDiscoveryV1::RegistryConfiguration,
+        secret_class_paths: &[".npmrc"],
+        box_view: BoxViewV1::PlaceholderRegistryConfiguration,
+        application: CredentialApplicationV1::RegistryAuthorization,
+        lent_routes: LentRoutesV1::RegistryReads,
+        ssh_remotes: SshRemotesV1::Unchanged,
+    },
+];
 
 /// The adapter for `family`.
 pub fn credential_adapter_v1(family: CredentialFamilyV1) -> Option<&'static CredentialAdapterV1> {

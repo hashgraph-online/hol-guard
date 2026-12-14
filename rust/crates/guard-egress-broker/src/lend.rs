@@ -14,9 +14,12 @@
 
 use std::io::{self, BufRead, BufReader, Read, Write};
 
+use guard_contracts::CredentialFamilyV1;
 use zeroize::Zeroizing;
 
 use crate::audit::{self, Event};
+use crate::code_host;
+use crate::code_host_lend;
 use crate::credential::{family_use, Use};
 use crate::host::Destination;
 use crate::known_secret::KnownSecrets;
@@ -64,8 +67,8 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
     let Some(lent) = credentials.lent(&destination.host) else {
         return deny(box_tls, 502, Refusal::Upstream);
     };
-    let usage = family_use(lent.family(), &head.method, &head.target);
-    if usage == Use::Held {
+    let early = family_use(lent, &head.method, &head.target);
+    if early == Some(Use::Held) {
         return deny(box_tls, 403, Refusal::HeldEffect);
     }
     let announced = match head.has_body() {
@@ -84,14 +87,34 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
         Ok(true) => return deny(box_tls, 403, Refusal::KnownSecret),
         Err(refusal) => return deny(box_tls, 403, refusal),
     }
+    // The API family decides on the whole request; its client credential
+    // headers never leave, lent or not, so the box's placeholder never does.
+    let (usage, learning, api) = match early {
+        Some(usage) => (usage, None, false),
+        None => {
+            let scope = credentials
+                .scope()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            let verdict = code_host_lend::verdict(&scope, &head.method, &head.target, &body);
+            (verdict.usage, verdict.learning, true)
+        }
+    };
+    if usage == Use::Held {
+        return deny(box_tls, 403, Refusal::HeldEffect);
+    }
     let authorization = (usage == Use::Lend).then(|| lent.authorization());
     let host = terminate::host_header(destination, 443);
     let length = (announced || !body.is_empty()).then_some(body.len());
     let outgoing = lent_head(
         head,
-        &host,
-        authorization.as_deref().map(String::as_str),
-        length,
+        &Outgoing {
+            host: &host,
+            authorization: authorization.as_deref().map(String::as_str),
+            length,
+            strip_credentials: authorization.is_some() || api || placeholder(lent.family()),
+            identity: learning.is_some(),
+        },
     );
     let mut upstream = match terminate::upstream(request) {
         Ok(upstream) => upstream,
@@ -107,12 +130,27 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
         return deny(box_tls, 502, Refusal::Upstream);
     }
     drop(outgoing);
-    let (received, _) = copy_bounded(&mut upstream.tls, box_tls, u64::MAX);
+    let received = match learning {
+        Some(learning) => code_host_lend::relay(&mut upstream.tls, box_tls, |body| {
+            let mut scope = credentials
+                .scope()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            code_host_lend::learn(&mut scope, &learning, body);
+        }),
+        None => copy_bounded(&mut upstream.tls, box_tls, u64::MAX).0,
+    };
     Event {
         sent: (head.size + body.len()) as u64,
         received,
         ..upstream.through
     }
+}
+
+/// A family whose box holds a placeholder: its credential headers never
+/// leave, lent or not.
+fn placeholder(family: CredentialFamilyV1) -> bool {
+    family != CredentialFamilyV1::GitHttps
 }
 
 fn expects_continue(head: &Head) -> bool {
@@ -125,23 +163,40 @@ fn continue_box(box_tls: &mut BoxTls) -> io::Result<()> {
     box_tls.flush()
 }
 
+/// What the broker changes in the head it sends upstream.
+pub(crate) struct Outgoing<'a> {
+    pub(crate) host: &'a str,
+    /// The broker's own `Authorization`, on a lent request.
+    pub(crate) authorization: Option<&'a str>,
+    /// The length of the body the broker read and sends.
+    pub(crate) length: Option<usize>,
+    /// Remove every credential header the box sent.
+    pub(crate) strip_credentials: bool,
+    /// Ask for an unencoded response, which the broker reads to learn from.
+    pub(crate) identity: bool,
+}
+
 /// The head sent upstream: the box's end-to-end headers less its framing,
-/// and on a lent request less its credentials, with the broker's
-/// `Authorization` and a `Content-Length` for the body it read.
-pub(crate) fn lent_head(
-    head: &Head,
-    host: &str,
-    authorization: Option<&str>,
-    length: Option<usize>,
-) -> Zeroizing<Vec<u8>> {
+/// and when asked less its credentials, with the broker's `Authorization`
+/// and a `Content-Length` for the body it read.
+pub(crate) fn lent_head(head: &Head, outgoing: &Outgoing<'_>) -> Zeroizing<Vec<u8>> {
+    let Outgoing {
+        host,
+        authorization,
+        length,
+        strip_credentials,
+        identity,
+    } = *outgoing;
     let mut out = Zeroizing::new(format!(
         "{} {} HTTP/1.1\r\nHost: {host}\r\n",
         head.method, head.target
     ));
     for (name, value) in head.forwarded_headers() {
         let lower = name.to_ascii_lowercase();
-        let credential = authorization.is_some() && CREDENTIAL_HEADERS.contains(&lower.as_str());
-        if REFRAMED.contains(&lower.as_str()) || credential {
+        let credential = strip_credentials
+            && (CREDENTIAL_HEADERS.contains(&lower.as_str()) || code_host::drops_header(&lower));
+        let encoding = identity && lower == "accept-encoding";
+        if REFRAMED.contains(&lower.as_str()) || credential || encoding {
             continue;
         }
         out.push_str(&name);
@@ -153,6 +208,9 @@ pub(crate) fn lent_head(
         out.push_str("Authorization: ");
         out.push_str(authorization);
         out.push_str("\r\n");
+    }
+    if identity {
+        out.push_str("Accept-Encoding: identity\r\n");
     }
     if let Some(length) = length {
         out.push_str(&format!("Content-Length: {length}\r\n"));
@@ -200,7 +258,7 @@ fn tokens(head: &Head, name: &str) -> Vec<String> {
         .collect()
 }
 
-fn de_chunk(reader: &mut impl BufRead) -> Result<Vec<u8>, Refusal> {
+pub(crate) fn de_chunk(reader: &mut impl BufRead) -> Result<Vec<u8>, Refusal> {
     let mut body = Vec::new();
     loop {
         let line = read_line(reader)?;
