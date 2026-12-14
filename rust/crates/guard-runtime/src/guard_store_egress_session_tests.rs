@@ -138,3 +138,41 @@ fn the_daemon_port_the_state_file_records_is_never_a_broker_destination() {
     assert!(reserved.contains(&61234) && reserved.contains(&5474));
     assert!(!reserved.contains(&3000));
 }
+
+#[test]
+fn a_local_remote_outside_the_workspace_is_named_in_the_outbox() {
+    if crate::guard_store_egress_credentials::system_git().is_none() {
+        return;
+    }
+    let guard_home = temp_home("egress-outbox");
+    let workspace = guard_home.join("work");
+    let remote = guard_home.join("remote.git");
+    std::fs::create_dir_all(&workspace).unwrap();
+    let git = |dir: &Path, args: &[&str]| {
+        let status = std::process::Command::new("git")
+            .args(args)
+            .current_dir(dir)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .output()
+            .unwrap()
+            .status;
+        assert!(status.success(), "{args:?}");
+    };
+    git(&guard_home, &["init", "-q", "--bare", "remote.git"]);
+    git(&workspace, &["init", "-q"]);
+    let named = remote.to_str().unwrap();
+    git(&workspace, &["remote", "add", "origin", named]);
+    turn_on(&guard_home, "omp", Profile::Standard);
+    let reply = open_session(
+        &guard_home,
+        &Args(&args("omp", "outbox", &workspace, &guard_home)),
+    )
+    .unwrap();
+    assert_eq!(reply["outbox"], json!(true));
+    let remotes = reply["outbox_remotes"].as_array().unwrap();
+    assert_eq!(remotes.len(), 1);
+    assert_eq!(remotes[0]["url"], json!(named));
+    let id = remotes[0]["id"].as_str().unwrap();
+    assert_eq!(id.len(), 32);
+    assert!(id.bytes().all(|b| b.is_ascii_hexdigit()));
+}

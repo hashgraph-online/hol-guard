@@ -70,6 +70,10 @@ struct Entry {
     families: BTreeSet<CredentialFamilyV1>,
     /// SSH remote hosts the box's git reaches over HTTPS instead.
     git_ssh_hosts: Vec<String>,
+    /// The outbox's staging directory, removed when the session closes.
+    staging: Option<std::path::PathBuf>,
+    /// Each local remote's outbox id and the text the workspace names it by.
+    outbox_remotes: Vec<(String, String)>,
 }
 
 struct Hub {
@@ -132,7 +136,7 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
     });
     if !reusable {
         if let Some(stale) = hub.sessions.remove(&key) {
-            hub.broker.close(&stale.session);
+            close(&hub.broker, stale);
         }
         let mut inputs = discover::pin_inputs(
             Path::new(workspace),
@@ -154,6 +158,14 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
         };
         // The API host is pinned only while its token is lent: the
         // credential route runs on a pinned host alone.
+        let outbox = crate::guard_store_egress_outbox::build(
+            guard_home,
+            &key,
+            Path::new(workspace),
+            &inputs.remotes,
+            &git_ssh_hosts,
+            gate.protected_refs.iter().cloned().collect(),
+        );
         let api = Host::parse(code_host::API_HOST);
         if api.as_ref().is_some_and(|api| credentials.lends_for(api)) {
             inputs
@@ -165,6 +177,7 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
             pins: Pins::derive(&inputs),
             credentials,
             reserved_ports: reserved_ports(guard_home),
+            outbox: outbox.as_ref().map(|built| built.outbox.clone()),
         };
         let session = Session::new(context, WEB_READ_BUDGET).map_err(|_| UNAVAILABLE)?;
         let session = hub.broker.open(session);
@@ -177,6 +190,8 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
                 development_ports,
                 families,
                 git_ssh_hosts,
+                staging: outbox.as_ref().map(|built| built.staging.clone()),
+                outbox_remotes: outbox.map(|built| built.local).unwrap_or_default(),
             },
         );
     }
@@ -195,6 +210,12 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
         "code_host_token": Host::parse(code_host::API_HOST)
             .is_some_and(|api| entry.session.context.credentials.lends_for(&api)),
         "registry_tokens": registry_tokens(&entry.session.context.credentials),
+        "outbox": entry.session.context.outbox.is_some(),
+        "outbox_remotes": entry
+            .outbox_remotes
+            .iter()
+            .map(|(id, url)| json!({"id": id, "url": url}))
+            .collect::<Vec<_>>(),
     }))
 }
 
@@ -220,7 +241,7 @@ impl Hub {
             .collect();
         for key in expired {
             if let Some(entry) = self.sessions.remove(&key) {
-                self.broker.close(&entry.session);
+                close(&self.broker, entry);
             }
         }
         while self.sessions.len() >= MAX_SESSIONS {
@@ -233,14 +254,23 @@ impl Hub {
                 break;
             };
             if let Some(entry) = self.sessions.remove(&oldest) {
-                self.broker.close(&entry.session);
+                close(&self.broker, entry);
             }
         }
     }
 }
 
+/// Close a session and drop what its outbox staged.
+fn close(broker: &Broker, entry: Entry) {
+    broker.close(&entry.session);
+    if let Some(staging) = entry.staging {
+        let _ = std::fs::remove_dir_all(staging);
+    }
+}
+
 /// Start the broker with the stored authority.
 fn start(guard_home: &Path) -> Option<Hub> {
+    crate::guard_store_egress_outbox::clear(guard_home);
     let authority = custody::load_or_create(guard_home).ok()?;
     let certificate_pem = authority.certificate_pem();
     let broker = Broker::start(Parts {

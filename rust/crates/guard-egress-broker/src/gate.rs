@@ -34,6 +34,9 @@ pub const GATE_SCHEMA: &str = "guard.egress-broker.v1";
 const MAX_GATE_BYTES: u64 = 4096;
 /// The most development ports one gate pins (T073).
 pub const MAX_DEVELOPMENT_PORTS: usize = 16;
+/// The most protected-branch patterns a gate holds.
+pub const MAX_PROTECTED_REFS: usize = 64;
+const MAX_PROTECTED_REF_BYTES: usize = 255;
 /// The longest harness key the gate accepts.
 const MAX_HARNESS_BYTES: usize = 64;
 
@@ -53,6 +56,12 @@ pub struct Gate {
     /// rejects a gate that names one, which reads as the broker being off.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub credentials: BTreeSet<CredentialFamilyV1>,
+    /// Branch patterns the git outbox holds a push to, on top of what the
+    /// remote itself protects (GSB-T095). `*` stands for one path segment's
+    /// worth of characters and `**` for any run. Left out when empty, like
+    /// `credentials`.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub protected_refs: BTreeSet<String>,
 }
 
 impl Gate {
@@ -72,6 +81,7 @@ impl Gate {
             profile,
             development_ports,
             credentials: BTreeSet::new(),
+            protected_refs: BTreeSet::new(),
         })
     }
 
@@ -79,6 +89,19 @@ impl Gate {
     pub fn with_credentials(mut self, credentials: BTreeSet<CredentialFamilyV1>) -> Self {
         self.credentials = credentials;
         self
+    }
+
+    /// This gate, holding pushes to branches `patterns` names, or `None`
+    /// when a pattern is not one the gate can hold.
+    pub fn with_protected_refs(mut self, patterns: BTreeSet<String>) -> Option<Self> {
+        let plain = patterns.len() <= MAX_PROTECTED_REFS
+            && patterns
+                .iter()
+                .all(|pattern| protected_ref_pattern(pattern));
+        plain.then(|| {
+            self.protected_refs = patterns;
+            self
+        })
     }
 
     /// The profile and development ports for `harness`, when the broker is on
@@ -91,6 +114,17 @@ impl Gate {
             )
         })
     }
+}
+
+/// A branch pattern as the gate holds it: a short run of printable ASCII
+/// with no space, backslash or `..`, and no leading or trailing `/`.
+fn protected_ref_pattern(pattern: &str) -> bool {
+    !pattern.is_empty()
+        && pattern.len() <= MAX_PROTECTED_REF_BYTES
+        && pattern.bytes().all(|b| b.is_ascii_graphic() && b != b'\\')
+        && !pattern.contains("..")
+        && !pattern.starts_with('/')
+        && !pattern.ends_with('/')
 }
 
 /// A harness key as hooks report it: short, lowercase-safe ASCII.
@@ -114,6 +148,7 @@ pub fn read(guard_home: &Path) -> Option<Gate> {
     (gate.schema == GATE_SCHEMA).then_some(())?;
     Gate::new(gate.harnesses, gate.profile, gate.development_ports)
         .map(|checked| checked.with_credentials(gate.credentials))
+        .and_then(|checked| checked.with_protected_refs(gate.protected_refs))
 }
 
 /// The profile and development ports for `harness` under `guard_home`, or

@@ -88,6 +88,8 @@ pub(super) const CODE_HOST_TOKEN_VARIABLES: &[&str] = &["GH_TOKEN", "GITHUB_TOKE
 pub(super) const CODE_HOST_PLACEHOLDER: &str = "hol-guard-broker-lends-this-token";
 /// At most this many SSH remote hosts are rewritten for one run.
 const MAX_GIT_SSH_HOSTS: usize = 8;
+/// The most local remotes the box's Git configuration rewrites.
+const MAX_OUTBOX_REMOTES: usize = 32;
 /// npm reads a setting from `npm_config_<key>`, and keeps a `//host/path/`
 /// key as written. The box gets the placeholder under each lent registry's
 /// key, which outranks the token in the person's `.npmrc` (GSB-T084).
@@ -117,6 +119,9 @@ pub(super) struct Egress {
     /// The npm `//host/path/` keys of the registries the broker lends a
     /// token to; each gets the placeholder.
     registry_tokens: Vec<String>,
+    /// Local remotes the box's git reaches through the outbox's name: each
+    /// outbox id and the remote as the workspace names it (GSB-T090).
+    outbox_remotes: Vec<(String, String)>,
     /// The Linux route, served once per run: the self-check and the command
     /// share it, and a second listener on the same socket would fail.
     route: std::sync::OnceLock<Option<Value>>,
@@ -155,6 +160,7 @@ impl Egress {
             git_ssh_hosts: git_ssh_hosts(payload),
             code_host_token: payload.get("code_host_token") == Some(&Value::Bool(true)),
             registry_tokens: registry_tokens(payload),
+            outbox_remotes: outbox_remotes(payload),
             route: std::sync::OnceLock::new(),
         })
     }
@@ -213,12 +219,20 @@ impl Egress {
     /// The box's own Git configuration. An SSH remote of a pinned code host
     /// becomes the host's HTTPS remote, which reaches the broker and, when
     /// one is lent, the person's credential. The box holds no key and has no
-    /// SSH route of its own.
+    /// SSH route of its own. A repository on this machine becomes the
+    /// outbox's name for it, so a push there is staged and classified like
+    /// any other.
     pub(super) fn git_config(&self) -> String {
         let mut config = String::new();
         for host in &self.git_ssh_hosts {
             config.push_str(&format!(
                 "[url \"https://{host}/\"]\n\tinsteadOf = git@{host}:\n\tinsteadOf = ssh://git@{host}/\n"
+            ));
+        }
+        for (id, remote) in &self.outbox_remotes {
+            config.push_str(&format!(
+                "[url \"https://{}/{id}.git\"]\n\tinsteadOf = \"{remote}\"\n",
+                guard_egress_broker::OUTBOX_HOST
             ));
         }
         config
@@ -245,6 +259,28 @@ fn git_ssh_hosts(payload: &Value) -> Vec<String> {
         .filter(|host| crate::guard_store_egress_credentials::plain_host_name(host))
         .take(MAX_GIT_SSH_HOSTS)
         .map(str::to_owned)
+        .collect()
+}
+
+/// The reply's local outbox remotes. The id must be the outbox's own form
+/// and the remote one a quoted Git value can carry as is; anything else is
+/// dropped, and a push to it fails in the box as it did before.
+fn outbox_remotes(payload: &Value) -> Vec<(String, String)> {
+    let Some(remotes) = payload.get("outbox_remotes").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    remotes
+        .iter()
+        .filter_map(|remote| {
+            let id = remote.get("id")?.as_str()?;
+            let url = remote.get("url")?.as_str()?;
+            let id_ok =
+                id.len() == 32 && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+            let url_ok = (url.starts_with('/') || url.starts_with("file:///"))
+                && crate::guard_store_egress_outbox::local_text(url);
+            (id_ok && url_ok).then(|| (id.to_owned(), url.to_owned()))
+        })
+        .take(MAX_OUTBOX_REMOTES)
         .collect()
 }
 

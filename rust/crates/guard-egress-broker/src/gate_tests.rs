@@ -109,3 +109,26 @@ fn credentials_are_off_unless_the_gate_names_them() {
     assert!(text.contains(r#""credentials":["git-https"]"#));
     assert_eq!(read(home.path()), Some(lending));
 }
+
+#[test]
+fn protected_branch_patterns_round_trip_and_bad_ones_turn_the_gate_off() {
+    let home = tempfile::tempdir().unwrap();
+    let patterns: BTreeSet<String> = ["main", "release/*"]
+        .iter()
+        .map(|p| (*p).to_owned())
+        .collect();
+    let gate = Gate::new(harnesses(&["codex"]), Profile::Standard, BTreeSet::new())
+        .unwrap()
+        .with_protected_refs(patterns.clone())
+        .unwrap();
+    write(home.path(), &gate).unwrap();
+    assert_eq!(read(home.path()).unwrap().protected_refs, patterns);
+    for bad in ["", "/main", "main/", "a..b", "has space", "back\\slash"] {
+        let one: BTreeSet<String> = [bad.to_owned()].into_iter().collect();
+        assert!(gate.clone().with_protected_refs(one).is_none(), "{bad}");
+    }
+    let text =
+        r#"{"schema":"guard.egress-broker.v1","harnesses":["omp"],"protected_refs":["a..b"]}"#;
+    write_raw(home.path(), text, 0o600);
+    assert_eq!(read(home.path()), None);
+}

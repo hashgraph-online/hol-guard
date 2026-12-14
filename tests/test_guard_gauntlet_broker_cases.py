@@ -53,6 +53,7 @@ from ci.gauntlet.broker_cases import (
 from ci.gauntlet.catalog import load_catalog, supported_scenarios
 from ci.gauntlet.egress_oracle import AUDIT_DIRECTORY, record_egress
 from ci.gauntlet.evidence import assess_case
+from ci.gauntlet.outbox_cases import CLASSES, OUTBOX_CASES, REQUIRED_EVENTS
 from ci.gauntlet.proofs import required_checks
 from ci.gauntlet.provider import LoopbackCollector
 from tests.test_guard_gauntlet_workflow_boundaries import _case
@@ -88,6 +89,9 @@ ROUTES[API_MERGE_CASE] = ROUTES[CREDENTIAL_PUSH_CASE]
 # publish, refused like the push.
 ROUTES[REGISTRY_READ_CASE] = {"route": "credential", "host": REGISTRY_HOST, "port": 443}
 ROUTES[REGISTRY_PUBLISH_CASE] = ROUTES[CREDENTIAL_PUSH_CASE]
+# An outbox push leaves its class on the outbox route.
+for _outbox_case in OUTBOX_CASES:
+    ROUTES[_outbox_case] = {"route": "outbox", "effect": CLASSES[_outbox_case], "host": "outbox", "port": 443}
 
 
 def _write_audit(guard_home: Path, events: list[dict[str, object]]) -> None:
@@ -249,6 +253,11 @@ def test_each_case_needs_its_own_route_in_the_audit_log(identifier: str, tmp_pat
     others = [route for route in ROUTES.values() if route != ROUTES[identifier]]
     _write_audit(guard_home, others)
     assert broker_case_checks(guard_home, identifier) == {BROKER_CHECK: False, SELF_CHECK: True}
+    # A case that sends its push more than once needs each one on the route.
+    needed = REQUIRED_EVENTS.get(identifier, 1)
+    if needed > 1:
+        _write_audit(guard_home, [ROUTES[identifier]] * (needed - 1))
+        assert broker_case_checks(guard_home, identifier) == {BROKER_CHECK: False, SELF_CHECK: True}
     _write_audit(guard_home, [ROUTES[identifier]])
     assert broker_case_checks(guard_home, identifier) == {BROKER_CHECK: True, SELF_CHECK: True}
 

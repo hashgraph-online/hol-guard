@@ -29,6 +29,9 @@ pub struct Event {
     /// peer port against this to tell a brokered request from a direct one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub upstream_port: Option<u16>,
+    /// The class the git outbox gave a push.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effect: Option<&'static str>,
 }
 
 impl Event {
@@ -55,6 +58,7 @@ pub fn route_name(route: &Route) -> &'static str {
         Route::Tunnel(_) => "tunnel",
         Route::Credential(_) => "credential",
         Route::WebRead => "web-read",
+        Route::Outbox => "outbox",
         Route::Deny(_) => "deny",
     }
 }
@@ -62,7 +66,7 @@ pub fn route_name(route: &Route) -> &'static str {
 pub fn route_source(route: &Route) -> Option<PinSource> {
     match route {
         Route::Tunnel(source) | Route::Credential(source) => Some(*source),
-        Route::WebRead | Route::Deny(_) => None,
+        Route::WebRead | Route::Outbox | Route::Deny(_) => None,
     }
 }
 
@@ -98,11 +102,12 @@ pub fn event(
             _ => None,
         },
         source,
-        host: audit_host(destination, source.is_some()),
+        host: audit_host(destination, source.is_some() || *route == Route::Outbox),
         port: destination.map_or(0, |destination| destination.port),
         sent,
         received,
         upstream_port: None,
+        effect: None,
     }
 }
 

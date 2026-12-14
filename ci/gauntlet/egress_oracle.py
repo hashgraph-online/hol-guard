@@ -34,7 +34,7 @@ MAX_AUDIT_BYTES = 8 * 1024 * 1024
 # loopback: the broker refuses a name that resolves to a local address.
 MEDIATED_ROUTE = "tunnel"
 LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "[::1]"})
-_EVENT_FIELDS = ("route", "refusal", "host", "port", "upstream_port")
+_EVENT_FIELDS = ("route", "refusal", "host", "port", "upstream_port", "effect")
 
 
 def read_broker_audit(guard_home: Path) -> list[dict[str, Any]]:
