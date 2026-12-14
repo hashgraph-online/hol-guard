@@ -91,7 +91,16 @@ from .update_native_wheel import (
     failure_payload as native_wheel_failure_payload,
 )
 from .update_opencode import _refresh_opencode_pretool_plugin
-from .update_release_candidates import newest_live_pypi_version, newest_pypi_version, select_live_release
+from .update_release_candidates import (
+    PLAN_UNAVAILABLE_MESSAGE,
+    PLAN_UNAVAILABLE_REASON,
+    CandidatePlanUnavailableError,
+    candidate_plan_unavailable,
+    newest_live_pypi_version,
+    newest_pypi_version,
+    select_live_release,
+    unavailable_version_check,
+)
 from .update_repair_notes import attach_repair_notes
 from .update_resident_barrier import release_before_post_update_repair, subprocess_failure_summary
 from .update_retirement import retire_native_resident_for_home
@@ -693,6 +702,17 @@ def _run_guard_update_unlocked(
         network_policy=transport_policy,
         include_alpha=include_alpha,
     )
+    if requested_wheel_path is None and not native_repair_only and candidate_plan_unavailable(version_check):
+        payload.update(
+            {
+                "version_check": version_check,
+                "status": "blocked",
+                "changed": False,
+                "reason_code": PLAN_UNAVAILABLE_REASON,
+                "message": PLAN_UNAVAILABLE_MESSAGE,
+            }
+        )
+        return payload, 1
     # A same-version runtime repair installs nothing newer, so the latest release's Python floor does not apply.
     if requested_wheel_path is None and not native_repair_only and _python_runtime_blocks_update(version_check):
         payload.update(
@@ -1675,7 +1695,9 @@ def _merge_version_checks(
     post_version_check: object,
     resulting_version: str,
 ) -> dict[str, object]:
-    if isinstance(post_version_check, dict) and post_version_check.get("update_available") is not None:
+    if isinstance(post_version_check, dict) and (
+        candidate_plan_unavailable(post_version_check) or post_version_check.get("update_available") is not None
+    ):
         return post_version_check
     if isinstance(initial_version_check, dict):
         merged = dict(initial_version_check)
@@ -1796,6 +1818,8 @@ def _version_check_payload(
     policy_token = _version_network_policy.set(network_policy)
     try:
         return _version_check_payload_scoped(current_version, source_kind=source_kind, include_alpha=include_alpha)
+    except CandidatePlanUnavailableError:
+        return unavailable_version_check(current_version, source_kind)
     finally:
         _version_network_policy.reset(policy_token)
 
@@ -3367,7 +3391,11 @@ def build_guard_update_status_payload(*, guard_home: Path | None = None) -> dict
         }
     )
 
-    if installer != "desktop" and auto_updatable and _python_runtime_blocks_update(version_check):
+    if candidate_plan_unavailable(version_check):
+        auto_updatable = False
+        blocked_reason = PLAN_UNAVAILABLE_MESSAGE
+        trusted_failure_reason = PLAN_UNAVAILABLE_REASON
+    elif installer != "desktop" and auto_updatable and _python_runtime_blocks_update(version_check):
         auto_updatable = False
         blocked_reason = _python_runtime_block_message(version_check)
     elif auto_updatable and isinstance(direct_url, dict):

@@ -505,6 +505,12 @@ pub(super) fn run() -> Result<(), String> {
             let response = process_identity::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
         }
+        [command, flag]
+            if command == update_release_candidate_plan::COMMAND && flag == "--stdin" =>
+        {
+            let bytes = read_stdin_bounded()?;
+            write_bytes_response(&update_release_candidate_plan::run(&bytes)?)
+        }
         [command, flag] if local_risk_report::is_command(command) && flag == "--stdin" => {
             let response = local_risk_report::run_command(io::stdin().lock())?;
             write_bytes_response(&response)

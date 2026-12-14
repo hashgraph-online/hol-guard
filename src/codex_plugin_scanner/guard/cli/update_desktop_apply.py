@@ -28,7 +28,14 @@ from .update_desktop_core import (
     select_desktop_core_latest,
 )
 from .update_desktop_core_start import wait_for_started_core
-from .update_release_candidates import live_release_candidates
+from .update_release_candidates import (
+    PLAN_UNAVAILABLE_MESSAGE,
+    PLAN_UNAVAILABLE_REASON,
+    CandidatePlanUnavailableError,
+    candidate_plan_unavailable,
+    live_release_candidates,
+    unavailable_version_check,
+)
 
 _DAEMON_REFRESH_FAILED = "HOL Guard was updated, but its daemon could not be restarted safely."
 # Guard Desktop's supervisor respawns a retired daemon on its own schedule,
@@ -92,7 +99,10 @@ def refine_desktop_version_check(
     # The index check's own latest version joins the candidates before the
     # liveness filter, so a retracted alpha it reported is withheld too.
     if include_alpha and alpha_is_live is not None:
-        known = live_release_candidates(known, alpha_is_live=alpha_is_live)
+        try:
+            known = live_release_candidates(known, alpha_is_live=alpha_is_live)
+        except CandidatePlanUnavailableError:
+            return unavailable_version_check(current_version, "desktop_core")
     current = current_version.strip()
     if current and current not in known:
         known.append(current)
@@ -148,6 +158,10 @@ def finalize_desktop_update_status(
     latest_version = refined.get("latest_version")
     payload["version_check"] = refined
     payload["latest_version"] = latest_version if isinstance(latest_version, str) else None
+    if candidate_plan_unavailable(refined):
+        payload["auto_updatable"] = False
+        payload["blocked_reason"] = PLAN_UNAVAILABLE_MESSAGE
+        payload["reason_code"] = PLAN_UNAVAILABLE_REASON
     payload["update_available"] = payload.get("auto_updatable") is True and refined.get("update_available") is True
     return payload
 
@@ -194,6 +208,8 @@ def run_desktop_managed_update(
         alpha_is_live=commands._alpha_liveness_checker(network_policy) if include_alpha else None,
     )
     payload["version_check"] = version_check
+    if candidate_plan_unavailable(version_check):
+        return _blocked_desktop_payload(payload, PLAN_UNAVAILABLE_REASON, PLAN_UNAVAILABLE_MESSAGE)
     already_current = (
         version_check.get("update_available") is False and str(version_check.get("status") or "") == "current"
     )
