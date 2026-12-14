@@ -79,7 +79,7 @@ from tests.benign_fp_gate_developer_checkout import head_commit, write_developer
 from tests.benign_fp_gate_feature_app import build_feature_app, feature_app_path
 from tests.benign_fp_gate_git import _git, _session_worktree, _signed_checkout, _stopped_rebase, _tool_checkouts
 from tests.benign_fp_gate_hooked_clone import hooked_cwds, write_hooked_clone
-from tests.benign_fp_gate_home_tree import write_home_tree
+from tests.benign_fp_gate_home_tree import uv_venv_checkout_path, write_home_tree
 from tests.benign_fp_gate_linked_sources import build_linked_sources, linked_sources_path
 from tests.benign_fp_gate_linked_package_repo import write_linked_package_repos
 from tests.benign_fp_gate_long_lived_clone import write_long_lived_clones
@@ -227,6 +227,8 @@ class BenignFixture:
             "signed_app": self.home / "Code" / "signed" / "app-signed",
             # A checkout whose `.gitignore` re-includes a hidden template, as most application repositories do.
             "ignore_negation": self.home / "Code" / "ignore-rules" / "billing-api",
+            # A checkout whose `.gitignore` re-includes a hidden file in a test fixture.
+            "fixture_reinclude": self.home / "Code" / "ignore-rules" / "plugin-kit",
             # A checkout whose committed template leaves its credentials empty.
             "env_template_empty_credentials": self.home / "Code" / "ignore-rules" / "ledger-api",
             # A checkout whose tests folder keeps an environment fixture beside its sources.
@@ -254,6 +256,8 @@ class BenignFixture:
             "stale_lockfile_app": stale_lockfile_app_path(self.home),
             "linked_worktree": self.linked_worktree,
             "linked_sources": linked_sources_path(self.home),
+            # A checkout whose `.venv/bin/python` links into uv's interpreter tree.
+            "uv_venv_app": uv_venv_checkout_path(self.home),
         }[name]
 
 

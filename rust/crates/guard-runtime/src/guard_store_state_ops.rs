@@ -22,6 +22,7 @@ mod workspace_fix_proposals;
 
 #[path = "guard_store_workspace_assessment_reads.rs"]
 mod workspace_assessment;
+pub(crate) use workspace_assessment::CODEBASE_REPORT_FEATURE;
 
 #[path = "guard_store_catalog_writer_version.rs"]
 mod catalog_writer_version;

@@ -17,6 +17,9 @@ mod metadata;
 pub(super) use metadata::{
     credential_file_metadata_operand, global_package_listing_operand, special_file_metadata_operand,
 };
+#[path = "venv_bin_listing.rs"]
+mod venv;
+pub(super) use venv::venv_interpreter_operand;
 
 /// Home components holding a `bin` directory of installed tools.
 const TOOL_ROOTS: [&str; 7] = [
@@ -37,7 +40,7 @@ const TOOL_ROOTS: [&str; 7] = [
 /// The manager writes that tree when it installs a release, so it holds the
 /// runtime's own programs and the files it unpacked beside them, never the
 /// manager's settings or caches, which sit higher up and stay guarded.
-const VERSIONED_BIN_LAYOUTS: [(&[&str], &[&str]); 8] = [
+const VERSIONED_BIN_LAYOUTS: [(&[&str], &[&str]); 9] = [
     (&[".nvm", "versions", "node"], &[]),
     (&[".fnm", "node-versions"], &["installation"]),
     (
@@ -49,6 +52,9 @@ const VERSIONED_BIN_LAYOUTS: [(&[&str], &[&str]); 8] = [
     (&[".rbenv", "versions"], &[]),
     (&[".asdf", "installs", "*"], &[]),
     (&[".local", "share", "mise", "installs", "*"], &[]),
+    // uv's managed interpreters, one per build such as
+    // `cpython-3.12.12-macos-aarch64-none`.
+    (&[".local", "share", "uv", "python"], &[]),
 ];
 
 /// A version or tool name such as `v24.1.0`, `3.12.4` or `ruby`: plain
@@ -183,6 +189,20 @@ fn listable_bin_directory(bin_dir: &Path, home_dir: &str) -> bool {
         return false;
     };
     matches!(split_bin_target(resolved, home), Some((_, None)))
+}
+
+/// Whether a resolved path is a program directly inside a tool's bin
+/// directory, such as the interpreter a virtual environment's `bin/python`
+/// links to.
+fn installed_tool_program(canonical: &Path, home_dir: &str) -> bool {
+    let home = std::fs::canonicalize(home_dir).unwrap_or_else(|_| PathBuf::from(home_dir));
+    let (Some(home), Some(resolved)) = (home.to_str(), canonical.to_str()) else {
+        return false;
+    };
+    matches!(
+        split_bin_target(resolved, home),
+        Some((bin_dir, Some(child))) if !child.starts_with('.') && listable_bin_directory(&bin_dir, home)
+    )
 }
 
 pub(super) fn tool_bin_listing_operand(value: &str, context: super::PathContext<'_>) -> bool {

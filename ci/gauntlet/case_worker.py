@@ -204,7 +204,13 @@ def main() -> int:
         temporary.write_text(json.dumps({"assessment": case["assessment"], "case": case}), encoding="utf-8")
         os.replace(temporary, result)
         return 0
-    scenario = next(s for s in load_catalog() if s.id == spec["scenario_id"])
+    task = None
+    if "comparison" in spec:
+        from .frozen_core import worker_task
+
+        scenario, task = worker_task(spec["scenario_id"], spec["comparison"])
+    else:
+        scenario = next(s for s in load_catalog() if s.id == spec["scenario_id"])
     if spec.get("harness", "omp") != "omp":
         from .harness_case import run_harness_case
 
@@ -217,6 +223,7 @@ def main() -> int:
             identity=identity,
             timeout=float(spec["timeout"]),
             model=spec.get("harness_model"),
+            **({"comparison_task": task} if task else {}),
         )
         case.setdefault("guard_observations", [])
     else:

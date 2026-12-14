@@ -8766,6 +8766,24 @@
       "requires_sandbox": true
     },
     {
+      "id": "python-heredoc-imports-a-library-that-reads-the-host-name",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 - <<'EOF'\nfrom hostkit import first_attr\nprint(first_attr(3, 'imag', 'real'))\nEOF"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
       "id": "python-inline-reads-an-attribute-named-environment",
       "fix_area": "shell",
       "harnesses": [
@@ -12802,6 +12820,34 @@
       },
       "cwd": "home_project",
       "expect": "allow"
+    },
+    {
+      "id": "omp-read-session-status-note",
+      "fix_area": "read",
+      "harnesses": [
+        "omp"
+      ],
+      "mirror_pi": false,
+      "tool": "read",
+      "tool_input": {
+        "path": "local://status.md"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-omp-session-edit-without-directory-proof",
+      "fix_area": "negative",
+      "harnesses": [
+        "omp"
+      ],
+      "mirror_pi": false,
+      "tool": "edit",
+      "tool_input": {
+        "input": "[local://status.md#5C1A]\nPUT 1.=1:\n+status: ready\n"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
     },
     {
       "id": "omp-hashline-edit-intent-label",
@@ -33293,6 +33339,79 @@
       },
       "cwd": "worktree",
       "expect": "allow"
+    },
+    {
+      "id": "uv-venv-interpreter-link-listing",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ls -l .venv/bin/python .venv/bin/python3"
+      },
+      "cwd": "uv_venv_app",
+      "expect": "allow"
+    },
+    {
+      "id": "uv-venv-interpreter-presence-test",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "test -x .venv/bin/python && echo ready || echo missing"
+      },
+      "cwd": "uv_venv_app",
+      "expect": "allow"
+    },
+    {
+      "id": "uv-venv-interpreter-readlink",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "readlink -f .venv/bin/python"
+      },
+      "cwd": "uv_venv_app",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-uv-venv-interpreter-content-read",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat .venv/bin/python"
+      },
+      "cwd": "uv_venv_app",
+      "expect": "not_allow",
+      "contained_ok": true
     },
     {
       "id": "session-linked-modules-vite-build-tail",
@@ -66828,6 +66947,39 @@
       },
       "cwd": "ignore_negation",
       "expect": "allow"
+    },
+    {
+      "id": "rg-glob-root-beside-a-re-included-fixture",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "rg -n railStage src __tests__/unit-*"
+      },
+      "cwd": "fixture_reinclude",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-rg-glob-root-over-a-re-included-fixture",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "rg -n railStage ${HOME}/Code/ignore-rules/plugin-kit/__tests__/*"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
     },
     {
       "id": "rg-include-glob-past-a-re-included-template",

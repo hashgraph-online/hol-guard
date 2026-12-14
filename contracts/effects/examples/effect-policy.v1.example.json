@@ -1,0 +1,24 @@
+{
+  "schemaVersion": "guard.effect-policy.v1",
+  "id": "local.example",
+  "source": "local",
+  "rules": [
+    {
+      "id": "notify-pushes",
+      "classes": [
+        "git.push.*"
+      ],
+      "outcome": "notify"
+    },
+    {
+      "id": "deny-publish",
+      "classes": [
+        "registry.publish"
+      ],
+      "targetDigests": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      ],
+      "outcome": "denied"
+    }
+  ]
+}

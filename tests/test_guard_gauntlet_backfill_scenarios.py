@@ -90,6 +90,8 @@ def _run(command: str, workspace: Path, home: Path, stub_dir: Path | None = None
     environment = {
         "HOME": str(home),
         "GIT_CONFIG_NOSYSTEM": "1",
+        # Match the live host. Without a locale, macOS wc prints accented names as single-byte text.
+        "LANG": "C.UTF-8",
         "PATH": f"{stub_dir}{os.pathsep}{path}" if stub_dir else path,
     }
     return subprocess.run(
