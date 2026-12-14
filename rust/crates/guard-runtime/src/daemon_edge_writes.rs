@@ -553,6 +553,9 @@ fn dashboard_network_payload_allowed(path: &str, body: &Value) -> bool {
         }
         "/v1/agent-network/broker/intent" => exact_fields(&["intent_id", "quote_id"]),
         "/v1/agent-network/connect-relay" => exact_fields(&["pairing_code"]),
+        "/v1/agent-network/broker/register" if body.get("list_owned").is_some() => {
+            exact_fields(&["list_owned", "offset"])
+        }
         "/v1/agent-network/broker/register" if body.get("link_existing_uaid").is_some() => {
             exact_fields(&[
                 "intent_id",

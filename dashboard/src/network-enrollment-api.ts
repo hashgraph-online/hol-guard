@@ -45,6 +45,12 @@ async function enrollmentRequest<T>(action: "quote" | "register" | "registration
   throw new Error("Enrollment unavailable");
 }
 
+export type OwnedPage = { agents: { uaid: string; name: string | null }[]; more: boolean };
+
+export function listOwnedAgents(offset: number): Promise<OwnedPage> {
+  return enrollmentRequest("register", { list_owned: true, offset });
+}
+
 type OwnedNetworkIdentity = { link_existing_uaid: string; display_name: string; declared_provider: string };
 
 export function quoteAgentNetworkEnrollment(agent_ref: string, network_id: string, link?: OwnedNetworkIdentity): Promise<AgentNetworkEnrollmentQuote> {

@@ -2,7 +2,7 @@
 //! Codex browser-approval resume record.
 //!
 //! The caller names the approval request, the call (`seed`, `status`,
-//! `retry`, `local`, `defer`, `defer_live` or `capabilities`) and its clock. The resident reads the approval, operation and
+//! `retry`, `worker`, `local`, `defer`, `defer_live` or `capabilities`) and its clock. The resident reads the approval, operation and
 //! resume rows from `guard.db`, decides the next resume state, sends the
 //! continuation to the Codex thread for a retry and records the outcome.
 
@@ -40,6 +40,10 @@ pub struct CodexRequestResumeRequestV1 {
     /// The resolution handed to a waiting hook; read by `local`, `defer` and `defer_live`.
     #[serde(default)]
     pub action: Option<String>,
+    /// Only a non-forced worker call carries a continuation offer. Omission
+    /// preserves request digests for callers using the original v1 operations.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worker_offer: Option<serde_json::Value>,
     /// Send again although a continuation was already sent.
     #[serde(default)]
     pub force: bool,
@@ -78,6 +82,7 @@ pub struct CodexRequestResumeResultV1 {
     pub status: String,
     /// `ok`, or one of the `native_codex_request_resume_*` failure codes.
     pub code: String,
+    /// `{"result": <bounded evidence>}` for `worker`,
     /// `{"resume": <record or null>}`, `{"latest_attempt": <record or null>,
     /// "app_server_socket_available": bool}` for `capabilities`, or `{"error": "not_found" |
     /// "not_resolved" | "resume_not_supported"}` when a retry cannot run.

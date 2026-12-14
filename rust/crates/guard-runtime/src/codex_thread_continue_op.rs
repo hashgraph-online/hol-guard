@@ -16,7 +16,7 @@ use serde_json::{json, Map, Value};
 use crate::cloud_request_text::first_optional_string;
 use crate::codex_app_server_socket::{exchange, Failure};
 
-const THREAD_ID_KEYS: [&str; 5] = [
+pub(crate) const THREAD_ID_KEYS: [&str; 5] = [
     "codex_thread_id",
     "thread_id",
     "threadId",

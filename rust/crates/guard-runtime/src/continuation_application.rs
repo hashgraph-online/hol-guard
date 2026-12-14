@@ -25,14 +25,32 @@ pub(crate) fn project(args: &Value) -> KindResult {
                 Err(code) => Ok(json!({"error":code})),
             }
         }
-        Some("validate_offer" | "worker") => {
+        Some("validate_offer" | "worker" | "prepare_worker" | "dispatch") => {
             let offer = &args["offer"];
             if let Err(error) = validate_offer(offer) {
                 return Ok(json!({"error": error}));
             }
-            if args["op"] == "worker" {
-                return Ok(json!({"retry": offer["capability"] == "session-resume"
-                    && offer["harness"] == "codex" && args["action"] == "allow_once"}));
+            match args["op"].as_str() {
+                Some("worker") => {
+                    return Ok(json!({"retry":worker_allowed(offer, &args["action"])}))
+                }
+                Some("prepare_worker") => {
+                    let retry = worker_allowed(offer, &args["action"]);
+                    let stamp = stamp(args)?;
+                    let fallback = if retry {
+                        super::make_result(offer, "failed", "codex_app_server_failed", &stamp)
+                    } else {
+                        super::make_result(
+                            offer,
+                            "manual_retry_required",
+                            "manual_retry_required",
+                            &stamp,
+                        )
+                    };
+                    return Ok(json!({"retry":retry, "fallback":fallback}));
+                }
+                Some("dispatch") => return dispatch(args),
+                _ => {}
             }
             Ok(json!({"valid":true}))
         }
@@ -48,6 +66,51 @@ pub(crate) fn project(args: &Value) -> KindResult {
         }
         _ => Err(ERR_INVALID),
     }
+}
+
+pub(crate) fn worker_allowed(offer: &Value, action: &Value) -> bool {
+    validate_offer(offer).is_ok()
+        && offer["capability"] == "session-resume"
+        && offer["harness"] == "codex"
+        && action == "allow_once"
+}
+
+fn stamp(args: &Value) -> KindResult {
+    let now = args["now"].as_str().ok_or(ERR_INVALID)?;
+    crate::codex_hook_manifest_iso_time::canonical_aware_iso_datetime(now).ok_or(ERR_INVALID)?;
+    Ok(json!({"now":now,"evidence_id":super::public::evidence_id()?}))
+}
+
+// Prepare all mutually exclusive outcomes before the adapter can send. A
+// cancellation or lost reply must not depend on another runtime request.
+fn dispatch(args: &Value) -> KindResult {
+    let offer = &args["offer"];
+    let mut plan = settlement_plan(offer)?;
+    let stamp = stamp(args)?;
+    let attached = args["attached_hook_waits"].as_bool().ok_or(ERR_INVALID)?;
+    if !matches!(args["action"].as_str(), Some("allow_once" | "block")) {
+        return Ok(json!({"error":"continuation_action_invalid"}));
+    }
+    let decision = super::coordinate(
+        &json!({
+            "offer":offer, "action":args["action"], "now":stamp["now"],
+            "evidence_id":stamp["evidence_id"], "cancelled":false
+        }),
+        attached,
+    )?;
+    plan["result"] = decision["result"].clone();
+    plan["check_cancel"] = json!(args["action"] != "block");
+    plan["recheck_cancel"] = json!(plan["result"]["status"] == "waiting");
+    for (event, reason) in [
+        ("cancelled", "continuation_cancelled"),
+        ("timeout", "continuation_adapter_timeout"),
+        ("unavailable", "continuation_adapter_isolation_unavailable"),
+        ("empty", "continuation_adapter_missing_result"),
+        ("adapter_error", "continuation_adapter_failed"),
+    ] {
+        plan[event] = super::make_result(offer, "failed", reason, &stamp);
+    }
+    Ok(plan)
 }
 
 pub(super) fn opaque(value: &Value) -> bool {
@@ -271,6 +334,45 @@ mod tests {
             json!({"adapter":true,"cache":true,"notify":true})
         );
         assert_eq!(effects["resumed"]["notify"], false);
+    }
+
+    #[test]
+    fn dispatch_binds_failures_and_live_wait_before_adapter_execution() {
+        let mut args = json!({"op":"dispatch","action":"allow_once","attached_hook_waits":true,
+        "now":"2026-10-01T00:00:00Z","offer":{
+            "correlation_id":"gcr_00000000-0000-4000-8000-000000000001",
+            "contract_version":"guard.harness-continuation.v2","harness":"codex",
+            "capability":"suspended-response","original_hook_attached":true,
+            "wait_deadline":"2026-10-01T00:01:00Z"
+        }});
+        let plan = project(&args).unwrap();
+        assert_eq!(plan["result"]["status"], "waiting");
+        assert_eq!(plan["recheck_cancel"], true);
+        assert!(plan.get("error").is_none());
+        for event in [
+            "timeout",
+            "cancelled",
+            "unavailable",
+            "empty",
+            "adapter_error",
+        ] {
+            let evidence = &plan[event];
+            validate_result(evidence).unwrap();
+            assert_eq!(evidence["status"], "failed");
+            assert_eq!(evidence["evidence_id"], plan["result"]["evidence_id"]);
+            assert_eq!(evidence["correlation_id"], args["offer"]["correlation_id"]);
+        }
+        args["attached_hook_waits"] = json!(false);
+        assert!(project(&args).unwrap()["result"].is_null());
+        args["action"] = json!("block");
+        let plan = project(&args).unwrap();
+        assert_eq!(plan["result"]["status"], "blocked_not_resumed");
+        assert_eq!(plan["check_cancel"], false);
+        args["action"] = json!("unknown");
+        assert_eq!(
+            project(&args).unwrap()["error"],
+            "continuation_action_invalid"
+        );
     }
 
     #[test]

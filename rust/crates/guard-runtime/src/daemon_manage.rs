@@ -73,6 +73,8 @@ mod serve_stderr;
 mod start_progress;
 #[path = "daemon_manage_state.rs"]
 mod state;
+#[path = "daemon_manage_status_report.rs"]
+pub(crate) mod status_report;
 #[path = "daemon_manage_stop.rs"]
 pub(crate) mod stop;
 #[cfg(all(test, unix))]
