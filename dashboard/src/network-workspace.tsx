@@ -48,6 +48,8 @@ function sectionCopy(tab: string, inNetwork: boolean) {
 // The lazy workspace can remount while a save is in flight. Only its current
 // instance may react to completion. No membership or credentials are retained.
 let notifyNetworkSaved: ((uncertainRoute?: string) => void) | undefined;
+// Only the two setup paths can be marked. Acknowledge each via All Networks.
+const unconfirmedSetup = new Set<string>();
 
 const emptyAgentForm = { agent_id: "", display_name: "", provider: "api", fingerprint_sha256: "", capability_digest: "", public_key: "" };
 
@@ -55,7 +57,7 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
   const [status, setStatus] = useState<AgentNetworkLocalStatus | null>(null);
   const [name, setName] = useState("");
   const [creating, setCreating] = useState(false);
-  const [uncertain, setUncertain] = useState(false);
+  const [unconfirmed, setUnconfirmed] = useState(() => new Set(unconfirmedSetup));
   const [message, setMessage] = useState<string | null>(null);
   const [statusUnavailable, setStatusUnavailable] = useState(false);
   const [proposals, setProposals] = useState<AgentNetworkContextProposal[]>([]);
@@ -113,9 +115,11 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
   // A route change creates a distinct callback even when the form stays mounted.
   const refreshSaved = useCallback((uncertainRoute?: string) => {
     refreshNetworkStatus();
+    if (uncertainRoute) {
+      setUnconfirmed(new Set(unconfirmedSetup));
+      if (uncertainRoute === "/networks/new") setName("");
+    }
     if (uncertainRoute === route) {
-      setUncertain(true);
-      setName("");
       setMessage(null);
       return;
     }
@@ -136,13 +140,16 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
   }
 
   function checkUnconfirmedSetup() {
-    if (notifyNetworkSaved === refreshSaved) {
-      setUncertain(true);
-      setName("");
+    unconfirmedSetup.add(route);
+    notifyNetworkSaved?.(route);
+  }
+
+  function openAllNetworks() {
+    if (unconfirmedSetup.delete(route)) {
+      setUnconfirmed(new Set(unconfirmedSetup));
       setMessage(null);
-    } else {
-      notifyNetworkSaved?.(route);
     }
+    props.onNavigate("/networks");
   }
 
   async function createNetwork() {
@@ -177,7 +184,6 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
   useEffect(() => {
     if (!props.alphaEligible || !props.enabled) return;
     setSection(undefined);
-    setUncertain(false);
     setDestination('');
     setRegistering(false);
     setAgentForm(emptyAgentForm);
@@ -293,6 +299,7 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
   ] as const;
   const creatingNetwork = route === "/networks/new";
   const setup = creatingNetwork || route === "/networks/join";
+  const uncertain = unconfirmed.has(route);
   const setupTitle = creatingNetwork ? "Create a Network" : "Join a Network";
   const firstUse = route === "/networks" && activeTab === "activity" && status?.enabled &&
     !statusUnavailable && !status.recovery_required && status.networks === 0 && !localNetworks.length;
@@ -308,7 +315,7 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
           ) : null}
         </div>
         {(routeNetworkId || (setup && !showCreation)) && (
-          <ActionButton variant="quiet" onClick={() => props.onNavigate("/networks")}>All Networks</ActionButton>
+          <ActionButton variant="quiet" onClick={openAllNetworks}>All Networks</ActionButton>
         )}
         {status?.enabled && !statusUnavailable && !status.recovery_required && route === "/networks" && (
           <div className="flex flex-wrap gap-2">

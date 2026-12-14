@@ -2372,12 +2372,13 @@ function sectionCopy(tab, inNetwork) {
   return ["Local audit", "Receipts contain decisions and digests without conversation content."];
 }
 let notifyNetworkSaved;
+const unconfirmedSetup = /* @__PURE__ */ new Set();
 const emptyAgentForm = { agent_id: "", display_name: "", provider: "api", fingerprint_sha256: "", capability_digest: "", public_key: "" };
 function NetworkWorkspace(props) {
   const [status, setStatus] = reactExports.useState(null);
   const [name, setName] = reactExports.useState("");
   const [creating, setCreating] = reactExports.useState(false);
-  const [uncertain, setUncertain] = reactExports.useState(false);
+  const [unconfirmed, setUnconfirmed] = reactExports.useState(() => new Set(unconfirmedSetup));
   const [message, setMessage] = reactExports.useState(null);
   const [statusUnavailable, setStatusUnavailable] = reactExports.useState(false);
   const [proposals, setProposals] = reactExports.useState([]);
@@ -2431,9 +2432,11 @@ function NetworkWorkspace(props) {
   }, []);
   const refreshSaved = reactExports.useCallback((uncertainRoute) => {
     refreshNetworkStatus();
+    if (uncertainRoute) {
+      setUnconfirmed(new Set(unconfirmedSetup));
+      if (uncertainRoute === "/networks/new") setName("");
+    }
     if (uncertainRoute === route) {
-      setUncertain(true);
-      setName("");
       setMessage(null);
       return;
     }
@@ -2451,13 +2454,15 @@ function NetworkWorkspace(props) {
     props.onNavigate(`/networks/${encodeURIComponent(networkId)}`);
   }
   function checkUnconfirmedSetup() {
-    if (notifyNetworkSaved === refreshSaved) {
-      setUncertain(true);
-      setName("");
+    unconfirmedSetup.add(route);
+    notifyNetworkSaved?.(route);
+  }
+  function openAllNetworks() {
+    if (unconfirmedSetup.delete(route)) {
+      setUnconfirmed(new Set(unconfirmedSetup));
       setMessage(null);
-    } else {
-      notifyNetworkSaved?.(route);
     }
+    props.onNavigate("/networks");
   }
   async function createNetwork() {
     if (creating || !name.trim() || !status?.enabled || statusUnavailable || status.recovery_required) return;
@@ -2493,7 +2498,6 @@ function NetworkWorkspace(props) {
   reactExports.useEffect(() => {
     if (!props.alphaEligible || !props.enabled) return;
     setSection(void 0);
-    setUncertain(false);
     setDestination("");
     setRegistering(false);
     setAgentForm(emptyAgentForm);
@@ -2619,6 +2623,7 @@ function NetworkWorkspace(props) {
   ];
   const creatingNetwork = route === "/networks/new";
   const setup = creatingNetwork || route === "/networks/join";
+  const uncertain = unconfirmed.has(route);
   const setupTitle = creatingNetwork ? "Create a Network" : "Join a Network";
   const firstUse = route === "/networks" && activeTab === "activity" && status?.enabled && !statusUnavailable && !status.recovery_required && status.networks === 0 && !localNetworks.length;
   const showCreation = creatingNetwork && !uncertain && status?.enabled && !statusUnavailable && !status.recovery_required;
@@ -2628,7 +2633,7 @@ function NetworkWorkspace(props) {
         setup ? /* @__PURE__ */ jsxRuntimeExports.jsx("h1", { className: "text-2xl sm:text-3xl font-semibold tracking-tight text-brand-dark", children: setupTitle }) : /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "text-xl font-semibold text-brand-dark", children: selectedNetwork?.display_name ?? "Your Networks" }),
         route === "/networks" ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm text-brand-dark/80", children: "Create a private space or connect to one you’ve been invited to." }) : null
       ] }),
-      (routeNetworkId || setup && !showCreation) && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => props.onNavigate("/networks"), children: "All Networks" }),
+      (routeNetworkId || setup && !showCreation) && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: openAllNetworks, children: "All Networks" }),
       status?.enabled && !statusUnavailable && !status.recovery_required && route === "/networks" && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap gap-2", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => props.onNavigate("/networks/join"), children: "Join a Network" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { onClick: () => props.onNavigate("/networks/new"), children: "Create a Network" })

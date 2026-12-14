@@ -83,8 +83,8 @@ test("discarding an invite ignores a file read that finishes after reopening", a
   await expect(input).toHaveValue("replacement");
 });
 
-for (const action of ["join", "creation", "creation after returning"]) test(`a lost ${action} reply leads to saved Networks without resubmitting`, async ({ page }) => {
-  const joining = action === "join";
+for (const action of ["join", "creation", "creation after returning", "creation on overview", "join outside Networks"]) test(`a lost ${action} reply leads to saved Networks without resubmitting`, async ({ page }) => {
+  const joining = action.startsWith("join");
   let release!: () => void;
   const hold = new Promise<void>(resolve => { release = resolve; });
   await openEnabledNetworks(page);
@@ -119,13 +119,30 @@ for (const action of ["join", "creation", "creation after returning"]) test(`a l
     await button("Create a Network").click();
     await expect(page.getByLabel("Network name", { exact: true })).toBeVisible();
   }
-  release();
+  if (action === "creation on overview" || action === "join outside Networks") {
+    await page.goBack();
+    await expect(button("Create a Network")).toBeVisible();
+    if (joining) {
+      await page.goBack();
+      await expect(button("Create a Network")).toHaveCount(0);
+    }
+    const failed = page.waitForEvent("requestfailed", request => request.url().endsWith(endpoint.slice(2)));
+    release();
+    await failed;
+    if (joining) await page.goForward();
+    else await expect(button("Saved team")).toBeVisible();
+    await button(joining ? "Join a Network" : "Create a Network").click();
+  } else release();
   await expect(page.getByText(/Open All Networks to check/)).toBeVisible();
   await expect(submit).toHaveCount(0);
   await expect(page.getByText(/Network saved|Untrusted name/)).toHaveCount(0);
   await button("All Networks").press("Enter");
   await expect(button("Saved team")).toBeVisible();
   expect(writes).toBe(1);
+  if (!joining) {
+    await button("Create a Network").click();
+    await expect(page.getByLabel("Network name", { exact: true })).toHaveValue("");
+  }
 });
 
 test("an uncertain approval cannot be repeated after losing the response", async ({ page }) => {
