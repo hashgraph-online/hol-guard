@@ -99,6 +99,31 @@ fn pi_install_lists_the_extension_and_uninstall_removes_it() {
     assert_eq!(uninstall["finish"]["tail"], json!([]));
 }
 
+#[test]
+fn current_extension_requires_the_running_renderer_and_enabled_settings() {
+    for harness in ["pi", "omp"] {
+        let home = Home::new();
+        let extra = json!({"shim": shim(), "runtime": runtime()});
+        let plan = home.ask(harness, "prepare_install", extra.clone());
+        let files = plan["files"].as_array().unwrap();
+        let current = || home.ask(harness, "extension_current", extra.clone())["current"] == true;
+        apply(files);
+        assert!(current());
+        let extension = Path::new(files[0]["path"].as_str().unwrap());
+        fs::write(
+            extension,
+            format!("{}\n// previous build", after(&files[0])),
+        )
+        .unwrap();
+        assert!(!current());
+        let refresh = home.ask(harness, "prepare_install", extra.clone());
+        apply(refresh["files"].as_array().unwrap());
+        assert!(current());
+        fs::write(files[1]["path"].as_str().unwrap(), "{}").unwrap();
+        assert!(!current());
+    }
+}
+
 fn install_notes(harness: &str) -> Vec<String> {
     let home = Home::new();
     let extra = json!({"shim": shim(), "runtime": runtime()});

@@ -1,7 +1,9 @@
 //! `urllib.parse` and `urllib.error` only parse strings and define
 //! exceptions; they open no connection. Their names, as a module path or as
 //! `from urllib import parse`, are set aside so the `urllib` client name no
-//! longer reads as network use.
+//! longer reads as network use. So is a `socket` module that is imported only
+//! to call `socket.gethostname()`, which reads the local host name and opens
+//! no connection either.
 
 use std::borrow::Cow;
 use std::sync::LazyLock;
@@ -22,6 +24,19 @@ static PURE_FROM: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 static URLLIB: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\burllib\b").unwrap());
+
+/// A plain `import socket`, alone on its line or after `;` or the `:` of an
+/// inline block, with nothing after it but `;` or a comment.
+static SOCKET_IMPORT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?m)((?:^|[;:])[ \t]*import[ \t]+)socket([ \t]*(?:$|;|#))").unwrap()
+});
+
+/// `socket.gethostname(`, not reached through another name
+/// (`x.socket.gethostname(`).
+static SOCKET_HOSTNAME: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(^|[^\w.])socket\.gethostname\(").unwrap());
+
+static SOCKET: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\bsocket\b").unwrap());
 
 /// Ways to reach a module without naming it in an import: `__import__` of
 /// `urllib.parse` returns the `urllib` package itself, a module table or
@@ -123,10 +138,14 @@ pub(super) fn set_aside(code: &str) -> Cow<'_, str> {
 /// sandbox that withholds it, so deciding where such a program may run can
 /// use this; deciding whether it may send what it reads cannot.
 pub(super) fn set_aside_named(code: &str) -> Cow<'_, str> {
-    if !URLLIB.is_match(code) || !code.is_ascii() {
+    if !code.is_ascii() {
         return code.into();
     }
-    let mut renamed = code.to_owned();
+    let code = set_aside_hostname_socket(code);
+    if !URLLIB.is_match(&code) {
+        return code;
+    }
+    let mut renamed = code.to_string();
     // A terminating `;` belongs to one match, so a second import after it on
     // the same line is renamed by the next pass.
     for _ in 0..MAX_PASSES {
@@ -138,6 +157,33 @@ pub(super) fn set_aside_named(code: &str) -> Cow<'_, str> {
     }
     let renamed = PURE_PATH.replace_all(&renamed, "urllib_$1");
     if URLLIB.is_match(&renamed) {
+        return code;
+    }
+    renamed.into_owned().into()
+}
+
+/// `code` with a `socket` module renamed when it calls `socket.gethostname(`
+/// and every other mention is a plain `import socket`, or `code` itself when
+/// it makes no such call (a bare import still counts as network use) or any
+/// other mention remains: an alias, a `from socket import`, or any other
+/// attribute such as `socket.create_connection`.
+fn set_aside_hostname_socket(code: &str) -> Cow<'_, str> {
+    if !SOCKET_HOSTNAME.is_match(code)
+        || !executable_text(code).is_some_and(|text| SOCKET_HOSTNAME.is_match(&text))
+    {
+        return code.into();
+    }
+    let mut renamed = code.to_owned();
+    // A terminating `;` belongs to one match, as for `from urllib import`.
+    for _ in 0..MAX_PASSES {
+        let next = SOCKET_IMPORT.replace_all(&renamed, "${1}socket_hostname${2}");
+        if next == renamed {
+            break;
+        }
+        renamed = next.into_owned();
+    }
+    let renamed = SOCKET_HOSTNAME.replace_all(&renamed, "${1}socket_hostname.gethostname(");
+    if SOCKET.is_match(&renamed) {
         return code.into();
     }
     renamed.into_owned().into()
@@ -146,3 +192,83 @@ pub(super) fn set_aside_named(code: &str) -> Cow<'_, str> {
 #[cfg(test)]
 #[path = "pure_urllib_tests.rs"]
 mod tests;
+
+/// ASCII `code` with the text of string literals and comments blanked, so a
+/// pattern found in the result is in code the program runs. The fields of an
+/// f-string (`f"{socket.gethostname()}"`) stay, since they are code. A field
+/// holding a quote or a backslash is not read: there is no text then, and the
+/// caller keeps every `socket` mention as it was.
+fn executable_text(code: &str) -> Option<String> {
+    let bytes = code.as_bytes();
+    let mut out = bytes.to_vec();
+    let mut at = 0;
+    while at < bytes.len() {
+        match bytes[at] {
+            b'#' => {
+                while at < bytes.len() && bytes[at] != b'\n' {
+                    out[at] = b' ';
+                    at += 1;
+                }
+            }
+            quote @ (b'\'' | b'"') => {
+                let formatted = f_string_prefix(&code[..at]);
+                let triple = bytes[at..].starts_with(&[quote; 3]);
+                let width = if triple { 3 } else { 1 };
+                at += width;
+                // Open braces inside the current f-string field; 0 is literal text.
+                let mut field = 0_usize;
+                while at < bytes.len() {
+                    let byte = bytes[at];
+                    if field > 0 && matches!(byte, b'\'' | b'"' | b'\\') {
+                        return None;
+                    }
+                    if byte == b'\\' && field == 0 {
+                        out[at] = b' ';
+                        if at + 1 < bytes.len() {
+                            out[at + 1] = b' ';
+                        }
+                        at += 2;
+                        continue;
+                    }
+                    if byte == quote && (!triple || bytes[at..].starts_with(&[quote; 3])) {
+                        at += width;
+                        break;
+                    }
+                    if !triple && byte == b'\n' {
+                        break;
+                    }
+                    if formatted && byte == b'{' && field == 0 {
+                        if bytes.get(at + 1) == Some(&b'{') {
+                            out[at] = b' ';
+                            out[at + 1] = b' ';
+                            at += 2;
+                            continue;
+                        }
+                        field = 1;
+                    } else if field > 0 && byte == b'{' {
+                        field += 1;
+                    } else if field > 0 && byte == b'}' {
+                        field -= 1;
+                    } else if field == 0 && byte != b'\n' {
+                        out[at] = b' ';
+                    }
+                    at += 1;
+                }
+            }
+            _ => at += 1,
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+/// Whether the text before a quote ends in an f-string prefix (`f`, `rf`,
+/// `fr` in any case) that is a whole word, not the end of a name like `elif`.
+fn f_string_prefix(before: &str) -> bool {
+    let word = before
+        .bytes()
+        .rev()
+        .take_while(|byte| byte.is_ascii_alphanumeric() || *byte == b'_')
+        .count();
+    let prefix = before[before.len() - word..].to_ascii_lowercase();
+    matches!(prefix.as_str(), "f" | "rf" | "fr")
+}

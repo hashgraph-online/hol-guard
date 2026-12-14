@@ -212,6 +212,7 @@ pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     "hook-adapter-restart-wait-v1",
     guard_contracts::HOOK_ADAPTER_CODEX_LIVE_PRECHECK_FEATURE,
     crate::hook_adapter_op::codex_live_input::FEATURE,
+    crate::hook_adapter_op::codex_live_input::PROJECTION_FEATURE,
     guard_contracts::MCP_TOOL_EVIDENCE_FEATURE,
     guard_contracts::LOCAL_MCP_GRANT_FEATURE,
     guard_contracts::MCP_PROXY_DECISION_FEATURE,
@@ -289,6 +290,7 @@ pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
 /// Feature flags for the one-shot `--stdin` helper commands that replaced
 /// Python modules, advertised right after the resident operations.
 pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
+    crate::abom_export::FEATURE,
     "native-approval-artifact-v3",
     "native-approval-challenge-v3",
     "native-approval-validation-v3",
@@ -298,6 +300,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     "native-approval-validation-v4",
     "native-approval-consume-v4",
     "native-approval-replay-memory-v1",
+    crate::guard_store_state_ops::CODEBASE_REPORT_FEATURE,
     "native-workspace-review-authority-v1",
     "native-workspace-review-enrollment-resident-v1",
     "native-workspace-review-context-v1",
@@ -432,6 +435,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     "native-context-cli-v1",
     "native-macos-code-signing-v1",
     "native-local-risk-report-v1",
+    crate::plugin_stats_report_request::FEATURE,
     "native-business-source-current-fence-v2",
     "native-guard-home-resolve-v1",
     "native-hook-launch-scan-v1",

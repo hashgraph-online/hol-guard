@@ -63,6 +63,7 @@ fn unbracket_envelope_markers(line: &str) -> &str {
 /// What the proof concluded about a hashline edit.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum HashlineEdit {
+    SessionNote,
     /// Every target is an ordinary workspace or worktree file.
     Routine,
     /// Every target is ordinary or names a path that does not exist, and at
@@ -235,12 +236,10 @@ pub(super) fn evaluate_hashline_edit(
     let targets = hashline_targets(input)?;
     let mut missing: Option<&str> = None;
     for (written, tagged) in &targets {
-        // Oh My Pi resolves `local://<name>` under the session's scratch
-        // root, outside the workspace, and refuses a name that leaves it.
-        // The file holds the session's own notes and plans, never a path
-        // another tool loads, so it needs no filesystem proof here.
+        // Only the session proof can authorize a scratch edit. Never let
+        // the workspace fallback turn a failed proof into an allow.
         if super::generic::local_scratch_file(written) {
-            continue;
+            return None;
         }
         let target = &match written.strip_prefix("~/") {
             Some(rest) => Path::new(home_dir?).join(rest).to_str()?.to_owned(),

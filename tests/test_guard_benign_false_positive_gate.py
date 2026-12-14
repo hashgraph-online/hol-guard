@@ -51,6 +51,7 @@ from tests.gauntlet_replay import (
     cursor_hook_fields,
     cursor_route_probe,
     omp_routes_profile,
+    omp_session_fields,
     source_ref_payload,
 )
 from tests.native_gate_retry import BUDGET_MISS_REASONS, RetryApprovals, review_with_unavailable_retry
@@ -356,6 +357,7 @@ def _review(case: GateCase, fixture: BenignFixture, worker: HookWorker) -> tuple
             "guard_execution_environment": collect_hook_execution_environment(),
         }
     )
+    payload.update(omp_session_fields(case.case_id, fixture.home))
     if case.tool_response is not None:
         payload["tool_response"] = case.tool_response
     if case.mcp_server is not None:

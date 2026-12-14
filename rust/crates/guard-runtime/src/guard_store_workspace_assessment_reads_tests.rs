@@ -94,13 +94,41 @@ fn ids(page: &Value, key: &str) -> Vec<String> {
 fn the_reads_are_routed_read_methods() {
     for method in [
         "list_workspace_assessment_worktrees",
+        "read_workspace_assessment_codebase_report",
         "list_workspace_assessment_runs",
         "latest_workspace_assessment_run",
     ] {
         assert!(handles(method));
         assert!(matches!(method_kind(method), Some(Kind::Read)));
     }
+    assert!(crate::guard_store_op_kind::answerable_in_isolation(
+        "read_workspace_assessment_codebase_report"
+    ));
     assert!(!handles("latest_assessed_runs"));
+}
+
+#[test]
+fn codebase_report_and_legacy_worktree_list_use_distinct_wire_methods() {
+    let connection = store();
+    admit(&connection, "c", "w", 20, 1);
+    let report_args = json!({"report_format": "json", "checks_disabled": false});
+    let report = call(
+        &connection,
+        "read_workspace_assessment_codebase_report",
+        report_args.clone(),
+    )
+    .expect("report");
+    assert_eq!(report["warning"], Value::Null);
+    assert_eq!(report["items"][0]["paused"], true);
+    assert_eq!(report["items"][0]["check_state"], "paused");
+    let legacy = call(
+        &connection,
+        "list_workspace_assessment_worktrees",
+        report_args,
+    )
+    .expect("legacy worktree page");
+    assert_eq!(legacy.as_object().expect("object").len(), 2);
+    assert_eq!(legacy["items"][0]["paused"], 1);
 }
 
 #[test]

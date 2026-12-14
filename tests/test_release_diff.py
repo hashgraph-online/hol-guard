@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 from jsonschema import Draft202012Validator
 
+from codex_plugin_scanner.capabilities import observed_capability_drift
 from codex_plugin_scanner.models import ScanOptions
 from codex_plugin_scanner.release_diff import build_release_diff
 from codex_plugin_scanner.reporting import build_json_payload
@@ -54,13 +55,13 @@ def test_release_diff_reports_findings_score_and_capability_changes() -> None:
         revision="old",
         score=80,
         findings=[{"ruleId": "OLD", "severity": "medium"}, {"ruleId": "CHANGED", "severity": "low"}],
-        capabilities=["transport:stdio", "capability:read"],
+        capabilities=["transport:stdio", "capability:tools"],
     )
     current = _payload(
         revision="new",
         score=74,
         findings=[{"ruleId": "NEW", "severity": "high"}, {"ruleId": "CHANGED", "severity": "high"}],
-        capabilities=["transport:streamable-http", "capability:read"],
+        capabilities=["transport:streamable-http", "capability:tools"],
     )
 
     diff = build_release_diff(current, baseline)
@@ -90,7 +91,7 @@ def test_release_diff_reports_findings_score_and_capability_changes() -> None:
         "added": ["transport:streamable-http"],
         "removed": ["transport:stdio"],
     }
-    assert "read" not in str(diff)
+    assert "capability:tools" not in str(diff)
 
 
 def test_release_diff_keeps_missing_capabilities_unknown() -> None:
@@ -98,7 +99,7 @@ def test_release_diff_keeps_missing_capabilities_unknown() -> None:
         revision="old",
         score=80,
         findings=[],
-        capabilities=["capability:read"],
+        capabilities=["capability:tools"],
     )
     current = _payload(revision="new", score=80, findings=[], capabilities=[])
     current["universal"].pop("capabilitySnapshot")
@@ -120,6 +121,31 @@ def test_release_diff_keeps_capability_changes_unknown_across_observation_modes(
     diff = build_release_diff(current, baseline)
 
     assert diff["capabilities"] == {"status": "unknown", "added": [], "removed": []}
+
+
+@pytest.mark.parametrize("label", ["prompts:canary", "commands:/example/canary", "file_paths:canary"])
+def test_release_diff_withholds_private_legacy_declarations(label: str) -> None:
+    baseline = _payload(revision="old", score=80, findings=[], capabilities=[])
+    current = _payload(revision="new", score=80, findings=[], capabilities=[])
+    baseline["universal"]["capabilitySnapshot"]["declared"] = [label]
+
+    for left, right in ((current, baseline), (baseline, current)):
+        diff = build_release_diff(left, right)
+        assert diff["capabilities"] == {"status": "unknown", "added": [], "removed": []}
+        assert "canary" not in str(diff)
+
+
+def test_private_observations_are_never_reported_as_changes() -> None:
+    current = _payload(revision="new", score=80, findings=[], capabilities=["capability:tools"])
+    baseline = _payload(revision="old", score=80, findings=[], capabilities=["capability:private-canary"])
+    for left, right in ((current, baseline), (baseline, current)):
+        diff = build_release_diff(left, right)
+        assert diff["capabilities"] == {"status": "unknown", "added": [], "removed": []}
+        drift = observed_capability_drift(
+            left["universal"]["capabilitySnapshot"], right["universal"]["capabilitySnapshot"]
+        )
+        assert drift == {"status": "unknown", "changedCapabilities": []}
+        assert "private-canary" not in str(diff)
 
 
 def test_release_diff_compares_two_declared_only_snapshots():
@@ -151,7 +177,7 @@ def test_release_diff_compares_two_declared_only_snapshots():
     ],
 )
 def test_release_diff_does_not_report_capability_changes_from_incomplete_discovery(partial_baseline, evidence):
-    complete = _payload(revision="complete", score=80, findings=[], capabilities=["capability:read"])
+    complete = _payload(revision="complete", score=80, findings=[], capabilities=["capability:tools"])
     partial = _payload(revision="partial", score=80, findings=[], capabilities=[])
     partial["universal"]["capabilitySnapshot"]["declared"] = ["declared:configuration"]
     partial["universal"]["evidence"] = [evidence]

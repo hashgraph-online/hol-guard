@@ -1,6 +1,8 @@
 """Check the published result schema against scanner output."""
 
+import hashlib
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -117,7 +119,14 @@ def test_action_json_sidecar_matches_schema(monkeypatch, tmp_path, validator, ou
 
 
 def test_quality_artifact_preserves_redacted_behavior_and_remote_receipts(validator):
-    scan = ScanResult(score=94, grade="A", categories=(), timestamp="2026-11-30T00:00:00Z", plugin_dir="sample")
+    scan = ScanResult(
+        score=94,
+        grade="A",
+        categories=(),
+        timestamp="2026-11-30T00:00:00Z",
+        plugin_dir="sample",
+        ecosystems=("skill", "mcp", "skill"),
+    )
     verification = VerificationResult(
         verify_pass=True,
         cases=(),
@@ -145,6 +154,46 @@ def test_quality_artifact_preserves_redacted_behavior_and_remote_receipts(valida
     validator.validate(universal)
     assert [entry["type"] for entry in universal["evidence"]] == ["static", "behavior", "remote"]
     assert universal["evidence"][2]["receipts"][0]["statusCode"] == 200
+    digest = hashlib.sha256(b'["scanner-surfaces.v1",["mcp","skill"]]').hexdigest()
+    assert universal["artifact"]["surfaceDigest"] == digest
+    assert all(entry["surfaceDigest"] == digest for entry in universal["evidence"])
+    changed = build_quality_artifact(
+        TESTS / "fixtures" / "good-plugin", replace(scan, ecosystems=("mcp",)), verification, policy, "default"
+    )["scan"]["universal"]
+    assert changed["artifact"]["surfaceDigest"] != digest
+    for before, after in zip(universal["evidence"], changed["evidence"], strict=True):
+        assert before["evidenceHash"] != after["evidenceHash"]
+
+
+def test_surface_digest_is_optional_and_independent_of_detection_order(validator):
+    scan = ScanResult(score=94, grade="A", categories=(), timestamp="2026-11-30T00:00:00Z", plugin_dir="sample")
+    legacy = build_json_payload(scan)["universal"]
+    assert "surfaceDigest" not in legacy["artifact"]
+    assert "surfaceDigest" not in legacy["evidence"][0]
+    validator.validate(legacy)
+    first = build_json_payload(replace(scan, ecosystems=("skill", "mcp", "skill")))["universal"]
+    second = build_json_payload(replace(scan, ecosystems=("mcp", "skill")))["universal"]
+    assert first["artifact"]["surfaceDigest"] == second["artifact"]["surfaceDigest"]
+    assert first["decision"] == second["decision"]
+    assert first["artifact"]["surfaces"] == ["skill", "mcp", "skill"]
+    envelope = json.loads((TESTS.parent / "schemas" / "scan-result.v1.json").read_text(encoding="utf-8"))
+    embedded = Draft202012Validator({"$defs": envelope["$defs"], "$ref": "#/$defs/universalResult"})
+    embedded.validate(second)
+    del second["artifact"]["surfaceDigest"]
+    for schema in (validator, embedded):
+        assert not schema.is_valid(second)
+    del second["evidence"][0]["surfaceDigest"]
+    validator.validate(second)
+    embedded.validate(second)
+    second["artifact"]["surfaceDigest"] = first["artifact"]["surfaceDigest"]
+    for schema in (validator, embedded):
+        assert not schema.is_valid(second)
+    first["artifact"]["surfaceDigest"] = "invalid"
+    first["evidence"][0]["surfaceDigest"] = "invalid"
+    assert {tuple(error.path) for error in validator.iter_errors(first)} == {
+        ("artifact", "surfaceDigest"),
+        ("evidence", 0, "surfaceDigest"),
+    }
 
 
 @pytest.mark.parametrize(

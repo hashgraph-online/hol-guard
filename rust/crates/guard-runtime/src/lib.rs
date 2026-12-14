@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 #![recursion_limit = "512"]
 
+mod abom_export;
 mod access_graph_snapshot;
 mod active_pack_security;
 #[path = "adapters/adapter_inventory.rs"]
@@ -546,6 +547,7 @@ mod extension_control_terminal_op;
 mod extension_coverage_hint;
 mod extension_hint_shape;
 mod fleet_posture_inventory;
+mod friction_metrics_cli;
 /// Parser entry points for `rust/fuzz`; see `fuzz_entry.rs`.
 #[cfg(any(test, feature = "fuzzing"))]
 pub mod fuzz_entry;
@@ -1244,6 +1246,8 @@ use guard_policy_bundle::{
     python as policy_bundle_py, time as policy_bundle_time,
 };
 mod background_loop_gate;
+mod plugin_stats_report;
+mod plugin_stats_report_request;
 mod plugin_telemetry_host;
 mod plugin_telemetry_weekly;
 mod policy_bundle_cloud_exceptions;

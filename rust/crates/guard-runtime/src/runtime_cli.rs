@@ -14,6 +14,10 @@ pub(super) fn run() -> Result<(), String> {
         return result;
     }
     match args.as_slice() {
+        [command, flag] if command == abom_export::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_bytes_response(&abom_export::run(&bytes)?)
+        }
         [command, flag] if command == browser_driver_builder_command::COMMAND && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;
             write_json(&browser_driver_builder_command::run_command(&bytes))
@@ -95,6 +99,9 @@ pub(super) fn run() -> Result<(), String> {
         }
         [command, rest @ ..] if command == context_cli::COMMAND => {
             std::process::exit(context_cli::run(rest))
+        }
+        [command, rest @ ..] if command == friction_metrics_cli::COMMAND => {
+            std::process::exit(friction_metrics_cli::run(rest))
         }
         [command, rest @ ..] if command == context_mcp::COMMAND => {
             std::process::exit(context_mcp::run(rest))
@@ -798,6 +805,12 @@ pub(super) fn run() -> Result<(), String> {
         [command, flag] if command == guard_plugin_kit::COMMAND && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;
             write_json(&guard_plugin_kit::run_request(&bytes))
+        }
+        [command, flag]
+            if command == crate::plugin_stats_report_request::COMMAND && flag == "--stdin" =>
+        {
+            let bytes = read_stdin_bounded()?;
+            write_json(&crate::plugin_stats_report_request::run_request(&bytes))
         }
         [command, flag] if command == crate::local_cli_discover::COMMAND && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;

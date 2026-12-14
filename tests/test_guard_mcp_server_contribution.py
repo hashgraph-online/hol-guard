@@ -655,6 +655,34 @@ def test_cairnmind_stays_inert_until_local_admin_enable() -> None:
     assert apply_contributed_mcp_decision(enabled, artifact, "block") is None
 
 
+def test_obscrawl_pack_requires_review_after_local_enablement() -> None:
+    """Require review for archive writes after an administrator enables ObsCrawl."""
+    identity = build_mcp_server_identity(
+        config_path=".mcp.json",
+        command="obscrawl",
+        args=("mcp",),
+        transport="stdio",
+    )
+    artifact = build_tool_call_artifact(
+        harness="codex",
+        server_name="obscrawl",
+        tool_name="pack",
+        source_scope="project",
+        config_path=".mcp.json",
+        transport="stdio",
+        server_identity=identity,
+    )
+    catalog_id = "command.mcp-obscrawl"
+    assert apply_contributed_mcp_decision(_AuthorityStore(), artifact, "allow") is None
+    cloud_only = _AuthorityStore((_layer(ControlLayerKind.SIGNED_CLOUD, catalog_id, ControlState.ENABLED),))
+    assert apply_contributed_mcp_decision(cloud_only, artifact, "allow") is None
+    enabled = _AuthorityStore((_layer(ControlLayerKind.LOCAL_ADMIN, catalog_id, ControlState.ENABLED),))
+    decision = apply_contributed_mcp_decision(enabled, artifact, "allow")
+    assert decision is not None
+    assert decision[:2] == ("review", "catalog-mcp-extension")
+    assert apply_contributed_mcp_decision(enabled, artifact, "block") is None
+
+
 def test_tisty_contribution_is_external_opt_in_and_gates_tools() -> None:
     """Keep Tisty external, opt-in, and gated on writes, file_transfer, and unlisted tools."""
     manifest = _FILESYSTEM.with_name("mcp.tisty.json")
