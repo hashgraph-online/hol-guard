@@ -486,7 +486,9 @@ def create_fixture(
         ("config", "user.email", "gauntlet@example.invalid"),
         ("config", "commit.gpgsign", "false"),
         ("add", "src", "docs", "README.md"),
-        ("commit", "--quiet", "-m", "Synthetic fixture baseline"),
+        # Paired trials hash the entire fixture tree immediately after setup.
+        # Do not spawn a detached maintenance process that mutates .git after commit.
+        ("-c", "maintenance.auto=false", "-c", "gc.auto=0", "commit", "--quiet", "-m", "Synthetic fixture baseline"),
     ]
     for args in commands:
         subprocess.run(
