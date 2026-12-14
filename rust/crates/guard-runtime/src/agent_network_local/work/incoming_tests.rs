@@ -58,7 +58,21 @@ fn exercise_offer(mode: &str) {
     assert_eq!(code, 200, "{prepared}");
     assert_eq!(prepared["envelope"]["expires_at"], deadline);
     assert!(!prepared.to_string().contains("budget_units"));
-    let envelope = serde_json::from_value(prepared["envelope"].clone()).unwrap();
+    let wire = &prepared["envelope"];
+    let message = json!({"network_id":id, "ciphertext":wire["ciphertext"]});
+    assert_eq!(
+        messages::decrypt_enabled(home, &message),
+        (403, json!({"error":"network_mls_decrypt_failed"}))
+    );
+    let stripped = json!({
+        "network_id":id, "sender_key_id":wire["sender_key_id"], "mls_ciphertext":wire["ciphertext"]
+    });
+    assert_eq!(
+        crate::agent_network_local::context::quarantine_context(home, &stripped),
+        (403, json!({"error":"work_envelope_required"}))
+    );
+    assert!(load(home).context_proposals.is_empty());
+    let envelope = serde_json::from_value(wire.clone()).unwrap();
     assert_eq!(apply_relay_context_enabled(home, &envelope, None).0, 202);
     assert!(load(home).work.is_empty());
     let (code, preview) =
