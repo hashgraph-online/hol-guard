@@ -53,22 +53,27 @@ def _legacy_terminal_report(plans: list[hook_removal.HarnessPlan], *, dry_run: b
     if not plans:
         return {**base, "status": "nothing_to_remove", "removed_hook_count": 0, "backup_dir": None}
     if any("hook_scan_unavailable" in plan.reasons for plan in plans):
-        return {
-            **base,
-            "status": "partial",
-            "harnesses": [
-                {
-                    "harness": plan.harness,
-                    "reasons": list(plan.reasons),
-                    "adapter_uninstall": "skipped",
-                    "backup_error": "native hook removal plan unavailable",
-                }
-                for plan in plans
-            ],
-            "removed_hook_count": 0,
-            "backup_dir": None,
-            "backups": [],
-            "remaining": [{"harness": plan.harness, "path": "", "hook_count": 0} for plan in plans],
-            "affected_harness_count": 0,
-        }
+        return unavailable_report(plans)
     return None
+
+
+def unavailable_report(plans: list[hook_removal.HarnessPlan]) -> dict[str, object]:
+    return {
+        "dry_run": False,
+        "reinstall_command": hook_removal.REINSTALL_COMMAND,
+        "status": "partial",
+        "harnesses": [
+            {
+                "harness": plan.harness,
+                "reasons": list(plan.reasons),
+                "adapter_uninstall": "skipped",
+                "backup_error": "native hook removal plan unavailable",
+            }
+            for plan in plans
+        ],
+        "removed_hook_count": 0,
+        "backup_dir": None,
+        "backups": [],
+        "remaining": [{"harness": plan.harness, "path": "", "hook_count": plan.hook_count} for plan in plans],
+        "affected_harness_count": 0,
+    }

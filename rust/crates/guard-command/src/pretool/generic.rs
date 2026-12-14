@@ -23,6 +23,7 @@ mod windows_host_steps;
 #[cfg(unix)]
 pub(super) use env_prefix_projection::project_heredoc_script;
 pub use env_prefix_projection::{bindable_setting, reviewable_setting_name};
+pub(in crate::pretool) use omp::local_scratch_file;
 #[cfg(test)]
 pub(crate) use omp::loopback_browser_program;
 pub use omp::omp_eval_commit_drafts;
@@ -47,6 +48,17 @@ mod omp;
 mod omp_bash_cwd;
 #[path = "generic_read_decisions.rs"]
 mod read_decisions;
+
+/// Whether a tool input reads as sensitive only because its command text names
+/// a protected word: no sensitive path, URL, text or prompt value, and no
+/// intent to get around Guard.
+pub(crate) fn sensitive_only_from_command_text(payload: &serde_json::Value) -> bool {
+    extract::extract_generic_signals(payload).is_ok_and(|signals| {
+        signals.sensitive_target
+            && !signals.independent_sensitive_target
+            && !signals.guard_bypass_intent
+    })
+}
 
 /// Resolve the host's tool-level directory for an execution-owner preview.
 /// This is path observation only; the owner must still judge current policy.
@@ -576,7 +588,11 @@ fn evaluate_envelope(
         .flatten()
         .filter(|input| super::omp_hashline_writes::edit_keys(input).count() == 1)
         .and_then(|input| input.get("input")?.as_str())
-        .and_then(|patch| super::omp_hashline_writes::evaluate_hashline_edit(patch, home_dir, cwd));
+        .and_then(|patch| {
+            super::safe_writes::omp_notes::edit(patch, payload, home_dir, cwd).or_else(|| {
+                super::omp_hashline_writes::evaluate_hashline_edit(patch, home_dir, cwd)
+            })
+        });
     // Exporting only Git-config isolation (`GIT_CONFIG_GLOBAL=/dev/null`)
     // removes configuration sources, so the remaining command's allow carries.
     if let Some(projected) = signals
@@ -1106,6 +1122,12 @@ fn evaluate_envelope(
             false,
         );
         match edit {
+            super::omp_hashline_writes::HashlineEdit::SessionNote => generic_result(
+                action,
+                "allow",
+                "native_exact_safe_file_write",
+                "This edit updates a regular Markdown note in the active session's local folder.",
+            ),
             super::omp_hashline_writes::HashlineEdit::Routine => generic_result(
                 action,
                 "allow",

@@ -62,6 +62,7 @@ FIXED = {
     "todo": "todo",
     "todo_write": "todo_write",
     "ls": "ls",
+    "find": "find",
     "ask_user_question": "AskUserQuestion",
     "read_notifications": "ReadNotifications",
     "list_agents": "ListAgents",
@@ -69,6 +70,8 @@ FIXED = {
     "host_turn_wrap_up": "mcp__ccd_turn__wrap_up",
     # Gate cases name these tools for Claude Code only, so one spelling is enough.
     "web_fetch": "WebFetch",
+    # Oh My Pi's search tool, named as the benign gate's `_FIXED_TOOLS` names it.
+    "web_search": "web_search",
     "agent": "Agent",
     "task_create": "TaskCreate",
     "task_update": "TaskUpdate",
@@ -229,6 +232,18 @@ def expand() -> list[ReplayCase]:
         )
         cases.extend(_entry(entry, h, expect) for h in harnesses)
     return cases
+
+
+def omp_session_fields(case_id: str, home: Path) -> dict[str, str]:
+    """Supply the adapter's session facts only for the bound scratch edit."""
+    if case_id != "omp-hashline-edit-local-scratch@omp":
+        return {}
+    session = "00000000-1111-2222-3333-444444444444"
+    artifacts = home / ".omp/agent/sessions/-project" / f"2026-01-01_{session}"
+    (artifacts / "local").mkdir(parents=True, exist_ok=True)
+    artifacts.with_suffix(".jsonl").write_text("{}\n", encoding="utf-8")
+    (artifacts / "local/checks.md").write_text("- [ ] unit tests pass\n", encoding="utf-8")
+    return {"session_id": session, "guard_omp_artifacts": str(artifacts)}
 
 
 def source_ref_payload(spelled: str, cwd: Path) -> dict[str, object]:

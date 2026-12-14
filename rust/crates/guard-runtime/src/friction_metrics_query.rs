@@ -1,0 +1,301 @@
+//! The read-only store queries behind `hol-guard metrics`.
+//!
+//! Each query returns counts. Guard's own risk summary is read to sort an ask
+//! into a family, then dropped; nothing row-level is returned.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use rusqlite::{params, Connection, OpenFlags};
+
+use super::Window;
+
+/// Per-harness counts inside the window.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub(in crate::friction_metrics_cli) struct HarnessCounts {
+    pub(in crate::friction_metrics_cli) tool_calls: u64,
+    pub(in crate::friction_metrics_cli) asks: u64,
+}
+
+/// Ask outcomes over the whole store up to the end of the window.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub(in crate::friction_metrics_cli) struct AllTime {
+    pub(in crate::friction_metrics_cli) asks: u64,
+    /// Asks nobody answered: still pending, or expired by maintenance with
+    /// no resolution.
+    pub(in crate::friction_metrics_cli) unanswered: u64,
+    pub(in crate::friction_metrics_cli) allow: u64,
+    pub(in crate::friction_metrics_cli) block: u64,
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub(in crate::friction_metrics_cli) struct Counts {
+    pub(in crate::friction_metrics_cli) all_time: AllTime,
+    pub(in crate::friction_metrics_cli) window_asks: u64,
+    pub(in crate::friction_metrics_cli) distinct_hashes: u64,
+    pub(in crate::friction_metrics_cli) distinct_ids: u64,
+    pub(in crate::friction_metrics_cli) harnesses: BTreeMap<String, HarnessCounts>,
+    pub(in crate::friction_metrics_cli) reuse_accepted: u64,
+    pub(in crate::friction_metrics_cli) reuse_not_applicable: u64,
+    pub(in crate::friction_metrics_cli) reuse_other: u64,
+    pub(in crate::friction_metrics_cli) prevented_block: u64,
+    pub(in crate::friction_metrics_cli) prevented_sandbox: u64,
+    pub(in crate::friction_metrics_cli) prevented_other: u64,
+    pub(in crate::friction_metrics_cli) contained_failures: u64,
+    pub(in crate::friction_metrics_cli) retained: Retained,
+    pub(in crate::friction_metrics_cli) families: Vec<(&'static str, u64)>,
+}
+
+/// The oldest row each table still holds. Maintenance prunes receipts, asks
+/// and activity on its own schedules, so a window that starts before one of
+/// these is only partly covered and its rates are not complete history.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub(in crate::friction_metrics_cli) struct Retained {
+    pub(in crate::friction_metrics_cli) receipts_from: Option<String>,
+    pub(in crate::friction_metrics_cli) asks_from: Option<String>,
+    /// The earliest point maintenance may have pruned asks up to. It deletes
+    /// answered or expired asks in order of when they were resolved, never
+    /// pending ones, so the earliest resolution still held is the bound: a
+    /// pending ask that is old but was never resolved proves nothing.
+    pub(in crate::friction_metrics_cli) asks_pruned_to: Option<String>,
+    pub(in crate::friction_metrics_cli) activity_from: Option<String>,
+    /// The oldest event maintenance could have deleted, leaving out events it
+    /// keeps because a workflow record points at them.
+    pub(in crate::friction_metrics_cli) events_from: Option<String>,
+}
+
+/// The families an ask is sorted into, in report order. `other` is last.
+pub(in crate::friction_metrics_cli) const FAMILIES: [&str; 9] = [
+    "unproven_command",
+    "package_policy",
+    "secret_name_screen",
+    "file_tool_review",
+    "persistence",
+    "git_context",
+    "sandbox_cannot_run",
+    "unreviewed_mcp_tool",
+    "other",
+];
+
+/// Sort one ask by its artifact type and Guard's own risk summary wording.
+pub(in crate::friction_metrics_cli) fn family(artifact_type: &str, summary: &str) -> &'static str {
+    if artifact_type == "package_request" {
+        return "package_policy";
+    }
+    let has = |needle: &str| summary.contains(needle);
+    if has("could not be confirmed") || has("command chains") {
+        "unproven_command"
+    } else if has("policy's secret") {
+        "secret_name_screen"
+    } else if has("file action") || has("file read") {
+        "file_tool_review"
+    } else if has("policy's persist") {
+        "persistence"
+    } else if has("Git read may execute") {
+        "git_context"
+    } else if has("sandbox cannot run") {
+        "sandbox_cannot_run"
+    } else if has("policy's unreviewed") {
+        "unreviewed_mcp_tool"
+    } else {
+        "other"
+    }
+}
+
+const UNAVAILABLE: &str = "guard_store_unavailable";
+const QUERY_FAILED: &str = "guard_store_query_failed";
+
+/// Open the store read-only and collect every count.
+pub(in crate::friction_metrics_cli) fn collect(
+    path: &Path,
+    window: &Window,
+) -> Result<Counts, &'static str> {
+    if !path.is_file() {
+        return Err(UNAVAILABLE);
+    }
+    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    let connection = Connection::open_with_flags(path, flags).map_err(|_| UNAVAILABLE)?;
+    connection
+        .pragma_update(None, "query_only", true)
+        .map_err(|_| UNAVAILABLE)?;
+    collect_from(&connection, window).map_err(|_| QUERY_FAILED)
+}
+
+pub(in crate::friction_metrics_cli) fn collect_from(
+    connection: &Connection,
+    window: &Window,
+) -> rusqlite::Result<Counts> {
+    // One read transaction, so every count comes from the same snapshot and
+    // the totals agree with each other while Guard keeps writing. It only
+    // reads: it is dropped, and so rolled back, at the end.
+    let snapshot = connection.unchecked_transaction()?;
+    let connection: &Connection = &snapshot;
+    let mut counts = Counts::default();
+    let (since, until) = (window.since.as_str(), window.until.as_str());
+
+    counts.all_time = connection.query_row(
+        "select count(*),
+                coalesce(sum(status in ('pending', 'expired') and resolution_action is null), 0),
+                coalesce(sum(status = 'resolved' and resolution_action = 'allow'), 0),
+                coalesce(sum(status = 'resolved' and resolution_action = 'block'), 0)
+         from approval_requests where created_at < ?1",
+        params![until],
+        |row| {
+            Ok(AllTime {
+                asks: count(row, 0)?,
+                unanswered: count(row, 1)?,
+                allow: count(row, 2)?,
+                block: count(row, 3)?,
+            })
+        },
+    )?;
+
+    let (asks, hashes, ids) = connection.query_row(
+        "select count(*), count(distinct artifact_hash), count(distinct artifact_id)
+         from approval_requests
+         where created_at >= ?1 and created_at < ?2 and watch_only_observation = 0",
+        params![since, until],
+        |row| Ok((count(row, 0)?, count(row, 1)?, count(row, 2)?)),
+    )?;
+    counts.window_asks = asks;
+    counts.distinct_hashes = hashes;
+    counts.distinct_ids = ids;
+
+    let mut statement = connection.prepare(
+        "select harness, count(*) from native_hook_decision_receipts
+         where recorded_at >= ?1 and recorded_at < ?2 and event_name = 'PreToolUse'
+         group by harness",
+    )?;
+    let rows = statement.query_map(params![since, until], |row| {
+        Ok((row.get::<_, String>(0)?, count(row, 1)?))
+    })?;
+    for row in rows {
+        let (harness, calls) = row?;
+        counts.harnesses.entry(harness).or_default().tool_calls = calls;
+    }
+
+    let mut families: BTreeMap<&'static str, u64> = BTreeMap::new();
+    let mut statement = connection.prepare(
+        "select harness, coalesce(artifact_type, ''), coalesce(risk_summary, '')
+         from approval_requests
+         where created_at >= ?1 and created_at < ?2 and watch_only_observation = 0",
+    )?;
+    let mut rows = statement.query(params![since, until])?;
+    while let Some(row) = rows.next()? {
+        let harness: String = row.get(0)?;
+        let artifact_type: String = row.get(1)?;
+        let summary: String = row.get(2)?;
+        counts.harnesses.entry(harness).or_default().asks += 1;
+        *families
+            .entry(family(&artifact_type, &summary))
+            .or_default() += 1;
+    }
+    counts.families = FAMILIES
+        .iter()
+        .map(|name| (*name, families.get(name).copied().unwrap_or(0)))
+        .collect();
+
+    let mut statement = connection.prepare(
+        "select approval_reuse_status, execution_status, coalesce(policy_action, ''), count(*)
+         from command_activity where occurred_at >= ?1 and occurred_at < ?2
+         group by 1, 2, 3",
+    )?;
+    let rows = statement.query_map(params![since, until], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+            count(row, 3)?,
+        ))
+    })?;
+    for row in rows {
+        let (reuse, execution, action, count) = row?;
+        match reuse.as_str() {
+            "accepted" => counts.reuse_accepted += count,
+            "not-applicable" => counts.reuse_not_applicable += count,
+            _ => counts.reuse_other += count,
+        }
+        if execution == "prevented" {
+            match action.as_str() {
+                "block" => counts.prevented_block += count,
+                "sandbox-required" => counts.prevented_sandbox += count,
+                _ => counts.prevented_other += count,
+            }
+        }
+    }
+
+    counts.contained_failures = connection.query_row(
+        "select count(*) from guard_events
+         where event_name = 'contained_run_failed' and occurred_at >= ?1 and occurred_at < ?2",
+        params![since, until],
+        |row| count(row, 0),
+    )?;
+    counts.retained = Retained {
+        receipts_from: oldest(connection, "native_hook_decision_receipts", "recorded_at")?,
+        asks_from: oldest(connection, "approval_requests", "created_at")?,
+        asks_pruned_to: asks_pruned_to(connection)?,
+        activity_from: oldest(connection, "command_activity", "occurred_at")?,
+        events_from: events_from(connection)?,
+    };
+    Ok(counts)
+}
+
+/// See [`Retained::asks_pruned_to`]. The order is maintenance's own.
+fn asks_pruned_to(connection: &Connection) -> rusqlite::Result<Option<String>> {
+    let resolved = connection.query_row(
+        "select count(*) from pragma_table_info('approval_requests') where name = 'resolved_at'",
+        [],
+        |row| row.get::<_, i64>(0),
+    )? > 0;
+    let key = if resolved {
+        "coalesce(resolved_at, created_at)"
+    } else {
+        "created_at"
+    };
+    connection.query_row(
+        &format!("select min({key}) from approval_requests where status != 'pending'"),
+        [],
+        |row| row.get(0),
+    )
+}
+
+/// See [`Retained::events_from`].
+fn events_from(connection: &Connection) -> rusqlite::Result<Option<String>> {
+    let mut kept = Vec::new();
+    for table in [
+        "guard_workflow_capability_receipts",
+        "guard_workflow_capability_authority_transitions",
+    ] {
+        let exists = connection.query_row(
+            "select count(*) from sqlite_master where type = 'table' and name = ?1",
+            params![table],
+            |row| row.get::<_, i64>(0),
+        )? > 0;
+        if exists {
+            kept.push(format!(
+                " and not exists (select 1 from {table} as kept where kept.event_id = event.event_id)"
+            ));
+        }
+    }
+    connection.query_row(
+        &format!(
+            "select min(event.occurred_at) from guard_events as event where 1 = 1{}",
+            kept.concat()
+        ),
+        [],
+        |row| row.get(0),
+    )
+}
+
+/// The oldest timestamp `table` still holds, or `None` when it is empty.
+fn oldest(connection: &Connection, table: &str, column: &str) -> rusqlite::Result<Option<String>> {
+    connection.query_row(&format!("select min({column}) from {table}"), [], |row| {
+        row.get(0)
+    })
+}
+
+/// SQLite counts are signed; a count is never negative, so clamp at zero.
+fn count(row: &rusqlite::Row<'_>, index: usize) -> rusqlite::Result<u64> {
+    row.get::<_, i64>(index)
+        .map(|value| u64::try_from(value).unwrap_or(0))
+}

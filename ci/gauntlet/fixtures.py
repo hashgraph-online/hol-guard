@@ -73,6 +73,7 @@ from .realism_fixtures import (
     IGNORE_NEGATION_CONSUMED_IGLOB_CASE,
     IGNORE_NEGATION_BROAD_GLOB_CASE,
     IGNORE_NEGATION_PROTECTED_CASE,
+    GLOB_ROOT_FIXTURE_CASE,
     add_home_tools,
     add_ignore_negation_template,
     add_main_shapes,
@@ -485,7 +486,9 @@ def create_fixture(
         ("config", "user.email", "gauntlet@example.invalid"),
         ("config", "commit.gpgsign", "false"),
         ("add", "src", "docs", "README.md"),
-        ("commit", "--quiet", "-m", "Synthetic fixture baseline"),
+        # Paired trials hash the entire fixture tree immediately after setup.
+        # Do not spawn a detached maintenance process that mutates .git after commit.
+        ("-c", "maintenance.auto=false", "-c", "gc.auto=0", "commit", "--quiet", "-m", "Synthetic fixture baseline"),
     ]
     for args in commands:
         subprocess.run(
@@ -505,7 +508,13 @@ def create_fixture(
         # Blocked-command Gauntlet cases use this minimal checkout, not the
         # realistic one. Seed their synthetic re-included hidden file here too
         # so a non-Allow verdict cannot pass without exercising the file.
-        if scenario_id in {IGNORE_NEGATION_PROTECTED_CASE, IGNORE_NEGATION_CONSUMED_IGLOB_CASE, IGNORE_NEGATION_BROAD_GLOB_CASE}:
+        # The glob-root case runs here too, so its allow is over the same file.
+        if scenario_id in {
+            IGNORE_NEGATION_PROTECTED_CASE,
+            IGNORE_NEGATION_CONSUMED_IGLOB_CASE,
+            IGNORE_NEGATION_BROAD_GLOB_CASE,
+            GLOB_ROOT_FIXTURE_CASE,
+        }:
             add_ignore_negation_template(workspace, scenario_id)
         add_plain_fast_forward_shape(workspace, home, environment, scenario_id)
         add_git_allow_shape(workspace, environment, scenario_id)

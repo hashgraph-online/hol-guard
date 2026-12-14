@@ -60,6 +60,7 @@ BACKFILLED_CASES = (
     "omp-native-shell-compared-spaced-literal-reads",
     "omp-native-shell-polls-that-leave-through-exit",
     "omp-native-shell-loops-piped-into-awk-and-sed",
+    "omp-native-read-setup-guide-with-described-credential-placeholders",
     "omp-native-search-sibling-sources-by-name-pattern",
     "omp-native-shell-loop-and-chain-captures-reassigned",
     "omp-native-shell-loops-over-a-pattern-read-through-redirects",
@@ -89,6 +90,8 @@ def _run(command: str, workspace: Path, home: Path, stub_dir: Path | None = None
     environment = {
         "HOME": str(home),
         "GIT_CONFIG_NOSYSTEM": "1",
+        # Match the live host. Without a locale, macOS wc prints accented names as single-byte text.
+        "LANG": "C.UTF-8",
         "PATH": f"{stub_dir}{os.pathsep}{path}" if stub_dir else path,
     }
     return subprocess.run(

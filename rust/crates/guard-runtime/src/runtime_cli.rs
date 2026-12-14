@@ -14,6 +14,10 @@ pub(super) fn run() -> Result<(), String> {
         return result;
     }
     match args.as_slice() {
+        [command, flag] if command == abom_export::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_bytes_response(&abom_export::run(&bytes)?)
+        }
         [command, flag] if command == browser_driver_builder_command::COMMAND && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;
             write_json(&browser_driver_builder_command::run_command(&bytes))
@@ -95,6 +99,9 @@ pub(super) fn run() -> Result<(), String> {
         }
         [command, rest @ ..] if command == context_cli::COMMAND => {
             std::process::exit(context_cli::run(rest))
+        }
+        [command, rest @ ..] if command == friction_metrics_cli::COMMAND => {
+            std::process::exit(friction_metrics_cli::run(rest))
         }
         [command, rest @ ..] if command == context_mcp::COMMAND => {
             std::process::exit(context_mcp::run(rest))
@@ -680,7 +687,8 @@ pub(super) fn run() -> Result<(), String> {
         }
         [command, flag, state_dir] if command == "resident-health" && flag == "--state-dir" => {
             let health = managed_resident::lifecycle_health(std::path::Path::new(state_dir))?;
-            write_json(&serde_json::json!({"health": health}))
+            let doctor_note = health.as_ref().and_then(|health| health.doctor_note());
+            write_json(&serde_json::json!({"health": health, "doctor_note": doctor_note}))
         }
         [command, flag, guard_home]
             if command == "forget-provider-integrations" && flag == "--guard-home" =>

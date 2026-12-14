@@ -13,7 +13,12 @@ import type { McpCallExplanation } from "../mcp-call/mcp-call-types";
 import { BrowserBurstSteps } from "./browser-burst-steps";
 import { BrowserCookieRows } from "./browser-cookie-rows";
 import { BrowserGatePrompt, browserGateNeedsSetup } from "./browser-gate-prompt";
-import { browserSecretUploadConsequence, browserSiteLabel } from "../mcp-call/browser-card";
+import {
+  type BrowserPasswordSiteDoubt,
+  browserPasswordEntryConsequence,
+  browserSecretUploadConsequence,
+  browserSiteLabel,
+} from "../mcp-call/browser-card";
 import { type BrowserFiles, browserFiles } from "./browser-files";
 import { BrowserInputPreview } from "./browser-input-preview";
 import { BrowserProfileLine } from "./browser-profile-line";
@@ -52,6 +57,29 @@ function sendsSecret(files: BrowserFiles | null): boolean {
   return files?.direction === "sends" && (files.moreSensitive > 0 || files.files.some((file) => file.looksSensitive));
 }
 
+/** The agent types into a field Core marked as a password field. */
+function typesPassword(card: GuardBrowserCardV1): boolean {
+  return card.verb === "type" && card.risk_chips.includes("password_field");
+}
+
+/** Why the site receiving a password may not be the one the person meant, if there is a reason. */
+function passwordSiteDoubt(card: GuardBrowserCardV1): BrowserPasswordSiteDoubt {
+  if (card.site.left_granted_site) return "left-granted-site";
+  if (card.site.first_visit_in_task) return "first-visit";
+  return null;
+}
+
+/** The note that leads the card: a key-file upload or a password entry replaces the generic one. */
+function leadNote(card: GuardBrowserCardV1, files: BrowserFiles | null, explanation: McpCallExplanation): McpCallExplanation {
+  const site = browserSiteLabel(card.site.origin);
+  if (sendsSecret(files)) return { ...explanation, consequence: browserSecretUploadConsequence(site) };
+  if (typesPassword(card)) {
+    const receiver = card.site.registrable_domain ?? site;
+    return { ...explanation, consequence: browserPasswordEntryConsequence(receiver, passwordSiteDoubt(card)) };
+  }
+  return explanation;
+}
+
 export function BrowserCallCard(props: {
   item: GuardApprovalRequest;
   card: GuardBrowserCardV1;
@@ -63,9 +91,7 @@ export function BrowserCallCard(props: {
   // The file row already says a file moves, so its matching chip would say it twice.
   const listed = listedChip(files);
   const chips = card.risk_chips.filter((chip) => chip !== listed);
-  const note = sendsSecret(files)
-    ? { ...explanation, consequence: browserSecretUploadConsequence(browserSiteLabel(card.site.origin)) }
-    : explanation;
+  const note = leadNote(card, files, explanation);
   return (
     <section
       aria-label="What the agent is asking to do"

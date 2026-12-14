@@ -26,6 +26,7 @@ pub(crate) const HOOK_EVIDENCE_FEATURES: [&str; 13] = [
 ];
 
 pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
+    crate::fleet_posture_inventory::EXTENSIONS_LIST_FEATURE,
     crate::resident_hook_edge_envelope::FEATURE,
     crate::resident_hook_edge_envelope::SOURCE_ROUTE_FEATURE,
     crate::hook_worker_route::FEATURE,
@@ -93,6 +94,7 @@ pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     guard_contracts::CONTAINED_WRAPPER_PLAN_FEATURE,
     guard_contracts::APPROVAL_PERSIST_SELECT_FEATURE,
     guard_contracts::POLICY_DOCUMENT_DECISION_FEATURE,
+    crate::policy_receipt_explain::FEATURE,
     guard_contracts::COMMAND_POLICY_DECISION_FEATURE,
     guard_contracts::COMMAND_EXPRESSION_VALIDATION_FEATURE,
     guard_contracts::REVIEWED_INVOCATION_BINDINGS_FEATURE,
@@ -264,6 +266,7 @@ pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     guard_contracts::COMMAND_PACK_RECORD_FEATURE,
     guard_contracts::INVENTORY_URL_REDACTION_FEATURE,
     guard_contracts::AIBOM_REPORT_SUMMARIES_FEATURE,
+    guard_contracts::AIBOM_REPORT_PRESENTATION_FEATURE,
     guard_contracts::RETRY_LINEAGE_CAPTURE_FEATURE,
     guard_contracts::LOCAL_CLI_HELP_PARSE_FEATURE,
     guard_contracts::LOCAL_CLI_HELP_VARIATIONS_FEATURE,
@@ -285,6 +288,7 @@ pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
 /// Feature flags for the one-shot `--stdin` helper commands that replaced
 /// Python modules, advertised right after the resident operations.
 pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
+    crate::abom_export::FEATURE,
     "native-approval-artifact-v3",
     "native-approval-challenge-v3",
     "native-approval-validation-v3",
@@ -294,6 +298,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     "native-approval-validation-v4",
     "native-approval-consume-v4",
     "native-approval-replay-memory-v1",
+    crate::guard_store_state_ops::CODEBASE_REPORT_FEATURE,
     "native-workspace-review-authority-v1",
     "native-workspace-review-enrollment-resident-v1",
     "native-workspace-review-context-v1",
@@ -379,6 +384,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     crate::hook_removal_sweep::FULL_REPORT_FEATURE,
     crate::hook_removal_sweep::FINISH_REPORT_FEATURE,
     crate::hook_removal_sweep::progress::FEATURE,
+    crate::hook_removal_sweep::progress::NEXT_TARGET_FEATURE,
     crate::hook_removal_sweep::progress::ABANDONED_REPORT_FEATURE,
     crate::hook_removal_sweep::progress::receipt::FEATURE,
     crate::hook_removal_sweep::SCOPED_ACTIONS_FEATURE,

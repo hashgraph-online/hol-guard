@@ -1,0 +1,164 @@
+"""Check the public ABOM against the runtime shipped in the CI wheel."""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import runpy
+import subprocess
+import sys
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+from zipfile import ZipFile
+
+
+def _console(console: Path, home: Path, *options: str, expected: int = 0) -> str:
+    output, errors = io.StringIO(), io.StringIO()
+    argv = [str(console), "abom", "--guard-home", str(home), *options]
+    with patch.object(sys, "argv", argv), redirect_stdout(output), redirect_stderr(errors):
+        try:
+            runpy.run_path(str(console), run_name="__main__")
+        except SystemExit as exc:
+            if exc.code != expected:
+                raise RuntimeError(f"ABOM exited with {exc.code}; expected {expected}") from exc
+        else:
+            raise RuntimeError("installed console script did not exit")
+    if expected:
+        assert not output.getvalue()
+        assert "native_abom_export_unavailable" in errors.getvalue()
+    return output.getvalue()
+
+
+def _installed_subprocess(console: Path, root: Path, home: Path, *options: str) -> str:
+    result = subprocess.run(
+        [str(console), "abom", "--guard-home", str(home), *options],
+        cwd=root,
+        env={**os.environ, "PYTHONPATH": "", "PYTHONNOUSERSITE": "1"},
+        capture_output=True,
+        encoding="utf-8",
+        timeout=20,
+        check=True,
+    )
+    return result.stdout
+
+
+def _report_without_clock(output: str) -> dict[str, object]:
+    report: dict[str, object] = json.loads(output)
+    timestamp = report.pop("generated_at")
+    assert isinstance(timestamp, str) and timestamp
+    return report
+
+
+def _check(root: Path, wheel: Path) -> None:
+    import codex_plugin_scanner
+    from codex_plugin_scanner.guard.cli import abom_export
+    from codex_plugin_scanner.guard.models import GuardArtifact
+    from codex_plugin_scanner.guard.store import GuardStore
+
+    prefix = Path(sys.prefix).resolve()
+    console = Path(sys.executable).parent / "hol-guard"
+    module = Path(abom_export.__file__).resolve()
+    package = Path(codex_plugin_scanner.__file__).resolve().parent
+    native_root = package / "_native"
+    assert console.is_file() and console.resolve().is_relative_to(prefix)
+    assert module.is_relative_to(package) and native_root.is_relative_to(prefix)
+    manifest_file = native_root / "runtime-manifest.json"
+    with ZipFile(wheel) as archive:
+        for installed in (module, manifest_file):
+            member = f"codex_plugin_scanner/{installed.relative_to(package).as_posix()}"
+            assert installed.read_bytes() == archive.read(member), member
+    status = abom_export.native_runtime_status()
+    manifest, capabilities, identity = status.manifest, status.capabilities, status.identity
+    assert status.mode == "auto" and status.available and status.compatible
+    assert manifest is not None and capabilities is not None and identity is not None
+    assert identity.path.resolve().is_relative_to(native_root)
+    assert identity.sha256 == manifest.runtime_sha256
+    assert capabilities.build_sha == manifest.source_sha
+    assert capabilities.runtime_version == manifest.package_version
+    assert "abom-export-fragment-v1" in capabilities.features
+
+    home = root / "guard"
+    store = GuardStore(home)
+    marker = "sk-" + "syntheticmarker" * 2
+    for harness, name in (("codex", "sample | 🧭"), ("opencode", "other sample")):
+        store.record_inventory_artifact(
+            artifact=GuardArtifact(
+                artifact_id=f"synthetic:{harness}",
+                name=name,
+                harness=harness,
+                artifact_type="plugin",
+                source_scope="global",
+                config_path=str(root / f"{marker}.json"),
+            ),
+            artifact_hash="a" * 64,
+            policy_action="allow",
+            changed=False,
+            now="2026-10-01T12:00:00+00:00",
+            approved=True,
+        )
+    assert marker in str(store.list_inventory())
+    plain_markdown = _installed_subprocess(console, root, home)
+    plain_json = _installed_subprocess(console, root, home, "--format", "json")
+    calls: list[bool] = []
+    refuse_second = False
+    real_call = abom_export._run_native_process
+
+    def observe(
+        path: Path, args: tuple[str, ...], *, input_text: str, timeout_seconds: float, output_limit: int
+    ) -> str | None:
+        assert path == identity.path and args == ("abom-export-fragment", "--stdin")
+        assert marker not in input_text
+        frame = json.loads(input_text)
+        calls.append(frame["header"])
+        result = real_call(
+            path, args, input_text=input_text, timeout_seconds=timeout_seconds, output_limit=output_limit
+        )
+        assert result
+        return None if refuse_second and len(calls) == 2 else result
+
+    with (
+        patch.object(abom_export, "_run_native_process", observe),
+        patch.object(abom_export, "_legacy_payload", side_effect=AssertionError("installed legacy fallback")),
+    ):
+        markdown = _console(console, home)
+        assert markdown == plain_markdown
+        assert markdown.startswith("# HOL Guard ABOM\n\n") and markdown.endswith("\n\n")
+        assert "| sample | 🧭 | codex | plugin | global | allow | yes |" in markdown
+        for options in (("--format", "json"), ("--format", "markdown", "--json")):
+            string = _console(console, home, *options)
+            assert _report_without_clock(string) == _report_without_clock(plain_json)
+            payload = json.loads(string)
+            assert marker not in string and "*****" in payload["artifacts"][0]["config_path"]
+            assert payload["artifact_count"] == 2
+            assert [row["trust_verdict"] for row in payload["artifacts"]] == ["allow", "allow"]
+            assert payload["markdown"] + "\n" == markdown
+        assert calls == [True, True, True]
+
+        calls.clear()
+        refuse_second = True
+        with patch.object(abom_export, "_BATCH_BYTES", 1):
+            _console(console, home, "--json", expected=1)
+        assert calls == [True, False]
+
+
+def main() -> int:
+    if not sys.flags.isolated or sys.prefix == sys.base_prefix:
+        raise RuntimeError("use the installed virtual environment's Python -I")
+    if "HOL_GUARD_NATIVE_BINARY" in os.environ:
+        raise RuntimeError("ABOM check must use the wheel's native runtime")
+    if len(sys.argv) != 2 or not Path(sys.argv[1]).is_file():
+        raise RuntimeError("supply exactly one same-run wheel archive")
+    wheel = Path(sys.argv[1]).resolve()
+    with TemporaryDirectory(prefix="guard-installed-abom-") as temporary:
+        root = Path(temporary)
+        with patch.dict(os.environ, {"HOME": str(root), "XDG_CACHE_HOME": str(root / "cache")}):
+            _check(root, wheel)
+    print("Installed ABOM: native text and JSON parity, redaction, and atomic late failure verified.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

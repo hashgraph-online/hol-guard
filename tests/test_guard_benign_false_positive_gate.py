@@ -51,6 +51,7 @@ from tests.gauntlet_replay import (
     cursor_hook_fields,
     cursor_route_probe,
     omp_routes_profile,
+    omp_session_fields,
     source_ref_payload,
 )
 from tests.native_gate_retry import BUDGET_MISS_REASONS, RetryApprovals, review_with_unavailable_retry
@@ -87,6 +88,8 @@ _FIXED_TOOLS = {
     "todo": "todo",
     "todo_write": "todo_write",
     "ls": "ls",
+    # Oh My Pi's names-only `find`: an absolute `pattern` replaces `path` in the host's lookup.
+    "find": "find",
     # Claude Code's built-in question prompt reaches Guard only after the user answers.
     "ask_user_question": "AskUserQuestion",
     # Claude Code's session notification inbox: no arguments, host-queued results only.
@@ -107,6 +110,8 @@ _FIXED_TOOLS = {
     "claude_run_in_terminal": "mcp__terminal__run_in_terminal",
     # A web fetch reaches Guard as its own tool; only the URL decides it.
     "web_fetch": "WebFetch",
+    # Oh My Pi's search tool: a `query` sent to the user's search provider.
+    "web_search": "web_search",
     # Claude Code starts a subagent with a written brief; the brief is prompt text.
     "agent": "Agent",
     # Claude Code's and Qoder's task board: display text, task ids and a status.
@@ -352,6 +357,7 @@ def _review(case: GateCase, fixture: BenignFixture, worker: HookWorker) -> tuple
             "guard_execution_environment": collect_hook_execution_environment(),
         }
     )
+    payload.update(omp_session_fields(case.case_id, fixture.home))
     if case.tool_response is not None:
         payload["tool_response"] = case.tool_response
     if case.mcp_server is not None:
