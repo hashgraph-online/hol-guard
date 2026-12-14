@@ -58,7 +58,7 @@ pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {
         return Err(INVALID.to_owned());
     }
     let saved = saved_display(home, |origin| {
-        guard_command::guard_sync_transport::saved_pairing_display_origin(
+        guard_command::cloud_actions_offline_display::saved_pairing_display_origin(
             origin,
             &request.staging_setting,
         )

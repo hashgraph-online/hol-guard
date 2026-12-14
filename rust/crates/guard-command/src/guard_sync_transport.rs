@@ -43,10 +43,10 @@ const OAUTH_ACCESS_TOKEN_REFRESH_SKEW_SECONDS: i64 = 60;
 /// `_ALLOWED_STAGING`, `_LOOPBACK`, `_DOCKER_LAB`) — bounds which hosts a
 /// `sync_url` may point at. HTTPS is required except for loopback and
 /// docker-lab hosts (local dev environments).
-const PRODUCTION_GUARD_ORIGINS: &[&str] = &["https://hol.org"];
-const STAGING_GUARD_ORIGINS: &[&str] = &["https://staging.hol.org"];
-const LOOPBACK_GUARD_HOSTS: &[&str] = &["127.0.0.1", "localhost", "::1"];
-const DOCKER_LAB_GUARD_HOSTS: &[&str] = &["host.docker.internal"];
+pub(crate) const PRODUCTION_GUARD_ORIGINS: &[&str] = &["https://hol.org"];
+pub(crate) const STAGING_GUARD_ORIGINS: &[&str] = &["https://staging.hol.org"];
+pub(crate) const LOOPBACK_GUARD_HOSTS: &[&str] = &["127.0.0.1", "localhost", "::1"];
+pub(crate) const DOCKER_LAB_GUARD_HOSTS: &[&str] = &["host.docker.internal"];
 
 /// `runner.py:_OAUTH_REFRESH_CIRCUIT_*` bounds apply to the retry state
 /// machine: the nonce fast-path, bounded 429 waits, gateway retries, the
@@ -164,33 +164,6 @@ fn all_allowed_staging_origins() -> Vec<String> {
 fn all_path_prefixes() -> BTreeMap<String, String> {
     let (_, extra) = extra_staging_origins();
     extra
-}
-
-/// Preserve the legacy issuer spelling for the offline status display only.
-/// Never use this projection to construct an OAuth request or grant access.
-/// The staging setting is the calling CLI's existing setting, not a runtime
-/// environment lookup. Do not display authority user information.
-pub fn saved_pairing_display_origin(issuer: &str, staging_setting: &str) -> Option<String> {
-    let url = crate::python_url::urlsplit(issuer).ok()?;
-    if !matches!(url.scheme.as_str(), "http" | "https")
-        || url.netloc.is_empty()
-        || url.netloc.contains('@')
-        || url.netloc.chars().any(char::is_control)
-    {
-        return None;
-    }
-    let origin = format!("{}://{}", url.scheme, url.netloc);
-    let permitted = PRODUCTION_GUARD_ORIGINS.contains(&origin.as_str())
-        || STAGING_GUARD_ORIGINS.contains(&origin.as_str())
-        || staging_setting
-            .split(',')
-            .map(|entry| entry.split_once('|').map_or(entry, |(origin, _)| origin))
-            .any(|configured| crate::codex_output_py::py_strip(configured) == origin)
-        || url.hostname().is_some_and(|host| {
-            LOOPBACK_GUARD_HOSTS.contains(&host.as_str())
-                || DOCKER_LAB_GUARD_HOSTS.contains(&host.as_str())
-        });
-    permitted.then_some(origin)
 }
 
 /// `oauth_client.py:is_guard_oauth_origin_allowed` (:114) — an origin is
