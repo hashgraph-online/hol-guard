@@ -26,12 +26,14 @@ def _json(
     failed: int = 1,
     since: int = 100,
 ) -> str:
-    return json.dumps({
-        "schema": "hol-guard-daemon-reliability.v1",
-        "window": {"days": 30, "since_ns": since, "until_ns": since + 30 * 86_400 * 10**9},
-        "orphaned_daemons": {"status": status, "published_pid": published, "pids": pids},
-        "failed_launches": {"total": failed},
-    })
+    return json.dumps(
+        {
+            "schema": "hol-guard-daemon-reliability.v1",
+            "window": {"days": 30, "since_ns": since, "until_ns": since + 30 * 86_400 * 10**9},
+            "orphaned_daemons": {"status": status, "published_pid": published, "pids": pids},
+            "failed_launches": {"total": failed},
+        }
+    )
 
 
 def test_distinct_valid_process_samples_do_not_mask_fixture_output() -> None:
