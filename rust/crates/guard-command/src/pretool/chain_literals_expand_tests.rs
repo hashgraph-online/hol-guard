@@ -71,3 +71,14 @@ fn a_wildcard_heavy_trim_of_a_long_value_settles_quickly() {
     let expected = format!("t={value}; echo {value} {}", "a".repeat(254));
     assert_eq!(substituted.as_deref(), Some(expected.as_str()));
 }
+
+#[test]
+fn a_trim_pattern_past_the_length_bound_is_left_as_written() {
+    let pattern = "*a".repeat(70);
+    let command = format!("t=aaa; echo ${{t%%{pattern}}}");
+    let substituted = substitute(&command);
+    assert!(
+        substituted.as_deref().is_none_or(|text| text.contains('$')),
+        "{substituted:?}"
+    );
+}

@@ -25,6 +25,10 @@ use super::{identifier, listed, start, substitute_word, Binding, KEYWORDS, MAX_V
 use std::collections::HashMap;
 
 const MAX_DIGITS: usize = 9;
+/// Trims try every cut of a value of at most 256 characters, and each match
+/// takes up to value-length times pattern-length steps, so a longer pattern
+/// is left as written.
+const MAX_PATTERN_CHARS: usize = 128;
 
 /// The text an expansion at `word[index]` (a `$`) yields from `bindings`,
 /// with the index just past it; `None` when it is not one of the forms read
@@ -73,7 +77,7 @@ fn trimmed(
     };
     let close = word[pattern_at..].iter().position(|&c| c == '}')? + pattern_at;
     let pattern = &word[pattern_at..close];
-    if !pattern.iter().all(|&c| pattern_char(c)) {
+    if pattern.len() > MAX_PATTERN_CHARS || !pattern.iter().all(|&c| pattern_char(c)) {
         return None;
     }
     let result = trim(value, pattern, suffix, longest);
@@ -275,9 +279,7 @@ pub(super) fn shape_end(chars: &[char], index: usize) -> Option<usize> {
     }
     at += 1 + usize::from(chars.get(at + 1) == chars.get(at));
     let close = chars[at..].iter().position(|&c| c == '}')? + at;
-    chars[at..close]
-        .iter()
-        .all(|&c| pattern_char(c))
+    (close - at <= MAX_PATTERN_CHARS && chars[at..close].iter().all(|&c| pattern_char(c)))
         .then_some(close + 1)
 }
 
