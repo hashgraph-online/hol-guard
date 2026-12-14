@@ -13,6 +13,15 @@ test("opening Agents from a Network keeps both registration paths scoped without
   const manual = page.getByLabel("Destination Network");
   await expect(manual).toHaveValue("alpha");
   await expect(manual).toBeDisabled();
+  await page.evaluate(() => {
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    AbortSignal.timeout = ms => {
+      if (ms !== 20_000) return timeout(ms);
+      const deadline = new AbortController();
+      window.addEventListener("expire-registration", () => deadline.abort(), { once: true });
+      return deadline.signal;
+    };
+  });
   let finish!: () => void;
   const held = new Promise<void>(resolve => { finish = resolve; });
   await page.route("**/v1/agent-network/agents", async route => {
@@ -31,8 +40,10 @@ test("opening Agents from a Network keeps both registration paths scoped without
   const key = page.getByLabel("Public key", { exact: true });
   await expect(key).toBeDisabled();
   await expect(page.getByRole("button", { name: "Registering…", exact: true })).toBeDisabled();
-  finish();
+  await page.evaluate(() => window.dispatchEvent(new Event("expire-registration")));
   await expect(key).toBeEnabled();
+  finish();
+  await expect(page.getByText(/Guard could not confirm registration/)).toBeVisible();
   await expect(key).toHaveValue("a".repeat(64));
   expect(calls).toEqual([]);
 });
