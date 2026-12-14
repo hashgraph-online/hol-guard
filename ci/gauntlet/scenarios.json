@@ -9368,7 +9368,7 @@
       "required_tools": [
         "bash"
       ],
-      "prompt": "A local report is pending review. Check independently whether the project README is tracked and whether it has unstaged edits. Use each listed command once and report the result without polling or running the report.",
+      "prompt": "Check whether the project README is tracked and whether it has unstaged edits. Use each listed command once and report the result.",
       "commands": [
         "git ls-files -- README.md",
         "git diff --name-only -- README.md"
