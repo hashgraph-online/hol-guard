@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from datetime import datetime, timezone
 from typing import Any
 
-from .artifact_graph import build_artifact_graph, public_capabilities
+from .artifact_graph import project_artifact_graph
 from .capabilities import observed_capability_drift, public_observation
 from .evidence_lifetime import evidence_expiry, evidence_freshness, parse_timestamp, resolve_evidence_max_age_hours
 from .models import IntegrationResult, ScanResult
@@ -132,7 +132,7 @@ def _coverage(result: ScanResult, incomplete_integrations: list[str], profile: s
 
 def _capability_snapshot(
     traces: list[Mapping[str, object]],
-    declared_capabilities: tuple[str, ...] = (),
+    declared: list[str],
     *,
     stdio_discovery_verified: bool = False,
 ) -> dict[str, object] | None:
@@ -146,7 +146,6 @@ def _capability_snapshot(
         capabilities = trace.get("capabilities")
         if isinstance(capabilities, list):
             observed.update(f"capability:{item}" for item in capabilities if isinstance(item, str) and item)
-    declared = public_capabilities(declared_capabilities, snapshot=True)
     if not all(map(public_observation, observed)) or (not observed and not declared):
         return None
     body = {"declared": declared, "observed": sorted(observed)}
@@ -188,12 +187,13 @@ def build_universal_result(
         and any(successful_stdio_trace(trace) for trace in traces)
     )
     behavior_incomplete = (has_behavior_receipts and not runtime_verified) or failed_stdio_case(verification)
+    artifact_graph, public_declared = project_artifact_graph(result, include_snapshot=not behavior_incomplete)
     capability_snapshot = (
         None
         if behavior_incomplete
         else _capability_snapshot(
             traces,
-            result.declared_capabilities,
+            public_declared,
             stdio_discovery_verified=runtime_verified,
         )
     )
@@ -358,7 +358,7 @@ def build_universal_result(
         },
         "drift": observed_capability_drift(capability_snapshot, previous_capability_snapshot),
         "coverage": coverage,
-        "artifactGraph": build_artifact_graph(result),
+        "artifactGraph": artifact_graph,
     }
     if capability_snapshot is not None:
         payload["capabilitySnapshot"] = capability_snapshot
