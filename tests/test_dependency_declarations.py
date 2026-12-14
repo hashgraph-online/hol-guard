@@ -162,3 +162,118 @@ def test_mixed_graph_retains_codex_marketplace_child_declarations(tmp_path: Path
 
     assert len(edges) == 1
     assert nodes[edges[0]["from"]]["name"] == "alpha-plugin"
+
+
+def test_native_dependency_wire_is_ephemeral_and_contains_no_private_facts(tmp_path: Path) -> None:
+    from codex_plugin_scanner import dependency_declarations as module
+
+    (tmp_path / "package.json").write_text(
+        '{"dependencies":{"synthetic-reader":"file:./synthetic-local-ref"},'
+        '"optionalDependencies":{"synthetic-reader":"file:./synthetic-local-ref"}}',
+        encoding="utf-8",
+    )
+    facts = module._manifest_facts(tmp_path)
+    first = module._request(facts)
+    second = module._request(facts)
+    assert first is not None and second is not None and first != second
+    assert "synthetic-reader" not in first
+    assert "synthetic-local-ref" not in first
+    assert "file:" not in first
+    rows = json.loads(first)["manifests"][0]["entries"]
+    assert rows[0][1] == rows[1][1] and len(rows[0][1]) == 64
+
+
+@pytest.mark.parametrize("failure", ["refused", "row_budget", "recursive_reply"])
+def test_selected_dependency_runtime_preserves_unknown_state(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    failure: str,
+) -> None:
+    from collections.abc import Callable
+
+    from codex_plugin_scanner import dependency_declarations as module
+
+    (tmp_path / "package.json").write_text('{"dependencies":{"synthetic-reader":"^1"}}', encoding="utf-8")
+    if failure == "row_budget":
+        monkeypatch.setattr(module, "_MAX_TOKEN_ROWS", 0)
+
+    def unavailable(
+        _feature: str,
+        _command: str,
+        prepare: Callable[[], str | None],
+        *,
+        on_dispatch: Callable[[], None],
+        **_kwargs: object,
+    ) -> None:
+        wire = prepare()
+        if failure == "row_budget":
+            assert wire is None
+            return
+        assert wire is not None
+        on_dispatch()
+        if failure == "recursive_reply":
+            raise RecursionError("synthetic excessive nesting")
+
+    def no_legacy(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("Selected native projection must not silently run the compatibility projector")
+
+    monkeypatch.setattr(module, "_compatibility_projection", no_legacy)
+    monkeypatch.setattr(module, "runtime_answer", unavailable)
+    assert read_dependency_declarations(tmp_path) == ((), True)
+
+
+def test_installed_dependency_declarations_match_public_cli_report(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    import os
+    import sys
+
+    from codex_plugin_scanner import dependency_declarations as module
+    from codex_plugin_scanner.cli import main
+    from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
+
+    offered = runtime_offers("native-dependency-declarations-v1")
+    if os.environ.get("HOL_GUARD_NATIVE_REGRESSION") == "1":
+        assert offered
+    elif not offered:
+        pytest.skip("Matching installed native projection unavailable")
+
+    (tmp_path / ".codex-plugin").mkdir()
+    (tmp_path / ".codex-plugin/plugin.json").write_text(
+        '{"name":"offline-fixture","version":"1.0.0","description":"Public fixture"}', encoding="utf-8"
+    )
+    (tmp_path / "package.json").write_text(
+        '{"dependencies":{"synthetic-reader": "^3"},"devDependencies":{"synthetic-reader":"^3"}}',
+        encoding="utf-8",
+    )
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\ndependencies = ["Synthetic_Adjuster<3,>=1"]\n'
+        '[project.optional-dependencies]\nreport = ["Synthetic-Adjuster>=1,<3"]\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(sys, "argv", ["plugin-scanner"])
+    args = ["scan", str(tmp_path), "--format", "json", "--cisco-mcp-scan", "off", "--cisco-skill-scan", "off"]
+
+    def scan_graph() -> dict[str, object]:
+        assert main(args) == 0
+        return json.loads(capsys.readouterr().out)["universal"]["artifactGraph"]
+
+    def not_available(*_args: object, **_kwargs: object) -> None:
+        return None
+
+    with monkeypatch.context() as patch:
+        patch.setattr(module, "runtime_answer", not_available)
+        expected = scan_graph()
+
+    def no_legacy(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("Matching runtime did not own dependency declaration projection")
+
+    monkeypatch.setattr(module, "_compatibility_projection", no_legacy)
+    actual = scan_graph()
+    assert actual == expected
+    assert actual["truncated"] is False
+    wire = json.dumps(actual)
+    for private_value in ("synthetic-reader", "Synthetic_Adjuster", "Synthetic-Adjuster", "^3"):
+        assert private_value not in wire
