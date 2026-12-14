@@ -136,3 +136,30 @@ fn a_fed_probe_importing_a_library_with_a_one_colon_directive_keeps_the_sandbox(
     let result = fixture.classify("omp", command);
     assert_eq!(result.reason_code, REVIEW, "{}", result.reason);
 }
+
+/// A program that prints to the error stream through
+/// `__import__('sys').stderr`, which reads the same value as `sys.stderr`
+/// after `import sys`, keeps the sandbox. Binding or walking that module
+/// (`__import__('sys').modules`) still gets review.
+#[cfg(unix)]
+#[test]
+fn a_fed_probe_printing_through_an_imported_sys_keeps_the_sandbox() {
+    let fixture = Fixture::new();
+    let command = "python3 - <<'EOF'\nimport json\nprint(json.dumps({'ok': True}), file=__import__('sys').stderr)\nEOF";
+    for harness in ["omp", "claude-code", "codex"] {
+        let result = fixture.classify(harness, command);
+        assert_eq!(
+            result.minimum_action, "sandbox-required",
+            "{harness}: {}: {}",
+            result.reason_code, result.reason
+        );
+        assert!(
+            [CONTAINED, READONLY_CONTAINED].contains(&result.reason_code.as_str()),
+            "{harness}: {}",
+            result.reason_code
+        );
+    }
+    let walked = "python3 - <<'EOF'\nm = __import__('sys').modules\nprint(len(m))\nEOF";
+    let result = fixture.classify("omp", walked);
+    assert_eq!(result.reason_code, REVIEW, "{}", result.reason);
+}
