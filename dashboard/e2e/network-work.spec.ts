@@ -254,8 +254,11 @@ test("a lost stop reply stays uncertain until a receipt arrives and never resend
     }] } });
   });
   await openTab("Work");
+  const status = page.getByRole("listitem").filter({ hasText: "job-1" }).getByRole("status");
+  await expect(status).toHaveText("Running");
+  const original = await status.elementHandle();
   await page.getByRole("button", { name: "Stop job-1" }).click();
-  await expect(page.getByText("Stop requested", { exact: true })).toBeVisible();
+  await expect(status).toHaveText("Stop requested");
   await expect(page.getByRole("button", { name: "Stop job-1" })).toHaveCount(0);
   await page.clock.fastForward(3100);
   await expect(page.getByText(/Guard could not load work/)).toBeVisible();
@@ -266,12 +269,13 @@ test("a lost stop reply stays uncertain until a receipt arrives and never resend
   await page.clock.fastForward(22500);
   await expect.poll(() => readsAfterStop).toBe(4);
   await page.clock.fastForward(2000);
-  await expect(page.getByText("Status unknown", { exact: true })).toBeVisible();
+  await expect(status).toHaveText("Status unknown");
   releasePoll();
   await expect(page.getByRole("button", { name: "Refresh work" })).toBeEnabled();
   confirmed = true;
   await page.getByRole("button", { name: "Refresh work" }).click();
-  await expect(page.getByText("Stopped", { exact: true })).toBeVisible();
+  await expect(status).toHaveText("Stopped");
+  expect(await original.evaluate(node => node.isConnected && node.textContent === "Stopped")).toBe(true);
   expect(sent).toBe(1);
 });
 
