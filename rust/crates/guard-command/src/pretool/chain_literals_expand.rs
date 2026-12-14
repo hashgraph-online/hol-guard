@@ -268,6 +268,9 @@ pub(super) fn shape_end(chars: &[char], index: usize) -> Option<usize> {
             })
             .then_some(end + 2);
     }
+    if chars.get(index + 1) != Some(&'{') {
+        return None;
+    }
     let from = index + 2;
     let length = chars[from..]
         .iter()

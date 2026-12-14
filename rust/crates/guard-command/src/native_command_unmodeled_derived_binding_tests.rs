@@ -50,6 +50,8 @@ fn arithmetic_outside_the_read_forms_is_not_computed() {
         "x=010; y=$((x+1)); echo \"$y\"",
         "t=A; id=${t%%[a]*}; echo \"$id\"",
         "id=${HOME%%/*}; echo \"$id\"",
+        "t=ab; echo \"$(t%a} ; rm -rf foo)\"",
+        "t=ab; id=$(t%a} ; cat ~/.ssh/id_rsa); echo \"$id\"",
     ] {
         assert_ne!(decision(&controls, command).0, "allow", "{command}");
     }

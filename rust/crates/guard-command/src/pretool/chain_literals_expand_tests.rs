@@ -82,3 +82,22 @@ fn a_trim_pattern_past_the_length_bound_is_left_as_written() {
         "{substituted:?}"
     );
 }
+
+#[test]
+fn a_command_substitution_is_never_read_as_a_trim() {
+    let shape = |text: &str| super::shape_end(&text.chars().collect::<Vec<_>>(), 0);
+    assert_eq!(shape("${x%a}"), Some(6));
+    assert_eq!(shape("$((x+1))"), Some(8));
+    for text in ["$(x%a}", "$(x%%a} ; id)", "$[x%a}", "$x%a}"] {
+        assert_eq!(shape(text), None, "{text}");
+    }
+    for command in ["t=ab; echo $(t%a}x)", "t=ab; echo \"$(t%a} ; id)\""] {
+        let substituted = substitute(command);
+        assert!(
+            substituted
+                .as_deref()
+                .is_none_or(|text| text.contains("$(")),
+            "{command} => {substituted:?}"
+        );
+    }
+}
