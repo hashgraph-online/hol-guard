@@ -27,6 +27,7 @@ pub(crate) const HOOK_EVIDENCE_FEATURES: [&str; 13] = [
 
 pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     crate::fleet_posture_inventory::EXTENSIONS_LIST_FEATURE,
+    crate::connector_setup_rows::MCP_REPORT_FEATURE,
     crate::guard_store_advisory_cache::CLI_READ_FEATURE,
     crate::resident_hook_edge_envelope::FEATURE,
     crate::resident_hook_edge_envelope::SOURCE_ROUTE_FEATURE,
