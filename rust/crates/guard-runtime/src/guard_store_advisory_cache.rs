@@ -10,7 +10,7 @@ use crate::guard_store_args::Args;
 use crate::guard_store_db::{exec, query_all, query_each, StoreError, StoreResult};
 use crate::guard_store_json::{dumps_sorted, py_strip};
 
-pub(crate) const CLI_READ_FEATURE: &str = "guard-store-advisory-cli-read-v1";
+pub(crate) const CLI_READ_FEATURE: &str = "guard-store-advisory-cli-read-v2";
 
 const INVALID_PAYLOAD: StoreError = StoreError::Invalid("native_advisory_payload_invalid");
 const INVALID_ARGS: StoreError = StoreError::Invalid("native_guard_store_args_invalid");

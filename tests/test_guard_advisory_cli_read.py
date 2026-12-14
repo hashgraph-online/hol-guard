@@ -65,7 +65,7 @@ def test_late_capable_read_never_returns_a_partial_list_or_match(
             pytest.fail(f"a capable read must not fall back (limit={limit})")
 
         def _native_store_call(self, method: str, args: dict[str, object]) -> dict[str, object]:
-            assert method == "read_cached_advisory_cli_page"
+            assert method == "read_cached_advisory_cli_page_v2"
             self.calls.append(args)
             cursor = {"rowid": 1, "updated_at": "z"}
             if len(self.calls) == 1:
@@ -98,3 +98,28 @@ def test_late_capable_read_never_returns_a_partial_list_or_match(
     assert store.calls[1]["after"] == {"rowid": 1, "updated_at": "z"}
     assert store.calls[1]["limit"] == (None if lookup else 99)
     assert store.calls[1]["advisory_id_json"] == ('"sample"' if lookup else None)
+
+
+def test_previous_draft_runtime_does_not_receive_the_new_advisory_wire(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The compact row tuple must never be decoded as the draft's encoded object."""
+
+    class OlderStore:
+        def _native_store_call(self, method: str, args: dict[str, object]) -> object:
+            pytest.fail(f"an older runtime must not receive {method}")
+
+        def list_cached_advisories(self, limit: int | None = 100) -> list[dict[str, object]]:
+            assert limit == 100
+            return [{"id": "selected", "severity": "high"}, {"id": "unselected", "severity": "low"}]
+
+    monkeypatch.setattr(
+        advisory_cache_read,
+        "native_runtime_status",
+        lambda: SimpleNamespace(
+            available=True,
+            compatible=True,
+            capabilities=SimpleNamespace(features=("guard-store-v1", "guard-store-advisory-cli-read-v1")),
+        ),
+    )
+    assert advisory_cache_read.read_advisory_command(OlderStore(), min_severity="high") == {
+        "items": [{"id": "selected", "severity": "high"}],
+    }

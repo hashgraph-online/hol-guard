@@ -15,7 +15,7 @@ class _AdvisoryStore(Protocol):
     def list_cached_advisories(self, limit: int | None = 100) -> list[dict[str, object]]: ...
 
 
-_FEATURE = "guard-store-advisory-cli-read-v1"
+_FEATURE = "guard-store-advisory-cli-read-v2"
 _INVALID_PAGE = "native_advisory_cache_invalid"
 
 
@@ -46,7 +46,7 @@ def read_advisory_command(
     after: dict[str, object] | None = None
     while True:
         page = store._native_store_call(
-            "read_cached_advisory_cli_page",
+            "read_cached_advisory_cli_page_v2",
             {
                 "advisory_id_json": None if advisory_id is None else json.dumps(advisory_id),
                 "min_severity": min_severity,

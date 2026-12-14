@@ -73,7 +73,7 @@ def _check_package(wheel: Path) -> Path:
         or not identity.sha256 == manifest.runtime_sha256 == expected["runtime_sha256"] == runtime_sha
         or not capabilities.build_sha == manifest.source_sha == expected["source_sha"]
         or capabilities.runtime_version != manifest.package_version
-        or "guard-store-advisory-cli-read-v1" not in capabilities.features
+        or "guard-store-advisory-cli-read-v2" not in capabilities.features
     ):
         raise RuntimeError("installed runtime identity or advisory read capability did not verify")
 
@@ -94,7 +94,7 @@ def _exercise(console: Path, root: Path) -> None:
         if method == "list_cached_advisories":
             raise AssertionError("the compatible installed runtime must not use the legacy store read")
         result: object = real_call(store, method, args, busy_timeout_seconds=busy_timeout_seconds)
-        if method == "read_cached_advisory_cli_page":
+        if method == "read_cached_advisory_cli_page_v2":
             reads.append(args)
         return result
 
