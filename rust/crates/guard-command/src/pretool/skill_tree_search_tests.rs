@@ -262,3 +262,6 @@ fn a_home_session_still_checks_the_home_skill_tree() {
 fn prints_contents(call: &str) -> bool {
     call.contains(" Grep ") || call.contains(" grep ")
 }
+
+#[path = "skill_tree_linked_tests.rs"]
+mod linked;

@@ -238,6 +238,94 @@ pub(in crate::pretool) fn skill_tree_search_root(
     }
 }
 
+/// Whether a search root's spelling passes through a link a search may not
+/// follow. One link is followed: a skill folder in a tool's home `skills`
+/// tree that links into another such tree, see [`linked_home_skill_root`].
+pub(in crate::pretool) fn unadmitted_link(candidate: &Path, home_dir: Option<&str>) -> bool {
+    guard_secure_fs::contains_symlink_component(candidate)
+        && !linked_home_skill_root(candidate, home_dir)
+}
+
+/// A skill folder `~/.<tool>/skills/<name>` that is a link into another home
+/// skill tree, such as `~/.claude/skills/<name>` pointing at
+/// `~/.agents/skills/<name>`. Skill installers write one such link per
+/// harness, so an agent searching its own skill reaches the shared copy
+/// through it, and a direct read of each document there is already admitted.
+///
+/// The spelling must name the folder below a `skills` tree of a tool's home
+/// folder, with no link above that tree, and every folder from the tool's
+/// home down to the root must be one only its owner may change, so nobody
+/// else can move the link between this check and the search. The resolved
+/// folder must itself be a home skill tree that holds only skill documents
+/// and the scripts they name. A link that lands anywhere else, including a
+/// checkout's own tree or the home folder, still asks.
+fn linked_home_skill_root(candidate: &Path, home_dir: Option<&str>) -> bool {
+    let Some(raw_home) = home_dir else {
+        return false;
+    };
+    let Some(home) = std::fs::canonicalize(raw_home).ok() else {
+        return false;
+    };
+    let Some((base, relative)) = [home.as_path(), Path::new(raw_home)]
+        .into_iter()
+        .find_map(|base| Some((base, candidate.strip_prefix(base).ok()?)))
+    else {
+        return false;
+    };
+    let Some(parts) = relative
+        .components()
+        .map(|component| match component {
+            std::path::Component::Normal(part) => part.to_str(),
+            _ => None,
+        })
+        .collect::<Option<Vec<&str>>>()
+    else {
+        return false;
+    };
+    if parts.len() < 3
+        || !parts[0].starts_with('.')
+        || parts[1] != "skills"
+        || parts[2..].iter().any(|part| part.starts_with('.'))
+        || guard_secure_fs::contains_symlink_component(&base.join(parts[0]).join("skills"))
+    {
+        return false;
+    }
+    let mut folder = base.to_path_buf();
+    for part in &parts[..parts.len() - 1] {
+        folder.push(part);
+        if !owner_only_folder(&folder, &home) {
+            return false;
+        }
+    }
+    let Some(canonical) = std::fs::canonicalize(candidate).ok() else {
+        return false;
+    };
+    let mut budget = MAX_SKILL_TREE_ENTRIES;
+    canonical.is_dir()
+        && !home.starts_with(&canonical)
+        && home_tool_skill_tree(&canonical, home_dir)
+        && holds_only_skill_files(&canonical, home_dir, 0, &mut budget)
+}
+
+/// A folder, or the folder a link names, that the home folder's owner owns
+/// and no one else may write; a link must belong to that owner as well.
+#[cfg(unix)]
+fn owner_only_folder(folder: &Path, home: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let Some(owner) = std::fs::metadata(home).ok().map(|home| home.uid()) else {
+        return false;
+    };
+    std::fs::metadata(folder).is_ok_and(|metadata| {
+        metadata.is_dir() && metadata.uid() == owner && metadata.mode() & 0o022 == 0
+    }) && std::fs::symlink_metadata(folder).is_ok_and(|entry| entry.uid() == owner)
+}
+
+/// Windows keeps no Unix mode bits; a linked skill folder there still asks.
+#[cfg(not(unix))]
+fn owner_only_folder(_folder: &Path, _home: &Path) -> bool {
+    false
+}
+
 /// Entries one home skill-tree check may inspect before it gives up.
 const MAX_SKILL_TREE_ENTRIES: usize = 4096;
 

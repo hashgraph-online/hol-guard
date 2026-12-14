@@ -773,6 +773,7 @@
       "src/pretool/read_path_git.rs",
       "src/pretool/read_path_harness_notes.rs",
       "src/pretool/read_path_missing.rs",
+      "src/pretool/read_path_skill_companions.rs",
       "src/pretool/read_paths.rs",
       "src/pretool/reachability_probes.rs",
       "src/pretool/recoverable_removal.rs",
