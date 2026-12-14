@@ -133,9 +133,38 @@ SIGNATURES_MODULE = (
     "DOC = take.__doc__\n"
 )
 
+# An iteration toolkit's id helper: it imports `socket` only to read the
+# local host name for a unique-id prefix, and looks attributes up by name with
+# `getattr`. Python fed on standard input that imports it was routed on the
+# strict network screen, where a dynamic lookup keeps every client name, so
+# the probe waited for review although the library names no network client.
+HOSTNAME_IDS_CASE = "omp-native-shell-python-heredoc-imports-a-lib-that-reads-the-host-name"
+HOSTNAME_IDS_PATH = "hostkit/__init__.py"
+HOSTNAME_IDS_MODULE = (
+    '"""Unique ids and attribute helpers."""\n\n'
+    "import os\n\n\n"
+    "class SeqIds:\n"
+    '    """Hand out ids prefixed with the host name and process id."""\n\n'
+    "    def __init__(self):\n"
+    "        import socket\n"
+    "        self.prefix = f'{socket.gethostname()}-{os.getpid()}'\n"
+    "        self.count = 0\n\n"
+    "    def next(self):\n"
+    "        self.count += 1\n"
+    "        return f'{self.prefix}-{self.count}'\n\n\n"
+    "def first_attr(obj, *names):\n"
+    '    """Return the first attribute of ``obj`` that is set."""\n'
+    "    for name in names:\n"
+    "        value = getattr(obj, name, None)\n"
+    "        if value is not None:\n"
+    "            return value\n"
+    "    return None\n"
+)
+
 LIBRARY_PROBE_MODULES = {
     COMPUTED_IMPORT_CASE: (COMPUTED_IMPORT_PATH, COMPUTED_IMPORT_MODULE),
     SIGNATURES_CASE: (SIGNATURES_PATH, SIGNATURES_MODULE),
     LARGE_LIBRARY_CASE: (LARGE_LIBRARY_PATH, LARGE_LIBRARY_MODULE),
     URL_HELPERS_CASE: (URL_HELPERS_PATH, URL_HELPERS_MODULE),
+    HOSTNAME_IDS_CASE: (HOSTNAME_IDS_PATH, HOSTNAME_IDS_MODULE),
 }

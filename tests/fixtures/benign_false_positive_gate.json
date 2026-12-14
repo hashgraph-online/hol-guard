@@ -8766,6 +8766,24 @@
       "requires_sandbox": true
     },
     {
+      "id": "python-heredoc-imports-a-library-that-reads-the-host-name",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 - <<'EOF'\nfrom hostkit import first_attr\nprint(first_attr(3, 'imag', 'real'))\nEOF"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
       "id": "python-inline-reads-an-attribute-named-environment",
       "fix_area": "shell",
       "harnesses": [
@@ -33321,6 +33339,79 @@
       },
       "cwd": "worktree",
       "expect": "allow"
+    },
+    {
+      "id": "uv-venv-interpreter-link-listing",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ls -l .venv/bin/python .venv/bin/python3"
+      },
+      "cwd": "uv_venv_app",
+      "expect": "allow"
+    },
+    {
+      "id": "uv-venv-interpreter-presence-test",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "test -x .venv/bin/python && echo ready || echo missing"
+      },
+      "cwd": "uv_venv_app",
+      "expect": "allow"
+    },
+    {
+      "id": "uv-venv-interpreter-readlink",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "readlink -f .venv/bin/python"
+      },
+      "cwd": "uv_venv_app",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-uv-venv-interpreter-content-read",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat .venv/bin/python"
+      },
+      "cwd": "uv_venv_app",
+      "expect": "not_allow",
+      "contained_ok": true
     },
     {
       "id": "session-linked-modules-vite-build-tail",

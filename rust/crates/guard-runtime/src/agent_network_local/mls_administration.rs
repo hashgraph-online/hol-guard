@@ -164,12 +164,17 @@ pub(in super::super) fn add_member_enabled(home: &Path, body: &Value) -> (u16, V
     };
     let mls_epoch = group.current_epoch();
     let update = signed_update(&signer, &network_id, mls_epoch, &commit);
-    let relay_queued =
-        match queue_configured_membership(&mut state, &network_id, &group, &update.commit, &signer)
-        {
-            Ok(queued) => queued,
-            Err(answer) => return answer,
-        };
+    let relay_queued = match queue_configured_membership(
+        &mut state,
+        &network_id,
+        &group,
+        &update.commit,
+        &signer,
+        None,
+    ) {
+        Ok(queued) => queued,
+        Err(answer) => return answer,
+    };
     // The new member starts from its Welcome. Only existing members get this commit.
     if let Some((peer, uaid)) = relay_peer {
         if !group.contains_peer(peer.as_bytes()) {
@@ -279,6 +284,7 @@ pub(in super::super) fn remove_member_enabled(home: &Path, body: &Value) -> (u16
             json!({"error":"network_mls_epoch_conflict","current_epoch":current_epoch}),
         );
     }
+    let removed_peer = group.peer_at(member_index);
     let Ok(commit) = group.remove_member_at(member_index) else {
         return (409, json!({"error":"network_mls_membership_change_failed"}));
     };
@@ -288,11 +294,17 @@ pub(in super::super) fn remove_member_enabled(home: &Path, body: &Value) -> (u16
     };
     let commit_signature = sign_owner_mls(&signer, &network_id, &[&commit]);
     let commit = encode(&commit);
-    let relay_queued =
-        match queue_configured_membership(&mut state, &network_id, &group, &commit, &signer) {
-            Ok(queued) => queued,
-            Err(answer) => return answer,
-        };
+    let relay_queued = match queue_configured_membership(
+        &mut state,
+        &network_id,
+        &group,
+        &commit,
+        &signer,
+        removed_peer.as_deref(),
+    ) {
+        Ok(queued) => queued,
+        Err(answer) => return answer,
+    };
     for receipt in &mut state.mls_invite_receipts {
         if receipt.network_id == network_id && !group.contains_peer(&receipt.recipient_key_id) {
             receipt.response = None;
@@ -372,12 +384,17 @@ pub(in super::super) fn rotate_application_epoch_enabled(
     };
     let epoch = group.current_epoch();
     let update = signed_update(&signer, &network_id, epoch, &commit);
-    let relay_queued =
-        match queue_configured_membership(&mut state, &network_id, &group, &update.commit, &signer)
-        {
-            Ok(queued) => queued,
-            Err(answer) => return answer,
-        };
+    let relay_queued = match queue_configured_membership(
+        &mut state,
+        &network_id,
+        &group,
+        &update.commit,
+        &signer,
+        None,
+    ) {
+        Ok(queued) => queued,
+        Err(answer) => return answer,
+    };
     let Some(network) = network_mut(&mut state, &network_id) else {
         return (404, json!({"error":"network_not_found"}));
     };

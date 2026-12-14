@@ -4,13 +4,15 @@ import { useLiveSponsoredProviders } from "../protection-center/provider-placeme
 import { checkedAgo, providerCapabilityText, STATE_TEXT, VERDICT_TEXT } from "./browser-provider-finding-model";
 import { ProviderQuietOffer, type QuietReason } from "./browser-provider-quiet-offer";
 
-const CHIP = "inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium text-brand-dark";
+const CHIP = "inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium";
 
+// Colours come from defined theme tokens or the Tailwind palette; an undefined token draws no colour,
+// which would show a provider's danger verdict the same as an out-of-date answer.
 const VERDICT_TONE: Record<GuardBrowserProviderFindingV1["verdict"], string> = {
-  danger: "border-brand-danger/30 bg-brand-danger/[0.08]",
-  caution: "border-brand-attention/30 bg-brand-attention/[0.08]",
-  ok: "border-brand-green/30 bg-brand-green/[0.08]",
-  unknown: "border-slate-200 bg-slate-50",
+  danger: "border-red-300 bg-red-50 font-semibold text-red-900",
+  caution: "border-brand-attention/30 bg-brand-attention/[0.08] text-brand-dark",
+  ok: "border-brand-green/30 bg-brand-green/[0.08] text-brand-dark",
+  unknown: "border-slate-200 bg-slate-50 text-brand-dark",
 };
 
 function VerdictChip({ row }: { row: GuardBrowserProviderFindingV1 }) {

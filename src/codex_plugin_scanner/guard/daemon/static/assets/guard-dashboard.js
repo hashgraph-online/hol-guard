@@ -37507,15 +37507,15 @@ function ProviderQuietOffer(props) {
       "” from ",
       props.providerName
     ] }),
-    state === "failed" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { role: "alert", className: "text-xs text-brand-danger", children: "Could not change this. Try again." })
+    state === "failed" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { role: "alert", className: "text-xs text-red-700", children: "Could not change this. Try again." })
   ] });
 }
-const CHIP = "inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium text-brand-dark";
+const CHIP = "inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium";
 const VERDICT_TONE = {
-  danger: "border-brand-danger/30 bg-brand-danger/[0.08]",
-  caution: "border-brand-attention/30 bg-brand-attention/[0.08]",
-  ok: "border-brand-green/30 bg-brand-green/[0.08]",
-  unknown: "border-slate-200 bg-slate-50"
+  danger: "border-red-300 bg-red-50 font-semibold text-red-900",
+  caution: "border-brand-attention/30 bg-brand-attention/[0.08] text-brand-dark",
+  ok: "border-brand-green/30 bg-brand-green/[0.08] text-brand-dark",
+  unknown: "border-slate-200 bg-slate-50 text-brand-dark"
 };
 function VerdictChip({ row }) {
   if (row.state !== "fresh") {

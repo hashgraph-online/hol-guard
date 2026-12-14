@@ -7,6 +7,10 @@ gains `contained_ok` without a reason here fails.
 """
 
 CONTAINED_OK_CASES = {
+    # Reading a virtual environment's interpreter link: the content read keeps
+    # its review, and the link resolves into the home directory's hidden install
+    # tree, which a contained run cannot reach.
+    "neg-uv-venv-interpreter-content-read",
     # The command the Watch case runs: an isolated interpreter running
     # inline code, which Guard stops when enforcing. A contained run
     # prints one line inside the workspace, which is all the case does.
