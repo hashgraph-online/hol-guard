@@ -168,6 +168,41 @@ def test_portable_openai_unreadable_compatibility_manifest_reports_partial(tmp_p
     )
     assert gap.status == "partial"
     assert "compatibility manifest" in gap.message
+    finding = next(f for f in result.findings if f.rule_id == "AGENT_PLUGIN_OPENAI_SETTINGS_UNCHECKED")
+    assert finding.file_path == ".codex-plugin/plugin.json"
+
+
+@pytest.mark.parametrize("inline", [False, True])
+def test_settings_gap_points_to_selected_nested_declaration(tmp_path, inline):
+    root = tmp_path / "plugins" / "trail-guide"
+    settings = {"hooks": "./missing.json"}
+    _write_plugin(root, extensions={"com.openai": settings} if inline else {})
+    overlay = root / ".codex-plugin" / "plugin.json"
+    overlay.parent.mkdir()
+    overlay.write_text(json.dumps(settings), encoding="utf-8")
+
+    result = scan_plugin(tmp_path, ScanOptions(ecosystem="agent-plugins", cisco_mcp_scan="off", cisco_skill_scan="off"))
+
+    findings = [f for f in result.findings if f.rule_id == "AGENT_PLUGIN_OPENAI_SETTINGS_UNCHECKED"]
+    expected = root / "plugin.json" if inline else overlay
+    assert [f.file_path for f in findings] == [expected.relative_to(tmp_path).as_posix()]
+
+
+def test_implicit_hook_gap_names_the_file_without_following_its_target(tmp_path):
+    root = tmp_path / "trail-guide"
+    _write_plugin(root, extensions={"com.openai": {}})
+    hooks = root / "hooks" / "hooks.json"
+    hooks.parent.mkdir()
+    outside = tmp_path / "unrelated.json"
+    outside.write_text("{}", encoding="utf-8")
+    try:
+        hooks.symlink_to(outside)
+    except OSError:
+        pytest.skip("symlinks are not supported in this environment")
+
+    result = scan_plugin(tmp_path, ScanOptions(ecosystem="agent-plugins", cisco_mcp_scan="off", cisco_skill_scan="off"))
+    finding = next(f for f in result.findings if f.rule_id == "AGENT_PLUGIN_OPENAI_SETTINGS_UNCHECKED")
+    assert finding.file_path == "trail-guide/hooks/hooks.json"
 
 
 def test_portable_openai_invalid_app_and_onboarding_paths_mark_inspection_partial(tmp_path):

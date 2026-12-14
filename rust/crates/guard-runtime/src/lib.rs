@@ -358,6 +358,8 @@ mod consumer_outcome;
 mod consumer_result;
 mod consumer_url;
 mod contained_denial_collector;
+#[cfg(target_os = "macos")]
+mod contained_denial_collector_relay;
 mod contained_denial_note;
 mod contained_entry_cli;
 #[cfg(unix)]
@@ -414,6 +416,7 @@ mod continuation_store;
 #[cfg(test)]
 mod contributed_mcp_catalog_test_support;
 mod contributed_mcp_decision_op;
+mod contributor_review_projection;
 #[path = "adapters/detection/copilot_detect.rs"]
 mod copilot_detect;
 mod copilot_hook_commands;
@@ -1256,7 +1259,9 @@ mod relay_session_handoff;
 mod scanner_action_report;
 mod scanner_artifact_graph;
 mod scanner_integration_summary;
+mod scanner_pr_comment_projection;
 mod scanner_release_diff;
+mod scanner_sarif_projection;
 mod update_release_candidate_plan;
 #[cfg(test)]
 use guard_policy_bundle::delivery as policy_bundle_delivery;
@@ -1334,6 +1339,7 @@ pub mod provider_script_set;
 mod proxy_credentials;
 mod publication_inverse_claims;
 mod scanner_ci_report;
+mod submit_quality_verification;
 mod supply_chain_bundle_cache_op;
 use guard_runtime_pyjson as pyjson;
 #[path = "adapters/detection/qoder_detect.rs"]
@@ -1349,6 +1355,7 @@ mod registry_vectors_tests;
 mod release_feed_op;
 mod release_manifest_verify;
 mod release_manifest_verify_command;
+mod release_sbom_admission;
 mod remote_mcp_origins;
 mod removal_evidence;
 mod request_context_op;
@@ -1412,6 +1419,7 @@ mod runtime_known_vulnerable;
 mod runtime_known_vulnerable_source;
 mod runtime_transition_record;
 mod runtime_upgrade_advice;
+mod scanner_analyzer_availability;
 mod scanner_manifest_validation;
 mod scanner_score_dimensions;
 mod secrets_cli;

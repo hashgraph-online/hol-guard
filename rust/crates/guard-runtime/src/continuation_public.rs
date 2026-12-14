@@ -25,21 +25,25 @@ pub(crate) fn public_offer(args: &Value) -> KindResult {
     Ok(fields)
 }
 
+pub(crate) fn evidence_id() -> Result<String, &'static str> {
+    let mut bytes = [0_u8; 16];
+    getrandom::fill(&mut bytes).map_err(|_| "continuation_random_failed")?;
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    Ok(format!("evidence-{}", hex::encode(bytes)))
+}
+
 /// The other caller owns the claim. Project a transient answer without writing
 /// an attempt, notifying the user or trying to resume the session again.
 pub(crate) fn pending_claim(args: &Value) -> KindResult {
     let offer = &args["offer"];
     let now = args["now"].as_str().ok_or(ERR_INVALID)?;
     guard_contracts::utc_timestamp_micros(now).ok_or(ERR_INVALID)?;
-    let mut bytes = [0_u8; 16];
-    getrandom::fill(&mut bytes).map_err(|_| "continuation_random_failed")?;
-    bytes[6] = (bytes[6] & 0x0f) | 0x40;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
     let result = make_result(
         offer,
         "waiting",
         "continuation_claimed",
-        &json!({"now": now, "evidence_id": format!("evidence-{}", hex::encode(bytes))}),
+        &json!({"now": now, "evidence_id": evidence_id()?}),
     );
     let mut projection = project(&json!({
         "offer": offer, "result": result, "action": args["action"],

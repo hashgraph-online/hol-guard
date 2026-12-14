@@ -10,7 +10,8 @@ time, so it is identical for a given commit and the digest recorded in the
 release evidence identifies it exactly.
 
 Like the rest of the release workflow tooling, this runs once per release in
-GitHub Actions and never in the Guard runtime, so it stays in Python.
+GitHub Actions. Python owns local input reads and exact attested JSON bytes; a
+matching native runtime can select components without receiving their values.
 """
 
 from __future__ import annotations
@@ -28,6 +29,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 from urllib.parse import quote
+
+from .plugin_release_sbom_admission import select_component_ordinals
 
 tomllib = importlib.import_module("tomllib" if sys.version_info >= (3, 11) else "tomli")
 
@@ -273,7 +276,7 @@ def _is_dev_requirements(filename: str) -> bool:
     return any(word in _DEV_REQUIREMENTS for word in words)
 
 
-def collect_components(plugin_dir: Path, servers: Sequence[object]) -> list[SbomComponent]:
+def _locked_components(plugin_dir: Path) -> list[SbomComponent]:
     found: list[SbomComponent] = []
     if (text := _read(plugin_dir / "package-lock.json")) is not None:
         found.extend(npm_components(text))
@@ -288,17 +291,42 @@ def collect_components(plugin_dir: Path, servers: Sequence[object]) -> list[Sbom
             continue
         if (text := _read(path)) is not None:
             found.extend(requirements_components(text, path.name))
+    return found
+
+
+def _legacy_selection(found: list[SbomComponent], launchers: Sequence[SbomComponent]) -> list[SbomComponent]:
     locked = {(component.ecosystem, component.name) for component in found}
     # A locked entry is more specific than an unpinned launcher reference to the same package.
     found.extend(
         component
-        for component in launcher_components(servers)
+        for component in launchers
         if component.version is not None or (component.ecosystem, component.name) not in locked
     )
     unique: dict[str, SbomComponent] = {}
     for component in found:
         unique.setdefault(component.purl, component)
     return sorted(unique.values(), key=lambda component: component.purl)
+
+
+def collect_components(plugin_dir: Path, servers: Sequence[object]) -> list[SbomComponent]:
+    """Collect the standalone component list, without imposing the release document cap."""
+    return _legacy_selection(_locked_components(plugin_dir), launcher_components(servers))
+
+
+def _release_components(plugin_dir: Path, servers: Sequence[object]) -> list[SbomComponent]:
+    found = _locked_components(plugin_dir)
+    launchers = launcher_components(servers)
+    components = [*found, *launchers]
+    if not components:
+        return []
+    locked = {(component.ecosystem, component.name) for component in found}
+    facts = [(False, False) for _ in found] + [
+        (component.version is None, (component.ecosystem, component.name) in locked) for component in launchers
+    ]
+    selected = select_component_ordinals([component.purl for component in components], facts, MAX_COMPONENTS)
+    if selected is None:
+        return _legacy_selection(found, launchers)
+    return [components[index] for index in selected]
 
 
 def _component_json(component: SbomComponent) -> dict[str, object]:
@@ -329,7 +357,7 @@ def build_plugin_release_sbom(
 ) -> PluginReleaseSbom | None:
     """The SBOM for one release, or None when it declares no packages or too many to list."""
 
-    components = collect_components(plugin_dir, servers)
+    components = _release_components(plugin_dir, servers)
     if not components or len(components) > MAX_COMPONENTS:
         return None
     subject: dict[str, object] = {"type": "application", "bom-ref": "plugin", "name": plugin_name or repository}

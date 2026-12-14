@@ -10,9 +10,9 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 
 from codex_plugin_scanner.cli import main
-from codex_plugin_scanner.guard.approval_hook_copy import live_approval_review_url
 from codex_plugin_scanner.guard.cli.commands_support_runtime_policy import _localize_pending_approval_copy
 from codex_plugin_scanner.guard.config import load_guard_config
+from codex_plugin_scanner.guard.desktop_review_link import live_approval_review_url
 from codex_plugin_scanner.guard.store import GuardStore
 
 
@@ -66,6 +66,7 @@ def test_live_approval_review_url_tokens_loopback(tmp_path: Path) -> None:
     _write_daemon_token(guard_home, "secret-daemon-token")
     review_url = "http://127.0.0.1:5474/requests/req-live-1"
     live = live_approval_review_url(review_url, guard_home=guard_home)
+    assert live is not None
     assert live.startswith(review_url)
     assert "secret-daemon-token" not in live
     fragment = parse_qs(urlparse(live).fragment)
