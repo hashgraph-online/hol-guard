@@ -292,8 +292,11 @@ def build_verify_pr_comment_body(
     projection = project_verify(
         case_items, limit=max_findings_to_render, detailed=style == "detailed", passed=verify_pass
     )
-    status = "pass" if (verify_pass if projection is None else projection.passed) else "blocked"
-    check_count = len(case_items) if projection is None else projection.total
+    check_count = len(case_items)
+    if projection is not None:
+        verify_pass = projection.passed
+        check_count = projection.total
+    status = "pass" if verify_pass else "blocked"
     lines = [
         PR_COMMENT_MARKER,
         "## Guard verification",
