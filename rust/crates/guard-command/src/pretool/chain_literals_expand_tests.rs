@@ -1,0 +1,61 @@
+use super::super::substitute;
+
+#[test]
+fn trims_and_arithmetic_of_a_bound_literal_are_written_out() {
+    for (command, expected) in [
+        (
+            "t=api:v2; id=${t%%:*}; echo \"$id\"",
+            "t=api:v2; id=api; echo \"api\"",
+        ),
+        ("t=a.b.c; echo ${t%.*} ${t%%.*}", "t=a.b.c; echo a.b a"),
+        ("t=a.b.c; echo ${t#*.} ${t##*.}", "t=a.b.c; echo b.c c"),
+        ("t=ab; echo ${t%?}", "t=ab; echo a"),
+        ("a=foo; b=${a}bar; echo $b", "a=foo; b=foobar; echo foobar"),
+        ("x=1; y=$((x+1)); echo $y", "x=1; y=2; echo 2"),
+        (
+            "L=5; sed -n \"${L},$((L + 3))p\" README.md",
+            "L=5; sed -n \"5,8p\" README.md",
+        ),
+        ("L=4; echo $((L*2+3-1))", "L=4; echo 10"),
+    ] {
+        assert_eq!(substitute(command).as_deref(), Some(expected), "{command}");
+    }
+}
+
+#[test]
+fn forms_the_literal_cannot_settle_are_left_as_written() {
+    for command in [
+        // Negative, octal, division and unbound operands.
+        "x=1; echo $((x-2))",
+        "x=08; echo $((x+1))",
+        "x=4; echo $((x/2))",
+        "echo $((y+1))",
+        // Brackets, unbound names and a result that is no longer a literal.
+        "t=ab; echo ${t%[b]}",
+        "echo ${HOME%%/*}",
+        "t=a; echo ${t%a}",
+    ] {
+        let substituted = substitute(command);
+        assert!(
+            substituted.as_deref().is_none_or(|text| text.contains('$')),
+            "{command} => {substituted:?}"
+        );
+    }
+}
+
+#[test]
+fn other_brace_and_arithmetic_shapes_stay_refused() {
+    for command in [
+        "t=a; echo ${t:-x}",
+        "t=a; echo ${t/a/b}",
+        "t=a; echo ${t%%$(id)}",
+        "x=1; echo $(( x << 2 ))",
+        "x=1; echo $((x)) $(id)",
+    ] {
+        let substituted = substitute(command);
+        assert!(
+            substituted.as_deref().is_none_or(|text| text.contains('$')),
+            "{command} => {substituted:?}"
+        );
+    }
+}
