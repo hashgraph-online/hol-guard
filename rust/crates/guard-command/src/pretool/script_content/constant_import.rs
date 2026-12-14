@@ -133,23 +133,18 @@ fn import_functions_unshadowed(code: &str) -> bool {
 /// or passed on, so it cannot reach `sys.modules` or the import path; any
 /// other use (`s = __import__('sys')`, `.modules`, `.path`) stays dynamic.
 ///
-/// A plain value read must also end the expression: an attribute taken
-/// after it, past closing parentheses, line breaks, a trailing `\` or any
-/// Python whitespace (`(__import__('sys').stderr).__class__`), keeps the
-/// call dynamic. Every scan here stops at the first byte that is not
-/// whitespace or a closing parenthesis, and the screened head is capped, so
-/// repeated calls on one long line do not rescan it.
+/// The `.name` chain after the call is read whole, so no length cap can
+/// cut an expression short. A chain followed on the same logical line by
+/// `(` is a call, checked as one (`.stdout.write(`); a line break that is
+/// not escaped ends it, so `w = __import__('sys').stdout.write` on its own
+/// line stays dynamic. A plain value read must end the expression: if an
+/// attribute or a comment follows it, past closing parentheses, line breaks,
+/// a trailing `\` or any Python whitespace
+/// (`(__import__('sys').stderr).__class__`), the call stays dynamic. Each
+/// scan stops at the first byte it does not skip, so successive calls on one
+/// line read disjoint stretches of it.
 fn plain_sys_read(module: &str, rest: &str) -> bool {
-    const CONTINUES: [char; 7] = [' ', '\t', '\r', '\n', '\x0c', '\\', ';'];
     if module != "sys" {
-        return false;
-    }
-    let mut cap = rest.len().min(PLAIN_READ_HEAD);
-    while !rest.is_char_boundary(cap) {
-        cap -= 1;
-    }
-    let head = rest[..cap].split(['\n', ';']).next().unwrap_or("");
-    if !super::python_path_entries::plain_sys_use(head) {
         return false;
     }
     let name_end = rest
@@ -157,17 +152,30 @@ fn plain_sys_read(module: &str, rest: &str) -> bool {
         .skip(1)
         .find(|(_, c)| !(c.is_ascii_alphanumeric() || *c == '_' || *c == '.'))
         .map_or(rest.len(), |(at, _)| at);
-    let after = rest[name_end..].trim_start_matches(CONTINUES);
-    after.starts_with('(')
-        || !after
-            .trim_start_matches(|c| c == ')' || CONTINUES.contains(&c))
-            .starts_with('.')
+    let (chain, after) = rest.split_at(name_end);
+    if same_line(after).starts_with('(') {
+        return super::python_path_entries::plain_sys_use(&format!("{chain}("));
+    }
+    super::python_path_entries::plain_sys_use(chain)
+        && !after
+            .trim_start_matches([')', ' ', '\t', '\r', '\n', '\x0c', '\\', ';'])
+            .starts_with(['.', '#'])
 }
 
-/// Longest `sys` read [`plain_sys_read`] screens in one piece: the longest
-/// accepted name (`.getfilesystemencoding`) and room for the spacing and
-/// the one byte after it.
-const PLAIN_READ_HEAD: usize = 64;
+/// `text` past the spacing that keeps it on the same logical line: spaces,
+/// tabs, form feeds and backslash line continuations.
+fn same_line(mut text: &str) -> &str {
+    loop {
+        let trimmed = text.trim_start_matches([' ', '\t', '\x0c']);
+        let Some(next) = trimmed
+            .strip_prefix("\\\r\n")
+            .or_else(|| trimmed.strip_prefix("\\\n"))
+        else {
+            return trimmed;
+        };
+        text = next;
+    }
+}
 
 const STAYS_DYNAMIC: &[&str] = &[
     "os",
@@ -290,6 +298,9 @@ mod tests {
             "c = (__import__('sys').stderr\n\x0c.__class__)",
             "c = (__import__('sys').exit)",
             "w = __import__('sys').stdout.write\n",
+            "w = __import__('sys').stdout.write\n('x')",
+            "w = __import__('sys').stdout.write;('x')",
+            "c = (__import__('sys').stderr # {\n).__class__",
             "n = __import__('posix')",
         ] {
             assert_eq!(as_statements(code), "", "{code}");
@@ -319,6 +330,10 @@ mod tests {
             (
                 "print('x', file=(__import__('sys').stderr))",
                 "print('x', file=(sys.stderr))",
+            ),
+            (
+                "__import__('sys').stdout.write\\\n    ('x')",
+                "sys.stdout.write\\\n    ('x')",
             ),
         ] {
             assert_eq!(
