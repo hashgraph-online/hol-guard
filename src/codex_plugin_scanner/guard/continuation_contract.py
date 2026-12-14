@@ -17,7 +17,6 @@ from .native_continuation_authority import (
     offer_dto,
     offer_wire,
     result_dto,
-    result_wire,
 )
 
 ContinuationCapability = Literal["suspended-response", "session-resume", "retry-only", "unsupported"]
@@ -59,10 +58,6 @@ class ContinuationResult:
     reason: str
     completed_at: datetime
     evidence_id: str
-
-    def __post_init__(self) -> None:
-        if application_projection("validate_result", result=result_wire(self)).get("valid") is not True:
-            raise ValueError("continuation result validation unavailable")
 
 
 AttemptSink = Callable[[ContinuationOffer, ContinuationAction, ContinuationResult], None]

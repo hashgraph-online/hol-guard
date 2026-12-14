@@ -184,19 +184,27 @@ def test_coordinator_proves_live_hook_and_rejects_invalid_opaque_target() -> Non
         )
 
 
-def test_continuation_evidence_requires_opaque_id_aware_time_and_bounded_reason() -> None:
-    def result(
-        *, evidence: str = "evidence-1", completed: datetime = NOW, reason: str = "é" * 128
-    ) -> ContinuationResult:
-        return ContinuationResult(CORRELATION_ID, "retry-only", "manual_retry_required", reason, completed, evidence)
+def test_failure_evidence_needs_no_second_runtime_call(monkeypatch: pytest.MonkeyPatch) -> None:
+    offer = ContinuationOffer(CORRELATION_ID, "codex", "session-resume", False, opaque_target_id="target-1")
+    attempts: list[ContinuationResult] = []
+    coordinator = ContinuationCoordinator(
+        record_attempt=lambda _offer, _action, result: attempts.append(result),
+        notify_manual_retry=lambda _offer, _result: None,
+        now=lambda: NOW,
+    )
 
-    assert len(result().reason) == 128
-    with pytest.raises(ValueError, match="safe opaque"):
-        result(evidence="invalid path")
-    with pytest.raises(ValueError, match="timezone-aware"):
-        result(completed=NOW.replace(tzinfo=None))
-    with pytest.raises(ValueError, match="bounded reason"):
-        result(reason="é" * 129)
+    def unavailable(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("no validation call after adapter failure")
+
+    def cancel_probe() -> bool:
+        monkeypatch.setattr("codex_plugin_scanner.guard.continuation_contract.application_projection", unavailable)
+        return False
+
+    result = coordinator.continue_after_application(
+        offer, action="allow_once", timeout_seconds=1, cancelled=cancel_probe
+    )
+    assert attempts == [result]
+    assert result.reason == "continuation_adapter_isolation_unavailable"
 
 
 def test_bounded_adapter_cancels_a_hung_worker_and_records_timeout() -> None:

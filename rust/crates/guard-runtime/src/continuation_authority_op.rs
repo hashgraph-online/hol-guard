@@ -393,6 +393,14 @@ fn snapshot(value: &Value) -> Value {
 pub(crate) fn project(args: &Value) -> KindResult {
     let offer = &args["offer"];
     let result = &args["result"];
+    // Check evidence at the common publication and persistence boundary.
+    // A completed send or timed-out adapter needs no second validation RPC.
+    application::validate_result(result).map_err(|_| ERR_INVALID)?;
+    if result["correlation_id"] != offer["correlation_id"]
+        || result["capability"] != offer["capability"]
+    {
+        return Err(ERR_INVALID);
+    }
     let harness = offer["harness"].as_str().ok_or(ERR_INVALID)?;
     let capability = offer["capability"].as_str().ok_or(ERR_INVALID)?;
     let state = result["status"].as_str().ok_or(ERR_INVALID)?;

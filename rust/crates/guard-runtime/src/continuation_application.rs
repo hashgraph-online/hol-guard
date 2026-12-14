@@ -36,10 +36,6 @@ pub(crate) fn project(args: &Value) -> KindResult {
             }
             Ok(json!({"valid":true}))
         }
-        Some("validate_result") => match validate_result(&args["result"]) {
-            Ok(()) => Ok(json!({"valid":true})),
-            Err(error) => Ok(json!({"error":error})),
-        },
         Some("plan") => settlement_plan(&args["offer"]),
         Some("notification") => {
             let id = text(&args["request_id"]).ok_or(ERR_INVALID)?;
@@ -111,7 +107,7 @@ fn validate_offer(offer: &Value) -> Result<(), &'static str> {
     Ok(())
 }
 
-fn validate_result(result: &Value) -> Result<(), &'static str> {
+pub(super) fn validate_result(result: &Value) -> Result<(), &'static str> {
     validate_identity(result)?;
     if !opaque(&result["evidence_id"]) {
         return Err("evidence_id must be a safe opaque identifier");
@@ -201,15 +197,23 @@ mod tests {
 
     #[test]
     fn evidence_bounds_count_characters_and_reject_unbound_results() {
-        let args = json!({"op":"validate_result","result":{
+        let args = json!({"action":"allow_once","offer":{
+            "correlation_id":"gcr_00000000-0000-4000-8000-000000000001",
+            "capability":"retry-only","harness":"pi"
+        },"result":{
             "correlation_id":"gcr_00000000-0000-4000-8000-000000000001",
             "capability":"retry-only","status":"manual_retry_required",
             "evidence_id":"evidence-1","completed_at":"2026-01-01T00:00:00Z",
             "reason":"é".repeat(128)
         }});
-        assert_eq!(project(&args).unwrap()["valid"], true);
+        assert!(super::super::project(&args).is_ok());
         for (key, value) in [
             ("correlation_id", json!("malformed")),
+            (
+                "correlation_id",
+                json!("gcr_00000000-0000-4000-8000-000000000002"),
+            ),
+            ("capability", json!("session-resume")),
             ("evidence_id", json!(null)),
             ("evidence_id", json!("evidence/path")),
             ("completed_at", json!("2026-01-01T00:00:00")),
@@ -218,7 +222,7 @@ mod tests {
         ] {
             let mut invalid = args.clone();
             invalid["result"][key] = value;
-            assert!(project(&invalid).unwrap()["error"].is_string());
+            assert!(super::super::project(&invalid).is_err());
         }
     }
 
