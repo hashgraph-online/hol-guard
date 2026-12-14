@@ -1351,6 +1351,12 @@ jobs:
           HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
         run: '"$DASHBOARD_E2E_PYTHON" -I "$GITHUB_WORKSPACE/scripts/ci/check_installed_update_candidate_plan.py"'
       # Uses the runner's preinstalled Google Chrome, so no browser download.
+      - name: Check installed native scanner manifest validation
+        working-directory: ${{ runner.temp }}
+        env:
+          HOL_GUARD_NATIVE: auto
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+        run: '"$DASHBOARD_E2E_PYTHON" -I "$GITHUB_WORKSPACE/scripts/ci/check_installed_scanner_manifest.py"'
       - name: Dashboard integration suite
         run: cd dashboard && bun run test:e2e:integration
       # Each failure's page snapshot shows what the browser actually rendered.

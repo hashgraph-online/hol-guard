@@ -32,11 +32,8 @@ from .github_reporting import (
     should_manage_pr_comment,
     upsert_pr_comment,
 )
-from .guard_coverage_bridge import (
-    build_guard_coverage_bridge,
-    guard_coverage_markdown_lines,
-)
-from .hol_ci_report import build_ci_report_body, report_folder, send_ci_report
+from .guard_coverage_bridge import build_guard_coverage_bridge, guard_coverage_markdown_lines
+from .hol_ci_report import publish_ci_report, report_folder
 from .models import GRADE_LABELS, SEVERITY_ORDER, Finding, max_severity
 from .quality_artifact import build_quality_artifact, write_quality_artifact
 from .reporting import should_fail_for_severity
@@ -760,18 +757,16 @@ def main() -> int:
                 event_path=github_event_path,
             )
             if ci_report_repository and github_sha and github_run_id:
-                ci_report_status = send_ci_report(
-                    build_ci_report_body(
-                        repository=ci_report_repository,
-                        commit_sha=github_sha,
-                        workflow_run_id=github_run_id,
-                        scanner_version=__version__,
-                        plugin_dir=plugin_dir,
-                        score=result.score,
-                        grade=result.grade,
-                        max_severity=output_values["max_severity"],
-                        severity_counts=result.severity_counts,
-                    ),
+                ci_report_status = publish_ci_report(
+                    repository=ci_report_repository,
+                    commit_sha=github_sha,
+                    workflow_run_id=github_run_id,
+                    scanner_version=__version__,
+                    plugin_dir=plugin_dir,
+                    score=result.score,
+                    grade=result.grade,
+                    max_severity=output_values["max_severity"],
+                    severity_counts=result.severity_counts,
                     request_url=_read_env("ACTIONS_ID_TOKEN_REQUEST_URL"),
                     request_token=_read_env("ACTIONS_ID_TOKEN_REQUEST_TOKEN"),
                 )
