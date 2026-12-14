@@ -264,6 +264,7 @@ def prepare_action_scan_reports(
     workspace: str,
     include_annotations: bool,
     universal_output: str,
+    stage_sidecar: Callable[[str], None] | None = None,
 ) -> tuple[str, tuple[Finding, ...]]:
     annotations: tuple[Finding, ...] = ()
     sarif_findings = None
@@ -282,7 +283,7 @@ def prepare_action_scan_reports(
         sarif_findings=sarif_findings,
     )
     if universal_output:
-        # Finish every projection before writing either report.
+        # Complete both projections before writing or staging the sidecar.
         sidecar = (
             rendered
             if output_format == "json"
@@ -295,5 +296,8 @@ def prepare_action_scan_reports(
                 release_baseline=release_baseline,
             )
         )
-        write_text_atomic_no_follow(Path(universal_output), sidecar + "\n")
+        if stage_sidecar is None:
+            write_text_atomic_no_follow(Path(universal_output), sidecar + "\n")
+        else:
+            stage_sidecar(sidecar)
     return rendered, annotations

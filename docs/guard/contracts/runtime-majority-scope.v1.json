@@ -499,6 +499,10 @@
     ],
     "reviewed_runtime": [
       {
+        "path": "src/codex_plugin_scanner/score_registry.py",
+        "reason": "Reviewed scanner score facts, policy gates, native reply validation, and standalone compatibility projection. Count the complete module, including retained Python scoring, in runtime scope."
+      },
+      {
         "path": [
           "src/codex_plugin_scanner/guard/resident_evidence_client.py",
           "src/codex_plugin_scanner/guard/resident_evidence_contained.py",
