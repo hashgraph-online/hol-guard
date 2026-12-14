@@ -61,8 +61,9 @@
     "https://glama.ai/mcp/servers/madhav669/design-guard"
   ],
   "saferAlternatives": [
-    "check_code, list_design_tokens, and list_components are read-only (readOnlyHint: true) and do not modify files on disk.",
-    "Review migrate_code and generate_guarded_component calls since they return code transformations and generated component source.",
-    "Pin @madhavsharmaofficial/design-guard-mcp to a specific version when launching via npx."
+    "check_code, list_design_tokens, and list_components are read-only (readOnlyHint: true) and run locally with no network calls.",
+    "When OPENAI_API_KEY or DESIGN_GUARD_LLM_API_KEY is set, a React migrate_code call with fromVersion and no deterministic patches sends up to 2,000 source characters to an LLM endpoint.",
+    "Unset LLM API keys or restrict migrate_code and generate_guarded_component if source must never leave the machine.",
+    "Pin @madhavsharmaofficial/design-guard-mcp@0.1.4 when launching via npx."
   ]
 }
