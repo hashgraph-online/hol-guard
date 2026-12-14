@@ -18,7 +18,7 @@ from . import __version__
 from ._scanner_commands import _scan_with_policy
 from .action_environment import drop_external_analyzer_credentials
 from .action_report_native import NativeActionReportError
-from .action_scan_reports import action_report_findings, build_action_scan_payload, render_action_scan_output
+from .action_scan_reports import action_report_findings, prepare_action_scan_reports
 from .cli_ui import build_verification_text
 from .config import ConfigError, load_scanner_config
 from .contributor_review import contributor_review_lines
@@ -464,16 +464,25 @@ def main() -> int:
     summary_guard_coverage: dict[str, object] | None = None
     summary_quality_signals = None
 
+    step_summary_path = _read_env("GITHUB_STEP_SUMMARY")
+    manage_pr_comment = should_manage_pr_comment(
+        mode=pr_comment_mode, event_name=github_event_name, pull_request_number=pull_request_number
+    )
+    send_scan_comment = bool(
+        mode in {"scan", "lint"}
+        and manage_pr_comment
+        and github_api_url_error is None
+        and github_repository
+        and github_token
+    )
+    include_annotations = bool(write_step_summary and step_summary_path) or send_scan_comment
+
     def finish(return_code: int) -> int:
         output_values["report_path"] = report_path_value
         output_values["registry_payload_path"] = registry_payload_path_value
         if pr_comment_mode == "off":
             output_values["pr_comment_status"] = "disabled"
-        elif should_manage_pr_comment(
-            mode=pr_comment_mode,
-            event_name=github_event_name,
-            pull_request_number=pull_request_number,
-        ):
+        elif manage_pr_comment:
             if github_api_url_error is not None:
                 print(f"Warning: invalid GITHUB_API_URL: {github_api_url_error}", file=sys.stderr)
                 output_values["pr_comment_status"] = "failed"
@@ -496,7 +505,6 @@ def main() -> int:
                 output_values["pr_comment_status"] = "skipped"
         else:
             output_values["pr_comment_status"] = "skipped"
-        step_summary_path = _read_env("GITHUB_STEP_SUMMARY")
         if write_step_summary and step_summary_path:
             _write_step_summary(
                 step_summary_path,
@@ -553,11 +561,12 @@ def main() -> int:
             _baseline_path,
         ) = _scan_with_policy(args, Path(plugin_dir).resolve())
         workspace = _read_env("GITHUB_WORKSPACE")
-        try:
-            summary_findings = action_report_findings(result, workspace)
-        except NativeActionReportError as error:
-            print(str(error), file=sys.stderr)
-            return finish(2)
+        if include_annotations and mode != "scan":
+            try:
+                summary_findings = action_report_findings(result, workspace)
+            except NativeActionReportError as error:
+                print(str(error), file=sys.stderr)
+                return finish(2)
         summary_guard_coverage = build_guard_coverage_bridge(result)
         scan_now = datetime.now(timezone.utc)
         summary_quality_signals = build_scan_quality_signals(
@@ -593,7 +602,8 @@ def main() -> int:
                 if not output_path:
                     output_path = "ai-plugin-scanner.sarif"
             try:
-                rendered = render_action_scan_output(
+                universal_output = _read_env("UNIVERSAL_OUTPUT")
+                rendered, summary_findings = prepare_action_scan_reports(
                     result,
                     output_format=output_format,
                     profile=resolved_profile,
@@ -601,54 +611,19 @@ def main() -> int:
                     raw_score=raw_result.score,
                     release_baseline=release_baseline,
                     workspace=workspace,
+                    include_annotations=include_annotations,
+                    universal_output=universal_output,
                 )
-                universal_output = _read_env("UNIVERSAL_OUTPUT")
-                if universal_output:
-                    universal_payload = build_action_scan_payload(
-                        result,
-                        profile=resolved_profile,
-                        policy_pass=policy_eval.policy_pass,
-                        raw_score=raw_result.score,
-                        release_baseline=release_baseline,
-                    )
-                    write_text_atomic_no_follow(
-                        Path(universal_output),
-                        json.dumps(universal_payload, indent=2) + "\n",
-                    )
-                    output_values["universal_path"] = universal_output
+                output_values["universal_path"] = universal_output
             except NativeActionReportError as error:
                 print(str(error), file=sys.stderr)
                 return finish(2)
-            pr_comment_body = build_scan_pr_comment_body(
-                result=replace(result, findings=summary_findings),
-                profile=resolved_profile,
-                policy_pass=policy_eval.policy_pass,
-                style=pr_comment_style,
-                max_findings_to_render=pr_comment_max_findings,
-                listing_hint_repository=pr_comment_listing_repository,
-                raw_score=raw_result.score,
-                effective_score=result.score,
-                source_revision=github_sha or None,
-                now=scan_now,
-            )
         elif mode == "lint":
             rendered = _render_lint_output(
                 result,
                 output_format="json" if output_format not in {"json", "text"} else output_format,
                 profile=resolved_profile,
                 policy_pass=policy_eval.policy_pass,
-            )
-            pr_comment_body = build_scan_pr_comment_body(
-                result=replace(result, findings=summary_findings),
-                profile=resolved_profile,
-                policy_pass=policy_eval.policy_pass,
-                style=pr_comment_style,
-                max_findings_to_render=pr_comment_max_findings,
-                listing_hint_repository=pr_comment_listing_repository,
-                raw_score=raw_result.score,
-                effective_score=result.score,
-                source_revision=github_sha or None,
-                now=scan_now,
             )
         else:
             if scan_scope != "plugin":
@@ -672,6 +647,20 @@ def main() -> int:
             rendered = json.dumps(artifact, indent=2)
             print(f"Submission artifact written to {artifact_path}")
             verify_pass_for_summary = verification.verify_pass
+
+        if send_scan_comment:
+            pr_comment_body = build_scan_pr_comment_body(
+                result=replace(result, findings=summary_findings),
+                profile=resolved_profile,
+                policy_pass=policy_eval.policy_pass,
+                style=pr_comment_style,
+                max_findings_to_render=pr_comment_max_findings,
+                listing_hint_repository=pr_comment_listing_repository,
+                raw_score=raw_result.score,
+                effective_score=result.score,
+                source_revision=github_sha or None,
+                now=scan_now,
+            )
 
         if output_path and mode != "submit":
             target = Path(output_path)

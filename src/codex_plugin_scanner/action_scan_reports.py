@@ -14,6 +14,7 @@ from .cli_ui import build_plain_text
 from .models import Finding, ScanResult
 from .release_diff import build_release_diff
 from .reporting import build_json_payload, format_markdown, format_sarif
+from .safe_output import write_text_atomic_no_follow
 
 _DIRECTORY_FIELDS = frozenset({"pluginDir", "rootPath"})
 _FILE_FIELDS = frozenset({"filePath", "manifestPath", "marketplaceFile", "sourcePath"})
@@ -61,9 +62,7 @@ def _diff_findings(value: dict[str, object]) -> list[object]:
     return findings if isinstance(findings, list) else []
 
 
-def _report_lookup(
-    value: dict[str, object], root: PurePath, *, with_diff: bool
-) -> Callable[[str | None], str | None]:
+def _report_lookup(value: dict[str, object], root: PurePath, *, with_diff: bool) -> Callable[[str | None], str | None]:
     def paths() -> Iterator[str]:
         yield from _report_paths(value)
         if with_diff:
@@ -161,13 +160,27 @@ def _workspace_prefix(root: Path, workspace: str) -> PurePath:
 
 
 def action_report_findings(result: ScanResult, workspace: str = "") -> tuple[Finding, ...]:
+    annotations, _ = _project_findings(result, workspace, annotations=True, sarif=False)
+    return annotations
+
+
+def _project_findings(
+    result: ScanResult, workspace: str, *, annotations: bool, sarif: bool
+) -> tuple[tuple[Finding, ...], tuple[Finding, ...]]:
     root = Path(result.plugin_dir)
     prefix = _workspace_prefix(root, workspace)
-    locations = native_locations((finding.file_path for finding in result.findings), root)
+    paths = (finding.file_path for finding in result.findings)
+    locations = native_locations(paths, root, uri_prefix=prefix.parts if sarif else (), include_uri=sarif)
     if locations is None:
-        return _portable_findings(result, lambda path: _report_location(path, root), prefix)
-    return _portable_findings(result, lambda path: locations[path].relative, prefix)
-
+        portable = _portable_findings(result, lambda path: _report_location(path, root), prefix)
+        return portable if annotations else (), tuple(map(_sarif_finding, portable)) if sarif else ()
+    raw = _portable_findings(result, lambda path: locations[path].relative, prefix) if annotations else ()
+    encoded = (
+        tuple(replace(finding, file_path=locations[finding.file_path].uri) for finding in result.findings)
+        if sarif
+        else ()
+    )
+    return raw, encoded
 
 
 def _sarif_finding(finding: Finding) -> Finding:
@@ -190,9 +203,7 @@ def _scan_paths(result: ScanResult) -> Iterator[str | None]:
     yield from (target.source_path for target in result.skipped_targets)
 
 
-def _portable_scan_result(
-    result: ScanResult, lookup: Callable[[str | None], str | None]
-) -> ScanResult:
+def _portable_scan_result(result: ScanResult, lookup: Callable[[str | None], str | None]) -> ScanResult:
     return replace(
         result,
         plugin_dir=lookup(result.plugin_dir) or _WITHHELD_LOCATION,
@@ -214,6 +225,7 @@ def render_action_scan_output(
     raw_score: int,
     release_baseline: dict[str, object] | None = None,
     workspace: str = "",
+    sarif_findings: tuple[Finding, ...] | None = None,
 ) -> str:
     if output_format == "json":
         return json.dumps(
@@ -227,21 +239,9 @@ def render_action_scan_output(
             indent=2,
         )
     if output_format == "sarif":
-        root = Path(result.plugin_dir)
-        prefix = _workspace_prefix(root, workspace)
-        locations = native_locations(
-            (finding.file_path for finding in result.findings), root, uri_prefix=prefix.parts, include_uri=True
-        )
-        if locations is None:
-            findings = tuple(
-                _sarif_finding(finding)
-                for finding in _portable_findings(result, lambda path: _report_location(path, root), prefix)
-            )
-        else:
-            findings = tuple(
-                replace(finding, file_path=locations[finding.file_path].uri) for finding in result.findings
-            )
-        return format_sarif(replace(result, findings=findings))
+        if sarif_findings is None:
+            _, sarif_findings = _project_findings(result, workspace, annotations=False, sarif=True)
+        return format_sarif(replace(result, findings=sarif_findings))
     root = Path(result.plugin_dir)
     locations = native_locations(_scan_paths(result), root)
     if locations is None:
@@ -251,3 +251,49 @@ def render_action_scan_output(
     if output_format == "markdown":
         return format_markdown(portable)
     return build_plain_text(portable)
+
+
+def prepare_action_scan_reports(
+    result: ScanResult,
+    *,
+    output_format: str,
+    profile: str,
+    policy_pass: bool,
+    raw_score: int,
+    release_baseline: dict[str, object] | None,
+    workspace: str,
+    include_annotations: bool,
+    universal_output: str,
+) -> tuple[str, tuple[Finding, ...]]:
+    annotations: tuple[Finding, ...] = ()
+    sarif_findings = None
+    if output_format == "sarif":
+        annotations, sarif_findings = _project_findings(result, workspace, annotations=include_annotations, sarif=True)
+    elif include_annotations:
+        annotations = action_report_findings(result, workspace)
+    rendered = render_action_scan_output(
+        result,
+        output_format=output_format,
+        profile=profile,
+        policy_pass=policy_pass,
+        raw_score=raw_score,
+        release_baseline=release_baseline,
+        workspace=workspace,
+        sarif_findings=sarif_findings,
+    )
+    if universal_output:
+        # Finish every projection before writing either report.
+        sidecar = (
+            rendered
+            if output_format == "json"
+            else render_action_scan_output(
+                result,
+                output_format="json",
+                profile=profile,
+                policy_pass=policy_pass,
+                raw_score=raw_score,
+                release_baseline=release_baseline,
+            )
+        )
+        write_text_atomic_no_follow(Path(universal_output), sidecar + "\n")
+    return rendered, annotations

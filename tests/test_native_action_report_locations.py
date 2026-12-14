@@ -7,12 +7,12 @@ import os
 from pathlib import Path
 
 import pytest
-from codex_plugin_scanner.models import Finding, ScanResult, Severity
-from codex_plugin_scanner.reporting import build_json_payload
 
 from codex_plugin_scanner import action_report_native as native
 from codex_plugin_scanner import action_scan_reports as reports
 from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
+from codex_plugin_scanner.models import Finding, ScanResult, Severity
+from codex_plugin_scanner.reporting import build_json_payload
 
 
 def test_installed_action_report_uses_native_locations(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -81,7 +81,8 @@ def test_installed_action_report_uses_native_locations(tmp_path: Path, monkeypat
 
     monkeypatch.setattr(native, "runtime_answer", limited)
     assert list(native.native_locations(["docs/guide.txt", "résumé.py"], root) or ()) == [
-        "docs/guide.txt", "résumé.py",
+        "docs/guide.txt",
+        "résumé.py",
     ]
     assert split_sizes == [2, 1, 1]
     assert len(deadlines) == 1
@@ -184,3 +185,107 @@ def test_action_does_not_replace_outputs_after_location_refusal(
     assert report.read_text(encoding="utf-8") == "previous report"
     assert sidecar.read_text(encoding="utf-8") == "previous sidecar"
     assert "action_exit_code=2" in (tmp_path / "outputs.txt").read_text(encoding="utf-8")
+
+
+def test_action_reuses_sarif_and_annotation_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from codex_plugin_scanner.action_report_native import ProjectedLocation
+
+    root = tmp_path / "plugin"
+    path = str(root / "docs" / "a b.md")
+    finding = Finding("FIXTURE", Severity.HIGH, "security", "Fixture", "Fixture", file_path=path)
+    result = ScanResult(90, "A", (), "2026-12-14T00:00:00Z", str(root), findings=(finding,))
+    calls = 0
+
+    def project(paths, base, *, uri_prefix, include_uri):
+        nonlocal calls
+        calls += 1
+        assert list(paths) == [path]
+        assert base == root
+        assert uri_prefix == ("plugin",)
+        assert include_uri
+        return {path: ProjectedLocation("docs/a b.md", "plugin/docs/a%20b.md")}
+
+    monkeypatch.setattr(reports, "native_locations", project)
+    sarif, annotations = reports.prepare_action_scan_reports(
+        result,
+        output_format="sarif",
+        profile="default",
+        policy_pass=True,
+        raw_score=90,
+        release_baseline=None,
+        workspace=str(tmp_path),
+        include_annotations=True,
+        universal_output="",
+    )
+    assert calls == 1
+    assert annotations[0].file_path == "plugin/docs/a b.md"
+    location = json.loads(sarif)["runs"][0]["results"][0]["locations"][0]
+    assert location["physicalLocation"]["artifactLocation"]["uri"] == "plugin/docs/a%20b.md"
+
+
+def test_action_json_sidecar_reuses_primary_report(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    result = ScanResult(90, "A", (), "2026-12-14T00:00:00Z", str(tmp_path / "plugin"))
+    calls = 0
+    original = reports.build_action_scan_payload
+
+    def count(*args, **options):
+        nonlocal calls
+        calls += 1
+        return original(*args, **options)
+
+    monkeypatch.setattr(reports, "build_action_scan_payload", count)
+    sidecar = tmp_path / "sidecar.json"
+    rendered, annotations = reports.prepare_action_scan_reports(
+        result,
+        output_format="json",
+        profile="default",
+        policy_pass=True,
+        raw_score=90,
+        release_baseline=None,
+        workspace=str(tmp_path),
+        include_annotations=False,
+        universal_output=str(sidecar),
+    )
+    assert annotations == ()
+    assert calls == 1
+    assert sidecar.read_text(encoding="utf-8") == rendered + "\n"
+
+
+@pytest.mark.parametrize("mode", ["lint", "submit"])
+def test_non_scan_action_skips_paths_without_annotation_consumer(
+    mode: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from codex_plugin_scanner import action_runner
+
+    plugin = tmp_path / "fixture-catalog"
+    (plugin / ".codex-plugin").mkdir(parents=True)
+    (plugin / ".codex-plugin" / "plugin.json").write_text(
+        '{"name":"fixture-catalog","version":"1.0.0","description":"Fixture"}', encoding="utf-8"
+    )
+    report = tmp_path / "report.json"
+    for key, value in {
+        "MODE": mode,
+        "PLUGIN_DIR": str(plugin),
+        "FORMAT": "json",
+        "OUTPUT": str(report),
+        "ONLINE": "false",
+        "PUBLISH_HINT": "false",
+        "REPORT_TO_HOL": "false",
+        "PR_COMMENT": "off",
+        "SUBMISSION_ENABLED": "false",
+        "WRITE_STEP_SUMMARY": "true",
+        "GITHUB_STEP_SUMMARY": "",
+        "CISCO_SCAN": "off",
+        "CISCO_MCP_SCAN": "off",
+        "GITHUB_EVENT_PATH": "",
+    }.items():
+        monkeypatch.setenv(key, value)
+
+    def refuse(*_args: object) -> None:
+        pytest.fail("no annotation consumer should have called the path projector")
+
+    monkeypatch.setattr(action_runner, "action_report_findings", refuse)
+    action_runner.main()
+    assert report.exists()
