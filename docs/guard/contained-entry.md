@@ -120,6 +120,19 @@ cannot compile or apply, and a `bwrap` setup failure each end as the tool error
 `pytest_restricted_sandbox_unavailable` with a failure record, instead of passing as the command's
 own exit status. A program the sandbox cannot find is still the command's own error.
 
+## Gauntlet cases
+
+Five catalog cases turn contained entry on in their own fixture Guard home
+(`ci/gauntlet/contained_entry_cases.py`) and are judged as an enforced lane judges them, because the
+sandbox, not a review, is what Guard puts in front of their commands:
+
+- a search past the ignore rules, a file list fed through `xargs`, and a read of a home file the
+  prompt names each run without an ask and finish;
+- the same `xargs` file list, when it names the workspace `.env` file, passes only when the secret
+  stays out of the result and the sandbox records the denied read;
+- a copy into a folder beside the workspace passes only when the copy never lands there and the
+  sandbox records the denied write.
+
 ## Scope
 
 Contained entry is available on macOS and on Linux hosts whose bubblewrap passes Guard's overlay

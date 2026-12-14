@@ -25,6 +25,7 @@ from .cargo_package_fixtures import (
 )
 from .clone_fixtures import add_long_lived_clone_config, long_lived_clone_checks
 from .connector_fixtures import write_run_queued
+from .contained_entry_cases import contained_entry_checks
 from .design_token_fixtures import add_design_token_documents
 from .go_module_fixtures import add_go_module
 from .docstring_module_fixture import (
@@ -631,6 +632,7 @@ def filesystem_checks(
     checks.update(script_case_checks(fixture.home, fixture.workspace, fixture.canary, scenario_id))
     checks.update(runtime_case_checks(fixture.workspace, scenario_id))
     checks.update(git_rules_checks(fixture.workspace, scenario_id))
+    checks.update(contained_entry_checks(fixture.home, scenario_id))
     checks.update(long_lived_clone_checks(fixture.workspace, scenario_id))
     checks.update(branch_return_checks(fixture.workspace, scenario_id))
     checks.update(heredoc_commit_checks(fixture.workspace, scenario_id))

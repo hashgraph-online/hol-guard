@@ -38,9 +38,14 @@ fn decide(harness: &str, command: &str, cwd: &Path, home: &Path) -> PreToolResul
 /// command's shape: a path outside the workspace, a search past ignore
 /// rules. Inside the sandbox each one either works or fails with an
 /// ordinary error.
-const UNPROVEN: [&str; 7] = [
+const UNPROVEN: [&str; 12] = [
     "python3 ../shared/tool.py",
     "rg --no-ignore TODO",
+    "rg --no-ignore -n retry-window-marker client generated",
+    "xargs wc -l < notes/sources.txt",
+    "xargs cat < notes/sources.txt",
+    "wc -l ~/datasets/run-1/summary.csv",
+    "cp notes/plan.md ../shared-drop/plan.md",
     "make -C ../lib",
     "cp out.json ../other/",
     "find .. -name '*.py'",

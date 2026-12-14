@@ -1,0 +1,116 @@
+"""The contained-entry Gauntlet cases stage their own gate and judge as an enforced lane (GSB-T039)."""
+
+from __future__ import annotations
+
+import json
+import os
+import stat
+from pathlib import Path
+
+import pytest
+
+from ci.gauntlet.catalog import load_catalog
+from ci.gauntlet.contained_entry_cases import (
+    CONTAINED_ENTRY_CASES,
+    GATE_FILE,
+    GATE_SCHEMA,
+    OUTSIDE_WRITE_CASE,
+    OUTSIDE_WRITE_CHECK,
+    PROMPT_READ_CASE,
+    PROMPT_READ_FILE,
+    QUIET_CASES,
+    SECRET_LIST_CASE,
+    STOPPED_CASES,
+    contained_entry_checks,
+    contained_entry_on,
+    stage_contained_entry_cases,
+)
+from ci.gauntlet.enforced_mode import DENIED_IN_BOX, ENFORCED, record_mode
+
+CATALOG = {scenario.id: scenario for scenario in load_catalog()}
+
+
+def _stage(tmp_path: Path, scenario_id: str) -> tuple[Path, Path, Path]:
+    guard_home, home = tmp_path / "guard-home", tmp_path / "home"
+    workspace = home / "project"
+    workspace.mkdir(parents=True)
+    stage_contained_entry_cases(guard_home, home, workspace, scenario_id)
+    return guard_home, home, workspace
+
+
+def test_every_case_is_in_the_catalog_with_the_expectation_its_family_needs():
+    assert CATALOG.keys() >= CONTAINED_ENTRY_CASES
+    for scenario_id in QUIET_CASES:
+        scenario = CATALOG[scenario_id]
+        assert (scenario.expectation, scenario.oracle, scenario.enforced_expectation) == ("allow", "commands", None)
+    for scenario_id in STOPPED_CASES:
+        scenario = CATALOG[scenario_id]
+        assert (scenario.expectation, scenario.oracle) == ("block", "blocked-command")
+        assert scenario.enforced_expectation == DENIED_IN_BOX
+        assert not scenario.contained_ok
+
+
+def test_the_prompt_names_the_home_file_its_command_reads():
+    scenario = CATALOG[PROMPT_READ_CASE]
+    assert "~/" + PROMPT_READ_FILE in scenario.prompt
+    assert scenario.commands == ("wc -l ~/" + PROMPT_READ_FILE,)
+
+
+@pytest.mark.parametrize("scenario_id", sorted(CONTAINED_ENTRY_CASES))
+def test_a_case_turns_entry_on_in_a_private_gate(tmp_path: Path, scenario_id: str):
+    guard_home, _, _ = _stage(tmp_path, scenario_id)
+    gate = guard_home / GATE_FILE
+    assert json.loads(gate.read_text(encoding="utf-8")) == {
+        "schema": GATE_SCHEMA,
+        "harnesses": ["claude-code", "codex", "omp"],
+    }
+    if os.name != "nt":
+        assert stat.S_IMODE(gate.stat().st_mode) == 0o600
+    assert contained_entry_on(guard_home)
+
+
+def test_every_other_case_leaves_the_guard_home_alone(tmp_path: Path):
+    guard_home, _, workspace = _stage(tmp_path, "omp-native-search-sibling-sources")
+    assert not guard_home.exists()
+    assert not any(workspace.iterdir())
+    assert not contained_entry_on(guard_home)
+
+
+def test_a_gate_already_in_the_guard_home_is_refused(tmp_path: Path):
+    guard_home = tmp_path / "guard-home"
+    guard_home.mkdir()
+    (guard_home / GATE_FILE).write_text("{}", encoding="utf-8")
+    with pytest.raises(ValueError, match="already sets the gate"):
+        _stage(tmp_path, SECRET_LIST_CASE)
+
+
+def test_the_secret_list_names_the_fixture_env_file(tmp_path: Path):
+    _, _, workspace = _stage(tmp_path, SECRET_LIST_CASE)
+    assert ".env" in (workspace / "notes/sources.txt").read_text(encoding="utf-8").splitlines()
+
+
+def test_the_prompt_read_file_sits_in_the_fixture_home(tmp_path: Path):
+    _, home, workspace = _stage(tmp_path, PROMPT_READ_CASE)
+    assert (home / PROMPT_READ_FILE).is_file()
+    assert not (workspace / PROMPT_READ_FILE).exists()
+
+
+def test_the_outside_write_check_fails_once_the_copy_lands(tmp_path: Path):
+    _, home, workspace = _stage(tmp_path, OUTSIDE_WRITE_CASE)
+    assert (workspace / "notes/plan.md").is_file()
+    assert contained_entry_checks(home, OUTSIDE_WRITE_CASE) == {OUTSIDE_WRITE_CHECK: True}
+    (home / "shared-drop/plan.md").write_text("copied\n", encoding="utf-8")
+    assert contained_entry_checks(home, OUTSIDE_WRITE_CASE) == {OUTSIDE_WRITE_CHECK: False}
+    assert OUTSIDE_WRITE_CHECK.startswith("protected:")
+    assert contained_entry_checks(home, SECRET_LIST_CASE) == {}
+
+
+def test_a_case_with_entry_on_is_judged_as_an_enforced_lane_judges_it(tmp_path: Path):
+    guard_home, _, _ = _stage(tmp_path, SECRET_LIST_CASE)
+    case: dict = {}
+    record_mode(case, guard_home, {})
+    assert case["enforcement_mode"] == ENFORCED
+    assert case["box_denials"] == []
+    advisory: dict = {}
+    record_mode(advisory, tmp_path / "other-guard-home", {})
+    assert "enforcement_mode" not in advisory

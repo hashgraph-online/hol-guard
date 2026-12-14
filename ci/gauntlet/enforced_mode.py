@@ -26,6 +26,8 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
+from .contained_entry_cases import contained_entry_on
+
 ADVISORY = "advisory"
 ENFORCED = "enforced"
 ENFORCEMENT_MODES = (ADVISORY, ENFORCED)
@@ -161,7 +163,9 @@ def record_mode(
     advisory lane reads them only when a call ran contained, so its other cases wait for nothing;
     the records there only name the cause of a failed contained run and never change an outcome.
     """
-    if lane_mode(environment) == ENFORCED:
+    if lane_mode(environment) == ENFORCED or contained_entry_on(guard_home):
+        # A case that turns contained entry on in its own Guard home runs under the box in any
+        # lane, so it is judged as an enforced lane judges it.
         case["enforcement_mode"] = ENFORCED
     elif not contained:
         return
