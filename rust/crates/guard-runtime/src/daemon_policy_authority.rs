@@ -416,7 +416,9 @@ fn read_private_regular_bytes(
     if !path.is_absolute() {
         return None;
     }
-    let file = guard_runtime_windows_process::open_bound_regular_file(path).ok()?;
+    // A restart can atomically publish new state while this handle reads
+    // the previous snapshot. In-place writes remain excluded.
+    let file = guard_runtime_windows_process::open_bound_replaceable_file(path).ok()?;
     let length = file.metadata().ok()?.len();
     if length > max_bytes {
         return None;
