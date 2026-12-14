@@ -499,6 +499,10 @@
     ],
     "reviewed_runtime": [
       {
+        "path": "src/codex_plugin_scanner/guard/launcher_input_pipe.py",
+        "reason": "Count bounded request delivery and cancellation polling for the existing contained runtime launch. The bridge does not select native commands or change containment rules."
+      },
+      {
         "path": "src/codex_plugin_scanner/pr_comment_projection.py",
         "reason": "Count offline pull-request report fact encoding and native reply validation. This compatibility bridge cannot change a scan verdict, verification outcome, or GitHub publication policy."
       },
