@@ -11,8 +11,8 @@ The project has no README describing the integration. Add setup, permissions, an
 maintainers and users.
 
 ### plugin-json-missing
-The portable plugin manifest is missing. Add a valid root manifest that names the integration and its supported
-surfaces.
+The host could not find the plugin manifest. Check the expected manifest path in the packaged release.
+For a Codex plugin, include `.codex-plugin/plugin.json`.
 
 ### plugin-json-invalid
 The portable plugin manifest cannot be parsed or does not satisfy the expected shape. Correct the manifest and rerun
@@ -84,16 +84,16 @@ The marketplace entry has no stable name. Add the name used by maintainers and c
 The marketplace entry does not identify its plugins. List each packaged integration explicitly.
 
 ### marketplace-source-missing
-The marketplace entry has no source identity. Add the public repository and exact release or revision.
+Give each bundled plugin a source object such as `{"source": "local", "path": "./plugins/digest"}`.
 
 ### marketplace-policy-missing
-The marketplace entry has no policy declaration. State how security review and updates are handled.
+Give each plugin its own policy object describing installation and authentication.
 
 ### marketplace-policy-fields-missing
-The marketplace policy is incomplete. Fill every required policy field before publishing.
+Set `policy.installation` and `policy.authentication` on each plugin. Place `category` beside `policy`.
 
 ### marketplace-unsafe-source
-The marketplace source is not safely pinned or reachable. Use an immutable, verified source reference.
+Use a local path beginning with `./` and verify that it resolves inside the repository.
 
 ## Code quality
 
