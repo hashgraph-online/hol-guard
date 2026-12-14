@@ -63,6 +63,25 @@ fn retry_checks_the_storage_gate_before_opening_the_database() {
         super::evaluate(&request),
         Err("native_codex_request_resume_store_busy")
     );
+    request.call = "worker".to_owned();
+    request.action = Some("allow_once".to_owned());
+    assert_eq!(super::evaluate(&request), Err(super::INVALID));
+    request.worker_offer = Some(json!({
+        "correlation_id":"gcr_00000000-0000-4000-8000-000000000001",
+        "contract_version":"guard.harness-continuation.v2", "harness":"codex",
+        "capability":"session-resume", "opaque_target_id":"target-worker",
+        "original_hook_attached":false, "wait_deadline":null
+    }));
+    request.force = true;
+    assert_eq!(super::evaluate(&request), Err(super::INVALID));
+    request.force = false;
+    request.action = Some("block".to_owned());
+    assert_eq!(super::evaluate(&request), Err(super::INVALID));
+    request.action = Some("allow_once".to_owned());
+    assert_eq!(
+        super::evaluate(&request),
+        Err("native_codex_request_resume_store_busy")
+    );
     drop(recovery);
 
     assert_eq!(
@@ -234,7 +253,9 @@ fn replay(vector: &Value) -> Value {
     let mut expected = match outcome {
         Outcome::Resume(resume) => json!({ "result": resume }),
         Outcome::Refused(error) => json!({ "error": error }),
-        Outcome::Capabilities { .. } | Outcome::ContinueStored => unreachable!(),
+        Outcome::Capabilities { .. } | Outcome::Worker(_) | Outcome::ContinueStored => {
+            unreachable!()
+        }
     };
     expected["dispatch_calls"] = json!(sent.into_inner());
     expected["final_row"] = final_row(&connection, request_id);

@@ -55,6 +55,7 @@ const INVALID: &str = "native_codex_request_resume_invalid";
 pub(crate) enum Outcome {
     Resume(Option<Value>),
     ContinueStored,
+    Worker(Value),
     Refused(&'static str),
     /// What `capabilities` reports.
     Capabilities {
@@ -70,6 +71,7 @@ pub(crate) fn evaluate_codex_request_resume_request(
         .map_err(|_| "native_codex_request_resume_too_large".to_owned())?;
     let (status, code, payload) = match evaluate(request) {
         Ok(Outcome::Resume(resume)) => ("ok", "ok", Some(json!({ "resume": resume }))),
+        Ok(Outcome::Worker(result)) => ("ok", "ok", Some(json!({"result":result}))),
         Ok(Outcome::ContinueStored) => ("ok", "ok", Some(json!({"continue_stored": true}))),
         Ok(Outcome::Refused(error)) => ("ok", "ok", Some(json!({ "error": error }))),
         Ok(Outcome::Capabilities {
@@ -104,6 +106,7 @@ fn evaluate(request: &CodexRequestResumeRequestV1) -> Result<Outcome, &'static s
     {
         return Err(INVALID);
     }
+    crate::codex_request_resume_worker::validate(request)?;
     let path =
         crate::local_store_read::require_store_path(&request.store_path, &request.guard_home)
             .map_err(|_| "native_codex_request_resume_path_invalid")?;
@@ -145,6 +148,9 @@ fn evaluate(request: &CodexRequestResumeRequestV1) -> Result<Outcome, &'static s
     let outcome = match (request.call.as_str(), request.action.as_deref()) {
         ("seed", _) => seed(&connection, &call).map(Outcome::Resume),
         ("status", _) => status(&connection, &call).map(Outcome::Resume),
+        ("worker", _) => {
+            crate::codex_request_resume_worker::execute(request, &connection, &call, &send)
+        }
         ("retry", _) => retry(&connection, &call, request.force, None, &send),
         ("defer", Some(action)) => defer(&connection, &call, action).map(Outcome::Resume),
         ("defer_live", Some(action)) => {
