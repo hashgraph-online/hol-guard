@@ -176,9 +176,18 @@ def test_surface_digest_is_optional_and_independent_of_detection_order(validator
     assert first["artifact"]["surfaceDigest"] == second["artifact"]["surfaceDigest"]
     assert first["decision"] == second["decision"]
     assert first["artifact"]["surfaces"] == ["skill", "mcp", "skill"]
+    envelope = json.loads((TESTS.parent / "schemas" / "scan-result.v1.json").read_text(encoding="utf-8"))
+    embedded = Draft202012Validator({"$defs": envelope["$defs"], "$ref": "#/$defs/universalResult"})
+    embedded.validate(second)
     del second["artifact"]["surfaceDigest"]
+    for schema in (validator, embedded):
+        assert not schema.is_valid(second)
     del second["evidence"][0]["surfaceDigest"]
     validator.validate(second)
+    embedded.validate(second)
+    second["artifact"]["surfaceDigest"] = first["artifact"]["surfaceDigest"]
+    for schema in (validator, embedded):
+        assert not schema.is_valid(second)
     first["artifact"]["surfaceDigest"] = "invalid"
     first["evidence"][0]["surfaceDigest"] = "invalid"
     assert {tuple(error.path) for error in validator.iter_errors(first)} == {

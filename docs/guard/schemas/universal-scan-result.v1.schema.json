@@ -5,6 +5,9 @@
   "description": "The universal object in Plugin Scanner JSON output. Consumers also check that evidence belongs to the expected source and has not expired.",
   "type": "object",
   "required": ["schemaVersion", "artifact", "evidence", "decision", "coverage", "drift", "resultHash"],
+  "if": {"properties": {"artifact": {"required": ["surfaceDigest"]}}},
+  "then": {"properties": {"evidence": {"items": {"required": ["surfaceDigest"]}}}},
+  "else": {"properties": {"evidence": {"items": {"not": {"required": ["surfaceDigest"]}}}}},
   "properties": {
     "schemaVersion": {"const": "universal-scan-result.v1"},
     "artifact": {"$ref": "#/$defs/artifact"},
