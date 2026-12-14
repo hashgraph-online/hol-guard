@@ -15,7 +15,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Mapping
-from typing import Any
+from typing import cast
 
 from ...version import __version__
 from ..mdm.network import ManagedNetworkError, managed_urlopen
@@ -63,12 +63,12 @@ def _exchange(url: str, key: str) -> bytes | int | None:
         return None
 
 
-def _legacy_parse(slug: str, reply: bytes | int | None) -> dict[str, Any]:
+def _legacy_parse(slug: str, reply: bytes | int | None) -> dict[str, object]:
     if isinstance(reply, int):
         if reply == 401:
             raise PluginStatsError(
-                f"HOL did not accept the key in {KEY_ENV}. It may have been revoked."
-                f" Create a new one under Stats in your terminal at {KEYS_URL}"
+                f"HOL did not accept the key in {KEY_ENV}. It may have been revoked. "
+                + f"Create a new one under Stats in your terminal at {KEYS_URL}"
             )
         if reply == 403:
             raise PluginStatsError(f"The key's account does not own {slug} on HOL.")
@@ -80,19 +80,21 @@ def _legacy_parse(slug: str, reply: bytes | int | None) -> dict[str, Any]:
     if len(reply) > _STATS_LIMIT_BYTES:
         raise PluginStatsError("The stats from HOL were larger than expected.")
     try:
-        stats = json.loads(reply)
+        stats = cast("object", json.loads(reply))
     except ValueError as error:
         raise PluginStatsError("The stats from HOL were not valid JSON.") from error
-    if not isinstance(stats, dict) or stats.get("apiVersion") != "v1":
-        raise PluginStatsError("The stats from HOL were not in the expected shape. Run: hol-guard update")
-    return stats
+    if isinstance(stats, dict):
+        result = cast("dict[str, object]", stats)
+        if result.get("apiVersion") == "v1":
+            return result
+    raise PluginStatsError("The stats from HOL were not in the expected shape. Run: hol-guard update")
 
 
 def _url(slug: str) -> str:
     return STATS_URL.format(slug=urllib.parse.quote(slug, safe=""))
 
 
-def fetch_stats(slug: str, key: str) -> dict[str, Any]:
+def fetch_stats(slug: str, key: str) -> dict[str, object]:
     """Compatibility entry point for a launcher paired with an older runtime."""
     return _legacy_parse(slug, _exchange(_url(slug), key))
 
@@ -117,7 +119,7 @@ def _native_check(answer: dict[str, object] | None) -> dict[str, object]:
     return answer
 
 
-def _legacy_render(result: Mapping[str, Any], *, as_json: bool) -> str:
+def _legacy_render(result: Mapping[str, object], *, as_json: bool) -> str:
     return (json.dumps(result, indent=2, sort_keys=True) if as_json else "\n".join(render_stats(result))) + "\n"
 
 
@@ -194,11 +196,13 @@ def _install_count(value: object, minimum: object) -> str:
     return f"{value:,}" if _is_count(value) else f"under {minimum}"
 
 
-def render_stats(stats: Mapping[str, Any]) -> list[str]:
-    raw_listing = stats.get("listing")
-    listing: Mapping[str, Any] = raw_listing if isinstance(raw_listing, Mapping) else {}
-    raw_window = listing.get("window")
-    window: Mapping[str, Any] = raw_window if isinstance(raw_window, Mapping) else {}
+def _legacy_mapping(value: object) -> Mapping[str, object] | None:
+    return cast("Mapping[str, object]", value) if isinstance(value, Mapping) else None
+
+
+def render_stats(stats: Mapping[str, object]) -> list[str]:
+    listing = _legacy_mapping(stats.get("listing")) or {}
+    window = _legacy_mapping(listing.get("window")) or {}
     start = str(window.get("from") or "")[:10]
     end = str(window.get("to") or "")[:10]
     lines = [f"{stats.get('plugin')}", "", f"Listing, last {window.get('days', 28)} days ({start} to {end} UTC)"]
@@ -210,9 +214,9 @@ def render_stats(stats: Mapping[str, Any]) -> list[str]:
         ]
     else:
         lines.append("  not measured yet")
-    installs = stats.get("attestedInstalls")
+    installs = _legacy_mapping(stats.get("attestedInstalls"))
     lines.append("")
-    if not isinstance(installs, Mapping):
+    if installs is None:
         lines.append("Attested installs: none reported yet")
         return lines
     minimum = installs.get("minMachines")
@@ -221,7 +225,8 @@ def render_stats(stats: Mapping[str, Any]) -> list[str]:
     if "viaGuard" in installs:
         lines.append(f"  via hol-guard    {_install_count(installs.get('viaGuard'), minimum)}")
     by_runtime = installs.get("byRuntime")
-    for cell in by_runtime if isinstance(by_runtime, list) else []:
-        if isinstance(cell, Mapping):
+    for entry in cast("list[object]", by_runtime) if isinstance(by_runtime, list) else []:
+        cell = _legacy_mapping(entry)
+        if cell is not None:
             lines.append(f"  {cell.get('runtime')!s:<16} {_install_count(cell.get('machines'), minimum)}")
     return lines

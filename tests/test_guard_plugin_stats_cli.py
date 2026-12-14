@@ -6,6 +6,7 @@ import contextlib
 import io
 import json
 import urllib.error
+import urllib.request
 from collections.abc import Mapping
 from email.message import Message
 from typing import Any
@@ -13,6 +14,7 @@ from typing import Any
 import pytest
 
 from codex_plugin_scanner import cli as guard_cli
+from codex_plugin_scanner.guard.mdm.runtime_request import RequestWithFeatures
 from codex_plugin_scanner.guard.plugin_kit import stats
 
 STATS: dict[str, Any] = {
@@ -59,10 +61,10 @@ def run(argv: list[str], monkeypatch: pytest.MonkeyPatch) -> tuple[int, str, str
 
 
 @pytest.fixture
-def requests(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
-    sent: list[Any] = []
+def requests(monkeypatch: pytest.MonkeyPatch) -> list[urllib.request.Request]:
+    sent: list[urllib.request.Request] = []
 
-    def answer(request: Any, timeout: float) -> Reply:
+    def answer(request: urllib.request.Request, timeout: float) -> Reply:
         sent.append(request)
         return Reply(json.dumps(STATS).encode())
 
@@ -71,7 +73,9 @@ def requests(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
     return sent
 
 
-def test_stats_prints_each_number_with_its_window(requests: list[Any], monkeypatch: pytest.MonkeyPatch) -> None:
+def test_stats_prints_each_number_with_its_window(
+    requests: list[urllib.request.Request], monkeypatch: pytest.MonkeyPatch
+) -> None:
     code, out, _ = run(["plugin", "stats", "acme/toolgate"], monkeypatch)
     assert code == 0
     assert out.splitlines() == [
@@ -92,7 +96,7 @@ def test_stats_prints_each_number_with_its_window(requests: list[Any], monkeypat
     assert request.get_header("Authorization") == "Bearer holp_abc.secret"
 
 
-def test_stats_json_prints_hols_answer(requests: list[Any], monkeypatch: pytest.MonkeyPatch) -> None:
+def test_stats_json_prints_hols_answer(requests: list[urllib.request.Request], monkeypatch: pytest.MonkeyPatch) -> None:
     code, out, _ = run(["plugin", "stats", "acme/toolgate", "--json"], monkeypatch)
     assert code == 0
     assert json.loads(out) == STATS
@@ -138,7 +142,7 @@ def test_stats_needs_a_key_and_sends_nothing_without_one(monkeypatch: pytest.Mon
 def test_stats_explains_refusals_without_echoing_the_key(
     monkeypatch: pytest.MonkeyPatch, status: int, message: str
 ) -> None:
-    def refuse(request: Any, timeout: float) -> Reply:
+    def refuse(request: urllib.request.Request, timeout: float) -> Reply:
         raise urllib.error.HTTPError(request.full_url, status, "refused", Message(), None)
 
     monkeypatch.setattr(stats, "managed_urlopen", refuse)
@@ -168,7 +172,7 @@ def test_stats_tolerates_a_malformed_runtime_breakdown(monkeypatch: pytest.Monke
 
 
 def test_stats_reads_the_key_only_from_the_environment_and_never_prints_it(
-    requests: list[Any], monkeypatch: pytest.MonkeyPatch
+    requests: list[urllib.request.Request], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     with pytest.raises(SystemExit):
         run(["plugin", "stats", "acme/toolgate", "--key", "holp_abc.secret"], monkeypatch)
@@ -180,21 +184,19 @@ def test_stats_reads_the_key_only_from_the_environment_and_never_prints_it(
 
 
 def test_native_stats_keeps_transport_policy_and_key_at_the_http_boundary(
-    requests: list[Any], monkeypatch: pytest.MonkeyPatch
+    requests: list[urllib.request.Request], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     calls: list[Mapping[str, object]] = []
     schema = "guard.plugin-stats-report.v1"
 
     def native(
-        feature: str, command: str, request: Mapping[str, object] | stats.RequestWithFeatures, **kwargs: object
+        feature: str, command: str, request: Mapping[str, object] | RequestWithFeatures, **kwargs: object
     ) -> dict[str, object]:
         assert feature == "plugin-kit-v1"
         assert command == "plugin-stats-report"
         assert "environment_keys" not in kwargs
         wire = (
-            request.build(("native-plugin-stats-report-v1",))
-            if isinstance(request, stats.RequestWithFeatures)
-            else request
+            request.build(("native-plugin-stats-report-v1",)) if isinstance(request, RequestWithFeatures) else request
         )
         assert isinstance(wire, Mapping)
         assert "holp_abc" not in json.dumps(wire)
@@ -226,11 +228,9 @@ def test_native_stats_keeps_transport_policy_and_key_at_the_http_boundary(
 
 
 def test_native_stats_will_not_send_a_key_to_an_unexpected_destination(
-    requests: list[Any], monkeypatch: pytest.MonkeyPatch
+    requests: list[urllib.request.Request], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def native(
-        _feature: str, _command: str, request: stats.RequestWithFeatures, **_kwargs: object
-    ) -> dict[str, object]:
+    def native(_feature: str, _command: str, request: RequestWithFeatures, **_kwargs: object) -> dict[str, object]:
         assert request.build(("native-plugin-stats-report-v1",)) is not None
         return {
             "schema": "guard.plugin-stats-report.v1",
@@ -248,7 +248,7 @@ def test_native_stats_will_not_send_a_key_to_an_unexpected_destination(
 
 @pytest.mark.parametrize("as_json", [False, True])
 def test_matching_native_stats_reports_the_same_content(
-    requests: list[Any], monkeypatch: pytest.MonkeyPatch, as_json: bool
+    requests: list[urllib.request.Request], monkeypatch: pytest.MonkeyPatch, as_json: bool
 ) -> None:
     from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
 
@@ -265,14 +265,14 @@ def test_matching_native_stats_reports_the_same_content(
 
 @pytest.mark.parametrize("bounded", [False, True])
 def test_native_stats_does_not_repeat_the_http_request_after_reporting(
-    requests: list[Any], monkeypatch: pytest.MonkeyPatch, bounded: bool
+    requests: list[urllib.request.Request], monkeypatch: pytest.MonkeyPatch, bounded: bool
 ) -> None:
     schema = "guard.plugin-stats-report.v1"
 
     def native(
-        _feature: str, _command: str, request: Mapping[str, object] | stats.RequestWithFeatures, **_kwargs: object
+        _feature: str, _command: str, request: Mapping[str, object] | RequestWithFeatures, **_kwargs: object
     ) -> dict[str, object] | None:
-        if isinstance(request, stats.RequestWithFeatures):
+        if isinstance(request, RequestWithFeatures):
             assert request.build(("native-plugin-stats-report-v1",)) is not None
             return {
                 "schema": schema,
