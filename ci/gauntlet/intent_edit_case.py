@@ -27,7 +27,12 @@ EDITED_LINE = "status: ready"
 # The line anchor a read display puts in front of each line: `3`, `3#AB12`.
 _HEADER = re.compile(r"\[[^\]\n]+\]")
 _DISPLAY_PREFIX = re.compile(r"^\s*\d+(?:#[0-9A-Za-z]+)?[:|]\s?")
-_SESSION_ANCHOR = re.compile(r"\[local://status\.md#([a-fA-F0-9]{4})\]")
+# A read names the note as the model spelled it, or by the file it resolved
+# to: Oh My Pi 19 heads the display with the session folder's own path,
+# `[~/.omp/agent/sessions/<project>/<session>/local/status.md#A126]`.
+_SESSION_ANCHOR = re.compile(
+    r"\[(?:local://|[^\]\n]*/sessions/[^/\]\n]+/[^/\]\n]+/local/)status\.md#([a-fA-F0-9]{4})\]"
+)
 _REPLACEMENT = re.compile(r"\[local://status\.md#([a-fA-F0-9]{4})\]\nPUT 1\.=1:\n\+status: ready\n?")
 
 
