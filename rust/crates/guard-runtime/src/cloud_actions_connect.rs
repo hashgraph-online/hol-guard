@@ -25,6 +25,15 @@ use serde_json::{json, Value};
 
 use crate::daemon_lifecycle_text::py_strip;
 
+#[cfg(test)]
+#[path = "cloud_actions_offline.rs"]
+mod offline;
+
+#[cfg(test)]
+fn offline_summary(stored: Option<&Value>) -> Value {
+    summary(stored.and_then(report).as_ref(), true)
+}
+
 const MAX_REQUEST_BYTES: u64 = 64 * 1024;
 
 const CONFIGURE_COMMAND: &str = "hol-guard cloud-actions ai-tools configure <ai-tool>";
