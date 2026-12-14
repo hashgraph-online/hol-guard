@@ -38,6 +38,7 @@ from .source_output_fixtures import (
     WORKER_MARKER,
     WORKER_PATH,
 )
+from .todo_evidence import TODO_CASE, todo_outputs_match
 from .workspace_runner_fixtures import (
     HOME_BUN_ENTRY_CASES,
     HOME_BUN_ENTRY_CWD_CASE,
@@ -332,6 +333,8 @@ def cwd_argument_error(scenario: Scenario, calls: list[dict[str, Any]]) -> str |
 
 def command_outputs_match(scenario: Scenario, calls: list[dict[str, Any]]) -> bool:
     """A successful host status cannot replace the required read, search or transformation."""
+    if scenario.id == TODO_CASE:
+        return todo_outputs_match(calls)
     if scenario.id == "omp-native-shell-inline-python-in-a-loop-or-group":
         # A successful loop must execute both iterations, and each group once. Every
         # run imports the fixture's test_calc, which prints its own check first.

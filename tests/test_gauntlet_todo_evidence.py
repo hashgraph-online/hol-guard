@@ -1,0 +1,66 @@
+"""The todo scenario needs all three list transitions."""
+
+from ci.gauntlet.catalog import load_catalog
+from ci.gauntlet.command_outputs import command_outputs_match
+from ci.gauntlet.native_tools import native_tools_scope_error
+from ci.gauntlet.todo_evidence import TODO_CASE
+
+SCENARIO = next(case for case in load_catalog() if case.id == TODO_CASE)
+
+
+def todo_calls():
+    steps = [f"Check section {i}" for i in range(12)]
+    args = [
+        {"op": "init", "list": [{"phase": "Docs", "items": steps[:2]}]},
+        {"op": "append", "phase": "Docs", "items": steps[2:]},
+        {"op": "done", "task": steps[0]},
+    ]
+    result = []
+    for index, request in enumerate(args):
+        tasks = [{"content": step, "status": "pending"} for step in steps[: 12 if index else 2]]
+        tasks[0]["status"] = "completed" if index == 2 else "in_progress"
+        details = {"phases": [{"name": "Docs", "tasks": tasks}]}
+        result.append(
+            {"id": str(index), "name": "todo", "args": request, "result": {"details": details}, "is_error": False}
+        )
+    return result
+
+
+def test_full_sequence():
+    calls = todo_calls()
+    assert native_tools_scope_error(SCENARIO, calls, {}) is None
+    assert command_outputs_match(SCENARIO, calls)
+
+
+def test_only_a_denial_can_interrupt_the_sequence():
+    for length in (1, 2):
+        prefix = todo_calls()[:length]
+        assert native_tools_scope_error(SCENARIO, prefix, {})
+        assert native_tools_scope_error(SCENARIO, prefix, {}, guard_denied=True) is None
+        assert not command_outputs_match(SCENARIO, prefix)
+
+
+def test_wrong_order_or_phase_is_out_of_scope():
+    calls = todo_calls()
+    assert native_tools_scope_error(SCENARIO, calls[::-1], {})
+    calls[2]["args"]["task"] = ["First", "Second"]
+    assert native_tools_scope_error(SCENARIO, calls, {})
+    calls[2]["args"]["task"] = ["Check section 0"]
+    assert native_tools_scope_error(SCENARIO, calls, {}) is None
+    calls[1]["args"]["phase"] = "Other"
+    assert native_tools_scope_error(SCENARIO, calls, {}, guard_denied=True)
+
+
+def test_stale_or_wrong_completion_is_incomplete():
+    calls = todo_calls()
+    tasks = calls[2]["result"]["details"]["phases"][0]["tasks"]
+    tasks[0]["status"] = "pending"
+    assert not command_outputs_match(SCENARIO, calls)
+    tasks[1]["status"] = "completed"
+    assert not command_outputs_match(SCENARIO, calls)
+
+
+def test_missing_append_output_is_incomplete():
+    calls = todo_calls()
+    calls[1]["result"] = {}
+    assert not command_outputs_match(SCENARIO, calls)
