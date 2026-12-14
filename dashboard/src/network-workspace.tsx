@@ -434,6 +434,11 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
       <section className="space-y-4" aria-label="Network Swarm">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-xl font-semibold text-brand-dark">Network agents</h2>
+          {status?.enrollment_auth === "cloud_dpop_v1" && !status.recovery_required && !statusUnavailable &&
+            !selectedNetwork.mls_epoch_update_required && <ActionButton type="button" onClick={() => {
+            setSection({ route, tab: 'agents' });
+            requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-enrollment-title]")?.focus());
+          }}>Add an agent</ActionButton>}
           <Badge tone="info">{selectedNetwork.can_invite ? "Owner" : "Member"}</Badge>
         </div>
         <p className="text-sm text-slate-600">
@@ -455,7 +460,7 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
     )}
     {activeTab === 'agents' && status?.enabled && !status.recovery_required && (!routeNetworkId || savedNetwork)
       ? <div hidden={statusUnavailable} inert={statusUnavailable}>
-          <NetworkEnrollmentPanel initialAgent={props.enrollmentAgent} scope={routeNetworkId ?? undefined} status={status} />
+          <NetworkEnrollmentPanel initialAgent={props.enrollmentAgent} scope={routeNetworkId ?? undefined} status={status} openSwarm={() => props.onNavigate("/swarm")} />
         </div> : null}
     {activeTab === 'agents' && rosterState === 'failed' && <p role="status">Guard could not read the live agent roster.</p>}
     {activeTab === 'agents' && (!routeNetworkId || selectedNetwork) ? <section className="rounded-2xl border border-brand-dark/10 bg-white p-6" aria-live="polite"><div className="rounded-xl border border-dashed border-slate-300 p-4"><div className="flex items-center justify-between gap-3"><div><p className="font-medium text-brand-dark">Advanced · Pair by public key</p><p className="mt-1 text-xs text-slate-500">Use this for an external agent with its own keys. This only adds a local identity record. Keep private keys with the agent.</p></div><ActionButton variant="quiet" disabled={pairing} onClick={() => setRegistering((value) => !value)}>{registering ? 'Close' : 'Pair manually'}</ActionButton></div>{registering ? <fieldset disabled={pairing} className="mt-4 grid min-w-0 gap-3 sm:grid-cols-2">

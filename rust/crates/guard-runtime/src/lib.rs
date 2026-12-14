@@ -358,6 +358,8 @@ mod consumer_outcome;
 mod consumer_result;
 mod consumer_url;
 mod contained_denial_collector;
+#[cfg(target_os = "macos")]
+mod contained_denial_collector_relay;
 mod contained_denial_note;
 #[cfg(unix)]
 mod contained_op;
@@ -1252,6 +1254,7 @@ mod scanner_artifact_graph;
 mod scanner_integration_summary;
 mod scanner_pr_comment_projection;
 mod scanner_release_diff;
+mod scanner_sarif_projection;
 mod update_release_candidate_plan;
 #[cfg(test)]
 use guard_policy_bundle::delivery as policy_bundle_delivery;

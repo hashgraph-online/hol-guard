@@ -77,6 +77,10 @@ pub(super) fn run() -> Result<(), String> {
             let digest = if args.len() == 2 { args[1].as_str() } else { "" };
             std::process::exit(restricted_linux_launch::launch(digest))
         }
+        #[cfg(target_os = "macos")]
+        [command, rest @ ..] if command == contained_denial_collector_relay::COMMAND => {
+            std::process::exit(contained_denial_collector_relay::run(rest))
+        }
         #[cfg(unix)]
         [command, rest @ ..] if command == contained_workspace_sink::SINK_COMMAND => {
             std::process::exit(contained_workspace_sink::run(rest))
@@ -548,6 +552,10 @@ pub(super) fn run() -> Result<(), String> {
                 .map_err(|error| error.to_string())?;
             write_bytes_response(&response)
         }
+        [command, flag] if command == scanner_sarif_projection::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_json(&scanner_sarif_projection::run(&bytes)?)
+        }
         [command, flag]
             if command == scanner_pr_comment_projection::COMMAND && flag == "--stdin" =>
         {
@@ -947,6 +955,7 @@ pub(super) fn run() -> Result<(), String> {
                 managed_resident::parse_process_id(owner_process_id)?,
                 digest,
             );
+            contained_denial_collector::stop();
             mcp_stdio_session_op::close_all_sessions();
             result
         }

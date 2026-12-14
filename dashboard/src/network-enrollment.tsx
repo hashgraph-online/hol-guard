@@ -1,13 +1,11 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { ConnectGuardCloudButton } from "./connect-guard-cloud-button";
-import { enrollmentRef, readSwarm } from "./swarm/api";
+import { field, label, managedAgents, useAgentPicker } from "./network-agent-picker";
 import type { AgentNetworkLocalStatus } from "./guard-api";
 import { checkEarlierEnrollment, NetworkAlphaAccessRequired, NetworkConsentRequired, NetworkQuoteUnspent, NetworkRunEnded, NetworkSelectionChanged, recoverNetworkIntent, linkNetworkIdentity } from "./network-enrollment-api";
 import { ActionButton } from "./approval-center-primitives";
 import { AgentNetworkEnrollmentConflictError, checkAgentNetworkEnrollment, confirmAgentNetworkEnrollment, connectAgentNetworkEnrollment, quoteAgentNetworkEnrollment, type AgentNetworkEnrollment, type AgentNetworkEnrollmentConfirmation, type AgentNetworkEnrollmentQuote } from "./network-enrollment-api";
 
-const field = "mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm";
-const label = "block text-sm font-medium text-brand-dark";
 const runtimeIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const confirmationKey = "guard-network-enrollment-confirmation-v2";
 const parkedKey = confirmationKey + "-parked";
@@ -70,14 +68,6 @@ function switchReceipt() {
   }
 }
 
-async function managedAgents(signal?: AbortSignal) {
-  const snapshot = await readSwarm(signal);
-  return snapshot.agents.flatMap(a => {
-    const ref = enrollmentRef(a);
-    const provider = ["openclaw", "grok", "dot", "muse", "api"].includes(a.harness) ? a.harness : "other";
-    return ref ? [{ ref, provider, label: a.label + " · " + a.harness + " · " + a.id }] : [];
-  });
-}
 // The panel can unmount while an enrollment request is still in flight.
 let enrollmentVersion = 0;
 
@@ -117,21 +107,20 @@ function saveConfirmation(confirmation?: SavedConfirmation): boolean {
   }
 }
 
-export function NetworkEnrollmentPanel({ status, initialAgent, scope }: { scope?: string; initialAgent?: string; status?: AgentNetworkLocalStatus }) {
+export function NetworkEnrollmentPanel({ status, initialAgent, scope, openSwarm }: { scope?: string; initialAgent?: string; status?: AgentNetworkLocalStatus; openSwarm?: () => void }) {
   if (status?.enrollment_auth !== "cloud_dpop_v1") return <p role="status">Update Guard to register agents with Guard Cloud.</p>;
-  return <Enrollment key={scope} scope={scope} initialAgent={initialAgent} networks={status.local_networks ?? []} />;
+  return <Enrollment key={scope} scope={scope} initialAgent={initialAgent} networks={status.local_networks ?? []} openSwarm={openSwarm} />;
 }
 
-function Enrollment({ networks, initialAgent, scope }: { scope?: string; initialAgent?: string; networks: NonNullable<AgentNetworkLocalStatus["local_networks"]> }) {
+function Enrollment({ networks, initialAgent, scope, openSwarm }: { scope?: string; initialAgent?: string; networks: NonNullable<AgentNetworkLocalStatus["local_networks"]>; openSwarm?: () => void }) {
   const id = useId();
   useEffect(() => {
     if (initialAgent) document.getElementById(id)?.focus();
   }, [id, initialAgent]);
   const [agents, setAgents] = useState<Awaited<ReturnType<typeof managedAgents>>>([]);
   const [agent, setAgent] = useState(initialAgent ?? "");
-  const [network, setNetwork] = useState(scope ?? "");
+  const [network, setNetwork] = useState(scope ?? (networks.length === 1 ? networks[0].network_id : ""));
   const [name, setName] = useState("");
-  const [owned, setOwned] = useState<string>();
   const [quote, setQuote] = useState<AgentNetworkEnrollmentQuote>();
   const [saved, setSaved] = useState<SavedConfirmation>();
   const previewEpoch = useRef(0);
@@ -159,7 +148,9 @@ function Enrollment({ networks, initialAgent, scope }: { scope?: string; initial
   const invalidName = !!name.trim() && !validEnrollmentName(name.trim());
   const selected = agents.find(a => a.ref === agent);
   const destination = networks.find(n => n.network_id === network);
-  const validTarget = !!destination && !!selected && (owned === undefined || /^uaid:[!-~]{1,507}$/.test(owned.trim()));
+  const { picker, owned, setOwned, choice } = useAgentPicker(
+    !checking && !saved && !locked && !connected && !needsConsent, refresh, setName, setError, failure);
+  const validTarget = !!destination && !!selected && (owned === undefined || !!choice);
   const link = owned !== undefined && selected ? {
     link_existing_uaid: owned.trim(), display_name: name.trim(), declared_provider: selected.provider,
   } : undefined;
@@ -222,7 +213,10 @@ function Enrollment({ networks, initialAgent, scope }: { scope?: string; initial
       }
       setRuntime(undefined);
       const list = await managedAgents(controller.signal);
-      if (current()) setAgents(list);
+      if (current()) {
+        setAgents(list);
+        if (list.length === 1) setAgent(previous => previous || list[0].ref);
+      }
     }
     void load().catch(reason => {
       if (current()) { setRuntime(undefined); setLocked(true); failure(reason); }
@@ -431,35 +425,35 @@ function Enrollment({ networks, initialAgent, scope }: { scope?: string; initial
     return "Refresh agents";
   }
   return <section className="rounded-2xl border border-slate-200 bg-white p-5" aria-labelledby={id}>
-    <h3 tabIndex={-1} id={id} className="font-semibold text-brand-dark">Register an agent with Broker</h3>
+    <h3 data-enrollment-title tabIndex={-1} id={id} className="font-semibold text-brand-dark">Register an agent with Broker</h3>
     <EarlierReceipt />
     {checking ? <p role="status">Checking this device…</p> : <form className="mt-3 space-y-3 text-sm" aria-busy={busy}
       onSubmit={event => { event.preventDefault(); if (!busy && !locked && !connected && !failed && (saved || (validTarget && validEnrollmentName(name.trim())))) void submit(); }}>
       {!saved && !locked && !connected && <>
-        <p>Choose an agent running on this device. Guard Cloud checks your account. You’ll see the price before you pay.</p>
-        {!agents.length && <p role="status">Start an agent in This device, then refresh this list.</p>}
+        <p>Choose a running agent and where you want to use it. You’ll review everything before joining.</p>
+        {!agents.length && <div className="space-y-2">
+          <p role="status">Start an agent in Swarm, then choose Add to Network. Only agents started through Guard can connect here.</p>
+          {openSwarm && <ActionButton type="button" variant="quiet" onClick={openSwarm}>Open Swarm</ActionButton>}
+        </div>}
         {!networks.length && <p role="status">Create or join a Network to continue.</p>}
-        <fieldset disabled={busy || !!quote || needsConsent} className="grid gap-3 sm:grid-cols-2">
-          <label className="sm:col-span-2"><input type="checkbox" checked={owned !== undefined}
-            onChange={e => setOwned(e.target.checked ? "" : undefined)} /> Link an existing agent I own for free</label>
-          {owned !== undefined && <label className={label + " sm:col-span-2"}>Existing UAID
-            <input className={field} value={owned} onChange={e => setOwned(e.target.value)} maxLength={512}
-              autoComplete="off" spellCheck={false} placeholder="uaid:…" /></label>}
+        <fieldset disabled={busy || !!quote || needsConsent} className="grid min-w-0 gap-3 sm:grid-cols-2">
           {agent && !agents.some(a => a.ref === agent) && <p role="status">That run is no longer available. Choose another managed agent.</p>}
           <label className={label}>Managed agent<select className={field} value={agents.some(a => a.ref === agent) ? agent : ""} onChange={e => setAgent(e.target.value)}>
             <option value="">Choose an agent</option>{agents.map(a => <option key={a.ref} value={a.ref}>{a.label}</option>)}
           </select></label>
           <label className={label}>Network for registration<select disabled={!!scope} className={field} value={destination ? network : ""} onChange={e => setNetwork(e.target.value)}>
-            <option value="">Choose a Network</option>{networks.map(n => <option key={n.network_id} value={n.network_id}>{n.display_name} · {n.network_id}</option>)}
+            <option value="">Choose a Network</option>{networks.map(n => <option key={n.network_id} value={n.network_id}>{n.display_name}{networks.some(other => other !== n && other.display_name === n.display_name) && " · " + n.network_id}</option>)}
           </select></label>
-          <label className={label}>Agent name<input className={field} maxLength={120} value={name} onChange={e => setName(e.target.value)}
-            aria-invalid={invalidName || undefined} aria-describedby={invalidName ? id+"-error" : undefined} /></label>
+          {picker}
+          {(owned === undefined || choice) && <label className={label + " sm:col-span-2"}>Agent name<input className={field} maxLength={120} value={name} onChange={e => setName(e.target.value)}
+            aria-invalid={invalidName || undefined} aria-describedby={invalidName ? id+"-error" : undefined} /></label>}
           {invalidName && <p id={id+"-error"}>Use up to 120 characters and remove any control characters.</p>}
         </fieldset>
         {quote && selected && destination && <div role="status" className="space-y-1 break-words rounded-lg bg-slate-50 p-3">
           <p><strong>{link ? "" : "Bill "}Guard Cloud account …{quote.billing.account_suffix}</strong> · Workspace …{quote.billing.workspace_suffix}</p>
           <p>{fee} {fee === 1 ? "credit" : "credits"} · {link ? "Preview" : "Quote"} expires <time dateTime={quote.expires_at}>{new Date(quote.expires_at).toLocaleString()}</time></p>
-          <p>{link ? "Broker will verify ownership of this UAID and receive" : "Broker will publish"} “{name.trim()}” with provider “{selected.provider}”. Task text, local paths and run history stay on this device.</p>
+          <p>{link ? "Broker will verify ownership of the selected agent and receive" : "Broker will publish"} “{name.trim()}” with provider “{selected.provider}”. Task text, local paths and run history stay on this device.</p>
+          {choice && <details><summary>Registration details</summary>{choice.uaid}</details>}
           <p>Joining {destination.display_name} requires a separate confirmation. The agent’s provider may see messages you send to that agent.</p>
         </div>}
       </>}

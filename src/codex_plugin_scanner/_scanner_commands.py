@@ -25,6 +25,7 @@ from .reporting import format_markdown, format_sarif, should_fail_for_severity
 from .rules import get_rule_spec, list_rule_specs
 from .rules.specs import RuleSpec
 from .safe_output import write_bytes_atomic_no_follow, write_text_atomic_no_follow
+from .sarif_projection import NativeSarifProjectionError
 from .scanner import scan_plugin
 from .suppressions import apply_severity_overrides, apply_suppressions, compute_effective_score
 from .verification import build_doctor_report, build_verification_payload, verify_mcp_skill, verify_plugin
@@ -186,7 +187,11 @@ def run_scan(args: argparse.Namespace) -> int:
     elif output_format == "markdown":
         output = format_markdown(result)
     elif output_format == "sarif":
-        output = format_sarif(result)
+        try:
+            output = format_sarif(result)
+        except NativeSarifProjectionError as error:
+            print(str(error), file=sys.stderr)
+            return 2
     else:
         output = build_plain_text(result)
         print(output)
