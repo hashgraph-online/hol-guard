@@ -443,6 +443,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     "native-local-risk-report-v1",
     crate::scanner_action_report::FEATURE,
     crate::scanner_sarif_projection::FEATURE,
+    crate::scanner_pr_comment_projection::FEATURE,
     crate::scanner_artifact_graph::FEATURE,
     crate::scanner_integration_summary::FEATURE,
     crate::scanner_manifest_validation::FEATURE,

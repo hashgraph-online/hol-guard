@@ -562,6 +562,12 @@ pub(super) fn run() -> Result<(), String> {
             let bytes = read_stdin_bounded()?;
             write_json(&scanner_sarif_projection::run(&bytes)?)
         }
+        [command, flag]
+            if command == scanner_pr_comment_projection::COMMAND && flag == "--stdin" =>
+        {
+            let bytes = read_stdin_bounded()?;
+            write_json(&scanner_pr_comment_projection::run(&bytes)?)
+        }
         [command, flag] if command == scanner_action_report::COMMAND && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;
             write_bytes_response(&scanner_action_report::run(&bytes)?)

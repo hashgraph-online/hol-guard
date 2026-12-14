@@ -1252,6 +1252,7 @@ mod relay_session_handoff;
 mod scanner_action_report;
 mod scanner_artifact_graph;
 mod scanner_integration_summary;
+mod scanner_pr_comment_projection;
 mod scanner_release_diff;
 mod scanner_sarif_projection;
 mod update_release_candidate_plan;
