@@ -10,12 +10,12 @@ from types import SimpleNamespace
 from typing import cast
 
 import pytest
-
 from ci.guard_daemon_harness import GuardDaemonServer
 from codex_plugin_scanner.cli import main
 from codex_plugin_scanner.guard.cli import daemon_status, daemon_status_legacy
 from codex_plugin_scanner.guard.cli.render import emit_guard_payload
 from codex_plugin_scanner.guard.native_runtime import native_runtime_status
+from codex_plugin_scanner.guard.redaction import redact_local_path
 from codex_plugin_scanner.guard.store import GuardStore
 from codex_plugin_scanner.version import __version__
 from tests.guard_daemon_state_signing import authenticate_daemon_state, ensure_daemon_discovery_key
@@ -70,12 +70,17 @@ def test_public_status_offline_reports_only_valid_stale_fields(
     if wire_state is not None:
         _ = _write_fixture(home, wire_state)
     monkeypatch.setattr(daemon_status_legacy, "legacy_daemon_status", _reject_legacy)
+
+    def reject_fingerprint() -> dict[str, object]:
+        pytest.fail("absent and stale reports do not need the runtime fingerprint")
+
+    monkeypatch.setattr(daemon_status, "_current_state", reject_fingerprint)
     paths = sorted(home.iterdir())
     assert _launch_status(home, as_json=True) == 0
     payload = cast(dict[str, object], json.loads(capsys.readouterr().out))
     assert payload == {
         "running": False,
-        "guard_home": str(home.resolve()),
+        "guard_home": redact_local_path(str(home.resolve())),
         "version": __version__,
         "cli_version": __version__,
         "daemon_version": None,
@@ -140,7 +145,7 @@ def test_public_status_of_owned_localhost_daemon_matches_valid_legacy_report(
             assert actual["running"] is True
             assert actual["url"] == f"http://127.0.0.1:{daemon.port}"
             assert actual["daemon_version"] == __version__
-        assert actual.pop("guard_home") == str(home.resolve())
+        assert actual.pop("guard_home") == redact_local_path(str(home.resolve()))
         for report in (expected, actual):
             _ = report.pop("last_lifecycle_event", None)  # background fixture timestamps can advance
         assert actual == expected
@@ -171,3 +176,52 @@ def test_capable_lookup_never_retries_legacy_after_bad_reply(tmp_path: Path, mon
         "cli_version": __version__,
         "daemon_version": None,
     }
+
+
+@pytest.mark.parametrize("fingerprint_ok", [False, True])
+def test_active_status_only_uses_a_native_verified_endpoint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fingerprint_ok: bool
+) -> None:
+    monkeypatch.setattr(
+        daemon_status,
+        "native_runtime_status",
+        lambda: SimpleNamespace(available=True, compatible=True, capabilities=SimpleNamespace(features=(_FEATURE,))),
+    )
+    monkeypatch.setattr(daemon_status_legacy, "legacy_daemon_status", _reject_legacy)
+    observed = {
+        "running": True,
+        "version": __version__,
+        "cli_version": __version__,
+        "daemon_version": __version__,
+        "pid": 123,
+        "port": 6174,
+    }
+    identity: dict[str, object] = {"runtime_fingerprint": "example-fingerprint"}
+    calls: list[dict[str, object]] = []
+
+    def current_state() -> dict[str, object]:
+        if not fingerprint_ok:
+            raise RuntimeError("synthetic fingerprint failure")
+        return identity
+
+    def reply(
+        operation: str, home: Path, *, args: dict[str, object], extra_features: tuple[str, ...]
+    ) -> dict[str, object]:
+        assert operation == "status_report"
+        assert home == tmp_path
+        assert extra_features == (_FEATURE,)
+        calls.append(args)
+        if "current" in args:
+            assert args["current"] == identity
+            return {**observed, "url": "http://127.0.0.1:6174"}
+        return observed
+
+    monkeypatch.setattr(daemon_status, "_current_state", current_state)
+    monkeypatch.setattr(daemon_status, "_daemon_manage", reply)
+    report = daemon_status.daemon_status_payload(tmp_path)
+    assert report["running"] is True and report["port"] == 6174
+    assert calls[0] == {"cli_version": __version__}
+    if fingerprint_ok:
+        assert len(calls) == 2 and report["url"] == "http://127.0.0.1:6174"
+    else:
+        assert len(calls) == 1 and "url" not in report

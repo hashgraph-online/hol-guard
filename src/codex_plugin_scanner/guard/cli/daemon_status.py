@@ -64,6 +64,22 @@ def _validated_report(answer: dict[str, object] | None) -> dict[str, object]:
     return result
 
 
+def _native_status_report(guard_home: Path) -> dict[str, object]:
+    args: dict[str, object] = {"cli_version": __version__}
+    result = _validated_report(_daemon_manage("status_report", guard_home, args=args, extra_features=(_FEATURE,)))
+    # Native observation can report absent or stale daemons without the current
+    # runtime fingerprint. Recheck only when a live port still needs verification.
+    if result["running"] is not True or "port" not in result or "url" in result:
+        return result
+    try:
+        current = _current_state()
+    except RuntimeError:
+        return result
+    return _validated_report(
+        _daemon_manage("status_report", guard_home, args={**args, "current": current}, extra_features=(_FEATURE,))
+    )
+
+
 def daemon_status_payload(guard_home: Path) -> dict[str, object]:
     status = native_runtime_status()
     if (
@@ -72,14 +88,7 @@ def daemon_status_payload(guard_home: Path) -> dict[str, object]:
         and status.capabilities is not None
         and _FEATURE in status.capabilities.features
     ):
-        result = _validated_report(
-            _daemon_manage(
-                "status_report",
-                guard_home,
-                args=lambda: {"cli_version": __version__, "current": _current_state()},
-                extra_features=(_FEATURE,),
-            )
-        )
+        result = _native_status_report(guard_home)
     else:
         from .daemon_status_legacy import legacy_daemon_status
 
