@@ -31,6 +31,15 @@ fn hide(directory: &Path, masks: &mut Vec<(PathBuf, bool)>, pending: &mut Vec<Pa
     masks.len() <= MAX_MASKS
 }
 
+/// Add one mask unless it is already there: many credential-named links to
+/// one file need one mount, and only distinct mounts count against the
+/// budget. Each link still counts toward the entry budget.
+fn add(masks: &mut Vec<(PathBuf, bool)>, path: PathBuf, directory: bool) {
+    if !masks.iter().any(|(existing, _)| *existing == path) {
+        masks.push((path, directory));
+    }
+}
+
 /// Credential files and directories already inside `root`. Each is hidden
 /// behind an empty read-only mount, which also keeps it from being renamed or
 /// deleted. A directory the walk cannot enumerate is handled as `unreadable`
@@ -81,7 +90,7 @@ pub(super) fn credential_masks(
             let text = path.to_string_lossy();
             if credentials.iter().any(|pattern| pattern.is_match(&text)) {
                 if file_type.is_dir() || file_type.is_file() {
-                    masks.push((path, file_type.is_dir()));
+                    add(&mut masks, path, file_type.is_dir());
                 } else if file_type.is_symlink() {
                     // A credential-named link reads through to its target, so
                     // the target is what is hidden. A target outside this root
@@ -93,7 +102,7 @@ pub(super) fn credential_masks(
                     {
                         let directory = target.is_dir();
                         if directory || target.is_file() {
-                            masks.push((target, directory));
+                            add(&mut masks, target, directory);
                         }
                     }
                 }

@@ -218,7 +218,16 @@ impl Launch<'_> {
             applied["shared_upper"] = Value::String(path_text(&overlay.shared_upper())?);
         }
         native("apply_workspace_overlay", applied)?;
-        ran
+        // Its writes were kept, so the outage cannot claim it never ran.
+        ran.map_err(|failure| match failure.reason.as_str() {
+            SANDBOX_UNAVAILABLE => Failure::with_exit(
+                SANDBOX_UNAVAILABLE,
+                "The workspace sandbox reported a failure. The command may have run; \
+                 any changes it made in the workspace were kept.",
+                failure.exit_code,
+            ),
+            _ => failure,
+        })
     }
 }
 

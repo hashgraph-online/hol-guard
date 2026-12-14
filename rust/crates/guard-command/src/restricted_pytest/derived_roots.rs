@@ -263,10 +263,7 @@ fn node_paths(text: &str) -> Vec<String> {
 fn go_replace_paths(text: &str) -> Vec<String> {
     let mut paths = Vec::new();
     let mut block = false;
-    for line in text
-        .lines()
-        .map(|line| line.split("//").next().unwrap_or("").trim())
-    {
+    for line in text.lines().map(|line| go_uncommented(line).trim()) {
         let directive = if block {
             if line == ")" {
                 block = false;
@@ -298,10 +295,7 @@ fn go_replace_paths(text: &str) -> Vec<String> {
 fn go_work_paths(text: &str) -> Vec<String> {
     let mut paths = Vec::new();
     let mut block = false;
-    for line in text
-        .lines()
-        .map(|line| line.split("//").next().unwrap_or("").trim())
-    {
+    for line in text.lines().map(|line| go_uncommented(line).trim()) {
         let target = if block {
             if line == ")" {
                 block = false;
@@ -325,25 +319,106 @@ fn go_work_paths(text: &str) -> Vec<String> {
     paths
 }
 
+/// `line` up to a `//` comment that starts outside a quoted string.
+fn go_uncommented(line: &str) -> &str {
+    let bytes = line.as_bytes();
+    let mut quote = None;
+    let mut index = 0;
+    while index < bytes.len() {
+        match (quote, bytes[index]) {
+            (Some(b'"'), b'\\') => index += 1,
+            (Some(open), byte) if byte == open => quote = None,
+            (None, byte @ (b'"' | b'`')) => quote = Some(byte),
+            (None, b'/') if bytes.get(index + 1) == Some(&b'/') => return &line[..index],
+            _ => {}
+        }
+        index += 1;
+    }
+    line
+}
+
 /// The first token of a `go.mod` or `go.work` directive, decoded the way Go
-/// reads it: bare up to whitespace, a raw string between backquotes, or an
-/// interpreted string between double quotes. An interpreted string with an
-/// escape is not decoded, so it names no root.
+/// reads it: bare up to whitespace, or an interpreted string between double
+/// quotes with its escapes decoded. Go refuses a raw string between
+/// backquotes in these directives, and a string it cannot decode names no
+/// root either.
 fn go_token(text: &str) -> Option<String> {
     let text = text.trim_start();
-    let quoted = |quote: char| {
-        let rest = text.strip_prefix(quote)?;
-        let end = rest.find(quote)?;
-        Some(&rest[..end])
-    };
-    let token = if text.starts_with('"') {
-        quoted('"').filter(|token| !token.contains('\\'))?
+    let token = if let Some(rest) = text.strip_prefix('"') {
+        go_interpreted(rest)?
     } else if text.starts_with('`') {
-        quoted('`')?
+        return None;
     } else {
-        text.split_whitespace().next()?
+        let bare = text.split_whitespace().next()?;
+        if bare.contains(['"', '`']) {
+            return None;
+        }
+        bare.to_owned()
     };
-    (!token.is_empty()).then(|| token.to_owned())
+    (!token.is_empty()).then_some(token)
+}
+
+/// The value of a Go interpreted string whose opening quote is already
+/// consumed: escapes decoded, up to the closing quote.
+fn go_interpreted(rest: &str) -> Option<String> {
+    let mut bytes = Vec::new();
+    let mut chars = rest.chars();
+    loop {
+        match chars.next()? {
+            '"' => break,
+            '\\' => {
+                let escape = chars.next()?;
+                let simple = match escape {
+                    'a' => Some(0x07),
+                    'b' => Some(0x08),
+                    'f' => Some(0x0c),
+                    'n' => Some(b'\n'),
+                    'r' => Some(b'\r'),
+                    't' => Some(b'\t'),
+                    'v' => Some(0x0b),
+                    '\\' => Some(b'\\'),
+                    '"' => Some(b'"'),
+                    _ => None,
+                };
+                if let Some(byte) = simple {
+                    bytes.push(byte);
+                    continue;
+                }
+                let (digits, radix) = match escape {
+                    'x' => (2, 16),
+                    '0'..='7' => (2, 8),
+                    'u' => (4, 16),
+                    'U' => (8, 16),
+                    _ => return None,
+                };
+                let mut text = String::new();
+                if radix == 8 {
+                    text.push(escape);
+                }
+                for _ in 0..digits {
+                    text.push(chars.next()?);
+                }
+                if !text.chars().all(|digit| digit.is_digit(radix)) {
+                    return None;
+                }
+                let value = u32::from_str_radix(&text, radix).ok()?;
+                if matches!(escape, 'x' | '0'..='7') {
+                    bytes.push(u8::try_from(value).ok()?);
+                } else {
+                    let mut buffer = [0; 4];
+                    bytes.extend_from_slice(
+                        char::from_u32(value)?.encode_utf8(&mut buffer).as_bytes(),
+                    );
+                }
+            }
+            '\n' => return None,
+            other => {
+                let mut buffer = [0; 4];
+                bytes.extend_from_slice(other.encode_utf8(&mut buffer).as_bytes());
+            }
+        }
+    }
+    String::from_utf8(bytes).ok()
 }
 
 #[cfg(test)]

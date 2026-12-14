@@ -246,6 +246,20 @@ fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
     {
         return Err(invalid());
     }
+    // A Guard home that is the workspace cannot be hidden from a command run
+    // in it, and the sink's write denial is checked only after the run.
+    if input
+        .guard_home
+        .as_deref()
+        .and_then(|guard_home| {
+            crate::contained_entry::guard_home_within(&input.workspace, guard_home)
+        })
+        .is_some_and(|guard_home| guard_home == input.workspace)
+    {
+        return Err(unavailable(
+            "The Guard home is this workspace, so the workspace sandbox cannot hide it.",
+        ));
+    }
     let shared = shared_layers(input)?;
     let backend = trusted_backend_executable(&input.backend_executable)
         .ok_or_else(|| unavailable("The workspace sandbox backend is not trusted."))?;
@@ -319,7 +333,7 @@ fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
         .and_then(|guard_home| {
             crate::contained_entry::guard_home_within(&input.workspace, guard_home)
         })
-        .filter(|guard_home| guard_home.is_dir() && *guard_home != input.workspace)
+        .filter(|guard_home| guard_home.is_dir())
     {
         masks.retain(|(path, _)| !path.starts_with(&guard_home));
         masks.push((guard_home, true));

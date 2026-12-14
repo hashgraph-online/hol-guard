@@ -431,6 +431,34 @@ fn a_guard_home_inside_the_workspace_is_hidden_whole() {
     assert!(!argv.iter().any(|value| *value == format!("{text}/.env")));
 }
 
+#[test]
+fn a_guard_home_that_is_the_workspace_refuses_the_launch() {
+    let root = root("guard-home-is-ws");
+    let mut request = input(&root, &["/bin/sh", "-c", "make"]);
+    request.guard_home = Some(root.join("ws"));
+    let refused = workspace_argv(&request).unwrap_err();
+    assert_eq!(refused.reason_code, PYTEST_SANDBOX_UNAVAILABLE_REASON_CODE);
+}
+
+#[cfg(unix)]
+#[test]
+fn many_credential_named_links_to_one_file_need_one_mask() {
+    let root = root("cred-links-one");
+    let ws = root.join("ws");
+    std::fs::create_dir_all(ws.join("config")).unwrap();
+    std::fs::write(ws.join("config/values.txt"), "").unwrap();
+    for index in 0..=MAX_MASKS {
+        std::fs::create_dir_all(ws.join(format!("app{index}"))).unwrap();
+        std::os::unix::fs::symlink(
+            ws.join("config/values.txt"),
+            ws.join(format!("app{index}/.env")),
+        )
+        .unwrap();
+    }
+    let masks = credential_masks(&ws, Unreadable::Refuse).unwrap();
+    assert_eq!(masks, vec![(ws.join("config/values.txt"), false)]);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_credential_named_link_hides_the_file_it_reads_through_to() {

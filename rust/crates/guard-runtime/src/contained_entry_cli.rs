@@ -207,7 +207,24 @@ fn execute(options: &Options, host: &Host, out: &mut dyn Write, err: &mut dyn Wr
 }
 
 /// Apply the action and return the harnesses contained entry is on for.
+/// `status` only reads: the gate is replaced by rename, so a read needs no
+/// lock. A Guard home that is not there has no gate, so contained entry is
+/// already off there and `off` has nothing to change.
 fn apply(options: &Options, home: &Path) -> std::io::Result<BTreeSet<String>> {
+    match options.action {
+        Some(Action::Status) | None => {
+            return Ok(contained_entry::read(home)
+                .map(|gate| gate.harnesses)
+                .unwrap_or_default());
+        }
+        Some(Action::Off)
+            if std::fs::symlink_metadata(home)
+                .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound) =>
+        {
+            return Ok(BTreeSet::new());
+        }
+        _ => {}
+    }
     contained_entry::update(home, |current| match options.action {
         Some(Action::On) => Some(current.union(&options.harnesses).cloned().collect()),
         Some(Action::Off) if options.harnesses.is_empty() => Some(BTreeSet::new()),

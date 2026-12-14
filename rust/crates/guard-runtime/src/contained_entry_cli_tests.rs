@@ -55,6 +55,27 @@ fn status_reads_without_writing() {
     let report: serde_json::Value = serde_json::from_str(&out).unwrap();
     assert_eq!(report["harnesses"], serde_json::json!([]));
     assert!(!contained_entry::gate_path(home.path()).exists());
+    let lock = home.path().join(".contained-entry-v1.json.lock");
+    assert!(!lock.exists(), "status takes no lock");
+}
+
+#[test]
+fn status_and_off_succeed_for_a_guard_home_that_is_not_there() {
+    let parent = tempfile::tempdir().unwrap();
+    let home = parent.path().join("absent");
+    for action in [
+        &["entry", "status", "--json"][..],
+        &["entry", "off", "--json"],
+        &["entry", "off", "--harness", "codex", "--json"],
+    ] {
+        let (code, out) = run_in(&home, action);
+        assert_eq!(code, 0, "{action:?}");
+        let report: serde_json::Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(report["harnesses"], serde_json::json!([]), "{action:?}");
+    }
+    assert!(!home.exists(), "nothing was created");
+    let (code, _) = run_in(&home, &["entry", "on", "--harness", "codex"]);
+    assert_eq!(code, 1, "on still needs a Guard home to write to");
 }
 
 #[test]

@@ -112,6 +112,7 @@ pub fn write(guard_home: &Path, gate: &Gate) -> std::io::Result<()> {
         options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
     }
     let written = options.open(&staged).and_then(|mut file| {
+        owner_only(&file)?;
         file.write_all(&text)?;
         file.sync_all()
     });
@@ -141,6 +142,7 @@ pub fn update(
         options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
     }
     let lock = options.open(guard_home.join(format!(".{GATE_FILE}.lock")))?;
+    owner_only(&lock)?;
     fs2::FileExt::lock_exclusive(&lock)?;
     let current = read(guard_home)
         .map(|gate| gate.harnesses)
@@ -156,6 +158,23 @@ pub fn update(
         write(guard_home, &gate)?;
     }
     Ok(next)
+}
+
+/// Set the file's mode to owner read and write through its descriptor. The
+/// mode passed at open is narrowed by the umask, which may drop the owner's
+/// own read bit and leave a gate nobody reads back.
+fn owner_only(file: &std::fs::File) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+        if file.metadata()?.permissions().mode() & 0o777 != 0o600 {
+            return Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied));
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = file;
+    Ok(())
 }
 
 /// Remove the gate. Removing a gate that is not there succeeds.
