@@ -73,6 +73,7 @@ def build_verification_payload(result: VerificationResult) -> dict[str, object]:
                 "capabilities": list(trace.capabilities),
                 "evidenceHash": trace.evidence_hash,
                 **({"skillManifestSha256": trace.skill_manifest_sha256} if trace.skill_manifest_sha256 else {}),
+                **({"toolInventorySha256": trace.tool_inventory_sha256} if trace.tool_inventory_sha256 else {}),
                 "redacted": trace.redacted,
                 "evidenceType": trace.evidence_type,
                 **({"discoveryComplete": trace.discovery_complete} if trace.discovery_complete is not None else {}),

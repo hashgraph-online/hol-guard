@@ -186,6 +186,11 @@ def probe_mcp_stdio_server(
     stderr_digest = hashlib.sha256(result.stderr.encode()).hexdigest()
     redacted_stderr = f"[stderr redacted; {len(result.stderr.encode())} bytes; sha256={stderr_digest}]"
     digest = hashlib.sha256(f"{summary}\n{stderr_digest}\n{discovery_complete}".encode())
+    inventory_hash = None
+    if inventory is not None:
+        binding = json.dumps(["mcp-server-tools.v1", name, inventory[0]], separators=(",", ":"))
+        inventory_hash = hashlib.sha256(binding.encode("ascii")).hexdigest()
+        digest.update(inventory_hash.encode("ascii"))
     skill_status = None
     manifest_hash = None
     if skill_uri is not None:
@@ -218,6 +223,7 @@ def probe_mcp_stdio_server(
         discovery_complete=discovery_complete,
         evidence_hash=digest.hexdigest(),
         skill_manifest_sha256=manifest_hash,
+        tool_inventory_sha256=inventory_hash,
     )
     cases = [
         VerificationCase(

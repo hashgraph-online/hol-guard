@@ -155,7 +155,9 @@ def test_stdio_follows_bounded_pages_in_the_same_process(tmp_path: Path, protoco
         assert len(inventories) == 1
         assert inventories[0]["declaredEffects"] == {"readOnly": 1, "destructive": 1}
         assert len(inventories[0]["sha256"]) == 64
+        assert trace.tool_inventory_sha256 and len(trace.tool_inventory_sha256) == 64
         assert "fixture-reader" not in trace.stdout
         assert "destructive: 1" in next(case.message for case in cases if case.name == "stdio side effects:sample")
     else:
         assert not inventories
+        assert trace.tool_inventory_sha256 is None

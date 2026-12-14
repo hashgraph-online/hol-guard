@@ -176,6 +176,7 @@
         "redacted": {"const": true},
         "timedOut": {"type": "boolean"},
         "discoveryComplete": {"type": "boolean", "description": "Whether required stdio discovery lists were fully inspected."},
+        "toolInventorySha256": {"$ref": "#/$defs/sha256", "description": "Server-bound fingerprint of the complete stdio tool inventory."},
         "statusCode": {"type": "integer", "minimum": 100, "maximum": 599},
         "rateLimit": {
           "description": "An HTTP rate limit at the remote endpoint or during OAuth metadata discovery.",

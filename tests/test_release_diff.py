@@ -331,6 +331,46 @@ def test_release_diff_matches_the_published_schema() -> None:
         Draft202012Validator(universal_schema).validate(report["universal"])
 
 
+def test_release_diff_tracks_tool_contract_changes_when_source_and_tool_count_match():
+    def report(digest, **overrides):
+        payload = _payload(revision="same", score=80, findings=[], capabilities=["capability:tools"])
+        payload["universal"]["evidence"] = [
+            {
+                "type": "behavior",
+                "verificationPass": True,
+                "redactionState": "redacted",
+                "receipts": [
+                    {
+                        "transport": "stdio",
+                        "discoveryComplete": True,
+                        "redacted": True,
+                        "timedOut": False,
+                        "capabilities": ["tools"],
+                        "toolInventorySha256": digest,
+                        **overrides,
+                    }
+                ],
+            }
+        ]
+        return payload
+
+    baseline = report("a" * 64)
+    diff = build_release_diff(report("b" * 64), baseline)
+    assert diff["mcpToolInventory"] == "changed"
+    assert diff["status"] == "changed"
+    assert diff["scoreChange"] == 0
+    assert build_release_diff(baseline, baseline)["mcpToolInventory"] == "unchanged"
+    for invalid in (
+        report(None),
+        report("invalid"),
+        report("c" * 64, timedOut=True),
+        report("d" * 64, discoveryComplete=False),
+        report("e" * 64, redacted=False),
+    ):
+        for left, right in ((baseline, invalid), (invalid, baseline)):
+            assert build_release_diff(left, right)["mcpToolInventory"] == "unknown"
+
+
 def test_release_diff_rejects_an_invalid_baseline_without_guessing() -> None:
     diff = build_release_diff({"universal": {}}, {"universal": {}})
     assert diff["schemaVersion"] == "release-diff.v1"
