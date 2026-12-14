@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import multiprocessing
 import queue
-import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -18,6 +17,7 @@ from .native_continuation_authority import (
     offer_dto,
     offer_wire,
     result_dto,
+    result_wire,
 )
 
 ContinuationCapability = Literal["suspended-response", "session-resume", "retry-only", "unsupported"]
@@ -32,25 +32,6 @@ ContinuationStatus = Literal[
 ]
 ContinuationAction = Literal["allow_once", "block"]
 CAPABILITY_CONTRACT_VERSION = "guard.harness-continuation.v2"
-_OPAQUE_IDENTIFIER_CHARACTERS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")
-_CORRELATION_PATTERN = re.compile(r"^gcr_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
-
-
-def _require_opaque_identifier(value: str | None, label: str) -> None:
-    if value is None:
-        return
-    if not 8 <= len(value) <= 128 or any(character not in _OPAQUE_IDENTIFIER_CHARACTERS for character in value):
-        raise ValueError(f"{label} must be a safe opaque identifier")
-
-
-def _require_aware_datetime(value: datetime, label: str) -> None:
-    if value.tzinfo is None or value.utcoffset() is None:
-        raise ValueError(f"{label} must be timezone-aware")
-
-
-def _require_correlation_id(value: str) -> None:
-    if _CORRELATION_PATTERN.fullmatch(value) is None:
-        raise ValueError("continuation correlation_id violates the Guard Cloud Review contract")
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,21 +47,8 @@ class ContinuationOffer:
     contract_version: str = CAPABILITY_CONTRACT_VERSION
 
     def __post_init__(self) -> None:
-        _require_correlation_id(self.correlation_id)
-        _require_opaque_identifier(self.opaque_target_id, "opaque_target_id")
-        if self.wait_deadline is not None:
-            _require_aware_datetime(self.wait_deadline, "wait_deadline")
-        if self.contract_version != CAPABILITY_CONTRACT_VERSION:
-            raise ValueError("unsupported continuation capability contract")
-        if self.capability == "suspended-response":
-            if not self.original_hook_attached or self.wait_deadline is None:
-                raise ValueError("suspended-response requires an attached hook and wait deadline")
-        elif self.original_hook_attached:
-            raise ValueError("only suspended-response may report an attached original hook")
-        if self.capability == "session-resume" and self.opaque_target_id is None:
-            raise ValueError("session-resume requires an opaque target identifier")
-        if self.capability in {"retry-only", "unsupported"} and self.opaque_target_id is not None:
-            raise ValueError("non-resumable capabilities cannot report a continuation target")
+        if application_projection("validate_offer", offer=offer_wire(self)).get("valid") is not True:
+            raise ValueError("continuation offer validation unavailable")
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,11 +61,8 @@ class ContinuationResult:
     evidence_id: str
 
     def __post_init__(self) -> None:
-        _require_correlation_id(self.correlation_id)
-        _require_opaque_identifier(self.evidence_id, "evidence_id")
-        _require_aware_datetime(self.completed_at, "completed_at")
-        if not self.reason or len(self.reason) > 128:
-            raise ValueError("continuation result requires a bounded reason")
+        if application_projection("validate_result", result=result_wire(self)).get("valid") is not True:
+            raise ValueError("continuation result validation unavailable")
 
 
 AttemptSink = Callable[[ContinuationOffer, ContinuationAction, ContinuationResult], None]

@@ -184,6 +184,21 @@ def test_coordinator_proves_live_hook_and_rejects_invalid_opaque_target() -> Non
         )
 
 
+def test_continuation_evidence_requires_opaque_id_aware_time_and_bounded_reason() -> None:
+    def result(
+        *, evidence: str = "evidence-1", completed: datetime = NOW, reason: str = "é" * 128
+    ) -> ContinuationResult:
+        return ContinuationResult(CORRELATION_ID, "retry-only", "manual_retry_required", reason, completed, evidence)
+
+    assert len(result().reason) == 128
+    with pytest.raises(ValueError, match="safe opaque"):
+        result(evidence="invalid path")
+    with pytest.raises(ValueError, match="timezone-aware"):
+        result(completed=NOW.replace(tzinfo=None))
+    with pytest.raises(ValueError, match="bounded reason"):
+        result(reason="é" * 129)
+
+
 def test_bounded_adapter_cancels_a_hung_worker_and_records_timeout() -> None:
     adapter = HangingAdapter()
     attempts: list[ContinuationResult] = []

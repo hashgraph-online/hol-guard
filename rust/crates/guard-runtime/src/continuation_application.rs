@@ -25,6 +25,21 @@ pub(crate) fn project(args: &Value) -> KindResult {
                 Err(code) => Ok(json!({"error":code})),
             }
         }
+        Some("validate_offer" | "worker") => {
+            let offer = &args["offer"];
+            if let Err(error) = validate_offer(offer) {
+                return Ok(json!({"error": error}));
+            }
+            if args["op"] == "worker" {
+                return Ok(json!({"retry": offer["capability"] == "session-resume"
+                    && offer["harness"] == "codex" && args["action"] == "allow_once"}));
+            }
+            Ok(json!({"valid":true}))
+        }
+        Some("validate_result") => match validate_result(&args["result"]) {
+            Ok(()) => Ok(json!({"valid":true})),
+            Err(error) => Ok(json!({"error":error})),
+        },
         Some("plan") => settlement_plan(&args["offer"]),
         Some("notification") => {
             let id = text(&args["request_id"]).ok_or(ERR_INVALID)?;
@@ -37,6 +52,84 @@ pub(crate) fn project(args: &Value) -> KindResult {
         }
         _ => Err(ERR_INVALID),
     }
+}
+
+pub(super) fn opaque(value: &Value) -> bool {
+    value.as_str().is_some_and(|id| {
+        (8..=128).contains(&id.len())
+            && id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+    })
+}
+
+fn validate_identity(value: &Value) -> Result<(), &'static str> {
+    if !value["correlation_id"]
+        .as_str()
+        .is_some_and(super::correlation)
+    {
+        return Err("continuation correlation_id violates the Guard Cloud Review contract");
+    }
+    match value["capability"].as_str() {
+        Some("suspended-response" | "session-resume" | "retry-only" | "unsupported") => Ok(()),
+        _ => Err("unsupported continuation capability"),
+    }
+}
+
+fn validate_offer(offer: &Value) -> Result<(), &'static str> {
+    validate_identity(offer)?;
+    let target = &offer["opaque_target_id"];
+    let deadline = &offer["wait_deadline"];
+    if !target.is_null() && !opaque(target) {
+        return Err("opaque_target_id must be a safe opaque identifier");
+    }
+    if !deadline.is_null()
+        && deadline
+            .as_str()
+            .and_then(crate::codex_hook_manifest_iso_time::canonical_aware_iso_datetime)
+            .is_none()
+    {
+        return Err("wait_deadline must be timezone-aware");
+    }
+    if offer["contract_version"] != "guard.harness-continuation.v2" {
+        return Err("unsupported continuation capability contract");
+    }
+    if offer["capability"] == "suspended-response" {
+        if offer["original_hook_attached"] != true || deadline.is_null() {
+            return Err("suspended-response requires an attached hook and wait deadline");
+        }
+    } else if offer["original_hook_attached"] != false {
+        return Err("only suspended-response may report an attached original hook");
+    }
+    if offer["capability"] == "session-resume" {
+        if target.is_null() {
+            return Err("session-resume requires an opaque target identifier");
+        }
+    } else if !target.is_null() {
+        return Err("non-resumable capabilities cannot report a continuation target");
+    }
+    Ok(())
+}
+
+fn validate_result(result: &Value) -> Result<(), &'static str> {
+    validate_identity(result)?;
+    if !opaque(&result["evidence_id"]) {
+        return Err("evidence_id must be a safe opaque identifier");
+    }
+    if result["completed_at"]
+        .as_str()
+        .and_then(crate::codex_hook_manifest_iso_time::canonical_aware_iso_datetime)
+        .is_none()
+    {
+        return Err("completed_at must be timezone-aware");
+    }
+    if !result["reason"]
+        .as_str()
+        .is_some_and(|s| (1..=128).contains(&s.chars().count()))
+    {
+        return Err("continuation result requires a bounded reason");
+    }
+    Ok(())
 }
 
 // Bind the complete dispatch table before an adapter can perform external I/O.
@@ -68,6 +161,66 @@ fn settlement_plan(offer: &Value) -> KindResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn worker_requires_a_bound_codex_target_and_explicit_allow() {
+        let mut args = json!({"op":"worker", "action":"allow_once","offer":{
+            "correlation_id":"gcr_00000000-0000-4000-8000-000000000001",
+            "contract_version":"guard.harness-continuation.v2", "harness":"codex",
+            "capability":"session-resume", "opaque_target_id":"thread-1",
+            "original_hook_attached":false, "wait_deadline":null
+        }});
+        assert_eq!(project(&args).unwrap()["retry"], true);
+        args["action"] = json!("block");
+        assert_eq!(project(&args).unwrap()["retry"], false);
+        args["action"] = json!("allow_once");
+        args["offer"]["harness"] = json!("pi");
+        assert_eq!(project(&args).unwrap()["retry"], false);
+        args["offer"]["harness"] = json!("codex");
+        for target in [
+            json!(null),
+            json!("short"),
+            json!("invalid path"),
+            json!("x".repeat(129)),
+        ] {
+            args["offer"]["opaque_target_id"] = target;
+            assert!(project(&args).unwrap()["error"].is_string());
+        }
+        args["op"] = json!("validate_offer");
+        args["offer"]["opaque_target_id"] = Value::Null;
+        args["offer"]["capability"] = json!("suspended-response");
+        args["offer"]["original_hook_attached"] = json!(true);
+        assert!(project(&args).unwrap()["error"].is_string());
+        args["offer"]["wait_deadline"] = json!("2026-01-01T00:00:00");
+        assert!(project(&args).unwrap()["error"].is_string());
+        args["offer"]["wait_deadline"] = json!("2026-01-01T00:00:00+03:00");
+        assert_eq!(project(&args).unwrap()["valid"], true);
+        args["offer"]["wait_deadline"] = json!("2026-01-01T00:00:00+02:00:24.123000");
+        assert_eq!(project(&args).unwrap()["valid"], true);
+    }
+
+    #[test]
+    fn evidence_bounds_count_characters_and_reject_unbound_results() {
+        let args = json!({"op":"validate_result","result":{
+            "correlation_id":"gcr_00000000-0000-4000-8000-000000000001",
+            "capability":"retry-only","status":"manual_retry_required",
+            "evidence_id":"evidence-1","completed_at":"2026-01-01T00:00:00Z",
+            "reason":"é".repeat(128)
+        }});
+        assert_eq!(project(&args).unwrap()["valid"], true);
+        for (key, value) in [
+            ("correlation_id", json!("malformed")),
+            ("evidence_id", json!(null)),
+            ("evidence_id", json!("evidence/path")),
+            ("completed_at", json!("2026-01-01T00:00:00")),
+            ("reason", json!("")),
+            ("reason", json!("é".repeat(129))),
+        ] {
+            let mut invalid = args.clone();
+            invalid["result"][key] = value;
+            assert!(project(&invalid).unwrap()["error"].is_string());
+        }
+    }
 
     #[test]
     fn request_before_action_and_exact_decision_tokens() {

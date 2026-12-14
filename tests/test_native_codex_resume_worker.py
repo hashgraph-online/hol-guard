@@ -28,6 +28,9 @@ def test_worker_projects_one_send_and_one_replay(tmp_path: Path) -> None:
         store.resolve_approval_request(
             "worker", resolution_action="allow", resolution_scope="artifact", reason="reviewed", resolved_at=now
         )
+        refused = run_store_continuation_plan(plan, offer, "block", 5.0)
+        assert refused.status == "manual_retry_required"
+        assert not server.continuations()
         first = run_store_continuation_plan(plan, offer, "allow_once", 5.0)
         second = run_store_continuation_plan(plan, offer, "allow_once", 5.0)
         assert len(server.continuations()) == 1
