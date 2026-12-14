@@ -1399,6 +1399,7 @@ mod runtime_known_vulnerable;
 mod runtime_known_vulnerable_source;
 mod runtime_transition_record;
 mod runtime_upgrade_advice;
+mod scanner_manifest_validation;
 mod secrets_cli;
 mod secrets_reference_cli;
 mod sensitive_request_op;
