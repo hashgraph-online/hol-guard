@@ -152,3 +152,17 @@ fn a_binary_patch_keeps_its_index_line() {
         .unwrap_or(&repeated)
         .contains("index 0123"));
 }
+
+#[test]
+fn progress_shaped_text_printed_by_a_test_keeps_the_output_untouched() {
+    let captured = format!(
+        "{PYTEST}\n----------------------------- Captured stdout call -----------------------------\n.....\n"
+    );
+    let mut response = allowed();
+    compact_bash_output(&mut response, &payload("Bash", &captured), "claude-code");
+    assert!(updated_stdout(&response).is_none());
+
+    let mut progress_only = allowed();
+    compact_bash_output(&mut progress_only, &payload("Bash", PYTEST), "claude-code");
+    assert!(updated_stdout(&progress_only).is_some_and(|out| out.contains(" passed]")));
+}

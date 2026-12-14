@@ -19,6 +19,7 @@ pub(super) fn compact_bash_output(response: &mut Value, payload: &Value, harness
         || !passes_output(response)
         || prints_banner_text_later(payload)
         || carries_binary_patch(payload)
+        || prints_progress_text_later(payload)
     {
         return;
     }
@@ -60,6 +61,54 @@ fn prints_banner_text_later(payload: &Value) -> bool {
                 !in_header && BANNER_PREFIXES.iter().any(|p| line.starts_with(p))
             })
         })
+}
+
+/// Whether a stream prints a pytest-progress-shaped line (`.....`, optionally
+/// after a `file.py` and before a `[ 40%]`) once pytest's progress section has
+/// ended at its first section rule, such as a test's own output under
+/// `Captured stdout call`. The library would fold that line into a pass count,
+/// so the output is left exactly as printed.
+fn prints_progress_text_later(payload: &Value) -> bool {
+    let Some(result) = payload.get("tool_response") else {
+        return false;
+    };
+    ["stdout", "stderr"]
+        .iter()
+        .filter_map(|stream| result.get(stream).and_then(Value::as_str))
+        .any(|text| {
+            let mut after_progress = false;
+            text.lines().any(|line| {
+                let line = line.trim_end();
+                if ["===", "___", "---"]
+                    .iter()
+                    .any(|rule| line.starts_with(rule))
+                    && !line.contains(" test session starts ")
+                {
+                    after_progress = true;
+                    return false;
+                }
+                after_progress && is_progress_shaped(line)
+            })
+        })
+}
+
+/// The library's pass-progress line shape: dots, optionally after a single
+/// `*.py` word and before a `[NN%]` marker.
+fn is_progress_shaped(line: &str) -> bool {
+    let body = match line.rfind('[') {
+        Some(open) if line.ends_with("%]") => line[..open].trim_end(),
+        _ => line,
+    };
+    let dots = match body.rsplit_once(' ') {
+        Some((file, dots))
+            if file.trim_end().ends_with(".py") && !file.trim_end().contains(' ') =>
+        {
+            dots
+        }
+        Some(_) => return false,
+        None => body,
+    };
+    !dots.is_empty() && dots.bytes().all(|byte| byte == b'.')
 }
 
 /// Whether a stream holds a `git diff --binary` patch. Such a patch only
