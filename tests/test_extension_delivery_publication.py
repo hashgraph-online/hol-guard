@@ -245,9 +245,12 @@ def test_an_interrupted_upload_is_replaced_only_in_a_draft(publisher, monkeypatc
     assert calls[0][1].endswith("/releases/assets/2") and calls[0][-1] == "DELETE"
 
 
-@pytest.mark.parametrize("result", ["saved", "truncated", "absent", "mismatch", "starter", "offline", "refused"])
+@pytest.mark.parametrize(
+    "result", ["saved", "truncated", "absent", "mismatch", "starter", "offline", "refused", "reset", "timeout", "http"]
+)
 def test_upload_reconciles_a_lost_reply_before_retry(publisher, monkeypatch, result):
     from http.client import IncompleteRead, RemoteDisconnected
+    from urllib.error import HTTPError, URLError
 
     source = "1" * 40
     draft = {"id": 7, "tag_name": "tag", "target_commitish": source, "prerelease": True, "draft": True}
@@ -272,6 +275,10 @@ def test_upload_reconciles_a_lost_reply_before_retry(publisher, monkeypatch, res
             raise ValueError("refused")
         if result == "truncated":
             raise IncompleteRead(b"{", 40)
+        if result in ("reset", "timeout"):
+            raise URLError(ConnectionResetError() if result == "reset" else TimeoutError())
+        if result == "http":
+            raise HTTPError("upload", 403, "denied", {}, None)
         if result == "absent" and len(uploads) == 2:
             return saved
         raise RemoteDisconnected()
@@ -287,9 +294,13 @@ def test_upload_reconciles_a_lost_reply_before_retry(publisher, monkeypatch, res
     def publish():
         publisher.publish_assets("tag", source, {"a.zip": "a.zip"}, {"a.zip": spec})
 
-    if result in ("saved", "truncated", "absent"):
+    if result in ("saved", "truncated", "absent", "reset", "timeout"):
         publish()
         assert len(writes) == 1 and "PATCH" in writes[0]
+    elif result == "http":
+        with pytest.raises(HTTPError):
+            publish()
+        assert not writes
     else:
         with pytest.raises(ValueError if result in ("mismatch", "refused") else RemoteDisconnected):
             publish()
