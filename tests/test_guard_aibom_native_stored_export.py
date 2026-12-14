@@ -384,3 +384,137 @@ def test_a_late_native_subbatch_failure_never_returns_partial_rows(
     with pytest.raises(native_aibom_stored_export.NativeStoredExportError):
         native_aibom_stored_export.project_stored_export(store, (), context, generated_at=_GENERATED)
     assert completed == enriched == ["sample-00", "sample-01"] and store.reads == 1
+
+
+@pytest.mark.parametrize("missing", ["present", "artifact_name"])
+def test_capable_stored_export_rejects_omitted_original_fields(
+    missing: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = CapturedStore(_row(tmp_path))
+    context = HarnessContext(tmp_path, None, tmp_path)
+    row = {key: value for key, value in store.row.items() if key != missing}
+    row["trust_verdict"] = "unknown"
+    monkeypatch.setattr(native_aibom_stored_export, "runtime_offers", lambda _feature: True)
+    monkeypatch.setattr(
+        native_aibom_stored_export,
+        "runtime_answer",
+        lambda *_args, **_kwargs: {"schema": _SCHEMA, "result": "complete", "rows": [row]},
+    )
+    with pytest.raises(native_aibom_stored_export.NativeStoredExportError):
+        native_aibom_stored_export.project_stored_export(store, (), context, generated_at=_GENERATED)
+    assert store.reads == 1
+
+
+@pytest.mark.parametrize("path_kind", ["cwd", "report_home", "user_home"])
+def test_non_utf8_caller_paths_use_the_same_captured_rows(
+    path_kind: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import os
+
+    if os.name == "nt":
+        pytest.skip("Unix path decoding keeps undecodable bytes as surrogates")
+    caller_path = tmp_path / os.fsdecode(b"sample-\xff")
+    if path_kind == "cwd":
+        try:
+            caller_path.mkdir()
+            monkeypatch.chdir(caller_path)
+        except OSError:
+            # Some Unix filesystems reject such a name, but the caller wire
+            # validation still has to recognize a surrogate from another host.
+            monkeypatch.setattr(Path, "cwd", classmethod(lambda _cls: caller_path))
+    if path_kind == "user_home":
+        monkeypatch.setenv("HOME", str(caller_path))
+    context = HarnessContext(caller_path if path_kind == "report_home" else tmp_path, None, tmp_path)
+    store = CapturedStore({**_row(tmp_path), "artifact_type": "plugin"})
+    monkeypatch.setattr(native_aibom_stored_export, "runtime_offers", lambda _feature: True)
+
+    def no_dispatch(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("surrogate caller path reached the native wire")
+
+    monkeypatch.setattr(native_aibom_stored_export, "runtime_answer", no_dispatch)
+    expected = aibom_cli._artifact_rows_from_store(  # pyright: ignore[reportPrivateUsage]
+        CapturedStore(store.row), (), context=context, generated_at=_GENERATED
+    )
+    assert native_aibom_stored_export.project_stored_export(store, (), context, generated_at=_GENERATED) == expected
+    assert store.reads == 1
+
+
+def test_public_aibom_follows_actual_inventory_pages_and_rejects_a_late_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import sqlite3
+
+    from codex_plugin_scanner.cli import main
+    from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
+    from codex_plugin_scanner.guard.models import GuardArtifact
+    from codex_plugin_scanner.guard.store import GuardStore
+
+    if not runtime_offers("native-aibom-stored-export-v1"):
+        pytest.skip("matching native stored export runtime is not installed")
+
+    home = tmp_path / "home"
+    home.mkdir()
+    guard_home = tmp_path / "guard"
+    store = GuardStore(guard_home)
+    for artifact_id, name in (("c", "Beta"), ("b", "Alpha"), ("a", "Alpha"), ("d", "Gamma")):
+        store.record_inventory_artifact(
+            artifact=GuardArtifact(
+                artifact_id=artifact_id,
+                name=name,
+                harness="codex",
+                artifact_type="plugin",
+                source_scope="global",
+                config_path=str(home / f"{artifact_id}.json"),
+                # Four distinct rows exceed the native store's 1 MiB page.
+                publisher="ordinary sample " * 23_000,
+            ),
+            artifact_hash=f"sample-{artifact_id}",
+            policy_action="allow",
+            changed=False,
+            now=_GENERATED,
+            approved=True,
+        )
+    expected = [row["artifact_id"] for row in store.list_inventory()]
+    assert expected == ["a", "b", "c", "d"]
+    calls: list[dict[str, object]] = []
+    dispatches: list[str] = []
+    fail_later = False
+    real_call = GuardStore._native_store_call  # pyright: ignore[reportPrivateUsage]
+    real_answer = native_aibom_stored_export._answer  # pyright: ignore[reportPrivateUsage]
+
+    def observe(
+        owner: GuardStore, method: str, args: dict[str, object], *, busy_timeout_seconds: float | None = None
+    ) -> object:
+        if method == "list_artifact_inventory":
+            calls.append(args)
+            if fail_later and "after" in args:
+                raise sqlite3.DatabaseError("synthetic interrupted later inventory read")
+        return real_call(owner, method, args, busy_timeout_seconds=busy_timeout_seconds)
+
+    def answer(action: dict[str, object]) -> dict[str, object]:
+        dispatches.append(str(action["kind"]))
+        return real_answer(action)
+
+    def no_legacy(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("page handling should not reread or use the legacy exporter")
+
+    monkeypatch.setattr(GuardStore, "_native_store_call", observe)
+    monkeypatch.setattr(aibom_cli, "collect_aibom_snapshots", lambda *_args, **_kwargs: ())
+    monkeypatch.setattr(aibom_cli, "_resolve_trust_attestation_context", lambda *_args, **_kwargs: {})
+    monkeypatch.setattr(native_aibom_stored_export, "_answer", answer)
+    monkeypatch.setattr(aibom_cli, "_artifact_rows_from_store", no_legacy)
+    argv = ["guard", "aibom", "export", "--home", str(home), "--guard-home", str(guard_home), "--format", "json"]
+    assert main(argv) == 0
+    output = json.loads(capsys.readouterr().out)
+    assert [item["artifact_id"] for item in output["artifacts"]] == expected
+    assert len(calls) >= 2 and all("after" in page for page in calls[1:])
+    assert "after" not in calls[0] and dispatches.count("prepare") >= 2
+
+    calls.clear()
+    dispatches.clear()
+    fail_later = True
+    assert main(argv) == 1
+    output = json.loads(capsys.readouterr().out)
+    assert output == {"error": "native_aibom_stored_export_unavailable"}
+    assert len(calls) == 2 and "after" not in calls[0] and "after" in calls[1]
+    assert not dispatches

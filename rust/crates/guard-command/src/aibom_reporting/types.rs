@@ -56,7 +56,6 @@ pub enum StoredSkillObservation {
 pub enum StoredExportError {
     InventoryUnavailable,
     InventoryPageInvalid,
-    InventoryCursorStalled,
     SkillPathUnavailable,
     MetadataUnavailable,
     SkillMetadataUnavailable,

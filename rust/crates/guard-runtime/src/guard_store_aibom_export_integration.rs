@@ -5,9 +5,9 @@ use std::cell::Cell;
 use std::path::Path;
 
 use guard_command::aibom_reporting::{
-    collect_stored_inventory_pages, GuardAgentInventorySnapshot, HarnessContext, InventoryItem,
-    ReportingApi, ReportingDeps, StoreApi, StoredExportError, StoredExportRedaction,
-    StoredSkillObservation, _artifact_rows_from_store,
+    GuardAgentInventorySnapshot, HarnessContext, InventoryItem, ReportingApi, ReportingDeps,
+    StoreApi, StoredExportError, StoredExportRedaction, StoredSkillObservation,
+    _artifact_rows_from_store,
 };
 use serde_json::{json, Map, Value};
 
@@ -23,18 +23,30 @@ struct ResidentPages<'a> {
 
 impl StoreApi for ResidentPages<'_> {
     fn list_inventory(&self) -> Result<Vec<Map<String, Value>>, StoredExportError> {
-        collect_stored_inventory_pages(|args| {
+        // Durable store/row-plan integration fixture only. Production CLI
+        // paging is exercised by the public Python export tests.
+        let mut rows = Vec::new();
+        let mut args = json!({"harness": null});
+        loop {
             self.reads.set(self.reads.get() + 1);
             assert!(self.reads.get() < 8);
-            let (reply, bytes) = self
-                .fixture
-                .call("list_artifact_inventory", Value::Object(args));
+            let (reply, bytes) = self.fixture.call("list_artifact_inventory", args.clone());
             assert!(bytes < MAX_NATIVE_RESPONSE_BYTES);
-            if reply["status"] != "ok" {
-                return Err(StoredExportError::InventoryUnavailable);
+            assert_eq!(reply["status"], "ok", "{reply}");
+            let page = &reply["payload"];
+            rows.extend(
+                page["rows"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|row| row.as_object().unwrap().clone()),
+            );
+            if page["next"].is_null() {
+                return Ok(rows);
             }
-            Ok(reply["payload"].clone())
-        })
+            assert_ne!(args["after"], page["next"]);
+            args["after"] = page["next"].clone();
+        }
     }
 
     fn get_cloud_sync_profile(&self) -> Option<Value> {

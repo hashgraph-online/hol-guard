@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import sqlite3
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -168,6 +169,8 @@ def _evidence(
         if path is None:
             raise _failed()
         artifact_id = str(row.get("artifact_id") or "")
+        # Bind each request to the captured row before opening any local
+        # file for evidence. This checks transport scope, not trust policy.
         expected = {
             "artifact_type": "skill_file",
             "artifact_id": artifact_id,
@@ -212,8 +215,10 @@ class _BatchProjection:
     def batch(self, rows: list[dict[str, object]]) -> str:
         return _json({**self.header, "rows": rows})
 
-    def project(self, rows: list[dict[str, object]], *, offset: int = 0) -> list[dict[str, object]] | None:
-        batch = self.batch(rows)
+    def project(
+        self, rows: list[dict[str, object]], *, offset: int = 0, encoded: str | None = None
+    ) -> list[dict[str, object]] | None:
+        batch = self.batch(rows) if encoded is None else encoded
         prepare: dict[str, object] = {"kind": "prepare", "batch": batch}
         if len(batch) > _BATCH_BYTES or len(_wire(prepare)) > _ENVELOPE_BYTES:
             return self.split(rows, offset)
@@ -269,18 +274,23 @@ def project_stored_export(
     if not runtime_offers(_FEATURE):
         return None
 
-    rows = store.list_inventory()
+    try:
+        rows = store.list_inventory()
+    except (OSError, RuntimeError, ValueError, sqlite3.Error):
+        # Do not report or fall back on the first pages of a failed capture.
+        raise _failed() from None
     try:
         user_home = Path.home()
-        if _requires_python_encoding(rows) or _needs_legacy_paths(rows, context, user_home):
+        # Serde cannot decode a lone surrogate even after ASCII escaping.
+        # The old exporter can use these exact host paths without a wire.
+        paths = {"cwd": str(Path.cwd()), "report_home": str(context.home_dir), "user_home": str(user_home)}
+        if _requires_python_encoding((paths, rows)) or _needs_legacy_paths(rows, context, user_home):
             raise ValueError("stored row needs legacy host or encoding semantics")
         items = _snapshot_items(snapshots)
         projection = _BatchProjection(
             {
                 "schema": _BATCH_SCHEMA,
-                "cwd": str(Path.cwd()),
-                "report_home": str(context.home_dir),
-                "user_home": str(user_home),
+                **paths,
                 "python_minor": sys.version_info.minor,
                 "snapshot_items": items,
             },
@@ -293,9 +303,9 @@ def project_stored_export(
         return _legacy(rows, snapshots, context, generated_at)
 
     # Known compatibility only, before requesting native work or trust scans.
-    if len(rows) > _ROWS or len(items) > _SNAPSHOT_ITEMS or len(batch) > _BATCH_BYTES:
+    if len(rows) > _ROWS or len(items) > _SNAPSHOT_ITEMS:
         return _legacy(rows, snapshots, context, generated_at)
-    result = projection.project(rows)
+    result = projection.project(rows, encoded=batch)
     return _legacy(rows, snapshots, context, generated_at) if result is None else result
 
 
@@ -317,6 +327,7 @@ def _completed_rows(answer: dict[str, object], rows: list[dict[str, object]]) ->
             row.get("artifact_id") != original.get("artifact_id")
             or row.get("harness") != original.get("harness")
             or not isinstance(row.get("trust_verdict"), str)
+            or original.keys() - row.keys()
             or row.keys() - original.keys() - set(_AIBOM_METADATA_KEYS) - {"trust_verdict", "present"}
         ):
             raise _failed()

@@ -5,7 +5,7 @@ struct Store(Vec<Map<String, Value>>);
 
 impl StoreApi for Store {
     fn list_inventory(&self) -> Result<Vec<Map<String, Value>>, StoredExportError> {
-        collect_stored_inventory_pages(|_| Ok(json!({"rows": &self.0})))
+        Ok(self.0.clone())
     }
 
     fn get_cloud_sync_profile(&self) -> Option<Value> {

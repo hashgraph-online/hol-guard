@@ -31,10 +31,6 @@ pub use summaries::{
     _metadata_lookup_from_snapshots, summarize_aibom_drift, summarize_aibom_layers,
     summarize_aibom_trust,
 };
-#[path = "aibom_reporting/store_pages.rs"]
-mod store_pages;
-pub use store_pages::collect_stored_inventory_pages;
-
 #[path = "aibom_reporting/store_rows.rs"]
 mod store_rows;
 pub use store_rows::{
