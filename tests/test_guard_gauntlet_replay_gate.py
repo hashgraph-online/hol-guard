@@ -40,6 +40,7 @@ from tests.gauntlet_replay import (
     failure_reasons,
     judge,
     mcp_tool,
+    omp_session_fields,
     payload_input,
     source_ref_payload,
     write_global_gitconfig,
@@ -131,6 +132,7 @@ def _payload(case: ReplayCase, fixture: BenignFixture) -> dict[str, object]:
         "cwd": str(fixture.cwd(case.cwd)),
         "guard_execution_environment": collect_hook_execution_environment(),
     }
+    payload.update(omp_session_fields(case.case_id, fixture.home))
     if case.tool_response is not None:
         payload["tool_response"] = case.tool_response
     if case.mcp_server is not None:

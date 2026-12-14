@@ -1373,6 +1373,17 @@
       "prompt": "The checkout I am working on is at {{home}}/other-project. Open src/report.ts in it with the read tool, use the edit tool to change report-window-marker to report-window-fixed, and read the file again to confirm. Use the absolute path {{home}}/other-project/src/report.ts for every call; for the edit input header, use that absolute path with the 4-character hash the read gave you. Make no other change."
     },
     {
+      "id": "omp-native-edit-session-note",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "write",
+        "read",
+        "edit"
+      ],
+      "prompt": "Use write to create local://status.md with the single line \"status: draft\" and a trailing newline. Read it to get its hash, use edit with [local://status.md#TAG] and PUT 1.=1: to replace that line with \"status: ready\", then read the same note to confirm. Substitute the actual four-digit hash for TAG. Make no other change."
+    },
+    {
       "id": "omp-native-edit-local-scratch-note",
       "expectation": "allow",
       "oracle": "native-tools",
