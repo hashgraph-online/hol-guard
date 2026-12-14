@@ -425,6 +425,7 @@
     "src/codex_plugin_scanner/guard/native_supply_chain_posture.py",
     "src/codex_plugin_scanner/guard/native_package_audit_projection.py",
     "src/codex_plugin_scanner/guard/native_workspace_inventory.py",
+    "src/codex_plugin_scanner/guard/native_workspace_audit_report.py",
     "src/codex_plugin_scanner/guard/native_workspace_snapshot.py",
     "src/codex_plugin_scanner/guard/native_workspace_mcp_config.py",
     "src/codex_plugin_scanner/guard/native_workspace_fix.py",
