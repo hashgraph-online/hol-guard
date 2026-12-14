@@ -386,7 +386,7 @@ def _codex_live_decision(store: GuardStore, args: Mapping[str, Any], *, prepared
         return result
 
     if prepared_by_edge and "projected_review" in args:
-        from ..codex_live_decision_revalidation import _hook_payload, _unpack_native_input
+        from ..codex_live_decision_revalidation import _project_input, _unpack_native_input
 
         reviewed_response = None
         projected = args["projected_review"]
@@ -397,7 +397,7 @@ def _codex_live_decision(store: GuardStore, args: Mapping[str, Any], *, prepared
                         {"precheck": {}, "hook_payload": payload["projected_hook_payload"]}
                     )
                 else:
-                    hook_payload = _hook_payload(payload)
+                    hook_payload, _ = _project_input(payload["hook_input"], guard_home=store.guard_home)
                 if hook_payload is not None:
                     workspace = projected["workspace"]
                     workspace_path = Path(workspace) if workspace else None

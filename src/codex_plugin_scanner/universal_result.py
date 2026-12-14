@@ -8,8 +8,8 @@ from collections.abc import Mapping
 from datetime import datetime, timezone
 from typing import Any
 
-from .artifact_graph import build_artifact_graph
-from .capabilities import observed_capability_drift
+from .artifact_graph import build_artifact_graph, public_capabilities
+from .capabilities import observed_capability_drift, public_observation
 from .evidence_lifetime import evidence_expiry, evidence_freshness, parse_timestamp, resolve_evidence_max_age_hours
 from .models import IntegrationResult, ScanResult
 from .score_registry import ScoreCoverage, evaluate_security_score
@@ -145,8 +145,8 @@ def _capability_snapshot(
         capabilities = trace.get("capabilities")
         if isinstance(capabilities, list):
             observed.update(f"capability:{item}" for item in capabilities if isinstance(item, str) and item)
-    declared = sorted({item for item in declared_capabilities if item})
-    if not observed and not declared:
+    declared = public_capabilities(declared_capabilities, snapshot=True)
+    if not all(map(public_observation, observed)) or (not observed and not declared):
         return None
     body = {"declared": declared, "observed": sorted(observed)}
     return {
@@ -225,15 +225,24 @@ def build_universal_result(
         runtime_verified=runtime_verified,
         freshness=freshness,
     )
+    # Hash the detected set independently of display order. An empty scan
+    # cannot establish which surfaces were present.
+    surface_binding = (
+        {"surfaceDigest": _json_hash(["scanner-surfaces.v1", sorted(set(result.ecosystems))])}
+        if result.ecosystems
+        else {}
+    )
     identity = {
         "artifactKind": "repository" if result.scope == "repository" else "plugin",
         "sourceRevision": source_revision,
         "releaseVersion": release_version,
         "packageDigest": package_digest,
         "surfaces": list(result.ecosystems),
+        **surface_binding,
     }
     evidence_core = {
         "type": "static",
+        **surface_binding,
         "producer": "plugin-scanner",
         "scannerVersion": __version__,
         "rulesetVersion": score_decision["scoreVersion"],
@@ -297,6 +306,7 @@ def build_universal_result(
         if behavior_receipts:
             behavior_core = {
                 "type": "behavior",
+                **surface_binding,
                 "producer": "plugin-scanner",
                 "scannerVersion": __version__,
                 "rulesetVersion": score_decision["scoreVersion"],
@@ -314,6 +324,7 @@ def build_universal_result(
         if remote_receipts:
             remote_core = {
                 "type": "remote",
+                **surface_binding,
                 "producer": "plugin-scanner",
                 "scannerVersion": __version__,
                 "rulesetVersion": score_decision["scoreVersion"],

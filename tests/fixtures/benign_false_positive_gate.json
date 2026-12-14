@@ -8784,6 +8784,24 @@
       "requires_sandbox": true
     },
     {
+      "id": "python-heredoc-imports-a-library-with-a-one-colon-doc-note",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 - <<'EOF'\nfrom statkit import Stats\nprint(Stats([1, 2, 3, 4, 50]).trim_relative(0.2).mean())\nEOF"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
       "id": "python-inline-reads-an-attribute-named-environment",
       "fix_area": "shell",
       "harnesses": [
@@ -12322,6 +12340,21 @@
       "tool_input": {
         "path": "${WORKTREE}/.agents/skills/x/SKILL.md"
       },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "omp-read-project-skill-guide",
+      "fix_area": "read",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "read",
+      "event": "PostToolUse",
+      "tool_input": {
+        "path": "${WORKTREE}/.claude/skills/sample/guides/usage.md"
+      },
+      "source_ref": true,
       "cwd": "worktree",
       "expect": "allow"
     },

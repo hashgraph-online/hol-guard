@@ -2341,12 +2341,47 @@
  ],
  "retired_bodies": [
   {
+   "path": "src/codex_plugin_scanner/guard/hook_removal.py",
+   "source_sha256": "5dab4025bd92f436222e696e18d422a0511c0c60ef0e9afd6833cccc06fdac27",
+   "forbidden_symbols": [
+    "_legacy_target",
+    "_target_transport"
+   ],
+   "native_replacements": [
+    "rust/crates/guard-runtime/src/adapters/harness_adapter/managed_hook_removal.rs"
+   ]
+  },
+  {
+   "path": "src/codex_plugin_scanner/guard/hook_removal_presence.py",
+   "source_sha256": "4bba45d650dc8759ad2d55faadf98adca781c5c2ae71b7f7225657fe30be6c0b",
+   "forbidden_symbols": [
+    "_legacy_presence",
+    "CONFIRMATION_PHRASE"
+   ],
+   "native_replacements": [
+    "rust/crates/guard-runtime/src/hook_removal_presence.rs"
+   ]
+  },
+  {
+   "path": "src/codex_plugin_scanner/guard/hook_removal_preflight.py",
+   "source_sha256": "6b5df24cc0ed4086295ea13a93264b4d005e4fda58424c77516923f6e9873f51",
+   "forbidden_symbols": [
+    "_legacy_terminal_report"
+   ],
+   "native_replacements": [
+    "rust/crates/guard-runtime/src/hook_removal_preflight.rs"
+   ]
+  },
+  {
    "path": "src/codex_plugin_scanner/guard/hook_removal_sweep.py",
    "source_sha256": "f7578a2ffa36564a9de0d8fdcd54953b063bb880ea8097ba0ab3dfb1e74e2741",
    "forbidden_symbols": [
     "_candidate_request",
     "_EXTRA_HOOK_FILES",
-    "_WORKSPACE_EXTRA_FILES"
+    "_WORKSPACE_EXTRA_FILES",
+    "backup_harness_files",
+    "sweep_harness",
+    "finalize_backups"
    ],
    "native_replacements": [
     "rust/crates/guard-runtime/src/hook_removal_sweep.rs"
