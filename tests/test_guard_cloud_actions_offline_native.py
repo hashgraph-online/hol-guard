@@ -128,16 +128,22 @@ def test_offline_status_only_uses_legacy_for_older_runtime_or_explicit_size_refu
         offered=offered,
         answer={"schema": _SCHEMA, "result": "output_limit"},
     )
-    reads: list[bool] = []
+    reads: list[Path] = []
+    selections: list[Path] = []
 
-    def legacy(_args: object) -> None:
-        reads.append(True)
+    def select_home(_args: object) -> Path:
+        selections.append(tmp_path)
+        return tmp_path
 
+    def legacy(guard_home: Path) -> None:
+        reads.append(guard_home)
+
+    monkeypatch.setattr(commands_dispatch_cloud_actions_ai_tools, "settings_guard_home", select_home)
     monkeypatch.setattr(status_module, "_saved_pairing", legacy)
     code, output = _status(as_json=True)
     assert code == 0
     assert json.loads(output)["state"] == "not_paired"
-    assert len(reads) == 1
+    assert reads == selections == [tmp_path]
     assert len(requests) == int(offered)
 
 

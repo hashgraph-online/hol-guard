@@ -117,7 +117,7 @@ def pair(monkeypatch: pytest.MonkeyPatch, cloud: FakeCloud | None = None) -> Fak
 
     # This fixture supplies no database and exercises the legacy pairing seam.
     # The native offline route has independent tests with real synthetic rows.
-    def use_legacy_offline(_args: object, _reply: object) -> None:
+    def use_legacy_offline(_args: object, _reply: object, _guard_home: Path) -> None:
         return None
 
     monkeypatch.setattr(commands_dispatch_cloud_actions_status, "_native_offline_status", use_legacy_offline)

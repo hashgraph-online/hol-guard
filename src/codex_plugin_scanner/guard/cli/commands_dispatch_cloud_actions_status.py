@@ -55,14 +55,13 @@ def _paired(args: argparse.Namespace) -> tuple[GuardStore, CloudActionsPairing, 
     return store, pairing, cloud_actions_connect_summary(report, paired=True)
 
 
-def _saved_pairing(args: argparse.Namespace) -> tuple[CloudActionsPairing, CloudActionsConnectSummary] | None:
+def _saved_pairing(guard_home: Path) -> tuple[CloudActionsPairing, CloudActionsConnectSummary] | None:
     """The pairing as saved, read without opening the Guard store (for `--offline`)."""
 
     from .cloud_actions_saved_pairing import read_saved_pairing
-    from .commands_dispatch_cloud_actions_ai_tools import settings_guard_home
     from .connect_cloud_actions import cloud_actions_connect_summary
 
-    saved = read_saved_pairing(settings_guard_home(args))
+    saved = read_saved_pairing(guard_home)
     if saved is None:
         return None
     pairing, report = saved
@@ -86,11 +85,10 @@ def _workspace_line(requested: str | None, workspace: object) -> str | None:
     )
 
 
-def _native_offline_status(args: argparse.Namespace, reply: _Reply) -> int | None:
+def _native_offline_status(args: argparse.Namespace, reply: _Reply, guard_home: Path) -> int | None:
     """Use the one-shot report only after positively selecting its runtime."""
     from ..mdm.runtime_request import RequestWithFeatures, runtime_answer
     from .cloud_actions_health import checked_at
-    from .commands_dispatch_cloud_actions_ai_tools import settings_guard_home
     from .oauth_client import configured_guard_staging_origins
 
     feature = "native-cloud-actions-offline-status-v1"
@@ -109,7 +107,7 @@ def _native_offline_status(args: argparse.Namespace, reply: _Reply) -> int | Non
         request = json.dumps(
             {
                 "schema": schema,
-                "guard_home": str(settings_guard_home(args)),
+                "guard_home": str(guard_home),
                 "requested_workspace": requested,
                 "checked_at": request_time,
                 "staging_setting": ",".join(sorted(staging)),
@@ -168,10 +166,15 @@ def status(args: argparse.Namespace, reply: _Reply) -> int:
     from .cloud_actions_health import HealthCheck, check_service, checked_at
 
     if args.offline:
-        native_result = _native_offline_status(args, reply)
+        from .commands_dispatch_cloud_actions_ai_tools import settings_guard_home
+
+        # Keep the existing home selection in one place even for an older
+        # provider or a bounded reply that selects the legacy display.
+        guard_home = settings_guard_home(args)
+        native_result = _native_offline_status(args, reply, guard_home)
         if native_result is not None:
             return native_result
-        paired = _saved_pairing(args)
+        paired = _saved_pairing(guard_home)
     else:
         found = _paired(args)
         paired = (found[1], found[2]) if found is not None else None
