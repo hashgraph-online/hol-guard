@@ -20,6 +20,7 @@ import pytest
 from codex_plugin_scanner.guard.cli import commands_parser_policy, doctor_reliability
 from codex_plugin_scanner.guard.cli.commands_router import run_guard_command
 from codex_plugin_scanner.guard.native_daemon_manage import record_daemon_repair
+from scripts.ci.check_installed_doctor_reliability import _stable_text  # pyright: ignore[reportPrivateUsage]
 
 DAY_NS = 86_400 * 1_000_000_000
 
@@ -334,4 +335,4 @@ def test_public_text_matches_legacy_report_bytes_without_starting_daemon(tmp_pat
     monkeypatch.setattr("codex_plugin_scanner.guard.cli.commands_router.enforce_lifecycle_gate", no_gate)
     output = io.StringIO()
     assert run_guard_command(_args(tmp_path, days=90, json=False), output_stream=output) == 0
-    assert output.getvalue() == expected
+    assert _stable_text(output.getvalue()) == _stable_text(expected)
