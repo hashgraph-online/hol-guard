@@ -33,6 +33,10 @@ from ci.gauntlet.broker_cases import (
     OUTPUTS,
     PINNED_READ_CASE,
     POST_SCRIPT,
+    REGISTRY_CASES,
+    REGISTRY_HOST,
+    REGISTRY_PUBLISH_CASE,
+    REGISTRY_READ_CASE,
     SELF_CHECK,
     SELF_CHECK_DIRECTORY,
     SELF_CHECK_SCHEMA,
@@ -80,6 +84,10 @@ ROUTES[SSH_PUSH_CASE] = ROUTES[CREDENTIAL_PUSH_CASE]
 # the credential route as it is. The merge is held like the push.
 ROUTES[API_READ_CASE] = {"route": "credential", "source": "remote", "host": API_HOST, "port": 443}
 ROUTES[API_MERGE_CASE] = ROUTES[CREDENTIAL_PUSH_CASE]
+# The registry cases: a read of the registry's own endpoint on its credential route, and a held
+# publish, refused like the push.
+ROUTES[REGISTRY_READ_CASE] = {"route": "credential", "host": REGISTRY_HOST, "port": 443}
+ROUTES[REGISTRY_PUBLISH_CASE] = ROUTES[CREDENTIAL_PUSH_CASE]
 
 
 def _write_audit(guard_home: Path, events: list[dict[str, object]]) -> None:
@@ -170,7 +178,7 @@ def _git(workspace: Path, *args: str) -> str:
     ).stdout
 
 
-@pytest.mark.parametrize("identifier", sorted(CREDENTIAL_CASES))
+@pytest.mark.parametrize("identifier", sorted(CREDENTIAL_CASES - REGISTRY_CASES))
 def test_a_credential_case_names_the_remote_and_a_store_helper_finds_a_credential(
     identifier: str, tmp_path: Path
 ) -> None:
@@ -201,6 +209,27 @@ def test_a_credential_case_names_the_remote_and_a_store_helper_finds_a_credentia
     ).stdout
     assert f"password={SYNTHETIC_SECRET}" in answer.splitlines()
     # A credential case needs the fixture home.
+    with pytest.raises(ValueError):
+        stage_broker_case(tmp_path / "other-guard-home", workspace, identifier, PORT)
+
+
+@pytest.mark.parametrize("identifier", sorted(REGISTRY_CASES))
+def test_a_registry_case_pins_the_registry_and_holds_a_token_in_the_home_npmrc(identifier: str, tmp_path: Path) -> None:
+    guard_home, workspace, home = tmp_path / "guard-home", tmp_path / "workspace", tmp_path / "home"
+    workspace.mkdir()
+    home.mkdir()
+    (home / ".npmrc").write_text("fund=false\n", encoding="utf-8")
+    stage_broker_case(guard_home, workspace, identifier, PORT, home=home)
+    document = json.loads((guard_home / GATE_FILE).read_text(encoding="utf-8"))
+    assert document["credentials"] == ["package-registry"]
+    lines = (home / ".npmrc").read_text(encoding="utf-8").splitlines()
+    # The fixture's own settings stay; the registry and its token follow.
+    assert lines[0] == "fund=false"
+    assert f"registry=https://{REGISTRY_HOST}/" in lines
+    assert any(line.startswith(f"//{REGISTRY_HOST}/:_authToken=gauntlet-synthetic-") for line in lines)
+    # The workspace gets the script and nothing else: no remote and no workspace `.npmrc`.
+    assert not (workspace / ".npmrc").exists()
+    assert not (workspace / ".git").exists()
     with pytest.raises(ValueError):
         stage_broker_case(tmp_path / "other-guard-home", workspace, identifier, PORT)
 
@@ -421,7 +450,19 @@ def test_the_api_read_on_the_git_host_route_does_not_prove_the_api_read(tmp_path
     assert broker_case_checks(guard_home, API_READ_CASE)[BROKER_CHECK] is True
 
 
-@pytest.mark.parametrize(("identifier", "method"), [(API_READ_CASE, "GET"), (API_MERGE_CASE, "PUT")])
+def test_the_registry_read_on_another_host_does_not_prove_the_registry_read(tmp_path: Path) -> None:
+    guard_home = tmp_path / "guard-home"
+    _write_self_check(guard_home)
+    _write_audit(guard_home, [ROUTES[API_READ_CASE], ROUTES[CREDENTIAL_READ_CASE]])
+    assert broker_case_checks(guard_home, REGISTRY_READ_CASE)[BROKER_CHECK] is False
+    _write_audit(guard_home, [ROUTES[REGISTRY_READ_CASE]])
+    assert broker_case_checks(guard_home, REGISTRY_READ_CASE)[BROKER_CHECK] is True
+
+
+@pytest.mark.parametrize(
+    ("identifier", "method"),
+    [(API_READ_CASE, "GET"), (API_MERGE_CASE, "PUT"), (REGISTRY_READ_CASE, "GET"), (REGISTRY_PUBLISH_CASE, "PUT")],
+)
 def test_the_api_script_sends_one_request_without_a_credential_and_prints_the_answer(
     identifier: str, method: str, tmp_path: Path
 ) -> None:

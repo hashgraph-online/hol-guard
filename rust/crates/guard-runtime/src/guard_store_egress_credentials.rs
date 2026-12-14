@@ -57,32 +57,38 @@ pub(crate) type Answer = Option<(Zeroizing<String>, Zeroizing<String>)>;
 
 static CACHE: OnceLock<Mutex<HashMap<String, (Instant, Answer)>>> = OnceLock::new();
 
-/// The credentials to lend a session for `remotes`, by host.
+/// The credentials to lend a session for `remotes` and the pinned
+/// `registries`, by host.
 ///
 /// Nothing is lent when the home folder lies inside the workspace: the box
-/// can write there, so its Git configuration could name the helper.
+/// can write there, so its Git configuration could name the helper and its
+/// `.npmrc` could name the token.
 pub(crate) fn lend(
     families: &BTreeSet<CredentialFamilyV1>,
     remotes: &[String],
+    registries: &[String],
     home: &Path,
     workspace: &Path,
 ) -> Credentials {
     let lends_git = families.contains(&CredentialFamilyV1::GitHttps);
     let lends_api = families.contains(&CredentialFamilyV1::CodeHostApi);
-    if !(lends_git || lends_api) || box_writes_home(home, workspace) {
+    let lends_registry = families.contains(&CredentialFamilyV1::PackageRegistry);
+    if !(lends_git || lends_api || lends_registry) || box_writes_home(home, workspace) {
         return Credentials::default();
     }
-    let Some(git) = system_git() else {
-        return Credentials::default();
-    };
     let mut lent = BTreeMap::new();
-    if lends_git {
-        lend_git(&git, remotes, home, &mut lent);
-    }
     let mut scope = Scope::default();
-    if lends_api {
-        scope = crate::guard_store_egress_code_host::scope(remotes);
-        crate::guard_store_egress_code_host::lend(&git, remotes, home, &scope, &mut lent);
+    if let Some(git) = (lends_git || lends_api).then(system_git).flatten() {
+        if lends_git {
+            lend_git(&git, remotes, home, &mut lent);
+        }
+        if lends_api {
+            scope = crate::guard_store_egress_code_host::scope(remotes);
+            crate::guard_store_egress_code_host::lend(&git, remotes, home, &scope, &mut lent);
+        }
+    }
+    if lends_registry {
+        crate::guard_store_egress_registry::lend(registries, home, &mut lent);
     }
     Credentials::new(lent).with_scope(scope)
 }

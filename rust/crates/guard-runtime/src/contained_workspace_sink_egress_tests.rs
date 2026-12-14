@@ -113,6 +113,38 @@ fn a_lent_code_host_token_gives_the_box_only_a_placeholder() {
 }
 
 #[test]
+fn a_lent_registry_token_gives_npm_only_a_placeholder_under_its_key() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut lending = session(48123);
+    lending["registry_tokens"] = json!([
+        "//registry.packages.example.test/npm/private/",
+        "//root.example.test/",
+        "//bad host.example.test/",
+        "//equals.example.test/a=b/",
+        "//noslash.example.test/path",
+        "registry.packages.example.test/",
+        7
+    ]);
+    let egress = Egress::from_reply(&reply(lending)).unwrap();
+    let mut environment = BTreeMap::new();
+    egress.apply(directory.path(), &mut environment).unwrap();
+    let keys: Vec<&String> = environment
+        .keys()
+        .filter(|name| name.starts_with("npm_config_//"))
+        .collect();
+    assert_eq!(
+        keys,
+        [
+            "npm_config_//registry.packages.example.test/npm/private/:_authToken",
+            "npm_config_//root.example.test/:_authToken",
+        ]
+    );
+    for key in keys {
+        assert_eq!(environment[key], CODE_HOST_PLACEHOLDER);
+    }
+}
+
+#[test]
 fn a_session_with_pinned_services_sends_localhost_through_the_broker() {
     let directory = tempfile::tempdir().unwrap();
     let mut pinned = session(48123);

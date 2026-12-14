@@ -88,6 +88,13 @@ pub(super) const CODE_HOST_TOKEN_VARIABLES: &[&str] = &["GH_TOKEN", "GITHUB_TOKE
 pub(super) const CODE_HOST_PLACEHOLDER: &str = "hol-guard-broker-lends-this-token";
 /// At most this many SSH remote hosts are rewritten for one run.
 const MAX_GIT_SSH_HOSTS: usize = 8;
+/// npm reads a setting from `npm_config_<key>`, and keeps a `//host/path/`
+/// key as written. The box gets the placeholder under each lent registry's
+/// key, which outranks the token in the person's `.npmrc` (GSB-T084).
+const NPM_CONFIG_PREFIX: &str = "npm_config_";
+const NPM_TOKEN_SUFFIX: &str = ":_authToken";
+/// At most this many registry keys are set for one run.
+const MAX_REGISTRY_TOKENS: usize = 8;
 /// The box's own listeners are reached directly, never through the broker.
 const NO_PROXY: &str = "localhost,127.0.0.1,::1";
 /// With development services pinned, `localhost` goes through the broker,
@@ -107,6 +114,9 @@ pub(super) struct Egress {
     /// The broker lends the code-host API token, so the box's CLI gets the
     /// placeholder.
     code_host_token: bool,
+    /// The npm `//host/path/` keys of the registries the broker lends a
+    /// token to; each gets the placeholder.
+    registry_tokens: Vec<String>,
     /// The Linux route, served once per run: the self-check and the command
     /// share it, and a second listener on the same socket would fail.
     route: std::sync::OnceLock<Option<Value>>,
@@ -144,6 +154,7 @@ impl Egress {
             pinned_local: payload.get("pinned_local") == Some(&Value::Bool(true)),
             git_ssh_hosts: git_ssh_hosts(payload),
             code_host_token: payload.get("code_host_token") == Some(&Value::Bool(true)),
+            registry_tokens: registry_tokens(payload),
             route: std::sync::OnceLock::new(),
         })
     }
@@ -190,6 +201,12 @@ impl Egress {
                 environment.insert((*name).to_owned(), CODE_HOST_PLACEHOLDER.to_owned());
             }
         }
+        for key in &self.registry_tokens {
+            environment.insert(
+                format!("{NPM_CONFIG_PREFIX}{key}{NPM_TOKEN_SUFFIX}"),
+                CODE_HOST_PLACEHOLDER.to_owned(),
+            );
+        }
         Ok(())
     }
 
@@ -227,6 +244,29 @@ fn git_ssh_hosts(payload: &Value) -> Vec<String> {
         .filter_map(Value::as_str)
         .filter(|host| crate::guard_store_egress_credentials::plain_host_name(host))
         .take(MAX_GIT_SSH_HOSTS)
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The reply's npm registry keys, each `//host/path/` with a plain host and
+/// a path of printable characters other than `=`, since each becomes part
+/// of a variable name; anything else is dropped.
+fn registry_tokens(payload: &Value) -> Vec<String> {
+    let Some(keys) = payload.get("registry_tokens").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    keys.iter()
+        .filter_map(Value::as_str)
+        .filter(|key| {
+            let Some((host, path)) = key.strip_prefix("//").and_then(|rest| rest.split_once('/'))
+            else {
+                return false;
+            };
+            crate::guard_store_egress_credentials::plain_host_name(host)
+                && (path.is_empty() || path.ends_with('/'))
+                && path.bytes().all(|b| b.is_ascii_graphic() && b != b'=')
+        })
+        .take(MAX_REGISTRY_TOKENS)
         .map(str::to_owned)
         .collect()
 }

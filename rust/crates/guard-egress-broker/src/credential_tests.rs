@@ -106,3 +106,27 @@ fn nothing_held_shows_in_debug_output() {
     assert!(!shown.contains("example-user"));
     assert!(shown.contains("code.example.test"));
 }
+
+#[test]
+fn a_registry_token_is_lent_as_bearer_under_a_plain_path_only() {
+    let lent = Lent::token(
+        CredentialFamilyV1::PackageRegistry,
+        "synthetic-token".into(),
+    )
+    .unwrap();
+    assert_eq!(lent.authorization().as_str(), "Bearer synthetic-token");
+    assert_eq!(lent.prefix(), "/");
+    for bad in [
+        "npm/", "/npm", "/a//b/", "/a/../b/", "/a/./", "/a?b/", "/a%2e/", "/a b/",
+    ] {
+        let lent = Lent::token(CredentialFamilyV1::PackageRegistry, "t".into()).unwrap();
+        assert!(lent.under(bad).is_none(), "{bad}");
+    }
+    let lent = Lent::token(CredentialFamilyV1::PackageRegistry, "t".into())
+        .and_then(|lent| lent.under("/npm/private/"))
+        .unwrap();
+    assert_eq!(lent.prefix(), "/npm/private/");
+    for bad in ["", "with space", "line\nbreak"] {
+        assert!(Lent::token(CredentialFamilyV1::PackageRegistry, bad.into()).is_none());
+    }
+}

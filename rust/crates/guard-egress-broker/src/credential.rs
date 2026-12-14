@@ -23,6 +23,11 @@ pub struct Lent {
     family: CredentialFamilyV1,
     username: Zeroizing<String>,
     secret: Zeroizing<String>,
+    /// A token with no user name, sent as `Bearer`.
+    bearer: bool,
+    /// The path the credential is configured for; requests outside it get
+    /// no credential.
+    prefix: Option<String>,
 }
 
 impl std::fmt::Debug for Lent {
@@ -45,7 +50,43 @@ impl Lent {
             family,
             username,
             secret,
+            bearer: family == CredentialFamilyV1::CodeHostApi,
+            prefix: None,
         })
+    }
+
+    /// A token with no user name, applied as `Authorization: Bearer`.
+    pub fn token(family: CredentialFamilyV1, secret: String) -> Option<Self> {
+        let secret = Zeroizing::new(secret);
+        (!secret.is_empty() && !secret.bytes().any(|b| b.is_ascii_control() || b == b' ')).then(
+            || Lent {
+                family,
+                username: Zeroizing::new(String::new()),
+                secret,
+                bearer: true,
+                prefix: None,
+            },
+        )
+    }
+
+    /// Lend only to request paths under `prefix`, which starts and ends
+    /// with `/`. Any other prefix is refused.
+    pub fn under(mut self, prefix: &str) -> Option<Self> {
+        let plain = prefix.starts_with('/')
+            && prefix.ends_with('/')
+            && !prefix.contains("//")
+            && !prefix.split('/').any(|part| part == "." || part == "..")
+            && prefix
+                .bytes()
+                .all(|b| b.is_ascii_graphic() && !b"?#%\\".contains(&b));
+        plain.then(|| {
+            self.prefix = Some(prefix.to_owned());
+            self
+        })
+    }
+
+    pub fn prefix(&self) -> &str {
+        self.prefix.as_deref().unwrap_or("/")
     }
 
     pub fn family(&self) -> CredentialFamilyV1 {
@@ -54,7 +95,7 @@ impl Lent {
 
     /// The `Authorization` header value the broker adds.
     pub(crate) fn authorization(&self) -> Zeroizing<String> {
-        if self.family == CredentialFamilyV1::CodeHostApi {
+        if self.bearer {
             return Zeroizing::new(format!("Bearer {}", *self.secret));
         }
         let pair = Zeroizing::new(format!("{}:{}", *self.username, *self.secret));
@@ -123,6 +164,15 @@ impl Credentials {
         self.lent.keys()
     }
 
+    /// The package registries this session lends a token to, each with the
+    /// path the token is configured for.
+    pub fn registries(&self) -> impl Iterator<Item = (&Host, &str)> {
+        self.lent
+            .iter()
+            .filter(|(_, lent)| lent.family == CredentialFamilyV1::PackageRegistry)
+            .map(|(host, lent)| (host, lent.prefix()))
+    }
+
     pub fn known(&self) -> &KnownSecrets {
         &self.known
     }
@@ -159,12 +209,17 @@ pub fn git_use(method: &str, target: &str) -> Use {
     Use::Pass
 }
 
-/// The rule for `family` on the request head alone, or `None` for a family
-/// that decides only once it has read the body (`code_host_lend.rs`).
-pub fn family_use(family: CredentialFamilyV1, method: &str, target: &str) -> Option<Use> {
-    match family {
+/// The rule for `lent`'s family on the request head alone, or `None` for a
+/// family that decides only once it has read the body (`code_host_lend.rs`).
+pub fn family_use(lent: &Lent, method: &str, target: &str) -> Option<Use> {
+    match lent.family {
         CredentialFamilyV1::GitHttps => Some(git_use(method, target)),
         CredentialFamilyV1::CodeHostApi => None,
+        CredentialFamilyV1::PackageRegistry => Some(crate::registry_lend::registry_use(
+            method,
+            target,
+            lent.prefix(),
+        )),
     }
 }
 

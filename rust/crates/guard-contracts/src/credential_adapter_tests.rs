@@ -4,7 +4,9 @@ use super::*;
 fn every_family_has_exactly_one_adapter() {
     // A new family must be added here and in the table.
     let families = |family: CredentialFamilyV1| match family {
-        CredentialFamilyV1::GitHttps | CredentialFamilyV1::CodeHostApi => (),
+        CredentialFamilyV1::GitHttps
+        | CredentialFamilyV1::CodeHostApi
+        | CredentialFamilyV1::PackageRegistry => (),
     };
     for adapter in CREDENTIAL_ADAPTERS_V1 {
         families(adapter.family);
@@ -20,6 +22,7 @@ fn every_family_has_exactly_one_adapter() {
     }
     assert!(credential_adapter_v1(CredentialFamilyV1::GitHttps).is_some());
     assert!(credential_adapter_v1(CredentialFamilyV1::CodeHostApi).is_some());
+    assert!(credential_adapter_v1(CredentialFamilyV1::PackageRegistry).is_some());
 }
 
 #[test]
@@ -70,4 +73,23 @@ fn the_code_host_api_family_lends_a_bearer_token_behind_a_placeholder() {
     );
     assert_eq!(adapter.lent_routes, LentRoutesV1::CodeHostPolicy);
     assert_eq!(adapter.ssh_remotes, SshRemotesV1::Unchanged);
+}
+
+#[test]
+fn the_package_registry_family_lends_reads_behind_placeholder_configuration() {
+    let adapter = credential_adapter_v1(CredentialFamilyV1::PackageRegistry).unwrap();
+    assert_eq!(
+        serde_json::to_string(&CredentialFamilyV1::PackageRegistry).unwrap(),
+        "\"package-registry\""
+    );
+    assert_eq!(
+        adapter.discovery,
+        CredentialDiscoveryV1::RegistryConfiguration
+    );
+    assert_eq!(
+        adapter.box_view,
+        BoxViewV1::PlaceholderRegistryConfiguration
+    );
+    assert_eq!(adapter.lent_routes, LentRoutesV1::RegistryReads);
+    assert!(adapter.secret_class_paths.contains(&".npmrc"));
 }
