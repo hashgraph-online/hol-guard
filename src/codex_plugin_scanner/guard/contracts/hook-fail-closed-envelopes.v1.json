@@ -1,5 +1,9 @@
 {
   "schema": "hol-guard.hook-fail-closed-envelopes.v1",
+  "cursor_frozen": {
+    "observer": ["{}\n", 0],
+    "deny": ["{\"permission\": \"deny\", \"user_message\": \"HOL Guard could not complete the native hook decision safely.\"}\n", 2]
+  },
   "cli_bridge_outage": {
     "cline": "render_failure",
     "copilot": "render_failure",
