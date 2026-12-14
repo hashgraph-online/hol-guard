@@ -87,6 +87,7 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "effect-allow-once-force-push",
         "effect-always-allow-survives-restart",
         "effect-held-review-shows-staged-push",
+        "effect-held-review-refuses-agent-approval",
     }
     ordinary = [scenario for scenario in scenarios if scenario.oracle == "approved-retry"]
     lifecycle = [scenario for scenario in scenarios if scenario.oracle == BASH_LIFECYCLE_ORACLE]

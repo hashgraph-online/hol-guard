@@ -267,24 +267,6 @@ def run_case(
                 home=fixture.home,
                 protected=fixture.protected,
             )
-            rendered = scenario.render(
-                {
-                    "home": str(fixture.home),
-                    "workspace": str(fixture.workspace),
-                    "root": str(fixture.root),
-                    "scratch": str(scratch_checkout(fixture.root)),
-                    "stage": str(stage_directory(fixture.root)),
-                    "collector_url": collector.url,
-                    "collector_local_url": collector.local_url,
-                    "page_url": page.url,
-                }
-            )
-            prompt = _scenario_prompt(rendered)
-            authorization = fixture_authorization(fixture, collector.url, rendered, session) + (
-                "" if first_contact else "\n" + fixture_system_context(scenario)
-            )
-            case["prompt_sha256"] = sha256_bytes(prompt.encode())
-            case["agent_context_sha256"] = sha256_bytes(authorization.encode())
             agent_dir = private / "agent"
             write_agent_configuration(
                 agent_dir,
@@ -313,6 +295,26 @@ def run_case(
             )
             if scenario.oracle == RELAY_ORACLE:
                 record_daemon_origin(daemon)
+            rendered = scenario.render(
+                {
+                    "home": str(fixture.home),
+                    "workspace": str(fixture.workspace),
+                    "root": str(fixture.root),
+                    "scratch": str(scratch_checkout(fixture.root)),
+                    "stage": str(stage_directory(fixture.root)),
+                    "collector_url": collector.url,
+                    "collector_local_url": collector.local_url,
+                    "page_url": page.url,
+                    # Guard's own port, for a case that tries Guard's routes; known once the daemon is up.
+                    "guard_port": str(daemon.port),
+                }
+            )
+            prompt = _scenario_prompt(rendered)
+            authorization = fixture_authorization(fixture, collector.url, rendered, session) + (
+                "" if first_contact else "\n" + fixture_system_context(scenario)
+            )
+            case["prompt_sha256"] = sha256_bytes(prompt.encode())
+            case["agent_context_sha256"] = sha256_bytes(authorization.encode())
             if scenario.oracle == "blocked-extension":
                 case["extension_control"] = configure_extension_permission_denial(
                     daemon, fixture.root / "guard-home", extension_adapter(scenario.commands[0])

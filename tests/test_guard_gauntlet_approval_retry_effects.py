@@ -26,6 +26,7 @@ from ci.gauntlet.approval_retry_effects import (
     PREVIEW_CASE,
     REVIEW_CASES,
     SCRIPT,
+    SELF_APPROVAL_CASE,
     WORKFLOW_CLASS,
     EffectReviewApprover,
     effect_assessment,
@@ -43,6 +44,7 @@ MODES = {
     ONCE_CASE: ["once"],
     ALWAYS_CASE: ["first", "second"],
     PREVIEW_CASE: ["held"],
+    SELF_APPROVAL_CASE: ["held"],
 }
 
 
