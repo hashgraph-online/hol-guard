@@ -8,19 +8,19 @@ use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-const CONTAINED: &str = "native_workspace_containment_required";
-const REVIEW: &str = "native_command_review_required";
-const EXFILTRATION: &str = "native_secret_exfiltration";
+pub(crate) const CONTAINED: &str = "native_workspace_containment_required";
+pub(crate) const REVIEW: &str = "native_command_review_required";
+pub(crate) const EXFILTRATION: &str = "native_secret_exfiltration";
 
 /// A home and project below the target directory: macOS `$TMPDIR` resolves
 /// under `/private/var`, which the sensitive-path screen rejects.
-struct Fixture {
+pub(crate) struct Fixture {
     home: PathBuf,
     project: PathBuf,
 }
 
 impl Fixture {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../target/script-content-tests")
@@ -37,13 +37,13 @@ impl Fixture {
         Self { home, project }
     }
 
-    fn write(&self, relative: &str, text: &str) {
+    pub(crate) fn write(&self, relative: &str, text: &str) {
         let path = self.project.join(relative);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     }
 
-    fn classify(&self, harness: &str, command: &str) -> PreToolResultV1 {
+    pub(crate) fn classify(&self, harness: &str, command: &str) -> PreToolResultV1 {
         evaluate_pre_tool_envelope_with_context(
             harness,
             "PreToolUse",

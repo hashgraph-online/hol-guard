@@ -102,6 +102,14 @@ pub(crate) fn exit_code(canonical: &str, action: GuardAction, event: &str) -> Op
     })
 }
 
+/// Claude only reads a CLI document on success, even for a denial.
+pub(crate) fn document_status(harness: &str, action: GuardAction, event: &str) -> i32 {
+    if harness == "claude-code" {
+        return 0;
+    }
+    exit_code(harness, action, event).unwrap_or_else(|| i32::from(is_blocking(action)))
+}
+
 pub(crate) fn emitter(canonical: &str) -> &'static str {
     match canonical {
         "grok" => "grok",

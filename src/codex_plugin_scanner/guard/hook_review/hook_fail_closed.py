@@ -55,11 +55,16 @@ def _load_contract() -> dict[str, Any]:
 
 
 _CONTRACT: Final = _load_contract()
+OFFLINE_AVAILABILITY: Final[dict[str, Any]] = _CONTRACT["offline_availability"]
+CURSOR_FROZEN: Final[dict[str, tuple[str, int]]] = {
+    name: (output, code) for name, (output, code) in _CONTRACT["cursor_frozen"].items()
+}
 _DEFAULTS: Final = _CONTRACT["defaults"]
 _EVENT_KINDS: Final = _CONTRACT["events"]
 _EVENT_PREFIX_KINDS: Final = _CONTRACT["event_prefixes"]
 _ENVELOPES: Final = _CONTRACT["envelopes"]
 CLI_BRIDGE_OUTAGE: Final[dict[str, str]] = _CONTRACT["cli_bridge_outage"]
+CLI_DOCUMENT_PAUSE_STATUS: Final[dict[str, dict[str, int]]] = _CONTRACT["cli_document_pause_status"]
 
 RENDER_UNAVAILABLE_REASON_CODE: Final = str(_DEFAULTS["reason_code"])
 RENDER_UNAVAILABLE_REASON: Final = str(_DEFAULTS["reason"])

@@ -92,6 +92,7 @@ import type {
   DecisionScope,
 } from "./guard-types";
 import { PulseApprovalOverlay } from "./pulse-approval-overlay";
+import { NetworkUnavailable } from "./network-unavailable";
 
 type RequestState =
   | { kind: "loading" }
@@ -331,8 +332,8 @@ export function App() {
   const [helpOpen, setHelpOpen] = useState(false);
   const [clearConfirm, setClearConfirm] = useState<{ harness?: string; all?: boolean } | null>(null);
   const [approvalGate, setApprovalGate] = useState<GuardApprovalGatePublicConfig | null>(null);
-  const [networkAccess, setNetworkAccess] = useState({ alphaEligible: false, enabled: false });
-  const networkAvailable = networkAccess.alphaEligible && networkAccess.enabled;
+  const [networkAccess, setNetworkAccess] = useState<{ alphaEligible: boolean; enabled: boolean } | null>();
+  const networkAvailable = !!networkAccess?.alphaEligible && networkAccess.enabled;
   const [enrollmentAgent, setEnrollmentAgent] = useState<string>();
   useEffect(() => {
     if (!networkAvailable || pathname !== "/networks") setEnrollmentAgent(undefined);
@@ -561,7 +562,11 @@ export function App() {
         if (cancelled || request !== latest) return;
         if (settings.approval_gate !== undefined) setApprovalGate(settings.approval_gate);
         if (pendingWrites === 0 && version === networkSettings.current.version) updateNetworkAccess(settings);
-      }).catch(() => {});
+      }).catch(() => {
+        if (!cancelled && request === latest && version === networkSettings.current.version) {
+          setNetworkAccess(current => current ?? null);
+        }
+      });
     }
     refreshSettings();
     const checkScope = view === "networks" || view === "swarm";
@@ -1234,7 +1239,11 @@ export function App() {
             contextOnly={view === "cigar"} onNavigate={navigate} onApprovalGateChange={setApprovalGate} performSettingsWrite={performSettingsWrite} />
         </Suspense>
       }
-      networkContent={<Suspense fallback={<LazyFallback />}><NetworkWorkspace enrollmentAgent={enrollmentAgent} route={pathname} alphaEligible={networkAccess.alphaEligible} enabled={networkAccess.enabled} onNavigate={navigate} /></Suspense>}
+      networkContent={
+        networkAvailable ? <Suspense fallback={<LazyFallback />}>
+          <NetworkWorkspace enrollmentAgent={enrollmentAgent} route={pathname} alphaEligible enabled onNavigate={navigate} />
+        </Suspense> : <NetworkUnavailable alphaEligible={networkAccess && networkAccess.alphaEligible} onNavigate={navigate} />
+      }
       networkAvailable={networkAvailable}
       vaultContent={
         <Suspense fallback={<LazyFallback />}>

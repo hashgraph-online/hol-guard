@@ -560,7 +560,8 @@ pub(super) fn observe(
             arguments.get(1).map(String::as_str),
             Some("create" | "edit")
         )
-        && (segment.text.contains("$(") || segment.text.contains('`'))
+        // Single quotes keep `$(` and backticks literal, as in a Markdown code span.
+        && !crate::sfrs_substitution::shell_command_substitution_payloads(&segment.text).is_empty()
     {
         output.rule(
             "command.shell-mutations.github-body-substitution",

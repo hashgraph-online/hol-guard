@@ -58,6 +58,9 @@ pub(super) fn safe_rg_segment(
             .filter(|other| other.span != segment.span)
             .all(super::grep::creates_nothing);
     safe_rg_arguments_inner(&segment.arguments, context, false, true, absent)
+        || super::rg_widened::widened_names_listing(&segment.arguments, context, |kept| {
+            safe_rg_arguments_inner(kept, context, false, true, absent)
+        })
 }
 
 /// A review reason for a lone `rg` held back only because an ignore file

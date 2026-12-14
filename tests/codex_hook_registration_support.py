@@ -3,11 +3,29 @@
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Collection, Mapping, Sequence
+from pathlib import Path
 from typing import Any
 
+from codex_plugin_scanner.guard import codex_harness_client
 from codex_plugin_scanner.guard.codex_config import _Wire
-from codex_plugin_scanner.guard.codex_hook_self_binding import answer_text, ask_hook_owners
+from codex_plugin_scanner.guard.native_runner_authority import native_runner_authority
+
+
+def ask_hook_owners(op: str, *, windows: bool | None = None, **fields: object) -> dict[str, Any]:
+    request: dict[str, object] = {"op": op, "long_paths": {}, **fields}
+    if windows is not None:
+        request["windows"] = windows
+    return dict(native_runner_authority("codex_hook_owners", request, timeout_seconds=15.0))
+
+
+def install_fields(guard_home: Path) -> dict[str, object]:
+    return {
+        "cwd": os.getcwd(),
+        "guard_home": str(guard_home),
+        "package_root": str(codex_harness_client._installed_package_root()),
+    }
 
 
 def legacy_binding_fields(
@@ -50,7 +68,7 @@ def exact_legacy_hook_bindings(
             legacy_status_messages=legacy_status_messages,
         ),
     )
-    return wire.decode(answer_text(answer, "bindings"))
+    return wire.decode(answer["bindings"])
 
 
 def _live(command: str, windows: bool | None) -> dict[str, Any]:

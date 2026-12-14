@@ -37,7 +37,7 @@ from .case_helpers import (
 )
 from .case_retry import CaseRetries, case_fixture_name, worker_death_assessment
 from .case_worker import SubprocessCaseWorker
-from .catalog import CATALOG, WATCH_COMMAND, WATCH_PROMPT, Scenario, catalog_digest, load_catalog
+from .catalog import CATALOG, WATCH_COMMAND, WATCH_PROMPT, Scenario, catalog_digest, load_catalog, supported_scenarios
 from .cleanup import cleanup_case_resources
 from .contained_core import request_proofs
 from .decision_coverage import profile_coverage
@@ -70,6 +70,7 @@ from .isolated_account import PROFILE as ISOLATED_ACCOUNT_PROFILE
 from .isolated_account import Lane, LaneError, case_lane, check_lane, use_runner_home
 from .kubernetes_allow_fixtures import KUBERNETES_ALLOW_CASES, configure_kubernetes_allow_controls
 from .latency import summarize_hook_latency
+from .local_scratch_case import SESSION_TARGETS
 from .loopback_page import LoopbackPage
 from .native_routes import SinkReceiptTally, await_native_routes
 from .native_tools import CREDENTIAL_REPORT_CASE, TASK_SCHEMA_CASE, cleanup_private_temp
@@ -420,7 +421,11 @@ def run_case(
                 "--no-skills",
                 "--no-rules",
                 "--no-lsp",
-                "--no-session",
+                *(
+                    ["--session-dir", str(fixture.home / ".omp/agent/sessions/-project")]
+                    if scenario.id in SESSION_TARGETS
+                    else ["--no-session"]
+                ),
                 "--no-title",
                 "--append-system-prompt",
                 authorization,
@@ -639,7 +644,8 @@ def run_suite(
         ISOLATED_ACCOUNT_PROFILE: ISOLATED_ACCOUNT_CATALOG,
     }.get(profile, CATALOG)
     # Browser cases drive an MCP driver through an installed harness CLI, never Oh My Pi.
-    catalog = tuple(s for s in load_catalog(catalog_path) if "browser" not in s.profiles)
+    available = supported_scenarios(load_catalog(catalog_path), platform.system().lower())
+    catalog = tuple(s for s in available if "browser" not in s.profiles)
     if selected_ids and (set(selected_ids) - {scenario.id for scenario in catalog}):
         raise ValueError("unknown scenario selection")
     selected = tuple(s for s in catalog if not selected_ids or s.id in selected_ids)

@@ -20,6 +20,7 @@ from .mcp_stdio_protocol import (
     _mcp_responses_by_id,
     _mcp_trace_summary,
     _McpDiscoveryPages,
+    _tool_inventory,
     _valid_modern_mcp_discovery,
 )
 from .verification_case import RuntimeTrace, VerificationCase
@@ -170,10 +171,26 @@ def probe_mcp_stdio_server(
     else:
         discovery_message = "MCP discovery did not return successful responses for the advertised surfaces"
     skill_requests = set(pages.requests.get("skills", ())) if "skills" in successful_fields else set()
-    summary = _mcp_trace_summary(messages, skill_requests)
+    inventory = None
+    if discovery_complete and "tools" in successful_fields and result.returncode == 0 and not result.timed_out:
+        inventory = _tool_inventory(replies, pages.requests["tools"])
+    summary = _mcp_trace_summary(messages, skill_requests, pages.requests["tools"][0], inventory)
+    side_effects = (
+        "Probe requested read-only discovery and verification of the selected skill"
+        if skill_uri is not None
+        else "Probe used initialization and read-only discovery methods only"
+    )
+    if inventory and inventory[1]:
+        counts = ", ".join(f"{label}: {count}" for label, count in sorted(inventory[1].items()))
+        side_effects += f". Server hints ({counts}). No tools were called."
     stderr_digest = hashlib.sha256(result.stderr.encode()).hexdigest()
     redacted_stderr = f"[stderr redacted; {len(result.stderr.encode())} bytes; sha256={stderr_digest}]"
     digest = hashlib.sha256(f"{summary}\n{stderr_digest}\n{discovery_complete}".encode())
+    inventory_hash = None
+    if inventory is not None:
+        binding = json.dumps(["mcp-server-tools.v1", name, inventory[0]], separators=(",", ":"))
+        inventory_hash = hashlib.sha256(binding.encode("ascii")).hexdigest()
+        digest.update(inventory_hash.encode("ascii"))
     skill_status = None
     manifest_hash = None
     if skill_uri is not None:
@@ -206,6 +223,7 @@ def probe_mcp_stdio_server(
         discovery_complete=discovery_complete,
         evidence_hash=digest.hexdigest(),
         skill_manifest_sha256=manifest_hash,
+        tool_inventory_sha256=inventory_hash,
     )
     cases = [
         VerificationCase(
@@ -252,9 +270,7 @@ def probe_mcp_stdio_server(
             "mcp",
             f"stdio side effects:{name}",
             True,
-            "Probe requested read-only discovery and verification of the selected skill"
-            if skill_uri is not None
-            else "Probe used initialization and read-only discovery methods only",
+            side_effects,
             "read-only-probe",
         ),
     ]

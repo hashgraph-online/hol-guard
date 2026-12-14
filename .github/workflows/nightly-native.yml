@@ -1627,6 +1627,59 @@ jobs:
           shard-index: ${{ matrix.shard }}
           shard-count: '8'
 
+  macos-scripted-gauntlet:
+    # The scripted Gauntlet on macOS, where contained commands run under
+    # Seatbelt. The pull-request lane in ci.yml runs it on Linux under
+    # bubblewrap; macOS runners are too scarce to add it there.
+    name: macOS scripted Gauntlet shard ${{ matrix.shard }}
+    needs: macos-build
+    runs-on: macos-15
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
+        with:
+          version: 0.9.26
+          enable-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: hol-guard-native-wheel-aarch64-apple-darwin
+          path: ${{ runner.temp }}/native-wheel
+      - name: Install the wheel into an isolated interpreter
+        run: |
+          set -euo pipefail
+          venv="$RUNNER_TEMP/guard-venv"
+          uv venv --python 3.12 "$venv"
+          uv pip install --python "$venv/bin/python" "$RUNNER_TEMP"/native-wheel/native-dist/hol_guard-*.whl
+          PYTHONPATH= "$venv/bin/python" -c 'import pathlib, codex_plugin_scanner as p; native = pathlib.Path(p.__file__).parent / "_native"; assert (native / "runtime-manifest.json").is_file(), native'
+          echo "GAUNTLET_PYTHON=$venv/bin/python" >> "$GITHUB_ENV"
+          echo "$venv/bin" >> "$GITHUB_PATH"
+      - name: Provision Bun for the home-spelled Bun cases
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: "1.3.14"
+      - name: Scripted Gauntlet gate and box compatibility corpus
+        env:
+          SHARD: ${{ matrix.shard }}/8
+        run: |
+          set -euo pipefail
+          PYTHONPATH="$GITHUB_WORKSPACE" "$GAUNTLET_PYTHON" -m ci.gauntlet scripted \
+            --output "$RUNNER_TEMP/scripted" --work-root "$RUNNER_TEMP/scripted-work" \
+            --shard "$SHARD" --jobs 3
+      # The summary names cases, outcomes and digests only, never a command or a path.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: scripted-gauntlet-macos-${{ matrix.shard }}
+          path: ${{ runner.temp }}/scripted/summary.json
+          if-no-files-found: warn
+
   native-windows-evaluators:
     runs-on: windows-latest
     # The whole job, with a cold Windows release build of both binaries, takes 15-25 minutes.

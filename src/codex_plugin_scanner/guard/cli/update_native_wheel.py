@@ -345,6 +345,7 @@ def download_native_wheel(
     opener: Opener | None = None,
     tags: Iterable[str] | None = None,
     package_root: Path | None = None,
+    verified_manifest: dict[str, str] | None = None,
 ) -> NativeWheelDownload:
     """Fetch, verify, and place the native wheel in a private temporary directory."""
 
@@ -355,7 +356,11 @@ def download_native_wheel(
     except InvalidVersion as error:
         raise NativeWheelError("native_wheel_release_unavailable") from error
     open_url = opener or default_opener(network_policy)
-    digests = published_native_digests(open_url, version, package_root=package_root)
+    digests = (
+        verified_manifest
+        if verified_manifest is not None
+        else published_native_digests(open_url, version, package_root=package_root)
+    )
     name, expected_sha256 = select_native_wheel(digests, version, tags=tags)
     # mkdtemp creates the directory owner-only (0700).
     directory = Path(tempfile.mkdtemp(prefix="hol-guard-native-"))

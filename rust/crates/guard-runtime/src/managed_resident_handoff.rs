@@ -179,16 +179,43 @@ pub(super) fn retire_foreign_resident_rejecting_request(
 /// retired the old resident, went through.
 pub(super) fn requires_own_runtime(payload: &[u8]) -> bool {
     crate::strict_json_value(payload).is_ok_and(|envelope| {
-        envelope
-            .get("operation")
-            .and_then(serde_json::Value::as_str)
-            == Some("extension_control_authority")
-            && envelope
-                .get("request")
-                .and_then(|request| request.get("op"))
-                .and_then(serde_json::Value::as_str)
-                == Some("migrate")
+        let request = &envelope["request"];
+        match envelope["operation"].as_str() {
+            Some("extension_control_authority") => request["op"] == "migrate",
+            // Bootstrap chooses the harness inside a resident-owned transaction.
+            // Select its runtime before acquiring an owner that cannot move.
+            Some("runner_authority") if request["kind"] == "transition_files" => {
+                let args = &request["args"];
+                args["op"] == "owned_begin" && args["actor"] == "bootstrap.install"
+            }
+            Some("runner_authority") if request["kind"] == "harness_adapter" => {
+                renders_pi_extension(&request["args"])
+            }
+            _ => false,
+        }
     })
+}
+
+// A previous resident can both certify its own stale extension and write it
+// back during startup. Bind the comparison and the entire install transaction
+// to the caller's renderer, including a Pi target in a mixed install.
+fn renders_pi_extension(args: &serde_json::Value) -> bool {
+    let pi = |target: &serde_json::Value| matches!(target["harness"].as_str(), Some("pi" | "omp"));
+    match args["op"].as_str() {
+        // Paseo discovers its native providers inside the resident, after handoff.
+        Some("managed_install") if args["command"] == "install" => {
+            args["targets"].as_array().is_some_and(|targets| {
+                targets
+                    .iter()
+                    .any(|target| pi(target) || target["harness"] == "paseo")
+            })
+        }
+        Some(
+            "extension_current" | "extension_source" | "prepare_install" | "adapter_install"
+            | "apply_install",
+        ) => pi(args),
+        _ => false,
+    }
 }
 
 /// Asks a foreign resident to make way before it is sent a request only this

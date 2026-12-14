@@ -22,14 +22,11 @@ from codex_plugin_scanner.guard.codex_hook_file_integrity import (
     check_hook_validation_deadline,
 )
 from codex_plugin_scanner.guard.codex_hook_manifest import CodexHookManifestSpec
-from codex_plugin_scanner.guard.codex_hook_self_binding import (
-    ask_hook_owners,
-    install_fields,
-)
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.native_owned import codex_install_transaction
 from tests import codex_install_flow_support as flow
 from tests.codex_hook_paths_support import canonical_manifest_bytes, hook_secret_path
+from tests.codex_hook_registration_support import ask_hook_owners, install_fields
 from tests.codex_toml_support import dump_toml
 
 if TYPE_CHECKING:
@@ -211,7 +208,7 @@ def install_config_hooks(
         "managed": adapter._hook_registration(context).groups,
         "config": str(config_path),
         **flow.legacy_fields(context),
-        **install_fields(adapter._runtime_guard_home(context), None),
+        **install_fields(adapter._runtime_guard_home(context)),
         **flow.publication_syntax_fields(),
     }
     answer = adapter._codex("config_hooks", context, **request)

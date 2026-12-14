@@ -11,7 +11,6 @@ from .hook_removal import (
     REINSTALL_COMMAND,
     _error_text,
     _native_target_facts,
-    _target_transport,
 )
 from .hook_removal_sweep import (
     SweepUnavailableError,
@@ -44,12 +43,16 @@ def run_native_workflow(
 ) -> dict[str, object]:
     rows = [{"harness": plan.harness, "hook_count": plan.hook_count, "reasons": plan.reasons} for plan in plans]
     workflow: dict[str, object] = {"targets": rows, "stamp": stamp, "now": now, "source": store.guard_source}
-    transport = None if supports_native_workflow() else _target_transport(context, store, stamp=stamp, now=now)
-    receipt_id = uuid4().hex if transport is None else None
+    from .hook_removal import _native_target, _supports_native_targets
+
+    integrated = supports_native_workflow()
+    receipt_id = uuid4().hex if integrated else None
     harness: str | None = plans[0].harness
     skip: list[str] = []
-    if transport is not None:
+    if not integrated:
         try:
+            if not _supports_native_targets():
+                raise SweepUnavailableError("native hook removal target unavailable")
             initial, skip = next_removal_target(workflow, harness)
             if skip or initial.get("targets") != rows or initial.get("results") or initial.get("entries"):
                 raise SweepUnavailableError("native hook removal initial progress malformed")
@@ -62,8 +65,8 @@ def run_native_workflow(
         if harness is None:
             break
         try:
-            if transport is not None:
-                outcome, copies = transport(harness, skip)
+            if not integrated:
+                outcome, copies = _native_target(context, store, harness, stamp=stamp, now=now, skip=skip)
                 following = plans[index + 1].harness if index + 1 < len(plans) else None
                 confirmed_rows = _display_results(workflow.get("results"))
                 confirmed_rows.append({**outcome, "harness": harness, "reasons": plan.reasons})
@@ -117,7 +120,7 @@ def run_native_workflow(
         except (OSError, RuntimeError, ValueError):
             pass
 
-    advancement_failed = transport is not None and harness is None and error is not None
+    advancement_failed = not integrated and harness is None and error is not None
 
     def finish(transport_error: str | None) -> dict[str, object]:
         if advancement_failed:
@@ -126,7 +129,7 @@ def run_native_workflow(
             report = finish_removal_workflow(context, workflow, transport_error=transport_error)
         if transport_error is not None and report.get("status") != "partial":
             raise SweepUnavailableError("unconfirmed removal reported success")
-        if transport is not None:
+        if not integrated:
             _check_report(
                 report,
                 plans,

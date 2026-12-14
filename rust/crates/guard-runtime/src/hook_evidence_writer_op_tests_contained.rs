@@ -105,3 +105,65 @@ fn a_contained_failure_carries_the_live_writers_store_failure() {
     );
     call(&home, json!({"action": "stop", "timeout_seconds": 10.0}));
 }
+
+/// A run the sink saved as finished is stored by the writer's next drain as
+/// one `contained_run_finished` event carrying codes and counts only.
+#[test]
+fn a_saved_finished_run_becomes_one_event() {
+    use super::super::contained_failure::run::{record, ContainedRun};
+
+    let home = store_home("writer-op-contained-finished", "record_basic");
+    rusqlite::Connection::open(home.join("guard.db"))
+        .unwrap()
+        .execute_batch(
+            "create table if not exists guard_events (event_id integer primary key autoincrement, \
+             event_name text not null, payload_json text not null, occurred_at text not null)",
+        )
+        .unwrap();
+    let saved = ContainedRun::started(
+        "0123456789abcdef0123456789abcdef".to_owned(),
+        "2026-01-02T03:04:05.000000+00:00".to_owned(),
+        "omp",
+        "unknown",
+        1_000,
+    )
+    .finished(
+        "2026-01-02T03:04:05.250000+00:00".to_owned(),
+        "workspace-contained-v1",
+        1,
+        250,
+        1_250,
+        true,
+    );
+    assert!(record(&std::fs::canonicalize(&home).unwrap(), &saved));
+    call(&home, json!({"action": "start"}));
+    let stopped = call(&home, json!({"action": "stop", "timeout_seconds": 10.0}));
+    assert_eq!(stopped["payload"]["drained"], json!(true), "{stopped}");
+
+    let connection = rusqlite::Connection::open(home.join("guard.db")).unwrap();
+    let rows: Vec<String> = connection
+        .prepare(
+            "select payload_json from guard_events where event_name = 'contained_run_finished'",
+        )
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    let [payload] = rows.try_into().expect("one finished-run event");
+    let payload: Value = serde_json::from_str(&payload).unwrap();
+    assert_eq!(
+        payload,
+        json!({
+            "run_id": "0123456789abcdef0123456789abcdef",
+            "harness": "omp",
+            "kind": "workspace-contained-v1",
+            "exit_code": 1,
+            "exit_class": "failure",
+            "duration_ms": 250,
+            // The collector was not listening when this run started.
+            "denial_capture": "unavailable",
+            "denial_count": null,
+        })
+    );
+}

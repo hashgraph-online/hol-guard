@@ -15,6 +15,7 @@ pub(crate) enum Kind {
 pub(crate) const SELF_COMMITTING_READS: &[&str] = &[
     "settle_claimed_native_allow",
     "settle_claimed_native_review",
+    "select_claimed_native_review",
     "finish_claimed_native_review",
     "codex_live_allow_authority",
     "prepare_codex_live_decision",
@@ -111,6 +112,7 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         | "get_workspace_fix_proposal"
         | "list_workspace_fix_proposals_to_verify"
         | "list_workspace_assessment_worktrees"
+        | "read_workspace_assessment_codebase_report"
         | "list_workspace_assessment_runs"
         | "latest_workspace_assessment_run"
         | "list_latest_assessed_workspace_runs"
@@ -125,6 +127,7 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         | "has_local_cli_block_rules"
         | "read_local_cli_capabilities"
         | "list_cached_advisories"
+        | "read_cached_advisory_cli_page_v4"
         | "policy_source_contexts"
         | "matching_native_review_block"
         | "native_admitted_call" => Kind::Read,
@@ -133,7 +136,9 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         "settle_claimed_native_allow" => Kind::Read,
         // The same, followed by an approve-once spend that takes the write
         // lock itself once the claim has committed.
-        "settle_claimed_native_review" | "finish_claimed_native_review" => Kind::Read,
+        "settle_claimed_native_review"
+        | "select_claimed_native_review"
+        | "finish_claimed_native_review" => Kind::Read,
         // Its exact Cloud read takes its own snapshot and its lookup opens its
         // own connection, so no transaction is held around them.
         "codex_live_allow_authority" | "prepare_codex_live_decision" => Kind::Read,

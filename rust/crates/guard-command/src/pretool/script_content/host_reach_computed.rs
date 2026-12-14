@@ -78,15 +78,18 @@ pub(in crate::pretool) fn python_reaches_host_beyond_library_text(
 /// The `..` that opens a reStructuredText marker line, with the name it
 /// marks: a directive (`.. note::`), a footnote or citation (`.. [1]`), a
 /// target (`.. _name:`) or a substitution (`.. |name|`), also right after a
-/// docstring's opening quotes. That is markup, not a parent directory; the
-/// text after it (`.. [1] ../etc/passwd`) and a path (`../x`, no space after
-/// its dots) are kept. A bare `..`, a comment's opening, is kept too: code
-/// that reads the docstring back (`__doc__.split()[0]`) gets the parent
-/// directory from it.
+/// docstring's opening quotes. A directive written with one colon
+/// (`.. note:`, a common slip that reStructuredText reads as a comment) is
+/// the same markup; its name must be a plain word, so a path such as
+/// `.. ../x:` is never taken for one. A line may end in `\r\n`. That is
+/// markup, not a parent directory; the text after it
+/// (`.. [1] ../etc/passwd`) and a path (`../x`, no space after its dots) are
+/// kept. A bare `..`, a comment's opening, is kept too: code that reads the
+/// docstring back (`__doc__.split()[0]`) gets the parent directory from it.
 static RST_MARKER: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
         r#"(?m)^([ \t]*(?:[rRuUbB]{0,2}(?:"""|'\x27\x27))?)\.\."#,
-        r"[ \t]+(?:[^\s:]+::|\[[^\]\s]*\]|_[^:\n]*:|\|[^|\n]*\|)(?:[ \t]|$)",
+        r"[ \t]+(?:[^\s:]+::|[A-Za-z][\w-]*:|\[[^\]\s]*\]|_[^:\n]*:|\|[^|\n]*\|)(?:[ \t]|\r?$)",
     ))
     .unwrap()
 });
@@ -112,3 +115,7 @@ fn runnable(code: &str, graph: &Graph) -> String {
         super::super::docstrings::without_docstring_text(code)
     }
 }
+
+#[cfg(test)]
+#[path = "host_reach_computed_tests.rs"]
+mod tests;

@@ -178,14 +178,24 @@ def _hook_cli_graph_failures(root: Path) -> list[str]:
     if hook_command is None:
         failures.append("CLI hook command entrypoint is missing")
         return failures
-    load_call = _called_node(hook_command, "load_hook_payload")
     native_call = _called_node(hook_command, "route_native_hook")
-    if load_call is None:
-        failures.append("CLI hook command does not load an explicit raw payload")
-    elif any(keyword.arg in {"normalize", "harness"} for keyword in load_call.keywords):
+    inputs = [
+        child
+        for child in ast.walk(hook_command)
+        if isinstance(child, ast.Call) and isinstance(child.func, ast.Name) and child.func.id == "native_cli_hook_input"
+    ]
+    if not {"event_file", "raw_text"} <= {kw.arg for call in inputs for kw in call.keywords}:
+        failures.append("CLI hook command does not send both input sources to Rust")
+    if any(kw.arg in {"normalize", "harness"} for call in inputs for kw in call.keywords):
         failures.append("CLI hook command normalizes payload before native authority")
+    if {"load_hook_payload", "read_hook_payload_text", "read_text", "loads", "open"} & function_calls(hook_command):
+        failures.append("CLI hook command still loads a payload in Python")
     if native_call is None:
         failures.append("CLI hook command does not route through native authority")
+    elif not {"payload", "admission", "started_at"} <= {
+        kw.arg for kw in native_call.keywords if isinstance(kw.value, ast.Name) and kw.arg == kw.value.id
+    }:
+        failures.append("CLI hook command does not forward native admission and timing")
     for retired in ("hydrate_hook_payload_reference", "_normalize_hook_payload", "normalize_harness_payload"):
         if _called_node(hook_command, retired) is not None:
             failures.append(f"CLI hook command still calls retired Python helper {retired}")
@@ -195,13 +205,8 @@ def _hook_cli_graph_failures(root: Path) -> list[str]:
 def _payload_graph_failures(root: Path) -> list[str]:
     failures: list[str] = []
     payload_support = root / "src/codex_plugin_scanner/guard/cli/commands_support_hook_payload_loader.py"
-    payload_loader = _function_node_or_none(payload_support, "load_hook_payload")
-    if payload_loader is None:
-        failures.append("CLI hook payload loader is missing")
-    else:
-        for retired in ("hydrate_hook_payload_reference", "_normalize_hook_payload", "normalize_harness_payload"):
-            if _called_node(payload_loader, retired) is not None:
-                failures.append(f"CLI hook payload loader still calls retired Python helper {retired}")
+    if payload_support.exists():
+        failures.append("Retired Python CLI hook payload loader is present")
     return failures
 
 

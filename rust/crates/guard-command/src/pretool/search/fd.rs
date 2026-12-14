@@ -46,7 +46,7 @@ const WIDENING_SHORT_FLAGS: &[char] = &['H', 'I', 'u'];
 /// which never reaches a home dot-directory or follows a skill link above
 /// home. A `~` root counts only when the shell's `HOME` is the declared home,
 /// since the shell expands the word the screen resolves.
-fn widened_root(root: &str, context: ReadContext<'_>) -> bool {
+pub(super) fn widened_root(root: &str, context: ReadContext<'_>) -> bool {
     (!root.starts_with('~') || context.shell_home_matches)
         && !super::skill_link_resolves_over_home(root, context)
         && super::super::read_paths::bounded_read_target(root, context.home_dir, context.cwd, true)

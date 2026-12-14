@@ -485,6 +485,8 @@ pub(super) fn launch(
         signals,
         timeout,
         notes,
+        // A read-only profile carries no denial tag.
+        false,
     )
 }
 

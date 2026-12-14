@@ -1,0 +1,349 @@
+[
+  {
+    "id": "channels-and-yanked",
+    "observed_live": [
+      "4.0a1"
+    ],
+    "direct": [
+      "8.0.dev1",
+      "7.0rc2",
+      "6.0b2",
+      "5.0a3",
+      "3.0.post1",
+      "nonsense"
+    ],
+    "expect": {
+      "channels:True:False": "3.0.post1",
+      "channels:False:True": "5.0a3",
+      "channels:True:True": "5.0a3",
+      "channels:False:False": null,
+      "newest_live_pypi_version:0": {
+        "result": "3.0.post1",
+        "lookups": []
+      },
+      "live_release_candidates:0": {
+        "result": [
+          "3.0.post1"
+        ],
+        "lookups": []
+      },
+      "newest_live_pypi_version:1": {
+        "result": "3.0.post1",
+        "lookups": [
+          "5.0a3"
+        ]
+      },
+      "live_release_candidates:1": {
+        "result": [
+          "3.0.post1"
+        ],
+        "lookups": [
+          "8.0.dev1"
+        ]
+      },
+      "newest_live_pypi_version:3": {
+        "result": "4.0a1",
+        "lookups": [
+          "5.0a3",
+          "4.0a1"
+        ]
+      },
+      "live_release_candidates:3": {
+        "result": [
+          "3.0.post1"
+        ],
+        "lookups": [
+          "8.0.dev1",
+          "7.0rc2",
+          "6.0b2"
+        ]
+      }
+    },
+    "releases_ordered": [
+      [
+        "8.0.dev1",
+        [
+          {}
+        ]
+      ],
+      [
+        "7.0rc2",
+        [
+          {}
+        ]
+      ],
+      [
+        "6.0b2",
+        [
+          {}
+        ]
+      ],
+      [
+        "5.0a4",
+        [
+          {
+            "yanked": true
+          }
+        ]
+      ],
+      [
+        "5.0a3",
+        [
+          {}
+        ]
+      ],
+      [
+        "4.0a1",
+        [
+          {
+            "yanked": false
+          }
+        ]
+      ],
+      [
+        "3.0.post1",
+        [
+          {}
+        ]
+      ],
+      [
+        "2.0",
+        [
+          null,
+          {
+            "yanked": "yes"
+          }
+        ]
+      ],
+      [
+        "malformed",
+        [
+          {}
+        ]
+      ]
+    ]
+  },
+  {
+    "id": "tie-order-and-stable-interrupt",
+    "observed_live": [
+      "4.0a2"
+    ],
+    "direct": [
+      "5.0a1",
+      "5.0a2",
+      "5.0a3",
+      "4.0a2",
+      "3.0.0",
+      "3.0",
+      "2.0"
+    ],
+    "expect": {
+      "channels:True:False": "3.0.0",
+      "channels:False:True": "5.0a3",
+      "channels:True:True": "5.0a3",
+      "channels:False:False": null,
+      "newest_live_pypi_version:0": {
+        "result": "3.0.0",
+        "lookups": []
+      },
+      "live_release_candidates:0": {
+        "result": [
+          "3.0.0",
+          "3.0",
+          "2.0"
+        ],
+        "lookups": []
+      },
+      "newest_live_pypi_version:1": {
+        "result": "3.0.0",
+        "lookups": [
+          "5.0a3"
+        ]
+      },
+      "live_release_candidates:1": {
+        "result": [
+          "3.0.0",
+          "3.0",
+          "2.0"
+        ],
+        "lookups": [
+          "5.0a3"
+        ]
+      },
+      "newest_live_pypi_version:3": {
+        "result": "3.0.0",
+        "lookups": [
+          "5.0a3",
+          "5.0a2",
+          "5.0a1"
+        ]
+      },
+      "live_release_candidates:3": {
+        "result": [
+          "3.0.0",
+          "3.0",
+          "2.0"
+        ],
+        "lookups": [
+          "5.0a3",
+          "5.0a2",
+          "5.0a1"
+        ]
+      }
+    },
+    "releases_ordered": [
+      [
+        "3.0.0",
+        [
+          {}
+        ]
+      ],
+      [
+        "3.0",
+        [
+          {}
+        ]
+      ],
+      [
+        " 3.0.0a3 ",
+        [
+          {}
+        ]
+      ],
+      [
+        "4.0a2",
+        [
+          {}
+        ]
+      ],
+      [
+        "4.0a1",
+        [
+          {}
+        ]
+      ],
+      [
+        "5.0a1",
+        [
+          {}
+        ]
+      ],
+      [
+        "5.0a2",
+        [
+          {}
+        ]
+      ],
+      [
+        "5.0a3",
+        [
+          {}
+        ]
+      ],
+      [
+        "2.0",
+        [
+          {}
+        ]
+      ]
+    ]
+  },
+  {
+    "id": "epoch-and-available-file",
+    "observed_live": [
+      "1!0.1a1"
+    ],
+    "direct": [
+      "1!0.1a1",
+      "2.0",
+      "2.0.0",
+      "3.0.dev0"
+    ],
+    "expect": {
+      "channels:True:False": "2.0",
+      "channels:False:True": "1!0.1a1",
+      "channels:True:True": "1!0.1a1",
+      "channels:False:False": null,
+      "newest_live_pypi_version:0": {
+        "result": "2.0",
+        "lookups": []
+      },
+      "live_release_candidates:0": {
+        "result": [
+          "2.0",
+          "2.0.0"
+        ],
+        "lookups": []
+      },
+      "newest_live_pypi_version:1": {
+        "result": "1!0.1a1",
+        "lookups": [
+          "1!0.1a1"
+        ]
+      },
+      "live_release_candidates:1": {
+        "result": [
+          "1!0.1a1",
+          "2.0",
+          "2.0.0"
+        ],
+        "lookups": [
+          "1!0.1a1"
+        ]
+      },
+      "newest_live_pypi_version:3": {
+        "result": "1!0.1a1",
+        "lookups": [
+          "1!0.1a1"
+        ]
+      },
+      "live_release_candidates:3": {
+        "result": [
+          "1!0.1a1",
+          "2.0",
+          "2.0.0"
+        ],
+        "lookups": [
+          "1!0.1a1",
+          "3.0.dev0"
+        ]
+      }
+    },
+    "releases_ordered": [
+      [
+        "1!0.1a1",
+        [
+          {
+            "yanked": []
+          }
+        ]
+      ],
+      [
+        "2.0",
+        [
+          {
+            "yanked": {}
+          }
+        ]
+      ],
+      [
+        "2.0.0",
+        [
+          42,
+          {
+            "yanked": 0
+          }
+        ]
+      ],
+      [
+        "3.0",
+        [
+          null,
+          {
+            "yanked": 1
+          }
+        ]
+      ]
+    ]
+  }
+]

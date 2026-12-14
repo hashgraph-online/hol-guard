@@ -9,7 +9,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import cast
 
-from .mdm.runtime_request import _STATUS_TIMEOUT_SECONDS, runtime_offers
+from .mdm.runtime_request import _STATUS_TIMEOUT_SECONDS
 from .native_guard_store import GUARD_STORE_MAX_REQUEST_BYTES
 from .native_hook_adapter import (
     _INVALID,
@@ -21,7 +21,7 @@ from .native_hook_adapter import (
     _envelope_builder,
     _host_facts,
 )
-from .native_hook_adapter_wire import _Tagger, _UnrepresentableError
+from .native_hook_adapter_wire import _CHUNK_CHARS, _Tagger, _UnrepresentableError
 from .native_hook_artifact_compose import NativeHookComposeError, _answer_valid, native_hook_compose
 from .native_runtime import native_runtime_status
 
@@ -29,7 +29,7 @@ FreshHookReviewer = Callable[
     [dict[str, object], Path | None, str | None, str | None],
     Mapping[str, object] | None,
 ]
-_PRECHECK_FEATURE = "hook-adapter-codex-live-precheck-v1"
+_PROJECTION_FEATURE = "hook-adapter-codex-live-projection-v1"
 _INPUT_FEATURE = "hook-adapter-codex-live-input-v1"
 _INPUT_COMPATIBILITY_CODES = frozenset(
     {_REQUEST_TOO_LARGE, "native_hook_adapter_raw_input_unrepresentable", "native_hook_adapter_response_too_large"}
@@ -42,17 +42,6 @@ def _text(value: object) -> str | None:
 
 def _mapping(value: object) -> dict[str, object] | None:
     return dict(cast(Mapping[str, object], value)) if isinstance(value, Mapping) else None
-
-
-def _hook_payload(payload: Mapping[str, object]) -> dict[str, object] | None:
-    raw_hook_input = payload.get("hook_input")
-    if not isinstance(raw_hook_input, str):
-        return None
-    try:
-        decoded = cast(object, json.loads(raw_hook_input))
-    except json.JSONDecodeError:
-        return None
-    return cast(dict[str, object], decoded) if isinstance(decoded, dict) else None
 
 
 def codex_live_store_input(
@@ -155,59 +144,55 @@ def _unpack_native_input(answer: object) -> tuple[dict[str, object] | None, dict
     return cast("dict[str, object] | None", payload), cast("dict[str, object]", precheck)
 
 
-def _native_precheck(
-    facts: dict[str, object],
-    hook_payload: dict[str, object],
+def _project_input(
+    hook_input: str,
     *,
-    workspace: Path | None,
-    home_dir: Path,
     guard_home: Path | None,
-) -> dict[str, object] | None:
-    if not runtime_offers(_PRECHECK_FEATURE):
-        return None
+    workspace: Path | None = None,
+    home_dir: Path | None = None,
+    facts: dict[str, object] | None = None,
+) -> tuple[dict[str, object] | None, dict[str, object] | None]:
+    """Request a payload for a signed review or split a large native precheck."""
     build = _envelope_builder(
         "codex",
         "PreToolUse",
-        hook_payload,
-        lambda adapter: {"kind": "codex_live_precheck", "adapter": adapter, "facts": facts},
+        {},
+        lambda adapter: {
+            "kind": "codex_live_projection",
+            "adapter": adapter if facts is not None else None,
+            "hook_input": [hook_input[i : i + _CHUNK_CHARS] for i in range(0, len(hook_input), _CHUNK_CHARS)],
+        },
         workspace=workspace,
         home_dir=home_dir,
     )
-    try:
-        answer = _call(build, guard_home=guard_home, deadline=None, shape="json")
-    except NativeHookAdapterError as error:
-        if error.code == _REQUEST_TOO_LARGE:
-            # The two older native calls can carry the row and hook separately.
-            return None
-        raise
-    if not isinstance(answer, dict) or not _answer_valid("codex_live_allow_precheck", answer):
-        raise NativeHookAdapterError("native_hook_adapter_payload_invalid")
-    return cast(dict[str, object], answer)
-
-
-def _prior_native_precheck(
-    facts: dict[str, object],
-    hook_payload: dict[str, object],
-    *,
-    workspace: Path | None,
-    home_dir: Path,
-    guard_home: Path | None,
-) -> dict[str, object]:
-    # The CLI facade imports the daemon routes. Defer it until request handling.
-    from .cli.commands_support_hook_payload import _action_envelope_json, _hook_action_envelope
-
-    envelope = _hook_action_envelope(
-        harness="codex", payload=hook_payload, home_dir=home_dir, workspace=workspace, guard_home=guard_home
+    answer = _call(
+        build,
+        guard_home=guard_home,
+        deadline=None,
+        shape="json",
+        required_feature=_PROJECTION_FEATURE,
+        operation="codex_live_input",
     )
-    return native_hook_compose(
+    if answer == {"hook_payload": None}:
+        return None, None
+    keys = {"hook_payload"} if facts is None else {"hook_event_name", "fresh_envelope"}
+    if not isinstance(answer, dict) or set(answer) != keys:
+        raise NativeHookAdapterError(_INVALID)
+    if facts is None:
+        payload, _ = _unpack_native_input({"precheck": {}, "hook_payload": answer["hook_payload"]})
+        return payload, None
+    if not isinstance(answer["fresh_envelope"], dict):
+        raise NativeHookAdapterError(_INVALID)
+    precheck = native_hook_compose(
         "codex_live_allow_precheck",
-        {
-            **facts,
-            "hook_event_name": _text(hook_payload.get("hook_event_name")),
-            "fresh_envelope": _mapping(_action_envelope_json(envelope)),
-        },
+        {**facts, "hook_event_name": answer["hook_event_name"], "fresh_envelope": answer["fresh_envelope"]},
         guard_home=guard_home,
     )
+    if precheck.get("review_required") is not True:
+        return None, precheck
+    # Fetch the original payload separately so large commands fit the response cap.
+    payload, _ = _project_input(hook_input, guard_home=guard_home)
+    return payload, precheck
 
 
 def review_codex_live_allow(
@@ -271,18 +256,10 @@ def review_codex_live_allow(
                 facts, hook_input, workspace=workspace, home_dir=home_dir, guard_home=guard_home
             )
         if native_input is None:
-            hook_payload = _hook_payload(payload)
-            if hook_payload is None:
-                return None
-            precheck = _native_precheck(
-                facts, hook_payload, workspace=workspace, home_dir=home_dir, guard_home=guard_home
+            native_input = _project_input(
+                hook_input, facts=facts, workspace=workspace, home_dir=home_dir, guard_home=guard_home
             )
-            if precheck is None:
-                precheck = _prior_native_precheck(
-                    facts, hook_payload, workspace=workspace, home_dir=home_dir, guard_home=guard_home
-                )
-        else:
-            hook_payload, precheck = native_input
+        hook_payload, precheck = native_input
     except (NativeHookAdapterError, NativeHookComposeError, ValueError):
         return None
     if hook_payload is None or precheck is None or precheck.get("review_required") is not True:

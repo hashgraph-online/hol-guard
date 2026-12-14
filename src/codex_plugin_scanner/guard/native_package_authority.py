@@ -91,7 +91,11 @@ def _resident_request(
         deadline_monotonic = min(deadline_monotonic, now + timeout_seconds)
         if deadline_monotonic <= now:
             return None
-    status = native_runtime_status()
+    status = (
+        native_runtime_status()
+        if deadline_monotonic is None
+        else native_runtime_status(deadline_monotonic=deadline_monotonic)
+    )
     if not status.available or not status.compatible or status.identity is None or status.capabilities is None:
         return None
     features = set(status.capabilities.features)

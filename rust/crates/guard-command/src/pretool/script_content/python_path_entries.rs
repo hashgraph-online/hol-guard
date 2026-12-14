@@ -123,6 +123,13 @@ fn comment_start_is_plain(line: &str) -> bool {
         .is_none_or(|hash| !line[..hash].contains(['\'', '"']))
 }
 
+/// Whether `rest`, the statement text right after a `sys` value, reads it
+/// plainly (`.argv`, `.stderr`, `.stdout.write(`), as [`only_absolute`]
+/// requires of every `sys` it sees.
+pub(super) fn plain_sys_use(rest: &str) -> bool {
+    PLAIN_SYS_USE.is_match(rest)
+}
+
 fn only_plain_sys_use(statement: &str) -> bool {
     SYS_WORD.find_iter(statement).all(|word| {
         !statement[..word.start()].ends_with('.')

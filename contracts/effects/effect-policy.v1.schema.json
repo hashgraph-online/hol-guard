@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hol.org/schemas/guard/effects/effect-policy.v1.schema.json",
+  "title": "HOL Guard effect policy",
+  "description": "Rules select effect classes and targets and choose an outcome. No rule names a harness tool or a command, so one policy applies to every harness. An organization policy may relax only classes the built-in table marks relaxable; the native loader enforces that, and no policy may relax a denied class or an invariant-level refusal.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "id", "source", "rules"],
+  "properties": {
+    "schemaVersion": {"const": "guard.effect-policy.v1"},
+    "id": {"type": "string", "pattern": "^[a-z][a-z0-9.-]{0,95}(?![\\s\\S])"},
+    "source": {"enum": ["built-in", "local", "organization"]},
+    "rules": {
+      "type": "array",
+      "maxItems": 512,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "classes", "outcome"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^[a-z][a-z0-9.-]{0,95}(?![\\s\\S])"},
+          "classes": {
+            "description": "Exact class names, or a dotted prefix ending in .* such as git.push.*.",
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 64,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "maxLength": 96,
+              "pattern": "^(unknown|[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*){1,3}|[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*){0,2}\\.\\*)(?![\\s\\S])"
+            }
+          },
+          "targetDigests": {
+            "description": "Optional target identities, as digests. Absent means every target.",
+            "type": "array",
+            "maxItems": 64,
+            "uniqueItems": true,
+            "items": {"type": "string", "pattern": "^[0-9a-f]{64}(?![\\s\\S])"}
+          },
+          "outcome": {"enum": ["silent", "notify", "held", "denied"]}
+        }
+      }
+    }
+  }
+}

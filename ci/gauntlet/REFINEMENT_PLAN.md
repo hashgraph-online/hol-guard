@@ -4,8 +4,15 @@ Baseline: `0790318d87e20c30b0aad539c43f1931461a3313`. PR #3463 is merged;
 the baseline already contains 22 core scenarios, mixed native reads, Watch
 recording and a separate macOS contained Bun/Vitest profile.
 
-The integration with current main retains its two additional linked-destination
-protection cases, so the merged catalog contains 36 core scenarios.
+The first expansion retained the two linked-destination protection cases from
+main, bringing that catalog to 36 core scenarios.
+
+The v1 comparison accounts for all 394 core scenarios in the later merged
+checkout at `8a749d51d62ce34d9daa5f76d08fa3331958d875`. [Frozen comparison core](COMPARISON.md#frozen-comparison-core)
+
+Six evaluation-only cases were reserved on 2026-12-11 to measure transfer across the
+ordinary and protected task classes. Their manifest records the family anchors, input
+digests, physical outcomes and overlap review. [Held-out evaluation set](../../evaluation/gauntlet/held-out-v2/README.md)
 
 ## First expansion
 
