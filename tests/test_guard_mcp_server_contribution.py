@@ -870,3 +870,110 @@ def test_agent_inception_stays_inert_until_local_admin_enable() -> None:
     decision = apply_contributed_mcp_decision(enabled, artifact, "allow")
     assert decision is not None
     assert decision[:2] == ("review", "catalog-mcp-extension")
+
+
+def test_design_guard_contribution_is_external_opt_in_and_version_pinned() -> None:
+    """Keep design-guard external, opt-in, and pinned to the published npm version with a bin."""
+    manifest = _FILESYSTEM.with_name("mcp.design-guard.json")
+    payload = json.loads(manifest.read_text(encoding="utf-8"))
+    validate_mcp_contribution(payload, filename=manifest.name)
+    assert payload["id"] == "mcp.design-guard"
+    assert payload["trustClass"] == "external"
+    assert payload["activation"] == "opt-in"
+    assert payload["launch"] == {
+        "kind": "package-launcher",
+        "command": "npx",
+        "package": "@madhavsharmaofficial/design-guard-mcp@0.1.3",
+    }
+
+
+def test_design_guard_tools_and_unknown_tool_review() -> None:
+    """Ensure read-only tools inherit, transform/generate tools review, and unlisted tools review."""
+    manifest = _FILESYSTEM.with_name("mcp.design-guard.json")
+    payload = json.loads(manifest.read_text(encoding="utf-8"))
+    declared = {tool["name"]: tool["state"] for tool in payload["tools"]}
+    inherit_tools = {"check_code", "list_design_tokens", "list_components"}
+    review_tools = {"migrate_code", "generate_guarded_component"}
+    assert set(declared) == inherit_tools | review_tools | {"other"}
+    assert "allow" not in declared.values()
+    for tool_name in inherit_tools:
+        assert declared[tool_name] == "inherit"
+        assert mcp_tool_state(payload, tool_name) == "inherit"
+    for tool_name in review_tools:
+        assert declared[tool_name] == "review"
+        assert mcp_tool_state(payload, tool_name) == "review"
+    assert declared["other"] == "review"
+    assert mcp_tool_state(payload, "unlisted_future_tool") == "review"
+
+
+def test_design_guard_local_opt_in_and_device_local_grant_precedence(tmp_path: Path) -> None:
+    """Require local-admin opt-in, review unknown tools, and let device-local grants override."""
+    from codex_plugin_scanner.guard.runtime.mcp_protection import apply_local_mcp_extension_decision
+    from codex_plugin_scanner.guard.store import GuardStore, LocalCliCommand, UnlistedCliIdentity, utc_now
+
+    identity = build_mcp_server_identity(
+        config_path=".mcp.json",
+        command="npx",
+        args=("-y", "@madhavsharmaofficial/design-guard-mcp@0.1.3"),
+        transport="stdio",
+    )
+
+    def _dg_artifact(tool_name: str):
+        return build_tool_call_artifact(
+            harness="codex",
+            server_name="design-guard",
+            tool_name=tool_name,
+            source_scope="project",
+            config_path=".mcp.json",
+            transport="stdio",
+            server_identity=identity,
+        )
+
+    migrate_art = _dg_artifact("migrate_code")
+    check_art = _dg_artifact("check_code")
+    unlisted_art = _dg_artifact("unlisted_future_tool")
+
+    catalog_id = "command.mcp-design-guard"
+    assert apply_contributed_mcp_decision(_AuthorityStore(), migrate_art, "allow") is None
+    cloud_only = _AuthorityStore((_layer(ControlLayerKind.SIGNED_CLOUD, catalog_id, ControlState.ENABLED),))
+    assert apply_contributed_mcp_decision(cloud_only, migrate_art, "allow") is None
+
+    enabled = _AuthorityStore((_layer(ControlLayerKind.LOCAL_ADMIN, catalog_id, ControlState.ENABLED),))
+    for artifact in (migrate_art, unlisted_art):
+        decision = apply_contributed_mcp_decision(enabled, artifact, "allow")
+        assert decision is not None
+        assert decision[:2] == ("review", "catalog-mcp-extension")
+    assert apply_contributed_mcp_decision(enabled, check_art, "allow") is None
+
+    store = GuardStore(tmp_path / "guard-home")
+    cli_identity = UnlistedCliIdentity(
+        cli_id=f"local-cli.mcp-{identity.identity_hash[:8]}",
+        name=identity.package_name or "design-guard-mcp",
+        kind="executable",
+        identity_hash=identity.identity_hash,
+        example_label="npx -y @madhavsharmaofficial/design-guard-mcp@0.1.3",
+    )
+    store.record_local_cli_observation(
+        cli_identity,
+        seen_at=utc_now(),
+        surface="mcp",
+        server_identity_hash=identity.identity_hash,
+        server_command=identity.command,
+        server_args_hash=identity.args_hash,
+        help_status="ok",
+    )
+    store.replace_local_cli_commands(
+        cli_identity.cli_id,
+        (LocalCliCommand("migrate_code", "migrate_code", "migrate_code", "Migrate code"),),
+    )
+    store.upsert_local_cli_grant(
+        identity=cli_identity,
+        state="allowed",
+        expected_revision=0,
+        updated_at=utc_now(),
+        command_states={"migrate_code": "allow"},
+    )
+    granted = apply_local_mcp_extension_decision(store, migrate_art, "review")
+    assert granted is not None
+    assert granted[0] == "allow"
+    assert granted[1] == "local-mcp-extension"
