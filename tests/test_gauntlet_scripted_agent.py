@@ -23,6 +23,7 @@ from ci.gauntlet.scripted import (
 )
 from ci.gauntlet.scripted_lane import (
     AGENT,
+    RECORD_NAME,
     read_scripted_record,
     scripted_command,
     scripted_environment,
@@ -153,6 +154,19 @@ def test_sink_reason_keeps_only_the_code_of_a_failed_contained_run() -> None:
     assert scripted_agent.sink_reason("rewritten", 0, printed) is None
     assert scripted_agent.sink_reason("allowed", 126, printed) is None
     assert scripted_agent.sink_reason("rewritten", 1, b"error: plain tool output\n") is None
+
+
+def test_sink_reason_names_a_runner_that_could_not_start_its_sandbox() -> None:
+    printed = b"pytest_restricted_sandbox_unavailable: the sandbox could not start\n"
+    assert scripted_agent.sink_reason("rewritten", 126, printed) == "pytest_restricted_sandbox_unavailable"
+
+
+def test_the_lane_keeps_the_sink_reason_of_each_recorded_command(tmp_path: Path) -> None:
+    rows = [
+        {"index": 0, "route": "rewritten", "exit": 126, "output_sha256": "a", "duration_ms": 1, "sink_reason": "contained_x_failed"},
+    ]
+    (tmp_path / RECORD_NAME).write_text("\n".join(json.dumps(row) for row in rows), encoding="utf-8")
+    assert read_scripted_record(tmp_path)[0]["sink_reason"] == "contained_x_failed"
 
 
 def test_continue_false_ends_the_session(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

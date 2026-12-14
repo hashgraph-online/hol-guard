@@ -210,7 +210,12 @@ def run_command(command: str, *, cwd: Path, env: dict[str, str]) -> tuple[int, b
     return done.returncode, done.stdout
 
 
-SINK_REASON = re.compile(rb"^((?:contained|native|workspace)_[a-z0-9_]{1,80}): ", re.MULTILINE)
+# Every sink and contained-runner reason family: the contained runner's own codes and the
+# per-runner `<runner>_restricted_*` codes it reports when a sandbox cannot start.
+SINK_REASON = re.compile(
+    rb"^((?:contained|native|workspace|linux|prepare|submit|pytest|git|node|node_test|vitest)_[a-z0-9_]{1,80}): ",
+    re.MULTILINE,
+)
 
 
 def sink_reason(route: str, status: int, output: bytes) -> str | None:

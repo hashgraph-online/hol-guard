@@ -22,7 +22,7 @@ AGENT = Path(__file__).resolve().with_name("scripted_agent.py")
 PLAN_NAME = "scripted-plan.json"
 RECORD_NAME = "scripted-record.jsonl"
 # The record fields the stand-in writes. Nothing else is read back: no command text, no output.
-_RECORD_FIELDS = ("index", "route", "exit", "output_sha256", "duration_ms")
+_RECORD_FIELDS = ("index", "route", "exit", "output_sha256", "duration_ms", "sink_reason")
 
 
 def scripted_environment(private: Path, commands: tuple[str, ...], *, hooks: bool) -> dict[str, str]:
