@@ -1245,6 +1245,7 @@ mod pi_vectors_tests;
 mod relay_approved_call;
 mod relay_session_handoff;
 mod scanner_artifact_graph;
+mod scanner_score_dimensions;
 mod update_release_candidate_plan;
 #[cfg(test)]
 use guard_policy_bundle::delivery as policy_bundle_delivery;
