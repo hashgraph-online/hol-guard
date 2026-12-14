@@ -6,7 +6,7 @@ import re
 from collections import defaultdict
 from collections.abc import Mapping
 
-from .artifact_graph import public_capabilities
+from .artifact_graph import ArtifactGraphUnavailableError, public_capability_groups
 from .capabilities import public_observation
 
 SCHEMA_VERSION = "release-diff.v1"
@@ -107,11 +107,7 @@ def _capabilities(payload: Mapping[str, object]) -> tuple[set[str], set[str]] | 
     observed = snapshot.get("observed")
     if not isinstance(declared, list) or not isinstance(observed, list) or not all(map(public_observation, observed)):
         return None
-    labels = _string_set(declared)
-    if len(public_capabilities(tuple(labels), snapshot=True)) != len(labels):
-        # Older snapshots may contain private data. Do not replay it as a removal.
-        return None
-    return labels, _string_set(observed)
+    return _string_set(declared), _string_set(observed)
 
 
 def _tool_inventories(universal: Mapping[str, object]) -> list[str] | None:
@@ -263,12 +259,27 @@ def build_release_diff(
     current_snapshot = _capabilities(current)
     baseline_snapshot = _capabilities(baseline)
     capabilities_known = False
+    projection_unavailable = False
     added_capabilities: list[str] = []
     removed_capabilities: list[str] = []
     if current_snapshot is not None and baseline_snapshot is not None:
         current_declared, current_observed = current_snapshot
         baseline_declared, baseline_observed = baseline_snapshot
-        capabilities_known = bool(current_observed) == bool(baseline_observed)
+        groups = (sorted(current_declared), sorted(baseline_declared))
+        try:
+            public = public_capability_groups(groups, snapshot=True)
+        except ArtifactGraphUnavailableError:
+            projection_unavailable = True
+            public = []
+        # Older snapshots may contain private data. Do not replay it as a removal.
+        capabilities_known = (
+            len(public) == 2
+            and all(
+                set(filtered) == original
+                for filtered, original in zip(public, (current_declared, baseline_declared), strict=True)
+            )
+            and bool(current_observed) == bool(baseline_observed)
+        )
         if capabilities_known:
             current_capabilities = current_declared | current_observed
             baseline_capabilities = baseline_declared | baseline_observed
@@ -308,7 +319,8 @@ def build_release_diff(
     )
     return {
         "schemaVersion": SCHEMA_VERSION,
-        "status": "changed" if changes else "unchanged",
+        "status": "changed" if changes else "unknown" if projection_unavailable else "unchanged",
+        **({"reason": "capability_projection_unavailable"} if projection_unavailable else {}),
         "mcpToolInventory": tool_inventory,
         "comparable": comparable,
         "current": {
