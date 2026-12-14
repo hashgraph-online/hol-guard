@@ -36,23 +36,38 @@ def _public_text(value: str | None) -> str | None:
     return value
 
 
-def _public_capabilities(capabilities: tuple[str, ...]) -> list[str]:
-    """Exclude local path operands from capability labels before publication."""
+def public_capabilities(capabilities: tuple[str, ...], *, snapshot: bool = False) -> list[str]:
+    """Exclude local paths and ambiguous legacy prompt labels before publication."""
     public = set()
     for capability in capabilities:
         if _public_text(capability) is None:
             continue
         kind, _, operand = capability.partition(":")
-        if kind == "file_paths":
+        if kind.casefold() in {"file_paths", "prompt", "prompts"}:
             continue
         if kind == "component":
             _, _, operand = operand.partition(":")
+            # Snapshot digests include repo-relative component files. The graph omits paths.
+            if snapshot and "/" in operand and _package_relative_component(operand):
+                public.add(capability)
+                continue
             if "/" in operand or "\\" in operand:
                 continue
-        if operand and _public_text(operand) is None:
+        if operand.startswith("<user>") or (operand and _public_text(operand) is None):
             continue
         public.add(capability)
     return sorted(public)
+
+
+def _package_relative_component(value: str) -> bool:
+    if value == "./":
+        return True
+    if not re.fullmatch(r"[A-Za-z0-9._/-]+", value):
+        return False
+    if re.search(r"(?:gh[pous]_|sk-)[\w-]{8,}|\b(?:gh[pous]_|sk-)", value, re.I):
+        return False
+    parts = value.removeprefix("./").removesuffix("/").split("/")
+    return all(part.lower() not in {"", ".", "..", "private"} for part in parts)
 
 
 def _package_id(package: PackageSummary, scan_root: Path) -> str | None:
@@ -132,7 +147,7 @@ def build_artifact_graph(result: ScanResult) -> dict[str, object]:
             package_node["version"] = version
         if package.components:
             package_node["components"] = sorted(set(package.components))
-        if capabilities := _public_capabilities(package.declared_capabilities):
+        if capabilities := public_capabilities(package.declared_capabilities):
             package_node["declaredCapabilities"] = capabilities
 
     for package_id, package in sorted(packages.items()):
@@ -142,7 +157,7 @@ def build_artifact_graph(result: ScanResult) -> dict[str, object]:
             surface_id = "surface-" + _hash([package_id, component])
             if not add(package_id, "exposes", surface_id, kind="surface", surfaceType=component):
                 break
-        for capability in _public_capabilities(package.declared_capabilities):
+        for capability in public_capabilities(package.declared_capabilities):
             capability_id = "capability-" + _hash(capability)
             if not add(package_id, "declares", capability_id, kind="capability", value=capability):
                 break
