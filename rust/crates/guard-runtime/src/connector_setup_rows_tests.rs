@@ -144,3 +144,32 @@ fn mcp_report_does_not_make_links_when_the_dashboard_is_not_running() {
     assert_eq!(report["items"][0]["setup_url"], Value::Null);
     assert!(super::mcp_report(&json!({"generated_at":"now","items":[]})).is_err());
 }
+
+#[test]
+fn mcp_report_reserves_link_bytes_before_constructing_rows() {
+    let request = json!({
+        "generated_at": "now",
+        "dashboard_url": "http://127.0.0.1:4781/",
+        "items": [
+            {"cli_id":"example/A", "name":"Example", "surface":"mcp", "state":"allowed"},
+            {"cli_id":"example/é", "name":"Other", "surface":"mcp", "state":"blocked"},
+            {"cli_id":"ignored", "name":"Shell", "surface":"cli", "state":"allowed"}
+        ]
+    });
+    let report = super::mcp_report(&request).unwrap();
+    let bytes = report["protect_url"].as_str().unwrap().len()
+        + report["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["setup_url"].as_str().unwrap().len())
+            .sum::<usize>();
+    assert_eq!(
+        super::mcp_report_with_link_budget(&request, bytes - 1),
+        Err(crate::runner_authority_op::ERR_RESPONSE_TOO_LARGE),
+    );
+    assert_eq!(
+        super::mcp_report_with_link_budget(&request, bytes).unwrap(),
+        report,
+    );
+}
