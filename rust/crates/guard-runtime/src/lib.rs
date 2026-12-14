@@ -1340,9 +1340,9 @@ mod registry_trust;
 #[cfg(test)]
 mod registry_vectors_tests;
 mod release_feed_op;
-mod release_sbom_admission;
 mod release_manifest_verify;
 mod release_manifest_verify_command;
+mod release_sbom_admission;
 mod remote_mcp_origins;
 mod removal_evidence;
 mod request_context_op;
