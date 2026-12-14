@@ -55,6 +55,8 @@ pub enum StoredSkillObservation {
 #[derive(Debug, PartialEq, Eq)]
 pub enum StoredExportError {
     InventoryUnavailable,
+    InventoryPageInvalid,
+    InventoryCursorStalled,
     SkillPathUnavailable,
     MetadataUnavailable,
     SkillMetadataUnavailable,
