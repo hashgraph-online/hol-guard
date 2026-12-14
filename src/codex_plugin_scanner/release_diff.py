@@ -6,6 +6,9 @@ import re
 from collections import defaultdict
 from collections.abc import Mapping
 
+from .artifact_graph import public_capabilities
+from .capabilities import public_observation
+
 SCHEMA_VERSION = "release-diff.v1"
 
 
@@ -102,9 +105,13 @@ def _capabilities(payload: Mapping[str, object]) -> tuple[set[str], set[str]] | 
         return None
     declared = snapshot.get("declared")
     observed = snapshot.get("observed")
-    if not isinstance(declared, list) or not isinstance(observed, list):
+    if not isinstance(declared, list) or not isinstance(observed, list) or not all(map(public_observation, observed)):
         return None
-    return _string_set(declared), _string_set(observed)
+    labels = _string_set(declared)
+    if len(public_capabilities(tuple(labels), snapshot=True)) != len(labels):
+        # Older snapshots may contain private data. Do not replay it as a removal.
+        return None
+    return labels, _string_set(observed)
 
 
 def _score(payload: Mapping[str, object]) -> int | None:

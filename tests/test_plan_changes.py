@@ -260,6 +260,19 @@ def test_python_source_change_reuses_native_platform_validation(repo: Path) -> N
     assert result.contract_only is False
 
 
+@pytest.mark.parametrize("suite", ["github_command", "local_cli", "protection", "restricted_node", "workflow"])
+def test_scanner_change_matching_native_capability_tests_requires_platform(repo: Path, suite: str) -> None:
+    source = "src/codex_plugin_scanner/capabilities.py"
+    _write(repo, source)
+    _write(repo, "tests/test_declared_capabilities.py")
+    _write(repo, f"tests/test_guard_{suite}_capabilities.py")
+    base = _commit(repo, "base")
+    _write(repo, source, "updated")
+    result = plan(base, _commit(repo, "scanner change"), root=repo)
+    assert result.platform_required is True
+    assert result.contract_only is False
+
+
 def test_unmapped_python_source_change_keeps_platform_validation(repo: Path) -> None:
     _write(repo, "src/codex_plugin_scanner/unmapped.py")
     base = _commit(repo, "base")

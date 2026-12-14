@@ -2863,6 +2863,7 @@ export async function registerAgentNetworkAgent(input: {
 }): Promise<{ agent_id: string; network_id: string; state: string; deduplicated: boolean }> {
   return readJson("/v1/agent-network/agents", {
     method: "POST",
+    signal: AbortSignal.timeout(20_000),
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
