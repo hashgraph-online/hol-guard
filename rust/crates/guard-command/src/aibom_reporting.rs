@@ -11,16 +11,19 @@
 //! `ReportingApi` + `StoreApi` + `RedactionApi` seams. `HarnessContext` is
 //! mirrored locally.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use serde_json::{json, Map, Value};
+
+/// Snapshot extensions keyed by the exact harness and artifact identity.
+pub type ArtifactMetadataIndex = BTreeMap<(String, String), Map<String, Value>>;
 
 #[path = "aibom_reporting/types.rs"]
 mod types;
 pub use types::{
     GuardAgentInventorySnapshot, HarnessContext, InventoryDrift, InventoryItem, RedactionApi,
-    ReportingApi, ReportingDeps, StoreApi,
+    ReportingApi, ReportingDeps, StoreApi, StoredExportError, StoredSkillObservation,
 };
 #[path = "aibom_reporting/summaries.rs"]
 mod summaries;

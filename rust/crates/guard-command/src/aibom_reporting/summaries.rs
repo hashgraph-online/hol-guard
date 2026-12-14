@@ -168,8 +168,8 @@ pub fn summarize_aibom_drift(snapshots: &[GuardAgentInventorySnapshot]) -> Map<S
 pub fn _metadata_lookup_from_snapshots(
     snapshots: &[GuardAgentInventorySnapshot],
     deps: &ReportingDeps<'_>,
-) -> Map<String, Value> {
-    let mut lookup = Map::new();
+) -> ArtifactMetadataIndex {
+    let mut lookup = ArtifactMetadataIndex::new();
     for snapshot in snapshots {
         let harness = snapshot.agent_type.clone();
         for item in &snapshot.items {
@@ -177,8 +177,7 @@ pub fn _metadata_lookup_from_snapshots(
             if extensions.is_empty() {
                 continue;
             }
-            let key = format!("{}\u{1f}{}", harness, item.item_id);
-            lookup.insert(key, Value::Object(extensions));
+            lookup.insert((harness.clone(), item.item_id.clone()), extensions);
         }
     }
     lookup

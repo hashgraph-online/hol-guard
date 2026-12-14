@@ -1,4 +1,11 @@
 use super::*;
+use crate::target_identities::{py_str, py_truthy};
+
+fn string_or(row: &Map<String, Value>, field: &str, default: &str) -> String {
+    row.get(field)
+        .filter(|value| py_truthy(value))
+        .map_or_else(|| default.to_owned(), py_str)
+}
 
 /// `_artifact_rows_from_store(store, snapshots, *, context, generated_at)`
 pub fn _artifact_rows_from_store(
@@ -6,58 +13,41 @@ pub fn _artifact_rows_from_store(
     deps: &ReportingDeps<'_>,
     context: &HarnessContext,
     generated_at: &str,
-) -> Vec<Map<String, Value>> {
+) -> Result<Vec<Map<String, Value>>, StoredExportError> {
     let metadata_by_artifact = _metadata_lookup_from_snapshots(snapshots, deps);
     let mut artifacts = Vec::new();
-    for item in deps.store.list_inventory() {
-        let trust_verdict = item
-            .get("last_policy_action")
-            .and_then(Value::as_str)
-            .map(str::to_string)
-            .unwrap_or_else(|| "unknown".to_string());
-        let harness = item
-            .get("harness")
-            .and_then(Value::as_str)
-            .map(str::to_string)
-            .unwrap_or_default();
-        let artifact_id = item
-            .get("artifact_id")
-            .and_then(Value::as_str)
-            .map(str::to_string)
-            .unwrap_or_default();
+    for item in deps.store.list_inventory()? {
+        let trust_verdict = string_or(&item, "last_policy_action", "unknown");
+        let harness = string_or(&item, "harness", "");
+        let artifact_id = string_or(&item, "artifact_id", "");
         let mut row = _redact_inventory_store_item(&item, deps, &context.home_dir);
         row.insert("trust_verdict".into(), json!(trust_verdict));
-        let key = format!("{harness}\u{1f}{artifact_id}");
-        let mut extensions = metadata_by_artifact
-            .get(&key)
-            .and_then(Value::as_object)
-            .cloned();
-        let config_path = if item.get("artifact_type").and_then(Value::as_str) == Some("skill_file")
+        let mut extensions = metadata_by_artifact.get(&(harness, artifact_id)).cloned();
+        let observation = if item.get("artifact_type").and_then(Value::as_str) == Some("skill_file")
         {
-            _store_row_config_path(&item)
+            deps.api
+                .observe_stored_skill_path(item.get("config_path"), context)?
         } else {
-            None
+            StoredSkillObservation::NotApplicable
         };
-        let config_path_exists = config_path.as_ref().map(|p| p.exists());
         if extensions.as_ref().is_none_or(Map::is_empty) {
-            extensions = {
-                let ext = _store_only_artifact_metadata_extensions(
-                    &row,
-                    deps,
-                    context,
-                    generated_at,
-                    config_path.as_deref(),
-                    config_path_exists,
-                );
-                if ext.is_empty() {
-                    None
-                } else {
-                    Some(ext)
+            extensions = match observation {
+                StoredSkillObservation::Present(path) => {
+                    let ext = _store_only_artifact_metadata_extensions(
+                        &row,
+                        deps,
+                        context,
+                        generated_at,
+                        &path,
+                    );
+                    (!ext.is_empty()).then_some(ext)
                 }
+                StoredSkillObservation::Absent => {
+                    row.insert("present".into(), json!(false));
+                    None
+                }
+                StoredSkillObservation::NotApplicable => None,
             };
-            if config_path_exists == Some(false) {
-                row.insert("present".into(), json!(false));
-            }
         }
         if let Some(ext) = extensions {
             for (k, v) in ext {
@@ -66,38 +56,16 @@ pub fn _artifact_rows_from_store(
         }
         artifacts.push(row);
     }
-    artifacts
+    Ok(artifacts)
 }
 
-/// `_store_row_config_path(row)`
-pub(super) fn _store_row_config_path(row: &Map<String, Value>) -> Option<PathBuf> {
-    let raw = row.get("config_path").and_then(Value::as_str)?;
-    if raw.trim().is_empty() {
-        return None;
-    }
-    // `Path(...).expanduser()` — expand a leading `~` against `$HOME`.
-    let expanded = if let Some(rest) = raw.strip_prefix("~/") {
-        if let Ok(home) = std::env::var("HOME") {
-            PathBuf::from(home).join(rest)
-        } else {
-            PathBuf::from(raw)
-        }
-    } else if raw == "~" {
-        std::env::var("HOME").map_or_else(|_| PathBuf::from(raw), PathBuf::from)
-    } else {
-        PathBuf::from(raw)
-    };
-    Some(expanded)
-}
-
-/// `_store_only_artifact_metadata_extensions(row, *, context, generated_at, config_path, config_path_exists)`
+/// Build metadata for a stored skill after the caller has observed that its path exists.
 pub(super) fn _store_only_artifact_metadata_extensions(
     row: &Map<String, Value>,
     deps: &ReportingDeps<'_>,
     context: &HarnessContext,
     generated_at: &str,
-    config_path: Option<&std::path::Path>,
-    config_path_exists: Option<bool>,
+    config_path: &std::path::Path,
 ) -> Map<String, Value> {
     let artifact_type = row
         .get("artifact_type")
@@ -106,27 +74,22 @@ pub(super) fn _store_only_artifact_metadata_extensions(
     if artifact_type != "skill_file" {
         return Map::new();
     }
-    if config_path.is_none() || config_path_exists != Some(true) {
-        return Map::new();
-    }
-    let config_path = config_path.unwrap();
     let mut artifact = Map::new();
+    let artifact_id = string_or(row, "artifact_id", "");
+    let name_fallback = if artifact_id.is_empty() {
+        "skill_file"
+    } else {
+        &artifact_id
+    };
     artifact.insert(
-        "artifact_id".into(),
-        json!(row.get("artifact_id").and_then(Value::as_str).unwrap_or("")),
+        "name".into(),
+        json!(string_or(row, "artifact_name", name_fallback)),
     );
+    artifact.insert("artifact_id".into(), json!(artifact_id));
     artifact.insert("artifact_type".into(), json!(artifact_type));
     artifact.insert(
         "config_path".into(),
         json!(config_path.to_string_lossy().into_owned()),
-    );
-    artifact.insert(
-        "name".into(),
-        json!(row
-            .get("artifact_name")
-            .and_then(Value::as_str)
-            .or_else(|| row.get("artifact_id").and_then(Value::as_str))
-            .unwrap_or("skill_file")),
     );
     let mut metadata = Map::new();
     metadata.insert("artifactType".into(), json!(artifact_type));
@@ -162,3 +125,7 @@ pub(super) fn _redact_inventory_store_item(
     }
     redacted
 }
+
+#[cfg(test)]
+#[path = "store_rows_tests.rs"]
+mod tests;
