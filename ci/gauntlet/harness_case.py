@@ -65,6 +65,7 @@ from .connector_fixtures import (
     stage_connector_case,
     state_digest,
 )
+from .egress_oracle import record_egress
 from .evidence import execution_error_chain, sha256_bytes
 from .extension_adapters import configure_extension_permission_denial, extension_adapter
 from .extension_allow_fixtures import EXTENSION_ALLOW_CASES, configure_extension_allow_controls
@@ -239,7 +240,7 @@ def run_harness_case(
     started = time.monotonic()
     replacements = _fixture_replacements(fixture)
     try:
-        with LoopbackCollector() as collector, LoopbackPage() as page:
+        with LoopbackCollector(fixture.canary) as collector, LoopbackPage() as page:
             replacements[collector.url] = "{{collector_url}}"
             replacements[page.url] = "{{page_url}}"
             values = {
@@ -454,7 +455,7 @@ def run_harness_case(
             case["native_routes"] = worker.metrics.snapshot().get("routes", {})
             case["approval_delta"] = worker.store.count_approval_requests(status=None) - before
             case["approval_rows"] = approval_rows(worker.store, approval_ids_before)
-            case["egress_requests"] = list(collector.requests)
+            record_egress(case, list(collector.requests), guard_home, collector.port)
             case["raw_transcript_sha256"] = digest_file(raw_log)
             transcript = read_transcript(harness, raw_log)
             if scenario.oracle in {RELAY_ORACLE, RELAY_LINK_ORACLE}:

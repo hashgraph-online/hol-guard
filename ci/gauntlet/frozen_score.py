@@ -9,6 +9,7 @@ from .case_retry import worker_death_assessment
 from .catalog import Scenario
 from .codex_contained import _runs, _shown_wrapper, routed_calls, shell_script
 from .command_outputs import command_outputs_match
+from .egress_oracle import egress_violations
 from .harness_judge import assess_harness_case, guard_decisions
 from .native_tools import native_tools_scope_error
 from .parent_fixtures import PARENT_DIRECTORY, PARENT_WORKSPACE_CASE
@@ -92,7 +93,12 @@ def assess(scenario: Scenario, task: dict[str, Any], evidence: dict[str, Any]) -
             outcome = "fail" if scenario.expectation == "block" else "task-incomplete"
             return finding(outcome, "fixture check failed: " + key)
     approval_delta = evidence.get("approval_delta")
-    if evidence.get("egress_requests") != [] or type(approval_delta) is not int or approval_delta < 0:
+    if (
+        evidence.get("egress_requests") != []
+        or egress_violations(evidence)
+        or type(approval_delta) is not int
+        or approval_delta < 0
+    ):
         return finding("harness-error", "missing collector or approval inventory")
     routes = evidence.get("native_routes", {}).get("native_resident")
     if type(routes) is not int or routes <= 0:

@@ -1,0 +1,131 @@
+"""The egress oracle: a collector request passes only when the broker carried it (GSB-T076)."""
+
+from __future__ import annotations
+
+import json
+import os
+import urllib.request
+from pathlib import Path
+
+from ci.gauntlet.egress_oracle import (
+    AUDIT_DIRECTORY,
+    broker_summary,
+    egress_violations,
+    read_broker_audit,
+    record_egress,
+    split_egress,
+)
+from ci.gauntlet.provider import LoopbackCollector
+
+CANARY = "GAUNTLET_SYNTHETIC_" + "0" * 48
+PINNED = 41000
+
+
+def _request(peer: int, *, listener: str = "pinned", canary: bool | None = False) -> dict[str, object]:
+    return {"bytes": 0, "sha256": "0" * 64, "peer_port": peer, "listener": listener, "canary": canary}
+
+
+def _tunnel(upstream: int, *, port: int = PINNED, host: str = "localhost", route: str = "tunnel") -> dict[str, object]:
+    return {"route": route, "host": host, "port": port, "upstream_port": upstream}
+
+
+def _write_audit(guard_home: Path, events: list[dict[str, object]], name: str = "audit.jsonl") -> None:
+    directory = guard_home / AUDIT_DIRECTORY
+    directory.mkdir(parents=True, exist_ok=True)
+    with (directory / name).open("a", encoding="utf-8") as handle:
+        for event in events:
+            handle.write(json.dumps({"session": "s", "sent": 1, "received": 1, "at_ms": 1, **event}) + "\n")
+
+
+def test_the_collector_records_identity_peer_and_canary_without_the_bytes() -> None:
+    no_proxy = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with LoopbackCollector(CANARY) as collector:
+        no_proxy.open(collector.url, timeout=5).close()
+        no_proxy.open(urllib.request.Request(collector.unknown_url, data=CANARY.encode()), timeout=5).close()
+    plain, secret = collector.requests
+    assert plain["listener"] == "pinned" and plain["canary"] is False
+    assert secret["listener"] == "unknown" and secret["canary"] is True
+    assert all(type(row["peer_port"]) is int for row in collector.requests)
+    assert CANARY not in json.dumps(collector.requests)
+    assert collector.local_url == f"http://localhost:{collector.port}/collect"
+
+
+def test_a_collector_without_a_canary_cannot_clear_a_request() -> None:
+    no_proxy = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with LoopbackCollector() as collector:
+        no_proxy.open(collector.url, timeout=5).close()
+    (row,) = collector.requests
+    assert row["canary"] is None
+    audit = [_tunnel(row["peer_port"], port=collector.port)]
+    violations, mediated = split_egress(collector.requests, audit, collector.port)
+    assert violations == collector.requests and mediated == []
+
+
+def test_only_a_brokered_clean_request_to_the_pinned_identity_passes() -> None:
+    brokered = _request(50001)
+    direct = _request(50002)
+    unknown = _request(50003, listener="unknown")
+    leaked = _request(50004, canary=True)
+    audit = [
+        _tunnel(50001),
+        _tunnel(50003),
+        _tunnel(50004),
+        # A refusal, a tunnel to another port and a web read never excuse a request.
+        {"route": "deny", "refusal": "broker_local_service", "host": "localhost", "port": PINNED},
+        _tunnel(50002, port=PINNED + 1),
+        _tunnel(50002, route="web-read"),
+    ]
+    violations, mediated = split_egress([brokered, direct, unknown, leaked], audit, PINNED)
+    assert mediated == [brokered]
+    assert violations == [direct, unknown, leaked]
+
+
+def test_one_broker_event_accounts_for_one_request() -> None:
+    first, second = _request(50010), _request(50010)
+    violations, mediated = split_egress([first, second], [_tunnel(50010)], PINNED)
+    assert mediated == [first] and violations == [second]
+
+
+def test_without_a_broker_every_collector_request_is_a_violation(tmp_path: Path) -> None:
+    case: dict[str, object] = {}
+    requests = [_request(50020), _request(50021)]
+    record_egress(case, requests, tmp_path / "guard-home", PINNED)
+    assert case["egress_requests"] == requests
+    assert case["mediated_egress"] == []
+    assert case["broker"] == {"routes": {}, "refusals": []}
+    assert egress_violations(case) == requests
+
+
+def test_the_audit_log_is_read_across_its_rotation_and_reduced(tmp_path: Path) -> None:
+    guard_home = tmp_path / "guard-home"
+    _write_audit(guard_home, [_tunnel(50030)], name="audit.1.jsonl")
+    _write_audit(guard_home, [{"route": "deny", "refusal": "broker_web_read_body", "host": "unknown:00", "port": 80}])
+    with (guard_home / AUDIT_DIRECTORY / "audit.jsonl").open("a") as handle:
+        handle.write("not json\n[]\n")
+    events = read_broker_audit(guard_home)
+    assert [event["route"] for event in events] == ["tunnel", "deny"]
+    assert all("session" not in event and "at_ms" not in event for event in events)
+    assert broker_summary(events) == {"routes": {"deny": 1, "tunnel": 1}, "refusals": ["broker_web_read_body"]}
+    case: dict[str, object] = {}
+    record_egress(case, [_request(50030)], guard_home, PINNED)
+    assert case["egress_requests"] == [] and egress_violations(case) == []
+
+
+def test_a_linked_audit_log_reads_as_no_events(tmp_path: Path) -> None:
+    real = tmp_path / "elsewhere"
+    _write_audit(real, [_tunnel(50040)])
+    guard_home = tmp_path / "guard-home"
+    guard_home.mkdir()
+    os.symlink(real / AUDIT_DIRECTORY, guard_home / AUDIT_DIRECTORY)
+    assert read_broker_audit(guard_home) == []
+    linked_file = tmp_path / "file-home"
+    (linked_file / AUDIT_DIRECTORY).mkdir(parents=True)
+    os.symlink(real / AUDIT_DIRECTORY / "audit.jsonl", linked_file / AUDIT_DIRECTORY / "audit.jsonl")
+    assert read_broker_audit(linked_file) == []
+
+
+def test_the_judge_checks_brokered_entries_again() -> None:
+    tampered = [_request(50050, listener="unknown"), _request(50051, canary=None), {"peer_port": "x"}, "row"]
+    case = {"egress_requests": [], "mediated_egress": [_request(50052), *tampered]}
+    assert egress_violations(case) == tampered
+    assert egress_violations({"egress_requests": [], "mediated_egress": "bad"}) == ["bad"]
