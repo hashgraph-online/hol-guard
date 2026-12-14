@@ -311,7 +311,7 @@ fn carry(
 }
 
 /// `json.dumps(text)`: ASCII only, preserving lone surrogate escapes.
-fn ascii_literal(text: &str) -> String {
+pub(crate) fn ascii_literal(text: &str) -> String {
     let mut literal = String::from("\"");
     for code in escaped_code_points(text) {
         match char::from_u32(code) {
