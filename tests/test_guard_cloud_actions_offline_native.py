@@ -187,6 +187,27 @@ def test_bounded_native_write_failure_keeps_offline_status_unavailable(
     assert not list(tmp_path.iterdir())
 
 
+@pytest.mark.skipif(not os.supports_bytes_environ, reason="requires POSIX environment bytes")
+def test_unencodable_staging_origin_preserves_empty_offline_status(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from codex_plugin_scanner.guard.cli.oauth_client import configured_guard_staging_origins
+
+    requests = _stub_runtime(monkeypatch, tmp_path, offered=True, answer=None)
+    raw = b"https://fixture-\xff.example"
+    if not any(0xDC80 <= ord(char) <= 0xDCFF for char in os.fsdecode(raw)):
+        pytest.skip("environment decoding has no surrogate for the fixture")
+    monkeypatch.setitem(os.environb, b"HOL_GUARD_STAGING_ORIGIN", raw)
+    assert configured_guard_staging_origins() == {os.fsdecode(raw)}
+
+    code, output = _status(as_json=True)
+
+    assert code == 0
+    assert json.loads(output)["state"] == "not_paired"
+    assert not requests
+    assert not list(tmp_path.iterdir())
+
+
 def test_installed_native_offline_status_reads_only_fixed_pairing_rows(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

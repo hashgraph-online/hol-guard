@@ -110,7 +110,13 @@ def _native_offline_status(args: argparse.Namespace, reply: _Reply, guard_home: 
         nonlocal request_time, selected
         if feature not in features:
             return None
-        staging = configured_guard_staging_origins()
+        staging = ",".join(sorted(configured_guard_staging_origins()))
+        try:
+            staging.encode("utf-8")
+        except UnicodeEncodeError:
+            # Keep the existing local interpretation of the configuration;
+            # Rust's JSON transport cannot represent lone surrogate escapes.
+            return None
         request_time = checked_at()
         request = json.dumps(
             {
@@ -118,7 +124,7 @@ def _native_offline_status(args: argparse.Namespace, reply: _Reply, guard_home: 
                 "guard_home": home_text,
                 "requested_workspace": requested,
                 "checked_at": request_time,
-                "staging_setting": ",".join(sorted(staging)),
+                "staging_setting": staging,
             },
         )
         # A report that cannot fit this wire still belongs to the old local
