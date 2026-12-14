@@ -316,7 +316,9 @@ pub(crate) fn broker_quote(home: &Path, body: &Value) -> (u16, Value) {
 }
 
 pub(crate) fn broker_register(home: &Path, body: &Value) -> (u16, Value) {
-    let result = if body.get("quote_id").is_some() {
+    let result = if body.get("list_owned").is_some() {
+        link::list_owned(home, body)
+    } else if body.get("quote_id").is_some() {
         enrollment::enroll_runtime(home, body)
     } else {
         link::register_owned(home, body)

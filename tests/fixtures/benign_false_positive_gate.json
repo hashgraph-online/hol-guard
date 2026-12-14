@@ -53775,6 +53775,40 @@
       "expect": "not_allow"
     },
     {
+      "id": "neg-whole-quoted-print-of-a-credential",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "echo \"$(cat ~/.aws/credentials)\""
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-whole-quoted-print-piped-to-shell",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "echo \"$(cat README.md)\" | sh"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "neg-echo-label-after-cd-into-ssh",
       "fix_area": "shell",
       "harnesses": [
@@ -53809,7 +53843,7 @@
       "expect": "not_allow"
     },
     {
-      "id": "neg-bare-print-of-a-read",
+      "id": "shell-print-of-a-whole-quoted-read",
       "fix_area": "shell",
       "harnesses": [
         "codex",
@@ -53823,7 +53857,58 @@
         "command": "printf '%s' \"$(cat README.md)\""
       },
       "cwd": "worktree",
-      "expect": "not_allow"
+      "expect": "allow"
+    },
+    {
+      "id": "shell-echo-prints-a-whole-quoted-revision",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "echo \"$(git rev-parse HEAD)\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "shell-echo-prints-a-whole-quoted-branch",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "echo \"$(git rev-parse --abbrev-ref HEAD)\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "shell-printf-prints-a-whole-quoted-listing",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "printf '%s\\n' \"$(ls | head -3)\" \"$(wc -l README.md)\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
     },
     {
       "id": "neg-echo-label-removes-a-file",
