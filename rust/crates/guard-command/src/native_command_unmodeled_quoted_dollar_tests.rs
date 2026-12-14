@@ -101,6 +101,6 @@ fn a_whole_quoted_read_after_a_tree_rewrite_stays_reviewed() {
         "git checkout main -- README.md; echo \"$(cat README.md)\"",
         "git pull; printf '%s' \"$(cat README.md)\"",
     ] {
-        assert_ne!(decision(&controls, command).0, "allow", "{command}");
+        assert_eq!(decision(&controls, command).0, "review", "{command}");
     }
 }
