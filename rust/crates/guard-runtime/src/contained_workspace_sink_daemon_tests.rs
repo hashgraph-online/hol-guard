@@ -96,6 +96,7 @@ fn a_receipt_no_resident_answers_comes_from_the_daemon() {
         arguments: &arguments,
         workspace: "/tmp".to_owned(),
         diagnosis: Default::default(),
+        run_id: None,
     };
 
     let answered = authority.authorize(&payload()).unwrap();
@@ -122,6 +123,7 @@ fn a_daemon_refusal_authorizes_nothing() {
         arguments: &arguments,
         workspace: "/tmp".to_owned(),
         diagnosis: Default::default(),
+        run_id: None,
     };
 
     assert!(authority.authorize(&payload()).is_none());
@@ -136,6 +138,7 @@ fn no_daemon_state_authorizes_nothing() {
         arguments: &arguments,
         workspace: "/tmp".to_owned(),
         diagnosis: Default::default(),
+        run_id: None,
     };
 
     assert!(authority.authorize(&payload()).is_none());
@@ -152,6 +155,7 @@ fn codex_and_claude_code_prove_the_daemon_before_asking_it() {
             arguments: &arguments,
             workspace: "/tmp".to_owned(),
             diagnosis: Default::default(),
+            run_id: None,
         };
 
         let answered = authority.authorize(&payload()).unwrap();
@@ -181,6 +185,7 @@ fn a_daemon_that_cannot_prove_itself_authorizes_nothing() {
             arguments: &arguments,
             workspace: "/tmp".to_owned(),
             diagnosis: Default::default(),
+            run_id: None,
         };
 
         assert!(authority.authorize(&payload()).is_none(), "{harness}");

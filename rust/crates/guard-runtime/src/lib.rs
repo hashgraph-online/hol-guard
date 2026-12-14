@@ -353,6 +353,7 @@ mod consumer_mode_contract;
 mod consumer_outcome;
 mod consumer_result;
 mod consumer_url;
+mod contained_denial_collector;
 mod contained_denial_note;
 #[cfg(unix)]
 mod contained_op;

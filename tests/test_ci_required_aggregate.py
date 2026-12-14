@@ -33,6 +33,7 @@ LANE_GATED = {
     "dashboard",
     "dashboard-integration-wheel",
     "dashboard-integration",
+    "gauntlet-scripted",
     "cisco-full",
     "pi-exact-continuation",
     "cross-platform",
@@ -204,6 +205,7 @@ def test_python_plan_allows_platform_and_contract_provider_skips(gate: dict) -> 
         "dashboard",
         "dashboard-integration-wheel",
         "dashboard-integration",
+        "gauntlet-scripted",
         "ci-contract-tests",
     ):
         needs[provider]["result"] = "skipped"
@@ -242,6 +244,7 @@ def test_ci_contract_plan_allows_optional_native_and_behavioral_jobs_to_skip(gat
         "dashboard",
         "dashboard-integration-wheel",
         "dashboard-integration",
+        "gauntlet-scripted",
         "cisco-full",
         "pi-exact-continuation",
     ):
