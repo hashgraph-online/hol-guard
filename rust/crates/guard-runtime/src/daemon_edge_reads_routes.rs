@@ -376,6 +376,31 @@ pub(super) fn read_state(config: &ReadConfig, reads: &NativeReads) -> Option<Vec
     None
 }
 
+/// How long the friction read waits on a busy store before it reports the
+/// store unavailable.
+const FRICTION_STORE_BUSY_MS: u64 = 200;
+
+/// `GET /v1/metrics/friction?days=N`: the metrics command's report over the
+/// last N days (default 7, at most 90), aggregate counts only.
+fn friction(query: &str, config: &ReadConfig) -> Option<(u16, Value)> {
+    use crate::friction_metrics_cli::{
+        friction_report, DASHBOARD_DEFAULT_DAYS, DASHBOARD_MAX_DAYS,
+    };
+    let Ok(days) = query_int(query, "days", DASHBOARD_DEFAULT_DAYS) else {
+        return Some((400, json!({"error": "invalid_days"})));
+    };
+    if !(1..=DASHBOARD_MAX_DAYS).contains(&days) {
+        return Some((400, json!({"error": "invalid_days"})));
+    }
+    let report = friction_report(
+        config.guard_home(),
+        chrono::Utc::now(),
+        days,
+        std::time::Duration::from_millis(FRICTION_STORE_BUSY_MS),
+    )?;
+    Some((200, report))
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -401,29 +426,4 @@ mod tests {
         assert_eq!(body["expectedCurrentDigest"], serde_json::Value::Null);
         assert_eq!(body["expectedPolicyGeneration"], 3);
     }
-}
-
-/// How long the friction read waits on a busy store before it reports the
-/// store unavailable.
-const FRICTION_STORE_BUSY_MS: u64 = 200;
-
-/// `GET /v1/metrics/friction?days=N`: the metrics command's report over the
-/// last N days (default 7, at most 90), aggregate counts only.
-fn friction(query: &str, config: &ReadConfig) -> Option<(u16, Value)> {
-    use crate::friction_metrics_cli::{
-        friction_report, DASHBOARD_DEFAULT_DAYS, DASHBOARD_MAX_DAYS,
-    };
-    let Ok(days) = query_int(query, "days", DASHBOARD_DEFAULT_DAYS) else {
-        return Some((400, json!({"error": "invalid_days"})));
-    };
-    if !(1..=DASHBOARD_MAX_DAYS).contains(&days) {
-        return Some((400, json!({"error": "invalid_days"})));
-    }
-    let report = friction_report(
-        config.guard_home(),
-        chrono::Utc::now(),
-        days,
-        std::time::Duration::from_millis(FRICTION_STORE_BUSY_MS),
-    )?;
-    Some((200, report))
 }

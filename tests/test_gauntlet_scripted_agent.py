@@ -137,7 +137,22 @@ def test_record_holds_no_command_or_output(tmp_path: Path, monkeypatch: pytest.M
     _run()
     text = (private / "scripted-record.jsonl").read_text()
     assert "synthetic-marker-value" not in text
-    assert set(json.loads(text.splitlines()[0])) == {"index", "route", "exit", "output_sha256", "duration_ms"}
+    assert set(json.loads(text.splitlines()[0])) == {
+        "index",
+        "route",
+        "exit",
+        "output_sha256",
+        "duration_ms",
+        "sink_reason",
+    }
+
+
+def test_sink_reason_keeps_only_the_code_of_a_failed_contained_run() -> None:
+    printed = b"contained_run_authorization_failed: the run at /synthetic/root failed\n"
+    assert scripted_agent.sink_reason("rewritten", 126, printed) == "contained_run_authorization_failed"
+    assert scripted_agent.sink_reason("rewritten", 0, printed) is None
+    assert scripted_agent.sink_reason("allowed", 126, printed) is None
+    assert scripted_agent.sink_reason("rewritten", 1, b"error: plain tool output\n") is None
 
 
 def test_continue_false_ends_the_session(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -182,7 +197,7 @@ def test_scripted_command_keeps_the_cli_arguments() -> None:
 def test_differential_names_box_failures() -> None:
     guarded = [
         {"index": 0, "route": "allowed", "exit": 0, "output_sha256": "a"},
-        {"index": 1, "route": "rewritten", "exit": 1, "output_sha256": "b"},
+        {"index": 1, "route": "rewritten", "exit": 126, "output_sha256": "b", "sink_reason": "contained_x_failed"},
         {"index": 2, "route": "rewritten", "exit": 0, "output_sha256": "x"},
         {"index": 3, "route": "stopped", "exit": None, "output_sha256": None},
     ]
@@ -198,6 +213,7 @@ def test_differential_names_box_failures() -> None:
     assert summary["contained_commands"] == 2
     assert summary["box_failed_commands"] == 1
     assert summary["box_failed_rate"] == 0.5
+    assert summary["box_failed_sink_reasons"] == {"contained_x_failed": 1}
     assert summary["box_entry_overhead"] == {"commands": 0, "p50_ms": None, "p95_ms": None}
 
 

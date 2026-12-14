@@ -210,6 +210,21 @@ def run_command(command: str, *, cwd: Path, env: dict[str, str]) -> tuple[int, b
     return done.returncode, done.stdout
 
 
+SINK_REASON = re.compile(rb"^((?:contained|native|workspace)_[a-z0-9_]{1,80}): ", re.MULTILINE)
+
+
+def sink_reason(route: str, status: int, output: bytes) -> str | None:
+    """The reason code a contained run's sink printed when it refused or failed the run.
+
+    The sink writes ``<reason_code>: <message>`` to the tool output. Only the code, a fixed
+    identifier, is kept: the message and the rest of the output can name paths or values.
+    """
+    if route != "rewritten" or status == 0:
+        return None
+    found = SINK_REASON.search(output)
+    return found.group(1).decode("ascii") if found else None
+
+
 def _append_record(path: str | None, row: dict[str, Any]) -> None:
     if not path:
         return
@@ -373,6 +388,7 @@ def main(argv: list[str] | None = None, *, stream: Any = None) -> int:
                 "exit": status,
                 "output_sha256": output_digest(output, roots),
                 "duration_ms": round((time.monotonic() - begin) * 1000),
+                "sink_reason": sink_reason(route, status, output),
             },
         )
         post = run_hooks(

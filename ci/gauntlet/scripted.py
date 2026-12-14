@@ -96,6 +96,7 @@ def command_differential(guarded: list[dict[str, Any]], host: list[dict[str, Any
                 "verdict": verdict,
                 "duration_ms": row.get("duration_ms"),
                 "host_duration_ms": twin.get("duration_ms"),
+                "sink_reason": row.get("sink_reason"),
             }
         )
     return rows
@@ -133,10 +134,13 @@ def corpus_summary(cases: list[dict[str, Any]]) -> dict[str, Any]:
     """Counts across the corpus: routes, verdicts and the box-induced share of contained commands."""
     routes: Counter[str] = Counter()
     verdicts: Counter[str] = Counter()
+    sink_reasons: Counter[str] = Counter()
     for case in cases:
         for row in case.get("differential", []):
             routes[str(row["route"])] += 1
             verdicts[str(row["verdict"])] += 1
+            if row.get("verdict") == "box-failed" and row.get("sink_reason"):
+                sink_reasons[str(row["sink_reason"])] += 1
     contained = routes.get("rewritten", 0)
     return {
         "commands": sum(routes.values()),
@@ -145,6 +149,8 @@ def corpus_summary(cases: list[dict[str, Any]]) -> dict[str, Any]:
         "contained_commands": contained,
         "box_failed_commands": verdicts.get("box-failed", 0),
         "box_failed_rate": round(verdicts.get("box-failed", 0) / contained, 4) if contained else None,
+        # Box failures the sink itself refused, by its reason code; the rest failed inside the box.
+        "box_failed_sink_reasons": dict(sorted(sink_reasons.items())),
         "box_entry_overhead": box_entry_overhead(cases),
     }
 

@@ -24,12 +24,25 @@
 //! death signal. An orphaned stream ends on the next denial it would have
 //! written, when its write to the closed pipe fails.
 
+// The log stream that feeds the parser exists only on macOS; elsewhere the
+// parser and tallies are reached from the unit tests alone.
+#![cfg_attr(not(target_os = "macos"), allow(dead_code))]
+
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::{Mutex, OnceLock};
 #[cfg(target_os = "macos")]
 use std::time::{Duration, Instant};
 
+#[cfg(unix)]
 use guard_command::restricted_pytest::{is_denial_tag, DENIAL_TAG_PREFIX};
+
+/// Windows has no workspace box and so no tagged denial: nothing matches.
+#[cfg(not(unix))]
+const DENIAL_TAG_PREFIX: &str = "guard-run:";
+#[cfg(not(unix))]
+fn is_denial_tag(_tag: &str) -> bool {
+    false
+}
 
 pub(crate) const CAPTURE_MACOS: &str = "macos_sandbox_log";
 pub(crate) const CAPTURE_UNAVAILABLE: &str = "unavailable";
@@ -248,12 +261,12 @@ fn capture_in(state: &State, run_id: &str, started_ms: u64) -> Capture {
 /// Start the stream if it is not running and was not tried in the last
 /// minute. Never blocks; a no-op off macOS.
 pub(crate) fn ensure_started() {
-    // Unit tests drain runs too; they never start a real stream.
-    if cfg!(test) {
-        return;
-    }
     #[cfg(target_os = "macos")]
     {
+        // Unit tests drain runs too; they never start a real stream.
+        if cfg!(test) {
+            return;
+        }
         {
             let mut held = state().lock().unwrap_or_else(|e| e.into_inner());
             if held.starting || held.listening_since.is_some() {
@@ -367,6 +380,6 @@ pub(crate) fn now_ms() -> u64 {
         })
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "contained_denial_collector_tests.rs"]
 mod tests;
