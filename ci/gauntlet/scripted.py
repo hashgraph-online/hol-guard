@@ -227,6 +227,16 @@ def runs_alone(scenario: Scenario) -> bool:
     return any(CARGO_BUILD.search(command) for command in scenario.commands)
 
 
+def harness_failed(result: dict[str, Any] | None) -> bool:
+    """Whether the lane, not Guard, failed this run, so the case earns one quiet re-run.
+
+    A loaded runner sometimes fails a case's setup (policy import, daemon start)
+    before any command reaches Guard. The re-run starts from a fresh fixture root
+    and runs alone; a second failure stands, and the summary names every re-run.
+    """
+    return not result or (result.get("assessment") or {}).get("outcome") == "harness-error"
+
+
 def shard(catalog: tuple[Scenario, ...], index: int, count: int) -> tuple[Scenario, ...]:
     """The ``index``-th of ``count`` stable slices of ``catalog``, by case id."""
     if count < 1 or not 0 <= index < count:
@@ -271,14 +281,17 @@ def run_scripted_suite(
     if host_twin:
         units += [(s, HOST_DRIVER) for s in selected if s.expectation == "allow"]
 
-    def spawn(unit: tuple[Scenario, str]) -> SubprocessCaseWorker:
+    def spawn(unit: tuple[Scenario, str], *, attempt_root: Path = root, label: str = "") -> SubprocessCaseWorker:
         scenario, driver = unit
         return SubprocessCaseWorker(
             scenario.id,
-            _worker_spec(scenario, driver, root, output / "cases", identity, capabilities.build_sha),
+            _worker_spec(scenario, driver, attempt_root, output / "cases", identity, capabilities.build_sha),
             workdir,
-            label=f"{scenario.id}.{driver}",
+            label=f"{scenario.id}.{driver}{label}",
         )
+
+    def respawn(unit: tuple[Scenario, str]) -> SubprocessCaseWorker:
+        return spawn(unit, attempt_root=root / "retry", label=".retry")
 
     def died(_index: int, error: BaseException) -> dict[str, Any]:
         reason = "the case worker exited before its result" if isinstance(error, CaseWorkerDiedError) else str(error)
@@ -289,6 +302,15 @@ def run_scripted_suite(
     with terminate_as_exit():
         results = run_scheduled(shared, jobs=jobs, spawn=spawn, worker_died=died)
         results += run_scheduled(alone, jobs=1, spawn=spawn, worker_died=died)
+        again = [index for index, result in enumerate(results) if harness_failed(result)]
+        if again:
+            for driver in (SCRIPTED_DRIVER, HOST_DRIVER):
+                (root / "retry" / driver).mkdir(mode=0o700, parents=True, exist_ok=True)
+            ordered = shared + alone
+            rerun = run_scheduled([ordered[i] for i in again], jobs=1, spawn=respawn, worker_died=died)
+            for index, result in zip(again, rerun, strict=True):
+                results[index] = result
+    retried = sorted({(shared + alone)[index][0].id for index in again})
     runs: dict[tuple[str, str], dict[str, Any]] = {}
     for (scenario, driver), result in zip(shared + alone, results, strict=True):
         runs[(scenario.id, driver)] = result or {"assessment": {"outcome": "harness-error", "reason": "not run"}}
@@ -320,6 +342,7 @@ def run_scripted_suite(
         "outcomes": dict(Counter(case["outcome"] for case in cases)),
         "known_gaps": sorted(case["id"] for case in cases if case["id"] in gaps),
         "gate_failures": gate_failures(cases, gaps),
+        "retried": retried,
         "corpus": corpus_summary(cases),
         "cases": cases,
     }

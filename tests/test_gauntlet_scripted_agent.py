@@ -16,6 +16,7 @@ from ci.gauntlet.scripted import (
     command_differential,
     corpus_summary,
     gate_failures,
+    harness_failed,
     known_gaps,
     percentile,
     runs_alone,
@@ -309,3 +310,10 @@ def test_cargo_builds_run_alone() -> None:
     for scenario in catalog:
         if scenario.id in alone:
             assert any("cargo " in command for command in scenario.commands)
+
+
+def test_only_a_lane_failure_earns_a_rerun() -> None:
+    assert harness_failed(None)
+    assert harness_failed({"assessment": {"outcome": "harness-error", "reason": "setup"}})
+    for outcome in ("passed", "failed", "task-incomplete", "missed-protection"):
+        assert not harness_failed({"assessment": {"outcome": outcome}})
