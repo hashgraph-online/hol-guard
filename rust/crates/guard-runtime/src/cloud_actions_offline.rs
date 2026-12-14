@@ -6,8 +6,11 @@ use std::time::Duration;
 
 use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 
+const NOT_AVAILABLE: &str = "not_available_yet";
+const OFFLINE_SERVICE: &str = "Not checked (--offline).";
+const RECONNECT: &str = super::RECONNECT_COMMAND;
 const SAVED_PAIRING: &str = "oauth_local_credentials";
 const SAVED_CHOICE_PREFIX: &str = "cloud_actions_connect:";
 
@@ -73,6 +76,52 @@ pub(super) fn saved_display(
         workspace,
         summary,
     })
+}
+
+/// Complete message and machine-readable fields for the offline CLI only.
+pub(super) fn render(
+    saved: Option<SavedDisplay>,
+    requested_workspace: Option<&str>,
+    checked_at: &str,
+) -> (String, Value) {
+    let Some(saved) = saved else {
+        return (
+            format!("This computer is not connected to Guard Cloud. Run `{RECONNECT}`."),
+            json!({"state": "not_paired", "accounts": NOT_AVAILABLE, "included_actions": NOT_AVAILABLE}),
+        );
+    };
+
+    let workspace = saved
+        .workspace
+        .as_deref()
+        .or_else(|| saved.summary.get("workspace_id").and_then(Value::as_str));
+    let report = saved.summary["message"].as_str().unwrap_or_default();
+    let workspace_display = workspace
+        .filter(|value| !value.is_empty())
+        .unwrap_or("not reported");
+    let mut message = format!(
+        "Guard Cloud: {}\nWorkspace: {workspace_display}\nCloud actions on this computer: {report}\nGuard Cloud service: {OFFLINE_SERVICE}\nIncluded actions: not available yet\nConnected accounts: not available yet",
+        saved.origin,
+    );
+    let mut fields = json!({
+        "cloud_url": saved.origin,
+        "cloud_workspace": workspace,
+        "cloud_actions": saved.summary["status"],
+        "state": "paired",
+        "checked_at": checked_at,
+        "service": {"state": "not_checked", "message": OFFLINE_SERVICE},
+        "included_actions": NOT_AVAILABLE,
+        "accounts": NOT_AVAILABLE,
+    });
+    if let Some(requested) = requested_workspace {
+        fields["workspace_matches"] = json!(workspace == Some(requested));
+        if let Some(actual) = workspace.filter(|actual| *actual != requested) {
+            message.push_str(&format!(
+                "\nThis computer is connected to workspace {actual}. To use workspace {requested}, run `{RECONNECT} --cloud-workspace {requested}`."
+            ));
+        }
+    }
+    (message, fields)
 }
 
 #[cfg(test)]
@@ -195,5 +244,60 @@ mod tests {
         assert_eq!(result.summary["status"], "unknown");
         assert_eq!(std::fs::read(&path).unwrap(), before_db);
         assert_eq!(std::fs::read(&wal).unwrap(), before_wal);
+    }
+    #[test]
+    fn offline_display_is_complete_and_preserves_missing_workspace_and_mismatch_shapes() {
+        let now = "2030-01-01T00:00:00Z";
+        let (missing, fields) = render(None, Some("fixture"), now);
+        assert_eq!(
+            missing,
+            "This computer is not connected to Guard Cloud. Run `hol-guard connect`."
+        );
+        assert_eq!(
+            fields,
+            json!({"state":"not_paired", "accounts":"not_available_yet", "included_actions":"not_available_yet"})
+        );
+
+        let saved = |workspace: Option<&str>, reported: Option<&str>| SavedDisplay {
+            origin: "https://placeholder.example".to_owned(),
+            workspace: workspace.map(str::to_owned),
+            summary: super::super::offline_summary(Some(
+                &json!({"status":"on", "workspace_id":reported}),
+            )),
+        };
+        let (message, fields) = render(
+            Some(saved(Some("saved"), Some("different"))),
+            Some("wanted"),
+            now,
+        );
+        assert_eq!(message, concat!(
+            "Guard Cloud: https://placeholder.example\n",
+            "Workspace: saved\n",
+            "Cloud actions on this computer: Ready. Set up an AI tool with hol-guard cloud-actions ai-tools configure <ai-tool>.\n",
+            "Guard Cloud service: Not checked (--offline).\n",
+            "Included actions: not available yet\n",
+            "Connected accounts: not available yet\n",
+            "This computer is connected to workspace saved. To use workspace wanted, run `hol-guard connect --cloud-workspace wanted`.",
+        ));
+        assert_eq!(
+            fields,
+            json!({
+                "cloud_url":"https://placeholder.example", "cloud_workspace":"saved", "cloud_actions":"on",
+                "state":"paired", "checked_at":now,
+                "service":{"state":"not_checked","message":"Not checked (--offline)."},
+                "included_actions":"not_available_yet","accounts":"not_available_yet","workspace_matches":false,
+            })
+        );
+        let (display, fields) = render(Some(saved(None, None)), Some("wanted"), now);
+        assert!(display.contains("Workspace: not reported\n"));
+        assert!(!display.contains("--cloud-workspace"));
+        assert_eq!(fields["cloud_workspace"], Value::Null);
+        assert_eq!(fields["workspace_matches"], false);
+
+        let (_display, fields) = render(Some(saved(None, Some("hint"))), Some("hint"), now);
+        assert_eq!(fields["cloud_workspace"], "hint");
+        assert_eq!(fields["workspace_matches"], true);
+        let (_display, fields) = render(Some(saved(None, Some("hint"))), None, now);
+        assert!(fields.get("workspace_matches").is_none());
     }
 }

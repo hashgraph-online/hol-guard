@@ -166,6 +166,33 @@ fn all_path_prefixes() -> BTreeMap<String, String> {
     extra
 }
 
+/// Preserve the legacy issuer spelling for the offline status display only.
+/// Never use this projection to construct an OAuth request or grant access.
+/// The staging setting is the calling CLI's existing setting, not a runtime
+/// environment lookup. Do not display authority user information.
+pub fn saved_pairing_display_origin(issuer: &str, staging_setting: &str) -> Option<String> {
+    let url = crate::python_url::urlsplit(issuer).ok()?;
+    if !matches!(url.scheme.as_str(), "http" | "https")
+        || url.netloc.is_empty()
+        || url.netloc.contains('@')
+        || url.netloc.chars().any(char::is_control)
+    {
+        return None;
+    }
+    let origin = format!("{}://{}", url.scheme, url.netloc);
+    let permitted = PRODUCTION_GUARD_ORIGINS.contains(&origin.as_str())
+        || STAGING_GUARD_ORIGINS.contains(&origin.as_str())
+        || staging_setting
+            .split(',')
+            .map(|entry| entry.split_once('|').map_or(entry, |(origin, _)| origin))
+            .any(|configured| crate::codex_output_py::py_strip(configured) == origin)
+        || url.hostname().is_some_and(|host| {
+            LOOPBACK_GUARD_HOSTS.contains(&host.as_str())
+                || DOCKER_LAB_GUARD_HOSTS.contains(&host.as_str())
+        });
+    permitted.then_some(origin)
+}
+
 /// `oauth_client.py:is_guard_oauth_origin_allowed` (:114) — an origin is
 /// allowed when it matches production, staging (incl. env-added), or
 /// loopback/docker-lab.
