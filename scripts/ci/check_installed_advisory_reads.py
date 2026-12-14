@@ -139,6 +139,18 @@ def _exercise(console: Path, root: Path) -> None:
         assert "Visible high sample" in explanation and "Later alias sample" not in explanation
         assert json.loads(_console(console, home, "explain", "excluded-older", "--json")) == older_result
 
+        legacy = {"id": "null-key", "severity": "high", "headline": "Legacy advisory sample"}
+        with store._connect() as connection:
+            connection.execute(
+                "insert into publisher_cache (publisher_key, payload_json, updated_at) values (null, ?, ?)",
+                (json.dumps(legacy), "2026-10-17T00:00:00Z"),
+            )
+        expected_legacy = {"cache_key": "*****", "updated_at": "2026-10-17T00:00:00Z", **legacy}
+        report = json.loads(_console(console, home, "list", "--severity", "high", "--json"))
+        assert report["items"] == [expected_legacy, visible_result]
+        assert json.loads(_console(console, home, "explain", "null-key", "--json")) == expected_legacy
+        assert "Legacy advisory sample" in _console(console, home, "explain", "null-key")
+
     assert [(call["advisory_id_json"], call["limit"], call["min_severity"], call["after"]) for call in reads] == [
         (None, 100, None, None),
         (None, 100, None, None),
@@ -149,6 +161,9 @@ def _exercise(console: Path, root: Path) -> None:
         ('"sample-alias"', None, None, None),
         ('"sample-alias"', None, None, None),
         ('"excluded-older"', None, None, None),
+        (None, 100, "high", None),
+        ('"null-key"', None, None, None),
+        ('"null-key"', None, None, None),
     ]
 
 

@@ -199,10 +199,15 @@ pub(crate) fn cli_page(connection: &Connection, args: &Args) -> StoreResult<Valu
         if !selected {
             continue;
         }
-        if !row["publisher_key"].is_string() || !row["updated_at"].is_string() {
-            return Err(INVALID_PAYLOAD);
-        }
-        items.push(json!([row["publisher_key"], row["updated_at"], payload]));
+        // SQLite rowid tables permit NULL in a TEXT PRIMARY KEY. Match the
+        // old read's str(None) before the CLI overlays the payload fields.
+        let publisher_key = match &row["publisher_key"] {
+            Value::Null => "None",
+            Value::String(key) => key.as_str(),
+            _ => return Err(INVALID_PAYLOAD),
+        };
+        let updated_at = row["updated_at"].as_str().ok_or(INVALID_PAYLOAD)?;
+        items.push(json!([publisher_key, updated_at, payload]));
     }
     Ok(json!({
         "items": items,
@@ -234,6 +239,24 @@ mod cli_tests {
 
     fn page(db: &Connection, args: Value) -> Value {
         cli_page(db, &Args(args.as_object().unwrap())).unwrap()
+    }
+
+    #[test]
+    fn public_pages_accept_legacy_rows_with_a_null_primary_key() {
+        let db = database();
+        let legacy = r#"{"id":"sample-null-key","severity":"high"}"#;
+        db.execute(
+            "insert into publisher_cache values (null, ?, ?)",
+            [legacy, "z"],
+        )
+        .unwrap();
+        seed(&db, "older", r#"{"id":"older","severity":"low"}"#, "a");
+        let expected = json!([["None", "z", legacy]]);
+        let listing = page(&db, json!({"limit": 100, "min_severity": "high"}));
+        assert_eq!(listing["scanned"], 2);
+        assert_eq!(listing["items"], expected);
+        let explanation = page(&db, json!({"advisory_id_json": r#""sample-null-key""#}));
+        assert_eq!(explanation["items"], expected);
     }
 
     #[test]

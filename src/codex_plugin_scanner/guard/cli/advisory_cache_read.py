@@ -44,6 +44,9 @@ def read_advisory_command(
     items: list[dict[str, object]] = []
     remaining = 100 if advisory_id is None else None
     after: dict[str, object] | None = None
+    # Rust decides which rows match and where each bounded page ends. The
+    # client validates progress and its aggregate limit across separate
+    # replies so an invalid page cannot loop or print a partial report.
     while True:
         page = store._native_store_call(
             "read_cached_advisory_cli_page_v2",

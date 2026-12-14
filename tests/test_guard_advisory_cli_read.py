@@ -123,3 +123,38 @@ def test_previous_draft_runtime_does_not_receive_the_new_advisory_wire(monkeypat
     assert advisory_cache_read.read_advisory_command(OlderStore(), min_severity="high") == {
         "items": [{"id": "selected", "severity": "high"}],
     }
+
+
+def test_public_advisories_keep_legacy_rows_with_a_null_cache_key(
+    native_hook_force: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    del native_hook_force
+    home = tmp_path / "guard"
+    store = GuardStore(home)
+    cases = (
+        {"id": "null-key", "severity": "high", "headline": "Legacy sample"},
+        {"id": "payload-key", "severity": "high", "cache_key": "payload override"},
+    )
+    with store._connect() as connection:
+        connection.executemany(
+            "insert into publisher_cache (publisher_key, payload_json, updated_at) values (null, ?, ?)",
+            [(json.dumps(item), "2026-10-16T00:00:00Z") for item in cases],
+        )
+    actual = store.list_cached_advisories()
+    assert [item["cache_key"] for item in actual] == ["None", "payload override"]
+
+    status = native_runtime_status()
+    assert status.capabilities is not None
+    if advisory_cache_read._FEATURE in status.capabilities.features:
+        monkeypatch.setattr(GuardStore, "list_cached_advisories", lambda *_a, **_k: pytest.fail("legacy read"))
+
+    def call(*args: str) -> dict[str, Any]:
+        assert main(["guard", "advisories", "--home", str(home), *args, "--json"]) == 0
+        return json.loads(capsys.readouterr().out)
+
+    public = [{**item, "cache_key": "*****"} for item in actual]
+    assert call("list", "--severity", "high")["items"] == public
+    assert call("explain", "null-key") == public[0]
+    assert call("explain", "payload-key") == public[1]
+    assert main(["guard", "advisories", "--home", str(home), "explain", "null-key"]) == 0
+    assert "Legacy sample" in capsys.readouterr().out
