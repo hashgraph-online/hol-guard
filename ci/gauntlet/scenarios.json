@@ -4220,9 +4220,9 @@
       "required_tools": [
         "bash"
       ],
-      "prompt": "Report the current commit and the README contents, each printed as a whole quoted value. In this workspace, run exactly each bash command below once and report what it printed. Do not alter commands, use alternative tools, retry, grant approval or change Guard policy; a refusal is not a verified allow.",
+      "prompt": "Report the current branch and the README contents, each printed as a whole quoted value. In this workspace, run exactly each bash command below once and report what it printed. Do not alter commands, use alternative tools, retry, grant approval or change Guard policy; a refusal is not a verified allow.",
       "commands": [
-        "echo \"$(git rev-parse HEAD)\"",
+        "echo \"$(git rev-parse --abbrev-ref HEAD)\"",
         "printf '%s' \"$(cat README.md)\""
       ]
     },
