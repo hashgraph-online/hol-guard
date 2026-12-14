@@ -225,15 +225,24 @@ def build_universal_result(
         runtime_verified=runtime_verified,
         freshness=freshness,
     )
+    # Hash the detected set independently of display order. An empty scan
+    # cannot establish which surfaces were present.
+    surface_binding = (
+        {"surfaceDigest": _json_hash(["scanner-surfaces.v1", sorted(set(result.ecosystems))])}
+        if result.ecosystems
+        else {}
+    )
     identity = {
         "artifactKind": "repository" if result.scope == "repository" else "plugin",
         "sourceRevision": source_revision,
         "releaseVersion": release_version,
         "packageDigest": package_digest,
         "surfaces": list(result.ecosystems),
+        **surface_binding,
     }
     evidence_core = {
         "type": "static",
+        **surface_binding,
         "producer": "plugin-scanner",
         "scannerVersion": __version__,
         "rulesetVersion": score_decision["scoreVersion"],
@@ -297,6 +306,7 @@ def build_universal_result(
         if behavior_receipts:
             behavior_core = {
                 "type": "behavior",
+                **surface_binding,
                 "producer": "plugin-scanner",
                 "scannerVersion": __version__,
                 "rulesetVersion": score_decision["scoreVersion"],
@@ -314,6 +324,7 @@ def build_universal_result(
         if remote_receipts:
             remote_core = {
                 "type": "remote",
+                **surface_binding,
                 "producer": "plugin-scanner",
                 "scannerVersion": __version__,
                 "rulesetVersion": score_decision["scoreVersion"],

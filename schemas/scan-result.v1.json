@@ -658,6 +658,7 @@
         "sourceRevision": {"type": ["string", "null"]},
         "releaseVersion": {"type": ["string", "null"]},
         "packageDigest": {"type": ["string", "null"]},
+        "surfaceDigest": {"type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$"},
         "surfaces": {"type": "array", "items": {"type": "string"}}
       }
     },
@@ -672,6 +673,7 @@
         "rulesetVersion": {"type": "string", "minLength": 1},
         "sourceRevision": {"type": ["string", "null"]},
         "packageDigest": {"type": ["string", "null"]},
+        "surfaceDigest": {"type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$"},
         "collectedAt": {"type": "string", "minLength": 1},
         "expiresAt": {"type": ["string", "null"]},
         "redactionState": {"const": "redacted"},
