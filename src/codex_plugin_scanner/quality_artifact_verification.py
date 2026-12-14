@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from typing import cast
 
 from .guard.mdm.runtime_request import runtime_answer
-from .quality_artifact_legacy import legacy_shareable_verification
+from .quality_artifact_legacy import legacy_shareable_verification, shareable_check_name, shareable_transport
 from .verification_case import VerificationResult
 
 _FEATURE = "native-submit-quality-verification-v1"
@@ -104,6 +104,7 @@ def _read_projection(reply: Mapping[str, object], verification: VerificationResu
             or row["passed"] is not case.passed
             or row["message"] != ""
             or not isinstance(row["name"], str)
+            or row["name"] != shareable_check_name(case.name, f"{case.component} {case.classification}")
         ):
             raise QualityArtifactProjectionError()
     for value, trace in zip(trace_rows, verification.traces, strict=True):
@@ -116,29 +117,37 @@ def _read_projection(reply: Mapping[str, object], verification: VerificationResu
             or type(row["returncode"]) is not type(trace.returncode)
             or row["returncode"] != trace.returncode
             or row["timed_out"] is not trace.timed_out
-            or row["transport"] not in ("stdio", "streamable-http", None)
+            or row["transport"] != shareable_transport(trace.transport)
         ):
             raise QualityArtifactProjectionError()
     return result
 
 
 def shareable_verification(verification: VerificationResult) -> dict[str, object]:
-    dispatched = False
+    selected = False
 
-    def mark_dispatched() -> None:
-        nonlocal dispatched
-        dispatched = True
+    def build_selected_request() -> str | None:
+        # The runtime asks for the request only after selecting a compatible
+        # provider. Preflight refusals after that point are not compatibility.
+        nonlocal selected
+        selected = True
+        return _request(verification)
 
-    reply = runtime_answer(
-        _FEATURE,
-        "submit-quality-verification",
-        lambda: _request(verification),
-        output_limit=_MAX_WIRE * 3,
-        deadline=time.monotonic() + _DEADLINE_SECONDS,
-        on_dispatch=mark_dispatched,
-    )
+    try:
+        reply = runtime_answer(
+            _FEATURE,
+            "submit-quality-verification",
+            build_selected_request,
+            output_limit=_MAX_WIRE * 3,
+            deadline=time.monotonic() + _DEADLINE_SECONDS,
+        )
+    except RecursionError:
+        # An overnested native reply must leave the artifact untouched.
+        raise QualityArtifactProjectionError() from None
     if reply is None:
-        if dispatched:
+        if selected:
             raise QualityArtifactProjectionError()
+        # Pure installations still need submit until a verified projector can
+        # be provisioned for their CLI and Marketplace entry points.
         return legacy_shareable_verification(verification)
     return _read_projection(reply, verification)

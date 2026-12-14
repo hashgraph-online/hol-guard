@@ -67,7 +67,7 @@ def legacy_shareable_verification(verification: VerificationResult) -> dict[str,
         "cases": [
             {
                 "component": case.component,
-                "name": _shareable_check_name(case.name, f"{case.component} {case.classification}"),
+                "name": shareable_check_name(case.name, f"{case.component} {case.classification}"),
                 "passed": case.passed,
                 "message": "",
                 "classification": case.classification,
@@ -77,7 +77,7 @@ def legacy_shareable_verification(verification: VerificationResult) -> dict[str,
         "traces": [
             {
                 "component": trace.component,
-                "transport": trace.transport if trace.transport in {"stdio", "streamable-http"} else None,
+                "transport": shareable_transport(trace.transport),
                 "returncode": trace.returncode,
                 "timed_out": trace.timed_out,
             }
@@ -86,8 +86,12 @@ def legacy_shareable_verification(verification: VerificationResult) -> dict[str,
     }
 
 
-def _shareable_check_name(name: str, fallback: str) -> str:
+def shareable_check_name(name: str, fallback: str) -> str:
     if name in _PUBLIC_CHECK_NAMES:
         return name
     category, separator, _ = name.partition(":")
     return category if separator and category in _PUBLIC_STDIO_CHECKS else fallback
+
+
+def shareable_transport(transport: str | None) -> str | None:
+    return transport if transport in {"stdio", "streamable-http"} else None

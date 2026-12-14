@@ -9,16 +9,16 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-
-from codex_plugin_scanner import quality_artifact_verification as projection
 from codex_plugin_scanner.cli import main
 from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
+from codex_plugin_scanner.verification_case import RuntimeTrace, VerificationCase, VerificationResult
+
+from codex_plugin_scanner import quality_artifact_verification as projection
 from codex_plugin_scanner.quality_artifact_legacy import (
     _PUBLIC_CHECK_NAMES,
     _PUBLIC_STDIO_CHECKS,
     legacy_shareable_verification,
 )
-from codex_plugin_scanner.verification_case import RuntimeTrace, VerificationCase, VerificationResult
 
 
 def _plugin(tmp_path: Path) -> Path:
@@ -56,14 +56,11 @@ def test_submit_skips_artifact_after_selected_projection_refusal(
         feature: str,
         command: str,
         request: Callable[[], str | None],
-        *,
-        on_dispatch: Callable[[], None],
         **_kwargs: object,
     ) -> None:
         assert feature == projection._FEATURE
         assert command == "submit-quality-verification"
         assert request() is not None
-        on_dispatch()
 
     def no_fallback(_result: VerificationResult) -> dict[str, object]:
         pytest.fail("A dispatched refusal must not use compatibility projection")
@@ -159,7 +156,9 @@ def test_installed_submit_artifact_matches_compatibility_projection(
         assert actual["scan"][field] == expected["scan"][field]
 
 
+@pytest.mark.parametrize("failure", ["refusal", "overnested", "pure"])
 def test_action_submit_preserves_existing_artifact_on_selected_refusal(
+    failure: str,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -193,10 +192,66 @@ def test_action_submit_preserves_existing_artifact_on_selected_refusal(
     }.items():
         monkeypatch.setenv(key, value)
 
-    def refuse(*_args: object, on_dispatch: Callable[[], None], **_kwargs: object) -> None:
-        on_dispatch()
+    def refuse(_feature: str, _command: str, request: Callable[[], str | None], **_kwargs: object) -> None:
+        if failure == "pure":
+            return
+        assert request() is not None
+        if failure == "overnested":
+            json.loads("[" * 10_000 + "]" * 10_000)
 
     monkeypatch.setattr(projection, "runtime_answer", refuse)
-    assert run_action() == 2
-    assert artifact.read_text(encoding="utf-8") == '{"previous":true}'
-    assert "Submission artifact not written: native verification summary unavailable." in capsys.readouterr().err
+    result = run_action()
+    if failure == "pure":
+        assert result == 0
+        assert json.loads(artifact.read_text(encoding="utf-8"))["verify"]["verify_pass"] is True
+    else:
+        assert result == 2
+        assert artifact.read_text(encoding="utf-8") == '{"previous":true}'
+        assert "Submission artifact not written: native verification summary unavailable." in capsys.readouterr().err
+
+
+def test_matching_runtime_preflight_refusal_does_not_use_compatibility_projection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plugin = _plugin(tmp_path)
+    artifact = tmp_path / "attestation.json"
+    monkeypatch.setattr(sys, "argv", ["plugin-scanner"])
+    monkeypatch.setattr(projection, "_MAX_ROWS", 0)
+
+    def refuse(_feature: str, _command: str, request: Callable[[], str | None], **_kwargs: object) -> None:
+        assert request() is None
+
+    monkeypatch.setattr(projection, "runtime_answer", refuse)
+    assert main(_submit_args(plugin, artifact)) == 2
+    assert not artifact.exists()
+
+
+@pytest.mark.parametrize("field", ["name", "transport"])
+def test_projection_binds_public_labels_and_transports_to_the_input(
+    field: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    verification = VerificationResult(
+        True,
+        (VerificationCase("fixture", "plugin.json exists", True, ""),),
+        ".",
+        (RuntimeTrace("fixture", "trace", (), 0, "", "", transport="stdio"),),
+    )
+    summary = legacy_shareable_verification(verification)
+    section = "cases" if field == "name" else "traces"
+    rows = summary[section]
+    assert isinstance(rows, list)
+    rows[0][field] = "plugin.json shape" if field == "name" else "streamable-http"
+    monkeypatch.setattr(
+        projection, "runtime_answer", lambda *_args, **_kwargs: {"schema": projection._SCHEMA, "verification": summary}
+    )
+    with pytest.raises(projection.QualityArtifactProjectionError):
+        projection.shareable_verification(verification)
+
+
+def test_pure_install_submit_retains_compatibility(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    plugin = _plugin(tmp_path)
+    artifact = tmp_path / "attestation.json"
+    monkeypatch.setattr(sys, "argv", ["plugin-scanner"])
+    monkeypatch.setattr(projection, "runtime_answer", lambda *_args, **_kwargs: None)
+    assert main(_submit_args(plugin, artifact)) == 0
+    assert artifact.is_file()
