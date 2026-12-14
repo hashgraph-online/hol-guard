@@ -249,6 +249,25 @@ def test_codex_plugin_includes_host_owned_mcp_and_skill_declarations(tmp_path: P
     assert "tools:search" in result.declared_capabilities
 
 
+def test_snapshot_keeps_package_relative_components_only(tmp_path: Path) -> None:
+    manifest = tmp_path / ("." + "codex-plugin") / "plugin.json"
+    manifest.parent.mkdir()
+    for path in (
+        "./skills/",
+        "skills/task-brief/SKILL.md",
+        "../outside",
+        "skills/../outside",
+        "Z:/outside",
+        "/outside",
+    ):
+        manifest.write_text(json.dumps({"name": "demo", "skills": path}), encoding="utf-8")
+        result = scan_plugin(tmp_path, ScanOptions(cisco_mcp_scan="off", cisco_skill_scan="off"))
+        universal = build_json_payload(result)["universal"]
+        labels = universal.get("capabilitySnapshot", {}).get("declared", [])
+        assert (f"component:skills:{path}" in labels) == ("outside" not in path)
+        assert f"component:skills:{path}" not in str(universal.get("artifactGraph"))
+
+
 def test_cyclic_manifest_values_are_bounded() -> None:
     cyclic: list[object] = []
     cyclic.append(cyclic)

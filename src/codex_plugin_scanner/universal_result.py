@@ -145,7 +145,7 @@ def _capability_snapshot(
         capabilities = trace.get("capabilities")
         if isinstance(capabilities, list):
             observed.update(f"capability:{item}" for item in capabilities if isinstance(item, str) and item)
-    declared = public_capabilities(declared_capabilities)
+    declared = public_capabilities(declared_capabilities, snapshot=True)
     if not observed and not declared:
         return None
     body = {"declared": declared, "observed": sorted(observed)}

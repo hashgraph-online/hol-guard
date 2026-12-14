@@ -107,7 +107,7 @@ def _capabilities(payload: Mapping[str, object]) -> tuple[set[str], set[str]] | 
     if not isinstance(declared, list) or not isinstance(observed, list):
         return None
     labels = _string_set(declared)
-    if len(public_capabilities(tuple(labels))) != len(labels):
+    if len(public_capabilities(tuple(labels), snapshot=True)) != len(labels):
         # Older snapshots may contain private data. Do not replay it as a removal.
         return None
     return labels, _string_set(observed)

@@ -36,7 +36,7 @@ def _public_text(value: str | None) -> str | None:
     return value
 
 
-def public_capabilities(capabilities: tuple[str, ...]) -> list[str]:
+def public_capabilities(capabilities: tuple[str, ...], *, snapshot: bool = False) -> list[str]:
     """Exclude local paths and ambiguous legacy prompt labels before publication."""
     public = set()
     for capability in capabilities:
@@ -47,12 +47,23 @@ def public_capabilities(capabilities: tuple[str, ...]) -> list[str]:
             continue
         if kind == "component":
             _, _, operand = operand.partition(":")
+            # Snapshot digests include repo-relative component files. The graph omits paths.
+            if snapshot and "/" in operand and _package_relative_component(operand):
+                public.add(capability)
+                continue
             if "/" in operand or "\\" in operand:
                 continue
         if operand.startswith("<user>") or (operand and _public_text(operand) is None):
             continue
         public.add(capability)
     return sorted(public)
+
+
+def _package_relative_component(value: str) -> bool:
+    if not re.fullmatch(r"[A-Za-z0-9._/-]+", value) or re.search(r"\b(?:gh[pous]_|sk-)[\w-]+", value, re.I):
+        return False
+    parts = value.removeprefix("./").removesuffix("/").split("/")
+    return all(part not in {"", ".", ".."} for part in parts)
 
 
 def _package_id(package: PackageSummary, scan_root: Path) -> str | None:
