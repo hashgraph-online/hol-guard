@@ -2132,6 +2132,38 @@ function NetworkMembershipUpdateHistory({ networkId, rekeyEpoch, rekeyRequired, 
     ] })
   ] });
 }
+function networkReport({ status, unavailable, scoped, network }) {
+  const local = unavailable ? "status_unavailable" : !status ? "checking" : !status.enabled ? "disabled" : status.recovery_required ? "recovery_required" : scoped && !network ? "membership_unavailable" : "available";
+  const active = local === "available";
+  return JSON.stringify({
+    schema: "guard.network.diagnostics.v1",
+    local,
+    scope: scoped ? "network" : "device",
+    keys: !active || !scoped ? "unknown" : network?.mls_epoch_update_required ? "refresh_required" : Number.isSafeInteger(network?.mls_epoch) ? "epoch_present" : "unknown",
+    enrollment: active && status?.enrollment_auth === "cloud_dpop_v1" ? "cloud_dpop_v1" : "unknown"
+  }, null, 2);
+}
+function NetworkDiagnostics(props) {
+  const report = networkReport(props);
+  const [copy, setCopy] = reactExports.useState();
+  async function copyReport() {
+    try {
+      await navigator.clipboard.writeText(report);
+      setCopy({ report, message: "Diagnostics copied." });
+    } catch {
+      setCopy({ report, message: "Select the report above and copy it manually." });
+    }
+  }
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "mt-5 text-sm text-slate-700", onToggle: (event) => {
+    if (!event.currentTarget.open) setCopy(void 0);
+  }, children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer font-medium", children: "Technical details" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2", children: "Only the local status below is copied. Nothing is sent to support." }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("pre", { className: "my-3 select-all whitespace-pre-wrap break-all rounded-lg bg-slate-50 p-3 text-xs", children: report }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: () => void copyReport(), children: "Copy diagnostics" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "ml-2", role: "status", children: copy?.report === report ? copy.message : "" })
+  ] });
+}
 function pairingLabel(agent) {
   if (agent.state === "paused") return "Paused";
   if (agent.state === "paired" && agent.capability_state === "verified") return "Paired · capabilities verified";
@@ -2547,7 +2579,8 @@ function NetworkWorkspace(props) {
     statusUnavailable ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-4 flex flex-wrap items-center gap-2 text-sm text-brand-dark", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Guard could not refresh local Networks." }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: refreshNetworkStatus, children: "Retry" })
-    ] }) : null
+    ] }) : null,
+    /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkDiagnostics, { status, unavailable: statusUnavailable, scoped: !!routeNetworkId, network: selectedNetwork })
   ] });
   if (setup) return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { ref: workspace, className: "py-4 pb-12", children: membership });
   const showMembershipFirst = !firstUse && !routeNetworkId && activeTab === "activity";

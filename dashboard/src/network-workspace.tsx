@@ -9,7 +9,7 @@ import { NetworkContextPanel } from "./network-context-panel";
 import { NetworkEnrollmentPanel } from "./network-enrollment";
 import { NetworkInvitePanel, NetworkJoinPanel, NetworkMembershipUpdateHistory, NetworkMembershipUpdatePanel } from "./network-pairing";
 import { WorkspacePageHeader } from "./workspace-page-header";
-
+import { NetworkDiagnostics } from "./network-diagnostics";
 import { NetworkSwarm } from "./network-swarm";
 
 function keyStatus(network: NonNullable<AgentNetworkLocalStatus["local_networks"]>[number]) {
@@ -339,6 +339,7 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
           <ActionButton variant="outline" onClick={refreshNetworkStatus}>Retry</ActionButton>
         </div>
       ) : null}
+      <NetworkDiagnostics status={status} unavailable={statusUnavailable} scoped={!!routeNetworkId} network={selectedNetwork} />
   </section>;
   if (setup) return <div ref={workspace} className="py-4 pb-12">{membership}</div>;
   const showMembershipFirst = !firstUse && !routeNetworkId && activeTab === 'activity';
