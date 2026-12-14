@@ -22,7 +22,7 @@ use zeroize::Zeroizing;
 use crate::audit::{self, Event};
 use crate::code_host;
 use crate::code_host_lend;
-use crate::credential::{family_use, Use};
+use crate::credential::{family_use, git_use, Use};
 use crate::host::Destination;
 use crate::known_secret::KnownSecrets;
 use crate::outbox_remote::Service;
@@ -68,11 +68,14 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
         audit::refusal_event(&session.id, refusal, Some(destination))
     };
     let credentials = &session.context.credentials;
-    let Some(lent) = credentials.lent(&destination.host) else {
-        return deny(box_tls, 502, Refusal::Upstream);
+    // A repository remote with nothing lent is read here too, under the git
+    // rule, so a push to it meets the outbox or the held-effect refusal.
+    let lent = credentials.lent(&destination.host);
+    let early = match lent {
+        Some(lent) => family_use(lent, &head.method, &head.target),
+        None => Some(git_use(&head.method, &head.target)),
     };
-    let early = family_use(lent, &head.method, &head.target);
-    if lent.family() == CredentialFamilyV1::GitHttps {
+    if lent.is_none_or(|lent| lent.family() == CredentialFamilyV1::GitHttps) {
         if let Some(outbox) = session.context.outbox.as_deref() {
             match outbox_serve::call(&head.method, &head.target) {
                 Some(Call::Rpc(repository, Service::ReceivePack)) => {
@@ -89,6 +92,13 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
     }
     if early == Some(Use::Held) {
         return deny(box_tls, 403, Refusal::HeldEffect);
+    }
+    // With nothing lent, a remote is trusted with a git fetch and no more:
+    // any other request meets the web-read rule an unknown host would.
+    if lent.is_none() && early == Some(Use::Pass) {
+        if let Err(refusal) = terminate::admit_web_read(session, head, request.name) {
+            return deny(box_tls, 403, refusal);
+        }
     }
     let announced = match head.has_body() {
         Ok(announced) => announced,
@@ -124,8 +134,9 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
     }
     // A git fetch of a repository the workspace's remotes do not name goes
     // on with no credential, as a public read.
-    let authorization =
-        (usage == Use::Lend && lent.covers(&head.target)).then(|| lent.authorization());
+    let authorization = lent
+        .filter(|lent| usage == Use::Lend && lent.covers(&head.target))
+        .map(|lent| lent.authorization());
     let host = terminate::host_header(destination, 443);
     let length = (announced || !body.is_empty()).then_some(body.len());
     let outgoing = lent_head(
@@ -134,7 +145,9 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
             host: &host,
             authorization: authorization.as_deref().map(String::as_str),
             length,
-            strip_credentials: authorization.is_some() || api || placeholder(lent.family()),
+            strip_credentials: authorization.is_some()
+                || api
+                || lent.is_none_or(|lent| placeholder(lent.family())),
             identity: learning.is_some(),
         },
     );

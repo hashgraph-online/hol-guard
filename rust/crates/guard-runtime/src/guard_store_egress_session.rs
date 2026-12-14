@@ -68,6 +68,9 @@ struct Entry {
     profile: Profile,
     development_ports: Vec<u16>,
     families: BTreeSet<CredentialFamilyV1>,
+    /// The protected ref patterns the outbox was built with. A session
+    /// whose outbox holds older patterns is rebuilt, not reused.
+    protected_refs: BTreeSet<String>,
     /// SSH remote hosts the box's git reaches over HTTPS instead.
     git_ssh_hosts: Vec<String>,
     /// The outbox's staging directory, removed when the session closes.
@@ -132,6 +135,7 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
         entry.profile == profile
             && entry.development_ports == development_ports
             && entry.families == families
+            && entry.protected_refs == gate.protected_refs
             && (families.is_empty() || now.duration_since(entry.opened) < LENDING_TTL)
     });
     if !reusable {
@@ -189,6 +193,7 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
                 profile,
                 development_ports,
                 families,
+                protected_refs: gate.protected_refs.clone(),
                 git_ssh_hosts,
                 staging: outbox.as_ref().map(|built| built.staging.clone()),
                 outbox_remotes: outbox.map(|built| built.local).unwrap_or_default(),

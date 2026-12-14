@@ -125,6 +125,31 @@ fn a_session_is_reused_within_its_key_and_is_live_on_the_broker() {
 }
 
 #[test]
+fn a_newly_protected_branch_rebuilds_the_session() {
+    let guard_home = temp_home("egress-protected");
+    let workspace = guard_home.join("work");
+    std::fs::create_dir_all(&workspace).unwrap();
+    turn_on(&guard_home, "omp", Profile::Standard);
+    let open = || {
+        open_session(
+            &guard_home,
+            &Args(&args("omp", "a", &workspace, &guard_home)),
+        )
+        .unwrap()
+    };
+    let first = open();
+    assert_eq!(first["proxy_url"], open()["proxy_url"]);
+    let harnesses: BTreeSet<String> = ["omp".to_owned()].into_iter().collect();
+    let gate = gate::Gate::new(harnesses, Profile::Standard, BTreeSet::new())
+        .unwrap()
+        .with_protected_refs(["refs/heads/release/*".to_owned()].into_iter().collect())
+        .unwrap();
+    gate::write(&guard_home, &gate).unwrap();
+    // The old outbox holds the old patterns, so the session is not reused.
+    assert_ne!(first["proxy_url"], open()["proxy_url"]);
+}
+
+#[test]
 fn session_keys_do_not_collide_across_name_boundaries() {
     assert_ne!(session_key("ab", "c", "/w"), session_key("a", "bc", "/w"));
     assert_eq!(session_key("a", "b", "/w"), session_key("a", "b", "/w"));

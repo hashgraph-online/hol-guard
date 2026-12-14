@@ -148,6 +148,26 @@ fn a_protected_branch_is_held() {
 }
 
 #[test]
+fn a_push_the_full_queue_cannot_hold_is_refused_without_an_approval() {
+    let fixture = Fixture::local();
+    fixture.commit("src/release.txt", "release\n");
+    // Sixteen held pushes fill the queue, one protected branch each.
+    for n in 0..16 {
+        let refspec = format!("HEAD:refs/heads/release/r{n}");
+        let output = fixture.boxed(&["push", "-q", "origin", &refspec]);
+        assert!(stderr(&output).contains("held by Guard for approval (git.push.protected"));
+    }
+    assert_eq!(fixture.outbox.held().len(), 16);
+    let output = fixture.boxed(&["push", "-q", "origin", "HEAD:refs/heads/release/full"]);
+    let text = stderr(&output);
+    assert!(!output.status.success(), "{text}");
+    assert!(text.contains("too many pushes await approval"), "{text}");
+    assert!(!text.contains("held by Guard for approval"), "{text}");
+    assert_eq!(fixture.outbox.held().len(), 16);
+    assert_eq!(fixture.remote_ref("release/full"), None);
+}
+
+#[test]
 fn a_workflow_change_is_held() {
     let fixture = Fixture::local();
     fixture.commit(".github/workflows/ci.yml", "on: push\n");

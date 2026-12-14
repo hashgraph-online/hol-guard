@@ -254,7 +254,7 @@ pub(crate) fn plain(
 
 /// The web-read rule for one request, then the bytes it spends: the head
 /// as received and the host name it names.
-fn admit_web_read(session: &Session, head: &Head, name: &str) -> Result<(), Refusal> {
+pub(crate) fn admit_web_read(session: &Session, head: &Head, name: &str) -> Result<(), Refusal> {
     let body = head.has_body()?;
     policy::web_read(&head.method, head.target.len(), body)?;
     session
