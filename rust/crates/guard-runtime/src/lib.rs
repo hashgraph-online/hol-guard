@@ -358,6 +358,8 @@ mod consumer_outcome;
 mod consumer_result;
 mod consumer_url;
 mod contained_denial_collector;
+#[cfg(target_os = "macos")]
+mod contained_denial_collector_relay;
 mod contained_denial_note;
 #[cfg(unix)]
 mod contained_op;
