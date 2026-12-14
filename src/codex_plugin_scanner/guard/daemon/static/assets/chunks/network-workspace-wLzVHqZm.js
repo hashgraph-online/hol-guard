@@ -1051,6 +1051,132 @@ function connectAgentNetworkEnrollment(intent_id, runtime_id, agent_ref) {
 }
 const field = "mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm";
 const label = "block text-sm font-medium text-brand-dark";
+async function managedAgents(signal) {
+  const snapshot = await readSwarm(signal);
+  const labels2 = /* @__PURE__ */ new Map();
+  const agents = snapshot.agents.flatMap((a) => {
+    const ref = enrollmentRef(a);
+    if (!ref) return [];
+    const provider = ["openclaw", "grok", "dot", "muse", "api"].includes(a.harness) ? a.harness : "other";
+    const label2 = a.label + " · " + a.harness;
+    labels2.set(label2, (labels2.get(label2) ?? 0) + 1);
+    return [{ ref, provider, label: label2, id: a.id }];
+  });
+  return agents.map(({ ref, provider, label: label2, id }) => ({
+    ref,
+    provider,
+    label: labels2.get(label2) === 1 ? label2 : label2 + " · " + id
+  }));
+}
+function useAgentPicker(active, refresh, setName, setError, failure) {
+  const id = reactExports.useId();
+  const [owned, setOwned] = reactExports.useState();
+  const [page, setPage] = reactExports.useState();
+  const [offset, setOffset] = reactExports.useState(0);
+  const [lookupFailed, setLookupFailed] = reactExports.useState(false);
+  const [away, setAway] = reactExports.useState(false);
+  const lookingUp = active && owned !== void 0 && !away;
+  reactExports.useEffect(() => {
+    if (!lookingUp) {
+      setPage(void 0);
+      return;
+    }
+    let current = true;
+    setPage(void 0);
+    setOwned("");
+    setLookupFailed(false);
+    void listOwnedAgents(offset).then((result) => {
+      if (current) setPage(result);
+    }).catch((reason) => {
+      if (!current) return;
+      setLookupFailed(true);
+      if (reason instanceof NetworkConsentRequired || reason instanceof NetworkAlphaAccessRequired) failure(reason);
+      else setError("We couldn’t load your registered agents. Nothing was linked or charged. Try again.");
+    });
+    return () => {
+      current = false;
+    };
+  }, [lookingUp, offset, refresh]);
+  reactExports.useEffect(() => {
+    if (!active || owned === void 0) {
+      setAway(false);
+      return;
+    }
+    const invalidate = () => {
+      setAway(true);
+      setOwned("");
+      setName("");
+    };
+    const resume = () => setAway(false);
+    window.addEventListener("blur", invalidate);
+    window.addEventListener("focus", resume);
+    return () => {
+      window.removeEventListener("blur", invalidate);
+      window.removeEventListener("focus", resume);
+    };
+  }, [active, owned, setName]);
+  const picker = /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { className: "grid min-w-0 gap-2 sm:col-span-2 sm:grid-cols-2", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("legend", { className: "mb-1 font-medium", children: "Is this agent already registered?" }),
+      [true, false].map((existing) => /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex cursor-pointer items-start gap-2 rounded-xl border p-3 has-[:checked]:border-brand-dark has-[:checked]:bg-slate-50", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          "input",
+          {
+            type: "radio",
+            name: id,
+            className: "mt-1",
+            checked: existing === (owned !== void 0),
+            onChange: () => {
+              setOwned(existing ? "" : void 0);
+              setPage(void 0);
+              setName("");
+              setOffset(0);
+              setError("");
+            }
+          }
+        ),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { children: existing ? "Link an existing agent" : "Register a new agent" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "block text-xs", children: existing ? "Free · Choose from Guard Cloud" : "Review the price before paying" })
+        ] })
+      ] }, String(existing)))
+    ] }),
+    owned !== void 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0 space-y-2 sm:col-span-2", children: [
+      !page && !lookupFailed && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Finding your registered agents…" }),
+      page && page.agents.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: label, children: [
+        "Registered agent",
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("select", { className: field, value: owned, onChange: (event) => {
+          const value = event.target.value;
+          setOwned(value);
+          setName(page.agents.find((item) => item.uaid === value)?.name ?? "");
+        }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "", children: "Choose from your account" }),
+          page.agents.map(({ name, uaid }, index) => /* @__PURE__ */ jsxRuntimeExports.jsxs("option", { value: uaid, children: [
+            name || "Registered agent",
+            (!name || page.agents.some((item) => item.name === name && item.uaid !== uaid)) && " · " + (offset + index + 1) + " · …" + uaid.slice(-8)
+          ] }, uaid))
+        ] })
+      ] }),
+      page && !page.agents.length && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: offset || page.more ? "No available agents on this page." : "No registered agents found. Check your Guard Cloud account or choose Register a new agent." }),
+      page && [offset > 0 && -20, page.more && 20].map((step) => step && /* @__PURE__ */ jsxRuntimeExports.jsx(
+        ActionButton,
+        {
+          type: "button",
+          variant: "quiet",
+          onClick: () => {
+            setPage(void 0);
+            setOwned("");
+            setName("");
+            setOffset(offset + step);
+          },
+          children: step < 0 ? "Previous agents" : "More agents"
+        },
+        step
+      ))
+    ] })
+  ] });
+  return { picker, owned, setOwned, choice: page?.agents.find((item) => item.uaid === owned) };
+}
 const runtimeIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const confirmationKey = "guard-network-enrollment-confirmation-v2";
 const parkedKey = confirmationKey + "-parked";
@@ -1116,15 +1242,6 @@ function switchReceipt() {
     return false;
   }
 }
-async function managedAgents(signal) {
-  const snapshot = await readSwarm(signal);
-  return snapshot.agents.flatMap((a) => {
-    const ref = enrollmentRef(a);
-    const provider = ["openclaw", "grok", "dot", "muse", "api"].includes(a.harness) ? a.harness : "other";
-    const duplicate = snapshot.agents.some((other) => other !== a && enrollmentRef(other) && a.label === other.label && a.harness === other.harness);
-    return ref ? [{ ref, provider, label: a.label + " · " + a.harness + (duplicate ? " · " + a.id : "") }] : [];
-  });
-}
 let enrollmentVersion = 0;
 function validEnrollmentName(name) {
   return name.length >= 1 && name.length <= 120 && !new RegExp("\\p{Cc}", "u").test(name);
@@ -1164,11 +1281,6 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }) {
   const [agent, setAgent] = reactExports.useState(initialAgent ?? "");
   const [network, setNetwork] = reactExports.useState(scope ?? (networks.length === 1 ? networks[0].network_id : ""));
   const [name, setName] = reactExports.useState("");
-  const [owned, setOwned] = reactExports.useState();
-  const [page, setPage] = reactExports.useState();
-  const [offset, setOffset] = reactExports.useState(0);
-  const [lookupFailed, setLookupFailed] = reactExports.useState(false);
-  const [away, setAway] = reactExports.useState(false);
   const [quote, setQuote] = reactExports.useState();
   const [saved, setSaved] = reactExports.useState();
   const previewEpoch = reactExports.useRef(0);
@@ -1196,7 +1308,13 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }) {
   const invalidName = !!name.trim() && !validEnrollmentName(name.trim());
   const selected = agents.find((a) => a.ref === agent);
   const destination = networks.find((n) => n.network_id === network);
-  const choice = page?.agents.find((item) => item.uaid === owned);
+  const { picker, owned, setOwned, choice } = useAgentPicker(
+    !checking && !saved && !locked && !connected && !needsConsent,
+    refresh,
+    setName,
+    setError,
+    failure
+  );
   const validTarget = !!destination && !!selected && (owned === void 0 || !!choice);
   const link = owned !== void 0 && selected ? {
     link_existing_uaid: owned.trim(),
@@ -1278,47 +1396,15 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }) {
       enrollmentVersion++;
     };
   }, [refresh]);
-  const lookingUp = owned !== void 0 && !away && !checking && !saved && !locked && !connected && !needsConsent;
-  reactExports.useEffect(() => {
-    if (!lookingUp) {
-      setPage(void 0);
-      return;
-    }
-    let current = true;
-    setPage(void 0);
-    setOwned("");
-    setLookupFailed(false);
-    void listOwnedAgents(offset).then((result) => {
-      if (current) setPage(result);
-    }).catch((reason) => {
-      if (!current) return;
-      setLookupFailed(true);
-      if (reason instanceof NetworkConsentRequired || reason instanceof NetworkAlphaAccessRequired) failure(reason);
-      else setError("We couldn’t load your registered agents. Nothing was linked or charged. Try again.");
-    });
-    return () => {
-      current = false;
-    };
-  }, [lookingUp, offset, refresh]);
   reactExports.useEffect(() => {
     if (saved) return;
     const invalidate = () => {
       previewEpoch.current++;
       setQuote(void 0);
-      if (owned !== void 0 && !submitting.current) {
-        setAway(true);
-        setOwned("");
-        setName("");
-      }
     };
-    const resume = () => setAway(false);
     window.addEventListener("blur", invalidate);
-    window.addEventListener("focus", resume);
-    return () => {
-      window.removeEventListener("blur", invalidate);
-      window.removeEventListener("focus", resume);
-    };
-  }, [saved, owned]);
+    return () => window.removeEventListener("blur", invalidate);
+  }, [saved]);
   reactExports.useEffect(() => {
     if (!saved || connected) return;
     const recheck = () => {
@@ -1549,63 +1635,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }) {
                   ] }, n.network_id))
                 ] })
               ] }),
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { className: "grid min-w-0 gap-2 sm:col-span-2 sm:grid-cols-2", children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx("legend", { className: "mb-1 font-medium", children: "Is this agent already registered?" }),
-                [true, false].map((existing) => /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex cursor-pointer items-start gap-2 rounded-xl border p-3 has-[:checked]:border-brand-dark has-[:checked]:bg-slate-50", children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsx(
-                    "input",
-                    {
-                      type: "radio",
-                      name: id,
-                      className: "mt-1",
-                      checked: existing === (owned !== void 0),
-                      onChange: () => {
-                        setOwned(existing ? "" : void 0);
-                        setPage(void 0);
-                        setName("");
-                        setOffset(0);
-                        setError("");
-                      }
-                    }
-                  ),
-                  /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { children: existing ? "Link an existing agent" : "Register a new agent" }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "block text-xs", children: existing ? "Free · Choose from Guard Cloud" : "Review the price before paying" })
-                  ] })
-                ] }, String(existing)))
-              ] }),
-              owned !== void 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0 space-y-2 sm:col-span-2", children: [
-                !page && !lookupFailed && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Finding your registered agents…" }),
-                page && (page.agents.length ? /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: label, children: [
-                  "Registered agent",
-                  /* @__PURE__ */ jsxRuntimeExports.jsxs("select", { className: field, value: owned, onChange: (event) => {
-                    const value = event.target.value;
-                    setOwned(value);
-                    setName(page.agents.find((item) => item.uaid === value)?.name ?? "");
-                  }, children: [
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "", children: "Choose from your account" }),
-                    page.agents.map(({ name: name2, uaid }, index) => /* @__PURE__ */ jsxRuntimeExports.jsxs("option", { value: uaid, children: [
-                      name2 || "Registered agent",
-                      (!name2 || page.agents.some((item) => item.name === name2 && item.uaid !== uaid)) && " · " + (offset + index + 1) + " · …" + uaid.slice(-8)
-                    ] }, uaid))
-                  ] })
-                ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: offset || page.more ? "No available agents on this page." : "No registered agents found. Check your Guard Cloud account or choose Register a new agent." })),
-                page && [offset > 0 && -20, page.more && 20].map((step) => step && /* @__PURE__ */ jsxRuntimeExports.jsx(
-                  ActionButton,
-                  {
-                    type: "button",
-                    variant: "quiet",
-                    onClick: () => {
-                      setPage(void 0);
-                      setOwned("");
-                      setName("");
-                      setOffset(offset + step);
-                    },
-                    children: step < 0 ? "Previous agents" : "More agents"
-                  },
-                  step
-                ))
-              ] }),
+              picker,
               (owned === void 0 || choice) && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: label + " sm:col-span-2", children: [
                 "Agent name",
                 /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -2858,7 +2888,7 @@ function NetworkWorkspace(props) {
     activeTab === "swarm" && selectedNetwork && /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "space-y-4", "aria-label": "Network Swarm", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center justify-between gap-3", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "text-xl font-semibold text-brand-dark", children: "Network agents" }),
-        !status?.recovery_required && !statusUnavailable && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", onClick: () => {
+        status?.enrollment_auth === "cloud_dpop_v1" && !status.recovery_required && !statusUnavailable && !selectedNetwork.mls_epoch_update_required && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", onClick: () => {
           setSection({ route, tab: "agents" });
           requestAnimationFrame(() => document.querySelector("[data-enrollment-title]")?.focus());
         }, children: "Add an agent" }),

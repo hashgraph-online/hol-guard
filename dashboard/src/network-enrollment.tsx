@@ -1,14 +1,11 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { ConnectGuardCloudButton } from "./connect-guard-cloud-button";
-import { enrollmentRef, readSwarm } from "./swarm/api";
-import { listOwnedAgents, type OwnedPage } from "./network-enrollment-api";
+import { field, label, managedAgents, useAgentPicker } from "./network-agent-picker";
 import type { AgentNetworkLocalStatus } from "./guard-api";
 import { checkEarlierEnrollment, NetworkAlphaAccessRequired, NetworkConsentRequired, NetworkQuoteUnspent, NetworkRunEnded, NetworkSelectionChanged, recoverNetworkIntent, linkNetworkIdentity } from "./network-enrollment-api";
 import { ActionButton } from "./approval-center-primitives";
 import { AgentNetworkEnrollmentConflictError, checkAgentNetworkEnrollment, confirmAgentNetworkEnrollment, connectAgentNetworkEnrollment, quoteAgentNetworkEnrollment, type AgentNetworkEnrollment, type AgentNetworkEnrollmentConfirmation, type AgentNetworkEnrollmentQuote } from "./network-enrollment-api";
 
-const field = "mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm";
-const label = "block text-sm font-medium text-brand-dark";
 const runtimeIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const confirmationKey = "guard-network-enrollment-confirmation-v2";
 const parkedKey = confirmationKey + "-parked";
@@ -71,16 +68,6 @@ function switchReceipt() {
   }
 }
 
-async function managedAgents(signal?: AbortSignal) {
-  const snapshot = await readSwarm(signal);
-  return snapshot.agents.flatMap(a => {
-    const ref = enrollmentRef(a);
-    const provider = ["openclaw", "grok", "dot", "muse", "api"].includes(a.harness) ? a.harness : "other";
-    const duplicate = snapshot.agents.some(other => other !== a && enrollmentRef(other)
-      && a.label === other.label && a.harness === other.harness);
-    return ref ? [{ ref, provider, label: a.label + " · " + a.harness + (duplicate ? " · " + a.id : "") }] : [];
-  });
-}
 // The panel can unmount while an enrollment request is still in flight.
 let enrollmentVersion = 0;
 
@@ -134,11 +121,6 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }: { scope?: stri
   const [agent, setAgent] = useState(initialAgent ?? "");
   const [network, setNetwork] = useState(scope ?? (networks.length === 1 ? networks[0].network_id : ""));
   const [name, setName] = useState("");
-  const [owned, setOwned] = useState<string>();
-  const [page, setPage] = useState<OwnedPage>();
-  const [offset, setOffset] = useState(0);
-  const [lookupFailed, setLookupFailed] = useState(false);
-  const [away, setAway] = useState(false);
   const [quote, setQuote] = useState<AgentNetworkEnrollmentQuote>();
   const [saved, setSaved] = useState<SavedConfirmation>();
   const previewEpoch = useRef(0);
@@ -166,7 +148,8 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }: { scope?: stri
   const invalidName = !!name.trim() && !validEnrollmentName(name.trim());
   const selected = agents.find(a => a.ref === agent);
   const destination = networks.find(n => n.network_id === network);
-  const choice = page?.agents.find(item => item.uaid === owned);
+  const { picker, owned, setOwned, choice } = useAgentPicker(
+    !checking && !saved && !locked && !connected && !needsConsent, refresh, setName, setError, failure);
   const validTarget = !!destination && !!selected && (owned === undefined || !!choice);
   const link = owned !== undefined && selected ? {
     link_existing_uaid: owned.trim(), display_name: name.trim(), declared_provider: selected.provider,
@@ -241,46 +224,15 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }: { scope?: stri
     return () => { controller.abort(); enrollmentVersion++; };
   }, [refresh]);
 
-  const lookingUp = owned !== undefined && !away && !checking && !saved && !locked && !connected && !needsConsent;
-  useEffect(() => {
-    if (!lookingUp) {
-      setPage(undefined);
-      return;
-    }
-    let current = true;
-    setPage(undefined);
-    setOwned("");
-    setLookupFailed(false);
-    void listOwnedAgents(offset).then(result => {
-      if (current) setPage(result);
-    }).catch(reason => {
-      if (!current) return;
-      setLookupFailed(true);
-      if (reason instanceof NetworkConsentRequired || reason instanceof NetworkAlphaAccessRequired) failure(reason);
-      else setError("We couldn’t load your registered agents. Nothing was linked or charged. Try again.");
-    });
-    return () => { current = false; };
-  }, [lookingUp, offset, refresh]);
-
   useEffect(() => {
     if (saved) return;
     const invalidate = () => {
       previewEpoch.current++;
       setQuote(undefined);
-      if (owned !== undefined && !submitting.current) {
-        setAway(true);
-        setOwned("");
-        setName("");
-      }
     };
-    const resume = () => setAway(false);
     window.addEventListener("blur", invalidate);
-    window.addEventListener("focus", resume);
-    return () => {
-      window.removeEventListener("blur", invalidate);
-      window.removeEventListener("focus", resume);
-    };
-  }, [saved, owned]);
+    return () => window.removeEventListener("blur", invalidate);
+  }, [saved]);
 
   useEffect(() => {
     if (!saved || connected) return;
@@ -492,31 +444,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }: { scope?: stri
           <label className={label}>Network for registration<select disabled={!!scope} className={field} value={destination ? network : ""} onChange={e => setNetwork(e.target.value)}>
             <option value="">Choose a Network</option>{networks.map(n => <option key={n.network_id} value={n.network_id}>{n.display_name}{networks.some(other => other !== n && other.display_name === n.display_name) && " · " + n.network_id}</option>)}
           </select></label>
-          <fieldset className="grid min-w-0 gap-2 sm:col-span-2 sm:grid-cols-2">
-            <legend className="mb-1 font-medium">Is this agent already registered?</legend>
-            {[true, false].map(existing => <label key={String(existing)} className="flex cursor-pointer items-start gap-2 rounded-xl border p-3 has-[:checked]:border-brand-dark has-[:checked]:bg-slate-50">
-              <input type="radio" name={id} className="mt-1" checked={existing === (owned !== undefined)}
-                onChange={() => { setOwned(existing ? "" : undefined); setPage(undefined); setName(""); setOffset(0); setError(""); }} />
-              <span><strong>{existing ? "Link an existing agent" : "Register a new agent"}</strong>
-                <span className="block text-xs">{existing ? "Free · Choose from Guard Cloud" : "Review the price before paying"}</span></span>
-            </label>)}
-          </fieldset>
-          {owned !== undefined && <div className="min-w-0 space-y-2 sm:col-span-2">
-            {!page && !lookupFailed && <p role="status">Finding your registered agents…</p>}
-            {page && (page.agents.length ? <label className={label}>Registered agent
-              <select className={field} value={owned} onChange={event => {
-                const value = event.target.value;
-                setOwned(value);
-                setName(page.agents.find(item => item.uaid === value)?.name ?? "");
-              }}>
-                <option value="">Choose from your account</option>
-                {page.agents.map(({ name, uaid }, index) => <option key={uaid} value={uaid}>
-                  {name || "Registered agent"}{(!name || page.agents.some(item => item.name === name && item.uaid !== uaid)) && " · " + (offset + index + 1) + " · …" + uaid.slice(-8)}
-                </option>)}
-              </select></label> : <p role="status">{offset || page.more ? "No available agents on this page." : "No registered agents found. Check your Guard Cloud account or choose Register a new agent."}</p>)}
-            {page && [offset > 0 && -20, page.more && 20].map(step => step && <ActionButton key={step} type="button" variant="quiet"
-              onClick={() => { setPage(undefined); setOwned(""); setName(""); setOffset(offset + step); }}>{step < 0 ? "Previous agents" : "More agents"}</ActionButton>)}
-          </div>}
+          {picker}
           {(owned === undefined || choice) && <label className={label + " sm:col-span-2"}>Agent name<input className={field} maxLength={120} value={name} onChange={e => setName(e.target.value)}
             aria-invalid={invalidName || undefined} aria-describedby={invalidName ? id+"-error" : undefined} /></label>}
           {invalidName && <p id={id+"-error"}>Use up to 120 characters and remove any control characters.</p>}

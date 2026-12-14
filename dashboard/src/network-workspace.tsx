@@ -434,7 +434,8 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
       <section className="space-y-4" aria-label="Network Swarm">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-xl font-semibold text-brand-dark">Network agents</h2>
-          {!status?.recovery_required && !statusUnavailable && <ActionButton type="button" onClick={() => {
+          {status?.enrollment_auth === "cloud_dpop_v1" && !status.recovery_required && !statusUnavailable &&
+            !selectedNetwork.mls_epoch_update_required && <ActionButton type="button" onClick={() => {
             setSection({ route, tab: 'agents' });
             requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-enrollment-title]")?.focus());
           }}>Add an agent</ActionButton>}
