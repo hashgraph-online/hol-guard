@@ -192,6 +192,8 @@ mod provider_signal;
 pub use provider_signal::*;
 mod provider_integration;
 pub use provider_integration::*;
+mod credential_adapter;
+pub use credential_adapter::*;
 mod secret_delivery;
 pub use secret_delivery::*;
 mod secret_lease;

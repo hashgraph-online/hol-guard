@@ -1,0 +1,154 @@
+//! Credentials the broker lends (GSB-T080, T081).
+//!
+//! The resident finds a credential on the host and hands it to the session
+//! when the session opens. The box never sees it: the broker terminates the
+//! box's TLS to the credential's host, reads the request, and adds the
+//! credential only to a request the family's rule admits. Every value is
+//! also registered with the session's known-secret filter, so a request that
+//! carries one anywhere else is refused.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use base64::Engine;
+use guard_contracts::CredentialFamilyV1;
+use zeroize::Zeroizing;
+
+use crate::host::Host;
+use crate::known_secret::KnownSecrets;
+
+/// One credential, held only in the broker.
+pub struct Lent {
+    family: CredentialFamilyV1,
+    username: Zeroizing<String>,
+    secret: Zeroizing<String>,
+}
+
+impl std::fmt::Debug for Lent {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("Lent")
+            .field("family", &self.family)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Lent {
+    /// A user name and secret as a credential helper returned them. Refused
+    /// when either is empty, either holds a control byte, or the user name
+    /// holds the `:` Basic credentials use as a separator.
+    pub fn new(family: CredentialFamilyV1, username: String, secret: String) -> Option<Self> {
+        let (username, secret) = (Zeroizing::new(username), Zeroizing::new(secret));
+        let clean = |text: &str| !text.is_empty() && !text.bytes().any(|b| b.is_ascii_control());
+        (clean(&username) && clean(&secret) && !username.contains(':')).then_some(Lent {
+            family,
+            username,
+            secret,
+        })
+    }
+
+    pub fn family(&self) -> CredentialFamilyV1 {
+        self.family
+    }
+
+    /// The `Authorization` header value the broker adds.
+    pub(crate) fn authorization(&self) -> Zeroizing<String> {
+        let pair = Zeroizing::new(format!("{}:{}", *self.username, *self.secret));
+        Zeroizing::new(format!(
+            "Basic {}",
+            base64::engine::general_purpose::STANDARD.encode(pair.as_bytes())
+        ))
+    }
+}
+
+/// Every credential one session may lend, by host, and the filter built from
+/// their values.
+#[derive(Clone, Default)]
+pub struct Credentials {
+    lent: BTreeMap<Host, Arc<Lent>>,
+    known: Arc<KnownSecrets>,
+}
+
+impl std::fmt::Debug for Credentials {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("Credentials")
+            .field("hosts", &self.lent.keys().collect::<Vec<_>>())
+            .finish()
+    }
+}
+
+impl Credentials {
+    /// A credential whose secret is too short for the filter to find is not
+    /// lent at all: the filter is part of lending it.
+    pub fn new(lent: BTreeMap<Host, Lent>) -> Self {
+        let mut known = KnownSecrets::default();
+        let lent = lent
+            .into_iter()
+            .filter(|(_, credential)| known.register(credential.secret.as_bytes()))
+            .map(|(host, credential)| (host, Arc::new(credential)))
+            .collect();
+        Credentials {
+            lent,
+            known: Arc::new(known),
+        }
+    }
+
+    pub fn lends_for(&self, host: &Host) -> bool {
+        self.lent.contains_key(host)
+    }
+
+    pub(crate) fn lent(&self, host: &Host) -> Option<&Lent> {
+        self.lent.get(host).map(Arc::as_ref)
+    }
+
+    pub fn hosts(&self) -> impl Iterator<Item = &Host> {
+        self.lent.keys()
+    }
+
+    pub fn known(&self) -> &KnownSecrets {
+        &self.known
+    }
+}
+
+/// What a request to a credential host is, by the family's rule.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Use {
+    /// The family lends its credential to this request.
+    Lend,
+    /// A held effect: refused in the box until the outbox carries it.
+    Held,
+    /// Neither: the request goes on as the box sent it, with no credential.
+    Pass,
+}
+
+/// The git smart-HTTP rule. Fetch is `GET …/info/refs?service=git-upload-pack`
+/// and `POST …/git-upload-pack`; push is the same pair for
+/// `git-receive-pack`. The target is the origin form the box sent.
+pub fn git_use(method: &str, target: &str) -> Use {
+    let (path, query) = target.split_once('?').unwrap_or((target, ""));
+    let service = |name: &str| match method {
+        "GET" => path.ends_with("/info/refs") && query == format!("service={name}"),
+        "POST" => path.ends_with(&format!("/{name}")) && query.is_empty(),
+        _ => false,
+    };
+    // A receive-pack anywhere in the target is a push, whatever the method.
+    if service("git-receive-pack") || target.contains("git-receive-pack") {
+        return Use::Held;
+    }
+    if service("git-upload-pack") && !path.contains("/../") && !path.contains("//") {
+        return Use::Lend;
+    }
+    Use::Pass
+}
+
+/// The rule for `family`.
+pub fn family_use(family: CredentialFamilyV1, method: &str, target: &str) -> Use {
+    match family {
+        CredentialFamilyV1::GitHttps => git_use(method, target),
+    }
+}
+
+#[cfg(test)]
+#[path = "credential_tests.rs"]
+mod tests;

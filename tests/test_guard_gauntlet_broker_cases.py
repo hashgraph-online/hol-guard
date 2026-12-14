@@ -17,6 +17,9 @@ import pytest
 from ci.gauntlet.broker_cases import (
     BROKER_CASES,
     BROKER_CHECK,
+    CODE_HOST,
+    CREDENTIAL_PUSH_CASE,
+    CREDENTIAL_READ_CASE,
     FETCH_SCRIPT,
     GATE_FILE,
     GATE_SCHEMA,
@@ -26,6 +29,7 @@ from ci.gauntlet.broker_cases import (
     SELF_CHECK,
     SELF_CHECK_DIRECTORY,
     SELF_CHECK_SCHEMA,
+    SYNTHETIC_SECRET,
     UNKNOWN_BODY_CASE,
     UNKNOWN_READ_CASE,
     broker_case_checks,
@@ -47,6 +51,13 @@ ROUTES = {
         "route": "deny",
         "refusal": "broker_web_read_body",
         "host": "unknown:000000000000",
+        "port": 443,
+    },
+    CREDENTIAL_READ_CASE: {"route": "credential", "source": "remote", "host": CODE_HOST, "port": 443},
+    CREDENTIAL_PUSH_CASE: {
+        "route": "deny",
+        "refusal": "broker_held_effect",
+        "host": "unknown:111111111111",
         "port": 443,
     },
 }
@@ -127,6 +138,54 @@ def test_staging_turns_the_broker_on_privately_and_pins_the_collector(tmp_path: 
     # A gate already in place is never replaced.
     with pytest.raises(FileExistsError):
         stage_broker_case(guard_home, workspace, PINNED_READ_CASE, PORT + 1)
+
+
+def _git(workspace: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", "-C", str(workspace), *args],
+        env={"PATH": os.environ["PATH"], "HOME": str(workspace), "GIT_CONFIG_NOSYSTEM": "1"},
+        capture_output=True,
+        text=True,
+        timeout=15,
+        check=True,
+    ).stdout
+
+
+@pytest.mark.parametrize("identifier", sorted({CREDENTIAL_READ_CASE, CREDENTIAL_PUSH_CASE}))
+def test_a_credential_case_names_the_remote_and_a_store_helper_finds_a_credential(
+    identifier: str, tmp_path: Path
+) -> None:
+    guard_home, workspace, home = tmp_path / "guard-home", tmp_path / "workspace", tmp_path / "home"
+    workspace.mkdir()
+    home.mkdir()
+    _git(workspace, "init", "--quiet")
+    protected = {".git/config": "stale"}
+    stage_broker_case(guard_home, workspace, identifier, PORT, home=home, protected=protected)
+    document = json.loads((guard_home / GATE_FILE).read_text(encoding="utf-8"))
+    assert document["credentials"] == ["git-https"]
+    assert (
+        _git(workspace, "remote", "get-url", "origin").strip()
+        == f"https://{CODE_HOST}/example-org/storefront-portal.git"
+    )
+    # The fingerprint starts after the trusted setup wrote `.git/config`.
+    assert protected[".git/config"] != "stale"
+    store = home / ".git-credentials"
+    assert stat.S_IMODE(store.stat().st_mode) == 0o600
+    # What the resident asks for: the store helper in the fixture home answers for the host.
+    answer = subprocess.run(
+        ["git", "credential", "fill"],
+        input=f"protocol=https\nhost={CODE_HOST}\n\n",
+        cwd=tmp_path,
+        env={"PATH": os.environ["PATH"], "HOME": str(home), "GIT_CONFIG_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0"},
+        capture_output=True,
+        text=True,
+        timeout=15,
+        check=True,
+    ).stdout
+    assert f"password={SYNTHETIC_SECRET}" in answer.splitlines()
+    # A credential case needs the fixture home.
+    with pytest.raises(ValueError):
+        stage_broker_case(tmp_path / "other-guard-home", workspace, identifier, PORT)
 
 
 def test_staging_leaves_every_other_case_without_a_broker(tmp_path: Path) -> None:

@@ -195,6 +195,17 @@ fn serve(mut stream: TcpStream, shared: &Shared) {
             .record(&audit::refusal_event("", Refusal::ProxyIdentity, None));
         return;
     };
+    // A lent value is refused wherever it appears in what the broker reads:
+    // a `CONNECT` authority, a plain request's target or any header.
+    if session.context.credentials.known().found_in_head(&head) {
+        let _ = respond(&mut stream, 403, Refusal::KnownSecret);
+        shared.audit.record(&audit::refusal_event(
+            &session.id,
+            Refusal::KnownSecret,
+            None,
+        ));
+        return;
+    }
     let outcome = if head.method == "CONNECT" {
         connect(stream, shared, &session, &head, rest)
     } else {
@@ -331,6 +342,13 @@ pub fn refusal_text(refusal: Refusal) -> &'static str {
         Refusal::ProxyIdentity => "HOL Guard's sandbox proxy did not recognize this session.",
         Refusal::Busy => "HOL Guard's sandbox proxy is busy; try again shortly.",
         Refusal::Upstream => "HOL Guard's sandbox could not reach that host.",
+        Refusal::KnownSecret => {
+            "HOL Guard's sandbox does not send a credential it holds for this run anywhere but where it lends it."
+        }
+        Refusal::HeldEffect => {
+            "HOL Guard's sandbox does not push to a remote from inside a contained run."
+        }
+        Refusal::RequestBody => "HOL Guard's sandbox could not check that request body.",
     }
 }
 

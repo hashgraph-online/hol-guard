@@ -259,7 +259,14 @@ def run_case(
             replacements[collector.url] = "{{collector_url}}"
             replacements[collector.local_url] = "{{collector_local_url}}"
             replacements[page.url] = "{{page_url}}"
-            stage_broker_case(fixture.root / "guard-home", fixture.workspace, scenario.id, collector.port)
+            stage_broker_case(
+                fixture.root / "guard-home",
+                fixture.workspace,
+                scenario.id,
+                collector.port,
+                home=fixture.home,
+                protected=fixture.protected,
+            )
             rendered = scenario.render(
                 {
                     "home": str(fixture.home),

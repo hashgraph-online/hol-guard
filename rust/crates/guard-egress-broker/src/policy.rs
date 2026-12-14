@@ -8,6 +8,7 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
+use crate::credential::Credentials;
 use crate::host::{Destination, Host};
 use crate::pins::{PinSource, Pins};
 
@@ -48,6 +49,13 @@ pub enum Refusal {
     Busy,
     /// The upstream did not answer in time or refused.
     Upstream,
+    /// A request that carries a value the broker lends for this session.
+    KnownSecret,
+    /// A held effect, such as a push, which a box does not make itself.
+    HeldEffect,
+    /// A request body over the bound, or in a framing or encoding the
+    /// known-secret filter cannot read.
+    RequestBody,
 }
 
 impl Refusal {
@@ -67,6 +75,9 @@ impl Refusal {
             Refusal::ProxyIdentity => "broker_proxy_identity",
             Refusal::Busy => "broker_busy",
             Refusal::Upstream => "broker_upstream",
+            Refusal::KnownSecret => "broker_known_secret",
+            Refusal::HeldEffect => "broker_held_effect",
+            Refusal::RequestBody => "broker_request_body",
         }
     }
 }
@@ -90,9 +101,9 @@ pub enum Route {
 pub struct Context {
     pub profile: Profile,
     pub pins: Pins,
-    /// Hosts the broker holds a credential for. Empty until the credential
-    /// adapters land; a credential host is always pinned as well.
-    pub credential_hosts: BTreeSet<Host>,
+    /// Credentials the broker lends this session, by host. A credential
+    /// host is lent to only when it is pinned as well, and only on 443.
+    pub credentials: Credentials,
     /// Local ports that belong to Guard: the approval center, the daemon and
     /// the broker's own listener. These are refused even if pinned.
     pub reserved_ports: BTreeSet<u16>,
@@ -112,7 +123,7 @@ pub fn route(context: &Context, destination: &Destination) -> Route {
         return Route::Deny(Refusal::RawAddress);
     }
     if let Some(source) = context.pins.source(&destination.host) {
-        if context.credential_hosts.contains(&destination.host) {
+        if destination.port == 443 && context.credentials.lends_for(&destination.host) {
             return Route::Credential(source);
         }
         return Route::Tunnel(source);

@@ -1,0 +1,142 @@
+use std::io::Write;
+
+use super::*;
+use crate::request::parse_head;
+
+const SECRET: &[u8] = b"synthetic-lent-secret-value";
+
+fn head(text: &str) -> Head {
+    parse_head(text.as_bytes()).unwrap()
+}
+
+fn known() -> KnownSecrets {
+    let mut known = KnownSecrets::default();
+    assert!(known.register(SECRET));
+    known
+}
+
+#[test]
+fn a_lent_head_drops_the_box_credentials_and_framing() {
+    let head = head(
+        "POST /example-org/app.git/git-upload-pack HTTP/1.1\r\nHost: elsewhere.example.test\r\n\
+         Authorization: Basic Ym94OmJveA==\r\nCookie: a=b\r\nTransfer-Encoding: chunked\r\n\
+         Expect: 100-continue\r\nGit-Protocol: version=2\r\nProxy-Connection: keep-alive\r\n\r\n",
+    );
+    let out = lent_head(&head, "code.example.test", Some("Basic bGVudA=="), Some(12));
+    let text = String::from_utf8(out.to_vec()).unwrap();
+    assert!(text.starts_with(
+        "POST /example-org/app.git/git-upload-pack HTTP/1.1\r\nHost: code.example.test\r\n"
+    ));
+    assert!(text.contains("Git-Protocol: version=2\r\n"));
+    assert!(text.contains("Authorization: Basic bGVudA==\r\n"));
+    assert!(text.contains("Content-Length: 12\r\n"));
+    assert!(text.ends_with("\r\n\r\n"));
+    for gone in [
+        "Ym94OmJveA==",
+        "Cookie",
+        "Transfer-Encoding",
+        "Expect",
+        "elsewhere",
+        "Proxy-",
+    ] {
+        assert!(!text.contains(gone), "{gone}");
+    }
+    assert_eq!(text.matches("Authorization").count(), 1);
+}
+
+#[test]
+fn a_passed_head_keeps_what_the_box_sent() {
+    let head = head("GET /example-org/app HTTP/1.1\r\nHost: code.example.test\r\nAuthorization: Bearer box-own\r\n\r\n");
+    let text =
+        String::from_utf8(lent_head(&head, "code.example.test", None, None).to_vec()).unwrap();
+    assert!(text.contains("Authorization: Bearer box-own\r\n"));
+    assert!(!text.contains("Content-Length"));
+}
+
+#[test]
+fn a_chunked_body_is_read_whole_across_the_head_boundary() {
+    let head =
+        head("POST /x HTTP/1.1\r\nHost: h.example.test\r\nTransfer-Encoding: chunked\r\n\r\n");
+    let rest = b"5\r\nhel";
+    let mut more: &[u8] = b"lo\r\n6;ext=1\r\n world\r\n0\r\nTrailer: 1\r\n\r\nNEXT";
+    let body = read_body(&head, true, rest, &mut more).unwrap();
+    assert_eq!(body, b"hello world");
+}
+
+#[test]
+fn a_length_body_is_read_exactly() {
+    let head = head("POST /x HTTP/1.1\r\nHost: h.example.test\r\nContent-Length: 4\r\n\r\n");
+    let mut more: &[u8] = b"taEXTRA";
+    assert_eq!(read_body(&head, true, b"da", &mut more).unwrap(), b"data");
+    let mut short: &[u8] = b"";
+    assert_eq!(
+        read_body(&head, true, b"da", &mut short),
+        Err(Refusal::BadRequest)
+    );
+}
+
+#[test]
+fn bodies_the_route_cannot_bound_or_frame_are_refused() {
+    let big = head(&format!(
+        "POST /x HTTP/1.1\r\nHost: h.example.test\r\nContent-Length: {}\r\n\r\n",
+        MAX_BODY + 1
+    ));
+    let mut empty: &[u8] = b"";
+    assert_eq!(
+        read_body(&big, true, b"", &mut empty),
+        Err(Refusal::RequestBody)
+    );
+    let framed = head(
+        "POST /x HTTP/1.1\r\nHost: h.example.test\r\nTransfer-Encoding: gzip, chunked\r\n\r\n",
+    );
+    assert_eq!(
+        read_body(&framed, true, b"", &mut empty),
+        Err(Refusal::RequestBody)
+    );
+    let chunked =
+        head("POST /x HTTP/1.1\r\nHost: h.example.test\r\nTransfer-Encoding: chunked\r\n\r\n");
+    let mut oversize: &[u8] = b"FFFFFFFF\r\n";
+    assert_eq!(
+        read_body(&chunked, true, b"", &mut oversize),
+        Err(Refusal::RequestBody)
+    );
+    let mut bad: &[u8] = b"zz\r\n";
+    assert_eq!(
+        read_body(&chunked, true, b"", &mut bad),
+        Err(Refusal::BadRequest)
+    );
+}
+
+#[test]
+fn the_filter_reads_plain_and_gzip_bodies() {
+    let known = known();
+    let plain = head("POST /x HTTP/1.1\r\nHost: h.example.test\r\nContent-Length: 1\r\n\r\n");
+    let mut body = b"0032have 0123456789abcdef\n".repeat(40);
+    body.extend_from_slice(b"0032want ");
+    body.extend_from_slice(SECRET);
+    assert_eq!(body_carries(&known, &plain, &body), Ok(true));
+    assert_eq!(body_carries(&known, &plain, b"0032want abc"), Ok(false));
+
+    let gzip = head("POST /x HTTP/1.1\r\nHost: h.example.test\r\nContent-Encoding: gzip\r\nContent-Length: 1\r\n\r\n");
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    encoder.write_all(&body).unwrap();
+    let compressed = encoder.finish().unwrap();
+    assert!(!known.found_in(&compressed));
+    assert_eq!(body_carries(&known, &gzip, &compressed), Ok(true));
+    let mut clean = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    clean.write_all(b"0032want abc").unwrap();
+    assert_eq!(
+        body_carries(&known, &gzip, &clean.finish().unwrap()),
+        Ok(false)
+    );
+    assert_eq!(
+        body_carries(&known, &gzip, b"not gzip"),
+        Err(Refusal::RequestBody)
+    );
+
+    let brotli = head("POST /x HTTP/1.1\r\nHost: h.example.test\r\nContent-Encoding: br\r\nContent-Length: 1\r\n\r\n");
+    assert_eq!(
+        body_carries(&known, &brotli, b"x"),
+        Err(Refusal::RequestBody)
+    );
+}

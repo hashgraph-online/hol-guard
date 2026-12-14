@@ -18,11 +18,12 @@
 //! Any failure answers "unavailable". The sink then runs the box with the
 //! sandbox's deny-everything network, the network it had before the broker.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use guard_contracts::CredentialFamilyV1;
 use guard_egress_broker::{
     custody, discover, gate, Broker, Config, Context, FileAudit, NoAudit, Parts, Pins, Profile,
     Session, SystemResolver,
@@ -48,6 +49,9 @@ const MAX_SESSION_ID_BYTES: usize = 256;
 /// Guard's own default approval-center port. Refused to a box even when a
 /// user pins it as a development service.
 const DEFAULT_DAEMON_PORT: u16 = 5474;
+/// A session that lends credentials is opened afresh after this long, so a
+/// rotated or revoked credential is not lent for the session's whole life.
+const LENDING_TTL: Duration = Duration::from_secs(60 * 60);
 
 /// The ports a box may never reach through the broker, pinned or not: every
 /// port this Guard's daemon may answer on, which serves the approval center
@@ -63,6 +67,7 @@ struct Entry {
     opened: Instant,
     profile: Profile,
     development_ports: Vec<u16>,
+    families: BTreeSet<CredentialFamilyV1>,
 }
 
 struct Hub {
@@ -98,9 +103,13 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
     {
         return Err(INVALID);
     }
-    let Some((profile, development_ports)) = gate::enabled(guard_home, harness) else {
+    let Some(gate) = gate::read(guard_home) else {
         return Ok(json!({"enabled": false}));
     };
+    let Some((profile, development_ports)) = gate.for_harness(harness) else {
+        return Ok(json!({"enabled": false}));
+    };
+    let families = gate.credentials;
     // A pinned development service is reached by name through the broker,
     // so the sink leaves `localhost` out of the run's proxy bypass list.
     let pinned_local = !development_ports.is_empty();
@@ -114,7 +123,10 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
     let now = Instant::now();
     hub.evict(now);
     let reusable = hub.sessions.get(&key).is_some_and(|entry| {
-        entry.profile == profile && entry.development_ports == development_ports
+        entry.profile == profile
+            && entry.development_ports == development_ports
+            && entry.families == families
+            && (families.is_empty() || now.duration_since(entry.opened) < LENDING_TTL)
     });
     if !reusable {
         if let Some(stale) = hub.sessions.remove(&key) {
@@ -126,10 +138,16 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
             harness,
             &development_ports,
         );
+        let credentials = crate::guard_store_egress_credentials::lend(
+            &families,
+            &inputs.remotes,
+            Path::new(home),
+            Path::new(workspace),
+        );
         let context = Context {
             profile,
             pins: Pins::derive(&inputs),
-            credential_hosts: Default::default(),
+            credentials,
             reserved_ports: reserved_ports(guard_home),
         };
         let session = Session::new(context, WEB_READ_BUDGET).map_err(|_| UNAVAILABLE)?;
@@ -141,6 +159,7 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
                 opened: now,
                 profile,
                 development_ports,
+                families,
             },
         );
     }
@@ -154,6 +173,7 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
         "profile": profile,
         "pins": entry.session.context.pins.len(),
         "pinned_local": pinned_local,
+        "lent": entry.session.context.credentials.hosts().count(),
     }))
 }
 

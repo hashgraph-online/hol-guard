@@ -1,0 +1,46 @@
+use super::*;
+
+#[test]
+fn every_family_has_exactly_one_adapter() {
+    // A new family must be added here and in the table.
+    let families = |family: CredentialFamilyV1| match family {
+        CredentialFamilyV1::GitHttps => (),
+    };
+    for adapter in CREDENTIAL_ADAPTERS_V1 {
+        families(adapter.family);
+        let count = CREDENTIAL_ADAPTERS_V1
+            .iter()
+            .filter(|other| other.family == adapter.family)
+            .count();
+        assert_eq!(count, 1, "{:?}", adapter.family);
+        assert_eq!(
+            credential_adapter_v1(adapter.family).map(|a| a.family),
+            Some(adapter.family)
+        );
+    }
+    assert!(credential_adapter_v1(CredentialFamilyV1::GitHttps).is_some());
+}
+
+#[test]
+fn secret_class_paths_stay_under_the_home_folder() {
+    for adapter in CREDENTIAL_ADAPTERS_V1 {
+        assert!(!adapter.secret_class_paths.is_empty());
+        for path in adapter.secret_class_paths {
+            assert!(!path.is_empty() && !path.starts_with('/') && !path.starts_with('~'));
+            assert!(path
+                .split('/')
+                .all(|part| !part.is_empty() && part != "." && part != ".."));
+        }
+    }
+}
+
+#[test]
+fn families_serialize_as_the_gate_spells_them() {
+    assert_eq!(
+        serde_json::to_string(&CredentialFamilyV1::GitHttps).unwrap(),
+        "\"git-https\""
+    );
+    let parsed: CredentialFamilyV1 = serde_json::from_str("\"git-https\"").unwrap();
+    assert_eq!(parsed, CredentialFamilyV1::GitHttps);
+    assert!(serde_json::from_str::<CredentialFamilyV1>("\"git-ssh\"").is_err());
+}
