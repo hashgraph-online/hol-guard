@@ -287,7 +287,7 @@ fn submit_context_through_resident(
     if reply["dispatch"]["message_id"].as_str().is_none()
         || !matches!(
             reply["dispatch"]["state"].as_str(),
-            Some("accepted" | "acknowledged" | "expired")
+            Some("accepted" | "acknowledged" | "peer_verified" | "expired")
         )
     {
         return unavailable();

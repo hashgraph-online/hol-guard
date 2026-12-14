@@ -348,6 +348,7 @@ function WorkFields({ draft, onChange }) {
 const deliveryLabels = {
   accepted: "Accepted by the relay",
   acknowledged: "Relay reports an acknowledgement",
+  peer_verified: "Delivery verified",
   expired: "Expired"
 };
 const noteByteLimit = 32 * 1024;
@@ -585,12 +586,24 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
       ] })
     ] }),
     error && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "text-sm text-amber-800", children: error }),
-    message && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: "status", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone: "info", children: message }),
-      (state === "accepted" || state === "acknowledged") && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-1 text-sm text-slate-700", children: [
-        state === "accepted" ? "Waiting for an acknowledgement." : "This relay update does not verify who read the message.",
-        " ",
-        "Saving context and running work require separate approval."
+    message && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: "status", "aria-atomic": "true", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone: state === "peer_verified" ? "success" : "info", children: message }),
+      state && state !== "expired" && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("ol", { "aria-label": "Delivery progress", className: "my-3 flex items-start gap-2 text-xs font-medium text-slate-700", children: ["Encrypted", "Relayed", "Received"].map((label2, index) => {
+          const confirmed = index < 2 || state === "peer_verified";
+          return /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "min-w-0 flex-1 [overflow-wrap:anywhere]", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "aria-hidden": true, className: `mb-1 block h-1 rounded-full motion-safe:transition-colors ${confirmed ? "bg-emerald-600" : "border border-dashed border-slate-500"}` }),
+            label2,
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "sr-only", children: confirmed ? " confirmed" : " unverified" })
+          ] }, label2);
+        }) }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm text-slate-700", children: [
+          state === "peer_verified" && "The receiving device signed a receipt for this message. It may still be unread.",
+          state === "accepted" && "Waiting for the receiving device to confirm delivery.",
+          state === "acknowledged" && "Guard could not verify a receipt from the receiving device.",
+          " ",
+          "Saving context and running work require separate approval."
+        ] })
       ] })
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-3", children: [
@@ -603,7 +616,7 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
         resetSend();
         setError(null);
       }, children: "Start over" }),
-      binding && state !== "acknowledged" && state !== "expired" && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => void checkDelivery(binding, envelope !== null), children: "Check delivery" }),
+      binding && (state === null || state === "accepted") && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => void checkDelivery(binding, envelope !== null), children: "Check delivery" }),
       binding && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => {
         resetSend();
         setWork(null);

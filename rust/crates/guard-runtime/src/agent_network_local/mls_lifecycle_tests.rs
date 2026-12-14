@@ -207,6 +207,28 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
         apply_relay_context_enabled(recipient_home.path(), &sealed, Some(receiving_runtime));
     assert_eq!(status, 202, "{receipt}");
     let received = load(recipient_home.path());
+    let proof = receipt["peer_signature"].as_str().unwrap();
+    let sender = load(owner_home.path());
+    use super::super::context::verifies_delivery;
+    assert!(verifies_delivery(&sender, &sealed, proof));
+    assert!(!verifies_delivery(&sender, &sealed, &sealed.signature));
+    assert!(!verifies_delivery(&received, &sealed, proof));
+    let mut wrong = sealed.clone();
+    wrong.message_id = envelope.message_id.clone();
+    assert!(!verifies_delivery(&sender, &wrong, proof));
+    wrong = sealed.clone();
+    wrong.epoch += 1;
+    assert!(!verifies_delivery(&sender, &wrong, proof));
+    wrong = sealed.clone();
+    wrong.recipient_key_id = "other-member".into();
+    assert!(!verifies_delivery(&sender, &wrong, proof));
+    wrong = sealed.clone();
+    wrong.ciphertext.push('A');
+    assert!(!verifies_delivery(&sender, &wrong, proof));
+    let (_, retry) =
+        apply_relay_context_enabled(recipient_home.path(), &sealed, Some(receiving_runtime));
+    assert_eq!(retry["peer_signature"], proof);
+    assert_eq!(retry["deduplicated"], true);
     let proposal = received
         .context_proposals
         .iter()

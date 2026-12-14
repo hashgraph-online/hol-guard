@@ -6,10 +6,11 @@ import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { SettingsSaveProofModal } from "./settings-save-proof-modal";
 import { initialWork, validWork, workDocument, WorkFields } from "./network-work-draft";
 
-type DeliveryState = "accepted" | "acknowledged" | "expired";
+type DeliveryState = import("./guard-api").AgentNetworkDeliveryState;
 const deliveryLabels: Record<DeliveryState, string> = {
   accepted: "Accepted by the relay",
   acknowledged: "Relay reports an acknowledgement",
+  peer_verified: "Delivery verified",
   expired: "Expired",
 };
 const noteByteLimit = 32 * 1024;
@@ -233,12 +234,25 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
       </div>}
     </fieldset>}
     {error && <p role="alert" className="text-sm text-amber-800">{error}</p>}
-    {message && <div role="status">
-      <Badge tone="info">{message}</Badge>
-      {(state === "accepted" || state === "acknowledged") && <p className="mt-1 text-sm text-slate-700">
-        {state === "accepted" ? "Waiting for an acknowledgement." : "This relay update does not verify who read the message."}
-        {" "}Saving context and running work require separate approval.
-      </p>}
+    {message && <div role="status" aria-atomic="true">
+      <Badge tone={state === "peer_verified" ? "success" : "info"}>{message}</Badge>
+      {state && state !== "expired" && <>
+        <ol aria-label="Delivery progress" className="my-3 flex items-start gap-2 text-xs font-medium text-slate-700">
+          {["Encrypted", "Relayed", "Received"].map((label, index) => {
+            const confirmed = index < 2 || state === "peer_verified";
+            return <li key={label} className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+              <span aria-hidden className={`mb-1 block h-1 rounded-full motion-safe:transition-colors ${confirmed ? "bg-emerald-600" : "border border-dashed border-slate-500"}`} />
+              {label}<span className="sr-only">{confirmed ? " confirmed" : " unverified"}</span>
+            </li>;
+          })}
+        </ol>
+        <p className="text-sm text-slate-700">
+          {state === "peer_verified" && "The receiving device signed a receipt for this message. It may still be unread."}
+          {state === "accepted" && "Waiting for the receiving device to confirm delivery."}
+          {state === "acknowledged" && "Guard could not verify a receipt from the receiving device."}
+          {" "}Saving context and running work require separate approval.
+        </p>
+      </>}
     </div>}
     <div className="flex flex-wrap items-center gap-3">
       {!binding && rekeyRequired && !envelope && <p role="status">Update Network keys before preparing another send.</p>}
@@ -250,7 +264,7 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
         <ActionButton variant="quiet" disabled={busy || confirm} onClick={() => {
           resetSend(); setError(null);
         }}>Start over</ActionButton>}
-      {binding && state !== "acknowledged" && state !== "expired" &&
+      {binding && (state === null || state === "accepted") &&
         <ActionButton variant="quiet" disabled={busy} onClick={() => void checkDelivery(binding, envelope !== null)}>Check delivery</ActionButton>}
       {binding &&
         <ActionButton variant="quiet" disabled={busy} onClick={() => {

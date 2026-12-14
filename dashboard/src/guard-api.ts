@@ -2766,9 +2766,11 @@ export class AgentNetworkContextApprovalStaleError extends Error {
   }
 }
 
+export type AgentNetworkDeliveryState = "accepted" | "acknowledged" | "peer_verified" | "expired";
+
 export async function submitAgentNetworkHookEffect(effect: Record<string, unknown>): Promise<{
   review: { decision: string; reason_code: string };
-  dispatch?: { message_id: string; state: "accepted" | "acknowledged" | "expired" };
+  dispatch?: { message_id: string; state: AgentNetworkDeliveryState };
 }> {
   const response = await fetchWithGuardAuth("/v1/agent-network/hooks/effect", {
     method: "POST",

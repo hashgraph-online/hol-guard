@@ -161,10 +161,6 @@ fn process_batch(
     });
     let mut acknowledged = 0;
     let mut deferred = 0;
-    let acknowledgment = match lane {
-        InboxLane::Membership => json!({}),
-        InboxLane::Context => json!({"decrypted":true}),
-    };
     for item in items {
         if item.message_id != item.envelope.message_id
             || !is_uuid(&item.message_id)
@@ -181,6 +177,11 @@ fn process_batch(
             deferred += 1;
             continue;
         }
+        let acknowledgment = match (lane, receipt.get("peer_signature").and_then(Value::as_str)) {
+            (InboxLane::Membership, _) => json!({}),
+            (InboxLane::Context, Some(proof)) => json!({"decrypted":true,"peer_signature":proof}),
+            (InboxLane::Context, None) => json!({"decrypted":true}),
+        };
         acknowledge(&item.message_id, &acknowledgment)?;
         acknowledged += 1;
     }
@@ -315,7 +316,10 @@ mod tests {
             &raw,
             InboxLane::Context,
             |envelope| match envelope.epoch {
-                2 => (202, json!({"message_id":durable})),
+                2 => (
+                    202,
+                    json!({"message_id":durable,"peer_signature":"receipt"}),
+                ),
                 3 => (202, json!({"message_id":rejected})),
                 _ => (403, json!({"error":"network_mls_context_unverified"})),
             },
@@ -327,7 +331,10 @@ mod tests {
         .unwrap();
         assert_eq!(
             acknowledged,
-            [(durable.to_owned(), json!({"decrypted":true}))]
+            [(
+                durable.to_owned(),
+                json!({"decrypted":true,"peer_signature":"receipt"})
+            )]
         );
         assert_eq!(result, json!({"acknowledged":1,"deferred":2}));
     }

@@ -16,12 +16,14 @@ enum Phase {
     Retrying,
     Accepted,
     Acknowledged,
+    PeerVerified,
     Expired,
     Stale,
 }
 
 enum PhaseObservation {
     Relay(Phase),
+    Acknowledgment(Option<String>),
     MissingAfterExpiry,
     ExpiredBeforeFirstTransport,
 }
@@ -221,7 +223,10 @@ fn dispatch_context_enabled(
     home: &Path,
     policy_generation: impl FnOnce() -> Result<u64, &'static str>,
     binding: &AgentNetworkApprovalBindingV1,
-    receipt: impl FnOnce(&PairedGrant, &ContextDispatch) -> Result<Option<String>, &'static str>,
+    receipt: impl FnOnce(
+        &PairedGrant,
+        &ContextDispatch,
+    ) -> Result<Option<super::membership_outbox::DeliveryReceipt>, &'static str>,
     submit: impl FnOnce(&PairedGrant, &ContextDispatch) -> Result<Option<String>, &'static str>,
 ) -> Result<Value, &'static str> {
     let lock = NETWORK_STATE_LOCK
@@ -233,7 +238,10 @@ fn dispatch_context_enabled(
         .iter()
         .find(|entry| &entry.binding == binding)
         .ok_or("network_context_approval_required")?;
-    if matches!(entry.phase, Phase::Acknowledged | Phase::Expired) {
+    if matches!(
+        entry.phase,
+        Phase::PeerVerified | Phase::Acknowledged | Phase::Expired
+    ) {
         return Ok(dispatch_status(entry));
     }
     drop(lock);
@@ -241,8 +249,13 @@ fn dispatch_context_enabled(
     // after policy or membership changes can still observe prior delivery.
     let grant = load_grant(home, &json!({"runtime_id":entry.runtime_id}))
         .map_err(|_| "network_context_grant_unavailable")?;
-    if let Some(status) = receipt(&grant, entry)? {
-        return save_phase(home, binding, PhaseObservation::Relay(relay_phase(&status)));
+    if let Some(receipt) = receipt(&grant, entry)? {
+        let observation = if receipt.state == "acknowledged" {
+            PhaseObservation::Acknowledgment(receipt.peer_signature)
+        } else {
+            PhaseObservation::Relay(relay_phase(&receipt.state))
+        };
+        return save_phase(home, binding, observation);
     }
     if !not_expired(&entry.envelope.expires_at) {
         return save_phase(home, binding, PhaseObservation::MissingAfterExpiry);
@@ -263,7 +276,9 @@ fn dispatch_context_enabled(
         .ok_or("network_context_approval_required")?;
     let entry = &state.context_dispatches[index];
     match entry.phase {
-        Phase::Acknowledged | Phase::Expired => return Ok(dispatch_status(entry)),
+        Phase::PeerVerified | Phase::Acknowledged | Phase::Expired => {
+            return Ok(dispatch_status(entry))
+        }
         Phase::Accepted => return Err("network_context_delivery_pending"),
         Phase::Stale => return Err("network_context_approval_stale"),
         Phase::Approved | Phase::Submitting | Phase::Retrying => {}
@@ -343,12 +358,19 @@ fn save_phase(
         .lock()
         .map_err(|_| "network_state_unavailable")?;
     let mut latest = load(home);
-    let entry = latest
+    let index = latest
         .context_dispatches
-        .iter_mut()
-        .find(|entry| &entry.binding == binding)
+        .iter()
+        .position(|entry| &entry.binding == binding)
         .ok_or("network_context_approval_required")?;
+    let entry = &latest.context_dispatches[index];
     let phase = match observation {
+        PhaseObservation::Acknowledgment(Some(proof))
+            if super::super::context::verifies_delivery(&latest, &entry.envelope, &proof) =>
+        {
+            Phase::PeerVerified
+        }
+        PhaseObservation::Acknowledgment(_) => Phase::Acknowledged,
         PhaseObservation::Relay(phase) => phase,
         PhaseObservation::ExpiredBeforeFirstTransport if entry.phase == Phase::Submitting => {
             Phase::Expired
@@ -359,13 +381,16 @@ fn save_phase(
                 Phase::Submitting | Phase::Retrying => {
                     return Err("network_context_delivery_pending")
                 }
-                Phase::Accepted | Phase::Acknowledged | Phase::Expired => {
+                Phase::Accepted | Phase::PeerVerified | Phase::Acknowledged | Phase::Expired => {
                     return Ok(dispatch_status(entry));
                 }
             }
         }
     };
-    if phase == Phase::Acknowledged || !matches!(entry.phase, Phase::Acknowledged | Phase::Expired)
+    let entry = &mut latest.context_dispatches[index];
+    if entry.phase != Phase::PeerVerified
+        && (matches!(phase, Phase::PeerVerified | Phase::Acknowledged)
+            || !matches!(entry.phase, Phase::Acknowledged | Phase::Expired))
     {
         entry.phase = phase;
     }
@@ -438,6 +463,19 @@ mod tests {
         );
         let no_send = |_: &PairedGrant, _: &ContextDispatch| panic!("approval should not be used");
         let no_receipt = |_: &PairedGrant, _: &ContextDispatch| Ok(None);
+        // Only local signature verification can promote the relay's state.
+        assert!(super::super::membership_outbox::read_receipt(
+            br#"{"messageId":"id","ciphertext":true,"state":"peer_verified"}"#,
+            "id",
+        )
+        .is_err());
+        let acknowledged = || {
+            super::super::membership_outbox::read_receipt(
+                br#"{"messageId":"id","ciphertext":true,"state":"acknowledged"}"#,
+                "id",
+            )
+            .unwrap()
+        };
         let no_policy = || panic!("receipt lookup must not check the dispatch policy");
         let mut changed = binding.clone();
         changed.effect_digest = "a".repeat(64);
@@ -598,7 +636,7 @@ mod tests {
             home.path(),
             no_policy,
             &uncertain_binding,
-            |_, _| Ok(Some("acknowledged".into())),
+            |_, _| Ok(Some(acknowledged())),
             no_send,
         )
         .unwrap();
@@ -626,7 +664,7 @@ mod tests {
             home.path(),
             no_policy,
             &stale_binding,
-            |_, _| Ok(Some("acknowledged".into())),
+            |_, _| Ok(Some(acknowledged())),
             no_send,
         )
         .unwrap();
@@ -641,7 +679,7 @@ mod tests {
             &binding,
             |_, entry| {
                 assert_eq!(entry.envelope, envelope);
-                Ok(Some("acknowledged".into()))
+                Ok(Some(acknowledged()))
             },
             no_send,
         )
