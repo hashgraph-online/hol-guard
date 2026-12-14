@@ -8,10 +8,14 @@
 //! - Repository remotes: `url` and `pushurl` of every `[remote]` section of
 //!   the workspace's Git configuration, a linked worktree's common directory
 //!   included.
-//! - Project registries: `registry` lines of `.npmrc` (workspace and home),
-//!   `npmRegistryServer` in `.yarnrc.yml`, `index-url` and `extra-index-url`
-//!   of the user's pip configuration, `url` of a `[[tool.uv.index]]` or
-//!   `[[index]]` table, and `index` of a Cargo registry.
+//! - User registries, pinned: `registry` lines of the home `.npmrc`,
+//!   `index-url` and `extra-index-url` of the user's pip configuration, and
+//!   `index` of the home Cargo configuration.
+//! - Project registries, read under the web-read rule and never tunnelled,
+//!   because a repository can carry them: `registry` lines of the
+//!   workspace `.npmrc`, `npmRegistryServer` in `.yarnrc.yml`, `url` of a
+//!   `[[tool.uv.index]]` or `[[index]]` table, and `index` of the
+//!   workspace Cargo configuration.
 //! - Harness provider hosts: a fixed table by harness key.
 //! - The read-host catalog: `data/read_hosts.json`.
 //!
@@ -68,7 +72,18 @@ pub fn pin_inputs(
 ) -> PinInputs {
     PinInputs {
         remotes: remotes(workspace),
-        registries: registries(workspace, home),
+        // A home folder inside the workspace is one the box can write, so
+        // its registries count as the project's.
+        user_registries: if home.starts_with(workspace) {
+            Vec::new()
+        } else {
+            user_registries(home)
+        },
+        project_registries: if home.starts_with(workspace) {
+            [project_registries(workspace), user_registries(home)].concat()
+        } else {
+            project_registries(workspace)
+        },
         provider_hosts: provider_hosts(harness),
         catalog_hosts: catalog_hosts(),
         development_ports: development_ports.to_vec(),
@@ -141,16 +156,37 @@ pub fn remote_urls(text: &str) -> Vec<String> {
     found
 }
 
-/// Registry URLs the project and the user's package managers name.
-pub fn registries(workspace: &Path, home: &Path) -> Vec<String> {
+/// Registry URLs the project's own files name: `.npmrc`, `.yarnrc.yml`,
+/// `uv.toml`, `pyproject.toml` and `.cargo/config.toml` in the workspace.
+/// A repository can carry these files, so whoever wrote the repository
+/// chose these hosts. They are read under the web-read rule, never tunnelled.
+pub fn project_registries(workspace: &Path) -> Vec<String> {
     let mut found = Vec::new();
-    for path in [workspace.join(".npmrc"), home.join(".npmrc")] {
-        if let Some(text) = read_capped(&path) {
-            found.extend(npmrc_registries(&text));
-        }
+    if let Some(text) = read_capped(&workspace.join(".npmrc")) {
+        found.extend(npmrc_registries(&text));
     }
     if let Some(text) = read_capped(&workspace.join(".yarnrc.yml")) {
         found.extend(keyed_values(&text, ':', &["npmRegistryServer"]));
+    }
+    for path in [workspace.join("uv.toml"), workspace.join("pyproject.toml")] {
+        if let Some(text) = read_capped(&path) {
+            found.extend(index_table_urls(&text));
+        }
+    }
+    if let Some(text) = read_capped(&workspace.join(".cargo/config.toml")) {
+        found.extend(cargo_indexes(&text));
+    }
+    found.truncate(MAX_ENTRIES);
+    found
+}
+
+/// Registry URLs the user's own package-manager configuration names: the
+/// home `.npmrc`, pip configuration and Cargo configuration. The box cannot
+/// write these, so their hosts are pinned.
+pub fn user_registries(home: &Path) -> Vec<String> {
+    let mut found = Vec::new();
+    if let Some(text) = read_capped(&home.join(".npmrc")) {
+        found.extend(npmrc_registries(&text));
     }
     for path in [
         home.join(".config/pip/pip.conf"),
@@ -163,25 +199,19 @@ pub fn registries(workspace: &Path, home: &Path) -> Vec<String> {
             }
         }
     }
-    for path in [workspace.join("uv.toml"), workspace.join("pyproject.toml")] {
-        if let Some(text) = read_capped(&path) {
-            found.extend(index_table_urls(&text));
-        }
-    }
-    for path in [
-        workspace.join(".cargo/config.toml"),
-        home.join(".cargo/config.toml"),
-    ] {
-        if let Some(text) = read_capped(&path) {
-            found.extend(
-                keyed_values(&text, '=', &["index"])
-                    .into_iter()
-                    .map(|value| strip_scheme_prefix(&value).to_owned()),
-            );
-        }
+    if let Some(text) = read_capped(&home.join(".cargo/config.toml")) {
+        found.extend(cargo_indexes(&text));
     }
     found.truncate(MAX_ENTRIES);
     found
+}
+
+/// `index` values of a Cargo configuration, without a `sparse+` prefix.
+fn cargo_indexes(text: &str) -> Vec<String> {
+    keyed_values(text, '=', &["index"])
+        .into_iter()
+        .map(|value| strip_scheme_prefix(&value).to_owned())
+        .collect()
 }
 
 /// `registry=` and `@scope:registry=` values of an `.npmrc`.

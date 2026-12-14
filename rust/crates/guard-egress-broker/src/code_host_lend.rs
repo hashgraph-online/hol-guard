@@ -23,8 +23,8 @@ use crate::code_host::{clean_path, decide, Scope, API_HOST};
 use crate::code_host_graphql::{sole_repository, Owns};
 use crate::code_host_value::{parse_json, Value};
 use crate::credential::Use;
+use crate::known_secret::KnownSecrets;
 use crate::lend::de_chunk;
-use crate::splice::copy_bounded;
 
 /// Policy reasons the family lends its credential to.
 const LENT: &[&str] = &[
@@ -144,10 +144,13 @@ fn plain_node(node: &str) -> bool {
 }
 
 /// Send the response on to the box. When it fits the bound, it is read
-/// whole first and, on a `200`, its body goes to `learned`.
+/// whole first and, on a `200`, its body goes to `learned`. Every byte goes
+/// back through `known`'s screen, so a response that echoes a lent value
+/// stops before that value reaches the box, and nothing is learned from it.
 pub(crate) fn relay(
     upstream: &mut impl Read,
     to: &mut impl Write,
+    known: &KnownSecrets,
     learned: impl FnOnce(&[u8]),
 ) -> u64 {
     let mut whole = Vec::new();
@@ -156,19 +159,16 @@ pub(crate) fn relay(
         .take(MAX_LEARNED_RESPONSE as u64 + 1)
         .read_to_end(&mut whole);
     let complete = read.is_ok() && whole.len() <= MAX_LEARNED_RESPONSE;
-    if complete {
+    if complete && !known.found_in(&whole) {
         if let Some(body) = success_body(&whole) {
             learned(&body);
         }
     }
-    if to.write_all(&whole).and_then(|()| to.flush()).is_err() {
-        return whole.len() as u64;
-    }
     if read.is_err() || complete {
-        return whole.len() as u64;
+        return known.screened_copy(&mut io::Cursor::new(whole), to).0;
     }
-    let (rest, _) = copy_bounded(upstream, to, u64::MAX);
-    whole.len() as u64 + rest
+    let mut rest = io::Cursor::new(whole).chain(upstream);
+    known.screened_copy(&mut rest, to).0
 }
 
 /// The body of a whole `200` response in identity coding, de-chunked.

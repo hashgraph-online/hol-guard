@@ -1,0 +1,22 @@
+{
+  "schemaVersion": "guard.extension-listing.v2",
+  "extensionId": "command.aparta",
+  "tagline": "Keeps unattended agents from rewriting aparta identities, crossing profile scopes or exporting stored tokens.",
+  "summary": "Reviews the aparta commands that rewrite per-folder developer identities (profiles, git includes, agent environment files, shell hooks, launchd agents and the global gcloud default), run a command with another profile's credentials, or export the stored GitHub token or Azure DevOps PAT. Inspection commands, help and global --dry-run previews (for example `aparta --dry-run apply`; update and login --switch have none) stay automatic.",
+  "category": "other",
+  "limitations": [
+    "Requires aparta 0.10.4 or later, where inspection commands, --help and --dry-run previews never write; the matcher does not detect the installed version.",
+    "Running aparta with no subcommand opens the interactive wizard or menu, which can write; it is not claimed.",
+    "`aparta run -- <command>` is reviewed conservatively when the inner command itself uses -p or --profile.",
+    "A versioned launcher such as `uvx aparta@0.10.4 --dry-run apply` is reviewed even though the preview does not write.",
+    "A maintainer profile is not a security certification or an official upstream endorsement."
+  ],
+  "documentationUrl": "https://github.com/lucascarvalhal/aparta#readme",
+  "tags": ["aparta", "identity", "git", "gcloud", "github", "aws", "azure", "ai-agents"],
+  "contributors": [
+    {"githubId": "97261310", "githubLogin": "lucascarvalhal", "roles": ["author"]}
+  ],
+  "originalContributions": [],
+  "upstream": {"name": "aparta", "url": "https://github.com/lucascarvalhal/aparta"},
+  "maintainerGithubIds": ["97261310"]
+}

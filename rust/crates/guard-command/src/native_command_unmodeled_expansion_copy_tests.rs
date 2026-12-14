@@ -16,21 +16,32 @@ fn copying_one_inert_expansion_reaches_review() {
         "for f in src/app.py docs/README.md; do dir=\"${f%/*}\"; echo \"$dir\"; done",
         "for f in src/app.py docs/README.md; do n=${#f}; echo \"$n\"; done",
         "for b in main release; do ref=${b:-main}; echo \"$ref\"; done",
-        "REF=abc123:refs/heads/main; SHA=${REF%%:*}; echo \"$SHA\"",
         "for l in src/a.rs src/b.rs; do j=${l}; echo \"$j\"; done",
         "for l in src/a.rs src/b.rs; do j=${l##*/}; echo \"$j\"; done",
         "for l in src/a.rs src/b.rs; do j=\"${l##*/}\"; wc -l \"$l\"; echo \"$j\"; done",
         "for l in src/a.rs src/b.rs; do d=${l%/*}; ls \"$d\"; done",
         "for l in src/a.rs src/b.rs; do n=${#l}; echo \"$n\"; done",
         "for l in a b; do v=${l:-none}; echo \"$v\"; done",
-        "SHA=abc123:refs/heads/main; st=${SHA%%:*}; echo \"$st\"",
-        "SHA=abc123:refs/heads/main; SHA=${SHA#*:}; echo \"$SHA\"",
         "for l in src/a.rs src/b.rs; do echo ${l##*/}; done",
         "for l in src/a.rs src/b.rs; do j=${l%% *}; echo \"$j\"; done",
     ] {
         let (action, code) = decision(&controls, command);
         assert_ne!(code, FAILED, "{command}");
         assert_eq!(action, "review", "{command}: {code}");
+    }
+}
+
+/// A copy trimmed from a literal set earlier in the same text is that literal,
+/// so the print is judged on the value the shell computes from it.
+#[test]
+fn copying_a_trim_of_a_bound_literal_allows() {
+    let controls = controls(github("enabled", None), false);
+    for command in [
+        "REF=abc123:refs/heads/main; SHA=${REF%%:*}; echo \"$SHA\"",
+        "SHA=abc123:refs/heads/main; st=${SHA%%:*}; echo \"$st\"",
+        "SHA=abc123:refs/heads/main; SHA=${SHA#*:}; echo \"$SHA\"",
+    ] {
+        assert_eq!(decision(&controls, command).0, "allow", "{command}");
     }
 }
 

@@ -9,6 +9,7 @@ for (const count of [0, 1, 8, 100]) {
     } }));
     let reads = 0;
     let removed = false;
+    let pending = false;
     await page.route("**/v1/agent-network/agents", route => {
       reads++;
       return route.fulfill({ json: {
@@ -17,7 +18,7 @@ for (const count of [0, 1, 8, 100]) {
           display_name: i === 7 ? "W".repeat(120) : "Planner",
           provider: "api", fingerprint_prefix: "key-" + i,
           state: removed && i === count - 1 ? "revoked" : i % 2 ? "paused" : "paired",
-          capability_state: "verified",
+          capability_state: pending ? "pending" : "verified",
         })),
       } });
     });
@@ -58,6 +59,15 @@ for (const count of [0, 1, 8, 100]) {
       await expect(view).toBeFocused();
       await expect(agent).toHaveValue(id);
       expect(reads).toBe(1);
+      await expect(swarm).toContainText("Online status is unknown");
+      if (count === 1) {
+        await expect(swarm).toContainText("Paired · capabilities verified");
+        pending = true;
+        await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+        await expect(swarm).toContainText("Verification pending");
+        await expect(swarm).not.toContainText("capabilities verified");
+        await expect(swarm.getByRole("button", { name: /send|run|launch|approve|request work/i })).toHaveCount(0);
+      }
       removed = true;
       await page.evaluate(() => window.dispatchEvent(new Event("focus")));
       if (count === 1) await expect(swarm.getByText(/No agents paired/)).toBeVisible();

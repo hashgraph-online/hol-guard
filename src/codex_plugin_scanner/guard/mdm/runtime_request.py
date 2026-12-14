@@ -24,7 +24,7 @@ def runtime_answer(
     command: str,
     request: Mapping[str, object] | str | Callable[[], Mapping[str, object] | str | None] | RequestWithFeatures,
     *,
-    output_limit: int,
+    output_limit: int | Callable[[tuple[str, ...]], int],
     timeout_seconds: float | None = None,
     deadline: float | None = None,
     status_timeout_seconds: float = _STATUS_TIMEOUT_SECONDS,
@@ -33,6 +33,7 @@ def runtime_answer(
     allow_windows_breakaway: bool = False,
     environment_keys: tuple[str, ...] = (),
     on_dispatch: Callable[[], None] | None = None,
+    bounded_input: bool = False,
 ) -> dict[str, object] | None:
     """The runtime's JSON object answer to one request.
 
@@ -82,6 +83,8 @@ def runtime_answer(
     if timeout_seconds is None or timeout_seconds <= 0:
         return None
     options: dict[str, Any] = {}
+    if bounded_input:
+        options["bounded_input_deadline"] = time.monotonic() + timeout_seconds if deadline is None else deadline
     if stop_event is not None:
         options["stop_event"] = stop_event
     if environment_keys:
@@ -98,7 +101,7 @@ def runtime_answer(
         (command, "--stdin"),
         input_text=input_text,
         timeout_seconds=timeout_seconds,
-        output_limit=output_limit,
+        output_limit=output_limit(status.capabilities.features) if callable(output_limit) else output_limit,
         **options,
     )
     try:

@@ -57,10 +57,11 @@ pub(crate) struct PendingMembership {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct DeliveryReceipt {
+pub(super) struct DeliveryReceipt {
     message_id: String,
-    state: String,
+    pub(super) state: String,
     ciphertext: bool,
+    pub(super) peer_signature: Option<String>,
 }
 
 fn failure(status: u16, code: &'static str) -> (u16, Value) {
@@ -221,7 +222,7 @@ fn append_delivery(
     Ok(message_id)
 }
 
-fn read_receipt(raw: &[u8], message_id: &str) -> Result<DeliveryReceipt, (u16, Value)> {
+pub(super) fn read_receipt(raw: &[u8], message_id: &str) -> Result<DeliveryReceipt, (u16, Value)> {
     serde_json::from_slice(raw)
         .ok()
         .filter(|receipt: &DeliveryReceipt| {
@@ -318,7 +319,7 @@ pub(super) fn submit_retained_ciphertext(
     envelope: &AgentNetworkCiphertextEnvelopeV1,
 ) -> Result<String, (u16, Value)> {
     match retained_ciphertext_receipt(home, grant, envelope)? {
-        Some(state) => Ok(state),
+        Some(receipt) => Ok(receipt.state),
         None => send_retained_ciphertext(home, grant, recipient_uaid, envelope)
             .map(|receipt| receipt.unwrap_or_else(|| "expired".into())),
     }
@@ -328,7 +329,7 @@ pub(super) fn retained_ciphertext_receipt(
     home: &Path,
     grant: &PairedGrant,
     envelope: &AgentNetworkCiphertextEnvelopeV1,
-) -> Result<Option<String>, (u16, Value)> {
+) -> Result<Option<DeliveryReceipt>, (u16, Value)> {
     let message_id = &envelope.message_id;
     let token = &grant.token;
     let operation = if envelope.conversation_id.as_deref()
@@ -339,7 +340,7 @@ pub(super) fn retained_ciphertext_receipt(
         BrokerOperation::MembershipReceipt { token, message_id }
     };
     match exchange(home, operation, &Value::Null) {
-        Ok(raw) => Ok(Some(read_receipt(&raw, message_id)?.state)),
+        Ok(raw) => Ok(Some(read_receipt(&raw, message_id)?)),
         Err((404, _)) => Ok(None),
         Err(error) => Err(error),
     }

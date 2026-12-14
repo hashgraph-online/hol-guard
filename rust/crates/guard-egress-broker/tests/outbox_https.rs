@@ -206,7 +206,8 @@ fn hosted() -> Hosted {
         USER.to_owned(),
         SECRET.to_owned(),
     )
-    .unwrap();
+    .unwrap()
+    .for_repositories(["/example-org/app.git"]);
     context.credentials =
         Credentials::new(BTreeMap::from([(Host::parse(GIT_HOST).unwrap(), lent)]));
     context.outbox = Some(outbox.clone());

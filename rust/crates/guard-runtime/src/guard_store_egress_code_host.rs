@@ -44,6 +44,7 @@ pub(crate) fn lend(
     git: &Path,
     remotes: &[String],
     home: &Path,
+    workspace: &Path,
     scope: &Scope,
     lent: &mut BTreeMap<Host, Lent>,
 ) {
@@ -57,7 +58,8 @@ pub(crate) fn lend(
         .into_iter()
         .find(|(host, _)| host == GIT_HOST)
         .and_then(|(_, username)| username);
-    let Some((user, secret)) = cached_fill(git, GIT_HOST, username.as_deref(), home) else {
+    let Some((user, secret)) = cached_fill(git, GIT_HOST, username.as_deref(), home, workspace)
+    else {
         return;
     };
     if let Some(credential) = Lent::new(

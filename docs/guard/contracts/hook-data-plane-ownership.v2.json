@@ -426,6 +426,7 @@
     "src/codex_plugin_scanner/guard/native_supply_chain_posture.py",
     "src/codex_plugin_scanner/guard/native_package_audit_projection.py",
     "src/codex_plugin_scanner/guard/native_workspace_inventory.py",
+    "src/codex_plugin_scanner/guard/native_workspace_audit_report.py",
     "src/codex_plugin_scanner/guard/native_workspace_snapshot.py",
     "src/codex_plugin_scanner/guard/native_workspace_mcp_config.py",
     "src/codex_plugin_scanner/guard/native_workspace_fix.py",
@@ -510,9 +511,10 @@
    "class": "python_semantic",
    "paths": [
     "src/codex_plugin_scanner/guard/cli/commands_hook*.py",
-    "src/codex_plugin_scanner/guard/cli/commands_support_*.py"
+    "src/codex_plugin_scanner/guard/cli/commands_support_*.py",
+    "src/codex_plugin_scanner/guard/cli/daemon_status_legacy.py"
    ],
-   "current": "hook CLI presentation, approval continuation, and final harness projection",
+   "current": "hook CLI presentation, approval continuation, final harness projection, and passive daemon status compatibility for a missing or pre-report runtime",
    "target": "presentation and orchestration only"
   },
   {
@@ -553,9 +555,11 @@
     "src/codex_plugin_scanner/guard/native_mode.py",
     "src/codex_plugin_scanner/guard/native_daemon_launch_environment.py",
     "src/codex_plugin_scanner/guard/native_daemon_manage.py",
+    "src/codex_plugin_scanner/guard/cli/daemon_status.py",
     "src/codex_plugin_scanner/guard/native_claude_session_start_transport.py",
     "src/codex_plugin_scanner/guard/native_daemon_failure.py",
     "src/codex_plugin_scanner/guard/native_daemon_client.py",
+    "src/codex_plugin_scanner/guard/native_daemon_reliability.py",
     "src/codex_plugin_scanner/guard/native_daemon_peer.py",
     "src/codex_plugin_scanner/guard/native_recovery_store.py",
     "src/codex_plugin_scanner/guard/frozen_runtime_commands.py",

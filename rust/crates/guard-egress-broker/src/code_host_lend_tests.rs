@@ -172,7 +172,7 @@ fn the_relay_learns_from_a_whole_identity_answer_and_sends_it_unchanged() {
     ] {
         let mut sent = Vec::new();
         let mut seen = None;
-        let total = relay(&mut response.as_slice(), &mut sent, |body| {
+        let total = relay(&mut response.as_slice(), &mut sent, &KnownSecrets::default(), |body| {
             seen = Some(body.to_vec());
         });
         assert_eq!(sent, response);
@@ -185,8 +185,35 @@ fn the_relay_learns_from_a_whole_identity_answer_and_sends_it_unchanged() {
     ] {
         let mut sent = Vec::new();
         let mut called = false;
-        relay(&mut &response[..], &mut sent, |_| called = true);
+        relay(
+            &mut &response[..],
+            &mut sent,
+            &KnownSecrets::default(),
+            |_| called = true,
+        );
         assert_eq!(sent, response);
+        assert!(!called);
+    }
+}
+
+#[test]
+fn an_answer_that_echoes_a_lent_value_stops_before_it_and_teaches_nothing() {
+    let lent = b"synthetic-lent-value-for-relay-0001";
+    let mut known = KnownSecrets::default();
+    assert!(known.register(lent));
+    let mut small = b"HTTP/1.1 200 OK\r\nContent-Length: 47\r\n\r\n{\"echo\":\"".to_vec();
+    small.extend_from_slice(lent);
+    small.extend_from_slice(b"\"}");
+    let mut large = b"HTTP/1.1 200 OK\r\n\r\n".to_vec();
+    large.resize(MAX_LEARNED_RESPONSE + 100, b'a');
+    large.extend_from_slice(lent);
+    for response in [small, large] {
+        let mut sent = Vec::new();
+        let mut called = false;
+        relay(&mut response.as_slice(), &mut sent, &known, |_| {
+            called = true
+        });
+        assert!(!sent.windows(lent.len()).any(|window| window == lent));
         assert!(!called);
     }
 }
@@ -197,7 +224,12 @@ fn a_large_answer_streams_on_unread() {
     response.resize(MAX_LEARNED_RESPONSE + 100, b'a');
     let mut sent = Vec::new();
     let mut called = false;
-    let total = relay(&mut response.as_slice(), &mut sent, |_| called = true);
+    let total = relay(
+        &mut response.as_slice(),
+        &mut sent,
+        &KnownSecrets::default(),
+        |_| called = true,
+    );
     assert_eq!(total, response.len() as u64);
     assert_eq!(sent.len(), response.len());
     assert!(!called);

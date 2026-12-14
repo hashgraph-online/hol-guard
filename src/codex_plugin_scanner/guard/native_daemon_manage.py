@@ -93,6 +93,8 @@ def _daemon_manage(
     args: Mapping[str, object] | Callable[[], Mapping[str, object]] | None = None,
     frozen_check: bool = True,
     extra_features: tuple[str, ...] = (),
+    output_limit: int | Callable[[tuple[str, ...]], int] = _MANAGE_OUTPUT_LIMIT,
+    args_with_features: Callable[[tuple[str, ...]], Mapping[str, object]] | None = None,
 ) -> dict[str, object] | None:
     """One `daemon-manage` answer from the native runtime, or `None`."""
 
@@ -140,7 +142,12 @@ def _daemon_manage(
         if launch_extra:
             payload.update({key: value for key, value in launch_extra.items() if value is not None})
         payload.update(launch_environment)
-        request_args = args() if callable(args) else args
+        if args_with_features is not None:
+            request_args = args_with_features(features)
+        elif callable(args):
+            request_args = args()
+        else:
+            request_args = args
         if request_args:
             payload["args"] = {key: value for key, value in request_args.items() if value is not None}
         budget = manage_deadline - time.monotonic()
@@ -152,8 +159,8 @@ def _daemon_manage(
     return runtime_answer(
         "daemon-manage-v1",
         "daemon-manage",
-        RequestWithFeatures(request) if launch else request,
-        output_limit=_MANAGE_OUTPUT_LIMIT,
+        RequestWithFeatures(request) if launch or args_with_features is not None else request,
+        output_limit=output_limit,
         deadline=manage_deadline + 1.0,
         extra_features=extra_features,
         allow_windows_breakaway=allow_windows_breakaway,
@@ -163,7 +170,10 @@ def _daemon_manage(
 def _ask(op: str, guard_home: Path, **args: object) -> dict[str, object]:
     """A state op's answer; a missing runtime or a bad argument raises."""
 
-    answer = _daemon_manage(op, guard_home, args=args)
+    return _checked_manage_answer(_daemon_manage(op, guard_home, args=args))
+
+
+def _checked_manage_answer(answer: dict[str, object] | None) -> dict[str, object]:
     if answer is None:
         raise RuntimeError("Guard daemon management requires the native runtime.")
     if "error" in answer:
@@ -910,21 +920,6 @@ def load_daemon_lifecycle_events(guard_home: Path, *, limit: int = 20) -> list[d
     """The newest lifecycle journal events, oldest first."""
 
     return _lifecycle_events(guard_home, limit=limit, incident=False)[0]
-
-
-def daemon_reliability_report(
-    guard_home: Path,
-    *,
-    days: int = 30,
-    crash_reports_dir: Path | None = None,
-    processes: bool = False,
-) -> dict[str, object]:
-    """The native reliability report for ``guard_home``; raises without the native runtime."""
-
-    args: dict[str, object] = {"days": days, "processes": processes}
-    if crash_reports_dir is not None:
-        args["crash_reports_dir"] = str(crash_reports_dir)
-    return _ask("reliability", guard_home, **args)
 
 
 def record_daemon_repair(guard_home: Path) -> None:

@@ -53,6 +53,30 @@ fn git_fetch_is_lent_and_push_is_held() {
 }
 
 #[test]
+fn a_credential_covers_only_the_repositories_the_remotes_name() {
+    let scoped = lent().for_repositories(["/example-org/app.git", "/example-org/tools/"]);
+    for target in [
+        "/example-org/app.git/info/refs?service=git-upload-pack",
+        "/example-org/app/info/refs?service=git-upload-pack",
+        "/example-org/app.git/git-upload-pack",
+        "/example-org/tools.git/git-upload-pack",
+    ] {
+        assert!(scoped.covers(target), "{target}");
+    }
+    for target in [
+        "/other-org/private.git/info/refs?service=git-upload-pack",
+        "/example-org/app-fork.git/git-upload-pack",
+        "/example-org/app.git/extra/git-upload-pack",
+        "/example-org/x/../app.git/git-upload-pack",
+        "/example-org//app.git/git-upload-pack",
+        "/example-org/app.git",
+    ] {
+        assert!(!scoped.covers(target), "{target}");
+    }
+    assert!(!lent().covers("/example-org/app.git/git-upload-pack"));
+}
+
+#[test]
 fn a_credential_is_refused_when_it_cannot_be_framed() {
     let new = |user: &str, secret: &str| {
         Lent::new(CredentialFamilyV1::GitHttps, user.into(), secret.into()).is_some()

@@ -59,7 +59,7 @@ const checking = renderToStaticMarkup(
 );
 assert(checking.includes("Checking local access") && !checking.includes("Create join request"),
   "wait for local status before creating a join request");
-const join = renderToStaticMarkup(<NetworkJoinPanel onJoined={() => undefined} />);
+const join = renderToStaticMarkup(<NetworkJoinPanel onJoined={() => undefined} onUnconfirmed={() => undefined} />);
 assert(join.includes("Create join request"), "the join route creates the local MLS request");
 assert(join.includes("I already have an invite"), "the join route accepts a prepared invite");
 assert(!stable.includes("Create join request"), "stable never shows pairing controls");

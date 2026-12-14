@@ -51,10 +51,7 @@ pub struct Gate {
     #[serde(default)]
     pub development_ports: BTreeSet<u16>,
     /// Credential families the broker lends (GSB-T081). Off unless named.
-    /// Left out of the file when empty, so a gate without credentials stays
-    /// readable by a build that predates them; a build that predates them
-    /// rejects a gate that names one, which reads as the broker being off.
-    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    #[serde(default)]
     pub credentials: BTreeSet<CredentialFamilyV1>,
     /// Branch patterns the git outbox holds a push to, on top of what the
     /// remote itself protects (GSB-T095). `*` stands for one path segment's
