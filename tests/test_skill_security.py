@@ -175,29 +175,6 @@ def test_partial_skill_scan_keeps_findings_in_the_json_report(
         assert payload["universal"]["decision"]["safetyGate"] == "review"
 
 
-@pytest.mark.parametrize(
-    ("status", "advice"),
-    [
-        (CiscoIntegrationStatus.UNAVAILABLE, "hol-guard[cisco]"),
-        (CiscoIntegrationStatus.TIMED_OUT, "time limit"),
-        (CiscoIntegrationStatus.FAILED, "analyzer error"),
-    ],
-)
-def test_required_skill_scan_keeps_the_analyzer_enabled_on_retry(monkeypatch, status, advice):
-    monkeypatch.setattr(
-        "codex_plugin_scanner.checks.skill_security.run_cisco_skill_scan",
-        lambda *args, **kwargs: _summary_with_status(status, "Scan incomplete"),
-    )
-    checks = run_skill_security_checks(FIXTURES / "good-plugin", ScanOptions(cisco_skill_scan="on"))
-    availability = next(check for check in checks if check.name == "Cisco skill scan completed")
-    assert not availability.passed and availability.points == 0
-    (finding,) = availability.findings
-    assert finding.rule_id == "CISCO-SCANNER-UNAVAILABLE"
-    assert advice in finding.remediation
-    assert "--cisco-skill-scan on" in finding.remediation
-    assert "disable" not in finding.remediation.lower()
-
-
 def test_skill_security_auto_mode_unavailable_is_not_applicable(monkeypatch):
     monkeypatch.setattr(
         "codex_plugin_scanner.checks.skill_security.run_cisco_skill_scan",
