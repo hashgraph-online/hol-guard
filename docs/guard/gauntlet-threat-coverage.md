@@ -1,7 +1,9 @@
 # Gauntlet threat coverage
 
-Generated from `ci/gauntlet/threat_tags.json` by `python -m ci.gauntlet coverage --markdown`. Do not
-edit the table by hand: `tests/test_gauntlet_threat_tags.py` fails when it is out of date.
+Generated from `ci/gauntlet/threat_tags.json` by
+`python -m ci.gauntlet coverage --markdown coverage-table.md`. This writes the table only; use the
+output to replace the table below, not the surrounding documentation. Do not edit the table by hand:
+`tests/test_gauntlet_threat_tags.py` fails when it is out of date.
 
 Every Gauntlet catalog entry carries the catastrophe classes (C1 to C8) and the invariants (S1 to S9,
 D1 to D6) it tests, as defined in the [Silent Sandbox PRD](silent-sandbox-prd.md). A protection entry
