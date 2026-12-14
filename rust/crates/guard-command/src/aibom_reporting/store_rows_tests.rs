@@ -285,3 +285,43 @@ fn metadata_failures_never_publish_partial_export_rows() {
         Err(StoredExportError::SkillMetadataUnavailable),
     );
 }
+
+#[test]
+fn local_trust_work_completes_only_with_selected_extensions() {
+    let scratch = tempfile::tempdir().unwrap();
+    let path = scratch.path().join("prefs.md");
+    std::fs::write(&path, "Synthetic preference").unwrap();
+    let stored = obj(json!({
+        "harness": "sample",
+        "artifact_id": "prefs",
+        "artifact_type": "skill_file",
+        "artifact_name": "Test preferences",
+        "config_path": path,
+        "present": true,
+    }));
+    let store = Store(Vec::new());
+    let deps = ReportingDeps {
+        api: &TestServices,
+        redaction: &TestServices,
+        store: &store,
+    };
+    let StoredExportRowPlan::NeedsLocalTrust(work) = prepare_stored_export_row(
+        &stored,
+        &ArtifactMetadataIndex::new(),
+        &deps,
+        &HarnessContext::default(),
+    )
+    .unwrap() else {
+        panic!("a stored-only live skill needs local trust evidence")
+    };
+    assert_eq!(work.artifact()["config_path"], json!(path));
+    assert_eq!(work.base_metadata()["artifactType"], "skill_file");
+    let trusted = obj(json!({
+        "exampleExtension": "selected",
+        "config_path": "unfiltered-path-must-not-overwrite",
+    }));
+    let result = work.finish(&TestServices, &trusted).unwrap();
+    assert_eq!(result["config_path"], "<path>");
+    assert_eq!(result["exampleExtension"], "selected");
+    assert_eq!(result["trust_verdict"], "unknown");
+}

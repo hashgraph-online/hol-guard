@@ -35,7 +35,87 @@ fn string_or(row: &Map<String, Value>, field: &str, default: &str) -> String {
         .map_or_else(|| default.to_owned(), py_str)
 }
 
-/// `_artifact_rows_from_store(store, snapshots, *, context, generated_at)`
+/// A row is complete or waiting for the existing local skill trust provider.
+/// This request is private to that provider, never report output.
+pub enum StoredExportRowPlan {
+    Complete(Map<String, Value>),
+    NeedsLocalTrust(StoredSkillTrustWork),
+}
+
+pub struct StoredSkillTrustWork {
+    row: Map<String, Value>,
+    artifact: Map<String, Value>,
+}
+
+impl StoredSkillTrustWork {
+    pub fn artifact(&self) -> &Map<String, Value> {
+        &self.artifact
+    }
+
+    pub fn base_metadata(&self) -> Map<String, Value> {
+        Map::from_iter([("artifactType".into(), json!("skill_file"))])
+    }
+
+    /// Apply only redacted extensions selected by the existing extraction
+    /// contract, not raw trust evidence. The pending row is consumed once.
+    pub fn finish(
+        mut self,
+        api: &dyn ReportingApi,
+        enriched: &Map<String, Value>,
+    ) -> Result<Map<String, Value>, StoredExportError> {
+        self.row
+            .extend(api.extract_aibom_metadata_extensions(enriched)?);
+        Ok(self.row)
+    }
+}
+
+/// Prepare an already-authorized stored row. Existing snapshot metadata wins;
+/// an absent stored-only skill is reported as absent.
+pub fn prepare_stored_export_row(
+    item: &Map<String, Value>,
+    metadata_by_artifact: &ArtifactMetadataIndex,
+    deps: &ReportingDeps<'_>,
+    context: &HarnessContext,
+) -> Result<StoredExportRowPlan, StoredExportError> {
+    let trust_verdict = string_or(item, "last_policy_action", "unknown");
+    let harness = string_or(item, "harness", "");
+    let artifact_id = string_or(item, "artifact_id", "");
+    let mut row = _redact_inventory_store_item(item, deps, &context.home_dir);
+    row.insert("trust_verdict".into(), json!(trust_verdict));
+    let observation = if item.get("artifact_type").and_then(Value::as_str) == Some("skill_file") {
+        deps.api
+            .observe_stored_skill_path(item.get("config_path"), context)?
+    } else {
+        StoredSkillObservation::NotApplicable
+    };
+    if let Some(extensions) = metadata_by_artifact
+        .get(&(harness, artifact_id))
+        .filter(|value| !value.is_empty())
+    {
+        row.extend(
+            extensions
+                .iter()
+                .map(|(name, value)| (name.clone(), value.clone())),
+        );
+    } else {
+        match observation {
+            StoredSkillObservation::Present(path) => {
+                let artifact = stored_skill_trust_request(&row, &path);
+                return Ok(StoredExportRowPlan::NeedsLocalTrust(StoredSkillTrustWork {
+                    row,
+                    artifact,
+                }));
+            }
+            StoredSkillObservation::Absent => {
+                row.insert("present".into(), json!(false));
+            }
+            StoredSkillObservation::NotApplicable => {}
+        }
+    }
+    Ok(StoredExportRowPlan::Complete(row))
+}
+
+/// Stored export rows in existing inventory order, with no partial result.
 pub fn _artifact_rows_from_store(
     snapshots: &[GuardAgentInventorySnapshot],
     deps: &ReportingDeps<'_>,
@@ -45,90 +125,46 @@ pub fn _artifact_rows_from_store(
     let metadata_by_artifact = _metadata_lookup_from_snapshots(snapshots, deps)?;
     let mut artifacts = Vec::new();
     for item in deps.store.list_inventory()? {
-        let trust_verdict = string_or(&item, "last_policy_action", "unknown");
-        let harness = string_or(&item, "harness", "");
-        let artifact_id = string_or(&item, "artifact_id", "");
-        let mut row = _redact_inventory_store_item(&item, deps, &context.home_dir);
-        row.insert("trust_verdict".into(), json!(trust_verdict));
-        let mut extensions = metadata_by_artifact.get(&(harness, artifact_id)).cloned();
-        let observation = if item.get("artifact_type").and_then(Value::as_str) == Some("skill_file")
-        {
-            deps.api
-                .observe_stored_skill_path(item.get("config_path"), context)?
-        } else {
-            StoredSkillObservation::NotApplicable
-        };
-        if extensions.as_ref().is_none_or(Map::is_empty) {
-            extensions = match observation {
-                StoredSkillObservation::Present(path) => {
-                    let ext = _store_only_artifact_metadata_extensions(
-                        &row,
-                        deps,
-                        context,
-                        generated_at,
-                        &path,
-                    )?;
-                    (!ext.is_empty()).then_some(ext)
-                }
-                StoredSkillObservation::Absent => {
-                    row.insert("present".into(), json!(false));
-                    None
-                }
-                StoredSkillObservation::NotApplicable => None,
-            };
-        }
-        if let Some(ext) = extensions {
-            for (k, v) in ext {
-                row.insert(k, v);
+        let row = match prepare_stored_export_row(&item, &metadata_by_artifact, deps, context)? {
+            StoredExportRowPlan::Complete(row) => row,
+            StoredExportRowPlan::NeedsLocalTrust(work) => {
+                let enriched = deps.api.apply_local_trust_metadata(
+                    work.artifact(),
+                    generated_at,
+                    "skill",
+                    work.base_metadata(),
+                    context.workspace_dir.as_deref(),
+                )?;
+                work.finish(deps.api, &enriched)?
             }
-        }
+        };
         artifacts.push(row);
     }
     Ok(artifacts)
 }
 
-/// Build metadata for a stored skill after the caller has observed that its path exists.
-pub(super) fn _store_only_artifact_metadata_extensions(
+fn stored_skill_trust_request(
     row: &Map<String, Value>,
-    deps: &ReportingDeps<'_>,
-    context: &HarnessContext,
-    generated_at: &str,
     config_path: &std::path::Path,
-) -> Result<Map<String, Value>, StoredExportError> {
-    let artifact_type = row
-        .get("artifact_type")
-        .and_then(Value::as_str)
-        .unwrap_or("");
-    if artifact_type != "skill_file" {
-        return Ok(Map::new());
-    }
-    let mut artifact = Map::new();
+) -> Map<String, Value> {
     let artifact_id = string_or(row, "artifact_id", "");
     let name_fallback = if artifact_id.is_empty() {
         "skill_file"
     } else {
         &artifact_id
     };
-    artifact.insert(
-        "name".into(),
-        json!(string_or(row, "artifact_name", name_fallback)),
-    );
-    artifact.insert("artifact_id".into(), json!(artifact_id));
-    artifact.insert("artifact_type".into(), json!(artifact_type));
-    artifact.insert(
-        "config_path".into(),
-        json!(config_path.to_string_lossy().into_owned()),
-    );
-    let mut metadata = Map::new();
-    metadata.insert("artifactType".into(), json!(artifact_type));
-    let enriched = deps.api.apply_local_trust_metadata(
-        &artifact,
-        generated_at,
-        "skill",
-        metadata,
-        context.workspace_dir.as_deref(),
-    )?;
-    deps.api.extract_aibom_metadata_extensions(&enriched)
+    Map::from_iter([
+        (
+            "name".into(),
+            json!(string_or(row, "artifact_name", name_fallback)),
+        ),
+        ("artifact_id".into(), json!(artifact_id)),
+        ("artifact_type".into(), json!("skill_file")),
+        (
+            "config_path".into(),
+            json!(config_path.to_string_lossy().into_owned()),
+        ),
+    ])
 }
 
 /// `_redact_inventory_store_item(item, *, home_dir)`

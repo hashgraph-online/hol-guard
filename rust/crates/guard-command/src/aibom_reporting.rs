@@ -37,7 +37,10 @@ pub use store_pages::collect_stored_inventory_pages;
 
 #[path = "aibom_reporting/store_rows.rs"]
 mod store_rows;
-pub use store_rows::{StoredExportRedaction, _artifact_rows_from_store};
+pub use store_rows::{
+    prepare_stored_export_row, StoredExportRedaction, StoredExportRowPlan, StoredSkillTrustWork,
+    _artifact_rows_from_store,
+};
 
 #[path = "aibom_reporting/redaction.rs"]
 mod redaction;
