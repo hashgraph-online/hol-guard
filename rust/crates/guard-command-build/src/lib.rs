@@ -15,6 +15,8 @@ pub mod action_lattice;
 pub mod approval_reuse;
 #[path = "../../guard-command/src/audit_receipt.rs"]
 pub mod audit_receipt;
+#[path = "../../guard-command/src/browser_guard_origin.rs"]
+pub mod browser_guard_origin;
 #[path = "../../guard-command/src/bundle_metadata.rs"]
 mod bundle_metadata;
 #[path = "../../guard-command/src/canonical_command.rs"]
