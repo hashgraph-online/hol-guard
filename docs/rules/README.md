@@ -93,7 +93,8 @@ Give each plugin its own policy object describing installation and authenticatio
 Set `policy.installation` and `policy.authentication` on each plugin. Place `category` beside `policy`.
 
 ### marketplace-unsafe-source
-Use a local path beginning with `./` and verify that it resolves inside the repository.
+Use a source object such as `"source": {"source": "local", "path": "./plugins/digest"}`.
+Verify that `source.path` starts with `./` and resolves inside the repository.
 
 ## Code quality
 
@@ -126,6 +127,13 @@ GitHub Action dependency updates are absent. Enable update coverage for workflow
 The package has no lockfile. Commit the ecosystem lockfile so releases are reproducible.
 
 ## Skills and external analyzers
+
+### analyzer-findings
+Skill and MCP analyzer results are leads for review. Inspect the named file at the scanned revision.
+Check whether the reported behavior is reachable and necessary. Compare the specific example in the
+report with your implementation, then rerun the same analyzer and check that it covered the file.
+For a suspected false positive, share the rule ID and a minimal synthetic reproduction. Keep original
+instructions, configuration values and analyzer logs private.
 
 ### external-rule
 This finding came from an analyzer that does not yet have a dedicated scanner rule page. Use the finding's evidence

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from codex_plugin_scanner.models import Severity
+from codex_plugin_scanner.rules.analyzer_guidance import ANALYZER_GUIDANCE
 from codex_plugin_scanner.rules.specs import RuleSpec
 
 CATEGORY_WEIGHTS: dict[str, int] = {
@@ -62,7 +63,7 @@ _SAFE_EXAMPLES = {
         "Set policy.installation and policy.authentication on each plugin and include its category alongside policy."
     ),
     "MARKETPLACE_UNSAFE_SOURCE": (
-        "Use a relative path such as ./plugins/digest and confirm it resolves inside the repository."
+        "Set source.source to local and source.path to ./plugins/digest for a digest plugin inside the repository."
     ),
     "DANGEROUS_DYNAMIC_EXECUTION": (
         "Parse the input as data and dispatch only to a fixed list of supported operations."
@@ -253,6 +254,8 @@ def get_rule_spec(rule_id: str) -> RuleSpec | None:
 
 
 def get_rule_safe_example(rule_id: str) -> str | None:
+    if guide := ANALYZER_GUIDANCE.get(rule_id):
+        return guide.safe_example
     return _SAFE_EXAMPLES.get(rule_id)
 
 
@@ -265,6 +268,8 @@ def get_rule_docs_url(rule_id: str) -> str:
     published_slug = _PUBLISHED_RULE_LINKS_BY_ID.get(rule_id)
     if published_slug is not None:
         return f"{_DOC_ROOT}/{published_slug}.md"
+    if rule_id in ANALYZER_GUIDANCE:
+        return f"{_DOC_ROOT}/README.md#analyzer-findings"
     return f"{_DOC_ROOT}/README.md#external-rule"
 
 

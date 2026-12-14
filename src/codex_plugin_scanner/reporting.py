@@ -13,6 +13,7 @@ from .models import GRADE_LABELS, SEVERITY_ORDER, Finding, ScanResult, Severity
 from .models import should_fail_for_severity as should_fail_for_severity
 from .release_diff import build_release_diff
 from .rules import get_rule_docs_url, get_rule_safe_example, get_rule_spec
+from .rules.analyzer_guidance import ANALYZER_GUIDANCE
 from .universal_result import build_universal_result
 from .verification import VerificationResult, build_verification_payload
 from .version import __version__
@@ -28,6 +29,7 @@ def _finding_explanation(finding: Finding, *, surface: str) -> dict[str, object]
     """Attach stable, public remediation context to every serialized finding."""
 
     spec = get_rule_spec(finding.rule_id)
+    guide = spec or ANALYZER_GUIDANCE.get(finding.rule_id)
     docs_url = get_rule_docs_url(finding.rule_id)
     confidence = "medium" if finding.source.startswith("cisco-") else "high"
     location: dict[str, object] = {}
@@ -42,18 +44,23 @@ def _finding_explanation(finding: Finding, *, surface: str) -> dict[str, object]
         "evidenceLocation": location,
         "summary": finding.description or finding.title,
         "safeExample": (
-            spec.safe_example
-            if spec is not None
+            guide.safe_example
+            if guide is not None
             else f"Use a documented safe configuration that avoids {finding.title.lower()}, then rerun the scanner."
         ),
         "dangerousExample": (
-            spec.dangerous_example
-            if spec is not None
+            guide.dangerous_example
+            if guide is not None
             else f"Ship with {finding.title.lower()} present or enabled without reviewing its impact."
         ),
         "docsUrl": docs_url,
         "fixable": bool(spec and spec.fixable),
     }
+
+
+def _remediation(finding: Finding) -> str | None:
+    guide = ANALYZER_GUIDANCE.get(finding.rule_id)
+    return guide.remediation if guide else finding.remediation
 
 
 def _finding_payload(finding: Finding, *, surface: str, include_category: bool) -> dict[str, object]:
@@ -62,7 +69,7 @@ def _finding_payload(finding: Finding, *, surface: str, include_category: bool) 
         "severity": finding.severity.value,
         "title": finding.title,
         "description": finding.description,
-        "remediation": finding.remediation,
+        "remediation": _remediation(finding),
         "filePath": finding.file_path,
         "lineNumber": finding.line_number,
         "source": finding.source,
@@ -375,8 +382,8 @@ def format_markdown(result: ScanResult) -> str:
             path = f" (`{escape_markdown_text(location)}`)" if location else ""
             lines.append(f"- **{finding.severity.value.upper()}** {escape_markdown_text(finding.title)}{path}")
             lines.append(f"  - {escape_markdown_text(finding.description)}")
-            if finding.remediation:
-                lines.append(f"  - Remediation: {escape_markdown_text(finding.remediation)}")
+            if remediation := _remediation(finding):
+                lines.append(f"  - Remediation: {escape_markdown_text(remediation)}")
             if example := get_rule_safe_example(finding.rule_id):
                 lines.append(f"  - {escape_markdown_text(example)}")
             explanation = _finding_explanation(finding, surface=result.scope)
@@ -422,7 +429,7 @@ def format_sarif(result: ScanResult) -> str:
         if finding.rule_id in seen_rules:
             continue
         explanation = _finding_explanation(finding, surface=result.scope)
-        help_lines = [finding.remediation or "Review and remediate this finding."]
+        help_lines = [_remediation(finding) or "Review and remediate this finding."]
         if example := get_rule_safe_example(finding.rule_id):
             help_lines.append(example)
         help_lines.append(_RERUN_GUIDANCE)
