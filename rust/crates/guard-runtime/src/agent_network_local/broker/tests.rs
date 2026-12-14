@@ -162,6 +162,13 @@ fn confirmed_invite_routes_the_next_commit_to_existing_members_only() {
     let (status, alice_removed) = remove(1, "remove-alice", &bob_removed["mls_epoch"]);
     assert_eq!(status, 201, "{alice_removed}");
     assert_eq!(alice_removed["relay_queued"], true);
+    let configured = membership_outbox::routing::configure_enabled(
+        home,
+        &json!({"network_id":network_id, "recipients":[]}),
+        &grant,
+    )
+    .unwrap();
+    assert_eq!(configured["discarded_pending"], 0);
     let state = core::load(home);
     assert!(state.networks[0].membership_routing.is_none());
     assert_eq!(state.membership_outbox.len(), 1);

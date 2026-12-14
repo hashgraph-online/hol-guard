@@ -57,6 +57,14 @@ pub(in crate::agent_network_local) fn attach_invited_peer(
 pub(super) fn configure(home: &Path, body: &Value) -> Reply {
     gate(home)?;
     let grant = load_grant(home, body)?;
+    configure_enabled(home, body, &grant)
+}
+
+pub(in crate::agent_network_local::broker) fn configure_enabled(
+    home: &Path,
+    body: &Value,
+    grant: &PairedGrant,
+) -> Reply {
     let network_id = bounded_ascii(body.get("network_id"), 128)
         .ok_or_else(|| failure(400, "network_membership_route_invalid"))?;
     let recipients: Vec<MembershipDestination> = body
@@ -88,8 +96,9 @@ pub(super) fn configure(home: &Path, body: &Value) -> Reply {
     }
     let count = recipients.len();
     let dropped = reconcile_deliveries(
-        &mut state,
-        &network_id,
+        &mut state.membership_outbox,
+        network,
+        &group,
         &grant.runtime_id,
         &recipients,
         &signer,
@@ -111,16 +120,27 @@ pub(super) fn configure(home: &Path, body: &Value) -> Reply {
 // another sender needs a new transport ID because broker receipts bind the
 // original ID to the original sender.
 fn reconcile_deliveries(
-    state: &mut State,
-    network_id: &str,
+    outbox: &mut Vec<PendingMembership>,
+    network: &Network,
+    group: &LocalMlsGroup,
     runtime_id: &str,
     recipients: &[MembershipDestination],
     signer: &Ed25519KeyPair,
 ) -> Result<usize, (u16, Value)> {
     let mut discarded = 0;
-    let mut entries = Vec::with_capacity(state.membership_outbox.len());
-    for mut entry in std::mem::take(&mut state.membership_outbox) {
-        if entry.envelope.network_id != network_id {
+    // A removed device cannot appear in the new routes. Preserve its signed
+    // chain on the original runtime without redirecting or renewing it.
+    let preserve: Vec<_> = outbox
+        .iter()
+        .map(|entry| {
+            entry.envelope.network_id != network.network_id
+                || (!group.contains_peer(entry.envelope.recipient_key_id.as_bytes())
+                    && pending_removal(network, entry, outbox, signer))
+        })
+        .collect();
+    let mut entries = Vec::with_capacity(outbox.len());
+    for (mut entry, keep) in std::mem::take(outbox).into_iter().zip(preserve) {
+        if keep {
             entries.push(entry);
             continue;
         }
@@ -140,7 +160,7 @@ fn reconcile_deliveries(
         }
         entries.push(entry);
     }
-    state.membership_outbox = entries;
+    *outbox = entries;
     Ok(discarded)
 }
 

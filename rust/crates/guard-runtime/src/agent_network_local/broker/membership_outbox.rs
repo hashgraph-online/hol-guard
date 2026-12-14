@@ -100,7 +100,7 @@ fn refresh_envelope(
         .map_err(|_| failure(400, "network_membership_envelope_invalid"))
 }
 
-mod routing;
+pub(super) mod routing;
 pub(in crate::agent_network_local) use routing::{
     attach_invited_peer, queue_configured_membership, valid_recipient_uaid,
 };
