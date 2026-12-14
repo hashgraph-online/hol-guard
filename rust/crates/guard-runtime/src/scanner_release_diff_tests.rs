@@ -1,5 +1,5 @@
 use super::*;
-use serde_json::{Value, json, to_vec};
+use serde_json::{json, to_vec, Value};
 
 fn request_with(current: Value, baseline: Value) -> Value {
     json!({

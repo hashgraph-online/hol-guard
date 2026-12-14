@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use serde::{Deserialize, Serialize, Serializer, ser::SerializeMap};
+use serde::{ser::SerializeMap, Deserialize, Serialize, Serializer};
 
 pub(crate) const COMMAND: &str = "scanner-release-diff";
 pub(crate) const FEATURE: &str = "native-scanner-release-diff-v1";
