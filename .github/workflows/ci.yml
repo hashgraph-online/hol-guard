@@ -1338,6 +1338,12 @@ jobs:
           set -euo pipefail
           "$DASHBOARD_E2E_PYTHON" -I "$GITHUB_WORKSPACE/scripts/ci/check_installed_codebases_list.py" \
             "$RUNNER_TEMP"/dashboard-integration-wheel/hol_guard-*.whl
+      - name: Check installed update candidate plan
+        working-directory: ${{ runner.temp }}
+        env:
+          HOL_GUARD_NATIVE: auto
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+        run: '"$DASHBOARD_E2E_PYTHON" -I "$GITHUB_WORKSPACE/scripts/ci/check_installed_update_candidate_plan.py"'
       # Uses the runner's preinstalled Google Chrome, so no browser download.
       - name: Dashboard integration suite
         run: cd dashboard && bun run test:e2e:integration

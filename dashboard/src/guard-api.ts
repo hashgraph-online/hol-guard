@@ -622,6 +622,13 @@ export function updateReconnectSucceeded(
   if (status.current_version !== options.expectedPreviousVersion) {
     return true;
   }
+  if (
+    options.scheduledStartedAt &&
+    status.update_attempt_started_at === options.scheduledStartedAt &&
+    status.update_attempt_message?.trim()
+  ) {
+    return true;
+  }
   return options.sawUpdateInProgress === true;
 }
 
@@ -4079,6 +4086,7 @@ export function normalizeGuardUpdateStatus(
     retry_command: typeof value.retry_command === "string" ? value.retry_command : undefined,
     update_attempt_message:
       typeof value.update_attempt_message === "string" ? value.update_attempt_message : undefined,
+    update_attempt_started_at: stringValue(value.update_attempt_started_at) ?? undefined,
     release_channel: isGuardUpdateChannel(value.release_channel)
       ? value.release_channel
       : (fallbackReleaseChannel ?? "stable"),
@@ -4145,6 +4153,7 @@ export async function scheduleGuardUpdate(
   }
   return {
     scheduled: booleanValue(payload.scheduled),
+    started_at: stringValue(payload.started_at) ?? undefined,
     message: stringValue(payload.message) ?? undefined,
     error: stringValue(payload.error) ?? undefined,
   };
