@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import os
 import sqlite3
 from pathlib import Path
 from typing import NoReturn, cast
@@ -175,26 +176,7 @@ def test_installed_native_offline_status_reads_only_fixed_pairing_rows(
     status = native_runtime_status()
     if status.capabilities is None or _FEATURE not in status.capabilities.features:
         pytest.skip("installed native provider does not offer offline status")
-    database = tmp_path / "guard.db"
-    conn = sqlite3.connect(database)
-    try:
-        _ = conn.execute("create table sync_state (state_key text primary key, payload_json text not null)")
-        rows = [
-            (
-                "oauth_local_credentials",
-                {
-                    "issuer": "https://hol.org",
-                    "client_id": "fixture-client",
-                    "grant_id": "fixture-grant",
-                    "workspace_id": _WORKSPACE,
-                },
-            ),
-            ("cloud_actions_connect:fixture-grant", {"status": "on", "workspace_id": "other"}),
-        ]
-        _ = conn.executemany("insert into sync_state values (?, ?)", [(key, json.dumps(value)) for key, value in rows])
-        conn.commit()
-    finally:
-        conn.close()
+    _seed_pairing(tmp_path)
     before = {path.name: path.read_bytes() for path in tmp_path.iterdir()}
 
     def settings_home(_args: object) -> Path:
@@ -214,3 +196,73 @@ def test_installed_native_offline_status_reads_only_fixed_pairing_rows(
         "cloud_url": "https://hol.org",
     }
     assert {path.name: path.read_bytes() for path in tmp_path.iterdir()} == before
+
+
+def _seed_pairing(home: Path) -> None:
+    database = home / "guard.db"
+    conn = sqlite3.connect(database)
+    try:
+        _ = conn.execute("create table sync_state (state_key text primary key, payload_json text not null)")
+        rows = [
+            (
+                "oauth_local_credentials",
+                {
+                    "issuer": "https://hol.org",
+                    "client_id": "fixture-client",
+                    "grant_id": "fixture-grant",
+                    "workspace_id": _WORKSPACE,
+                },
+            ),
+            ("cloud_actions_connect:fixture-grant", {"status": "on", "workspace_id": "other"}),
+        ]
+        _ = conn.executemany("insert into sync_state values (?, ?)", [(key, json.dumps(value)) for key, value in rows])
+        conn.commit()
+    finally:
+        conn.close()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX filesystem-byte path")
+@pytest.mark.parametrize("as_json", [False, True])
+def test_non_utf8_home_uses_local_display_without_native_path_request(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, as_json: bool
+) -> None:
+    plain = tmp_path / "ordinary"
+    raw_name = b"guard-\xff"
+    non_utf8 = tmp_path / os.fsdecode(raw_name)
+    assert os.fsencode(non_utf8.name) == raw_name
+    if not any(0xDC80 <= ord(char) <= 0xDCFF for char in non_utf8.name):
+        pytest.skip("filesystem encoding does not produce a surrogate for the fixture")
+    for home in (plain, non_utf8):
+        home.mkdir()
+        _seed_pairing(home)
+    current = plain
+
+    def settings_home(_args: object) -> Path:
+        return current
+
+    monkeypatch.setattr(commands_dispatch_cloud_actions_ai_tools, "settings_guard_home", settings_home)
+    monkeypatch.setattr(cloud_actions_health, "checked_at", lambda: _NOW)
+    monkeypatch.setattr(cloud_actions_health, "check_service", _do_not_call)
+    monkeypatch.setattr(status_module, "_paired", _do_not_call)
+    monkeypatch.delenv("HOL_GUARD_STAGING_ORIGIN", raising=False)
+    monkeypatch.setattr(runtime_request, "runtime_answer", lambda *_args, **_kwargs: None)
+    expected = _status(as_json=as_json)
+    assert expected[0] == 0 and "fixture" in expected[1]
+
+    current = non_utf8
+    before = {path.name: path.read_bytes() for path in current.iterdir()}
+    parser_calls = 0
+
+    def path_free_parser(_feature: str, command: str, request: dict[str, object], **_bounds: object) -> None:
+        nonlocal parser_calls
+        assert command == "cloud-actions-connect"
+        assert request in (
+            {"op": "report", "value": {"status": "on", "workspace_id": "other"}},
+            {"op": "summary", "paired": True, "report": None},
+        )
+        parser_calls += 1
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", path_free_parser)
+    assert _status(as_json=as_json) == expected
+    assert parser_calls == 2
+    assert {path.name: path.read_bytes() for path in current.iterdir()} == before

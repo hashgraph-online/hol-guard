@@ -91,6 +91,14 @@ def _native_offline_status(args: argparse.Namespace, reply: _Reply, guard_home: 
     from .cloud_actions_health import checked_at
     from .oauth_client import configured_guard_staging_origins
 
+    home_text = str(guard_home)
+    try:
+        home_text.encode("utf-8")
+    except UnicodeEncodeError:
+        # POSIX may expose undecodable filesystem bytes as lone surrogates.
+        # The local reader can open the exact path; the Rust JSON wire cannot.
+        return None
+
     feature = "native-cloud-actions-offline-status-v1"
     schema = "guard.cloud-actions.offline-status.v1"
     limit = 64 * 1024
@@ -107,7 +115,7 @@ def _native_offline_status(args: argparse.Namespace, reply: _Reply, guard_home: 
         request = json.dumps(
             {
                 "schema": schema,
-                "guard_home": str(guard_home),
+                "guard_home": home_text,
                 "requested_workspace": requested,
                 "checked_at": request_time,
                 "staging_setting": ",".join(sorted(staging)),
