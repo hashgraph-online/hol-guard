@@ -194,6 +194,7 @@ pub(crate) fn dispatch(kind: &str, args: &Value) -> KindResult {
         "mcp_registry_search" => crate::mcp_registry_search::dispatch(args),
         "mcp_registry_setup" => crate::mcp_registry_setup::dispatch(args),
         "connector_setup_rows" => crate::connector_setup_rows::dispatch(args),
+        "connector_mcp_report" => crate::connector_setup_rows::mcp_report(args),
         "review_event_decode" => crate::review_event_decode::dispatch(args),
         "review_policy_memory_plan" => crate::review_policy_memory_plan::dispatch(args),
         "contained_denial_note" => crate::contained_denial_note::dispatch(args),

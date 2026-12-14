@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import cast
@@ -342,3 +343,52 @@ def test_mcp_list_records_no_stdio_server(
     rc, _out = _run(capsys, "mcp", "list", "--home", str(tmp_path / "home"), "--json")
 
     assert rc == 0
+
+
+def test_native_mcp_report_matches_legacy_rows_from_one_store(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from codex_plugin_scanner.guard import native_runner_authority as authority
+    from codex_plugin_scanner.guard.cli import inventory_list_commands as listing
+    from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
+
+    if not runtime_offers("connector-mcp-report-v1"):
+        pytest.skip("the matching MCP report runtime is not installed")
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+    store = GuardStore(tmp_path / "home")
+    for server, state in (("charlie", "allowed"), ("bravo", "blocked"), ("alpha", "allowed")):
+        _observe(store, "codex", server)
+        _set_state(store, "codex", server, state)
+    _observe(store, "codex", "delta")
+    url = "http://127.0.0.1:4781/"
+    real_authority = authority.native_runner_authority
+    calls: list[str] = []
+
+    def prior(kind: str, args: Mapping[str, object], guard_home: Path | None = None) -> dict[str, object]:
+        calls.append(kind)
+        if kind == "connector_mcp_report":
+            raise authority.NativeRunnerAuthorityRefusalError("native_runner_authority_unknown_kind")
+        return real_authority(kind, args, guard_home=guard_home)
+
+    with monkeypatch.context() as old:
+        old.setattr(authority, "native_runner_authority", prior)
+        expected = listing.mcp_list_payload(store, generated_at=_NOW, dashboard_url=url)
+    assert calls == ["connector_mcp_report", "connector_setup_rows"]
+
+    def no_legacy(*_args: object, **_kwargs: object) -> dict[str, object]:
+        pytest.fail("matching Rust runtime used the old MCP projection")
+
+    monkeypatch.setattr(listing, "_legacy_mcp_list", no_legacy)
+    assert json.dumps(listing.mcp_list_payload(store, generated_at=_NOW, dashboard_url=url)) == json.dumps(expected)
+    revision = store.read_local_cli_revision()
+    result, output = _run(capsys, "mcp", "list", "--home", str(store.guard_home), "--json")
+    assert result == 0
+    report = json.loads(output)
+    assert report["counts"] == expected["counts"]
+    assert [row["name"] for row in report["items"]] == ["delta", "alpha", "charlie", "bravo"]
+    result, text = _run(capsys, "mcp", "list", "--home", str(store.guard_home))
+    assert result == 0 and "1 needing setup" in text
+    assert store.read_local_cli_revision() == revision
