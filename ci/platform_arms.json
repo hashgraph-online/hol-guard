@@ -51,6 +51,14 @@
    "body": "0911781b1f15"
   },
   {
+   "verdict": "posix-primitive",
+   "note": "Owner-only mode bits are a Unix permission primitive. Windows has no workspace sandbox, so contained entry never admits a review there whatever the gate says, and the arm only skips the mode check.",
+   "file": "rust/crates/guard-command/src/contained_entry.rs",
+   "item": "fn owner_only -- non-Unix block",
+   "cfg": "not(unix)",
+   "body": "8b0214888061"
+  },
+  {
    "file": "rust/crates/guard-command/src/contained_package_test.rs",
    "item": "fn script_tokens -- cfg! expression",
    "verdict": "windows-equivalent",
