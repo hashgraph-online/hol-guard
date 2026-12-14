@@ -1,5 +1,5 @@
 const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-CLF2EL7a.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-DYtp0r05.js","assets/chunks/composer-CGVNje9G.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js"])))=>i.map(i=>d[i]);
-import { j as jsxRuntimeExports, n as HiMiniLockClosed, A as ActionButton, r as reactExports, o as fetchAgentNetworkWork, _ as __vitePreload, T as Tag, u as updateAgentNetworkWork, B as Badge, S as SettingsSaveProofModal, p as prepareAgentNetworkContext, q as ask, s as submitAgentNetworkHookEffect, t as AgentNetworkContextApprovalStaleError, l as listContextWorkspaces, v as fetchSettings, w as previewAgentNetworkContext, x as updateAgentNetworkContextProposal, y as fetchWithGuardAuth, z as createAgentNetworkJoinRequest, C as joinAgentNetwork, D as prepareAgentNetworkInvite, E as refreshAgentNetworkKeys, F as listAgentNetworkMembershipUpdates, G as applyAgentNetworkMembershipUpdate, I as connectAgentNetworkRelay, J as fetchAgentNetworkStatus, K as fetchAgentNetworkContextProposals, L as fetchAgentNetworkAgents, M as fetchAgentNetworkAudit, N as fetchAgentNetworkRecovery, O as EmptyState, W as WorkspacePageHeader, P as HiMiniBeaker, Q as SectionLabel, R as registerAgentNetworkAgent, U as acknowledgeAgentNetworkRecovery, V as createAgentNetwork, X as updateAgentNetworkAgent } from "../guard-dashboard.js";
+import { j as jsxRuntimeExports, n as HiMiniLockClosed, A as ActionButton, r as reactExports, o as fetchAgentNetworkWork, _ as __vitePreload, T as Tag, u as updateAgentNetworkWork, B as Badge, S as SettingsSaveProofModal, p as prepareAgentNetworkContext, q as ask, s as submitAgentNetworkHookEffect, t as AgentNetworkContextApprovalStaleError, l as listContextWorkspaces, v as fetchSettings, w as previewAgentNetworkContext, x as updateAgentNetworkContextProposal, y as fetchWithGuardAuth, z as createAgentNetworkJoinRequest, C as joinAgentNetwork, D as prepareAgentNetworkInvite, E as refreshAgentNetworkKeys, F as listAgentNetworkMembershipUpdates, G as applyAgentNetworkMembershipUpdate, I as connectAgentNetworkRelay, e as HiMiniComputerDesktop, a as HiMiniCommandLine, J as fetchAgentNetworkStatus, K as fetchAgentNetworkContextProposals, L as fetchAgentNetworkAgents, M as fetchAgentNetworkAudit, N as fetchAgentNetworkRecovery, O as EmptyState, W as WorkspacePageHeader, P as HiMiniBeaker, Q as SectionLabel, R as registerAgentNetworkAgent, U as acknowledgeAgentNetworkRecovery, V as createAgentNetwork, X as updateAgentNetworkAgent } from "../guard-dashboard.js";
 import { Q as QRCode } from "./index-BP7Ohe_Y.js";
 import { C as ConnectGuardCloudButton } from "./connect-guard-cloud-button-C62WPkro.js";
 import { r as readSwarm, e as enrollmentRef } from "./api-DYtp0r05.js";
@@ -2122,6 +2122,101 @@ function pairingLabel(agent) {
   if (agent.state === "paired" && agent.capability_state === "verified") return "Paired · capabilities verified";
   return "Verification pending";
 }
+function Connection({ agent }) {
+  const paired = agent.state === "paired" && agent.capability_state === "verified";
+  const endpoint = "mx-auto grid size-14 place-items-center rounded-2xl border-2 border-blue-700 bg-white text-2xl text-blue-700 shadow-[0_5px_0_#c9dcff]";
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "relative rounded-2xl border border-blue-100 bg-blue-50 px-3 py-7 text-center text-brand-dark", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { "aria-hidden": "true", className: "pointer-events-none absolute inset-0 bg-[radial-gradient(#b9d0f3_1px,transparent_1px)] bg-size-[16px_16px] opacity-50" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "relative grid grid-cols-[minmax(0,1fr)_minmax(3rem,1fr)_minmax(0,1fr)] items-center", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: endpoint, children: /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniComputerDesktop, { "aria-hidden": "true" }) }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("svg", { "aria-hidden": "true", className: "w-full text-blue-700", viewBox: "0 0 180 36", fill: "none", stroke: "currentColor", strokeWidth: "3", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("path", { d: "M4 18H75M105 18H176", strokeDasharray: paired ? void 0 : "5 7" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("circle", { cx: "5", cy: "18", r: "4", fill: "white" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("circle", { cx: "175", cy: "18", r: "4", fill: "white" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("path", { d: "M80 17v8m10-18v22m10-18v8", strokeWidth: "6", strokeLinecap: "round", transform: "rotate(-25 90 18)" })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: endpoint, children: /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniCommandLine, { "aria-hidden": "true" }) })
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "relative mt-4 grid grid-cols-3 items-start text-sm font-semibold", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "This device" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "row-start-2 col-span-3 mt-4 justify-self-center rounded-full bg-white px-3 py-1 text-sm text-blue-900", children: pairingLabel(agent) }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { className: "col-start-3 row-start-1 break-all", children: agent.display_name })
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "relative mt-2 break-all text-sm text-slate-700", children: [
+      agent.provider,
+      " · ",
+      agent.agent_id,
+      " · ",
+      agent.fingerprint_prefix
+    ] })
+  ] });
+}
+function NetworkSwarm({ agents, loading, unavailable }) {
+  const [selected, select] = reactExports.useState("");
+  const [list, setList] = reactExports.useState(false);
+  if (unavailable) return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Agent records unavailable. Check recovery and reconnect." });
+  if (loading) return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Checking agents…" });
+  const members = agents.filter((agent) => agent.state !== "revoked");
+  if (!members.length) return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "No agents paired or pending in this Network. Open Agents to add one." });
+  const current = members.find((agent) => agent.agent_id === selected) ?? members[0];
+  if (!current) return null;
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap gap-3 text-sm text-brand-dark", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "min-w-0 flex-1 font-semibold", children: [
+        "Inspect agent",
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          "select",
+          {
+            className: "mt-1 block min-h-11 w-full rounded-lg border border-slate-400 px-2 font-normal",
+            value: current.agent_id,
+            onChange: (event) => select(event.target.value),
+            children: members.map((agent) => /* @__PURE__ */ jsxRuntimeExports.jsxs("option", { value: agent.agent_id, children: [
+              agent.display_name,
+              " · ",
+              agent.agent_id
+            ] }, agent.agent_id))
+          }
+        )
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "font-semibold", children: [
+        "View",
+        /* @__PURE__ */ jsxRuntimeExports.jsxs(
+          "select",
+          {
+            className: "mt-1 block min-h-11 rounded-lg border border-slate-400 px-2 font-normal",
+            value: list ? "list" : "map",
+            onChange: (event) => setList(event.target.value === "list"),
+            children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "map", children: "Map" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "list", children: "List" })
+            ]
+          }
+        )
+      ] })
+    ] }),
+    list ? /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "max-h-96 divide-y divide-slate-200 overflow-auto", "aria-label": "Network agents", children: members.map((agent) => /* @__PURE__ */ jsxRuntimeExports.jsx("li", { className: "break-all", children: /* @__PURE__ */ jsxRuntimeExports.jsxs(
+      "button",
+      {
+        type: "button",
+        className: "w-full rounded-lg px-3 py-3 text-left text-sm aria-pressed:bg-blue-50",
+        "aria-pressed": current.agent_id === agent.agent_id,
+        onClick: () => select(agent.agent_id),
+        children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { children: agent.display_name }),
+          " · ",
+          pairingLabel(agent),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "block text-slate-700", children: [
+            agent.provider,
+            " · ",
+            agent.agent_id,
+            " · ",
+            agent.fingerprint_prefix
+          ] })
+        ]
+      }
+    ) }, agent.agent_id)) }) : /* @__PURE__ */ jsxRuntimeExports.jsx(Connection, { agent: current })
+  ] });
+}
 function keyStatus(network) {
   if (network.mls_epoch_update_required) return "Keys need an update.";
   if (network.mls_epoch == null) return "Key status unavailable.";
@@ -2138,25 +2233,6 @@ function sectionCopy(tab, inNetwork) {
   }
   if (tab === "policies") return ["Admission policy", "Choose who may join, what may be shared, and which actions require approval."];
   return ["Local audit", "Receipts contain decisions and digests without conversation content."];
-}
-function GroupRoster({ agents, networkId, loading, unavailable }) {
-  if (unavailable) return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Agent records unavailable. Check recovery and reconnect." });
-  if (loading) return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Checking agents…" });
-  const members = agents.filter((agent) => agent.network_id === networkId && agent.state !== "revoked");
-  if (!members.length) return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "No agents paired or pending in this Network." });
-  return /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "divide-y divide-brand-dark/15 border-y border-brand-dark/15", children: members.map((agent) => /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "flex flex-wrap items-center justify-between gap-3 py-4", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0 break-all", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "font-semibold text-brand-dark", children: agent.display_name }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm text-slate-600", children: [
-        agent.provider,
-        " · ",
-        agent.agent_id,
-        " · ",
-        agent.fingerprint_prefix
-      ] })
-    ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-sm text-slate-600", children: pairingLabel(agent) })
-  ] }, agent.agent_id)) });
 }
 let notifyNetworkSaved;
 const emptyAgentForm = { agent_id: "", display_name: "", provider: "api", fingerprint_sha256: "", capability_digest: "", public_key: "" };
@@ -2489,16 +2565,16 @@ function NetworkWorkspace(props) {
       /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm text-slate-600", children: [
         keyStatus(selectedNetwork),
         " ",
-        "This list shows local pairing records. It does not indicate which agents are online."
+        "Pairing records are stored on this device. Online status is unknown."
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(
-        GroupRoster,
+        NetworkSwarm,
         {
-          agents,
-          networkId: selectedNetwork.network_id,
+          agents: roster,
           loading: rosterState === "loading",
           unavailable: rosterState === "failed" || !!status?.recovery_required
-        }
+        },
+        selectedNetwork.network_id
       )
     ] }),
     !firstUse && activeTab !== "swarm" && (!routeNetworkId || selectedNetwork) && /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "rounded-2xl border border-brand-dark/10 bg-white p-6", children: [

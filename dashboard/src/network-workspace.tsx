@@ -10,11 +10,7 @@ import { NetworkEnrollmentPanel } from "./network-enrollment";
 import { NetworkInvitePanel, NetworkJoinPanel, NetworkMembershipUpdateHistory, NetworkMembershipUpdatePanel } from "./network-pairing";
 import { WorkspacePageHeader } from "./workspace-page-header";
 
-function pairingLabel(agent: AgentNetworkAgent) {
-  if (agent.state === "paused") return "Paused";
-  if (agent.state === "paired" && agent.capability_state === "verified") return "Paired · capabilities verified";
-  return "Verification pending";
-}
+import { NetworkSwarm } from "./network-swarm";
 
 function keyStatus(network: NonNullable<AgentNetworkLocalStatus["local_networks"]>[number]) {
   if (network.mls_epoch_update_required) return "Keys need an update.";
@@ -35,27 +31,6 @@ function sectionCopy(tab: string, inNetwork: boolean) {
   return ["Local audit", "Receipts contain decisions and digests without conversation content."];
 }
 
-function GroupRoster({ agents, networkId, loading, unavailable }: {
-  agents: AgentNetworkAgent[]; networkId: string; loading: boolean; unavailable: boolean;
-}) {
-  if (unavailable) return <p role="status">Agent records unavailable. Check recovery and reconnect.</p>;
-  if (loading) return <p role="status">Checking agents…</p>;
-  const members = agents.filter(agent => agent.network_id === networkId && agent.state !== "revoked");
-  if (!members.length) return <p role="status">No agents paired or pending in this Network.</p>;
-  return <ul className="divide-y divide-brand-dark/15 border-y border-brand-dark/15">
-    {members.map(agent => (
-      <li key={agent.agent_id} className="flex flex-wrap items-center justify-between gap-3 py-4">
-        <div className="min-w-0 break-all">
-          <p className="font-semibold text-brand-dark">{agent.display_name}</p>
-          <p className="text-sm text-slate-600">{agent.provider} · {agent.agent_id} · {agent.fingerprint_prefix}</p>
-        </div>
-        <span className="text-sm text-slate-600">
-          {pairingLabel(agent)}
-        </span>
-      </li>
-    ))}
-  </ul>;
-}
 
 // The lazy workspace can remount while a save is in flight. Only its current
 // instance may react to completion. No membership or credentials are retained.
@@ -387,9 +362,9 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
         </div>
         <p className="text-sm text-slate-600">
           {keyStatus(selectedNetwork)}
-          {" "}This list shows local pairing records. It does not indicate which agents are online.
+          {" "}Pairing records are stored on this device. Online status is unknown.
         </p>
-        <GroupRoster agents={agents} networkId={selectedNetwork.network_id}
+        <NetworkSwarm key={selectedNetwork.network_id} agents={roster}
           loading={rosterState === 'loading'} unavailable={rosterState === 'failed' || !!status?.recovery_required} />
       </section>
     )}
