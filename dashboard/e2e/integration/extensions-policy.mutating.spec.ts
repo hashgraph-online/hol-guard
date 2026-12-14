@@ -30,7 +30,8 @@ async function openPolicy(page: Page) {
 
 // The extension detail reloads after apply, so its transient toast cannot
 // prove a durable write. Observe the real response and corroborate it with an
-// independent daemon read; the toast's exact copy is covered in the UI test.
+// independent daemon read. The regular Permissions route below also keeps the
+// panel mounted so its toast can be checked against the real acknowledgement.
 async function applyReviewed(page: Page, state: IntegrationState, dialog: Locator, previous: number): Promise<Effective> {
   const button = dialog.getByRole("button", { name: "Apply 1 reviewed change" });
   await expect(button).toBeDisabled();
@@ -101,11 +102,22 @@ test("blocking an extension permission needs the approval password, survives rel
   await expect(row.getByRole("radio", { name: "Block" })).toHaveAttribute("aria-checked", "true");
   await expect(row.getByRole("radio", { name: "Recommended" })).toHaveAttribute("aria-checked", "false");
 
-  // Restore through the same reviewed flow, so later specs see the original state.
+  // Restore through the regular Permissions route and the same review flow.
+  // Unlike the compatibility URL, this route refreshes data in place without
+  // reloading the document, so the real panel's toast must name the new revision.
+  await page.goto(`/extensions/${EXTENSION_ID}`);
+  await expectNoErrorBoundary(page);
+  await expect(page.getByTestId("protection-module-detail")).toBeVisible();
+  await page.getByRole("tab", { name: "Permissions" }).click();
+  row = page.locator(`[data-permission-id="${PERMISSION_ID}"]`);
+  await expect(row.getByRole("radio", { name: "Block" })).toHaveAttribute("aria-checked", "true");
   await row.getByRole("radio", { name: "Recommended" }).click();
   const restored = await reviewAndApply(page, state, blocked.revision);
   expect(permissionControl(restored)).toBeUndefined();
   expect(restored.health).toBe("protected");
+  const toast = page.getByTestId("extension-policy-applied-toast");
+  await expect(toast).toHaveAttribute("role", "status");
+  await expect(toast.getByText(`Applied · revision ${restored.revision}`, { exact: true })).toBeVisible();
 
   row = await openPolicy(page);
   await expect(row.getByRole("radio", { name: "Recommended" })).toHaveAttribute("aria-checked", "true");
