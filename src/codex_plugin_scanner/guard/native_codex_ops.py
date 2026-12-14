@@ -19,15 +19,13 @@ from .codex_harness_client import (
     decode_live_hook_state,
     raise_untrusted,
 )
-from .codex_hook_self_binding import ask_hook_owners
 from .codex_remote_client import (
     guarded_codex_launch_command,
     guarded_codex_launch_command_candidates,
     guarded_codex_launch_command_from_prefixes,
 )
 from .harness_context import HarnessContext, PreparedHarnessInstall
-
-_AUTHORITATIVE_HOOK_UNAVAILABLE_REASON = "codex_authoritative_hook_unavailable"
+from .native_runner_authority import native_runner_authority
 
 
 def codex_doctor_result(
@@ -36,11 +34,16 @@ def codex_doctor_result(
     base_status: object,
 ) -> tuple[list[str], object]:
     """Doctor's Codex warnings and setup status, decided from live hook proof."""
-    answer = ask_hook_owners(
-        "doctor",
-        warnings=[str(item) for item in warnings],
-        hook_state=dict(hook_state),
-        base_status=base_status if isinstance(base_status, str) else None,
+    answer = native_runner_authority(
+        "codex_hook_owners",
+        {
+            "op": "doctor",
+            "long_paths": {},
+            "warnings": [str(item) for item in warnings],
+            "hook_state": dict(hook_state),
+            "base_status": base_status if isinstance(base_status, str) else None,
+        },
+        timeout_seconds=15.0,
     )
     found = answer.get("warnings")
     if not isinstance(found, list):
@@ -49,14 +52,9 @@ def codex_doctor_result(
 
 
 def _require_authoritative_shell_hook(context: HarnessContext) -> None:
-    hook_state = codex_harness_client.codex_native_hook_state(context)
-    if bool(hook_state["shell_protection_active"]):
-        return
-    raise RuntimeError(
-        f"{_AUTHORITATIVE_HOOK_UNAVAILABLE_REASON}: Guard refused to launch Codex because the managed "
-        "PreToolUse and PermissionRequest hooks are missing or disabled. Run `hol-guard install codex` "
-        "or `hol-guard update` to repair the native-hook enforcement boundary."
-    )
+    answer = codex_harness_client.live_hook_ask("authorize_shell_launch", context)
+    if answer.get("authorized") is not True:
+        raise RuntimeError("Invalid native Codex launch authorization")
 
 
 def _executable(context: HarnessContext) -> str:

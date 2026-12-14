@@ -35,6 +35,23 @@ const MAX_MANIFEST_DEPTH: usize = 31;
 
 pub(super) use crate::codex_hook_manifest_refusal::UNAVAILABLE;
 
+/// Launch needs the authenticated live state. A registration that merely
+/// intercepts a shell event is insufficient proof of ownership.
+pub(super) fn authorize_shell_launch(ctx: &Ctx, fields: &Map<String, Value>) -> Step<Value> {
+    let answer = live_hook_state(ctx, fields)?;
+    let state: Value = serde_json::from_str(answer["state"].as_str().ok_or(Failure::Invalid)?)
+        .map_err(|_| Failure::Invalid)?;
+    if state["shell_protection_active"] != true {
+        return Err(Failure::Runtime(format!(
+            "{}: Guard refused to launch Codex because the managed PreToolUse and PermissionRequest \
+             hooks are missing or disabled. Run `hol-guard install codex` or `hol-guard update` \
+             to repair the native-hook enforcement boundary.",
+            super::codex::HOOK_UNAVAILABLE
+        )));
+    }
+    Ok(json!({"authorized": true}))
+}
+
 /// `codex_native_hook_state`. Request fields: `spec` (the installation the
 /// caller expects), `package_roots`, `windows`, `long_paths` and an optional
 /// `budget_spent`. Doctor can send its base diagnostics to receive warnings
