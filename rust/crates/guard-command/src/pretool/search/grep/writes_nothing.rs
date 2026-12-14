@@ -24,6 +24,16 @@ pub(in crate::pretool) fn creates_nothing(segment: &CommandSegmentV1) -> bool {
     }
     match segment.executable.as_deref() {
         Some("cd") => true,
+        // A GitHub CLI read prints what it fetches and names no local path:
+        // `gh api <logs>` or `gh pr view 7`. `--cache` keeps a response on
+        // disk, so it is left out.
+        Some("gh") => {
+            crate::pretool::chain_temporary::gh_read(segment)
+                && !segment
+                    .arguments
+                    .iter()
+                    .any(|argument| argument.starts_with("--cache"))
+        }
         Some(executable) => {
             reads_only(executable)
                 || pathless_builtin(executable)
