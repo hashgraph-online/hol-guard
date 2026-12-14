@@ -172,3 +172,7 @@ pub fn first_party_profile_mode<'a>(
 #[cfg(test)]
 #[path = "browser_first_party_drivers_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "browser_class_table_tests.rs"]
+mod class_table_tests;
