@@ -58,7 +58,13 @@ pub(crate) fn run(argv: &[String]) -> i32 {
             let _ = out.write_all(format!("{USAGE}{HELP}").as_bytes());
             0
         }
-        Ok(options) => execute(&options, &mut out, &mut err),
+        Ok(options) => {
+            let host = Host {
+                platform: PLATFORM,
+                sandbox: guard_command::pretool::workspace_sandbox_available(),
+            };
+            execute(&options, &host, &mut out, &mut err)
+        }
         Err(message) => {
             let _ = writeln!(err, "{USAGE}");
             let _ = writeln!(err, "hol-guard sandbox: error: {message}");
@@ -119,25 +125,64 @@ fn parse(argv: &[String]) -> Result<Options, String> {
     Ok(options)
 }
 
-fn execute(options: &Options, out: &mut dyn Write, err: &mut dyn Write) -> i32 {
+/// This host's platform, as the status names it.
+const PLATFORM: &str = if cfg!(target_os = "macos") {
+    "macos"
+} else if cfg!(target_os = "linux") {
+    "linux"
+} else if cfg!(windows) {
+    "windows"
+} else {
+    "other"
+};
+
+/// Where the setting would take effect: the gate is per harness and lives on
+/// one host, so the platform is the host's own, and the setting takes effect
+/// only where the workspace sandbox runs.
+pub(crate) struct Host {
+    pub(crate) platform: &'static str,
+    pub(crate) sandbox: bool,
+}
+
+fn execute(options: &Options, host: &Host, out: &mut dyn Write, err: &mut dyn Write) -> i32 {
     let Some(home) = options.guard_home.as_deref() else {
         return 2;
     };
     match apply(options, home) {
         Ok(harnesses) => {
             let _ = if options.json {
+                let effective: &[&String] = if host.sandbox {
+                    &harnesses.iter().collect::<Vec<_>>()
+                } else {
+                    &[]
+                };
                 writeln!(
                     out,
                     "{}",
-                    json!({"schema": SCHEMA, "status": "ok", "harnesses": harnesses})
+                    json!({
+                        "schema": SCHEMA,
+                        "status": "ok",
+                        "harnesses": harnesses,
+                        "platform": host.platform,
+                        "sandbox_available": host.sandbox,
+                        "effective": effective,
+                    })
                 )
             } else if harnesses.is_empty() {
                 writeln!(out, "Contained entry is off for every harness.")
-            } else {
+            } else if host.sandbox {
                 writeln!(
                     out,
                     "Contained entry is on for: {}.",
                     harnesses.iter().cloned().collect::<Vec<_>>().join(", ")
+                )
+            } else {
+                writeln!(
+                    out,
+                    "Contained entry is on for: {}, but the workspace sandbox does not run on this \
+{} host, so those harnesses keep their reviews here.",
+                    harnesses.iter().cloned().collect::<Vec<_>>().join(", "),
+                    host.platform
                 )
             };
             0

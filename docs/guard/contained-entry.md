@@ -119,3 +119,36 @@ probe, for the harnesses whose hooks reach the contained sink. Turning it on doe
 enforcement mode Guard reports for a harness and platform pair
 ([ADR 0023](adr/0023-enforcement-modes.md)): that stays `advisory` until the pair passes the
 enforcement gate, and only then can contained entry become the default.
+
+### Where it takes effect
+
+The setting names harnesses. It lives in one Guard home on one machine, so the platform is that
+machine's own, and the pair that matters is the harness you name on the host that reads the file.
+`hol-guard sandbox entry status` says whether the workspace sandbox runs on this host
+(`sandbox_available` and `effective` in `--json`). Where it does not, the harnesses you turned on
+keep their reviews there.
+
+| Harness | macOS | Linux | Windows |
+| --- | --- | --- | --- |
+| Claude Code, Codex, Grok, Qoder, Oh My Pi, Pi, ZCode | yes | where bubblewrap passes the overlay probe | no |
+| Cursor | the `preToolUse` shell route only | the same, where bubblewrap passes the probe | no |
+
+Cursor's `beforeShellExecution` hook cannot rewrite a call, so a command that arrives there keeps
+its review. Windows has no workspace-write sandbox yet (PRD phase 6), so the setting has no effect
+there.
+
+### The plan to make it the default
+
+Contained entry stays opt-in until two gates pass, in order:
+
+1. **Phase 1 gate** (PRD section 14). The asks Guard raises fall by the measured local share on the
+   box compatibility corpus in CI, box-induced failures stay under target, and both hold over at
+   least one week of real use with the setting on.
+2. **Enforcement gate, per harness and platform pair.** The escape suite and the conformance kit are
+   green, a live Gauntlet lane for that harness passes in enforced mode on that platform, and the
+   external review is clear.
+
+A pair that passes both is labeled `enforced` in the harness profile table. Contained entry then
+becomes that pair's install default, as PRD open decision 6 recommends, written by `hol-guard install` and repair from the profile
+data, and `hol-guard sandbox entry off` stays the way to turn it off. Every other pair keeps the
+opt-in setting and its reviews. No pair is a default yet.
