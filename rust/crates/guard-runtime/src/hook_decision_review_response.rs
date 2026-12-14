@@ -34,7 +34,7 @@ use crate::blocked_request_mode::{
 };
 use crate::guard_store_json::py_strip;
 use crate::native_review_link::{
-    canonical_harness, native_review_reason, now_micros, without_raw_url, SIGNED_LINK_UNAVAILABLE,
+    agent_review_reason, canonical_harness, now_micros, without_raw_url, SIGNED_LINK_UNAVAILABLE,
 };
 
 const INVALID: &str = "native_hook_decision_payload_invalid";
@@ -69,16 +69,21 @@ pub(crate) fn paused_review(inputs: &PausedReviewInputsV1) -> PausedReviewV1 {
     })
 }
 
-/// `native_review_reason` with the daemon token of `guard_home` and the clock.
+/// `agent_review_reason` for `guard_home` at the current clock: signed with
+/// the daemon token unless a presence device is enrolled.
 fn signed_review_reason(
     guard_home: &str,
     harness: &str,
     reason: &str,
     url: &str,
 ) -> Option<String> {
-    let auth_token =
-        crate::daemon_policy_authority::load_guard_daemon_auth_token(Path::new(guard_home));
-    let linked = native_review_reason(harness, reason, url, auth_token.as_deref(), now_micros()?)?;
+    let linked = agent_review_reason(
+        harness,
+        reason,
+        url,
+        Path::new(guard_home),
+        now_micros()?,
+    )?;
     Some(crate::desktop_review_link::with_desktop_link(
         linked,
         Path::new(guard_home),

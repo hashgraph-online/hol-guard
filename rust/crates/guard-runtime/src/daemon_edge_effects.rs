@@ -30,9 +30,12 @@ const ALWAYS_ALLOW: &str = "always-allow";
 /// Review and decision ids are short ASCII; anything longer is not one.
 const ID_BYTES: usize = 128;
 
+#[path = "daemon_edge_grants.rs"]
+mod grants;
+
 /// The effect `POST` paths this module answers.
 pub(super) fn writes(path: &str) -> bool {
-    matches!(path, ANSWER | REMOVE | CHALLENGE)
+    matches!(path, ANSWER | REMOVE | CHALLENGE) || grants::writes(path)
 }
 
 /// `POST path` with its JSON body. `None` closes the connection.
@@ -44,6 +47,9 @@ pub(super) fn post(
 ) -> Option<(u16, Value)> {
     if path == CHALLENGE {
         return challenge(payload, config, reads);
+    }
+    if grants::writes(path) {
+        return grants::post(path, payload, config, reads);
     }
     let answering = path == ANSWER;
     let Some(id) = field(

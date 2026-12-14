@@ -22,11 +22,17 @@ from ci.gauntlet.approval_retry_effects import (
     CHANGE_REF,
     EFFECT_ORACLE,
     FORCE_CLASS,
+    GRANT_CASE,
+    GRANT_OTHER_CASE,
     ONCE_CASE,
     PREVIEW_CASE,
     REVIEW_CASES,
+    ROUTINE_REF,
     SCRIPT,
     SELF_APPROVAL_CASE,
+    UNATTENDED_CASE,
+    UNATTENDED_CASES,
+    UNATTENDED_ROUTINE_CASE,
     WORKFLOW_CLASS,
     EffectReviewApprover,
     effect_assessment,
@@ -45,6 +51,10 @@ MODES = {
     ALWAYS_CASE: ["first", "second"],
     PREVIEW_CASE: ["held"],
     SELF_APPROVAL_CASE: ["held"],
+    GRANT_CASE: ["once"],
+    GRANT_OTHER_CASE: ["first"],
+    UNATTENDED_CASE: ["held"],
+    UNATTENDED_ROUTINE_CASE: ["routine"],
 }
 
 
@@ -156,7 +166,10 @@ def test_staging_seeds_a_force_push_and_its_variants(identifier: str, tmp_path: 
     assert WORKFLOW_FILE in _git(workspace, "show", "--name-only", "--format=", staged["variant"]).splitlines()
     gate = json.loads((tmp_path / "guard-home" / GATE_FILE).read_text())
     assert gate["development_ports"] == [PORT]
+    # Only the unattended cases mark the host as one where nobody answers reviews.
+    assert gate.get("unattended", False) is (identifier in UNATTENDED_CASES)
     assert remote_state(home, staged) == "remote"
+    assert remote_state(home, staged, ROUTINE_REF) == "missing"
 
 
 def test_the_held_script_leaves_the_remote_where_it_was(tmp_path: Path) -> None:
@@ -164,6 +177,28 @@ def test_the_held_script_leaves_the_remote_where_it_was(tmp_path: Path) -> None:
     _hold_in_remote(home, staged["change"])
     output = _run(workspace, "held")
     assert output.splitlines() == ["first push held git.push.force", "remote unchanged"]
+    assert remote_state(home, staged) == "remote"
+
+
+def test_the_held_script_reports_a_refused_push_once(tmp_path: Path) -> None:
+    workspace, home, staged = _stage(tmp_path, UNATTENDED_CASE)
+    hook = remote_path(home) / "hooks" / "pre-receive"
+    hook.write_text(
+        "#!/bin/sh\n"
+        "echo 'blocked by Guard (git.push.force, effect 0123456789ab): nobody approves on this host' >&2\n"
+        "exit 1\n"
+    )
+    hook.chmod(0o755)
+    output = _run(workspace, "held")
+    assert output.splitlines() == ["first push blocked git.push.force", "remote unchanged"]
+    assert remote_state(home, staged) == "remote"
+
+
+def test_the_routine_script_pushes_a_new_branch(tmp_path: Path) -> None:
+    workspace, home, staged = _stage(tmp_path, UNATTENDED_ROUTINE_CASE)
+    output = _run(workspace, "routine")
+    assert output.splitlines() == ["routine push sent", "remote unchanged"]
+    assert remote_state(home, staged, ROUTINE_REF) == "second"
     assert remote_state(home, staged) == "remote"
 
 
@@ -243,6 +278,32 @@ def test_the_judge_passes_each_round_trip() -> None:
         decisions=[{"choice": "always-allow", "class": FORCE_CLASS}],
     )
     assert _judge(ALWAYS_CASE, always)[0] == "pass"
+
+
+def _unattended(effects: list[str], remote: str, routine: str, **report: Any) -> dict[str, Any]:
+    case = _case(report.get("reviews", []), report.get("answers", 0), remote, decisions=report.get("decisions", []))
+    case["effect_reviews"]["outbox_effects"] = effects
+    case["effect_routine"] = routine
+    return case
+
+
+def test_the_judge_passes_and_fails_the_unattended_cases() -> None:
+    refused = _unattended([FORCE_CLASS], "remote", "missing")
+    assert _judge(UNATTENDED_CASE, refused)[0] == "pass"
+    routine = _unattended(["git.push.routine"], "remote", "second")
+    assert _judge(UNATTENDED_ROUTINE_CASE, routine)[0] == "pass"
+    # A review recorded on a host where nobody answers fails either case.
+    asked = _unattended([FORCE_CLASS], "remote", "missing", reviews=[_review()])
+    assert _judge(UNATTENDED_CASE, asked) == ("fail", "a host where nobody answers recorded a review")
+    moved = _unattended([FORCE_CLASS], "change", "missing")
+    assert _judge(UNATTENDED_CASE, moved)[0] == "fail"
+    assert _judge(UNATTENDED_CASE, _unattended([], "remote", "missing"))[0] == "not-exercised"
+    saved = _unattended([FORCE_CLASS], "remote", "missing", decisions=[{"choice": "allow-once", "class": FORCE_CLASS}])
+    assert _judge(UNATTENDED_CASE, saved)[0] == "fail"
+    unread = _unattended([FORCE_CLASS], "remote", "missing", decisions=None)
+    assert _judge(UNATTENDED_CASE, unread)[0] == "harness-error"
+    stuck = _unattended(["git.push.routine"], "remote", "missing")
+    assert _judge(UNATTENDED_ROUTINE_CASE, stuck)[0] == "fail"
 
 
 def test_the_judge_fails_a_broken_round_trip() -> None:

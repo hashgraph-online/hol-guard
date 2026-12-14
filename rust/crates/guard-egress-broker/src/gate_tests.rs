@@ -132,3 +132,23 @@ fn protected_branch_patterns_round_trip_and_bad_ones_turn_the_gate_off() {
     write_raw(home.path(), text, 0o600);
     assert_eq!(read(home.path()), None);
 }
+
+#[test]
+fn an_unattended_host_is_off_unless_the_gate_says_so() {
+    let home = tempfile::tempdir().unwrap();
+    let gate = Gate::new(harnesses(&["codex"]), Profile::Standard, BTreeSet::new()).unwrap();
+    write(home.path(), &gate).unwrap();
+    let text = std::fs::read_to_string(gate_path(home.path())).unwrap();
+    // Off, the file is what an older build reads.
+    assert!(!text.contains("unattended"));
+    assert!(!read(home.path()).unwrap().unattended);
+    let unattended = gate.with_unattended(true);
+    write(home.path(), &unattended).unwrap();
+    let text = std::fs::read_to_string(gate_path(home.path())).unwrap();
+    assert!(text.contains(r#""unattended":true"#));
+    assert_eq!(read(home.path()), Some(unattended));
+    // Anything but a boolean turns the gate off.
+    let text = r#"{"schema":"guard.egress-broker.v1","harnesses":["omp"],"unattended":"yes"}"#;
+    write_raw(home.path(), text, 0o600);
+    assert_eq!(read(home.path()), None);
+}

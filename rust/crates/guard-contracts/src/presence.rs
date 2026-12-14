@@ -39,8 +39,9 @@ pub const PRESENCE_NONCE_HEX: usize = 64;
 const MAX_ID_BYTES: usize = 128;
 /// The most uses one mission grant may carry, the workflow-capability bound.
 pub const MAX_GRANT_USES: u32 = 50;
-/// The longest a mission grant may stay open.
-pub const MAX_GRANT_LIFETIME_SECS: i64 = 7 * 24 * 60 * 60;
+/// The longest a mission grant may stay open: one day, the longest a
+/// workflow capability may live.
+pub const MAX_GRANT_LIFETIME_SECS: i64 = 24 * 60 * 60;
 
 /// What a person approves with an assertion.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

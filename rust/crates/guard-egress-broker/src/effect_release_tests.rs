@@ -6,6 +6,7 @@ use super::*;
 struct Fixed {
     answer: Option<Release>,
     asked: Mutex<Vec<HeldEffect>>,
+    unattended: bool,
 }
 
 impl EffectRelease for Fixed {
@@ -15,6 +16,10 @@ impl EffectRelease for Fixed {
 
     fn ask(&self, effect: &HeldEffect) {
         self.asked.lock().unwrap().push(effect.clone());
+    }
+
+    fn unattended(&self) -> bool {
+        self.unattended
     }
 }
 
@@ -58,6 +63,32 @@ fn an_answered_effect_is_released_without_a_review() {
         };
         assert_eq!(check(Some(&releaser), &effect("cloud.delete.held")), answer);
         assert!(releaser.asked.lock().unwrap().is_empty());
+    }
+}
+
+#[test]
+fn on_an_unattended_host_an_unanswered_effect_is_refused_and_not_recorded() {
+    let releaser = Fixed {
+        unattended: true,
+        ..Fixed::default()
+    };
+    let refused = check(Some(&releaser), &effect("cloud.delete.held"));
+    assert_eq!(refused, Release::Refuse);
+    assert!(!refused.releases());
+    assert!(releaser.asked.lock().unwrap().is_empty());
+}
+
+#[test]
+fn on_an_unattended_host_a_saved_answer_or_a_grant_still_releases() {
+    for answer in [Release::Once, Release::Always, Release::Grant] {
+        let releaser = Fixed {
+            answer: Some(answer),
+            unattended: true,
+            ..Fixed::default()
+        };
+        let released = check(Some(&releaser), &effect("cloud.delete.held"));
+        assert_eq!(released, answer);
+        assert!(released.releases());
     }
 }
 

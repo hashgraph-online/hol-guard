@@ -7,14 +7,15 @@ use guard_contracts::{
 };
 use sha2::{Digest, Sha256};
 
-use crate::effect_release::{self, HeldEffect};
+use crate::effect_release::{self, HeldEffect, Release};
 use crate::outbox_classify::PushClass;
 use crate::outbox_queue::Entry;
 use crate::outbox_remote::{PinnedRemote, Remote, Transport};
 use crate::outbox_wire::{read_push, Push};
 
-/// Whether this push is released now: a saved answer covers it, or the
-/// review it raises is recorded and it stays held.
+/// Whether this push is released now: a saved answer or a grant covers it;
+/// the review it raises is recorded and it stays held; or, on an unattended
+/// host, it is refused.
 pub(crate) fn released(
     transport: &Transport<'_>,
     class: PushClass,
@@ -22,9 +23,9 @@ pub(crate) fn released(
     push: &Push<'_>,
     key: &str,
     digest: &str,
-) -> bool {
-    held_effect(transport, class, remote, push, key, digest).is_some_and(|effect| {
-        effect_release::check(transport.session.context.release.as_deref(), &effect).releases()
+) -> Release {
+    held_effect(transport, class, remote, push, key, digest).map_or(Release::Ask, |effect| {
+        effect_release::check(transport.session.context.release.as_deref(), &effect)
     })
 }
 

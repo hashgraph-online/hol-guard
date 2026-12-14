@@ -40,6 +40,7 @@ const GET_ROUTES: &[&str] = &[
     "/v1/agent-network/recovery",
     "/v1/effects/reviews",
     "/v1/effects/decisions",
+    "/v1/effects/grants",
     "/v1/presence/devices",
 ];
 

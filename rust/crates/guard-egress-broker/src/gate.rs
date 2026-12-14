@@ -62,6 +62,13 @@ pub struct Gate {
     /// `credentials`.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub protected_refs: BTreeSet<String>,
+    /// No person answers reviews on this host, such as a CI runner
+    /// (GSB-T125). A held effect is then released only by a saved answer or a
+    /// mission grant issued ahead of time, and refused otherwise. Left out
+    /// when off; a build that predates it rejects a gate that sets it, which
+    /// reads as the broker being off.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unattended: bool,
 }
 
 impl Gate {
@@ -82,7 +89,14 @@ impl Gate {
             development_ports,
             credentials: BTreeSet::new(),
             protected_refs: BTreeSet::new(),
+            unattended: false,
         })
+    }
+
+    /// This gate, on a host where nobody answers reviews when `unattended`.
+    pub fn with_unattended(mut self, unattended: bool) -> Self {
+        self.unattended = unattended;
+        self
     }
 
     /// This gate, lending the credential families `credentials` names.
@@ -148,6 +162,7 @@ pub fn read(guard_home: &Path) -> Option<Gate> {
     (gate.schema == GATE_SCHEMA).then_some(())?;
     Gate::new(gate.harnesses, gate.profile, gate.development_ports)
         .map(|checked| checked.with_credentials(gate.credentials))
+        .map(|checked| checked.with_unattended(gate.unattended))
         .and_then(|checked| checked.with_protected_refs(gate.protected_refs))
 }
 

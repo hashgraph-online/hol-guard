@@ -9,7 +9,8 @@
 //!
 //! A releaser that cannot answer says [`Release::Ask`], so a store failure
 //! holds the effect (S7). A session without a releaser holds every held
-//! effect and records nothing, as before.
+//! effect and records nothing, as before. On an unattended host nothing is
+//! held: an effect no saved answer or mission grant covers is refused.
 
 use std::fmt;
 
@@ -38,11 +39,16 @@ pub enum Release {
     Once,
     /// An Always allow answer for this class and key.
     Always,
+    /// One use of a mission grant for this class and target, now claimed.
+    Grant,
+    /// Nothing covers it and no person answers reviews on this host: refuse
+    /// it and record no review (GSB-T125).
+    Refuse,
 }
 
 impl Release {
     pub fn releases(self) -> bool {
-        self != Release::Ask
+        matches!(self, Release::Once | Release::Always | Release::Grant)
     }
 }
 
@@ -55,19 +61,32 @@ pub trait EffectRelease: Send + Sync + fmt::Debug {
     /// Record a review for an effect no answer covered. Recording the same
     /// digest twice keeps one review.
     fn ask(&self, effect: &HeldEffect);
+
+    /// Whether no person answers reviews on this host: a CI runner or a
+    /// scheduled job (GSB-T125). An effect nothing covers is then refused
+    /// rather than held, and no review is recorded, since nobody would see
+    /// it. Saved answers and mission grants issued ahead of time still apply.
+    fn unattended(&self) -> bool {
+        false
+    }
 }
 
 /// Check `effect` against the session's releaser, recording a review when
-/// nothing covers it. Without a releaser, nothing is released.
+/// nothing covers it, or refusing it on an unattended host. Without a
+/// releaser, nothing is released.
 pub(crate) fn check(releaser: Option<&dyn EffectRelease>, effect: &HeldEffect) -> Release {
     let Some(releaser) = releaser else {
         return Release::Ask;
     };
     let release = releaser.release(effect);
-    if release == Release::Ask {
-        releaser.ask(effect);
+    if release != Release::Ask {
+        return release;
     }
-    release
+    if releaser.unattended() {
+        return Release::Refuse;
+    }
+    releaser.ask(effect);
+    Release::Ask
 }
 
 /// The binding of a request on a pinned or named host: the class, the

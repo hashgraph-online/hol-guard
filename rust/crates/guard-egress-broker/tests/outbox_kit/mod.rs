@@ -218,6 +218,8 @@ pub fn stderr(output: &Output) -> String {
 pub struct Answers {
     pub saved: std::sync::Mutex<Vec<EffectDecisionV1>>,
     pub asked: std::sync::Mutex<Vec<HeldEffect>>,
+    /// No person answers reviews on this host (GSB-T125).
+    pub unattended: std::sync::atomic::AtomicBool,
 }
 
 impl Answers {
@@ -258,5 +260,9 @@ impl EffectRelease for Answers {
         {
             asked.push(effect.clone());
         }
+    }
+
+    fn unattended(&self) -> bool {
+        self.unattended.load(std::sync::atomic::Ordering::SeqCst)
     }
 }

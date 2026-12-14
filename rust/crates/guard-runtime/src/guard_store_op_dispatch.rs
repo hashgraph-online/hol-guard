@@ -112,6 +112,18 @@ pub(crate) fn dispatch(
         crate::guard_store_effect_presence::CHALLENGE_METHOD => {
             crate::guard_store_effect_presence::challenge(connection, args)
         }
+        crate::guard_store_mission_grants::CHALLENGE_METHOD => {
+            crate::guard_store_mission_grants::challenge(connection, args)
+        }
+        crate::guard_store_mission_grants::ISSUE_METHOD => {
+            crate::guard_store_mission_grants::issue(connection, guard_home, args)
+        }
+        crate::guard_store_mission_grants::LIST_METHOD => {
+            crate::guard_store_mission_grants::list(connection)
+        }
+        crate::guard_store_mission_grants::REVOKE_METHOD => {
+            crate::guard_store_mission_grants::revoke(connection, guard_home, args)
+        }
         crate::guard_store_presence_ops::ENROLL_CHALLENGE_METHOD => {
             crate::guard_store_presence_ops::enroll_challenge(connection, args)
         }

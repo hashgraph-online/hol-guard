@@ -18,6 +18,7 @@ use std::sync::{Arc, Mutex};
 
 use sha2::{Digest, Sha256};
 
+use crate::effect_release::Release;
 use crate::outbox_classify::{classify, pattern_matches, Facts, PushClass, Screen};
 use crate::outbox_effect::{self, answered_since, effect};
 use crate::outbox_queue::{Entry, Held, Queue, State, Stored};
@@ -192,11 +193,14 @@ pub(crate) fn push(
         return Answer::plain(500, "Guard could not name this push.\n");
     };
     let short = &digest[..12];
-    // A held push a saved answer covers goes on as a routine one does.
-    let released = !class.blocked()
-        && class != PushClass::Routine
-        && outbox_effect::released(transport, class, remote, &parsed, &key, &digest);
-    if class == PushClass::Routine || released {
+    // A held push a saved answer covers goes on as a routine one does. On an
+    // unattended host one nothing covers is refused, not held (GSB-T125).
+    let release = if class.blocked() || class == PushClass::Routine {
+        Release::Ask
+    } else {
+        outbox_effect::released(transport, class, remote, &parsed, &key, &digest)
+    };
+    if class == PushClass::Routine || release.releases() {
         let stored = replay(transport, remote, body.clone());
         if stored.status == 200 {
             keep_pushed(outbox, remote, &parsed);
@@ -214,6 +218,11 @@ pub(crate) fn push(
     }
     let reason = if class.blocked() {
         format!("blocked by Guard ({}, effect {short})", class.id())
+    } else if release == Release::Refuse {
+        format!(
+            "blocked by Guard ({}, effect {short}): nobody approves on this host",
+            class.id()
+        )
     } else {
         format!(
             "held by Guard for approval ({}, effect {short})",
@@ -221,7 +230,7 @@ pub(crate) fn push(
         )
     };
     let report = refusal_report(&parsed, &reason);
-    if !class.blocked() {
+    if !class.blocked() && release != Release::Refuse {
         let entry = Entry::new(
             class,
             key,

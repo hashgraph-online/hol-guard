@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use guard_command::local_supply_chain::Timestamp;
+use guard_contracts::EffectTier;
 use guard_egress_broker::{EffectRelease, HeldEffect, Release};
 use rusqlite::Connection;
 use serde_json::{json, Value};
@@ -20,6 +21,7 @@ use crate::guard_store_args::Args;
 use crate::guard_store_db::{StoreError, StoreResult};
 use crate::guard_store_effect_presence as presence;
 use crate::guard_store_effect_reviews as reviews;
+use crate::guard_store_mission_grants as grants;
 use crate::policy_integrity_resolver::{resolve_integrity_state, PolicyIntegrityMaterial};
 
 pub(crate) const LIST_METHOD: &str = "list_effect_reviews";
@@ -43,13 +45,21 @@ pub(crate) fn material(guard_home: &Path) -> Option<PolicyIntegrityMaterial> {
 #[derive(Debug)]
 pub(crate) struct StoreRelease {
     guard_home: PathBuf,
+    unattended: bool,
 }
 
 impl StoreRelease {
     pub(crate) fn new(guard_home: &Path) -> Self {
         Self {
             guard_home: guard_home.to_path_buf(),
+            unattended: false,
         }
+    }
+
+    /// This releaser, on a host where nobody answers reviews (GSB-T125).
+    pub(crate) fn with_unattended(mut self, unattended: bool) -> Self {
+        self.unattended = unattended;
+        self
     }
 
     fn connect(&self) -> Option<Connection> {
@@ -72,13 +82,33 @@ impl EffectRelease for StoreRelease {
         let Some(material) = material(&self.guard_home) else {
             return Release::Ask;
         };
-        reviews::release(&connection, &material, &effect.binding).unwrap_or(Release::Ask)
+        let saved =
+            reviews::release(&connection, &material, &effect.binding).unwrap_or(Release::Ask);
+        if saved.releases() || effect.tier != EffectTier::HeldCrossing {
+            return saved;
+        }
+        // A grant issued ahead of time releases a held crossing on its exact
+        // class and target (GSB-T124). A denied effect never reaches here.
+        match grants::consume(&connection, &self.guard_home, &effect.binding) {
+            Some(_) => Release::Grant,
+            None => Release::Ask,
+        }
     }
 
     fn ask(&self, effect: &HeldEffect) {
-        if let Some(connection) = self.connect() {
-            let _ = reviews::record(&connection, effect, &Timestamp::now_utc().isoformat());
+        let Some(connection) = self.connect() else {
+            return;
+        };
+        // The person hears of a new hold from the system, never from the
+        // agent's text (GSB-T128).
+        let recorded = reviews::record(&connection, effect, &Timestamp::now_utc().isoformat());
+        if matches!(recorded, Ok(true)) {
+            crate::effect_review_notice::held(&self.guard_home, effect);
         }
+    }
+
+    fn unattended(&self) -> bool {
+        self.unattended
     }
 }
 

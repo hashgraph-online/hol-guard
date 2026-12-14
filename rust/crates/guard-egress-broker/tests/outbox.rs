@@ -170,6 +170,40 @@ fn allow_once_is_spent_by_one_effect_digest() {
     assert_eq!(answers.asked().len(), 1);
 }
 
+/// GSB-T125: on an unattended host a held push nothing covers is refused. It
+/// asks nobody, is never queued and leaves the remote as it was. An answer
+/// saved for its digest still releases it.
+#[test]
+fn on_an_unattended_host_a_held_push_is_refused_unless_an_answer_covers_it() {
+    let answers = std::sync::Arc::new(Answers::default());
+    let fixture = Fixture::local_with(Some(answers.clone()));
+    ok(&fixture.boxed(&["push", "-q", "origin", "main"]));
+    ok(&git_in(&fixture.work, &fixture.home, &["tag", "v1"]));
+    // Attended, the tag push is held and asked about: that gives its binding.
+    assert_held(&fixture, &["push", "-q", "origin", "v1"], "git.push.tag");
+    let asked = answers.asked();
+    assert_eq!(asked.len(), 1);
+    let queued = fixture.outbox.held().len();
+    answers
+        .unattended
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let output = fixture.boxed(&["push", "-q", "origin", "v1"]);
+    let text = stderr(&output);
+    assert!(!output.status.success(), "{text}");
+    assert!(
+        text.contains("blocked by Guard (git.push.tag") && text.contains("nobody approves"),
+        "{text}"
+    );
+    // Nothing new is queued and nobody is asked.
+    assert!(fixture.remote_ref("refs/tags/v1").is_none());
+    assert_eq!(fixture.outbox.held().len(), queued);
+    assert_eq!(answers.asked().len(), 1);
+    // An answer saved ahead of time releases the same push.
+    answers.answer(&asked[0], EffectChoiceV1::AllowOnce);
+    ok(&fixture.boxed(&["push", "-q", "origin", "v1"]));
+    assert!(fixture.remote_ref("refs/tags/v1").is_some());
+}
+
 #[test]
 fn a_ref_delete_is_held() {
     let fixture = Fixture::local();

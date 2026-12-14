@@ -241,8 +241,9 @@ pub(crate) fn release(
 }
 
 /// Record a review for `effect`. A digest already pending keeps its review;
-/// one answered before is asked again.
-pub(crate) fn record(connection: &Connection, effect: &HeldEffect, now: &str) -> StoreResult<()> {
+/// one answered before is asked again. `true` when the review is newly
+/// pending, so the person is told once per hold.
+pub(crate) fn record(connection: &Connection, effect: &HeldEffect, now: &str) -> StoreResult<bool> {
     // A tier that asks nobody has no review to show.
     if effect.tier.asks_nobody() {
         return Err(StoreError::Invalid("effect_review_tier"));
@@ -254,7 +255,7 @@ pub(crate) fn record(connection: &Connection, effect: &HeldEffect, now: &str) ->
         && legacy_reaches(connection, class, now);
     let preview = serde_json::to_string(&effect.preview)
         .map_err(|_| StoreError::Invalid("effect_review_invalid"))?;
-    connection.execute(
+    let changed = connection.execute(
         "insert into guard_effect_reviews (review_id, effect_digest, kind, effect_class, tier, \
          effect_key, preview, migrated, state, created_at) \
          values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'pending', ?9) \
@@ -273,7 +274,7 @@ pub(crate) fn record(connection: &Connection, effect: &HeldEffect, now: &str) ->
             now,
         ],
     )?;
-    Ok(())
+    Ok(changed > 0)
 }
 
 fn migration_done(connection: &Connection, class: &EffectClassId) -> StoreResult<bool> {

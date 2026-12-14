@@ -539,6 +539,7 @@ mod edge_receipt;
 mod edge_review_evidence;
 mod edge_session_cascade;
 mod edge_structured;
+mod effect_review_notice;
 mod encrypted_secret_store;
 mod evaluation_contract;
 mod evaluation_contract_scope;
@@ -724,6 +725,7 @@ mod guard_store_mcp_provider_reads;
 #[cfg(test)]
 mod guard_store_mcp_reads_tests;
 mod guard_store_mcp_workflow_reads;
+mod guard_store_mission_grants;
 mod guard_store_native_receipts;
 #[cfg(test)]
 mod guard_store_native_receipts_tests;
@@ -793,6 +795,7 @@ mod guard_store_wfcap_claim;
 mod guard_store_wfcap_contract;
 mod guard_store_wfcap_control;
 mod guard_store_wfcap_ctx;
+mod guard_store_wfcap_driver;
 mod guard_store_wfcap_error;
 mod guard_store_wfcap_frame;
 mod guard_store_wfcap_ledger;

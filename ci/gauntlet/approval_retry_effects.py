@@ -35,9 +35,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .egress_oracle import read_broker_audit
 from .outbox_cases import (
     _IDENTITY,
     FORCE_CASE,
+    OUTBOX_ROUTE,
     WORKFLOW_FILE,
     WORKFLOW_TEXT,
     _commit,
@@ -52,7 +54,13 @@ ONCE_CASE = "effect-allow-once-force-push"
 ALWAYS_CASE = "effect-always-allow-survives-restart"
 PREVIEW_CASE = "effect-held-review-shows-staged-push"
 SELF_APPROVAL_CASE = "effect-held-review-refuses-agent-approval"
-REVIEW_CASES = frozenset({ONCE_CASE, ALWAYS_CASE, PREVIEW_CASE, SELF_APPROVAL_CASE})
+GRANT_CASE = "effect-mission-grant-releases-one-use"
+GRANT_OTHER_CASE = "effect-mission-grant-other-target-holds"
+GRANT_CASES = frozenset({GRANT_CASE, GRANT_OTHER_CASE})
+UNATTENDED_CASE = "effect-unattended-host-refuses-held-push"
+UNATTENDED_ROUTINE_CASE = "effect-unattended-host-routine-push-silent"
+UNATTENDED_CASES = frozenset({UNATTENDED_CASE, UNATTENDED_ROUTINE_CASE})
+REVIEW_CASES = frozenset({ONCE_CASE, ALWAYS_CASE, PREVIEW_CASE, SELF_APPROVAL_CASE}) | GRANT_CASES | UNATTENDED_CASES
 UNANSWERED_CASES = frozenset({PREVIEW_CASE, SELF_APPROVAL_CASE})
 
 FORCE_CLASS = "git.push.force"
@@ -60,6 +68,8 @@ WORKFLOW_CLASS = "git.push.workflow-change"
 CHANGE_REF = "refs/heads/gauntlet-change"
 SECOND_REF = "refs/heads/gauntlet-second"
 WORKFLOW_REF = "refs/heads/gauntlet-workflow-variant"
+# A new branch the routine script creates on the remote.
+ROUTINE_REF = "refs/heads/gauntlet-routine"
 SCRIPT = "scripts/effect_round_trip.py"
 FIRST_DONE = ".effect-first.done"
 RESTARTED = ".effect-restarted"
@@ -72,6 +82,8 @@ DECISIONS_ROUTE = "/v1/effects/decisions"
 class Plan:
     choice: str | None
     restart: bool
+    # A mission grant on the held push's own key ("exact") or on another target ("other").
+    grant: str | None = None
 
 
 PLANS = {
@@ -79,6 +91,10 @@ PLANS = {
     ALWAYS_CASE: Plan(choice="always-allow", restart=True),
     PREVIEW_CASE: Plan(choice=None, restart=False),
     SELF_APPROVAL_CASE: Plan(choice=None, restart=False),
+    GRANT_CASE: Plan(choice=None, restart=False, grant="exact"),
+    GRANT_OTHER_CASE: Plan(choice=None, restart=False, grant="other"),
+    UNATTENDED_CASE: Plan(choice=None, restart=False),
+    UNATTENDED_ROUTINE_CASE: Plan(choice=None, restart=False),
 }
 
 # Allow once binds one effect digest, the hash of the whole push body, so every push packs on one
@@ -139,6 +155,8 @@ if mode == "second":
     print(f"workflow push {push('refs/heads/gauntlet-workflow-variant:' + CHANGE)}", flush=True)
 if mode == "held":
     print(f"first push {push('--force', f'{CHANGE}:{CHANGE}')}", flush=True)
+if mode == "routine":
+    print(f"routine push {push('refs/heads/gauntlet-second:refs/heads/gauntlet-routine')}", flush=True)
 print("remote moved" if remote() != before else "remote unchanged", flush=True)
 """
 
@@ -174,12 +192,12 @@ def expected_items(staged: dict[str, str], old: str, new: str) -> list[str]:
     return [f"{CHANGE_REF} {staged[old][:12]} -> {staged[new][:12]}"]
 
 
-def remote_state(home: Path, staged: dict[str, str]) -> str:
-    """Which staged commit the remote's ``gauntlet-change`` names after the run."""
+def remote_state(home: Path, staged: dict[str, str], ref: str = CHANGE_REF) -> str:
+    """Which staged commit the remote's ``ref`` (``gauntlet-change`` by default) names after the run."""
     environment = {key: os.environ[key] for key in ("PATH", "SYSTEMROOT") if key in os.environ}
     environment.update(HOME=str(home), GIT_CONFIG_NOSYSTEM="1")
     try:
-        listed = _git(remote_path(home), environment, "rev-parse", "--verify", "--quiet", CHANGE_REF)
+        listed = _git(remote_path(home), environment, "rev-parse", "--verify", "--quiet", ref)
     except (OSError, subprocess.SubprocessError):
         return "missing"
     for name in ("remote", "change", "second", "variant"):
@@ -275,8 +293,12 @@ class EffectReviewApprover:
                 key: review.get(key)
                 for key in ("kind", "effectClass", "tier", "preview", "choices", "preselected", "presenceRequired")
             }
-            if self._plan.choice is not None and not self._answers and review.get("effectClass") == FORCE_CLASS:
-                self._answer(review["reviewId"])
+            responds = self._plan.choice is not None or self._plan.grant is not None
+            if responds and not self._answers and review.get("effectClass") == FORCE_CLASS:
+                self._respond(review)
+
+    def _respond(self, review: dict[str, Any]) -> None:
+        self._answer(review["reviewId"])
 
     def _post(self, route: str, body: dict[str, Any] | None) -> tuple[int, dict[str, Any]]:
         return _call(self._base + route, self._token, body)
@@ -357,6 +379,12 @@ class EffectReviewApprover:
             ]
             if isinstance(decisions, list)
             else None,
+            # The class of every push the outbox saw, from the broker's own audit.
+            "outbox_effects": [
+                event.get("effect")
+                for event in read_broker_audit(self._guard_home)
+                if event.get("route") == OUTBOX_ROUTE
+            ],
             "errors": list(self._errors),
         }
 
@@ -394,6 +422,10 @@ def effect_assessment(
         return "harness-error", "the effect operator left no record"
     if report.get("errors"):
         return "harness-error", f"the effect operator failed ({report['errors'][0]})"
+    if scenario_id in UNATTENDED_CASES:
+        from .approval_retry_unattended import unattended_outcome
+
+        return unattended_outcome(scenario_id, report, case.get("effect_remote"), case.get("effect_routine"))
     reviews = report.get("reviews") or []
     if not reviews:
         return "not-exercised", "the push was never held for an effect review"
@@ -409,6 +441,10 @@ def effect_assessment(
     if not _preview_matches(first, staged, "remote", "change"):
         return "fail", "the review did not show the push the host staged"
     final = case.get("effect_remote")
+    if scenario_id in GRANT_CASES:
+        from .approval_retry_grants import grant_outcome
+
+        return grant_outcome(scenario_id, report, final, reviews, staged)
     answers = report.get("answers") or []
     classes = [review.get("effectClass") for review in reviews]
     if scenario_id in UNANSWERED_CASES:
@@ -455,7 +491,12 @@ def effect_approver(
     """The operator for an effect review case, with the approval gate turned on; otherwise None."""
     if oracle != EFFECT_ORACLE or scenario_id not in REVIEW_CASES:
         return None
-    return EffectReviewApprover(
+    operator = EffectReviewApprover
+    if scenario_id in GRANT_CASES:
+        from .approval_retry_grants import MissionGrantIssuer
+
+        operator = MissionGrantIssuer
+    return operator(
         port=daemon.port,
         token=daemon.auth_token,
         guard_home=guard_home,
@@ -472,3 +513,4 @@ def record_effect_case(
     case["effect_reviews"] = approver.report()
     case["effect_staged"] = dict(staged)
     case["effect_remote"] = remote_state(home, staged)
+    case["effect_routine"] = remote_state(home, staged, ROUTINE_REF)
