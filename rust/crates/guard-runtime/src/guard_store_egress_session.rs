@@ -143,6 +143,7 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
         let credentials = crate::guard_store_egress_credentials::lend(
             &families,
             &inputs.remotes,
+            &inputs.registries,
             Path::new(home),
             Path::new(workspace),
         );
@@ -193,7 +194,18 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
         "git_ssh_hosts": entry.git_ssh_hosts,
         "code_host_token": Host::parse(code_host::API_HOST)
             .is_some_and(|api| entry.session.context.credentials.lends_for(&api)),
+        "registry_tokens": registry_tokens(&entry.session.context.credentials),
     }))
+}
+
+/// The npm configuration key, `//host/path/`, of each registry the session
+/// lends a token to. The box sets a placeholder under each, so npm sends
+/// that instead of the person's own token.
+fn registry_tokens(credentials: &guard_egress_broker::Credentials) -> Vec<String> {
+    credentials
+        .registries()
+        .map(|(host, prefix)| format!("//{host}{prefix}"))
+        .collect()
 }
 
 impl Hub {

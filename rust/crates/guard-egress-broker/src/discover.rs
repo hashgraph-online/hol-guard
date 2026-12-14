@@ -266,7 +266,7 @@ fn strip_scheme_prefix(value: &str) -> &str {
 
 /// The file's text, when it is a regular file within the cap. A link is
 /// not followed.
-fn read_capped(path: &Path) -> Option<String> {
+pub fn read_capped(path: &Path) -> Option<String> {
     let mut options = std::fs::OpenOptions::new();
     options.read(true);
     #[cfg(unix)]

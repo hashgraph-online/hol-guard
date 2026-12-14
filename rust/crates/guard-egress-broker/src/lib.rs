@@ -35,6 +35,7 @@ pub mod known_secret;
 mod lend;
 pub mod pins;
 pub mod policy;
+mod registry_lend;
 pub mod request;
 pub mod resolve;
 pub mod server;

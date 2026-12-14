@@ -14,6 +14,7 @@
 
 use std::io::{self, BufRead, BufReader, Read, Write};
 
+use guard_contracts::CredentialFamilyV1;
 use zeroize::Zeroizing;
 
 use crate::audit::{self, Event};
@@ -66,7 +67,7 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
     let Some(lent) = credentials.lent(&destination.host) else {
         return deny(box_tls, 502, Refusal::Upstream);
     };
-    let early = family_use(lent.family(), &head.method, &head.target);
+    let early = family_use(lent, &head.method, &head.target);
     if early == Some(Use::Held) {
         return deny(box_tls, 403, Refusal::HeldEffect);
     }
@@ -111,7 +112,7 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
             host: &host,
             authorization: authorization.as_deref().map(String::as_str),
             length,
-            strip_credentials: authorization.is_some() || api,
+            strip_credentials: authorization.is_some() || api || placeholder(lent.family()),
             identity: learning.is_some(),
         },
     );
@@ -144,6 +145,12 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
         received,
         ..upstream.through
     }
+}
+
+/// A family whose box holds a placeholder: its credential headers never
+/// leave, lent or not.
+fn placeholder(family: CredentialFamilyV1) -> bool {
+    family != CredentialFamilyV1::GitHttps
 }
 
 fn expects_continue(head: &Head) -> bool {

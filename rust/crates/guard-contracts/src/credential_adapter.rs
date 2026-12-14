@@ -25,6 +25,9 @@ pub enum CredentialFamilyV1 {
     /// The code host's REST and GraphQL API, for the repositories the
     /// workspace's remotes name on that host.
     CodeHostApi,
+    /// Private package registries the person's own package manager
+    /// configuration authenticates to.
+    PackageRegistry,
 }
 
 /// Where the resident finds the credential.
@@ -35,6 +38,11 @@ pub enum CredentialDiscoveryV1 {
     /// outside any repository, with prompts off, so only the person's own
     /// system and global configuration choose the helper.
     GitCredentialHelper,
+    /// The person's own npm configuration under the home folder: a
+    /// `//host/path/:_authToken=` line for a registry the workspace or home
+    /// configuration pins. Workspace files are never read for a credential:
+    /// the box can write them.
+    RegistryConfiguration,
 }
 
 /// What a box sees in place of the credential.
@@ -49,6 +57,10 @@ pub enum BoxViewV1 {
     /// removes every credential header the box sends before the request
     /// leaves.
     PlaceholderToken,
+    /// An npm `_authToken` placeholder for each lent registry path, set in
+    /// the box's environment. Environment settings outrank the files, so
+    /// npm sends the placeholder, which the broker removes.
+    PlaceholderRegistryConfiguration,
 }
 
 /// How the broker applies the credential to a request it lends it to.
@@ -63,6 +75,10 @@ pub enum CredentialApplicationV1 {
     /// returned for the code host. Every credential header the box sent is
     /// removed first, on every request to the API host, lent or not.
     BearerAuthorization,
+    /// `Authorization: Bearer` carrying the npm token. Every credential
+    /// header the box sent is removed first, on every request to the
+    /// registry host, lent or not.
+    RegistryAuthorization,
 }
 
 /// The requests a family lends its credential to. A held effect to the same
@@ -80,6 +96,11 @@ pub enum LentRoutesV1 {
     /// comment. Every other write it admits, and every write it refuses, is
     /// a held effect; a refused read goes on with no credential.
     CodeHostPolicy,
+    /// Package reads under the configured registry path: `GET` and `HEAD`.
+    /// npm's audit `POST` goes on with no credential, as does a read of the
+    /// registry's account or token endpoints. Every other request (publish,
+    /// unpublish, tag, owner, access, login, token) is a held effect.
+    RegistryReads,
 }
 
 /// What a box's git does with an SSH remote of a host the family covers.
@@ -137,6 +158,15 @@ pub const CREDENTIAL_ADAPTERS_V1: &[CredentialAdapterV1] = &[
         box_view: BoxViewV1::PlaceholderToken,
         application: CredentialApplicationV1::BearerAuthorization,
         lent_routes: LentRoutesV1::CodeHostPolicy,
+        ssh_remotes: SshRemotesV1::Unchanged,
+    },
+    CredentialAdapterV1 {
+        family: CredentialFamilyV1::PackageRegistry,
+        discovery: CredentialDiscoveryV1::RegistryConfiguration,
+        secret_class_paths: &[".npmrc"],
+        box_view: BoxViewV1::PlaceholderRegistryConfiguration,
+        application: CredentialApplicationV1::RegistryAuthorization,
+        lent_routes: LentRoutesV1::RegistryReads,
         ssh_remotes: SshRemotesV1::Unchanged,
     },
 ];
