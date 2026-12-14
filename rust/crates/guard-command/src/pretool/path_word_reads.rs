@@ -105,6 +105,9 @@ pub(super) fn safe_resolved_path_arguments(
                 // the spelled and the resolved path, so a link into a
                 // credential store keeps its review.
                 || super::home_program_metadata::home_program_metadata(operand, context)
+                // `readlink .venv/bin/python` asks which interpreter a
+                // project's virtual environment was made from.
+                || super::tool_bin_listing::venv_interpreter_operand(operand, context)
                 || windows_root_relative_missing(operand, context)
         })
 }

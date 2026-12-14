@@ -456,6 +456,8 @@ pub mod pretool_temporary_writes_windows;
 pub mod pretool_test_run_name_filters;
 pub mod pretool_test_symlink_predicate;
 pub mod pretool_unmatched_read_globs;
+#[path = "pretool_venv_interpreter_metadata.rs"]
+pub mod pretool_venv_interpreter_metadata;
 pub mod pretool_version_manager_bin_listing;
 pub mod pretool_version_printenv;
 pub mod pretool_vitest_title_filter;
