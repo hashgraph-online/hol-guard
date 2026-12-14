@@ -132,7 +132,7 @@ fn import_functions_unshadowed(code: &str) -> bool {
 /// (`python_path_entries::plain_sys_use`). The module itself is never bound
 /// or passed on, so it cannot reach `sys.modules` or the import path; any
 /// other use (`s = __import__('sys')`, `.modules`, `.path`) stays dynamic,
-/// as does a read whose line goes on (a trailing `\\` or a next line that
+/// as does a read whose line goes on (a trailing `\` or a next line that
 /// starts with `.`), since the check sees one line at a time.
 fn plain_sys_read(module: &str, rest: &str) -> bool {
     let line = rest.split(['\n', ';']).next().unwrap_or("");
