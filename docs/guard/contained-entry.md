@@ -30,7 +30,14 @@ sandbox bounds) runs in the sandbox instead. The sandbox is the boundary:
 - Git's execution configuration, hooks and workflow files write-denied.
 
 Work outside the workspace fails inside the sandbox with an ordinary error, which the agent reads
-like any other failed command.
+like any other failed command. When the output shows what the sandbox blocked, Guard adds one
+sentence after it that names the rule and what to do instead, for example:
+
+> HOL Guard's workspace sandbox blocked a network connection, because contained commands have no
+> network access; work from the files and package caches already on this machine instead.
+
+The sentence carries no approval link and never asks the agent to wait, because there is nothing to
+approve: the denial is the sandbox's answer.
 
 ## Path classes
 
