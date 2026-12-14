@@ -906,13 +906,23 @@ def test_design_guard_tools_and_unknown_tool_review() -> None:
     assert mcp_tool_state(payload, "unlisted_future_tool") == "review"
 
 
-def test_design_guard_local_opt_in_and_device_local_grant_precedence(tmp_path: Path) -> None:
-    """Require local-admin opt-in, review unknown tools, and let device-local grants override."""
+def test_design_guard_local_opt_in_and_device_local_grant_precedence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Require local-admin opt-in, review unknown tools, and let device-local grants override in production."""
+    from dataclasses import replace
+
+    from codex_plugin_scanner.guard.config import GuardConfig
     from codex_plugin_scanner.guard.local_cli_trust import utc_now
+    from codex_plugin_scanner.guard.mcp_tool_calls import build_tool_call_hash, evaluate_tool_call
+    from codex_plugin_scanner.guard.runtime.command_extensions import BUILT_IN_COMMAND_EXTENSION_REGISTRY
+    from codex_plugin_scanner.guard.runtime.extension_control_authority import (
+        AuthorityHealth,
+        ExtensionControlAuthorityView,
+    )
     from codex_plugin_scanner.guard.runtime.local_cli_commands import LocalCliCommand
     from codex_plugin_scanner.guard.runtime.local_cli_identity import UnlistedCliIdentity
     from codex_plugin_scanner.guard.store import GuardStore
-    from .mcp_extension_driver import apply_local_mcp_extension_decision
 
     identity = build_mcp_server_identity(
         config_path=".mcp.json",
@@ -941,14 +951,25 @@ def test_design_guard_local_opt_in_and_device_local_grant_precedence(tmp_path: P
     cloud_only = _AuthorityStore((_layer(ControlLayerKind.SIGNED_CLOUD, catalog_id, ControlState.ENABLED),))
     assert apply_contributed_mcp_decision(cloud_only, migrate_art, "allow") is None
 
-    enabled = _AuthorityStore((_layer(ControlLayerKind.LOCAL_ADMIN, catalog_id, ControlState.ENABLED),))
+    layers = (_layer(ControlLayerKind.LOCAL_ADMIN, catalog_id, ControlState.ENABLED),)
+    enabled = _AuthorityStore(layers)
     for artifact in (migrate_art, unlisted_art):
         decision = apply_contributed_mcp_decision(enabled, artifact, "allow")
         assert decision is not None
         assert decision[:2] == ("review", "catalog-mcp-extension")
     assert apply_contributed_mcp_decision(enabled, check_art, "allow") is None
 
+    # Enable both catalog review and a device-local grant in the same store, then evaluate via production path.
     store = GuardStore(tmp_path / "guard-home")
+    config = replace(GuardConfig(), guard_home=tmp_path / "guard-home")
+    view = ExtensionControlAuthorityView(
+        health=AuthorityHealth.PROTECTED,
+        revision=1,
+        catalog_digest=BUILT_IN_COMMAND_EXTENSION_REGISTRY.catalog_digest,
+        layers=layers,
+    )
+    monkeypatch.setattr(store, "read_extension_control_authority_for_registry", lambda _registry, **_kwargs: view)
+
     cli_identity = UnlistedCliIdentity(
         cli_id=f"local-cli.mcp-{identity.identity_hash[:8]}",
         name=identity.package_name or "design-guard-mcp",
@@ -976,7 +997,27 @@ def test_design_guard_local_opt_in_and_device_local_grant_precedence(tmp_path: P
         updated_at=utc_now(),
         command_states={"migrate_code": "allow"},
     )
-    granted = apply_local_mcp_extension_decision(store, migrate_art, "review")
-    assert granted is not None
-    assert granted[0] == "allow"
-    assert granted[1] == "local-mcp-extension"
+
+    migrate_args = {"filePath": "App.tsx", "code": "<button />", "framework": "react"}
+    granted = evaluate_tool_call(
+        store=store,
+        config=config,
+        artifact=migrate_art,
+        artifact_hash=build_tool_call_hash(migrate_art, migrate_args, workspace=tmp_path, config=config),
+        arguments=migrate_args,
+        claim_saved_approval=False,
+    )
+    assert granted.action == "allow"
+    assert granted.source == "local-mcp-extension"
+
+    unlisted_args = {"input": "test"}
+    unlisted_decision = evaluate_tool_call(
+        store=store,
+        config=config,
+        artifact=unlisted_art,
+        artifact_hash=build_tool_call_hash(unlisted_art, unlisted_args, workspace=tmp_path, config=config),
+        arguments=unlisted_args,
+        claim_saved_approval=False,
+    )
+    assert unlisted_decision.action == "review"
+    assert unlisted_decision.source == "catalog-mcp-extension"
