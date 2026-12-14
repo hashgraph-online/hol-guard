@@ -144,6 +144,33 @@ def test_skips_malformed_rows_and_missing_columns(tmp_path: Path) -> None:
     assert report["shell_rows"]["total"] == 0
 
 
+def test_runtime_that_cannot_read_the_store_keeps_the_other_counts(tmp_path: Path) -> None:
+    def unreadable(guard_home: Path, request_id: str) -> dict[str, object]:
+        raise baseline.MiningError("store_unavailable")
+
+    report = baseline.baseline(_store(tmp_path), classify=unreadable, live=[])
+    assert report["browser_asks"] == {"unavailable": True}
+    assert report["driver_launches"]["total"] == 4
+    assert "browser asks: unavailable" in baseline.render(report)
+
+
+def test_unreadable_text_cell_never_reaches_the_output(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    store = _store(tmp_path)
+    connection = sqlite3.connect(store)
+    broken = f"npx playwright screenshot {SECRET_SITE}".encode() + b"\xff"
+    connection.execute(
+        "insert into approval_requests (request_id, artifact_type, raw_command_text)"
+        " values ('x-01', 'tool_call', CAST(? AS TEXT))",
+        (broken,),
+    )
+    connection.commit()
+    connection.close()
+    for flags in ([], ["--json"]):
+        assert baseline.main([str(store), *flags]) == 0
+        captured = capsys.readouterr()
+        assert "visited-host" not in captured.out + captured.err
+
+
 def test_refuses_the_live_store(tmp_path: Path) -> None:
     store = _store(tmp_path)
     with pytest.raises(baseline.MiningError):

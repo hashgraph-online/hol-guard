@@ -50,6 +50,18 @@ DEFAULT_PROFILES = _ROOT / "contributions" / "browser-drivers"
 _SLUG = re.compile(r"[a-z][a-z0-9_.-]{0,63}")
 _EXACT = re.compile(r"\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?")
 _SEPARATORS = frozenset(";|&\n")
+_COLUMNS = (
+    "request_id",
+    "harness",
+    "artifact_type",
+    "artifact_name",
+    "raw_command_text",
+    "reason",
+    "status",
+    "resolution_action",
+    "workspace",
+    "created_at",
+)
 _RUNNERS = {"npx", "bunx", "pnpx"}
 _EXEC_RUNNERS = {"npm", "pnpm", "yarn", "bun"}
 _EXEC_VERBS = {"exec", "dlx", "x"}
@@ -204,28 +216,24 @@ def _mentions(text: str, packages: dict[str, str]) -> bool:
 
 def _rows(store: Path) -> list[dict[str, object]]:
     connection = miner._read_only(store)
+    # A cell that is not valid UTF-8 must not raise: SQLite's error text would carry the cell.
+    connection.text_factory = lambda raw: raw.decode("utf-8", "replace")
     try:
-        tables = {row[0] for row in connection.execute("select name from sqlite_master where type = 'table'")}
-        if "approval_requests" not in tables:
-            return []
-        columns = {row[1] for row in connection.execute("pragma table_info(approval_requests)")}
-        wanted = [
-            "request_id",
-            "harness",
-            "artifact_type",
-            "artifact_name",
-            "raw_command_text",
-            "reason",
-            "status",
-            "resolution_action",
-            "workspace",
-            "created_at",
-        ]
-        select = ", ".join(name if name in columns else f"null as {name}" for name in wanted)
-        cursor = connection.execute(f"select {select} from approval_requests")
-        return [dict(zip(wanted, row, strict=True)) for row in cursor]
+        return _select_rows(connection)
+    except sqlite3.Error:
+        raise MiningError("The store copy could not be read.") from None
     finally:
         connection.close()
+
+
+def _select_rows(connection: sqlite3.Connection) -> list[dict[str, object]]:
+    tables = {row[0] for row in connection.execute("select name from sqlite_master where type = 'table'")}
+    if "approval_requests" not in tables:
+        return []
+    columns = {row[1] for row in connection.execute("pragma table_info(approval_requests)")}
+    select = ", ".join(name if name in columns else f"null as {name}" for name in _COLUMNS)
+    cursor = connection.execute(f"select {select} from approval_requests")
+    return [dict(zip(_COLUMNS, row, strict=True)) for row in cursor]
 
 
 def _text(row: dict[str, object], *names: str) -> str:
@@ -335,8 +343,20 @@ def baseline(
         "rows": len(rows),
         "driver_launches": driver_launches(rows, packages),
         "shell_rows": shell_rows(rows, packages),
-        "browser_asks": browser_asks(store, rows, classify) if classify is not None else None,
+        "browser_asks": _browser_asks_or_unavailable(store, rows, classify),
     }
+
+
+def _browser_asks_or_unavailable(
+    store: Path, rows: list[dict[str, object]], classify: miner.Classify | None
+) -> dict[str, object] | None:
+    """Browser asks need the runtime to read the store. When it cannot, say so rather than drop the other counts."""
+    if classify is None:
+        return None
+    try:
+        return browser_asks(store, rows, classify)
+    except MiningError:
+        return {"unavailable": True}
 
 
 def render(report: dict[str, object]) -> str:
@@ -353,7 +373,9 @@ def render(report: dict[str, object]) -> str:
     for shape, count in shell["launch_shapes"].items():
         lines.append(f"  {shape}: {count}")
     asks = report.get("browser_asks")
-    if isinstance(asks, dict):
+    if isinstance(asks, dict) and asks.get("unavailable"):
+        lines.append("browser asks: unavailable (the runtime could not read this store copy)")
+    elif isinstance(asks, dict):
         lines.append(
             f"browser asks: {asks['total']}, unanswered {asks['unanswered']} ({asks['unanswered_share']}), "
             f"{asks['asks_per_workspace_day']} per workspace-day over {asks['workspace_days']}"
