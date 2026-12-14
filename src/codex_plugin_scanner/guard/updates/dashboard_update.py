@@ -190,8 +190,10 @@ def write_dashboard_update_outcome(
     resulting = update_payload.get("resulting_version")
     verified_version_change = (
         status == "updated"
-        and isinstance(previous, str) and previous not in {"", "unknown"}
-        and isinstance(resulting, str) and resulting not in {"", "unknown"}
+        and isinstance(previous, str)
+        and previous not in {"", "unknown"}
+        and isinstance(resulting, str)
+        and resulting not in {"", "unknown"}
         and previous != resulting
     )
     planner_unverified = (status in {"blocked", "stale"} or verified_version_change) and planner_update_unverified(
