@@ -187,7 +187,7 @@ def build_workspace_audit_payload(
             },
             1,
         )
-    evaluation: dict[str, object]
+    evaluation: dict[str, object] | None = None
     source = "local"
     fallback_reason: dict[str, object] | None = None
     # Background assessments pass ``allow_cloud_audit=False``: nothing leaves
@@ -215,19 +215,6 @@ def build_workspace_audit_payload(
             if cloud_response is not None:
                 evaluation = native_normalize_cloud_audit_response(store, cloud_response)
                 source = "cloud"
-            else:
-                evaluation = _workspace_local_evaluation(
-                    store=store,
-                    workspace_dir=target_workspace_dir,
-                    sbom_paths=sbom_paths,
-                    before_workspace_dir=effective_before_dir,
-                    manifest_paths=manifest_paths,
-                    lockfile_paths=lockfile_paths,
-                    command_name=command_name,
-                    inventory_digest=workspace_inventory.inventory_digest,
-                    now=now,
-                    record_evidence=record_evidence,
-                )
         except (runner.GuardSyncAuthorizationExpiredError, runner.GuardSyncNotConfiguredError, RuntimeError) as error:
             fallback_reason = (
                 {
@@ -240,19 +227,7 @@ def build_workspace_audit_payload(
                     "message": "Guard cloud authorization could not be refreshed, so Guard fell back locally.",
                 }
             )
-            evaluation = _workspace_local_evaluation(
-                store=store,
-                workspace_dir=target_workspace_dir,
-                sbom_paths=sbom_paths,
-                before_workspace_dir=effective_before_dir,
-                manifest_paths=manifest_paths,
-                lockfile_paths=lockfile_paths,
-                command_name=command_name,
-                inventory_digest=workspace_inventory.inventory_digest,
-                now=now,
-                record_evidence=record_evidence,
-            )
-    else:
+    if evaluation is None:
         evaluation = _workspace_local_evaluation(
             store=store,
             workspace_dir=target_workspace_dir,
