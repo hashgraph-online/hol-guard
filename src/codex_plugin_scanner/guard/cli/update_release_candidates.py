@@ -67,9 +67,9 @@ def _published_input(payload: object, *, include_stable: bool, include_alpha: bo
 
 
 def _wire_compatible_version(text: str) -> bool:
-    # Packaging supports numeric version components wider than the native
-    # parser's u64, and may carry legacy presentation strings JSON cannot bind.
-    if _SURROGATES.search(text):
+    # The native PEP 440 parser accepts ASCII; packaging also normalizes
+    # some Unicode local spellings and supports integers wider than u64.
+    if not text.isascii():
         return False
     for match in _LONG_DIGITS.finditer(text):
         digits = match[0].lstrip("0")

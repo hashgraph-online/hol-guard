@@ -242,7 +242,9 @@ def merge_dashboard_update_outcome(
     latest_version = payload.get("latest_version")
     if outcome.get("reason_code") == PLAN_UNAVAILABLE_REASON:
         # An unavailable poll cannot confirm that the scheduled target changed.
-        if current_version == outcome.get("current_version") and payload.get("update_available") is None:
+        if current_version == outcome.get("current_version") and candidate_plan_unavailable(
+            payload.get("version_check")
+        ):
             return payload
         if (
             current_version == outcome.get("current_version")

@@ -166,3 +166,13 @@ def test_explicit_reply_checks_the_comparable_version_not_the_display_label(monk
     )
     with pytest.raises(releases.CandidatePlanUnavailableError):
         _ = releases.select_live_release([(Version("7a1"), "display name")], alpha_is_live=lambda _label: False)
+
+
+def test_unicode_local_release_keeps_packaging_compatibility(monkeypatch: pytest.MonkeyPatch) -> None:
+    def unexpected(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("PEP 440 input with an incompatible Unicode local segment reached Rust")
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", unexpected)
+    label = "2.0+\N{KELVIN SIGN}"
+    published = {"releases": {label: [{}], "1.0": [{}]}}
+    assert releases.newest_live_pypi_version(published, alpha_is_live=lambda _: False, max_lookups=1) == label

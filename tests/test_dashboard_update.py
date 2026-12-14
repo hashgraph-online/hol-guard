@@ -2031,7 +2031,15 @@ def test_dashboard_retains_own_unverified_plan_and_allows_explicit_retry(tmp_pat
     write_dashboard_update_outcome(tmp_path, result, attempt_token="different")
     assert dashboard_update_module.read_dashboard_update_outcome(tmp_path) is None
     write_dashboard_update_outcome(tmp_path, result, attempt_token=token)
-    unknown = {"current_version": "3.0.1", "latest_version": None, "update_available": None}
+    unknown = {
+        "current_version": "3.0.1",
+        "latest_version": None,
+        "update_available": False,
+        "version_check": {
+            "reason_code": PLAN_UNAVAILABLE_REASON,
+            "update_available": None,
+        },
+    }
     assert merge_dashboard_update_outcome(tmp_path, unknown) == unknown
     matching = {
         "current_version": "3.0.1",
