@@ -21,11 +21,6 @@ import pytest
 
 from codex_plugin_scanner.guard import native_payload_facts
 from codex_plugin_scanner.guard.cli import commands_hook
-from codex_plugin_scanner.guard.cli.commands_support_hook_payload_loader import (
-    load_hook_payload,
-    read_hook_payload_text,
-    read_stdin_text,
-)
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.native_runtime import native_runtime_status
 from codex_plugin_scanner.guard.store import GuardStore
@@ -37,44 +32,21 @@ def _cp1252_stdin(text: str) -> io.TextIOWrapper:
     return io.TextIOWrapper(io.BytesIO(text.encode("utf-8")), encoding="cp1252")
 
 
-def test_read_stdin_text_decodes_utf8_under_cp1252_locale(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_embedded_stdin_decodes_utf8_under_cp1252_locale(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("sys.stdin", _cp1252_stdin("\ufeff" + json.dumps(_PAYLOAD, ensure_ascii=False)))
-
-    text, oversized = read_stdin_text(4096)
-
-    assert not oversized
-    assert json.loads(text) == _PAYLOAD
+    capture = native_payload_facts.native_cli_hook_stdin(started_at=time.monotonic())
+    assert capture is not None and capture.text is not None
+    assert json.loads(capture.text) == _PAYLOAD
 
 
-def test_read_stdin_text_limits_bytes_not_characters(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("sys.stdin", _cp1252_stdin("é" * 3))
-
-    assert read_stdin_text(5)[1]
-    monkeypatch.setattr("sys.stdin", _cp1252_stdin("é" * 3))
-    assert read_stdin_text(6) == ("ééé", False)
-
-
-def test_read_stdin_text_accepts_text_only_streams(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("sys.stdin", io.StringIO("é" * 3))
-
-    assert read_stdin_text(5) == ("ééé", True)
-
-
-def test_fallback_hook_payload_loader_decodes_utf8(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("sys.stdin", _cp1252_stdin(json.dumps(_PAYLOAD, ensure_ascii=False)))
-
-    payload = load_hook_payload(None)
-
-    assert payload == _PAYLOAD
-
-
-def test_fallback_decodes_the_same_captured_file_contents(tmp_path: Path) -> None:
-    path = tmp_path / "hook.json"
-    path.write_text(json.dumps(_PAYLOAD, ensure_ascii=False), encoding="utf-8")
-    captured_text = read_hook_payload_text(str(path))
-    path.write_text("{}", encoding="utf-8")
-
-    assert load_hook_payload(str(path), captured_text=captured_text) == _PAYLOAD
+@pytest.mark.parametrize("stream", [_cp1252_stdin, io.StringIO])
+@pytest.mark.parametrize("limit", [5, 6])
+def test_embedded_stdin_limits_bytes_not_characters(monkeypatch: pytest.MonkeyPatch, stream, limit: int) -> None:
+    monkeypatch.setattr("sys.stdin", stream("é" * 3))
+    monkeypatch.setattr(native_payload_facts, "_CLI_INPUT_MAX_BYTES", limit)
+    capture = native_payload_facts.native_cli_hook_stdin(started_at=time.monotonic())
+    assert capture is not None
+    assert capture.text == ("ééé" if limit == 6 else None)
 
 
 def test_native_cli_stdin_decodes_the_inherited_pipe(native_hook_force: Path) -> None:
@@ -206,7 +178,7 @@ def test_cli_routes_native_stdin_without_rereading_it(
     monkeypatch.setattr(commands_hook, "time", SimpleNamespace(monotonic=lambda: now))
     monkeypatch.setattr(commands_hook, "native_cli_hook_stdin", capture)
     monkeypatch.setattr(commands_hook, "native_cli_hook_input", admit)
-    monkeypatch.setattr(commands_hook, "read_hook_payload_text", lambda *a, **k: pytest.fail("stdin was read again"))
+    monkeypatch.setattr(sys, "stdin", SimpleNamespace(read=lambda *a: pytest.fail("stdin was read again")))
     monkeypatch.setattr(commands_hook, "route_native_hook", review)
     assert (
         commands_hook._run_guard_hook_command(
@@ -271,7 +243,6 @@ def test_cli_routes_combined_native_stdin_without_reopening_or_readmitting(
     monkeypatch.setattr(subprocess, "run", run)
     monkeypatch.setattr(commands_hook, "resolve_runtime_hook_harness", lambda harness: harness)
     monkeypatch.setattr(commands_hook, "native_cli_hook_input", reject_again)
-    monkeypatch.setattr(commands_hook, "read_hook_payload_text", reject_again)
     monkeypatch.setattr(commands_hook, "route_native_hook", review)
     context = HarnessContext(home_dir=tmp_path, workspace_dir=None, guard_home=tmp_path / "guard")
     assert (
@@ -307,7 +278,7 @@ def test_native_cli_input_reads_relative_event_file_in_the_caller_directory(
     assert deadline > started_at
 
 
-def test_event_file_fallback_keeps_the_original_admission_deadline(
+def test_event_file_timeout_never_reopens_the_file_or_restarts_admission(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     path = tmp_path / "hook.json"
@@ -326,9 +297,10 @@ def test_event_file_fallback_keeps_the_original_admission_deadline(
     monkeypatch.setattr(native_payload_facts, "time", clock)
     monkeypatch.setattr(native_payload_facts, "runtime_answer", cold_runtime)
 
-    def review(_args, *, started_at, admission, **_kwargs):
+    def review(_args, *, started_at, admission, payload, **_kwargs):
         assert started_at == 10.0
-        assert admission == (None, 10.3, None)
+        assert payload == {}
+        assert admission == ("PreToolUse", 10.1, None)
         return 0
 
     monkeypatch.setattr(commands_hook, "route_native_hook", review)
@@ -342,7 +314,7 @@ def test_event_file_fallback_keeps_the_original_admission_deadline(
         )
         == 0
     )
-    assert deadlines == [10.1, 10.3]
+    assert deadlines == [10.1]
 
 
 @pytest.mark.parametrize("reason", ["too_large", "unreadable", "invalid"])
@@ -358,8 +330,12 @@ def test_native_event_file_refusal_does_not_open_the_file_in_python(
     else:
         path.write_text("{", encoding="utf-8")
 
-    def reject_python_read(*_args, **_kwargs):
-        pytest.fail("Python must not reopen a file the native reader accepted for processing")
+    original_open = Path.open
+
+    def reject_python_read(candidate, *args, **kwargs):
+        if candidate == path:
+            pytest.fail("Python must not reopen a file the native reader accepted for processing")
+        return original_open(candidate, *args, **kwargs)
 
     def review(_args, *, payload, admission, started_at, **_kwargs):
         assert payload == {}
@@ -367,7 +343,7 @@ def test_native_event_file_refusal_does_not_open_the_file_in_python(
         return 2
 
     monkeypatch.setattr(native_payload_facts, "_CLI_EVENT_FILE_CAPTURE_LIMIT_SECONDS", 2.0)
-    monkeypatch.setattr(commands_hook, "read_hook_payload_text", reject_python_read)
+    monkeypatch.setattr(Path, "open", reject_python_read)
     monkeypatch.setattr(commands_hook, "route_native_hook", review)
     context = HarnessContext(home_dir=tmp_path, workspace_dir=None, guard_home=tmp_path / "guard")
     assert (

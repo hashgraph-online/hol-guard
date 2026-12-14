@@ -248,7 +248,18 @@ def current_hook_execution_environment(*, deadline: float) -> dict[str, object]:
 def native_cli_hook_stdin(*, started_at: float) -> NativeCliStdinCapture | None:
     """Capture inherited OS stdin, or decline before any read on this path."""
     try:
-        if sys.stdin is not sys.__stdin__ or sys.stdin.fileno() != 0 or sys.stdin.isatty():
+        if sys.stdin is not sys.__stdin__:
+            # Embedded callers can supply streams without an inheritable descriptor.
+            stream = getattr(sys.stdin, "buffer", None)
+            if stream is None:
+                text = sys.stdin.read(_CLI_INPUT_MAX_BYTES + 1)
+                size = len(text.encode("utf-8", errors="replace"))
+            else:
+                raw = stream.read(_CLI_INPUT_MAX_BYTES + 1)
+                size = len(raw)
+                text = raw.decode("utf-8-sig", errors="replace")
+            return NativeCliStdinCapture(text.strip() if size <= _CLI_INPUT_MAX_BYTES else None)
+        if sys.stdin.fileno() != 0 or sys.stdin.isatty():
             return None
     except (AttributeError, OSError, ValueError):
         return None
@@ -338,7 +349,7 @@ def _admitted_stdin(
 
 def native_cli_hook_input(
     *, raw_text: str | None = None, event_file: str | None = None, started_at: float
-) -> tuple[dict[str, object], CliAdmission] | None:
+) -> tuple[dict[str, object], CliAdmission]:
     """Decode and admit a captured body or a file within the caller's lookup budget."""
     from .hook_execution_environment import cli_hook_environment_inputs
 
@@ -350,7 +361,7 @@ def native_cli_hook_input(
         try:
             candidate = cast("object", json.loads(raw_text))
         except (ValueError, RecursionError):
-            return None
+            return _expired_cli_input({}, started_at)
         if isinstance(candidate, dict):
             transport_fields, transport_seconds = _cli_admission_wire(cast("dict[str, object]", candidate))
     identity: dict[str, object] = {}
@@ -385,8 +396,7 @@ def native_cli_hook_input(
             return None
 
     deadline = started_at + transport_seconds
-    # A file's hint is still unknown. Limit the speculative capture and let
-    # the legacy loader read the hint before any longer lookup on a cold host.
+    # A file's hint is unknown until Rust opens it. Bound that first lookup.
     lookup_deadline = (
         min(deadline, started_at + _CLI_EVENT_FILE_CAPTURE_LIMIT_SECONDS) if event_file is not None else deadline
     )
@@ -398,18 +408,12 @@ def native_cli_hook_input(
         deadline=lookup_deadline,
     )
     if facts is None:
-        if time.monotonic() >= deadline:
-            # The caller cannot inspect the input again after its admission
-            # window. An unknown event takes the deciding fail-closed shape.
-            return _expired_cli_input(transport_fields, deadline)
-        return None
-    if event_file is not None and "input_error" in facts:
-        # The native reader already refused the file. The compatibility
-        # loader would bypass its file-type and size checks.
+        return _expired_cli_input(transport_fields, min(time.monotonic(), lookup_deadline))
+    if "input_error" in facts:
         return _expired_cli_input({}, started_at)
     decoded = _cli_input_payload(facts)
     if decoded is None:
-        return None
+        return _expired_cli_input({}, started_at)
     admission = _cli_admission_answer(facts, started_at, identity)
     if event_file is not None:
         return _bound_captured_cli_input(decoded, admission, started_at, time.monotonic())

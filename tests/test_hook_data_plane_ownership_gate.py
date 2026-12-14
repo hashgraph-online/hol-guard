@@ -209,7 +209,7 @@ def test_pretool_graph_gate_rejects_cli_normalization_before_native(tmp_path: Pa
     _copy_pretool_graph_sources(tmp_path)
     cli = tmp_path / "src/codex_plugin_scanner/guard/cli/commands_hook.py"
     source = cli.read_text(encoding="utf-8")
-    raw_load = "load_hook_payload(event_file, captured_text=captured_text)"
+    raw_load = "native_cli_hook_input(event_file=event_file, started_at=started_at)"
     assert source.count(raw_load) == 1
     cli.write_text(source.replace(raw_load, raw_load[:-1] + ", normalize=True)", 1), encoding="utf-8")
 
