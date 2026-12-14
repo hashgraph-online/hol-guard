@@ -1564,6 +1564,14 @@ fn evaluate_envelope(
                     })
         })
         && contained_test_reason.is_some()
+        // A directory the sink's planner refuses would end the run before it
+        // starts, with nothing the user could approve.
+        && super::contained_workspace_root::sink_plans_from(
+            contained_test_reason,
+            signals.command.as_deref(),
+            cwd,
+            home_dir,
+        )
         // Inline source that needs the network would only fail in a sandbox
         // that withholds it; it keeps its review.
         && command_model.is_none_or(|model| {
