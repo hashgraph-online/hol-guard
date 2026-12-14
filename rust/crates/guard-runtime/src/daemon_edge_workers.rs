@@ -210,6 +210,7 @@ pub(super) fn exit_when_idle(
                 Some(&session_id),
                 Some(port),
             );
+            crate::contained_denial_collector::stop();
             std::process::exit(0);
         });
 }

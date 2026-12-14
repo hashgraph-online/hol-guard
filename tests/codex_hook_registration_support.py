@@ -9,8 +9,8 @@ from pathlib import Path
 from typing import Any
 
 from codex_plugin_scanner.guard import codex_harness_client
-from codex_plugin_scanner.guard.codex_config import _Wire
 from codex_plugin_scanner.guard.native_runner_authority import native_runner_authority
+from tests.codex_wire_fixture import CodexFixtureWire
 
 
 def ask_hook_owners(op: str, *, windows: bool | None = None, **fields: object) -> dict[str, Any]:
@@ -56,7 +56,7 @@ def exact_legacy_hook_bindings(
 ) -> list[dict[str, object]]:
     """Select exact current-package entries for explicit pre-manifest adoption."""
 
-    wire = _Wire(hooks)
+    wire = CodexFixtureWire(hooks)
     answer = ask_hook_owners(
         "legacy",
         windows=windows,
@@ -120,7 +120,7 @@ def require_codex_hook_owner(
 
 
 def _matches(hooks: object, windows: bool | None) -> dict[str, Any]:
-    return ask_hook_owners("matches", windows=windows, hooks=_Wire(hooks).text(hooks))
+    return ask_hook_owners("matches", windows=windows, hooks=CodexFixtureWire(hooks).text(hooks))
 
 
 def live_owned_codex_event_matches(hooks: object, *, windows: bool | None = None) -> dict[str, bool]:

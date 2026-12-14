@@ -23,6 +23,11 @@ use crate::host::Host;
 const AUTHORITY_NAME: &str = "HOL Guard box authority";
 /// Leaves issued in one broker lifetime. Past this the cache starts over.
 const MAX_LEAVES: usize = 512;
+/// How long a leaf is valid.
+const LEAF_LIFETIME: Duration = Duration::days(7);
+/// How long before a cached leaf expires the cache replaces it, so a resident
+/// that runs for weeks never hands out an expired leaf.
+const LEAF_RENEWAL: Duration = Duration::days(1);
 
 pub struct Authority {
     params: CertificateParams,
@@ -34,6 +39,8 @@ pub struct Authority {
 pub struct Leaf {
     pub chain: Vec<CertificateDer<'static>>,
     key: Zeroizing<Vec<u8>>,
+    /// When the cache stops handing this leaf out and issues a new one.
+    renew_after: OffsetDateTime,
 }
 
 impl Leaf {
@@ -87,15 +94,58 @@ impl Authority {
     /// Leaves name the authority by subject and key identifier, which come
     /// from the fixed name and the key, so they chain to the stored
     /// certificate.
+    ///
+    /// The pair is checked before it is used: a leaf issued with the key must
+    /// verify against the certificate. A truncated certificate, or one made
+    /// for another key, fails to load, so custody replaces it.
     pub fn load(certificate: &[u8], key: &[u8]) -> Result<Self, AuthorityError> {
         let key = KeyPair::try_from(key).map_err(|_| AuthorityError::Load)?;
         let params = authority_params(OffsetDateTime::now_utc())?;
-        Ok(Authority {
+        let authority = Authority {
             params,
             key,
             certificate: CertificateDer::from(certificate.to_vec()),
             leaves: Mutex::new(HashMap::new()),
-        })
+        };
+        if !authority.signs_for_its_certificate() {
+            return Err(AuthorityError::Load);
+        }
+        Ok(authority)
+    }
+
+    /// Whether a leaf this authority issues chains to its certificate.
+    fn signs_for_its_certificate(&self) -> bool {
+        use rustls::client::danger::ServerCertVerifier;
+        const PROBE: &str = "authority-check.invalid";
+        let Some(host) = Host::parse(PROBE) else {
+            return false;
+        };
+        let Ok(leaf) = self.issue(&host) else {
+            return false;
+        };
+        let mut roots = rustls::RootCertStore::empty();
+        if roots.add(self.certificate.clone()).is_err() {
+            return false;
+        }
+        let Ok(verifier) = rustls::client::WebPkiServerVerifier::builder_with_provider(
+            Arc::new(roots),
+            Arc::new(rustls::crypto::ring::default_provider()),
+        )
+        .build() else {
+            return false;
+        };
+        let Ok(name) = rustls::pki_types::ServerName::try_from(PROBE) else {
+            return false;
+        };
+        verifier
+            .verify_server_cert(
+                &leaf.chain[0],
+                &leaf.chain[1..],
+                &name,
+                &[],
+                rustls::pki_types::UnixTime::now(),
+            )
+            .is_ok()
     }
 
     pub fn certificate_der(&self) -> &[u8] {
@@ -111,11 +161,18 @@ impl Authority {
         pem("CERTIFICATE", self.certificate.as_ref())
     }
 
-    /// A leaf for one host, issued on first use and cached.
+    /// A leaf for one host, issued on first use and cached until it is due
+    /// for renewal.
     pub fn leaf(&self, host: &Host) -> Result<Arc<Leaf>, AuthorityError> {
+        self.leaf_at(host, OffsetDateTime::now_utc())
+    }
+
+    fn leaf_at(&self, host: &Host, now: OffsetDateTime) -> Result<Arc<Leaf>, AuthorityError> {
         let mut leaves = self.leaves.lock().map_err(|_| AuthorityError::Issue)?;
         if let Some(leaf) = leaves.get(host) {
-            return Ok(leaf.clone());
+            if now < leaf.renew_after {
+                return Ok(leaf.clone());
+            }
         }
         let leaf = Arc::new(self.issue(host)?);
         if leaves.len() >= MAX_LEAVES {
@@ -146,13 +203,14 @@ impl Authority {
         params.use_authority_key_identifier_extension = true;
         let now = OffsetDateTime::now_utc();
         params.not_before = now - Duration::hours(1);
-        params.not_after = now + Duration::days(7);
+        params.not_after = now + LEAF_LIFETIME;
         let certificate = params
             .signed_by(&key, &issuer, &self.key)
             .map_err(|_| AuthorityError::Issue)?;
         Ok(Leaf {
             chain: vec![certificate.der().clone(), self.certificate.clone()],
             key: Zeroizing::new(key.serialize_der()),
+            renew_after: now + LEAF_LIFETIME - LEAF_RENEWAL,
         })
     }
 }

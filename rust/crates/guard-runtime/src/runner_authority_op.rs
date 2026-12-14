@@ -246,7 +246,9 @@ pub(crate) fn dispatch(kind: &str, args: &Value) -> KindResult {
         "oci_bundle_digest" => oci::oci_bundle_digest(args),
         "oci_bundle_plan" => oci::oci_bundle_plan(args),
         "isolation_provider" => crate::isolation_provider_registry::dispatch(args),
+        "policy_authoring_examples" => crate::policy_examples_op::dispatch(args),
         "aibom_trust_claims" => crate::aibom_trust_claims::dispatch(args),
+        "aibom_instruction_trust_claims" => crate::aibom_trust_claims::dispatch_instruction(args),
         "aibom_workspace_artifacts" => aibom::workspace_artifacts(args),
         "aibom_workspace_plan" => aibom::workspace_merge_plan(args),
         "aibom_codex_skills" => aibom::codex_skills(args),
@@ -398,6 +400,9 @@ fn evaluate(request: &RunnerAuthorityRequestV1) -> KindResult {
         // Dashboard reconnect proofs use that home's discovery key and store.
         "dashboard_reconnect" => {
             crate::dashboard_reconnect::dispatch(&request.args, &request.guard_home)
+        }
+        "review_target" => {
+            crate::native_review_link::review_target(&request.args, &request.guard_home)
         }
         // The saved Cloud actions check lives in that home.
         "cloud_actions_status" => {

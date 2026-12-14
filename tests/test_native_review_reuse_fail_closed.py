@@ -17,6 +17,7 @@ from codex_plugin_scanner.guard.native_hook_review_binding import (
     native_review_settle,
     native_review_settle_claimed_payload,
 )
+from codex_plugin_scanner.guard.native_hook_review_pause import PauseSelection, native_hook_review_claimed_selection
 from codex_plugin_scanner.guard.native_policy_snapshot_constants import NativePolicySnapshotError
 from codex_plugin_scanner.guard.store import GuardStore
 
@@ -323,6 +324,38 @@ def _record_once(store: GuardStore, tmp_path: Path, *, request_id: str = "r1") -
         expires_at=(now + timedelta(hours=1)).isoformat(),
     )
     assert approval_id is not None
+
+
+def test_claimed_pause_spends_only_selected_reuse(tmp_path: Path) -> None:
+    store = GuardStore(tmp_path / "guard-home")
+    _record_once(store, tmp_path)
+
+    def select(*, saved: bool = False, claim: bool = True, deadline: int | None = None) -> PauseSelection:
+        return native_hook_review_claimed_selection(
+            store,
+            harness="claude-code",
+            artifact_id=_ARTIFACT,
+            tool_name="Bash",
+            launch_target="cat .env",
+            workspace=tmp_path,
+            identity=_IDENTITY,
+            claimed_saved_allow_hash=_IDENTITY,
+            claimed_approval_request_id="r1",
+            inputs={
+                "saved_decision": saved,
+                "custom_response": False,
+                "containment_receipt_only": False,
+                "package_response": True,
+            },
+            claim_saved_approval=claim,
+            spend_before_ms=deadline,
+        )
+
+    assert select(saved=True) == PauseSelection("saved_decision")
+    assert select(deadline=1) == PauseSelection("reuse", "pending")
+    assert select(claim=False) == PauseSelection("reuse", "allowed")
+    assert select() == PauseSelection("reuse", "allowed")
+    assert select() == PauseSelection("package_response")
 
 
 def test_claimed_allow_settles_the_exact_once_approval_in_the_resident(tmp_path: Path) -> None:

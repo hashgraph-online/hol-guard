@@ -4,13 +4,11 @@ from __future__ import annotations
 
 import multiprocessing
 import queue
-import re
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
-from typing import Generic, Literal, TypeVar
-from uuid import uuid4
+from typing import Any, Generic, Literal, TypeVar
 
 from .native_continuation_authority import (
     application_projection,
@@ -32,25 +30,6 @@ ContinuationStatus = Literal[
 ]
 ContinuationAction = Literal["allow_once", "block"]
 CAPABILITY_CONTRACT_VERSION = "guard.harness-continuation.v2"
-_OPAQUE_IDENTIFIER_CHARACTERS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")
-_CORRELATION_PATTERN = re.compile(r"^gcr_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
-
-
-def _require_opaque_identifier(value: str | None, label: str) -> None:
-    if value is None:
-        return
-    if not 8 <= len(value) <= 128 or any(character not in _OPAQUE_IDENTIFIER_CHARACTERS for character in value):
-        raise ValueError(f"{label} must be a safe opaque identifier")
-
-
-def _require_aware_datetime(value: datetime, label: str) -> None:
-    if value.tzinfo is None or value.utcoffset() is None:
-        raise ValueError(f"{label} must be timezone-aware")
-
-
-def _require_correlation_id(value: str) -> None:
-    if _CORRELATION_PATTERN.fullmatch(value) is None:
-        raise ValueError("continuation correlation_id violates the Guard Cloud Review contract")
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,21 +45,8 @@ class ContinuationOffer:
     contract_version: str = CAPABILITY_CONTRACT_VERSION
 
     def __post_init__(self) -> None:
-        _require_correlation_id(self.correlation_id)
-        _require_opaque_identifier(self.opaque_target_id, "opaque_target_id")
-        if self.wait_deadline is not None:
-            _require_aware_datetime(self.wait_deadline, "wait_deadline")
-        if self.contract_version != CAPABILITY_CONTRACT_VERSION:
-            raise ValueError("unsupported continuation capability contract")
-        if self.capability == "suspended-response":
-            if not self.original_hook_attached or self.wait_deadline is None:
-                raise ValueError("suspended-response requires an attached hook and wait deadline")
-        elif self.original_hook_attached:
-            raise ValueError("only suspended-response may report an attached original hook")
-        if self.capability == "session-resume" and self.opaque_target_id is None:
-            raise ValueError("session-resume requires an opaque target identifier")
-        if self.capability in {"retry-only", "unsupported"} and self.opaque_target_id is not None:
-            raise ValueError("non-resumable capabilities cannot report a continuation target")
+        if application_projection("validate_offer", offer=offer_wire(self)).get("valid") is not True:
+            raise ValueError("continuation offer validation unavailable")
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,13 +57,6 @@ class ContinuationResult:
     reason: str
     completed_at: datetime
     evidence_id: str
-
-    def __post_init__(self) -> None:
-        _require_correlation_id(self.correlation_id)
-        _require_opaque_identifier(self.evidence_id, "evidence_id")
-        _require_aware_datetime(self.completed_at, "completed_at")
-        if not self.reason or len(self.reason) > 128:
-            raise ValueError("continuation result requires a bounded reason")
 
 
 AttemptSink = Callable[[ContinuationOffer, ContinuationAction, ContinuationResult], None]
@@ -154,16 +113,24 @@ class ContinuationCoordinator(Generic[ExecutionPlan]):
     ) -> ContinuationResult:
         if timeout_seconds <= 0:
             raise ValueError("continuation timeout must be positive")
-        plan = application_projection("plan", offer=offer_wire(offer))
+        plan = application_projection(
+            "dispatch",
+            offer=offer_wire(offer),
+            action=action,
+            now=self._now().isoformat(),
+            attached_hook_waits=self._attached_hook_waits,
+        )
         key = (offer.correlation_id, action, plan["identity_hash"])
         previous = self._completed.get(key)
         if previous is not None:
             return previous
-        result = self._terminal_result(offer, action=action, cancelled=cancelled)
+        interrupted = (plan["check_cancel"] and cancelled()) or (plan["recheck_cancel"] and cancelled())
+        result = result_dto(plan["cancelled" if interrupted else "result"])
         adapter = result is None
         if result is None:
             result = self._run_bounded_adapter(
                 offer,
+                plan=plan,
                 action=action,
                 timeout_seconds=timeout_seconds,
                 cancelled=cancelled,
@@ -184,6 +151,7 @@ class ContinuationCoordinator(Generic[ExecutionPlan]):
         self,
         offer: ContinuationOffer,
         *,
+        plan: dict[str, Any],
         action: ContinuationAction,
         timeout_seconds: float,
         cancelled: Callable[[], bool],
@@ -194,8 +162,14 @@ class ContinuationCoordinator(Generic[ExecutionPlan]):
         at the deadline, so a timeout cannot leak a daemon worker.
         """
 
+        def failure(event: str) -> ContinuationResult:
+            evidence = result_dto(plan[event])
+            if evidence is None:
+                raise ValueError("missing continuation failure evidence")
+            return replace(evidence, completed_at=self._now())
+
         if self._isolated_plan is None or self._isolated_runner is None:
-            return self._result(offer, "failed", "continuation_adapter_isolation_unavailable")
+            return failure("unavailable")
         context = multiprocessing.get_context("spawn")
         result_box: multiprocessing.Queue[ContinuationResult | str] = context.Queue(maxsize=1)
 
@@ -208,7 +182,7 @@ class ContinuationCoordinator(Generic[ExecutionPlan]):
             try:
                 worker.start()
             except (AttributeError, OSError, TypeError, ValueError):
-                return self._result(offer, "failed", "continuation_adapter_isolation_unavailable")
+                return failure("unavailable")
             deadline = time.monotonic() + timeout_seconds
             while worker.is_alive() and not cancelled() and time.monotonic() < deadline:
                 worker.join(min(0.01, max(0.0, deadline - time.monotonic())))
@@ -218,51 +192,19 @@ class ContinuationCoordinator(Generic[ExecutionPlan]):
                 if worker.is_alive():
                     worker.kill()
                     worker.join(1.0)
-                return self._result(
-                    offer, "failed", "continuation_cancelled" if cancelled() else "continuation_adapter_timeout"
-                )
+                return failure("cancelled" if cancelled() else "timeout")
             if cancelled():
-                return self._result(offer, "failed", "continuation_cancelled")
+                return failure("cancelled")
             try:
                 result = result_box.get(timeout=0.2)
             except queue.Empty:
-                return self._result(offer, "failed", "continuation_adapter_missing_result")
+                return failure("empty")
             if isinstance(result, str):
-                return self._result(offer, "failed", "continuation_adapter_failed")
+                return failure("adapter_error")
             return result
         finally:
             result_box.close()
             result_box.join_thread()
-
-    def _terminal_result(
-        self, offer: ContinuationOffer, *, action: ContinuationAction, cancelled: Callable[[], bool]
-    ) -> ContinuationResult | None:
-        call = "store_coordinate" if self._attached_hook_waits else "coordinate"
-        wire_offer = offer_wire(offer)
-        was_cancelled = action != "block" and cancelled()
-        now = self._now().isoformat()
-        evidence_id = f"evidence-{uuid4().hex}"
-
-        def coordinate(is_cancelled: bool) -> ContinuationResult | None:
-            payload = continuation_authority(
-                call, offer=wire_offer, action=action, cancelled=is_cancelled, now=now, evidence_id=evidence_id
-            )
-            return result_dto(payload["result"])
-
-        result = coordinate(was_cancelled)
-        if result is not None and result.status == "waiting" and cancelled():
-            return coordinate(True)
-        return result
-
-    def _result(self, offer: ContinuationOffer, status: ContinuationStatus, reason: str) -> ContinuationResult:
-        return ContinuationResult(
-            correlation_id=offer.correlation_id,
-            capability=offer.capability,
-            status=status,
-            reason=reason,
-            completed_at=self._now(),
-            evidence_id=f"evidence-{uuid4().hex}",
-        )
 
 
 def capability_offer(

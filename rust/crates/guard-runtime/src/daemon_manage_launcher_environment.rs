@@ -43,6 +43,12 @@ const COMPILER_KEYS: &[&str] = &[
     "HOL_GUARD_NATIVE_SOURCE_COMPILER",
     "HOL_GUARD_NATIVE_TEST_SOURCE_COMPILER",
 ];
+/// Where a system-wide Rust installation lives. The daemon plans contained
+/// Cargo builds and needs them to find a toolchain installed outside HOME
+/// (the official Rust images set both). They name directories only, and the
+/// sandbox holds each to its own ownership checks before granting it
+/// read-only, so only absolute values pass.
+const TOOLCHAIN_HOME_KEYS: &[&str] = &["CARGO_HOME", "RUSTUP_HOME"];
 const NATIVE_BINARY: &str = "HOL_GUARD_NATIVE_BINARY";
 const IDLE_TIMEOUT: &str = "GUARD_DAEMON_IDLE_TIMEOUT_SECONDS";
 
@@ -144,9 +150,9 @@ fn build(request: &Facts, home: &str, windows: bool, managed: bool) -> BTreeMap<
             env.insert(NATIVE_BINARY.to_owned(), binary.clone());
         }
     }
-    for &key in COMPILER_KEYS {
-        if let Some(compiler) = absolute_value(key) {
-            env.insert(key.to_owned(), compiler.clone());
+    for &key in COMPILER_KEYS.iter().chain(TOOLCHAIN_HOME_KEYS) {
+        if let Some(value) = absolute_value(key) {
+            env.insert(key.to_owned(), value.clone());
         }
     }
     env

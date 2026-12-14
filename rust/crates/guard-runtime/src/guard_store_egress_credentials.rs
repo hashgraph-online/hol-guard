@@ -44,6 +44,8 @@ const PASSED_ENV: &[&str] = &[
     "XDG_RUNTIME_DIR",
     "DBUS_SESSION_BUS_ADDRESS",
 ];
+/// Passed variables that name a directory, dropped when the box can write it.
+const PATH_VALUED_ENV: &[&str] = &["TMPDIR", "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR"];
 #[cfg(target_os = "macos")]
 const GIT_CANDIDATES: &[&str] = &[
     "/usr/bin/git",
@@ -80,11 +82,13 @@ pub(crate) fn lend(
     let mut scope = Scope::default();
     if let Some(git) = (lends_git || lends_api).then(system_git).flatten() {
         if lends_git {
-            lend_git(&git, remotes, home, &mut lent);
+            lend_git(&git, remotes, home, workspace, &mut lent);
         }
         if lends_api {
             scope = crate::guard_store_egress_code_host::scope(remotes);
-            crate::guard_store_egress_code_host::lend(&git, remotes, home, &scope, &mut lent);
+            crate::guard_store_egress_code_host::lend(
+                &git, remotes, home, workspace, &scope, &mut lent,
+            );
         }
     }
     if lends_registry {
@@ -93,7 +97,13 @@ pub(crate) fn lend(
     Credentials::new(lent).with_scope(scope)
 }
 
-fn lend_git(git: &Path, remotes: &[String], home: &Path, lent: &mut BTreeMap<Host, Lent>) {
+fn lend_git(
+    git: &Path,
+    remotes: &[String],
+    home: &Path,
+    workspace: &Path,
+    lent: &mut BTreeMap<Host, Lent>,
+) {
     let mut hosts = https_hosts(remotes);
     // An SSH remote the box's git reaches over HTTPS needs the same lent
     // credential as an HTTPS remote of the host would.
@@ -106,7 +116,8 @@ fn lend_git(git: &Path, remotes: &[String], home: &Path, lent: &mut BTreeMap<Hos
         let Some(parsed) = Host::parse(&host) else {
             continue;
         };
-        let Some((user, secret)) = cached_fill(git, &host, username.as_deref(), home) else {
+        let Some((user, secret)) = cached_fill(git, &host, username.as_deref(), home, workspace)
+        else {
             continue;
         };
         if let Some(credential) = Lent::new(
@@ -114,7 +125,11 @@ fn lend_git(git: &Path, remotes: &[String], home: &Path, lent: &mut BTreeMap<Hos
             user.to_string(),
             secret.to_string(),
         ) {
-            lent.insert(parsed, credential);
+            // Only the workspace's own repositories on the host get it.
+            lent.insert(
+                parsed,
+                credential.for_repositories(repository_paths(remotes, &host)),
+            );
         }
     }
 }
@@ -125,20 +140,76 @@ fn lend_git(git: &Path, remotes: &[String], home: &Path, lent: &mut BTreeMap<Hos
 /// broker does not lend what it did not find through a helper.
 pub(crate) fn https_hosts(remotes: &[String]) -> Vec<(String, Option<String>)> {
     let mut seen = BTreeMap::new();
-    for remote in remotes {
-        let Ok(url) = url::Url::parse(remote) else {
-            continue;
-        };
-        if url.scheme() != "https" || url.password().is_some() || url.port().is_some() {
-            continue;
+    for remote in remotes.iter().filter_map(|remote| eligible(remote)) {
+        if !remote.ssh {
+            seen.entry(remote.host).or_insert(remote.username);
         }
-        let Some(url::Host::Domain(host)) = url.host() else {
-            continue;
-        };
-        let username = (!url.username().is_empty()).then(|| url.username().to_owned());
-        seen.entry(host.to_ascii_lowercase()).or_insert(username);
     }
     seen.into_iter().take(MAX_HOSTS).collect()
+}
+
+/// A remote the broker may lend a host credential for, read once so the
+/// host list and the repository scope can never disagree.
+struct Eligible {
+    host: String,
+    username: Option<String>,
+    path: String,
+    ssh: bool,
+}
+
+/// An `https://` remote on the default port with no embedded password, or a
+/// `git`-user SSH remote on the default port. Every other remote is `None`:
+/// it names no host the broker lends for, and no repository it lends to.
+fn eligible(remote: &str) -> Option<Eligible> {
+    let remote = remote.trim();
+    if !remote.contains("://") {
+        let (authority, path) = remote.split_once(':')?;
+        let host = authority.strip_prefix("git@")?.to_ascii_lowercase();
+        if path.starts_with("//") || !ssh_host(&host) {
+            return None;
+        }
+        let path = format!("/{}", path.trim_start_matches('/'));
+        return Some(Eligible {
+            host,
+            username: None,
+            path,
+            ssh: true,
+        });
+    }
+    let url = url::Url::parse(remote).ok()?;
+    if url.password().is_some() {
+        return None;
+    }
+    match url.scheme() {
+        "https" if url.port().is_none() => {
+            let url::Host::Domain(host) = url.host()? else {
+                return None;
+            };
+            Some(Eligible {
+                host: host.to_ascii_lowercase(),
+                username: (!url.username().is_empty()).then(|| url.username().to_owned()),
+                path: url.path().to_owned(),
+                ssh: false,
+            })
+        }
+        "ssh" | "git+ssh" | "ssh+git"
+            if url.username() == "git" && url.port().unwrap_or(22) == 22 =>
+        {
+            let host = url.host_str()?.to_ascii_lowercase();
+            ssh_host(&host).then(|| Eligible {
+                host,
+                username: None,
+                path: url.path().to_owned(),
+                ssh: true,
+            })
+        }
+        _ => None,
+    }
+}
+
+fn ssh_host(host: &str) -> bool {
+    plain_host_name(host)
+        && matches!(Host::parse(host), Some(name @ Host::Name(_)) if !name.is_local())
 }
 
 /// The distinct hosts of SSH remotes the box's git fetches over HTTPS
@@ -147,44 +218,29 @@ pub(crate) fn https_hosts(remotes: &[String]) -> Vec<(String, Option<String>)> {
 /// serves a repository at the same path over both transports under it. Any
 /// other SSH remote keeps its transport, which has no route out of a box.
 pub(crate) fn ssh_hosts(remotes: &[String]) -> Vec<String> {
-    let mut seen = BTreeSet::new();
-    for remote in remotes {
-        let remote = remote.trim();
-        let host = if remote.contains("://") {
-            let Ok(url) = url::Url::parse(remote) else {
-                continue;
-            };
-            if !matches!(url.scheme(), "ssh" | "git+ssh" | "ssh+git")
-                || url.username() != "git"
-                || url.password().is_some()
-                || url.port().is_some_and(|port| port != 22)
-            {
-                continue;
-            }
-            let Some(host) = url.host_str() else {
-                continue;
-            };
-            host.to_owned()
-        } else {
-            let Some((authority, path)) = remote.split_once(':') else {
-                continue;
-            };
-            let Some(host) = authority.strip_prefix("git@") else {
-                continue;
-            };
-            if path.starts_with("//") {
-                continue;
-            }
-            host.to_owned()
-        };
-        let host = host.to_ascii_lowercase();
-        if plain_host_name(&host)
-            && matches!(Host::parse(&host), Some(name @ Host::Name(_)) if !name.is_local())
-        {
-            seen.insert(host);
-        }
-    }
+    let seen: BTreeSet<String> = remotes
+        .iter()
+        .filter_map(|remote| eligible(remote))
+        .filter(|remote| remote.ssh)
+        .map(|remote| remote.host)
+        .collect();
     seen.into_iter().take(MAX_HOSTS).collect()
+}
+
+/// The repository paths the workspace's eligible remotes name on `host`:
+/// HTTPS remotes on the default port, and the `git`-user SSH remotes the
+/// box's git fetches over HTTPS at the same path. A remote the host list
+/// skips (another port, another SSH user, an embedded password) adds no
+/// path. The broker lends the host's credential to fetches of these
+/// repositories only.
+pub(crate) fn repository_paths(remotes: &[String], host: &str) -> Vec<String> {
+    let paths: BTreeSet<String> = remotes
+        .iter()
+        .filter_map(|remote| eligible(remote))
+        .filter(|remote| remote.host.eq_ignore_ascii_case(host))
+        .map(|remote| remote.path)
+        .collect();
+    paths.into_iter().collect()
 }
 
 /// A DNS name of letters, digits, dots and hyphens, which can be written
@@ -224,10 +280,17 @@ fn writable_by_others(_meta: &std::fs::Metadata) -> bool {
     false
 }
 
-pub(crate) fn cached_fill(git: &Path, host: &str, username: Option<&str>, home: &Path) -> Answer {
+pub(crate) fn cached_fill(
+    git: &Path,
+    host: &str,
+    username: Option<&str>,
+    home: &Path,
+    workspace: &Path,
+) -> Answer {
     let key = format!(
-        "{}\n{host}\n{}",
+        "{}\n{}\n{host}\n{}",
         home.display(),
+        workspace.display(),
         username.unwrap_or_default()
     );
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
@@ -238,7 +301,7 @@ pub(crate) fn cached_fill(git: &Path, host: &str, username: Option<&str>, home: 
             return answer.clone();
         }
     }
-    let answer = fill(git, host, username, home);
+    let answer = fill(git, host, username, home, workspace);
     if let Ok(mut entries) = cache.lock() {
         entries.insert(key, (now, answer.clone()));
     }
@@ -246,8 +309,40 @@ pub(crate) fn cached_fill(git: &Path, host: &str, username: Option<&str>, home: 
 }
 
 /// One `git credential fill`.
-pub(crate) fn fill(git: &Path, host: &str, username: Option<&str>, home: &Path) -> Answer {
-    fill_within(git, host, username, home, FILL_DEADLINE)
+pub(crate) fn fill(
+    git: &Path,
+    host: &str,
+    username: Option<&str>,
+    home: &Path,
+    workspace: &Path,
+) -> Answer {
+    fill_within(git, host, username, home, workspace, FILL_DEADLINE)
+}
+
+/// The value of a passed variable as the helper gets it. A box can write
+/// its workspace, so nothing that names a place inside it reaches Git: a
+/// configuration directory or temporary directory there is dropped, and so
+/// is each search path entry there or given relative to the working
+/// directory. Git would otherwise read a configuration, or run a helper,
+/// the box planted.
+pub(crate) fn forwarded(
+    name: &str,
+    value: &std::ffi::OsStr,
+    workspace: &Path,
+) -> Option<std::ffi::OsString> {
+    if name == "PATH" {
+        let entries: Vec<PathBuf> = std::env::split_paths(value)
+            .filter(|entry| !box_writes_home(entry, workspace))
+            .collect();
+        if entries.is_empty() {
+            return None;
+        }
+        return std::env::join_paths(entries).ok();
+    }
+    if PATH_VALUED_ENV.contains(&name) && box_writes_home(Path::new(value), workspace) {
+        return None;
+    }
+    Some(value.to_owned())
 }
 
 fn fill_within(
@@ -255,6 +350,7 @@ fn fill_within(
     host: &str,
     username: Option<&str>,
     home: &Path,
+    workspace: &Path,
     limit: Duration,
 ) -> Answer {
     let mut command = Command::new(git);
@@ -270,7 +366,8 @@ fn fill_within(
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     for name in PASSED_ENV {
-        if let Some(value) = std::env::var_os(name) {
+        let value = std::env::var_os(name).and_then(|value| forwarded(name, &value, workspace));
+        if let Some(value) = value {
             command.env(name, value);
         }
     }

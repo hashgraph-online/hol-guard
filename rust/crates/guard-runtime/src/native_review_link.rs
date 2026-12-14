@@ -481,7 +481,10 @@ fn linked_review_reason(
 
 #[path = "native_review_link_session.rs"]
 mod session;
+#[path = "native_review_target.rs"]
+mod target;
 pub(crate) use session::{bound_session_token, session_token};
+pub(crate) use target::review_target;
 
 #[path = "native_review_link_repair.rs"]
 mod repair;

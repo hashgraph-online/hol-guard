@@ -126,6 +126,27 @@ GitHub Action dependency updates are absent. Enable update coverage for workflow
 ### dependency-lockfile-missing
 The package has no lockfile. Commit the ecosystem lockfile so releases are reproducible.
 
+## Package checks
+
+### manifest-fields
+Open the manifest from the release archive. Check the field named in the report against the host's
+expected type, spelling and format. For a portable package, run
+`hol-guard plugin check --spec agent-plugins-1.0` from the package directory.
+
+### package-contents
+Compare declared paths with the files in the release. Verify that each local reference resolves inside
+the package and that the scanner could read it. For a skipped archive, review the contents separately
+and record the digest of the archive you inspected. A skipped file leaves a gap in scan coverage.
+
+### host-configuration
+Check how the target host loads the reported command, hook or skill. Review the permissions and data
+it needs before enabling it. Confirm the installed package uses the same declarations you reviewed.
+
+### server-configuration
+Check each MCP server entry against its selected transport. Review the executable and arguments for
+local servers and the destination and authorization method for remote servers. Keep credentials out of
+distributed settings. If an analyzer failed, rerun it and confirm it inspected the intended server.
+
 ## Skills and external analyzers
 
 ### analyzer-findings
@@ -143,4 +164,9 @@ location and remediation, then report missing guidance to the scanner maintainer
 The project has no ignore policy for local scanner artifacts. Add one when local files must stay out of reports.
 
 ### cisco-scanner-unavailable
-The optional external analyzer did not run. Treat the result as lower coverage and review the remaining evidence.
+The required skill scan did not finish. If the analyzer is missing, install the
+`hol-guard[cisco]` extra for your current Guard version in the environment that runs
+`plugin-scanner`. Check that a local file is not shadowing the installed `skill_scanner` package.
+For a timeout, check the runner's available resources. For a failed scan, check that the skill
+files are readable and investigate the analyzer error locally. Rerun the original command with
+`--cisco-skill-scan on` and confirm the report covers every expected skill.
