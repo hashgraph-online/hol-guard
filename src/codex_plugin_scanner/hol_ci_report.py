@@ -77,7 +77,7 @@ class _PreparedCIReport:
     audience: str
 
 
-def _public_summary(inputs: _CIReportInputs) -> dict[str, object]:
+def _public_summary(inputs: _CIReportInputs, findings: dict[str, int]) -> dict[str, object]:
     return {
         "schema": HOL_CI_REPORT_SCHEMA,
         "repository": inputs["repository"],
@@ -88,7 +88,7 @@ def _public_summary(inputs: _CIReportInputs) -> dict[str, object]:
         "score": inputs["score"],
         "grade": inputs["grade"],
         "max_severity": inputs["max_severity"],
-        "findings": {severity: int(inputs["severity_counts"].get(severity, 0)) for severity in _SEVERITIES},
+        "findings": findings,
     }
 
 
@@ -96,9 +96,8 @@ def prepare_ci_report(**inputs: Unpack[_CIReportInputs]) -> _PreparedCIReport | 
     """Prepare the report without handling credentials or starting any network request."""
     from .guard.mdm.runtime_request import runtime_answer
 
-    summary = _public_summary(inputs)
-    counts = summary["findings"]
-    assert isinstance(counts, Mapping)
+    counts = {severity: int(inputs["severity_counts"].get(severity, 0)) for severity in _SEVERITIES}
+    summary = _public_summary(inputs, counts)
     numbers = (inputs["score"], *counts.values())
     wire = {key: value for key, value in summary.items() if key not in ("schema", "plugin_path")}
     wire.update(schema=_NATIVE_SCHEMA, plugin_dir=inputs["plugin_dir"])
