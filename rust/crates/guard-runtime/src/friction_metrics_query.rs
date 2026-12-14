@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use rusqlite::{params, Connection, OpenFlags};
+use serde_json::Value;
 
 use super::Window;
 
@@ -15,7 +16,17 @@ use super::Window;
 pub(in crate::friction_metrics_cli) struct HarnessCounts {
     pub(in crate::friction_metrics_cli) tool_calls: u64,
     pub(in crate::friction_metrics_cli) asks: u64,
+    /// `PreToolUse` calls answered with a containment receipt (a
+    /// `sandbox-required` deny) instead of being routed into the sink.
+    pub(in crate::friction_metrics_cli) containment_receipts: u64,
 }
+
+/// Harnesses whose Guard extension runs a containment receipt in place of
+/// the call, so the agent never sees the deny. On every other harness a
+/// receipt reaches the agent as a deny it has to work around: a Guard-caused
+/// re-issue round trip. A call the hook rewrites into the sink is recorded
+/// as an allow and is not a receipt.
+pub(in crate::friction_metrics_cli) const RECEIPT_RUN_IN_PLACE: [&str; 2] = ["omp", "pi"];
 
 /// Ask outcomes over the whole store up to the end of the window.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -43,6 +54,7 @@ pub(in crate::friction_metrics_cli) struct Counts {
     pub(in crate::friction_metrics_cli) prevented_other: u64,
     pub(in crate::friction_metrics_cli) contained_failures: u64,
     pub(in crate::friction_metrics_cli) retained: Retained,
+    pub(in crate::friction_metrics_cli) contained_runs: ContainedRuns,
     pub(in crate::friction_metrics_cli) families: Vec<(&'static str, u64)>,
 }
 
@@ -63,6 +75,72 @@ pub(in crate::friction_metrics_cli) struct Retained {
     /// keeps because a workflow record points at them.
     pub(in crate::friction_metrics_cli) events_from: Option<String>,
 }
+
+/// Contained runs, from `contained_run_finished`.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub(in crate::friction_metrics_cli) struct ContainedRuns {
+    /// Finished runs per exit class, in [`EXIT_CLASSES`] order.
+    pub(in crate::friction_metrics_cli) by_class: Vec<(&'static str, u64)>,
+    /// Runs that started and never reported an exit.
+    pub(in crate::friction_metrics_cli) unfinished: u64,
+    /// Finished runs whose denials the box's log captured.
+    pub(in crate::friction_metrics_cli) captured: u64,
+    /// Captured runs with at least one denial.
+    pub(in crate::friction_metrics_cli) with_denials: u64,
+    /// Captured runs that exited non-zero with at least one denial: the box
+    /// may have caused the failure.
+    pub(in crate::friction_metrics_cli) box_induced: u64,
+    /// Nearest-rank duration percentiles, in milliseconds.
+    pub(in crate::friction_metrics_cli) duration_p50_ms: Option<u64>,
+    pub(in crate::friction_metrics_cli) duration_p95_ms: Option<u64>,
+    /// Captured denials summed over the finished runs, by operation class
+    /// and by path class.
+    pub(in crate::friction_metrics_cli) denials_by_operation: BTreeMap<String, u64>,
+    pub(in crate::friction_metrics_cli) denials_by_path: BTreeMap<String, u64>,
+}
+
+/// The most distinct classes one breakdown holds; the collector names far
+/// fewer, so a longer list was not written by it.
+const MAX_DENIAL_CLASSES: usize = 32;
+
+#[cfg(test)]
+pub(in crate::friction_metrics_cli) fn add_classes_for_test(
+    into: &mut BTreeMap<String, u64>,
+    saved: Option<String>,
+) {
+    add_classes(into, saved);
+}
+
+/// Add the class counts in `saved`, a run's JSON breakdown, to `into`. Only
+/// short lowercase class names the collector could have written are read.
+fn add_classes(into: &mut BTreeMap<String, u64>, saved: Option<String>) {
+    let Some(Ok(Value::Object(classes))) = saved.map(|text| serde_json::from_str(&text)) else {
+        return;
+    };
+    for (class, count) in classes {
+        let named = !class.is_empty()
+            && class.len() <= 32
+            && class
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte == b'-' || byte == b'_');
+        let Some(count) = count.as_u64().filter(|_| named) else {
+            continue;
+        };
+        if into.len() >= MAX_DENIAL_CLASSES && !into.contains_key(&class) {
+            continue;
+        }
+        let total = into.entry(class).or_default();
+        *total = total.saturating_add(count);
+    }
+}
+
+/// The exit classes a finished run is recorded with.
+pub(in crate::friction_metrics_cli) const EXIT_CLASSES: [&str; 4] =
+    ["success", "failure", "not_runnable", "signal"];
+/// The class of a run that never reported its exit.
+const UNFINISHED: &str = "unfinished";
+/// The capture a run reports when its denials could not be counted.
+const NOT_CAPTURED: &str = "unavailable";
 
 /// The families an ask is sorted into, in report order. `other` is last.
 pub(in crate::friction_metrics_cli) const FAMILIES: [&str; 9] = [
@@ -224,6 +302,24 @@ pub(in crate::friction_metrics_cli) fn collect_from(
         }
     }
 
+    let mut statement = connection.prepare(
+        "select harness, count(*) from command_activity
+         where occurred_at >= ?1 and occurred_at < ?2 and hook_phase = 'pre'
+           and execution_status = 'prevented' and policy_action = 'sandbox-required'
+         group by harness",
+    )?;
+    let rows = statement.query_map(params![since, until], |row| {
+        Ok((row.get::<_, String>(0)?, count(row, 1)?))
+    })?;
+    for row in rows {
+        let (harness, receipts) = row?;
+        counts
+            .harnesses
+            .entry(harness)
+            .or_default()
+            .containment_receipts = receipts;
+    }
+
     counts.contained_failures = connection.query_row(
         "select count(*) from guard_events
          where event_name = 'contained_run_failed' and occurred_at >= ?1 and occurred_at < ?2",
@@ -237,6 +333,7 @@ pub(in crate::friction_metrics_cli) fn collect_from(
         activity_from: oldest(connection, "command_activity", "occurred_at")?,
         events_from: events_from(connection)?,
     };
+    counts.contained_runs = contained_runs(connection, since, until)?;
     Ok(counts)
 }
 
@@ -292,6 +389,73 @@ fn oldest(connection: &Connection, table: &str, column: &str) -> rusqlite::Resul
     connection.query_row(&format!("select min({column}) from {table}"), [], |row| {
         row.get(0)
     })
+}
+
+pub(in crate::friction_metrics_cli) fn contained_runs(
+    connection: &Connection,
+    since: &str,
+    until: &str,
+) -> rusqlite::Result<ContainedRuns> {
+    let mut statement = connection.prepare(
+        "select json_extract(payload_json, '$.exit_class'),
+                json_extract(payload_json, '$.duration_ms'),
+                json_extract(payload_json, '$.denial_capture'),
+                json_extract(payload_json, '$.denial_count'),
+                json_extract(payload_json, '$.denials_by_operation'),
+                json_extract(payload_json, '$.denials_by_path')
+         from guard_events
+         where event_name = 'contained_run_finished' and occurred_at >= ?1 and occurred_at < ?2",
+    )?;
+    let mut runs = ContainedRuns {
+        by_class: EXIT_CLASSES.iter().map(|class| (*class, 0)).collect(),
+        ..ContainedRuns::default()
+    };
+    let mut durations = Vec::new();
+    let mut rows = statement.query(params![since, until])?;
+    while let Some(row) = rows.next()? {
+        let class: Option<String> = row.get(0)?;
+        if class.as_deref() == Some(UNFINISHED) {
+            runs.unfinished += 1;
+            continue;
+        }
+        // An unknown class is counted as a failure, never dropped.
+        let index = class
+            .as_deref()
+            .and_then(|class| EXIT_CLASSES.iter().position(|known| *known == class))
+            .unwrap_or(1);
+        runs.by_class[index].1 += 1;
+        if let Some(duration) = row.get::<_, Option<i64>>(1)? {
+            durations.push(u64::try_from(duration).unwrap_or(0));
+        }
+        let capture: Option<String> = row.get(2)?;
+        let denials = row.get::<_, Option<i64>>(3)?;
+        if let (Some(capture), Some(denials)) = (capture, denials) {
+            if capture != NOT_CAPTURED {
+                runs.captured += 1;
+                add_classes(&mut runs.denials_by_operation, row.get(4)?);
+                add_classes(&mut runs.denials_by_path, row.get(5)?);
+                if denials > 0 {
+                    runs.with_denials += 1;
+                    if index != 0 {
+                        runs.box_induced += 1;
+                    }
+                }
+            }
+        }
+    }
+    durations.sort_unstable();
+    runs.duration_p50_ms = percentile(&durations, 50);
+    runs.duration_p95_ms = percentile(&durations, 95);
+    Ok(runs)
+}
+
+/// The nearest-rank `rank`th percentile of sorted `values`.
+pub(in crate::friction_metrics_cli) fn percentile(values: &[u64], rank: usize) -> Option<u64> {
+    if values.is_empty() {
+        return None;
+    }
+    let position = (rank * values.len()).div_ceil(100).max(1);
+    values.get(position - 1).copied()
 }
 
 /// SQLite counts are signed; a count is never negative, so clamp at zero.

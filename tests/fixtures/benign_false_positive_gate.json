@@ -2961,6 +2961,88 @@
       "expect": "allow"
     },
     {
+      "id": "empty-shell-command",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": ""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "rg-files-star-glob-with-hidden-env",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "rg --files -g '*'"
+      },
+      "cwd": "fixture_reinclude",
+      "expect": "allow"
+    },
+    {
+      "id": "rg-files-peer-config-chain-select-all",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "printf '%s\\n' '--- project config ---'; rg --files -g 'package.json' -g 'AGENTS.md' -g 'README*' -g '*' | head -80; printf '%s\\n' '...'"
+      },
+      "cwd": "fixture_reinclude",
+      "expect": "allow"
+    },
+    {
+      "id": "rg-files-unrestricted-count",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "rg -uu --files . | wc -l"
+      },
+      "cwd": "fixture_reinclude",
+      "expect": "allow"
+    },
+    {
+      "id": "rg-files-hidden-with-hidden-env",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "rg --files --hidden | head -80"
+      },
+      "cwd": "fixture_reinclude",
+      "expect": "allow"
+    },
+    {
       "id": "rg-files-glob",
       "fix_area": "shell",
       "harnesses": [
@@ -8802,6 +8884,24 @@
       "requires_sandbox": true
     },
     {
+      "id": "python-heredoc-prints-through-an-imported-sys",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 - <<'EOF'\nimport json\nprint(json.dumps({'ok': True}), file=__import__('sys').stderr)\nEOF"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
       "id": "python-inline-reads-an-attribute-named-environment",
       "fix_area": "shell",
       "harnesses": [
@@ -12962,6 +13062,34 @@
       },
       "cwd": "worktree",
       "expect": "allow"
+    },
+    {
+      "id": "omp-hashline-edit-local-scratch-inline-old-row",
+      "fix_area": "write",
+      "harnesses": [
+        "omp"
+      ],
+      "mirror_pi": false,
+      "tool": "edit",
+      "tool_input": {
+        "input": "[local://checks.md#1F93]\nPUT 1: - [ ] unit tests\n+ - [x] unit tests"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-omp-hashline-edit-local-scratch-move-row",
+      "fix_area": "write",
+      "harnesses": [
+        "omp"
+      ],
+      "mirror_pi": false,
+      "tool": "edit",
+      "tool_input": {
+        "input": "[local://checks.md#1F93]\nPUT 1: - [ ] unit tests\n+ - [x] unit tests\nMV ../../outside.md"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
     },
     {
       "id": "neg-omp-hashline-edit-local-scratch-parent",

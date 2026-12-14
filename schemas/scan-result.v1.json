@@ -579,6 +579,7 @@
       "required": ["schemaVersion", "status", "comparable", "current", "baseline", "scoreChange", "findings", "capabilities"],
       "properties": {
         "schemaVersion": {"const": "release-diff.v1"},
+        "mcpToolInventory": {"enum": ["changed", "unchanged", "unknown"]},
         "status": {"enum": ["changed", "unchanged", "unknown"]},
         "reason": {"type": "string"},
         "comparable": {"type": "boolean"},
@@ -697,6 +698,8 @@
               "evidenceHash": {"type": ["string", "null"]},
               "redacted": {"type": "boolean"},
               "timedOut": {"type": "boolean"},
+              "discoveryComplete": {"type": "boolean"},
+              "toolInventorySha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
               "statusCode": {"type": ["integer", "null"], "minimum": 100, "maximum": 599},
               "rateLimit": {
                 "description": "An HTTP rate limit at the remote endpoint or during OAuth metadata discovery.",
@@ -771,6 +774,7 @@
       "properties": {
         "declared": {"type": "array", "items": {"type": "string"}},
         "observed": {"type": "array", "items": {"type": "string"}},
+        "stdioDiscoveryVerified": {"const": true},
         "digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
       }
     },

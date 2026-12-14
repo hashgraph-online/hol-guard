@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from typing import Any
@@ -302,6 +303,13 @@ def build_universal_result(
                 discovery_complete = trace.get("discoveryComplete")
                 if type(discovery_complete) is bool:
                     receipt["discoveryComplete"] = discovery_complete
+                inventory = trace.get("toolInventorySha256")
+                if (
+                    successful_stdio_trace(trace)
+                    and isinstance(inventory, str)
+                    and re.fullmatch("[a-f0-9]{64}", inventory)
+                ):
+                    receipt["toolInventorySha256"] = inventory
                 behavior_receipts.append(receipt)
         if behavior_receipts:
             behavior_core = {

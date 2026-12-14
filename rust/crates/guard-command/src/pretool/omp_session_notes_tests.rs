@@ -43,6 +43,15 @@ fn only_the_active_sessions_existing_note_passes() {
     assert_eq!(result.minimum_action, "allow");
     payload["tool_input"] = json!({"input": PATCH});
     assert_eq!(review(&payload).minimum_action, "allow");
+    let mut inline = payload.clone();
+    inline["tool_input"] =
+        json!({"input": "[local://checks.md#1F93]\nPUT 1: - [ ] unit tests\n+ - [x] unit tests"});
+    let result = review(&inline);
+    assert_eq!(
+        result.reason_code, "native_exact_safe_file_write",
+        "{}",
+        result.reason
+    );
     for (key, value) in [
         ("guard_omp_artifacts", json!(null)),
         ("guard_omp_artifacts", json!(workspace)),
@@ -86,6 +95,36 @@ fn note_headers_do_not_expand_the_regular_path_parser() {
     for extra in ["[src/a.ts#BEEF]\nPUT >1:\n+x", "MV b.md", "REM", "PUT >3:"] {
         assert!(super::header(&format!("{PATCH}{extra}")).is_none());
     }
+    for extra in [
+        " [src/a.ts#BEEF]",
+        "*** Abort",
+        "  MV: b.md",
+        "\u{b6}a.md",
+        "+x\u{2028}y",
+    ] {
+        assert!(
+            super::header(&format!("{PATCH}{extra}")).is_none(),
+            "{extra:?}"
+        );
+    }
     assert!(super::header(&PATCH.replace("#BEEF", "")).is_none());
     assert!(super::header(&PATCH.replace("#BEEF", "#XYZ1")).is_none());
+}
+
+#[test]
+fn rows_that_stay_in_the_note_keep_the_note_proof() {
+    // `PUT 1: old` is not a header to Oh My Pi (text follows the colon), so
+    // it is either note text or an edit Oh My Pi refuses; it names no file.
+    let patch = "[local://checks.md#1F93]\nPUT 1: - [ ] unit tests\n+ - [x] unit tests";
+    assert_eq!(super::header(patch), Some("local://checks.md"));
+    for body in [
+        "PUT 1:\n- [ ] old\n+ - [x] new",
+        "PUT 1:\n+new\nREMINDER text",
+        "PUT 1-2\n+x",
+    ] {
+        let patch = format!("[local://checks.md#1F93]\n{body}");
+        assert_eq!(super::header(&patch), Some("local://checks.md"), "{body:?}");
+    }
+    // Still an edit: at least one `+` row.
+    assert!(super::header("[local://checks.md#1F93]\nPUT 1: - [ ] unit tests").is_none());
 }
