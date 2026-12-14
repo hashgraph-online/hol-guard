@@ -1241,7 +1241,8 @@ export function App() {
       }
       networkContent={
         networkAvailable ? <Suspense fallback={<LazyFallback />}>
-          <NetworkWorkspace enrollmentAgent={enrollmentAgent} route={pathname} alphaEligible enabled onNavigate={navigate} />
+          <NetworkWorkspace enrollmentAgent={enrollmentAgent} route={pathname} alphaEligible enabled onNavigate={navigate}
+            workName={runtime.kind === "ready" ? runtime.snapshot.cloud_user_profile?.display_name : undefined} />
         </Suspense> : <NetworkUnavailable alphaEligible={networkAccess && networkAccess.alphaEligible} onNavigate={navigate} />
       }
       networkAvailable={networkAvailable}

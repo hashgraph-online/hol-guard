@@ -996,6 +996,11 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
     )
   ] });
 }
+async function deviceProfiles(input) {
+  const result = await enrollmentRequest("pair", { profile_version: 1, ...input });
+  if (!Array.isArray(result.profiles) || !result.account || !result.scope || input.action !== "list" && result.scope !== input.scope) throw new NetworkSelectionChanged();
+  return result;
+}
 class AgentNetworkEnrollmentConflictError extends Error {
 }
 class NetworkConsentRequired extends Error {
@@ -2473,6 +2478,168 @@ function NetworkSwarm({ agents, loading, unavailable }) {
     ] }, current.agent_id)
   ] });
 }
+function NetworkProfiles({ workName }) {
+  const [open, setOpen] = reactExports.useState(false);
+  const [page, setPage] = reactExports.useState();
+  const [name, setName] = reactExports.useState("");
+  const [extra, setExtra] = reactExports.useState("");
+  const [pending, setPending] = reactExports.useState(false);
+  const [error, setError] = reactExports.useState("");
+  const [consent, setConsent] = reactExports.useState(false);
+  const [notice, setNotice] = reactExports.useState("");
+  const generation = reactExports.useRef(0);
+  const active = reactExports.useRef(false);
+  const current = page?.profiles[0];
+  function close() {
+    generation.current++;
+    active.current = false;
+    setOpen(false);
+    setPage(void 0);
+    setName("");
+    setExtra("");
+    setConsent(false);
+    setPending(false);
+    setNotice("");
+    setError("");
+  }
+  reactExports.useEffect(() => () => {
+    generation.current++;
+  }, []);
+  reactExports.useEffect(() => {
+    if (consent) return;
+    const hide = () => {
+      if (document.hidden) close();
+    };
+    document.addEventListener("visibilitychange", hide);
+    return () => document.removeEventListener("visibilitychange", hide);
+  }, [consent]);
+  async function run(input = { action: "list" }) {
+    if (active.current) return;
+    active.current = true;
+    const ticket = ++generation.current;
+    setOpen(true);
+    setPending(true);
+    setConsent(false);
+    setError("");
+    setNotice("");
+    try {
+      const result = await deviceProfiles(input);
+      if (ticket !== generation.current) return;
+      setPage(result);
+      setExtra("");
+      const suggestion = workName?.trim() ?? "";
+      setName(!result.profiles.length && suggestion.length <= 80 && !suggestion.includes("@") ? suggestion : "");
+      if (input.action === "setup") setNotice("Device connected. Choose a Network to join or create your own.");
+      if (input.action === "create") setNotice("Profile added. Your default is unchanged.");
+      if (input.action === "default") setNotice("Default updated. Existing work stays with its original profile.");
+    } catch (reason) {
+      if (ticket !== generation.current) return;
+      setPage(void 0);
+      setExtra("");
+      setName("");
+      if (reason instanceof NetworkConsentRequired) setConsent(true);
+      else if (reason instanceof NetworkAlphaAccessRequired) setError("Device profiles need a verified alpha build.");
+      else setError("We couldn’t confirm your profiles. Check your account and refresh before making changes.");
+    } finally {
+      if (ticket === generation.current) {
+        active.current = false;
+        setPending(false);
+      }
+    }
+  }
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "aria-label": "Device profiles", className: "rounded-2xl border border-brand-dark/15 bg-white p-5 text-sm text-brand-dark", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-3", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniComputerDesktop, { "aria-hidden": "true", className: "size-6" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0 flex-1 basis-48", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "font-semibold", children: "This device" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-slate-600", children: "One work profile for your local apps. No running agent needed." })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", "aria-expanded": open, onClick: () => open ? close() : void run(), children: open ? "Close profiles" : "Set up or manage profiles" })
+    ] }),
+    open && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-4 space-y-3 border-t border-slate-200 pt-4", children: [
+      pending && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Checking your device and profiles…" }),
+      notice && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: notice }),
+      consent && /* @__PURE__ */ jsxRuntimeExports.jsx(ConnectGuardCloudButton, { networkEnrollment: true, label: "Continue with Guard Cloud", onConnected: () => void run() }),
+      error && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: error }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => void run(), children: "Refresh profiles" })
+      ] }),
+      page && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
+          "Guard Cloud account …",
+          page.account.account_suffix,
+          " · Workspace …",
+          page.account.workspace_suffix
+        ] }),
+        page.profiles.map((profile) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-2", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { className: "min-w-0 break-all font-semibold", children: profile.name }),
+          profile.isDefault && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "rounded-full bg-slate-100 px-2 py-1", children: "Default" }),
+          !profile.thisDevice && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "On another device" }),
+          !profile.isDefault && profile.thisDevice && /* @__PURE__ */ jsxRuntimeExports.jsx(
+            ActionButton,
+            {
+              variant: "quiet",
+              disabled: pending,
+              "aria-label": `Make ${profile.name} the default`,
+              onClick: () => void run({ action: "default", scope: page.scope, profile_id: profile.id }),
+              children: "Make default"
+            }
+          )
+        ] }, profile.id)),
+        current && !current.thisDevice && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Use the device that set up this profile. Nothing has been transferred." }),
+        current?.thisDevice && !extra && /* @__PURE__ */ jsxRuntimeExports.jsx(
+          ActionButton,
+          {
+            variant: "quiet",
+            disabled: pending,
+            onClick: () => {
+              setExtra(crypto.randomUUID());
+              setNotice("");
+            },
+            children: "Add another profile"
+          }
+        ),
+        (!current || extra) && /* @__PURE__ */ jsxRuntimeExports.jsxs("form", { className: "space-y-3", onSubmit: (event) => {
+          event.preventDefault();
+          if (!name.trim() || pending) return;
+          const identity = { name: name.trim(), scope: page.scope };
+          if (extra) void run({ ...identity, action: "create", request_id: extra });
+          else void run({ ...identity, action: "setup" });
+        }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "block font-medium", children: [
+            "Work name",
+            /* @__PURE__ */ jsxRuntimeExports.jsx(
+              "input",
+              {
+                className: "mt-1 block min-h-11 w-full rounded-lg border border-slate-300 px-3",
+                value: name,
+                onChange: (event) => setName(event.target.value),
+                required: true,
+                maxLength: 80,
+                disabled: pending
+              }
+            )
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Guard Cloud saves this name and device connection privately. No public listing, fee or Network membership." }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "submit", disabled: pending || !name.trim(), children: extra ? "Save profile" : "Set up this device" }),
+          extra && /* @__PURE__ */ jsxRuntimeExports.jsx(
+            ActionButton,
+            {
+              type: "button",
+              variant: "quiet",
+              disabled: pending,
+              onClick: () => {
+                setName("");
+                setExtra("");
+              },
+              children: "Cancel"
+            }
+          )
+        ] })
+      ] })
+    ] })
+  ] });
+}
 function focusNetworkName(input) {
   if (!input) return;
   window.setTimeout(() => {
@@ -2883,6 +3050,7 @@ function NetworkWorkspace(props) {
         ] })
       }
     ),
+    !routeNetworkId && !statusUnavailable && status?.enabled && !status.recovery_required && status.enrollment_auth === "cloud_dpop_v1" && /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkProfiles, { workName: props.workName }, props.workName),
     /* @__PURE__ */ jsxRuntimeExports.jsx("nav", { className: "flex flex-wrap gap-1 sm:gap-2 border-b border-slate-200", "aria-label": "Network sections", children: tabs.map(([value, label2]) => /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: () => {
       setSection({ route, tab: value });
       if (value === "context") refreshNetworkStatus();

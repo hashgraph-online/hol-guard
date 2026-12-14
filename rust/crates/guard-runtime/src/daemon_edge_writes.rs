@@ -574,6 +574,19 @@ fn dashboard_network_payload_allowed(path: &str, body: &Value) -> bool {
         "/v1/agent-network/broker/registration" if body.get("legacy_runtime_id").is_some() => {
             exact_fields(&["legacy_runtime_id"])
         }
+        "/v1/agent-network/broker/pair" if body.get("profile_version") == Some(&json!(1)) => {
+            match body["action"].as_str() {
+                Some("list") => exact_fields(&["profile_version", "action"]),
+                Some("setup") => exact_fields(&["profile_version", "action", "scope", "name"]),
+                Some("create") => {
+                    exact_fields(&["profile_version", "action", "scope", "name", "request_id"])
+                }
+                Some("default") => {
+                    exact_fields(&["profile_version", "action", "scope", "profile_id"])
+                }
+                _ => false,
+            }
+        }
         "/v1/agent-network/broker/pair" if body.get("agent_ref").is_some() => {
             exact_fields(&["intent_id", "runtime_id", "agent_ref"])
         }
@@ -628,6 +641,16 @@ fn dashboard_broker_requests_keep_paid_and_link_payloads_separate() {
             "/v1/agent-network/broker/registration",
             json!({"legacy_runtime_id":"id"}),
             json!({"legacy_runtime_id":"id","owner_key":"key"}),
+        ),
+        (
+            "/v1/agent-network/broker/pair",
+            json!({"profile_version":1,"action":"list"}),
+            json!({"profile_version":1,"action":"list","owner_key":"key"}),
+        ),
+        (
+            "/v1/agent-network/broker/pair",
+            json!({"profile_version":1,"action":"setup","scope":"current","name":"River"}),
+            json!({"profile_version":1,"action":"setup","profile_id":"id","name":"River"}),
         ),
         (
             "/v1/agent-network/broker/pair",

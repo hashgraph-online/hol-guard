@@ -1,0 +1,98 @@
+import { expect, test } from "@playwright/test";
+import { openNetwork } from "./network-enrollment-fixtures";
+
+const scope = "a".repeat(64);
+const account = { account_suffix: "11223344", workspace_suffix: "55667788" };
+const profile = { id: "c0818314-058f-42bc-a327-dc2341debffe", name: "River", isDefault: true, thisDevice: true };
+
+test("first device and additional profiles require neither a run nor a registration", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  const { calls } = await openNetwork(page, "manual");
+  await page.route("**/agent-network/status", route => route.fulfill({ json: {
+    enabled: true, networks: 0, local_networks: [], enrollment_auth: "cloud_dpop_v1",
+  } }));
+  await page.route("**/v1/swarm", route => route.abort());
+  const actions: string[] = [];
+  const profiles: typeof profile[] = [];
+  await page.route("**/broker/pair", async route => {
+    const input = route.request().postDataJSON();
+    actions.push(input.action);
+    expect(input.profile_version).toBe(1);
+    if (input.action !== "list") expect(input.scope).toBe(scope);
+    if (input.action === "setup") {
+      expect(input).toEqual({ action: "setup", name: "River", profile_version: 1, scope });
+      profiles.push({ ...profile });
+      return route.abort();
+    }
+    if (input.action === "create") {
+      expect(input.request_id).toMatch(/^[a-f0-9-]{36}$/);
+      profiles.push({ ...profile, name: input.name, id: input.request_id, isDefault: false });
+    }
+    if (input.action === "default") {
+      expect(input.profile_id).toBe(profiles[1].id);
+      profiles.reverse();
+      profiles.forEach((item, i) => { item.isDefault = i === 0; });
+    }
+    await route.fulfill({ json: { account, scope, profiles } });
+  });
+  await page.reload();
+  const panel = page.getByRole("region", { name: "Device profiles" });
+  await panel.getByRole("button", { name: "Set up or manage profiles" }).press("Enter");
+  await panel.getByLabel("Work name").fill("River");
+  await panel.getByRole("button", { name: "Set up this device" }).press("Enter");
+  await expect(panel.getByRole("alert")).toBeVisible();
+  await panel.getByRole("button", { name: "Refresh profiles" }).click();
+  await expect(panel.getByText("River")).toBeVisible();
+  await panel.getByRole("button", { name: "Add another profile" }).click();
+  await panel.getByLabel("Work name").fill("Research");
+  await panel.getByRole("button", { name: "Save profile" }).click();
+  await panel.getByRole("button", { name: "Make Research the default" }).click();
+  await expect(panel.getByRole("button", { name: "Make River the default" })).toBeVisible();
+  expect(actions).toEqual(["list", "setup", "list", "create", "default"]);
+  expect(calls).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+});
+
+test("leaving for Cloud consent resumes the preview without creating a profile", async ({ page }) => {
+  await openNetwork(page, "manual");
+  const actions: string[] = [];
+  await page.route("**/broker/pair", route => {
+    actions.push(route.request().postDataJSON().action);
+    if (actions.length === 1) return route.fulfill({ status: 401, json: { error: "network_consent_required" } });
+    return route.fulfill({ json: { account, scope, profiles: [] } });
+  });
+  await page.route("**/v1/cloud/connect", async route => {
+    if (route.request().method() !== "POST") {
+      return route.fulfill({ json: { connect_required: false, connect_flow: null } });
+    }
+    expect(route.request().postDataJSON()).toEqual({ network_enrollment: true });
+    await page.evaluate(() => {
+      Object.defineProperty(document, "hidden", { configurable: true, value: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+      Reflect.deleteProperty(document, "hidden");
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    return route.fulfill({ status: 202, json: { connect_required: true, connect_flow: {
+      purpose: "network_enrollment", state: "running", browser_opened: true,
+      connect_url: "https://hol.org/guard/connect", poll_after_ms: 250,
+      authorize_url: "https://hol.org/api/guard/oauth/authorize?network_enrollment=on",
+    } } });
+  });
+  const panel = page.getByRole("region", { name: "Device profiles" });
+  await panel.getByRole("button", { name: "Set up or manage profiles" }).click();
+  await panel.getByRole("button", { name: "Continue with Guard Cloud" }).click();
+  await expect(panel.getByLabel("Work name")).toBeVisible();
+  expect(actions).toEqual(["list", "list"]);
+});
+
+test("a profile on a different device cannot be silently adopted", async ({ page }) => {
+  await openNetwork(page, "manual");
+  await page.route("**/broker/pair", route => route.fulfill({ json: {
+    account, scope, profiles: [{ ...profile, thisDevice: false }],
+  } }));
+  await page.getByRole("button", { name: "Set up or manage profiles" }).click();
+  const panel = page.getByRole("region", { name: "Device profiles" });
+  await expect(panel.getByText("On another device")).toBeVisible();
+  await expect(panel.getByLabel("Work name")).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: /Add another|Make .* default/ })).toHaveCount(0);
+});
