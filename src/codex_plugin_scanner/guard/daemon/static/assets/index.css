@@ -1811,6 +1811,10 @@
     min-width: calc(var(--spacing) * 56);
   }
 
+  .min-w-\[20rem\] {
+    min-width: 20rem;
+  }
+
   .min-w-\[44px\] {
     min-width: 44px;
   }

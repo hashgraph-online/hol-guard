@@ -12,9 +12,12 @@
 //! remote_origin, needs_setup, declared_sources}, ...]}` in listing order. A
 //! listed connector without a string id, name or surface has no row.
 
+use std::fmt::Write as _;
+
 use serde_json::{json, Map, Value};
 
 use crate::guard_config_coerce::python_truthy;
+use crate::runner_authority_op::ERR_RESPONSE_TOO_LARGE;
 
 const ERR_INVALID: &str = "native_runner_authority_invalid";
 const SETUP_SURFACES: [&str; 2] = ["mcp", "cli"];
@@ -24,19 +27,136 @@ pub(crate) fn dispatch(args: &Value) -> Result<Value, &'static str> {
     if object.len() != 1 {
         return Err(ERR_INVALID);
     }
-    let items = object
-        .get("items")
-        .and_then(Value::as_array)
-        .ok_or(ERR_INVALID)?;
-    let rows = items
+    Ok(json!({ "rows": setup_rows(object.get("items"))? }))
+}
+
+fn setup_rows(items: Option<&Value>) -> Result<Vec<Value>, &'static str> {
+    let items = items.and_then(Value::as_array).ok_or(ERR_INVALID)?;
+    Ok(items
         .iter()
         .map(|item| item.as_object().ok_or(ERR_INVALID))
         .collect::<Result<Vec<_>, _>>()?
         .into_iter()
         .filter(|item| in_workspace(item))
         .filter_map(row)
-        .collect::<Vec<_>>();
-    Ok(json!({ "rows": rows }))
+        .collect())
+}
+
+pub(crate) const MCP_REPORT_FEATURE: &str = "connector-mcp-report-v1";
+
+const MCP_STATUSES: [&str; 3] = ["needs_setup", "allowed", "blocked"];
+
+/// Pure report on Protect's existing rows; does not discover connectors,
+/// change a grant, or contact the optional dashboard.
+pub(crate) fn mcp_report(args: &Value) -> Result<Value, &'static str> {
+    mcp_report_with_link_budget(args, crate::MAX_NATIVE_RESPONSE_BYTES)
+}
+
+fn reserve_link_bytes(remaining: &mut usize, bytes: usize) -> Result<(), &'static str> {
+    *remaining = remaining.checked_sub(bytes).ok_or(ERR_RESPONSE_TOO_LARGE)?;
+    Ok(())
+}
+
+fn unreserved(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~')
+}
+
+fn mcp_report_with_link_budget(
+    args: &Value,
+    mut link_budget: usize,
+) -> Result<Value, &'static str> {
+    let object = args.as_object().ok_or(ERR_INVALID)?;
+    let generated_at = object
+        .get("generated_at")
+        .and_then(Value::as_str)
+        .ok_or(ERR_INVALID)?;
+    let base = match object.get("dashboard_url") {
+        Some(Value::Null) => None,
+        Some(Value::String(url)) => (!url.is_empty()).then(|| url.trim_end_matches('/')),
+        _ => return Err(ERR_INVALID),
+    };
+    if object.len() != 3 {
+        return Err(ERR_INVALID);
+    }
+    let protect_url = if let Some(base) = base {
+        reserve_link_bytes(
+            &mut link_budget,
+            base.len().saturating_add("/extensions".len()),
+        )?;
+        Some(format!("{base}/extensions"))
+    } else {
+        None
+    };
+    let mut counts = [0usize; 3];
+    let mut listed = Vec::new();
+    for row in setup_rows(object.get("items"))? {
+        if row["surface"].as_str() != Some("mcp") {
+            continue;
+        }
+        let status = if row["needs_setup"].as_bool() == Some(true) {
+            "needs_setup"
+        } else {
+            row["state"].as_str().ok_or(ERR_INVALID)?
+        };
+        let Some(rank) = MCP_STATUSES.iter().position(|item| *item == status) else {
+            continue;
+        };
+        let cli_id = row["cli_id"].as_str().ok_or(ERR_INVALID)?;
+        let name = row["name"].as_str().ok_or(ERR_INVALID)?;
+        let setup_url = if let Some(url) = protect_url.as_deref() {
+            // These are the only amplified fields. Reserve raw link bytes
+            // before cloning the base or allocating the escaped identifier.
+            // The reply encoder still accounts for JSON escaping and framing.
+            let bytes = cli_id.bytes().fold(
+                url.len().saturating_add("/local-cli/".len()),
+                |used, byte| used.saturating_add(if unreserved(byte) { 1 } else { 3 }),
+            );
+            reserve_link_bytes(&mut link_budget, bytes)?;
+            let mut link = String::with_capacity(bytes);
+            link.push_str(url);
+            link.push_str("/local-cli/");
+            for byte in cli_id.bytes() {
+                if unreserved(byte) {
+                    link.push(char::from(byte));
+                } else {
+                    let _ = write!(link, "%{byte:02X}");
+                }
+            }
+            Some(link)
+        } else {
+            None
+        };
+        counts[rank] += 1;
+        listed.push((
+            rank,
+            name.to_lowercase(),
+            cli_id.to_owned(),
+            json!({
+                "cli_id": cli_id,
+                "name": name,
+                "status": status,
+                "source_label": row["source_label"],
+                "remote_origin": row["remote_origin"],
+                "declared_sources": row["declared_sources"],
+                "setup_url": setup_url,
+            }),
+        ));
+    }
+    // Stable ordering preserves the original response when all keys tie.
+    listed.sort_by(|left, right| (&left.0, &left.1, &left.2).cmp(&(&right.0, &right.1, &right.2)));
+    let items: Vec<_> = listed.into_iter().map(|(_, _, _, item)| item).collect();
+    Ok(json!({
+        "generated_at": generated_at,
+        "kind": "mcp",
+        "count": items.len(),
+        "counts": {
+            "needs_setup": counts[0],
+            "allowed": counts[1],
+            "blocked": counts[2],
+        },
+        "protect_url": protect_url,
+        "items": items,
+    }))
 }
 
 /// The dashboard's Protect workspace filter, without catalog seeds.

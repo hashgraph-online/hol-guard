@@ -112,6 +112,8 @@ pub(super) fn record_termination(home: PathBuf) {
                 continue;
             };
             exiting(&home, "signal_term");
+            // The denial collector's log stream would outlive the resident.
+            crate::contained_denial_collector::stop();
             // Delivered to this thread with it unblocked, the signal takes
             // its default action and ends the process. Should the launcher
             // have left it ignored, it is ignored again, and the watch resumes.
