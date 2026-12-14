@@ -202,3 +202,48 @@ fn a_box_with_a_broker_session_reaches_only_the_broker() {
     }
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// A broker that stopped is no network, never a direct route (S7, GSB-T074):
+/// the session's port refuses and the other routes stay closed.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_box_whose_broker_stopped_has_no_network() {
+    let root = std::env::temp_dir().join(format!("guard-wp-broker-down-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("ws")).unwrap();
+    std::fs::create_dir_all(root.join("private/tmp")).unwrap();
+    let root = root.canonicalize().unwrap();
+    let workspace = root.join("ws");
+    let stopped = std::net::TcpListener::bind(("127.0.0.1", 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let service = answering_listener();
+    let mut value = input("curl");
+    value.workspace = workspace.clone();
+    value.cwd = workspace.clone();
+    value.private_root = root.join("private");
+    value.broker_port = Some(stopped);
+    let profile =
+        workspace_profile::compose(&value, &existing(MAC_ROOTS), &existing(MAC_FILES)).unwrap();
+    let curl = "/usr/bin/curl -fsS --max-time 5 -o /dev/null";
+    for script in [
+        format!("{curl} http://127.0.0.1:{stopped}/"),
+        format!("{curl} --proxy http://127.0.0.1:{stopped} http://127.0.0.1:{service}/"),
+        format!("{curl} http://127.0.0.1:{service}/"),
+        format!("{curl} https://example.com/"),
+    ] {
+        let status = std::process::Command::new("/usr/bin/sandbox-exec")
+            .arg("-p")
+            .arg(&profile)
+            .args(["/bin/sh", "-c", &script])
+            .current_dir(&workspace)
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .status()
+            .unwrap();
+        assert!(!status.success(), "{script}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}

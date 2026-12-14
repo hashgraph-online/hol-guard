@@ -391,3 +391,35 @@ fn a_broker_session_runs_the_command_under_the_relay() {
     }
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn the_self_check_refuses_a_box_on_the_host_network() {
+    let argv = |words: &[&str]| {
+        words
+            .iter()
+            .map(|word| (*word).to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert!(holds_no_host_network(&argv(&[
+        "bwrap",
+        "--unshare-all",
+        "--",
+        "sh"
+    ])));
+    // A command may name the flag; only the box's own options count.
+    assert!(holds_no_host_network(&argv(&[
+        "bwrap",
+        "--unshare-all",
+        "--",
+        "echo",
+        "--share-net"
+    ])));
+    assert!(!holds_no_host_network(&argv(&[
+        "bwrap",
+        "--unshare-all",
+        "--share-net",
+        "--",
+        "sh"
+    ])));
+    assert!(!holds_no_host_network(&argv(&["bwrap", "--", "sh"])));
+}

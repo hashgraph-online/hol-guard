@@ -124,6 +124,26 @@ fn with_the_gate_off_the_resident_is_not_asked() {
 }
 
 #[test]
+fn with_the_gate_on_and_no_resident_the_box_has_no_network() {
+    use guard_egress_broker::gate::{self, Gate};
+    let guard_home = tempfile::tempdir().unwrap();
+    let gate = Gate::new(
+        ["codex".to_owned()].into(),
+        Default::default(),
+        Default::default(),
+    )
+    .unwrap();
+    gate::write(guard_home.path(), &gate).unwrap();
+    let arguments = arguments(guard_home.path().to_path_buf());
+    assert!(gate::enabled(guard_home.path(), "codex").is_some());
+    // The broker's owner is not running: no session, so no proxy and no
+    // network grant, within the session budget (S7, GSB-T074).
+    let started = Instant::now();
+    assert!(open(&arguments, &Map::new(), "/w/project").is_none());
+    assert!(started.elapsed() <= Duration::from_millis(SESSION_BUDGET_MS + 500));
+}
+
+#[test]
 fn the_linux_route_relays_a_private_socket_to_the_broker() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path().canonicalize().unwrap();

@@ -442,7 +442,26 @@ fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
         ]);
     }
     argv.extend(input.command.iter().cloned());
+    if !holds_no_host_network(&argv) {
+        return Err(invalid());
+    }
     Ok(argv)
+}
+
+/// The self-check before each run (GSB-T066): the box gets its own network
+/// namespace, whose only route out is the broker relay, and nothing before
+/// the command joins it back to the host's.
+pub(super) fn holds_no_host_network(argv: &[String]) -> bool {
+    let options = argv.iter().take_while(|argument| *argument != "--");
+    let mut unshared = false;
+    for option in options {
+        match option.as_str() {
+            "--unshare-all" | "--unshare-net" => unshared = true,
+            "--share-net" => return false,
+            _ => {}
+        }
+    }
+    unshared
 }
 
 /// The relay bound into the box. The socket must sit directly in the
