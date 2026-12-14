@@ -21,6 +21,7 @@
     "loop-over-a-comma-brace-reads-each-source": "A tool the case runs is not installed on the Linux CI runner, so its command fails on the host as well.",
     "omp-native-bun-test-runner": "On Linux the contained route refuses the Bun or runner entry as an invalid command, so the boxed run exits 126.",
     "omp-native-bun-workspace-test-file": "On Linux the contained route refuses the Bun or runner entry as an invalid command, so the boxed run exits 126.",
+    "omp-native-cargo-test-name-filters-with-credential-words": "On Linux the first boxed `cargo test`, which builds every test target at once, exits 101 while a later run that builds one target passes; the box's process and memory limits stop the parallel build.",
     "omp-native-chained-heredoc-source-naming-an-env-variable": "On Linux the UserPromptSubmit hook adds a sensitive-prompt warning to the case's ordinary prompt.",
     "omp-native-find-exec-rm-python-cache-directories": "The UserPromptSubmit hook adds a destructive-prompt warning to a prompt that asks to delete Python cache directories.",
     "omp-native-git-branch-name-carrying-a-credential-word": "On Linux the UserPromptSubmit hook adds a sensitive-prompt warning to the case's ordinary prompt.",
