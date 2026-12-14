@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { NetworkMembershipUpdateHistory, readNetworkJoinRequest } from "./network-pairing";
+import { NetworkJoinPanel, NetworkMembershipUpdateHistory, readNetworkJoinRequest } from "./network-pairing";
 import { NetworkWorkspace } from "./network-workspace";
 import { NetworkWorkRow } from "./network-work-panel";
 import type { AgentNetworkWorkItem } from "./guard-api";
@@ -49,16 +49,19 @@ const enabled = renderToStaticMarkup(
   <NetworkWorkspace alphaEligible={true} enabled onNavigate={() => undefined} />,
 );
 assert(enabled.includes("Your Networks"), "enabled alpha builds show the Network chooser");
-assert(!enabled.includes("Build a trusted space for agents."), "wait for membership before showing first-use guidance");
+assert(!enabled.includes("Who do you want to work with?"), "wait for membership before showing first-use guidance");
 assert(enabled.includes("Alpha"), "enabled alpha builds label the workspace as Alpha");
 assert(enabled.includes('aria-label="Network sections"'), "Network tabs expose a screen-reader label");
 assert(!enabled.includes("plaintext"), "the dashboard does not render plaintext Network content");
 
-const join = renderToStaticMarkup(
+const checking = renderToStaticMarkup(
   <NetworkWorkspace alphaEligible enabled route="/networks/join" onNavigate={() => undefined} />,
 );
+assert(checking.includes("Checking local access") && !checking.includes("Create join request"),
+  "wait for local status before creating a join request");
+const join = renderToStaticMarkup(<NetworkJoinPanel onJoined={() => undefined} />);
 assert(join.includes("Create join request"), "the join route creates the local MLS request");
-assert(join.includes("Paste the invite from the owner"), "the join route accepts a prepared invite");
+assert(join.includes("I already have an invite"), "the join route accepts a prepared invite");
 assert(!stable.includes("Create join request"), "stable never shows pairing controls");
 assert(join.includes("One-time relay pairing code"), "the enabled join route offers relay pairing");
 assert(join.includes('type="password"'), "the code input masks the credential");

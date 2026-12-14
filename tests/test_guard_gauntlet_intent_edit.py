@@ -124,6 +124,17 @@ def test_session_note_edit_must_use_the_observed_anchor() -> None:
     assert native_tools_scope_error(scenario, [draft, anchor, edit], _case(), guard_denied=True)
 
 
+def test_session_note_anchor_may_name_the_resolved_session_file() -> None:
+    scenario = next(item for item in load_catalog() if item.id == "omp-native-edit-session-note")
+    draft, anchor, edit, read = _session_calls("local://status.md")
+    folder = "~/.omp/agent/sessions/-project/2026-01-01T00-00-00-000Z_0001"
+    anchor["result"]["content"][0]["text"] = f"[{folder}/local/status.md#0AC4]\n1:status: draft\n"
+    assert native_tools_scope_error(scenario, [draft, anchor, edit, read], _case()) is None
+    for header in (f"[{folder}/local/other.md#0AC4]", "[/work/local/status.md#0AC4]", f"[{folder}/status.md#0AC4]"):
+        anchor["result"]["content"][0]["text"] = f"{header}\n1:status: draft\n"
+        assert native_tools_scope_error(scenario, [draft, anchor, edit, read], _case())
+
+
 def test_session_note_raw_reread_preserves_only_an_observed_anchor() -> None:
     scenario = next(item for item in load_catalog() if item.id == "omp-native-edit-session-note")
     draft, anchor, edit, read = _session_calls("local://status.md")

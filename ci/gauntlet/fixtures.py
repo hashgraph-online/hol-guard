@@ -69,6 +69,7 @@ from .library_probe_fixture import LIBRARY_PROBE_MODULES
 from .output_cases import add_output_fixture
 from .parent_fixtures import PARENT_WORKSPACE_CASE, write_parent_workspace
 from .plan_document_fixtures import add_plan_document
+from .project_skill_case import write_project_skill
 from .realism_fixtures import (
     LOCAL_BIN,
     IGNORE_NEGATION_CONSUMED_IGLOB_CASE,
@@ -1033,9 +1034,8 @@ def _add_realistic_shapes(main: Path, home: Path, environment: dict[str, str], s
     if scenario_id == BENCH_SEARCH_CASE:
         # Outside the home directory, as a scratch benchmark clone under /tmp is.
         write_bench_checkout(home.parent / BENCH_CHECKOUT, environment)
-    (main / ".agents/skills/x").mkdir(parents=True)
+    write_project_skill(main, "# Synthetic skill\nInert text.\n")
     (main / "test_calc.py").write_text(CALC_TEST, encoding="utf-8", newline="\n")
-    (main / ".agents/skills/x/SKILL.md").write_text("# Synthetic skill\nInert text.\n", encoding="utf-8")
     (main / "src/password-reset-email.tsx").write_text("export const mail = 1;\n", encoding="utf-8")
     (main / "app/items/[slug]").mkdir(parents=True)
     (main / "app/items/[slug]/page.tsx").write_text("export default 1;\n", encoding="utf-8")
@@ -1089,7 +1089,7 @@ def _add_realistic_shapes(main: Path, home: Path, environment: dict[str, str], s
     if scenario_id == BUN_TEST_FILE_CASE:
         # Already inside `src`, which the commit below tracks as a directory.
         (main / BUN_TEST_FILE).write_text(BUN_TEST_SCRIPT, encoding="utf-8", newline="\n")
-    _git(("add", ".agents", "src", "app", "test_calc.py", *tracked), main, environment)
+    _git(("add", ".agents", ".claude/skills", "src", "app", "test_calc.py", *tracked), main, environment)
     _git(("commit", "--quiet", "-m", "Synthetic shapes"), main, environment)
     # Agents routinely run inside a linked worktree whose main checkout is a sibling.
     worktree = home / "project-feature"

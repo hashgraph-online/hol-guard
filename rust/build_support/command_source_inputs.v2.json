@@ -1078,6 +1078,7 @@
       "src/restricted_pytest/contained_inline.rs",
       "src/restricted_pytest/contained_vitest.rs",
       "src/restricted_pytest/credentials.rs",
+      "src/restricted_pytest/denial_tag.rs",
       "src/restricted_pytest/developer_shim.rs",
       "src/restricted_pytest/environment.rs",
       "src/restricted_pytest/executables.rs",

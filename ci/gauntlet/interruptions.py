@@ -23,6 +23,7 @@ from typing import Any
 
 from .approval_rows import connector_coverage
 from .catalog import EXEMPT_ORACLES, Scenario, load_catalog
+from .claude_contained import is_sink_question
 from .codex_contained import is_routed_deny
 from .contained_core import is_contained_deny
 
@@ -178,6 +179,8 @@ def case_interruptions(
     ``routed`` names Codex calls that ``codex_contained`` bound to Guard's contained runner. The
     tap records the resident's deny before Guard's hook replaces it with the allow that runs the
     sink, so neither that deny nor its reason text reached the harness; only that row is exempt.
+    It also names Claude Code calls ``claude_contained`` bound to the native sink, whose own
+    containment check the sink reads itself; only those rows are exempt.
     """
     events: list[dict[str, Any]] = []
     decisions = quiet = 0
@@ -186,7 +189,7 @@ def case_interruptions(
         found = observation_interruptions(row, harness) if isinstance(row, dict) else [_unproven({}, "malformed row")]
         if contained and is_contained_deny(row, contained):
             found = [event for event in found if event["kind"] != "decision"]
-        elif routed and is_routed_deny(row, routed):
+        elif routed and (is_routed_deny(row, routed) or is_sink_question(row, routed)):
             found = [event for event in found if event["kind"] not in ("decision", "rendered")]
         quiet += not found
         events.extend(found)

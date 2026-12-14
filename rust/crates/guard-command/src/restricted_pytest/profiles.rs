@@ -33,6 +33,9 @@ struct Input {
     /// `workspace-contained-v1` only: the egress broker's loopback port, the
     /// one network route a run with a broker session gets.
     broker_port: Option<u16>,
+    /// Workspace profiles only: `guard-run:<run id>`, written into every
+    /// deny rule so the run's denials can be counted.
+    denial_tag: Option<String>,
 }
 
 #[path = "collection_links.rs"]
@@ -42,6 +45,9 @@ mod collection_links;
 mod workspace_grant_profile_tests;
 #[path = "workspace_profile.rs"]
 pub(super) mod workspace_profile;
+#[cfg(test)]
+#[path = "workspace_profile_denial_tag_tests.rs"]
+mod workspace_profile_denial_tag_tests;
 #[cfg(test)]
 #[path = "workspace_profile_ipc_tests.rs"]
 mod workspace_profile_ipc_tests;

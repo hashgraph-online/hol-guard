@@ -44,9 +44,7 @@ def test_bridge_harness_fails_closed_without_a_rendering(monkeypatch: pytest.Mon
 
 def test_grok_uses_native_failure_output_without_generic_exit_lookup(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(cli, "native_cli_hook_emit", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(
-        cli, "native_hook_verdict_exit_code", lambda *_args, **_kwargs: pytest.fail("generic exit lookup")
-    )
+    monkeypatch.setattr(cli, "fail_closed_response", lambda *_a, **_kw: pytest.fail("generic document"))
     stream = io.StringIO()
 
     code = cli.emit_hook_review("grok", {"policy_action": "allow"}, event_name="PreToolUse", output_stream=stream)
@@ -57,6 +55,32 @@ def test_grok_uses_native_failure_output_without_generic_exit_lookup(monkeypatch
 
 def _fail_closed_line(harness: str, event_name: str) -> str:
     return json.dumps(fail_closed_response(harness, event_name), ensure_ascii=True, separators=(",", ":")) + "\n"
+
+
+@pytest.mark.parametrize(
+    ("harness", "event", "expected"),
+    [
+        ("cursor", "PreToolUse", 2),
+        ("claude-code", "PermissionRequestV2", 0),
+        ("codex", "PermissionRequest", 0),
+        ("codex", "PermissionRequestV2", 1),
+        ("pi", "UserPromptSubmit", 0),
+        ("omp", "PreToolUse", 0),
+        ("opencode", "PreToolUse", 1),
+        ("unknown", "PreToolUse", 1),
+    ],
+)
+def test_offline_denial_needs_no_verdict_lookup(monkeypatch: pytest.MonkeyPatch, harness, event, expected) -> None:
+    monkeypatch.setattr(cli, "native_cli_hook_emit", lambda *_a, **_kw: None)
+    monkeypatch.setattr(cli, "hook_event_pauses_when_unavailable", lambda *_a, **_kw: True)
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.mdm.runtime_request.runtime_answer",
+        lambda *_a, **_kw: pytest.fail("second runtime call"),
+    )
+    stdout, stderr, status = cli._bridge_hook_output(
+        harness, {"policy_action": "allow"}, event_name=event, guard_home=None, deadline=0.0
+    )
+    assert (stdout, stderr, status) == (_fail_closed_line(harness, event).rstrip(), "", expected)
 
 
 def test_empty_passive_output_uses_one_resident_answer(monkeypatch: pytest.MonkeyPatch) -> None:

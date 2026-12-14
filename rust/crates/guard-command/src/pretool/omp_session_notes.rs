@@ -50,13 +50,32 @@ pub(in crate::pretool) fn header(input: &str) -> Option<&str> {
             }
             body = true;
             added = false;
-        } else if body && row.starts_with('+') && !row.contains(['\u{2028}', '\u{2029}']) {
-            added = true;
-        } else {
+        } else if row.contains(['\u{2028}', '\u{2029}']) || !same_note_row(row) {
             return None;
+        } else if row.starts_with('+') {
+            added = true;
         }
     }
     added.then_some(uri)
+}
+
+/// A row that cannot leave the note. Oh My Pi keeps any other row as note
+/// text under an open `PUT`, or rejects the whole edit when no `PUT` is open
+/// (as with `PUT 1: old text`, which is not a header because text follows
+/// the colon), so it never names another file. A row that could open a
+/// header, an envelope line, or a `REM` or `MV` (matched the way Oh My Pi's
+/// `scanKeyword` matches, case and boundary included) stays unproven.
+fn same_note_row(row: &str) -> bool {
+    let lead = row.trim_start();
+    let keyword = |name: &str| {
+        lead.strip_prefix(name).is_some_and(|rest| {
+            rest.is_empty() || rest.starts_with(|c: char| c.is_whitespace() || c == ':')
+        })
+    };
+    !lead.starts_with(['[', '\u{b6}'])
+        && !lead.starts_with("***")
+        && !keyword("REM")
+        && !keyword("MV")
 }
 
 pub(in crate::pretool) fn edit(

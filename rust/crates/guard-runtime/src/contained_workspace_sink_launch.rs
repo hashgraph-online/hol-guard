@@ -30,6 +30,10 @@ pub(super) struct Launch<'a> {
     /// The broker session, when the egress broker is on for the harness.
     /// Without one the box has no network.
     pub(super) egress: Option<&'a super::egress::Egress>,
+    /// Written into every deny rule of a Seatbelt profile, so the resident
+    /// can count this run's denials. Linux has no such log.
+    #[cfg_attr(target_os = "linux", allow(dead_code))]
+    pub(super) run_id: Option<&'a str>,
 }
 
 impl Launch<'_> {
@@ -112,6 +116,10 @@ impl Launch<'_> {
                 "command": argv,
                 "backend_executable": wire_path(Path::new(&self.plan.backend_executable)),
                 "broker_port": self.egress.map(|egress| egress.port),
+                "denial_tag": self.run_id.map(|id| format!(
+                    "{}{id}",
+                    guard_command::restricted_pytest::DENIAL_TAG_PREFIX
+                )),
             }),
         )?;
         let Value::String(profile) = profile else {
@@ -132,6 +140,7 @@ impl Launch<'_> {
             self.signals,
             RUN_TIMEOUT_SECONDS,
             process::Notes::Workspace(&|| self.loopback.keep()),
+            self.run_id.is_some(),
         )
     }
 
@@ -210,6 +219,8 @@ impl Launch<'_> {
             self.signals,
             RUN_TIMEOUT_SECONDS,
             process::Notes::Workspace(&|| self.loopback.keep()),
+            // Linux keeps no denial log to tag.
+            false,
         )?;
         let mut applied = json!({
             "workspace": workspace_text,

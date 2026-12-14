@@ -572,7 +572,7 @@ pub(super) fn compose_with(
             }
         }
     }
-    let profile = lines.join("\n");
+    let profile = super::super::denial_tag::tagged(lines, input.denial_tag.as_deref())?.join("\n");
     // The self-check before each run (GSB-T066): whatever composed the
     // profile, the box may hold only loopback network by port. Anything
     // else is a composition fault, and the run fails closed.
