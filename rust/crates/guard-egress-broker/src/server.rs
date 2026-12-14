@@ -250,14 +250,14 @@ fn connect(
             if !rest.is_empty() && upstream.write_all(&rest).is_err() {
                 return audit::event(&session.id, &route, Some(&destination), 0, 0);
             }
+            let through =
+                audit::event(&session.id, &route, Some(&destination), 0, 0).through(&upstream);
             let (sent, received) = splice(stream, upstream);
-            audit::event(
-                &session.id,
-                &route,
-                Some(&destination),
-                sent + rest.len() as u64,
+            audit::Event {
+                sent: sent + rest.len() as u64,
                 received,
-            )
+                ..through
+            }
         }
         Route::WebRead | Route::Credential(_) => {
             terminate::tls(stream, shared, session, &destination, route, rest)

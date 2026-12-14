@@ -24,6 +24,19 @@ pub struct Event {
     pub port: u16,
     pub sent: u64,
     pub received: u64,
+    /// The local port of the broker's own connection to the destination,
+    /// when it made one. A test observer at the destination matches its
+    /// peer port against this to tell a brokered request from a direct one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub upstream_port: Option<u16>,
+}
+
+impl Event {
+    /// This event, naming the local port of the connection `upstream`.
+    pub fn through(mut self, upstream: &std::net::TcpStream) -> Self {
+        self.upstream_port = upstream.local_addr().ok().map(|address| address.port());
+        self
+    }
 }
 
 pub trait Audit: Send + Sync {
@@ -89,6 +102,7 @@ pub fn event(
         port: destination.map_or(0, |destination| destination.port),
         sent,
         received,
+        upstream_port: None,
     }
 }
 

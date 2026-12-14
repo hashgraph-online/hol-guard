@@ -18,6 +18,7 @@
 //! one audit event that names a pinned host but only digests an unknown one.
 
 pub mod audit;
+pub mod audit_log;
 pub mod authority;
 pub mod custody;
 pub mod discover;
@@ -33,6 +34,7 @@ pub mod splice;
 mod terminate;
 
 pub use audit::{Audit, Event, NoAudit};
+pub use audit_log::FileAudit;
 pub use authority::{Authority, AuthorityError};
 pub use host::{Destination, Host};
 pub use pins::{PinInputs, PinSource, Pins};

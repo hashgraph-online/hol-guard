@@ -368,6 +368,15 @@ fn a_pinned_development_port_is_reached_on_loopback() {
     let mut echoed = [0u8; 4];
     stream.read_exact(&mut echoed).unwrap();
     assert_eq!(&echoed, b"ping");
+    drop(stream);
+    thread::sleep(Duration::from_millis(200));
+    // The event names the broker's own outbound port, so an observer at the
+    // service can match what it received to the broker.
+    let events = rig.audit.events();
+    let event = events.iter().find(|e| e.route == "tunnel").unwrap();
+    assert!(event
+        .upstream_port
+        .is_some_and(|port| port != 0 && port != rig.dev_port));
 }
 
 #[test]
@@ -395,6 +404,7 @@ fn an_unknown_host_gets_one_bounded_read_through_the_box_authority() {
     let event = events.iter().find(|e| e.route == "web-read").unwrap();
     assert!(event.host.starts_with("unknown:"));
     assert!(!event.host.contains("docs"));
+    assert!(event.upstream_port.is_some());
 }
 
 #[test]

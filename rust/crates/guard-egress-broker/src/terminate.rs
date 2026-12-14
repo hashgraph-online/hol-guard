@@ -92,6 +92,7 @@ pub(crate) fn tls(
     let Ok(client) = ClientConnection::new(shared.upstream_tls.clone(), server_name) else {
         return finish(box_tls, deny(Refusal::Upstream));
     };
+    let through = audit::event(&session.id, &route, Some(destination), 0, 0).through(&upstream);
     let mut upstream_tls = StreamOwned::new(client, upstream);
     let request = rebuilt_head(&head, &head.target, &host_header(destination, 443));
     if upstream_tls
@@ -107,13 +108,11 @@ pub(crate) fn tls(
         &mut box_tls,
         shared.config.max_web_read_response,
     );
-    let event = audit::event(
-        &session.id,
-        &route,
-        Some(destination),
-        request.len() as u64,
+    let event = Event {
+        sent: request.len() as u64,
         received,
-    );
+        ..through
+    };
     finish(box_tls, event)
 }
 
@@ -164,6 +163,7 @@ pub(crate) fn plain(
                 request.len() as u64,
                 received,
             )
+            .through(&upstream)
         }
         Route::Tunnel(_) => {
             let mut upstream = match open_upstream(shared, session, &destination, &route) {
@@ -175,14 +175,14 @@ pub(crate) fn plain(
                 return deny(&mut stream, 502, Refusal::Upstream);
             }
             // A pinned host may take a body: it flows after the head.
+            let through =
+                audit::event(&session.id, &route, Some(&destination), 0, 0).through(&upstream);
             let (sent, received) = splice(stream, upstream);
-            audit::event(
-                &session.id,
-                &route,
-                Some(&destination),
-                request.len() as u64 + rest.len() as u64 + sent,
+            Event {
+                sent: request.len() as u64 + rest.len() as u64 + sent,
                 received,
-            )
+                ..through
+            }
         }
     }
 }

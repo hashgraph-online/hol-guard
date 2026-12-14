@@ -83,7 +83,7 @@ fn replace(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 
 /// Make sure `directory` is a real directory this user owns that no one else
 /// can enter, creating it when it is missing.
-fn private_directory(directory: &Path) -> std::io::Result<()> {
+pub(crate) fn private_directory(directory: &Path) -> std::io::Result<()> {
     let mut builder = std::fs::DirBuilder::new();
     #[cfg(unix)]
     {
