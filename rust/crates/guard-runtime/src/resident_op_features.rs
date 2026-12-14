@@ -452,6 +452,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     crate::policy_examples_op::FEATURE,
     crate::dependency_declarations::FEATURE,
     "native-business-source-current-fence-v2",
+    crate::harness_scanner_coverage::FEATURE,
     "native-guard-home-resolve-v1",
     "native-hook-launch-scan-v1",
     "native-hook-launch-scan-v2",
