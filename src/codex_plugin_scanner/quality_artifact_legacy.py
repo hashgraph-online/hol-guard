@@ -16,7 +16,12 @@ class VerificationSummaryContractError(RuntimeError):
 
 @cache
 def public_labels() -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-    resource = files("codex_plugin_scanner").joinpath("guard", "contracts", "submit-quality-public-labels.v1.json")
+    resource = (
+        files("codex_plugin_scanner")
+        .joinpath("guard")
+        .joinpath("contracts")
+        .joinpath("submit-quality-public-labels.v1.json")
+    )
     try:
         value = cast(object, json.loads(resource.read_text(encoding="utf-8")))
     except (OSError, ValueError, RecursionError) as error:
