@@ -8,7 +8,8 @@ import json
 import secrets
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from itertools import groupby
 from pathlib import Path
 from typing import TypeGuard, cast
 
@@ -29,7 +30,14 @@ _FEATURE = "native-dependency-declarations-v1"
 _SCHEMA = "guard.dependency-declarations.v1"
 _MAX_WIRE_BYTES = 4 * 1024 * 1024
 _MAX_REPLY_BYTES = 32 * 1024
-_MAX_TOKEN_ROWS = 48_000
+# At most 100 ASCII bytes per allowlisted row, including its separator.
+# Keep each frame below the v1 native 48,000-row / 4 MiB ceilings.
+_MAX_TOKEN_ROWS = 40_000
+# One parsed declaration consumes at least 3 source bytes (a quoted
+# one-character value); only two bounded manifests are accepted. Every
+# nonfinal frame holds more than 39,996 rows (at most four scopes per identity).
+_MAX_SCAN_TOKEN_ROWS = (2 * _MAX_MANIFEST_BYTES) // 3
+_MAX_WIRE_FRAMES = 18
 _ECOSYSTEMS = frozenset({"npm", "pypi"})
 _SCOPES = frozenset({"development", "optional", "peer", "runtime"})
 _NPM_SCOPES = {
@@ -181,24 +189,47 @@ def _compatibility_projection(
     )
 
 
-def _request(facts: tuple[tuple[set[_ManifestEntry], bool], ...]) -> str | None:
-    if sum(len(entries) for entries, _ in facts) > _MAX_TOKEN_ROWS:
-        return None
-    # The key stays local and changes on every request. The native side can join
-    # scopes by token but cannot test guesses against raw names or requirements.
+def _request_frames(facts: tuple[tuple[set[_ManifestEntry], bool], ...], deadline: float) -> Iterator[str]:
+    entries_count = sum(len(entries) for entries, _ in facts)
+    if entries_count > _MAX_SCAN_TOKEN_ROWS:
+        raise ValueError("dependency projection row budget exceeded")
+    # One key for the whole projection. Sorting already-keyed rows reveals no raw
+    # lexical order. Whole identities are moved together; only Rust unions scopes.
     key = secrets.token_bytes(32)
-    manifests = [
-        {
-            "incomplete": incomplete,
-            "entries": [
-                [ecosystem, hmac.digest(key, identity.encode("ascii"), "sha256").hex(), scope]
-                for ecosystem, identity, scope in sorted(entries)
-            ],
-        }
-        for entries, incomplete in facts
-    ]
-    wire = json.dumps({"schema": _SCHEMA, "manifests": manifests}, separators=(",", ":"))
-    return wire if len(wire) <= _MAX_WIRE_BYTES else None
+    token_rows: list[_ManifestEntry] = []
+    for entries, _ in facts:
+        for ecosystem, identity, scope in entries:
+            if len(token_rows) % 1024 == 0 and time.monotonic() >= deadline:
+                raise ValueError("dependency projection deadline exceeded")
+            token_rows.append((ecosystem, hmac.digest(key, identity.encode("ascii"), "sha256").hex(), scope))
+    token_rows.sort()
+    incomplete = any(flag for _, flag in facts)
+    chunk: list[_ManifestEntry] = []
+    frame_count = 0
+
+    def encode(entries: list[_ManifestEntry]) -> str:
+        nonlocal frame_count
+        frame_count += 1
+        if frame_count > _MAX_WIRE_FRAMES or time.monotonic() >= deadline:
+            raise ValueError("dependency projection frame budget exceeded")
+        wire = json.dumps(
+            {"schema": _SCHEMA, "manifests": [{"incomplete": incomplete, "entries": entries}]},
+            separators=(",", ":"),
+        )
+        if len(wire) > _MAX_WIRE_BYTES:
+            raise ValueError("dependency projection frame exceeded the native wire limit")
+        return wire
+
+    for _, matching in groupby(token_rows, key=lambda row: row[:2]):
+        identity_rows = list(matching)
+        if len(identity_rows) > _MAX_TOKEN_ROWS:
+            raise ValueError("dependency projection identity row budget exceeded")
+        if len(chunk) + len(identity_rows) > _MAX_TOKEN_ROWS:
+            yield encode(chunk)
+            chunk = []
+        chunk.extend(identity_rows)
+    # Empty or unreadable manifests still carry an incomplete bit.
+    yield encode(chunk)
 
 
 def _read_response(reply: dict[str, object]) -> tuple[tuple[DependencyDeclaration, ...], bool] | None:
@@ -239,29 +270,51 @@ def read_dependency_declarations(root: Path) -> tuple[tuple[DependencyDeclaratio
     if not facts:
         return (), False
     selected = False
+    deadline = time.monotonic() + 5.0
+    frames = _request_frames(facts, deadline)
 
     def prepare() -> str | None:
         nonlocal selected
         selected = True
-        return _request(facts)
+        if _MAX_TOKEN_ROWS <= 0:
+            return None
+        return next(frames)
 
     def mark_dispatched() -> None:
         nonlocal selected
         selected = True
 
-    try:
-        reply = runtime_answer(
+    def project(request: Callable[[], str | None]) -> dict[str, object] | None:
+        return runtime_answer(
             _FEATURE,
             "dependency-declarations",
-            prepare,
+            request,
             output_limit=_MAX_REPLY_BYTES,
-            deadline=time.monotonic() + 5.0,
+            deadline=deadline,
             on_dispatch=mark_dispatched,
         )
-    except RecursionError:
+
+    try:
+        reply = project(prepare)
+        if reply is None and not selected:
+            return _compatibility_projection(facts)
+        declarations: list[DependencyDeclaration] = []
+        incomplete = False
+        while reply is not None:
+            projection = _read_response(reply)
+            if projection is None:
+                break
+            rows, partial_incomplete = projection
+            # No discarded local row can outrank that frame's first 128
+            # globally. Keep multiplicity: distinct identities can look equal
+            # after redaction, and the public graph counts them separately.
+            incomplete |= partial_incomplete or len(declarations) + len(rows) > _MAX_DECLARATIONS
+            declarations = sorted([*declarations, *rows])[:_MAX_DECLARATIONS]
+
+            wire = next(frames, None)
+            if wire is None:
+                return tuple(declarations), incomplete
+            reply = project(lambda wire=wire: wire)
+    except (OSError, RuntimeError, ValueError):
         return (), True
-    if reply is None and not selected:
-        return _compatibility_projection(facts)
-    if reply is None:
-        return (), True
-    return _read_response(reply) or ((), True)
+    return (), True

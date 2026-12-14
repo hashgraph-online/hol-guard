@@ -173,8 +173,8 @@ def test_native_dependency_wire_is_ephemeral_and_contains_no_private_facts(tmp_p
         encoding="utf-8",
     )
     facts = module._manifest_facts(tmp_path)
-    first = module._request(facts)
-    second = module._request(facts)
+    first = next(module._request_frames(facts, float("inf")))
+    second = next(module._request_frames(facts, float("inf")))
     assert first is not None and second is not None and first != second
     assert "synthetic-reader" not in first
     assert "synthetic-local-ref" not in first
