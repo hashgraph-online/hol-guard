@@ -385,8 +385,11 @@ def test_packaged_native_removal_updates_the_store_and_preserves_the_backup(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from codex_plugin_scanner.guard import hook_removal, hook_removal_workflow
+    from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
 
-    if not hook_removal._supports_native_targets():
+    if not runtime_offers("native-hook-removal-preflight-v1"):
+        pytest.skip("runtime does not support native removal preflight")
+    if not hook_removal_workflow.supports_native_workflow() and not hook_removal._supports_native_targets():
         pytest.skip("runtime does not support the native removal target")
     if hook_removal_workflow.supports_native_workflow():
         monkeypatch.setattr(hook_removal, "_native_target", lambda *_a, **_k: pytest.fail("older target path invoked"))

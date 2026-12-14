@@ -155,7 +155,7 @@ def test_remove_all_reports_hooks_behind_a_symlinked_config(tmp_path: Path) -> N
 
 
 def test_missing_native_removal_authority_never_mutates(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from codex_plugin_scanner.guard import hook_removal_workflow
+    from codex_plugin_scanner.guard import hook_removal_preflight, hook_removal_workflow
 
     context = _context(tmp_path)
     settings = context.home_dir / ".claude" / "settings.json"
@@ -165,10 +165,14 @@ def test_missing_native_removal_authority_never_mutates(tmp_path: Path, monkeypa
     store = GuardStore(context.guard_home)
     store.set_managed_install("claude-code", True, None, {}, "2026-11-18T00:00:00+00:00")
     revision = store.managed_install_revision()
+    plans = [hook_removal.HarnessPlan("claude-code", reasons=["managed_install"], hook_count=2)]
+    monkeypatch.setattr(hook_removal_preflight, "prepare_removal", lambda *_a, **_k: (plans, None))
     monkeypatch.setattr(hook_removal_workflow, "supports_native_workflow", lambda: False)
-    monkeypatch.setattr(hook_removal, "_supports_native_targets", lambda: False)
+    supports_targets = Mock(return_value=False)
+    monkeypatch.setattr(hook_removal, "_supports_native_targets", supports_targets)
     monkeypatch.setattr(hook_removal, "_native_target", lambda *_a, **_k: pytest.fail("unexpected write"))
     report = remove_all_guard_hooks(context=context, store=store)
+    supports_targets.assert_called_once_with()
     assert report["status"] == "partial"
     assert report["backups"] == []
     assert report["removed_hook_count"] == 0
@@ -212,7 +216,7 @@ def test_remove_all_without_a_native_plan_edits_nothing(tmp_path: Path, monkeypa
     original = settings.read_bytes()
 
     def no_plan(_feature: object, _command: object, request: dict, **_kwargs: object) -> None:
-        assert request["op"] == "preflight", "an unavailable plan must stop before backup or sweep"
+        assert request["op"] in ("preflight", "plan"), "an unavailable plan must stop before backup or sweep"
         return None
 
     monkeypatch.setattr(hook_removal_sweep, "runtime_answer", no_plan)

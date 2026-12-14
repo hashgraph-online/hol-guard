@@ -1,11 +1,8 @@
 """Remove every Guard hook from every known harness, recorded or not.
 
-Rust owns managed uninstall and the sweep for unrecorded Guard handlers.
-Every config file of a harness is copied to a private backup directory before
-anything edits it; a harness whose files cannot be copied is skipped.
-Copies of files that did not change are dropped afterwards.
-Non-Guard hook handlers are never touched. This module performs no
-authorization; callers must have already passed step-up.
+Rust backs up each harness before managed uninstall and the sweep for
+unrecorded Guard handlers. It skips a harness if backup fails and preserves
+unrelated handlers. Callers must authorize removal before dispatch.
 """
 
 from __future__ import annotations

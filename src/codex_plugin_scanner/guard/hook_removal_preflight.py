@@ -34,13 +34,16 @@ def prepare_removal(
                 return plans, None
         raise SweepUnavailableError("native hook removal preflight malformed")
     except SweepUnavailableError:
-        unknown = hook_removal._unavailable_plans(harnesses, active)
         if not dry_run:
+            unknown = hook_removal._unavailable_plans(harnesses, active)
             return unknown, unavailable_report(unknown)
-        return unknown, {
+        # A plan-only launcher may still inspect files. Never authorize writes
+        # from its read-only scan.
+        preview = hook_removal._plan_hook_removal(context, harnesses, active)
+        return preview, {
             "dry_run": True,
-            "status": "planned" if unknown else "nothing_to_remove",
-            "harnesses": [plan.to_dict() for plan in unknown],
+            "status": "planned" if preview else "nothing_to_remove",
+            "harnesses": [plan.to_dict() for plan in preview],
             "reinstall_command": hook_removal.REINSTALL_COMMAND,
             "removed_hook_count": 0,
         }
