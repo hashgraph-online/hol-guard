@@ -15350,14 +15350,13 @@ function browserSecretUploadConsequence(site) {
     text: `Sends what looks like a key or sign-in file to ${site ?? "the page"}. Whoever receives it may be able to sign in as you, and it cannot be taken back once sent.`
   };
 }
-function browserPasswordEntryConsequence(site, options) {
+function browserPasswordEntryConsequence(site, leftGrantedSite) {
   const on = site ?? "this page";
-  const warning2 = "If this is not the site you meant, whoever runs it gets what is typed and can sign in as you.";
-  if (options.leftGrantedSite) {
-    return { tone: "danger", text: `Types into a password field on ${on}, outside the site you allowed. ${warning2}` };
-  }
-  if (options.firstVisit) {
-    return { tone: "danger", text: `Types into a password field on ${on}, a site first opened in this task. ${warning2}` };
+  if (leftGrantedSite) {
+    return {
+      tone: "danger",
+      text: `Types into a password field on ${on}, outside the site you allowed. If this is not the site you meant, whoever runs it gets what is typed and can sign in as you.`
+    };
   }
   return { tone: "care", text: `Types into a password field on ${on}. What is typed goes to that site.` };
 }
@@ -37466,18 +37465,21 @@ function sendsSecret(files) {
 function typesPassword(card) {
   return card.verb === "type" && card.risk_chips.includes("password_field");
 }
+function leadNote(card, files, explanation) {
+  const site = browserSiteLabel(card.site.origin);
+  if (sendsSecret(files)) return { ...explanation, consequence: browserSecretUploadConsequence(site) };
+  if (typesPassword(card)) {
+    const receiver = card.site.registrable_domain ?? site;
+    return { ...explanation, consequence: browserPasswordEntryConsequence(receiver, card.site.left_granted_site) };
+  }
+  return explanation;
+}
 function BrowserCallCard(props) {
   const { item, card, explanation } = props;
   const files = browserFiles(item, card);
   const listed = listedChip(files);
   const chips = card.risk_chips.filter((chip) => chip !== listed);
-  const note = sendsSecret(files) ? { ...explanation, consequence: browserSecretUploadConsequence(browserSiteLabel(card.site.origin)) } : typesPassword(card) ? {
-    ...explanation,
-    consequence: browserPasswordEntryConsequence(card.site.registrable_domain ?? browserSiteLabel(card.site.origin), {
-      leftGrantedSite: card.site.left_granted_site,
-      firstVisit: card.site.first_visit_in_task
-    })
-  } : explanation;
+  const note = leadNote(card, files, explanation);
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(
     "section",
     {
