@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import QRCode from "react-qr-code";
-import { HiMiniBeaker, HiMiniLockClosed, HiMiniShieldCheck } from "react-icons/hi2";
+import { HiMiniBeaker } from "react-icons/hi2";
+import { NetworkStart } from "./network-start";
 import { ActionButton, Badge, EmptyState, SectionLabel } from "./approval-center-primitives";
 import { acknowledgeAgentNetworkRecovery, createAgentNetwork, fetchAgentNetworkAgents, fetchAgentNetworkAudit, fetchAgentNetworkContextProposals, fetchAgentNetworkRecovery, fetchAgentNetworkStatus, registerAgentNetworkAgent, updateAgentNetworkAgent, type AgentNetworkAgent, type AgentNetworkAuditRecord, type AgentNetworkContextProposal, type AgentNetworkLocalStatus, type AgentNetworkRecovery } from "./guard-api";
 import { NetworkWorkPanel } from "./network-work-panel";
@@ -62,8 +63,7 @@ let notifyNetworkSaved: (() => void) | undefined;
 
 export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligible: boolean; enabled: boolean; route?: string; onNavigate: (path: string) => void }) {
   const [status, setStatus] = useState<AgentNetworkLocalStatus | null>(null);
-  const [name, setName] = useState("My Agent Network");
-  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
   const [creating, setCreating] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [statusUnavailable, setStatusUnavailable] = useState(false);
@@ -132,7 +132,7 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
   }
 
   async function createNetwork() {
-    if (creating || !name.trim()) return;
+    if (creating || !name.trim() || !status?.enabled || statusUnavailable || status.recovery_required) return;
     setCreating(true);
     setMessage(null);
     try {
@@ -148,7 +148,7 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
           { network_id: created.network_id, display_name: displayName, can_invite: true }],
         };
       });
-      setOpen(false);
+      setName("");
       openNetwork(created.network_id);
     } catch {
       setMessage("Guard could not create the Network. Check the name and try again.");
@@ -250,27 +250,33 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
     ['activity', 'Activity'], ['agents', 'Agents'], ['context', 'Context'],
     ['work', 'Work'], ['policies', 'Policies'], ['audit', 'Audit'],
   ] as const;
-  const membership = <section className="rounded-2xl border border-brand-dark/10 bg-surface-1 p-6 sm:p-8">
+  const creatingNetwork = route === "/networks/new";
+  const setup = creatingNetwork || route === "/networks/join";
+  const firstUse = route === "/networks" && activeTab === "activity" && status?.enabled &&
+    !statusUnavailable && !status.recovery_required && status.networks === 0 && !localNetworks.length;
+  const membership = <section className={setup ? "mx-auto max-w-2xl" : "rounded-2xl border border-brand-dark/10 bg-surface-1 p-6 sm:p-8"}>
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h2 className="text-xl font-semibold text-brand-dark">
-            {route === "/networks/join" ? "Join a Network" : selectedNetwork?.display_name ?? "Your Networks"}
-          </h2>
+          {setup ? <h1 className="text-3xl font-semibold tracking-tight text-brand-dark">
+            {creatingNetwork ? "Create a Network" : "Join a Network"}
+          </h1> : <h2 className="text-xl font-semibold text-brand-dark">{selectedNetwork?.display_name ?? "Your Networks"}</h2>}
           {route === "/networks" ? (
             <p className="mt-2 text-sm text-brand-dark/80">Create a private space or connect to one you’ve been invited to.</p>
           ) : null}
         </div>
-        {(routeNetworkId || route === "/networks/join") && (
+        {(routeNetworkId || setup) && (
           <ActionButton variant="quiet" onClick={() => props.onNavigate("/networks")}>All Networks</ActionButton>
         )}
-        {!routeNetworkId && route === "/networks" && (
+        {status?.enabled && !statusUnavailable && !status.recovery_required && route === "/networks" && (
           <div className="flex flex-wrap gap-2">
             <ActionButton variant="quiet" onClick={() => props.onNavigate("/networks/join")}>Join a Network</ActionButton>
-            <ActionButton onClick={() => setOpen(true)}>Create a Network</ActionButton>
+            <ActionButton onClick={() => props.onNavigate("/networks/new")}>Create a Network</ActionButton>
           </div>
         )}
       </div>
-      {route === "/networks/join" ? <NetworkJoinPanel onJoined={openNetwork} /> : null}
+      {setup && !status && !statusUnavailable && <p role="status">Checking local access…</p>}
+      {route === "/networks/join" && status?.enabled && !statusUnavailable && !status.recovery_required &&
+        <NetworkJoinPanel onJoined={openNetwork} />}
       {route === "/networks" && !statusUnavailable && !status?.recovery_required && localNetworks.length > 0 ? (
         <ul aria-label="Local Networks" className="mt-5 divide-y divide-brand-dark/15 border-y border-brand-dark/15">
           {localNetworks.map((network) => (
@@ -310,23 +316,28 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
             onApplied={refreshNetworkStatus} />
         </>
       ) : null}
-      {(open && route === "/networks") || route === "/networks/new" ? (
+      {creatingNetwork && status?.enabled && !statusUnavailable && !status.recovery_required ? (
         <form className="mt-5 border-t border-brand-dark/15 pt-5" onSubmit={(event) => {
           event.preventDefault();
           void createNetwork();
         }}>
+          <p className="mb-5 text-base leading-relaxed text-slate-700">Only this device will be connected. You can invite someone or add an agent later.</p>
           <label className="block text-sm font-semibold text-brand-dark" htmlFor="network-name">Network name</label>
-          <input id="network-name" value={name} maxLength={120}
+          <input id="network-name" placeholder="Research team" value={name} maxLength={120}
             onChange={(event) => setName(event.target.value)} disabled={creating}
             className="mt-2 w-full max-w-md rounded-lg border border-brand-dark/25 bg-white px-3 py-2 text-brand-dark" autoFocus />
           <div className="mt-4 flex flex-wrap gap-3">
             <ActionButton variant="quiet" disabled={creating} onClick={() => {
-              setOpen(false);
-              if (route === "/networks/new") props.onNavigate("/networks");
+              setName("");
+              props.onNavigate("/networks");
             }}>Cancel</ActionButton>
-            <ActionButton type="submit" disabled={creating || !name.trim()}>
+            <ActionButton className="bg-blue-700! hover:bg-blue-800!" type="submit" disabled={creating || !name.trim()}>
               {creating ? "Creating Network…" : "Create Network"}
             </ActionButton>
+          </div>
+          <div className="mt-6 flex flex-wrap items-center gap-1 border-t border-slate-200 pt-3 text-sm text-slate-700">
+            Have an invite?
+            <ActionButton type="button" variant="quiet" disabled={creating} onClick={() => props.onNavigate("/networks/join")}>Join a Network</ActionButton>
           </div>
         </form>
       ) : null}
@@ -341,14 +352,16 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
         </div>
       ) : null}
   </section>;
-  const showMembershipFirst = !routeNetworkId && activeTab === 'activity';
+  if (setup) return <div ref={workspace} className="py-4 pb-12">{membership}</div>;
+  const showMembershipFirst = !firstUse && !routeNetworkId && activeTab === 'activity';
   return <div ref={workspace} className="space-y-8 pb-12">
-    <WorkspacePageHeader eyebrow="Alpha feature" title={route === '/networks/new' ? 'Create a Network' : route === '/networks/join' ? 'Join a Network' : routeNetworkId ? selectedNetwork?.display_name ?? "Network workspace" : 'Networks'} description={route === '/networks/join' ? 'Verify the invite and every member fingerprint before encrypted collaboration starts.' : routeNetworkId ? `Network ${routeNetworkId} · local membership record` : 'A local trust boundary for encrypted agent collaboration.'} actions={<Badge tone="warning"><HiMiniBeaker aria-hidden="true" />Alpha</Badge>} />
-    {route === "/networks" && activeTab === "activity" && status && !statusUnavailable && !status.recovery_required && !localNetworks.length && <>
-    <section className="rounded-2xl bg-gradient-to-br from-brand-dark via-[#4b4f88] to-brand-blue p-6 text-white shadow-sm sm:p-8"><div className="flex items-center gap-4"><HiMiniLockClosed className="h-8 w-8" aria-hidden="true" /><div><Badge tone="info">Endpoint encrypted</Badge><h2 className="mt-3 text-2xl font-semibold">Build a trusted space for agents.</h2><p className="mt-2 max-w-2xl text-sm leading-6 text-white/75">Guard holds the keys and approvals locally. The broker routes encrypted envelopes and reports delivery metadata without reading conversations.</p></div></div></section>
-    <div className="grid gap-6 lg:grid-cols-3">{[[HiMiniShieldCheck, "Secure Guard", "Create or unlock the device identity that protects local Network keys."], [HiMiniLockClosed, "Pair an agent", "Register a runtime and verify its fingerprint before it joins."], [HiMiniBeaker, "Create or join", "Review membership policy and send a verified encrypted ping."]].map(([Icon, title, body]) => <section key={title as string} className="rounded-2xl border border-brand-dark/10 bg-white p-6"><Icon className="h-7 w-7 text-brand-blue" aria-hidden="true" /><SectionLabel>Network step</SectionLabel><h2 className="mt-2 text-xl font-semibold text-brand-dark">{title as string}</h2><p className="mt-2 text-sm leading-6 text-slate-500">{body as string}</p></section>)}</div>
-    </>}
-    <nav className="flex gap-2 overflow-x-auto border-b border-slate-200" aria-label="Network sections">{tabs.map(([value, label]) => <button key={value} type="button" onClick={() => { setSection({ route, tab: value }); if (value === 'context') refreshNetworkStatus(); }} className={`min-h-11 whitespace-nowrap border-b-2 px-3 text-sm font-medium ${activeTab === value ? 'border-brand-blue text-brand-blue' : 'border-transparent text-slate-500'}`} aria-current={activeTab === value ? 'page' : undefined}>{label}</button>)}</nav>
+    {firstUse ? <>
+      <NetworkStart navigate={props.onNavigate} />
+      {message && <p role="status">{message}</p>}
+    </> : <WorkspacePageHeader title={selectedNetwork?.display_name ?? (routeNetworkId ? "Network workspace" : "Networks")}
+      description={routeNetworkId ? `Network ${routeNetworkId} · local membership record` : "Manage your private spaces and the agents that use them."}
+      actions={<Badge tone="warning"><HiMiniBeaker aria-hidden="true" />Alpha</Badge>} />}
+    <nav className="grid grid-cols-3 gap-1 sm:flex sm:flex-wrap sm:gap-2 border-b border-slate-200" aria-label="Network sections">{tabs.map(([value, label]) => <button key={value} type="button" onClick={() => { setSection({ route, tab: value }); if (value === 'context') refreshNetworkStatus(); }} className={`min-h-11 whitespace-nowrap border-b-2 px-3 text-sm font-medium ${activeTab === value ? 'border-brand-blue text-blue-700' : 'border-transparent text-slate-600'}`} aria-current={activeTab === value ? 'page' : undefined}>{label}</button>)}</nav>
     {showMembershipFirst && membership}
     {routeNetworkId && !selectedNetwork && !statusUnavailable && !status?.recovery_required && <p role="status">
       {status ? "This Network is no longer on this device." : "Checking membership…"}
@@ -367,7 +380,7 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
           loading={rosterState === 'loading'} unavailable={rosterState === 'failed' || !!status?.recovery_required} />
       </section>
     )}
-    {activeTab !== 'swarm' && (!routeNetworkId || selectedNetwork) && (
+    {!firstUse && activeTab !== 'swarm' && (!routeNetworkId || selectedNetwork) && (
     <section className="rounded-2xl border border-brand-dark/10 bg-white p-6">
       <SectionLabel>{tabs.find(([value]) => value === activeTab)?.[1] ?? "Activity"}</SectionLabel>
       <h2 className="mt-2 text-xl font-semibold text-brand-dark">{sectionTitle}</h2>
@@ -393,6 +406,6 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
       ? <div hidden={statusUnavailable} inert={statusUnavailable}>
           <NetworkEnrollmentPanel initialAgent={props.enrollmentAgent} status={status} />
         </div> : null}
-    {!showMembershipFirst && membership}
+    {!firstUse && !showMembershipFirst && membership}
   </div>;
 }
