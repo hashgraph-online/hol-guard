@@ -77,6 +77,10 @@ pub(super) fn run() -> Result<(), String> {
             let digest = if args.len() == 2 { args[1].as_str() } else { "" };
             std::process::exit(restricted_linux_launch::launch(digest))
         }
+        #[cfg(target_os = "macos")]
+        [command, rest @ ..] if command == contained_denial_collector_relay::COMMAND => {
+            std::process::exit(contained_denial_collector_relay::run(rest))
+        }
         #[cfg(unix)]
         [command, rest @ ..] if command == contained_workspace_sink::SINK_COMMAND => {
             std::process::exit(contained_workspace_sink::run(rest))
@@ -329,6 +333,12 @@ pub(super) fn run() -> Result<(), String> {
             let response = user_health_state::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
         }
+        [command, flag]
+            if command == cloud_actions_connect::offline::COMMAND && flag == "--stdin" =>
+        {
+            let response = cloud_actions_connect::offline::run_command(io::stdin().lock())?;
+            write_bytes_response(&response)
+        }
         [command, flag] if cloud_actions_connect::is_command(command) && flag == "--stdin" => {
             let response = cloud_actions_connect::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
@@ -547,6 +557,16 @@ pub(super) fn run() -> Result<(), String> {
             let response = scanner_manifest_validation::run(io::stdin().lock())
                 .map_err(|error| error.to_string())?;
             write_bytes_response(&response)
+        }
+        [command, flag] if command == scanner_sarif_projection::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_json(&scanner_sarif_projection::run(&bytes)?)
+        }
+        [command, flag]
+            if command == scanner_pr_comment_projection::COMMAND && flag == "--stdin" =>
+        {
+            let bytes = read_stdin_bounded()?;
+            write_json(&scanner_pr_comment_projection::run(&bytes)?)
         }
         [command, flag] if command == scanner_action_report::COMMAND && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;
@@ -875,6 +895,10 @@ pub(super) fn run() -> Result<(), String> {
             let bytes = read_stdin_bounded()?;
             write_json(&crate::scanner_score_dimensions::project(&bytes)?)
         }
+        [command, flag] if command == crate::submit_quality_verification::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_json(&crate::submit_quality_verification::project(&bytes)?)
+        }
         [command, flag] if command == crate::scanner_ci_report::COMMAND && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;
             write_json(&crate::scanner_ci_report::project(&bytes)?)
@@ -941,6 +965,7 @@ pub(super) fn run() -> Result<(), String> {
                 managed_resident::parse_process_id(owner_process_id)?,
                 digest,
             );
+            contained_denial_collector::stop();
             mcp_stdio_session_op::close_all_sessions();
             result
         }

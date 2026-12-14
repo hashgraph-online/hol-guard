@@ -401,6 +401,9 @@ fn evaluate(request: &RunnerAuthorityRequestV1) -> KindResult {
         "dashboard_reconnect" => {
             crate::dashboard_reconnect::dispatch(&request.args, &request.guard_home)
         }
+        "review_target" => {
+            crate::native_review_link::review_target(&request.args, &request.guard_home)
+        }
         // The saved Cloud actions check lives in that home.
         "cloud_actions_status" => {
             crate::cloud_actions_status::dispatch(&request.args, &request.guard_home)

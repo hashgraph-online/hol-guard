@@ -8020,6 +8020,14 @@
     }
   }
 
+  .has-\[\:checked\]\:border-brand-dark:has(:checked) {
+    border-color: var(--brand-dark);
+  }
+
+  .has-\[\:checked\]\:bg-slate-50:has(:checked) {
+    background-color: var(--color-slate-50);
+  }
+
   .has-\[\:disabled\]\:cursor-not-allowed:has(:disabled) {
     cursor: not-allowed;
   }
