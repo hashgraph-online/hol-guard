@@ -45393,6 +45393,8 @@ function normalizePreview(payload) {
     isolatedProfile: payload.isolated_profile === true,
     beforeSha256: text(payload.before_sha256),
     restartNote: text(payload.restart_note) ?? "Restart the AI tool to load the browser tools.",
+    floatingEntries: Array.isArray(payload.floating_entries) ? payload.floating_entries.flatMap((name) => text(name) === null ? [] : [name]) : [],
+    pinNote: text(payload.pin_note),
     challenge: text(payload.challenge)
   };
 }
@@ -45777,7 +45779,7 @@ const ReleasesWorkspace = lazyWorkspace(
 );
 const BrowserConnectPage = lazyWorkspace(
   "browser-connect-page",
-  () => __vitePreload(() => import("./chunks/browser-connect-page-5FRYfh4v.js"), true ? [] : void 0).then((m) => ({ default: m.BrowserConnectPage }))
+  () => __vitePreload(() => import("./chunks/browser-connect-page-CRqsgcXl.js"), true ? [] : void 0).then((m) => ({ default: m.BrowserConnectPage }))
 );
 const ProtectionRepairPage = lazyWorkspace(
   "protection-repair-page",

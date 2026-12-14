@@ -163,6 +163,21 @@ function BrowserConnectPage(props) {
 }
 function ReadyBody(props) {
   const { preview } = props;
+  if (preview.action === "already_connected" && preview.floatingEntries.length > 0) {
+    return /* @__PURE__ */ jsxRuntimeExports.jsxs(Notice, { tone: "attention", role: "status", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "font-semibold", children: [
+        "Connected as ",
+        preview.floatingEntries.join(", "),
+        ", but not on the version Guard connects."
+      ] }),
+      preview.pinNote ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: preview.pinNote }) : null,
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
+        "Settings file: ",
+        preview.settingsPath
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: preview.restartNote })
+    ] });
+  }
   if (preview.action === "already_connected") {
     return /* @__PURE__ */ jsxRuntimeExports.jsxs(Notice, { tone: "safe", role: "status", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "font-semibold", children: [
