@@ -27,6 +27,7 @@ pub(crate) const HOOK_EVIDENCE_FEATURES: [&str; 13] = [
 
 pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     crate::fleet_posture_inventory::EXTENSIONS_LIST_FEATURE,
+    crate::connector_setup_rows::MCP_REPORT_FEATURE,
     crate::guard_store_advisory_cache::CLI_READ_FEATURE,
     crate::resident_hook_edge_envelope::FEATURE,
     crate::resident_hook_edge_envelope::SOURCE_ROUTE_FEATURE,
@@ -436,6 +437,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     "native-macos-code-signing-v1",
     "native-local-risk-report-v1",
     crate::plugin_stats_report_request::FEATURE,
+    crate::aibom_stored_export_wire::FEATURE,
     "native-business-source-current-fence-v2",
     "native-guard-home-resolve-v1",
     "native-hook-launch-scan-v1",
