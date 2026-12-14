@@ -17,7 +17,8 @@ from urllib.parse import urlencode
 from . import __version__
 from ._scanner_commands import _scan_with_policy
 from .action_environment import drop_external_analyzer_credentials
-from .action_scan_reports import action_report_findings, build_action_scan_payload, render_action_scan_output
+from .action_report_native import NativeActionReportError
+from .action_scan_reports import action_report_findings, prepare_action_scan_reports
 from .cli_ui import build_verification_text
 from .config import ConfigError, load_scanner_config
 from .contributor_review import contributor_review_lines
@@ -106,7 +107,10 @@ def _resolve_pr_comment_settings(
             load_scanner_config(Path(plugin_dir).resolve(), config_path or None) if trust_repository_policy else None
         )
     except ConfigError as error:
-        print(f"Warning: failed to load scanner config for PR comment settings: {error}", file=sys.stderr)
+        print(
+            f"Warning: failed to load scanner config for PR comment settings: {error}",
+            file=sys.stderr,
+        )
     pr_comment = resolve_pr_comment_config(
         default_mode=_read_env("PR_COMMENT", "auto"),
         default_style=_read_env("PR_COMMENT_STYLE", "concise"),
@@ -270,7 +274,13 @@ def _preflight_folder(plugin_dir: str) -> str:
 
 
 def _build_publish_hint_lines(repository: str, plugin_dir: str = "") -> list[str]:
-    query = urlencode({"repo": repository, "utm_source": "hol-scanner-action", "utm_medium": "job-summary"})
+    query = urlencode(
+        {
+            "repo": repository,
+            "utm_source": "hol-scanner-action",
+            "utm_medium": "job-summary",
+        }
+    )
     preflight_params = {"repo": repository}
     folder = _preflight_folder(plugin_dir)
     if folder:
@@ -307,7 +317,7 @@ def _build_step_summary_lines(
     scope: str = "plugin",
     local_plugin_count: int | None = None,
     skipped_target_count: int | None = None,
-    findings: tuple[Finding, ...] = (),
+    findings: tuple[Finding, ...] | None = (),
     publish_hint_repository: str = "",
     publish_hint_plugin_dir: str = "",
     guard_coverage: dict[str, object] | None = None,
@@ -346,8 +356,11 @@ def _build_step_summary_lines(
     if submission_issues:
         lines.append(f"- Submission issues: {', '.join(issue.url for issue in submission_issues)}")
     if mode in {"scan", "lint", "submit"}:
-        lines.extend(_build_findings_summary_lines(findings))
-        lines.extend(contributor_review_lines(findings))
+        if findings is None:
+            lines.extend(("", "### Findings", "", "Finding details could not be prepared."))
+        else:
+            lines.extend(_build_findings_summary_lines(findings))
+            lines.extend(contributor_review_lines(findings))
     if guard_coverage is not None:
         lines.extend(["", *guard_coverage_markdown_lines(guard_coverage)])
     if publish_hint_repository and mode != "submit":
@@ -459,22 +472,36 @@ def main() -> int:
     local_plugin_count: int | None = None
     skipped_target_count: int | None = None
     pr_comment_body = ""
-    summary_findings: tuple[Finding, ...] = ()
+    summary_findings: tuple[Finding, ...] | None = None
     summary_guard_coverage: dict[str, object] | None = None
     summary_quality_signals = None
+
+    step_summary_path = _read_env("GITHUB_STEP_SUMMARY")
+    manage_pr_comment = should_manage_pr_comment(
+        mode=pr_comment_mode,
+        event_name=github_event_name,
+        pull_request_number=pull_request_number,
+    )
+    send_scan_comment = bool(
+        mode in {"scan", "lint"}
+        and manage_pr_comment
+        and github_api_url_error is None
+        and github_repository
+        and github_token
+    )
+    include_annotations = bool(write_step_summary and step_summary_path) or send_scan_comment
 
     def finish(return_code: int) -> int:
         output_values["report_path"] = report_path_value
         output_values["registry_payload_path"] = registry_payload_path_value
         if pr_comment_mode == "off":
             output_values["pr_comment_status"] = "disabled"
-        elif should_manage_pr_comment(
-            mode=pr_comment_mode,
-            event_name=github_event_name,
-            pull_request_number=pull_request_number,
-        ):
+        elif manage_pr_comment:
             if github_api_url_error is not None:
-                print(f"Warning: invalid GITHUB_API_URL: {github_api_url_error}", file=sys.stderr)
+                print(
+                    f"Warning: invalid GITHUB_API_URL: {github_api_url_error}",
+                    file=sys.stderr,
+                )
                 output_values["pr_comment_status"] = "failed"
             elif github_repository and github_token and pr_comment_body:
                 try:
@@ -489,13 +516,15 @@ def main() -> int:
                     output_values["pr_comment_id"] = pr_comment_result.comment_id
                     output_values["pr_comment_url"] = pr_comment_result.comment_url
                 except (HTTPError, URLError, RuntimeError) as error:
-                    print(f"Warning: failed to update PR comment: {error}", file=sys.stderr)
+                    print(
+                        f"Warning: failed to update PR comment: {error}",
+                        file=sys.stderr,
+                    )
                     output_values["pr_comment_status"] = "failed"
             else:
                 output_values["pr_comment_status"] = "skipped"
         else:
             output_values["pr_comment_status"] = "skipped"
-        step_summary_path = _read_env("GITHUB_STEP_SUMMARY")
         if write_step_summary and step_summary_path:
             _write_step_summary(
                 step_summary_path,
@@ -552,7 +581,12 @@ def main() -> int:
             _baseline_path,
         ) = _scan_with_policy(args, Path(plugin_dir).resolve())
         workspace = _read_env("GITHUB_WORKSPACE")
-        summary_findings = action_report_findings(result, workspace)
+        if include_annotations and mode != "scan":
+            try:
+                summary_findings = action_report_findings(result, workspace)
+            except NativeActionReportError as error:
+                print(str(error), file=sys.stderr)
+                return finish(2)
         summary_guard_coverage = build_guard_coverage_bridge(result)
         scan_now = datetime.now(timezone.utc)
         summary_quality_signals = build_scan_quality_signals(
@@ -577,7 +611,10 @@ def main() -> int:
                 print(f"Could not read DIFF_BASE {diff_base}: {exc}", file=sys.stderr)
                 return finish(1)
             if not isinstance(baseline_value, dict):
-                print(f"DIFF_BASE {diff_base} must contain a JSON object.", file=sys.stderr)
+                print(
+                    f"DIFF_BASE {diff_base} must contain a JSON object.",
+                    file=sys.stderr,
+                )
                 return finish(1)
             release_baseline = baseline_value
         if mode == "scan":
@@ -587,59 +624,29 @@ def main() -> int:
                     return finish(1)
                 if not output_path:
                     output_path = "ai-plugin-scanner.sarif"
-            rendered = render_action_scan_output(
-                result,
-                output_format=output_format,
-                profile=resolved_profile,
-                policy_pass=policy_eval.policy_pass,
-                raw_score=raw_result.score,
-                release_baseline=release_baseline,
-                workspace=workspace,
-            )
-            universal_output = _read_env("UNIVERSAL_OUTPUT")
-            if universal_output:
-                universal_payload = build_action_scan_payload(
+            try:
+                universal_output = _read_env("UNIVERSAL_OUTPUT")
+                rendered, summary_findings = prepare_action_scan_reports(
                     result,
+                    output_format=output_format,
                     profile=resolved_profile,
                     policy_pass=policy_eval.policy_pass,
                     raw_score=raw_result.score,
                     release_baseline=release_baseline,
-                )
-                write_text_atomic_no_follow(
-                    Path(universal_output),
-                    json.dumps(universal_payload, indent=2) + "\n",
+                    workspace=workspace,
+                    include_annotations=include_annotations,
+                    universal_output=universal_output,
                 )
                 output_values["universal_path"] = universal_output
-            pr_comment_body = build_scan_pr_comment_body(
-                result=replace(result, findings=summary_findings),
-                profile=resolved_profile,
-                policy_pass=policy_eval.policy_pass,
-                style=pr_comment_style,
-                max_findings_to_render=pr_comment_max_findings,
-                listing_hint_repository=pr_comment_listing_repository,
-                raw_score=raw_result.score,
-                effective_score=result.score,
-                source_revision=github_sha or None,
-                now=scan_now,
-            )
+            except NativeActionReportError as error:
+                print(str(error), file=sys.stderr)
+                return finish(2)
         elif mode == "lint":
             rendered = _render_lint_output(
                 result,
                 output_format="json" if output_format not in {"json", "text"} else output_format,
                 profile=resolved_profile,
                 policy_pass=policy_eval.policy_pass,
-            )
-            pr_comment_body = build_scan_pr_comment_body(
-                result=replace(result, findings=summary_findings),
-                profile=resolved_profile,
-                policy_pass=policy_eval.policy_pass,
-                style=pr_comment_style,
-                max_findings_to_render=pr_comment_max_findings,
-                listing_hint_repository=pr_comment_listing_repository,
-                raw_score=raw_result.score,
-                effective_score=result.score,
-                source_revision=github_sha or None,
-                now=scan_now,
             )
         else:
             if scan_scope != "plugin":
@@ -663,6 +670,20 @@ def main() -> int:
             rendered = json.dumps(artifact, indent=2)
             print(f"Submission artifact written to {artifact_path}")
             verify_pass_for_summary = verification.verify_pass
+
+        if send_scan_comment and summary_findings is not None:
+            pr_comment_body = build_scan_pr_comment_body(
+                result=replace(result, findings=summary_findings),
+                profile=resolved_profile,
+                policy_pass=policy_eval.policy_pass,
+                style=pr_comment_style,
+                max_findings_to_render=pr_comment_max_findings,
+                listing_hint_repository=pr_comment_listing_repository,
+                raw_score=raw_result.score,
+                effective_score=result.score,
+                source_revision=github_sha or None,
+                now=scan_now,
+            )
 
         if output_path and mode != "submit":
             target = Path(output_path)
@@ -751,16 +772,28 @@ def main() -> int:
 
             if submission_eligible:
                 if not submission_repos:
-                    print("Submission is enabled but no submission repositories were configured.", file=sys.stderr)
+                    print(
+                        "Submission is enabled but no submission repositories were configured.",
+                        file=sys.stderr,
+                    )
                     return finish(1)
                 if not submission_token:
-                    print("Submission is enabled but no submission token was provided.", file=sys.stderr)
+                    print(
+                        "Submission is enabled but no submission token was provided.",
+                        file=sys.stderr,
+                    )
                     return finish(1)
                 if github_api_url_error is not None:
-                    print(f"Invalid GITHUB_API_URL: {github_api_url_error}", file=sys.stderr)
+                    print(
+                        f"Invalid GITHUB_API_URL: {github_api_url_error}",
+                        file=sys.stderr,
+                    )
                     return finish(1)
                 if not metadata.plugin_url:
-                    print("Submission metadata is missing a plugin repository URL.", file=sys.stderr)
+                    print(
+                        "Submission metadata is missing a plugin repository URL.",
+                        file=sys.stderr,
+                    )
                     return finish(1)
                 title = build_submission_issue_title(metadata)
                 body = build_submission_issue_body(
@@ -796,10 +829,16 @@ def main() -> int:
         output_values["submission_issue_numbers"] = ",".join(str(issue.number) for issue in submission_issues)
 
         if result.score < min_score:
-            print(f"Score {result.score} is below minimum threshold {min_score}", file=sys.stderr)
+            print(
+                f"Score {result.score} is below minimum threshold {min_score}",
+                file=sys.stderr,
+            )
             return finish(1)
         if should_fail_for_severity(result, fail_on):
-            print(f'Findings met or exceeded the "{fail_on}" severity threshold.', file=sys.stderr)
+            print(
+                f'Findings met or exceeded the "{fail_on}" severity threshold.',
+                file=sys.stderr,
+            )
             return finish(1)
         if not policy_eval.policy_pass:
             print(f'Policy profile "{resolved_profile}" failed.', file=sys.stderr)

@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable, Iterator
 from contextlib import suppress
 from dataclasses import replace
 from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 from urllib.parse import quote
 
+from .action_report_native import native_locations
 from .cli_ui import build_plain_text
 from .models import Finding, ScanResult
 from .release_diff import build_release_diff
 from .reporting import build_json_payload, format_markdown, format_sarif
+from .safe_output import write_text_atomic_no_follow
 
 _DIRECTORY_FIELDS = frozenset({"pluginDir", "rootPath"})
 _FILE_FIELDS = frozenset({"filePath", "manifestPath", "marketplaceFile", "sourcePath"})
@@ -37,39 +40,75 @@ def _report_location(value: str | None, root: PurePath) -> str | None:
     return path.as_posix()
 
 
-def _portable_fields(value: dict[str, object], root: PurePath) -> dict[str, object]:
+def _report_paths(value: dict[str, object]) -> Iterator[str]:
+    for key, item in value.items():
+        if key == "universal":
+            continue
+        if isinstance(item, str) and (
+            key in _DIRECTORY_FIELDS or key in _FILE_FIELDS or (key == "name" and item == value.get("pluginDir"))
+        ):
+            yield item
+        elif isinstance(item, dict):
+            yield from _report_paths(item)
+        elif isinstance(item, list):
+            for entry in item:
+                if isinstance(entry, dict):
+                    yield from _report_paths(entry)
+
+
+def _diff_findings(value: dict[str, object]) -> list[object]:
+    universal = value.get("universal")
+    findings = universal.get("findings") if isinstance(universal, dict) else None
+    return findings if isinstance(findings, list) else []
+
+
+def _report_lookup(value: dict[str, object], root: PurePath, *, with_diff: bool) -> Callable[[str | None], str | None]:
+    def paths() -> Iterator[str]:
+        yield from _report_paths(value)
+        if with_diff:
+            for item in _diff_findings(value):
+                if isinstance(item, dict):
+                    yield from _report_paths(item)
+
+    locations = native_locations(paths(), root)
+    if locations is None:
+        return lambda path: _report_location(path, root)
+    return lambda path: locations[path].relative
+
+
+def _portable_fields(value: dict[str, object], lookup: Callable[[str | None], str | None]) -> dict[str, object]:
     report: dict[str, object] = {}
     for key, item in value.items():
         if key == "universal":
             # Keep source-bound evidence and its hashes exactly as produced.
             report[key] = item
         elif key in _DIRECTORY_FIELDS and isinstance(item, str):
-            report[key] = _report_location(item, root) or _WITHHELD_LOCATION
+            report[key] = lookup(item) or _WITHHELD_LOCATION
         elif key in _FILE_FIELDS and isinstance(item, str):
-            report[key] = _report_location(item, root)
+            report[key] = lookup(item)
         elif key == "name" and item == value.get("pluginDir") and isinstance(item, str):
-            location = _report_location(item, root)
+            location = lookup(item)
             report[key] = Path(location).name if location and location != "." else "plugin"
         elif isinstance(item, dict):
-            fields = _portable_fields(item, root)
+            fields = _portable_fields(item, lookup)
             if key == "evidenceLocation" and not fields.get("filePath"):
                 fields.pop("filePath", None)
             report[key] = fields
         elif isinstance(item, list):
-            report[key] = [_portable_fields(entry, root) if isinstance(entry, dict) else entry for entry in item]
+            report[key] = [_portable_fields(entry, lookup) if isinstance(entry, dict) else entry for entry in item]
         else:
             report[key] = item
     return report
 
 
-def _release_diff_input(report: dict[str, object], root: PurePath) -> dict[str, object]:
+def _release_diff_input(report: dict[str, object], lookup: Callable[[str | None], str | None]) -> dict[str, object]:
     universal = report.get("universal")
     if not isinstance(universal, dict) or not isinstance(universal.get("findings"), list):
         return report
     # Normalize a temporary copy of embedded findings for comparison so the
     # report keeps its original hashed evidence.
     embedded_findings = [
-        _portable_fields(item, root) if isinstance(item, dict) else item for item in universal["findings"]
+        _portable_fields(item, lookup) if isinstance(item, dict) else item for item in universal["findings"]
     ]
     return {**report, "universal": {**universal, "findings": embedded_findings}}
 
@@ -84,29 +123,32 @@ def build_action_scan_payload(
 ) -> dict[str, object]:
     payload = build_json_payload(result, profile=profile, policy_pass=policy_pass, raw_score=raw_score)
     root = Path(result.plugin_dir)
-    portable = _portable_fields(payload, root)
+    lookup = _report_lookup(payload, root, with_diff=release_baseline is not None)
+    portable = _portable_fields(payload, lookup)
     if release_baseline is not None:
         previous_root = release_baseline.get("pluginDir")
         previous_root = previous_root if isinstance(previous_root, str) else "."
         windows_root = PureWindowsPath(previous_root)
         baseline_root = windows_root if windows_root.drive else PurePosixPath(previous_root)
-        baseline = _portable_fields(release_baseline, baseline_root)
+        baseline_lookup = _report_lookup(release_baseline, baseline_root, with_diff=True)
+        baseline = _portable_fields(release_baseline, baseline_lookup)
         portable["releaseDiff"] = build_release_diff(
-            _release_diff_input(portable, root), _release_diff_input(baseline, baseline_root)
+            _release_diff_input(portable, lookup), _release_diff_input(baseline, baseline_lookup)
         )
     return portable
 
 
-def _portable_findings(result: ScanResult, root: Path, prefix: PurePath = _SCAN_ROOT) -> tuple[Finding, ...]:
+def _portable_findings(
+    result: ScanResult, lookup: Callable[[str | None], str | None], prefix: PurePath = _SCAN_ROOT
+) -> tuple[Finding, ...]:
     findings = []
     for finding in result.findings:
-        location = _report_location(finding.file_path, root)
+        location = lookup(finding.file_path)
         findings.append(replace(finding, file_path=(prefix / location).as_posix() if location else None))
     return tuple(findings)
 
 
-def action_report_findings(result: ScanResult, workspace: str = "") -> tuple[Finding, ...]:
-    root = Path(result.plugin_dir)
+def _workspace_prefix(root: Path, workspace: str) -> PurePath:
     prefix = _SCAN_ROOT
     if workspace:
         # Targets outside the checkout keep scan-relative locations.
@@ -114,7 +156,31 @@ def action_report_findings(result: ScanResult, workspace: str = "") -> tuple[Fin
             checkout = Path(workspace).resolve()
             if checkout.parent != checkout:
                 prefix = root.relative_to(checkout)
-    return _portable_findings(result, root, prefix)
+    return prefix
+
+
+def action_report_findings(result: ScanResult, workspace: str = "") -> tuple[Finding, ...]:
+    annotations, _ = _project_findings(result, workspace, annotations=True, sarif=False)
+    return annotations
+
+
+def _project_findings(
+    result: ScanResult, workspace: str, *, annotations: bool, sarif: bool
+) -> tuple[tuple[Finding, ...], tuple[Finding, ...]]:
+    root = Path(result.plugin_dir)
+    prefix = _workspace_prefix(root, workspace)
+    paths = (finding.file_path for finding in result.findings)
+    locations = native_locations(paths, root, uri_prefix=prefix.parts if sarif else (), include_uri=sarif)
+    if locations is None:
+        portable = _portable_findings(result, lambda path: _report_location(path, root), prefix)
+        return portable if annotations else (), tuple(map(_sarif_finding, portable)) if sarif else ()
+    raw = _portable_findings(result, lambda path: locations[path].relative, prefix) if annotations else ()
+    encoded = (
+        tuple(replace(finding, file_path=locations[finding.file_path].uri) for finding in result.findings)
+        if sarif
+        else ()
+    )
+    return raw, encoded
 
 
 def _sarif_finding(finding: Finding) -> Finding:
@@ -128,15 +194,24 @@ def _sarif_finding(finding: Finding) -> Finding:
     return replace(finding, file_path=uri)
 
 
-def _portable_scan_result(result: ScanResult, root: Path) -> ScanResult:
+def _scan_paths(result: ScanResult) -> Iterator[str | None]:
+    yield result.plugin_dir
+    yield result.marketplace_file
+    yield from (finding.file_path for finding in result.findings)
+    for child in result.plugin_results:
+        yield from _scan_paths(child)
+    yield from (target.source_path for target in result.skipped_targets)
+
+
+def _portable_scan_result(result: ScanResult, lookup: Callable[[str | None], str | None]) -> ScanResult:
     return replace(
         result,
-        plugin_dir=_report_location(result.plugin_dir, root) or _WITHHELD_LOCATION,
-        marketplace_file=_report_location(result.marketplace_file, root),
-        findings=_portable_findings(result, root),
-        plugin_results=tuple(_portable_scan_result(plugin, root) for plugin in result.plugin_results),
+        plugin_dir=lookup(result.plugin_dir) or _WITHHELD_LOCATION,
+        marketplace_file=lookup(result.marketplace_file),
+        findings=_portable_findings(result, lookup),
+        plugin_results=tuple(_portable_scan_result(plugin, lookup) for plugin in result.plugin_results),
         skipped_targets=tuple(
-            replace(target, source_path=_report_location(target.source_path, root)) for target in result.skipped_targets
+            replace(target, source_path=lookup(target.source_path)) for target in result.skipped_targets
         ),
     )
 
@@ -150,6 +225,7 @@ def render_action_scan_output(
     raw_score: int,
     release_baseline: dict[str, object] | None = None,
     workspace: str = "",
+    sarif_findings: tuple[Finding, ...] | None = None,
 ) -> str:
     if output_format == "json":
         return json.dumps(
@@ -163,9 +239,61 @@ def render_action_scan_output(
             indent=2,
         )
     if output_format == "sarif":
-        findings = tuple(_sarif_finding(finding) for finding in action_report_findings(result, workspace))
-        return format_sarif(replace(result, findings=findings))
-    portable = _portable_scan_result(result, Path(result.plugin_dir))
+        if sarif_findings is None:
+            _, sarif_findings = _project_findings(result, workspace, annotations=False, sarif=True)
+        return format_sarif(replace(result, findings=sarif_findings))
+    root = Path(result.plugin_dir)
+    locations = native_locations(_scan_paths(result), root)
+    if locations is None:
+        portable = _portable_scan_result(result, lambda path: _report_location(path, root))
+    else:
+        portable = _portable_scan_result(result, lambda path: locations[path].relative)
     if output_format == "markdown":
         return format_markdown(portable)
     return build_plain_text(portable)
+
+
+def prepare_action_scan_reports(
+    result: ScanResult,
+    *,
+    output_format: str,
+    profile: str,
+    policy_pass: bool,
+    raw_score: int,
+    release_baseline: dict[str, object] | None,
+    workspace: str,
+    include_annotations: bool,
+    universal_output: str,
+) -> tuple[str, tuple[Finding, ...]]:
+    annotations: tuple[Finding, ...] = ()
+    sarif_findings = None
+    if output_format == "sarif":
+        annotations, sarif_findings = _project_findings(result, workspace, annotations=include_annotations, sarif=True)
+    elif include_annotations:
+        annotations = action_report_findings(result, workspace)
+    rendered = render_action_scan_output(
+        result,
+        output_format=output_format,
+        profile=profile,
+        policy_pass=policy_pass,
+        raw_score=raw_score,
+        release_baseline=release_baseline,
+        workspace=workspace,
+        sarif_findings=sarif_findings,
+    )
+    if universal_output:
+        # Finish every projection before writing either report.
+        sidecar = (
+            rendered
+            if output_format == "json"
+            else render_action_scan_output(
+                result,
+                output_format="json",
+                profile=profile,
+                policy_pass=policy_pass,
+                raw_score=raw_score,
+                release_baseline=release_baseline,
+            )
+        )
+        write_text_atomic_no_follow(Path(universal_output), sidecar + "\n")
+    return rendered, annotations

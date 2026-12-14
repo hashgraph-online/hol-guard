@@ -532,6 +532,10 @@ pub(super) fn run() -> Result<(), String> {
                 .map_err(|error| error.to_string())?;
             write_bytes_response(&response)
         }
+        [command, flag] if command == scanner_action_report::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_bytes_response(&scanner_action_report::run(&bytes)?)
+        }
         [command, flag] if storage_retention::is_command(command) && flag == "--stdin" => {
             let response = storage_retention::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
