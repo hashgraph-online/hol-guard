@@ -58,18 +58,13 @@ def _finding_explanation(finding: Finding, *, surface: str) -> dict[str, object]
     }
 
 
-def _remediation(finding: Finding) -> str | None:
-    guide = ANALYZER_GUIDANCE.get(finding.rule_id)
-    return guide.remediation if guide else finding.remediation
-
-
 def _finding_payload(finding: Finding, *, surface: str, include_category: bool) -> dict[str, object]:
     payload: dict[str, object] = {
         "ruleId": finding.rule_id,
         "severity": finding.severity.value,
         "title": finding.title,
         "description": finding.description,
-        "remediation": _remediation(finding),
+        "remediation": finding.remediation,
         "filePath": finding.file_path,
         "lineNumber": finding.line_number,
         "source": finding.source,
@@ -382,8 +377,8 @@ def format_markdown(result: ScanResult) -> str:
             path = f" (`{escape_markdown_text(location)}`)" if location else ""
             lines.append(f"- **{finding.severity.value.upper()}** {escape_markdown_text(finding.title)}{path}")
             lines.append(f"  - {escape_markdown_text(finding.description)}")
-            if remediation := _remediation(finding):
-                lines.append(f"  - Remediation: {escape_markdown_text(remediation)}")
+            if finding.remediation:
+                lines.append(f"  - Remediation: {escape_markdown_text(finding.remediation)}")
             if example := get_rule_safe_example(finding.rule_id):
                 lines.append(f"  - {escape_markdown_text(example)}")
             explanation = _finding_explanation(finding, surface=result.scope)
@@ -429,7 +424,7 @@ def format_sarif(result: ScanResult) -> str:
         if finding.rule_id in seen_rules:
             continue
         explanation = _finding_explanation(finding, surface=result.scope)
-        help_lines = [_remediation(finding) or "Review and remediate this finding."]
+        help_lines = [finding.remediation or "Review and remediate this finding."]
         if example := get_rule_safe_example(finding.rule_id):
             help_lines.append(example)
         help_lines.append(_RERUN_GUIDANCE)

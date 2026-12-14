@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from codex_plugin_scanner.action_scan_reports import render_action_scan_output
+from codex_plugin_scanner.github_reporting import build_scan_quality_signals
 from codex_plugin_scanner.integrations.cisco_mcp_scanner import _CISCO_MCP_RULE_NAMES, _normalize_finding
 from codex_plugin_scanner.integrations.cisco_skill_rule_ids import CISCO_SKILL_RULE_IDS
 from codex_plugin_scanner.integrations.cisco_skill_scanner import _to_local_finding
@@ -76,6 +77,10 @@ def test_external_finding_prose_does_not_reach_action_reports(tmp_path: Path, ou
         result, output_format=output_format, profile="default", policy_pass=True, raw_score=90
     )
     assert marker not in output
+    assert build_scan_quality_signals(result).first_remediation == (
+        "Remove instructions that override the user's task or conceal an action."
+    )
+    assert skill_finding.remediation == "Check the distribution terms with the rights holder."
     assert "mcp.json" in output
     assert "SKILL.md" in output
     assert "example text" in output
