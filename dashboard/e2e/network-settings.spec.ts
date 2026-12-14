@@ -370,7 +370,7 @@ test("Network Swarm isolates memberships and clears unavailable peers", async ({
   expect(writes).toEqual([]);
   await page.getByRole("button", { name: "All Networks" }).click();
   await page.getByRole("navigation", { name: "Network sections" }).getByRole("button", { name: "Agents" }).click();
-  await page.getByRole("button", { name: "Register", exact: true }).click();
+  await page.getByRole("button", { name: "Pair manually", exact: true }).click();
   for (const field of ["Agent id", "Display name", "Fingerprint sha256", "Capability digest", "Public key"]) {
     await page.getByRole("textbox", { name: field, exact: true }).first().fill("a".repeat(64));
   }

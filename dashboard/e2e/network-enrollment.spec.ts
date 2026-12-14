@@ -1,6 +1,28 @@
 import { expect, test } from "@playwright/test";
 import { openNetwork, enrollFixture, intent_id, selection, runtimeId, storageKey, confirmation } from "./network-enrollment-fixtures";
 
+test("opening Agents from a Network keeps both registration paths scoped without a charge", async ({ page }) => {
+  const { calls, openTab } = await openNetwork(page);
+  await page.getByRole("button", { name: "Labs", exact: true }).click();
+  await openTab("Agents");
+  const destination = page.getByLabel("Network for registration");
+  await expect(destination).toHaveValue("alpha");
+  await expect(destination).toBeDisabled();
+  await expect(page.getByLabel("Public key", { exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Pair manually" }).click();
+  const manual = page.getByLabel("Destination Network");
+  await expect(manual).toHaveValue("alpha");
+  await expect(manual).toBeDisabled();
+  await page.route("**/v1/agent-network/agents", route => route.fulfill({ json: { items: [] } }));
+  for (const field of ["Agent id", "Display name", "Fingerprint sha256", "Capability digest", "Public key"]) {
+    await page.getByRole("textbox", { name: field, exact: true }).fill("a".repeat(64));
+  }
+  const post = page.waitForRequest(req => req.url().endsWith("/agent-network/agents") && req.method() === "POST");
+  await page.getByRole("button", { name: "Register securely" }).click();
+  expect((await post).postDataJSON().network_id).toBe("alpha");
+  expect(calls).toEqual([]);
+});
+
 test("Swarm rechecks the run epoch before enrollment even when the name and ID match", async ({ page }) => {
   const { calls, restart } = await openNetwork(page);
   await page.goto("/swarm?agent=managed&guardDaemon=http://127.0.0.1:4175");
