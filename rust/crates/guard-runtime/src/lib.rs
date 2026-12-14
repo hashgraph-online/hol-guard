@@ -1322,6 +1322,7 @@ mod provider_noise_session;
 pub mod provider_script_set;
 mod proxy_credentials;
 mod publication_inverse_claims;
+mod scanner_ci_report;
 mod supply_chain_bundle_cache_op;
 use guard_runtime_pyjson as pyjson;
 #[path = "adapters/detection/qoder_detect.rs"]
@@ -1400,6 +1401,7 @@ mod runtime_known_vulnerable;
 mod runtime_known_vulnerable_source;
 mod runtime_transition_record;
 mod runtime_upgrade_advice;
+mod scanner_manifest_validation;
 mod secrets_cli;
 mod secrets_reference_cli;
 mod sensitive_request_op;

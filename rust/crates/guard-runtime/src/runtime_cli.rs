@@ -523,6 +523,11 @@ pub(super) fn run() -> Result<(), String> {
             let response = local_risk_report::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
         }
+        [command, flag] if command == scanner_manifest_validation::COMMAND && flag == "--stdin" => {
+            let response = scanner_manifest_validation::run(io::stdin().lock())
+                .map_err(|error| error.to_string())?;
+            write_bytes_response(&response)
+        }
         [command, flag] if storage_retention::is_command(command) && flag == "--stdin" => {
             let response = storage_retention::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
@@ -831,6 +836,10 @@ pub(super) fn run() -> Result<(), String> {
         {
             let bytes = read_stdin_bounded()?;
             write_json(&crate::plugin_stats_report_request::run_request(&bytes))
+        }
+        [command, flag] if command == crate::scanner_ci_report::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_json(&crate::scanner_ci_report::project(&bytes)?)
         }
         [command, flag] if command == crate::local_cli_discover::COMMAND && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;

@@ -345,6 +345,14 @@ runs:
           exit 1
         fi
 
+    - name: Prepare native CI reporting
+      if: inputs.install_source == 'pypi' && inputs.mode == 'scan' && inputs.report_to_hol == 'true'
+      shell: bash
+      run: |
+        if ! python3 -I -m codex_plugin_scanner.ci_report_native_bootstrap; then
+          echo "Native CI reporting setup was unavailable; the scan will continue." >&2
+        fi
+
     - name: Run scanner
       id: scan
       shell: bash

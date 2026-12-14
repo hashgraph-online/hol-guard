@@ -118,11 +118,18 @@ pub(crate) fn run_frozen(python_argv: &[String]) -> i32 {
 
 fn run_bridge(python_argv: &[String], frozen: bool) -> i32 {
     let started = Instant::now();
-    let event = python_argv
-        .iter()
-        .position(|argument| argument == EVENT_FLAG)
-        .and_then(|index| python_argv.get(index + 1))
-        .map_or("", |event| py_strip(event));
+    let event = if frozen {
+        crate::cursor_hook_bridge_response::frozen_event(
+            python_argv.get(3).map(String::as_str),
+            python_argv.get(4).map(String::as_str),
+        )
+    } else {
+        python_argv
+            .iter()
+            .position(|argument| argument == EVENT_FLAG)
+            .and_then(|index| python_argv.get(index + 1))
+            .map_or("", |event| py_strip(event))
+    };
     let inputs = if frozen {
         if python_argv.get(1).map(String::as_str) != Some(FROZEN_CLIENT_COMMAND) {
             return unavailable(event);
