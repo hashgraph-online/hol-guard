@@ -24,6 +24,8 @@ pub(super) mod launch;
 use launch::{launches_as_judged, reviewed};
 #[path = "chain_literals_exit_status.rs"]
 mod exit_status;
+#[path = "chain_literals_expand.rs"]
+mod expand;
 #[path = "chain_literals_home.rs"]
 mod home;
 #[path = "chain_literals_pwd.rs"]
@@ -336,6 +338,12 @@ fn substitute_in(command: &str, context: Option<PathContext<'_>>) -> Option<Stri
             let mut names = Vec::new();
             for &(start, end) in words {
                 let (name, value) = assignment_in(&chars[start..end], home.as_deref())?;
+                // `id=${t%%:*}` keeps a literal computed from a bound one.
+                let value = value.or_else(|| {
+                    let value = expand::resolved_value(&chars[start..end], &bindings)?;
+                    edits.push((start, end, format!("{name}={value}")));
+                    Some(value)
+                });
                 let known = value.as_deref().is_some_and(|value| bindable(&name, value));
                 bind(&mut bindings, name.clone(), value, first_in_list)?;
                 names.extend(known.then_some(name));
@@ -714,6 +722,12 @@ fn substitute_word(
                 continue;
             }
             '$' => {
+                if let Some((text, next)) = expand::expansion(word, index, bindings) {
+                    out.push_str(&text);
+                    index = next;
+                    replaced = true;
+                    continue;
+                }
                 let braced = word.get(index + 1) == Some(&'{');
                 let from = index + 1 + usize::from(braced);
                 let length = word[from..]

@@ -2030,6 +2030,10 @@ mod heredoc_substitution_tests;
 mod home_program_tests;
 
 #[cfg(test)]
+#[path = "native_command_unmodeled_derived_binding_tests.rs"]
+mod derived_binding_tests;
+
+#[cfg(test)]
 #[path = "native_command_unmodeled_quoted_dollar_tests.rs"]
 mod quoted_dollar_tests;
 

@@ -100,6 +100,29 @@ mod wait_hint_tests {
     use super::approval_wait_hint;
 
     #[test]
+    fn silent_omp_reviews_keep_the_binding_for_signer_redirects() {
+        let code = "native_command_review_required";
+        let mut reason = super::safe_alternative_reason(
+            "HOL Guard could not verify the configured Git signing helper.",
+            Some(code),
+            Some(true),
+        );
+        assert!(super::suggest_next_step(
+            "omp",
+            false,
+            false,
+            code,
+            "",
+            "",
+            &mut reason
+        ));
+        assert!(reason.contains("fresh Guard check"));
+        assert!(reason.contains("Do not retry the pending helper"));
+        assert!(!reason.contains("read-only"));
+        assert!(!reason.contains("perform it another way"));
+    }
+
+    #[test]
     fn only_a_literal_request_id_is_a_shell_wait_hint() {
         assert!(approval_wait_hint("req-1").contains("approvals wait req-1 --json"));
         for id in ["", "-x", "req;id", "$(id)", "req/1", "réq"] {
@@ -181,12 +204,22 @@ pub(crate) fn suggest_next_step(
              with a simple line range."
         }
         "native_git_execution_context_review" | "native_git_helper_context_review" => {
-            "Keep the entire Git command pending, including any writes. Read a related test \
-             or draft the PR from verified results."
+            "Keep the entire Git command pending, including any writes. For commit metadata, \
+             use `git rev-parse HEAD` and `git diff --no-ext-diff --no-textconv --cached --stat` in the target checkout. \
+             Verify a published signature separately through the hosting service."
         }
         _ => return false,
     };
     reason.truncate(reason.len() - APPROVAL_WAIT.len());
+    if !local_setup && code == "native_command_review_required" && reason.starts_with(SIGNER_PREFIX)
+    {
+        reason.push_str(
+            "Check staged changes with `git diff --no-ext-diff --no-textconv --cached --stat` now. If authorized, submit \
+             the direct signing command above with the intended message for a fresh Guard check. \
+             Do not retry the pending helper, poll, or ask the user to run it.",
+        );
+        return true;
+    }
     if !discovery {
         reason.push_str(
             "If safe work remains, make your next tool call before replying, even on resume. ",
@@ -201,6 +234,7 @@ pub(crate) fn suggest_next_step(
 }
 
 const DISCOVERY_PREFIX: &str = "Check availability now with `type -p NAME`";
+const SIGNER_PREFIX: &str = "HOL Guard could not verify the configured Git signing helper.";
 
 /// `_NOT_QUEUED`.
 const NOT_QUEUED: &str = "No approval is waiting in HOL Guard for this action. Do not retry the \
@@ -422,6 +456,7 @@ pub(crate) fn safe_alternative_reason_with_retry(
         READ_REVIEW_PREFIX,
         CHAIN_REVIEW_PREFIX,
         DISCOVERY_PREFIX,
+        SIGNER_PREFIX,
     ]
     .iter()
     .any(|prefix| reason.starts_with(prefix))
