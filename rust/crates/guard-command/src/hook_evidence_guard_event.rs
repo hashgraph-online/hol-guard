@@ -23,7 +23,15 @@ pub const POLICY_SOURCE_FENCE_WINDOW_EVENT: &str = "policy_source_fence_window";
 /// payload names the harness, the containment kind and the reason code, so a
 /// failure is never only an exit status in the agent's terminal.
 pub const CONTAINED_RUN_FAILED_EVENT: &str = "contained_run_failed";
-const EVENT_NAMES: [&str; 2] = [POLICY_SOURCE_FENCE_WINDOW_EVENT, CONTAINED_RUN_FAILED_EVENT];
+/// A contained run whose command ran to an exit. The payload holds the run
+/// id, harness, containment kind, exit class, exit code and duration, never
+/// the command, its paths or its output.
+pub const CONTAINED_RUN_FINISHED_EVENT: &str = "contained_run_finished";
+const EVENT_NAMES: [&str; 3] = [
+    POLICY_SOURCE_FENCE_WINDOW_EVENT,
+    CONTAINED_RUN_FAILED_EVENT,
+    CONTAINED_RUN_FINISHED_EVENT,
+];
 /// The largest payload one event carries, encoded.
 const MAX_PAYLOAD_BYTES: usize = 4096;
 

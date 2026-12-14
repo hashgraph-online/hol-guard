@@ -134,7 +134,7 @@ const APPROVAL_WAIT: &str = "It is waiting for the user's approval in the HOL Gu
      Do not retry it until it is approved; continue with other work meanwhile.";
 /// In silent mode OMP can act on a narrower read while a review is open.
 /// Keep the request, signed link and resume handle. Only replace our own
-/// trailing wait instructions on retry-bound actions. Preserve setup wording.
+/// trailing wait instructions on retry-bound actions. Preserve the setup cause.
 pub(crate) fn suggest_next_step(
     harness: &str,
     ask: bool,
@@ -147,19 +147,23 @@ pub(crate) fn suggest_next_step(
     if ask || harness != "omp" || !reason.ends_with(APPROVAL_WAIT) {
         return false;
     }
+    let discovery = !local_setup
+        && code == "native_command_review_required"
+        && reason.starts_with(DISCOVERY_PREFIX);
     let step = match code {
         _ if local_setup => {
-            "Continue with independent checks or draft the remaining work in memory. \
-             Do not poll, switch tools to perform the action, or ask the user to run it manually."
+            "Check an independent task now. For example, read a relevant project document \
+             or glob for related tests without running the pending tool."
         }
-        "native_command_review_required" if reason.starts_with(DISCOVERY_PREFIX) => {
+        _ if discovery => {
             "Use the path-only check above as your next tool call. It does not run the program."
         }
         "native_command_review_required" | "native_file_read_review" => {
-            "Continue now with a narrower permitted read or independent work."
+            "Choose a narrower permitted read, such as a line range in one source file. \
+             For a held write, check an independent task instead."
         }
         "native_file_write_review" | "native_policy_reapproval_required" => {
-            "Continue with independent checks or draft the change in memory."
+            "Read a related test or draft the change in memory and check an independent task."
         }
         // Inventory overrides require review themselves. Never point at a
         // different store or interpolate a custom path into the suggestion.
@@ -168,8 +172,8 @@ pub(crate) fn suggest_next_step(
                 && std::path::Path::new(home_dir).join(".hol-guard")
                     == std::path::Path::new(guard_home) =>
         {
-            "Continue with information already in context. For MCP discovery, use `hol-guard mcp list` \
-             for local inventory only. It does not confirm live resource access. For local files, \
+            "For MCP discovery, run `hol-guard mcp list` now for local inventory only. \
+             It does not confirm live resource access. For local files, \
              choose a permitted file and a simple line range."
         }
         "native_unsupported_omp_read_selector" => {
@@ -177,20 +181,22 @@ pub(crate) fn suggest_next_step(
              with a simple line range."
         }
         "native_git_execution_context_review" | "native_git_helper_context_review" => {
-            "Keep the entire Git command pending, including any writes. Continue with independent \
-             checks using the file reader or draft the PR from verified results. Do not ask the \
-             user to run the command manually."
+            "Keep the entire Git command pending, including any writes. Read a related test \
+             or draft the PR from verified results."
         }
         _ => return false,
     };
-    if local_setup {
-        reason.push(' ');
-        reason.push_str(step);
-        return true;
-    }
     reason.truncate(reason.len() - APPROVAL_WAIT.len());
+    if !discovery {
+        reason.push_str(
+            "If safe work remains, make your next tool call before replying, even on resume. ",
+        );
+    }
     reason.push_str(step);
-    reason.push_str(" Leave this action pending in HOL Guard. Do not repeat it or try an equivalent action without approval.");
+    reason.push_str(
+        " Leave this action pending in HOL Guard. Do not poll or ask the user to run it. \
+         Do not retry or perform it another way without approval.",
+    );
     true
 }
 

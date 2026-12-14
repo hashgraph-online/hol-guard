@@ -190,3 +190,25 @@ def write_home_tree(home: Path) -> None:
     add_cargo_package(Path(sibling_wt), CARGO_HOME_CD_CASE)
     # Installed after the baseline commit, as an untracked `npm install` leaves it.
     _sibling_test_runner(home / "other-project")
+    _uv_venv_checkout(home)
+
+
+def uv_venv_checkout_path(home: Path) -> Path:
+    return home / "Code" / "uv-app"
+
+
+def _uv_venv_checkout(home: Path) -> None:
+    """A checkout whose `.venv` was made by `uv venv` from a uv-managed interpreter.
+
+    `bin/python` links out of the checkout into uv's hidden install tree, the
+    layout a project made with uv has on every developer machine.
+    """
+    interpreter = home / ".local" / "share" / "uv" / "python" / "cpython-3.12.3-linux-x86_64-gnu" / "bin" / "python3.12"
+    _write(interpreter, "#!/bin/sh\nexit 0\n")
+    interpreter.chmod(0o755)
+    venv = uv_venv_checkout_path(home) / ".venv"
+    _write(uv_venv_checkout_path(home) / "pyproject.toml", '[project]\nname = "uv-app"\nversion = "0.1.0"\n')
+    _write(venv / "pyvenv.cfg", f"home = {interpreter.parent}\nversion_info = 3.12.3\n")
+    (venv / "bin").mkdir(parents=True, exist_ok=True)
+    (venv / "bin" / "python").symlink_to(interpreter)
+    (venv / "bin" / "python3").symlink_to("python")

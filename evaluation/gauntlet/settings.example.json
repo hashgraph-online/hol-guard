@@ -1,0 +1,13 @@
+{
+  "guard_build": "example-build",
+  "agent": {
+    "harness": "example-agent",
+    "version": "1",
+    "model": "example-provider/model",
+    "settings_id": "example-agent-settings"
+  },
+  "configurations": {
+    "stock": "default",
+    "guard": "enforce"
+  }
+}

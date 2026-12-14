@@ -14,7 +14,7 @@ _SPEC_SECTION = re.compile(r"[0-9]+(?:\.[0-9]+)*")
 
 
 def report_openai_settings_gaps(
-    unchecked_hooks: int, unchecked_settings: tuple[str, ...], package_index: int
+    unchecked_hooks: int, unchecked_settings: tuple[str, ...], package_index: int, manifest_path: str | None
 ) -> tuple[CheckResult, IntegrationResult]:
     unchecked = list(unchecked_settings)
     if unchecked_hooks:
@@ -28,6 +28,7 @@ def report_openai_settings_gaps(
         description=message,
         remediation="Check that the declared settings identify valid, readable resources inside the plugin root.",
         source="agent-plugin-openai-settings",
+        file_path=manifest_path,
     )
     return (
         CheckResult(

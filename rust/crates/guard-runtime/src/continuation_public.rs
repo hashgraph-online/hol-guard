@@ -18,14 +18,9 @@ pub(crate) fn public_offer(args: &Value) -> KindResult {
     if snapshot(&fields) != fields {
         return Err(ERR_INVALID);
     }
-    if let Some(target) = fields["opaqueTargetId"].as_str() {
-        if !(8..=128).contains(&target.len())
-            || !target
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
-        {
-            return Err(ERR_INVALID);
-        }
+    let target = &fields["opaqueTargetId"];
+    if !target.is_null() && !super::application::opaque(target) {
+        return Err(ERR_INVALID);
     }
     Ok(fields)
 }

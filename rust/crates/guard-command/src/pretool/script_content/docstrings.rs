@@ -473,24 +473,26 @@ pub(super) fn without<T>(
 /// rest: a directive (`.. note:: see ../docs`, `.. include:: ../README.rst`),
 /// a footnote or citation (`.. [1]`), a hyperlink target
 /// (`.. _numeronym: http://example.com/wiki`, `.. __: ../notes.html`) or a
-/// substitution definition (`.. |name| replace:: text`).
+/// substitution (`.. |name| replace:: text`); `.. note:` loses its marker only.
 pub(super) fn without_markup(value: &str) -> String {
-    value
-        .split('\n')
-        .filter(|line| {
-            let mut words = line.split_whitespace();
-            if words.next() != Some("..") {
-                return true;
+    let one_colon = |name: &str| {
+        let word = name.strip_suffix(':').unwrap_or("");
+        word.starts_with(|c: char| c.is_ascii_alphabetic())
+            && !word.contains(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '-')
+    };
+    let mut kept = Vec::new();
+    for line in value.split('\n') {
+        let mut words = line.split_whitespace();
+        match (words.next(), words.next()) {
+            (Some(".."), Some(name))
+                if name.ends_with("::") || name.starts_with(['[', '_', '|']) => {}
+            (Some(".."), Some(name)) if one_colon(name) => {
+                kept.push(line.split_once(name).map_or(line, |(_, rest)| rest));
             }
-            match words.next() {
-                Some(directive) => {
-                    !directive.ends_with("::") && !directive.starts_with(['[', '_', '|'])
-                }
-                None => true,
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
+            _ => kept.push(line),
+        }
+    }
+    kept.join("\n")
 }
 
 #[cfg(test)]

@@ -250,6 +250,7 @@ fn sink(
         arguments,
         workspace: path_text(&workspace)?,
         diagnosis: Default::default(),
+        run_id: seen.run.as_ref().map(|run| run.run_id.clone()),
     };
     seen.payload = Some(payload.clone());
     let ran = authority
@@ -257,6 +258,7 @@ fn sink(
         .ok_or_else(Failure::unauthorized)
         .and_then(|receipt| {
             seen.kind = failure_record::kind(&receipt);
+            failure_record::started(arguments, seen);
             wrapper::contained(&payload, &workspace, &authority, &receipt, signals)
         });
     // The ask that stopped the run is the last one made.
@@ -276,6 +278,8 @@ struct Authority<'a> {
     workspace: String,
     /// How the latest ask went, for a failure record.
     diagnosis: std::cell::RefCell<failure_record::Diagnosis>,
+    /// Names this run in every denial the box logs for it.
+    run_id: Option<String>,
 }
 
 impl Authority<'_> {
@@ -424,6 +428,7 @@ fn run_workspace_contained(
         write_denials: &write_denials,
         signals,
         loopback: grant::LoopbackNote::new(&store, decided.as_ref()),
+        run_id: authority.run_id.as_deref(),
     };
     if let Some(prefix) = &plan.prefix {
         // `prefix && git init && rest`: a failed prefix ends the command.

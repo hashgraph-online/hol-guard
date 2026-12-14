@@ -103,6 +103,8 @@ pub mod pretool_contained_safety_guide;
 pub mod pretool_contained_script_tests;
 pub mod pretool_contained_tests;
 pub mod pretool_contained_trailing_reports;
+#[cfg(unix)]
+pub mod pretool_contained_unmarked_workspace;
 pub mod pretool_contained_wrappers;
 pub mod pretool_contained_wrappers_countless;
 pub mod pretool_cp_flags_temporary;
@@ -239,6 +241,7 @@ pub mod pretool_git_worktree_siblings;
 pub mod pretool_github_conversation;
 pub mod pretool_github_file_bodies;
 pub mod pretool_github_metadata;
+pub mod pretool_github_quoted_body_literals;
 pub mod pretool_github_reads;
 pub mod pretool_github_temporary_body_files;
 pub mod pretool_glob_file_predicates;
@@ -404,6 +407,7 @@ pub mod pretool_repository_hidden_walks;
 pub mod pretool_request_path_context;
 pub mod pretool_rg_files_name_only;
 pub mod pretool_rg_glob_committed;
+pub mod pretool_rg_glob_root_whitelist;
 pub mod pretool_rg_glob_under_search_root;
 pub mod pretool_rg_hidden_tracked;
 pub mod pretool_rg_inclusion_globs;
@@ -420,6 +424,7 @@ pub mod pretool_rust_version_probe;
 pub mod pretool_scratch_checkout_copies;
 pub mod pretool_scratch_edits;
 pub mod pretool_script_content;
+pub mod pretool_script_content_fed;
 pub mod pretool_search_absent_root;
 pub mod pretool_search_data;
 pub mod pretool_search_literal_bracket_links;
@@ -455,6 +460,8 @@ pub mod pretool_temporary_writes_windows;
 pub mod pretool_test_run_name_filters;
 pub mod pretool_test_symlink_predicate;
 pub mod pretool_unmatched_read_globs;
+#[path = "pretool_venv_interpreter_metadata.rs"]
+pub mod pretool_venv_interpreter_metadata;
 pub mod pretool_version_manager_bin_listing;
 pub mod pretool_version_printenv;
 pub mod pretool_vitest_title_filter;
@@ -524,6 +531,7 @@ fn every_test_file_is_compiled() {
         "declare these test files in tests/integration.rs: {missing:?}"
     );
 }
+pub mod pretool_empty_command_and_widened_rg_listing;
 pub mod pretool_exit_status_variable;
 pub mod pretool_for_loop_arithmetic;
 pub mod pretool_xargs_kill;

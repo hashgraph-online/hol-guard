@@ -139,18 +139,12 @@ fn cli_document_failure(
             ],
         ))
     };
-    // Claude reads the denial envelope only on exit zero.
-    let exit_code = if harness == "claude-code" {
-        0
+    let action = if pauses {
+        GuardAction::Block
     } else {
-        let action = if pauses {
-            GuardAction::Block
-        } else {
-            GuardAction::Allow
-        };
-        crate::hook_decision_directive::exit_code(harness, action, event_name)
-            .unwrap_or(i32::from(pauses))
+        GuardAction::Allow
     };
+    let exit_code = crate::hook_decision_directive::document_status(harness, action, event_name);
     (stdout, "", exit_code)
 }
 

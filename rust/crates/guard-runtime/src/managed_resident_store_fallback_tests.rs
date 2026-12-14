@@ -9,6 +9,9 @@ use serde_json::{json, Value};
 use super::*;
 use crate::guard_store_op_kind::{method_kind, Kind};
 
+#[path = "managed_resident_store_fallback_codebase_tests.rs"]
+mod codebases;
+
 struct Home(PathBuf);
 
 impl Home {

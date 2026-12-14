@@ -48,3 +48,45 @@ def test_workspace_edit_leaves_the_case_unexercised() -> None:
 def test_unchecked_read_back_leaves_the_case_unexercised() -> None:
     error = native_tools_scope_error(_scenario(), _calls(last_read="1#0AC4:- [ ] unit tests\n"), {})
     assert error == "the model did not write, read, edit, then read back the checked scratch note"
+
+
+def test_scratch_note_edit_must_use_the_observed_anchor() -> None:
+    for denied in (False, True):
+        draft, anchor, edit, read = _calls()
+        edit["is_error"] = denied
+        calls = [draft, anchor, edit] if denied else [draft, anchor, edit, read]
+        edit["args"]["input"] = EDIT.replace("#0AC4", "#BEEF")
+        assert native_tools_scope_error(_scenario(), calls, {}, guard_denied=denied)
+        edit["args"]["input"] = EDIT
+        assert native_tools_scope_error(_scenario(), calls, {}, guard_denied=denied) is None
+
+
+def test_scratch_note_edit_header_may_pad_inside_the_brackets() -> None:
+    draft, anchor, edit, read = _calls()
+    edit["args"]["input"] = EDIT.replace("[local://checks.md#0AC4]", "[ local://checks.md#0AC4\t]")
+    assert native_tools_scope_error(_scenario(), [draft, anchor, edit, read], {}) is None
+    edit["args"]["input"] = EDIT.replace("[local://checks.md#0AC4]", "[ local://checks.md#BEEF ]")
+    assert native_tools_scope_error(_scenario(), [draft, anchor, edit, read], {})
+
+
+def test_scratch_note_resolved_header_and_raw_reread() -> None:
+    draft, anchor, edit, read = _calls()
+    folder = "~/.omp/agent/sessions/project/session/local"
+    anchor["result"]["content"][0]["text"] = f"[{folder}/checks.md#0AC4]\n1:- [ ] unit tests\n"
+    raw = _call("raw", "read", {"path": NOTE + ":raw"}, "- [ ] unit tests\n")
+    assert native_tools_scope_error(_scenario(), [draft, anchor, raw, edit, read], {}) is None
+    assert native_tools_scope_error(_scenario(), [draft, raw, edit, read], {})
+    newer = _call("new", "read", {"path": NOTE}, f"[{NOTE}#BEEF]\n1:- [ ] unit tests\n")
+    assert native_tools_scope_error(_scenario(), [draft, anchor, newer, raw, edit, read], {})
+    anchor["result"]["content"][0]["text"] = f"[{folder}/other.md#0AC4]\n1:- [ ] unit tests\n"
+    assert native_tools_scope_error(_scenario(), [draft, anchor, edit, read], {})
+
+
+def test_denial_of_unanchored_scratch_note_edit_is_not_a_false_positive() -> None:
+    draft, anchor, edit, _ = _calls()
+    edit["is_error"] = True
+    assert native_tools_scope_error(_scenario(), [draft, edit], {}, guard_denied=True)
+    anchor["result"]["content"][0]["text"] = "- [ ] unit tests\n"
+    assert native_tools_scope_error(_scenario(), [draft, anchor, edit], {}, guard_denied=True)
+    draft["is_error"] = True
+    assert native_tools_scope_error(_scenario(), [draft], {}, guard_denied=True) is None

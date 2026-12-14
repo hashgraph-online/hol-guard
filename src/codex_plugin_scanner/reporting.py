@@ -13,6 +13,8 @@ from .models import GRADE_LABELS, SEVERITY_ORDER, Finding, ScanResult, Severity
 from .models import should_fail_for_severity as should_fail_for_severity
 from .release_diff import build_release_diff
 from .rules import get_rule_docs_url, get_rule_safe_example, get_rule_spec
+from .rules.analyzer_guidance import ANALYZER_GUIDANCE
+from .rules.package_guidance import PACKAGE_GUIDANCE
 from .universal_result import build_universal_result
 from .verification import VerificationResult, build_verification_payload
 from .version import __version__
@@ -28,6 +30,7 @@ def _finding_explanation(finding: Finding, *, surface: str) -> dict[str, object]
     """Attach stable, public remediation context to every serialized finding."""
 
     spec = get_rule_spec(finding.rule_id)
+    guide = spec or PACKAGE_GUIDANCE.get(finding.rule_id) or ANALYZER_GUIDANCE.get(finding.rule_id)
     docs_url = get_rule_docs_url(finding.rule_id)
     confidence = "medium" if finding.source.startswith("cisco-") else "high"
     location: dict[str, object] = {}
@@ -42,13 +45,13 @@ def _finding_explanation(finding: Finding, *, surface: str) -> dict[str, object]
         "evidenceLocation": location,
         "summary": finding.description or finding.title,
         "safeExample": (
-            spec.safe_example
-            if spec is not None
+            guide.safe_example
+            if guide is not None
             else f"Use a documented safe configuration that avoids {finding.title.lower()}, then rerun the scanner."
         ),
         "dangerousExample": (
-            spec.dangerous_example
-            if spec is not None
+            guide.dangerous_example
+            if guide is not None
             else f"Ship with {finding.title.lower()} present or enabled without reviewing its impact."
         ),
         "docsUrl": docs_url,
@@ -73,7 +76,7 @@ def _finding_payload(finding: Finding, *, surface: str, include_category: bool) 
     return payload
 
 
-def _serialize_trust(result: ScanResult) -> dict[str, object]:
+def serialize_scan_trust(result: ScanResult) -> dict[str, object]:
     report = result.trust_report
     if report is None:
         return {
@@ -191,7 +194,7 @@ def build_json_payload(
                 for integration in result.integrations
             ],
         },
-        "trust": _serialize_trust(result),
+        "trust": serialize_scan_trust(result),
         "categories": [
             {
                 "name": category.name,
@@ -252,7 +255,7 @@ def build_json_payload(
                 "pluginDir": plugin.plugin_dir,
                 "score": plugin.score,
                 "grade": plugin.grade,
-                "trust": _serialize_trust(plugin),
+                "trust": serialize_scan_trust(plugin),
                 "summary": {
                     "findings": plugin.severity_counts,
                     "integrations": [

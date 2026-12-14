@@ -10,7 +10,6 @@ from typing import TYPE_CHECKING
 from ..native_payload_facts import _expired_cli_input, native_cli_hook_input, native_cli_hook_stdin
 from ._commands_shared import *
 from .commands_hook_native_authority import route_native_hook
-from .commands_support_hook_payload_loader import load_hook_payload, read_hook_payload_text
 
 if TYPE_CHECKING:
     import argparse
@@ -44,28 +43,20 @@ def _run_guard_hook_command(
     store = _require_guard_store(store)
     args.harness = resolve_runtime_hook_harness(args.harness)
     event_file = getattr(args, "event_file", None)
-    captured_text = None
     started_at = time.monotonic()
-    native_input = native_cli_hook_input(event_file=event_file, started_at=started_at) if event_file else None
-    if native_input is None:
-        capture = native_cli_hook_stdin(started_at=started_at) if not event_file and input_text is None else None
-        if capture is not None and capture.admitted is not None:
-            admitted_payload, admission, started_at = capture.admitted
-            native_input = admitted_payload, admission
-        elif capture is not None and capture.text is None:
-            native_input = _expired_cli_input({}, started_at)
-        else:
-            captured_text = (
-                capture.text if capture is not None else read_hook_payload_text(event_file, input_text=input_text)
-            )
-            if not event_file:
-                started_at = time.monotonic()
-            native_input = native_cli_hook_input(raw_text=captured_text, started_at=started_at)
-    if native_input is None:
-        payload = load_hook_payload(event_file, captured_text=captured_text)
-        admission = None
+    if event_file:
+        payload, admission = native_cli_hook_input(event_file=event_file, started_at=started_at)
+    elif input_text is not None:
+        payload, admission = native_cli_hook_input(raw_text=input_text.strip(), started_at=started_at)
     else:
-        payload, admission = native_input
+        capture = native_cli_hook_stdin(started_at=started_at)
+        if capture is not None and capture.admitted is not None:
+            payload, admission, started_at = capture.admitted
+        elif capture is not None and capture.text is not None:
+            started_at = time.monotonic()
+            payload, admission = native_cli_hook_input(raw_text=capture.text, started_at=started_at)
+        else:
+            payload, admission = _expired_cli_input({}, started_at)
     return route_native_hook(
         args,
         context=context,

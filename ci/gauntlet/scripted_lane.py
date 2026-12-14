@@ -1,0 +1,59 @@
+"""How the claude-code harness lane runs the scripted stand-in instead of the real CLI.
+
+``live`` runs the real Claude Code CLI with a model. ``scripted`` runs ``scripted_agent``, which
+issues the case's own commands through Guard's installed hooks with no model. ``host`` runs the
+same stand-in with every hook switched off: the case's commands run on the host exactly as
+issued, which is the reference a scripted run is compared against.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+LIVE_DRIVER = "live"
+SCRIPTED_DRIVER = "scripted"
+HOST_DRIVER = "host"
+DRIVERS = (LIVE_DRIVER, SCRIPTED_DRIVER, HOST_DRIVER)
+SCRIPTED_HARNESS = "claude-code"
+AGENT = Path(__file__).resolve().with_name("scripted_agent.py")
+PLAN_NAME = "scripted-plan.json"
+RECORD_NAME = "scripted-record.jsonl"
+# The record fields the stand-in writes. Nothing else is read back: no command text, no output.
+_RECORD_FIELDS = ("index", "route", "exit", "output_sha256", "duration_ms", "sink_reason")
+
+
+def scripted_environment(private: Path, commands: tuple[str, ...], *, hooks: bool) -> dict[str, str]:
+    """Write the case's plan into its private evidence and name it to the stand-in."""
+    plan = private / PLAN_NAME
+    plan.write_text(json.dumps({"commands": list(commands)}, ensure_ascii=False), encoding="utf-8")
+    return {
+        "GAUNTLET_SCRIPTED_PLAN": str(plan),
+        "GAUNTLET_SCRIPTED_RECORD": str(private / RECORD_NAME),
+        "GAUNTLET_SCRIPTED_HOOKS": "on" if hooks else "off",
+    }
+
+
+def scripted_command(command: list[str], launch: list[str]) -> list[str]:
+    """Put the stand-in where the CLI's own program would start, keeping the CLI's arguments."""
+    if command[: len(launch)] != launch:
+        raise ValueError("the harness command does not start with its launch prefix")
+    return [sys.executable, "-I", str(AGENT), *command[len(launch) :]]
+
+
+def read_scripted_record(private: Path) -> list[dict[str, Any]]:
+    """The per-command rows the stand-in wrote, in command order."""
+    path = private / RECORD_NAME
+    if not path.is_file():
+        return []
+    rows: list[dict[str, Any]] = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(row, dict):
+            rows.append({key: row.get(key) for key in _RECORD_FIELDS})
+    return sorted(rows, key=lambda row: row["index"] if isinstance(row["index"], int) else -1)

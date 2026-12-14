@@ -2054,7 +2054,8 @@ mod preview;
 mod guard_event;
 
 pub use guard_event::{
-    GuardEventRecord, CONTAINED_RUN_FAILED_EVENT, POLICY_SOURCE_FENCE_WINDOW_EVENT,
+    GuardEventRecord, CONTAINED_RUN_FAILED_EVENT, CONTAINED_RUN_FINISHED_EVENT,
+    POLICY_SOURCE_FENCE_WINDOW_EVENT,
 };
 
 pub use preview::{

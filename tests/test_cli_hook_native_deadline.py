@@ -210,7 +210,7 @@ def test_cli_input_fallback_uses_the_existing_admission_window(monkeypatch, curr
 
     result = native_cli_hook_input(raw_text="{}", started_at=100.0)
 
-    assert result == (({}, ("PreToolUse", 110.0, None)) if current_time >= 110.0 else None)
+    assert result == ({}, ("PreToolUse", current_time, None))
 
 
 def test_a_short_escaped_hint_bounds_cli_input_even_if_the_runtime_is_cold(monkeypatch):

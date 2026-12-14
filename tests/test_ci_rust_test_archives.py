@@ -116,6 +116,8 @@ def test_consumers_keep_the_checked_profile_and_main_only_compiler_cache_writes(
 
 def test_either_runtime_partition_can_publish_only_a_successful_main_push_miss():
     producer = workflow("ci.yml")["jobs"]["native-runtime-test-archive"]
+    # Both runtime shards require this artifact even with an empty compiler cache.
+    assert producer["timeout-minutes"] >= 30
     steps = producer["steps"]
     archive = named(steps, "Build the exact runtime test archive")
     save = named(steps, "Save successful runtime test archive")

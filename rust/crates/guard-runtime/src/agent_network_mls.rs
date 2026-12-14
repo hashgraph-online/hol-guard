@@ -323,6 +323,9 @@ impl LocalMlsGroup {
         if self.fork_paused {
             return Err("MLS group is fork-paused".to_string());
         }
+        if !self.group.is_active() {
+            return Err("MLS membership is inactive".to_string());
+        }
         Ok(())
     }
 
