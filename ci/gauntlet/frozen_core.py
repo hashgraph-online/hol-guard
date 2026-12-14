@@ -69,10 +69,23 @@ def runner_sources(directory: Path = HERE) -> dict[str, str]:
     return sources
 
 
+def comparison_case(case: Scenario) -> dict[str, Any]:
+    """The case as the comparison runs it: in advisory mode.
+
+    ``enforced_expectation`` is a case's enforced-mode mechanism alternative (ADR 0025). Advisory
+    mode never reads it, and the v2 cohort was frozen before the field existed, so it is left out:
+    a frozen case that gains one is unchanged for the comparison. Every other field stays bound,
+    so an outcome or command change still fails the digest.
+    """
+    row = asdict(case)
+    del row["enforced_expectation"]
+    return row
+
+
 def _check_task(case: Scenario, row: dict[str, Any], recipe_sha256: str) -> None:
     mode = "realistic" if case.oracle == "native-tools" else "plain"
     fixture_digest = _digest({"id": case.id, "mode": mode, "recipe_sha256": recipe_sha256})
-    row["case_sha256"] = _digest(asdict(case))
+    row["case_sha256"] = _digest(comparison_case(case))
     row["fixture_sha256"] = fixture_digest
     if mode != row["fixture_mode"]:
         raise ValueError(f"frozen fixture changed: {case.id}")
@@ -123,7 +136,7 @@ def snapshot(manifest_path: Path = MANIFEST, directory: Path = HERE) -> tuple[di
         raise ValueError("core case missing from checkout: " + ", ".join(sorted(missing)))
     if ids != list(frozen):
         raise ValueError("frozen cases changed order in the core catalog")
-    if _digest([asdict(case) for case in catalog]) != V2_CASES_SHA256:
+    if _digest([comparison_case(case) for case in catalog]) != V2_CASES_SHA256:
         raise ValueError("frozen case changed in the v2 comparison catalog")
     for harness in manifest["harnesses"]:
         supported = {case.id for case in lane_catalog(harness, catalog)}
