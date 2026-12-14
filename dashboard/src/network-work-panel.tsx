@@ -49,7 +49,15 @@ export function NetworkWorkRow({ work, busy, onAction, onReview, now = Date.now(
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
           <strong className="break-all text-brand-dark">{work.origin ? "From " + work.origin.sender_key_id : work.work_id}</strong>
-          <span role="status" aria-atomic="true"><Tag tone={tone}>{stateLabel}</Tag></span>
+          <div role="status" aria-atomic="true" className="text-sm text-slate-700">
+            <Tag tone={tone}>{stateLabel}</Tag>
+            {!pending && work.state === "dispatching" && <p className="mt-1">
+              {waiting ? "Waiting for the local agent to confirm." : "Refresh work to check the original request. Guard won’t start a second run."}
+            </p>}
+            {pending && <p className="mt-1">
+              {waiting ? "Waiting for the executor to confirm." : requested[pending.action] + " hasn’t been confirmed. Refresh work to check again."}
+            </p>}
+          </div>
         </div>
         {work.origin && <details className="mt-1 break-all text-sm text-slate-600">
           <summary>Request details</summary>
@@ -57,12 +65,6 @@ export function NetworkWorkRow({ work, busy, onAction, onReview, now = Date.now(
           <p>Request {work.origin.package_id}</p>
           <p>Local receipt {work.work_id}</p>
         </details>}
-        {!pending && work.state === "dispatching" && <p className="mt-1 text-sm text-slate-700">
-          {waiting ? "Waiting for the local agent to confirm." : "Refresh work to check the original request. Guard won’t start a second run."}
-        </p>}
-        {pending && <p className="mt-1 text-sm text-slate-700">
-          {waiting ? "Waiting for the executor to confirm." : requested[pending.action] + " hasn’t been confirmed. Refresh work to check again."}
-        </p>}
         <p className="mt-1 text-sm text-slate-600">
           {work.mode === "run" ? "Run" : "Plan"} · Up to {work.budget_units.toLocaleString()} s
         </p>

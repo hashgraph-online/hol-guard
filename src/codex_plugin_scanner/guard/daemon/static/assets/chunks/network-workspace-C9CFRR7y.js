@@ -91,7 +91,11 @@ function NetworkWorkRow({ work, busy, onAction, onReview, now = Date.now() }) {
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-2", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { className: "break-all text-brand-dark", children: work.origin ? "From " + work.origin.sender_key_id : work.work_id }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { role: "status", "aria-atomic": "true", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Tag, { tone, children: stateLabel }) })
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: "status", "aria-atomic": "true", className: "text-sm text-slate-700", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx(Tag, { tone, children: stateLabel }),
+          !pending && work.state === "dispatching" && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1", children: waiting ? "Waiting for the local agent to confirm." : "Refresh work to check the original request. Guard won’t start a second run." }),
+          pending && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1", children: waiting ? "Waiting for the executor to confirm." : requested[pending.action] + " hasn’t been confirmed. Refresh work to check again." })
+        ] })
       ] }),
       work.origin && /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "mt-1 break-all text-sm text-slate-600", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { children: "Request details" }),
@@ -110,8 +114,6 @@ function NetworkWorkRow({ work, busy, onAction, onReview, now = Date.now() }) {
           work.work_id
         ] })
       ] }),
-      !pending && work.state === "dispatching" && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-sm text-slate-700", children: waiting ? "Waiting for the local agent to confirm." : "Refresh work to check the original request. Guard won’t start a second run." }),
-      pending && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-sm text-slate-700", children: waiting ? "Waiting for the executor to confirm." : requested[pending.action] + " hasn’t been confirmed. Refresh work to check again." }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-1 text-sm text-slate-600", children: [
         work.mode === "run" ? "Run" : "Plan",
         " · Up to ",

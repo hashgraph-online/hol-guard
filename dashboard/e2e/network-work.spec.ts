@@ -155,6 +155,7 @@ test("a missing launch receipt only refreshes the original request", async ({ pa
   });
   await openTab("Work");
   await expect(page.getByText("Start unconfirmed")).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Start unconfirmed" })).toContainText("Refresh work to check the original request");
   await expect(page.getByRole("button", { name: "Cancel job-1" })).toBeEnabled();
   state = "failed";
   await page.getByRole("button", { name: /Refresh work/i }).click();
@@ -258,7 +259,7 @@ test("a lost stop reply stays uncertain until a receipt arrives and never resend
   await expect(status).toHaveText("Running");
   const original = await status.elementHandle();
   await page.getByRole("button", { name: "Stop job-1" }).click();
-  await expect(status).toHaveText("Stop requested");
+  await expect(status).toContainText("Stop requested");
   await expect(page.getByRole("button", { name: "Stop job-1" })).toHaveCount(0);
   await page.clock.fastForward(3100);
   await expect(page.getByText(/Guard could not load work/)).toBeVisible();
@@ -269,7 +270,7 @@ test("a lost stop reply stays uncertain until a receipt arrives and never resend
   await page.clock.fastForward(22500);
   await expect.poll(() => readsAfterStop).toBe(4);
   await page.clock.fastForward(2000);
-  await expect(status).toHaveText("Status unknown");
+  await expect(status).toHaveText(/Status unknown.*Refresh work to check again/);
   releasePoll();
   await expect(page.getByRole("button", { name: "Refresh work" })).toBeEnabled();
   confirmed = true;
