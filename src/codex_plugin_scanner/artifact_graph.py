@@ -49,7 +49,7 @@ def public_capabilities(capabilities: tuple[str, ...]) -> list[str]:
             _, _, operand = operand.partition(":")
             if "/" in operand or "\\" in operand:
                 continue
-        if operand and _public_text(operand) is None:
+        if operand.startswith("<user>") or (operand and _public_text(operand) is None):
             continue
         public.add(capability)
     return sorted(public)

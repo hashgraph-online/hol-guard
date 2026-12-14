@@ -83,8 +83,10 @@ def test_prompt_declarations_keep_only_explicit_names() -> None:
 
 def test_public_reports_omit_prompt_bodies_and_local_capability_paths(tmp_path: Path) -> None:
     server = tmp_path / "server.json"
+    windows_command = r"Z:\Users\example\path-canary\helper.exe"
     config = {
         "command": "/example/path-canary/bin",
+        "commands": [windows_command, windows_command.replace("\\", "/")],
         "paths": [r"Z:\example\path-canary"],
         "prompt": "Review prompt-canary",
         "tools": ["forecast"],
@@ -93,6 +95,8 @@ def test_public_reports_omit_prompt_bodies_and_local_capability_paths(tmp_path: 
     result = scan_plugin(tmp_path, ScanOptions(cisco_mcp_scan="off", cisco_skill_scan="off"))
 
     assert "commands:/example/path-canary/bin" in result.declared_capabilities
+    assert r"commands:<user>\path-canary\helper.exe" in result.declared_capabilities
+    assert "commands:<user>/path-canary/helper.exe" in result.declared_capabilities
     payload = build_json_payload(result)
     assert "tools:forecast" in payload["universal"]["capabilitySnapshot"]["declared"]
     for report in (json.dumps(payload), format_markdown(result), format_sarif(result)):
