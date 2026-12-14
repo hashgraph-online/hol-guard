@@ -194,6 +194,22 @@ export function browserSecretUploadConsequence(site: string | null): McpConseque
   };
 }
 
+/**
+ * Typing into a password field. A look-alike sign-in page is the usual way an agent is tricked into
+ * handing over a password, so the card leads with whose site receives it, and turns red when the
+ * agent left the site the person allowed.
+ */
+export function browserPasswordEntryConsequence(site: string | null, leftGrantedSite: boolean): McpConsequence {
+  const on = site ?? "this page";
+  if (leftGrantedSite) {
+    return {
+      tone: "danger",
+      text: `Types into a password field on ${on}, outside the site you allowed. If this is not the site you meant, whoever runs it gets what is typed and can sign in as you.`,
+    };
+  }
+  return { tone: "care", text: `Types into a password field on ${on}. What is typed goes to that site.` };
+}
+
 export function browserConsequence(
   verb: GuardBrowserVerbV1,
   site: string | null,
