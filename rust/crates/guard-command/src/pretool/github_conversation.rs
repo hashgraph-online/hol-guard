@@ -187,7 +187,15 @@ fn subcommand_write(arguments: &[String]) -> Option<(Option<&str>, Vec<Body<'_>>
             && argument.len() > 2
             && matches!(argument.get(..2), Some("-R" | "-b" | "-F" | "-t"));
         let (name, attached) = match argument.split_once('=') {
-            _ if short_attached => (&argument[..2], Some(&argument[2..])),
+            // pflag drops one `=` after a one-letter option: `-F=body.md`
+            // opens `body.md`.
+            _ if short_attached => {
+                let value = &argument[2..];
+                (
+                    &argument[..2],
+                    Some(value.strip_prefix('=').unwrap_or(value)),
+                )
+            }
             Some((name, value)) if name.starts_with("--") => (name, Some(value)),
             _ => (argument.as_str(), None),
         };
