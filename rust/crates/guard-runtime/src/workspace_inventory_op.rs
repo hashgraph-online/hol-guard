@@ -233,8 +233,8 @@ mod audit_target_page;
 #[cfg(test)]
 use audit_target_page::AuditTargetPage;
 use audit_target_page::{
-    audit_target_values, AUDIT_TARGET_PAGE_BYTES, AUDIT_TARGET_TRANSPORT_BYTES,
-    TARGET_EXCEEDS_AUDIT_BOUND,
+    audit_target_values, encode_audit_target_page, AUDIT_TARGET_PAGE_BYTES,
+    AUDIT_TARGET_TRANSPORT_BYTES, TARGET_EXCEEDS_AUDIT_BOUND,
 };
 
 /// Largest explicit package target a reply carries. The target repeats the
@@ -453,14 +453,19 @@ fn evaluate_inventory_mode(
     {
         return Err(invalid());
     }
-    crate::encode_response(&SupplyChainEvalResultV1 {
+    let response = SupplyChainEvalResultV1 {
         schema: PACKAGE_AUTHORITY_RESULT_SCHEMA.to_owned(),
         request_id: request.request_id.clone(),
         request_sha256,
         status: "ok".to_owned(),
         code: "ok".to_owned(),
         payload: Some(inventory_payload(request, audit_chunk)?),
-    })
+    };
+    if audit_chunk {
+        encode_audit_target_page(response, request.inventory_offset)
+    } else {
+        crate::encode_response(&response)
+    }
 }
 
 #[cfg(test)]

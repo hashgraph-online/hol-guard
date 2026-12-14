@@ -8,18 +8,23 @@ authority.
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Literal
 
 from ..checks.skill_security import resolve_skill_security_context
 from ..models import ScanOptions, Severity
-from ..trust_instruction_scoring import build_instruction_domain
+from ..trust_instruction_scoring import InstructionTrustInput, instruction_trust_input, legacy_instruction_domain
 from ..trust_mcp_scoring import build_mcp_domain, build_mcp_surface_domain
 from ..trust_models import TrustDomainScore
 from ..trust_plugin_scoring import build_plugin_domain
 from ..trust_skill_scoring import build_skill_domain
+from .native_context import _native_runtime_status_memo
 from .native_runner_authority import NativeRunnerAuthorityError, native_runner_authority
 from .trust_metadata_boundary import separate_untrusted_adapter_trust_metadata
+
+_INSTRUCTION_TRUST_FEATURE = "aibom-instruction-trust-claims-v2"
+_MAX_INSTRUCTION_BYTES = 256 * 1024
 
 _INVENTORY_TRUST_SCAN_OPTIONS = ScanOptions(cisco_skill_scan="off")
 
@@ -102,6 +107,12 @@ def apply_local_trust_metadata(
             metadata=enriched,
             workspace_dir=workspace_dir,
         )
+    instruction: InstructionTrustInput | None = None
+    if isinstance(domain, InstructionTrustInput):
+        if _supports_native_instruction_trust(domain):
+            instruction, domain = domain, None
+        else:
+            domain = legacy_instruction_domain(domain)
     cisco_layers = _cisco_layer_requests(
         artifact,
         item_kind=item_kind,
@@ -120,20 +131,21 @@ def apply_local_trust_metadata(
         cisco_runs=cisco_runs,
         workspace_dir=workspace_dir,
     )
-    if domain is None and not cisco_layers and security is None:
+    if domain is None and instruction is None and not cisco_layers and security is None:
         return enriched
 
     try:
         claims = _native_trust_claims(
             captured_at=captured_at,
             domain=domain,
+            instruction=instruction,
             cisco_layers=cisco_layers,
             security=security,
         )
     except NativeRunnerAuthorityError:
         # One item's claims never abort the inventory; it ships without them.
         return enriched
-    if domain is not None:
+    if domain is not None or (instruction is not None and isinstance(claims["resolution"], dict)):
         enriched["trustResolution"] = claims["resolution"]
     if claims["local_security"] is not None:
         enriched["localSecurity"] = claims["local_security"]
@@ -142,24 +154,56 @@ def apply_local_trust_metadata(
     return enriched
 
 
+def _supports_native_instruction_trust(facts: InstructionTrustInput) -> bool:
+    try:
+        if (
+            len(facts.text.encode("utf-8")) > _MAX_INSTRUCTION_BYTES
+            or len(facts.role.encode("utf-8")) > 128
+            or len(facts.item_kind.encode("utf-8")) > 64
+        ):
+            return False
+    except UnicodeEncodeError:
+        return False
+    status = _native_runtime_status_memo()
+    return bool(
+        status.available
+        and status.compatible
+        and status.identity is not None
+        and status.capabilities is not None
+        and _INSTRUCTION_TRUST_FEATURE in status.capabilities.features
+    )
+
+
+def _instruction_term_text(text: str) -> str | None:
+    """Carry the caller's Unicode word-boundary facts, not a scored rubric."""
+    if text.isascii():
+        return None
+    # Vocabulary terms are ASCII. Distinct placeholders preserve boundaries
+    # without creating a space, hyphen, URL, or term that was not in the text.
+    return "".join(c if c.isascii() else "_" if c.isalnum() else "\0" for c in text.strip().lower())
+
+
 def _native_trust_claims(
     *,
     captured_at: str,
     domain: TrustDomainScore | None,
+    instruction: InstructionTrustInput | None = None,
     cisco_layers: list[dict[str, object]] | None = None,
     security: dict[str, object] | None = None,
 ) -> dict[str, Any]:
     from .inventory_contract import _normalize_inventory_datetime
 
-    answer = native_runner_authority(
-        "aibom_trust_claims",
-        {
-            "captured_at": _normalize_inventory_datetime(captured_at),
-            "domain": None if domain is None else _domain_request(domain),
-            "cisco_layers": cisco_layers or [],
-            "security": security,
-        },
-    )
+    kind = "aibom_trust_claims"
+    args: dict[str, object] = {
+        "captured_at": _normalize_inventory_datetime(captured_at),
+        "domain": None if domain is None else _domain_request(domain),
+        "cisco_layers": cisco_layers or [],
+        "security": security,
+    }
+    if instruction is not None:
+        kind = "aibom_instruction_trust_claims"
+        args["instruction"] = {**asdict(instruction), "term_text": _instruction_term_text(instruction.text)}
+    answer = native_runner_authority(kind, args)
     if not isinstance(answer.get("layers"), list) or not all(key in answer for key in ("resolution", "local_security")):
         raise NativeRunnerAuthorityError("native_runner_authority_result_invalid")
     return answer
@@ -362,7 +406,7 @@ def _local_trust_domain_for_artifact(
     item_kind: InventoryItemKind,
     metadata: dict[str, object],
     workspace_dir: Path | None,
-) -> TrustDomainScore | None:
+) -> TrustDomainScore | InstructionTrustInput | None:
     trust_root = _trust_root_for_artifact(artifact, item_kind=item_kind, workspace_dir=workspace_dir)
     if trust_root is None:
         return None
@@ -378,7 +422,7 @@ def _local_trust_domain_for_artifact(
             if isinstance(config_path, str) and config_path.strip():
                 file_path = Path(config_path)
                 if file_path.is_file():
-                    return build_instruction_domain(file_path, role="skill_file", item_kind="skill")
+                    return instruction_trust_input(file_path, role="skill_file", item_kind="skill")
         return None
     if item_kind == "mcp_server":
         return build_mcp_domain(trust_root, ()) or build_mcp_surface_domain(
@@ -397,7 +441,7 @@ def _local_trust_domain_for_artifact(
     if item_kind in _INSTRUCTION_BASELINE_ITEM_KINDS:
         role = metadata.get("instructionRole")
         normalized_role = role if isinstance(role, str) and role else f"{item_kind}_config"
-        return build_instruction_domain(trust_root, role=normalized_role, item_kind=item_kind)
+        return instruction_trust_input(trust_root, role=normalized_role, item_kind=item_kind)
     return None
 
 

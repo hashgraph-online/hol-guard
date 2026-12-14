@@ -22,6 +22,7 @@ mod agent_safety_guidance;
 mod aibom_artifact;
 mod aibom_discovery;
 mod aibom_extend;
+mod aibom_instruction_trust;
 mod aibom_marketplace;
 mod aibom_mcp_metadata;
 mod aibom_op;

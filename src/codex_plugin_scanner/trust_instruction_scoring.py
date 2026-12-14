@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+from dataclasses import dataclass
 from pathlib import Path
 
 from .trust_helpers import build_adapter_score, build_domain_score
@@ -70,28 +71,46 @@ _OPERATIONAL_ROLES = frozenset(
 )
 
 
+@dataclass(frozen=True, slots=True)
+class InstructionTrustInput:
+    text: str
+    is_json_object: bool
+    role: str
+    item_kind: str
+
+
+def instruction_trust_input(path: Path, *, role: str, item_kind: str) -> InstructionTrustInput | None:
+    try:
+        content = path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    text = content.strip()
+    if not text:
+        return None
+    # Keep the existing Python JSON grammar (including duplicate keys and
+    # non-finite constants); the predicate is a parse fact, not a trust score.
+    json_object = path.suffix.lower() == ".json" and _is_valid_json(text)
+    return InstructionTrustInput(content, json_object, role, item_kind)
+
+
 def build_instruction_domain(
     path: Path,
     *,
     role: str,
     item_kind: str,
 ) -> TrustDomainScore | None:
-    try:
-        content = path.read_text(encoding="utf-8")
-    except OSError:
-        return None
+    facts = instruction_trust_input(path, role=role, item_kind=item_kind)
+    return legacy_instruction_domain(facts) if facts is not None else None
 
+
+def legacy_instruction_domain(facts: InstructionTrustInput) -> TrustDomainScore:
+    """Compatibility for an older runtime and inputs above the native wire cap."""
+    content, role, item_kind = facts.text, facts.role, facts.item_kind
     text = content.strip()
-    if not text:
-        return None
-
     lines = tuple(line.strip() for line in content.splitlines() if line.strip())
     text_lower = text.lower()
     headings = tuple(line for line in lines if line.startswith("#"))
-    is_json = path.suffix.lower() == ".json"
-    json_valid = _is_valid_json(text) if is_json else False
-
-    structure_score = _structure_score(lines=lines, headings=headings, json_valid=json_valid)
+    structure_score = _structure_score(lines=lines, headings=headings, json_valid=facts.is_json_object)
     scope_terms = _matched_terms(text_lower, _SCOPE_TERMS)
     boundary_terms = _matched_terms(text_lower, _BOUNDARY_TERMS)
     capability_terms = _matched_terms(text_lower, _CAPABILITY_TERMS)

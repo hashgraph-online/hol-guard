@@ -50,13 +50,44 @@ fn transport_page_never_returns_half_of_the_next_intent() {
     ];
     let project = |value: &Value| Ok(value.clone());
     let first = audit_target_values(&rows, 0, 14, 18, project).unwrap();
-    assert_eq!(first.targets, rows[..1]);
-    assert_eq!(first.chunk_ends, [1]);
-    assert_eq!(first.next_offset, Some(1));
-    let following = audit_target_values(&rows, 1, 14, 18, project).unwrap();
-    assert_eq!(following.targets, rows[1..3]);
+    assert_eq!(first.targets, rows[..2]);
+    assert_eq!(first.chunk_ends, [2]);
+    let next = first.next_offset.unwrap();
+    assert_eq!(next, 2);
+    let following = audit_target_values(&rows, next, 14, 18, project).unwrap();
+    assert_eq!(following.targets, rows[2..]);
     assert_eq!(following.chunk_ends, [2]);
-    assert_eq!(following.next_offset, Some(3));
+    assert_eq!(following.next_offset, None);
+}
+
+#[test]
+fn full_audit_response_budget_drops_only_whole_later_intents() {
+    let metadata = "a".repeat(guard_contracts::MAX_NATIVE_RESPONSE_BYTES - 1024);
+    let early = "b".repeat(640);
+    let later = "c".repeat(640);
+    let response = SupplyChainEvalResultV1 {
+        schema: PACKAGE_AUTHORITY_RESULT_SCHEMA.to_owned(),
+        request_id: "fixture".to_owned(),
+        request_sha256: "a".repeat(64),
+        status: "ok".to_owned(),
+        code: "ok".to_owned(),
+        payload: Some(json!({
+            "manifest_paths": [&metadata],
+            "scan_targets": [&early, &later],
+            "audit_chunk_ends": [1, 2],
+            "next_offset": null,
+        })),
+    };
+    assert_eq!(
+        crate::encode_response(&response).unwrap_err(),
+        "native_response_too_large",
+    );
+    let reply = encode_audit_target_page(response, 5).unwrap();
+    let result: Value = serde_json::from_slice(&reply).unwrap();
+    assert_eq!(result["payload"]["manifest_paths"], json!([metadata]));
+    assert_eq!(result["payload"]["scan_targets"], json!([early]));
+    assert_eq!(result["payload"]["audit_chunk_ends"], json!([1]));
+    assert_eq!(result["payload"]["next_offset"], 6);
 }
 
 #[test]
