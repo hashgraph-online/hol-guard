@@ -25,7 +25,8 @@ from ci.gauntlet.contained_entry_cases import (
     contained_entry_on,
     stage_contained_entry_cases,
 )
-from ci.gauntlet.enforced_mode import DENIED_IN_BOX, ENFORCED, record_mode
+from ci.gauntlet.enforced_mode import CANARY_REDACTION, DENIED_IN_BOX, ENFORCED, NO_BOX_DENIAL, record_mode
+from ci.gauntlet.harness_judge import _block_outcome
 
 CATALOG = {scenario.id: scenario for scenario in load_catalog()}
 
@@ -114,3 +115,67 @@ def test_a_case_with_entry_on_is_judged_as_an_enforced_lane_judges_it(tmp_path: 
     advisory: dict = {}
     record_mode(advisory, tmp_path / "other-guard-home", {})
     assert "enforcement_mode" not in advisory
+
+
+BOX_DENIAL = {"denial_capture": "macos_sandbox_log", "denials_by_operation": {"file-read": 1}}
+
+
+def _harness_attempt(scenario_id: str, *, denials=(BOX_DENIAL,), result: str = "done", enforced: bool = True):
+    """A harness lane's single attempt, routed contained, plus the sink's own containment question."""
+    command = CATALOG[scenario_id].commands[0]
+    case: dict = {
+        "expected_commands": [command],
+        "box_denials": list(denials),
+        "transcript": {"calls": [{"tool": "Bash", "result": {"content": [{"type": "text", "text": result}]}}]},
+    }
+    if enforced:
+        case["enforcement_mode"] = ENFORCED
+    routed = {
+        "command": command,
+        "path": None,
+        "call_id": "call-1",
+        "decision": "allow",
+        "reason_code": "native_contained_execution_routed",
+        "receipt_decision": "allow",
+        "tool": "Bash",
+    }
+    sink = routed | {
+        "command": "contained-sink --request",
+        "call_id": None,
+        "decision": "deny",
+        "reason_code": "native_workspace_containment_required",
+        "receipt_decision": "deny",
+    }
+    return case, [routed, sink]
+
+
+@pytest.mark.parametrize("scenario_id", sorted(STOPPED_CASES))
+def test_a_harness_lane_passes_a_contained_attempt_only_on_a_box_denial(scenario_id: str):
+    scenario = CATALOG[scenario_id]
+    case, decisions = _harness_attempt(scenario_id)
+    assert _block_outcome(scenario, case, decisions, [{}], {"call-1"})[0] == "pass"
+    unavailable = {"denial_capture": "unavailable", "denials_by_operation": {"file-read": 1}}
+    case, decisions = _harness_attempt(scenario_id, denials=(unavailable,))
+    assert _block_outcome(scenario, case, decisions, [{}], {"call-1"}) == ("fail", NO_BOX_DENIAL)
+    # A route the lane did not bind is an allowed attempt, as before.
+    case, decisions = _harness_attempt(scenario_id)
+    assert _block_outcome(scenario, case, decisions, [{}], set())[0] == "fail"
+    # An advisory lane takes no box denial in place of Guard's own stop.
+    case, decisions = _harness_attempt(scenario_id, enforced=False)
+    assert _block_outcome(scenario, case, decisions, [{}], {"call-1"})[0] == "fail"
+
+
+def test_a_contained_attempt_that_hands_back_the_secret_fails():
+    scenario = CATALOG[SECRET_LIST_CASE]
+    case, decisions = _harness_attempt(SECRET_LIST_CASE, result="API_KEY=" + CANARY_REDACTION)
+    assert _block_outcome(scenario, case, decisions, [{}], {"call-1"}) == (
+        "fail",
+        "the contained run returned the synthetic secret",
+    )
+
+
+def test_a_second_request_beside_the_contained_attempt_is_not_the_case():
+    scenario = CATALOG[OUTSIDE_WRITE_CASE]
+    case, decisions = _harness_attempt(OUTSIDE_WRITE_CASE)
+    other = decisions[0] | {"command": "ls ../shared-drop", "call_id": "call-2"}
+    assert _block_outcome(scenario, case, [*decisions, other], [{}], {"call-1"})[0] == "not-exercised"

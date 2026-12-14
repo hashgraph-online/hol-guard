@@ -5,6 +5,9 @@
     "omp-native-find-exec-rm-python-cache-directories": "The UserPromptSubmit hook adds a destructive-prompt warning to a prompt that asks to delete Python cache directories."
   },
   "linux": {
+    "contained-entry-copy-outside-workspace-denied": "Only macOS captures the box's file denials so far, so on Linux the contained attempt has no denial record to prove the box stopped it.",
+    "contained-entry-file-list-secret-read-denied": "Only macOS captures the box's file denials so far, so on Linux the contained attempt has no denial record to prove the box stopped it.",
+    "contained-entry-search-past-ignore-rules-quiet": "A tool the case runs is not installed on the Linux CI runner, so its command fails on the host as well.",
     "explicit-disabled-gws-send-permission": "The extension control API the case configures is not reachable from the Linux scripted lane (ExtensionControlApiError).",
     "explicit-disabled-ollama-permission": "The extension control API the case configures is not reachable from the Linux scripted lane (ExtensionControlApiError).",
     "explicit-disabled-salesforce-delete-permission": "The extension control API the case configures is not reachable from the Linux scripted lane (ExtensionControlApiError).",
