@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 #![recursion_limit = "512"]
 
+mod abom_export;
 mod access_graph_snapshot;
 mod active_pack_security;
 #[path = "adapters/adapter_inventory.rs"]
@@ -21,6 +22,7 @@ mod agent_safety_guidance;
 mod aibom_artifact;
 mod aibom_discovery;
 mod aibom_extend;
+mod aibom_instruction_trust;
 mod aibom_marketplace;
 mod aibom_mcp_metadata;
 mod aibom_op;
@@ -29,6 +31,9 @@ mod aibom_primary_content;
 mod aibom_report_summaries_op;
 mod aibom_skill_rules;
 mod aibom_skills;
+mod aibom_stored_export_batch;
+mod aibom_stored_export_wire;
+mod aibom_stored_skill_path;
 mod aibom_symlink;
 mod aibom_trust_claims;
 #[cfg(all(test, unix))]
@@ -299,6 +304,7 @@ mod codex_request_resume_capabilities;
 mod codex_request_resume_live;
 mod codex_request_resume_op;
 mod codex_request_resume_store;
+mod codex_request_resume_worker;
 mod codex_sandbox_check;
 mod codex_sources;
 mod codex_thread_continue_op;
@@ -351,6 +357,7 @@ mod consumer_mode_contract;
 mod consumer_outcome;
 mod consumer_result;
 mod consumer_url;
+mod contained_denial_collector;
 mod contained_denial_note;
 #[cfg(unix)]
 mod contained_op;
@@ -397,6 +404,7 @@ mod continuation_claim_wait;
 mod continuation_grants;
 mod continuation_lineage;
 mod continuation_metadata;
+mod continuation_resolution_copy;
 mod continuation_store;
 #[cfg(test)]
 mod contributed_mcp_catalog_test_support;
@@ -544,6 +552,7 @@ mod extension_control_terminal_op;
 mod extension_coverage_hint;
 mod extension_hint_shape;
 mod fleet_posture_inventory;
+mod friction_metrics_cli;
 /// Parser entry points for `rust/fuzz`; see `fuzz_entry.rs`.
 #[cfg(any(test, feature = "fuzzing"))]
 pub mod fuzz_entry;
@@ -962,6 +971,7 @@ mod cloud_receipt_upload_rows;
 mod cloud_runtime_session_sync;
 mod codex_hook_identity_op;
 mod command_pack_record_op;
+mod dependency_declarations;
 mod hook_connector_facts_op;
 #[allow(dead_code)]
 mod hook_evidence_activity;
@@ -1235,6 +1245,9 @@ mod pi_hook_bridge;
 mod pi_vectors_tests;
 mod relay_approved_call;
 mod relay_session_handoff;
+mod scanner_artifact_graph;
+mod scanner_integration_summary;
+mod update_release_candidate_plan;
 #[cfg(test)]
 use guard_policy_bundle::delivery as policy_bundle_delivery;
 use guard_policy_bundle::{
@@ -1242,6 +1255,8 @@ use guard_policy_bundle::{
     python as policy_bundle_py, time as policy_bundle_time,
 };
 mod background_loop_gate;
+mod plugin_stats_report;
+mod plugin_stats_report_request;
 mod plugin_telemetry_host;
 mod plugin_telemetry_weekly;
 mod policy_bundle_cloud_exceptions;
@@ -1251,10 +1266,12 @@ mod policy_bundle_store_identities;
 #[cfg(test)]
 mod policy_bundle_transport_tests;
 mod policy_decision_lookup_op;
+mod policy_delivery_status;
 mod policy_document_decide_op;
 mod policy_document_op;
 mod policy_effective;
 mod policy_enforcement;
+mod policy_examples_op;
 mod policy_file_io;
 mod policy_integrity_generation;
 mod policy_integrity_resolver;
@@ -1263,6 +1280,7 @@ mod policy_lookup_groups;
 mod policy_lookup_local_tool_grant;
 mod policy_lookup_portable;
 mod policy_lookup_reuse;
+mod policy_receipt_explain;
 mod policy_runtime_saved;
 mod policy_runtime_saved_reuse;
 mod policy_shadow_source;
@@ -1305,6 +1323,7 @@ mod provider_noise_session;
 pub mod provider_script_set;
 mod proxy_credentials;
 mod publication_inverse_claims;
+mod scanner_ci_report;
 mod supply_chain_bundle_cache_op;
 use guard_runtime_pyjson as pyjson;
 #[path = "adapters/detection/qoder_detect.rs"]
@@ -1383,6 +1402,7 @@ mod runtime_known_vulnerable;
 mod runtime_known_vulnerable_source;
 mod runtime_transition_record;
 mod runtime_upgrade_advice;
+mod scanner_manifest_validation;
 mod secrets_cli;
 mod secrets_reference_cli;
 mod sensitive_request_op;
@@ -1468,6 +1488,7 @@ mod windows_workspace_python;
 #[cfg(any(windows, test))]
 mod windows_workspace_read;
 mod workspace_assessment_sync;
+mod workspace_audit_batch_metadata;
 mod workspace_audit_sync;
 mod workspace_findings_carry;
 mod workspace_fix;

@@ -7,6 +7,7 @@ import sys
 import tempfile
 import zipfile
 from dataclasses import replace
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -127,6 +128,45 @@ class TestMain:
         args = parser.parse_args(["scan", str(FIXTURES / "good-plugin"), "--cisco-mcp-scan", "on"])
 
         assert args.cisco_mcp_scan == "on"
+
+    def test_scan_reports_shorter_static_evidence_lifetime(self, capsys):
+        assert (
+            main(
+                [
+                    "scan",
+                    str(FIXTURES / "good-plugin"),
+                    "--format",
+                    "json",
+                    "--evidence-max-age-hours",
+                    "static=24",
+                    "--evidence-max-age-hours",
+                    "remote=2",
+                ]
+            )
+            == 0
+        )
+        report = json.loads(capsys.readouterr().out)
+        static = next(entry for entry in report["universal"]["evidence"] if entry["type"] == "static")
+        assert datetime.fromisoformat(static["expiresAt"].replace("Z", "+00:00")) == (
+            datetime.fromisoformat(static["collectedAt"].replace("Z", "+00:00")) + timedelta(hours=24)
+        )
+
+    @pytest.mark.parametrize(
+        "arguments,message",
+        [
+            (["--format", "json", "--evidence-max-age-hours", "static=721"], "between 1 and 720 hours"),
+            (["--format", "json", "--evidence-max-age-hours", "remote=0"], "between 1 and 24 hours"),
+            (["--format", "json", "--evidence-max-age-hours", "runtime=1"], "static, behavior, or remote"),
+            (
+                ["--format", "json", "--evidence-max-age-hours", "static=24", "--evidence-max-age-hours", "static=8"],
+                "once",
+            ),
+            (["--evidence-max-age-hours", "static=24"], "requires JSON output"),
+        ],
+    )
+    def test_scan_rejects_invalid_evidence_lifetime(self, arguments, message, capsys):
+        assert main(["scan", str(FIXTURES / "good-plugin"), *arguments]) == 1
+        assert message in capsys.readouterr().err
 
     def test_diff_base_reports_a_missing_baseline(self, capsys):
         assert main(["scan", str(FIXTURES / "good-plugin"), "--diff-base", "missing-baseline.json"]) == 1

@@ -293,13 +293,14 @@ pub(super) fn prepare(
     let (mut request, expected) = decide_request(facts, call, order, catalog, inline)?;
     // BP-T062: only a known page is sent, so a call decided without one, and
     // every call of a relay that has seen no page, reads as it did before.
-    // `confirmed` and `left_granted_site` are sent only when set, so their
+    // `confirmed`, `left_granted_site` and `reached_mid_task` are sent only when set, so their
     // absence reads as it did before too.
     if let Some(sent) = page {
         let mut page = json!({"url": sent.url});
         for (flag, set) in [
             ("confirmed", sent.confirmed),
             ("left_granted_site", sent.left_granted_site),
+            ("reached_mid_task", sent.reached_mid_task),
         ] {
             if set {
                 page[flag] = Value::Bool(true);

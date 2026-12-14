@@ -175,6 +175,7 @@ def _resolve_legacy_args(
         "scan",
         "lint",
         "verify",
+        "verify-release",
         "submit",
         "doctor",
         "init-ci",
@@ -426,14 +427,22 @@ def _dispatch_scanner_command(
     args: argparse.Namespace,
     parser: argparse.ArgumentParser,
 ) -> int:
-    if args.command in {None, "scan"}:
-        return _run_scan(args)
-    if args.command == "lint":
-        return _run_lint(args)
+    if args.command in {None, "scan", "lint", "submit"}:
+        from .checks.manifest_native import NativeManifestValidationError
+
+        command = args.command or "scan"
+        dispatch = {"scan": _run_scan, "lint": _run_lint, "submit": _run_submit}
+        try:
+            return dispatch[command](args)
+        except NativeManifestValidationError as error:
+            print(f"{command.capitalize()} could not finish: {error}", file=sys.stderr)
+            return 2
     if args.command == "verify":
         return _run_verify(args)
-    if args.command == "submit":
-        return _run_submit(args)
+    if args.command == "verify-release":
+        from .release_provenance import run_verify_release
+
+        return run_verify_release(args, parser)
     if args.command == "doctor":
         return _run_doctor(args)
     if args.command == "init-ci":

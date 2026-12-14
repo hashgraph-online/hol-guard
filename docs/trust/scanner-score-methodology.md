@@ -21,10 +21,36 @@ Critical findings and a failed policy set the weighted score to zero and block t
 
 The verified scan tier requires fresh, complete checks, a passing local behavior receipt, a full source commit and SHA-256 digest, and at least 90 points in both static security and check conformance. The tier describes the observed scan. Confirm publisher ownership and release integrity separately. The weighted score still reflects missing provenance and maintenance evidence.
 
+## Why two scans can score 82 and need different actions
+
+An analyzer can start successfully and still skip files. Check `coverage.analyzerGaps` when
+`decision.reasonCodes` includes `analyzer_coverage_incomplete`. A `review` decision tells you to
+inspect the gap and rerun the affected checks. It does not imply the skipped file is dangerous.
+
+These synthetic examples use `security-score.v4`. To isolate the effect of each decision rule,
+they hold the static score and point coverage at 100. The baseline has a source commit, package
+digest and successful local discovery. It has no lockfile or maintenance evidence. Each row
+changes one condition. The reported weighted score rounds to the nearest integer, with ties
+going to the even integer.
+
+| Change from baseline | Weighted score | Safety gate | Confidence | Tier |
+| --- | ---: | --- | --- | --- |
+| None | 82 | pass | high | verified |
+| Analyzer skipped an input | 82 | review | medium | reviewed |
+| Analyzer unavailable | 82 | review | medium | reviewed |
+| Evidence expired | 82 | review | medium | reviewed |
+| Static scan only, no behavior receipt | 68 | pass | medium | reviewed |
+| High severity finding | 69 | review | high | reviewed |
+| Critical finding | 0 | blocked | high | blocked |
+
+Confidence describes the evidence. A scanner can have high confidence in a critical finding.
+Use the safety gate and the reasons alongside the score.
+
 ## Check the evidence before relying on a result
 
 - Match the source revision or package digest to the artifact you are reviewing. Keep the scanner version and score version with any saved report.
 - Freshness measures the age of the evidence when the report is generated. Static evidence expires after 30 days, local behavior evidence after seven days, and remote evidence after one day. Check the relevant expiry dates against the current time when you read a saved report. A missing or unreadable expiry leaves that entry's age unverified. The report can still show fresh static evidence after a runtime check times out.
+- For stricter freshness requirements, use `plugin-scanner scan ./plugin --format json --evidence-max-age-hours static=24`. Set each of `static`, `behavior`, and `remote` once, using whole hours between 1 and the default for that kind. The result records the shorter expiry for any evidence collected in the scan.
 - Confidence describes how much the scanner could substantiate. Read the incomplete integration and analyzer gap counts before comparing a partial result with a complete scan.
 - Use the score to prioritize review and compare like-for-like runs. Treat installation approval as a separate decision. Read [the scanner's test corpus and known gaps](scanner-evasion-corpus.md) for examples of behavior outside its static coverage.
 
@@ -33,6 +59,32 @@ The verified scan tier requires fresh, complete checks, a passing local behavior
 Check that the report matches the public revision or package digest you meant to scan. If the finding or score still looks wrong, use the [False positive form](https://github.com/hashgraph-online/hol-guard/issues/new?template=false-positive.yml). Include the rule ID or score dimension, the scanner and score versions, and what you expected. Include the result hash if you have it so the reviewer can identify the report.
 
 Share a public example or a redacted reproduction. Follow the [private reporting instructions](../../SECURITY.md#reporting-a-vulnerability) if the details would expose a vulnerability. After a correction, scan the same revision or package again and compare the affected finding or score dimension.
+
+## Verify a published release
+
+Use the downloaded artifact and its GitHub build attestation bundle. Get the expected repository ID,
+full commit SHA, tag, and build workflow independently of the bundle.
+
+```bash
+plugin-scanner verify-release ./example.mcpb --bundle ./release.intoto.jsonl \
+  --repository example-org/example-server --repository-id "$REPOSITORY_ID" \
+  --source-ref refs/tags/v1.2.0 --source-revision "$SOURCE_REVISION" \
+  --workflow .github/workflows/release.yml --format json
+```
+
+The command requires GitHub CLI 2.102.0 or newer for
+[exact workflow identity verification](https://github.com/cli/cli/security/advisories/GHSA-wjmr-j3rp-mh2g).
+It may need network access to obtain trusted signing roots. A successful
+check binds the artifact SHA-256 to the expected repository, commit, tag, and workflow. The JSON result
+omits the bundle and local paths and follows the [release provenance schema](../guard/schemas/github-release-provenance.v1.schema.json).
+Both `unverified` and `unavailable` exit with status 1. Read `status` and `reason` before deciding what to fix.
+For `unverified`, check the expected release identity and attestation. For `unavailable`, check the input
+files and verifier installation before retrying. Neither result establishes where the artifact came from.
+
+A service that consumes this result must control the verifier and match the artifact digest and source
+identity to the release it expected. A submitted JSON result can be fabricated, and the archive digest
+is distinct from a scan's file-tree digest. Release verification is separate from the scan's score and
+safety decisions.
 
 ### Track scanner appeal outcomes
 

@@ -80,15 +80,15 @@ def test_fresh_review_receives_the_payload_decoded_by_the_resident(
         reviewed.append((payload, workspace, claimed_hash, request_id))
         return verdict
 
-    def no_legacy_decode(_payload):
-        pytest.fail("The Python payload decoder ran after native decoding")
+    def no_extra_projection(*_args, **_kwargs):
+        pytest.fail("The resident decoded an already projected payload twice")
 
     def unexpected_settlement(*_args, **_kwargs):
         pytest.fail("The fresh review called the legacy verdict operation")
 
     monkeypatch.setattr(revalidation_module, "native_runtime_status", lambda **_kwargs: runtime)
     monkeypatch.setattr(revalidation_module, "_call", precheck)
-    monkeypatch.setattr(revalidation_module, "_hook_payload", no_legacy_decode)
+    monkeypatch.setattr(revalidation_module, "_project_input", no_extra_projection)
     monkeypatch.setattr(revalidation_module, "native_hook_compose", unexpected_settlement)
     prepared = (
         {

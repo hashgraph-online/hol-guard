@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from codex_plugin_scanner import universal_result
+from codex_plugin_scanner import score_registry
 from codex_plugin_scanner.models import (
     CategoryResult,
     CheckResult,
@@ -178,9 +178,9 @@ def test_universal_gate_uses_unsuppressed_findings(
     missing_analyzer: bool, score_version: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     if score_version != SECURITY_SCORE_VERSION:
-        monkeypatch.setattr(universal_result, "SECURITY_SCORE_VERSION", score_version)
+        monkeypatch.setattr(score_registry, "SECURITY_SCORE_VERSION", score_version)
         monkeypatch.setattr(
-            universal_result,
+            score_registry,
             "SCORE_DIMENSION_WEIGHTS",
             {name: 100 if name == "packageProtocolConformance" else 0 for name in SCORE_DIMENSION_WEIGHTS},
         )
@@ -226,6 +226,7 @@ def test_universal_gate_uses_unsuppressed_findings(
     )["universal"]
     decision = universal["decision"]
     assert decision["scoreVersion"] == score_version
+    assert {item["rulesetVersion"] for item in universal["evidence"]} == {score_version}
     assert decision["weightedScore"] == 0
     assert decision["safetyGate"] == decision["tier"] == "blocked"
     assert {"critical_finding", "repository_policy_applied"} <= set(decision["reasonCodes"])
@@ -298,6 +299,19 @@ def test_universal_behavior_receipts_omit_trace_names() -> None:
     assert behavior["receipts"][0]["name"] is None
     assert behavior["expiresAt"] == "2026-12-05T00:00:00Z"
     assert "private/maintainer-host" not in json.dumps(universal)
+    shorter = build_json_payload(
+        result,
+        source_revision=REVISION,
+        package_digest=PACKAGE_DIGEST,
+        verification=verification,
+        now=TEST_NOW,
+        evidence_max_age_hours={"behavior": 48},
+    )["universal"]
+    assert next(entry for entry in shorter["evidence"] if entry["type"] == "behavior")["expiresAt"] == (
+        "2026-11-30T00:00:00Z"
+    )
+    assert shorter["decision"]["freshness"] == "stale"
+    assert shorter["decision"]["tier"] == "reviewed"
 
 
 def test_universal_result_marks_expired_evidence_for_review() -> None:
@@ -407,6 +421,12 @@ def test_remote_evidence_does_not_claim_runtime_verified() -> None:
     assert universal["decision"]["tier"] == "reviewed"
     assert universal["decision"]["confidence"] == "medium"
     assert any(entry["type"] == "remote" for entry in universal["evidence"])
+    shorter = build_json_payload(result, verification=verification, now=TEST_NOW, evidence_max_age_hours={"remote": 6})[
+        "universal"
+    ]
+    assert next(entry for entry in shorter["evidence"] if entry["type"] == "remote")["expiresAt"] == (
+        "2026-11-28T06:00:00Z"
+    )
 
 
 def test_capability_snapshot_and_drift_are_source_bound() -> None:

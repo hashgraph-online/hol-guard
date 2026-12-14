@@ -277,16 +277,21 @@ def _pypi_native_wheel_manifest(open_url: Opener, version: str) -> dict[str, str
         target = directory / pure_name
         if download_to_file(open_url, url, target) != digest:
             raise NativeWheelError("native_wheel_digest_mismatch")
-        try:
-            with zipfile.ZipFile(target) as archive:
-                info = archive.getinfo(NATIVE_WHEEL_MANIFEST_MEMBER)
-                if info.file_size > _MAX_MANIFEST_BYTES:
-                    raise NativeWheelError("native_wheel_manifest_invalid")
-                manifest = archive.read(info)
-        except (KeyError, OSError, zipfile.BadZipFile) as error:
-            raise NativeWheelError("native_wheel_manifest_invalid") from error
+        return native_wheel_archive_manifest(target, version)
     finally:
         shutil.rmtree(directory, ignore_errors=True)
+
+
+def native_wheel_archive_manifest(path: Path, version: str) -> dict[str, str]:
+    """Extract the exact manifest from a pure wheel the caller already verified."""
+    try:
+        with zipfile.ZipFile(path) as archive:
+            info = archive.getinfo(NATIVE_WHEEL_MANIFEST_MEMBER)
+            if info.file_size > _MAX_MANIFEST_BYTES:
+                raise NativeWheelError("native_wheel_manifest_invalid")
+            manifest = archive.read(info)
+    except (KeyError, OSError, zipfile.BadZipFile) as error:
+        raise NativeWheelError("native_wheel_manifest_invalid") from error
     return parse_native_wheel_manifest(manifest, version)
 
 

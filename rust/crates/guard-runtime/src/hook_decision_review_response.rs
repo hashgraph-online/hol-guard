@@ -162,11 +162,12 @@ fn respond(
     );
     let request_id = inputs.request_id.as_deref().filter(|_| inputs.queued);
     let redirected = inputs.retry_reuses_approval
-        && request_id.is_some()
-        && setup.is_none()
+        && request_id.is_some_and(|id| !id.is_empty())
+        && links
         && crate::blocked_request_mode::suggest_next_step(
             &canonical_harness(&inputs.harness),
             inputs.ask,
+            setup.is_some(),
             result
                 .get("reason_code")
                 .and_then(Value::as_str)
@@ -189,7 +190,7 @@ fn respond(
         // A link shape the resident cannot sign leaves no raw URL behind, as
         // the direct lane does once a request is queued.
         reason = match link(&canonical_harness(&inputs.harness), &reason, url) {
-            Some(linked) => linked,
+            Some(linked) => crate::native_review_link::redirect_relay(linked, redirected),
             None => py_strip(&format!(
                 "{} {SIGNED_LINK_UNAVAILABLE}",
                 without_raw_url(&reason, url)

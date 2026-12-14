@@ -86,6 +86,7 @@ fn an_authenticated_request_event_answers_its_parsed_snapshot() {
     assert_eq!(event["request_sequence"], 2);
     assert_eq!(event["native_replay"], Value::Null);
     assert_eq!(event["continuation_result"], Value::Null);
+    assert_eq!(event["terminal_fields"], json!({}));
     assert_eq!(event["continuation_snapshot"]["capability"], "unsupported");
     let snapshot = &event["snapshot"];
     assert_eq!(snapshot["changed_fields_json"], json!(["command"]));
@@ -145,7 +146,7 @@ fn continuation_and_replay_events_carry_their_evidence() {
         "continuationResult".into(),
         json!({
             "action": "block",
-            "capability": "codex",
+            "capability": "retry-only",
             "completedAt": "2026-11-03T00:00:00Z",
             "correlationId": "c",
             "evidenceId": "e",
@@ -158,7 +159,14 @@ fn continuation_and_replay_events_carry_their_evidence() {
         event["event"]["wire_event_type"],
         "continuation_manual_retry_required"
     );
-    assert_eq!(event["event"]["continuation_result"]["action"], "block");
+    let terminal = &event["event"]["terminal_fields"];
+    assert_eq!(terminal["continuationResult"]["action"], "block");
+    assert_eq!(
+        event["event"]["continuation_result"],
+        terminal["continuationResult"]
+    );
+    assert_eq!(terminal["continuationCapability"], "retry-only");
+    assert_eq!(terminal["localUpdatedAt"], "2026-11-03T00:00:00Z");
 
     let mut requeued = payload("review.request.snapshot_requeued");
     requeued.insert("nativeReplay".into(), Value::Bool(true));
@@ -281,7 +289,7 @@ fn continuation_evidence_must_match_its_event() {
     let event_type = "review.continuation.resumed";
     let result = json!({
         "action": "allow_once",
-        "capability": "codex",
+        "capability": "suspended-response",
         "completedAt": "t",
         "correlationId": "c",
         "evidenceId": "e",
@@ -294,6 +302,12 @@ fn continuation_evidence_must_match_its_event() {
         decode(row(event_type, &payload))
     };
     assert!(with_result(result.clone())["event"].is_object());
+    let mut unknown = result.clone();
+    unknown["capability"] = json!("codex");
+    assert_eq!(
+        with_result(unknown)["reason"],
+        "continuation_result_invalid"
+    );
     assert_eq!(
         with_result(Value::Null)["reason"],
         "payload_continuation_missing"

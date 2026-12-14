@@ -166,7 +166,7 @@ def _resident_request(
         if record_resilience and not record_success:
             native_record_resident_failure(status.identity.sha256, guard_home, reason=f"native_{operation}_malformed")
         return None
-    if "schema" not in decoded:
+    if "schema" not in decoded and not diagnostic:
         record_native_resident_error_frame(decoded)
     if response_schema is not None and decoded.get("schema") != response_schema:
         if record_resilience:

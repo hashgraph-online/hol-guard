@@ -2,6 +2,11 @@
 use super::runner_authority_op::{KindResult, ERR_INVALID};
 use serde_json::{json, Value};
 
+#[path = "continuation_application.rs"]
+pub(crate) mod application;
+#[path = "continuation_public.rs"]
+pub(crate) mod public;
+
 fn text(value: &Value) -> Option<&str> {
     value
         .as_str()
@@ -76,6 +81,11 @@ pub(crate) fn replay(args: &Value) -> KindResult {
     Ok(json!({"result": replay_result(&args["prior"], offer, &args["action"], &hash)}))
 }
 
+#[path = "continuation_frozen_offer.rs"]
+mod frozen;
+use frozen::frozen_offer;
+pub(crate) use frozen::legacy_frozen_offer;
+
 pub(crate) fn replay_plan(args: &Value) -> KindResult {
     let offer = &args["offer"];
     let existing = &args["prior"];
@@ -93,19 +103,15 @@ pub(crate) fn replay_plan(args: &Value) -> KindResult {
             .as_str()
             .is_some_and(|status| status != "waiting")
     {
-        let snapshot = snapshot(&args["snapshot"]);
+        let snapshot = if let Some(source) = args.get("snapshot_source") {
+            frozen_snapshot(source).unwrap_or(Value::Null)
+        } else {
+            snapshot(&args["snapshot"])
+        };
         if snapshot["capability"] == "suspended-response"
             && snapshot["correlationId"] == offer["correlation_id"]
         {
-            let frozen = json!({
-                "correlation_id": offer["correlation_id"],
-                "harness": offer["harness"],
-                "contract_version": offer["contract_version"],
-                "capability": "suspended-response",
-                "original_hook_attached": true,
-                "wait_deadline": snapshot["waitDeadline"],
-                "opaque_target_id": null,
-            });
+            let frozen = frozen_offer(offer, &snapshot["waitDeadline"]);
             let frozen_hash = offer_hash(&frozen, false)?;
             if existing["continuation_offer_hash"] == frozen_hash {
                 selected = frozen;
@@ -117,8 +123,22 @@ pub(crate) fn replay_plan(args: &Value) -> KindResult {
     Ok(json!({
         "offer_hash": hash,
         "frozen_deadline": frozen_deadline,
+        "frozen_offer": if frozen_deadline.is_null() { Value::Null } else { selected.clone() },
         "result": replay_result(existing, &selected, action, &hash),
     }))
+}
+
+fn frozen_snapshot(source: &Value) -> Option<Value> {
+    let raw: Value = serde_json::from_str(source.as_str()?).ok()?;
+    let value = match raw {
+        Value::String(text) => serde_json::from_str(&text).ok()?,
+        value => value,
+    };
+    let mut validated = snapshot(&value);
+    let deadline = validated["waitDeadline"].as_str()?;
+    validated["waitDeadline"] =
+        crate::codex_hook_manifest_iso_time::canonical_aware_iso_datetime(deadline)?.into();
+    Some(validated)
 }
 
 fn replay_result(value: &Value, offer: &Value, action: &Value, hash: &str) -> Value {
@@ -373,6 +393,14 @@ fn snapshot(value: &Value) -> Value {
 pub(crate) fn project(args: &Value) -> KindResult {
     let offer = &args["offer"];
     let result = &args["result"];
+    // Check evidence at the common publication and persistence boundary.
+    // A completed send or timed-out adapter needs no second validation RPC.
+    application::validate_result(result).map_err(|_| ERR_INVALID)?;
+    if result["correlation_id"] != offer["correlation_id"]
+        || result["capability"] != offer["capability"]
+    {
+        return Err(ERR_INVALID);
+    }
     let harness = offer["harness"].as_str().ok_or(ERR_INVALID)?;
     let capability = offer["capability"].as_str().ok_or(ERR_INVALID)?;
     let state = result["status"].as_str().ok_or(ERR_INVALID)?;
@@ -472,19 +500,5 @@ pub(crate) fn project(args: &Value) -> KindResult {
 }
 
 #[cfg(test)]
-mod tests {
-    #[test]
-    fn pinned_python_projection_vectors() {
-        let document: serde_json::Value = serde_json::from_str(include_str!(
-            "../tests/fixtures/continuation_authority_vectors.json"
-        ))
-        .unwrap();
-        for (index, case) in document["cases"].as_array().unwrap().iter().enumerate() {
-            assert_eq!(
-                super::evaluate(&case["args"]).unwrap(),
-                case["expected"],
-                "vector {index}"
-            );
-        }
-    }
-}
+#[path = "continuation_authority_op_tests.rs"]
+mod tests;

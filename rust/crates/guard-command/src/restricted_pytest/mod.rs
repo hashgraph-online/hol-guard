@@ -207,6 +207,7 @@ mod contained_tests;
 #[cfg(test)]
 mod contained_tsx_tests;
 mod credentials;
+mod denial_tag;
 mod developer_shim;
 mod environment;
 mod executables;
@@ -249,6 +250,7 @@ pub fn evaluate_with_deadline(
 pub use authority::evaluate;
 /// A sink asks the resident about a plan's argv as the caller spelled it.
 pub use contained::planned_route_argv;
+pub use denial_tag::{is_denial_tag, DENIAL_TAG_PREFIX};
 /// The runtime proves the Git executable, so it hands its own trust check in.
 pub use git_plan::{prepare_git, GitBinaryTrust};
 pub(crate) use launch_roots::launches_outside_exec_roots;
@@ -258,6 +260,12 @@ pub use mapping::evidence as mapping_evidence;
 pub use validation::python_args_target_pytest;
 pub use workspace::workspace_script_reads;
 pub(crate) use workspace_linux::available as linux_workspace_sandbox_available;
+
+/// Whether the contained planner takes `workspace` as a project root, so the
+/// hook can keep a review the sink would only refuse.
+pub(crate) fn contained_workspace_accepted(workspace: &Path, home: Option<&Path>) -> bool {
+    validation::resolve_workspace_with_home(workspace, home).is_ok()
+}
 /// The runtime's own contained sink makes an overlay's layers and removes
 /// them, so it removes them the way the Linux backend's own probe does
 /// rather than keeping a second copy of the kernel's work-directory rule.

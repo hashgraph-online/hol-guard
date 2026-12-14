@@ -16,13 +16,13 @@ use crate::policy_bundle_time::micros_to_utc_isoformat;
 const MICROS_PER_DAY: i64 = 86_400_000_000;
 /// Command-activity aggregates are kept for this many calendar months.
 const AGGREGATE_MONTHS: i64 = 13;
-const ACTIVITY_BATCH_SIZE: i64 = 1_000;
+const ACTIVITY_BATCH_SIZE: i64 = 5_000;
 const STORAGE_BATCH_SIZE: i64 = 500;
 const UPLOADED_CLOUD_EVENT_LIMIT: i64 = 10_000;
 const UPLOADED_CLOUD_EVENT_RETAIN_DAYS: i64 = 7;
-/// Maintenance gives way to any request holding the store.
-const STORAGE_BUSY_MS: u64 = 25;
-const HOUSEKEEPING_BUSY_MS: u64 = 1;
+/// Maintenance yields to enforcement while allowing brief contention to clear.
+const STORAGE_BUSY_MS: u64 = 250;
+const HOUSEKEEPING_BUSY_MS: u64 = 250;
 /// The longest a maintenance pass spends listing and stopping leftovers.
 const REAP_BUDGET: std::time::Duration = std::time::Duration::from_secs(3);
 /// Leftovers are retired at most this often. The maintenance job retries
@@ -38,6 +38,8 @@ const ONEFILE_MAX_UNMARKED_RECLAIMS: u64 = 250;
 const ONEFILE_UNMARKED_BUDGET_SECONDS: f64 = 120.0;
 /// When this daemon last retired leftovers.
 static LAST_REAP: Mutex<Option<Instant>> = Mutex::new(None);
+/// When this daemon last ran the filesystem retention sweep.
+static LAST_SWEEP: Mutex<Option<Instant>> = Mutex::new(None);
 
 /// Whether a reap that last ran at `last` is due again at `now`.
 fn reap_due(last: Option<Instant>, now: Instant) -> bool {
@@ -57,6 +59,22 @@ fn reap_when_due() {
         *last = Some(now);
     }
     let _ = crate::orphaned_worker_reap::reap_from_daemon(std::process::id(), REAP_BUDGET);
+}
+
+/// Prune aged filesystem caches and stale native-runtime directories at most
+/// once per hour even while SQLite storage maintenance is draining a backlog.
+fn sweep_when_due(guard_home: &std::path::Path) {
+    let now = Instant::now();
+    {
+        let Ok(mut last) = LAST_SWEEP.lock() else {
+            return;
+        };
+        if !reap_due(*last, now) {
+            return;
+        }
+        *last = Some(now);
+    }
+    crate::storage_retention::sweep_after_maintenance(guard_home);
 }
 
 /// Sends the weekly plugin install report when counts are on and the week
@@ -221,6 +239,7 @@ pub(super) fn maintain(reads: &NativeReads, config: &ReadConfig) -> bool {
     // removed runtime are retired once an hour from the daemon, not only
     // when a launcher asks for background maintenance.
     reap_when_due();
+    sweep_when_due(config.guard_home());
     let Ok((retain_days, receipt_limit, event_limit)) =
         crate::guard_config_load::evidence_retention(config.guard_home())
     else {
@@ -262,7 +281,6 @@ pub(super) fn maintain(reads: &NativeReads, config: &ReadConfig) -> bool {
             json!({}),
             HOUSEKEEPING_BUSY_MS,
         );
-        crate::storage_retention::sweep_after_maintenance(config.guard_home());
     }
     completed && activity_done
 }

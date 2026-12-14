@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import multiprocessing
 import queue
-import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -12,7 +11,13 @@ from datetime import datetime, timezone
 from typing import Generic, Literal, TypeVar
 from uuid import uuid4
 
-from .native_continuation_authority import continuation_authority, offer_dto, offer_wire, result_dto
+from .native_continuation_authority import (
+    application_projection,
+    continuation_authority,
+    offer_dto,
+    offer_wire,
+    result_dto,
+)
 
 ContinuationCapability = Literal["suspended-response", "session-resume", "retry-only", "unsupported"]
 ContinuationStatus = Literal[
@@ -26,25 +31,6 @@ ContinuationStatus = Literal[
 ]
 ContinuationAction = Literal["allow_once", "block"]
 CAPABILITY_CONTRACT_VERSION = "guard.harness-continuation.v2"
-_OPAQUE_IDENTIFIER_CHARACTERS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")
-_CORRELATION_PATTERN = re.compile(r"^gcr_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
-
-
-def _require_opaque_identifier(value: str | None, label: str) -> None:
-    if value is None:
-        return
-    if not 8 <= len(value) <= 128 or any(character not in _OPAQUE_IDENTIFIER_CHARACTERS for character in value):
-        raise ValueError(f"{label} must be a safe opaque identifier")
-
-
-def _require_aware_datetime(value: datetime, label: str) -> None:
-    if value.tzinfo is None or value.utcoffset() is None:
-        raise ValueError(f"{label} must be timezone-aware")
-
-
-def _require_correlation_id(value: str) -> None:
-    if _CORRELATION_PATTERN.fullmatch(value) is None:
-        raise ValueError("continuation correlation_id violates the Guard Cloud Review contract")
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,21 +46,8 @@ class ContinuationOffer:
     contract_version: str = CAPABILITY_CONTRACT_VERSION
 
     def __post_init__(self) -> None:
-        _require_correlation_id(self.correlation_id)
-        _require_opaque_identifier(self.opaque_target_id, "opaque_target_id")
-        if self.wait_deadline is not None:
-            _require_aware_datetime(self.wait_deadline, "wait_deadline")
-        if self.contract_version != CAPABILITY_CONTRACT_VERSION:
-            raise ValueError("unsupported continuation capability contract")
-        if self.capability == "suspended-response":
-            if not self.original_hook_attached or self.wait_deadline is None:
-                raise ValueError("suspended-response requires an attached hook and wait deadline")
-        elif self.original_hook_attached:
-            raise ValueError("only suspended-response may report an attached original hook")
-        if self.capability == "session-resume" and self.opaque_target_id is None:
-            raise ValueError("session-resume requires an opaque target identifier")
-        if self.capability in {"retry-only", "unsupported"} and self.opaque_target_id is not None:
-            raise ValueError("non-resumable capabilities cannot report a continuation target")
+        if application_projection("validate_offer", offer=offer_wire(self)).get("valid") is not True:
+            raise ValueError("continuation offer validation unavailable")
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,13 +58,6 @@ class ContinuationResult:
     reason: str
     completed_at: datetime
     evidence_id: str
-
-    def __post_init__(self) -> None:
-        _require_correlation_id(self.correlation_id)
-        _require_opaque_identifier(self.evidence_id, "evidence_id")
-        _require_aware_datetime(self.completed_at, "completed_at")
-        if not self.reason or len(self.reason) > 128:
-            raise ValueError("continuation result requires a bounded reason")
 
 
 AttemptSink = Callable[[ContinuationOffer, ContinuationAction, ContinuationResult], None]
@@ -148,11 +114,13 @@ class ContinuationCoordinator(Generic[ExecutionPlan]):
     ) -> ContinuationResult:
         if timeout_seconds <= 0:
             raise ValueError("continuation timeout must be positive")
-        key = (offer.correlation_id, action, _offer_identity(offer))
+        plan = application_projection("plan", offer=offer_wire(offer))
+        key = (offer.correlation_id, action, plan["identity_hash"])
         previous = self._completed.get(key)
         if previous is not None:
             return previous
         result = self._terminal_result(offer, action=action, cancelled=cancelled)
+        adapter = result is None
         if result is None:
             result = self._run_bounded_adapter(
                 offer,
@@ -160,14 +128,15 @@ class ContinuationCoordinator(Generic[ExecutionPlan]):
                 timeout_seconds=timeout_seconds,
                 cancelled=cancelled,
             )
-            if result.correlation_id != offer.correlation_id or result.capability != offer.capability:
-                raise ValueError("continuation adapter returned mismatched evidence")
-            if result.status not in {"resumed", "already_resumed", "failed", "manual_retry_required", "waiting"}:
-                raise ValueError("continuation adapter returned a non-terminal status")
+        if (result.correlation_id, result.capability) != (plan["correlation_id"], plan["capability"]):
+            raise ValueError("continuation adapter returned mismatched evidence")
+        effects = plan["effects"].get(result.status)
+        if effects is None or (adapter and not effects["adapter"]):
+            raise ValueError("continuation adapter returned a non-terminal status")
         self._record_attempt(offer, action, result)
-        if result.status != "waiting":
+        if effects["cache"]:
             self._completed[key] = result
-        if result.status == "manual_retry_required":
+        if effects["notify"]:
             self._notify_manual_retry(offer, result)
         return result
 
@@ -281,9 +250,3 @@ def capability_offer(
         now=now().isoformat(),
     )
     return offer_dto(payload["offer"])
-
-
-def _offer_identity(offer: ContinuationOffer) -> str:
-    """Bind idempotency to every security-relevant offer field, not correlation alone."""
-
-    return continuation_authority("identity", offer=offer_wire(offer))["identity_hash"]

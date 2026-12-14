@@ -4,7 +4,8 @@
 //! Every failure after the sink's arguments parse goes through [`finish`]. It
 //! sends the failure to the live resident, which records a failed command
 //! activity and a `contained_run_failed` event, then prints the reason and
-//! what to do next. Arguments that do not parse never came from Guard's own
+//! what to do next. A failure the resident does not take in time is saved
+//! for its writer to record later. Arguments that do not parse never came from Guard's own
 //! route, so they name no Guard home to record in.
 
 use std::io::Write;
@@ -15,20 +16,36 @@ use serde_json::{json, Map, Value};
 
 use super::{Arguments, Failure};
 use crate::codex_hook_bridge_direct::STATE_DIRECTORY;
+pub(super) use crate::hook_evidence_writer_op::contained_failure::Diagnosis;
 use crate::hook_evidence_writer_op::{
-    contained_failure::{recording_note, RECORD_BUDGET_MS, UNAUTHORIZED_KIND},
+    contained_failure::{
+        new_failure_id, recording_note, run, saved_note, spool, RECORD_BUDGET_MS, UNAUTHORIZED_KIND,
+    },
     HOOK_EVIDENCE_WRITER_REQUEST_SCHEMA,
 };
+use guard_command::local_supply_chain::Timestamp;
 
 /// How long the sink waits for the resident to take the record.
 const RECORD_BUDGET: Duration = Duration::from_millis(RECORD_BUDGET_MS);
 const SOURCE: &str = "contained-workspace-sink";
+/// The cause a diagnosis names when neither the resident nor the daemon
+/// answered the authority ask.
+pub(super) const NO_ANSWER: &str = "authority_no_answer";
 
 /// What the sink learned about the call before it failed.
 #[derive(Default)]
 pub(super) struct Seen {
     pub(super) payload: Option<Map<String, Value>>,
     pub(super) kind: Option<String>,
+    pub(super) diagnosis: Diagnosis,
+    /// Shared by the live record and a saved copy.
+    pub(super) failure_id: Option<String>,
+    /// This run's record, saved once the run is authorized to start. Its id
+    /// tags the box's denials for the run.
+    pub(super) run: Option<run::ContainedRun>,
+    /// Whether `run` was saved, so a run that fails before its command
+    /// starts removes it.
+    pub(super) run_saved: bool,
 }
 
 /// The containment kind a receipt names.
@@ -57,24 +74,107 @@ pub(super) fn run_with(args: &[String], send: impl FnOnce(&Path, &[u8], Instant)
     let Some(arguments) = Arguments::parse(args) else {
         return print(&Failure::unauthorized(), None);
     };
-    let mut seen = Seen::default();
+    let mut seen = Seen {
+        run: new_failure_id().map(|run_id| {
+            run::ContainedRun::started(
+                run_id,
+                Timestamp::now_utc().isoformat(),
+                &arguments.harness,
+                "unknown",
+                crate::contained_denial_collector::now_ms(),
+            )
+        }),
+        ..Seen::default()
+    };
+    let started = Instant::now();
     let failure = match super::sink(&arguments, &signals, &mut seen) {
-        Ok(code) => return code,
+        Ok(code) => {
+            finished(&arguments, &seen, code, started, signals.tagged());
+            return code;
+        }
         Err(failure) => failure,
     };
+    if signals.launched() {
+        // The command ran, then the run failed: a later step was refused or
+        // timed out. The run still counts, ended with the failure's code.
+        finished(
+            &arguments,
+            &seen,
+            failure.exit_code,
+            started,
+            signals.tagged(),
+        );
+    } else if seen.run_saved {
+        if let Some(saved) = &seen.run {
+            run::forget(&arguments.guard_home, saved);
+        }
+    }
+    let occurred_at = Timestamp::now_utc().isoformat();
+    seen.failure_id = new_failure_id();
     let state_base = arguments.guard_home.join(STATE_DIRECTORY);
     let recorded = request(&arguments, &seen, &failure)
         .is_some_and(|body| send(&state_base, &body, Instant::now() + RECORD_BUDGET));
-    print(&failure, Some(recorded))
+    let note = if recorded {
+        recording_note(true)
+    } else {
+        saved_note(save(&arguments, &seen, &failure, occurred_at))
+    };
+    print(&failure, Some(note))
 }
 
-/// Print `failure` and what to do next; `None` when there was nowhere to
-/// record it.
-pub(super) fn print(failure: &Failure, recorded: Option<bool>) -> i32 {
+/// Save the record of a run authorized to start, before its command runs,
+/// so a run that never reports its exit is still recorded.
+pub(super) fn started(arguments: &Arguments, seen: &mut Seen) {
+    if let Some(run) = &mut seen.run {
+        if let Some(kind) = &seen.kind {
+            kind.clone_into(&mut run.kind);
+        }
+        seen.run_saved = run::record(&arguments.guard_home, run);
+    }
+}
+
+/// Save the record of a run whose command ran to an exit, replacing its
+/// started copy. It never waits on the resident and never prints: a run that
+/// finished says nothing more to the agent than its own output and exit code.
+fn finished(arguments: &Arguments, seen: &Seen, code: i32, started: Instant, tagged: bool) {
+    let Some(run) = seen.run.clone() else {
+        return;
+    };
+    let kind = seen.kind.clone().unwrap_or_else(|| run.kind.clone());
+    let record = run.finished(
+        Timestamp::now_utc().isoformat(),
+        &kind,
+        code,
+        started.elapsed().as_millis(),
+        crate::contained_denial_collector::now_ms(),
+        tagged,
+    );
+    let _ = run::record(&arguments.guard_home, &record);
+}
+
+/// Save a failure the resident did not take for its writer.
+fn save(arguments: &Arguments, seen: &Seen, failure: &Failure, occurred_at: String) -> bool {
+    spool::spool(
+        &arguments.guard_home,
+        &spool::SpooledFailure {
+            occurred_at,
+            harness: arguments.harness.clone(),
+            kind: seen.kind.as_deref().unwrap_or(UNAUTHORIZED_KIND).to_owned(),
+            reason_code: failure.reason.clone(),
+            exit_code: failure.exit_code,
+            diagnosis: seen.diagnosis.clone(),
+            failure_id: seen.failure_id.clone(),
+        },
+    )
+}
+
+/// Print `failure` and the note on its record; `None` when there was
+/// nowhere to record it.
+pub(super) fn print(failure: &Failure, note: Option<&str>) -> i32 {
     let mut stderr = std::io::stderr().lock();
     let _ = writeln!(stderr, "{}: {}", failure.reason, failure.message);
-    if let Some(recorded) = recorded {
-        let _ = writeln!(stderr, "{}", recording_note(recorded));
+    if let Some(note) = note {
+        let _ = writeln!(stderr, "{note}");
     }
     let _ = stderr.flush();
     failure.exit_code
@@ -98,6 +198,12 @@ pub(super) fn request(arguments: &Arguments, seen: &Seen, failure: &Failure) -> 
     });
     if let Some(payload) = &seen.payload {
         request["payload"] = Value::Object(payload.clone());
+    }
+    if let Some(id) = &seen.failure_id {
+        request["failure_id"] = json!(id);
+    }
+    if !seen.diagnosis.is_empty() {
+        request["diagnosis"] = serde_json::to_value(&seen.diagnosis).ok()?;
     }
     let budget_ms = u64::try_from(RECORD_BUDGET.as_millis()).ok()?;
     serde_json::to_vec(&json!({

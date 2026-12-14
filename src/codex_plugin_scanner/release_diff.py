@@ -6,6 +6,9 @@ import re
 from collections import defaultdict
 from collections.abc import Mapping
 
+from .artifact_graph import ArtifactGraphUnavailableError, public_capability_groups
+from .capabilities import public_observation
+
 SCHEMA_VERSION = "release-diff.v1"
 
 
@@ -102,9 +105,44 @@ def _capabilities(payload: Mapping[str, object]) -> tuple[set[str], set[str]] | 
         return None
     declared = snapshot.get("declared")
     observed = snapshot.get("observed")
-    if not isinstance(declared, list) or not isinstance(observed, list):
+    if not isinstance(declared, list) or not isinstance(observed, list) or not all(map(public_observation, observed)):
         return None
     return _string_set(declared), _string_set(observed)
+
+
+def _tool_inventories(universal: Mapping[str, object]) -> list[str] | None:
+    evidence = universal.get("evidence")
+    if not isinstance(evidence, list):
+        return None
+    inventories = []
+    for entry in evidence:
+        if not isinstance(entry, Mapping) or entry.get("type") != "behavior":
+            continue
+        receipts = entry.get("receipts")
+        if entry.get("verificationPass") is not True or entry.get("redactionState") != "redacted":
+            return None
+        if not isinstance(receipts, list) or not receipts:
+            return None
+        for receipt in receipts:
+            if not isinstance(receipt, Mapping):
+                return None
+            digest = receipt.get("toolInventorySha256")
+            capabilities = receipt.get("capabilities")
+            if (
+                receipt.get("transport") != "stdio"
+                or receipt.get("discoveryComplete") is not True
+                or receipt.get("timedOut") is not False
+                or receipt.get("redacted") is not True
+                or not isinstance(capabilities, list)
+                or any(not isinstance(value, str) for value in capabilities)
+            ):
+                return None
+            if "tools" not in capabilities and digest is None:
+                continue
+            if "tools" not in capabilities or not isinstance(digest, str) or not re.fullmatch("[a-f0-9]{64}", digest):
+                return None
+            inventories.append(digest)
+    return sorted(inventories) or None
 
 
 def _score(payload: Mapping[str, object]) -> int | None:
@@ -165,6 +203,7 @@ def build_release_diff(
             "findings": {"new": [], "resolved": [], "severityChanged": []},
             "capabilities": {"status": "unknown", "added": [], "removed": []},
             "reason": "invalid_universal_result",
+            "mcpToolInventory": "unknown",
         }
 
     current_artifact = _artifact(current) or {}
@@ -220,12 +259,27 @@ def build_release_diff(
     current_snapshot = _capabilities(current)
     baseline_snapshot = _capabilities(baseline)
     capabilities_known = False
+    projection_unavailable = False
     added_capabilities: list[str] = []
     removed_capabilities: list[str] = []
     if current_snapshot is not None and baseline_snapshot is not None:
         current_declared, current_observed = current_snapshot
         baseline_declared, baseline_observed = baseline_snapshot
-        capabilities_known = bool(current_observed) == bool(baseline_observed)
+        groups = (sorted(current_declared), sorted(baseline_declared))
+        try:
+            public = public_capability_groups(groups, snapshot=True)
+        except ArtifactGraphUnavailableError:
+            projection_unavailable = True
+            public = []
+        # Older snapshots may contain private data. Do not replay it as a removal.
+        capabilities_known = (
+            len(public) == 2
+            and all(
+                set(filtered) == original
+                for filtered, original in zip(public, (current_declared, baseline_declared), strict=True)
+            )
+            and bool(current_observed) == bool(baseline_observed)
+        )
         if capabilities_known:
             current_capabilities = current_declared | current_observed
             baseline_capabilities = baseline_declared | baseline_observed
@@ -244,8 +298,15 @@ def build_release_diff(
     ):
         score_change = current_score - baseline_score
 
+    tool_inventory = "unknown"
+    if comparable and capabilities_known:
+        before = _tool_inventories(baseline_universal)
+        after = _tool_inventories(current_universal)
+        if before and after:
+            tool_inventory = "unchanged" if before == after else "changed"
     changes = bool(
         new_findings
+        or tool_inventory == "changed"
         or resolved_findings
         or changed_findings
         or added_capabilities
@@ -258,7 +319,9 @@ def build_release_diff(
     )
     return {
         "schemaVersion": SCHEMA_VERSION,
-        "status": "changed" if changes else "unchanged",
+        "status": "changed" if changes else "unknown" if projection_unavailable else "unchanged",
+        **({"reason": "capability_projection_unavailable"} if projection_unavailable else {}),
+        "mcpToolInventory": tool_inventory,
         "comparable": comparable,
         "current": {
             "sourceRevision": current_artifact.get("sourceRevision"),

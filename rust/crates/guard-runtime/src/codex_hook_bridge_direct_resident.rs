@@ -11,9 +11,9 @@ use crate::context_assistance_prompt::PROMPT_HOOK_WAIT;
 /// rather than after a connect that is already out of time.
 const MINIMUM_DIRECT_TIMEOUT: Duration = Duration::from_millis(50);
 
-/// A resident answers an allow well inside this. A slower resident leaves
-/// the daemon most of the hook's budget.
-pub(crate) const DIRECT_TIMEOUT: Duration = Duration::from_millis(1_000);
+/// A resident answers an allow well inside this, while giving busy hosts
+/// headroom for extension evaluation and leaving the daemon most of the hook's budget.
+pub(crate) const DIRECT_TIMEOUT: Duration = Duration::from_millis(2_500);
 
 /// How long a resident gets to answer `event_name`. A prompt hook waits for
 /// its CIGAR note: cut to [`DIRECT_TIMEOUT`], the note came back empty or the

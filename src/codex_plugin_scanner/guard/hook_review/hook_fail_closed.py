@@ -22,6 +22,7 @@ from typing import Any, Final
 
 from ..native_hook_decision import NativeHookDecisionError, native_review_response
 from ..native_hook_render import (
+    native_render_cli,
     native_render_fail_closed_response,
     native_render_fail_closed_verdict,
     native_render_pre_tool,
@@ -54,11 +55,15 @@ def _load_contract() -> dict[str, Any]:
 
 
 _CONTRACT: Final = _load_contract()
+CURSOR_FROZEN: Final[dict[str, tuple[str, int]]] = {
+    name: (output, code) for name, (output, code) in _CONTRACT["cursor_frozen"].items()
+}
 _DEFAULTS: Final = _CONTRACT["defaults"]
 _EVENT_KINDS: Final = _CONTRACT["events"]
 _EVENT_PREFIX_KINDS: Final = _CONTRACT["event_prefixes"]
 _ENVELOPES: Final = _CONTRACT["envelopes"]
 CLI_BRIDGE_OUTAGE: Final[dict[str, str]] = _CONTRACT["cli_bridge_outage"]
+CLI_DOCUMENT_PAUSE_STATUS: Final[dict[str, dict[str, int]]] = _CONTRACT["cli_document_pause_status"]
 
 RENDER_UNAVAILABLE_REASON_CODE: Final = str(_DEFAULTS["reason_code"])
 RENDER_UNAVAILABLE_REASON: Final = str(_DEFAULTS["reason"])
@@ -195,6 +200,27 @@ def _without_approval_url(verdict: Mapping[str, object], url: object) -> Mapping
 
 def _deadline_kwargs(deadline: float | None) -> dict[str, float]:
     return {} if deadline is None else {"deadline": deadline}
+
+
+def render_review_queue_failure(
+    harness: str, verdict: Mapping[str, object], *, guard_home: Path, deadline: float | None
+) -> dict[str, object]:
+    """Ask Rust for the queue-write denial, or emit only the fixed outage envelope."""
+
+    rendered = native_render_cli(
+        "review_queue_failed",
+        harness,
+        {"verdict": dict(verdict)},
+        guard_home=guard_home,
+        deadline=deadline,
+    )
+    if rendered is not None and rendered[0] == "document" and rendered[1] is not None:
+        return rendered[1]
+    return fail_closed_pre_tool(
+        harness,
+        reason_code="native_review_queue_failed",
+        reason="HOL Guard could not record this review for approval.",
+    )
 
 
 def render_pre_tool(

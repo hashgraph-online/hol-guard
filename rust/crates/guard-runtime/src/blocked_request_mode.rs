@@ -134,10 +134,11 @@ const APPROVAL_WAIT: &str = "It is waiting for the user's approval in the HOL Gu
      Do not retry it until it is approved; continue with other work meanwhile.";
 /// In silent mode OMP can act on a narrower read while a review is open.
 /// Keep the request, signed link and resume handle. Only replace our own
-/// trailing wait instructions, never connector or unbound approval text.
+/// trailing wait instructions on retry-bound actions. Preserve the setup cause.
 pub(crate) fn suggest_next_step(
     harness: &str,
     ask: bool,
+    local_setup: bool,
     code: &str,
     guard_home: &str,
     home_dir: &str,
@@ -146,12 +147,23 @@ pub(crate) fn suggest_next_step(
     if ask || harness != "omp" || !reason.ends_with(APPROVAL_WAIT) {
         return false;
     }
+    let discovery = !local_setup
+        && code == "native_command_review_required"
+        && reason.starts_with(DISCOVERY_PREFIX);
     let step = match code {
+        _ if local_setup => {
+            "Check an independent task now. For example, read a relevant project document \
+             or glob for related tests without running the pending tool."
+        }
+        _ if discovery => {
+            "Use the path-only check above as your next tool call. It does not run the program."
+        }
         "native_command_review_required" | "native_file_read_review" => {
-            "Continue now with a narrower permitted read or independent work."
+            "Choose a narrower permitted read, such as a line range in one source file. \
+             For a held write, check an independent task instead."
         }
         "native_file_write_review" | "native_policy_reapproval_required" => {
-            "Continue with independent checks or draft the change in memory."
+            "Read a related test or draft the change in memory and check an independent task."
         }
         // Inventory overrides require review themselves. Never point at a
         // different store or interpolate a custom path into the suggestion.
@@ -160,8 +172,8 @@ pub(crate) fn suggest_next_step(
                 && std::path::Path::new(home_dir).join(".hol-guard")
                     == std::path::Path::new(guard_home) =>
         {
-            "Continue with information already in context. For MCP discovery, use `hol-guard mcp list` \
-             for local inventory only. It does not confirm live resource access. For local files, \
+            "For MCP discovery, run `hol-guard mcp list` now for local inventory only. \
+             It does not confirm live resource access. For local files, \
              choose a permitted file and a simple line range."
         }
         "native_unsupported_omp_read_selector" => {
@@ -169,17 +181,26 @@ pub(crate) fn suggest_next_step(
              with a simple line range."
         }
         "native_git_execution_context_review" | "native_git_helper_context_review" => {
-            "Keep the entire Git command pending, including any writes. Continue with independent \
-             checks using the file reader or draft the PR from verified results. Do not ask the \
-             user to run the command manually."
+            "Keep the entire Git command pending, including any writes. Read a related test \
+             or draft the PR from verified results."
         }
         _ => return false,
     };
     reason.truncate(reason.len() - APPROVAL_WAIT.len());
+    if !discovery {
+        reason.push_str(
+            "If safe work remains, make your next tool call before replying, even on resume. ",
+        );
+    }
     reason.push_str(step);
-    reason.push_str(" Leave this action pending in HOL Guard. Do not repeat it or try an equivalent action without approval.");
+    reason.push_str(
+        " Leave this action pending in HOL Guard. Do not poll or ask the user to run it. \
+         Do not retry or perform it another way without approval.",
+    );
     true
 }
+
+const DISCOVERY_PREFIX: &str = "Check availability now with `type -p NAME`";
 
 /// `_NOT_QUEUED`.
 const NOT_QUEUED: &str = "No approval is waiting in HOL Guard for this action. Do not retry the \
@@ -400,7 +421,7 @@ pub(crate) fn safe_alternative_reason_with_retry(
         BUILD_REVIEW_PREFIX,
         READ_REVIEW_PREFIX,
         CHAIN_REVIEW_PREFIX,
-        "Check availability now with `type -p NAME`",
+        DISCOVERY_PREFIX,
     ]
     .iter()
     .any(|prefix| reason.starts_with(prefix))

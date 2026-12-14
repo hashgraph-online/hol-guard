@@ -2,10 +2,32 @@
 //! below the folder before the first glob character, so that folder bounds
 //! everything the selector can reach.
 
-use super::contained_selector;
+use super::{contained_selector, GenericSignals};
 use crate::pretool::search_pattern_clearance::PatternClearance;
 use crate::pretool::search_scope::{omp_glob_scope_proven, omp_grep_scope_proven};
 use std::cell::RefCell;
+use std::path::Path;
+
+/// Oh My Pi's `find` hands its glob tool `path` joined with `pattern`, and an
+/// absolute pattern replaces `path` (`resolveToCwd`). The glob tool walks
+/// below the selector's literal folder, so the call is proven as that glob.
+/// The host splits a literal folder into a `**/*` walk, so it gets that proof.
+pub(super) fn absolute_find_selector(pattern: &str, signals: &GenericSignals) -> Option<String> {
+    let folder = !pattern.contains(['*', '?', '[', '{']) && Path::new(pattern).is_dir();
+    (signals.tool_name.as_deref() == Some("find")
+        && pattern.starts_with('/')
+        && pattern.trim() == pattern
+        && pattern.len() <= 1024
+        && !pattern.contains([';', '\\', '\0', '\n', '\r', '$', '`'])
+        && !pattern.split('/').any(|part| part == "." || part == ".."))
+    .then(|| {
+        if folder {
+            format!("{}/**/*", pattern.trim_end_matches('/'))
+        } else {
+            pattern.to_owned()
+        }
+    })
+}
 
 /// The fixed folder a simple glob walks below; `None` for a selector whose
 /// alternatives, classes or escapes could name a path outside it.

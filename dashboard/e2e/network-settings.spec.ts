@@ -1,66 +1,6 @@
 import { Buffer } from "node:buffer";
-import { expect, test, type Page } from "@playwright/test";
-import { defaultSettingsPayload, emptyInventoryPayload, emptyPoliciesPayload, emptyReceiptsPayload, freeStateSnapshot } from "./fixture-states";
-
-async function settingsFixture(page: Page, eligible: boolean, delayFirstSave = false) {
-  const writes: boolean[] = [];
-  let enabled = false;
-  let released = false;
-  let readsAfterRelease = 0;
-  let releaseFirstSave!: () => void;
-  const holdFirstSave = new Promise<void>((resolve) => { releaseFirstSave = resolve; });
-  const snapshot = () => ({
-    ...defaultSettingsPayload,
-    settings: {
-      ...defaultSettingsPayload.settings,
-      ...(eligible ? { network_alpha_eligible: true, experimental_agent_networks_enabled: enabled } : {}),
-    },
-  });
-  await page.route("**/v1/**", async (route) => {
-    const request = route.request();
-    const path = new URL(request.url()).pathname;
-    let json: unknown = {};
-    if (path.endsWith("/initialize")) json = { auth_token: "test-session" };
-    else if (path === "/v1/runtime") json = freeStateSnapshot;
-    else if (path === "/v1/requests") json = { items: [], next_cursor: null, total_pending_count: 0, total_count: 0 };
-    else if (path === "/v1/receipts") json = emptyReceiptsPayload;
-    else if (path === "/v1/policy") json = emptyPoliciesPayload;
-    else if (path === "/v1/inventory") json = emptyInventoryPayload;
-    else if (path === "/v1/agent-network/status") json = { enabled, networks: 0, local_networks: [] };
-    else if (path === "/v1/settings") {
-      if (request.method() === "POST") {
-        const draft = request.postDataJSON().settings;
-        expect(draft).not.toHaveProperty("network_alpha_eligible");
-        expect(typeof draft.experimental_agent_networks_enabled).toBe("boolean");
-        enabled = draft.experimental_agent_networks_enabled;
-        writes.push(enabled);
-        const response = snapshot();
-        if (delayFirstSave && writes.length === 1) await holdFirstSave;
-        return route.fulfill({ json: response });
-      }
-      if (released) readsAfterRelease += 1;
-      json = snapshot();
-    }
-    await route.fulfill({ json });
-  });
-  await page.goto("/settings?section=experimental&guardDaemon=http://127.0.0.1:4175");
-  return {
-    toggle: page.getByRole("switch", { name: "Enable Agent Networks" }),
-    save: page.getByRole("button", { name: "Save settings", exact: true }),
-    networks: page.locator('[data-navigation-item="networks"]'),
-    disableElsewhere: () => { enabled = false; },
-    release: () => { released = true; releaseFirstSave(); },
-    readsAfterRelease: () => readsAfterRelease,
-    writes,
-  };
-}
-
-async function openEnabledNetworks(page: Page) {
-  const { toggle, save, networks } = await settingsFixture(page, true);
-  await toggle.click();
-  await save.click();
-  await networks.first().click();
-}
+import { expect, test } from "@playwright/test";
+import { openEnabledNetworks, settingsFixture } from "./network-settings-fixture";
 
 test("alpha saves Network opt-in and updates the shell immediately", async ({ page }) => {
   const { toggle, save, networks, writes } = await settingsFixture(page, true);
@@ -77,6 +17,45 @@ test("alpha saves Network opt-in and updates the shell immediately", async ({ pa
   await expect(networks).toHaveCount(0);
   await expect(swarm.first()).toBeAttached();
   expect(writes).toEqual([true, false]);
+});
+
+for (const eligible of [false, true]) {
+  test(`disabled direct entry skips Network scripts and requests (eligible=${eligible})`, async ({ page }) => {
+    await settingsFixture(page, eligible);
+    const requests: string[] = [];
+    page.on("request", request => {
+      const path = new URL(request.url()).pathname;
+      if (path.includes("/v1/agent-network/") || path.includes("network-workspace-")) requests.push(path);
+    });
+    const target = new URL(page.url());
+    target.pathname = "/networks/new";
+    target.searchParams.delete("section");
+    await page.goto(target.href);
+    await expect(page.getByText(eligible ? "Enable Agent Networks in Settings" : "Networks are unavailable in this build")).toBeVisible();
+    expect(requests).toEqual([]);
+  });
+}
+
+test("Network sections reflow at double text size on narrow screens", async ({ page }) => {
+  await openEnabledNetworks(page);
+  await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+    enabled: true, networks: 1, local_networks: [
+      { network_id: "alpha", display_name: "Design", can_invite: false, mls_epoch: 3 },
+    ],
+  } }));
+  await page.getByText("Browse Networks", { exact: true }).click();
+  await page.addStyleTag({ content: 'nav[aria-label="Network sections"] button { font-size: 28px !important; }' });
+  const tabs = page.getByRole("navigation", { name: "Network sections" }).getByRole("button");
+  for (const count of [6, 4]) {
+    if (count === 4) await page.getByRole("button", { name: "Design", exact: true }).click();
+    await expect(tabs).toHaveCount(count);
+    for (const width of [320, 375]) {
+      await page.setViewportSize({ width, height: 812 });
+      await expect.poll(() => tabs.evaluateAll(items => items.filter(item =>
+        item.scrollWidth > item.clientWidth || item.getBoundingClientRect().right > innerWidth
+      ).map(item => item.textContent))).toEqual([]);
+    }
+  }
 });
 
 for (const width of [375, 1280]) {
@@ -104,10 +83,11 @@ for (const width of [375, 1280]) {
     if (mobile) await page.keyboard.press("Escape");
     expect(remote).toEqual([]);
     await scope.getByText("Browse Networks").press("Enter");
-    await expect(page.getByRole("heading", { name: "Build a trusted space for agents." })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Who do you want to work with?" })).toBeVisible();
     await expect(page).toHaveURL(/\/networks(\?|$)/);
     await expect(scope.getByText("Browse Networks")).toHaveAttribute("aria-current", "location");
-    await expect.poll(() => remote.length).toBeGreaterThan(0);
+    await expect(page.getByRole("button", { name: "Join a Network", exact: true })).toBeInViewport({ ratio: 1 });
+    await expect.poll(() => remote.map(url => new URL(url).pathname)).toEqual(["/v1/agent-network/status"]);
     await page.goBack();
     await expect(scope.getByText("This device")).toHaveAttribute("aria-current", "location");
     await expect(page.getByRole("heading", { name: /^Swarm/ })).toBeVisible();
@@ -119,11 +99,24 @@ for (const width of [375, 1280]) {
       await hold;
       await route.fulfill({ json: { network_id: "late" } });
     });
-    await page.getByRole("button", { name: "Create a Network", exact: true }).click();
+    const create = page.getByRole("button", { name: "Create a Network", exact: true });
+    await expect(create).toBeInViewport({ ratio: 1 });
+    await create.press("Enter");
+    await expect(page).toHaveURL(/\/networks\/new(\?|$)/);
+    await expect(page.getByRole("navigation", { name: "Network sections" })).toHaveCount(0);
     const name = page.getByLabel("Network name", { exact: true });
+    await expect(name).toBeFocused();
+    await expect(name).toHaveAccessibleDescription(/Only this device will be connected/);
+    if (mobile) {
+      // On a 375 × 667 screen the software keyboard and accessory bar start at y=363.
+      const submit = page.getByRole("button", { name: "Create Network", exact: true });
+      await expect.poll(() => submit.evaluate(button => button.getBoundingClientRect().bottom)).toBeLessThanOrEqual(363);
+    }
+    await expect(page.getByRole("button", { name: "Create Network", exact: true })).toBeDisabled();
     await name.fill("Research team");
     await page.getByRole("button", { name: "Join a Network", exact: true }).click();
     await expect(page).toHaveURL(/\/networks\/join(\?|$)/);
+    await expect(page.getByRole("navigation", { name: "Network sections" })).toHaveCount(0);
     await page.goBack();
     await expect(name).toHaveValue("Research team");
     const creating = page.waitForRequest("**/v1/agent-network/networks");
@@ -292,6 +285,8 @@ for (const rotate of [true, false]) test(`work offers ${rotate ? "reject an old 
   await openEnabledNetworks(page);
   const id = "1".repeat(32);
   const source = { network_id: "alpha", sender_key_id: "peer-a" };
+  const ciphertext_digest = "b".repeat(64);
+  let replaced = true;
   const deadline = new Date(Date.now() + 600_000).toISOString();
   const digest = "d".repeat(64);
   await page.route("**/v1/agent-network/agents", route => route.fulfill({ json: { items: [], recovery_required: false } }));
@@ -302,11 +297,11 @@ for (const rotate of [true, false]) test(`work offers ${rotate ? "reject an old 
   } }));
   await page.route("**/v1/agent-network/context/proposals", route => route.fulfill({ json: { items: [{
     package: { package_id: id, revision: 1, source_digest: digest, disclosure_class: "work-request-v1", expires_at: deadline },
-    verified_source: source, state: admitted ? "admitted" : "quarantined", contains_local_evidence: !admitted,
+    verified_source: { ...source, ciphertext_digest }, state: admitted ? "admitted" : "quarantined", contains_local_evidence: !admitted,
   }] } }));
   await page.route("**/v1/agent-network/context/proposals/*/preview", route => epoch !== 3
     ? route.fulfill({ status: 409, json: { error: "work_request_unavailable" } }) : route.fulfill({ json: {
-    package_id: id, documents: [], work: { ...source, source_digest: changed ? "e".repeat(64) : digest,
+    package_id: id, ciphertext_digest: replaced ? "c".repeat(64) : ciphertext_digest, documents: [], work: { ...source, source_digest: changed ? "e".repeat(64) : digest,
       mode: "plan", budget_units: 20, deadline_at: deadline, capability_pack_digest: "a".repeat(64) },
   } }));
   await page.route("**/v1/context-assistance/workspace*", route => {
@@ -329,6 +324,10 @@ for (const rotate of [true, false]) test(`work offers ${rotate ? "reject an old 
   const admit = page.getByRole("button", { name: "Add to Work for review" });
   await expect(admit).toBeDisabled();
   const review = page.getByRole("button", { name: "Review request" });
+  await review.click();
+  await expect(page.getByText(/This package changed/)).toBeVisible();
+  await expect(admit).toBeDisabled();
+  replaced = false;
   await review.click();
   await expect(page.getByText(/This work request changed/)).toBeVisible();
   await expect(admit).toBeDisabled();
@@ -356,7 +355,7 @@ for (const rotate of [true, false]) test(`work offers ${rotate ? "reject an old 
   await expect(page.getByText("From sender-alpha")).toBeVisible();
   await expect(page.getByText("From sender-beta")).toHaveCount(0);
   await expect(page.getByText("Awaiting approval", { exact: true })).toBeVisible();
-  expect(writes).toEqual([{ action: "admit_network_context", scope_id: "scope", package_id: id }]);
+  expect(writes).toEqual([{ action: "admit_network_context", scope_id: "scope", package_id: id, ciphertext_digest }]);
 });
 
 test("Network Swarm isolates memberships and clears unavailable peers", async ({ page }) => {
@@ -384,7 +383,7 @@ test("Network Swarm isolates memberships and clears unavailable peers", async ({
     .filter({ hasText: id }).getByRole("button", { name: "Design" }).click();
   const groups = page.getByRole("list", { name: "Local Networks" });
   await expect(groups.getByRole("listitem").filter({ hasText: "alpha" })).toContainText("Local key epoch 3");
-  await expect(page.getByRole("heading", { name: "Build a trusted space for agents." })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Who do you want to work with?" })).toHaveCount(0);
   await expect(groups.getByRole("listitem").filter({ hasText: "beta" })).toContainText("Keys need an update");
   membership = "offline";
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
@@ -416,7 +415,7 @@ test("Network Swarm isolates memberships and clears unavailable peers", async ({
   expect(writes).toEqual([]);
   await page.getByRole("button", { name: "All Networks" }).click();
   await page.getByRole("navigation", { name: "Network sections" }).getByRole("button", { name: "Agents" }).click();
-  await page.getByRole("button", { name: "Register", exact: true }).click();
+  await page.getByRole("button", { name: "Pair manually", exact: true }).click();
   for (const field of ["Agent id", "Display name", "Fingerprint sha256", "Capability digest", "Public key"]) {
     await page.getByRole("textbox", { name: field, exact: true }).first().fill("a".repeat(64));
   }
@@ -441,19 +440,29 @@ test(`a completed join refreshes All Networks after ${viaDevice ? "a visit to Th
   await page.route("**/v1/agent-network/join", async route => {
     await hold;
     joined = true;
-    await route.fulfill({ json: { network_id: "team" } });
+    await route.fulfill({ json: { network_id: "team", state: "joined" } });
   });
   await page.getByText("Browse Networks", { exact: true }).click();
   await page.getByRole("button", { name: "Join a Network", exact: true }).click();
-  await page.getByRole("textbox", { name: "Paste the invite from the owner" }).fill(JSON.stringify({
+  await page.getByRole("button", { name: "I already have an invite" }).click();
+  await page.getByText("Paste text instead").click();
+  await page.getByRole("textbox", { name: "Invite from the owner" }).fill(JSON.stringify({
     network_id: "team", display_name: "New team", invite_id: "invite",
     expires_at: "2099-01-01T00:00:00Z", owner_public_key: "fixture",
     owner_fingerprint_sha256: "a".repeat(64), signature: "fixture",
     mls_welcome: "welcome", mls_ratchet_tree: "tree", mls_material_signature: "test",
   }));
   await page.getByLabel("The full owner fingerprint matches.").check();
+  if (!viaDevice) {
+    await page.route("**/v1/agent-network/status", route => route.abort(), { times: 1 });
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(page.getByText("Guard could not refresh local Networks.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Join verified Network", exact: true })).toHaveCount(0);
+    await page.getByRole("button", { name: "Retry", exact: true }).click();
+    await expect(page.getByLabel("The full owner fingerprint matches.")).toBeChecked();
+  }
   const pending = page.waitForRequest("**/v1/agent-network/join");
-  await page.getByRole("button", { name: "Join Network", exact: true }).click();
+  await page.getByRole("button", { name: "Join verified Network", exact: true }).click();
   await pending;
   if (viaDevice) await page.getByText("This device", { exact: true }).first().click();
   const listed = page.waitForResponse("**/v1/agent-network/status");

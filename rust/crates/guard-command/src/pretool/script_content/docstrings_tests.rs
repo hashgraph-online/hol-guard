@@ -132,6 +132,15 @@ fn only_markup_lines_are_set_aside() {
         without_markup("See /etc/passwd ..\n"),
         "See /etc/passwd ..\n"
     );
+    // A one-colon directive loses its marker; the text after it stays.
+    assert_eq!(
+        without_markup("Cut.\n\n    .. note:\n\n        in-place.\n"),
+        "Cut.\n\n\n\n        in-place.\n"
+    );
+    assert_eq!(
+        without_markup(".. note: ../../etc/passwd\n.. ../x: y\n.. /etc/x: y"),
+        " ../../etc/passwd\n.. ../x: y\n.. /etc/x: y"
+    );
 }
 
 #[test]

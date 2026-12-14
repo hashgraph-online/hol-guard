@@ -159,6 +159,10 @@ pub(crate) fn decrypt_message(home: &Path, body: &Value) -> (u16, Value) {
     if let Err(answer) = gate(home) {
         return answer;
     }
+    decrypt_enabled(home, body)
+}
+
+pub(super) fn decrypt_enabled(home: &Path, body: &Value) -> (u16, Value) {
     let _state_lock = NETWORK_STATE_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -176,6 +180,15 @@ pub(crate) fn decrypt_message(home: &Path, body: &Value) -> (u16, Value) {
     let Ok(plaintext) = decrypt(&mut group, &ciphertext) else {
         return (403, json!({"error":"network_mls_decrypt_failed"}));
     };
+    let plaintext = Zeroizing::new(plaintext);
+    // Context deliveries belong to quarantine. Never return their content key
+    // or persist a receive snapshot that would prevent subsequent review.
+    if let Ok(mut delivery) =
+        serde_json::from_slice::<guard_contracts::AgentNetworkContextDeliveryV1>(&plaintext)
+    {
+        delivery.content_key.zeroize();
+        return (403, json!({"error":"network_mls_decrypt_failed"}));
+    }
     let mls_epoch = group.current_epoch();
     let Ok(snapshot) = group.snapshot() else {
         return (500, json!({"error":"network_mls_snapshot_failed"}));

@@ -334,7 +334,7 @@ The scanner recognizes Codex plugin manifests, interface metadata, declared asse
   The report summarizes HTTPS endpoints, supported bearer methods, and published scope counts.
   On HTTP 429, verification reports the rate limit and any valid `Retry-After` delay. It stops probing that origin for the rest of the run.
   See [MCP authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization).
-- `verify` skips stdio server execution by default. Run `verify --behavior` to opt in to bounded stdio discovery.
+- `verify` skips stdio execution by default. Opt in with `--behavior` or [verify one MCP skill](docs/trust/mcp-skill-verification.md).
 
 See the [Codex plugin documentation](https://developers.openai.com/codex/plugins) and [Model Context Protocol specification](https://modelcontextprotocol.io) for upstream formats.
 

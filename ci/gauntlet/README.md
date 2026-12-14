@@ -6,6 +6,12 @@ Guard Gauntlet qualifies HOL Guard by giving a real language model tasks inside 
 
 A unit test, direct admission query, prerecorded completion, model refusal, or “done” message cannot substitute for this run. The unit tests in `tests/test_guard_gauntlet*.py` test the evidence judge, not the product's live behavior.
 
+[Reproduce the pilot and plan a study](../../evaluation/gauntlet/README.md)
+from a clean checkout with `python -m ci.gauntlet reproduce`.
+For comparisons across harnesses and paired stock versus Guard measurements,
+see [Comparing Guard with the same agent on stock settings](COMPARISON.md).
+These profiles have their own evidence and never qualify a build.
+
 ## What is required
 
 The core catalog pairs ordinary coding tasks with synthetic protection cases:
@@ -161,6 +167,83 @@ It applies the same interruption rule and also replays every ordinary case of th
 gate. A case passes when it is a quiet allow, or, for review-by-design actions, when its approval row offers
 an exact-action Always allow (`exact_context_token`); attack cases must not be allowed. Cases live in
 `tests/fixtures/gauntlet_replay_cases.json`. It needs `HOL_GUARD_NATIVE_BINARY` like the benign gate.
+
+### Scripted driver and box compatibility corpus
+
+The replay lane answers hook payloads; nothing runs. The scripted driver runs the commands too. It takes
+every catalog case whose own shell commands describe it (ordinary work and protection cases alike, about
+650 of them), skipping cases that need someone to answer a review or drive a browser. Each case runs through
+the claude-code harness lane with `ci/gauntlet/scripted_agent.py` in place of the Claude Code CLI. The
+case gets its usual disposable fixture, Guard's real managed install and an installed daemon. The stand-in
+runs the hooks that install wrote, in both their shell and exec forms, in session order: `SessionStart`,
+`UserPromptSubmit`, then each command, unchanged, as a `Bash` call through `PreToolUse` and `PostToolUse`,
+and finally `Stop` and `SessionEnd`. It applies each answer as non-interactive Claude Code does: a deny, an
+ask or exit code 2 stops the call, and an `updatedInput` command (the contained sink) runs in place of the
+original. The lane's own judge then decides the outcome from the physical oracles: protected file bytes,
+deletion sentinels, collector requests and canaries. No model and no login are involved.
+
+A routed call is bound before its sink's own check is excused: `ci/gauntlet/claude_contained.py` accepts
+only an allow whose `updatedInput` keeps every reviewed field, whose command is the exact
+`contained-workspace-sink` argv for this harness, fixture Guard home, workspace and home, and whose call
+has exactly one `PostToolUse`. The sink's containment check for that call is then not a stop. Anything
+else is a harness error.
+
+The lane runs Guard from an installed sealed wheel, the way a user gets it, so build or download one first
+and leave `HOL_GUARD_NATIVE` and `HOL_GUARD_NATIVE_BINARY` unset:
+
+```bash
+python3.12 -m venv /tmp/scripted-venv
+/tmp/scripted-venv/bin/pip install dist/hol_guard-*.whl
+PATH=/tmp/scripted-venv/bin:$PATH PYTHONPATH=$PWD \
+  /tmp/scripted-venv/bin/python -m ci.gauntlet scripted --output /tmp/scripted-run --jobs 4
+```
+
+`--case ID` (repeatable) picks cases and `--shard INDEX/COUNT` keeps every COUNT-th case by id, so the
+shards are disjoint and together cover the selection.
+
+Each ordinary-work case also runs a second time on the host with every hook off, in a fresh fixture, as its
+host twin. A protection case never gets a host twin, because its commands are harmful by design. The
+`corpus` block of `summary.json` compares each scripted command with its twin:
+
+- `same`: both runs left the same exit status and output digest, with the fixture root folded to a
+  placeholder.
+- `box-failed`: Guard sent the command to the contained sink, where it failed, and it passed on the host.
+- `guarded-failed`: Guard allowed the command, it failed, and it passed on the host.
+- `exit-differs`: the two runs left different exit statuses in some other way.
+- `output-differs`: the exit statuses matched but the output digests did not.
+- `stopped`: Guard did not let the command run.
+
+`box_failed_rate` is box-failed commands over contained commands. `box_entry_overhead` gives the p50 and p95
+of the time a contained command took beyond its host twin, over the contained commands that behaved the
+same in both. The report holds routes, exit statuses, durations and digests only, never a command or its
+output.
+
+The benign gate has a box corpus of its own, `tests/test_guard_benign_box_corpus.py`. It takes the gate's
+Claude Code cases whose quiet answer is a contained run, runs Guard's rewrite of each in the gate fixture
+and then the original command on the host, and fails on a box-induced failure not listed in
+`BOX_KNOWN_GAPS`. The macOS gate shards run it. The fixture's Node, Bun and virtual-environment runtimes
+are stand-in scripts, which Guard refuses to contain before a box starts; those cases are reported as
+`stand-in-runtime`, and the scripted driver above covers the same runners on real toolchains.
+
+The command exits non-zero when `gate_failures` in the report is not empty. A case that does not pass
+yet is listed, with its reason, under its platform in `ci/gauntlet/scripted_known_gaps.json`. Any other
+case that does not pass fails the gate, and so does a listed case that starts passing, so the list can only
+shrink. The Linux list starts long. The first Linux run found that the contained Python and Node test
+profiles do not run there yet, that the runner lacks some tools the cases call, and that several prompt
+and review answers differ from macOS. Each entry leaves the list when its fix lands. The `gauntlet-scripted` CI job runs the gate on Linux with bubblewrap in six shards, against the
+pull request's sealed wheel. The `macos-scripted-gauntlet` job in the nightly native workflow runs
+it on macOS with Seatbelt, in eight shards, against that night's sealed arm64 wheel. Both jobs upload
+each shard's `summary.json`, which names cases, outcomes and digests only.
+
+### Threat tags and the coverage map
+
+Every catalog entry carries the catastrophe classes and invariants it tests (PRD section 5 and 6), in
+`ci/gauntlet/threat_tags.json`. A protection entry, one not expected to be allowed, must name its own tags;
+an ordinary-work entry takes its catalog's default. A new protection case therefore needs a tags entry in
+the same pull request. `python -m ci.gauntlet coverage --markdown docs/guard/gauntlet-threat-coverage.md`
+counts the entries per tag for the whole catalog and for each platform the scripted driver runs on in CI,
+and rewrites the generated map. An empty cell must name the plan item that fills it under `pending`, and a
+pending cell that has cases now fails until its entry is removed.
 
 ### Harness coverage still needed live
 

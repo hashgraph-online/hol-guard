@@ -38,11 +38,14 @@ pub(super) fn preview_verified_context(state: &State, package_id: &str) -> (u16,
     ) {
         Ok(documents) => {
             match super::work::reviewed_request(state, proposal, source, "", Some(&documents)) {
-                Ok(None) => (200, json!({"package_id":package_id,"documents":documents})),
+                Ok(None) => (
+                    200,
+                    json!({"package_id":package_id,"ciphertext_digest":source.ciphertext_digest,"documents":documents}),
+                ),
                 Ok(Some(work)) => (
                     200,
                     json!({
-                        "package_id":package_id,"documents":[],"work":{
+                        "package_id":package_id,"ciphertext_digest":source.ciphertext_digest,"documents":[],"work":{
                             "mode":work.request.mode,"budget_units":work.request.budget_units,
                             "deadline_at":work.request.deadline_at,
                             "capability_pack_digest":work.request.capability_pack_digest,
@@ -117,18 +120,20 @@ pub(super) fn reviewed_sources(
 pub(crate) fn admit_verified_context(
     home: &Path,
     package_id: &str,
+    ciphertext_digest: &str,
     scope_id: &str,
     admit: impl FnOnce(
         CigarNetworkContextAdmission,
     ) -> Result<(), guard_context_assistance::RuntimeError>,
 ) -> Result<Value, guard_context_assistance::RuntimeError> {
     gate(home).map_err(|_| guard_context_assistance::RuntimeError::ScopeDenied)?;
-    admit_verified_context_enabled(home, package_id, scope_id, admit)
+    admit_verified_context_enabled(home, package_id, ciphertext_digest, scope_id, admit)
 }
 
 pub(super) fn admit_verified_context_enabled(
     home: &Path,
     package_id: &str,
+    ciphertext_digest: &str,
     scope_id: &str,
     admit: impl FnOnce(
         CigarNetworkContextAdmission,
@@ -148,6 +153,7 @@ pub(super) fn admit_verified_context_enabled(
     else {
         if state.context_receipts.iter().any(|receipt| {
             receipt.package_id == package_id
+                && receipt.source.ciphertext_digest == ciphertext_digest
                 && receipt.state == "admitted"
                 && receipt.cigar_scope_id.as_deref() == Some(scope_id)
         }) {
@@ -160,6 +166,10 @@ pub(super) fn admit_verified_context_enabled(
         .verified_source
         .as_ref()
         .ok_or(RuntimeError::ScopeDenied)?;
+    // Package IDs can be reused after expiry. Check the reviewed delivery under the state lock.
+    if source.ciphertext_digest != ciphertext_digest {
+        return Err(RuntimeError::ContextStale);
+    }
     if let Some(bound) = proposal.cigar_scope_id.as_deref() {
         if bound != scope_id {
             return Err(RuntimeError::ContextConflict);

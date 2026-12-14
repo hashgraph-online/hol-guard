@@ -10,7 +10,7 @@ import uuid
 from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import asdict
-from datetime import datetime
+from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
@@ -30,6 +30,13 @@ _METADATA_TEXT_KEYS = (
     "event",
     "workspace",
 )
+
+
+def application_projection(op: str, *, guard_home: Path | None = None, **fields: object) -> dict[str, Any]:
+    payload = native_runner_authority("continuation_application", {"op": op, **fields}, guard_home=guard_home)
+    if "error" in payload:
+        raise ValueError(payload["error"])
+    return payload
 
 
 class LiveHookTarget(NamedTuple):
@@ -87,6 +94,24 @@ def native_live_hook_target(
     except (KeyError, TypeError, ValueError):
         return fallback
     return LiveHookTarget(deadline, unavailable)
+
+
+def parse_aware_timestamp(value: str) -> datetime:
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as error:
+        raise ValueError("continuation_time_invalid") from error
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise ValueError("continuation_time_invalid")
+    return parsed.astimezone(timezone.utc)
+
+
+def offer_hash(offer: ContinuationOffer) -> str:
+    return continuation_authority("identity", offer=offer_wire(offer))["offer_hash"]
+
+
+def continuation_payload(offer: ContinuationOffer, result: ContinuationResult, *, replayed: bool) -> dict[str, object]:
+    return project(offer, result)["replayed_payload" if replayed else "payload"]
 
 
 def _wire(value: object) -> object:

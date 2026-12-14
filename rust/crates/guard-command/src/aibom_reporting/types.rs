@@ -44,6 +44,23 @@ pub struct GuardAgentInventorySnapshot {
 // Seams.
 // ---------------------------------------------------------------------------
 
+/// Host path observation for a stored skill. Not applicable is distinct from absent.
+pub enum StoredSkillObservation {
+    NotApplicable,
+    Absent,
+    Present(PathBuf),
+}
+
+/// A failure to complete an export must not return any partially projected rows.
+#[derive(Debug, PartialEq, Eq)]
+pub enum StoredExportError {
+    InventoryUnavailable,
+    InventoryPageInvalid,
+    SkillPathUnavailable,
+    MetadataUnavailable,
+    SkillMetadataUnavailable,
+}
+
 /// `.inventory_contract` redaction seam.
 pub trait RedactionApi {
     /// `redact_local_path(path, home_dir=)`
@@ -59,11 +76,18 @@ pub trait RedactionApi {
 
 /// `aibom_cli` + inventory-contract api seam.
 pub trait ReportingApi {
+    /// Observe the configured skill path using the calling CLI's platform and context.
+    fn observe_stored_skill_path(
+        &self,
+        raw: Option<&Value>,
+        context: &HarnessContext,
+    ) -> Result<StoredSkillObservation, StoredExportError>;
+
     /// `extract_aibom_metadata_extensions(metadata)`
     fn extract_aibom_metadata_extensions(
         &self,
         metadata: &Map<String, Value>,
-    ) -> Map<String, Value>;
+    ) -> Result<Map<String, Value>, StoredExportError>;
     /// `apply_local_trust_metadata(artifact, *, captured_at, item_kind, metadata, workspace_dir)`
     fn apply_local_trust_metadata(
         &self,
@@ -72,7 +96,7 @@ pub trait ReportingApi {
         item_kind: &str,
         metadata: Map<String, Value>,
         workspace_dir: Option<&std::path::Path>,
-    ) -> Map<String, Value>;
+    ) -> Result<Map<String, Value>, StoredExportError>;
     /// `_sync_summary(store)` → `{synced: bool, synced_at: Option<str>, ..}`
     fn _sync_summary(&self, store: &dyn StoreApi) -> Map<String, Value>;
 }
@@ -80,7 +104,7 @@ pub trait ReportingApi {
 /// `store.list_inventory()` / cloud-profile seam.
 pub trait StoreApi {
     /// `store.list_inventory()` → iterable of stored artifact rows.
-    fn list_inventory(&self) -> Vec<Map<String, Value>>;
+    fn list_inventory(&self) -> Result<Vec<Map<String, Value>>, StoredExportError>;
     /// `store.get_cloud_sync_profile()`
     fn get_cloud_sync_profile(&self) -> Option<Value>;
     /// `store.get_cloud_workspace_id()`

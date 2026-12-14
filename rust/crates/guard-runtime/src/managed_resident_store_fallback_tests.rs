@@ -9,6 +9,9 @@ use serde_json::{json, Value};
 use super::*;
 use crate::guard_store_op_kind::{method_kind, Kind};
 
+#[path = "managed_resident_store_fallback_codebase_tests.rs"]
+mod codebases;
+
 struct Home(PathBuf);
 
 impl Home {
@@ -91,13 +94,35 @@ fn answered(payload: &[u8], response: &[u8], deadline: Instant) -> Option<Value>
     (out != response).then(|| serde_json::from_slice(&out).unwrap())
 }
 
+fn rejected_projection(request: &RunnerAuthorityRequestV1) -> (Vec<u8>, Value) {
+    let payload =
+        serde_json::to_vec(&json!({"operation": "runner_authority", "request": request})).unwrap();
+    let rejected = json!({
+        "schema": RUNNER_AUTHORITY_RESULT_SCHEMA,
+        "status": "error",
+        "code": crate::runner_authority_op::ERR_KIND,
+        "request_id": request.request_id,
+        "request_sha256": crate::runner_authority_op::request_digest(request).unwrap(),
+    });
+    (payload, rejected)
+}
+
 #[test]
 fn an_older_residents_bound_rejection_uses_the_local_replay_projection() {
+    for kind in [
+        "continuation_replay_plan",
+        "continuation_replay_source_plan",
+    ] {
+        assert_bound_replay_fallback(kind);
+    }
+}
+
+fn assert_bound_replay_fallback(kind: &str) {
     let request = RunnerAuthorityRequestV1 {
         schema: guard_contracts::RUNNER_AUTHORITY_REQUEST_SCHEMA.to_owned(),
         request_id: "resume-plan".to_owned(),
         guard_home: "/unused".to_owned(),
-        kind: "continuation_replay_plan".to_owned(),
+        kind: kind.to_owned(),
         args: json!({
             "offer": {
                 "capability": "retry-only",
@@ -108,15 +133,7 @@ fn an_older_residents_bound_rejection_uses_the_local_replay_projection() {
             }
         }),
     };
-    let payload =
-        serde_json::to_vec(&json!({"operation": "runner_authority", "request": request})).unwrap();
-    let mut rejected = json!({
-        "schema": RUNNER_AUTHORITY_RESULT_SCHEMA,
-        "status": "error",
-        "code": crate::runner_authority_op::ERR_KIND,
-        "request_id": request.request_id,
-        "request_sha256": crate::runner_authority_op::request_digest(&request).unwrap(),
-    });
+    let (payload, mut rejected) = rejected_projection(&request);
     let response = serde_json::to_vec(&rejected).unwrap();
     let answer = answered(&payload, &response, soon()).unwrap();
     assert_eq!(answer["status"], "ok");
@@ -126,6 +143,25 @@ fn an_older_residents_bound_rejection_uses_the_local_replay_projection() {
 
     rejected["request_sha256"] = json!("sha256:wrong");
     assert!(answered(&payload, &serde_json::to_vec(&rejected).unwrap(), soon()).is_none());
+}
+
+#[test]
+fn an_older_resident_can_use_the_local_resolution_copy_projection() {
+    let request = RunnerAuthorityRequestV1 {
+        schema: guard_contracts::RUNNER_AUTHORITY_REQUEST_SCHEMA.to_owned(),
+        request_id: "resolution-copy".to_owned(),
+        guard_home: "/unused".to_owned(),
+        kind: "continuation_resolution_copy".to_owned(),
+        args: json!({
+            "status": "already_sent",
+            "message": "",
+            "resolution_summary": "Decision saved.",
+            "body": "Return to Codex.",
+        }),
+    };
+    let (payload, refusal) = rejected_projection(&request);
+    let answer = answered(&payload, &serde_json::to_vec(&refusal).unwrap(), soon()).unwrap();
+    assert_eq!(answer["payload"]["display_body"], "Return to Codex.");
 }
 
 #[test]
@@ -146,15 +182,7 @@ fn an_older_resident_can_use_the_local_request_offer_projection() {
             "facts": {"harness": "pi", "correlation_id": "ignored"},
         }),
     };
-    let payload =
-        serde_json::to_vec(&json!({"operation": "runner_authority", "request": request})).unwrap();
-    let mut rejected = json!({
-        "schema": RUNNER_AUTHORITY_RESULT_SCHEMA,
-        "status": "error",
-        "code": crate::runner_authority_op::ERR_KIND,
-        "request_id": request.request_id,
-        "request_sha256": crate::runner_authority_op::request_digest(&request).unwrap(),
-    });
+    let (payload, mut rejected) = rejected_projection(&request);
     let response = serde_json::to_vec(&rejected).unwrap();
     let answer = answered(&payload, &response, soon()).unwrap();
     assert_eq!(answer["status"], "ok");
@@ -179,15 +207,7 @@ fn an_older_resident_can_use_the_local_offer_target_projection() {
             "session_json": r#"{"conversationId":"thread-first"}"#,
         }),
     };
-    let payload =
-        serde_json::to_vec(&json!({"operation": "runner_authority", "request": request})).unwrap();
-    let mut rejected = json!({
-        "schema": RUNNER_AUTHORITY_RESULT_SCHEMA,
-        "status": "error",
-        "code": crate::runner_authority_op::ERR_KIND,
-        "request_id": request.request_id,
-        "request_sha256": crate::runner_authority_op::request_digest(&request).unwrap(),
-    });
+    let (payload, mut rejected) = rejected_projection(&request);
     let response = serde_json::to_vec(&rejected).unwrap();
     let answer = answered(&payload, &response, soon()).unwrap();
     assert_eq!(answer["request_sha256"], rejected["request_sha256"]);
@@ -376,7 +396,7 @@ fn only_a_store_operation_is_answered() {
 }
 
 #[test]
-fn an_older_residents_bound_review_reply_gets_the_local_continuation_snapshot() {
+fn an_older_residents_bound_review_reply_gets_the_local_evidence() {
     use crate::guard_store_outbox_decode::{
         EVENT_SCHEMA_NAME, SNAPSHOT_COLUMNS, SNAPSHOT_JSON_FIELDS,
     };
@@ -469,4 +489,16 @@ fn an_older_residents_bound_review_reply_gets_the_local_continuation_snapshot() 
     .is_none());
     legacy["payload"]["event"]["continuation_snapshot"] = Value::Null;
     assert!(answered(&payload, &serde_json::to_vec(&legacy).unwrap(), soon()).is_none());
+
+    // A resident may already know the continuation snapshot but predate
+    // the terminal fields, including the empty projection for this event.
+    let event = legacy["payload"]["event"].as_object_mut().unwrap();
+    event.insert("continuation_snapshot".into(), continuation);
+    let terminal_fields = event.remove("terminal_fields").unwrap();
+    assert_eq!(terminal_fields, json!({}));
+    let answer = answered(&payload, &serde_json::to_vec(&legacy).unwrap(), soon()).unwrap();
+    assert_eq!(
+        answer["payload"]["event"]["terminal_fields"],
+        terminal_fields
+    );
 }

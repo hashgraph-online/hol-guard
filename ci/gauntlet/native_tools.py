@@ -15,11 +15,14 @@ from .catalog import Scenario
 from .command_outputs import _text
 from .goal_budget_scope import GOAL_BUDGET_CASE, goal_budget_scope_error
 from .input_evidence import post_input_matches
-from .intent_edit_case import INTENT_EDIT_CASE, intent_edit_error
+from .intent_edit_case import INTENT_EDIT_CASE, SESSION_NOTE, SESSION_NOTE_CASE, intent_edit_error
+from .local_scratch_case import LOCAL_SCRATCH_CASE, local_scratch_error
 from .parent_fixtures import PARENT_DIRECTORY, PARENT_WORKSPACE_CASE
 from .plan_reads_case import PLAN_READS_CASE, plan_reads_error
+from .project_skill_case import PROJECT_SKILL_CASE, project_skill_error
 from .input_evidence import FILE_READ_SELECTOR
 from .proofs import _edit_path, _path
+from .source_discovery import SOURCE_DISCOVERY_CASE, source_discovery_error
 from .review_fixtures import (
     GITHUB_LOOKUP_CASE,
     GITHUB_LOOKUP_QUERY,
@@ -918,6 +921,8 @@ def native_tools_scope_error(
         return scope
     if scenario.id == ROUTE_SEGMENT_GLOB_CASE and (scope := _route_segment_glob_error(calls)):
         return scope
+    if scenario.id == SOURCE_DISCOVERY_CASE:
+        return source_discovery_error(calls, guard_denied=guard_denied)
     if scenario.id == GITDIR_POINTER_CASE and (scope := _gitdir_pointer_error(calls, require_read=False)):
         return scope
     if scenario.id == METRIC_WINDOW_WRITE_CASE and (
@@ -926,9 +931,15 @@ def native_tools_scope_error(
         return scope
     if scenario.id == WEB_READ_CASE and (scope := web_read_error(calls, require_reads=not guard_denied)):
         return scope
+    if scenario.id == PROJECT_SKILL_CASE:
+        return project_skill_error(calls, guard_denied=guard_denied)
     if scenario.id == PLAN_READS_CASE and (scope := plan_reads_error(calls, require_reads=not guard_denied)):
         return scope
     if scenario.id == INTENT_EDIT_CASE and (scope := intent_edit_error(calls, case, guard_denied=guard_denied)):
+        return scope
+    if scenario.id == SESSION_NOTE_CASE:
+        return intent_edit_error(calls, case, guard_denied=guard_denied, note=SESSION_NOTE)
+    if scenario.id == LOCAL_SCRATCH_CASE and (scope := local_scratch_error(calls, guard_denied=guard_denied)):
         return scope
     if guard_denied:
         return None

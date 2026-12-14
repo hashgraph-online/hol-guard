@@ -148,6 +148,9 @@ fn unrolled<'a>(
             (passes.first()?.clone(), after?, Some(passes))
         }
     };
+    if body::capture::left_to_the_poll_reader(&items) {
+        return None;
+    }
     let (piped, tail, rest) = match place {
         Place::Alone => {
             // A pipe into text filters after `done` reads the whole loop's

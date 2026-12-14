@@ -24,6 +24,12 @@
 //!   the ones to set to the policy action, so the caller keeps the envelope's
 //!   own key order.
 //!
+//! - `exception_requests`, the Guard Cloud package exceptions to file when a
+//!   Cloud policy rule blocked the install: one per blocked package, empty
+//!   otherwise. A block is not queued locally (no local approval can lift a
+//!   Cloud rule), so filing the Cloud request is how the block reaches an
+//!   admin and how the agent gets a link to show the user.
+//!
 //! The caller still checks the environment, copies the request's lists and
 //! package context, builds the decision and queues the request.
 
@@ -95,7 +101,82 @@ pub(crate) fn dispatch(args: &Value) -> KindResult {
             "native_package_review"
         },
         "item": policy_action.map_or(Value::Null, |action| approval_item(&response, action)),
+        "exception_requests": if policy_action == Some(GuardAction::Block) {
+            cloud_exception_requests(&response, &harness)
+        } else {
+            Vec::new()
+        },
     }))
+}
+
+/// Most packages one blocked install files requests for; the rest are named
+/// in the block copy only.
+const MAX_EXCEPTION_REQUESTS: usize = 5;
+
+/// Guard Cloud supply-chain exception requests for a Cloud policy-rule block.
+///
+/// The request is package-wide: a harness selector would have to match how
+/// Cloud names the harness, and the admin sees the harness in the reason.
+///
+/// Only a `premium_cloud` evaluation that names the rule it matched and has
+/// no exception applied yet qualifies: a local or offline block has no Cloud
+/// admin to ask, and an applied exception means the request already exists.
+fn cloud_exception_requests(response: &Response<'_>, harness: &str) -> Vec<Value> {
+    let Some(evaluation) = response.evaluation else {
+        return Vec::new();
+    };
+    if optional_text(evaluation.get("enforcement")).as_deref() != Some("premium_cloud")
+        || optional_text(evaluation.get("exception_id")).is_some()
+    {
+        return Vec::new();
+    }
+    let Some(rule) = optional_text(evaluation.get("matched_rule_id")) else {
+        return Vec::new();
+    };
+    let mut requests: Vec<Value> = Vec::new();
+    let packages = evaluation.get("packages").and_then(Value::as_array);
+    for package in packages.into_iter().flatten().filter_map(Value::as_object) {
+        if optional_text(package.get("decision")).as_deref() != Some("block") {
+            continue;
+        }
+        let (Some(ecosystem), Some(name)) = (
+            optional_text(package.get("ecosystem")),
+            optional_text(package.get("name")),
+        ) else {
+            continue;
+        };
+        let version = first_text(package, &["resolvedVersion", "requestedVersion"]);
+        let label = version
+            .as_deref()
+            .map_or_else(|| name.clone(), |version| format!("{name} {version}"));
+        let mut request = Map::new();
+        request.insert("ecosystem".to_owned(), json!(ecosystem));
+        request.insert("packageName".to_owned(), json!(name));
+        if let Some(namespace) = optional_text(package.get("namespace")) {
+            request.insert("packageNamespace".to_owned(), json!(namespace));
+        }
+        if let Some(version) = &version {
+            request.insert("packageVersion".to_owned(), json!(version));
+        }
+        request.insert("scope".to_owned(), json!("package"));
+        request.insert(
+            "reason".to_owned(),
+            json!(format!(
+                "HOL Guard blocked {label} for {harness} under policy rule {rule}. Filed by Guard so a workspace admin can review it."
+            )),
+        );
+        if requests
+            .iter()
+            .any(|existing| existing == &Value::Object(request.clone()))
+        {
+            continue;
+        }
+        requests.push(Value::Object(request));
+        if requests.len() == MAX_EXCEPTION_REQUESTS {
+            break;
+        }
+    }
+    requests
 }
 
 /// `_protect_payload_harness`.

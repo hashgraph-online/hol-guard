@@ -7,12 +7,33 @@ import time
 from pathlib import Path
 from threading import Thread
 
+import pytest
+
 from codex_plugin_scanner.guard.continuation_contract import ContinuationOffer
-from codex_plugin_scanner.guard.continuation_payload import offer_hash
-from codex_plugin_scanner.guard.native_continuation_authority import wait_for_claim_result
+from codex_plugin_scanner.guard.continuation_runtime import continue_request_after_application
+from codex_plugin_scanner.guard.native_continuation_authority import offer_hash, wait_for_claim_result
 from codex_plugin_scanner.guard.store import GuardStore
 
 NOW = "2026-10-29T01:00:00+00:00"
+
+
+@pytest.mark.usefixtures("native_context_digest")
+def test_pending_competitor_only_receives_transient_evidence(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    store = GuardStore(tmp_path / "pending")
+    monkeypatch.setattr(GuardStore, "claim_continuation_attempt", lambda *args, **kwargs: None)
+    answer = continue_request_after_application(
+        store,
+        request_row={"request_id": "competing-claim", "harness": "pi"},
+        action="allow_once",
+        now=NOW,
+        timeout_seconds=0,
+    )
+    assert answer["continuationStatus"] == "waiting"
+    assert answer["continuationReason"] == "continuation_claimed"
+    assert answer["continuationCompletedAt"] == NOW
+    assert str(answer["continuationEvidenceId"]).startswith("evidence-")
+    assert store.get_request_resume("competing-claim") is None
+    assert not store.list_events(event_name="review.continuation.attempt")
 
 
 def test_native_claim_wait_observes_a_new_commit_and_retains_action_binding(tmp_path: Path) -> None:

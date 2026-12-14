@@ -63,6 +63,7 @@ fn unbracket_envelope_markers(line: &str) -> &str {
 /// What the proof concluded about a hashline edit.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum HashlineEdit {
+    SessionNote,
     /// Every target is an ordinary workspace or worktree file.
     Routine,
     /// Every target is ordinary or names a path that does not exist, and at
@@ -197,6 +198,11 @@ fn header_path(line: &str) -> Option<(&str, bool)> {
     // `Update File:` noise Oh My Pi deletes.
     let path = path.trim();
     let path = strip_noise(path);
+    // `local://<name>` is the one scheme kept: a file in the session's own
+    // scratch root (see `evaluate_hashline_edit`).
+    if super::generic::local_scratch_file(path) {
+        return Some((path, tagged));
+    }
     // Oh My Pi unquotes paths before opening them, and a scheme names another
     // location, so only a path it would open as written is reported. It
     // opens a leading `~/` under the home folder, and shows paths that way,
@@ -230,6 +236,11 @@ pub(super) fn evaluate_hashline_edit(
     let targets = hashline_targets(input)?;
     let mut missing: Option<&str> = None;
     for (written, tagged) in &targets {
+        // Only the session proof can authorize a scratch edit. Never let
+        // the workspace fallback turn a failed proof into an allow.
+        if super::generic::local_scratch_file(written) {
+            return None;
+        }
         let target = &match written.strip_prefix("~/") {
             Some(rest) => Path::new(home_dir?).join(rest).to_str()?.to_owned(),
             None => written.clone(),

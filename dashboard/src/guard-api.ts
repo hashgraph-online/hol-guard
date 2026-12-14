@@ -622,6 +622,13 @@ export function updateReconnectSucceeded(
   if (status.current_version !== options.expectedPreviousVersion) {
     return true;
   }
+  if (
+    options.scheduledStartedAt &&
+    status.update_attempt_started_at === options.scheduledStartedAt &&
+    status.update_attempt_message?.trim()
+  ) {
+    return true;
+  }
   return options.sawUpdateInProgress === true;
 }
 
@@ -1215,6 +1222,14 @@ export async function fetchCommandActivityApi(input: RequestInfo, init?: Request
     );
   if (!approvedPath) {
     throw new Error("Invalid command activity API path");
+  }
+  return fetchWithGuardAuth(input, init);
+}
+
+/** The friction report read: one window length from the panel's fixed choices. */
+export async function fetchFrictionMetricsApi(input: RequestInfo, init?: RequestInit): Promise<Response> {
+  if (typeof input !== "string" || !/^\/v1\/metrics\/friction\?days=(?:7|30|90)$/.test(input)) {
+    throw new Error("Invalid friction metrics API path");
   }
   return fetchWithGuardAuth(input, init);
 }
@@ -2696,7 +2711,7 @@ export type AgentNetworkContextProposal = {
     expires_at: string;
   };
   state: "quarantined" | "admitted" | "rejected" | "reported";
-  verified_source?: { network_id: string; sender_key_id: string };
+  verified_source?: { network_id: string; sender_key_id: string; ciphertext_digest: string };
   cigar_scope_id?: string | null;
   contains_local_evidence?: boolean;
 };
@@ -2740,7 +2755,7 @@ export type NetworkWorkPreview = {
 };
 
 export function previewAgentNetworkContext(packageId: string, signal: AbortSignal) {
-  return readJson<{ package_id: string; documents: { id: string; text: string }[]; work?: NetworkWorkPreview }>(
+  return readJson<{ package_id: string; ciphertext_digest: string; documents: { id: string; text: string }[]; work?: NetworkWorkPreview }>(
     `/v1/agent-network/context/proposals/${encodeURIComponent(packageId)}/preview`,
     { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}", signal, cache: "no-store" },
   );
@@ -2749,12 +2764,13 @@ export function previewAgentNetworkContext(packageId: string, signal: AbortSigna
 export async function updateAgentNetworkContextProposal(
   packageId: string,
   action: "admit" | "reject" | "report",
+  ciphertext_digest?: string,
   reason?: string,
 ): Promise<{ package_id: string; state: string }> {
   return readJson(`/v1/agent-network/context/proposals/${encodeURIComponent(packageId)}/${action}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(reason ? { reason } : {}),
+    body: JSON.stringify({ ciphertext_digest, reason }),
   });
 }
 
@@ -2765,9 +2781,11 @@ export class AgentNetworkContextApprovalStaleError extends Error {
   }
 }
 
+export type AgentNetworkDeliveryState = "accepted" | "acknowledged" | "peer_verified" | "expired";
+
 export async function submitAgentNetworkHookEffect(effect: Record<string, unknown>): Promise<{
   review: { decision: string; reason_code: string };
-  dispatch?: { message_id: string; state: "accepted" | "acknowledged" | "expired" };
+  dispatch?: { message_id: string; state: AgentNetworkDeliveryState };
 }> {
   const response = await fetchWithGuardAuth("/v1/agent-network/hooks/effect", {
     method: "POST",
@@ -2854,6 +2872,7 @@ export async function registerAgentNetworkAgent(input: {
 }): Promise<{ agent_id: string; network_id: string; state: string; deduplicated: boolean }> {
   return readJson("/v1/agent-network/agents", {
     method: "POST",
+    signal: AbortSignal.timeout(20_000),
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
@@ -4067,6 +4086,7 @@ export function normalizeGuardUpdateStatus(
     retry_command: typeof value.retry_command === "string" ? value.retry_command : undefined,
     update_attempt_message:
       typeof value.update_attempt_message === "string" ? value.update_attempt_message : undefined,
+    update_attempt_started_at: stringValue(value.update_attempt_started_at) ?? undefined,
     release_channel: isGuardUpdateChannel(value.release_channel)
       ? value.release_channel
       : (fallbackReleaseChannel ?? "stable"),
@@ -4133,6 +4153,7 @@ export async function scheduleGuardUpdate(
   }
   return {
     scheduled: booleanValue(payload.scheduled),
+    started_at: stringValue(payload.started_at) ?? undefined,
     message: stringValue(payload.message) ?? undefined,
     error: stringValue(payload.error) ?? undefined,
   };

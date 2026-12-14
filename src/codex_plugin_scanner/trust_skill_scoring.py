@@ -136,7 +136,9 @@ def build_skill_domain(
     if not skill_files:
         return None
 
-    frontmatters = tuple(payload for payload in (parse_skill_frontmatter(path) for path in skill_files) if payload)
+    frontmatters = tuple(
+        payload for payload in (parse_skill_frontmatter(plugin_dir, path) for path in skill_files) if payload
+    )
     normalized = _normalized_skill_metadata(manifest, frontmatters)
     descriptions = normalized["descriptions"]
     tags = normalized["tags"]

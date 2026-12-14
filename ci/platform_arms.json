@@ -180,6 +180,14 @@
   },
   {
    "verdict": "windows-unsupported",
+   "note": "Off Unix the hook does not ask the read-only planner's workspace question, because that planner (`restricted_pytest`) is built only on macOS and Linux. The route stays exactly what it was before this check existed, so Windows behaviour is unchanged; a session folder with no project marker there is not moved to the workspace sandbox.",
+   "file": "rust/crates/guard-command/src/pretool/contained_workspace_root.rs",
+   "item": "fn planner_accepts(_cwd: &Path, _home: Option<&Path>) -> bool",
+   "cfg": "not(unix)",
+   "body": "c62d07190992"
+  },
+  {
+   "verdict": "windows-unsupported",
    "note": "Off Unix the chain keeps the review it already had: the sink that runs the proven `git worktree add` on the host before the checks exists only on macOS and Linux, so a split here would route the command to a refusal. Fails closed, and one reason Windows still prompts for checks in a new linked worktree.",
    "file": "rust/crates/guard-command/src/pretool/contained_worktree_add.rs",
    "item": "fn rejudge -- cfg! expression",
@@ -457,6 +465,14 @@
    "item": "pub(super) fn shared_temporary_root(_directory: &std::path::Path) -> bool",
    "cfg": "not(unix)",
    "body": "183f9cc2819a"
+  },
+  {
+   "verdict": "windows-unsupported",
+   "note": "Windows can relocate long session paths. Keep edits under review when the note location cannot be proven.",
+   "file": "rust/crates/guard-command/src/pretool/omp_session_notes.rs",
+   "item": "fn edit -- cfg! expression",
+   "cfg": "unix",
+   "body": "2f823df4191c"
   },
   {
    "verdict": "windows-equivalent",
@@ -785,6 +801,14 @@
    "note": "Workspace containment is not admitted off Unix, as the comment on the arm says.",
    "cfg": "not(unix)",
    "body": "0dfd817cfbc8"
+  },
+  {
+   "verdict": "windows-unsupported",
+   "note": "Treats every file as hard-linked, so the workspace walk fails and a keyword-only script keeps its review. Unreachable in practice: both callers return before the walk on Windows. Fails closed.",
+   "file": "rust/crates/guard-command/src/pretool/workspace_contained_sensitive.rs",
+   "item": "fn hard_linked(_path: &Path) -> bool",
+   "cfg": "not(unix)",
+   "body": "cef037f3122e"
   },
   {
    "file": "rust/crates/guard-command/src/pretool/workspace_contained_settings.rs",
@@ -1211,6 +1235,38 @@
    "body": "f2fb61e2f089"
   },
   {
+   "verdict": "other-platform",
+   "note": "This arm compiles only on targets that are neither Unix nor Windows. It declines named-user home expansion before any shim is rendered or written; it does not fall back to a caller-controlled relative import. Windows has a separate named-home resolver and a Windows-only current-versus-legacy launcher parity test.",
+   "file": "rust/crates/guard-runtime/src/adapters/harness_adapter/shim_launcher_env.rs",
+   "item": "fn named_home(_ctx: &Ctx, _name: &str) -> Option<PathBuf>",
+   "cfg": "not(any(unix, windows))",
+   "body": "f8a2c5508f73"
+  },
+  {
+   "verdict": "posix-primitive",
+   "note": "Only POSIX treats an exactly double-slash root specially. Windows component parsing treats the double slash as a UNC prefix and keeps drive-qualified absolute paths. The Windows-only grammar test uses a synthetic UNC name without a network lookup and checks the interpreter's loop code separately.",
+   "file": "rust/crates/guard-runtime/src/adapters/harness_adapter/shim_launcher_paths.rs",
+   "item": "fn is_posix_double_slash_root -- cfg! expression",
+   "cfg": "unix",
+   "body": "f85a55888618"
+  },
+  {
+   "verdict": "posix-primitive",
+   "note": "The older CPython early-return lexical suffix belongs to POSIX realpath. Windows uses its own final-path implementation and retains its existing traversal and Win32 loop classification; the Windows-only path test checks that POSIX suffix mode is not selected alongside same-drive and UNC handling.",
+   "file": "rust/crates/guard-runtime/src/adapters/harness_adapter/shim_launcher_paths.rs",
+   "item": "fn use_lexical_cycle_suffix(_saw_loop: bool, _strict_link_loops: bool) -> bool",
+   "cfg": "not(unix)",
+   "body": "76e68a6dafcd"
+  },
+  {
+   "verdict": "other-platform",
+   "note": "This arm is only for targets that are neither Unix nor Windows, where there is no supported native launcher. It is checked only after an actual link cycle was observed and the final metadata probe failed; the strict caller rejects rather than ignoring the unknown platform error. The off-platform unit test checks that conservative error classification.",
+   "file": "rust/crates/guard-runtime/src/adapters/harness_adapter/shim_launcher_paths.rs",
+   "item": "fn is_link_loop(_error: &std::io::Error) -> bool",
+   "cfg": "not(any(unix, windows))",
+   "body": "a9ec13f10652"
+  },
+  {
    "verdict": "posix-primitive",
    "note": "Windows has no execute bit; `os.access(path, os.X_OK)` there is true for any existing file, and `which` already narrows candidates by `PATHEXT`. Same answer as `shutil.which` on Windows.",
    "file": "rust/crates/guard-runtime/src/adapters/harness_adapter/which.rs",
@@ -1281,6 +1337,14 @@
    "note": "Discovery records a relative skill path as the UTF-8 spelling of the Windows name joined with `/`, so the Windows arm decodes those bytes into a `PathBuf` where Unix rebuilds the raw `OsString`; a document whose name is not valid UTF-8 is reported as an invalid-path-encoding issue before this arm runs, and an issue path with such a name only loses its unpaired surrogate to a replacement character in the reported path. `aibom_skills_tests.rs` runs the native walk on the Windows CI jobs.",
    "cfg": "not(unix)",
    "body": "64bcd9c10c5c"
+  },
+  {
+   "verdict": "windows-unsupported",
+   "note": "The CLI retains its existing Windows path expansion for named profiles before dispatch. A direct native request fails closed instead of guessing another user's home. Bare ~ uses the caller's bound home.",
+   "file": "rust/crates/guard-runtime/src/aibom_stored_skill_path.rs",
+   "item": "fn named_home(_name: &str) -> Option<PathBuf>",
+   "cfg": "not(unix)",
+   "body": "cda7a86085f5"
   },
   {
    "file": "rust/crates/guard-runtime/src/approval_enrollment.rs",
@@ -1641,6 +1705,22 @@
    "item": "fn is_double_slash_root -- cfg! expression",
    "cfg": "unix",
    "body": "40044ed07203"
+  },
+  {
+   "verdict": "telemetry-only",
+   "note": "The tagged-denial collector reads only the macOS unified log and only counts denials; it never decides an action. The constant keeps the Unix value so the shared parser compiles, and on Windows no line carries a tag, so contained runs there report their denial capture as unavailable.",
+   "file": "rust/crates/guard-runtime/src/contained_denial_collector.rs",
+   "item": "const DENIAL_TAG_PREFIX: &str",
+   "cfg": "not(unix)",
+   "body": "df9fbaed6ac6"
+  },
+  {
+   "verdict": "telemetry-only",
+   "note": "Returns false because the macOS unified-log denial collector does not run on Windows. The collector only counts denials and never decides an action, so no line matching here means a contained run reports its denial capture as unavailable, not allowed or denied.",
+   "file": "rust/crates/guard-runtime/src/contained_denial_collector.rs",
+   "item": "fn is_denial_tag(_tag: &str) -> bool",
+   "cfg": "not(unix)",
+   "body": "0f387796a693"
   },
   {
    "verdict": "windows-unsupported",

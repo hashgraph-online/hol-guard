@@ -249,13 +249,21 @@ fn sink(
     let authority = Authority {
         arguments,
         workspace: path_text(&workspace)?,
+        diagnosis: Default::default(),
+        run_id: seen.run.as_ref().map(|run| run.run_id.clone()),
     };
     seen.payload = Some(payload.clone());
-    let receipt = authority
+    let ran = authority
         .authorize(&payload)
-        .ok_or_else(Failure::unauthorized)?;
-    seen.kind = failure_record::kind(&receipt);
-    wrapper::contained(&payload, &workspace, &authority, &receipt, signals)
+        .ok_or_else(Failure::unauthorized)
+        .and_then(|receipt| {
+            seen.kind = failure_record::kind(&receipt);
+            failure_record::started(arguments, seen);
+            wrapper::contained(&payload, &workspace, &authority, &receipt, signals)
+        });
+    // The ask that stopped the run is the last one made.
+    seen.diagnosis = authority.diagnosis.take();
+    ran
 }
 
 fn path_text(path: &Path) -> Outcome<String> {
@@ -268,6 +276,10 @@ fn path_text(path: &Path) -> Outcome<String> {
 struct Authority<'a> {
     arguments: &'a Arguments,
     workspace: String,
+    /// How the latest ask went, for a failure record.
+    diagnosis: std::cell::RefCell<failure_record::Diagnosis>,
+    /// Names this run in every denial the box logs for it.
+    run_id: Option<String>,
 }
 
 impl Authority<'_> {
@@ -275,6 +287,19 @@ impl Authority<'_> {
     /// with the environment this process launches the command from, or the
     /// daemon's when the resident does not answer.
     fn authorize(&self, payload: &Map<String, Value>) -> Option<Map<String, Value>> {
+        let asked = Instant::now();
+        let answer = self.ask(payload);
+        *self.diagnosis.borrow_mut() = failure_record::Diagnosis {
+            cause: answer
+                .is_none()
+                .then(|| failure_record::NO_ANSWER.to_owned()),
+            direct_defer: None,
+            authority_elapsed_ms: u64::try_from(asked.elapsed().as_millis()).ok(),
+        };
+        answer
+    }
+
+    fn ask(&self, payload: &Map<String, Value>) -> Option<Map<String, Value>> {
         let mut asked = payload.clone();
         asked.insert(RECEIPT_ONLY_FIELD.to_owned(), Value::Bool(true));
         let text = serde_json::to_string(&asked).ok()?;
@@ -403,6 +428,7 @@ fn run_workspace_contained(
         write_denials: &write_denials,
         signals,
         loopback: grant::LoopbackNote::new(&store, decided.as_ref()),
+        run_id: authority.run_id.as_deref(),
     };
     if let Some(prefix) = &plan.prefix {
         // `prefix && git init && rest`: a failed prefix ends the command.

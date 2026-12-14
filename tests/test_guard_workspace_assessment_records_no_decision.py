@@ -78,7 +78,7 @@ def test_the_workspace_audit_passes_the_evidence_choice_to_the_evaluator(
         asked.update(kwargs)
         return SimpleNamespace(to_dict=lambda: {"decision": "block"})
 
-    scanned = SimpleNamespace(inventory_digest="digest", scan_targets=())
+    scanned = SimpleNamespace(inventory_digest="digest", scan_targets=(), audit_target_chunks=None)
     monkeypatch.setattr(audit, "native_workspace_inventory", lambda *args, **kwargs: scanned)
     monkeypatch.setattr(audit, "build_package_request_artifact", lambda *args, **kwargs: _Artifact())
     monkeypatch.setattr(audit._lsc, "evaluate_package_request_artifact", evaluate)

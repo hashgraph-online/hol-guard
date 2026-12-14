@@ -37,35 +37,36 @@ const fn seconds(value: u64) -> Duration {
     Duration::from_secs(value)
 }
 
-/// The jobs the Python daemon ran on its own threads, with its intervals.
+/// The jobs the Python daemon ran on its own threads, staggered off startup so
+/// cold start publishes readiness before heavy maintenance and scans begin.
 pub(super) const JOBS: [Job; 7] = [
     Job {
         call: "worker.cloud_sync",
-        first: seconds(0),
+        first: seconds(5),
         interval: seconds(30),
         backoff: seconds(10),
     },
     Job {
         call: "worker.bundle_refresh",
-        first: seconds(0),
+        first: seconds(15),
         interval: seconds(15 * 60),
         backoff: seconds(60),
     },
     Job {
         call: "worker.maintain_activity",
-        first: seconds(0),
+        first: seconds(25),
         interval: seconds(3_600),
         backoff: seconds(5),
     },
     Job {
         call: "worker.aibom_inventory",
-        first: seconds(0),
+        first: seconds(45),
         interval: seconds(15 * 60),
         backoff: seconds(60),
     },
     Job {
         call: "worker.onefile_reclaim",
-        first: seconds(0),
+        first: seconds(60),
         interval: seconds(3_600),
         backoff: seconds(3_600),
     },
@@ -144,6 +145,20 @@ pub(super) fn start(reads: &Arc<NativeReads>, registration: Registration) {
         .spawn(move || loop {
             let _ = pass(&heartbeat_reads, "worker.runtime_heartbeat", args.clone());
             thread::sleep(HEARTBEAT_INTERVAL);
+        });
+    let reconcile_reads = Arc::clone(reads);
+    let reconcile_port = registration.port;
+    let _ = thread::Builder::new()
+        .name("daemon-reconcile-periodic".into())
+        .spawn(move || {
+            thread::sleep(seconds(90));
+            loop {
+                let user_home = reconcile_reads
+                    .config()
+                    .and_then(|config| config.user_home.clone());
+                reconcile_artifacts(&reconcile_reads, user_home.as_deref(), reconcile_port);
+                thread::sleep(seconds(3600));
+            }
         });
     let host_reads = Arc::clone(reads);
     let (ready, host_ready) = mpsc::channel();

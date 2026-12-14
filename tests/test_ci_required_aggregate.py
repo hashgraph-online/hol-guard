@@ -33,6 +33,7 @@ LANE_GATED = {
     "dashboard",
     "dashboard-integration-wheel",
     "dashboard-integration",
+    "gauntlet-scripted",
     "cisco-full",
     "pi-exact-continuation",
     "cross-platform",
@@ -204,6 +205,7 @@ def test_python_plan_allows_platform_and_contract_provider_skips(gate: dict) -> 
         "dashboard",
         "dashboard-integration-wheel",
         "dashboard-integration",
+        "gauntlet-scripted",
         "ci-contract-tests",
     ):
         needs[provider]["result"] = "skipped"
@@ -242,6 +244,7 @@ def test_ci_contract_plan_allows_optional_native_and_behavioral_jobs_to_skip(gat
         "dashboard",
         "dashboard-integration-wheel",
         "dashboard-integration",
+        "gauntlet-scripted",
         "cisco-full",
         "pi-exact-continuation",
     ):
@@ -262,3 +265,40 @@ def test_a_skipped_off_pr_planner_still_allows_successful_providers(gate: dict, 
     needs = _results(False)
     needs["plan"]["result"] = "skipped"
     assert _passes(gate, needs, False, EVENT_NAME=event)
+
+
+@pytest.mark.parametrize(
+    ("event", "cancelled", "current", "previous", "expected"),
+    [
+        ("push", False, "success", "success", True),
+        ("pull_request", False, "success", "success", True),
+        ("push", True, "success", "success", False),
+        ("push", False, "failure", "success", False),
+        ("push", False, "success", "failure", False),
+        ("push", False, "skipped", "success", False),
+        ("pull_request", False, "success", "skipped", False),
+        ("pull_request", False, "cancelled", "success", False),
+        ("push", False, "success", "cancelled", False),
+    ],
+)
+def test_offline_upgrade_checks_the_direct_producers_not_the_pr_only_planner(
+    event: str, cancelled: bool, current: str, previous: str, expected: bool
+) -> None:
+    jobs = WORKFLOW["jobs"]
+    job = jobs["native-offline-upgrade"]
+    producers = {"native-command-evaluators": current, "native-offline-previous": previous}
+    assert set(job["needs"]) == set(producers)
+    assert jobs["plan"]["if"] == "github.event_name == 'pull_request'"
+    results = {"plan": "skipped" if event == "push" else "success", **producers}
+
+    # Evaluate only the deliberately narrow conjunction used here. This
+    # checks the YAML policy, not GitHub's implicit transitive scheduling.
+    condition = " ".join(job["if"].split())
+    assert condition.startswith("${{ ") and condition.endswith(" }}")
+    status, *checks = condition[4:-3].split(" && ")
+    assert status == "!cancelled()"
+    matching = [re.fullmatch(r"needs\.([\w-]+)\.result == 'success'", check) for check in checks]
+    assert all(matching)
+    checked = [match.group(1) for match in matching if match is not None]
+    assert len(checked) == len(producers) and set(checked) == set(producers)
+    assert (not cancelled and all(results[name] == "success" for name in checked)) is expected

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import ipaddress
 import json
 import re
@@ -25,6 +26,7 @@ from .marketplace_support import (
 from .mcp_oauth_metadata import probe_remote_authorization_metadata
 from .mcp_registry_verification import verify_registry_manifest
 from .mcp_remote_verification import check_mcp_http
+from .mcp_skill_verification import verify_selected_skill
 from .mcp_stdio_verification import probe_mcp_stdio_server
 from .path_support import is_safe_relative_path, path_entry_exists, read_text_file_within_root
 from .pinned_https import probe_pinned_https_response, resolve_host_addresses
@@ -71,6 +73,8 @@ def build_verification_payload(result: VerificationResult) -> dict[str, object]:
                 "transport": trace.transport,
                 "capabilities": list(trace.capabilities),
                 "evidenceHash": trace.evidence_hash,
+                **({"skillManifestSha256": trace.skill_manifest_sha256} if trace.skill_manifest_sha256 else {}),
+                **({"toolInventorySha256": trace.tool_inventory_sha256} if trace.tool_inventory_sha256 else {}),
                 "redacted": trace.redacted,
                 "evidenceType": trace.evidence_type,
                 **({"discoveryComplete": trace.discovery_complete} if trace.discovery_complete is not None else {}),
@@ -772,8 +776,22 @@ def _prefixed_cases(plugin_name: str, cases: tuple[VerificationCase, ...]) -> tu
     )
 
 
-def _prefixed_traces(plugin_name: str, traces: tuple[RuntimeTrace, ...]) -> tuple[RuntimeTrace, ...]:
-    return tuple(replace(trace, name=f"{plugin_name} · {trace.name}") for trace in traces)
+def _prefixed_traces(plugin_name: str, traces: tuple[RuntimeTrace, ...], source_path: str) -> tuple[RuntimeTrace, ...]:
+    # Marketplace plugins can share both a display name and a server key.
+    def scoped_digest(digest: str | None) -> str | None:
+        if not digest:
+            return None
+        binding = json.dumps([source_path, plugin_name, digest], separators=(",", ":"))
+        return hashlib.sha256(binding.encode()).hexdigest()
+
+    return tuple(
+        replace(
+            trace,
+            name=f"{plugin_name} · {trace.name}",
+            tool_inventory_sha256=scoped_digest(trace.tool_inventory_sha256),
+        )
+        for trace in traces
+    )
 
 
 def _verify_repository(repo_root: Path, *, online: bool, behavior: bool) -> VerificationResult:
@@ -796,8 +814,8 @@ def _verify_repository(repo_root: Path, *, online: bool, behavior: bool) -> Veri
     )
     prefixed_plugin_traces = tuple(
         trace
-        for plugin_result in plugin_results
-        for trace in _prefixed_traces(plugin_result.plugin_name or "plugin", plugin_result.traces)
+        for target, plugin_result in zip(discovery.local_plugins, plugin_results, strict=True)
+        for trace in _prefixed_traces(target.name, plugin_result.traces, Path(target.source_path).as_posix())
     )
     cases = marketplace_cases + prefixed_plugin_cases
     verify_pass = all(case.passed for case in cases) and bool(plugin_results)
@@ -811,6 +829,14 @@ def _verify_repository(repo_root: Path, *, online: bool, behavior: bool) -> Veri
         skipped_targets=discovery.skipped_targets,
         marketplace_file=str(discovery.marketplace_file) if discovery.marketplace_file else None,
     )
+
+
+def verify_mcp_skill(
+    plugin_dir: Path, server_name: str, skill_uri: str, *, expected_manifest: str | None = None
+) -> VerificationResult:
+    """Check one explicitly selected skill without contacting other configured servers."""
+    payload = _read_json(plugin_dir, plugin_dir / ".mcp.json")
+    return verify_selected_skill(plugin_dir, payload, server_name, skill_uri, expected_manifest)
 
 
 def verify_plugin(plugin_dir: str | Path, *, online: bool = False, behavior: bool = False) -> VerificationResult:

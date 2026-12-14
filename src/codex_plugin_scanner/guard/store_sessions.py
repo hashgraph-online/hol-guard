@@ -164,7 +164,9 @@ class StoreSessionsMixin:
     def get_request_continuation_replay(
         self, request_id: str, replay: Mapping[str, object]
     ) -> dict[str, object] | None:
-        return self._native_store_call("get_request_resume", {"request_id": request_id, "continuation_replay": replay})
+        return self._native_store_call(
+            "get_request_resume", {"request_id": request_id, "continuation_replay_source": replay}
+        )
 
     def get_latest_request_resume(self, *, harness: str | None = None) -> dict[str, object] | None:
         return self._native_store_call("get_latest_request_resume", {"harness": harness})

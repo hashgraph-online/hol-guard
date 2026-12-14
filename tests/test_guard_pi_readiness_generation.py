@@ -13,7 +13,7 @@ from tests.pi_extension_support import managed_extension_source
 
 
 @pytest.mark.parametrize(
-    "mode", ["ready", "unready", "replaced", "cancelled", "mutated", "same-unready", "missing", "slow"]
+    "mode", ["ready", "unready", "replaced", "cancelled", "mutated", "same-unready", "missing", "slow", "cold"]
 )
 def test_tool_call_reprepares_replaced_daemon_without_replaying_authority(tmp_path: Path, mode: str) -> None:
     source = managed_extension_source(
@@ -28,6 +28,8 @@ def test_tool_call_reprepares_replaced_daemon_without_replaying_authority(tmp_pa
     ]
     tool_start = source.index('  pi.on("tool_call",')
     tool = source[tool_start : source.index("    const signal = handlerAbortSignal(ctx);", tool_start)]
+    if mode == "slow":
+        tool = tool.replace("Date.now() + 19_000", "Date.now() + 70")
     javascript = (
         """
 let connection = {stateId: 'a'};
@@ -51,7 +53,7 @@ async function daemonWorkspaceReadiness() {
   calls++;
   const stateId = connection.stateId;
   await Promise.resolve();
-  if (mode === 'slow') await new Promise(resolve => setTimeout(resolve, 120));
+  if (mode === 'slow' || mode === 'cold') await new Promise(resolve => setTimeout(resolve, 120));
   if (mode === 'replaced') connection = {stateId: 'replacement-' + calls};
   if (mode === 'cancelled') invalidateApprovalContinuations();
   if (mode === 'mutated') event.arguments += 'changed';
@@ -63,6 +65,7 @@ async function daemonWorkspaceReadiness() {
         + cache
         + tool
         + """
+    if (mode === 'cold' && hookDeadlineAt <= Date.now()) throw new Error('No time for review');
     reviews++;
     return {reviewed: true};
   });
@@ -98,6 +101,11 @@ console.log(JSON.stringify({first, second, calls, invalidations, reviews}));
         assert output["second"] == {"reviewed": True}
         assert output["reviews"] == 1
         assert output["calls"] == 2
+    elif mode == "cold":
+        assert output["first"] == {"reviewed": True}
+        assert output["reviews"] == 1
+        assert output["calls"] == 2
+        assert output["invalidations"] == 1
     elif mode == "ready":
         assert output["reviews"] == 2
         assert output["first"] == {"reviewed": True}

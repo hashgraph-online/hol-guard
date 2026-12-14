@@ -1,17 +1,8 @@
 """Remove every Guard hook from every known harness, recorded or not.
 
-Two passes per affected harness:
-
-1. The harness adapter's own ``uninstall`` (through ``apply_managed_install``),
-   which owns authenticated manifests, hook scripts, shims, and store state.
-2. ``hook_removal_sweep``, which strips any Guard-signed handler still left in
-   the harness's JSON/TOML config files (hooks Guard no longer has a record of).
-
-Every config file of a harness is copied to a private backup directory before
-anything edits it; a harness whose files cannot be copied is skipped.
-Copies of files that did not change are dropped afterwards.
-Non-Guard hook handlers are never touched. This module performs no
-authorization; callers must have already passed step-up.
+Rust backs up each harness before managed uninstall and the sweep for
+unrecorded Guard handlers. It skips a harness if backup fails and preserves
+unrelated handlers. Callers must authorize removal before dispatch.
 """
 
 from __future__ import annotations
@@ -22,24 +13,14 @@ from typing import TYPE_CHECKING, Any, cast
 
 from .harness_context import HarnessContext
 from .hook_removal_sweep import (
-    BackupError,
     SweepUnavailableError,
     backup_entries,
-    backup_harness_files,
-    finalize_backups,
-    finish_removal_report,
-    full_removal_report,
     removal_plan_request,
     removal_plans,
-    removal_report,
-    retained_backups,
-    sweep_harness,
 )
 from .native_harness_ops import list_harnesses
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from .store import GuardStore
 
 REINSTALL_COMMAND = "hol-guard install --all"
@@ -198,96 +179,6 @@ def _native_target(
     return result, backup_entries(answer.get("backups"))
 
 
-def _legacy_target(
-    context: HarnessContext,
-    store: GuardStore,
-    harness: str,
-    *,
-    backup_dir: Path,
-    now: str,
-    skip: list[str],
-) -> tuple[dict[str, object], list[dict[str, str]]]:
-    from .cli.install_commands import apply_managed_install
-
-    result: dict[str, object] = {}
-    try:
-        copies = backup_harness_files(backup_dir, harness, context, skip=skip)
-    except (BackupError, SweepUnavailableError) as error:
-        return {"adapter_uninstall": "skipped", "backup_error": str(error)}, []
-    workspace = str(context.workspace_dir) if context.workspace_dir is not None else None
-    try:
-        apply_managed_install("uninstall", harness, False, context, store, workspace, now)
-        result["adapter_uninstall"] = "ok"
-    except Exception as error:  # One harness failing must not strand the others.
-        result["adapter_uninstall"] = "error"
-        result["adapter_error"] = _error_text(error)
-    try:
-        result.update(sweep_harness(harness, context, dry_run=False))
-    except SweepUnavailableError:
-        result["swept_hook_count"] = 0
-        result["sweep_errors"] = ["runtime_unavailable"]
-    return result, copies
-
-
-def _full_native_report(
-    context: HarnessContext,
-    outcomes: list[dict[str, object]],
-    results: list[dict[str, object]],
-    *,
-    backup_dir: str | None,
-    backups: list[dict[str, str]],
-    uncertain: bool,
-) -> dict[str, object] | None:
-    files = [{key: copy[key] for key in ("harness", "original_path", "backup_path")} for copy in backups]
-    full = {
-        "harnesses": results,
-        "backup_dir": backup_dir,
-        "backups": files,
-        "retain_existing": uncertain,
-    }
-    try:
-        answer = full_removal_report(context, outcomes, full)
-    except (OSError, RuntimeError, ValueError):
-        return None
-    return _validated_report(answer, results, backup_dir=backup_dir, files=files, uncertain=uncertain)
-
-
-def _validated_report(
-    answer: dict[str, object],
-    results: list[dict[str, object]],
-    *,
-    backup_dir: str | None,
-    files: list[dict[str, str]],
-    uncertain: bool,
-    finalized: bool = False,
-) -> dict[str, object] | None:
-    copies = answer.get("backups")
-    directory = answer.get("backup_dir")
-    expected_directory = None if finalized and not uncertain and copies == [] else backup_dir
-    if (
-        answer.get("dry_run") is not False
-        or answer.get("status") not in ("removed", "partial")
-        or (uncertain and answer["status"] != "partial")
-        or answer.get("harnesses") != results
-        or "backup_dir" not in answer
-        or directory != expected_directory
-        or answer.get("reinstall_command") != REINSTALL_COMMAND
-        or not isinstance(answer.get("remaining"), list)
-        or any(
-            type(count) is not int or count < 0
-            for count in (answer.get("removed_hook_count"), answer.get("affected_harness_count"))
-        )
-        or not isinstance(copies, list)
-        or (
-            any(copy not in files for copy in cast("list[object]", copies))
-            if uncertain or finalized
-            else copies != files
-        )
-    ):
-        return None
-    return answer
-
-
 def remove_all_guard_hooks(
     *,
     context: HarnessContext,
@@ -305,131 +196,26 @@ def remove_all_guard_hooks(
     if terminal_report is not None:
         return terminal_report
 
-    from .hook_removal_workflow import run_native_workflow, supports_native_workflow
+    from .hook_removal_workflow import run_native_workflow
 
-    if supports_native_workflow():
-        return run_native_workflow(context, store, plans, stamp=stamp, now=moment.isoformat())
-
-    base: dict[str, object] = {
-        "dry_run": dry_run,
-        "harnesses": [plan.to_dict() for plan in plans],
-        "reinstall_command": REINSTALL_COMMAND,
-    }
-    backup_dir = context.guard_home / "backups" / f"hook-removal-{stamp}"
-    backed_up: dict[str, dict[str, str]] = {}
-    results: list[dict[str, object]] = []
-    native = _supports_native_targets()
-    uncertain = False
-    now_iso = moment.isoformat()
-    for plan in plans:
-        skip = sorted(backed_up)
-        if uncertain:
-            result = {
-                "adapter_uninstall": "skipped",
-                "backup_error": "previous native hook removal result unavailable",
-            }
-            copies = []
-        elif native:
-            try:
-                result, copies = _native_target(context, store, plan.harness, stamp=stamp, now=now_iso, skip=skip)
-            except (OSError, RuntimeError, ValueError) as error:
-                # An unanswered mutation may still be active. Keep its backups and do
-                # not replay it or start another removal against the same files.
-                result = {
-                    "adapter_uninstall": "error",
-                    "adapter_error": _error_text(error),
-                    "swept_hook_count": 0,
-                    "sweep_errors": ["runtime_unavailable"],
-                }
-                copies = []
-                uncertain = True
-        else:
-            result, copies = _legacy_target(context, store, plan.harness, backup_dir=backup_dir, now=now_iso, skip=skip)
-        backed_up.update((copy["original_path"], copy) for copy in copies)
-        results.append({"harness": plan.harness, "reasons": list(plan.reasons), **result})
-
-    outcomes = [
-        {"harness": plan.harness, "hook_count": plan.hook_count, "adapter_uninstall": result["adapter_uninstall"]}
-        for plan, result in zip(plans, results, strict=True)
-    ]
-    entries = list(backed_up.values())
-    try:
-        finished = finish_removal_report(
-            context, outcomes, results, backup_dir=str(backup_dir), entries=entries, stamp=stamp, uncertain=uncertain
-        )
-        if finished is not None:
-            candidate_files = [
-                {key: copy[key] for key in ("harness", "original_path", "backup_path")} for copy in entries
-            ]
-            checked = _validated_report(
-                finished,
-                results,
-                backup_dir=str(backup_dir),
-                files=candidate_files,
-                uncertain=uncertain,
-                finalized=True,
-            )
-            if checked is not None:
-                return checked
-            raise SweepUnavailableError("native hook removal finish report malformed")
-    except (OSError, RuntimeError, ValueError):
-        # An unconfirmed finish may have changed the backups. Report the
-        # copies still present and never start a second finalization.
-        uncertain = True
-    if uncertain:
-        final_backup_dir, backups = backup_dir, entries
-    else:
-        final_backup_dir, backups = finalize_backups(backup_dir, entries, stamp=stamp)
-    directory = str(final_backup_dir) if final_backup_dir is not None else None
-    answer = _full_native_report(context, outcomes, results, backup_dir=directory, backups=backups, uncertain=uncertain)
-    if answer is not None:
-        return answer
-    if uncertain:
-        backups = retained_backups(backups)
-    try:
-        verification = removal_report(context, outcomes)
-    except SweepUnavailableError:
-        verification = {
-            "status": "partial",
-            "remaining": [{"harness": plan.harness, "path": "", "hook_count": plan.hook_count} for plan in plans],
-            "removed_hook_count": 0,
-            "affected_harness_count": sum(result["adapter_uninstall"] == "ok" for result in results),
-        }
-    if uncertain:
-        verification["status"] = "partial"
-    return {
-        **base,
-        **verification,
-        "harnesses": results,
-        "backup_dir": directory,
-        "backups": backups,
-    }
+    return run_native_workflow(context, store, plans, stamp=stamp, now=moment.isoformat())
 
 
 def format_removal_summary(report: dict[str, object]) -> str:
-    """Human-readable result of ``remove_all_guard_hooks``."""
+    """Render a completed report without rerunning removal or restarting the daemon."""
+    import json
 
-    harnesses = report.get("harnesses")
-    items = [item for item in harnesses if isinstance(item, dict)] if isinstance(harnesses, list) else []
-    names = ", ".join(str(item.get("harness")) for item in items) or "none"
-    status = report.get("status")
-    if report.get("dry_run"):
-        if not items:
-            return "No Guard hooks found. Nothing would be removed."
-        return f"Dry run. Guard hooks would be removed from {len(items)} app(s): {names}."
-    if status == "nothing_to_remove":
-        return "No Guard hooks found. Nothing to remove."
-    lines = [
-        f"Guard hooks removed from {report.get('affected_harness_count', len(items))} app(s): {names}.",
-        f"Hook handlers removed from config files: {report.get('removed_hook_count', 0)}.",
-    ]
-    backup_dir = report.get("backup_dir")
-    if backup_dir:
-        lines.append(f"Backups of every modified file: {backup_dir}")
-    if status == "partial":
-        lines.append("Some hooks could not be removed; see `--json` for details, then re-run this command.")
-    lines.append(f"Reinstall: {report.get('reinstall_command', REINSTALL_COMMAND)}")
-    return "\n".join(lines)
+    from .hook_removal_sweep import removal_summary
+
+    fields = ("status", "dry_run", "backup_dir", "removed_hook_count", "reinstall_command", "affected_harness_count")
+    display = {key: report[key] for key in fields if key in report}
+    rows = report.get("harnesses")
+    if isinstance(rows, list):
+        display["harnesses"] = [{"harness": row.get("harness")} for row in rows if isinstance(row, dict)]
+    try:
+        return removal_summary(display)
+    except (OSError, RuntimeError, ValueError):
+        return json.dumps(display, sort_keys=True)
 
 
 __all__ = [
