@@ -35,6 +35,21 @@ No release, deployment, promotion, branch deletion, managed-policy activation, o
 4. The synchronized Guard Cloud network-policy, assignment, application, observer, incident, emergency-deny, and simulation path is not proven.
 5. Final synchronized review closure must be recorded on both proof pull requests.
 
+## Contained runs and the egress broker
+
+Status as of 2026-12-14. The Silent Sandbox egress broker (`rust/crates/guard-egress-broker`) adds one mediated route out of a contained run. It does not close any blocker above: it covers contained commands on one machine, not the installed selective-egress provider, the privileged matrix or the Cloud path.
+
+The broker is off by default and turned on per harness in a host-local gate file. With it off, a contained run has no network at all, as before. With it on:
+
+- **One route.** The resident opens a session per harness, agent session and workspace, and the box gets that session's proxy URL and trust bundle through its environment only. On macOS the box profile allows exactly the broker's loopback port. On Linux the box has its own network namespace; a relay inside it carries the proxy port over a private socket to the broker. Before each run, Guard checks the composed profile or argument list and refuses the launch if it grants any other network.
+- **Pinned hosts tunnel.** Pins come from the repository's remotes, the project's registry configuration, the harness's provider hosts and the read-host catalog. They are derived host-side when the session opens, so a remote the box rewrites later does not change them.
+- **Unknown hosts.** The standard profile allows a bounded `GET` or `HEAD` with no body, through a box-local certificate authority, against a per-session byte budget. The strict profile refuses them. Name lookups happen in the broker, and an answer that points at a private or local address is refused.
+- **Loopback.** A box reaches its own listeners and the development ports the user pinned. Guard's daemon ports, and the broker's own port, are always refused.
+- **Credentials.** Hosts where the broker would inject a credential are refused until credential custody lands.
+- **Failure is no network.** If the gate is unreadable, the resident is down or late, or the broker stops, the box gets a network error. No failure falls back to direct egress.
+
+Known limit: macOS Seatbelt cannot reliably deny one port after a `localhost:*` allow; some ports still connect. A user-approved `loopback-network` workspace grant therefore reaches the Guard daemon's port from inside the box, as it did before the broker. Guard refuses the daemon's ports at the broker, not in the profile, and the grant stays a reviewed, user-approved choice.
+
 ## Verification
 
 Run the bounded proof validator:
