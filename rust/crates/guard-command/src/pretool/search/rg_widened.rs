@@ -11,7 +11,7 @@
 //! Only a glob that selects every name is left out; any other glob is still
 //! proven by what it selects, so `-g 'README*'` that reaches a credential
 //! directory keeps its review. Roots stay below the working directory.
-use super::{fd, options, ReadContext};
+use super::{fd, ReadContext};
 
 /// Long options that only widen which names a walk visits.
 const WIDENING_LONG: &[&str] = &[
@@ -44,6 +44,26 @@ struct Narrowed<'a> {
     files: bool,
 }
 
+/// Long options a widened listing may carry besides the widening words.
+/// ripgrep runs the last mode option it reads, so `--files` followed by
+/// `--json`, `--count` or `-l` searches contents; only options that leave a
+/// names-only listing are accepted here. Each name maps to whether it takes
+/// a value.
+const LISTING_LONG: &[(&str, bool)] = &[
+    ("files", false),
+    ("glob", true),
+    ("max-depth", true),
+    ("type", true),
+    ("type-not", true),
+    ("sort", true),
+    ("sortr", true),
+    ("null", false),
+];
+
+/// Short options a widened listing may carry: `-g GLOB`, `-t TYPE`,
+/// `-T TYPE`, `-d DEPTH` (value attached or next) and `-0`.
+const LISTING_SHORT_VALUE: &[char] = &['g', 't', 'T', 'd'];
+
 fn narrowed(arguments: &[String]) -> Option<Narrowed<'_>> {
     let mut kept = Vec::new();
     let mut roots = Vec::new();
@@ -67,29 +87,32 @@ fn narrowed(arguments: &[String]) -> Option<Narrowed<'_>> {
                 Some((name, value)) => (name, Some(value)),
                 None => (long, None),
             };
-            if name == "glob" {
-                let value = match attached {
-                    Some(value) => value,
-                    None => iter.next()?.as_str(),
-                };
-                if SELECT_ALL.contains(&value) {
-                    widened = true;
-                } else {
-                    kept.push(argument.clone());
-                    if attached.is_none() {
-                        kept.push(value.to_owned());
-                    }
-                }
-                continue;
-            }
             if attached.is_none() && WIDENING_LONG.contains(&argument.as_str()) {
                 widened = true;
                 continue;
             }
-            files |= argument == "--files";
+            let takes_value = LISTING_LONG
+                .iter()
+                .find(|(listing, _)| *listing == name)
+                .map(|(_, takes_value)| *takes_value)?;
+            if !takes_value && attached.is_some() {
+                return None;
+            }
+            let value = match (takes_value, attached) {
+                (false, _) => None,
+                (true, Some(value)) => Some(value),
+                (true, None) => Some(iter.next()?.as_str()),
+            };
+            if name == "glob" && value.is_some_and(|value| SELECT_ALL.contains(&value)) {
+                widened = true;
+                continue;
+            }
+            files |= name == "files";
             kept.push(argument.clone());
-            if attached.is_none() && options::rg_value_role(argument).is_some() {
-                kept.push(iter.next()?.clone());
+            if attached.is_none() {
+                if let Some(value) = value {
+                    kept.push(value.to_owned());
+                }
             }
             continue;
         }
@@ -97,33 +120,28 @@ fn narrowed(arguments: &[String]) -> Option<Narrowed<'_>> {
             widened = true;
             continue;
         }
-        if argument == "-g" {
-            let value = iter.next()?;
-            if SELECT_ALL.contains(&value.as_str()) {
-                widened = true;
-            } else {
-                kept.push(argument.clone());
-                kept.push(value.clone());
-            }
+        if argument == "-0" {
+            kept.push(argument.clone());
             continue;
         }
-        if argument
-            .strip_prefix("-g")
-            .is_some_and(|value| SELECT_ALL.contains(&value))
-        {
+        let mut short = argument[1..].chars();
+        let option = short.next()?;
+        if !LISTING_SHORT_VALUE.contains(&option) {
+            return None;
+        }
+        let attached = short.as_str();
+        let value = if attached.is_empty() {
+            iter.next()?.as_str()
+        } else {
+            attached
+        };
+        if option == 'g' && SELECT_ALL.contains(&value) {
             widened = true;
             continue;
         }
         kept.push(argument.clone());
-        // A cluster whose last option takes a value consumes the next word.
-        let cluster = &argument[1..];
-        if let Some((offset, option)) = cluster
-            .char_indices()
-            .find(|(_, option)| super::rg::RG_SHORT_VALUE_OPTIONS.contains(option))
-        {
-            if cluster[offset + option.len_utf8()..].is_empty() {
-                kept.push(iter.next()?.clone());
-            }
+        if attached.is_empty() {
+            kept.push(value.to_owned());
         }
     }
     Some(Narrowed {

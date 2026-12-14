@@ -101,7 +101,7 @@ fn config_cannot_add_arguments(arguments: &[String], context: ReadContext<'_>) -
 
 /// Short options that take the next argument as their value, as the parsed
 /// pass below reads them.
-pub(super) const RG_SHORT_VALUE_OPTIONS: [char; 13] = [
+const RG_SHORT_VALUE_OPTIONS: [char; 13] = [
     'e', 'f', 'g', 'A', 'B', 'C', 'E', 'j', 'm', 'M', 'r', 't', 'T',
 ];
 
