@@ -1844,7 +1844,7 @@ function useExpired(deadline) {
   });
   return expired;
 }
-function NetworkJoinPanel({ onJoined }) {
+function NetworkJoinPanel({ onJoined, onUnconfirmed }) {
   const [request, setRequest] = reactExports.useState(null);
   const [connectedAddress, setConnectedAddress] = reactExports.useState();
   const [inviteText, setInviteText] = reactExports.useState("");
@@ -1878,7 +1878,7 @@ function NetworkJoinPanel({ onJoined }) {
       onJoined(reply.network_id);
     } catch {
       setConfirmed(false);
-      setError("Guard couldn’t confirm the join. Check All Networks on this device before asking the owner for a new invite.");
+      onUnconfirmed();
     } finally {
       setPending(null);
     }
@@ -2337,6 +2337,9 @@ function focusNetworkName(input) {
     if (input.isConnected && document.activeElement === document.body) input.focus();
   }, 120);
 }
+function focusSetupError(node) {
+  if (node && document.activeElement === document.body) node.focus();
+}
 function keyStatus(network) {
   if (network.mls_epoch_update_required) return "Keys need an update.";
   if (network.mls_epoch == null) return "Key status unavailable.";
@@ -2360,6 +2363,7 @@ function NetworkWorkspace(props) {
   const [status, setStatus] = reactExports.useState(null);
   const [name, setName] = reactExports.useState("");
   const [creating, setCreating] = reactExports.useState(false);
+  const [uncertain, setUncertain] = reactExports.useState(false);
   const [message, setMessage] = reactExports.useState(null);
   const [statusUnavailable, setStatusUnavailable] = reactExports.useState(false);
   const [proposals, setProposals] = reactExports.useState([]);
@@ -2411,9 +2415,9 @@ function NetworkWorkspace(props) {
       if (request === collectionRequests.current.status) setStatusUnavailable(true);
     });
   }, []);
-  const refreshSaved = reactExports.useCallback(() => {
+  const refreshSaved = reactExports.useCallback((confirmed = true) => {
     refreshNetworkStatus();
-    setMessage("Network saved. You can open it from All Networks.");
+    setMessage(confirmed ? "Network saved. You can open it from All Networks." : "Guard couldn’t confirm the last request. Check your saved Networks before trying again.");
   }, [refreshNetworkStatus, route, props.enabled, props.alphaEligible]);
   const workspace = reactExports.useCallback((node) => {
     if (node) notifyNetworkSaved = refreshSaved;
@@ -2426,6 +2430,15 @@ function NetworkWorkspace(props) {
     }
     props.onNavigate(`/networks/${encodeURIComponent(networkId)}`);
   }
+  function checkUnconfirmedSetup() {
+    if (notifyNetworkSaved === refreshSaved) {
+      setUncertain(true);
+      setName("");
+      setMessage(null);
+    } else {
+      notifyNetworkSaved?.(false);
+    }
+  }
   async function createNetwork() {
     if (creating || !name.trim() || !status?.enabled || statusUnavailable || status.recovery_required) return;
     setCreating(true);
@@ -2433,6 +2446,10 @@ function NetworkWorkspace(props) {
     try {
       const displayName = name.trim();
       const created = await createAgentNetwork(displayName);
+      if (typeof created.network_id !== "string" || !created.network_id.trim()) {
+        checkUnconfirmedSetup();
+        return;
+      }
       setStatus((current) => {
         const networks = current?.local_networks ?? [];
         if (!current || networks.some((item) => item.network_id === created.network_id)) return current;
@@ -2448,7 +2465,7 @@ function NetworkWorkspace(props) {
       setName("");
       openNetwork(created.network_id);
     } catch {
-      setMessage("Guard could not create the Network. Check the name and try again.");
+      checkUnconfirmedSetup();
     } finally {
       setCreating(false);
     }
@@ -2456,6 +2473,7 @@ function NetworkWorkspace(props) {
   reactExports.useEffect(() => {
     if (!props.alphaEligible || !props.enabled) return;
     setSection(void 0);
+    setUncertain(false);
     setDestination("");
     setRegistering(false);
     setAgentForm(emptyAgentForm);
@@ -2583,7 +2601,7 @@ function NetworkWorkspace(props) {
   const setup = creatingNetwork || route === "/networks/join";
   const setupTitle = creatingNetwork ? "Create a Network" : "Join a Network";
   const firstUse = route === "/networks" && activeTab === "activity" && status?.enabled && !statusUnavailable && !status.recovery_required && status.networks === 0 && !localNetworks.length;
-  const showCreation = creatingNetwork && status?.enabled && !statusUnavailable && !status.recovery_required;
+  const showCreation = creatingNetwork && !uncertain && status?.enabled && !statusUnavailable && !status.recovery_required;
   const membership = /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: setup ? "mx-auto max-w-2xl" : "rounded-2xl border border-brand-dark/10 bg-surface-1 p-6 sm:p-8", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-start justify-between gap-4", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
@@ -2597,7 +2615,12 @@ function NetworkWorkspace(props) {
       ] })
     ] }),
     setup && !status && !statusUnavailable && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Checking local access…" }),
-    route === "/networks/join" && status?.enabled && !status.recovery_required && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { hidden: statusUnavailable, inert: statusUnavailable, children: /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkJoinPanel, { onJoined: openNetwork }) }),
+    setup && uncertain && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "alert", tabIndex: -1, ref: focusSetupError, className: "mt-4 text-brand-dark", children: [
+      "Guard couldn’t confirm the ",
+      creatingNetwork ? "new Network" : "join",
+      ". Open All Networks to check what was saved on this device before trying again."
+    ] }),
+    !uncertain && route === "/networks/join" && status?.enabled && !status.recovery_required && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { hidden: statusUnavailable, inert: statusUnavailable, children: /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkJoinPanel, { onJoined: openNetwork, onUnconfirmed: checkUnconfirmedSetup }) }),
     route === "/networks" && !statusUnavailable && !status?.recovery_required && localNetworks.length > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { "aria-label": "Local Networks", className: "mt-5 divide-y divide-brand-dark/15 border-y border-brand-dark/15", children: localNetworks.map((network) => /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "flex flex-wrap items-center justify-between gap-x-4 py-3", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => openNetwork(network.network_id), children: network.display_name }),

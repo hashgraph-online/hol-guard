@@ -21,6 +21,10 @@ function focusNetworkName(input: HTMLInputElement | null) {
   }, 120);
 }
 
+function focusSetupError(node: HTMLParagraphElement | null) {
+  if (node && document.activeElement === document.body) node.focus();
+}
+
 function keyStatus(network: NonNullable<AgentNetworkLocalStatus["local_networks"]>[number]) {
   if (network.mls_epoch_update_required) return "Keys need an update.";
   if (network.mls_epoch == null) return "Key status unavailable.";
@@ -43,7 +47,7 @@ function sectionCopy(tab: string, inNetwork: boolean) {
 
 // The lazy workspace can remount while a save is in flight. Only its current
 // instance may react to completion. No membership or credentials are retained.
-let notifyNetworkSaved: (() => void) | undefined;
+let notifyNetworkSaved: ((confirmed?: boolean) => void) | undefined;
 
 const emptyAgentForm = { agent_id: "", display_name: "", provider: "api", fingerprint_sha256: "", capability_digest: "", public_key: "" };
 
@@ -51,6 +55,7 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
   const [status, setStatus] = useState<AgentNetworkLocalStatus | null>(null);
   const [name, setName] = useState("");
   const [creating, setCreating] = useState(false);
+  const [uncertain, setUncertain] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [statusUnavailable, setStatusUnavailable] = useState(false);
   const [proposals, setProposals] = useState<AgentNetworkContextProposal[]>([]);
@@ -106,9 +111,10 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
   }, []);
 
   // A route change creates a distinct callback even when the form stays mounted.
-  const refreshSaved = useCallback(() => {
+  const refreshSaved = useCallback((confirmed = true) => {
     refreshNetworkStatus();
-    setMessage("Network saved. You can open it from All Networks.");
+    setMessage(confirmed ? "Network saved. You can open it from All Networks." :
+      "Guard couldn’t confirm the last request. Check your saved Networks before trying again.");
   }, [refreshNetworkStatus, route, props.enabled, props.alphaEligible]);
   const workspace = useCallback((node: HTMLDivElement | null) => {
     if (node) notifyNetworkSaved = refreshSaved;
@@ -123,6 +129,16 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
     props.onNavigate(`/networks/${encodeURIComponent(networkId)}`);
   }
 
+  function checkUnconfirmedSetup() {
+    if (notifyNetworkSaved === refreshSaved) {
+      setUncertain(true);
+      setName("");
+      setMessage(null);
+    } else {
+      notifyNetworkSaved?.(false);
+    }
+  }
+
   async function createNetwork() {
     if (creating || !name.trim() || !status?.enabled || statusUnavailable || status.recovery_required) return;
     setCreating(true);
@@ -130,6 +146,10 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
     try {
       const displayName = name.trim();
       const created = await createAgentNetwork(displayName);
+      if (typeof created.network_id !== "string" || !created.network_id.trim()) {
+        checkUnconfirmedSetup();
+        return;
+      }
       setStatus((current) => {
         const networks = current?.local_networks ?? [];
         if (!current || networks.some((item) => item.network_id === created.network_id)) return current;
@@ -143,7 +163,7 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
       setName("");
       openNetwork(created.network_id);
     } catch {
-      setMessage("Guard could not create the Network. Check the name and try again.");
+      checkUnconfirmedSetup();
     } finally {
       setCreating(false);
     }
@@ -151,6 +171,7 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
   useEffect(() => {
     if (!props.alphaEligible || !props.enabled) return;
     setSection(undefined);
+    setUncertain(false);
     setDestination('');
     setRegistering(false);
     setAgentForm(emptyAgentForm);
@@ -269,7 +290,7 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
   const setupTitle = creatingNetwork ? "Create a Network" : "Join a Network";
   const firstUse = route === "/networks" && activeTab === "activity" && status?.enabled &&
     !statusUnavailable && !status.recovery_required && status.networks === 0 && !localNetworks.length;
-  const showCreation = creatingNetwork && status?.enabled && !statusUnavailable && !status.recovery_required;
+  const showCreation = creatingNetwork && !uncertain && status?.enabled && !statusUnavailable && !status.recovery_required;
   const membership = <section className={setup ? "mx-auto max-w-2xl" : "rounded-2xl border border-brand-dark/10 bg-surface-1 p-6 sm:p-8"}>
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
@@ -291,9 +312,12 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
         )}
       </div>
       {setup && !status && !statusUnavailable && <p role="status">Checking local access…</p>}
-      {route === "/networks/join" && status?.enabled && !status.recovery_required && (
+      {setup && uncertain && <p role="alert" tabIndex={-1} ref={focusSetupError} className="mt-4 text-brand-dark">
+        Guard couldn’t confirm the {creatingNetwork ? "new Network" : "join"}. Open All Networks to check what was saved on this device before trying again.
+      </p>}
+      {!uncertain && route === "/networks/join" && status?.enabled && !status.recovery_required && (
         <div hidden={statusUnavailable} inert={statusUnavailable}>
-          <NetworkJoinPanel onJoined={openNetwork} />
+          <NetworkJoinPanel onJoined={openNetwork} onUnconfirmed={checkUnconfirmedSetup} />
         </div>
       )}
       {route === "/networks" && !statusUnavailable && !status?.recovery_required && localNetworks.length > 0 ? (
