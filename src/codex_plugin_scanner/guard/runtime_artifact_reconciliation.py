@@ -258,6 +258,15 @@ def _hooks_ready(harness: str, context: HarnessContext, *, verified: Mapping[str
         from .cli.install_commands import grok_hooks_protection_ready
 
         return grok_hooks_protection_ready(context) is True
+    if harness in {"pi", "omp"} and verified.get(harness) is True:
+        # The artifact proof can still match the previous Core's extension.
+        # Ask the running adapter on both the initial scan and repair readback.
+        from .native_extension import extension_is_current
+
+        try:
+            return extension_is_current(harness, context)
+        except (OSError, RuntimeError, TypeError, ValueError, KeyError):
+            return False
     return verified.get(harness) is True
 
 

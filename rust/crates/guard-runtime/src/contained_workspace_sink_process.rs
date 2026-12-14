@@ -15,6 +15,7 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -55,6 +56,11 @@ pub(super) struct Signals {
     running: Arc<Mutex<Running>>,
     /// The redirections of the wrapper being run.
     pub(super) output: Shaping,
+    /// Whether a sandboxed command started, so a failure after it keeps the
+    /// run's record.
+    launched: AtomicBool,
+    /// Whether a sandboxed command started without the run's denial tag.
+    untagged: AtomicBool,
 }
 
 impl Signals {
@@ -79,7 +85,29 @@ impl Signals {
         Self {
             running,
             output: Shaping::default(),
+            launched: AtomicBool::new(false),
+            untagged: AtomicBool::new(false),
         }
+    }
+
+    /// Note a sandboxed command starting, with or without the run's denial
+    /// tag in its profile.
+    fn launching(&self, tagged: bool) {
+        self.launched.store(true, Ordering::SeqCst);
+        if !tagged {
+            self.untagged.store(true, Ordering::SeqCst);
+        }
+    }
+
+    /// Whether a sandboxed command started.
+    pub(super) fn launched(&self) -> bool {
+        self.launched.load(Ordering::SeqCst)
+    }
+
+    /// Whether a sandboxed command started and every one carried the run's
+    /// denial tag.
+    pub(super) fn tagged(&self) -> bool {
+        self.launched() && !self.untagged.load(Ordering::SeqCst)
     }
 
     /// Remove `scratch` should a signal end the sink between commands.
@@ -107,6 +135,8 @@ impl Signals {
         Self {
             running: Arc::new(Mutex::new(Running::default())),
             output: Shaping::default(),
+            launched: AtomicBool::new(false),
+            untagged: AtomicBool::new(false),
         }
     }
 
@@ -152,6 +182,8 @@ pub(super) enum Notes<'a> {
 
 /// Run `backend` (the `sandbox-exec` argv) in its own session under the
 /// sandbox's resource limits, replay its output, and answer its exit code.
+/// `tagged` says whether its profile carries the run's denial tag.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn run_backend(
     backend: &[String],
     environment: &BTreeMap<String, String>,
@@ -160,6 +192,7 @@ pub(super) fn run_backend(
     signals: &Signals,
     timeout_seconds: u64,
     notes: Notes<'_>,
+    tagged: bool,
 ) -> Outcome<i32> {
     // A read-only Node run names its memory bound before the backend.
     box_start::preflight(match backend {
@@ -183,6 +216,7 @@ pub(super) fn run_backend(
         .stdin(Stdio::null())
         .stdout(clone(&stdout)?)
         .stderr(clone(if merge { &stdout } else { &stderr })?);
+    signals.launching(tagged);
     let (status, timed_out) = run_tracked(&mut command, signals, timeout_seconds, true)
         .map_err(|error| not_started(&error))?;
     let stdout_text = signals.output.replay_out(stdout);

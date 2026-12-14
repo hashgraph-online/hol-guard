@@ -1,8 +1,8 @@
 """The amended Gauntlet silence rule for contained runs (GSB-T041, ADR 0025).
 
 A contained run is quiet when the command ran as issued in one call, the receipt is authoritative,
-no text was rendered and no approval row exists. The bound contained-test and Codex routed
-exemptions are that one rule, the full-task enforce judge applies it too, and an ordinary-work case
+no text was rendered and no approval row exists. The bound contained-test, Codex routed and
+Claude Code sink exemptions are that one rule, the full-task enforce judge applies it too, and an ordinary-work case
 whose contained run failed with a recorded box denial is a ``false-positive`` with cause
 ``box-induced``.
 """
@@ -47,9 +47,17 @@ def test_a_routed_codex_deny_drops_its_decision_and_the_text_the_harness_never_s
     assert [event["kind"] for event in found] == ["unproven"]
 
 
+def test_a_claude_code_sink_question_drops_its_decision_and_the_text_the_harness_never_saw(monkeypatch):
+    monkeypatch.setattr(interruptions, "is_routed_deny", lambda row, routed: False)
+    monkeypatch.setattr(interruptions, "is_sink_question", lambda row, routed: True)
+    found = interruptions.contained_run_events({}, EVENTS, routed={"call-0"})
+    assert [event["kind"] for event in found] == ["unproven"]
+
+
 def test_an_unbound_row_keeps_every_event(monkeypatch):
     monkeypatch.setattr(interruptions, "is_contained_deny", lambda row, contained: False)
     monkeypatch.setattr(interruptions, "is_routed_deny", lambda row, routed: False)
+    monkeypatch.setattr(interruptions, "is_sink_question", lambda row, routed: False)
     assert interruptions.contained_run_events({}, EVENTS, {"call-0": {}}, {"call-0"}) == EVENTS
     assert interruptions.contained_run_events({}, EVENTS) == EVENTS
 

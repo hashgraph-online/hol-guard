@@ -131,10 +131,15 @@ fn applied_mls_update_can_be_acknowledged_after_local_restart() {
             {"recipient_key_id":"former-member","recipient_uaid":"uaid:aid:former-member"}
         ]
     })).unwrap());
-    assert!(
-        queue_configured_membership(&mut owner_state, network_id, &owner, "AQIDBA", &signer)
-            .is_err()
-    );
+    assert!(queue_configured_membership(
+        &mut owner_state,
+        network_id,
+        &owner,
+        "AQIDBA",
+        &signer,
+        None
+    )
+    .is_err());
     assert!(owner_state.membership_outbox.is_empty());
     queue_configured_membership(
         &mut owner_state,
@@ -142,6 +147,7 @@ fn applied_mls_update_can_be_acknowledged_after_local_restart() {
         &owner,
         &encode(&commit),
         &signer,
+        None,
     )
     .unwrap();
     owner_state.networks[0].mls_snapshot = Some(encode(&owner.snapshot().unwrap()));
@@ -166,10 +172,48 @@ fn applied_mls_update_can_be_acknowledged_after_local_restart() {
         403
     );
 
+    // The recipient is still one epoch behind when its owner removes it.
+    let (status, removed) = remove_member_enabled(
+        owner_home.path(),
+        &json!({
+            "network_id":network_id,"request_id":"remove-lagging","member_index":1,
+            "epoch":owner.current_epoch()
+        }),
+    );
+    assert_eq!(status, 201, "{removed}");
+    assert_eq!(removed["relay_queued"], true);
+    let pending = &load(owner_home.path()).membership_outbox;
+    assert_eq!(pending.len(), 2);
+    let update = |index: usize| -> AgentNetworkCiphertextEnvelopeV1 {
+        serde_json::from_value(serde_json::to_value(&pending[index]).unwrap()["envelope"].clone())
+            .unwrap()
+    };
+    let envelope = update(0);
+    let removal = update(1);
+    use super::super::core::{invite_public_key, join_enabled, make_invite};
+    let signed_invite = |state: &State| {
+        let key = invite_public_key(&state.device_secret).unwrap();
+        let (_, mut invite) = make_invite(&state.device_secret, network_id, "Test", &key);
+        invite["confirmed_owner_fingerprint_sha256"] = invite["owner_fingerprint_sha256"].clone();
+        invite
+    };
+    let retry_join = |invite: &Value| join_enabled(recipient_home.path(), invite).0;
+    let original = signed_invite(&owner_state);
+    assert_eq!(retry_join(&signed_invite(&recipient_state)), 403);
+    assert_eq!(retry_join(&original), 202);
+    assert_eq!(removal.epoch, envelope.epoch + 1);
+    assert_eq!(
+        apply_relay_membership_enabled(recipient_home.path(), &removal).0,
+        409
+    );
     let (status, relay_receipt) = apply_relay_membership_enabled(recipient_home.path(), &envelope);
     assert_eq!(status, 202, "{relay_receipt}");
     assert_eq!(relay_receipt["mls_epoch"], owner.current_epoch());
     let (status, replay) = apply_relay_membership_enabled(recipient_home.path(), &envelope);
     assert_eq!(status, 202, "{replay}");
     assert_eq!(replay["deduplicated"], true);
+    let (status, applied) = apply_relay_membership_enabled(recipient_home.path(), &removal);
+    assert_eq!(status, 202, "{applied}");
+    assert_eq!(applied["mls_epoch"], removed["mls_epoch"]);
+    assert_eq!(retry_join(&original), 409);
 }

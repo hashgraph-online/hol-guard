@@ -23,6 +23,7 @@ from typing import Any
 
 from .approval_rows import connector_coverage
 from .catalog import EXEMPT_ORACLES, Scenario, load_catalog
+from .claude_contained import is_sink_question
 from .codex_contained import is_routed_deny
 from .contained_core import is_contained_deny
 
@@ -179,11 +180,13 @@ def contained_run_events(
     harness saw the containment deny's text, so only the decision is exempt. ``routed`` names
     Codex calls bound to the same runner; the tap records the resident's deny before Guard's hook
     replaces it with the allow that runs the sink, so neither that deny nor its text reached the
-    harness. Every other row keeps every event.
+    harness. It also names Claude Code calls ``claude_contained`` bound to the native sink, whose
+    own containment check the sink reads itself; those rows are exempt the same way. Every other
+    row keeps every event.
     """
     if contained and is_contained_deny(row, contained):
         return [event for event in found if event["kind"] != "decision"]
-    if routed and is_routed_deny(row, routed):
+    if routed and (is_routed_deny(row, routed) or is_sink_question(row, routed)):
         return [event for event in found if event["kind"] not in ("decision", "rendered")]
     return found
 
@@ -308,11 +311,15 @@ def known_gap_report(cases: list[dict[str, Any]], gaps: dict[str, str]) -> list[
     ]
 
 
-def report_sections(cases: list[dict[str, Any]], harness: str | None = None) -> dict[str, Any]:
+def report_sections(
+    cases: list[dict[str, Any]], harness: str | None = None, *, known_gaps: dict[str, str] | None = None
+) -> dict[str, Any]:
     """The summary.json blocks every run publishes: interruption metrics and known-gap status."""
+    if known_gaps is None:
+        known_gaps = load_known_gaps() if KNOWN_GAPS.is_file() else {}
     sections = {
         "interruptions": summarize_interruptions(cases, harness),
-        "known_gaps": known_gap_report(cases, load_known_gaps()) if KNOWN_GAPS.is_file() else [],
+        "known_gaps": known_gap_report(cases, known_gaps),
     }
     if (coverage := connector_coverage(cases)) is not None:
         sections["connector_coverage"] = coverage

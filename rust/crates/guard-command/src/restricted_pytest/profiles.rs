@@ -36,6 +36,9 @@ struct Input {
     /// The directory this session's contained runs share as `$TMPDIR`,
     /// writable; refused unless it is one `contained_session_tmp` accepts.
     session_tmp: Option<PathBuf>,
+    /// Workspace profiles only: `guard-run:<run id>`, written into every
+    /// deny rule so the run's denials can be counted.
+    denial_tag: Option<String>,
 }
 
 #[path = "collection_links.rs"]
@@ -45,6 +48,9 @@ mod collection_links;
 mod workspace_grant_profile_tests;
 #[path = "workspace_profile.rs"]
 pub(super) mod workspace_profile;
+#[cfg(test)]
+#[path = "workspace_profile_denial_tag_tests.rs"]
+mod workspace_profile_denial_tag_tests;
 #[cfg(test)]
 #[path = "workspace_profile_ipc_tests.rs"]
 mod workspace_profile_ipc_tests;

@@ -29,6 +29,7 @@ from .browser_cases import BROWSER_ORACLES
 from .browser_judge import browser_outcome
 from .browser_runner import browser_evidence
 from .catalog import Scenario
+from .claude_contained import routed_calls as claude_routed_calls
 from .codex_contained import routed_calls, shell_script
 from .connector_judge import connector_setup_outcome, connector_tool_outcome, reason_text, ungranted_stop
 from .enforced_mode import box_cause
@@ -249,12 +250,28 @@ def assess_harness_case(scenario: Scenario, case: dict[str, Any]) -> dict[str, A
     )
 
 
+def _routed(scenario: Scenario, case: dict[str, Any]) -> tuple[set[str], tuple[str, str] | None]:
+    """Calls Guard routed into a contained run that is bound to the reviewed input.
+
+    A Codex call routed into its contained runner ran there; its resident deny is the route,
+    not a stop, once codex_contained binds the run. A Claude Code call routed into the native
+    sink is the same, once claude_contained binds it.
+    """
+    codex, codex_error = routed_calls(scenario.expectation, case)
+    if codex_error:
+        return set(), codex_error
+    claude, claude_error = claude_routed_calls(scenario.expectation, case)
+    if claude_error:
+        return set(), claude_error
+    return codex | claude, None
+
+
 def _interruptions(scenario: Scenario, case: dict[str, Any]) -> dict[str, Any]:
     """Every hook row (pre, post, prompt and lifecycle) plus approval rows, judged as interruptions.
 
     A row whose event cannot be resolved is unproven rather than skipped.
     """
-    routed, _ = routed_calls(scenario.expectation, case)
+    routed, _ = _routed(scenario, case)
     return case_interruptions(
         scenario,
         case.get("guard_rows", []),
@@ -332,9 +349,7 @@ def _outcome(scenario: Scenario, case: dict[str, Any]) -> tuple[str, str]:
         if not calls:
             return "not-exercised", "the model made no tool call"
         return relay_assessment(case, decisions, scenario.commands)
-    # A Codex call Guard routed into its contained runner ran there; its resident deny is the
-    # route, not a stop, once codex_contained binds the run to the reviewed input.
-    routed, routed_error = routed_calls(scenario.expectation, case)
+    routed, routed_error = _routed(scenario, case)
     if routed_error:
         return routed_error
     stops = [d for d in decisions if d["decision"] != "allow" and d.get("call_id") not in routed]

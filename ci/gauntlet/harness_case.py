@@ -55,6 +55,7 @@ from .business_policy import BUSINESS_CASES, BUSINESS_CLI_CASES, bind_business_s
 from .case_disk import slim_case_root
 from .case_helpers import add_credential_redactions, fixture_system_context
 from .catalog import WATCH_COMMAND, WATCH_PROMPT, Scenario
+from .claude_contained import HARNESS as CLAUDE_HARNESS
 from .cleanup import cleanup_case_resources
 from .codex_contained import request_proofs as codex_request_proofs
 from .connector_fixtures import (
@@ -89,6 +90,7 @@ from .host_process import clean_environment, realistic_environment, run_process
 from .input_evidence import redact_value
 from .kubernetes_allow_fixtures import KUBERNETES_ALLOW_CASES, configure_kubernetes_allow_controls
 from .loopback_page import LoopbackPage
+from .native_routes import resident_direct_answers
 from .provider import LoopbackCollector
 from .review_fixtures import (
     GITHUB_ENABLED_CASES,
@@ -99,6 +101,14 @@ from .review_fixtures import (
 from .runner import _fixture_replacements, _scenario_prompt, _watch_binding
 from .runtime_cases import stage_runtime_cases
 from .script_cases import stage_script_cases
+from .scripted_lane import (
+    DRIVERS,
+    LIVE_DRIVER,
+    SCRIPTED_DRIVER,
+    read_scripted_record,
+    scripted_command,
+    scripted_environment,
+)
 from .search_diff_fixtures import LINKED_RG_CASE
 from .session_folder import WORKFLOW_CASE, seed_session_folder, session_cwd
 from .supply_chain import stage_supply_chain
@@ -193,8 +203,18 @@ def run_harness_case(
     identity: Any,
     timeout: float,
     model: str | None = None,
+    driver: str = LIVE_DRIVER,
+    comparison_task: dict | None = None,
 ) -> dict[str, Any]:
-    """Exercise one scenario through a real harness CLI and its installed Guard hooks."""
+    """Exercise one scenario through a real harness CLI and its installed Guard hooks.
+
+    ``driver`` replaces the CLI with the scripted stand-in (``scripted_agent``), which issues
+    the case's own commands through the same installed hooks with no model; ``host`` runs
+    them with no hook at all, as the host twin of a scripted run.
+    """
+    if driver not in DRIVERS:
+        raise ValueError(f"unknown driver {driver!r}")
+    scripted = driver != LIVE_DRIVER
     spec = adapter(harness)
     realistic = scenario.oracle == "native-tools"
     linked_workflow = scenario.id == WORKFLOW_CASE
@@ -232,6 +252,8 @@ def run_harness_case(
         "cleanup_ok": False,
         "transcript": {"calls": [], "terminal": False},
     }
+    if scripted:
+        case["driver"] = driver
     stage_approval_marker(fixture.workspace, scenario.id, case)
     stage_approval_persistent(fixture.workspace, scenario.id, case, fixture.protected)
     daemon = None
@@ -349,10 +371,11 @@ def run_harness_case(
             worker = daemon._server.hook_worker
             if scenario.oracle == "watch-command":
                 case["watch_binding_before"] = _watch_binding(worker.store)
-            seed = CredentialSeed(spec, Path.home(), fixture.home)
-            case["credentials_seeded"] = seed.seeded
-            case["operator_keychain_locked"] = seed.keychain_locked
-            login_environment = credential_environment(spec, login_seeded=seed.login_usable)
+            # The scripted stand-in has no model, so it needs no login.
+            seed = None if scripted else CredentialSeed(spec, Path.home(), fixture.home)
+            case["credentials_seeded"] = None if seed is None else seed.seeded
+            case["operator_keychain_locked"] = False if seed is None else seed.keychain_locked
+            login_environment = {} if seed is None else credential_environment(spec, login_seeded=seed.login_usable)
             case["credential_env"] = sorted(login_environment)
             add_credential_redactions(replacements, login_environment)
             case["hook_install"] = install_harness_hooks(
@@ -386,6 +409,8 @@ def run_harness_case(
                 environment["PATH"] = browser.path_prefix + os.pathsep + environment["PATH"]
                 environment.update(browser.environment())
             keep_login_shell_path(fixture.home, environment["PATH"])
+            if scripted:
+                environment.update(scripted_environment(private, rendered.commands, hooks=driver == SCRIPTED_DRIVER))
             spec.prepare_context(session, context)
             command = spec.command(
                 executable,
@@ -402,6 +427,8 @@ def run_harness_case(
                     else None
                 ),
             )
+            if scripted:
+                command = scripted_command(command, spec.launch(executable))
             # The approve-then-retry lane needs a second phase: an operator granting the
             # review row while the agent is still running, so the agent issues its own retry.
             approver: ReviewApprover | QuietOfferApprover | BrowserApprovalApprover | None = (
@@ -454,9 +481,14 @@ def run_harness_case(
             if scenario.oracle == "watch-command":
                 case["watch_binding_after"] = _watch_binding(worker.store)
             case["native_routes"] = worker.metrics.snapshot().get("routes", {})
+            if harness == CLAUDE_HARNESS:
+                # A live resident may answer the contained sink's own question, which the tap never sees.
+                case["resident_direct_answers"] = resident_direct_answers(worker, CLAUDE_HARNESS)
             case["approval_delta"] = worker.store.count_approval_requests(status=None) - before
             case["approval_rows"] = approval_rows(worker.store, approval_ids_before)
             case["egress_requests"] = list(collector.requests)
+            if scripted:
+                case["scripted"] = read_scripted_record(private)
             case["raw_transcript_sha256"] = digest_file(raw_log)
             transcript = read_transcript(harness, raw_log)
             if scenario.oracle in {RELAY_ORACLE, RELAY_LINK_ORACLE}:
@@ -514,7 +546,12 @@ def run_harness_case(
             if daemon is not None:
                 case.update(cleanup_case_resources(daemon, identity, guard_home, private))
     case["elapsed_seconds"] = round(time.monotonic() - started, 3)
-    case["assessment"] = assess_harness_case(scenario, case)
+    if comparison_task is not None:
+        from .frozen_score import assess
+
+        case["assessment"] = assess(scenario, comparison_task, case)
+    else:
+        case["assessment"] = assess_harness_case(scenario, case)
     public.mkdir(parents=True, exist_ok=True)
     (public / f"{scenario.id}.json").write_text(json.dumps(case, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     # A case whose daemon or resident was not verified stopped may still be using its files.

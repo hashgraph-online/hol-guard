@@ -3,6 +3,7 @@ import type { BulkGateCredentials } from "./approval-gate-utils";
 import { requestResolutionBlockReason } from "./approval-center-utils";
 import { BulkBlockError } from "./bulk-block-requests";
 import { countRetryBlockedActions } from "./approval-retry-guidance";
+import { shouldShowBulkGatePrompt } from "./queue-bulk-gate-prompt";
 import type { GuardApprovalGatePublicConfig, GuardApprovalRequest } from "./guard-types";
 import {
   bulkApproveActionCount,
@@ -529,12 +530,15 @@ export function useQueueBulkApprove(props: {
   // configured, surface a prompt to set one up. Without this, the ambient
   // selection mode (which requires bulkGateReady) would never appear, hiding
   // bulk approval entirely from users who haven't configured the gate yet.
-  const gatePromptVisible =
-    hasBulkHandler && hasEligibleGroups && !bulkGateReady;
   const eligibleActionCount = useMemo(
     () => bulkApproveActionCount(bulkEligibleGroups),
     [bulkEligibleGroups],
   );
+  const gatePromptVisible = shouldShowBulkGatePrompt({
+    hasBulkHandler,
+    eligibleActionCount,
+    gateReady: bulkGateReady,
+  });
 
   return {
     groups,

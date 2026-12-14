@@ -73,6 +73,7 @@ fn a_run_whose_backend_is_missing_fails_and_runs_nothing() {
         &Signals::install(),
         10,
         Notes::Silent,
+        false,
     );
     assert_eq!(outcome, Err(failure()));
     assert!(!marker.exists(), "the command ran without its sandbox");

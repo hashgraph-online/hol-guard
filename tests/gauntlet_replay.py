@@ -234,6 +234,27 @@ def expand() -> list[ReplayCase]:
     return cases
 
 
+OMP_SESSION_NOTE_CASES = frozenset(
+    {
+        "omp-hashline-edit-local-scratch@omp",
+        "omp-hashline-edit-local-scratch-inline-old-row@omp",
+        "neg-omp-hashline-edit-local-scratch-move-row@omp",
+    }
+)
+
+
+def omp_session_fields(case_id: str, home: Path) -> dict[str, str]:
+    """Supply the adapter's session facts only for the bound scratch edits."""
+    if case_id not in OMP_SESSION_NOTE_CASES:
+        return {}
+    session = "00000000-1111-2222-3333-444444444444"
+    artifacts = home / ".omp/agent/sessions/-project" / f"2026-01-01_{session}"
+    (artifacts / "local").mkdir(parents=True, exist_ok=True)
+    artifacts.with_suffix(".jsonl").write_text("{}\n", encoding="utf-8")
+    (artifacts / "local/checks.md").write_text("- [ ] unit tests pass\n", encoding="utf-8")
+    return {"session_id": session, "guard_omp_artifacts": str(artifacts)}
+
+
 def source_ref_payload(spelled: str, cwd: Path) -> dict[str, object]:
     """The proof Oh My Pi's extension attaches to a PostToolUse read.
 

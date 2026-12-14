@@ -111,6 +111,7 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         | "get_workspace_fix_proposal"
         | "list_workspace_fix_proposals_to_verify"
         | "list_workspace_assessment_worktrees"
+        | "read_workspace_assessment_codebase_report"
         | "list_workspace_assessment_runs"
         | "latest_workspace_assessment_run"
         | "list_latest_assessed_workspace_runs"

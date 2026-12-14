@@ -7,6 +7,8 @@
 //! published, so a caller that adopts the daemon compares the same values it
 //! read from that state. The counts and the persistence health come from the
 //! store; the evidence writer's counters from the writer this process hosts.
+//! `contained_runs` reads the store file directly, read-only, for the last
+//! seven days of contained runs and their box-induced failure rate.
 
 use std::path::Path;
 
@@ -52,6 +54,11 @@ pub(super) fn respond(config: &ReadConfig, reads: &NativeReads) -> Option<Value>
     .unwrap_or(Value::Null);
     let guard_home = Path::new(&config.guard_home);
     let writer = crate::hook_evidence_writer_op::health_stats(guard_home);
+    let contained_runs = crate::friction_metrics_cli::contained_run_health(
+        guard_home,
+        chrono::Utc::now(),
+        std::time::Duration::from_millis(HEALTH_STORE_BUSY_MS),
+    );
     let field = |name: &str| state.get(name).cloned().unwrap_or(Value::Null);
     let hook_capacity = hook_capacity();
     let hook_load = hook_load(&writer, &hook_capacity);
@@ -79,6 +86,7 @@ pub(super) fn respond(config: &ReadConfig, reads: &NativeReads) -> Option<Value>
         "guard_home": field("guard_home"),
         "command_activity_evidence": command_activity_evidence(&activity),
         "network_protection": network::supervisor_health(),
+        "contained_runs": contained_runs,
         "hook_capacity": hook_capacity,
         "hook_load": hook_load,
         "request_capacity": {

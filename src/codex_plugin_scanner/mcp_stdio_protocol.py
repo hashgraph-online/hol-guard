@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 
@@ -136,7 +137,50 @@ def _parse_mcp_messages(stdout: str | bytes) -> list[dict[str, object]]:
     return messages
 
 
-def _mcp_trace_summary(messages: list[dict[str, object]], skill_requests: set[int]) -> str:
+def _declared_effect(annotations: object) -> str:
+    """Hints describe claims only. No hint authorizes a tool call."""
+    if not isinstance(annotations, dict):
+        return "unknown"
+    read = annotations.get("readOnlyHint")
+    destructive = annotations.get("destructiveHint")
+    if destructive is True:
+        return "destructive"
+    if any(key in annotations and type(annotations[key]) is not bool for key in ("readOnlyHint", "destructiveHint")):
+        return "unknown"
+    if read is True:
+        return "readOnly"
+    if read is False and destructive is False:
+        return "write"
+    return "unknown"
+
+
+def _tool_inventory(replies: dict[int, dict[str, object]], requests: list[int]) -> tuple[str, dict[str, int]]:
+    """Summarize a validated, complete list across pages without retaining tool text."""
+    contracts = []
+    counts: dict[str, int] = {}
+    for request in requests:
+        result = replies[request]["result"]
+        assert isinstance(result, dict)
+        for tool in result["tools"]:
+            effect = _declared_effect(tool.get("annotations"))
+            counts[effect] = counts.get(effect, 0) + 1
+            contract = {
+                key: tool[key]
+                for key in ("name", "description", "inputSchema", "outputSchema", "annotations", "execution")
+                if key in tool
+            }
+            encoded = json.dumps(contract, sort_keys=True, separators=(",", ":")).encode("ascii")
+            contracts.append(hashlib.sha256(encoded).digest())
+    digest = hashlib.sha256(b"mcp-tools.v1\0" + b"".join(sorted(contracts)))
+    return digest.hexdigest(), counts
+
+
+def _mcp_trace_summary(
+    messages: list[dict[str, object]],
+    skill_requests: set[int],
+    first_tools_request: int,
+    inventory: tuple[str, dict[str, int]] | None,
+) -> str:
     allowed_result_keys = {
         "protocolVersion",
         "supportedVersions",
@@ -155,6 +199,8 @@ def _mcp_trace_summary(messages: list[dict[str, object]], skill_requests: set[in
         entry: dict[str, object] = {}
         if isinstance(message.get("id"), int):
             entry["id"] = message["id"]
+        if inventory is not None and entry.get("id") == first_tools_request:
+            entry["toolInventory"] = {"sha256": inventory[0], "declaredEffects": inventory[1]}
         error = message.get("error")
         if isinstance(error, dict):
             error_code = error.get("code")

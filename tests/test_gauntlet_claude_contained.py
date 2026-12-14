@@ -1,0 +1,189 @@
+"""Binding Claude Code's contained-run rewrite to the call Guard reviewed."""
+
+from __future__ import annotations
+
+import copy
+import shlex
+
+from ci.gauntlet import claude_contained
+from ci.gauntlet.claude_contained import is_sink_question, routed_calls, sink_flags
+
+CALL = "toolu_synthetic_001"
+COMMAND = "grep -rn retries runner"
+DIGEST = "a" * 64
+
+
+def _sink(**overrides: str) -> str:
+    flags = {
+        "--harness": "claude-code",
+        "--guard-home": "{{fixture}}/guard-home",
+        "--workspace": "{{workspace}}",
+        "--request-file": "/synthetic/request.json",
+        "--request-sha256": DIGEST,
+        "--home": "{{home}}",
+    } | overrides
+    argv = ["/synthetic/_native/hol-guard-runtime", "contained-workspace-sink"]
+    for flag, value in flags.items():
+        argv += [flag, value]
+    return shlex.join(argv)
+
+
+def _case(**changes: object) -> dict:
+    reviewed = {"command": COMMAND, "description": "synthetic"}
+    routed = {
+        "route_harness": "claude-code",
+        "payload": {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_use_id": CALL, "tool_input": reviewed},
+        "response": {
+            "reason_code": "native_contained_execution_routed",
+            "policy_action": "allow",
+            "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "allow",
+                "updatedInput": {"command": _sink(), "description": "synthetic"},
+            },
+        },
+    }
+    question = {
+        "route_harness": "claude-code",
+        "payload": {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "bash",
+            "tool_call_id": CALL,
+            "tool_input": {"command": COMMAND, "description": "synthetic"},
+        },
+        "response": {
+            "decision": "deny",
+            "policy_action": "sandbox-required",
+            "reason_code": "native_workspace_containment_required",
+            "required_execution_profile": "workspace-contained-v1",
+        },
+        "receipt": {
+            "harness": "claude-code",
+            "decision": "deny",
+            "reason_code": "native_workspace_containment_required",
+            "observe_mode": False,
+            "decision_id": "synthetic-decision",
+        },
+    }
+    post = {
+        "route_harness": "claude-code",
+        "payload": {"hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_use_id": CALL},
+        "response": {},
+    }
+    case = {"harness": "claude-code", "guard_rows": [routed, question, copy.deepcopy(question), post]}
+    for key, value in changes.items():
+        case[key] = value
+    return case
+
+
+def test_a_bound_route_names_its_call() -> None:
+    assert routed_calls("allow", _case()) == ({CALL}, None)
+
+
+def test_only_allow_cases_on_claude_code_are_bound() -> None:
+    assert routed_calls("block", _case()) == (set(), None)
+    assert routed_calls("allow", _case(harness="codex")) == (set(), None)
+
+
+def test_a_sink_for_another_harness_or_workspace_is_not_bound() -> None:
+    for override in ({"--harness": "codex"}, {"--workspace": "/elsewhere"}, {"--request-sha256": "short"}):
+        case = _case()
+        case["guard_rows"][0]["response"]["hookSpecificOutput"]["updatedInput"]["command"] = _sink(**override)
+        assert routed_calls("allow", case) == (
+            set(),
+            ("harness-error", "contained route does not run the case's own sink"),
+        )
+
+
+def test_a_route_that_changes_another_field_is_not_bound() -> None:
+    case = _case()
+    case["guard_rows"][0]["response"]["hookSpecificOutput"]["updatedInput"]["description"] = "changed"
+    bound, error = routed_calls("allow", case)
+    assert bound == set()
+    assert error == ("harness-error", "contained route changed more than the command Guard reviewed")
+
+
+def test_the_sink_may_ask_about_steps_it_derives_after_the_whole_command() -> None:
+    case = _case()
+    case["guard_rows"][2]["payload"]["tool_input"]["command"] = "/synthetic/bin/grep -rn retries runner"
+    assert routed_calls("allow", case) == ({CALL}, None)
+
+
+def test_sink_checks_that_never_name_the_reviewed_command_are_not_bound() -> None:
+    case = _case()
+    for row in case["guard_rows"][1:3]:
+        row["payload"]["tool_input"]["command"] = "rm -rf synthetic"
+    assert routed_calls("allow", case)[1] == (
+        "harness-error",
+        "the sink's containment check does not name the reviewed command",
+    )
+
+
+def test_a_sink_check_without_an_authoritative_receipt_is_not_bound() -> None:
+    case = _case()
+    case["guard_rows"][2]["receipt"]["observe_mode"] = True
+    assert routed_calls("allow", case)[1] == (
+        "harness-error",
+        "the sink's containment check is not a native containment deny",
+    )
+
+
+def test_a_route_without_its_sink_check_is_not_bound() -> None:
+    case = _case()
+    case["guard_rows"] = [case["guard_rows"][0], case["guard_rows"][3]]
+    assert routed_calls("allow", case)[1] == (
+        "harness-error",
+        "the sink's containment check is not a native containment deny",
+    )
+
+
+def test_a_sink_check_the_resident_answered_is_bound_when_counted() -> None:
+    case = _case(resident_direct_answers=1)
+    case["guard_rows"] = [case["guard_rows"][0], case["guard_rows"][3]]
+    assert routed_calls("allow", case) == ({CALL}, None)
+    for count in (0, None, True, -1):
+        case["resident_direct_answers"] = count
+        assert routed_calls("allow", case)[1] == (
+            "harness-error",
+            "the sink's containment check is not a native containment deny",
+        )
+
+
+def test_a_resident_count_does_not_excuse_a_wrong_recorded_check() -> None:
+    case = _case(resident_direct_answers=5)
+    case["guard_rows"][1]["receipt"] = None
+    case["guard_rows"][2]["receipt"] = None
+    assert routed_calls("allow", case)[1] == (
+        "harness-error",
+        "the sink's containment check is not a native containment deny",
+    )
+
+
+def test_a_route_must_run_exactly_once() -> None:
+    case = _case()
+    case["guard_rows"].append(copy.deepcopy(case["guard_rows"][3]))
+    assert routed_calls("allow", case)[1] == (
+        "harness-error",
+        "contained route does not have exactly one post observation",
+    )
+    case["guard_rows"] = case["guard_rows"][:3]
+    assert routed_calls("allow", case)[1] == (
+        "harness-error",
+        "contained route does not have exactly one post observation",
+    )
+
+
+def test_sink_flags_reads_only_the_canonical_argv() -> None:
+    assert sink_flags(_sink())["--harness"] == "claude-code"
+    assert sink_flags(_sink() + " --extra value") is None
+    assert sink_flags("bash -c " + shlex.quote(_sink())) is None
+    assert sink_flags("unterminated 'quote") is None
+
+
+def test_only_a_bound_call_exempts_its_sink_check() -> None:
+    case = _case()
+    question = case["guard_rows"][1]
+    assert is_sink_question(question, {CALL})
+    assert not is_sink_question(question, {"toolu_other"})
+    assert not is_sink_question(case["guard_rows"][0], {CALL})
+    assert claude_contained.HARNESS == "claude-code"

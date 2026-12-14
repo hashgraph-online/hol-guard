@@ -4,21 +4,16 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from typing import Any
 
-from .artifact_graph import build_artifact_graph
-from .capabilities import observed_capability_drift
+from .artifact_graph import build_artifact_graph, public_capabilities
+from .capabilities import observed_capability_drift, public_observation
 from .evidence_lifetime import evidence_expiry, evidence_freshness, parse_timestamp, resolve_evidence_max_age_hours
-from .models import IntegrationResult, ScanResult, Severity
-from .score_registry import (
-    PACKAGE_DIGEST_ASSERTED,
-    SCORE_DIMENSION_WEIGHTS,
-    SECURITY_SCORE_VERSION,
-    SOURCE_REVISION_ASSERTED,
-    collect_provenance_signals,
-)
+from .models import IntegrationResult, ScanResult
+from .score_registry import ScoreCoverage, evaluate_security_score
 from .verification_evidence import failed_stdio_case, redacted_verification_traces, successful_stdio_trace
 from .version import __version__
 
@@ -98,7 +93,7 @@ def _analyzer_gaps(result: ScanResult) -> list[dict[str, object]]:
     return gaps
 
 
-def _coverage(result: ScanResult, incomplete_integrations: list[str], profile: str) -> dict[str, Any]:
+def _coverage(result: ScanResult, incomplete_integrations: list[str], profile: str) -> ScoreCoverage:
     checks = [check for category in result.categories for check in category.checks if check.applicable]
     completed_checks = sum(check.completed for check in checks)
     total_points = sum(check.max_points for check in checks)
@@ -135,49 +130,6 @@ def _coverage(result: ScanResult, incomplete_integrations: list[str], profile: s
     }
 
 
-def _score_dimensions(
-    *,
-    effective_score: int,
-    coverage: dict[str, int],
-    has_identity: bool,
-    provenance_signals: tuple[str, ...],
-    runtime_verified: bool,
-    critical_findings: int,
-    high_findings: int,
-    policy_pass: bool,
-) -> tuple[dict[str, dict[str, int | str]], int, list[str]]:
-    values = {
-        "securityBehavior": max(0, min(100, effective_score)),
-        "packageProtocolConformance": coverage["coveragePercent"],
-        "sourceDependencyProvenance": len(provenance_signals) * 25,
-        "runtimeBehavior": 100 if runtime_verified else 0,
-        # Integration completion belongs to coverage. Maintenance needs its own evidence.
-        "maintenanceReliability": 0,
-        "transparency": 100 if has_identity else 50,
-    }
-    evidence = {
-        "securityBehavior": "static-findings",
-        "packageProtocolConformance": "coverage",
-        "sourceDependencyProvenance": "+".join(provenance_signals) or "no-provenance-evidence",
-        "runtimeBehavior": "behavior-receipt" if runtime_verified else "no-behavior-receipt",
-        "maintenanceReliability": "no-maintenance-evidence",
-        "transparency": "redacted-evidence",
-    }
-    weighted_score = round(sum(values[name] * weight for name, weight in SCORE_DIMENSION_WEIGHTS.items()) / 100)
-    reason_codes: list[str] = []
-    if critical_findings or not policy_pass:
-        weighted_score = 0
-        reason_codes.append("score_capped_blocked")
-    elif high_findings:
-        weighted_score = min(weighted_score, 69)
-        reason_codes.append("score_capped_high_risk")
-    dimensions = {
-        name: {"score": values[name], "weight": weight, "evidence": evidence[name]}
-        for name, weight in SCORE_DIMENSION_WEIGHTS.items()
-    }
-    return dimensions, weighted_score, reason_codes
-
-
 def _capability_snapshot(
     traces: list[Mapping[str, object]],
     declared_capabilities: tuple[str, ...] = (),
@@ -194,8 +146,8 @@ def _capability_snapshot(
         capabilities = trace.get("capabilities")
         if isinstance(capabilities, list):
             observed.update(f"capability:{item}" for item in capabilities if isinstance(item, str) and item)
-    declared = sorted({item for item in declared_capabilities if item})
-    if not observed and not declared:
+    declared = public_capabilities(declared_capabilities, snapshot=True)
+    if not all(map(public_observation, observed)) or (not observed and not declared):
         return None
     body = {"declared": declared, "observed": sorted(observed)}
     return {
@@ -226,13 +178,7 @@ def build_universal_result(
 
     decision_result = security_result or result
     incomplete_integrations = _incomplete_integrations(decision_result)
-    critical_findings = sum(1 for finding in decision_result.findings if finding.severity is Severity.CRITICAL)
-    high_findings = sum(1 for finding in decision_result.findings if finding.severity is Severity.HIGH)
     coverage = _coverage(decision_result, incomplete_integrations, profile)
-    provenance_signals = collect_provenance_signals(decision_result, source_revision, package_digest)
-    has_revision = SOURCE_REVISION_ASSERTED in provenance_signals
-    has_digest = PACKAGE_DIGEST_ASSERTED in provenance_signals
-    has_identity = has_revision or has_digest
     traces = redacted_verification_traces(verification)
     has_behavior_receipts = any(trace.get("transport") == "stdio" for trace in traces)
     runtime_verified = (
@@ -267,78 +213,40 @@ def build_universal_result(
     if remote_evidence:
         receipt_states.append(evidence_freshness(remote_expires_at, now=now))
     freshness = "stale" if "stale" in receipt_states else "unknown" if "unknown" in receipt_states else "fresh"
-    checks_complete = coverage["completedCheckCount"] == coverage["applicableCheckCount"]
-    coverage_complete = checks_complete and not incomplete_integrations and coverage["analyzerGapCount"] == 0
-    confidence = "medium" if has_identity else "low"
-    if has_revision and has_digest and runtime_verified and coverage_complete and freshness == "fresh":
-        confidence = "high"
-    score_dimensions, security_score, score_reason_codes = _score_dimensions(
-        effective_score=effective_score,
+    score_decision = evaluate_security_score(
+        result,
+        security_result=security_result,
         coverage=coverage,
-        has_identity=has_identity,
-        provenance_signals=provenance_signals,
-        runtime_verified=runtime_verified,
-        critical_findings=critical_findings,
-        high_findings=high_findings,
+        source_revision=source_revision,
+        package_digest=package_digest,
+        raw_score=raw_score,
+        effective_score=effective_score,
         policy_pass=policy_pass,
+        verify_pass=verify_pass,
+        runtime_verified=runtime_verified,
+        freshness=freshness,
     )
-
-    if critical_findings > 0 or not policy_pass:
-        safety_gate = "blocked"
-        tier = "blocked"
-    elif freshness == "stale" or high_findings > 0 or not coverage_complete or not verify_pass:
-        safety_gate = "review"
-        tier = "reviewed"
-    elif confidence == "high" and min(effective_score, coverage["coveragePercent"]) >= 90:
-        safety_gate = "pass"
-        tier = "verified"
-    else:
-        safety_gate = "pass"
-        tier = "reviewed"
-
-    reason_codes: list[str] = []
-    if critical_findings:
-        reason_codes.append("critical_finding")
-    if not policy_pass:
-        reason_codes.append("policy_failed")
-    if high_findings:
-        reason_codes.append("high_finding")
-    if incomplete_integrations:
-        reason_codes.append("incomplete_integration")
-    elif coverage["analyzerGapCount"] > 0:
-        reason_codes.append("analyzer_coverage_incomplete")
-    if not checks_complete:
-        reason_codes.append("check_coverage_incomplete")
-    if not has_identity:
-        reason_codes.append("source_identity_missing")
-    elif not incomplete_integrations:
-        reason_codes.append("source_identity_asserted")
-    if not verify_pass:
-        reason_codes.append("verification_failed")
-    if runtime_verified:
-        reason_codes.append("behavior_evidence_verified")
-    if freshness == "stale":
-        reason_codes.append("evidence_stale")
-    elif freshness == "unknown":
-        reason_codes.append("evidence_freshness_unknown")
-    reason_codes.extend(score_reason_codes)
-    if security_result is not None and security_result.findings != result.findings:
-        reason_codes.append("repository_policy_applied")
-    if not reason_codes:
-        reason_codes.append("static_checks_complete")
-
+    # Hash the detected set independently of display order. An empty scan
+    # cannot establish which surfaces were present.
+    surface_binding = (
+        {"surfaceDigest": _json_hash(["scanner-surfaces.v1", sorted(set(result.ecosystems))])}
+        if result.ecosystems
+        else {}
+    )
     identity = {
         "artifactKind": "repository" if result.scope == "repository" else "plugin",
         "sourceRevision": source_revision,
         "releaseVersion": release_version,
         "packageDigest": package_digest,
         "surfaces": list(result.ecosystems),
+        **surface_binding,
     }
     evidence_core = {
         "type": "static",
+        **surface_binding,
         "producer": "plugin-scanner",
         "scannerVersion": __version__,
-        "rulesetVersion": SECURITY_SCORE_VERSION,
+        "rulesetVersion": score_decision["scoreVersion"],
         "sourceRevision": source_revision,
         "packageDigest": package_digest,
         "collectedAt": result.timestamp,
@@ -395,13 +303,21 @@ def build_universal_result(
                 discovery_complete = trace.get("discoveryComplete")
                 if type(discovery_complete) is bool:
                     receipt["discoveryComplete"] = discovery_complete
+                inventory = trace.get("toolInventorySha256")
+                if (
+                    successful_stdio_trace(trace)
+                    and isinstance(inventory, str)
+                    and re.fullmatch("[a-f0-9]{64}", inventory)
+                ):
+                    receipt["toolInventorySha256"] = inventory
                 behavior_receipts.append(receipt)
         if behavior_receipts:
             behavior_core = {
                 "type": "behavior",
+                **surface_binding,
                 "producer": "plugin-scanner",
                 "scannerVersion": __version__,
-                "rulesetVersion": SECURITY_SCORE_VERSION,
+                "rulesetVersion": score_decision["scoreVersion"],
                 "sourceRevision": source_revision,
                 "packageDigest": package_digest,
                 "collectedAt": result.timestamp,
@@ -416,9 +332,10 @@ def build_universal_result(
         if remote_receipts:
             remote_core = {
                 "type": "remote",
+                **surface_binding,
                 "producer": "plugin-scanner",
                 "scannerVersion": __version__,
-                "rulesetVersion": SECURITY_SCORE_VERSION,
+                "rulesetVersion": score_decision["scoreVersion"],
                 "sourceRevision": source_revision,
                 "packageDigest": package_digest,
                 "collectedAt": result.timestamp,
@@ -436,16 +353,7 @@ def build_universal_result(
         "evidence": evidence_entries,
         "decision": {
             "eligibility": "eligible" if result.packages or result.scope == "repository" else "unassessed",
-            "safetyGate": safety_gate,
-            "securityScore": effective_score,
-            "weightedScore": security_score,
-            "rawSecurityScore": raw_score,
-            "scoreVersion": SECURITY_SCORE_VERSION,
-            "scoreDimensions": score_dimensions,
-            "confidence": confidence,
-            "freshness": freshness,
-            "tier": tier,
-            "reasonCodes": reason_codes,
+            **score_decision,
             "profile": profile,
         },
         "drift": observed_capability_drift(capability_snapshot, previous_capability_snapshot),
