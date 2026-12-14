@@ -202,9 +202,14 @@ pub(super) fn requires_own_runtime(payload: &[u8]) -> bool {
 fn renders_pi_extension(args: &serde_json::Value) -> bool {
     let pi = |target: &serde_json::Value| matches!(target["harness"].as_str(), Some("pi" | "omp"));
     match args["op"].as_str() {
-        Some("managed_install") if args["command"] == "install" => args["targets"]
-            .as_array()
-            .is_some_and(|targets| targets.iter().any(pi)),
+        // Paseo discovers its native providers inside the resident, after handoff.
+        Some("managed_install") if args["command"] == "install" => {
+            args["targets"].as_array().is_some_and(|targets| {
+                targets
+                    .iter()
+                    .any(|target| pi(target) || target["harness"] == "paseo")
+            })
+        }
         Some(
             "extension_current" | "extension_source" | "prepare_install" | "adapter_install"
             | "apply_install",

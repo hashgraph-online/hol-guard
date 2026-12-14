@@ -264,6 +264,14 @@ fn extension_readback_and_install_use_the_callers_renderer() {
         ));
         assert!(!bound(json!({"op":"detect","harness":harness})));
     }
+    for command in ["install", "uninstall"] {
+        assert_eq!(
+            bound(
+                json!({"op":"managed_install","command":command,"targets":[{"harness":"paseo"}]})
+            ),
+            command == "install"
+        );
+    }
     assert!(!bound(
         json!({"op":"managed_install","command":"install","targets":[{"harness":"other"}]})
     ));
