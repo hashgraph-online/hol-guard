@@ -16,11 +16,6 @@ from codex_plugin_scanner.guard.store import GuardStore
 from tests.test_guard_hook_removal import GUARD_COMMAND, USER_COMMAND, _claude_settings, _context
 
 
-@pytest.fixture(autouse=True)
-def _legacy_preflight(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(hook_removal_preflight, "supports_removal_preflight", lambda: False)
-
-
 @pytest.mark.parametrize("lost_on,finish_lost", [("claude-code", True), ("codex", True), ("codex", False)])
 def test_removal_workflow_reports_a_lost_reply_without_repeating_the_target(
     tmp_path, monkeypatch, lost_on, finish_lost
@@ -50,7 +45,7 @@ def test_removal_workflow_reports_a_lost_reply_without_repeating_the_target(
             raise TimeoutError("native report lost")
         return {"status": "partial", "harnesses": acknowledged["results"]}
 
-    monkeypatch.setattr(hook_removal, "plan_hook_removal", lambda *_args: plans)
+    monkeypatch.setattr(hook_removal_preflight, "prepare_removal", lambda *_a, **_k: (plans, None))
     monkeypatch.setattr(hook_removal, "_native_target", lambda *_a, **_k: pytest.fail("mutation replayed"))
     monkeypatch.setattr(hook_removal_workflow, "supports_native_workflow", lambda: True)
     monkeypatch.setattr(hook_removal_workflow, "_native_target_facts", lambda *_a: {})
@@ -116,7 +111,7 @@ def test_native_abandoned_report_uses_only_the_acknowledged_prefix(
         }
         return expected
 
-    monkeypatch.setattr(hook_removal, "plan_hook_removal", lambda *_args: plans)
+    monkeypatch.setattr(hook_removal_preflight, "prepare_removal", lambda *_a, **_k: (plans, None))
     monkeypatch.setattr(hook_removal, "_native_target", lambda *_a, **_k: pytest.fail("mutation replayed"))
     monkeypatch.setattr(hook_removal_workflow, "supports_native_workflow", lambda: True)
     monkeypatch.setattr(hook_removal_workflow, "_native_target_facts", lambda *_a: {})
@@ -174,7 +169,7 @@ def test_removal_recovers_a_committed_reply_without_resuming(tmp_path: Path, mon
         }
         return expected
 
-    monkeypatch.setattr(hook_removal, "plan_hook_removal", lambda *_args: plans)
+    monkeypatch.setattr(hook_removal_preflight, "prepare_removal", lambda *_a, **_k: (plans, None))
     monkeypatch.setattr(hook_removal_workflow, "supports_native_workflow", lambda: True)
     monkeypatch.setattr(hook_removal_workflow, "_native_target_facts", lambda *_a: {})
     monkeypatch.setattr(hook_removal_workflow, "ask", step)
@@ -192,7 +187,7 @@ def test_no_launcher_progress_never_dispatches_or_claims_a_backup(tmp_path, monk
     from codex_plugin_scanner.guard import hook_removal, hook_removal_sweep, hook_removal_workflow
 
     plans = [hook_removal.HarnessPlan("codex", hook_count=1)]
-    monkeypatch.setattr(hook_removal, "plan_hook_removal", lambda *_args: plans)
+    monkeypatch.setattr(hook_removal_preflight, "prepare_removal", lambda *_a, **_k: (plans, None))
     monkeypatch.setattr(hook_removal_workflow, "supports_native_workflow", lambda: False)
     monkeypatch.setattr(hook_removal, "_supports_native_targets", lambda: True)
     monkeypatch.setattr(hook_removal, "_native_target", lambda *_a, **_k: pytest.fail("unexpected write"))
@@ -257,12 +252,11 @@ def test_older_resident_keeps_progress_without_replaying_a_target(tmp_path, monk
                 return {"status": "partial", "harnesses": [], "backups": [{}]}
         return real_answer(feature, command, request, **kwargs)
 
-    monkeypatch.setattr(hook_removal, "plan_hook_removal", lambda *_args: plans)
+    monkeypatch.setattr(hook_removal_preflight, "prepare_removal", lambda *_a, **_k: (plans, None))
     monkeypatch.setattr(hook_removal_workflow, "supports_native_workflow", lambda: False)
     monkeypatch.setattr(hook_removal, "_supports_native_targets", lambda: True)
     monkeypatch.setattr(hook_removal, "_native_target", target)
     monkeypatch.setattr(hook_removal_sweep, "runtime_answer", answer)
-    monkeypatch.setattr(hook_removal, "_legacy_target", lambda *_a, **_k: pytest.fail("mutation replayed"))
     store = cast("GuardStore", SimpleNamespace(guard_source="caller"))
     result = remove_all_guard_hooks(context=context, store=store, now=now)
 
@@ -331,7 +325,7 @@ def test_native_finish_removal_does_not_run_a_second_backup_finalizer(tmp_path, 
             "reinstall_command": hook_removal.REINSTALL_COMMAND,
         }
 
-    monkeypatch.setattr(hook_removal, "plan_hook_removal", lambda *_args: plans)
+    monkeypatch.setattr(hook_removal_preflight, "prepare_removal", lambda *_a, **_k: (plans, None))
     monkeypatch.setattr(hook_removal_workflow, "supports_native_workflow", lambda: False)
     monkeypatch.setattr(hook_removal, "_supports_native_targets", lambda: True)
     monkeypatch.setattr(hook_removal, "_native_target", lambda *_a, **_k: ({"adapter_uninstall": "ok"}, entries))
@@ -404,7 +398,6 @@ def test_packaged_native_removal_updates_the_store_and_preserves_the_backup(
     store = GuardStore(context.guard_home)
     store.set_managed_install("claude-code", True, None, {}, "2026-11-18T00:00:00+00:00")
     revision = store.managed_install_revision()
-    monkeypatch.setattr(hook_removal, "_legacy_target", lambda *_args, **_kwargs: pytest.fail("legacy path invoked"))
 
     report = remove_all_guard_hooks(context=context, store=store)
 

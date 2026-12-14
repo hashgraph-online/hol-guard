@@ -27,7 +27,6 @@ ROW = {"harness": "codex", "reasons": ["managed_install"], "files_with_hooks": [
 
 @pytest.fixture(autouse=True)
 def _preflight_capability(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(hook_removal_preflight, "supports_removal_preflight", lambda: True)
     monkeypatch.setattr(hook_removal, "list_harnesses", lambda: ("codex", "cursor"))
 
     def no_legacy_plan(*_args: object) -> None:

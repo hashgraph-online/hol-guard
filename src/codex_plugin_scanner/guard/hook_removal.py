@@ -1,12 +1,6 @@
 """Remove every Guard hook from every known harness, recorded or not.
 
-Two passes per affected harness:
-
-1. The harness adapter's own ``uninstall`` (through ``apply_managed_install``),
-   which owns authenticated manifests, hook scripts, shims, and store state.
-2. ``hook_removal_sweep``, which strips any Guard-signed handler still left in
-   the harness's JSON/TOML config files (hooks Guard no longer has a record of).
-
+Rust owns managed uninstall and the sweep for unrecorded Guard handlers.
 Every config file of a harness is copied to a private backup directory before
 anything edits it; a harness whose files cannot be copied is skipped.
 Copies of files that did not change are dropped afterwards.
@@ -22,20 +16,14 @@ from typing import TYPE_CHECKING, Any, cast
 
 from .harness_context import HarnessContext
 from .hook_removal_sweep import (
-    BackupError,
     SweepUnavailableError,
     backup_entries,
-    backup_harness_files,
     removal_plan_request,
     removal_plans,
-    sweep_harness,
 )
 from .native_harness_ops import list_harnesses
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-    from pathlib import Path
-
     from .store import GuardStore
 
 REINSTALL_COMMAND = "hol-guard install --all"
@@ -192,46 +180,6 @@ def _native_target(
     if "adapter_failure" in result:
         result["adapter_error"] = _error_text(failure_from_answer({"failure": result.pop("adapter_failure")}))
     return result, backup_entries(answer.get("backups"))
-
-
-def _legacy_target(
-    context: HarnessContext,
-    store: GuardStore,
-    harness: str,
-    *,
-    backup_dir: Path,
-    now: str,
-    skip: list[str],
-) -> tuple[dict[str, object], list[dict[str, str]]]:
-    from .cli.install_commands import apply_managed_install
-
-    result: dict[str, object] = {}
-    try:
-        copies = backup_harness_files(backup_dir, harness, context, skip=skip)
-    except (BackupError, SweepUnavailableError) as error:
-        return {"adapter_uninstall": "skipped", "backup_error": str(error)}, []
-    workspace = str(context.workspace_dir) if context.workspace_dir is not None else None
-    try:
-        apply_managed_install("uninstall", harness, False, context, store, workspace, now)
-        result["adapter_uninstall"] = "ok"
-    except Exception as error:  # One harness failing must not strand the others.
-        result["adapter_uninstall"] = "error"
-        result["adapter_error"] = _error_text(error)
-    try:
-        result.update(sweep_harness(harness, context, dry_run=False))
-    except SweepUnavailableError:
-        result["swept_hook_count"] = 0
-        result["sweep_errors"] = ["runtime_unavailable"]
-    return result, copies
-
-
-def _target_transport(
-    context: HarnessContext, store: GuardStore, *, stamp: str, now: str
-) -> Callable[[str, list[str]], tuple[dict[str, object], list[dict[str, str]]]]:
-    if _supports_native_targets():
-        return lambda harness, skip: _native_target(context, store, harness, stamp=stamp, now=now, skip=skip)
-    directory = context.guard_home / "backups" / f"hook-removal-{stamp}"
-    return lambda harness, skip: _legacy_target(context, store, harness, backup_dir=directory, now=now, skip=skip)
 
 
 def remove_all_guard_hooks(
