@@ -3,6 +3,7 @@
  "baseline_sha": "b22841ac004b9d8a6deccdeee1a1be3600fddfb9",
  "scope": "RMN-009 resident retirement complete; offline archive inspection retired to guard-archive via hol-guard-runtime archive-inspect; RMN-008 and RMN-010 through RMN-014 hook-oracle cutover incomplete pending live prompt, permission, and package caller closure",
  "retired_source_paths": [
+  "src/codex_plugin_scanner/guard/codex_config.py",
   "src/codex_plugin_scanner/guard/continuation_payload.py",
   "src/codex_plugin_scanner/guard/codex_live_hook_target.py",
   "src/codex_plugin_scanner/guard/cli/commands_support_hook_state.py",
@@ -8541,6 +8542,17 @@
  },
  "implementation_base_sha": "1dc81dd4319cdf18e4b1c0fd3d061f732601b188",
  "replaced_implementations": [
+  {
+   "path": "src/codex_plugin_scanner/guard/codex_config.py",
+   "base_commit": "571f5701b33c2c952af3474e2867a650b3275afa",
+   "source_sha256": "df9510c42165fc2dbbb10595146ed43f2002c6182dd0f175f422ff30f33020fb",
+   "remaining_role": "No packaged Python runtime role. The private wire encoder remains in tests as CodexFixtureWire; production TOML parsing, rendering, migration and hook identity use native Rust.",
+   "native_replacements": [
+    "rust/crates/guard-runtime/src/adapters/harness_adapter/codex_merge.rs",
+    "rust/crates/guard-runtime/src/codex_toml_read.rs",
+    "rust/crates/guard-runtime/src/codex_toml_render.rs"
+   ]
+  },
   {
    "path": "src/codex_plugin_scanner/guard/runtime/restricted_linux_namespace.py",
    "base_commit": "e9814d78ea81b24fe0c343b03d7fa5621d9bc452",

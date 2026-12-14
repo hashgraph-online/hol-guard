@@ -700,7 +700,6 @@
         "path": [
           "src/codex_plugin_scanner/guard/aibom_detection.py",
           "src/codex_plugin_scanner/guard/artifact_native_fields.py",
-          "src/codex_plugin_scanner/guard/codex_config.py",
           "src/codex_plugin_scanner/guard/inventory_agent_types.py",
           "src/codex_plugin_scanner/guard/inventory_contract_constants.py",
           "src/codex_plugin_scanner/guard/inventory_contract_fingerprints.py",

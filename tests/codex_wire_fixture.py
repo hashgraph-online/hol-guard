@@ -1,4 +1,4 @@
-"""Wire form for Codex payloads handed to the native runtime."""
+"""Test-only wire fixtures for native Codex TOML and hook parity tests."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ def _strings_in(value: object, found: set[str]) -> None:
             _strings_in(item, found)
 
 
-class _Wire:
+class CodexFixtureWire:
     """Order-preserving JSON for payloads read from TOML.
 
     A scalar JSON cannot carry becomes a token naming its meaning, the form

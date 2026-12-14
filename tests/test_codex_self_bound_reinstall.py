@@ -11,11 +11,11 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.guard import codex_harness_client
-from codex_plugin_scanner.guard.codex_config import _Wire
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from tests import harness_ops_support as harness_support
 from tests.codex_hook_registration_support import ask_hook_owners, install_fields
 from tests.codex_toml_support import dump_toml, read_toml_payload
+from tests.codex_wire_fixture import CodexFixtureWire
 
 from .test_codex_migration_preparation import migration_kept_hooks
 
@@ -59,7 +59,7 @@ def codex_hook_binds_guard_home(command, guard_home):
 
 
 def self_bound_hook_bindings(hooks, *, guard_home, recorded_commands=()):
-    wire = _Wire(hooks)
+    wire = CodexFixtureWire(hooks)
     answer = ask_hook_owners(
         "self", hooks=wire.text(hooks), recorded=list(recorded_commands), **install_fields(guard_home)
     )

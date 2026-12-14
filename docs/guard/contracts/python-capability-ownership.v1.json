@@ -82,6 +82,19 @@
  "retirement_ledger": "docs/guard/contracts/runtime-retirement-ledger.v1.json",
  "retired_modules": [
   {
+   "path": "src/codex_plugin_scanner/guard/codex_config.py",
+   "module": "codex_plugin_scanner.guard.codex_config",
+   "source_sha256": "df9510c42165fc2dbbb10595146ed43f2002c6182dd0f175f422ff30f33020fb",
+   "forbidden_symbols": [
+    "_Wire"
+   ],
+   "native_replacements": [
+    "rust/crates/guard-runtime/src/adapters/harness_adapter/codex_merge.rs",
+    "rust/crates/guard-runtime/src/codex_toml_read.rs",
+    "rust/crates/guard-runtime/src/codex_toml_render.rs"
+   ]
+  },
+  {
    "path": "src/codex_plugin_scanner/guard/continuation_payload.py",
    "module": "codex_plugin_scanner.guard.continuation_payload",
    "source_sha256": "c8ef2dad50c5b12e49ce7bd345501f365edbb0b71dea28f6b968ef6d6ff55d45",

@@ -13,7 +13,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from codex_plugin_scanner.guard.codex_config import _Wire
 from codex_plugin_scanner.guard.codex_harness_client import _codex, _reply_text, _runtime_guard_home
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.mcp_server_client import ManagedMcpServer
@@ -22,6 +21,7 @@ from codex_plugin_scanner.guard.runtime_transition import TransitionFile
 from tests.codex_hook_registration_support import install_fields
 from tests.codex_install_flow_support import legacy_fields, publication_syntax_fields
 from tests.codex_toml_support import _restore_native
+from tests.codex_wire_fixture import CodexFixtureWire
 from tests.mcp_proxy_launcher import python_proxy_launcher_entry
 
 
@@ -83,7 +83,7 @@ def render_codex_managed_mcp(
         (server, python_proxy_launcher_entry(proxy_command="codex-mcp-proxy", context=context, server=server))
         for server in managed_servers
     ]
-    wire = _Wire(payload, workspace_payload, *(entry for _server, entry in entries))
+    wire = CodexFixtureWire(payload, workspace_payload, *(entry for _server, entry in entries))
     fields: dict[str, object] = {
         "payload": wire.text(payload),
         "workspace_payload": None if context.workspace_dir is None else wire.text(workspace_payload),
