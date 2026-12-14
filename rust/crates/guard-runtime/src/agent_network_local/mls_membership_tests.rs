@@ -190,6 +190,17 @@ fn applied_mls_update_can_be_acknowledged_after_local_restart() {
     };
     let envelope = update(0);
     let removal = update(1);
+    use super::super::core::{invite_public_key, join_enabled, make_invite};
+    let signed_invite = |state: &State| {
+        let key = invite_public_key(&state.device_secret).unwrap();
+        let (_, mut invite) = make_invite(&state.device_secret, network_id, "Test", &key);
+        invite["confirmed_owner_fingerprint_sha256"] = invite["owner_fingerprint_sha256"].clone();
+        invite
+    };
+    let retry_join = |invite: &Value| join_enabled(recipient_home.path(), invite).0;
+    let original = signed_invite(&owner_state);
+    assert_eq!(retry_join(&signed_invite(&recipient_state)), 403);
+    assert_eq!(retry_join(&original), 202);
     assert_eq!(removal.epoch, envelope.epoch + 1);
     assert_eq!(
         apply_relay_membership_enabled(recipient_home.path(), &removal).0,
@@ -204,4 +215,5 @@ fn applied_mls_update_can_be_acknowledged_after_local_restart() {
     let (status, applied) = apply_relay_membership_enabled(recipient_home.path(), &removal);
     assert_eq!(status, 202, "{applied}");
     assert_eq!(applied["mls_epoch"], removed["mls_epoch"]);
+    assert_eq!(retry_join(&original), 409);
 }
