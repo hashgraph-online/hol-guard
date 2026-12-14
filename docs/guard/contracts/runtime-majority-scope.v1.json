@@ -499,6 +499,10 @@
     ],
     "reviewed_runtime": [
       {
+        "path": "src/codex_plugin_scanner/scanner_analyzer_availability.py",
+        "reason": "Reviewed analyzer-availability adapter: Python extracts bounded status facts, checks native gap replies and restores report labels used in coverage fingerprints and score confidence. Count the complete module, including the retained standalone and older-runtime gap projection, in runtime scope."
+      },
+      {
         "path": "src/codex_plugin_scanner/score_registry.py",
         "reason": "Reviewed scanner score facts, policy gates, native reply validation, and standalone compatibility projection. Count the complete module, including retained Python scoring, in runtime scope."
       },

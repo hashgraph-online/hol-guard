@@ -38,6 +38,7 @@ from .models import GRADE_LABELS, SEVERITY_ORDER, Finding, max_severity
 from .quality_artifact import build_quality_artifact, write_quality_artifact
 from .reporting import should_fail_for_severity
 from .safe_output import write_text_atomic_no_follow
+from .scanner_analyzer_availability import NativeAnalyzerAvailabilityError
 from .score_registry import NativeScoreDimensionsUnavailableError
 from .submission import (
     SubmissionIssue,
@@ -557,8 +558,8 @@ def main() -> int:
             _write_outputs(github_output, output_values)
         return return_code
 
-    def fail_score_report() -> int:
-        print("Could not finish report: native_scanner_score_dimensions_unavailable", file=sys.stderr)
+    def fail_score_report(error: ValueError) -> int:
+        print(f"Could not finish report: {error}", file=sys.stderr)
         return finish(2)
 
     drop_external_analyzer_credentials(online)
@@ -602,8 +603,8 @@ def main() -> int:
                 source_revision=github_sha or None,
                 now=scan_now,
             )
-        except NativeScoreDimensionsUnavailableError:
-            return fail_score_report()
+        except (NativeScoreDimensionsUnavailableError, NativeAnalyzerAvailabilityError) as error:
+            return fail_score_report(error)
         scan_scope = getattr(result, "scope", "plugin")
         if scan_scope == "repository":
             local_plugin_count = len(result.plugin_results)
@@ -656,8 +657,8 @@ def main() -> int:
             except NativeActionReportError as error:
                 print(str(error), file=sys.stderr)
                 return finish(2)
-            except NativeScoreDimensionsUnavailableError:
-                return fail_score_report()
+            except (NativeScoreDimensionsUnavailableError, NativeAnalyzerAvailabilityError) as error:
+                return fail_score_report(error)
         elif mode == "lint":
             rendered = _render_lint_output(
                 result,
@@ -684,8 +685,8 @@ def main() -> int:
                     resolved_profile,
                     raw_score=raw_result.score,
                 )
-            except NativeScoreDimensionsUnavailableError:
-                return fail_score_report()
+            except (NativeScoreDimensionsUnavailableError, NativeAnalyzerAvailabilityError) as error:
+                return fail_score_report(error)
             write_quality_artifact(Path(artifact_path), artifact)
             rendered = json.dumps(artifact, indent=2)
             print(f"Submission artifact written to {artifact_path}")
@@ -705,8 +706,8 @@ def main() -> int:
                     source_revision=github_sha or None,
                     now=scan_now,
                 )
-            except NativeScoreDimensionsUnavailableError:
-                return fail_score_report()
+            except (NativeScoreDimensionsUnavailableError, NativeAnalyzerAvailabilityError) as error:
+                return fail_score_report(error)
 
         if sidecar is not None:
             write_text_atomic_no_follow(Path(universal_output), sidecar + "\n")
