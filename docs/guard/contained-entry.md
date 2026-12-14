@@ -32,6 +32,30 @@ sandbox bounds) runs in the sandbox instead. The sandbox is the boundary:
 Work outside the workspace fails inside the sandbox with an ordinary error, which the agent reads
 like any other failed command.
 
+## Path classes
+
+The sandbox decides file access by path class, not by the words in the command. The classes are
+data in one table (`contained_path_classes.rs`), which each backend compiles into its own form:
+
+- **Secret class, denied.** Environment files (`.env`, `.env.*`), key files, Kerberos ticket
+  caches, registry and Git credential files, files named as private or wallet keys unless they are
+  source code, and the SSH, cloud, container, cluster, GnuPG and Guard directories. A read fails
+  with an ordinary error wherever it comes from, a child process included.
+- **Toolchain class, read-only.** Vetted toolchain installs and version-manager directories.
+- **Declared siblings, read-only.** Checkouts the workspace names as local path dependencies:
+  Cargo `path` dependencies and workspace members, uv and Poetry path sources, npm `file:` and
+  `link:` dependencies, `go.mod` `replace` targets and `go.work` `use` entries. A path that is
+  absolute, under the home folder by `~`, inside or above the workspace, broad, or secret-classed
+  is never a root, and credential files inside a sibling stay withheld.
+- **Box-owned caches.** Every common package manager and build tool cache (npm, Yarn, pnpm, Bun,
+  pip, uv, Go, Cargo, Maven, Gradle, Deno, Ruff, Python bytecode and the XDG cache) is selected in
+  the run's private directory through the tool's own variable, so a contained run never writes a
+  cache that host tools later execute from.
+
+Contained entry consults no name screen over the command text. A command that only names a file
+for a credential (`notes/release-token-rotation.txt`) enters like any other; the secret class is
+what the box withholds, and Guard's output rules still flag sensitive content a run prints.
+
 ## What still asks
 
 Contained entry never stands in for a review the sandbox cannot answer for. These keep their

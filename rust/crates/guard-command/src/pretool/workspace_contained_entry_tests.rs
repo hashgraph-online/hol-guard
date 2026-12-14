@@ -129,3 +129,26 @@ fn the_entry_reason_is_one_sentence() {
     assert!(!ENTRY_REASON_TEXT.contains("http"));
     assert!(!ENTRY_REASON_TEXT.to_lowercase().contains("approv"));
 }
+
+/// Contained entry consults no name screen over the command text: the box
+/// withholds the secret class by path, so an operand merely named for a
+/// credential neither keeps the review nor reaches anything the box would
+/// not already withhold.
+#[test]
+fn an_operand_named_for_a_credential_enters_like_any_other() {
+    let ws = workspace("entry-named", true);
+    std::fs::create_dir_all(ws.join("notes")).unwrap();
+    std::fs::write(
+        ws.join("notes/release-token-rotation.txt"),
+        "rotate quarterly\n",
+    )
+    .unwrap();
+    let on = guard_home("named-on", &["omp"]);
+    let command = "python3 ../shared/tool.py notes/release-token-rotation.txt";
+    let after = decide("omp", command, &ws, &on);
+    if !(cfg!(unix) && host()) {
+        return;
+    }
+    assert_eq!(after.reason_code, CONTAINED, "{}", after.reason);
+    assert_eq!(after.minimum_action, "sandbox-required");
+}
