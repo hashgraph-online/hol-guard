@@ -155,6 +155,38 @@ def test_unavailable_event_uses_standalone_rust_without_sending_tool_contents(
     ) == {"guard_permission_passthrough": True}
 
 
+@pytest.mark.parametrize(
+    ("harness", "event"),
+    [(" Claude_Code ", "PermissionRequest"), ("copilot", "copilotPermissionRequest"), ("codex", "PermissionRequest")],
+)
+def test_offline_permission_reply_is_isolated(monkeypatch, tmp_path, harness, event):
+    monkeypatch.setattr(
+        hook_worker_unavailable, "native_runtime_status", lambda **_: SimpleNamespace(capabilities=None)
+    )
+    monkeypatch.setattr(hook_worker_unavailable, "native_unavailable_event_response", lambda *_a, **_k: None)
+    monkeypatch.setattr(hook_worker_unavailable, "standalone_unavailable_event", lambda *_a, **_k: None)
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.native_hook_availability._native_availability", lambda *a, **k: None
+    )
+
+    def offline():
+        return hook_worker_unavailable.unavailable_event_response(
+            SimpleNamespace(),
+            payload={"event": event},
+            harness=harness,
+            guard_home=tmp_path,
+            workspace=None,
+            deadline=None,
+        )
+
+    first = offline()
+    first["hookSpecificOutput"]["hookEventName"] = "changed"
+    expected = {"hookSpecificOutput": {"hookEventName": event}}
+    if harness == " Claude_Code ":
+        expected["guard_permission_passthrough"] = True
+    assert offline() == expected
+
+
 def test_structured_outage_overlay_does_not_read_python_config(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     seen: list[dict[str, object]] = []
 

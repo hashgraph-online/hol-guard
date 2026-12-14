@@ -174,6 +174,26 @@ pub(crate) fn availability_query(payload: &Map<String, Value>) -> Value {
     response
 }
 
+pub(crate) const PASSIVE_EVENTS: &[&str] = &[
+    "sessionstart",
+    "sessionend",
+    "subagentstart",
+    "subagentstop",
+    "subagentend",
+    "stop",
+    "notification",
+    "taskstart",
+    "taskerror",
+    "sessionshutdown",
+    "permissiondenied",
+    "postcompaction",
+    "posttool",
+    "posttooluse",
+    "posttoolcall",
+];
+pub(crate) const PASSIVE_PREFIX: &str = "after";
+pub(crate) const PROMPT_EVENTS: &[&str] = &["prompt", "userpromptsubmit", "userpromptsubmitted"];
+
 pub(crate) fn availability_response(payload: &Map<String, Value>) -> Value {
     let worker_event_name = runtime_event(payload);
     let event_name = if worker_event_name == "copilotPermissionRequest" {
@@ -186,27 +206,8 @@ pub(crate) fn availability_response(payload: &Map<String, Value>) -> Value {
         .chars()
         .filter(|character| *character != '_' && *character != '-')
         .collect();
-    let pauses = if matches!(compact.as_str(), "userpromptsubmit" | "userpromptsubmitted") {
-        true
-    } else if matches!(
-        compact.as_str(),
-        "sessionstart"
-            | "sessionend"
-            | "subagentstart"
-            | "subagentstop"
-            | "subagentend"
-            | "stop"
-            | "notification"
-            | "taskstart"
-            | "taskerror"
-            | "sessionshutdown"
-            | "permissiondenied"
-            | "postcompaction"
-    ) {
-        false
-    } else {
-        !matches!(compact.as_str(), "posttooluse" | "posttool") && !compact.starts_with("after")
-    };
+    let pauses =
+        !PASSIVE_EVENTS.contains(&compact.as_str()) && !compact.starts_with(PASSIVE_PREFIX);
     let permission_request = matches!(
         compact.as_str(),
         "permissionrequest" | "permissionrequestv2" | "copilotpermissionrequest"
@@ -248,7 +249,7 @@ pub(crate) fn runtime_event(payload: &Map<String, Value>) -> String {
             | "afterwritefile"
             | "aftermcpexecution" => "PostToolUse",
             "permissionrequest" | "permissionrequestv2" => "PermissionRequest",
-            "prompt" | "userpromptsubmit" | "userpromptsubmitted" => "UserPromptSubmit",
+            name if PROMPT_EVENTS.contains(&name) => "UserPromptSubmit",
             _ => raw,
         }
         .to_owned();

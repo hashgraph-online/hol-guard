@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from pathlib import Path
 from threading import Lock
@@ -10,34 +11,23 @@ from typing import TypedDict
 
 _FAILURE_REASON_FEATURE = "hook-unavailable-failure-reason-v1"
 _FAILURE_REASON_PROBE_SECONDS = 0.05
-_UNAVAILABLE_REASON = "HOL Guard could not check this action right now. Retry the same action once."
+OFFLINE_AVAILABILITY = json.loads(
+    (Path(__file__).resolve().parent / "contracts" / "hook-offline-availability.v1.json").read_text(encoding="utf-8")
+)
+if OFFLINE_AVAILABILITY.get("schema") != "hol-guard.hook-offline-availability.v1":
+    raise ValueError("hook_offline_availability_invalid")
+_UNAVAILABLE_REASON: str = OFFLINE_AVAILABILITY["reason"]
 
 _CLI_AVAILABILITY_FEATURE = "native-hook-availability-v1"
 _CLI_AVAILABILITY_COMMAND = "hook-availability"
 _CLI_UNAVAILABLE_EVENT_FEATURE = "native-hook-unavailable-event-v1"
 _CLI_UNAVAILABLE_EVENT_COMMAND = "hook-unavailable-event"
-_EVENT_FIELDS = ("event", "eventName", "hook_event_name", "hookEventName", "hook_name", "hookName")
+_EVENT_FIELDS: tuple[str, ...] = tuple(OFFLINE_AVAILABILITY["fields"])
 _WORKER_ROUTE_REQUEST = "worker_route_request"
 _RUNTIME_HARNESS_QUERY = "runtime_harness_query"
 _RUNTIME_HARNESS_VALUES = "runtime_harness_values"
 _WORKER_ROUTES = ("claude_question", "permission_passthrough", "cursor_pretool", "hook_review")
 _WORKER_TOOL_NAME_MAX_CHARS = 4 * 1024
-_PASSIVE_EVENT_COMPACT = frozenset(
-    {
-        "sessionstart",
-        "sessionend",
-        "subagentstart",
-        "subagentstop",
-        "subagentend",
-        "stop",
-        "notification",
-        "taskstart",
-        "taskerror",
-        "sessionshutdown",
-        "permissiondenied",
-        "postcompaction",
-    }
-)
 _RUNTIME_AVAILABILITY_CACHE: dict[tuple[tuple[str, str], ...], dict[str, object]] = {}
 _RUNTIME_AVAILABILITY_LOCK = Lock()
 
@@ -50,10 +40,8 @@ def _wire_event_name(payload: Mapping[str, object]) -> str:
         if isinstance(value, str) and value.strip():
             stripped = value.strip()
             compact = stripped.lower().replace("_", "").replace("-", "")
-            if compact in {"prompt", "userpromptsubmit", "userpromptsubmitted"}:
-                return "UserPromptSubmit"
-            return stripped
-    return "PreToolUse"
+            return str(OFFLINE_AVAILABILITY["wire_aliases"].get(compact, stripped))
+    return str(OFFLINE_AVAILABILITY["default_event"])
 
 
 def _runtime_availability(payload: Mapping[str, object], *, deadline: float | None = None) -> dict[str, object] | None:
@@ -257,10 +245,8 @@ def hook_event_pauses_when_unavailable(
     if isinstance(pauses, bool):
         return pauses
     compact = event_name.strip().lower().replace("_", "").replace("-", "")
-    return not (
-        compact in _PASSIVE_EVENT_COMPACT
-        or compact.startswith("after")
-        or compact in {"posttool", "posttooluse", "posttoolcall"}
+    return compact not in OFFLINE_AVAILABILITY["passive"] and not compact.startswith(
+        OFFLINE_AVAILABILITY["passive_prefix"]
     )
 
 
