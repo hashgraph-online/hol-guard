@@ -102,4 +102,6 @@ def test_macos_gates_run_the_benign_and_replay_gates_on_the_ci_runtime() -> None
         "tests/test_guard_benign_false_positive_gate.py",
         "tests/test_guard_gauntlet_replay_gate.py",
         "tests/test_guard_command_corpus_benign_allow.py",
+        # The benign box corpus runs each corpus command in the macOS box too.
+        "tests/test_guard_benign_box_corpus.py",
     }

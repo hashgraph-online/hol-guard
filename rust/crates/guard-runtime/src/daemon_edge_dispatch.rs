@@ -13,6 +13,7 @@ const GET_ROUTES: &[&str] = &[
     "/v1/command-activity/analytics",
     "/v1/command-activity/diagnostics",
     "/v1/connect/state",
+    "/v1/metrics/friction",
     "/v1/events",
     "/v1/evidence",
     "/v1/inventory",
