@@ -771,6 +771,14 @@
    "body": "89931704e551"
   },
   {
+   "verdict": "windows-unsupported",
+   "note": "Windows has no workspace sandbox, so contained entry never admits a review there and the review stays as it was. Fails closed: the arm only keeps the existing answer.",
+   "file": "rust/crates/guard-command/src/pretool/workspace_contained_entry.rs",
+   "item": "fn admit -- cfg! expression",
+   "cfg": "unix",
+   "body": "32fa95562992"
+  },
+  {
    "file": "rust/crates/guard-command/src/pretool/workspace_contained_launch.rs",
    "item": "pub(super) fn outside( _model: &CanonicalCommandV1, _workspace: &Path, _context: PathContext<'_>, _execution_environment: Option<&GuardExecutionEnvironmentV1>, ) -> bool",
    "verdict": "windows-unsupported",

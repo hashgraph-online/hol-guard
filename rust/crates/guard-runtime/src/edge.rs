@@ -393,7 +393,6 @@ fn evaluate_validated_envelope<Lease>(
         crate::command_policy_repair::apply_at_edge(&mut result, policy_snapshot, &envelope.source);
     }
     let guard_home = origin_store.map(crate::policy_store::PolicySnapshotStore::guard_home);
-    crate::contained_prompt_grants::record(&envelope, &harness, &event_name, &result, guard_home);
     let (local_cli_rule, review_evidence) = crate::edge_review_evidence::beside(
         &envelope,
         &harness,

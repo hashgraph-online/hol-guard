@@ -359,6 +359,7 @@ mod contained_op;
 mod contained_output_match;
 #[cfg(windows)]
 mod contained_output_match_windows;
+#[cfg(unix)]
 mod contained_prompt_grants;
 mod contained_quiet_pytest;
 mod contained_test_request;
