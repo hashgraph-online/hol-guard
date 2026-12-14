@@ -1,8 +1,5 @@
 //! Report-only instruction trust facts. They do not authorize any action.
 
-use std::sync::LazyLock;
-
-use regex::Regex;
 use serde::Serialize;
 
 const SCOPE: &[&str] = &[
@@ -80,16 +77,8 @@ fn python_linebreak(ch: char) -> bool {
     )
 }
 
-// Python's word boundary treats characters in Letter/Number plus underscore
-// as word characters. Rust's Alphabetic property also includes some marks.
-static WORD_CATEGORY: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^[\p{L}\p{N}]\z").expect("valid word category regex"));
-
 fn python_word(ch: char) -> bool {
-    if ch.is_ascii() {
-        return ch.is_ascii_alphanumeric() || ch == '_';
-    }
-    WORD_CATEGORY.is_match(ch.encode_utf8(&mut [0; 4]))
+    ch.is_ascii_alphanumeric() || ch == '_'
 }
 
 fn term_matches(text: &str, term: &str) -> bool {
@@ -136,6 +125,7 @@ fn adapt(
 
 pub fn analyze(
     text: &str,
+    term_text: Option<&str>,
     is_json_object: bool,
     role: &str,
     item_kind: &str,
@@ -167,13 +157,19 @@ pub fn analyze(
         (false, 2.., _) => 60,
         _ => 35,
     };
-    let lower = text.to_lowercase();
-    let scope = terms(&lower, SCOPE);
-    let boundary = terms(&lower, BOUNDARY);
-    let capability = terms(&lower, CAPABILITY);
-    let secret = terms(&lower, SECRET);
-    let governance = terms(&lower, GOVERNANCE);
-    let mut provenance = terms(&lower, PROVENANCE);
+    let ascii_lower;
+    let lower = if let Some(terms) = term_text {
+        terms
+    } else {
+        ascii_lower = text.to_ascii_lowercase();
+        &ascii_lower
+    };
+    let scope = terms(lower, SCOPE);
+    let boundary = terms(lower, BOUNDARY);
+    let capability = terms(lower, CAPABILITY);
+    let secret = terms(lower, SECRET);
+    let governance = terms(lower, GOVERNANCE);
+    let mut provenance = terms(lower, PROVENANCE);
     if lower.contains("http://") || lower.contains("https://") {
         provenance.push("url");
     }
@@ -272,7 +268,7 @@ pub fn analyze(
     })
 }
 
-pub(crate) const FEATURE: &str = "aibom-instruction-trust-claims-v1";
+pub(crate) const FEATURE: &str = "aibom-instruction-trust-claims-v2";
 const MAX_INSTRUCTION_BYTES: usize = 256 * 1024;
 
 const RUBRIC: [(&str, &str, u32); 5] = [
@@ -294,7 +290,7 @@ pub(crate) fn domain_request(
     use serde_json::{json, Value};
     let fields = instruction
         .as_object()
-        .filter(|fields| fields.len() == 4)
+        .filter(|fields| fields.len() == 5)
         .ok_or(ERR_INVALID)?;
     let text = fields
         .get("text")
@@ -315,7 +311,16 @@ pub(crate) fn domain_request(
         .get("is_json_object")
         .and_then(Value::as_bool)
         .ok_or(ERR_INVALID)?;
-    let Some(facts) = analyze(text, json_object, role, item_kind) else {
+    let term_text = match fields.get("term_text") {
+        Some(Value::Null) if text.is_ascii() => None,
+        Some(Value::String(value))
+            if !text.is_ascii() && value.is_ascii() && value.len() <= MAX_INSTRUCTION_BYTES =>
+        {
+            Some(value.as_str())
+        }
+        _ => return Err(ERR_INVALID),
+    };
+    let Some(facts) = analyze(text, term_text, json_object, role, item_kind) else {
         return Ok(None);
     };
     let adapters = facts.adapters.into_iter().zip(RUBRIC).map(|(adapter, (id, label, weight))| {

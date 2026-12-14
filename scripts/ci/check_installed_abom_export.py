@@ -252,10 +252,10 @@ def _check_instruction_trust(root: Path, features: tuple[str, ...]) -> None:
     from codex_plugin_scanner.guard import aibom_trust_metadata as trust
     from codex_plugin_scanner.guard.models import GuardArtifact
 
-    assert features.count("aibom-instruction-trust-claims-v1") == 1
+    assert features.count("aibom-instruction-trust-claims-v2") == 1
     source = root / "DESIGN.md"
     source.write_text(
-        "# Design notes\nScope: summarize sample weather.\n"
+        "# Design notes\n\u1c8ascope: summarize sample weather.\n"
         "Review the public reference.\nThe maintainer owns this draft.\n",
         encoding="utf-8",
     )

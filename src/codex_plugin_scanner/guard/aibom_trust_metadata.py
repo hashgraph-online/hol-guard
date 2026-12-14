@@ -23,7 +23,7 @@ from .native_context import _native_runtime_status_memo
 from .native_runner_authority import NativeRunnerAuthorityError, native_runner_authority
 from .trust_metadata_boundary import separate_untrusted_adapter_trust_metadata
 
-_INSTRUCTION_TRUST_FEATURE = "aibom-instruction-trust-claims-v1"
+_INSTRUCTION_TRUST_FEATURE = "aibom-instruction-trust-claims-v2"
 _MAX_INSTRUCTION_BYTES = 256 * 1024
 
 _INVENTORY_TRUST_SCAN_OPTIONS = ScanOptions(cisco_skill_scan="off")
@@ -174,6 +174,15 @@ def _supports_native_instruction_trust(facts: InstructionTrustInput) -> bool:
     )
 
 
+def _instruction_term_text(text: str) -> str | None:
+    """Carry the caller's Unicode word-boundary facts, not a scored rubric."""
+    if text.isascii():
+        return None
+    # Vocabulary terms are ASCII. Distinct placeholders preserve boundaries
+    # without creating a space, hyphen, URL, or term that was not in the text.
+    return "".join(c if c.isascii() else "_" if c.isalnum() else "\0" for c in text.strip().lower())
+
+
 def _native_trust_claims(
     *,
     captured_at: str,
@@ -193,7 +202,7 @@ def _native_trust_claims(
     }
     if instruction is not None:
         kind = "aibom_instruction_trust_claims"
-        args["instruction"] = asdict(instruction)
+        args["instruction"] = {**asdict(instruction), "term_text": _instruction_term_text(instruction.text)}
     answer = native_runner_authority(kind, args)
     if not isinstance(answer.get("layers"), list) or not all(key in answer for key in ("resolution", "local_security")):
         raise NativeRunnerAuthorityError("native_runner_authority_result_invalid")

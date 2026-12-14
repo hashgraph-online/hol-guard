@@ -860,7 +860,8 @@
         }
       ]
     },
-    "is_json_object": false
+    "is_json_object": false,
+    "term_text": "shell_ _shell shell_1 shell-key\u0000scope\u0000overview\u0000owner\u001creview\u001fstandard"
   },
   {
     "case": "punctuation and evidence cap",
@@ -1811,7 +1812,8 @@
         }
       ]
     },
-    "is_json_object": false
+    "is_json_object": false,
+    "term_text": "# scope\u0000a\u000bb\fc\u0000d\u0000e"
   },
   {
     "case": "embedded non-ASCII evidence",
@@ -1933,7 +1935,8 @@
         }
       ]
     },
-    "is_json_object": false
+    "is_json_object": false,
+    "term_text": "# caf_ \u0000\nwhen reviewing, reference the source.\nowner is a maintainer."
   },
   {
     "case": "safe phrases remain matches",

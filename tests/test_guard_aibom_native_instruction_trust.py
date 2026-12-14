@@ -25,7 +25,7 @@ def test_instruction_claims_have_one_request(
         if native:
             assert args["domain"] is None
             assert args["instruction"] == {
-                "text": content, "role": "mcp_json", "item_kind": "overlay", "is_json_object": True,
+                "text": content, "role": "mcp_json", "item_kind": "overlay", "is_json_object": True, "term_text": None,
             }
             assert kind == "aibom_instruction_trust_claims"
         else:
@@ -74,3 +74,12 @@ def test_native_refusal_never_recomputes_instruction_trust(tmp_path: Path, monke
         metadata={"instructionRole": "design_md"},
         workspace_dir=tmp_path,
     ) == {"instructionRole": "design_md"}
+
+
+
+def test_unicode_term_text_uses_the_calling_interpreters_word_boundary() -> None:
+    letter = "\u1c8a"
+    prefix = "_" if letter.isalnum() else "\0"
+    assert trust._instruction_term_text(f"{letter}scope") == f"{prefix}scope"
+    assert trust._instruction_term_text("Scope") is None
+    assert trust._instruction_term_text("NETWOR\u212a access\u0345") == "network access\0"

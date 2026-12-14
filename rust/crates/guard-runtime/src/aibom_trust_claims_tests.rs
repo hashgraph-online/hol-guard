@@ -144,7 +144,7 @@ fn instruction_report_preserves_every_python_claim_and_evidence_hash() {
         let mut moved = common;
         moved["instruction"] = json!({
             "text": row["text"], "is_json_object": row["is_json_object"],
-            "role": row["role"], "item_kind": row["item_kind"],
+            "role": row["role"], "item_kind": row["item_kind"], "term_text": row["term_text"],
         });
         assert_eq!(
             dispatch_instruction(&moved).expect("native claims"),
@@ -164,12 +164,21 @@ fn instruction_request_refuses_ambiguous_or_unbounded_inputs() {
             "role": "agents_md",
             "item_kind": "agent",
             "is_json_object": false,
+            "term_text": null,
         },
         "cisco_layers": [],
         "security": null,
     });
     assert_eq!(dispatch_instruction(&request).unwrap_err(), ERR_INVALID);
     request["instruction"]["text"] = json!("Purpose");
+    assert!(dispatch_instruction(&request).is_ok());
+    request["instruction"]["term_text"] = json!("scope");
+    assert_eq!(dispatch_instruction(&request).unwrap_err(), ERR_INVALID);
+    request["instruction"]["text"] = json!("\u{1c8a}scope");
+    request["instruction"]["term_text"] = Value::Null;
+    assert_eq!(dispatch_instruction(&request).unwrap_err(), ERR_INVALID);
+    request["instruction"]["term_text"] = json!("\0scope");
+    assert!(dispatch_instruction(&request).is_ok());
     request["domain"] = json!({});
     assert_eq!(dispatch_instruction(&request).unwrap_err(), ERR_INVALID);
 }
