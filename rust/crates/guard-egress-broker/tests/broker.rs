@@ -45,9 +45,7 @@ fn a_pinned_host_passes_through_untouched() {
     stream.read_exact(&mut echoed).unwrap();
     assert_eq!(&echoed, b"opaque tls bytes");
     drop(stream);
-    thread::sleep(Duration::from_millis(200));
-    let events = rig.audit.events();
-    let event = events.iter().find(|e| e.route == "tunnel").unwrap();
+    let event = rig.audit.wait_for("tunnel");
     assert_eq!(event.host, PINNED);
     assert_eq!(event.sent, 16);
 }
@@ -125,11 +123,9 @@ fn a_pinned_development_port_is_reached_on_loopback() {
     stream.read_exact(&mut echoed).unwrap();
     assert_eq!(&echoed, b"ping");
     drop(stream);
-    thread::sleep(Duration::from_millis(200));
     // The event names the broker's own outbound port, so an observer at the
     // service can match what it received to the broker.
-    let events = rig.audit.events();
-    let event = events.iter().find(|e| e.route == "tunnel").unwrap();
+    let event = rig.audit.wait_for("tunnel");
     assert!(event
         .upstream_port
         .is_some_and(|port| port != 0 && port != rig.dev_port));
@@ -155,9 +151,8 @@ fn an_unknown_host_gets_one_bounded_read_through_the_box_authority() {
     assert!(text.contains("Connection: close"));
     assert!(!text.to_ascii_lowercase().contains("proxy-connection"));
     assert!(session.budget().spent() > 0);
-    thread::sleep(Duration::from_millis(200));
-    let events = rig.audit.events();
-    let event = events.iter().find(|e| e.route == "web-read").unwrap();
+    drop(tls);
+    let event = rig.audit.wait_for("web-read");
     assert!(event.host.starts_with("unknown:"));
     assert!(!event.host.contains("docs"));
     assert!(event.upstream_port.is_some());

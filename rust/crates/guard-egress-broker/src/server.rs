@@ -210,9 +210,18 @@ fn accept_loop(listener: TcpListener, shared: Arc<Shared>, stop: Arc<AtomicBool>
     }
 }
 
+/// Serve one connection. Every way out records one audit event; a
+/// connection refused before it named its session records an anonymous one,
+/// and nothing it sent.
 fn serve(mut stream: TcpStream, shared: &Shared) {
+    let anonymous = |refusal| {
+        shared
+            .audit
+            .record(&audit::refusal_event("", refusal, None));
+    };
     let idle = Some(shared.config.idle);
     if stream.set_read_timeout(idle).is_err() || stream.set_write_timeout(idle).is_err() {
+        anonymous(Refusal::Busy);
         return;
     }
     // A connection that has not named its session yet holds a place in a
@@ -229,20 +238,20 @@ fn serve(mut stream: TcpStream, shared: &Shared) {
     ));
     drop(unidentified);
     if stream.set_read_timeout(idle).is_err() {
+        anonymous(Refusal::Busy);
         return;
     }
     let (head, rest) = match read {
         Ok(parsed) => parsed,
         Err(refusal) => {
             let _ = respond(&mut stream, 400, refusal);
+            anonymous(refusal);
             return;
         }
     };
     let Some(session) = identify(shared, &head) else {
         let _ = respond(&mut stream, 407, Refusal::ProxyIdentity);
-        shared
-            .audit
-            .record(&audit::refusal_event("", Refusal::ProxyIdentity, None));
+        anonymous(Refusal::ProxyIdentity);
         return;
     };
     let Some(_held) = Slot::take(&session.connections, shared.config.max_per_session) else {
@@ -369,7 +378,12 @@ pub(crate) fn open_upstream(
     route: &Route,
 ) -> Result<TcpStream, Refusal> {
     let addresses: Vec<SocketAddr> = if destination.host.is_local() {
-        vec![SocketAddr::from((Ipv4Addr::LOCALHOST, destination.port))]
+        destination
+            .host
+            .loopback_addresses()
+            .into_iter()
+            .map(|address| SocketAddr::new(address, destination.port))
+            .collect()
     } else {
         if matches!(route, Route::WebRead) {
             // Each lookup of an unknown name spends budget: the name itself

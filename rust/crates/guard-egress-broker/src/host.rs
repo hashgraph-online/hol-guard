@@ -68,6 +68,17 @@ impl Host {
             Host::Address(address) => is_local_address(address),
         }
     }
+
+    /// The loopback addresses a local destination is reached on. An explicit
+    /// IPv6 loopback stays IPv6, a name tries both families, and any other
+    /// local address is reached on IPv4 loopback.
+    pub fn loopback_addresses(&self) -> Vec<IpAddr> {
+        match self {
+            Host::Address(IpAddr::V6(v6)) if v6.is_loopback() => vec![Ipv6Addr::LOCALHOST.into()],
+            Host::Name(_) => vec![Ipv4Addr::LOCALHOST.into(), Ipv6Addr::LOCALHOST.into()],
+            Host::Address(_) => vec![Ipv4Addr::LOCALHOST.into()],
+        }
+    }
 }
 
 impl Destination {

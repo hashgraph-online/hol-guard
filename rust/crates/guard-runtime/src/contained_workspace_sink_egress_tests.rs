@@ -215,7 +215,8 @@ fn ssh_remotes_of_pinned_code_hosts_fetch_over_https_in_the_box() {
         "code.example.test",
         "bad host\"]\n[core]",
         7,
-        "mirror.example.test"
+        "mirror.example.test",
+        "Code.Example.Test"
     ]);
     let egress = Egress::from_reply(&reply(payload)).unwrap();
     let directory = tempfile::tempdir().unwrap();
@@ -247,11 +248,14 @@ fn ssh_remotes_of_pinned_code_hosts_fetch_over_https_in_the_box() {
             "swapped",
             "ssh+git://git@code.example.test:22/owner/app.git",
         ),
+        // The remote's own spelling: Git matches rewrites case-sensitively.
+        ("mixed", "git@Code.Example.Test:owner/app.git"),
+        ("mixed-url", "ssh://git@Code.Example.Test/owner/app.git"),
     ] {
         git(&["remote", "add", name, remote]);
     }
     // Every spelling the resident takes as an SSH remote of the host.
-    for name in ["port", "plus", "swapped"] {
+    for name in ["port", "plus", "swapped", "mixed", "mixed-url"] {
         assert_eq!(
             git(&["remote", "get-url", name]),
             "https://code.example.test/owner/app.git",

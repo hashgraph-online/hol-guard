@@ -123,7 +123,7 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
     }
     let hub = slot.as_mut().ok_or(UNAVAILABLE)?;
     let now = Instant::now();
-    hub.evict(now);
+    hub.expire(now);
     let reusable = hub.sessions.get(&key).is_some_and(|entry| {
         entry.profile == profile
             && entry.development_ports == development_ports
@@ -134,6 +134,7 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
         if let Some(stale) = hub.sessions.remove(&key) {
             hub.broker.close(&stale.session);
         }
+        hub.make_room();
         let inputs = discover::pin_inputs(
             Path::new(workspace),
             Path::new(home),
@@ -147,7 +148,7 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
             Path::new(workspace),
         );
         let git_ssh_hosts = if families.contains(&CredentialFamilyV1::GitHttps) {
-            crate::guard_store_egress_credentials::ssh_hosts(&inputs.remotes)
+            crate::guard_store_egress_credentials::ssh_spellings(&inputs.remotes)
         } else {
             Vec::new()
         };
@@ -187,9 +188,8 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
 }
 
 impl Hub {
-    /// Close sessions past their lifetime, then the oldest while the table
-    /// is full.
-    fn evict(&mut self, now: Instant) {
+    /// Close sessions past their lifetime.
+    fn expire(&mut self, now: Instant) {
         let expired: Vec<[u8; 32]> = self
             .sessions
             .iter()
@@ -201,6 +201,12 @@ impl Hub {
                 self.broker.close(&entry.session);
             }
         }
+    }
+
+    /// Close the oldest sessions until one more fits. Called only once a
+    /// new session is certain, so a full table never closes the live
+    /// session a run is about to reuse.
+    fn make_room(&mut self) {
         while self.sessions.len() >= MAX_SESSIONS {
             let Some(oldest) = self
                 .sessions

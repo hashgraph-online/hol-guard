@@ -124,6 +124,9 @@ pub(crate) fn https_hosts(remotes: &[String]) -> Vec<(String, Option<String>)> {
 /// host list and the repository scope can never disagree.
 struct Eligible {
     host: String,
+    /// The host as the remote writes it. Git matches a URL rewrite against
+    /// the remote's own text, so the box's rewrite uses this spelling.
+    spelling: String,
     username: Option<String>,
     path: String,
     ssh: bool,
@@ -136,13 +139,15 @@ fn eligible(remote: &str) -> Option<Eligible> {
     let remote = remote.trim();
     if !remote.contains("://") {
         let (authority, path) = remote.split_once(':')?;
-        let host = authority.strip_prefix("git@")?.to_ascii_lowercase();
+        let spelling = authority.strip_prefix("git@")?;
+        let host = spelling.to_ascii_lowercase();
         if path.starts_with("//") || !ssh_host(&host) {
             return None;
         }
         let path = format!("/{}", path.trim_start_matches('/'));
         return Some(Eligible {
             host,
+            spelling: spelling.to_owned(),
             username: None,
             path,
             ssh: true,
@@ -159,6 +164,7 @@ fn eligible(remote: &str) -> Option<Eligible> {
             };
             Some(Eligible {
                 host: host.to_ascii_lowercase(),
+                spelling: host.to_owned(),
                 username: (!url.username().is_empty()).then(|| url.username().to_owned()),
                 path: url.path().to_owned(),
                 ssh: false,
@@ -167,9 +173,11 @@ fn eligible(remote: &str) -> Option<Eligible> {
         "ssh" | "git+ssh" | "ssh+git"
             if url.username() == "git" && url.port().unwrap_or(22) == 22 =>
         {
-            let host = url.host_str()?.to_ascii_lowercase();
+            let spelling = url.host_str()?;
+            let host = spelling.to_ascii_lowercase();
             ssh_host(&host).then(|| Eligible {
                 host,
+                spelling: spelling.to_owned(),
                 username: None,
                 path: url.path().to_owned(),
                 ssh: true,
@@ -197,6 +205,21 @@ pub(crate) fn ssh_hosts(remotes: &[String]) -> Vec<String> {
         .map(|remote| remote.host)
         .collect();
     seen.into_iter().take(MAX_HOSTS).collect()
+}
+
+/// Every spelling the workspace's SSH remotes give the hosts in
+/// [`ssh_hosts`], for the box's URL rewrites. Git compares a rewrite with
+/// the remote's own text, so `git@Code.Example.Test:` needs a rewrite of its
+/// own; the lent credential and the pin still key on the canonical host.
+pub(crate) fn ssh_spellings(remotes: &[String]) -> Vec<String> {
+    let hosts: BTreeSet<String> = ssh_hosts(remotes).into_iter().collect();
+    let seen: BTreeSet<String> = remotes
+        .iter()
+        .filter_map(|remote| eligible(remote))
+        .filter(|remote| remote.ssh && hosts.contains(&remote.host))
+        .map(|remote| remote.spelling)
+        .collect();
+    seen.into_iter().take(MAX_HOSTS * 4).collect()
 }
 
 /// The repository paths the workspace's eligible remotes name on `host`:

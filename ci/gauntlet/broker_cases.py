@@ -262,7 +262,9 @@ def self_check_passed(guard_home: Path) -> bool:
             record = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return False
-        probes = record.get("probes") if isinstance(record, dict) else None
+        if not isinstance(record, dict):
+            return False
+        probes = record.get("probes")
         if (
             record.get("schema") != SELF_CHECK_SCHEMA
             or record.get("passed") is not True

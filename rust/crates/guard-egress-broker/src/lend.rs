@@ -34,6 +34,11 @@ use crate::terminate::{self, BoxTls};
 pub(crate) const MAX_BODY: usize = 8 * 1024 * 1024;
 /// The most a compressed body may expand to while the filter reads it.
 const MAX_DECODED: u64 = 64 * 1024 * 1024;
+/// The most wire bytes a chunked body may take, framing included: size
+/// lines, extensions, line ends and trailers on top of the payload.
+const MAX_CHUNKED_WIRE: usize = MAX_BODY + MAX_BODY / 8;
+/// The most bytes of response heads read before a lent response streams.
+const MAX_RESPONSE_HEADS: usize = 64 * 1024;
 const MAX_LINE: usize = 1024;
 const MAX_TRAILERS: usize = 32;
 /// Headers the broker never forwards on this route: the box's framing,
@@ -114,18 +119,84 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
     drop(outgoing);
     // A response to a request the broker lent a credential to is screened:
     // a remote that echoes the request's `Authorization` must not hand the
-    // credential to the box. The copy stops before a lent value passes.
-    let (received, _) = if authorization.is_some() {
+    // credential to the box. The copy stops before a lent value passes. The
+    // screen reads raw bytes, so a response in a coding it cannot read is
+    // refused before any of it reaches the box.
+    let received = if authorization.is_some() {
+        let mut reader = BufReader::new(&mut upstream.tls);
+        let heads = match checked_heads(&mut reader) {
+            Ok(heads) => heads,
+            Err(refusal) => return deny(box_tls, 502, refusal),
+        };
         credentials
             .known()
-            .screened_copy(&mut upstream.tls, box_tls)
+            .screened_copy(&mut io::Cursor::new(heads).chain(reader), box_tls)
+            .0
     } else {
-        copy_bounded(&mut upstream.tls, box_tls, u64::MAX)
+        copy_bounded(&mut upstream.tls, box_tls, u64::MAX).0
     };
     Event {
         sent: (head.size + body.len()) as u64,
         received,
         ..upstream.through
+    }
+}
+
+/// A lent request's response heads, through the final one. Refused when a
+/// head names a content coding, or a transfer coding besides `chunked`,
+/// that the screen cannot read, or when the heads do not end in bounds.
+pub(crate) fn checked_heads(reader: &mut impl BufRead) -> Result<Vec<u8>, Refusal> {
+    let mut heads = Vec::new();
+    loop {
+        let start = heads.len();
+        response_head(reader, &mut heads).ok_or(Refusal::Upstream)?;
+        let text = String::from_utf8_lossy(&heads[start..]);
+        let mut lines = text.lines();
+        let status = lines.next().unwrap_or_default();
+        let interim = status
+            .split(' ')
+            .nth(1)
+            .is_some_and(|code| code.len() == 3 && code.starts_with('1') && code != "101");
+        for line in lines {
+            let Some((name, value)) = line.split_once(':') else {
+                continue;
+            };
+            let readable: &[&str] = match name.trim().to_ascii_lowercase().as_str() {
+                "content-encoding" => &["identity"],
+                "transfer-encoding" => &["chunked", "identity"],
+                _ => continue,
+            };
+            let unreadable = value
+                .split(',')
+                .map(|token| token.trim().to_ascii_lowercase())
+                .any(|token| !token.is_empty() && !readable.contains(&token.as_str()));
+            if unreadable {
+                return Err(Refusal::Upstream);
+            }
+        }
+        if !interim {
+            return Ok(heads);
+        }
+    }
+}
+
+/// Append one response head, through its blank line, to `heads`. `None`
+/// when the stream ends first or the heads outgrow their bound.
+fn response_head(reader: &mut impl BufRead, heads: &mut Vec<u8>) -> Option<()> {
+    loop {
+        let before = heads.len();
+        let room = MAX_RESPONSE_HEADS.checked_sub(before)?;
+        (&mut *reader)
+            .take(room as u64)
+            .read_until(b'\n', heads)
+            .ok()?;
+        let line = &heads[before..];
+        if !line.ends_with(b"\n") {
+            return None;
+        }
+        if line == b"\r\n" || line == b"\n" {
+            return Some(());
+        }
     }
 }
 
@@ -220,8 +291,19 @@ fn tokens(head: &Head, name: &str) -> Vec<String> {
 
 fn de_chunk(reader: &mut impl BufRead) -> Result<Vec<u8>, Refusal> {
     let mut body = Vec::new();
+    // Wire bytes read so far, checked before each read.
+    let mut wire = 0usize;
+    let mut spend = |bytes: usize| -> Result<(), Refusal> {
+        wire += bytes;
+        if wire > MAX_CHUNKED_WIRE {
+            Err(Refusal::RequestBody)
+        } else {
+            Ok(())
+        }
+    };
     loop {
         let line = read_line(reader)?;
+        spend(line.len() + 2)?;
         let size = line.split(';').next().unwrap_or_default().trim();
         if size.is_empty() || size.len() > 8 || !size.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(Refusal::BadRequest);
@@ -229,7 +311,9 @@ fn de_chunk(reader: &mut impl BufRead) -> Result<Vec<u8>, Refusal> {
         let size = usize::from_str_radix(size, 16).map_err(|_| Refusal::BadRequest)?;
         if size == 0 {
             for _ in 0..MAX_TRAILERS {
-                if read_line(reader)?.is_empty() {
+                let trailer = read_line(reader)?;
+                spend(trailer.len() + 2)?;
+                if trailer.is_empty() {
                     return Ok(body);
                 }
             }
@@ -238,6 +322,7 @@ fn de_chunk(reader: &mut impl BufRead) -> Result<Vec<u8>, Refusal> {
         if body.len() + size > MAX_BODY {
             return Err(Refusal::RequestBody);
         }
+        spend(size + 2)?;
         let start = body.len();
         body.resize(start + size, 0);
         reader

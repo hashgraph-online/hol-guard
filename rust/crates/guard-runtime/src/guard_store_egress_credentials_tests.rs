@@ -207,6 +207,29 @@ fn ssh_remotes_of_the_git_user_are_reached_over_https() {
 }
 
 #[test]
+fn the_box_rewrites_each_spelling_an_ssh_remote_uses() {
+    let remotes: Vec<String> = [
+        "git@code.example.test:owner/app.git",
+        "git@Code.Example.Test:owner/tools.git",
+        "ssh://git@CODE.example.test/owner/docs",
+        "deploy@Other.Example.Test:owner/app.git",
+        "https://Web.Example.Test/owner/app.git",
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    // The credential and the pin key on the canonical host alone.
+    assert_eq!(ssh_hosts(&remotes), ["code.example.test"]);
+    assert_eq!(
+        ssh_spellings(&remotes),
+        [
+            "CODE.example.test",
+            "Code.Example.Test",
+            "code.example.test"
+        ]
+    );
+}
+
+#[test]
 fn a_host_credential_is_scoped_to_the_repositories_the_remotes_name() {
     let remotes: Vec<String> = [
         "https://code.example.test/owner/app.git",

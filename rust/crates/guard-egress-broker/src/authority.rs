@@ -97,8 +97,16 @@ impl Authority {
     ///
     /// The pair is checked before it is used: a leaf issued with the key must
     /// verify against the certificate. A truncated certificate, or one made
-    /// for another key, fails to load, so custody replaces it.
+    /// for another key, fails to load, so custody replaces it. So does one
+    /// outside its validity window, or too near its end to cover a leaf's
+    /// lifetime: a client trusts it as an anchor and checks no expiry.
     pub fn load(certificate: &[u8], key: &[u8]) -> Result<Self, AuthorityError> {
+        let now = OffsetDateTime::now_utc();
+        match crate::authority_validity::validity(certificate) {
+            Some((not_before, not_after))
+                if not_before <= now && now + LEAF_LIFETIME < not_after => {}
+            _ => return Err(AuthorityError::Load),
+        }
         let key = KeyPair::try_from(key).map_err(|_| AuthorityError::Load)?;
         let params = authority_params(OffsetDateTime::now_utc())?;
         let authority = Authority {

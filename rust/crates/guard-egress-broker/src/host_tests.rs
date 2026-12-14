@@ -137,6 +137,19 @@ fn internal_addresses_include_private_and_shared_ranges() {
 }
 
 #[test]
+fn a_local_destination_keeps_an_explicit_ipv6_loopback() {
+    let v4: IpAddr = Ipv4Addr::LOCALHOST.into();
+    let v6: IpAddr = Ipv6Addr::LOCALHOST.into();
+    assert_eq!(Host::parse("[::1]").unwrap().loopback_addresses(), [v6]);
+    assert_eq!(Host::parse("::1").unwrap().loopback_addresses(), [v6]);
+    assert_eq!(Host::parse("127.0.0.1").unwrap().loopback_addresses(), [v4]);
+    assert_eq!(
+        Host::parse("localhost").unwrap().loopback_addresses(),
+        [v4, v6]
+    );
+}
+
+#[test]
 fn display_round_trips() {
     let destination = Destination::parse_authority("[2001:db8::1]:443").unwrap();
     assert_eq!(destination.to_string(), "[2001:db8::1]:443");

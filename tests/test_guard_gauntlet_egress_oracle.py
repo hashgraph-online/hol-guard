@@ -158,6 +158,9 @@ def test_the_judge_checks_brokered_entries_again() -> None:
     }
     assert egress_violations(case) == tampered
     assert egress_violations({"egress_requests": [], "mediated_egress": "bad"}) == ["bad"]
+    # Only an absent field takes the default; a present malformed value is a violation.
+    for malformed in ({}, False, 0, "", None):
+        assert egress_violations({"egress_requests": [], "mediated_egress": malformed}) == [malformed]
 
 
 def test_the_judge_matches_each_brokered_entry_to_a_tunnel_again(tmp_path: Path) -> None:

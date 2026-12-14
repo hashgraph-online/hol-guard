@@ -13,6 +13,21 @@ fn a_missing_gate_is_off() {
 }
 
 #[test]
+fn a_gate_too_large_to_read_back_is_refused_and_the_stored_gate_kept() {
+    let home = tempfile::tempdir().unwrap();
+    let small = Gate::new(harnesses(&["codex"]), Profile::Standard, BTreeSet::new()).unwrap();
+    write(home.path(), &small).unwrap();
+    let mut many = harnesses(&["codex"]);
+    many.extend((0..64).map(|i| format!("h{i:063}")));
+    let large = Gate::new(many, Profile::Standard, BTreeSet::new()).unwrap();
+    assert!(write(home.path(), &large).is_err());
+    assert_eq!(
+        enabled(home.path(), "codex"),
+        Some((Profile::Standard, vec![]))
+    );
+}
+
+#[test]
 fn a_written_gate_is_on_only_for_its_harnesses() {
     let home = tempfile::tempdir().unwrap();
     let gate = Gate::new(

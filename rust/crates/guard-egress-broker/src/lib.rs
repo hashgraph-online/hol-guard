@@ -20,6 +20,7 @@
 pub mod audit;
 pub mod audit_log;
 pub mod authority;
+mod authority_validity;
 pub mod credential;
 pub mod custody;
 pub mod discover;

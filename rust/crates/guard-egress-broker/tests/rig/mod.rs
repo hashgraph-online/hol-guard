@@ -56,6 +56,22 @@ impl Recorder {
     pub fn events(&self) -> Vec<Event> {
         self.0.lock().unwrap().clone()
     }
+
+    /// The first event on `route`, waiting up to five seconds for the
+    /// broker to record it after the connection closes.
+    pub fn wait_for(&self, route: &str) -> Event {
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            if let Some(event) = self.events().into_iter().find(|e| e.route == route) {
+                return event;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "no {route} event recorded"
+            );
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
 }
 
 /// A raw TCP echo server: whatever arrives goes back.

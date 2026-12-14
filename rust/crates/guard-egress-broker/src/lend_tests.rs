@@ -76,6 +76,55 @@ fn a_length_body_is_read_exactly() {
 }
 
 #[test]
+fn a_chunked_body_is_bounded_by_its_wire_bytes_too() {
+    // One-byte chunks with long extensions stay far below MAX_BODY in
+    // payload while their framing runs past the wire budget.
+    let chunk = format!("1;{}\r\nx\r\n", "e".repeat(MAX_LINE - 2));
+    let count = MAX_CHUNKED_WIRE / chunk.len() + 1;
+    let wire = chunk.repeat(count) + "0\r\n\r\n";
+    let chunked =
+        head("POST /x HTTP/1.1\r\nHost: h.example.test\r\nTransfer-Encoding: chunked\r\n\r\n");
+    let mut source = wire.as_bytes();
+    assert_eq!(
+        read_body(&chunked, true, b"", &mut source),
+        Err(Refusal::RequestBody)
+    );
+    let mut ordinary: &[u8] = b"4;name=value\r\ndata\r\n0\r\nTrailer: t\r\n\r\n";
+    assert_eq!(
+        read_body(&chunked, true, b"", &mut ordinary).unwrap(),
+        b"data"
+    );
+}
+
+#[test]
+fn a_lent_response_in_a_coding_the_screen_cannot_read_is_refused() {
+    let read = |text: &str| checked_heads(&mut text.as_bytes());
+    let plain = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok";
+    assert_eq!(
+        read(plain).unwrap(),
+        b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n"
+    );
+    assert!(read("HTTP/1.1 200 OK\r\nContent-Encoding: identity\r\n\r\n").is_ok());
+    assert!(read("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n").is_ok());
+    for refused in [
+        "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\n\r\n",
+        "HTTP/1.1 200 OK\r\ncontent-encoding: identity, br\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip, chunked\r\n\r\n",
+        // A coding named on the final head after an interim one.
+        "HTTP/1.1 103 Early Hints\r\nLink: </a>\r\n\r\nHTTP/1.1 200 OK\r\nContent-Encoding: zstd\r\n\r\n",
+        // A head that never ends.
+        "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n",
+    ] {
+        assert_eq!(read(refused), Err(Refusal::Upstream), "{refused}");
+    }
+    let long = format!(
+        "HTTP/1.1 200 OK\r\nX: {}\r\n\r\n",
+        "v".repeat(MAX_RESPONSE_HEADS)
+    );
+    assert_eq!(read(&long), Err(Refusal::Upstream));
+}
+
+#[test]
 fn bodies_the_route_cannot_bound_or_frame_are_refused() {
     let big = head(&format!(
         "POST /x HTTP/1.1\r\nHost: h.example.test\r\nContent-Length: {}\r\n\r\n",

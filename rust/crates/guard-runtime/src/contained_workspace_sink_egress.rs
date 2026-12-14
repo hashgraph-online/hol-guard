@@ -82,8 +82,8 @@ const EXTRA_VARIABLES: &[&str] = &["NODE_EXTRA_CA_CERTS"];
 const SWITCH_VARIABLES: &[(&str, &str)] = &[("NODE_USE_ENV_PROXY", "1")];
 /// The URL schemes Git reads as SSH, as the resident accepts them.
 const SSH_SCHEMES: &[&str] = &["ssh", "git+ssh", "ssh+git"];
-/// At most this many SSH remote hosts are rewritten for one run.
-const MAX_GIT_SSH_HOSTS: usize = 8;
+/// At most this many SSH remote host spellings are rewritten for one run.
+const MAX_GIT_SSH_HOSTS: usize = 32;
 /// The box's own listeners are reached directly, never through the broker.
 const NO_PROXY: &str = "localhost,127.0.0.1,::1";
 /// With development services pinned, `localhost` goes through the broker,
@@ -186,15 +186,19 @@ impl Egress {
     /// SSH route of its own.
     pub(super) fn git_config(&self) -> String {
         let mut config = String::new();
-        for host in &self.git_ssh_hosts {
+        // Git matches a rewrite against the remote's own text, so each
+        // spelling the remotes use gets its own prefixes, all leading to the
+        // canonical HTTPS host the broker pins and lends for.
+        for spelling in &self.git_ssh_hosts {
+            let host = spelling.to_ascii_lowercase();
             config.push_str(&format!(
-                "[url \"https://{host}/\"]\n\tinsteadOf = git@{host}:\n"
+                "[url \"https://{host}/\"]\n\tinsteadOf = git@{spelling}:\n"
             ));
             // Every URL spelling the resident takes as this host's SSH
             // remote, so none of them is left on a transport with no route.
             for scheme in SSH_SCHEMES {
                 for port in ["", ":22"] {
-                    config.push_str(&format!("\tinsteadOf = {scheme}://git@{host}{port}/\n"));
+                    config.push_str(&format!("\tinsteadOf = {scheme}://git@{spelling}{port}/\n"));
                 }
             }
         }
@@ -219,7 +223,9 @@ fn git_ssh_hosts(payload: &Value) -> Vec<String> {
     hosts
         .iter()
         .filter_map(Value::as_str)
-        .filter(|host| crate::guard_store_egress_credentials::plain_host_name(host))
+        .filter(|host| {
+            crate::guard_store_egress_credentials::plain_host_name(&host.to_ascii_lowercase())
+        })
         .take(MAX_GIT_SSH_HOSTS)
         .map(str::to_owned)
         .collect()
