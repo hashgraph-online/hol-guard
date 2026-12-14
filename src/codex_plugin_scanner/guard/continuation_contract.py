@@ -6,7 +6,7 @@ import multiprocessing
 import queue
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from typing import Any, Generic, Literal, TypeVar
 
@@ -166,7 +166,7 @@ class ContinuationCoordinator(Generic[ExecutionPlan]):
             evidence = result_dto(plan[event])
             if evidence is None:
                 raise ValueError("missing continuation failure evidence")
-            return evidence
+            return replace(evidence, completed_at=self._now())
 
         if self._isolated_plan is None or self._isolated_runner is None:
             return failure("unavailable")

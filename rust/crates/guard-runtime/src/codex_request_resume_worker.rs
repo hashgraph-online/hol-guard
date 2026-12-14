@@ -60,7 +60,7 @@ pub(crate) fn execute(
     let bound = |metadata: &serde_json::Map<String, Value>| {
         crate::cloud_request_text::first_optional_string(
             metadata,
-            &crate::codex_thread_continue_op::THREAD_ID_KEYS,
+            &crate::codex_thread_continue_op::TARGET_THREAD_ID_KEYS,
         )
         .is_some_and(matches)
     };
@@ -73,10 +73,13 @@ pub(crate) fn execute(
     }
     // Recheck the exact metadata consumed by the send after the store update.
     let bound_send = |action: &str, metadata: &serde_json::Map<String, Value>| {
-        if bound(metadata) {
-            send(action, metadata)
-        } else {
-            json!({"status":"failed","reason":"session_target_changed"})
+        match crate::cloud_request_text::first_optional_string(
+            metadata,
+            &crate::codex_thread_continue_op::THREAD_ID_KEYS,
+        ) {
+            Some(thread) if bound(metadata) && matches(thread) => send(action, metadata),
+            None => Value::Null,
+            _ => json!({"status":"failed","reason":"session_target_changed"}),
         }
     };
     let fields = match retry(connection, call, false, Some("allow"), &bound_send)? {

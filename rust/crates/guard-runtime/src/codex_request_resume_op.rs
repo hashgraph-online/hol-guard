@@ -11,7 +11,7 @@ use guard_contracts::{
 use std::path::Path;
 use std::time::Duration;
 
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 use serde_json::{json, Map, Value};
 
 use crate::codex_request_resume_busy::is_busy;
@@ -23,15 +23,7 @@ use crate::guard_store_db::{StoreError, StoreResult};
 use crate::guard_store_json::py_str;
 use crate::package_authority_op::request_digest_with_limit;
 
-const THREAD_ID_KEYS: [&str; 7] = [
-    "codex_thread_id",
-    "thread_id",
-    "threadId",
-    "conversation_id",
-    "conversationId",
-    "session_id",
-    "sessionId",
-];
+use crate::codex_thread_continue_op::TARGET_THREAD_ID_KEYS as THREAD_ID_KEYS;
 const STRATEGY_THREAD: &str = "codex-app-server-thread";
 const STRATEGY_MANUAL: &str = "manual-only";
 const CONTINUE_FAILURE_REASONS: [&str; 4] = [
@@ -224,7 +216,9 @@ pub(crate) fn retry(
     expected_action: Option<&str>,
     send: &Send<'_>,
 ) -> StoreResult<Outcome> {
-    let Some(approval) = store::approval(connection, call.request_id)? else {
+    // The dashboard and worker share this claim. Commit before socket I/O.
+    let tx = Transaction::new_unchecked(connection, TransactionBehavior::Immediate)?;
+    let Some(approval) = store::approval(&tx, call.request_id)? else {
         return Ok(Outcome::Refused("not_found"));
     };
     if approval.harness != "codex" {
@@ -236,12 +230,14 @@ pub(crate) fn retry(
     if expected_action.is_some_and(|expected| expected != action) {
         return Ok(Outcome::Refused("resume_not_supported"));
     }
-    let Some(resume) = status(connection, call)? else {
+    let Some(resume) = status(&tx, call)? else {
         return Ok(Outcome::Refused("resume_not_supported"));
     };
     let attempt_count = int_field(&resume, "attempt_count") + 1;
     if action == "block" {
-        return skip_blocked(connection, call, &resume, attempt_count).map(Outcome::Resume);
+        let blocked = skip_blocked(&tx, call, &resume, attempt_count)?;
+        tx.commit()?;
+        return Ok(Outcome::Resume(blocked));
     }
     match resume["status"].as_str() {
         Some("sent") if !force => {
@@ -264,10 +260,11 @@ pub(crate) fn retry(
         attempt_count,
         sent_at: resume["sent_at"].as_str(),
     };
-    store::update(connection, call.request_id, &update, call.now)?;
-    let Some(refreshed) = store::resume(connection, call.request_id)? else {
+    store::update(&tx, call.request_id, &update, call.now)?;
+    let Some(refreshed) = store::resume(&tx, call.request_id)? else {
         return Ok(Outcome::Refused("resume_not_supported"));
     };
+    tx.commit()?;
     finalize(connection, call, &action, &refreshed, send)
 }
 

@@ -1,5 +1,7 @@
 """A worker retry reuses the durable send outcome without notifying the chat twice."""
 
+import json
+import sqlite3
 from dataclasses import replace
 from pathlib import Path
 
@@ -87,3 +89,28 @@ def test_worker_rechecks_the_saved_decision_before_sending(tmp_path: Path) -> No
     assert result.status == "failed"
     assert result.reason == "codex_app_server_failed"
     assert store.get_request_resume("blocked-worker") is None
+
+
+@pytest.mark.parametrize("key", ["conversationId", "conversation_id"])
+def test_conversation_only_target_preserves_manual_retry(tmp_path: Path, key: str) -> None:
+    store = GuardStore(tmp_path / "guard-home")
+    now = "2026-05-19T10:00:00+00:00"
+    store.add_approval_request(_request("conversation"), now)
+    _seed_codex_operation(store, request_id="conversation", socket_path=None)
+    store.resolve_approval_request(
+        "conversation", resolution_action="allow", resolution_scope="artifact", reason="reviewed", resolved_at=now
+    )
+    with sqlite3.connect(store.path) as connection:
+        connection.execute("update guard_operations set metadata_json = ?", (json.dumps({key: "thread-1"}),))
+    offer = ContinuationOffer(
+        correlation_id="gcr_00000000-0000-4000-8000-000000000003",
+        harness="codex",
+        capability="session-resume",
+        opaque_target_id="target-5ea53fd7828d937ba78623f4265fcfc3",
+        original_hook_attached=False,
+    )
+    result = run_store_continuation_plan(
+        StoreContinuationPlan(str(store.guard_home), "conversation", now), offer, "allow_once", 5.0
+    )
+    assert result.status == "manual_retry_required"
+    assert result.reason == "session_not_found"

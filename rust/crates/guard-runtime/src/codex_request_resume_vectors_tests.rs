@@ -340,6 +340,15 @@ fn retry_sends_to_the_newest_codex_operation_listing_the_request() {
     };
     let seen = RefCell::new(None);
     let send = |_: &str, metadata: &Map<String, Value>| {
+        assert!(connection.is_autocommit());
+        let competing = retry(&connection, &call, false, Some("allow"), &|_, _| {
+            panic!("a competing worker must not send")
+        })
+        .unwrap();
+        let Outcome::Resume(Some(row)) = competing else {
+            panic!("expected the durable in-flight record");
+        };
+        assert_eq!(row["status"], "in_progress");
         *seen.borrow_mut() = metadata.get("codex_thread_id").cloned();
         json!({ "status": "sent", "reason": "turn_started" })
     };
