@@ -367,6 +367,13 @@ const deliveryLabels = {
 const noteByteLimit = 32 * 1024;
 const relayContextByteLimit = 60 * 1024;
 const encoder = new TextEncoder();
+function DeliveryDeadline({ value }) {
+  if (!value || !Number.isFinite(Date.parse(value))) return null;
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm text-slate-600", children: [
+    "Delivery deadline · ",
+    /* @__PURE__ */ jsxRuntimeExports.jsx("time", { dateTime: value, children: new Date(value).toLocaleString() })
+  ] });
+}
 function noteFitsRelay(text) {
   const document2 = { id: "x".repeat(105), text, start_line: 1 };
   const sealedBytes = encoder.encode(JSON.stringify([document2])).length + 12 + 16;
@@ -521,8 +528,10 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
     !binding && recoverable.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { "aria-label": "Pending context sends", className: "space-y-2", children: recoverable.map((send2) => /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "flex flex-wrap items-center gap-2 text-sm", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "break-all", children: send2.recipient_uaid }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone: "info", children: send2.state === "accepted" ? deliveryLabels.accepted : "Awaiting relay confirmation" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(DeliveryDeadline, { value: send2.expires_at }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy || confirm || envelope !== null, onClick: () => {
         setBinding(send2.binding);
+        setExpiresAt(send2.expires_at ?? "");
         setState(send2.state === "accepted" ? "accepted" : null);
         void checkDelivery(send2.binding, false);
       }, children: "Resume delivery" })
@@ -613,7 +622,7 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
     message && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: "status", "aria-atomic": "true", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone: state === "peer_verified" ? "success" : "info", children: message }),
       state && state !== "expired" && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("ol", { "aria-label": "Delivery progress", className: "my-3 flex items-start gap-2 text-xs font-medium text-slate-700", children: ["Encrypted", "Relayed", "Received"].map((label2, index) => {
+        /* @__PURE__ */ jsxRuntimeExports.jsx("ol", { "aria-label": "Delivery progress", className: "my-3 flex items-start gap-2 text-xs font-medium text-slate-700", children: ["Encrypted", "Relayed", "Received on device"].map((label2, index) => {
           const confirmed = index < 2 || state === "peer_verified";
           return /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "min-w-0 flex-1 [overflow-wrap:anywhere]", children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "aria-hidden": true, className: `mb-1 block h-1 rounded-full motion-safe:transition-colors ${confirmed ? "bg-emerald-600" : "border border-dashed border-slate-500"}` }),
@@ -623,11 +632,13 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
         }) }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm text-slate-700", children: [
           state === "peer_verified" && "The receiving device signed a receipt for this message. It may still be unread.",
-          state === "accepted" && "Waiting for the receiving device to confirm delivery.",
+          state === "accepted" && "Waiting for the receiving device to confirm delivery. You can leave this screen and check again later.",
           state === "acknowledged" && "Guard could not verify a receipt from the receiving device.",
+          state !== "accepted" && " Guard cannot tell whether the app opened this message.",
           " ",
           "Saving context and running work require separate approval."
-        ] })
+        ] }),
+        state === "accepted" && /* @__PURE__ */ jsxRuntimeExports.jsx(DeliveryDeadline, { value: expiresAt })
       ] })
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-3", children: [

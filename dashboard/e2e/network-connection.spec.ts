@@ -79,10 +79,16 @@ async function checkDelivery(page: Page, outcome: "acknowledged" | "peer_verifie
   await expect(send).toHaveCount(0);
   await check.click();
   await expect(page.getByText("Accepted by the relay")).toBeVisible();
+  await expect(page.getByText(/Delivery deadline/)).toBeVisible();
+  const device = page.getByRole("list", { name: "Delivery progress" }).getByRole("listitem").last();
+  await expect(device).toHaveText("Received on device unverified");
   await page.getByRole("button", { name: "Check delivery" }).click();
   const verified = outcome === "peer_verified";
+  await expect(device).toHaveText(verified ? "Received on device confirmed" : "Received on device unverified");
   await expect(page.getByText(verified ? "Delivery verified" : "Relay reports an acknowledgement")).toBeVisible();
   await expect(page.getByText(verified ? /may still be unread/ : /could not verify a receipt/)).toBeVisible();
+  await expect(page.getByText(/Guard cannot tell whether the app opened/)).toBeVisible();
+  await expect(page.getByText(/Delivery deadline/)).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Check delivery" })).toHaveCount(0);
   await another.click();
   await expect(note).toHaveValue("");

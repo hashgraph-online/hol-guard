@@ -18,6 +18,13 @@ const noteByteLimit = 32 * 1024;
 const relayContextByteLimit = 60 * 1024;
 const encoder = new TextEncoder();
 
+function DeliveryDeadline({ value }: { value?: string }) {
+  if (!value || !Number.isFinite(Date.parse(value))) return null;
+  return <p className="text-sm text-slate-600">
+    Delivery deadline · <time dateTime={value}>{new Date(value).toLocaleString()}</time>
+  </p>;
+}
+
 function noteFitsRelay(text: string): boolean {
   // The runtime seals a JSON document list with rewritten source IDs, then
   // base64-encodes the nonce and ciphertext. Reserve space for package fields.
@@ -192,8 +199,10 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
       {recoverable.map((send) => <li key={send.message_id} className="flex flex-wrap items-center gap-2 text-sm">
         <span className="break-all">{send.recipient_uaid}</span>
         <Badge tone="info">{send.state === "accepted" ? deliveryLabels.accepted : "Awaiting relay confirmation"}</Badge>
+        <DeliveryDeadline value={send.expires_at} />
         <ActionButton variant="quiet" disabled={busy || confirm || envelope !== null} onClick={() => {
           setBinding(send.binding);
+          setExpiresAt(send.expires_at ?? "");
           setState(send.state === "accepted" ? "accepted" : null);
           void checkDelivery(send.binding, false);
         }}>Resume delivery</ActionButton>
@@ -254,7 +263,7 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
       <Badge tone={state === "peer_verified" ? "success" : "info"}>{message}</Badge>
       {state && state !== "expired" && <>
         <ol aria-label="Delivery progress" className="my-3 flex items-start gap-2 text-xs font-medium text-slate-700">
-          {["Encrypted", "Relayed", "Received"].map((label, index) => {
+          {["Encrypted", "Relayed", "Received on device"].map((label, index) => {
             const confirmed = index < 2 || state === "peer_verified";
             return <li key={label} className="min-w-0 flex-1 [overflow-wrap:anywhere]">
               <span aria-hidden className={`mb-1 block h-1 rounded-full motion-safe:transition-colors ${confirmed ? "bg-emerald-600" : "border border-dashed border-slate-500"}`} />
@@ -264,10 +273,12 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
         </ol>
         <p className="text-sm text-slate-700">
           {state === "peer_verified" && "The receiving device signed a receipt for this message. It may still be unread."}
-          {state === "accepted" && "Waiting for the receiving device to confirm delivery."}
+          {state === "accepted" && "Waiting for the receiving device to confirm delivery. You can leave this screen and check again later."}
           {state === "acknowledged" && "Guard could not verify a receipt from the receiving device."}
+          {state !== "accepted" && " Guard cannot tell whether the app opened this message."}
           {" "}Saving context and running work require separate approval.
         </p>
+        {state === "accepted" && <DeliveryDeadline value={expiresAt} />}
       </>}
     </div>}
     <div className="flex flex-wrap items-center gap-3">
