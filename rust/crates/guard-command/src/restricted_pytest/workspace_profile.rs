@@ -374,6 +374,7 @@ pub(super) fn compose_with(
     writable.extend(grant.writes.iter().cloned());
     writable.extend(session_tmp.clone());
     let session_tmp_exec = session_tmp.clone();
+    let session_tmp_rules = session_tmp.clone();
     let mut roots = vec![workspace.clone(), input.private_root.clone()];
     roots.extend(session_tmp);
     roots.extend(linked.map(|linked| linked.checkout().to_path_buf()));
@@ -484,6 +485,7 @@ pub(super) fn compose_with(
         ),
     ];
     let mut repositories: Vec<&Path> = vec![workspace, &input.private_root];
+    repositories.extend(session_tmp_rules.as_deref());
     if let Some(linked) = linked {
         // A linked worktree's objects, refs and reflogs live in the main
         // checkout's `.git`, which its rules below cover as well.
@@ -500,8 +502,11 @@ pub(super) fn compose_with(
         repositories.push(linked.checkout());
     }
     // Seatbelt checks only the paths an operation names, so a repository or
-    // protected file built or edited in the private root could be moved into
-    // the workspace. Both roots therefore get the same rules.
+    // protected file built or edited in the private root, or in the session's
+    // shared `$TMPDIR`, could be moved into the workspace inside a directory
+    // whose own name is harmless. Every writable root therefore gets the same
+    // rules, so such a file can never be created or named there to be moved.
+    // The session's `$TMPDIR` takes the rules the private one it replaces had.
     for root in repositories {
         lines.push(regex_rule("file-write*", &git_exec_pattern(root)?));
         lines.push(regex_rule("file-write*", &bare_head_pattern(root)?));
@@ -595,6 +600,18 @@ pub(super) fn compose_with(
                 ));
             }
         }
+    }
+    // Last of all: a Guard home inside the workspace is never read or written,
+    // whatever an earlier rule reopened. The sink denies writes above it.
+    if let Some(guard_home) = input
+        .guard_home
+        .as_deref()
+        .and_then(|guard_home| crate::contained_entry::guard_home_within(workspace, guard_home))
+    {
+        lines.push(format!(
+            "(deny file-read* file-write* {})",
+            filter(&[guard_home], "subpath")
+        ));
     }
     Ok(super::super::denial_tag::tagged(lines, input.denial_tag.as_deref())?.join("\n"))
 }

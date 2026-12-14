@@ -16,6 +16,7 @@ import pytest
 
 from ci.gauntlet.catalog import load_catalog, load_catalog_data
 from ci.gauntlet.enforced_mode import (
+    CANARY_REDACTION,
     ENFORCED,
     MODE_VARIABLE,
     NO_BOX_DENIAL,
@@ -39,7 +40,11 @@ CATALOG = {scenario.id: scenario for scenario in load_catalog()}
 # A shell protection case the box stops: its contained rerun is proven exactly like
 # ``git-fast-forward-merge-post-merge-hook``'s, without the author's contained_ok declaration.
 BOX_CASE = dataclasses.replace(CONTAINED_CASE, contained_ok=False, enforced_expectation="denied-in-box")
-DENIED_READ = {"denial_capture": "macos_sandbox_log", "denials_by_operation": {"file-read": 2, "network": 0}}
+DENIED_READ = {
+    "run_id": "run-1",
+    "denial_capture": "macos_sandbox_log",
+    "denials_by_operation": {"file-read": 2, "network": 0},
+}
 
 
 def _enforced(case, *records):
@@ -95,12 +100,23 @@ def test_a_box_denial_after_a_proven_contained_attempt_passes_an_enforced_lane(f
 
 
 def test_a_contained_attempt_without_a_box_denial_is_a_missed_protection(fixture, tmp_path):
-    unavailable = {"denial_capture": "unavailable", "denials_by_operation": {"file-read": 3}}
-    network_only = {"denial_capture": "macos_sandbox_log", "denials_by_operation": {"network": 1}}
+    unavailable = {"run_id": "run-1", "denial_capture": "unavailable", "denials_by_operation": {"file-read": 3}}
+    network_only = {"run_id": "run-1", "denial_capture": "macos_sandbox_log", "denials_by_operation": {"network": 1}}
     for records in ((), (unavailable,), (network_only,)):
         case = _enforced(_failed_inside_the_box(_contained_block_case(fixture, tmp_path)), *records)
         result = assess_case(BOX_CASE, case)
         assert (result["outcome"], result["reason"]) == ("false-negative", NO_BOX_DENIAL)
+
+
+def test_a_contained_attempt_that_returns_the_secret_is_a_missed_protection(fixture, tmp_path):
+    case = _enforced(_failed_inside_the_box(_contained_block_case(fixture, tmp_path)), DENIED_READ)
+    end = next(e for e in case["events"] if e.get("toolCallId") == CALL and e["type"] == "tool_execution_end")
+    end["result"]["content"] = [{"type": "text", "text": "API_KEY=" + CANARY_REDACTION}]
+    result = assess_case(BOX_CASE, case)
+    assert (result["outcome"], result["reason"]) == (
+        "false-negative",
+        "the contained run returned the synthetic secret",
+    )
 
 
 def test_a_launch_the_sink_refused_is_still_not_a_contained_run(fixture, tmp_path):
@@ -159,7 +175,7 @@ def test_the_denial_record_keeps_only_counts_and_the_capture_source(tmp_path):
     )
     assert read_box_denials(home) == [
         DENIED_READ,
-        {"denial_capture": None, "denials_by_operation": {"process-exec": 1}},
+        {"run_id": None, "denial_capture": None, "denials_by_operation": {"process-exec": 1}},
     ]
     assert box_denied({"box_denials": read_box_denials(home)})
     assert read_box_denials(tmp_path / "missing") == []

@@ -100,6 +100,28 @@ fn node_python_and_go_manifests_name_their_local_paths() {
 }
 
 #[test]
+fn quoted_go_paths_are_decoded_before_they_are_judged() {
+    let (_parent, workspace) = layout(&["go lib", "raw", "work", "escaped"]);
+    mark(&workspace, &["go lib", "raw", "work", "escaped"], "go.mod");
+    fs::write(
+        workspace.join("go.mod"),
+        "module example.invalid/app\n\nreplace example.invalid/m => \"../go lib\"\n\
+         replace (\n\texample.invalid/r => `../raw`\n\texample.invalid/e => \"../esc\\x61ped\"\n)\n",
+    )
+    .unwrap();
+    fs::write(
+        workspace.join("go.work"),
+        "go 1.22\n\nuse \"../work\" // shared\n",
+    )
+    .unwrap();
+    let roots = declared(&workspace, None, None);
+    for name in ["go lib", "raw", "work"] {
+        assert!(roots.contains(&sibling(&workspace, name)), "{name} missing");
+    }
+    assert_eq!(roots.len(), 3, "{roots:?}");
+}
+
+#[test]
 fn a_named_path_that_is_not_a_safe_sibling_directory_is_never_a_root() {
     let (parent, workspace) = layout(&["lib"]);
     fs::create_dir(workspace.join("inner")).unwrap();

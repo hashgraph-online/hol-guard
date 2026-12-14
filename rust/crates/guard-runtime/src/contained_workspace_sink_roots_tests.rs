@@ -112,3 +112,21 @@ fn a_failed_run_proposes_each_named_folder_not_yet_granted() {
 fn request_none(fixture: &Fixture, command: &str, granted: &[String]) -> bool {
     request(&fixture.arguments, &fixture.workspace, command, granted).is_none()
 }
+
+#[test]
+fn approved_folders_come_first_and_keep_their_place_in_a_full_budget() {
+    let budget = guard_command::contained_prompt_reads::MAX_ROOTS;
+    let prompted: Vec<String> = (0..budget + 4)
+        .map(|index| format!("/data/p{index}"))
+        .collect();
+    let approved = vec!["/data/a1".to_owned(), "/data/p3".to_owned()];
+    assert!(approved.len() <= crate::contained_root_grant::MAX_ROOTS);
+    assert!(crate::contained_root_grant::MAX_ROOTS < budget);
+    let roots = read_roots(&approved, prompted);
+    assert_eq!(roots.len(), budget);
+    assert_eq!(roots[..2], approved[..]);
+    // A prompt-named folder the user also approved is listed once.
+    assert_eq!(roots.iter().filter(|root| *root == "/data/p3").count(), 1);
+    assert_eq!(roots[2], "/data/p0");
+    assert!(read_roots(&[], Vec::new()).is_empty());
+}

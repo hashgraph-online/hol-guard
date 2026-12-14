@@ -31,7 +31,9 @@ mod clones {
     use std::os::unix::fs::symlink;
     use std::path::{Path, PathBuf};
 
-    use super::super::{directory, present, seed_from, within_entries, CACHE_DIRECTORY};
+    use super::super::{
+        directory, place, present, seed_from, subdirectory, within_entries, CACHE_DIRECTORY,
+    };
 
     const SEEDS: &[(&str, &str)] = &[("npm/_cacache", "npm-cache"), ("pip", "pip-cache")];
 
@@ -73,13 +75,44 @@ mod clones {
         // The session keeps what it has: a later run seeds nothing.
         assert!(seed_from(&tmp, &home, SEEDS).is_empty());
         assert_eq!(fs::read_to_string(&npm).unwrap(), "changed in the box");
-        // No clone is left behind in the closed directory of sessions.
-        let parent = tmp.parent().unwrap();
-        assert!(!fs::read_dir(parent)
-            .unwrap()
-            .flatten()
-            .any(|entry| entry.file_name().to_string_lossy().starts_with(".seed-")));
         fs::remove_dir_all(tmp).unwrap();
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    /// The staging clone is made beside the session, so cleanup is checked in
+    /// a parent this test owns alone rather than the shared one other tests
+    /// stage in.
+    #[test]
+    fn a_placed_or_failed_clone_leaves_no_staging_directory() {
+        let home = home("staging");
+        let parent = home.join("sessions");
+        fs::create_dir_all(parent.join("session")).unwrap();
+        let parent_fd = directory(None, &parent).unwrap();
+        let session_fd = directory(Some(&parent_fd), Path::new("session")).unwrap();
+        let cache_fd = subdirectory(&session_fd, CACHE_DIRECTORY).unwrap();
+        let staged = || {
+            fs::read_dir(&parent)
+                .unwrap()
+                .flatten()
+                .filter(|entry| entry.file_name().to_string_lossy().starts_with(".seed-"))
+                .count()
+        };
+        assert!(place(
+            &parent_fd,
+            &parent,
+            &cache_fd,
+            Path::new("pip"),
+            &home.join("pip-cache")
+        ));
+        assert_eq!(staged(), 0);
+        assert!(!place(
+            &parent_fd,
+            &parent,
+            &cache_fd,
+            Path::new("gone"),
+            &home.join("missing")
+        ));
+        assert_eq!(staged(), 0);
         fs::remove_dir_all(home).unwrap();
     }
 

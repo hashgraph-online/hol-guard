@@ -415,3 +415,40 @@ fn the_sessions_shared_temp_directory_is_bound_writable_and_a_foreign_one_refuse
     assert!(workspace_argv(&request).is_err());
     std::fs::remove_dir_all(tmp).unwrap();
 }
+
+#[test]
+fn a_guard_home_inside_the_workspace_is_hidden_whole() {
+    let root = root("guard-home");
+    let guard_home = root.join("ws/state/guard");
+    std::fs::create_dir_all(&guard_home).unwrap();
+    std::fs::write(guard_home.join(".env"), "TOKEN=1").unwrap();
+    let mut request = input(&root, &["/bin/sh", "-c", "make"]);
+    request.guard_home = Some(guard_home.clone());
+    let argv = workspace_argv(&request).unwrap();
+    let text = guard_home.to_string_lossy().into_owned();
+    assert!(after(&argv, "--tmpfs", &text));
+    assert!(after(&argv, "--remount-ro", &text));
+    assert!(!argv.iter().any(|value| *value == format!("{text}/.env")));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_credential_named_link_hides_the_file_it_reads_through_to() {
+    let root = root("cred-link");
+    let ws = root.join("ws");
+    std::fs::create_dir_all(ws.join("config")).unwrap();
+    std::fs::write(ws.join("config/values.txt"), "TOKEN=1").unwrap();
+    std::fs::create_dir_all(ws.join("keys")).unwrap();
+    std::os::unix::fs::symlink(ws.join("config/values.txt"), ws.join(".env")).unwrap();
+    std::os::unix::fs::symlink("keys", ws.join(".aws")).unwrap();
+    std::os::unix::fs::symlink(root.join("private"), ws.join(".npmrc")).unwrap();
+    let argv = workspace_argv(&input(&root, &["/bin/sh", "-c", "make"])).unwrap();
+    let values = ws.join("config/values.txt").to_string_lossy().into_owned();
+    let keys = ws.join("keys").to_string_lossy().into_owned();
+    assert!(after(&argv, "/dev/null", &values), "{argv:?}");
+    assert!(after(&argv, "--tmpfs", &keys), "{argv:?}");
+    assert!(after(&argv, "--remount-ro", &keys), "{argv:?}");
+    // A target outside every bound root is not mounted over.
+    let private = root.join("private").to_string_lossy().into_owned();
+    assert!(!after(&argv, "--tmpfs", &private));
+}

@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 
 use super::store::StoreShape;
 use super::{lookup, site_grant, Context};
-use crate::contained_root_grant::{artifact_id, candidates, ROOTS_FIELD};
+use crate::contained_root_grant::{artifact_hash, artifact_id, candidates, ROOTS_FIELD};
 use crate::contained_workspace_sink::{WORKSPACE_PROFILE, WORKSPACE_REASON};
 use crate::local_store_read::{open_read_only, STORE_FILE_NAME};
 
@@ -93,7 +93,10 @@ fn granted(context: &Context<'_>, command: &str) -> Vec<String> {
         if !store.decided(None).unwrap_or(false) {
             continue;
         }
-        match lookup::policy_lookup(context, &connection, &id, None) {
+        // The proposal binds the workspace and the folder in its hash, and
+        // the gate saves the allow with it, so the lookup asks for that hash.
+        let hash = artifact_hash(context.workspace, &root);
+        match lookup::policy_lookup(context, &connection, &id, Some(&hash)) {
             Ok(found) if site_grant::covers(&found, &id) => roots.push(root),
             Ok(_) => {}
             Err(_) => return Vec::new(),

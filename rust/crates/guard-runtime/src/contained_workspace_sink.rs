@@ -378,7 +378,7 @@ fn run_workspace_contained(
         Some(&authority.arguments.guard_home),
         &authority.arguments.harness,
     );
-    let (mut session_reads, session_tmp) = crate::contained_prompt_grants::session_inputs(
+    let (session_reads, session_tmp) = crate::contained_prompt_grants::session_inputs(
         entry,
         &authority.arguments.guard_home,
         &authority.arguments.harness,
@@ -431,9 +431,17 @@ fn run_workspace_contained(
         authority.arguments,
         authorized,
     );
-    session_reads.extend(granted_roots.iter().cloned());
+    let session_reads = roots::read_roots(&granted_roots, session_reads);
     let exec_roots = plan_paths(&plan.exec_roots)?;
-    let write_denials = plan_paths(&plan.write_denials)?;
+    let mut write_denials = plan_paths(&plan.write_denials)?;
+    // A Guard home inside the workspace holds the contained-entry gate and the
+    // store, so no run may write it or rename a directory above it.
+    if let Some(inside) = guard_command::contained_entry::guard_home_within(
+        workspace,
+        &authority.arguments.guard_home,
+    ) {
+        write_denials.push(wire_path(&inside));
+    }
     let private = PrivateRoot::create().ok_or_else(|| {
         Failure::new(
             SANDBOX_UNAVAILABLE,

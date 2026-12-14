@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use guard_command::contained_entry::{self, Gate, HARNESSES};
+use guard_command::contained_entry::{self, HARNESSES};
 use serde_json::json;
 
 pub(crate) const COMMAND: &str = "sandbox";
@@ -208,23 +208,12 @@ fn execute(options: &Options, host: &Host, out: &mut dyn Write, err: &mut dyn Wr
 
 /// Apply the action and return the harnesses contained entry is on for.
 fn apply(options: &Options, home: &Path) -> std::io::Result<BTreeSet<String>> {
-    let current = contained_entry::read(home)
-        .map(|gate| gate.harnesses)
-        .unwrap_or_default();
-    let next = match options.action {
-        Some(Action::On) => current.union(&options.harnesses).cloned().collect(),
-        Some(Action::Off) if options.harnesses.is_empty() => BTreeSet::new(),
-        Some(Action::Off) => current.difference(&options.harnesses).cloned().collect(),
-        _ => return Ok(current),
-    };
-    if next.is_empty() {
-        contained_entry::clear(home)?;
-    } else {
-        let gate = Gate::new(next.clone())
-            .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::InvalidInput))?;
-        contained_entry::write(home, &gate)?;
-    }
-    Ok(next)
+    contained_entry::update(home, |current| match options.action {
+        Some(Action::On) => Some(current.union(&options.harnesses).cloned().collect()),
+        Some(Action::Off) if options.harnesses.is_empty() => Some(BTreeSet::new()),
+        Some(Action::Off) => Some(current.difference(&options.harnesses).cloned().collect()),
+        _ => None,
+    })
 }
 
 #[cfg(test)]

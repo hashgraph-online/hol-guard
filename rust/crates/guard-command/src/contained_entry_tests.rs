@@ -95,3 +95,78 @@ fn restrict(path: &Path) {
     #[cfg(not(unix))]
     let _ = path;
 }
+
+#[test]
+fn a_guard_home_is_withheld_only_when_it_sits_inside_the_workspace() {
+    let parent = tempfile::tempdir().unwrap();
+    let parent = parent.path().canonicalize().unwrap();
+    let workspace = parent.join("app");
+    std::fs::create_dir_all(workspace.join("state")).unwrap();
+    assert_eq!(guard_home_within(&workspace, &parent.join("guard")), None);
+    assert_eq!(
+        guard_home_within(&workspace, &workspace.join("state")),
+        Some(workspace.join("state"))
+    );
+    // Not yet created, and named through a link: both still count.
+    assert_eq!(
+        guard_home_within(&workspace, &workspace.join("later")),
+        Some(workspace.join("later"))
+    );
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(workspace.join("state"), parent.join("linked")).unwrap();
+        assert_eq!(
+            guard_home_within(&workspace, &parent.join("linked")),
+            Some(workspace.join("state"))
+        );
+    }
+    assert_eq!(
+        guard_home_within(&workspace, &workspace),
+        Some(workspace.clone())
+    );
+}
+
+#[test]
+fn concurrent_updates_to_different_harnesses_are_all_kept() {
+    let home = tempfile::tempdir().unwrap();
+    write(
+        home.path(),
+        &Gate::new(names(&["codex", "cursor"])).unwrap(),
+    )
+    .unwrap();
+    let path = home.path().to_path_buf();
+    let workers: Vec<_> = HARNESSES
+        .iter()
+        .map(|harness| {
+            let path = path.clone();
+            let harness = (*harness).to_owned();
+            std::thread::spawn(move || {
+                update(&path, |current| {
+                    let mut next = current.clone();
+                    if harness == "codex" {
+                        next.remove(&harness);
+                    } else {
+                        next.insert(harness);
+                    }
+                    Some(next)
+                })
+                .unwrap();
+            })
+        })
+        .collect();
+    for worker in workers {
+        worker.join().unwrap();
+    }
+    let expected: BTreeSet<String> = HARNESSES
+        .iter()
+        .filter(|harness| **harness != "codex")
+        .map(|harness| (*harness).to_owned())
+        .collect();
+    assert_eq!(read(home.path()).unwrap().harnesses, expected);
+    // Emptying the set clears the gate; `None` leaves it untouched.
+    assert!(update(home.path(), |_| Some(BTreeSet::new()))
+        .unwrap()
+        .is_empty());
+    assert!(read(home.path()).is_none());
+    assert!(update(home.path(), |_| None).unwrap().is_empty());
+}

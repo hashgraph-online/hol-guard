@@ -284,9 +284,9 @@ fn go_replace_paths(text: &str) -> Vec<String> {
             continue;
         };
         if let Some((_, target)) = directive.split_once("=>") {
-            if let Some(path) = target.split_whitespace().next() {
+            if let Some(path) = go_token(target) {
                 if path.starts_with("./") || path.starts_with("../") {
-                    paths.push(path.to_owned());
+                    paths.push(path);
                 }
             }
         }
@@ -318,11 +318,32 @@ fn go_work_paths(text: &str) -> Vec<String> {
         } else {
             continue;
         };
-        if !target.is_empty() {
-            paths.push(target.trim_matches('"').to_owned());
+        if let Some(path) = go_token(target) {
+            paths.push(path);
         }
     }
     paths
+}
+
+/// The first token of a `go.mod` or `go.work` directive, decoded the way Go
+/// reads it: bare up to whitespace, a raw string between backquotes, or an
+/// interpreted string between double quotes. An interpreted string with an
+/// escape is not decoded, so it names no root.
+fn go_token(text: &str) -> Option<String> {
+    let text = text.trim_start();
+    let quoted = |quote: char| {
+        let rest = text.strip_prefix(quote)?;
+        let end = rest.find(quote)?;
+        Some(&rest[..end])
+    };
+    let token = if text.starts_with('"') {
+        quoted('"').filter(|token| !token.contains('\\'))?
+    } else if text.starts_with('`') {
+        quoted('`')?
+    } else {
+        text.split_whitespace().next()?
+    };
+    (!token.is_empty()).then(|| token.to_owned())
 }
 
 #[cfg(test)]

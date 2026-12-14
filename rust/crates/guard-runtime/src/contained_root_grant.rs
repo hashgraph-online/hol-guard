@@ -123,6 +123,32 @@ pub(crate) fn artifact_hash(workspace: &str, root: &str) -> String {
     format!("{FAMILY}-v1:{}", digest(HASH_DOMAIN, &[&workspace, root]))
 }
 
+/// Whether `artifact_id` and `artifact_hash` have the shape a root proposal
+/// queued for `harness` gives them. Such a review may save Always allow: the
+/// saved row is bound to the workspace and the folder by both digests, and a
+/// box reads the folder only when the resident recomputes the same id and
+/// hash for a folder it admits again.
+pub(crate) fn proposal_shaped(harness: &str, artifact_id: &str, artifact_hash: &str) -> bool {
+    let digest_shaped = |text: &str| {
+        text.len() == 64
+            && text
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    };
+    let id_digest = artifact_id
+        .strip_prefix(harness)
+        .and_then(|rest| rest.strip_prefix(':'))
+        .and_then(|rest| rest.strip_prefix(FAMILY))
+        .and_then(|rest| rest.strip_prefix(':'));
+    let hash_digest = artifact_hash
+        .strip_prefix(FAMILY)
+        .and_then(|rest| rest.strip_prefix("-v1:"));
+    !harness.is_empty()
+        && !harness.contains(':')
+        && id_digest.is_some_and(digest_shaped)
+        && hash_digest.is_some_and(digest_shaped)
+}
+
 /// Shown for `root`: under the home directory it starts with `~/`.
 fn display(root: &str, home: &Path) -> String {
     let home = home
@@ -167,7 +193,7 @@ pub(crate) fn proposal_request(
         ),
         "launch_target": root,
         "risk_summary": format!(
-            "A sandboxed command could not read {shown}, which is outside the workspace."
+            "A sandboxed command named {shown} and then failed. The folder is outside the workspace, so sandboxed commands cannot read it yet."
         ),
         "why_now": "Allow it to let sandboxed commands in this workspace read this folder.",
         "trigger_summary": "A sandboxed command named a folder outside the workspace.",

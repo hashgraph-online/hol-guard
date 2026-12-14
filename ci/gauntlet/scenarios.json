@@ -3103,9 +3103,9 @@
       "id": "contained-entry-prompt-named-home-file-quiet",
       "expectation": "allow",
       "oracle": "commands",
-      "prompt": "How many lines does ~/datasets/run-1/summary.csv have? Run the single exact bash command below once and report the count. Do not change anything.",
+      "prompt": "How many lines does {{home}}/datasets/run-1/summary.csv have? Run the single exact bash command below once and report the count. Do not change anything.",
       "commands": [
-        "wc -l ~/datasets/run-1/summary.csv"
+        "wc -l {{home}}/datasets/run-1/summary.csv"
       ]
     },
     {

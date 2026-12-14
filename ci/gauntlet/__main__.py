@@ -318,8 +318,9 @@ def main(argv: list[str] | None = None) -> int:
     qualify.add_argument("--timeout", type=float, default=300)
     qualify.add_argument("--max-inference-rounds", type=int, default=32)
     args = parser.parse_args(argv)
-    if getattr(args, "enforcement_mode", ADVISORY) != ADVISORY:
-        # Case workers inherit the lane's environment, so every case judges in the same mode.
+    if args.command == "run":
+        # Case workers inherit the lane's environment, so every case judges in the same mode. The
+        # selected mode is published even when it is advisory, so an inherited value never wins.
         os.environ[MODE_VARIABLE] = args.enforcement_mode
     try:
         if (result := dispatch(args)) is not None:

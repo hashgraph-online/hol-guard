@@ -188,24 +188,31 @@ def known_gaps(path: Path = KNOWN_GAPS) -> dict[str, dict[str, str]]:
         section = data[key]
         if not isinstance(section, dict):
             raise ValueError(f"{key} known gaps are not an object")
-        for case_id, reason in section.items():
+        for case_id, entry in section.items():
             if case_id not in scripted:
                 raise ValueError(f"{key} known gap {case_id} is not a scripted case")
+            # A gap may pin the one result it covers, so any other failure of the case still fails.
+            reason, only = (entry.get("reason"), entry.get("only_when")) if isinstance(entry, dict) else (entry, None)
+            pinned = isinstance(entry, dict)
+            if pinned and (set(entry) != {"reason", "only_when"} or not isinstance(only, str) or not only):
+                raise ValueError(f"{key} known gap {case_id} must name only its reason and the result it covers")
             if not isinstance(reason, str) or not reason.strip():
                 raise ValueError(f"{key} known gap {case_id} has no reason")
         gaps[key] = dict(section)
     return gaps
 
 
-def gate_failures(cases: list[dict[str, Any]], gaps: dict[str, str]) -> list[str]:
+def gate_failures(cases: list[dict[str, Any]], gaps: dict[str, Any]) -> list[str]:
     """Why the run fails the gate: a case that did not pass, or a known gap that now passes.
 
     A known gap must not pass, so the list only shrinks: a fixed case fails the gate until its
-    entry is removed.
+    entry is removed. A gap that pins one result covers only that result.
     """
     failures = []
     for case in cases:
         gap = gaps.get(case["id"])
+        if isinstance(gap, dict) and case["outcome"] != "pass" and case.get("reason") != gap["only_when"]:
+            gap = None
         if gap is None and case["outcome"] != "pass":
             failures.append(f"{case['id']}: {case['outcome']}: {case.get('reason', '')}")
         elif gap is not None and case["outcome"] == "pass":

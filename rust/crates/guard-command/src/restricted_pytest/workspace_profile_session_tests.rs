@@ -132,3 +132,78 @@ fn a_file_one_run_leaves_in_the_session_temp_directory_is_there_for_the_next() {
     let _ = std::fs::remove_dir_all(&root);
     std::fs::remove_dir_all(tmp).unwrap();
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_protected_file_cannot_be_staged_in_the_session_temp_directory_and_moved_in() {
+    let root = std::env::temp_dir().join(format!("guard-wp-staged-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("app")).unwrap();
+    let root = root.canonicalize().unwrap();
+    let workspace = root.join("app");
+    let session = format!("seatbelt-staged-{}", std::process::id());
+    let tmp = crate::contained_session_tmp::create("claude-code", &session).unwrap();
+    let mut value = input(workspace.to_str().unwrap());
+    value.private_root = root.join("private");
+    value.session_tmp = Some(tmp.clone());
+    let profile =
+        workspace_profile::compose(&value, &existing(MAC_ROOTS), &existing(MAC_FILES)).unwrap();
+    let stage = tmp.join("stage");
+    // An ordinary file staged there still moves in.
+    let ordinary = format!(
+        "mkdir -p '{stage}' && echo x > '{stage}/notes.txt' && mv '{stage}' '{ws}/moved'",
+        stage = stage.display(),
+        ws = workspace.display()
+    );
+    assert!(contained(&workspace, &profile, &ordinary));
+    // An instruction file or a hooks directory cannot even be created there.
+    for name in [
+        "AGENTS.md",
+        ".git/hooks/pre-commit",
+        ".claude/settings.json",
+    ] {
+        let staged = format!(
+            "mkdir -p \"$(dirname '{stage}/{name}')\" && echo x > '{stage}/{name}'",
+            stage = stage.display()
+        );
+        assert!(!contained(&workspace, &profile, &staged), "{name}");
+    }
+    let renamed = format!(
+        "mkdir -p '{stage}' && echo x > '{stage}/draft' && mv '{stage}/draft' '{stage}/AGENTS.md'",
+        stage = stage.display()
+    );
+    assert!(!contained(&workspace, &profile, &renamed));
+    assert!(!workspace.join("moved/AGENTS.md").exists());
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::remove_dir_all(tmp).unwrap();
+}
+
+#[test]
+fn a_guard_home_inside_the_workspace_is_never_read_or_written() {
+    let parent = tempfile::tempdir().unwrap();
+    let workspace = parent.path().canonicalize().unwrap().join("app");
+    let guard_home = workspace.join("state/guard");
+    std::fs::create_dir_all(&guard_home).unwrap();
+    let workspace_text = workspace.to_string_lossy().into_owned();
+    let rule = format!(
+        "(deny file-read* file-write* (subpath \"{}\"))",
+        guard_home.display()
+    );
+    let mut request = input(&workspace_text);
+    let outside = parent
+        .path()
+        .canonicalize()
+        .unwrap()
+        .join("guard-elsewhere");
+    request.guard_home = Some(outside);
+    let profile = workspace_profile::compose(&request, &[], &[]).unwrap();
+    assert!(!profile.contains("guard-elsewhere"));
+    request.guard_home = Some(guard_home);
+    let profile = workspace_profile::compose(&request, &[], &[]).unwrap();
+    let last = profile
+        .lines()
+        .rev()
+        .find(|line| !line.trim().is_empty())
+        .unwrap();
+    assert!(last.starts_with(&rule[..rule.len() - 1]), "{last}");
+}

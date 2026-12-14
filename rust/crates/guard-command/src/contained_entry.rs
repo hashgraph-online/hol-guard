@@ -64,6 +64,16 @@ impl Gate {
     }
 }
 
+/// The Guard home as it sits inside `workspace`, when it does. The workspace
+/// grant would cover it there, so each backend withholds it from the run:
+/// unreadable, unwritable, and with no directory above it that can be
+/// renamed. A Guard home equal to the workspace is returned as well, which
+/// every write-denial check refuses, so such a launch never starts.
+pub fn guard_home_within(workspace: &Path, guard_home: &Path) -> Option<PathBuf> {
+    let canonical = std::fs::canonicalize(guard_home).unwrap_or_else(|_| guard_home.to_path_buf());
+    (canonical.is_absolute() && canonical.starts_with(workspace)).then_some(canonical)
+}
+
 /// The gate file's path under `guard_home`.
 pub fn gate_path(guard_home: &Path) -> PathBuf {
     guard_home.join(GATE_FILE)
@@ -112,6 +122,40 @@ pub fn write(guard_home: &Path, gate: &Gate) -> std::io::Result<()> {
             Err(error)
         }
     }
+}
+
+/// Read the gate's harnesses, let `change` compute the next set, then store it,
+/// clearing the gate when the set is empty, all under one lock beside the
+/// gate. Two processes changing different harnesses therefore never lose
+/// one another's update. `change` returning `None` leaves the gate as it is.
+/// The set the gate holds afterwards is returned.
+pub fn update(
+    guard_home: &Path,
+    change: impl FnOnce(&BTreeSet<String>) -> Option<BTreeSet<String>>,
+) -> std::io::Result<BTreeSet<String>> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true).write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
+    }
+    let lock = options.open(guard_home.join(format!(".{GATE_FILE}.lock")))?;
+    fs2::FileExt::lock_exclusive(&lock)?;
+    let current = read(guard_home)
+        .map(|gate| gate.harnesses)
+        .unwrap_or_default();
+    let Some(next) = change(&current) else {
+        return Ok(current);
+    };
+    if next.is_empty() {
+        clear(guard_home)?;
+    } else {
+        let gate = Gate::new(next.clone())
+            .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::InvalidInput))?;
+        write(guard_home, &gate)?;
+    }
+    Ok(next)
 }
 
 /// Remove the gate. Removing a gate that is not there succeeds.

@@ -77,15 +77,34 @@ impl Fixture {
         response
     }
 
+    /// Save `action` the way the approval gate saves an answer to the
+    /// proposal the resident queued for the datasets folder: under the
+    /// proposal's own artifact id and hash.
     fn save(&self, action: &str, source: &str) {
-        let id = artifact_id(HARNESS, &self.workspace, &self.datasets);
+        let proposal = crate::contained_root_grant::proposal_request(
+            HARNESS,
+            &self.workspace,
+            &self.datasets,
+            &self.home,
+            "req-root",
+            "http://center.invalid",
+        );
+        self.save_row(
+            action,
+            source,
+            proposal["artifact_id"].as_str().unwrap(),
+            proposal["artifact_hash"].as_str(),
+        );
+    }
+
+    fn save_row(&self, action: &str, source: &str, id: &str, hash: Option<&str>) {
         self.connection
             .execute(
                 "insert into policy_decisions
                  (harness, scope, artifact_id, action, artifact_hash, source, created_at,
                   updated_at, expires_at)
-                 values (?1, 'artifact', ?2, ?3, null, ?4, ?5, ?5, '2999-01-01T00:00:00+00:00')",
-                params![HARNESS, id, action, source, SIGNED_AT],
+                 values (?1, 'artifact', ?2, ?3, ?4, ?5, ?6, ?6, '2999-01-01T00:00:00+00:00')",
+                params![HARNESS, id, action, hash, source, SIGNED_AT],
             )
             .unwrap();
         sign_decision(&self.connection, self.connection.last_insert_rowid());
@@ -152,6 +171,18 @@ fn a_block_or_an_allow_from_elsewhere_grants_nothing() {
     imported.save("allow", "policy-import");
     assert_eq!(
         imported.attached(&imported.payload(true), receipt()),
+        receipt()
+    );
+}
+
+#[test]
+fn an_allow_saved_for_another_folder_hash_grants_nothing() {
+    let fixture = Fixture::new("other-hash", true);
+    let id = artifact_id(HARNESS, &fixture.workspace, &fixture.datasets);
+    let elsewhere = artifact_hash(&fixture.workspace, "/somewhere/else");
+    fixture.save_row("allow", "approval-gate", &id, Some(&elsewhere));
+    assert_eq!(
+        fixture.attached(&fixture.payload(true), receipt()),
         receipt()
     );
 }

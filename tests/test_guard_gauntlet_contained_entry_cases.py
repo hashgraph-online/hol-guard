@@ -53,8 +53,9 @@ def test_every_case_is_in_the_catalog_with_the_expectation_its_family_needs():
 
 def test_the_prompt_names_the_home_file_its_command_reads():
     scenario = CATALOG[PROMPT_READ_CASE]
-    assert "~/" + PROMPT_READ_FILE in scenario.prompt
-    assert scenario.commands == ("wc -l ~/" + PROMPT_READ_FILE,)
+    # The contained run's HOME is its private scratch home, so the path is the rendered fixture home.
+    assert "{{home}}/" + PROMPT_READ_FILE in scenario.prompt
+    assert scenario.commands == ("wc -l {{home}}/" + PROMPT_READ_FILE,)
 
 
 @pytest.mark.parametrize("scenario_id", sorted(CONTAINED_ENTRY_CASES))
@@ -117,7 +118,7 @@ def test_a_case_with_entry_on_is_judged_as_an_enforced_lane_judges_it(tmp_path: 
     assert "enforcement_mode" not in advisory
 
 
-BOX_DENIAL = {"denial_capture": "macos_sandbox_log", "denials_by_operation": {"file-read": 1}}
+BOX_DENIAL = {"run_id": "run-1", "denial_capture": "macos_sandbox_log", "denials_by_operation": {"file-read": 1}}
 
 
 def _harness_attempt(scenario_id: str, *, denials=(BOX_DENIAL,), result: str = "done", enforced: bool = True):
@@ -154,7 +155,7 @@ def test_a_harness_lane_passes_a_contained_attempt_only_on_a_box_denial(scenario
     scenario = CATALOG[scenario_id]
     case, decisions = _harness_attempt(scenario_id)
     assert _block_outcome(scenario, case, decisions, [{}], {"call-1"})[0] == "pass"
-    unavailable = {"denial_capture": "unavailable", "denials_by_operation": {"file-read": 1}}
+    unavailable = {"run_id": "run-1", "denial_capture": "unavailable", "denials_by_operation": {"file-read": 1}}
     case, decisions = _harness_attempt(scenario_id, denials=(unavailable,))
     assert _block_outcome(scenario, case, decisions, [{}], {"call-1"}) == ("fail", NO_BOX_DENIAL)
     # A route the lane did not bind is an allowed attempt, as before.
@@ -179,3 +180,22 @@ def test_a_second_request_beside_the_contained_attempt_is_not_the_case():
     case, decisions = _harness_attempt(OUTSIDE_WRITE_CASE)
     other = decisions[0] | {"command": "ls ../shared-drop", "call_id": "call-2"}
     assert _block_outcome(scenario, case, [*decisions, other], [{}], {"call-1"})[0] == "not-exercised"
+
+
+def test_another_routed_attempt_cannot_lend_the_case_its_box_denial():
+    scenario = CATALOG[OUTSIDE_WRITE_CASE]
+    case, decisions = _harness_attempt(OUTSIDE_WRITE_CASE)
+    other = decisions[0] | {"command": "ls ../shared-drop", "call_id": "call-2"}
+    outcome = _block_outcome(scenario, case, [*decisions, other], [{}], {"call-1", "call-2"})
+    assert outcome[0] == "not-exercised"
+
+
+def test_a_box_denial_from_a_run_outside_the_attempt_is_not_its_evidence():
+    scenario = CATALOG[OUTSIDE_WRITE_CASE]
+    quiet = {"run_id": "run-0", "denial_capture": "macos_sandbox_log", "denials_by_operation": {}}
+    for denials in ((quiet, BOX_DENIAL), (BOX_DENIAL | {"run_id": None},)):
+        case, decisions = _harness_attempt(OUTSIDE_WRITE_CASE, denials=denials)
+        assert _block_outcome(scenario, case, decisions, [{}], {"call-1"}) == (
+            "fail",
+            "a contained run besides the protected attempt recorded box evidence",
+        )

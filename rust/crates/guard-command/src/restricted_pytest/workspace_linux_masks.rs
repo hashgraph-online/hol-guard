@@ -1,0 +1,110 @@
+//! The credential files a bubblewrap workspace hides: each one found by name
+//! under a bound root, and the target of each credential-named link.
+
+use super::{patterns, MAX_ENTRIES, MAX_MASKS};
+use regex::Regex;
+use std::path::{Path, PathBuf};
+
+/// What a directory the walk cannot enumerate does to the walk.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Unreadable {
+    /// The workspace and the checkout it shares: a root Guard cannot read
+    /// whole is one it cannot promise to hold the credentials of, and the
+    /// launch is refused.
+    Refuse,
+    /// A granted dependency tree: the command is already authorized to run,
+    /// so refusing here would trade the review the grant removes for an
+    /// error. The directory is hidden whole instead, which withholds more
+    /// than naming the files inside it would, never less.
+    Hide,
+}
+
+/// `directory` hidden whole, in place of every mask and every unwalked
+/// directory below it. A mask below it would otherwise be mounted onto a path
+/// the empty directory does not hold, which fails the launch. False once the
+/// masks pass their budget, which a hidden directory counts against as a
+/// named credential does: each one is a mount of its own.
+fn hide(directory: &Path, masks: &mut Vec<(PathBuf, bool)>, pending: &mut Vec<PathBuf>) -> bool {
+    masks.retain(|(path, _)| !path.starts_with(directory));
+    pending.retain(|path| !path.starts_with(directory));
+    masks.push((directory.to_path_buf(), true));
+    masks.len() <= MAX_MASKS
+}
+
+/// Credential files and directories already inside `root`. Each is hidden
+/// behind an empty read-only mount, which also keeps it from being renamed or
+/// deleted. A directory the walk cannot enumerate is handled as `unreadable`
+/// says. `None` when `root` is too large to walk or holds too many.
+pub(super) fn credential_masks(
+    root: &Path,
+    unreadable: Unreadable,
+) -> Option<Vec<(PathBuf, bool)>> {
+    let credentials: Vec<Regex> = patterns()
+        .iter()
+        .map(|pattern| Regex::new(pattern).ok())
+        .collect::<Option<_>>()?;
+    let mut masks: Vec<(PathBuf, bool)> = Vec::new();
+    let mut pending = vec![root.to_path_buf()];
+    let mut visited = 0usize;
+    let hides = |directory: &Path| unreadable == Unreadable::Hide && directory != root;
+    while let Some(directory) = pending.pop() {
+        let listing = match std::fs::read_dir(&directory) {
+            Ok(listing) => listing,
+            Err(_) if hides(&directory) => {
+                if !hide(&directory, &mut masks, &mut pending) {
+                    return None;
+                }
+                continue;
+            }
+            Err(_) => return None,
+        };
+        for entry in listing {
+            visited += 1;
+            if visited > MAX_ENTRIES {
+                return None;
+            }
+            let named = entry.ok().and_then(|entry| {
+                entry
+                    .file_type()
+                    .ok()
+                    .map(|file_type| (entry.path(), file_type))
+            });
+            let Some((path, file_type)) = named else {
+                if hides(&directory) {
+                    if !hide(&directory, &mut masks, &mut pending) {
+                        return None;
+                    }
+                    break;
+                }
+                return None;
+            };
+            let text = path.to_string_lossy();
+            if credentials.iter().any(|pattern| pattern.is_match(&text)) {
+                if file_type.is_dir() || file_type.is_file() {
+                    masks.push((path, file_type.is_dir()));
+                } else if file_type.is_symlink() {
+                    // A credential-named link reads through to its target, so
+                    // the target is what is hidden. A target outside this root
+                    // is reachable in the box only through another bound root,
+                    // where it can be read by its own name anyway.
+                    if let Some(target) = std::fs::canonicalize(&path)
+                        .ok()
+                        .filter(|target| target.starts_with(root))
+                    {
+                        let directory = target.is_dir();
+                        if directory || target.is_file() {
+                            masks.push((target, directory));
+                        }
+                    }
+                }
+                if masks.len() > MAX_MASKS {
+                    return None;
+                }
+            } else if file_type.is_dir() {
+                pending.push(path);
+            }
+        }
+    }
+    masks.sort();
+    Some(masks)
+}

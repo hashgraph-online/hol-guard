@@ -135,8 +135,8 @@ impl Launch<'_> {
     /// lands in a private upper layer, and the writes the plan's denials
     /// admit are copied back after it exits. Both halves are the operations
     /// `guard-command` already owns — the argv and the copy back — so the
-    /// sink reaches them in process rather than through a Python launcher,
-    /// and a failed run copies nothing back.
+    /// sink reaches them in process rather than through a Python launcher.
+    /// A run that timed out copies nothing back.
     #[cfg(target_os = "linux")]
     fn sandboxed(&self, argv: &[String], environment: &BTreeMap<String, String>) -> Outcome<i32> {
         let workspace = std::fs::canonicalize(self.workspace).map_err(|_| {
@@ -189,7 +189,7 @@ impl Launch<'_> {
             })
             .collect::<Option<_>>()
             .ok_or_else(|| unavailable("invalid_reply"))?;
-        let exit_code = process::run_backend(
+        let ran = process::run_backend(
             &backend,
             environment,
             &workspace,
@@ -199,7 +199,15 @@ impl Launch<'_> {
             process::Notes::Workspace(&|| self.loopback.keep()),
             // Linux keeps no denial log to tag.
             false,
-        )?;
+        );
+        // A box that never started leaves the overlay empty, and bubblewrap
+        // gives no status that tells its setup failure from a command that
+        // wrote the same first words and exit status. A run that ends as a
+        // sandbox outage therefore still has its overlay applied, under the
+        // same checks, so a command that only looks like one keeps its writes.
+        if matches!(&ran, Err(failure) if failure.reason != SANDBOX_UNAVAILABLE) {
+            return ran;
+        }
         let mut applied = json!({
             "workspace": workspace_text,
             "upper": upper,
@@ -210,7 +218,7 @@ impl Launch<'_> {
             applied["shared_upper"] = Value::String(path_text(&overlay.shared_upper())?);
         }
         native("apply_workspace_overlay", applied)?;
-        Ok(exit_code)
+        ran
     }
 }
 

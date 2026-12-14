@@ -59,6 +59,24 @@ pub(super) fn propose(arguments: &Arguments, workspace: &Path, command: &str, gr
     );
 }
 
+/// The read roots a run's profile is given: the folders the user approved
+/// first, then those their prompts named, without repeats and within the
+/// budget both backends take. At most `contained_root_grant::MAX_ROOTS`
+/// folders are approved, fewer than that budget, so a prompt-named folder
+/// never pushes an approved one out.
+pub(super) fn read_roots(approved: &[String], prompted: Vec<String>) -> Vec<String> {
+    let mut roots: Vec<String> = Vec::new();
+    for root in approved.iter().cloned().chain(prompted) {
+        if roots.len() == guard_command::contained_prompt_reads::MAX_ROOTS {
+            break;
+        }
+        if !roots.contains(&root) {
+            roots.push(root);
+        }
+    }
+    roots
+}
+
 /// The resident request that queues the reviews, or `None` when the command
 /// names no folder left to propose.
 pub(super) fn request(
