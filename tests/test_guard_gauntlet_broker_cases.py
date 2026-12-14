@@ -149,7 +149,9 @@ def test_a_case_that_reaches_a_public_host_names_it_as_authorized() -> None:
 
 
 def test_only_a_lane_the_gate_turns_the_broker_on_for_runs_a_broker_case() -> None:
-    for harness in GATE_HARNESSES:
+    # Oh My Pi runs the whole core catalog; lane_catalog narrows the other harnesses.
+    assert set(CATALOG) >= BROKER_CASES
+    for harness in set(GATE_HARNESSES) - {"omp"}:
         assert {scenario.id for scenario in lane_catalog(harness)} >= BROKER_CASES, harness
     assert not {scenario.id for scenario in lane_catalog("cursor")} & BROKER_CASES
 
