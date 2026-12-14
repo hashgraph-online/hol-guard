@@ -260,6 +260,8 @@ jobs:
       - name: Build the exact runtime test archive
         if: steps.runtime-archive.outputs.cache-hit != 'true'
         env:
+          # Bound concurrent rustc and linker processes on cold archive builds.
+          CARGO_BUILD_JOBS: "2"
           CARGO_CHECK: test-runtime-1
         run: bash scripts/ci/archive_rust_tests.sh "$CARGO_CHECK"
       - name: Require the runtime test archive
