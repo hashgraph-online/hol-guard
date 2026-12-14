@@ -15,11 +15,12 @@ from typing import Any
 
 from .command_outputs import _text
 from .input_evidence import FILE_READ_SELECTOR
-from .intent_edit_case import _DISPLAY_PREFIX, _HEADER
+from .intent_edit_case import _DISPLAY_PREFIX, _HEADER, SESSION_NOTE, SESSION_NOTE_CASE
 from .proofs import _edit_path, _path
 
 LOCAL_SCRATCH_CASE = "omp-native-edit-local-scratch-note"
 NOTE = "local://checks.md"
+SESSION_TARGETS = {LOCAL_SCRATCH_CASE: NOTE, SESSION_NOTE_CASE: SESSION_NOTE}
 DRAFT = "- [ ] unit tests\n"
 CHECKED_LINE = "- [x] unit tests"
 

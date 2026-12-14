@@ -163,6 +163,22 @@ fn a_call_filed_after_leaving_the_granted_site_is_marked_with_its_page_site() {
 }
 
 #[test]
+fn a_call_on_a_site_first_reached_mid_task_says_so_with_its_page_site() {
+    let click = hook_envelope("browser_click", json!({"ref": "e3"}));
+    let plain = approval_browser_card(&click, "claude-code").expect("card");
+    assert_eq!(plain["site"]["first_visit_in_task"], false);
+    let intent = json!({
+        "target_origin": "https://sign-in.example.invalid",
+        "origin_source": "page",
+        "first_visit_in_task": true,
+    });
+    let card = filed_card(&click, "claude-code", &intent).expect("card");
+    assert_eq!(card["site"]["first_visit_in_task"], true);
+    assert_eq!(card["site"]["left_granted_site"], false);
+    assert_eq!(card["site"]["origin"], "https://sign-in.example.invalid");
+}
+
+#[test]
 fn an_unmarked_intent_leaves_the_card_alone() {
     let navigate = hook_envelope(
         "browser_navigate",

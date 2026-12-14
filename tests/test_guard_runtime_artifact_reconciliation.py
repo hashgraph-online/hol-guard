@@ -141,6 +141,38 @@ def test_reconcile_reports_failed_readback_instead_of_claiming_ready(
     assert "package:npm:integrity" in result.errors
 
 
+@pytest.mark.parametrize("harness", ["pi", "omp"])
+@pytest.mark.parametrize("before,after", [(True, True), (False, True), (False, False)])
+def test_managed_extension_refresh_requires_current_rendering(
+    harness: str, before: bool, after: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from codex_plugin_scanner.guard import native_extension
+
+    store = _Store(tmp_path / "guard")
+    install = {"harness": harness, "active": True}
+    store.list_managed_installs = lambda: [install, {"harness": "omp" if harness == "pi" else "pi", "active": False}]
+    store.get_managed_install = lambda _name: install
+    home = (tmp_path / "home").resolve()
+    writes: list[str] = []
+    reads: list[str] = []
+
+    def current(name: str, context: HarnessContext) -> bool:
+        assert context.home_dir == home
+        reads.append(name)
+        return after if writes else before
+
+    monkeypatch.setattr(native_extension, "extension_is_current", current)
+    monkeypatch.setattr(reconciliation, "_live_hook_verification", lambda *_args: {"pi": True, "omp": True})
+    monkeypatch.setattr(reconciliation, "apply_managed_install", lambda _cmd, name, *_args: writes.append(name))
+    monkeypatch.setattr(reconciliation, "_planned_artifact_paths", lambda *_args: ())
+    monkeypatch.setattr(reconciliation, "_current_durable_runtime_digest", lambda: None)
+    repaired, failed = reconciliation.repair_failing_managed_harness_hooks(store, home_dir=home)
+    assert writes == ([] if before else [harness])
+    assert reads == ([harness] if before else [harness, harness])
+    assert repaired == ((harness,) if not before and after else ())
+    assert failed == (() if after else (harness,))
+
+
 def test_harness_repair_preserves_stored_workspace_scope(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

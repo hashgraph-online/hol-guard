@@ -37,8 +37,8 @@
     ],
     "contained_request_root": "/guard-vectors/dev/.hol-guard/contained"
    },
-   "chars": 173882,
-   "sha256": "4cd4c374955f5d386a11f041bab776cc4abcbfebaa34e10554ddccead20f2065"
+   "chars": 174377,
+   "sha256": "9bb0356e8b588a6d2660dcaff7eb3b5004adbb012b2b07ad30d1a5daca4ad1d7"
   },
   {
    "name": "active_pi_posix",
@@ -171,8 +171,8 @@
     "contained_sink_command": [],
     "contained_request_root": ""
    },
-   "chars": 173821,
-   "sha256": "73ceacb82fe6350c4e2957837b611c070bfeaf9547612b34674f623835c6e87e"
+   "chars": 174316,
+   "sha256": "868eb5fbc23f838b6174c8baec91e9bb207b4daa2fe550013481d5a69df39d95"
   },
   {
    "name": "previous_pi_windows",
@@ -306,8 +306,8 @@
     ],
     "contained_request_root": "/guard-vectors/dev/.hol-guard/contained"
    },
-   "chars": 173923,
-   "sha256": "4ad1d346f2481b2dff19f72de19ab13795db8c6f1ea03bc05bb8f3c6821b0e57"
+   "chars": 174418,
+   "sha256": "0ab7224f3919b6959b7272ac04adc1b47439ef5b4bf3c40d35d0538c2a9dc0ec"
   },
   {
    "name": "active_pi_default_home_fixture_name",

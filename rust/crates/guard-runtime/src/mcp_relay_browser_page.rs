@@ -43,6 +43,8 @@ pub(crate) struct SentPage<'a> {
     pub(crate) confirmed: bool,
     /// On a site other than the one a grant last covered in this session.
     pub(crate) left_granted_site: bool,
+    /// On a site the session first reached partway through the task.
+    pub(crate) reached_mid_task: bool,
     /// BP-T086: the confirmed page's script inventory, when the probe reported one.
     pub(crate) script_hashes: &'a [String],
 }
@@ -69,7 +71,17 @@ pub(crate) struct BrowserPage {
     /// This relay started the protocol relay in its own process (managed mode), so an allowed
     /// call's destination covers the driver's command to it (`browser_relay_cover.rs`).
     covering: bool,
+    /// Every site a page of this session was reported on, oldest first, at most
+    /// [`MAX_SEEN_ORIGINS`].
+    seen_origins: Vec<String>,
+    /// The known page's site was not among `seen_origins` when the session reached it, and the
+    /// session had been on another site before.
+    reached_mid_task: bool,
 }
+
+/// The most sites a session remembers. Past it a new site is not flagged, so the card says less
+/// rather than something untrue.
+const MAX_SEEN_ORIGINS: usize = 256;
 
 impl BrowserPage {
     /// The page URL a decide request carries: known, and no call in flight.
@@ -84,11 +96,13 @@ impl BrowserPage {
     pub(crate) fn for_decide(&mut self) -> Option<SentPage<'_>> {
         let confirmed = self.take_confirmed();
         let left_granted_site = self.left_granted_site();
+        let reached_mid_task = self.reached_mid_task();
         let script_hashes: &[String] = if confirmed { &self.script_hashes } else { &[] };
         self.current().map(|url| SentPage {
             url,
             confirmed,
             left_granted_site,
+            reached_mid_task,
             script_hashes,
         })
     }
@@ -162,6 +176,39 @@ impl BrowserPage {
             .is_some_and(|origin| origin != granted)
     }
 
+    /// Whether the known page is on a site the session first reached partway through the task,
+    /// and no grant has covered a call there since. A card shows it as "First visit in this task":
+    /// a link or redirect took the session somewhere it had not been, which is how a look-alike
+    /// sign-in page arrives. The site the session opened on is never flagged.
+    pub(crate) fn reached_mid_task(&self) -> bool {
+        let Some(origin) = self.current().and_then(web_page_origin) else {
+            return false;
+        };
+        self.reached_mid_task && self.granted_origin.as_deref() != Some(origin.as_str())
+    }
+
+    /// Record the site of the page just reported.
+    fn note_site(&mut self) {
+        let Some(origin) = self.url.as_deref().and_then(web_page_origin) else {
+            return;
+        };
+        if self.seen_origins.contains(&origin) {
+            let last = self.seen_origins.last() == Some(&origin);
+            self.reached_mid_task &= last;
+            if !last {
+                self.seen_origins.retain(|seen| seen != &origin);
+                self.seen_origins.push(origin);
+            }
+            return;
+        }
+        if self.seen_origins.len() >= MAX_SEEN_ORIGINS {
+            self.reached_mid_task = false;
+            return;
+        }
+        self.reached_mid_task = !self.seen_origins.is_empty();
+        self.seen_origins.push(origin);
+    }
+
     /// A decided call was not written after all; the page did not change.
     pub(crate) fn not_written(&mut self) {
         self.in_flight = self.in_flight.saturating_sub(1);
@@ -174,6 +221,7 @@ impl BrowserPage {
         self.confirmed = false;
         self.probe_answered = false;
         self.script_hashes.clear();
+        self.note_site();
     }
 
     /// The page probe answered, or was not answered (`None`). The page is the
@@ -182,6 +230,7 @@ impl BrowserPage {
     /// page in a shape only a probe is read in (`mcp_relay_browser_probe_report.rs`).
     pub(crate) fn probed(&mut self, response: Option<&Value>) {
         self.url = response.and_then(probed_page_url);
+        self.note_site();
         self.confirmed = self.url.is_some();
         self.probe_answered = true;
         self.script_hashes = match (&self.url, response) {

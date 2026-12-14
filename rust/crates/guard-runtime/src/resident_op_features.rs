@@ -288,6 +288,7 @@ pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
 /// Feature flags for the one-shot `--stdin` helper commands that replaced
 /// Python modules, advertised right after the resident operations.
 pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
+    crate::abom_export::FEATURE,
     "native-approval-artifact-v3",
     "native-approval-challenge-v3",
     "native-approval-validation-v3",

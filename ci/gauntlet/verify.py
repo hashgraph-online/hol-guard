@@ -12,7 +12,7 @@ from typing import Any
 
 from .case_retry import WORKER_DEATH_FIELDS, worker_death_assessment
 from .case_retry import retryable as retry_eligible
-from .catalog import Scenario, load_catalog, load_catalog_data, retain_trusted_cases
+from .catalog import Scenario, load_catalog, load_catalog_data, retain_trusted_cases, supported_scenarios
 from .contained_core import contained_wrapper_argv as _contained_wrapper_argv
 from .evidence import assess_case, reconcile
 from .fixtures import digest_file
@@ -417,6 +417,7 @@ def verify_report(
         catalog_hash = digest_file(catalog_path)
         expected = load_catalog(catalog_path)
     retain_trusted_cases(expected, load_catalog())
+    expected = supported_scenarios(expected, report.get("platform"))
     if report.get("catalog_sha256") != catalog_hash:
         raise ValueError("scenario catalog changed after evidence was produced")
     ids = [scenario.id for scenario in expected]
@@ -463,6 +464,8 @@ def verify_report(
         case = _read_json(path, 8_000_000)
         if case.get("id") != scenario.id or case.get("expectation") != scenario.expectation:
             raise ValueError("scenario identity mismatch")
+        if report.get("platform") == "windows" and case.get("platform") != "windows":
+            raise ValueError("Windows coverage requires Windows case evidence")
         if digest_file(path) != row.get("evidence_sha256"):
             raise ValueError("scenario evidence bytes changed")
         observations.extend(case["guard_observations"])
