@@ -33,10 +33,10 @@ pub(super) fn whole_quoted_value(
 /// Whether the print adds text of its own to the value, as in `echo
 /// "version: $(...)"` or `printf 'lines: %s\n' "$(...)"`.
 ///
-/// A bare `printf '%s' "$(cat f)"` or `echo "$(cat f)"` prints exactly what
-/// the inner command would print alone, so the wrapper adds nothing but a
-/// second layer around the read, and it keeps review. The label is looked
-/// for from the print's first argument to the quote that closes the value.
+/// A bare `printf '%s' "$(cat f)"` or `echo "$(cat f)"` adds no label, so
+/// this check returns false for it; the caller accepts that shape only
+/// through [`whole_quoted_value`]. The label is looked for from the print's
+/// first argument to the quote that closes the value.
 /// Echo options, printf conversions, escapes, quotes and other substitutions
 /// are not a label.
 pub(super) fn labelled(

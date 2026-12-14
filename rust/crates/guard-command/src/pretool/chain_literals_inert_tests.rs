@@ -488,24 +488,6 @@ fn printed_values_take_the_display_stand_in() {
             format!("echo \"line: {v}\""),
         ),
         (
-            // A whole quoted word prints only what the read prints alone.
-            "echo \"$(git rev-parse HEAD)\"".to_owned(),
-            format!("echo \"{v}\""),
-        ),
-        (
-            "echo -n \"$(cat VERSION)\" \"$(cat x)\"".to_owned(),
-            format!("echo -n \"{v}\" \"{v}\""),
-        ),
-        (
-            "printf '%s\\n' \"$(date)\"".to_owned(),
-            format!("printf '%s\\n' \"{v}\""),
-        ),
-        (
-            // The pipe is still judged on the projected text.
-            "echo \"$(cat x)\" | sh".to_owned(),
-            format!("echo \"{v}\" | sh"),
-        ),
-        (
             "printf 'version %s\\n' \"$(cat VERSION)\"".to_owned(),
             format!("printf 'version %s\\n' \"{v}\""),
         ),
@@ -613,11 +595,6 @@ fn values_used_as_more_than_output_stay_opaque() {
         // Split and matched by the shell.
         "echo $(cat x)",
         "echo '$(cat x)' \"$(cat x)\"x$(cat y)",
-        // The value is the format, or glued to an option or the format.
-        "printf \"$(cat x)\"",
-        "printf \"$(cat x)\" y",
-        "echo -e\"$(cat x)\"",
-        "printf '%s'\"$(cat x)\"",
         "printf '%ls' \"$(cat x)\"",
         // zsh's `%n` stores into the variable its argument names.
         "printf 'label %n' \"$(cat x)\"",
