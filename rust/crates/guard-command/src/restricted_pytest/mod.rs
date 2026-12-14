@@ -262,6 +262,12 @@ pub use mapping::evidence as mapping_evidence;
 pub use validation::python_args_target_pytest;
 pub use workspace::workspace_script_reads;
 pub(crate) use workspace_linux::available as linux_workspace_sandbox_available;
+
+/// Whether the contained planner takes `workspace` as a project root, so the
+/// hook can keep a review the sink would only refuse.
+pub(crate) fn contained_workspace_accepted(workspace: &Path, home: Option<&Path>) -> bool {
+    validation::resolve_workspace_with_home(workspace, home).is_ok()
+}
 /// The runtime's own contained sink makes an overlay's layers and removes
 /// them, so it removes them the way the Linux backend's own probe does
 /// rather than keeping a second copy of the kernel's work-directory rule.

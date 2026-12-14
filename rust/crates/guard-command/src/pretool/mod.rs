@@ -86,6 +86,7 @@ pub struct PathContext<'a> {
 }
 
 mod brace_group;
+mod contained_workspace_root;
 mod contained_wrapper;
 mod contained_wrapper_plan;
 mod dotted_env_member;

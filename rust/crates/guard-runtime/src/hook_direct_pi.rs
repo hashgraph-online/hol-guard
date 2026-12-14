@@ -22,7 +22,7 @@ use serde_json::{json, Value};
 use std::time::{Duration, Instant};
 
 /// The harnesses the daemon treats as Oh My Pi.
-const PI_HARNESSES: [&str; 2] = ["pi", "omp"];
+pub(crate) const PI_HARNESSES: [&str; 2] = ["pi", "omp"];
 /// The keys of the managed-policy view `_config_wire` builds.
 const CONFIG_VIEW_KEYS: [&str; 4] = [
     "managed_policy_status",
@@ -35,7 +35,7 @@ const RESOLUTION_BUDGET: Duration = Duration::from_millis(100);
 /// The schema every disposition carries.
 const MEDIATION_SCHEMA: &str = "guard-structured-content-mediation.v1";
 /// The spellings the daemon maps onto them.
-const PI_ALIASES: [(&str, &str); 3] = [
+pub(crate) const PI_ALIASES: [(&str, &str); 3] = [
     ("pi-agent", "pi"),
     ("pi-coding-agent", "pi"),
     ("oh-my-pi", "omp"),

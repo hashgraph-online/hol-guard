@@ -4,50 +4,13 @@ from pathlib import Path
 import pytest
 from jsonschema import Draft202012Validator
 
+from codex_plugin_scanner.artifact_graph import ArtifactGraphUnavailableError
 from codex_plugin_scanner.capabilities import observed_capability_drift
 from codex_plugin_scanner.models import ScanOptions
 from codex_plugin_scanner.release_diff import build_release_diff
 from codex_plugin_scanner.reporting import build_json_payload
 from codex_plugin_scanner.scanner import scan_plugin
-
-
-def _payload(
-    *,
-    revision: str,
-    score: int,
-    findings: list[dict[str, str]],
-    capabilities: list[str],
-    score_version: str | None = "security-score.v3",
-    coverage_percent: int = 100,
-    fingerprint: str | None = None,
-    artifact_kind: str = "plugin",
-) -> dict[str, object]:
-    return {
-        "universal": {
-            "schemaVersion": "universal-scan-result.v1",
-            "artifact": {
-                "artifactKind": artifact_kind,
-                "sourceRevision": revision,
-                "releaseVersion": revision,
-                "packageDigest": None,
-                "surfaces": ["mcp"],
-            },
-            "decision": {
-                "securityScore": score,
-                **({"scoreVersion": score_version} if score_version is not None else {}),
-            },
-            "coverage": {
-                "coveragePercent": coverage_percent,
-                **({"coverageFingerprint": fingerprint} if fingerprint is not None else {}),
-            },
-            "findings": findings,
-            "capabilitySnapshot": {
-                "declared": [],
-                "observed": capabilities,
-                "digest": "digest",
-            },
-        },
-    }
+from tests.release_diff_fixture import release_payload as _payload
 
 
 def test_release_diff_reports_findings_score_and_capability_changes() -> None:
@@ -384,3 +347,16 @@ def test_release_diff_rejects_an_invalid_baseline_without_guessing() -> None:
     assert diff["status"] == "unknown"
     assert diff["reason"] == "invalid_universal_result"
     assert diff["capabilities"]["status"] == "unknown"
+
+
+def test_release_diff_reports_unverified_capabilities_when_projection_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    def unavailable(*_args: object, **_kwargs: object) -> None:
+        raise ArtifactGraphUnavailableError("fixture outage")
+
+    monkeypatch.setattr("codex_plugin_scanner.release_diff.public_capability_groups", unavailable)
+    baseline = _payload(revision="same", score=80, findings=[], capabilities=["capability:tools"])
+    current = _payload(revision="same", score=80, findings=[], capabilities=["capability:resources"])
+    diff = build_release_diff(current, baseline)
+    assert diff["status"] == "unknown"
+    assert diff["reason"] == "capability_projection_unavailable"
+    assert diff["capabilities"] == {"status": "unknown", "added": [], "removed": []}

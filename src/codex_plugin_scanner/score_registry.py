@@ -8,6 +8,7 @@ silently carry a score breakdown from another score revision.
 from __future__ import annotations
 
 import re
+import time
 from collections.abc import Mapping
 from typing import Final, TypedDict, cast
 
@@ -78,7 +79,7 @@ class ScoreCoverage(TypedDict):
     analyzerGaps: list[dict[str, object]]
 
 
-def _score_dimensions(
+def _legacy_score_dimensions(
     *,
     effective_score: int,
     coverage: ScoreCoverage,
@@ -119,6 +120,114 @@ def _score_dimensions(
         for name, weight in SCORE_DIMENSION_WEIGHTS.items()
     }
     return dimensions, weighted_score, reason_codes
+
+
+class NativeScoreDimensionsUnavailableError(ValueError):
+    """A selected runtime did not produce a public score breakdown."""
+
+
+def _score_dimensions(
+    *,
+    effective_score: int,
+    coverage: ScoreCoverage,
+    has_identity: bool,
+    provenance_signals: tuple[str, ...],
+    runtime_verified: bool,
+    critical_findings: int,
+    high_findings: int,
+    policy_pass: bool,
+) -> tuple[dict[str, dict[str, int | str]], int, list[str]]:
+    from .guard.mdm.runtime_request import runtime_answer
+
+    selected = False
+
+    def request() -> dict[str, object]:
+        nonlocal selected
+        selected = True
+        return {
+            "schema": "guard.scanner-score-dimensions.v1",
+            "score_version": SECURITY_SCORE_VERSION,
+            "effective_score": max(0, min(100, effective_score)),
+            "coverage": coverage["coveragePercent"],
+            "revision": SOURCE_REVISION_ASSERTED in provenance_signals,
+            "digest": PACKAGE_DIGEST_ASSERTED in provenance_signals,
+            "lockfile": "lockfiles" in provenance_signals,
+            "runtime_verified": runtime_verified,
+            "critical": critical_findings > 0,
+            "high": high_findings > 0,
+            "policy_pass": policy_pass,
+        }
+
+    error = "native_scanner_score_dimensions_unavailable"
+    try:
+        reply = runtime_answer(
+            "native-scanner-score-dimensions-v1",
+            "scanner-score-dimensions",
+            request,
+            output_limit=4096,
+            deadline=time.monotonic() + 5.0,
+        )
+    except (OSError, ValueError, RuntimeError, TypeError):
+        raise NativeScoreDimensionsUnavailableError(error) from None
+    if reply is None and not selected:
+        # The standalone scanner wheel and older peers still publish reports.
+        return _legacy_score_dimensions(
+            effective_score=effective_score,
+            coverage=coverage,
+            has_identity=has_identity,
+            provenance_signals=provenance_signals,
+            runtime_verified=runtime_verified,
+            critical_findings=critical_findings,
+            high_findings=high_findings,
+            policy_pass=policy_pass,
+        )
+    if (
+        reply is None
+        or set(reply) != {"schema", "scoreVersion", "scoreDimensions", "weightedScore", "reasonCodes"}
+        or reply["schema"] != "guard.scanner-score-dimensions.v1"
+        or reply["scoreVersion"] != SECURITY_SCORE_VERSION
+    ):
+        raise NativeScoreDimensionsUnavailableError(error)
+    weighted = reply["weightedScore"]
+    dimensions = reply["scoreDimensions"]
+    reasons = reply["reasonCodes"]
+    if (
+        not isinstance(weighted, int)
+        or isinstance(weighted, bool)
+        or not 0 <= weighted <= 100
+        or not isinstance(dimensions, dict)
+        or not isinstance(reasons, list)
+    ):
+        raise NativeScoreDimensionsUnavailableError(error)
+    # Check the public response contract without recomputing the native score.
+    blocked = critical_findings > 0 or not policy_pass
+    high_risk = not blocked and high_findings > 0
+    if blocked:
+        expected_reasons = ["score_capped_blocked"]
+    elif high_risk:
+        expected_reasons = ["score_capped_high_risk"]
+    else:
+        expected_reasons = []
+    if reasons != expected_reasons or (blocked and weighted != 0) or (high_risk and weighted > 69):
+        raise NativeScoreDimensionsUnavailableError(error)
+    try:
+        typed_dimensions = cast(dict[str, object], dimensions)
+        validated = validate_score_dimensions(typed_dimensions)
+    except ValueError:
+        raise NativeScoreDimensionsUnavailableError(error) from None
+    if validated is None or any(typed_dimensions[key] != row for key, row in validated.items()):
+        raise NativeScoreDimensionsUnavailableError(error)
+    expected_evidence = {
+        "securityBehavior": "static-findings",
+        "packageProtocolConformance": "coverage",
+        "sourceDependencyProvenance": "+".join(provenance_signals) or "no-provenance-evidence",
+        "runtimeBehavior": "behavior-receipt" if runtime_verified else "no-behavior-receipt",
+        "maintenanceReliability": "no-maintenance-evidence",
+        "transparency": "redacted-evidence",
+    }
+    if any(validated[key]["evidence"] != label for key, label in expected_evidence.items()):
+        raise NativeScoreDimensionsUnavailableError(error)
+    return validated, weighted, expected_reasons
 
 
 def evaluate_security_score(

@@ -6,10 +6,12 @@ import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { SettingsSaveProofModal } from "./settings-save-proof-modal";
 import { initialWork, validWork, workDocument, WorkFields } from "./network-work-draft";
 
-type DeliveryState = "accepted" | "acknowledged" | "expired";
+type DeliveryState = import("./guard-api").AgentNetworkDeliveryState;
+class DraftError extends Error {}
 const deliveryLabels: Record<DeliveryState, string> = {
   accepted: "Accepted by the relay",
   acknowledged: "Relay reports an acknowledgement",
+  peer_verified: "Delivery verified",
   expired: "Expired",
 };
 const noteByteLimit = 32 * 1024;
@@ -75,8 +77,9 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
 
   async function deliver(approved: AgentNetworkContextApproval, clearDraft: boolean) {
     const result = await submitAgentNetworkHookEffect({ effect: "Submit", binding: approved });
-    if (!result.dispatch || result.review.decision !== "allow") {
-      throw new Error("Guard is waiting for relay confirmation.");
+    if (!result?.dispatch || result.review?.decision !== "allow" ||
+        typeof result.dispatch.state !== "string" || !Object.hasOwn(deliveryLabels, result.dispatch.state)) {
+      throw new DraftError("Guard is waiting for relay confirmation.");
     }
     if (result.dispatch.state === "expired" && clearDraft && (work || text)) {
       finish(approved);
@@ -96,7 +99,13 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
       finish(approved);
       resetSend();
     }
-    setError(failure instanceof Error ? failure.message : "Guard could not send this context.");
+    // Never display arbitrary relay bodies, parser errors or transport details.
+    if (failure instanceof DraftError || failure instanceof AgentNetworkContextApprovalStaleError) {
+      setError(failure.message);
+    } else {
+      setError(approved ? "Guard couldn’t confirm the send. Check delivery before sending another note."
+        : "Guard couldn’t prepare this message. Check your project and Network keys before trying again.");
+    }
   }
 
   async function send(proof?: ContextProof) {
@@ -108,7 +117,7 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
       let packet = envelope;
       if (packet && Date.parse(expiresAt) <= Date.now()) {
         resetSend();
-        throw new Error("This draft expired. Review it again to prepare a new send.");
+        throw new DraftError("This draft expired. Review it again to prepare a new send.");
       }
       if (!packet) {
         const content = work ? await workDocument(work, Number(epoch), networkId, recipientKeyId) : {
@@ -118,21 +127,26 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
         const draft = await prepareAgentNetworkContext({ networkId, recipientKeyId, ...content });
         packet = draft.envelope;
         if (currentEpoch.current !== epoch || (epoch != null && packet.epoch !== epoch) || packet.network_id !== networkId || packet.recipient_key_id !== recipientKeyId) {
-          throw new Error("Network keys changed. Refresh the Network before sending.");
+          throw new DraftError("Network keys changed. Refresh the Network before sending.");
         }
         const relayExpiry = typeof packet.expires_at === "string" ? packet.expires_at : "";
         if (work && !(Date.parse(relayExpiry) > Date.now() && Date.parse(relayExpiry) <= Date.parse(content.expiresAt))) {
-          throw new Error("The encrypted request needs a valid deadline. Refresh Guard and try again.");
+          throw new DraftError("The encrypted request needs a valid deadline. Refresh Guard and try again.");
         }
         setEnvelope(packet);
         setExpiresAt(relayExpiry || content.expiresAt);
       }
       const approved = await requestContextWorkspace("workspace-grant", {
         action: "approve_network_context_send", scope_id: scopeId, envelope: packet,
-      }, proof);
+      }, proof).catch((failure: unknown) => {
+        if (failure instanceof Error && "code" in failure && failure.code === "approval_gate_required") {
+          throw new DraftError("Enter your current approval credentials and try again.");
+        }
+        throw new DraftError("Guard couldn’t confirm approval. Check the approval gate and try again.");
+      });
       const candidate = approved.binding as Partial<AgentNetworkContextApproval> | undefined;
       if (typeof candidate?.effect_digest !== "string") {
-        throw new Error("Guard did not confirm the approval. Try again with this draft.");
+        throw new DraftError("Guard did not confirm the approval. Try again with this draft.");
       }
       exact = candidate as AgentNetworkContextApproval;
       if (work && Date.parse(String(packet.expires_at)) <= Date.now()) {
@@ -140,7 +154,7 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
         resetSend();
         setConfirm(false);
         onOutboxChange?.();
-        throw new Error("This request expired during approval. Review the deadline before sending again.");
+        throw new DraftError("This request expired during approval. Review the deadline before sending again.");
       }
       setBinding(exact);
       setConfirm(false);
@@ -189,7 +203,7 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
     {!binding && recipients.length > 0 && <fieldset disabled={busy || confirm || envelope !== null} className="grid gap-3 sm:grid-cols-2">
       <label className="grid min-w-0 gap-1 text-sm font-medium text-brand-dark" htmlFor={`${id}-recipient`}>
         Recipient
-        <select id={`${id}-recipient`} value={recipientKeyId} onChange={(event) => setRecipient(event.target.value)}
+        <select id={`${id}-recipient`} aria-describedby={`${id}-privacy`} value={recipientKeyId} onChange={(event) => setRecipient(event.target.value)}
           className="min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm">
           <option value="">Choose a verified recipient</option>
           {recipients.map((recipient) => <option key={recipient.key_id} value={recipient.key_id}>{recipient.uaid}</option>)}
@@ -203,6 +217,9 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
           {workspaces.map((scope) => <option key={scope.scope_id} value={scope.scope_id}>{scope.workspace}</option>)}
         </select>
       </label>
+      <p id={`${id}-privacy`} className="text-sm text-slate-600 sm:col-span-2">
+        Guard sends to the selected recipient. Other members have the group keys and could read a copy. For privacy, use a Network with just the two of you.
+      </p>
       {(epoch != null || work) && <label className="grid gap-1 text-sm font-medium text-brand-dark sm:col-span-2">Send
         <select className="min-h-11 rounded-lg border border-slate-300 bg-white px-3" value={work?.mode ?? "note"}
           onChange={e => {
@@ -233,12 +250,25 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
       </div>}
     </fieldset>}
     {error && <p role="alert" className="text-sm text-amber-800">{error}</p>}
-    {message && <div role="status">
-      <Badge tone="info">{message}</Badge>
-      {(state === "accepted" || state === "acknowledged") && <p className="mt-1 text-sm text-slate-700">
-        {state === "accepted" ? "Waiting for an acknowledgement." : "This relay update does not verify who read the message."}
-        {" "}Saving context and running work require separate approval.
-      </p>}
+    {message && <div role="status" aria-atomic="true">
+      <Badge tone={state === "peer_verified" ? "success" : "info"}>{message}</Badge>
+      {state && state !== "expired" && <>
+        <ol aria-label="Delivery progress" className="my-3 flex items-start gap-2 text-xs font-medium text-slate-700">
+          {["Encrypted", "Relayed", "Received"].map((label, index) => {
+            const confirmed = index < 2 || state === "peer_verified";
+            return <li key={label} className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+              <span aria-hidden className={`mb-1 block h-1 rounded-full motion-safe:transition-colors ${confirmed ? "bg-emerald-600" : "border border-dashed border-slate-500"}`} />
+              {label}<span className="sr-only">{confirmed ? " confirmed" : " unverified"}</span>
+            </li>;
+          })}
+        </ol>
+        <p className="text-sm text-slate-700">
+          {state === "peer_verified" && "The receiving device signed a receipt for this message. It may still be unread."}
+          {state === "accepted" && "Waiting for the receiving device to confirm delivery."}
+          {state === "acknowledged" && "Guard could not verify a receipt from the receiving device."}
+          {" "}Saving context and running work require separate approval.
+        </p>
+      </>}
     </div>}
     <div className="flex flex-wrap items-center gap-3">
       {!binding && rekeyRequired && !envelope && <p role="status">Update Network keys before preparing another send.</p>}
@@ -250,11 +280,12 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
         <ActionButton variant="quiet" disabled={busy || confirm} onClick={() => {
           resetSend(); setError(null);
         }}>Start over</ActionButton>}
-      {binding && state !== "acknowledged" && state !== "expired" &&
+      {binding && (state === null || state === "accepted") &&
         <ActionButton variant="quiet" disabled={busy} onClick={() => void checkDelivery(binding, envelope !== null)}>Check delivery</ActionButton>}
-      {binding &&
+      {binding && state !== null &&
         <ActionButton variant="quiet" disabled={busy} onClick={() => {
-          resetSend(); setWork(null); setError(null);
+          if (envelope) { setText(""); setWork(null); }
+          resetSend(); setError(null);
           onOutboxChange?.();
         }}>{work ? "Start another request" : "Write another note"}</ActionButton>}
     </div>

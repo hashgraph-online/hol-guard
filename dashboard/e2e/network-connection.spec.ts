@@ -1,7 +1,13 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { openEnabledNetworks } from "./network-settings-fixture";
 
-test("a connection check remains an editable note until approval and distinguishes relay reports", async ({ page }) => {
+for (const outcome of ["acknowledged", "peer_verified"] as const) {
+  test(`an editable connection check requires approval before delivery (${outcome})`, async ({ page }) => {
+    await checkDelivery(page, outcome);
+  });
+}
+
+async function checkDelivery(page: Page, outcome: "acknowledged" | "peer_verified") {
   await openEnabledNetworks(page);
   const calls: string[] = [];
   const binding = { effect_digest: "a".repeat(64) };
@@ -15,6 +21,10 @@ test("a connection check remains an editable note until approval and distinguish
     const input = route.request().postDataJSON().input;
     if (input.action !== "list") {
       expect(input).toEqual({ action: "approve_network_context_send", scope_id: "scope", envelope });
+      if (!calls.includes("refused")) {
+        calls.push("refused");
+        return route.fulfill({ status: 403, json: { error: "approval_gate_required", message: "private-approval-canary" } });
+      }
       calls.push("approve");
     }
     return route.fulfill({ json: { schema: "guard-cigar-workspace-result.v1", data_role: true,
@@ -30,14 +40,20 @@ test("a connection check remains an editable note until approval and distinguish
   });
   await page.route("**/v1/agent-network/hooks/effect", route => {
     expect(route.request().postDataJSON()).toEqual({ effect: "Submit", binding });
-    const state = calls.includes("accepted") ? "acknowledged" : "accepted";
+    if (!calls.includes("unavailable")) {
+      calls.push("unavailable");
+      return route.fulfill({ status: 503, json: { message: "private-relay-canary" } });
+    }
+    const state = !calls.includes("unknown") ? "unknown" : calls.includes("accepted") ? outcome : "accepted";
     calls.push(state);
     return route.fulfill({ json: { review: { decision: "allow" }, dispatch: { state } } });
   });
   await page.getByText("Browse Networks", { exact: true }).click();
   await page.getByRole("button", { name: "Team", exact: true }).click();
   await page.getByRole("navigation", { name: "Network sections" }).getByRole("button", { name: "Context" }).click();
-  await page.getByRole("combobox", { name: "Recipient" }).selectOption("peer");
+  const recipient = page.getByRole("combobox", { name: "Recipient" });
+  await expect(recipient).toHaveAccessibleDescription(/Other members have the group keys/);
+  await recipient.selectOption("peer");
   await page.getByRole("combobox", { name: "CIGAR project" }).selectOption("scope");
   await page.getByRole("button", { name: "Draft a connection check" }).click();
   const note = page.getByRole("textbox", { name: /^Context/ });
@@ -50,8 +66,25 @@ test("a connection check remains an editable note until approval and distinguish
   await expect(page.getByText(/Network keys changed/)).toBeVisible();
   expect(calls).toEqual(["encrypt"]);
   await send.click();
+  await expect(page.getByText(/Enter your current approval credentials/)).toBeVisible();
+  await expect(page.getByText("private-approval-canary")).toHaveCount(0);
+  await page.getByRole("button", { name: "Retry approval" }).click();
+  await expect(page.getByText(/couldn’t confirm the send/)).toBeVisible();
+  await expect(page.getByText("private-relay-canary")).toHaveCount(0);
+  const another = page.getByRole("button", { name: "Write another note" });
+  await expect(another).toHaveCount(0);
+  const check = page.getByRole("button", { name: "Check delivery" });
+  await check.click();
+  await expect(page.getByText(/waiting for relay confirmation/)).toBeVisible();
+  await expect(send).toHaveCount(0);
+  await check.click();
   await expect(page.getByText("Accepted by the relay")).toBeVisible();
   await page.getByRole("button", { name: "Check delivery" }).click();
-  await expect(page.getByText("Relay reports an acknowledgement")).toBeVisible();
-  expect(calls).toEqual(["encrypt", "encrypt", "approve", "accepted", "acknowledged"]);
-});
+  const verified = outcome === "peer_verified";
+  await expect(page.getByText(verified ? "Delivery verified" : "Relay reports an acknowledgement")).toBeVisible();
+  await expect(page.getByText(verified ? /may still be unread/ : /could not verify a receipt/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Check delivery" })).toHaveCount(0);
+  await another.click();
+  await expect(note).toHaveValue("");
+  expect(calls).toEqual(["encrypt", "encrypt", "refused", "approve", "unavailable", "unknown", "accepted", outcome]);
+}

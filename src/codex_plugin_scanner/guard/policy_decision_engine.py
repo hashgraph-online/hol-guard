@@ -119,7 +119,7 @@ def parse_event(value: object) -> PolicyEvent:
     )
 
 
-def _wire_row(row: CompiledPolicyRow) -> dict[str, object]:
+def policy_decision_row_payload(row: CompiledPolicyRow) -> dict[str, object]:
     """One compiled row in the shape the resident's typed request reads."""
 
     decision = row.decision
@@ -152,7 +152,7 @@ def decide_rows(
     if timestamp_nanos(event.at or now) is None:
         raise PolicyEventError("event_time_invalid", "Evaluation time must be a UTC timestamp.")
     return native_policy_document_decision(
-        [_wire_row(row) for row in rows],
+        [policy_decision_row_payload(row) for row in rows],
         {
             "harness": event.harness,
             "artifact": event.artifact,

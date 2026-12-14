@@ -130,7 +130,7 @@ function useExpired(deadline: number) {
   return expired;
 }
 
-export function NetworkJoinPanel({ onJoined }: { onJoined: (networkId: string) => void }) {
+export function NetworkJoinPanel({ onJoined, onUnconfirmed }: { onJoined: (networkId: string) => void; onUnconfirmed: () => void }) {
   const [request, setRequest] = useState<AgentNetworkJoinRequest | null>(null);
   const [connectedAddress, setConnectedAddress] = useState<string>();
   const [inviteText, setInviteText] = useState("");
@@ -166,7 +166,7 @@ export function NetworkJoinPanel({ onJoined }: { onJoined: (networkId: string) =
       onJoined(reply.network_id);
     } catch {
       setConfirmed(false);
-      setError("Guard couldn’t confirm the join. Check All Networks on this device before asking the owner for a new invite.");
+      onUnconfirmed();
     } finally {
       setPending(null);
     }

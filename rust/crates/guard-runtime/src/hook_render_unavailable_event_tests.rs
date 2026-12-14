@@ -63,6 +63,77 @@ fn an_unavailable_resident_asks_for_one_retry_of_the_same_action() {
     }
 }
 
+/// Offline transport has no runtime to call. Project the complete lookup table
+/// from the native rules and reject any drift in the packaged copy.
+#[test]
+fn offline_availability_matches_native_rules() {
+    use crate::hook_direct::pi;
+    use crate::hook_payload_facts_op as facts;
+
+    let contract: Value =
+        serde_json::from_str(crate::hook_fail_closed_envelopes::ENVELOPES).unwrap();
+    let prompt_aliases: Map<String, Value> = facts::PROMPT_EVENTS
+        .iter()
+        .map(|&alias| {
+            let payload = Map::from_iter([("event".into(), json!(alias))]);
+            (alias.into(), json!(facts::runtime_event(&payload)))
+        })
+        .collect();
+    let worker_aliases: Map<String, Value> = facts::POST_EVENTS
+        .iter()
+        .chain(facts::PERMISSION_EVENTS)
+        .map(|&alias| {
+            let payload = Map::from_iter([("event".into(), json!(alias))]);
+            (alias.into(), json!(facts::runtime_event(&payload)))
+        })
+        .collect();
+    let permission: Map<String, Value> = super::PERMISSION_HOSTS
+        .iter()
+        .copied()
+        .chain(["claude-code"])
+        .map(|host| {
+            (
+                host.into(),
+                super::response(host, "PermissionRequest", true, &Map::new()).unwrap(),
+            )
+        })
+        .collect();
+    let structured: Vec<_> = pi::PI_HARNESSES
+        .into_iter()
+        .chain(pi::PI_ALIASES.map(|(alias, _)| alias))
+        .collect();
+    let overlay = pi::outage_overlay("pi", "PostToolUse", None);
+    assert!(!overlay.is_empty());
+    for host in &structured {
+        assert_eq!(pi::outage_overlay(host, "PostToolUse", None), overlay);
+    }
+    // Preserve Copilot's wire label only on the offline worker route.
+    let mut copilot = permission["copilot"].clone();
+    copilot["hookSpecificOutput"]["hookEventName"] = json!("copilotPermissionRequest");
+    let expected = json!({
+        "schema": "hol-guard.hook-offline-availability.v1",
+        "worker_aliases": worker_aliases,
+        "default_event": facts::runtime_event(&Map::new()),
+        "wire_aliases": prompt_aliases,
+        "passive": facts::PASSIVE_EVENTS,
+        "passive_prefix": facts::PASSIVE_PREFIX,
+        "activity": super::POST_ACTIVITY,
+        "reason": super::UNAVAILABLE_REASON,
+        "codes": {
+            "*": super::unavailable_code("unknown"),
+            "PreToolUse": super::unavailable_code("PreToolUse"),
+            "PostToolUse": super::unavailable_code("PostToolUse"),
+        },
+        "permission": {
+            "PermissionRequest": permission,
+            "copilotPermissionRequest": {"copilot": copilot},
+        },
+        "structured": {"PostToolUse": structured},
+        "overlay": overlay,
+    });
+    assert_eq!(contract["offline_availability"], expected);
+}
+
 /// After a tool has run there is nothing to retry: the post-tool fallback
 /// carries no reason text at all, so the retry hint cannot reach the agent
 /// and invite it to run a finished command again.
