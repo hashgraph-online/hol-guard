@@ -28,6 +28,7 @@ fn input(root: &Path, command: &[&str]) -> Input {
         guard_home: None,
         session_reads: Vec::new(),
         session_tmp: None,
+        derive_roots: false,
     }
 }
 
@@ -354,8 +355,15 @@ fn a_declared_sibling_checkout_is_bound_read_only_with_its_credentials_hidden() 
         "[dependencies]\nlib = { path = \"../lib\" }\n",
     )
     .unwrap();
-    let argv = workspace_argv(&input(&root, &["/bin/sh", "-c", "cargo build"])).unwrap();
+    let mut request = input(&root, &["/bin/sh", "-c", "cargo build"]);
     let lib_text = lib.to_string_lossy().into_owned();
+    let off = workspace_argv(&request).unwrap();
+    assert!(
+        !off.contains(&lib_text),
+        "without contained entry no root is derived"
+    );
+    request.derive_roots = true;
+    let argv = workspace_argv(&request).unwrap();
     assert!(after(&argv, "--ro-bind", &lib_text));
     assert!(after(&argv, &lib_text, &lib_text));
     assert!(after(&argv, "/dev/null", &format!("{lib_text}/.env")));

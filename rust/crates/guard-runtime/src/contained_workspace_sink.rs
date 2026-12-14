@@ -453,6 +453,7 @@ fn run_workspace_contained(
         write_denials: &write_denials,
         session_reads: &session_reads,
         session_tmp: session_tmp.as_deref(),
+        derive_roots: entry,
         signals,
         loopback: grant::LoopbackNote::new(&store, decided.as_ref()),
         run_id: authority.run_id.as_deref(),

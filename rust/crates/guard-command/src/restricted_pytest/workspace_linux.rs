@@ -75,6 +75,9 @@ struct Input {
     /// The directory this session's contained runs share as `$TMPDIR`.
     #[serde(default)]
     session_tmp: Option<PathBuf>,
+    /// Contained entry is on: grant the declared sibling checkouts read-only.
+    #[serde(default)]
+    derive_roots: bool,
 }
 
 fn unavailable(message: &str) -> RestrictedPytestError {
@@ -360,11 +363,15 @@ fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
     }
     // The sibling checkouts the workspace's manifests depend on by path are
     // bound read-only, with any credential file inside them hidden.
-    let derived = super::derived_roots::declared(
-        &input.workspace,
-        input.home.as_deref(),
-        input.guard_home.as_deref(),
-    );
+    let derived = if input.derive_roots {
+        super::derived_roots::declared(
+            &input.workspace,
+            input.home.as_deref(),
+            input.guard_home.as_deref(),
+        )
+    } else {
+        Vec::new()
+    };
     for root in &derived {
         masks.extend(credential_masks(root, Unreadable::Hide).ok_or_else(|| {
             unavailable("A derived root is too large for the workspace sandbox.")

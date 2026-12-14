@@ -38,6 +38,10 @@ struct Input {
     /// The directory this session's contained runs share as `$TMPDIR`,
     /// writable; refused unless it is one `contained_session_tmp` accepts.
     session_tmp: Option<PathBuf>,
+    /// Contained entry is on: grant the sibling checkouts the workspace's
+    /// manifests depend on by path, read-only. Off, nothing is derived.
+    #[serde(default)]
+    derive_roots: bool,
     /// Workspace profiles only: `guard-run:<run id>`, written into every
     /// deny rule so the run's denials can be counted.
     denial_tag: Option<String>,

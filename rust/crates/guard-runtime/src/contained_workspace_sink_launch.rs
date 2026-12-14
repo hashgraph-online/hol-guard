@@ -29,6 +29,9 @@ pub(super) struct Launch<'a> {
     pub(super) session_reads: &'a [String],
     /// The directory this session's contained runs share as `$TMPDIR`.
     pub(super) session_tmp: Option<&'a str>,
+    /// Contained entry is on for the harness, so the sibling checkouts the
+    /// workspace's manifests depend on by path are read-only roots.
+    pub(super) derive_roots: bool,
     pub(super) signals: &'a process::Signals,
     /// Kept when the run failed on a blocked connection to this machine.
     pub(super) loopback: grant::LoopbackNote<'a>,
@@ -94,6 +97,7 @@ impl Launch<'_> {
                 "linked_git": self.plan.linked_git,
                 "session_reads": self.session_reads,
                 "session_tmp": self.session_tmp,
+                "derive_roots": self.derive_roots,
                 "command": argv,
                 "backend_executable": wire_path(Path::new(&self.plan.backend_executable)),
                 "denial_tag": self.run_id.map(|id| format!(
@@ -167,6 +171,7 @@ impl Launch<'_> {
             "guard_home": path_text(self.guard_home)?,
             "session_reads": self.session_reads,
             "session_tmp": self.session_tmp,
+            "derive_roots": self.derive_roots,
         });
         if linked {
             request["linked_git"] = self.plan.linked_git.clone();

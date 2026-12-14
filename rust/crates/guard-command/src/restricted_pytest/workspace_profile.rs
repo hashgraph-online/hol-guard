@@ -377,13 +377,16 @@ pub(super) fn compose_with(
     let mut roots = vec![workspace.clone(), input.private_root.clone()];
     roots.extend(session_tmp);
     roots.extend(linked.map(|linked| linked.checkout().to_path_buf()));
-    // The sibling checkouts the workspace's own manifests depend on by path,
-    // read-only; the credential denials below still cover what they hold.
-    roots.extend(super::super::derived_roots::declared(
-        workspace,
-        input.home.as_deref(),
-        input.guard_home.as_deref(),
-    ));
+    // With contained entry on, the sibling checkouts the workspace's own
+    // manifests depend on by path, read-only; the credential denials below
+    // still cover what they hold.
+    if input.derive_roots {
+        roots.extend(super::super::derived_roots::declared(
+            workspace,
+            input.home.as_deref(),
+            input.guard_home.as_deref(),
+        ));
+    }
     // What the user's own prompts named this session, read-only, under the
     // same credential denials.
     roots.extend(crate::contained_prompt_reads::rechecked(

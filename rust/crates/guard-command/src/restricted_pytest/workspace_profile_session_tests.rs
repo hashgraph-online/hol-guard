@@ -22,8 +22,15 @@ fn a_declared_sibling_checkout_is_readable_and_never_writable() {
     )
     .unwrap();
     let workspace_text = workspace.to_string_lossy().into_owned();
-    let profile = workspace_profile::compose(&input(&workspace_text), &[], &[]).unwrap();
     let subpath = format!("(subpath \"{}\")", lib.display());
+    let off = workspace_profile::compose(&input(&workspace_text), &[], &[]).unwrap();
+    assert!(
+        !off.contains(&subpath),
+        "without contained entry no root is derived"
+    );
+    let mut request = input(&workspace_text);
+    request.derive_roots = true;
+    let profile = workspace_profile::compose(&request, &[], &[]).unwrap();
     let reads = profile
         .lines()
         .find(|line| line.starts_with("(allow file-read* "))
