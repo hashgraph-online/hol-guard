@@ -150,7 +150,7 @@ fn plain_sys_read(module: &str, rest: &str) -> bool {
     let name_end = rest
         .char_indices()
         .skip(1)
-        .find(|(_, c)| !(c.is_ascii_alphanumeric() || *c == '_' || *c == '.'))
+        .find(|(_, c)| !(c.is_alphanumeric() || *c == '_' || *c == '.'))
         .map_or(rest.len(), |(at, _)| at);
     let (chain, after) = rest.split_at(name_end);
     if same_line(after).starts_with('(') {
@@ -301,6 +301,7 @@ mod tests {
             "w = __import__('sys').stdout.write\n('x')",
             "w = __import__('sys').stdout.write;('x')",
             "c = (__import__('sys').stderr # {\n).__class__",
+            "c = __import__('sys').stderré",
             "n = __import__('posix')",
         ] {
             assert_eq!(as_statements(code), "", "{code}");
