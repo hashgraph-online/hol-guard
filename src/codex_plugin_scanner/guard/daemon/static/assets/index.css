@@ -8243,6 +8243,14 @@
       margin-top: calc(var(--spacing) * 2);
     }
 
+    .sm\:mt-4 {
+      margin-top: calc(var(--spacing) * 4);
+    }
+
+    .sm\:mt-5 {
+      margin-top: calc(var(--spacing) * 5);
+    }
+
     .sm\:ml-0 {
       margin-left: 0;
     }
@@ -8542,6 +8550,11 @@
       border-radius: 0;
     }
 
+    .sm\:border-t {
+      border-top-style: var(--tw-border-style);
+      border-top-width: 1px;
+    }
+
     .sm\:border-r {
       border-right-style: var(--tw-border-style);
       border-right-width: 1px;
@@ -8648,6 +8661,10 @@
 
     .sm\:pt-1 {
       padding-top: var(--spacing);
+    }
+
+    .sm\:pt-5 {
+      padding-top: calc(var(--spacing) * 5);
     }
 
     .sm\:pt-6 {

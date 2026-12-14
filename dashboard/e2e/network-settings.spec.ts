@@ -106,6 +106,12 @@ for (const width of [375, 1280]) {
     await expect(page.getByRole("navigation", { name: "Network sections" })).toHaveCount(0);
     const name = page.getByLabel("Network name", { exact: true });
     await expect(name).toBeFocused();
+    await expect(name).toHaveAccessibleDescription(/Only this device will be connected/);
+    if (mobile) {
+      // On a 375 × 667 screen the software keyboard and accessory bar start at y=363.
+      const submit = page.getByRole("button", { name: "Create Network", exact: true });
+      await expect.poll(() => submit.evaluate(button => button.getBoundingClientRect().bottom)).toBeLessThanOrEqual(363);
+    }
     await expect(page.getByRole("button", { name: "Create Network", exact: true })).toBeDisabled();
     await name.fill("Research team");
     await page.getByRole("button", { name: "Join a Network", exact: true }).click();

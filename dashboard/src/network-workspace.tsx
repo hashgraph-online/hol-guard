@@ -269,17 +269,18 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
   const setupTitle = creatingNetwork ? "Create a Network" : "Join a Network";
   const firstUse = route === "/networks" && activeTab === "activity" && status?.enabled &&
     !statusUnavailable && !status.recovery_required && status.networks === 0 && !localNetworks.length;
+  const showCreation = creatingNetwork && status?.enabled && !statusUnavailable && !status.recovery_required;
   const membership = <section className={setup ? "mx-auto max-w-2xl" : "rounded-2xl border border-brand-dark/10 bg-surface-1 p-6 sm:p-8"}>
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          {setup ? <h1 className="text-3xl font-semibold tracking-tight text-brand-dark">
+          {setup ? <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-brand-dark">
             {setupTitle}
           </h1> : <h2 className="text-xl font-semibold text-brand-dark">{selectedNetwork?.display_name ?? "Your Networks"}</h2>}
           {route === "/networks" ? (
             <p className="mt-2 text-sm text-brand-dark/80">Create a private space or connect to one you’ve been invited to.</p>
           ) : null}
         </div>
-        {(routeNetworkId || setup) && (
+        {(routeNetworkId || (setup && !showCreation)) && (
           <ActionButton variant="quiet" onClick={() => props.onNavigate("/networks")}>All Networks</ActionButton>
         )}
         {status?.enabled && !statusUnavailable && !status.recovery_required && route === "/networks" && (
@@ -338,17 +339,16 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
             onApplied={refreshNetworkStatus} />
         </>
       ) : null}
-      {creatingNetwork && status?.enabled && !statusUnavailable && !status.recovery_required ? (
-        <form className="mt-5 border-t border-brand-dark/15 pt-5" onSubmit={(event) => {
+      {showCreation ? (
+        <form className="mt-3 sm:mt-5 sm:border-t border-brand-dark/15 sm:pt-5" onSubmit={(event) => {
           event.preventDefault();
           void createNetwork();
         }}>
-          <p className="mb-5 text-base leading-relaxed text-slate-700">Only this device will be connected. You can invite someone or add an agent later.</p>
           <label className="block text-sm font-semibold text-brand-dark" htmlFor="network-name">Network name</label>
-          <input id="network-name" placeholder="Research team" value={name} maxLength={120}
+          <input id="network-name" aria-describedby="network-start-hint" enterKeyHint="done" placeholder="Research team" value={name} maxLength={120}
             onChange={(event) => setName(event.target.value)} disabled={creating}
             className="mt-2 w-full max-w-md rounded-lg border border-brand-dark/25 bg-white px-3 py-2 text-brand-dark" ref={focusNetworkName} />
-          <div className="mt-4 flex flex-wrap gap-3">
+          <div className="mt-2 sm:mt-4 flex flex-wrap gap-3">
             <ActionButton variant="quiet" disabled={creating} onClick={() => {
               setName("");
               props.onNavigate("/networks");
@@ -357,6 +357,7 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
               {creating ? "Creating Network…" : "Create Network"}
             </ActionButton>
           </div>
+          <p id="network-start-hint" className="mt-4 text-base leading-relaxed text-slate-700">Only this device will be connected. You can invite someone or add an agent later.</p>
           <div className="mt-6 flex flex-wrap items-center gap-1 border-t border-slate-200 pt-3 text-sm text-slate-700">
             Have an invite?
             <ActionButton type="button" variant="quiet" disabled={creating} onClick={() => props.onNavigate("/networks/join")}>Join a Network</ActionButton>

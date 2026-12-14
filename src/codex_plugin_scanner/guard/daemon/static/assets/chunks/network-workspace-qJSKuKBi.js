@@ -2570,13 +2570,14 @@ function NetworkWorkspace(props) {
   const setup = creatingNetwork || route === "/networks/join";
   const setupTitle = creatingNetwork ? "Create a Network" : "Join a Network";
   const firstUse = route === "/networks" && activeTab === "activity" && status?.enabled && !statusUnavailable && !status.recovery_required && status.networks === 0 && !localNetworks.length;
+  const showCreation = creatingNetwork && status?.enabled && !statusUnavailable && !status.recovery_required;
   const membership = /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: setup ? "mx-auto max-w-2xl" : "rounded-2xl border border-brand-dark/10 bg-surface-1 p-6 sm:p-8", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-start justify-between gap-4", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-        setup ? /* @__PURE__ */ jsxRuntimeExports.jsx("h1", { className: "text-3xl font-semibold tracking-tight text-brand-dark", children: setupTitle }) : /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "text-xl font-semibold text-brand-dark", children: selectedNetwork?.display_name ?? "Your Networks" }),
+        setup ? /* @__PURE__ */ jsxRuntimeExports.jsx("h1", { className: "text-2xl sm:text-3xl font-semibold tracking-tight text-brand-dark", children: setupTitle }) : /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "text-xl font-semibold text-brand-dark", children: selectedNetwork?.display_name ?? "Your Networks" }),
         route === "/networks" ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm text-brand-dark/80", children: "Create a private space or connect to one you’ve been invited to." }) : null
       ] }),
-      (routeNetworkId || setup) && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => props.onNavigate("/networks"), children: "All Networks" }),
+      (routeNetworkId || setup && !showCreation) && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => props.onNavigate("/networks"), children: "All Networks" }),
       status?.enabled && !statusUnavailable && !status.recovery_required && route === "/networks" && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap gap-2", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => props.onNavigate("/networks/join"), children: "Join a Network" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { onClick: () => props.onNavigate("/networks/new"), children: "Create a Network" })
@@ -2630,16 +2631,17 @@ function NetworkWorkspace(props) {
         selectedNetwork.network_id
       )
     ] }) : null,
-    creatingNetwork && status?.enabled && !statusUnavailable && !status.recovery_required ? /* @__PURE__ */ jsxRuntimeExports.jsxs("form", { className: "mt-5 border-t border-brand-dark/15 pt-5", onSubmit: (event) => {
+    showCreation ? /* @__PURE__ */ jsxRuntimeExports.jsxs("form", { className: "mt-3 sm:mt-5 sm:border-t border-brand-dark/15 sm:pt-5", onSubmit: (event) => {
       event.preventDefault();
       void createNetwork();
     }, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mb-5 text-base leading-relaxed text-slate-700", children: "Only this device will be connected. You can invite someone or add an agent later." }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("label", { className: "block text-sm font-semibold text-brand-dark", htmlFor: "network-name", children: "Network name" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(
         "input",
         {
           id: "network-name",
+          "aria-describedby": "network-start-hint",
+          enterKeyHint: "done",
           placeholder: "Research team",
           value: name,
           maxLength: 120,
@@ -2649,13 +2651,14 @@ function NetworkWorkspace(props) {
           ref: focusNetworkName
         }
       ),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-4 flex flex-wrap gap-3", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-2 sm:mt-4 flex flex-wrap gap-3", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: creating, onClick: () => {
           setName("");
           props.onNavigate("/networks");
         }, children: "Cancel" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { className: "bg-blue-700! hover:bg-blue-800!", type: "submit", disabled: creating || !name.trim(), children: creating ? "Creating Network…" : "Create Network" })
       ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { id: "network-start-hint", className: "mt-4 text-base leading-relaxed text-slate-700", children: "Only this device will be connected. You can invite someone or add an agent later." }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-6 flex flex-wrap items-center gap-1 border-t border-slate-200 pt-3 text-sm text-slate-700", children: [
         "Have an invite?",
         /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", disabled: creating, onClick: () => props.onNavigate("/networks/join"), children: "Join a Network" })
