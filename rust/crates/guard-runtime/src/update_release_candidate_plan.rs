@@ -9,6 +9,7 @@ use serde_json::json;
 
 pub(crate) const COMMAND: &str = "update-release-candidate-plan";
 pub(crate) const FEATURE: &str = "native-update-release-candidate-plan-v1";
+pub(crate) const OVERVIEW_FEATURE: &str = "native-update-release-candidate-overview-v1";
 const SCHEMA: &str = "guard.update-release-candidate-plan.v1";
 const MAX_WIRE_BYTES: usize = 1024 * 1024;
 
@@ -41,6 +42,7 @@ enum Goal {
     Newest,
     FirstLive { lookups: usize },
     AllLive { lookups: usize },
+    Overview { lookups: usize },
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -91,24 +93,14 @@ fn candidates(input: Input) -> Vec<(Version, String)> {
     }
 }
 
-fn plan(input: Input, goal: Goal) -> Vec<Step> {
+fn ranked(input: Input) -> Vec<(Version, String)> {
     let mut candidates = candidates(input);
     // Rust's stable sort retains Python encounter order for equivalent versions.
     candidates.sort_by(|left, right| right.0.cmp(&left.0));
-    let mut budget = match goal {
-        Goal::Newest => {
-            return candidates
-                .into_iter()
-                .next()
-                .map(|(_, label)| Step {
-                    label,
-                    check_liveness: false,
-                })
-                .into_iter()
-                .collect();
-        }
-        Goal::FirstLive { lookups } | Goal::AllLive { lookups } => lookups,
-    };
+    candidates
+}
+
+fn live_plan(candidates: Vec<(Version, String)>, mut budget: usize, first: bool) -> Vec<Step> {
     let mut steps = Vec::new();
     for (version, label) in candidates {
         let check_liveness = version.any_prerelease();
@@ -122,11 +114,63 @@ fn plan(input: Input, goal: Goal) -> Vec<Step> {
             label,
             check_liveness,
         });
-        if !check_liveness && matches!(goal, Goal::FirstLive { .. }) {
+        if !check_liveness && first {
             break;
         }
     }
     steps
+}
+
+fn plan(input: Input, goal: Goal) -> Result<serde_json::Value, String> {
+    if let Goal::Overview { lookups } = goal {
+        if !matches!(
+            &input,
+            Input::Published {
+                include_stable: true,
+                include_alpha: true,
+                ..
+            }
+        ) {
+            return Err("update_candidate_plan_invalid".to_owned());
+        }
+        let candidates = ranked(input);
+        let newest_stable = candidates
+            .iter()
+            .find(|(v, _)| !v.any_prerelease())
+            .map(|(_, label)| label.clone());
+        let newest_alpha = candidates
+            .iter()
+            .find(|(v, _)| v.any_prerelease())
+            .map(|(_, label)| label.clone());
+        let steps = live_plan(candidates, lookups, true);
+        return Ok(json!({
+            "schema": SCHEMA,
+            "result": "overview",
+            "newest_stable": newest_stable,
+            "newest_alpha": newest_alpha,
+            "steps": steps,
+        }));
+    }
+    let steps = plan_steps(input, goal);
+    Ok(json!({"schema": SCHEMA, "result": "plan", "steps": steps}))
+}
+
+fn plan_steps(input: Input, goal: Goal) -> Vec<Step> {
+    let candidates = ranked(input);
+    match goal {
+        Goal::Newest => candidates
+            .into_iter()
+            .take(1)
+            .map(|(_, label)| Step {
+                label,
+                check_liveness: false,
+            })
+            .collect(),
+        Goal::FirstLive { lookups } | Goal::Overview { lookups } => {
+            live_plan(candidates, lookups, true)
+        }
+        Goal::AllLive { lookups } => live_plan(candidates, lookups, false),
+    }
 }
 
 pub(crate) fn run(bytes: &[u8]) -> Result<Vec<u8>, String> {
@@ -139,11 +183,11 @@ pub(crate) fn run(bytes: &[u8]) -> Result<Vec<u8>, String> {
     if request.schema != SCHEMA {
         return Err(invalid());
     }
-    let steps = plan(request.input, request.goal);
+    let reply = plan(request.input, request.goal)?;
     // Labels are only drawn from the bounded request, but the per-step JSON
     // envelope can enlarge the answer. Never expose a partial plan.
-    let encoded = serde_json::to_vec(&json!({"schema":SCHEMA,"result":"plan","steps":steps}))
-        .map_err(|_| "update_candidate_plan_reply_invalid".to_owned())?;
+    let encoded =
+        serde_json::to_vec(&reply).map_err(|_| "update_candidate_plan_reply_invalid".to_owned())?;
     if encoded.len() > MAX_WIRE_BYTES {
         serde_json::to_vec(&json!({"schema":SCHEMA,"result":"output_limit"}))
             .map_err(|_| "update_candidate_plan_reply_invalid".to_owned())

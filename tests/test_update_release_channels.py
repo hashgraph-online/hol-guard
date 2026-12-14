@@ -75,7 +75,21 @@ def test_unavailable_native_plan_has_no_installable_candidate_or_stale_retry(mon
     assert status["reason_code"] == PLAN_UNAVAILABLE_REASON
     assert status["latest_version"] is None and status["update_available"] is None
     initial = {"latest_version": "3.0.20", "update_available": True, "status": "stale"}
-    assert update_commands._merge_version_checks(initial, status, "3.0.11") == status
+    combined = update_commands._merge_version_checks(initial, status, "3.0.11")
+    assert combined == {**status, "attempted_latest_version": "3.0.20"}
+    unchanged: dict[str, object] = {
+        "current_version": "3.0.11",
+        "resulting_version": "3.0.11",
+        "version_check": combined,
+        "return_code": 0,
+    }
+    assert update_commands._success_status(unchanged) == "stale"
+    assert not update_commands._is_stale_install(unchanged)
+    assert update_commands._should_publish_runtime_digest({**unchanged, "status": "stale"})
+    message = update_commands._success_message(
+        status="stale", current_version="3.0.11", resulting_version="3.0.11", version_check=combined
+    )
+    assert "3.0.11" in message and "3.0.20" in message and "could not be rechecked" in message
 
 
 def test_desktop_status_cannot_offer_candidate_after_bound_plan_failure(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -91,7 +105,7 @@ def test_desktop_status_cannot_offer_candidate_after_bound_plan_failure(monkeypa
     def unexpected(_name: str) -> bool:
         pytest.fail("a rejected planner must not consult release liveness")
 
-    monkeypatch.setattr(update_desktop_apply, "live_release_candidates", failed)
+    monkeypatch.setattr(update_desktop_apply.releases, "live_release_candidates", failed)
     status = update_desktop_apply.refine_desktop_version_check(
         "3.0.11",
         {"source": "pypi", "status": "stale", "latest_version": "3.0.20a1", "update_available": True},

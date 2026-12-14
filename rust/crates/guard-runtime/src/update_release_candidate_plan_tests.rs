@@ -46,12 +46,25 @@ fn matches_the_offline_python_candidate_and_lookup_oracle() {
                 if stable { "True" } else { "False" },
                 if alpha { "True" } else { "False" }
             );
-            let result = plan(pubs(stable, alpha), Goal::Newest)
+            let result = plan_steps(pubs(stable, alpha), Goal::Newest)
                 .pop()
                 .map(|step| step.label);
             assert_eq!(json!(result), case["expect"][key], "{}", case["id"]);
         }
         for lookups in [0, 1, 3] {
+            let overview = plan(pubs(true, true), Goal::Overview { lookups }).unwrap();
+            assert_eq!(
+                overview["newest_stable"],
+                case["expect"]["channels:True:False"]
+            );
+            assert_eq!(
+                overview["newest_alpha"],
+                case["expect"]["channels:False:True"]
+            );
+            assert_eq!(
+                overview["steps"],
+                json!(plan_steps(pubs(true, true), Goal::FirstLive { lookups }))
+            );
             for (name, input, goal) in [
                 (
                     "newest_live_pypi_version",
@@ -66,7 +79,7 @@ fn matches_the_offline_python_candidate_and_lookup_oracle() {
             ] {
                 let mut seen = Vec::new();
                 let mut accepted = Vec::new();
-                for step in plan(input, goal) {
+                for step in plan_steps(input, goal) {
                     if step.check_liveness {
                         seen.push(step.label.clone());
                         if !case["observed_live"]

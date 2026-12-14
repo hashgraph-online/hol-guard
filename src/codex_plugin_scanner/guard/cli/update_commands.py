@@ -95,9 +95,9 @@ from .update_release_candidates import (
     PLAN_UNAVAILABLE_MESSAGE,
     PLAN_UNAVAILABLE_REASON,
     CandidatePlanUnavailableError,
+    PublishedReleaseOverview,
     candidate_plan_unavailable,
-    newest_live_pypi_version,
-    newest_pypi_version,
+    published_release_overview,
     select_live_release,
     unavailable_version_check,
 )
@@ -195,6 +195,9 @@ _PYPI_RESPONSE_LIMIT_BYTES = 8 * 1024 * 1024
 _PYPI_READ_CHUNK_BYTES = 64 * 1024
 _PACKAGE_SHIM_REFRESH_TIMEOUT_SECONDS = 30.0
 _last_pypi_payload: dict[str, object] | None = None
+_release_overview_cache: ContextVar[list[tuple[object, PublishedReleaseOverview]] | None] = ContextVar(
+    "guard_update_release_overview_cache", default=None
+)
 _last_pypi_stable_version: str | None = None
 _version_network_policy: ContextVar[ManagedNetworkPolicy | None] = ContextVar(
     "guard_update_version_network_policy",
@@ -1236,6 +1239,7 @@ def _run_guard_update_unlocked(
             and not force_pypi_reinstall
             and requested_wheel_path is None
             and payload.get("status") == "stale"
+            and _is_stale_install(payload)
         ):
             target_version = None
             active_version_check = payload.get("version_check")
@@ -1262,7 +1266,11 @@ def _run_guard_update_unlocked(
         payload["dependency_conflict"] = True
         payload["message"] = conflict_message
         payload.pop("retry_command", None)
-    stale_retry_command = "" if payload.get("status") == "blocked" else _stale_retry_command(payload)
+    if candidate_plan_unavailable(payload.get("version_check")):
+        payload.pop("retry_command", None)
+        stale_retry_command = ""
+    else:
+        stale_retry_command = "" if payload.get("status") == "blocked" else _stale_retry_command(payload)
     if stale_retry_command:
         payload["retry_command"] = stale_retry_command
     if payload.get("status") != "blocked":
@@ -1663,6 +1671,14 @@ def _success_status(payload: dict[str, object]) -> str:
         # Same resulting version while PyPI has a newer release (pin / no-op upgrade).
         return "stale"
     if versions_equal:
+        check = payload.get("version_check")
+        if (
+            not is_local_wheel
+            and candidate_plan_unavailable(check)
+            and isinstance(check, dict)
+            and isinstance(check.get("attempted_latest_version"), str)
+        ):
+            return "stale"
         # Same version after install is "current" unless this was an explicit repair/reinstall.
         if payload.get("recovery_reinstall") is True or payload.get("recovery_source_install") is True:
             return "updated"
@@ -1695,9 +1711,13 @@ def _merge_version_checks(
     post_version_check: object,
     resulting_version: str,
 ) -> dict[str, object]:
-    if isinstance(post_version_check, dict) and (
-        candidate_plan_unavailable(post_version_check) or post_version_check.get("update_available") is not None
-    ):
+    if isinstance(post_version_check, dict) and candidate_plan_unavailable(post_version_check):
+        if isinstance(initial_version_check, dict) and initial_version_check.get("update_available") is True:
+            intended = initial_version_check.get("latest_version")
+            if isinstance(intended, str) and intended:
+                return {**post_version_check, "attempted_latest_version": intended}
+        return post_version_check
+    if isinstance(post_version_check, dict) and post_version_check.get("update_available") is not None:
         return post_version_check
     if isinstance(initial_version_check, dict):
         merged = dict(initial_version_check)
@@ -1757,6 +1777,13 @@ def _success_message(
     if status == "blocked":
         return "HOL Guard update is blocked by incompatible package dependencies."
     if status == "stale":
+        if candidate_plan_unavailable(version_check) and isinstance(version_check, dict):
+            attempted_version = version_check.get("attempted_latest_version")
+            if isinstance(attempted_version, str):
+                return (
+                    f"HOL Guard is still at {resulting_version}; the attempted update to {attempted_version} "
+                    "did not change it, and the latest release could not be rechecked."
+                )
         latest_version = None
         if isinstance(version_check, dict):
             latest = version_check.get("latest_version")
@@ -1816,11 +1843,13 @@ def _version_check_payload(
     include_alpha: bool = False,
 ) -> dict[str, object]:
     policy_token = _version_network_policy.set(network_policy)
+    cache_token = _release_overview_cache.set([])
     try:
         return _version_check_payload_scoped(current_version, source_kind=source_kind, include_alpha=include_alpha)
     except CandidatePlanUnavailableError:
         return unavailable_version_check(current_version, source_kind)
     finally:
+        _release_overview_cache.reset(cache_token)
         _version_network_policy.reset(policy_token)
 
 
@@ -1925,15 +1954,28 @@ def _latest_version_from_pypi() -> str | None:
         UnicodeDecodeError,
     ):
         return _cached_pypi_latest_version()
-    version = _stable_version_from_pypi_payload(payload)
-    if newest_pypi_version(payload, include_stable=True, include_alpha=True) is not None:
+    overview = _pypi_release_overview(payload)
+    version = _stable_version_from_pypi_payload(payload, overview=overview)
+    if isinstance(payload, dict) and (overview.newest_stable is not None or overview.newest_alpha is not None):
         _last_pypi_payload = payload
     if version is not None:
         _last_pypi_stable_version = version
     return version if version is not None else _cached_pypi_latest_version()
 
 
-def _stable_version_from_pypi_payload(payload: object) -> str | None:
+def _pypi_release_overview(payload: object) -> PublishedReleaseOverview:
+    cached = _release_overview_cache.get()
+    if cached is not None and cached and cached[0][0] is payload:
+        return cached[0][1]
+    overview = published_release_overview(payload)
+    if cached is not None:
+        cached[:] = [(payload, overview)]
+    return overview
+
+
+def _stable_version_from_pypi_payload(
+    payload: object, *, overview: PublishedReleaseOverview | None = None
+) -> str | None:
     """Return the newest stable release in a PyPI payload, or ``None``.
 
     ``info.version`` can name a pre-release when the newest PyPI upload is an
@@ -1952,7 +1994,7 @@ def _stable_version_from_pypi_payload(payload: object) -> str | None:
                     return version.strip()
             except InvalidVersion:
                 pass
-    return newest_pypi_version(payload, include_stable=True, include_alpha=False)
+    return (overview or _pypi_release_overview(payload)).newest_stable
 
 
 def _cached_pypi_latest_version() -> str | None:
@@ -1972,7 +2014,7 @@ def _latest_alpha_version_from_pypi(current_version: str) -> str | None:
     """Return the newest non-yanked stable release or alpha whose GitHub tag is still live."""
     _ = current_version
     _ = _latest_version_from_pypi()
-    return newest_live_pypi_version(_last_pypi_payload, alpha_is_live=_alpha_liveness_checker())
+    return _pypi_release_overview(_last_pypi_payload).newest_live(_alpha_liveness_checker())
 
 
 def _confirm_reserved_alpha(latest_version: str) -> tuple[str, str | None]:
@@ -1982,6 +2024,7 @@ def _confirm_reserved_alpha(latest_version: str) -> tuple[str, str | None]:
         _last_pypi_payload,
         latest_version,
         reserved_lookup=lambda published: _newest_reserved_alpha_version(latest_pypi=published),
+        published_alpha_lookup=lambda payload: _pypi_release_overview(payload).newest_alpha,
         opener=lambda request: managed_urlopen(request, timeout=_PYPI_TIMEOUT_SECONDS, policy=policy),
         read_bounded=_read_bounded_pypi_response,
         timeout=_PYPI_TIMEOUT_SECONDS,

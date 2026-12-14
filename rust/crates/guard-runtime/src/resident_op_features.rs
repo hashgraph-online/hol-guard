@@ -435,6 +435,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     "native-local-risk-report-v1",
     crate::plugin_stats_report_request::FEATURE,
     crate::update_release_candidate_plan::FEATURE,
+    crate::update_release_candidate_plan::OVERVIEW_FEATURE,
     "native-business-source-current-fence-v2",
     "native-guard-home-resolve-v1",
     "native-hook-launch-scan-v1",

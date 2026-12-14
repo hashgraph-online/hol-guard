@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import NamedTuple, TextIO, TypedDict
 
 from ..cli.update_commands import build_guard_update_status_payload
+from ..cli.update_release_candidates import PLAN_UNAVAILABLE_REASON, candidate_plan_unavailable
 from ..windows_paths import windows_process_is_running
 from .atomic_replace import replace_file
 
@@ -175,9 +176,18 @@ def read_dashboard_update_outcome(guard_home: Path) -> dict[str, object] | None:
     return payload if isinstance(payload, dict) else None
 
 
-def write_dashboard_update_outcome(guard_home: Path, update_payload: dict[str, object]) -> None:
+def planner_update_unverified(update_payload: dict[str, object]) -> bool:
+    return update_payload.get("reason_code") == PLAN_UNAVAILABLE_REASON or candidate_plan_unavailable(
+        update_payload.get("version_check")
+    )
+
+
+def write_dashboard_update_outcome(
+    guard_home: Path, update_payload: dict[str, object], *, attempt_token: str | None = None
+) -> None:
     status = str(update_payload.get("status") or "")
-    if status not in {"stale", "failed"}:
+    planner_unverified = status in {"blocked", "stale"} and planner_update_unverified(update_payload)
+    if status not in {"stale", "failed"} and not planner_unverified:
         clear_dashboard_update_outcome(guard_home)
         return
     version_check = update_payload.get("version_check")
@@ -187,6 +197,21 @@ def write_dashboard_update_outcome(guard_home: Path, update_payload: dict[str, o
         latest_version = candidate if isinstance(candidate, str) else None
     current_version = update_payload.get("resulting_version") or update_payload.get("current_version")
     retry_command = update_payload.get("retry_command")
+    if planner_unverified:
+        # A detached worker may persist only its own scheduled attempt.
+        reservation = read_dashboard_update_lock(guard_home)
+        if (
+            attempt_token is None
+            or reservation is None
+            or not _update_lock_token_matches(reservation, attempt_token)
+            or reservation.get("runner_pid") != os.getpid()
+        ):
+            return
+        latest_version = reservation.get("target_version")
+        current_version = current_version or reservation.get("previous_version")
+        if not isinstance(latest_version, str) or not latest_version or not isinstance(current_version, str):
+            return
+        retry_command = None
     outcome = {
         "status": status,
         "attempted_at": datetime.now(timezone.utc).isoformat(),
@@ -194,6 +219,7 @@ def write_dashboard_update_outcome(guard_home: Path, update_payload: dict[str, o
         "target_version": latest_version,
         "retry_command": retry_command if isinstance(retry_command, str) else None,
         "message": update_payload.get("message"),
+        **({"reason_code": PLAN_UNAVAILABLE_REASON} if planner_unverified else {}),
     }
     outcome_path = dashboard_update_outcome_path(guard_home)
     outcome_path.parent.mkdir(parents=True, exist_ok=True)
@@ -209,14 +235,29 @@ def merge_dashboard_update_outcome(
     status_payload: dict[str, object],
 ) -> dict[str, object]:
     payload = dict(status_payload)
-    if payload.get("update_available") is not True:
-        clear_dashboard_update_outcome(guard_home)
-        return payload
     outcome = read_dashboard_update_outcome(guard_home)
     if outcome is None:
         return payload
     current_version = payload.get("current_version")
     latest_version = payload.get("latest_version")
+    if outcome.get("reason_code") == PLAN_UNAVAILABLE_REASON:
+        # An unavailable poll cannot confirm that the scheduled target changed.
+        if current_version == outcome.get("current_version") and payload.get("update_available") is None:
+            return payload
+        if (
+            current_version == outcome.get("current_version")
+            and latest_version == outcome.get("target_version")
+            and payload.get("update_available") is True
+        ):
+            message = outcome.get("message")
+            if isinstance(message, str) and message.strip():
+                payload["update_attempt_message"] = message.strip()
+            return payload  # Keep an explicit retry available.
+        clear_dashboard_update_outcome(guard_home)
+        return payload
+    if payload.get("update_available") is not True:
+        clear_dashboard_update_outcome(guard_home)
+        return payload
     if (
         outcome.get("status") not in {"stale", "failed"}
         or outcome.get("current_version") != current_version

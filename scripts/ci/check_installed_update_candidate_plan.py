@@ -25,6 +25,7 @@ def check(root: Path) -> None:
     assert status.identity.sha256 == status.manifest.runtime_sha256
     assert status.capabilities.build_sha == status.manifest.source_sha
     assert status.capabilities.features.count("native-update-release-candidate-plan-v1") == 1
+    assert status.capabilities.features.count("native-update-release-candidate-overview-v1") == 1
     prefix = Path(sys.prefix).resolve()
     assert status.identity.path.resolve().is_relative_to(prefix)
     assert Path(update_release_candidates.__file__).resolve().is_relative_to(prefix)
@@ -71,8 +72,8 @@ def check_report(root: Path) -> None:
     ) -> dict[str, object] | None:
         reply = real(feature, command, request, **options)
         if command == "update-release-candidate-plan":
-            assert reply is not None and reply["result"] == "plan"
-            plans.append(command)
+            assert reply is not None and reply["result"] == "overview"
+            plans.append(feature)
         return reply
 
     def verify_tag(version: str) -> bool:
@@ -101,7 +102,7 @@ def check_report(root: Path) -> None:
     assert report["latest_version"] == "90.0.2" and report["update_available"] is True
     assert len(calls) == 1
     assert tags == ["90.0.3a1"]
-    assert plans  # The real bundled command answered the application read.
+    assert plans == ["native-update-release-candidate-overview-v1"]
 
 
 def main() -> int:

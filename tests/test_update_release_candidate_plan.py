@@ -122,3 +122,47 @@ def test_version_wider_than_native_numeric_range_keeps_original_order(monkeypatc
     payload: dict[str, object] = {"releases": {wide: [{}], "9.1": [{}]}}
     assert releases.newest_pypi_version(payload, include_stable=True, include_alpha=False) == wide
     assert releases.live_release_candidates(["9.1", wide], alpha_is_live=lambda _label: False) == [wide, "9.1"]
+
+
+@pytest.mark.parametrize(
+    ("episode", "label", "check"),
+    [("live", "7.0a1", False), ("stable", "7.0a1", False), ("live", "8.0a1", True)],
+)
+def test_native_reply_cannot_admit_an_unconfirmed_or_yanked_release(
+    episode: str, label: str, check: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    payload = {"releases": {"7.0a1": [{"yanked": False}], "8.0a1": [{"yanked": True}], "6.0": [{}]}}
+    monkeypatch.setattr(
+        runtime_request,
+        "runtime_answer",
+        lambda *_args, **_kwargs: {
+            "schema": _SCHEMA,
+            "result": "plan",
+            "steps": [{"label": label, "check_liveness": check}],
+        },
+    )
+
+    def unexpected(_label: str) -> bool:
+        pytest.fail("an inadmissible release should not use a tag check")
+
+    with pytest.raises(releases.CandidatePlanUnavailableError):
+        if episode == "stable":
+            _ = releases.newest_pypi_version(payload, include_stable=True, include_alpha=False)
+        else:
+            _ = releases.newest_live_pypi_version(payload, alpha_is_live=unexpected)
+
+
+def test_explicit_reply_checks_the_comparable_version_not_the_display_label(monkeypatch: pytest.MonkeyPatch) -> None:
+    from packaging.version import Version
+
+    monkeypatch.setattr(
+        runtime_request,
+        "runtime_answer",
+        lambda *_args, **_kwargs: {
+            "schema": _SCHEMA,
+            "result": "plan",
+            "steps": [{"label": "display name", "check_liveness": False}],
+        },
+    )
+    with pytest.raises(releases.CandidatePlanUnavailableError):
+        _ = releases.select_live_release([(Version("7a1"), "display name")], alpha_is_live=lambda _label: False)

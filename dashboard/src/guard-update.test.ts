@@ -19,6 +19,7 @@ import {
   DESKTOP_HANDOFF_FAILED,
   desktopHandoffFailureMessage,
   desktopUpdateBannerModel,
+  updateHelpCopy,
 } from "./guard-update-copy";
 
 function assert(condition: boolean, message: string): void {
@@ -377,6 +378,19 @@ const suppressed = normalizeGuardUpdateStatus({
 
 assert(suppressed.update_suppressed === true, "update_suppressed should normalize");
 assert(suppressed.retry_command === "pipx install --force hol-guard", "retry_command should normalize");
+
+const plannerRetry = normalizeGuardUpdateStatus({
+  current_version: "2.0.741",
+  latest_version: "2.0.743",
+  auto_updatable: true,
+  update_available: true,
+  update_attempt_message: "Guard could not verify the pending release.",
+});
+assert(plannerRetry.update_suppressed !== true, "a planner refusal should still allow explicit retry");
+assert(
+  updateHelpCopy(plannerRetry, "idle") === "Guard could not verify the pending release.",
+  "the planner refusal should be visible even when a retry is available",
+);
 
 const currentSeriesMarkup = renderToStaticMarkup(
   createElement(GuardUpdatePanel, {
