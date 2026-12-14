@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Sequence
 from typing import cast
 
@@ -29,6 +30,33 @@ _NODE_FIELDS = {
     "dependency": ("id", "kind", "dependencyEcosystem"),
 }
 _EDGE_FIELDS = ("from", "to", "type", "scope")
+_NODE_REQUIRED = {
+    "artifact": ("artifactKind",),
+    "package": ("ecosystem", "packageKind"),
+    "surface": ("surfaceType",),
+    "capability": ("value",),
+    "dependency": ("dependencyEcosystem",),
+}
+_EDGE_KINDS = {
+    "contains": ("artifact", "package"),
+    "exposes": ("package", "surface"),
+    "declares": ("package", "capability"),
+    "declaresDependency": ("package", "dependency"),
+}
+
+
+def _nonempty_string(value: object) -> bool:
+    return isinstance(value, str) and bool(value)
+
+
+def _node_value(field: str, value: object) -> bool:
+    if field in ("components", "declaredCapabilities"):
+        return isinstance(value, list) and all(map(_nonempty_string, value))
+    if field == "dependencyEcosystem":
+        return value in ("npm", "pypi")
+    if field == "artifactKind":
+        return value in ("plugin", "repository")
+    return _nonempty_string(value)
 
 
 class ArtifactGraphUnavailableError(RuntimeError):
@@ -105,31 +133,47 @@ def _graph(value: object, artifact_kind: str) -> dict[str, object]:
     # The native JSON encoder sorts object keys; restore the established
     # presentation order rather than changing pretty-printed report bytes.
     ordered_nodes: list[dict[str, object]] = []
-    identities: set[str] = set()
+    identities: dict[str, str] = {}
     for node in nodes:
         if not isinstance(node, dict):
             raise ArtifactGraphUnavailableError("The native artifact graph node was invalid.")
-        kind, identity = node.get("kind"), node.get("id")
-        fields = _NODE_FIELDS.get(kind) if isinstance(kind, str) else None
-        if not isinstance(identity, str) or identity in identities or not fields or not set(node) <= set(fields):
+        typed_node = cast("dict[str, object]", node)
+        kind, identity = typed_node.get("kind"), typed_node.get("id")
+        if not isinstance(kind, str) or kind not in _NODE_FIELDS or not isinstance(identity, str):
             raise ArtifactGraphUnavailableError("The native artifact graph node was invalid.")
-        identities.add(identity)
-        ordered_nodes.append({field: node[field] for field in fields if field in node})
+        fields = _NODE_FIELDS[kind]
+        id_matches = identity == "root" if kind == "artifact" else re.fullmatch(rf"{kind}-[a-f0-9]{{64}}", identity)
+        if (
+            not id_matches
+            or identity in identities
+            or not set(_NODE_REQUIRED[kind]) <= set(typed_node) <= set(fields)
+            or not all(_node_value(field, value) for field, value in typed_node.items())
+        ):
+            raise ArtifactGraphUnavailableError("The native artifact graph node was invalid.")
+        identities[identity] = kind
+        ordered_nodes.append({field: typed_node[field] for field in fields if field in typed_node})
     if ordered_nodes[0] != {"id": "root", "kind": "artifact", "artifactKind": artifact_kind}:
         raise ArtifactGraphUnavailableError("The native artifact root was invalid.")
     ordered_edges: list[dict[str, object]] = []
     for edge in edges:
         if not isinstance(edge, dict) or not {"from", "to", "type"} <= set(edge) <= set(_EDGE_FIELDS):
             raise ArtifactGraphUnavailableError("The native artifact graph edge was invalid.")
-        source, target = edge["from"], edge["to"]
+        typed_edge = cast("dict[str, object]", edge)
+        source, target, kind = typed_edge["from"], typed_edge["to"], typed_edge["type"]
         if (
             not isinstance(source, str)
             or not isinstance(target, str)
-            or source not in identities
-            or target not in identities
+            or not isinstance(kind, str)
+            or kind not in _EDGE_KINDS
+            or _EDGE_KINDS[kind] != (identities.get(source), identities.get(target))
+            or (
+                typed_edge.get("scope") not in ("runtime", "development", "optional", "peer")
+                if kind == "declaresDependency"
+                else "scope" in typed_edge
+            )
         ):
             raise ArtifactGraphUnavailableError("The native artifact graph edge was invalid.")
-        ordered_edges.append({field: edge[field] for field in _EDGE_FIELDS if field in edge})
+        ordered_edges.append({field: typed_edge[field] for field in _EDGE_FIELDS if field in typed_edge})
     return {
         "schemaVersion": graph["schemaVersion"],
         "nodes": ordered_nodes,

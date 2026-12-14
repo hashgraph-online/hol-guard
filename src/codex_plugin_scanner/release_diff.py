@@ -259,6 +259,7 @@ def build_release_diff(
     current_snapshot = _capabilities(current)
     baseline_snapshot = _capabilities(baseline)
     capabilities_known = False
+    projection_unavailable = False
     added_capabilities: list[str] = []
     removed_capabilities: list[str] = []
     if current_snapshot is not None and baseline_snapshot is not None:
@@ -268,6 +269,7 @@ def build_release_diff(
         try:
             public = public_capability_groups(groups, snapshot=True)
         except ArtifactGraphUnavailableError:
+            projection_unavailable = True
             public = []
         # Older snapshots may contain private data. Do not replay it as a removal.
         capabilities_known = (
@@ -317,7 +319,8 @@ def build_release_diff(
     )
     return {
         "schemaVersion": SCHEMA_VERSION,
-        "status": "changed" if changes else "unchanged",
+        "status": "changed" if changes else "unknown" if projection_unavailable else "unchanged",
+        **({"reason": "capability_projection_unavailable"} if projection_unavailable else {}),
         "mcpToolInventory": tool_inventory,
         "comparable": comparable,
         "current": {

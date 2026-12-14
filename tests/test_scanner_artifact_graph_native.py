@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 import pytest
 
 from codex_plugin_scanner import artifact_graph, artifact_graph_legacy
+from codex_plugin_scanner.github_reporting import build_scan_quality_signals
 from codex_plugin_scanner.guard.mdm import runtime_request
 from codex_plugin_scanner.models import PackageSummary, ScanResult
 from codex_plugin_scanner.reporting import build_json_payload
@@ -116,13 +117,17 @@ def test_unknown_node_fields_never_get_published(monkeypatch: pytest.MonkeyPatch
 def test_non_ascii_wire_bound_is_checked_before_dispatch(monkeypatch: pytest.MonkeyPatch) -> None:
     initial = _sample()
     package = replace(
-        initial.packages[0], ecosystem="claude", package_kind="single-plugin",
-        manifest_path="/fixture/checkout/.claude-plugin/marketplace.json", name="Weather \U0001f321",
+        initial.packages[0],
+        ecosystem="claude",
+        package_kind="single-plugin",
+        manifest_path="/fixture/checkout/.claude-plugin/marketplace.json",
+        name="Weather \U0001f321",
     )
     sample = replace(initial, packages=(package,))
     expected = artifact_graph_legacy.build_artifact_graph(sample)
     wire = {
-        "schema": artifact_graph._SCHEMA, "operation": "report",
+        "schema": artifact_graph._SCHEMA,
+        "operation": "report",
         "input": artifact_graph.graph_input(sample),
         "snapshot_labels": list(sample.declared_capabilities),
     }
@@ -136,3 +141,51 @@ def test_non_ascii_wire_bound_is_checked_before_dispatch(monkeypatch: pytest.Mon
     monkeypatch.setattr(artifact_graph, "_LIMIT", utf8_size)
     monkeypatch.setattr(runtime_request, "runtime_answer", no_dispatch)
     assert artifact_graph.project_artifact_graph(sample)[0] == expected
+
+
+@pytest.mark.parametrize(
+    "case", ["empty_version", "missing_kind", "invalid_id", "invalid_list", "edge_type", "edge_scope"]
+)
+def test_schema_invalid_native_values_never_get_published(monkeypatch: pytest.MonkeyPatch, case: str) -> None:
+    sample = _sample()
+    graph = artifact_graph_legacy.build_artifact_graph(sample)
+    nodes, edges = graph["nodes"], graph["edges"]
+    assert isinstance(nodes, list) and isinstance(edges, list)
+    package = next(node for node in nodes if node["kind"] == "package")
+    if case == "empty_version":
+        package["version"] = ""
+    elif case == "missing_kind":
+        del package["packageKind"]
+    elif case == "invalid_id":
+        package["id"] = "package-invalid"
+    elif case == "invalid_list":
+        package["components"] = ["skills", 5]
+    elif case == "edge_type":
+        edges[0]["type"] = []
+    else:
+        edges[0]["scope"] = "runtime"
+
+    def malformed(_args: dict[str, object]) -> dict[str, object]:
+        return {
+            "schema": "guard.scanner-artifact-graph.v1",
+            "result": "report",
+            "graph": graph,
+            "snapshot_labels": [],
+        }
+
+    monkeypatch.setattr(artifact_graph, "_request", malformed)
+    with pytest.raises(artifact_graph.ArtifactGraphUnavailableError):
+        artifact_graph.project_artifact_graph(sample)
+
+
+def test_quality_signals_do_not_depend_on_graph_projection(monkeypatch: pytest.MonkeyPatch) -> None:
+    sample = _sample()
+    expected = build_scan_quality_signals(sample)
+
+    def unavailable(*_args: object, **_kwargs: object) -> None:
+        raise artifact_graph.ArtifactGraphUnavailableError("fixture outage")
+
+    monkeypatch.setattr("codex_plugin_scanner.universal_result.project_artifact_graph", unavailable)
+    assert build_scan_quality_signals(sample) == expected
+    with pytest.raises(artifact_graph.ArtifactGraphUnavailableError, match="fixture outage"):
+        build_json_payload(sample)

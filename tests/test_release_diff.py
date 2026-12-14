@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 from jsonschema import Draft202012Validator
 
+from codex_plugin_scanner.artifact_graph import ArtifactGraphUnavailableError
 from codex_plugin_scanner.capabilities import observed_capability_drift
 from codex_plugin_scanner.models import ScanOptions
 from codex_plugin_scanner.release_diff import build_release_diff
@@ -384,3 +385,16 @@ def test_release_diff_rejects_an_invalid_baseline_without_guessing() -> None:
     assert diff["status"] == "unknown"
     assert diff["reason"] == "invalid_universal_result"
     assert diff["capabilities"]["status"] == "unknown"
+
+
+def test_release_diff_reports_unverified_capabilities_when_projection_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    def unavailable(*_args: object, **_kwargs: object) -> None:
+        raise ArtifactGraphUnavailableError("fixture outage")
+
+    monkeypatch.setattr("codex_plugin_scanner.release_diff.public_capability_groups", unavailable)
+    baseline = _payload(revision="same", score=80, findings=[], capabilities=["capability:tools"])
+    current = _payload(revision="same", score=80, findings=[], capabilities=["capability:resources"])
+    diff = build_release_diff(current, baseline)
+    assert diff["status"] == "unknown"
+    assert diff["reason"] == "capability_projection_unavailable"
+    assert diff["capabilities"] == {"status": "unknown", "added": [], "removed": []}
