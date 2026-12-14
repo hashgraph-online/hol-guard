@@ -420,6 +420,7 @@
       "src/pretool/contained_publish.rs",
       "src/pretool/contained_sed_script.rs",
       "src/pretool/contained_trailing_report.rs",
+      "src/pretool/contained_workspace_root.rs",
       "src/pretool/contained_worktree_add.rs",
       "src/pretool/contained_wrapper.rs",
       "src/pretool/contained_wrapper_plan.rs",
