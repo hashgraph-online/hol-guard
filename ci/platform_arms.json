@@ -299,6 +299,14 @@
    "body": "f76ffb55f26e"
   },
   {
+   "verdict": "windows-unsupported",
+   "note": "The direct signing proof checks absolute Unix executable paths. Git for Windows resolves those paths differently, so a command that selects the signer stays under review there.",
+   "file": "rust/crates/guard-command/src/pretool/git_local_writes_signing.rs",
+   "item": "fn pinned_commit -- cfg! expression",
+   "cfg": "unix",
+   "body": "6945aaeda247"
+  },
+  {
    "file": "rust/crates/guard-command/src/pretool/git_probe_repository.rs",
    "item": "fn executable(metadata: &std::fs::Metadata) -> bool",
    "verdict": "posix-primitive",
