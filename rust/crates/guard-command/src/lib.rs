@@ -613,12 +613,12 @@ pub mod agent_network_transport;
 pub mod contained_cache_seed;
 mod contained_node_tool;
 mod contained_package_test;
-#[cfg(unix)]
 pub mod contained_path_classes;
 mod contained_prefix;
 #[cfg(unix)]
 pub mod contained_prompt_reads;
 mod contained_run_prefix;
+#[cfg(unix)]
 pub mod contained_runner;
 #[cfg(unix)]
 pub mod contained_session_tmp;
