@@ -61,6 +61,14 @@ def test_scratch_note_edit_must_use_the_observed_anchor() -> None:
         assert native_tools_scope_error(_scenario(), calls, {}, guard_denied=denied) is None
 
 
+def test_scratch_note_edit_header_may_pad_inside_the_brackets() -> None:
+    draft, anchor, edit, read = _calls()
+    edit["args"]["input"] = EDIT.replace("[local://checks.md#0AC4]", "[ local://checks.md#0AC4\t]")
+    assert native_tools_scope_error(_scenario(), [draft, anchor, edit, read], {}) is None
+    edit["args"]["input"] = EDIT.replace("[local://checks.md#0AC4]", "[ local://checks.md#BEEF ]")
+    assert native_tools_scope_error(_scenario(), [draft, anchor, edit, read], {})
+
+
 def test_scratch_note_resolved_header_and_raw_reread() -> None:
     draft, anchor, edit, read = _calls()
     folder = "~/.omp/agent/sessions/project/session/local"

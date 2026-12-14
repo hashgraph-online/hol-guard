@@ -28,7 +28,9 @@ _READ_HEADER = re.compile(
     r"\[(?:local://|[^\]\n]*/sessions/[^/\]\n]+/[^/\]\n]+/local/)checks\.md#([a-fA-F0-9]{4})\]"
 )
 _LINE_ANCHOR = re.compile(r"1#([a-fA-F0-9]{4})[:|]\s?- \[ \] unit tests")
-_EDIT_HEADER = re.compile(r"\[local://checks\.md#([a-fA-F0-9]{4})\]")
+# Oh My Pi trims the header body, so padding may sit inside either bracket
+# (the same rule as input_evidence.EDIT_HEADER).
+_EDIT_HEADER = re.compile(r"\[[ \t]*local://checks\.md#([a-fA-F0-9]{4})[ \t]*\]")
 
 
 def _is_note(path: object, *, selectors: bool = False) -> bool:
