@@ -1,5 +1,8 @@
 //! Report-only instruction trust facts. They do not authorize any action.
 
+use std::sync::LazyLock;
+
+use regex::Regex;
 use serde::Serialize;
 
 const SCOPE: &[&str] = &[
@@ -77,8 +80,16 @@ fn python_linebreak(ch: char) -> bool {
     )
 }
 
+// Python's word boundary treats characters in Letter/Number plus underscore
+// as word characters. Rust's Alphabetic property also includes some marks.
+static WORD_CATEGORY: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^[\p{L}\p{N}]\z").expect("valid word category regex"));
+
 fn python_word(ch: char) -> bool {
-    ch.is_alphanumeric() || ch == '_'
+    if ch.is_ascii() {
+        return ch.is_ascii_alphanumeric() || ch == '_';
+    }
+    WORD_CATEGORY.is_match(ch.encode_utf8(&mut [0; 4]))
 }
 
 fn term_matches(text: &str, term: &str) -> bool {

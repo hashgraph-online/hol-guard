@@ -113,10 +113,12 @@ fn malformed_requests_are_invalid() {
 
 #[test]
 fn instruction_report_preserves_every_python_claim_and_evidence_hash() {
-    let vectors: Vec<Value> = serde_json::from_str(include_str!(
-        "../testdata/aibom_trust_claims/instruction_domain_vectors.json"
-    ))
-    .expect("instruction vectors");
+    let vectors = [
+        include_str!("../testdata/aibom_trust_claims/instruction_domain_vectors.json"),
+        include_str!("../testdata/aibom_trust_claims/instruction_word_boundary_vectors.json"),
+    ]
+    .into_iter()
+    .flat_map(|fixture| serde_json::from_str::<Vec<Value>>(fixture).expect("instruction vectors"));
     for row in vectors {
         let expected = &row["expected"];
         let domain = if let Some(adapters) = expected["adapters"].as_array() {
