@@ -47,7 +47,7 @@ function sectionCopy(tab: string, inNetwork: boolean) {
 
 // The lazy workspace can remount while a save is in flight. Only its current
 // instance may react to completion. No membership or credentials are retained.
-let notifyNetworkSaved: ((confirmed?: boolean) => void) | undefined;
+let notifyNetworkSaved: ((uncertainRoute?: string) => void) | undefined;
 
 const emptyAgentForm = { agent_id: "", display_name: "", provider: "api", fingerprint_sha256: "", capability_digest: "", public_key: "" };
 
@@ -111,9 +111,15 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
   }, []);
 
   // A route change creates a distinct callback even when the form stays mounted.
-  const refreshSaved = useCallback((confirmed = true) => {
+  const refreshSaved = useCallback((uncertainRoute?: string) => {
     refreshNetworkStatus();
-    setMessage(confirmed ? "Network saved. You can open it from All Networks." :
+    if (uncertainRoute === route) {
+      setUncertain(true);
+      setName("");
+      setMessage(null);
+      return;
+    }
+    setMessage(!uncertainRoute ? "Network saved. You can open it from All Networks." :
       "Guard couldn’t confirm the last request. Check your saved Networks before trying again.");
   }, [refreshNetworkStatus, route, props.enabled, props.alphaEligible]);
   const workspace = useCallback((node: HTMLDivElement | null) => {
@@ -135,7 +141,7 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
       setName("");
       setMessage(null);
     } else {
-      notifyNetworkSaved?.(false);
+      notifyNetworkSaved?.(route);
     }
   }
 

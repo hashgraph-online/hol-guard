@@ -433,6 +433,29 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
 
     incoming["package"]["package_id"] = json!("expired-in-transit");
     incoming["package"]["expires_at"] = json!("2000-01-01T00:00:00Z");
+    let payload = owner
+        .encrypt(&serde_json::to_vec(&incoming).unwrap())
+        .unwrap();
+    let expired_inner = super::super::context::prepare_context_envelope(
+        network_id,
+        &owner_state.device_key_id,
+        recipient_state.device_key_id.clone(),
+        &owner,
+        &payload,
+        None,
+    )
+    .unwrap();
+    for replay in [false, true] {
+        let (status, discarded) = apply_relay_context_enabled(
+            recipient_home.path(),
+            &expired_inner,
+            Some(receiving_runtime),
+        );
+        assert_eq!(status, 202, "{discarded}");
+        assert_eq!(discarded["state"], "expired");
+        assert_eq!(discarded["deduplicated"], replay);
+        assert!(discarded.get("peer_signature").is_none());
+    }
     new_request["mls_ciphertext"] = json!(encode(
         &owner
             .encrypt(&serde_json::to_vec(&incoming).unwrap())

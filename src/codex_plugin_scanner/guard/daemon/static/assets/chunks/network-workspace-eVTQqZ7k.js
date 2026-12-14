@@ -2429,9 +2429,15 @@ function NetworkWorkspace(props) {
       if (request === collectionRequests.current.status) setStatusUnavailable(true);
     });
   }, []);
-  const refreshSaved = reactExports.useCallback((confirmed = true) => {
+  const refreshSaved = reactExports.useCallback((uncertainRoute) => {
     refreshNetworkStatus();
-    setMessage(confirmed ? "Network saved. You can open it from All Networks." : "Guard couldn’t confirm the last request. Check your saved Networks before trying again.");
+    if (uncertainRoute === route) {
+      setUncertain(true);
+      setName("");
+      setMessage(null);
+      return;
+    }
+    setMessage(!uncertainRoute ? "Network saved. You can open it from All Networks." : "Guard couldn’t confirm the last request. Check your saved Networks before trying again.");
   }, [refreshNetworkStatus, route, props.enabled, props.alphaEligible]);
   const workspace = reactExports.useCallback((node) => {
     if (node) notifyNetworkSaved = refreshSaved;
@@ -2450,7 +2456,7 @@ function NetworkWorkspace(props) {
       setName("");
       setMessage(null);
     } else {
-      notifyNetworkSaved?.(false);
+      notifyNetworkSaved?.(route);
     }
   }
   async function createNetwork() {

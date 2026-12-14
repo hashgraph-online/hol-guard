@@ -83,13 +83,18 @@ test("discarding an invite ignores a file read that finishes after reopening", a
   await expect(input).toHaveValue("replacement");
 });
 
-for (const joining of [true, false]) test(`a lost ${joining ? "join" : "creation"} reply leads to saved Networks without resubmitting`, async ({ page }) => {
+for (const action of ["join", "creation", "creation after returning"]) test(`a lost ${action} reply leads to saved Networks without resubmitting`, async ({ page }) => {
+  const joining = action === "join";
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
   await openEnabledNetworks(page);
   let writes = 0;
   await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
     enabled: true, networks: writes, local_networks: writes ? [{ network_id: "team", display_name: "Saved team" }] : [],
   } }));
-  await page.route(`**/v1/agent-network/${joining ? "join" : "networks"}`, route => {
+  const endpoint = `**/v1/agent-network/${joining ? "join" : "networks"}`;
+  await page.route(endpoint, async route => {
+    await hold;
     writes++;
     return route.abort();
   });
@@ -106,7 +111,15 @@ for (const joining of [true, false]) test(`a lost ${joining ? "join" : "creation
     await page.getByLabel("The full owner fingerprint matches.").check();
   } else await page.getByLabel("Network name", { exact: true }).fill("Saved team");
   const submit = button(joining ? "Join verified Network" : "Create Network");
+  const pending = page.waitForRequest(endpoint);
   await submit.press("Enter");
+  await pending;
+  if (action === "creation after returning") {
+    await page.goBack();
+    await button("Create a Network").click();
+    await expect(page.getByLabel("Network name", { exact: true })).toBeVisible();
+  }
+  release();
   await expect(page.getByText(/Open All Networks to check/)).toBeVisible();
   await expect(submit).toHaveCount(0);
   await expect(page.getByText(/Network saved|Untrusted name/)).toHaveCount(0);
