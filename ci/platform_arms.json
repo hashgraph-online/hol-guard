@@ -1692,7 +1692,7 @@
   },
   {
    "verdict": "windows-unsupported",
-   "note": "No contained run exists off Unix, so no denial is ever tagged; the prefix only keeps the module compiling and matches the Unix value.",
+   "note": "The tagged-denial collector reads only the macOS unified log. Windows can run contained commands via AppContainer, but this collector does not capture their denials; the prefix matches the Unix value.",
    "file": "rust/crates/guard-runtime/src/contained_denial_collector.rs",
    "item": "const DENIAL_TAG_PREFIX: &str",
    "cfg": "not(unix)",
@@ -1700,7 +1700,7 @@
   },
   {
    "verdict": "windows-unsupported",
-   "note": "Returns false, so no denial is counted off Unix. Nothing runs contained there, and the collector only counts; it never decides.",
+   "note": "Returns false because the macOS unified-log denial collector does not run on Windows. Windows can still run contained commands via AppContainer; the collector only counts telemetry and never decides authorization.",
    "file": "rust/crates/guard-runtime/src/contained_denial_collector.rs",
    "item": "fn is_denial_tag(_tag: &str) -> bool",
    "cfg": "not(unix)",
