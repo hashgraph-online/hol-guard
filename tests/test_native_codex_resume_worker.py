@@ -37,7 +37,15 @@ def test_worker_projects_one_send_and_one_replay(tmp_path: Path, monkeypatch: py
         store.resolve_approval_request(
             "worker", resolution_action="allow", resolution_scope="artifact", reason="reviewed", resolved_at=now
         )
-        refused = run_store_continuation_plan(plan, offer, "block", 5.0)
+        with monkeypatch.context() as blocked:
+            blocked.setattr("codex_plugin_scanner.guard.continuation_worker.GuardStore", unexpected_projection)
+            refused = run_store_continuation_plan(plan, offer, "block", 5.0)
+            missing = tmp_path / "unprepared"
+            with pytest.raises(RuntimeError, match="continuation_worker_unavailable"):
+                run_store_continuation_plan(
+                    StoreContinuationPlan(str(missing), "worker", now), offer, "allow_once", 5.0
+                )
+            assert not missing.exists()
         assert refused.status == "manual_retry_required"
         assert not server.continuations()
         first = run_store_continuation_plan(plan, offer, "allow_once", 5.0)

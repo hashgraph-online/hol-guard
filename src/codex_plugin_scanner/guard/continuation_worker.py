@@ -31,13 +31,13 @@ def run_store_continuation_plan(
     """Reconstruct the minimum store facade inside an isolated spawned process."""
 
     home = Path(plan.guard_home)
-    child_store = GuardStore(home, prime_policy_integrity=False, daemon_managed_schema=True)
-    if not ensure_resident_prerequisite(home, store=child_store):
+    if not ensure_resident_prerequisite(home, provision=False):
         raise RuntimeError("continuation_worker_unavailable")
     dispatch = application_projection("worker", guard_home=home, offer=offer_wire(offer), action=action)
     if dispatch.get("retry") is not True:
         status, reason = "manual_retry_required", "manual_retry_required"
     else:
+        child_store = GuardStore(home, prime_policy_integrity=False, daemon_managed_schema=True)
         status, reason = retry_worker_result(
             child_store, request_id=plan.request_id, now=plan.observed_at, timeout_seconds=timeout_seconds
         )
