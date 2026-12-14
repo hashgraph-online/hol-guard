@@ -44,12 +44,35 @@ def test_plan_only_runtime_can_preview_but_cannot_remove(tmp_path: Path, monkeyp
         raise SweepUnavailableError("no preflight")
 
     monkeypatch.setattr(hook_removal_preflight, "removal_preflight", unavailable)
+    monkeypatch.setattr(hook_removal_preflight, "supports_removal_preflight", lambda: False)
     monkeypatch.setattr(hook_removal, "removal_plans", lambda *_args: [ROW])
     context = _context(tmp_path)
     preview = hook_removal.remove_all_guard_hooks(context=context, store=_store(), dry_run=True)
     assert preview["harnesses"] == [ROW]
     actual = hook_removal.remove_all_guard_hooks(context=context, store=_store())
     assert actual["status"] == "partial" and actual["removed_hook_count"] == 0
+
+
+@pytest.mark.parametrize("supports_preflight", [True, False])
+def test_missing_preflight_never_certifies_an_empty_scan(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, supports_preflight: bool
+) -> None:
+    def unavailable(*_args, **_kwargs):
+        raise SweepUnavailableError("lost reply")
+
+    def legacy_scan(*_args):
+        assert not supports_preflight
+        return []
+
+    monkeypatch.setattr(hook_removal_preflight, "removal_preflight", unavailable)
+    monkeypatch.setattr(hook_removal_preflight, "supports_removal_preflight", lambda: supports_preflight)
+    monkeypatch.setattr(hook_removal, "removal_plans", legacy_scan)
+    preview = hook_removal.remove_all_guard_hooks(context=_context(tmp_path), store=_store(), dry_run=True)
+    assert preview["status"] == "planned"
+    rows = preview["harnesses"]
+    assert isinstance(rows, list)
+    assert [row["harness"] for row in rows] == ["codex", "cursor"]
+    assert all("hook_scan_unavailable" in row["reasons"] for row in rows)
 
 
 @pytest.mark.parametrize("status", ["partial", "removed", "nothing_to_remove"])

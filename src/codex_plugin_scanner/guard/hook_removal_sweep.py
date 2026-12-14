@@ -19,7 +19,7 @@ import time
 from collections.abc import Mapping
 
 from .harness_context import HarnessContext
-from .mdm.runtime_request import runtime_answer
+from .mdm.runtime_request import runtime_answer, runtime_offers
 
 _PLAN_FEATURE = "native-hook-removal-plan-v1"
 _PREFLIGHT_FEATURE = "native-hook-removal-preflight-v1"
@@ -90,6 +90,10 @@ def removal_plans(context: HarnessContext, harnesses: tuple[str, ...], active: s
     if not isinstance(rows, list):
         raise SweepUnavailableError("native hook removal plan malformed")
     return rows
+
+
+def supports_removal_preflight() -> bool:
+    return runtime_offers(_PREFLIGHT_FEATURE)
 
 
 def removal_preflight(

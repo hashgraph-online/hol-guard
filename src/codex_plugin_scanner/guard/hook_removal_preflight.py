@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from . import hook_removal
-from .hook_removal_sweep import SweepUnavailableError, removal_preflight
+from .hook_removal_sweep import SweepUnavailableError, removal_preflight, supports_removal_preflight
 
 if TYPE_CHECKING:
     from .harness_context import HarnessContext
@@ -37,9 +37,11 @@ def prepare_removal(
         if not dry_run:
             unknown = hook_removal._unavailable_plans(harnesses, active)
             return unknown, unavailable_report(unknown)
-        # A plan-only launcher may still inspect files. Never authorize writes
-        # from its read-only scan.
-        preview = hook_removal._plan_hook_removal(context, harnesses, active)
+        # Only a plan-only launcher needs the older preview. It omits scan
+        # failures, so an empty legacy reply cannot certify a clean roster.
+        preview = [] if supports_removal_preflight() else hook_removal._plan_hook_removal(context, harnesses, active)
+        if not preview:
+            preview = hook_removal._unavailable_plans(harnesses, active)
         return preview, {
             "dry_run": True,
             "status": "planned" if preview else "nothing_to_remove",
