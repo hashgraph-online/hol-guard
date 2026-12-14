@@ -9,12 +9,12 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from codex_plugin_scanner.cli import main
-from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
-from codex_plugin_scanner.verification_case import RuntimeTrace, VerificationCase, VerificationResult
 
 from codex_plugin_scanner import quality_artifact_verification as projection
+from codex_plugin_scanner.cli import main
+from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
 from codex_plugin_scanner.quality_artifact_legacy import legacy_shareable_verification, public_labels
+from codex_plugin_scanner.verification_case import RuntimeTrace, VerificationCase, VerificationResult
 
 
 def _plugin(tmp_path: Path) -> Path:
@@ -52,10 +52,11 @@ def test_submit_skips_artifact_after_selected_projection_refusal(
         feature: str,
         command: str,
         request: Callable[[], str | None],
-        **_kwargs: object,
+        **kwargs: object,
     ) -> None:
         assert feature == projection._FEATURE
         assert command == "submit-quality-verification"
+        assert kwargs["bounded_input"] is True
         assert request() is not None
 
     def no_fallback(_result: VerificationResult) -> dict[str, object]:
@@ -190,7 +191,8 @@ def test_action_submit_preserves_existing_artifact_on_selected_refusal(
     }.items():
         monkeypatch.setenv(key, value)
 
-    def refuse(_feature: str, _command: str, request: Callable[[], str | None], **_kwargs: object) -> None:
+    def refuse(_feature: str, _command: str, request: Callable[[], str | None], **kwargs: object) -> None:
+        assert kwargs["bounded_input"] is True
         if failure == "pure":
             return
         assert request() is not None
@@ -198,6 +200,12 @@ def test_action_submit_preserves_existing_artifact_on_selected_refusal(
             json.loads("[" * 10_000 + "]" * 10_000)
 
     monkeypatch.setattr(projection, "runtime_answer", refuse)
+    if failure != "pure":
+
+        def no_fallback(_result: VerificationResult) -> dict[str, object]:
+            pytest.fail("A dispatched refusal must not use compatibility projection")
+
+        monkeypatch.setattr(projection, "legacy_shareable_verification", no_fallback)
     result = run_action()
     if failure == "pure":
         assert result == 0

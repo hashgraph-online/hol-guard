@@ -145,6 +145,7 @@ def shareable_verification(verification: VerificationResult) -> dict[str, object
             build_selected_request,
             output_limit=_MAX_WIRE * 3,
             deadline=time.monotonic() + _DEADLINE_SECONDS,
+            bounded_input=True,
         )
     except RecursionError:
         # An overnested native reply must leave the artifact untouched.
