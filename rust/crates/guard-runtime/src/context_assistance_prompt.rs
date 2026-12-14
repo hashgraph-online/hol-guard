@@ -25,6 +25,8 @@ use std::time::{Duration, Instant};
 mod changes;
 #[path = "context_assistance_prompt_chores.rs"]
 mod chores;
+#[path = "context_assistance_prompt_compact.rs"]
+mod compact;
 #[path = "context_assistance_prompt_excerpts.rs"]
 mod excerpts;
 use excerpts::render;
@@ -252,6 +254,9 @@ fn harness_response_inner(
     if event == "PostToolUse" {
         if let Some(store) = store {
             tool_pointers(&mut response, envelope, harness, store);
+            if cigar_compacts(envelope, harness, store) {
+                compact::compact_bash_output(&mut response, &envelope.raw_payload, harness);
+            }
         }
         return Some(response);
     }
@@ -376,6 +381,18 @@ fn tool_pointers(
     if let Some(note) = posttool::note(&envelope.raw_payload, &place, session.as_ref(), until) {
         add_context(response, &note);
     }
+}
+
+/// Whether CIGAR may shorten this call's output: the person chose CIGAR's
+/// context and did not turn CIGAR off for this app or folder. Compaction
+/// reads only the tool's own output, so it needs no project context.
+fn cigar_compacts(
+    envelope: &GuardHookEnvelopeV2,
+    harness: &str,
+    store: &PolicySnapshotStore,
+) -> bool {
+    let workspace = prompt_cwd(envelope).map(Path::new);
+    store.context_assistance().prompt_context_chosen() && !cigar_off(store, workspace, harness)
 }
 
 fn cigar_off(store: &PolicySnapshotStore, workspace: Option<&Path>, harness: &str) -> bool {

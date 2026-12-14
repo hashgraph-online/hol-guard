@@ -741,8 +741,19 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
                 )
                 integrations.append(integration)
                 if package.openai_hook_sources_unchecked or package.openai_settings_unchecked:
+                    # Keep the declaration path even when the overlay is an unreadable symlink.
+                    declaration = package.openai_settings_source
+                    if declaration and needs_rebase:
+                        declaration = (
+                            (package_root.relative_to(scan_root_resolved) / declaration).as_posix()
+                            if package_root.is_relative_to(scan_root_resolved)
+                            else None
+                        )
                     settings_check, settings_gap = report_openai_settings_gaps(
-                        package.openai_hook_sources_unchecked, package.openai_settings_unchecked, package_index
+                        package.openai_hook_sources_unchecked,
+                        package.openai_settings_unchecked,
+                        package_index,
+                        declaration,
                     )
                     compatibility_checks += (settings_check,)
                     integrations.append(settings_gap)

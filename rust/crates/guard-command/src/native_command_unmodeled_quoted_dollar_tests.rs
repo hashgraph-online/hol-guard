@@ -89,3 +89,18 @@ fn a_parameter_operand_with_quotes_of_its_own_reads_as_the_raw_text() {
         "echo \"${x:-$((1 + 2))}: $(grep -c '^M$' README.md)\""
     ));
 }
+
+/// A whole quoted print is judged like a labelled one: a step before it that
+/// may rewrite the tree keeps the chain under review.
+#[test]
+fn a_whole_quoted_read_after_a_tree_rewrite_stays_reviewed() {
+    let controls = controls(github("enabled", None), false);
+    for command in [
+        "git stash apply; echo \"$(cat README.md)\"",
+        "git stash apply && echo \"$(cat README.md)\"",
+        "git checkout main -- README.md; echo \"$(cat README.md)\"",
+        "git pull; printf '%s' \"$(cat README.md)\"",
+    ] {
+        assert_eq!(decision(&controls, command).0, "review", "{command}");
+    }
+}
