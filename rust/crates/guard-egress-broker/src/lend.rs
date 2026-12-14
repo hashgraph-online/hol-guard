@@ -84,7 +84,10 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
         Ok(true) => return deny(box_tls, 403, Refusal::KnownSecret),
         Err(refusal) => return deny(box_tls, 403, refusal),
     }
-    let authorization = (usage == Use::Lend).then(|| lent.authorization());
+    // A fetch of a repository the workspace's remotes do not name goes on
+    // with no credential, as a public read.
+    let authorization =
+        (usage == Use::Lend && lent.covers(&head.target)).then(|| lent.authorization());
     let host = terminate::host_header(destination, 443);
     let length = (announced || !body.is_empty()).then_some(body.len());
     let outgoing = lent_head(

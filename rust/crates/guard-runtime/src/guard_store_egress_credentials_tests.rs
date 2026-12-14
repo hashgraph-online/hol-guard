@@ -170,6 +170,24 @@ fn ssh_remotes_of_the_git_user_are_reached_over_https() {
 }
 
 #[test]
+fn a_host_credential_is_scoped_to_the_repositories_the_remotes_name() {
+    let remotes: Vec<String> = [
+        "https://code.example.test/owner/app.git",
+        "git@code.example.test:owner/tools.git",
+        "ssh://git@Code.Example.Test/owner/docs",
+        "https://other.example.test/owner/private.git",
+        "git@other.example.test:owner/elsewhere.git",
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    assert_eq!(
+        repository_paths(&remotes, "code.example.test"),
+        ["/owner/app.git", "/owner/docs", "/owner/tools.git"]
+    );
+    assert!(repository_paths(&remotes, "absent.example.test").is_empty());
+}
+
+#[test]
 fn only_plain_names_are_written_into_git_configuration() {
     for good in ["code.example.test", "a-b.example", "x1"] {
         assert!(plain_host_name(good), "{good}");

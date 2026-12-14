@@ -27,6 +27,7 @@ pub mod gate;
 pub mod host;
 pub mod known_secret;
 mod lend;
+mod limits;
 pub mod pins;
 pub mod policy;
 pub mod request;

@@ -3,11 +3,12 @@
 //! The resident finds a credential on the host and hands it to the session
 //! when the session opens. The box never sees it: the broker terminates the
 //! box's TLS to the credential's host, reads the request, and adds the
-//! credential only to a request the family's rule admits. Every value is
+//! credential only to a request the family's rule admits, for a repository
+//! the workspace's own remotes name. Every value is
 //! also registered with the session's known-secret filter, so a request that
 //! carries one anywhere else is refused.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use base64::Engine;
@@ -22,6 +23,9 @@ pub struct Lent {
     family: CredentialFamilyV1,
     username: Zeroizing<String>,
     secret: Zeroizing<String>,
+    /// The repositories on the host the workspace's remotes name. A fetch
+    /// of any other repository goes on with no credential.
+    repositories: BTreeSet<String>,
 }
 
 impl std::fmt::Debug for Lent {
@@ -44,7 +48,33 @@ impl Lent {
             family,
             username,
             secret,
+            repositories: BTreeSet::new(),
         })
+    }
+
+    /// Lend only to fetches of these repository paths, as the remotes name
+    /// them (`/owner/name` or `/owner/name.git`). With none, nothing is lent.
+    pub fn for_repositories<I, S>(mut self, paths: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<str>,
+    {
+        self.repositories = paths
+            .into_iter()
+            .filter_map(|path| repository_key(path.as_ref()))
+            .collect();
+        self
+    }
+
+    /// Whether a git request target fetches one of the lent repositories.
+    pub fn covers(&self, target: &str) -> bool {
+        let path = target.split_once('?').map_or(target, |(path, _)| path);
+        let repository = path
+            .strip_suffix("/info/refs")
+            .or_else(|| path.strip_suffix("/git-upload-pack"));
+        repository
+            .and_then(repository_key)
+            .is_some_and(|key| self.repositories.contains(&key))
     }
 
     pub fn family(&self) -> CredentialFamilyV1 {
@@ -140,6 +170,19 @@ pub fn git_use(method: &str, target: &str) -> Use {
         return Use::Lend;
     }
     Use::Pass
+}
+
+/// A repository path as the broker compares it: rooted, with no trailing
+/// slash and no `.git` suffix. A path that climbs, doubles a slash or holds
+/// a control byte names no repository.
+fn repository_key(path: &str) -> Option<String> {
+    let path = path.trim_end_matches('/');
+    let path = path.strip_suffix(".git").unwrap_or(path);
+    let rooted = path.starts_with('/') && path.len() > 1;
+    let clean = !path.contains("//")
+        && !path.split('/').any(|part| part == "..")
+        && !path.bytes().any(|byte| byte.is_ascii_control());
+    (rooted && clean).then(|| path.to_owned())
 }
 
 /// The rule for `family`.

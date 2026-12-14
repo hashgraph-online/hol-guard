@@ -89,7 +89,9 @@ fn lending() -> Lending {
         Profile::Standard,
         &[format!("https://{GIT}/example-org/private.git")],
     );
-    let lent = Lent::new(CredentialFamilyV1::GitHttps, USER.into(), SECRET.into()).unwrap();
+    let lent = Lent::new(CredentialFamilyV1::GitHttps, USER.into(), SECRET.into())
+        .unwrap()
+        .for_repositories(["/example-org/private.git"]);
     context.credentials =
         Credentials::new([(Host::parse(GIT).unwrap(), lent)].into_iter().collect());
     let session = rig.session_with(context, 4096);
@@ -135,6 +137,21 @@ fn a_fetch_carries_the_lent_credential_and_never_the_box_one() {
     let event = events.iter().find(|e| e.route == "credential").unwrap();
     assert_eq!(event.host, GIT);
     assert!(event.upstream_port.is_some());
+}
+
+#[test]
+fn a_fetch_of_a_repository_no_remote_names_goes_without_the_credential() {
+    let lending = lending();
+    let (status, _, text) = lending.send(
+        GIT,
+        format!(
+            "GET /other-org/unrelated.git/info/refs?service=git-upload-pack HTTP/1.1\r\nHost: {GIT}\r\n\r\n"
+        )
+        .as_bytes(),
+    );
+    assert_eq!(status, 200);
+    assert!(text.contains("/other-org/unrelated.git/info/refs"));
+    assert!(!text.contains("Authorization:"));
 }
 
 #[test]

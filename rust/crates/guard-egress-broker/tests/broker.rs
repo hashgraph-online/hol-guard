@@ -224,6 +224,33 @@ fn past_the_connection_cap_the_broker_answers_busy() {
 }
 
 #[test]
+fn silent_connections_fill_only_the_unidentified_pool() {
+    let rig = rig(Config {
+        max_unidentified: 1,
+        head_deadline: Duration::from_millis(500),
+        ..Config::default()
+    });
+    let _silent = rig.connect();
+    for _ in 0..50 {
+        if rig.broker.active_connections() == 1 {
+            break;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    let mut stream = rig.connect();
+    let (status, refusal, _) = read_response(&mut stream);
+    assert_eq!((status, refusal.as_str()), (503, "broker_busy"));
+    // The silent connection runs out of time and gives its place back.
+    for _ in 0..100 {
+        if rig.broker.active_connections() == 0 {
+            break;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(rig.broker.active_connections(), 0);
+}
+
+#[test]
 fn a_malformed_head_is_refused() {
     let rig = rig(Config::default());
     let mut stream = rig.connect();

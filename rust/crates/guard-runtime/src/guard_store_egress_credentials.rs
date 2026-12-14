@@ -93,7 +93,11 @@ pub(crate) fn lend(
             user.to_string(),
             secret.to_string(),
         ) {
-            lent.insert(parsed, credential);
+            // Only the workspace's own repositories on the host get it.
+            lent.insert(
+                parsed,
+                credential.for_repositories(repository_paths(remotes, &host)),
+            );
         }
     }
     Credentials::new(lent)
@@ -165,6 +169,36 @@ pub(crate) fn ssh_hosts(remotes: &[String]) -> Vec<String> {
         }
     }
     seen.into_iter().take(MAX_HOSTS).collect()
+}
+
+/// The repository paths the workspace's remotes name on `host`: HTTPS
+/// remotes, and the `git`-user SSH remotes the box's git fetches over HTTPS
+/// at the same path. The broker lends the host's credential to fetches of
+/// these repositories only.
+pub(crate) fn repository_paths(remotes: &[String], host: &str) -> Vec<String> {
+    let mut paths = BTreeSet::new();
+    for remote in remotes {
+        let remote = remote.trim();
+        let path = if remote.contains("://") {
+            url::Url::parse(remote).ok().and_then(|url| {
+                let served = matches!(url.scheme(), "https" | "ssh" | "git+ssh" | "ssh+git");
+                let here = url
+                    .host_str()
+                    .is_some_and(|named| named.eq_ignore_ascii_case(host));
+                (served && here).then(|| url.path().to_owned())
+            })
+        } else {
+            remote.split_once(':').and_then(|(authority, path)| {
+                let here = authority
+                    .strip_prefix("git@")
+                    .is_some_and(|named| named.eq_ignore_ascii_case(host));
+                (here && !path.starts_with("//"))
+                    .then(|| format!("/{}", path.trim_start_matches('/')))
+            })
+        };
+        paths.extend(path);
+    }
+    paths.into_iter().collect()
 }
 
 /// A DNS name of letters, digits, dots and hyphens, which can be written
