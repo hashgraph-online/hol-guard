@@ -21,20 +21,25 @@ def native_merge_workspace_evaluations(evaluations: list[dict[str, object]], sto
     cannot fit the bounded operation. A capable runtime's refusal is an error.
     """
     envelopes: list[dict[str, object]] = []
+    encoded: list[str] = []
     used = 0
     for origin in evaluations:
         check_audit_deadline()
         envelope = {key: value for key, value in origin.items() if key != "packages"}
         try:
-            used += len(json.dumps(envelope, ensure_ascii=True, separators=(",", ":"), allow_nan=False))
+            # The bound outer request hashes these as strings. This retains
+            # Python's finite float spelling without changing the shared digest.
+            document = json.dumps(envelope, ensure_ascii=True, sort_keys=True, separators=(",", ":"), allow_nan=False)
+            used += len(document)
         except (TypeError, ValueError):
             return None
         if used > _MAX_METADATA_BYTES:
             return None
         envelopes.append(envelope)
+        encoded.append(document)
 
     response = _transport(
-        {"query": {"query": "batch_metadata", "evaluations": envelopes}},
+        {"query": {"query": "batch_metadata", "evaluations_json": encoded}},
         _resolve_digest_home(Path(store.guard_home)),
         operation="package_audit_projection",
         feature=_FEATURE,

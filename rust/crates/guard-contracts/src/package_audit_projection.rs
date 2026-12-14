@@ -163,9 +163,10 @@ pub struct PackageAuditPackageIdentitiesQueryV1 {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct PackageAuditBatchMetadataQueryV1 {
-    /// Local evaluation envelopes only. The already validated package lists
+    /// Each local evaluation envelope is opaque JSON in the bound request.
+    /// Keep its numeric spelling through request validation. Package lists
     /// remain on the host and are not resent through the resident frame.
-    pub evaluations: Vec<Value>,
+    pub evaluations_json: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

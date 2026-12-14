@@ -18,42 +18,33 @@ fn rank(row: &Map<String, Value>) -> u8 {
     }
 }
 
-pub(crate) fn reduce(evaluations: &[Value]) -> Result<Value, String> {
+pub(crate) fn reduce(evaluations: &[String]) -> Result<Value, String> {
     if evaluations.len() < 2 || evaluations.len() > MAX_BATCHES {
         return Err(INVALID.to_owned());
     }
-    let mut bytes = 0;
-    let mut encoded = Vec::new();
+    let mut bytes = 0_usize;
     let rows = evaluations
         .iter()
-        .map(|value| {
-            let row = value
-                .as_object()
-                .filter(|row| !row.contains_key("packages"))
-                .ok_or(INVALID)?;
-            encoded.clear();
-            guard_contracts::write_canonical_json_with_limit(
-                value,
-                &mut encoded,
-                MAX_BYTES,
-                INVALID,
-            )?;
-            bytes += encoded.len();
+        .map(|encoded| {
+            bytes = bytes.saturating_add(encoded.len());
             if bytes > MAX_BYTES {
                 return Err(INVALID);
             }
-            Ok(row)
+            match crate::strict_json::parse(encoded.as_bytes()).map_err(|_| INVALID)? {
+                Value::Object(row) if !row.contains_key("packages") => Ok(row),
+                _ => Err(INVALID),
+            }
         })
         .collect::<Result<Vec<_>, &str>>()?;
     let winner = rows.iter().enumerate().fold(0, |best, (index, row)| {
-        if rank(row) > rank(rows[best]) {
+        if rank(row) > rank(&rows[best]) {
             index
         } else {
             best
         }
     });
     let mut result = Map::new();
-    for (key, value) in rows[winner] {
+    for (key, value) in &rows[winner] {
         let combined = if value.is_boolean() {
             Value::Bool(
                 rows.iter()
@@ -67,13 +58,10 @@ pub(crate) fn reduce(evaluations: &[Value]) -> Result<Value, String> {
                 .filter_map(|row| row.get(key).and_then(Value::as_array))
                 .flatten()
             {
-                let mut identity = Vec::new();
-                guard_contracts::write_canonical_json_with_limit(
-                    entry,
-                    &mut identity,
-                    MAX_BYTES,
-                    INVALID,
-                )?;
+                // The sorted maps and arbitrary-precision Number lexemes
+                // preserve the original JSON identity. The shared hash
+                // formatter intentionally is not involved in this comparison.
+                let identity = serde_json::to_vec(entry).map_err(|_| INVALID)?;
                 if seen.insert(identity) {
                     entries.push(entry.clone());
                 }
@@ -99,7 +87,7 @@ mod tests {
             json!({"decision":"block","explanation":"later","why":[{"code":"other"}],"ignored":true}),
         ];
         assert_eq!(
-            reduce(&rows).unwrap(),
+            reduce(&rows.map(|row| row.to_string())).unwrap(),
             json!({
                 "winner":1,
                 "metadata":{"decision":"block","explanation":"first","why":[{"code":"sample","level":"low"},{"code":"other"}],"refresh":true}
@@ -108,8 +96,32 @@ mod tests {
     }
 
     #[test]
+    fn report_numbers_keep_the_bound_peer_spelling_and_distinct_json_identity() {
+        let rows = [
+            r#"{"decision":"warn","reasons":[{"score":591518443304423.2},1,1.0,-0.0]}"#.to_owned(),
+            r#"{"decision":"block","reasons":[{"score":591518443304423.2},0.0]}"#.to_owned(),
+        ];
+        let reply = reduce(&rows).unwrap();
+        let reasons = serde_json::to_string(&reply["metadata"]["reasons"]).unwrap();
+        assert_eq!(reasons, r#"[{"score":591518443304423.2},1,1.0,-0.0,0.0]"#);
+        assert_eq!(reply["winner"], 1);
+    }
+
+    #[test]
+    fn rejects_an_invalid_nested_envelope() {
+        let rows = [
+            r#"{"decision":"warn","decision":"block"}"#.to_owned(),
+            r#"{"decision":"allow"}"#.to_owned(),
+        ];
+        assert_eq!(reduce(&rows).unwrap_err(), INVALID);
+    }
+
+    #[test]
     fn package_lists_never_cross_the_metadata_wire() {
         let rows = [json!({"packages":[]}), json!({"decision":"monitor"})];
-        assert_eq!(reduce(&rows).unwrap_err(), INVALID);
+        assert_eq!(
+            reduce(&rows.map(|row| row.to_string())).unwrap_err(),
+            INVALID
+        );
     }
 }

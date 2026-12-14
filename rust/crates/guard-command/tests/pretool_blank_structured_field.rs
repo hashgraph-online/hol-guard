@@ -144,9 +144,12 @@ fn unreadable_conflicting_and_oversized_payloads_still_block() {
         );
     }
 
+    // An empty shell script runs nothing and is allowed on its own
+    // (`pretool/generic_blank_command.rs`); a blank command beside a field
+    // that rule does not know, or one that is not text, is still unreadable.
     for blank_command in [
-        json!({"tool_name": "Bash", "tool_input": {"command": ""}}),
-        json!({"tool_name": "Bash", "tool_input": {"command": "   "}}),
+        json!({"tool_name": "Bash", "tool_input": {"command": "", "path": "src"}}),
+        json!({"tool_name": "Bash", "tool_input": {"command": "   ", "env": {"A": "1"}}}),
     ] {
         let result = generic(blank_command.clone());
         assert_eq!(result.minimum_action, "block", "{blank_command}");

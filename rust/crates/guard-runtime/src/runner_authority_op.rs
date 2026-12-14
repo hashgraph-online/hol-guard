@@ -76,7 +76,7 @@ use super::{
 pub(crate) const ERR_INVALID: &str = "native_runner_authority_invalid";
 const ERR_SCHEMA: &str = "native_runner_authority_schema_mismatch";
 pub(crate) const ERR_TOO_LARGE: &str = "native_runner_authority_request_too_large";
-const ERR_RESPONSE_TOO_LARGE: &str = "native_runner_authority_response_too_large";
+pub(crate) const ERR_RESPONSE_TOO_LARGE: &str = "native_runner_authority_response_too_large";
 pub(crate) const ERR_KIND: &str = "native_runner_authority_unknown_kind";
 
 /// Result of one kind: its payload, or a stable failure code.
@@ -194,6 +194,7 @@ pub(crate) fn dispatch(kind: &str, args: &Value) -> KindResult {
         "mcp_registry_search" => crate::mcp_registry_search::dispatch(args),
         "mcp_registry_setup" => crate::mcp_registry_setup::dispatch(args),
         "connector_setup_rows" => crate::connector_setup_rows::dispatch(args),
+        "connector_mcp_report" => crate::connector_setup_rows::mcp_report(args),
         "review_event_decode" => crate::review_event_decode::dispatch(args),
         "review_policy_memory_plan" => crate::review_policy_memory_plan::dispatch(args),
         "contained_denial_note" => crate::contained_denial_note::dispatch(args),
@@ -427,12 +428,19 @@ fn evaluate(request: &RunnerAuthorityRequestV1) -> KindResult {
 pub(crate) fn evaluate_runner_authority(
     request: &RunnerAuthorityRequestV1,
 ) -> Result<Vec<u8>, String> {
+    evaluate_runner_authority_with_encoder(request, crate::encode_response)
+}
+
+fn evaluate_runner_authority_with_encoder(
+    request: &RunnerAuthorityRequestV1,
+    encode: impl Fn(&RunnerAuthorityResultV1) -> Result<Vec<u8>, String>,
+) -> Result<Vec<u8>, String> {
     // Digest/size failures are this op's own typed error result, not a
     // transport error (which the resident would redact to invalid-json).
     let request_sha256 = match request_digest(request) {
         Ok(digest) => digest,
         Err(code) => {
-            return crate::encode_response(&RunnerAuthorityResultV1 {
+            return encode(&RunnerAuthorityResultV1 {
                 schema: RUNNER_AUTHORITY_RESULT_SCHEMA.to_owned(),
                 request_id: request.request_id.clone(),
                 request_sha256: String::new(),
@@ -446,7 +454,7 @@ pub(crate) fn evaluate_runner_authority(
         Ok(payload) => ("ok".to_owned(), "ok".to_owned(), Some(payload)),
         Err(code) => ("error".to_owned(), code.to_owned(), None),
     };
-    let encoded = crate::encode_response(&RunnerAuthorityResultV1 {
+    let encoded = encode(&RunnerAuthorityResultV1 {
         schema: RUNNER_AUTHORITY_RESULT_SCHEMA.to_owned(),
         request_id: request.request_id.clone(),
         request_sha256: request_sha256.clone(),
@@ -458,16 +466,14 @@ pub(crate) fn evaluate_runner_authority(
     // (2 MiB). A result past that bound is this op's own typed refusal, never
     // a bare transport error and never a partial answer.
     match encoded {
-        Err(reason) if reason == "native_response_too_large" => {
-            crate::encode_response(&RunnerAuthorityResultV1 {
-                schema: RUNNER_AUTHORITY_RESULT_SCHEMA.to_owned(),
-                request_id: request.request_id.clone(),
-                request_sha256,
-                status: "error".to_owned(),
-                code: ERR_RESPONSE_TOO_LARGE.to_owned(),
-                payload: None,
-            })
-        }
+        Err(reason) if reason == "native_response_too_large" => encode(&RunnerAuthorityResultV1 {
+            schema: RUNNER_AUTHORITY_RESULT_SCHEMA.to_owned(),
+            request_id: request.request_id.clone(),
+            request_sha256,
+            status: "error".to_owned(),
+            code: ERR_RESPONSE_TOO_LARGE.to_owned(),
+            payload: None,
+        }),
         other => other,
     }
 }

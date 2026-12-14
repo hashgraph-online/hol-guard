@@ -6,6 +6,9 @@ import json
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
+import pytest
+
+from codex_plugin_scanner.guard import native_workspace_audit_report as audit_report
 from codex_plugin_scanner.guard.native_workspace_audit_report import native_merge_workspace_evaluations
 from codex_plugin_scanner.guard.native_workspace_inventory import native_workspace_inventory
 from codex_plugin_scanner.guard.workspace_audit_legacy import _merged_evaluation, _target_chunks
@@ -63,3 +66,39 @@ def test_native_workspace_report_preserves_ordered_packages_and_first_strictest_
     assert result == _merged_evaluation(rows)
     assert result["risk_summary"] == "first"
     assert result["packages"] == [repeated, repeated, {"name": "example-second"}]
+
+
+def test_native_report_preserves_finite_decimal_through_the_bound_request(
+    native_hook_force: Path, _native_context_home: Path
+) -> None:
+    reason = {"code": "synthetic-metric", "score": 591518443304423.2}
+    rows: list[dict[str, object]] = [
+        {"decision": "warn", "packages": [], "reasons": [reason, 1, 1.0, -0.0]},
+        {"decision": "block", "packages": [], "reasons": [dict(reversed(tuple(reason.items()))), 0.0]},
+    ]
+    result = native_merge_workspace_evaluations(rows, SimpleNamespace(guard_home=_native_context_home))
+    assert result is not None
+    assert json.dumps(result["reasons"], sort_keys=True) == json.dumps(
+        _merged_evaluation(rows)["reasons"], sort_keys=True
+    )
+
+def test_workspace_report_binds_the_number_as_opaque_json(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    reason = {"score": 591518443304423.2}
+    rows: list[dict[str, object]] = [
+        {"decision": "warn", "packages": [], "reasons": [reason]},
+        {"decision": "block", "packages": [], "reasons": [reason]},
+    ]
+
+    def transport(request: dict[str, object], _home: Path, **_options: object) -> dict[str, object]:
+        envelope = request["query"]
+        assert isinstance(envelope, dict) and envelope["query"] == "batch_metadata"
+        wire = envelope["evaluations_json"]
+        assert isinstance(wire, list) and all(isinstance(item, str) for item in wire)
+        assert all('"score":591518443304423.2' in item and '"packages"' not in item for item in wire)
+        return {"winner": 1, "metadata": {"decision": "block", "reasons": [json.loads(wire[1])["reasons"][0]]}}
+
+    monkeypatch.setattr(audit_report, "_transport", transport)
+    result = native_merge_workspace_evaluations(rows, SimpleNamespace(guard_home=tmp_path))
+    assert result == _merged_evaluation(rows)
