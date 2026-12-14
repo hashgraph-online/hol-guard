@@ -15,7 +15,7 @@ use serde_json::Value;
 /// Leaves `response` alone for any other app, a call Guard did not allow, a
 /// result with an unknown shape, or output with too little to save.
 pub(super) fn compact_bash_output(response: &mut Value, payload: &Value, harness: &str) {
-    if harness != "claude-code" || !passes_output(response) {
+    if harness != "claude-code" || !passes_output(response) || prints_banner_text_later(payload) {
         return;
     }
     let Some(updated) = payload.as_object().and_then(compacted_bash_result) else {
@@ -27,6 +27,35 @@ pub(super) fn compact_bash_output(response: &mut Value, payload: &Value, harness
     {
         output.insert("updatedToolOutput".into(), Value::Object(updated));
     }
+}
+
+/// Lines the library drops as pytest session banner wherever they appear.
+const BANNER_PREFIXES: [&str; 3] = ["platform ", "cachedir: ", "plugins: "];
+
+/// Whether a stream prints banner-shaped text outside the session header, such
+/// as a test's own `plugins: ...` message under `Captured stdout`. The library
+/// would drop that line too, so the output is left exactly as printed. The
+/// header runs from `test session starts` to the first blank or `collect` line.
+fn prints_banner_text_later(payload: &Value) -> bool {
+    let Some(result) = payload.get("tool_response") else {
+        return false;
+    };
+    ["stdout", "stderr"]
+        .iter()
+        .filter_map(|stream| result.get(stream).and_then(Value::as_str))
+        .any(|text| {
+            let mut in_header = false;
+            text.lines().any(|line| {
+                if line.contains("test session starts") {
+                    in_header = true;
+                    return false;
+                }
+                if line.trim().is_empty() || line.starts_with("collect") {
+                    in_header = false;
+                }
+                !in_header && BANNER_PREFIXES.iter().any(|p| line.starts_with(p))
+            })
+        })
 }
 
 /// Whether Guard's answer lets the original output through: an allow or a

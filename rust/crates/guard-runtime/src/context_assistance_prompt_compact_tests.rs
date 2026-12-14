@@ -105,3 +105,17 @@ fn other_apps_tools_and_small_outputs_are_left_alone() {
         assert_eq!(response, allowed(), "{harness} {tool}");
     }
 }
+
+#[test]
+fn banner_shaped_text_printed_by_a_test_keeps_the_output_untouched() {
+    let captured = format!(
+        "{PYTEST}\n------------------------------ Captured stdout call ------------------------------\nplugins: expected auth, got none"
+    );
+    let mut response = allowed();
+    compact_bash_output(&mut response, &payload("Bash", &captured), "claude-code");
+    assert!(updated_stdout(&response).is_none());
+
+    let mut header_only = allowed();
+    compact_bash_output(&mut header_only, &payload("Bash", PYTEST), "claude-code");
+    assert!(updated_stdout(&header_only).is_some());
+}
