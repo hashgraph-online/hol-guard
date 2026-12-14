@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from collections.abc import Sequence
 from typing import cast
 
@@ -63,7 +64,7 @@ class ArtifactGraphUnavailableError(RuntimeError):
     """The selected runtime did not produce a valid public projection."""
 
 
-def _request(args: dict[str, object]) -> dict[str, object] | None:
+def _request(args: dict[str, object], *, deadline: float | None = None) -> dict[str, object] | None:
     from .guard.mdm.runtime_request import runtime_answer
 
     try:
@@ -93,10 +94,11 @@ def _request(args: dict[str, object]) -> dict[str, object] | None:
         request,
         output_limit=_LIMIT + 1,
         timeout_seconds=5.0,
+        deadline=deadline,
         on_dispatch=mark_dispatched,
     )
     if response is None:
-        if dispatched:
+        if dispatched or (deadline is not None and time.monotonic() >= deadline):
             raise ArtifactGraphUnavailableError("The native scanner did not produce an artifact graph.")
         return None
     if response == {"schema": _SCHEMA, "result": "output_limit"}:
@@ -199,8 +201,11 @@ def build_artifact_graph(result: ScanResult) -> dict[str, object]:
     return project_artifact_graph(result, include_snapshot=False)[0]
 
 
-def public_capability_groups(groups: Sequence[Sequence[str]], *, snapshot: bool = False) -> list[list[str]]:
-    reply = _request({"operation": "filter", "groups": groups, "snapshot": snapshot})
+def public_capability_groups(
+    groups: Sequence[Sequence[str]], *, snapshot: bool = False, deadline: float | None = None
+) -> list[list[str]]:
+    request: dict[str, object] = {"operation": "filter", "groups": groups, "snapshot": snapshot}
+    reply = _request(request) if deadline is None else _request(request, deadline=deadline)
     if reply is None:
         from . import artifact_graph_legacy as legacy
 

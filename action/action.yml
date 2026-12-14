@@ -214,6 +214,7 @@ runs:
       env:
         INSTALL_SOURCE: ${{ inputs.install_source }}
         INSTALL_CISCO: ${{ inputs.install_cisco }}
+        MODE: ${{ inputs.mode }}
         PYTHONNOUSERSITE: "1"
         PYTHONSAFEPATH: "1"
       run: |
@@ -340,17 +341,20 @@ runs:
             python3 -P -m pip install --no-deps "$GUARD_WHEEL_PATH"
           fi
           python3 -P -m pip install --no-deps "$WHEEL_PATH"
+          # For thin scanner wheels, optionally add the exact native payload
+          # pinned by the already digest- and provenance-verified pure core.
+          if [ -n "$GUARD_WHEEL_PATH" ]; then
+            case "$MODE" in
+              scan|lint|submit)
+                if ! python3 -I -m codex_plugin_scanner.action_native_bootstrap "$GUARD_WHEEL_PATH" "$SCANNER_VERSION"; then
+                  echo "Native scanner setup was unavailable; the scanner will continue." >&2
+                fi
+                ;;
+            esac
+          fi
         else
           echo "Unsupported install_source: $INSTALL_SOURCE" >&2
           exit 1
-        fi
-
-    - name: Prepare native CI reporting
-      if: inputs.install_source == 'pypi' && inputs.mode == 'scan' && inputs.report_to_hol == 'true'
-      shell: bash
-      run: |
-        if ! python3 -I -m codex_plugin_scanner.ci_report_native_bootstrap; then
-          echo "Native CI reporting setup was unavailable; the scan will continue." >&2
         fi
 
     - name: Run scanner

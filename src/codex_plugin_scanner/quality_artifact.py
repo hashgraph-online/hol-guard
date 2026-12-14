@@ -11,8 +11,9 @@ from pathlib import Path
 
 from codex_plugin_scanner.models import ScanResult
 from codex_plugin_scanner.policy import PolicyEvaluation
-from codex_plugin_scanner.reporting import build_json_payload
-from codex_plugin_scanner.verification import VerificationResult
+from codex_plugin_scanner.reporting import serialize_scan_trust
+from codex_plugin_scanner.universal_result import build_universal_result
+from codex_plugin_scanner.verification import VerificationResult, build_verification_payload
 from codex_plugin_scanner.version import __version__
 
 from .quality_artifact_verification import shareable_verification
@@ -59,13 +60,15 @@ def build_quality_artifact(
     *,
     raw_score: int | None = None,
 ) -> dict[str, object]:
-    scan_payload = build_json_payload(
+    trust = serialize_scan_trust(scan_result)
+    universal = build_universal_result(
         scan_result,
         profile=profile,
         policy_pass=policy.policy_pass,
         verify_pass=verification.verify_pass,
-        raw_score=raw_score,
-        verification=verification,
+        raw_score=scan_result.score if raw_score is None else raw_score,
+        effective_score=scan_result.score,
+        verification=build_verification_payload(verification),
     )
     return {
         "schema_version": "plugin-quality.v1",
@@ -80,8 +83,8 @@ def build_quality_artifact(
             "grade": scan_result.grade,
             "findings_total": len(scan_result.findings),
             "severity_counts": scan_result.severity_counts,
-            "trust": scan_payload["trust"],
-            "universal": scan_payload["universal"],
+            "trust": trust,
+            "universal": universal,
         },
         "verify": shareable_verification(verification),
         "policy": {
