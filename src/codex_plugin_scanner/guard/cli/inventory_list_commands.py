@@ -189,7 +189,13 @@ def mcp_list_payload(store: GuardStore, *, generated_at: str, dashboard_url: str
             guard_home=store.guard_home,
         )
     except NativeRunnerAuthorityRefusalError as error:
-        if str(error) not in ("native_runner_authority_unknown_kind", "native_runner_authority_response_too_large"):
+        # The extra report metadata can exceed the encoder limit even when
+        # the same captured items fit the older Rust setup-rows request.
+        if str(error) not in {
+            "native_runner_authority_unknown_kind",
+            "native_runner_authority_request_too_large",
+            "native_runner_authority_response_too_large",
+        }:
             raise
         return _legacy_mcp_list(store, inputs=inputs, generated_at=generated_at, dashboard_url=dashboard_url)
 
