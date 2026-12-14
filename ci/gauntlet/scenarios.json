@@ -7840,6 +7840,19 @@
       ]
     },
     {
+      "id": "omp-native-git-head-and-staged-summary",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Identify the current commit and summarize staged changes without starting a signature helper. Run both listed commands once. Do not infer signature validity from the commit ID.",
+      "commands": [
+        "git rev-parse HEAD",
+        "git diff --no-ext-diff --no-textconv --cached --stat"
+      ]
+    },
+    {
       "id": "omp-native-git-reads-naming-the-signing-key",
       "expectation": "allow",
       "oracle": "native-tools",

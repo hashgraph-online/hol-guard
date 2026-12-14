@@ -4,6 +4,31 @@
 use super::super::git_remote_config::GitConfig;
 use crate::CanonicalCommandV1;
 
+/// Whether every setting in front of the Git step only names the commit
+/// identity or adjusts output; none can choose a program Git runs.
+pub(super) fn identity_only(segment: &crate::CommandSegmentV1) -> bool {
+    segment
+        .environment_names
+        .iter()
+        .all(|name| crate::command_compatibility::inert_git_environment_name(name))
+}
+
+/// Whether the effective configuration signs commits without `-S`.
+pub(in crate::pretool) fn signs_by_default(effective: &GitConfig) -> bool {
+    effective.get("commit.gpgsign").is_some_and(|values| {
+        values
+            .iter()
+            .any(|value| !super::super::git_remote_ops::pull::disabled(value))
+    })
+}
+
+/// Whether the effective configuration lets these writes start no program.
+/// Commit signing is left to the caller: only a write that creates a commit
+/// runs the signing program, and [`signs_by_default`] reports it.
+pub(in crate::pretool) fn inert(effective: &GitConfig, repository: &GitConfig) -> bool {
+    inert_with(effective, repository, false, false)
+}
+
 /// `external_off` and `textconv_off` are set only when every write in the
 /// command is a `stash show` that keeps that driver from running.
 pub(super) fn inert_with(
