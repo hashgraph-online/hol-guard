@@ -511,9 +511,9 @@ pub(super) fn run() -> Result<(), String> {
             let bytes = read_stdin_bounded()?;
             write_bytes_response(&update_release_candidate_plan::run(&bytes)?)
         }
-        [command, flag] if command == crate::submit_quality_verification::COMMAND && flag == "--stdin" => {
+        [command, flag] if command == crate::scanner_integration_summary::COMMAND && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;
-            write_json(&crate::submit_quality_verification::project(&bytes)?)
+            write_json(&crate::scanner_integration_summary::project(&bytes)?)
         }
         [command, flag] if command == scanner_artifact_graph::COMMAND && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;
@@ -836,6 +836,10 @@ pub(super) fn run() -> Result<(), String> {
         {
             let bytes = read_stdin_bounded()?;
             write_json(&crate::plugin_stats_report_request::run_request(&bytes))
+        }
+        [command, flag] if command == crate::submit_quality_verification::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_json(&crate::submit_quality_verification::project(&bytes)?)
         }
         [command, flag] if command == crate::scanner_ci_report::COMMAND && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;
