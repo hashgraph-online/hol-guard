@@ -56,6 +56,8 @@ pub enum StoredSkillObservation {
 pub enum StoredExportError {
     InventoryUnavailable,
     SkillPathUnavailable,
+    MetadataUnavailable,
+    SkillMetadataUnavailable,
 }
 
 /// `.inventory_contract` redaction seam.
@@ -84,7 +86,7 @@ pub trait ReportingApi {
     fn extract_aibom_metadata_extensions(
         &self,
         metadata: &Map<String, Value>,
-    ) -> Map<String, Value>;
+    ) -> Result<Map<String, Value>, StoredExportError>;
     /// `apply_local_trust_metadata(artifact, *, captured_at, item_kind, metadata, workspace_dir)`
     fn apply_local_trust_metadata(
         &self,
@@ -93,7 +95,7 @@ pub trait ReportingApi {
         item_kind: &str,
         metadata: Map<String, Value>,
         workspace_dir: Option<&std::path::Path>,
-    ) -> Map<String, Value>;
+    ) -> Result<Map<String, Value>, StoredExportError>;
     /// `_sync_summary(store)` → `{synced: bool, synced_at: Option<str>, ..}`
     fn _sync_summary(&self, store: &dyn StoreApi) -> Map<String, Value>;
 }

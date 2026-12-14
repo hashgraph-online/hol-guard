@@ -42,7 +42,7 @@ pub fn _artifact_rows_from_store(
     context: &HarnessContext,
     generated_at: &str,
 ) -> Result<Vec<Map<String, Value>>, StoredExportError> {
-    let metadata_by_artifact = _metadata_lookup_from_snapshots(snapshots, deps);
+    let metadata_by_artifact = _metadata_lookup_from_snapshots(snapshots, deps)?;
     let mut artifacts = Vec::new();
     for item in deps.store.list_inventory()? {
         let trust_verdict = string_or(&item, "last_policy_action", "unknown");
@@ -67,7 +67,7 @@ pub fn _artifact_rows_from_store(
                         context,
                         generated_at,
                         &path,
-                    );
+                    )?;
                     (!ext.is_empty()).then_some(ext)
                 }
                 StoredSkillObservation::Absent => {
@@ -94,13 +94,13 @@ pub(super) fn _store_only_artifact_metadata_extensions(
     context: &HarnessContext,
     generated_at: &str,
     config_path: &std::path::Path,
-) -> Map<String, Value> {
+) -> Result<Map<String, Value>, StoredExportError> {
     let artifact_type = row
         .get("artifact_type")
         .and_then(Value::as_str)
         .unwrap_or("");
     if artifact_type != "skill_file" {
-        return Map::new();
+        return Ok(Map::new());
     }
     let mut artifact = Map::new();
     let artifact_id = string_or(row, "artifact_id", "");
@@ -127,7 +127,7 @@ pub(super) fn _store_only_artifact_metadata_extensions(
         "skill",
         metadata,
         context.workspace_dir.as_deref(),
-    );
+    )?;
     deps.api.extract_aibom_metadata_extensions(&enriched)
 }
 

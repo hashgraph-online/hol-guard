@@ -41,10 +41,13 @@ impl ReportingApi for TestServices {
     fn extract_aibom_metadata_extensions(
         &self,
         metadata: &Map<String, Value>,
-    ) -> Map<String, Value> {
-        metadata.get("exampleExtension").map_or_else(Map::new, |v| {
+    ) -> Result<Map<String, Value>, StoredExportError> {
+        if metadata.get("testMetadataFault") == Some(&Value::Bool(true)) {
+            return Err(StoredExportError::MetadataUnavailable);
+        }
+        Ok(metadata.get("exampleExtension").map_or_else(Map::new, |v| {
             Map::from_iter([("exampleExtension".to_owned(), v.clone())])
-        })
+        }))
     }
 
     fn apply_local_trust_metadata(
@@ -54,11 +57,14 @@ impl ReportingApi for TestServices {
         item_kind: &str,
         _metadata: Map<String, Value>,
         _workspace_dir: Option<&Path>,
-    ) -> Map<String, Value> {
+    ) -> Result<Map<String, Value>, StoredExportError> {
         assert_eq!(item_kind, "skill");
         let id = artifact["artifact_id"].as_str().unwrap();
+        if id == "fixture-unavailable" {
+            return Err(StoredExportError::SkillMetadataUnavailable);
+        }
         let name = artifact["name"].as_str().unwrap();
-        obj(json!({"exampleExtension": [id, name, captured_at]}))
+        Ok(obj(json!({"exampleExtension": [id, name, captured_at]})))
     }
 
     fn _sync_summary(&self, _store: &dyn StoreApi) -> Map<String, Value> {
@@ -254,4 +260,28 @@ fn complete_stored_export_uses_the_supplied_home_for_production_redaction() {
         .unwrap()
         .contains("fixture-home"));
     assert_eq!(store.0[0], original);
+}
+
+#[test]
+fn metadata_failures_never_publish_partial_export_rows() {
+    let mut invalid_snapshot = snapshot("example", &[("first", Some(1)), ("second", Some(2))]);
+    invalid_snapshot.items[1]
+        .metadata
+        .insert("testMetadataFault".into(), Value::Bool(true));
+    let initial = row("example", "first");
+    assert_eq!(
+        project_result(&Store(vec![initial.clone()]), &[invalid_snapshot]),
+        Err(StoredExportError::MetadataUnavailable),
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("fixture.md");
+    std::fs::write(&file, "synthetic data").unwrap();
+    let stored_only = obj(json!({
+        "harness": "example", "artifact_id": "fixture-unavailable",
+        "artifact_type": "skill_file", "config_path": file, "present": true,
+    }));
+    assert_eq!(
+        project_result(&Store(vec![initial, stored_only]), &[]),
+        Err(StoredExportError::SkillMetadataUnavailable),
+    );
 }
