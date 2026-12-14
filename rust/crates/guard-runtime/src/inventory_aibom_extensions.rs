@@ -10,7 +10,7 @@ use super::{dumps, parse, safe_json, PyVal, ERR_INVALID};
 
 /// Extract the same allowed extensions and fallback source links as the
 /// Python inventory report, without opening local paths or adding trust claims.
-fn extract(metadata: &str) -> Result<String, &'static str> {
+pub(crate) fn extract(metadata: &str) -> Result<String, &'static str> {
     let (metadata, mapped) = parse(metadata)?;
     let fields = metadata.as_dict().ok_or(ERR_INVALID)?;
     let mut extensions = Vec::new();

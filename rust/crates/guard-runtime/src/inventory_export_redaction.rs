@@ -38,7 +38,7 @@ use crate::runner_authority_op::{KindResult, ERR_INVALID};
 
 #[cfg(test)]
 #[path = "inventory_aibom_extensions.rs"]
-mod aibom_extensions;
+pub(crate) mod aibom_extensions;
 #[path = "inventory_artifact_metadata.rs"]
 mod artifact_metadata;
 #[path = "inventory_item_description.rs"]
