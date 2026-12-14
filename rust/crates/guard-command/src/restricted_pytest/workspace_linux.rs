@@ -274,17 +274,21 @@ fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
     let shared = shared_layers(input)?;
     let backend = trusted_backend_executable(&input.backend_executable)
         .ok_or_else(|| unavailable("The workspace sandbox backend is not trusted."))?;
-    let too_large = || unavailable("The workspace is too large for the workspace sandbox.");
+    // A walk that cannot finish fails the same way whether the tree is too
+    // large or a directory in it cannot be read, so the reason names both.
+    let uninspected =
+        || unavailable("The workspace sandbox could not inspect all of the workspace.");
     let exec_roots: Vec<PathBuf> = input
         .exec_roots
         .iter()
         .filter(|root| !root.starts_with(&input.workspace))
         .cloned()
         .collect();
-    let mut masks = credential_masks(&input.workspace, Unreadable::Refuse).ok_or_else(too_large)?;
+    let mut masks = credential_masks(&input.workspace, Unreadable::Refuse).ok_or_else(uninspected)?;
     if let Some((linked, _, _)) = shared {
-        masks
-            .extend(credential_masks(linked.checkout(), Unreadable::Refuse).ok_or_else(too_large)?);
+        masks.extend(
+            credential_masks(linked.checkout(), Unreadable::Refuse).ok_or_else(uninspected)?,
+        );
     }
     // An installed dependency tree is granted whole, because the links a tool
     // directory inside it holds point at the packages beside them. The rest
@@ -299,7 +303,7 @@ fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
         .filter(|root| is_package_tree(root.as_path()) && root.is_dir())
     {
         masks.extend(credential_masks(root, Unreadable::Hide).ok_or_else(|| {
-            unavailable("A granted package tree is too large for the workspace sandbox.")
+            unavailable("The workspace sandbox could not inspect all of a granted package tree.")
         })?);
     }
     // The sibling checkouts the workspace's manifests depend on by path are
@@ -315,7 +319,7 @@ fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
     };
     for root in &derived {
         masks.extend(credential_masks(root, Unreadable::Hide).ok_or_else(|| {
-            unavailable("A derived root is too large for the workspace sandbox.")
+            unavailable("The workspace sandbox could not inspect all of a derived root.")
         })?);
     }
     // What the user's own prompts named this session, read-only, with any
@@ -335,7 +339,7 @@ fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
             let Some(hidden) = credential_masks(&root, Unreadable::Hide) else {
                 if allowed(&input.approved_reads, &root) {
                     return Err(unavailable(
-                        "A folder you allowed is too large for the workspace sandbox.",
+                        "The workspace sandbox could not inspect all of a folder you allowed.",
                     ));
                 }
                 continue;
