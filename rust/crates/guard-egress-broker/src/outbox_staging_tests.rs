@@ -1,0 +1,117 @@
+use std::process::Output;
+
+use super::*;
+
+fn git(dir: &Path, args: &[&str]) -> Output {
+    let output = Command::new("git")
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .env("HOME", dir)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_AUTHOR_NAME", "Example Author")
+        .env("GIT_AUTHOR_EMAIL", "author@example.test")
+        .env("GIT_COMMITTER_NAME", "Example Author")
+        .env("GIT_COMMITTER_EMAIL", "author@example.test")
+        .current_dir(dir)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    output
+}
+
+fn commit(dir: &Path, path: &str, text: &str) -> String {
+    let file = dir.join(path);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(file, text).unwrap();
+    git(dir, &["add", "-A"]);
+    git(dir, &["commit", "-q", "-m", path]);
+    String::from_utf8(git(dir, &["rev-parse", "HEAD"]).stdout)
+        .unwrap()
+        .trim()
+        .to_owned()
+}
+
+fn pack(dir: &Path, range: &str) -> Vec<u8> {
+    let mut child = Command::new("git")
+        .args(["pack-objects", "--stdout", "--revs", "-q"])
+        .current_dir(dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(format!("{range}\n").as_bytes())
+        .unwrap();
+    child.wait_with_output().unwrap().stdout
+}
+
+#[test]
+fn staging_indexes_a_pack_and_answers_history_questions() {
+    let root = tempfile::tempdir().unwrap();
+    let work = root.path().join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    git(&work, &["init", "-q", "-b", "main"]);
+    let first = commit(&work, "README.md", "one\n");
+    let second = commit(&work, ".github/workflows/ci.yml", "on: push\n");
+    let staging = Staging::open(Path::new("git"), &root.path().join("staging")).unwrap();
+    // Opening again finds the same repository.
+    Staging::open(Path::new("git"), &root.path().join("staging")).unwrap();
+    assert!(staging.index(&mut &pack(&work, &second)[..]));
+    assert_eq!(staging.is_ancestor(&first, &second), Some(true));
+    assert_eq!(staging.is_ancestor(&second, &first), Some(false));
+    assert_eq!(staging.is_ancestor(&"9".repeat(40), &second), None);
+    assert_eq!(
+        staging.changed(&first, &second, &[".github/workflows"]),
+        Some(vec![".github/workflows/ci.yml".to_owned()])
+    );
+    assert_eq!(staging.changed(&first, &second, &["src"]), Some(Vec::new()));
+    let objects = staging.new_objects(&[&second], &[&first]).unwrap();
+    assert!(objects
+        .iter()
+        .any(|(_, path)| path == ".github/workflows/ci.yml"));
+    assert!(!objects.iter().any(|(_, path)| path == "README.md"));
+    let ids: Vec<&str> = objects.iter().map(|(id, _)| id.as_str()).collect();
+    let mut blobs = Vec::new();
+    staging
+        .read_objects(&ids, 1 << 20, |object| {
+            if object.kind == "blob" {
+                blobs.push(object.body.to_vec());
+            }
+        })
+        .unwrap();
+    assert_eq!(blobs, [b"on: push\n".to_vec()]);
+    assert!(staging.read_objects(&ids, 4, |_| {}).is_none());
+    assert!(staging
+        .read_objects(&[&"9".repeat(40)], 1 << 20, |_| {})
+        .is_none());
+    assert!(staging.new_objects(&[&"9".repeat(40)], &[]).is_none());
+    assert!(staging.keep("remote/one", &first));
+    assert!(!staging.keep("remote/bad", &"9".repeat(40)));
+    assert_eq!(staging.kept(), [first]);
+}
+
+#[test]
+fn a_broken_pack_is_not_indexed() {
+    let root = tempfile::tempdir().unwrap();
+    let staging = Staging::open(Path::new("git"), &root.path().join("staging")).unwrap();
+    assert!(!staging.index(&mut &b"PACK\0\0\0\x02garbage"[..]));
+}
+
+#[cfg(unix)]
+#[test]
+fn the_staging_directory_is_private() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("staging");
+    Staging::open(Path::new("git"), &dir).unwrap();
+    let mode = std::fs::metadata(&dir).unwrap().permissions().mode();
+    assert_eq!(mode & 0o077, 0);
+}

@@ -205,7 +205,7 @@ fn box_writes_home(home: &Path, workspace: &Path) -> bool {
     !home.is_absolute() || resolve(home).starts_with(resolve(workspace))
 }
 
-fn system_git() -> Option<PathBuf> {
+pub(crate) fn system_git() -> Option<PathBuf> {
     GIT_CANDIDATES.iter().map(PathBuf::from).find(|path| {
         std::fs::canonicalize(path)
             .and_then(std::fs::metadata)

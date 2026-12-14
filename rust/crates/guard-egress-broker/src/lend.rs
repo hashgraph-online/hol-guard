@@ -23,6 +23,8 @@ use crate::code_host_lend;
 use crate::credential::{family_use, Use};
 use crate::host::Destination;
 use crate::known_secret::KnownSecrets;
+use crate::outbox_remote::Service;
+use crate::outbox_serve::{self, Call};
 use crate::policy::{Refusal, Route};
 use crate::request::Head;
 use crate::server::{respond, Shared};
@@ -68,6 +70,21 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
         return deny(box_tls, 502, Refusal::Upstream);
     };
     let early = family_use(lent, &head.method, &head.target);
+    if lent.family() == CredentialFamilyV1::GitHttps {
+        if let Some(outbox) = session.context.outbox.as_deref() {
+            match outbox_serve::call(&head.method, &head.target) {
+                Some(Call::Rpc(repository, Service::ReceivePack)) => {
+                    return outbox_serve::https_push(box_tls, request, outbox, repository, rest);
+                }
+                // The refs a push starts from; the advertisement itself
+                // changes nothing.
+                Some(Call::Advertise(repository, Service::ReceivePack)) => {
+                    return outbox_serve::https_advertise(box_tls, request, outbox, repository);
+                }
+                _ => {}
+            }
+        }
+    }
     if early == Some(Use::Held) {
         return deny(box_tls, 403, Refusal::HeldEffect);
     }
@@ -153,12 +170,12 @@ fn placeholder(family: CredentialFamilyV1) -> bool {
     family != CredentialFamilyV1::GitHttps
 }
 
-fn expects_continue(head: &Head) -> bool {
+pub(crate) fn expects_continue(head: &Head) -> bool {
     head.values("expect")
         .any(|value| value.eq_ignore_ascii_case("100-continue"))
 }
 
-fn continue_box(box_tls: &mut BoxTls) -> io::Result<()> {
+pub(crate) fn continue_box(box_tls: &mut BoxTls) -> io::Result<()> {
     box_tls.write_all(b"HTTP/1.1 100 Continue\r\n\r\n")?;
     box_tls.flush()
 }
@@ -227,6 +244,17 @@ pub(crate) fn read_body(
     rest: &[u8],
     reader: &mut impl Read,
 ) -> Result<Vec<u8>, Refusal> {
+    read_body_within(head, announced, rest, reader, MAX_BODY)
+}
+
+/// [`read_body`] with its own bound.
+pub(crate) fn read_body_within(
+    head: &Head,
+    announced: bool,
+    rest: &[u8],
+    reader: &mut impl Read,
+    max: usize,
+) -> Result<Vec<u8>, Refusal> {
     if !announced {
         return Ok(Vec::new());
     }
@@ -236,7 +264,7 @@ pub(crate) fn read_body(
         [] => {
             let text = head.single("content-length")?.ok_or(Refusal::BadRequest)?;
             let length: usize = text.parse().map_err(|_| Refusal::BadRequest)?;
-            if length > MAX_BODY {
+            if length > max {
                 return Err(Refusal::RequestBody);
             }
             let mut body = vec![0u8; length];
@@ -245,7 +273,7 @@ pub(crate) fn read_body(
                 .map_err(|_| Refusal::BadRequest)?;
             Ok(body)
         }
-        [only] if only == "chunked" => de_chunk(&mut source),
+        [only] if only == "chunked" => de_chunk_within(&mut source, max),
         _ => Err(Refusal::RequestBody),
     }
 }
@@ -259,6 +287,10 @@ fn tokens(head: &Head, name: &str) -> Vec<String> {
 }
 
 pub(crate) fn de_chunk(reader: &mut impl BufRead) -> Result<Vec<u8>, Refusal> {
+    de_chunk_within(reader, MAX_BODY)
+}
+
+fn de_chunk_within(reader: &mut impl BufRead, max: usize) -> Result<Vec<u8>, Refusal> {
     let mut body = Vec::new();
     loop {
         let line = read_line(reader)?;
@@ -275,7 +307,7 @@ pub(crate) fn de_chunk(reader: &mut impl BufRead) -> Result<Vec<u8>, Refusal> {
             }
             return Err(Refusal::BadRequest);
         }
-        if body.len() + size > MAX_BODY {
+        if body.len() + size > max {
             return Err(Refusal::RequestBody);
         }
         let start = body.len();

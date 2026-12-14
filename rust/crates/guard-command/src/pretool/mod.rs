@@ -335,6 +335,9 @@ mod search_scope_listing;
 mod search_scope_plain_skips;
 pub(crate) mod search_scope_tracked;
 
+pub use literal_secret_document::document_holds_literal_secret;
+mod literal_secret_document;
+
 /// Whether `value`, a path as a hook payload spelled it, resolves to a
 /// committed dotenv template: the repository's index lists it and the secret
 /// scan a tracked document already passes finds no live value in it. The

@@ -14,6 +14,7 @@ fn context(profile: Profile) -> Context {
         }),
         credentials: Credentials::default(),
         reserved_ports: [7000, 5474].into_iter().collect(),
+        outbox: None,
     }
 }
 

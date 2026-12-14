@@ -48,7 +48,8 @@ pub(crate) fn tls(
     rest: Vec<u8>,
 ) -> Event {
     let deny = |refusal| audit::refusal_event(&session.id, refusal, Some(destination));
-    let (Route::WebRead | Route::Credential(_), Host::Name(name)) = (route, &destination.host)
+    let (Route::WebRead | Route::Credential(_) | Route::Outbox, Host::Name(name)) =
+        (route, &destination.host)
     else {
         let _ = respond(&mut stream, 502, Refusal::Upstream);
         return deny(Refusal::Upstream);
@@ -100,6 +101,7 @@ pub(crate) fn tls(
     };
     let event = match route {
         Route::Credential(_) => lend::forward(&mut box_tls, &request, &body),
+        Route::Outbox => crate::outbox_serve::local(&mut box_tls, &request, &body),
         _ => web_read(&mut box_tls, &request),
     };
     finish(box_tls, event)
@@ -157,6 +159,17 @@ pub(crate) fn upstream(request: &lend::Request<'_>) -> Result<Upstream, Refusal>
         route,
         ..
     } = *request;
+    connect_upstream(shared, session, destination, name, route)
+}
+
+/// [`upstream`] from its parts, for a request the broker makes itself.
+pub(crate) fn connect_upstream(
+    shared: &Shared,
+    session: &Session,
+    destination: &Destination,
+    name: &str,
+    route: &Route,
+) -> Result<Upstream, Refusal> {
     let socket = open_upstream(shared, session, destination, route)?;
     let server_name = ServerName::try_from(name.to_owned()).map_err(|_| Refusal::Upstream)?;
     let client = ClientConnection::new(shared.upstream_tls.clone(), server_name)
@@ -187,7 +200,7 @@ pub(crate) fn plain(
     };
     match route {
         Route::Deny(refusal) => deny(&mut stream, 403, refusal),
-        Route::Credential(_) => deny(&mut stream, 502, Refusal::Upstream),
+        Route::Credential(_) | Route::Outbox => deny(&mut stream, 502, Refusal::Upstream),
         Route::WebRead => {
             let Host::Name(name) = &destination.host else {
                 return deny(&mut stream, 403, Refusal::RawAddress);

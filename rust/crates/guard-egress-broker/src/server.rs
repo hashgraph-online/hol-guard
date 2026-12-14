@@ -126,6 +126,23 @@ impl Broker {
     pub fn active_connections(&self) -> usize {
         self.shared.active.load(Ordering::SeqCst)
     }
+
+    /// Replay a push the session's outbox holds, now that it is
+    /// authorized, and keep the remote's answer for the box's retry. The
+    /// remote's HTTP status, or `None` when nothing is held under `digest`.
+    pub fn complete(&self, session: &Session, digest: &str) -> Option<u16> {
+        let outbox = session.context.outbox.as_deref()?;
+        let transport = crate::outbox_remote::Transport {
+            shared: &self.shared,
+            session,
+            program: outbox.git(),
+        };
+        let (class, stored) = crate::outbox::complete(outbox, &transport, digest)?;
+        let mut event = audit::event(&session.id, &Route::Outbox, None, 0, 0);
+        event.effect = Some(class.id());
+        self.shared.audit.record(&event);
+        Some(stored.status)
+    }
 }
 
 impl Drop for Broker {
@@ -270,7 +287,7 @@ fn connect(
                 ..through
             }
         }
-        Route::WebRead | Route::Credential(_) => {
+        Route::WebRead | Route::Credential(_) | Route::Outbox => {
             terminate::tls(stream, shared, session, &destination, route, rest)
         }
     }

@@ -505,3 +505,14 @@ fn a_signing_or_author_address_is_not_a_secret() {
         assert!(holds_literal_secret(&text), "{text}");
     }
 }
+
+#[test]
+fn a_document_is_screened_past_the_first_window() {
+    use crate::pretool::document_holds_literal_secret;
+    let literal = format!("secret_code = \"{}\"\n", joined(&["Fdyg", "nrahkfd"]));
+    let filler = "plain words on a line\n".repeat(super::SCAN_LIMIT / 20);
+    assert!(document_holds_literal_secret(&literal));
+    assert!(document_holds_literal_secret(&format!("{filler}{literal}")));
+    assert!(!document_holds_literal_secret(&filler));
+    assert!(!document_holds_literal_secret(""));
+}
