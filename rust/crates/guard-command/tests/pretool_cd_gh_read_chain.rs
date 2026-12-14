@@ -98,6 +98,8 @@ fn a_cd_chain_that_writes_uploads_or_reads_secrets_keeps_its_review() {
         format!("cd {t} && gh api x > {t}/j.log; grep -n a {t}/j.log | tee out.txt"),
         format!("cd {t} && gh api x > {t}/j.log; cat {t}/j.log | xargs rm"),
         format!("cd {t} && gh api x; wc -l README.md"),
+        format!("cd {t} && gh run view 1 --log; grep -n a {t}/missing.log"),
+        format!("cd {t} && gh run view 1 --log-failed; grep -n a {t}/missing.log"),
         format!("cd {t} && gh api x > {t}/j.log; grep -e foo README.md"),
         format!("cd {t} && gh api x > {t}/j.log; grep -- -x README.md"),
         format!("cd {t} && git log -1 > {t}/j.log; wc -l {t}/j.log"),
