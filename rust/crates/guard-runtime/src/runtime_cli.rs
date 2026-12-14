@@ -14,6 +14,10 @@ pub(super) fn run() -> Result<(), String> {
         return result;
     }
     match args.as_slice() {
+        [command, flag] if command == abom_export::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_bytes_response(&abom_export::run(&bytes)?)
+        }
         [command, flag] if command == browser_driver_builder_command::COMMAND && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;
             write_json(&browser_driver_builder_command::run_command(&bytes))

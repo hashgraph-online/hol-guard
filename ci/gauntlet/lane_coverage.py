@@ -13,6 +13,8 @@ from __future__ import annotations
 HARNESSES = ("omp", "claude-code", "codex", "cursor")
 PROFILES = (
     "core",
+    "paired-omp",
+    "frozen-core-v2",
     "contained-bun-vitest",
     "full-tasks",
     "approval-retry",
@@ -32,7 +34,7 @@ QUALIFYING_LANE = ("omp", "core")
 # which it knows how to do for Claude Code and Codex, so Cursor has no
 # full-task lane to leave undriven. The isolated-account lane runs the omp
 # session runner as a dedicated account whose passwd home is the fixture home.
-_OMP_ONLY_PROFILES = frozenset({"contained-bun-vitest", "isolated-account"})
+_OMP_ONLY_PROFILES = frozenset({"contained-bun-vitest", "isolated-account", "paired-omp"})
 _HARNESS_ONLY_PROFILES = frozenset({"connector-setup", "browser"})
 FULL_TASK_LANE_HARNESSES = frozenset({"omp", "claude-code", "codex"})
 
@@ -44,6 +46,8 @@ def lane_profiles(harness: str) -> tuple[str, ...]:
     excluded = set(_HARNESS_ONLY_PROFILES if harness == "omp" else _OMP_ONLY_PROFILES)
     if harness not in FULL_TASK_LANE_HARNESSES:
         excluded.add("full-tasks")
+    if harness not in {"claude-code", "codex"}:
+        excluded.add("frozen-core-v2")
     return tuple(profile for profile in PROFILES if profile not in excluded)
 
 

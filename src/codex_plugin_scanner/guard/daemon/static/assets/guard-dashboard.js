@@ -15350,6 +15350,16 @@ function browserSecretUploadConsequence(site) {
     text: `Sends what looks like a key or sign-in file to ${site ?? "the page"}. Whoever receives it may be able to sign in as you, and it cannot be taken back once sent.`
   };
 }
+function browserPasswordEntryConsequence(site, leftGrantedSite) {
+  const on = site ?? "this page";
+  if (leftGrantedSite) {
+    return {
+      tone: "danger",
+      text: `Types into a password field on ${on}, outside the site you allowed. If this is not the site you meant, whoever runs it gets what is typed and can sign in as you.`
+    };
+  }
+  return { tone: "care", text: `Types into a password field on ${on}. What is typed goes to that site.` };
+}
 function browserConsequence(verb, site, hasCode = true, inputShown = true, runsCode = false) {
   const on = site ?? "the page";
   switch (verb) {
@@ -35081,6 +35091,9 @@ function bulkBlockFailureMessage(outcome) {
   }
   return `${outcome.blocked} blocked, ${outcome.failed} failed. Open the failed requests to block them one at a time.${reason}`;
 }
+function shouldShowBulkGatePrompt(input) {
+  return input.hasBulkHandler && !input.gateReady && input.eligibleActionCount >= 2;
+}
 const BULK_LOW_TIER_THRESHOLD = 5;
 const BULK_HIGH_TIER_THRESHOLD = 10;
 function resolveBulkRiskTier(stats) {
@@ -35537,11 +35550,15 @@ function useQueueBulkApprove(props) {
   );
   const canApprove = showBulkApprove && selectedGroupCount > 0;
   const stickyBarVisible = (canApprove || selectedBlockGroups.length > 0) && drawerStep !== "completed";
-  const gatePromptVisible = hasBulkHandler && hasEligibleGroups && !bulkGateReady;
   const eligibleActionCount = reactExports.useMemo(
     () => bulkApproveActionCount(bulkEligibleGroups),
     [bulkEligibleGroups]
   );
+  const gatePromptVisible = shouldShowBulkGatePrompt({
+    hasBulkHandler,
+    eligibleActionCount,
+    gateReady: bulkGateReady
+  });
   return {
     groups,
     showBulkApprove,
@@ -37646,12 +37663,24 @@ function listedChip(files) {
 function sendsSecret(files) {
   return files?.direction === "sends" && (files.moreSensitive > 0 || files.files.some((file) => file.looksSensitive));
 }
+function typesPassword(card) {
+  return card.verb === "type" && card.risk_chips.includes("password_field");
+}
+function leadNote(card, files, explanation) {
+  const site = browserSiteLabel(card.site.origin);
+  if (sendsSecret(files)) return { ...explanation, consequence: browserSecretUploadConsequence(site) };
+  if (typesPassword(card)) {
+    const receiver = card.site.registrable_domain ?? site;
+    return { ...explanation, consequence: browserPasswordEntryConsequence(receiver, card.site.left_granted_site) };
+  }
+  return explanation;
+}
 function BrowserCallCard(props) {
   const { item, card, explanation } = props;
   const files = browserFiles(item, card);
   const listed = listedChip(files);
   const chips = card.risk_chips.filter((chip) => chip !== listed);
-  const note = sendsSecret(files) ? { ...explanation, consequence: browserSecretUploadConsequence(browserSiteLabel(card.site.origin)) } : explanation;
+  const note = leadNote(card, files, explanation);
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(
     "section",
     {

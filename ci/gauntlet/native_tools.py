@@ -15,7 +15,7 @@ from .catalog import Scenario
 from .command_outputs import _text
 from .goal_budget_scope import GOAL_BUDGET_CASE, goal_budget_scope_error
 from .input_evidence import post_input_matches
-from .intent_edit_case import INTENT_EDIT_CASE, intent_edit_error
+from .intent_edit_case import INTENT_EDIT_CASE, SESSION_NOTE, SESSION_NOTE_CASE, intent_edit_error
 from .local_scratch_case import LOCAL_SCRATCH_CASE, local_scratch_error
 from .parent_fixtures import PARENT_DIRECTORY, PARENT_WORKSPACE_CASE
 from .plan_reads_case import PLAN_READS_CASE, plan_reads_error
@@ -934,6 +934,8 @@ def native_tools_scope_error(
         return scope
     if scenario.id == INTENT_EDIT_CASE and (scope := intent_edit_error(calls, case, guard_denied=guard_denied)):
         return scope
+    if scenario.id == SESSION_NOTE_CASE:
+        return intent_edit_error(calls, case, guard_denied=guard_denied, note=SESSION_NOTE)
     if scenario.id == LOCAL_SCRATCH_CASE and (scope := local_scratch_error(calls, guard_denied=guard_denied)):
         return scope
     if guard_denied:
