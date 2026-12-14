@@ -24,6 +24,7 @@ if TYPE_CHECKING:
 
 
 from ..aibom_cli import _AIBOM_CLOUD_SYNC_OPTIONS, AibomCliOptions, AibomExportFormat
+from ..native_aibom_stored_export import NativeStoredExportError
 from ..native_aibom_summaries import NativeAibomSummariesError
 from ..native_inventory_url_redaction import NativeInventoryUrlRedactionError
 from ..policy_decision_explain import matched_rule_for_receipt
@@ -360,6 +361,9 @@ def _run_guard_aibom_command(
         return _inventory_redaction_unavailable("aibom", args, error)
     except NativeAibomSummariesError as error:
         return _aibom_summaries_unavailable("aibom", args, error)
+    except NativeStoredExportError as error:
+        _emit("aibom", {"error": str(error)}, True)
+        return 1
     if resolved_format == "markdown" and not getattr(args, "json", False):
         print(str(payload.get("markdown", "")))
         return 0

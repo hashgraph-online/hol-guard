@@ -13,6 +13,7 @@ from .aibom_models import (
 )
 from .aibom_report_compat import aggregate_redaction_report
 from .harness_context import HarnessContext
+from .native_aibom_stored_export import project_stored_export
 from .native_aibom_summaries import project_report
 
 
@@ -112,7 +113,9 @@ def build_aibom_export_payload(
         trust_attestation_context=api._resolve_trust_attestation_context(store, generated_at=generated_at),
     )
     serialized_snapshots = [api.serialize_inventory_snapshot(snapshot) for snapshot in snapshots]
-    artifacts = api._artifact_rows_from_store(store, snapshots, context=context, generated_at=generated_at)
+    artifacts = project_stored_export(store, snapshots, context, generated_at=generated_at)
+    if artifacts is None:
+        artifacts = api._artifact_rows_from_store(store, snapshots, context=context, generated_at=generated_at)
     projected = project_report(
         snapshots,
         generated_at=generated_at,

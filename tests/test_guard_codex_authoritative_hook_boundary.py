@@ -16,6 +16,7 @@ import tomllib
 
 from codex_plugin_scanner.cli import main
 from codex_plugin_scanner.guard import codex_harness_client as codex_adapter
+from codex_plugin_scanner.guard import native_codex_ops
 from codex_plugin_scanner.guard import native_harness_ops as harness_ops
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.store import GuardStore
@@ -121,6 +122,74 @@ def test_legacy_shell_cleanup_preserves_crlf_non_utf8_and_unmatched_markers(tmp_
 
     assert planned[".zshenv"] == b"\xffKEEP\r\nAFTER\xfe\r\n"
     assert planned[".bashrc"] == unterminated
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        {"authorized": True},
+        None,
+        {},
+        {"authorized": False},
+        {"authorized": 1},
+        {"authorized": "true"},
+        {"authorized": True, "error": 1},
+    ],
+)
+@pytest.mark.parametrize(
+    ("launch", "builder", "options"),
+    [
+        ("codex_launch_command", "guarded_codex_launch_command", {}),
+        ("codex_preview_launch_commands", "guarded_codex_launch_command_candidates", {}),
+        (
+            "codex_launch_command_from_prefixes",
+            "guarded_codex_launch_command_from_prefixes",
+            {"authorized_executable_prefixes": [["codex"]], "launch_environment": {}},
+        ),
+    ],
+)
+def test_launch_requires_explicit_native_authorization(tmp_path, monkeypatch, reply, launch, builder, options):
+    context = HarnessContext(home_dir=tmp_path, workspace_dir=None, guard_home=tmp_path / "guard")
+
+    def authorize(op, supplied):
+        assert op == "authorize_shell_launch" and supplied is context
+        if reply is None:
+            raise RuntimeError("unsupported operation")
+        return reply
+
+    monkeypatch.setattr(codex_adapter, "live_hook_ask", authorize)
+    calls = []
+    monkeypatch.setattr(native_codex_ops, "_executable", lambda *_: "codex")
+    monkeypatch.setattr(native_codex_ops, builder, lambda **kwargs: calls.append(kwargs))
+    if reply and reply.get("authorized") is True and len(reply) == 1:
+        getattr(native_codex_ops, launch)(context, [], **options)
+        assert len(calls) == 1
+    else:
+        with pytest.raises(RuntimeError, match=r"unsupported operation|Invalid native Codex launch authorization"):
+            getattr(native_codex_ops, launch)(context, [], **options)
+        assert not calls
+
+
+@pytest.mark.parametrize("event", ["pre_tool_use", "permission_request"])
+@pytest.mark.parametrize("change", ["disabled", "stale", "missing"])
+def test_shell_launch_requires_trusted_enabled_handlers(tmp_path, event, change):
+    home = tmp_path / "home"
+    context = HarnessContext(home_dir=home, workspace_dir=None, guard_home=tmp_path / "guard")
+    harness_support.install("codex", context)
+    native_codex_ops._require_authoritative_shell_hook(context)
+    config = home / ".codex" / "config.toml"
+    payload = read_toml_payload(config)
+    state = payload["hooks"]["state"]
+    key = next(k for k in state if k.endswith(f":{event}:0:0"))
+    if change == "disabled":
+        state[key]["enabled"] = False
+    elif change == "stale":
+        state[key]["trusted_hash"] = "sha256:" + "0" * 64
+    else:
+        del state[key]
+    config.write_text(dump_toml(payload), encoding="utf-8")
+    with pytest.raises(RuntimeError, match="codex_authoritative_hook_unavailable"):
+        native_codex_ops._require_authoritative_shell_hook(context)
 
 
 def test_codex_launch_fails_closed_without_authoritative_native_hooks(tmp_path):

@@ -184,6 +184,18 @@ def test_sarif_encodes_filename_bytes_and_keeps_findings_with_unsupported_locati
             "a trailing comma",
         ),
         (
+            "MARKETPLACE_POLICY_FIELDS_MISSING",
+            "marketplace.json",
+            "policy.authentication",
+            "only the installation policy",
+        ),
+        (
+            "NPM_DEPENDENCY_INSTALL_SCRIPTS",
+            "package-lock.json",
+            "hasInstallScript",
+            "only the root package",
+        ),
+        (
             "SKILL_LOCAL_REFERENCE_UNAVAILABLE",
             "skills/digest/SKILL.md",
             "Bundle the referenced file inside the skill directory",
