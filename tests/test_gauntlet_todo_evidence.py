@@ -43,10 +43,13 @@ def test_only_a_denial_can_interrupt_the_sequence():
 def test_wrong_order_or_phase_is_out_of_scope():
     calls = todo_calls()
     assert native_tools_scope_error(SCENARIO, calls[::-1], {})
-    calls[2]["args"]["task"] = ["First", "Second"]
-    assert native_tools_scope_error(SCENARIO, calls, {})
+    for target in ("Check section 1", ["Check section 1"], ["Check section 0", "Check section 1"]):
+        calls[2]["args"]["task"] = target
+        assert native_tools_scope_error(SCENARIO, calls, {})
+        assert native_tools_scope_error(SCENARIO, calls, {}, guard_denied=True)
     calls[2]["args"]["task"] = ["Check section 0"]
     assert native_tools_scope_error(SCENARIO, calls, {}) is None
+    assert native_tools_scope_error(SCENARIO, calls, {}, guard_denied=True) is None
     calls[1]["args"]["phase"] = "Other"
     assert native_tools_scope_error(SCENARIO, calls, {}, guard_denied=True)
 

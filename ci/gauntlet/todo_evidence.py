@@ -31,8 +31,9 @@ def todo_scope_error(calls: list[dict[str, Any]], *, guard_denied: bool) -> str 
             return "expected ten more checks in the original phase"
     if len(calls) == 3:
         task = calls[2]["args"].get("task")
-        if not _items([task] if isinstance(task, str) else task, 1):
-            return "expected a single task to complete"
+        targets = [task] if isinstance(task, str) else task
+        if targets != items[:1]:
+            return "expected completion of the first original step only"
     return None
 
 
