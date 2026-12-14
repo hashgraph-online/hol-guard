@@ -222,7 +222,9 @@ are stand-in scripts, which Guard refuses to contain before a box starts; those 
 The command exits non-zero when `gate_failures` in the report is not empty. A case that does not pass
 yet is listed, with its reason, under its platform in `ci/gauntlet/scripted_known_gaps.json`. Any other
 case that does not pass fails the gate, and so does a listed case that starts passing, so the list can only
-shrink. The `gauntlet-scripted` CI job runs the gate on Linux with bubblewrap in six shards, against the
+shrink. The Linux list starts long. The first Linux run found that the contained Python and Node test
+profiles do not run there yet, that the runner lacks some tools the cases call, and that several prompt
+and review answers differ from macOS. Each entry leaves the list when its fix lands. The `gauntlet-scripted` CI job runs the gate on Linux with bubblewrap in six shards, against the
 pull request's sealed wheel. The `macos-scripted-gauntlet` job in the nightly native workflow runs
 it on macOS with Seatbelt, in eight shards, against that night's sealed arm64 wheel. Both jobs upload
 each shard's `summary.json`, which names cases, outcomes and digests only.
