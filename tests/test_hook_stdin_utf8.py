@@ -32,11 +32,13 @@ def _cp1252_stdin(text: str) -> io.TextIOWrapper:
     return io.TextIOWrapper(io.BytesIO(text.encode("utf-8")), encoding="cp1252")
 
 
-def test_embedded_stdin_decodes_utf8_under_cp1252_locale(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_embedded_stdin_decodes_utf8_under_cp1252_locale(
+    native_hook_force: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr("sys.stdin", _cp1252_stdin("\ufeff" + json.dumps(_PAYLOAD, ensure_ascii=False)))
     capture = native_payload_facts.native_cli_hook_stdin(started_at=time.monotonic())
-    assert capture is not None and capture.text is not None
-    assert json.loads(capture.text) == _PAYLOAD
+    assert capture is not None and capture.admitted is not None
+    assert capture.admitted[0] == _PAYLOAD
 
 
 @pytest.mark.parametrize("stream", [_cp1252_stdin, io.StringIO])
@@ -44,9 +46,27 @@ def test_embedded_stdin_decodes_utf8_under_cp1252_locale(monkeypatch: pytest.Mon
 def test_embedded_stdin_limits_bytes_not_characters(monkeypatch: pytest.MonkeyPatch, stream, limit: int) -> None:
     monkeypatch.setattr("sys.stdin", stream("é" * 3))
     monkeypatch.setattr(native_payload_facts, "_CLI_INPUT_MAX_BYTES", limit)
-    capture = native_payload_facts.native_cli_hook_stdin(started_at=time.monotonic())
-    assert capture is not None
-    assert capture.text == ("ééé" if limit == 6 else None)
+    if limit == 6:
+        assert native_payload_facts._embedded_stdin_bytes() == ("é" * 3).encode()
+    else:
+        with pytest.raises(ValueError, match="transport limit"):
+            native_payload_facts._embedded_stdin_bytes()
+
+
+def test_embedded_stdin_reads_through_short_chunks(monkeypatch: pytest.MonkeyPatch) -> None:
+    chunks = iter([b"{}", b"extra", b""])
+    monkeypatch.setattr(sys, "stdin", SimpleNamespace(buffer=SimpleNamespace(read=lambda size: next(chunks))))
+    assert native_payload_facts._embedded_stdin_bytes() == b"{}extra"
+
+
+@pytest.mark.parametrize("reply", [{"input_error": "too_large"}, {}])
+def test_failed_native_input_retains_only_event_metadata(monkeypatch: pytest.MonkeyPatch, reply) -> None:
+    monkeypatch.setattr(native_payload_facts, "runtime_answer", lambda *args, **kwargs: reply)
+    raw = json.dumps({"event": "Stop", "tool_input": {"command": "pwd"}})
+    assert native_payload_facts.native_cli_hook_input(raw_text=raw, started_at=10.0) == (
+        {"event": "Stop"},
+        (None, 10.0, None),
+    )
 
 
 def test_native_cli_stdin_decodes_the_inherited_pipe(native_hook_force: Path) -> None:
@@ -264,9 +284,6 @@ def test_native_cli_input_reads_relative_event_file_in_the_caller_directory(
     path = Path("événement.json")
     path.write_bytes(("\r\n" + json.dumps(_PAYLOAD, ensure_ascii=False)).encode())
     assert native_runtime_status().compatible
-    # This test covers the subprocess's path resolution. The scheduling
-    # limits are tested with a controlled clock below.
-    monkeypatch.setattr(native_payload_facts, "_CLI_EVENT_FILE_CAPTURE_LIMIT_SECONDS", 2.0)
     started_at = time.monotonic()
 
     result = native_payload_facts.native_cli_hook_input(event_file=str(path), started_at=started_at)
@@ -300,7 +317,7 @@ def test_event_file_timeout_never_reopens_the_file_or_restarts_admission(
     def review(_args, *, started_at, admission, payload, **_kwargs):
         assert started_at == 10.0
         assert payload == {}
-        assert admission == ("PreToolUse", 10.1, None)
+        assert admission == ("PreToolUse", 20.0, None)
         return 0
 
     monkeypatch.setattr(commands_hook, "route_native_hook", review)
@@ -314,7 +331,7 @@ def test_event_file_timeout_never_reopens_the_file_or_restarts_admission(
         )
         == 0
     )
-    assert deadlines == [10.1]
+    assert deadlines == [20.0]
 
 
 @pytest.mark.parametrize("reason", ["too_large", "unreadable", "invalid"])
@@ -342,7 +359,6 @@ def test_native_event_file_refusal_does_not_open_the_file_in_python(
         assert admission == ("PreToolUse", started_at, None)
         return 2
 
-    monkeypatch.setattr(native_payload_facts, "_CLI_EVENT_FILE_CAPTURE_LIMIT_SECONDS", 2.0)
     monkeypatch.setattr(Path, "open", reject_python_read)
     monkeypatch.setattr(commands_hook, "route_native_hook", review)
     context = HarnessContext(home_dir=tmp_path, workspace_dir=None, guard_home=tmp_path / "guard")

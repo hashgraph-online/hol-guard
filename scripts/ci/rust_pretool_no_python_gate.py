@@ -192,6 +192,10 @@ def _hook_cli_graph_failures(root: Path) -> list[str]:
         failures.append("CLI hook command still loads a payload in Python")
     if native_call is None:
         failures.append("CLI hook command does not route through native authority")
+    elif not {"payload", "admission", "started_at"} <= {
+        kw.arg for kw in native_call.keywords if isinstance(kw.value, ast.Name) and kw.arg == kw.value.id
+    }:
+        failures.append("CLI hook command does not forward native admission and timing")
     for retired in ("hydrate_hook_payload_reference", "_normalize_hook_payload", "normalize_harness_payload"):
         if _called_node(hook_command, retired) is not None:
             failures.append(f"CLI hook command still calls retired Python helper {retired}")
