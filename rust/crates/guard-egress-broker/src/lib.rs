@@ -20,6 +20,11 @@
 pub mod audit;
 pub mod audit_log;
 pub mod authority;
+pub mod code_host;
+mod code_host_graphql;
+mod code_host_graphql_parse;
+mod code_host_schema;
+mod code_host_value;
 pub mod credential;
 pub mod custody;
 pub mod discover;
