@@ -160,7 +160,7 @@ def test_oversized_combined_precheck_keeps_the_saved_allow(
         prepared=prepared if projected else None,
         reviewer=reviewer,
     )
-    assert attempts == ["codex_live_precheck", "codex_live_projection"]
+    assert attempts == ["codex_live_precheck", "codex_live_projection", "codex_live_projection"]
     assert claims == [("approval-context-hash", "request-replay")]
 
 

@@ -21,7 +21,7 @@ from .native_hook_adapter import (
     _envelope_builder,
     _host_facts,
 )
-from .native_hook_adapter_wire import _Tagger, _UnrepresentableError
+from .native_hook_adapter_wire import _CHUNK_CHARS, _Tagger, _UnrepresentableError
 from .native_hook_artifact_compose import NativeHookComposeError, _answer_valid, native_hook_compose
 from .native_runtime import native_runtime_status
 
@@ -160,7 +160,7 @@ def _project_input(
         lambda adapter: {
             "kind": "codex_live_projection",
             "adapter": adapter if facts is not None else None,
-            "hook_input": hook_input,
+            "hook_input": [hook_input[i : i + _CHUNK_CHARS] for i in range(0, len(hook_input), _CHUNK_CHARS)],
         },
         workspace=workspace,
         home_dir=home_dir,
@@ -175,19 +175,24 @@ def _project_input(
     )
     if answer == {"hook_payload": None}:
         return None, None
-    keys = {"hook_payload"} if facts is None else {"hook_payload", "hook_event_name", "fresh_envelope"}
+    keys = {"hook_payload"} if facts is None else {"hook_event_name", "fresh_envelope"}
     if not isinstance(answer, dict) or set(answer) != keys:
         raise NativeHookAdapterError(_INVALID)
-    payload, _ = _unpack_native_input({"precheck": {}, "hook_payload": answer["hook_payload"]})
-    if facts is None or payload is None:
+    if facts is None:
+        payload, _ = _unpack_native_input({"precheck": {}, "hook_payload": answer["hook_payload"]})
         return payload, None
     if not isinstance(answer["fresh_envelope"], dict):
         raise NativeHookAdapterError(_INVALID)
-    return payload, native_hook_compose(
+    precheck = native_hook_compose(
         "codex_live_allow_precheck",
         {**facts, "hook_event_name": answer["hook_event_name"], "fresh_envelope": answer["fresh_envelope"]},
         guard_home=guard_home,
     )
+    if precheck.get("review_required") is not True:
+        return None, precheck
+    # Fetch the original payload separately so large commands fit the response cap.
+    payload, _ = _project_input(hook_input, guard_home=guard_home)
+    return payload, precheck
 
 
 def review_codex_live_allow(
