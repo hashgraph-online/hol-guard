@@ -409,6 +409,7 @@ mod continuation_store;
 #[cfg(test)]
 mod contributed_mcp_catalog_test_support;
 mod contributed_mcp_decision_op;
+mod contributor_review_projection;
 #[path = "adapters/detection/copilot_detect.rs"]
 mod copilot_detect;
 mod copilot_hook_commands;
@@ -1342,6 +1343,7 @@ mod registry_vectors_tests;
 mod release_feed_op;
 mod release_manifest_verify;
 mod release_manifest_verify_command;
+mod release_sbom_admission;
 mod remote_mcp_origins;
 mod removal_evidence;
 mod request_context_op;
@@ -1405,7 +1407,9 @@ mod runtime_known_vulnerable;
 mod runtime_known_vulnerable_source;
 mod runtime_transition_record;
 mod runtime_upgrade_advice;
+mod scanner_analyzer_availability;
 mod scanner_manifest_validation;
+mod scanner_score_dimensions;
 mod secrets_cli;
 mod secrets_reference_cli;
 mod sensitive_request_op;

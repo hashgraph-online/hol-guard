@@ -50,6 +50,15 @@ fn the_read_is_routed_as_a_snapshot() {
     ));
 }
 
+#[test]
+fn the_baseline_retention_read_is_routed_as_a_snapshot() {
+    assert!(handles("command_pack_baseline_retained"));
+    assert!(matches!(
+        method_kind("command_pack_baseline_retained"),
+        Some(Kind::Snapshot)
+    ));
+}
+
 fn schema_state(connection: &Connection) -> serde_json::Value {
     dispatch(
         connection,
