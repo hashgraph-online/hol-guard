@@ -125,6 +125,7 @@ fn a_socket_used_only_for_the_host_name_names_no_client() {
         "import socket\nlabel = '''\nsocket.gethostname(\n'''\n",
         "import socket\n# socket.gethostname()\n",
         "import socket\nif\"{socket.gethostname()}\": pass\n",
+        "import socket\nlabel = f\"{'{'}socket.gethostname(\"\n",
         "import socket\nlabel = f\"{{socket.gethostname()}}\"\n",
         "import socket\nprint('gethostname')\n",
         "import socket\nsocket.create_connection(('h', 80))\n",

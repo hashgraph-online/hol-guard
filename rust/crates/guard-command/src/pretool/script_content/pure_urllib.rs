@@ -168,7 +168,9 @@ pub(super) fn set_aside_named(code: &str) -> Cow<'_, str> {
 /// other mention remains: an alias, a `from socket import`, or any other
 /// attribute such as `socket.create_connection`.
 fn set_aside_hostname_socket(code: &str) -> Cow<'_, str> {
-    if !SOCKET_HOSTNAME.is_match(code) || !SOCKET_HOSTNAME.is_match(&executable_text(code)) {
+    if !SOCKET_HOSTNAME.is_match(code)
+        || !executable_text(code).is_some_and(|text| SOCKET_HOSTNAME.is_match(&text))
+    {
         return code.into();
     }
     let mut renamed = code.to_owned();
@@ -193,9 +195,10 @@ mod tests;
 
 /// ASCII `code` with the text of string literals and comments blanked, so a
 /// pattern found in the result is in code the program runs. The fields of an
-/// f-string (`f"{socket.gethostname()}"`) stay, since they are code; a field
-/// that nests its own string is blanked whole, which only ever hides a call.
-fn executable_text(code: &str) -> String {
+/// f-string (`f"{socket.gethostname()}"`) stay, since they are code. A field
+/// holding a quote or a backslash is not read: there is no text then, and the
+/// caller keeps every `socket` mention as it was.
+fn executable_text(code: &str) -> Option<String> {
     let bytes = code.as_bytes();
     let mut out = bytes.to_vec();
     let mut at = 0;
@@ -216,6 +219,9 @@ fn executable_text(code: &str) -> String {
                 let mut field = 0_usize;
                 while at < bytes.len() {
                     let byte = bytes[at];
+                    if field > 0 && matches!(byte, b'\'' | b'"' | b'\\') {
+                        return None;
+                    }
                     if byte == b'\\' && field == 0 {
                         out[at] = b' ';
                         if at + 1 < bytes.len() {
@@ -252,7 +258,7 @@ fn executable_text(code: &str) -> String {
             _ => at += 1,
         }
     }
-    String::from_utf8(out).unwrap_or_default()
+    String::from_utf8(out).ok()
 }
 
 /// Whether the text before a quote ends in an f-string prefix (`f`, `rf`,
