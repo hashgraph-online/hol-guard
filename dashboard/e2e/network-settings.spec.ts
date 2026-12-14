@@ -19,6 +19,28 @@ test("alpha saves Network opt-in and updates the shell immediately", async ({ pa
   expect(writes).toEqual([true, false]);
 });
 
+test("Network sections reflow at double text size on narrow screens", async ({ page }) => {
+  await openEnabledNetworks(page);
+  await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+    enabled: true, networks: 1, local_networks: [
+      { network_id: "alpha", display_name: "Design", can_invite: false, mls_epoch: 3 },
+    ],
+  } }));
+  await page.getByText("Browse Networks", { exact: true }).click();
+  await page.addStyleTag({ content: 'nav[aria-label="Network sections"] button { font-size: 28px !important; }' });
+  const tabs = page.getByRole("navigation", { name: "Network sections" }).getByRole("button");
+  for (const count of [6, 4]) {
+    if (count === 4) await page.getByRole("button", { name: "Design", exact: true }).click();
+    await expect(tabs).toHaveCount(count);
+    for (const width of [320, 375]) {
+      await page.setViewportSize({ width, height: 812 });
+      await expect.poll(() => tabs.evaluateAll(items => items.filter(item =>
+        item.scrollWidth > item.clientWidth || item.getBoundingClientRect().right > innerWidth
+      ).map(item => item.textContent))).toEqual([]);
+    }
+  }
+});
+
 for (const width of [375, 1280]) {
   test(`Networks opens local Swarm first and preserves history at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 820 });

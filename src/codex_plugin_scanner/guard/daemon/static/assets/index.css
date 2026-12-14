@@ -1867,12 +1867,24 @@
     flex-shrink: 0;
   }
 
+  .grow {
+    flex-grow: 1;
+  }
+
   .basis-56 {
     flex-basis: calc(var(--spacing) * 56);
   }
 
   .basis-64 {
     flex-basis: calc(var(--spacing) * 64);
+  }
+
+  .basis-\[23\%\] {
+    flex-basis: 23%;
+  }
+
+  .basis-\[30\%\] {
+    flex-basis: 30%;
   }
 
   .basis-full {
@@ -2016,10 +2028,6 @@
 
   .grid-cols-3 {
     grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
-  .grid-cols-4 {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
   .grid-cols-5 {
