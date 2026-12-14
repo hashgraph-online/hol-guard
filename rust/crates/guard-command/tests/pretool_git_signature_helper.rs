@@ -2,6 +2,19 @@ use crate::git_helper_fixture as fixture;
 use fixture::*;
 use serde_json::json;
 
+#[test]
+fn staged_summary_does_not_start_configured_diff_helpers() {
+    let s = crate::pretool_git_session_ops::session("staged-summary");
+    s.config(&["diff.external", "./external"]);
+    s.config(&["diff.example.textconv", "./converter"]);
+    let evaluate = |command: &str| s.evaluate_at(command, &s.worktree);
+    assert_ne!(evaluate("git diff --cached --stat").minimum_action, "allow");
+    assert_eq!(
+        evaluate("git diff --no-ext-diff --no-textconv --cached --stat").minimum_action,
+        "allow"
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn pinned_openpgp_commit_leaves_the_repository_wrapper_unused() {

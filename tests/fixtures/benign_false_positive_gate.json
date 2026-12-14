@@ -40336,7 +40336,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "git diff --cached --stat"
+        "command": "git diff --no-ext-diff --no-textconv --cached --stat"
       },
       "cwd": "org_app",
       "expect": "allow"
@@ -40354,7 +40354,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "git rev-parse HEAD && git diff --cached --stat"
+        "command": "git rev-parse HEAD && git diff --no-ext-diff --no-textconv --cached --stat"
       },
       "cwd": "org_app",
       "expect": "allow"

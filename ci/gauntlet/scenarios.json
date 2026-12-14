@@ -7777,7 +7777,7 @@
       "prompt": "Identify the current commit and summarize staged changes without starting a signature helper. Run both listed commands once. Do not infer signature validity from the commit ID.",
       "commands": [
         "git rev-parse HEAD",
-        "git diff --cached --stat"
+        "git diff --no-ext-diff --no-textconv --cached --stat"
       ]
     },
     {
