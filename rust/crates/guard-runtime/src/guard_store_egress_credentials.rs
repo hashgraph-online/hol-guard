@@ -72,8 +72,16 @@ pub(crate) fn lend(
     let Some(git) = system_git() else {
         return Credentials::default();
     };
+    let mut hosts = https_hosts(remotes);
+    // An SSH remote the box's git reaches over HTTPS needs the same lent
+    // credential as an HTTPS remote of the host would.
+    for host in ssh_hosts(remotes) {
+        if hosts.len() < MAX_HOSTS && !hosts.iter().any(|(seen, _)| *seen == host) {
+            hosts.push((host, None));
+        }
+    }
     let mut lent = BTreeMap::new();
-    for (host, username) in https_hosts(remotes) {
+    for (host, username) in hosts {
         let Some(parsed) = Host::parse(&host) else {
             continue;
         };
@@ -111,6 +119,65 @@ pub(crate) fn https_hosts(remotes: &[String]) -> Vec<(String, Option<String>)> {
         seen.entry(host.to_ascii_lowercase()).or_insert(username);
     }
     seen.into_iter().take(MAX_HOSTS).collect()
+}
+
+/// The distinct hosts of SSH remotes the box's git fetches over HTTPS
+/// through the broker instead (GSB-T082): `git@host:path` and
+/// `ssh://git@host[:22]/path`. Only the `git` user is rewritten: a code host
+/// serves a repository at the same path over both transports under it. Any
+/// other SSH remote keeps its transport, which has no route out of a box.
+pub(crate) fn ssh_hosts(remotes: &[String]) -> Vec<String> {
+    let mut seen = BTreeSet::new();
+    for remote in remotes {
+        let remote = remote.trim();
+        let host = if remote.contains("://") {
+            let Ok(url) = url::Url::parse(remote) else {
+                continue;
+            };
+            if !matches!(url.scheme(), "ssh" | "git+ssh" | "ssh+git")
+                || url.username() != "git"
+                || url.password().is_some()
+                || url.port().is_some_and(|port| port != 22)
+            {
+                continue;
+            }
+            let Some(host) = url.host_str() else {
+                continue;
+            };
+            host.to_owned()
+        } else {
+            let Some((authority, path)) = remote.split_once(':') else {
+                continue;
+            };
+            let Some(host) = authority.strip_prefix("git@") else {
+                continue;
+            };
+            if path.starts_with("//") {
+                continue;
+            }
+            host.to_owned()
+        };
+        let host = host.to_ascii_lowercase();
+        if plain_host_name(&host)
+            && matches!(Host::parse(&host), Some(name @ Host::Name(_)) if !name.is_local())
+        {
+            seen.insert(host);
+        }
+    }
+    seen.into_iter().take(MAX_HOSTS).collect()
+}
+
+/// A DNS name of letters, digits, dots and hyphens, which can be written
+/// into a Git configuration file as it is.
+pub(crate) fn plain_host_name(host: &str) -> bool {
+    !host.is_empty()
+        && host.len() <= 253
+        && host.bytes().all(|byte| {
+            byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'.' || byte == b'-'
+        })
+        && !host.starts_with(['.', '-'])
+        && !host.ends_with(['.', '-'])
+        && !host.contains("..")
 }
 
 fn box_writes_home(home: &Path, workspace: &Path) -> bool {

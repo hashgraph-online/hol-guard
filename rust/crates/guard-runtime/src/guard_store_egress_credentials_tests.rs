@@ -137,3 +137,53 @@ printf 'protocol=https\nhost=%s\nusername=%s\npassword=cwd%s-dir%s-prompt%s-home
         assert!(started.elapsed() < Duration::from_secs(10));
     }
 }
+
+#[test]
+fn ssh_remotes_of_the_git_user_are_reached_over_https() {
+    let remotes: Vec<String> = [
+        "git@code.example.test:owner/app.git",
+        "ssh://git@Mirror.Example.Test/owner/app.git",
+        "ssh://git@port.example.test:22/owner/app.git",
+        "git+ssh://git@plus.example.test/owner/app.git",
+        "git@code.example.test:owner/other.git",
+        // Another user, another port, an address, a local name, a path:
+        // each keeps its own transport.
+        "deploy@user.example.test:owner/app.git",
+        "ssh://git@high-port.example.test:2222/owner/app.git",
+        "git@192.0.2.10:owner/app.git",
+        "git@localhost:owner/app.git",
+        "/srv/repos/app.git",
+        "https://web.example.test/owner/app.git",
+        "git@bad_name.example.test:owner/app.git",
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    assert_eq!(
+        ssh_hosts(&remotes),
+        [
+            "code.example.test",
+            "mirror.example.test",
+            "plus.example.test",
+            "port.example.test",
+        ]
+    );
+}
+
+#[test]
+fn only_plain_names_are_written_into_git_configuration() {
+    for good in ["code.example.test", "a-b.example", "x1"] {
+        assert!(plain_host_name(good), "{good}");
+    }
+    for bad in [
+        "",
+        "code.example.test\"]",
+        "code example",
+        "-lead.example",
+        "trail.",
+        "a..b",
+        "Upper.example",
+        "code.example.test\n[core]",
+    ] {
+        assert!(!plain_host_name(bad), "{bad:?}");
+    }
+}

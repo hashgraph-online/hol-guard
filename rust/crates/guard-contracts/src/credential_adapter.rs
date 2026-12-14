@@ -65,6 +65,17 @@ pub enum LentRoutesV1 {
     GitFetch,
 }
 
+/// What a box's git does with an SSH remote of a host the family covers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SshRemotesV1 {
+    /// `git@host:path` and `ssh://git@host/path` become `https://host/path`
+    /// in the box's own Git configuration, so the fetch reaches the broker
+    /// and the family's lent credential. The box reads no private key and
+    /// reaches no SSH agent; any other SSH remote has no route out.
+    FetchOverHttps,
+}
+
 /// The contract for one family.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct CredentialAdapterV1 {
@@ -76,6 +87,7 @@ pub struct CredentialAdapterV1 {
     pub box_view: BoxViewV1,
     pub application: CredentialApplicationV1,
     pub lent_routes: LentRoutesV1,
+    pub ssh_remotes: SshRemotesV1,
 }
 
 /// Every adapter the broker knows.
@@ -93,6 +105,7 @@ pub const CREDENTIAL_ADAPTERS_V1: &[CredentialAdapterV1] = &[CredentialAdapterV1
     box_view: BoxViewV1::Nothing,
     application: CredentialApplicationV1::BasicAuthorization,
     lent_routes: LentRoutesV1::GitFetch,
+    ssh_remotes: SshRemotesV1::FetchOverHttps,
 }];
 
 /// The adapter for `family`.

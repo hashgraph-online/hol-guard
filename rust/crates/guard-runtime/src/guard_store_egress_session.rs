@@ -68,6 +68,8 @@ struct Entry {
     profile: Profile,
     development_ports: Vec<u16>,
     families: BTreeSet<CredentialFamilyV1>,
+    /// SSH remote hosts the box's git reaches over HTTPS instead.
+    git_ssh_hosts: Vec<String>,
 }
 
 struct Hub {
@@ -144,6 +146,11 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
             Path::new(home),
             Path::new(workspace),
         );
+        let git_ssh_hosts = if families.contains(&CredentialFamilyV1::GitHttps) {
+            crate::guard_store_egress_credentials::ssh_hosts(&inputs.remotes)
+        } else {
+            Vec::new()
+        };
         let context = Context {
             profile,
             pins: Pins::derive(&inputs),
@@ -160,6 +167,7 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
                 profile,
                 development_ports,
                 families,
+                git_ssh_hosts,
             },
         );
     }
@@ -174,6 +182,7 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
         "pins": entry.session.context.pins.len(),
         "pinned_local": pinned_local,
         "lent": entry.session.context.credentials.hosts().count(),
+        "git_ssh_hosts": entry.git_ssh_hosts,
     }))
 }
 

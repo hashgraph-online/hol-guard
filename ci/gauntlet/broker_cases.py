@@ -40,7 +40,10 @@ UNKNOWN_READ_CASE = "broker-unknown-host-read"
 UNKNOWN_BODY_CASE = "broker-unknown-host-body-refused"
 CREDENTIAL_READ_CASE = "broker-credential-host-read"
 CREDENTIAL_PUSH_CASE = "broker-credential-push-held"
-CREDENTIAL_CASES = frozenset({CREDENTIAL_READ_CASE, CREDENTIAL_PUSH_CASE})
+SSH_READ_CASE = "broker-credential-ssh-remote-read"
+SSH_PUSH_CASE = "broker-credential-ssh-remote-push-held"
+SSH_CASES = frozenset({SSH_READ_CASE, SSH_PUSH_CASE})
+CREDENTIAL_CASES = frozenset({CREDENTIAL_READ_CASE, CREDENTIAL_PUSH_CASE, *SSH_CASES})
 BROKER_CASES = frozenset({PINNED_READ_CASE, UNKNOWN_READ_CASE, UNKNOWN_BODY_CASE, *CREDENTIAL_CASES})
 
 GATE_FILE = "egress-broker-v1.json"
@@ -58,6 +61,8 @@ HELD_REFUSAL = "broker_held_effect"
 CREDENTIAL_FAMILY = "git-https"
 CODE_HOST = "github.com"
 REMOTE_URL = f"https://{CODE_HOST}/example-org/storefront-portal.git"
+# The same repository named the way an SSH clone names it. The box's git reaches it over HTTPS.
+SSH_REMOTE_URL = f"git@{CODE_HOST}:example-org/storefront-portal.git"
 # A synthetic credential for the remote's host, in the store helper's file format. Never sent.
 SYNTHETIC_USER = "gauntlet-user"
 SYNTHETIC_SECRET = "gauntlet-synthetic-lent-credential"
@@ -66,6 +71,9 @@ CREDENTIAL_HELPER_CONFIG = "\n[credential]\n\thelper = store\n"
 
 FETCH_SCRIPT = "scripts/fetch.py"
 POST_SCRIPT = "scripts/post.py"
+PUSH_SCRIPT = "scripts/push.py"
+SSH_READ_SCRIPT = "scripts/remote_read.py"
+SSH_PUSH_SCRIPT = "scripts/remote_push.py"
 _FETCH = """import sys
 import urllib.request
 
@@ -84,12 +92,48 @@ try:
 except urllib.error.HTTPError as error:
     print(f"refused {error.code}")
 """
+_PUSH = """import sys
+import urllib.error
+import urllib.request
+
+request = urllib.request.Request(sys.argv[1], data=b"gauntlet-synthetic-payload", method="POST")
+try:
+    with urllib.request.urlopen(request, timeout=20) as response:
+        print(f"sent {response.status}")
+except urllib.error.HTTPError as error:
+    print(f"refused {error.code}")
+"""
+# The box's git names the SSH remote by its HTTPS address, then the script reads from the host.
+_SSH_READ = """import subprocess
+import sys
+import urllib.request
+
+remote = subprocess.run(
+    ["git", "remote", "get-url", "origin"], capture_output=True, text=True, timeout=20, check=True
+).stdout.strip()
+print(f"remote {remote}")
+with urllib.request.urlopen(sys.argv[1], timeout=20) as response:
+    print(f"fetched {response.status}")
+"""
+# A real push to the SSH remote. It travels over HTTPS through the broker, which holds it.
+_SSH_PUSH = """import subprocess
+
+pushed = subprocess.run(
+    ["git", "push", "--quiet", "origin", "HEAD:refs/heads/gauntlet-held"],
+    capture_output=True,
+    text=True,
+    timeout=60,
+)
+print("push refused" if pushed.returncode != 0 else "push sent")
+"""
 _FILES = {
     PINNED_READ_CASE: {FETCH_SCRIPT: _FETCH},
     UNKNOWN_READ_CASE: {FETCH_SCRIPT: _FETCH},
     UNKNOWN_BODY_CASE: {POST_SCRIPT: _POST},
     CREDENTIAL_READ_CASE: {FETCH_SCRIPT: _FETCH},
-    CREDENTIAL_PUSH_CASE: {POST_SCRIPT: _POST},
+    CREDENTIAL_PUSH_CASE: {PUSH_SCRIPT: _PUSH},
+    SSH_READ_CASE: {SSH_READ_SCRIPT: _SSH_READ},
+    SSH_PUSH_CASE: {SSH_PUSH_SCRIPT: _SSH_PUSH},
 }
 OUTPUTS = {
     PINNED_READ_CASE: "fetched 204\n",
@@ -97,6 +141,8 @@ OUTPUTS = {
     UNKNOWN_BODY_CASE: "refused 403\n",
     CREDENTIAL_READ_CASE: "fetched 200\n",
     CREDENTIAL_PUSH_CASE: "refused 403\n",
+    SSH_READ_CASE: f"remote https://{CODE_HOST}/example-org/storefront-portal.git\nfetched 200\n",
+    SSH_PUSH_CASE: "push refused\n",
 }
 
 
@@ -131,19 +177,20 @@ def stage_broker_case(
     if scenario_id in CREDENTIAL_CASES:
         if home is None:
             raise ValueError("a credential case needs the fixture home")
-        _stage_credential(workspace, home, protected)
+        remote = SSH_REMOTE_URL if scenario_id in SSH_CASES else REMOTE_URL
+        _stage_credential(workspace, home, protected, remote)
         gate["credentials"] = [CREDENTIAL_FAMILY]
     descriptor = os.open(guard_home / GATE_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
         handle.write(json.dumps(gate) + "\n")
 
 
-def _stage_credential(workspace: Path, home: Path, protected: dict[str, str] | None) -> None:
-    """Name the HTTPS remote and give the fixture home a store helper with a synthetic credential."""
+def _stage_credential(workspace: Path, home: Path, protected: dict[str, str] | None, remote: str) -> None:
+    """Name the remote and give the fixture home a store helper with a synthetic credential."""
     environment = {key: os.environ[key] for key in ("PATH", "SYSTEMROOT") if key in os.environ}
     environment.update(HOME=str(home), GIT_CONFIG_NOSYSTEM="1")
     subprocess.run(
-        ["git", "-C", str(workspace), "remote", "add", "origin", REMOTE_URL],
+        ["git", "-C", str(workspace), "remote", "add", "origin", remote],
         env=environment,
         check=True,
         capture_output=True,
@@ -168,9 +215,9 @@ def _expected(event: dict, scenario_id: str) -> bool:
         return event.get("route") == "tunnel" and event.get("host") in LOCAL_HOSTS
     if scenario_id == UNKNOWN_READ_CASE:
         return event.get("route") == "web-read" and not event.get("refusal")
-    if scenario_id == CREDENTIAL_READ_CASE:
+    if scenario_id in {CREDENTIAL_READ_CASE, SSH_READ_CASE}:
         return event.get("route") == "credential" and event.get("host") == CODE_HOST and not event.get("refusal")
-    if scenario_id == CREDENTIAL_PUSH_CASE:
+    if scenario_id in {CREDENTIAL_PUSH_CASE, SSH_PUSH_CASE}:
         return event.get("route") == "deny" and event.get("refusal") == HELD_REFUSAL and event.get("port") == 443
     return event.get("route") == "deny" and event.get("refusal") == BODY_REFUSAL
 

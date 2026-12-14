@@ -85,6 +85,14 @@ fn a_box_reaches_no_host_credential() {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, &store).unwrap();
     }
+    // A private key stands in for the person's SSH identity.
+    let key = home.join(".ssh/id_ed25519");
+    std::fs::create_dir_all(key.parent().unwrap()).unwrap();
+    std::fs::write(
+        &key,
+        format!("-----BEGIN OPENSSH PRIVATE KEY-----\n{SECRET}\n"),
+    )
+    .unwrap();
     let socket = root.join("agent.sock");
     let listener = UnixListener::bind(&socket).unwrap();
     listener.set_nonblocking(true).unwrap();
@@ -118,6 +126,8 @@ fn a_box_reaches_no_host_credential() {
         "git -c credential.helper=osxkeychain credential fill <<'EOF'\nprotocol=https\nhost=code.example.test\n\nEOF".to_owned(),
         "security find-internet-password -s code.example.test -w".to_owned(),
         "security dump-keychain".to_owned(),
+        format!("cat {home_text}/.ssh/id_ed25519"),
+        format!("ssh-keygen -y -f {home_text}/.ssh/id_ed25519"),
         format!("nc -U {socket_text} </dev/null"),
         format!("SSH_AUTH_SOCK={socket_text} ssh-add -l"),
     ] {

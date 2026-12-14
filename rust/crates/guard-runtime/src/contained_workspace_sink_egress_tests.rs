@@ -175,3 +175,60 @@ fn the_linux_route_relays_a_private_socket_to_the_broker() {
     // The socket is served once; a second route for the same run fails.
     assert!(linux_route(&root, 48123).is_none());
 }
+
+#[test]
+fn ssh_remotes_of_pinned_code_hosts_fetch_over_https_in_the_box() {
+    let mut payload = session(48123);
+    payload["git_ssh_hosts"] = json!([
+        "code.example.test",
+        "bad host\"]\n[core]",
+        7,
+        "mirror.example.test"
+    ]);
+    let egress = Egress::from_reply(&reply(payload)).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let config = directory.path().join("gitconfig");
+    std::fs::write(&config, egress.git_config()).unwrap();
+    let repository = directory.path().join("repository");
+    let git = |args: &[&str]| {
+        let output = std::process::Command::new("git")
+            .args(args)
+            .current_dir(&repository)
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", &config)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{args:?}");
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    };
+    std::fs::create_dir(&repository).unwrap();
+    git(&["init", "-q"]);
+    for (name, remote) in [
+        ("scp", "git@code.example.test:owner/app.git"),
+        ("url", "ssh://git@mirror.example.test/owner/app.git"),
+        ("other", "git@other.example.test:owner/app.git"),
+    ] {
+        git(&["remote", "add", name, remote]);
+    }
+    assert_eq!(
+        git(&["remote", "get-url", "scp"]),
+        "https://code.example.test/owner/app.git"
+    );
+    assert_eq!(
+        git(&["remote", "get-url", "url"]),
+        "https://mirror.example.test/owner/app.git"
+    );
+    // A host the reply does not name keeps SSH, which has no route out.
+    assert_eq!(
+        git(&["remote", "get-url", "other"]),
+        "git@other.example.test:owner/app.git"
+    );
+}
+
+#[test]
+fn without_ssh_hosts_the_box_git_configuration_stays_empty() {
+    let egress = Egress::from_reply(&reply(session(48123))).unwrap();
+    assert_eq!(egress.git_config(), "");
+}

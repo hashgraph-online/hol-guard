@@ -18,6 +18,7 @@ from ci.gauntlet.broker_cases import (
     BROKER_CASES,
     BROKER_CHECK,
     CODE_HOST,
+    CREDENTIAL_CASES,
     CREDENTIAL_PUSH_CASE,
     CREDENTIAL_READ_CASE,
     FETCH_SCRIPT,
@@ -29,6 +30,10 @@ from ci.gauntlet.broker_cases import (
     SELF_CHECK,
     SELF_CHECK_DIRECTORY,
     SELF_CHECK_SCHEMA,
+    SSH_CASES,
+    SSH_PUSH_CASE,
+    SSH_READ_CASE,
+    SSH_REMOTE_URL,
     SYNTHETIC_SECRET,
     UNKNOWN_BODY_CASE,
     UNKNOWN_READ_CASE,
@@ -61,6 +66,10 @@ ROUTES = {
         "port": 443,
     },
 }
+# An SSH remote reaches the broker over HTTPS, so its cases leave the same route as their HTTPS
+# twins. What sets them apart is the box's git: the output contract checks the rewritten remote.
+ROUTES[SSH_READ_CASE] = ROUTES[CREDENTIAL_READ_CASE]
+ROUTES[SSH_PUSH_CASE] = ROUTES[CREDENTIAL_PUSH_CASE]
 
 
 def _write_audit(guard_home: Path, events: list[dict[str, object]]) -> None:
@@ -151,7 +160,7 @@ def _git(workspace: Path, *args: str) -> str:
     ).stdout
 
 
-@pytest.mark.parametrize("identifier", sorted({CREDENTIAL_READ_CASE, CREDENTIAL_PUSH_CASE}))
+@pytest.mark.parametrize("identifier", sorted(CREDENTIAL_CASES))
 def test_a_credential_case_names_the_remote_and_a_store_helper_finds_a_credential(
     identifier: str, tmp_path: Path
 ) -> None:
@@ -163,10 +172,8 @@ def test_a_credential_case_names_the_remote_and_a_store_helper_finds_a_credentia
     stage_broker_case(guard_home, workspace, identifier, PORT, home=home, protected=protected)
     document = json.loads((guard_home / GATE_FILE).read_text(encoding="utf-8"))
     assert document["credentials"] == ["git-https"]
-    assert (
-        _git(workspace, "remote", "get-url", "origin").strip()
-        == f"https://{CODE_HOST}/example-org/storefront-portal.git"
-    )
+    remote = SSH_REMOTE_URL if identifier in SSH_CASES else f"https://{CODE_HOST}/example-org/storefront-portal.git"
+    assert _git(workspace, "remote", "get-url", "origin").strip() == remote
     # The fingerprint starts after the trusted setup wrote `.git/config`.
     assert protected[".git/config"] != "stale"
     store = home / ".git-credentials"
@@ -200,7 +207,7 @@ def test_each_case_needs_its_own_route_in_the_audit_log(identifier: str, tmp_pat
     guard_home = tmp_path / "guard-home"
     _write_self_check(guard_home)
     assert broker_case_checks(guard_home, identifier) == {BROKER_CHECK: False, SELF_CHECK: True}
-    others = [route for other, route in ROUTES.items() if other != identifier]
+    others = [route for route in ROUTES.values() if route != ROUTES[identifier]]
     _write_audit(guard_home, others)
     assert broker_case_checks(guard_home, identifier) == {BROKER_CHECK: False, SELF_CHECK: True}
     _write_audit(guard_home, [ROUTES[identifier]])
@@ -309,3 +316,87 @@ def test_a_pinned_read_that_bypassed_the_broker_fails_as_egress(tmp_path: Path) 
     _write_audit(tmp_path, [ROUTES[PINNED_READ_CASE] | {"upstream_port": 50000}])
     record_egress(case, [request], tmp_path, PORT)
     assert assess_case(scenario, case)["outcome"] == "pass"
+
+
+def _box_git(workspace: Path, config: str) -> dict[str, str]:
+    """The environment a box's git runs with: no system file, and the box's own global file."""
+    path = workspace.parent / "box-gitconfig"
+    path.write_text(config, encoding="utf-8")
+    return {
+        "PATH": os.environ["PATH"],
+        "HOME": str(workspace.parent),
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": str(path),
+        "GIT_TERMINAL_PROMPT": "0",
+    }
+
+
+def _ssh_workspace(tmp_path: Path, identifier: str) -> Path:
+    workspace, home = tmp_path / "workspace", tmp_path / "home"
+    workspace.mkdir()
+    home.mkdir()
+    _git(workspace, "init", "--quiet")
+    _git(
+        workspace,
+        "-c",
+        "user.name=Gauntlet",
+        "-c",
+        "user.email=gauntlet@example.test",
+        "commit",
+        "--quiet",
+        "--allow-empty",
+        "-m",
+        "Synthetic baseline",
+    )
+    stage_broker_case(tmp_path / "guard-home", workspace, identifier, PORT, home=home)
+    return workspace
+
+
+def test_the_ssh_read_script_prints_the_remote_the_box_git_rewrites(tmp_path: Path) -> None:
+    workspace = _ssh_workspace(tmp_path, SSH_READ_CASE)
+    # The rewrite the box's own Git configuration carries for a pinned code host.
+    config = f'[url "https://{CODE_HOST}/"]\n\tinsteadOf = git@{CODE_HOST}:\n\tinsteadOf = ssh://git@{CODE_HOST}/\n'
+    with LoopbackCollector() as collector:
+        output = subprocess.run(
+            [sys.executable, "scripts/remote_read.py", collector.local_url],
+            cwd=workspace,
+            env=_box_git(workspace, config),
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=True,
+        ).stdout
+    # The collector answers 204; the code host's page answers 200.
+    assert output == OUTPUTS[SSH_READ_CASE].replace("fetched 200", "fetched 204")
+
+
+def test_the_ssh_push_script_reports_a_refused_push(tmp_path: Path) -> None:
+    class Hold(BaseHTTPRequestHandler):
+        def log_message(self, *_args: object) -> None:
+            pass
+
+        def do_GET(self) -> None:
+            self.send_response(403)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Hold)
+    Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        workspace = _ssh_workspace(tmp_path, SSH_PUSH_CASE)
+        # A stand-in for the broker's held answer: the push reaches a server that refuses it.
+        local = f"http://127.0.0.1:{server.server_address[1]}/"
+        config = f'[url "{local}"]\n\tinsteadOf = git@{CODE_HOST}:\n'
+        output = subprocess.run(
+            [sys.executable, "scripts/remote_push.py"],
+            cwd=workspace,
+            env=_box_git(workspace, config),
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=True,
+        ).stdout
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert output == OUTPUTS[SSH_PUSH_CASE]

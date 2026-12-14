@@ -44,3 +44,13 @@ fn families_serialize_as_the_gate_spells_them() {
     assert_eq!(parsed, CredentialFamilyV1::GitHttps);
     assert!(serde_json::from_str::<CredentialFamilyV1>("\"git-ssh\"").is_err());
 }
+
+#[test]
+fn git_ssh_remotes_fetch_over_https_through_the_broker() {
+    let adapter = credential_adapter_v1(CredentialFamilyV1::GitHttps).unwrap();
+    assert_eq!(adapter.ssh_remotes, SshRemotesV1::FetchOverHttps);
+    assert_eq!(
+        serde_json::to_string(&adapter.ssh_remotes).unwrap(),
+        "\"fetch-over-https\""
+    );
+}
