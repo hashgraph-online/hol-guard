@@ -111,7 +111,6 @@ pub(crate) fn capabilities() -> RuntimeCapabilitiesV1 {
         crate::runtime_identity_instance_store::FEATURE.into(),
         crate::runtime_identity_launch::FEATURE.into(),
         guard_plugin_kit::FEATURE.into(),
-        crate::plugin_stats_report_request::FEATURE.into(),
         guard_plugin_telemetry::FEATURE.into(),
         crate::cloud_bundle_command::FEATURE.into(),
         crate::cloud_event_command::FEATURE.into(),
