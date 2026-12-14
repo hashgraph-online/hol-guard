@@ -95,6 +95,11 @@ def _needs_legacy_paths(rows: list[dict[str, object]], context: HarnessContext, 
             continue
         if os.name == "nt":
             path = Path(raw)
+            # pathlib normalizes Windows UNC separators before checking the
+            # evidence path. Keep spellings the native prefix retains on the
+            # compatibility route rather than accepting a different path.
+            if path.drive.startswith("\\\\") and "/" in raw:
+                return True
             if not path.is_absolute() and (
                 path.anchor or (path.parts and path.parts[0].startswith("~") and path.parts[0] != "~")
             ):

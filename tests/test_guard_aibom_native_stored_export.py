@@ -200,7 +200,7 @@ def test_public_aibom_export_matches_legacy_json_content_and_markdown(
     class FixedDatetime(datetime):
         @classmethod
         def now(cls, tz: tzinfo | None = None) -> datetime:
-            stamp = datetime.fromisoformat(_GENERATED)
+            stamp = datetime.fromisoformat(_GENERATED.replace("Z", "+00:00"))
             return stamp.astimezone(tz) if tz is not None else stamp.replace(tzinfo=None)
 
     monkeypatch.setattr(_commands_shared, "datetime", FixedDatetime)
@@ -257,6 +257,10 @@ def test_public_aibom_export_matches_legacy_json_content_and_markdown(
         (r"~\notes.md", False),
         (r"C:\Sample\notes.md", False),
         ("notes.md", False),
+        ("//example-host/share/notes.md", True),
+        (r"\\example-host/share/notes.md", True),
+        (r"\\example-host\share\notes.md", False),
+        ("C:/Example/notes.md", False),
     ],
 )
 def test_windows_paths_requiring_the_callers_profile_keep_legacy_expansion(
