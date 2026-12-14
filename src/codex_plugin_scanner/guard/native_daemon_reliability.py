@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -9,6 +10,52 @@ from .native_daemon_manage import _MANAGE_OUTPUT_LIMIT, _ask, _checked_manage_an
 
 _RELIABILITY_TEXT_FEATURE = "daemon-reliability-text-v1"
 _RELIABILITY_TEXT_LIMIT = 2 * _MANAGE_OUTPUT_LIMIT + 4 * 1024
+
+
+# The leading lines and journal footer are invariant across v1 report statuses.
+# Indented rows and parenthesized source notes are display copy, not markers.
+_SECTIONS = (
+    ("Daemon exits: ", r"[0-9]+", True),
+    ("Daemon starts: ", r"[0-9]+", True),
+    ("Failed launches: ", r"[0-9]+(?: \(.+\))?", True),
+    ("Crash reports: ", r"(?:[0-9]+(?: \(.+\))?|[a-z_]+)", True),
+    ("Repairs run: ", r"[0-9]+", False),
+    ("Recovery requests: ", r"[0-9]+", True),
+    ("Daemons besides the published one: ", r"(?:[a-z_]+|[0-9]+(?:, [0-9]+)*)", False),
+)
+_JOURNAL_DAY = r"(?:none|[0-9]{4}-[0-9]{2}-[0-9]{2})"
+_JOURNAL_STATUS = (
+    r"(?:ok|journal_unavailable|journal_path_unsafe|journal_scan_limit|journal_entries_unreadable|invalid_entries_omitted)"
+)
+_JOURNAL_LINE = re.compile(
+    rf"Journal: {_JOURNAL_STATUS}; lifecycle records from {_JOURNAL_DAY}, recovery records from {_JOURNAL_DAY}"
+)
+
+
+def _complete_text(text: str, *, days: int) -> bool:
+    lines = text.split("\n")
+    if (
+        len(lines) < 5
+        or lines[:2] != [f"Guard daemon reliability, last {days} days", ""]
+        or lines[-3] != ""
+        or lines[-1] != ""
+        or _JOURNAL_LINE.fullmatch(lines[-2]) is None
+    ):
+        return False
+
+    # Require each unindented heading exactly once and in order. Count-free
+    # diagnostics such as an unavailable crash directory are real reports.
+    section = 0
+    for line in lines[2:-3]:
+        if line.startswith("  ") and section > 0 and _SECTIONS[section - 1][2]:
+            continue
+        if section == len(_SECTIONS):
+            return False
+        prefix, shape, _ = _SECTIONS[section]
+        if not line.startswith(prefix) or re.fullmatch(shape, line[len(prefix) :]) is None:
+            return False
+        section += 1
+    return section == len(_SECTIONS)
 
 
 def _report_args(days: int, crash_reports_dir: Path | None, *, processes: bool) -> dict[str, object]:
@@ -60,6 +107,6 @@ def daemon_reliability_text_or_legacy(
         return answer
     if answer.keys() == {"schema", "text"} and answer["schema"] == _RELIABILITY_TEXT_FEATURE:
         text = answer["text"]
-        if isinstance(text, str) and text.startswith("Guard daemon reliability, last ") and text.endswith("\n"):
+        if isinstance(text, str) and _complete_text(text, days=days):
             return text
     raise RuntimeError("Guard daemon management requires the native runtime.")

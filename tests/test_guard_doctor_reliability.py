@@ -181,20 +181,59 @@ def test_the_native_report_counts_a_fixture_home(tmp_path, monkeypatch) -> None:
     assert len(list((guard_home / "daemon-lifecycle").iterdir())) == 7
 
 
+_NATIVE_TEXT = (
+    "Guard daemon reliability, last 90 days\n\n"
+    "Daemon exits: 2\n"
+    "  exiting:sample_reason  2\n"
+    "Daemon starts: 0\n"
+    "Failed launches: 0 (no failures recorded)\n"
+    "Crash reports: unavailable\n"
+    "Repairs run: 0\n"
+    "Recovery requests: 1\n"
+    "  sample_recovery  1\n"
+    "Daemons besides the published one: none\n\n"
+    "Journal: ok; lifecycle records from 2026-11-20, recovery records from none\n"
+)
+_NATIVE_PARTIAL_TEXT = _NATIVE_TEXT.replace(
+    "Failed launches: 0 (no failures recorded)",
+    "Failed launches: 0 (a failure log could not be read safely; counts are partial)",
+).replace("Crash reports: unavailable", "Crash reports: 2 (scan_limit, partial)\n  by origin: other 2").replace(
+    "Journal: ok", "Journal: journal_scan_limit"
+)
+
+
+def _native_text_reply(text: str) -> dict[str, object]:
+    return {"schema": "daemon-reliability-text-v1", "text": text}
+
+
 @pytest.mark.parametrize(
-    ("response", "text"),
+    ("days", "response", "text"),
     [
-        (None, None),
-        ({"window": {"days": 90}}, None),
-        ({"schema": "daemon-reliability-text-v1"}, None),
-        ({"schema": "daemon-reliability-text-v1", "text": "unrelated\n"}, None),
+        (90, None, None),
+        (90, {"window": {"days": 90}}, None),
+        (90, {"schema": "daemon-reliability-text-v1"}, None),
+        (90, _native_text_reply("unrelated\n"), None),
+        (90, _native_text_reply("Guard daemon reliability, last 90 days\nNative view\n"), None),
+        (90, _native_text_reply(_NATIVE_TEXT.replace("Repairs run: 0\n", "")), None),
+        (90, _native_text_reply(_NATIVE_TEXT.replace("Daemon exits: 2", "Daemon exits: none")), None),
+        (90, _native_text_reply(_NATIVE_TEXT.replace("Daemon starts: 0", "Recovery requests: 0")), None),
+        (90, _native_text_reply(_NATIVE_TEXT.replace("Journal: ok", "  Journal: ok")), None),
+        (90, _native_text_reply(_NATIVE_TEXT.replace("recovery records from none", "recovery unavailable")), None),
+        (90, _native_text_reply(_NATIVE_TEXT.replace("Journal: ok", "Journal: unknown_source")), None),
+        (90, _native_text_reply(_NATIVE_TEXT + "trailing\n"), None),
+        (30, _native_text_reply(_NATIVE_TEXT), None),
+        (90, _native_text_reply(_NATIVE_TEXT), _NATIVE_TEXT),
         (
-            {"schema": "daemon-reliability-text-v1", "text": "Guard daemon reliability, last 90 days\nNative view\n"},
-            "Guard daemon reliability, last 90 days\nNative view\n",
+            30,
+            _native_text_reply(_NATIVE_PARTIAL_TEXT.replace("90 days", "30 days")),
+            _NATIVE_PARTIAL_TEXT.replace("90 days", "30 days"),
         ),
+        (1, _native_text_reply(_NATIVE_TEXT.replace("90 days", "1 days")), _NATIVE_TEXT.replace("90 days", "1 days")),
     ],
 )
-def test_capable_local_text_uses_one_bound_route_without_legacy_fallback(tmp_path, monkeypatch, response, text) -> None:
+def test_capable_local_text_uses_one_bound_route_without_legacy_fallback(
+    tmp_path, monkeypatch, days, response, text
+) -> None:
     from types import SimpleNamespace
 
     from codex_plugin_scanner.guard import native_runtime
@@ -220,17 +259,17 @@ def test_capable_local_text_uses_one_bound_route_without_legacy_fallback(tmp_pat
     monkeypatch.setattr(doctor_reliability, "render_reliability_report", lambda _: pytest.fail("legacy fallback"))
     if text is None:
         with pytest.raises(RuntimeError, match=r"^Guard daemon management requires the native runtime\.$"):
-            run_guard_command(_args(tmp_path, json=False, days=90), output_stream=output)
+            run_guard_command(_args(tmp_path, json=False, days=days), output_stream=output)
         assert output.getvalue() == ""
     else:
-        assert run_guard_command(_args(tmp_path, json=False, days=90), output_stream=output) == 0
+        assert run_guard_command(_args(tmp_path, json=False, days=days), output_stream=output) == 0
         assert output.getvalue() == text
     [(path, argv, request, kwargs)] = calls
     assert path == tmp_path / "runtime"
     assert argv == ("daemon-manage", "--stdin")
     assert request["op"] == "reliability"
     assert request["args"]["format"] == "text"
-    assert request["args"]["days"] == 90
+    assert request["args"]["days"] == days
     assert kwargs["output_limit"] == 132 * 1024
 
 
