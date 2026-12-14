@@ -14,11 +14,7 @@ from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
 from codex_plugin_scanner.verification_case import RuntimeTrace, VerificationCase, VerificationResult
 
 from codex_plugin_scanner import quality_artifact_verification as projection
-from codex_plugin_scanner.quality_artifact_legacy import (
-    _PUBLIC_CHECK_NAMES,
-    _PUBLIC_STDIO_CHECKS,
-    legacy_shareable_verification,
-)
+from codex_plugin_scanner.quality_artifact_legacy import legacy_shareable_verification, public_labels
 
 
 def _plugin(tmp_path: Path) -> Path:
@@ -90,19 +86,21 @@ def test_verification_native_matches_all_legacy_names_and_transports(
 ) -> None:
     _require_native()
     marker = "synthetic-transcript-fragment"
+    check_names, stdio_checks, transports = public_labels()
     cases = tuple(
         VerificationCase("fixture", name, i % 2 == 0, marker, "schema")
         for i, name in enumerate(
             (
-                *sorted(_PUBLIC_CHECK_NAMES),
-                *sorted(_PUBLIC_STDIO_CHECKS),
-                *(f"{name}:{marker}" for name in sorted(_PUBLIC_STDIO_CHECKS)),
-                *(f"{name}:{marker}" for name in sorted(_PUBLIC_CHECK_NAMES)),
+                *sorted(check_names),
+                *sorted(stdio_checks),
+                *(f"{name}:{marker}" for name in sorted(stdio_checks)),
+                *(f"{name}:{marker}" for name in sorted(check_names)),
                 marker,
                 f"{marker}:with-colon",
             )
         )
     )
+    transport_cases = [(name, -9 * index) for index, name in enumerate(sorted(transports))]
     traces = tuple(
         RuntimeTrace(
             "fixture",
@@ -114,7 +112,7 @@ def test_verification_native_matches_all_legacy_names_and_transports(
             transport=transport,
             timed_out=returncode is None,
         )
-        for transport, returncode in (("stdio", -9), ("streamable-http", 0), (marker, None), (None, None))
+        for transport, returncode in (*transport_cases, (marker, None), (None, None))
     )
     verification = VerificationResult(False, cases, marker, traces)
     expected = legacy_shareable_verification(verification)
@@ -255,3 +253,21 @@ def test_pure_install_submit_retains_compatibility(tmp_path: Path, monkeypatch: 
     monkeypatch.setattr(projection, "runtime_answer", lambda *_args, **_kwargs: None)
     assert main(_submit_args(plugin, artifact)) == 0
     assert artifact.is_file()
+
+
+def test_pure_submit_fails_closed_when_packaged_label_contract_is_missing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from codex_plugin_scanner import quality_artifact_legacy
+
+    plugin = _plugin(tmp_path)
+    artifact = tmp_path / "attestation.json"
+    monkeypatch.setattr(sys, "argv", ["plugin-scanner"])
+    monkeypatch.setattr(projection, "runtime_answer", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(quality_artifact_legacy, "files", lambda _package: tmp_path / "missing-package")
+    public_labels.cache_clear()
+    try:
+        assert main(_submit_args(plugin, artifact)) == 2
+        assert not artifact.exists()
+    finally:
+        public_labels.cache_clear()

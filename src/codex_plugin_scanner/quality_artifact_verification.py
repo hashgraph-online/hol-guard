@@ -9,7 +9,12 @@ from collections.abc import Mapping
 from typing import cast
 
 from .guard.mdm.runtime_request import runtime_answer
-from .quality_artifact_legacy import legacy_shareable_verification, shareable_check_name, shareable_transport
+from .quality_artifact_legacy import (
+    VerificationSummaryContractError,
+    legacy_shareable_verification,
+    shareable_check_name,
+    shareable_transport,
+)
 from .verification_case import VerificationResult
 
 _FEATURE = "native-submit-quality-verification-v1"
@@ -149,5 +154,11 @@ def shareable_verification(verification: VerificationResult) -> dict[str, object
             raise QualityArtifactProjectionError()
         # Pure installations still need submit until a verified projector can
         # be provisioned for their CLI and Marketplace entry points.
-        return legacy_shareable_verification(verification)
-    return _read_projection(reply, verification)
+        try:
+            return legacy_shareable_verification(verification)
+        except VerificationSummaryContractError:
+            raise QualityArtifactProjectionError() from None
+    try:
+        return _read_projection(reply, verification)
+    except VerificationSummaryContractError:
+        raise QualityArtifactProjectionError() from None

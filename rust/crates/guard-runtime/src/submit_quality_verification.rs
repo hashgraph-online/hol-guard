@@ -12,56 +12,25 @@ const INVALID: &str = "submit_quality_verification_invalid";
 const MAX_WIRE: usize = 256 * 1024;
 const MAX_ROWS: usize = 2048;
 
-const PUBLIC_CHECK_NAMES: &[&str] = &[
-    ".app.json parses",
-    ".app.json shape",
-    ".mcp.json optional",
-    ".mcp.json parses",
-    ".mcp.json shape",
-    "apps optional",
-    "apps registry",
-    "asset size",
-    "assets optional",
-    "authorization server metadata",
-    "bundle patch path",
-    "capability enumeration",
-    "Cordis apply(ctx) export",
-    "discovery simulation",
-    "dsh.bundle declaration",
-    "interface assets",
-    "interface metadata",
-    "marketplace manifest parses",
-    "marketplace manifest shape",
-    "marketplace name",
-    "marketplace optional",
-    "mcp config",
-    "package.json metadata",
-    "plugin.json exists",
-    "plugin.json parses",
-    "plugin.json shape",
-    "plugins listed",
-    "policy metadata",
-    "remote auth",
-    "remote auth metadata",
-    "remote destination",
-    "remote list",
-    "remote reachability",
-    "required fields",
-    "server registry",
-    "skill frontmatter",
-    "skill manifests",
-    "skill references",
-    "skills directory",
-    "skills optional",
-];
-const PUBLIC_STDIO_CHECKS: &[&str] = &[
-    "stdio discovery",
-    "stdio execution",
-    "stdio initialize",
-    "stdio launch",
-    "stdio protocol",
-    "stdio side effects",
-];
+const CONTRACT_TEXT: &str = include_str!(
+    "../../../../src/codex_plugin_scanner/guard/contracts/submit-quality-public-labels.v1.json"
+);
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LabelContract {
+    schema: &'static str,
+    check_names: Vec<&'static str>,
+    stdio_checks: Vec<&'static str>,
+    transports: Vec<&'static str>,
+}
+
+static PUBLIC_LABELS: LazyLock<LabelContract> = LazyLock::new(|| {
+    let contract: LabelContract =
+        serde_json::from_str(CONTRACT_TEXT).expect("bundled submit-quality public labels");
+    assert_eq!(contract.schema, "guard.submit-quality-public-labels.v1");
+    contract
+});
 
 fn label_digest(label: &str) -> String {
     format!("{:x}", Sha256::digest(label.as_bytes()))
@@ -75,11 +44,11 @@ fn label_map(labels: &'static [&str]) -> BTreeMap<String, &'static str> {
 }
 
 static PUBLIC_NAMES: LazyLock<BTreeMap<String, &'static str>> =
-    LazyLock::new(|| label_map(PUBLIC_CHECK_NAMES));
+    LazyLock::new(|| label_map(&PUBLIC_LABELS.check_names));
 static PUBLIC_STDIO: LazyLock<BTreeMap<String, &'static str>> =
-    LazyLock::new(|| label_map(PUBLIC_STDIO_CHECKS));
+    LazyLock::new(|| label_map(&PUBLIC_LABELS.stdio_checks));
 static PUBLIC_TRANSPORTS: LazyLock<BTreeMap<String, &'static str>> =
-    LazyLock::new(|| label_map(&["stdio", "streamable-http"]));
+    LazyLock::new(|| label_map(&PUBLIC_LABELS.transports));
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
