@@ -109,22 +109,29 @@ def retry_worker_result(store: GuardStore, *, request_id: str, now: str, timeout
     return status, reason
 
 
-def defer_request_resume_to_live_hook(
+def local_request_resume(
     store: GuardStore,
     *,
     request_id: str,
     action: str,
     now: str,
 ) -> dict[str, object] | None:
-    """Let an active Codex hook consume the saved browser decision itself.
+    """None is an explicit handoff to stored continuation, never an unanswered send."""
 
-    The resident proves the hook is still waiting; ``None`` means it is not.
-    """
-
-    payload = _resume_call(store, call="defer_live", request_id=request_id, now=now, action=action)
+    payload = _resume_call(store, call="local", request_id=request_id, now=now, action=action)
     if payload is None:
         raise ResumeUnavailableError()
-    return _resume(payload)
+    if set(payload) == {"continue_stored"} and payload["continue_stored"] is True:
+        return None
+    record = _resume(payload)
+    if (
+        set(payload) != {"resume"}
+        or record is None
+        or record.get("request_id") != request_id
+        or not isinstance(record.get("status"), str)
+    ):
+        raise ResumeUnavailableError()
+    return record
 
 
 def inspect_codex_resume_capabilities(store: GuardStore) -> dict[str, object]:

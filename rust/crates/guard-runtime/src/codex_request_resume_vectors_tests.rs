@@ -39,7 +39,7 @@ fn retry_checks_the_storage_gate_before_opening_the_database() {
 
     let directory = tempfile::tempdir().unwrap();
     let home = directory.path().canonicalize().unwrap();
-    let request = serde_json::from_value(json!({
+    let mut request = serde_json::from_value(json!({
         "schema": super::CODEX_REQUEST_RESUME_REQUEST_SCHEMA,
         "approval_request_id": "pending-approval",
         "call": "retry",
@@ -53,6 +53,12 @@ fn retry_checks_the_storage_gate_before_opening_the_database() {
 
     drop(hold_storage_gate(&home, Duration::ZERO).unwrap());
     let recovery = try_exclusive_storage_gate(&home).unwrap();
+    assert_eq!(
+        super::evaluate(&request),
+        Err("native_codex_request_resume_store_busy")
+    );
+    request.call = "local".to_owned();
+    request.action = Some("allow".to_owned());
     assert_eq!(
         super::evaluate(&request),
         Err("native_codex_request_resume_store_busy")
@@ -228,7 +234,7 @@ fn replay(vector: &Value) -> Value {
     let mut expected = match outcome {
         Outcome::Resume(resume) => json!({ "result": resume }),
         Outcome::Refused(error) => json!({ "error": error }),
-        Outcome::Capabilities { .. } => unreachable!("the vectors never ask for capabilities"),
+        Outcome::Capabilities { .. } | Outcome::ContinueStored => unreachable!(),
     };
     expected["dispatch_calls"] = json!(sent.into_inner());
     expected["final_row"] = final_row(&connection, request_id);
@@ -322,4 +328,56 @@ fn retry_sends_to_the_newest_codex_operation_listing_the_request() {
     assert_eq!(seen.into_inner(), Some(json!("thread-b")));
     assert_eq!(resume["status"], "sent");
     assert_eq!(resume["sent_at"], "2026-10-11T12:00:00+00:00");
+}
+
+#[test]
+fn local_continuation_routes_only_matching_decisions_and_preserves_exited_waiters() {
+    let connection = store();
+    let home = tempfile::tempdir().unwrap();
+    connection
+        .execute_batch("insert into approval_requests values ('req-1', 'codex', 'allow');")
+        .unwrap();
+    insert_operation(
+        &connection,
+        "req-1",
+        &json!({"metadata": {
+            "codex_thread_id": "thread-1",
+            "codex_hook_waits_for_browser_approval": true,
+            "codex_browser_wait_process": {"pid": 0, "startToken": "stale"}
+        }}),
+    );
+    let call = Call {
+        request_id: "req-1",
+        now: "2026-10-11T10:00:01+00:00",
+    };
+    let run = |action: &str| {
+        crate::codex_request_resume_live::local(&connection, &call, action, home.path(), &|_, _| {
+            panic!("unexpected delivery")
+        })
+        .unwrap()
+    };
+    assert_eq!(run("block"), Outcome::Refused("resume_not_supported"));
+    assert_eq!(run("allow"), Outcome::ContinueStored);
+    assert!(
+        crate::codex_request_resume_store::resume(&connection, "req-1")
+            .unwrap()
+            .is_none()
+    );
+    let (pid, token) = crate::codex_hook_identity::current_process_identity().unwrap();
+    let metadata = json!({
+        "codex_thread_id": "thread-1",
+        "codex_hook_waits_for_browser_approval": true,
+        "codex_browser_wait_process": {"pid": pid, "startToken": token},
+        "codex_browser_wait_deadline_at": "2026-10-11T10:01:00+00:00"
+    });
+    connection
+        .execute(
+            "update guard_operations set metadata_json = ?",
+            [metadata.to_string()],
+        )
+        .unwrap();
+    let Outcome::Resume(Some(record)) = run("allow") else {
+        panic!("expected deferral")
+    };
+    assert_eq!(record["reason"], "live_hook_waiting");
 }

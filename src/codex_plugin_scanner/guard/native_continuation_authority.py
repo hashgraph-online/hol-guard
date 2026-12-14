@@ -13,7 +13,7 @@ from dataclasses import asdict
 from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, NamedTuple, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from .mdm.runtime_request import runtime_answer
 from .native_runner_authority import native_runner_authority
@@ -39,11 +39,6 @@ def application_projection(op: str, *, guard_home: Path | None = None, **fields:
     return payload
 
 
-class LiveHookTarget(NamedTuple):
-    wait_deadline: datetime | None
-    process_unavailable: bool
-
-
 def live_hook_target_args(operation: Mapping[str, object] | None, metadata: Mapping[str, object]) -> dict[str, object]:
     declared = metadata.get(_WAITS_KEY) is True
     identity = metadata.get(_PROCESS_KEY)
@@ -64,36 +59,6 @@ def live_hook_target_args(operation: Mapping[str, object] | None, metadata: Mapp
     except (TypeError, ValueError):
         return without_identity
     return carrier
-
-
-def native_live_hook_target(
-    guard_home: Path,
-    *,
-    operation: Mapping[str, object] | None = None,
-    metadata: Mapping[str, object],
-) -> LiveHookTarget:
-    """Read the resident's Codex continuation target facts."""
-    declared = metadata.get(_WAITS_KEY) is True
-    fallback = LiveHookTarget(None, declared)
-    identity = metadata.get(_PROCESS_KEY)
-    if not isinstance(identity, Mapping) or (operation is None and not declared):
-        return fallback
-    try:
-        answer = native_runner_authority(
-            "codex_live_hook_target",
-            live_hook_target_args(operation, metadata),
-            guard_home=guard_home,
-        )
-        unavailable = answer.get("process_unavailable")
-        deadline_text = answer["wait_deadline"]
-        if not isinstance(unavailable, bool) or (deadline_text is not None and not isinstance(deadline_text, str)):
-            return fallback
-        deadline = datetime.fromisoformat(deadline_text) if deadline_text is not None else None
-        if deadline is not None and deadline.utcoffset() is None:
-            return fallback
-    except (KeyError, TypeError, ValueError):
-        return fallback
-    return LiveHookTarget(deadline, unavailable)
 
 
 def parse_aware_timestamp(value: str) -> datetime:

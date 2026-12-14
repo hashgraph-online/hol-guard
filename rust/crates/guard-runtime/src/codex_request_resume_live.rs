@@ -17,7 +17,7 @@ use crate::cloud_request_text::py_truthy;
 use crate::codex_hook_bridge::MAX_APPROVAL_WAIT_SECONDS;
 use crate::codex_hook_identity::process_identity_matches;
 use crate::codex_live_wait_build::managed_policy_source;
-use crate::codex_request_resume_op::{defer, Call};
+use crate::codex_request_resume_op::{defer, retry, Call, Outcome, Send};
 use crate::codex_request_resume_store as store;
 use crate::codex_thread_continue_op::TARGET_THREAD_ID_KEYS;
 use crate::guard_config_load::approval_wait_timeout_seconds_under;
@@ -139,28 +139,21 @@ pub(crate) fn dispatch_offer_target(args: &Value, guard_home: &str) -> KindResul
 
 /// `defer_request_resume_to_live_hook`'s precondition: the approval's Codex
 /// operation is waiting on a hook that is live at `call.now`.
-fn hook_is_waiting(
-    connection: &Connection,
-    call: &Call<'_>,
-    guard_home: &Path,
-) -> StoreResult<bool> {
-    let Some(operation) = store::operation(connection, call.request_id)? else {
-        return Ok(false);
-    };
+fn hook_is_waiting(operation: &Value, call: &Call<'_>, guard_home: &Path) -> bool {
     if py_str(&operation["harness"]).as_deref() != Some("codex")
         || py_str(&operation["status"]).as_deref() != Some(WAITING)
     {
-        return Ok(false);
+        return false;
     }
     let Some(metadata) = operation["metadata"].as_object() else {
-        return Ok(false);
+        return false;
     };
     let now = epoch_micros(call.now);
     if live_hook_wait_is_active(metadata, now) {
-        return Ok(true);
+        return true;
     }
-    Ok(event_name(metadata) == PRETOOL
-        && pretool_bridge_wait_is_active(&operation, metadata, now, guard_home))
+    event_name(metadata) == PRETOOL
+        && pretool_bridge_wait_is_active(operation, metadata, now, guard_home)
 }
 
 /// `defer_request_resume_to_live_hook`: hands the decision to the Codex hook
@@ -171,10 +164,47 @@ pub(crate) fn defer_live(
     action: &str,
     guard_home: &Path,
 ) -> StoreResult<Option<Value>> {
-    if !hook_is_waiting(connection, call, guard_home)? {
+    let operation = store::operation(connection, call.request_id)?;
+    if !operation
+        .as_ref()
+        .is_some_and(|op| hook_is_waiting(op, call, guard_home))
+    {
         return Ok(None);
     }
     defer(connection, call, action)
+}
+
+/// Route a saved local decision using one operation snapshot. An exited
+/// browser waiter may already have recorded terminal evidence. Let the
+/// continuation store replay it before considering any new delivery.
+pub(crate) fn local(
+    connection: &Connection,
+    call: &Call<'_>,
+    action: &str,
+    guard_home: &Path,
+    send: &Send<'_>,
+) -> StoreResult<Outcome> {
+    let Some(approval) = store::approval(connection, call.request_id)? else {
+        return Ok(Outcome::Refused("not_found"));
+    };
+    if approval.harness != "codex"
+        || !matches!(action, "allow" | "block")
+        || approval.resolution_action.as_deref() != Some(action)
+    {
+        return Ok(Outcome::Refused("resume_not_supported"));
+    }
+    if let Some(operation) = store::operation(connection, call.request_id)? {
+        if hook_is_waiting(&operation, call, guard_home) {
+            return defer(connection, call, action).map(Outcome::Resume);
+        }
+        if operation["metadata"]
+            .as_object()
+            .is_some_and(|metadata| browser_wait_declared(metadata) && !process_is_live(metadata))
+        {
+            return Ok(Outcome::ContinueStored);
+        }
+    }
+    retry(connection, call, false, send)
 }
 
 /// `_live_hook_wait_is_active`: the explicit deadline of a hook that waits for

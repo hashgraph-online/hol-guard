@@ -1,15 +1,4 @@
-//! `CodexRequestResume` - resident op that owns the Codex browser-approval
-//! resume record.
-//!
-//! `seed` writes the record from the queued Codex operation and `status`
-//! seeds it only when it is missing. `retry` checks the approval is a resolved Codex one, marks the
-//! record in progress, sends the continuation to the original thread and
-//! records how it went. `defer` records that a Codex hook still waiting on the
-//! browser decision will continue the action itself; `defer_live` first proves
-//! that hook is live and records nothing when it is not. `capabilities`
-//! reports whether Codex's control socket is reachable and the latest attempt.
-//! Every timestamp comes from the caller.
-
+//! Resident Codex approval resume, local hook routing and capability reporting.
 use guard_contracts::{
     CodexRequestResumeRequestV1, CodexRequestResumeResultV1,
     CODEX_REQUEST_RESUME_MAX_BUSY_TIMEOUT_MS, CODEX_REQUEST_RESUME_MAX_BYTES,
@@ -24,7 +13,7 @@ use serde_json::{json, Map, Value};
 
 use crate::codex_request_resume_busy::is_busy;
 use crate::codex_request_resume_capabilities::capabilities;
-use crate::codex_request_resume_live::defer_live;
+use crate::codex_request_resume_live::{defer_live, local};
 use crate::codex_request_resume_store::{self as store, ResumeSeed, ResumeUpdate};
 use crate::codex_thread_continue_op::{continue_thread, ContinueRequest};
 use crate::guard_store_db::{StoreError, StoreResult};
@@ -62,6 +51,7 @@ const INVALID: &str = "native_codex_request_resume_invalid";
 #[derive(Debug, PartialEq)]
 pub(crate) enum Outcome {
     Resume(Option<Value>),
+    ContinueStored,
     Refused(&'static str),
     /// What `capabilities` reports.
     Capabilities {
@@ -77,6 +67,7 @@ pub(crate) fn evaluate_codex_request_resume_request(
         .map_err(|_| "native_codex_request_resume_too_large".to_owned())?;
     let (status, code, payload) = match evaluate(request) {
         Ok(Outcome::Resume(resume)) => ("ok", "ok", Some(json!({ "resume": resume }))),
+        Ok(Outcome::ContinueStored) => ("ok", "ok", Some(json!({"continue_stored": true}))),
         Ok(Outcome::Refused(error)) => ("ok", "ok", Some(json!({ "error": error }))),
         Ok(Outcome::Capabilities {
             socket_available,
@@ -115,7 +106,7 @@ fn evaluate(request: &CodexRequestResumeRequestV1) -> Result<Outcome, &'static s
             .map_err(|_| "native_codex_request_resume_path_invalid")?;
     // The caller can time out while the send is still running. Keep recovery
     // away from its database until the resident has recorded the outcome.
-    let _retry_storage_gate = if request.call == "retry" {
+    let _retry_storage_gate = if matches!(request.call.as_str(), "retry" | "local") {
         let home = path
             .parent()
             .ok_or("native_codex_request_resume_path_invalid")?;
@@ -157,6 +148,13 @@ fn evaluate(request: &CodexRequestResumeRequestV1) -> Result<Outcome, &'static s
             defer_live(&connection, &call, action, Path::new(&request.guard_home))
                 .map(Outcome::Resume)
         }
+        ("local", Some(action)) => local(
+            &connection,
+            &call,
+            action,
+            Path::new(&request.guard_home),
+            &send,
+        ),
         ("capabilities", _) => capabilities(&connection, request),
         _ => return Err(INVALID),
     };
