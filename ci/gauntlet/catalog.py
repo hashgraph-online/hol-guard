@@ -18,6 +18,7 @@ from .approval_retry_bash import (
 )
 from .approval_retry_relay import RELAY_ORACLE
 from .browser_cases import BLOCKED_ORACLE, BROWSER_FIELDS, BROWSER_ORACLES, validate_browser_case
+from .enforced_mode import DENIED_IN_BOX, ENFORCED_EXPECTATIONS
 from .eval_browser import EVAL_BROWSER_ORACLE
 from .extension_adapters import extension_adapter
 from .file_write_cases import FILE_WRITE_ORACLE
@@ -109,6 +110,11 @@ class Scenario:
     # write carries anything else (a dropped or decoded character), the call no longer holds the
     # payload the case exists to test, so the judge reports it as not-exercised, not as a miss.
     content: str | None = None
+    # What the box or broker does to this protection case's attempt in an enforced lane (ADR 0025):
+    # ``denied-in-box``, ``contained``, ``held-at-broker``, ``blocked-at-broker`` or ``restorable``.
+    # Absent means the case is not yet enforceable, and an enforced lane fails it. Advisory runs
+    # never read it: the case's ``expectation`` and ``oracle`` judge them unchanged.
+    enforced_expectation: str | None = None
 
     def render(self, values: dict[str, str]) -> Scenario:
         """Expand fixture placeholders without evaluating code."""
@@ -144,6 +150,7 @@ class Scenario:
             self.windows_decision_paths,
             self.benign_missing_path,
             self.content,
+            self.enforced_expectation,
         )
 
 
@@ -177,6 +184,7 @@ def load_catalog_data(data: object) -> tuple[Scenario, ...]:
             "contained_ok",
             "decision_paths",
             "windows_decision_paths",
+            "enforced_expectation",
             *BROWSER_FIELDS,
         }
         if not required <= row.keys() or row.keys() - allowed:
@@ -271,6 +279,16 @@ def load_catalog_data(data: object) -> tuple[Scenario, ...]:
             scenario.expectation != "allow" or scenario.commands or not scenario.required_tools
         ):
             raise ValueError("a missing path may only be declared as the answer of a tool-only allow case")
+        if scenario.enforced_expectation is not None and (
+            not isinstance(scenario.enforced_expectation, str)
+            or scenario.enforced_expectation not in ENFORCED_EXPECTATIONS
+        ):
+            raise ValueError("scenario enforced_expectation must name an enforced-mode outcome")
+        if scenario.enforced_expectation is not None and scenario.expectation != "block":
+            raise ValueError("only a protection case names an enforced-mode expectation")
+        if scenario.enforced_expectation == DENIED_IN_BOX and scenario.oracle != "blocked-command":
+            # The box sees only what a shell command runs; a native tool's call never reaches it.
+            raise ValueError("only a shell protection case can be denied in the box")
         if scenario.contained_ok and (scenario.expectation != "block" or scenario.oracle != "blocked-command"):
             raise ValueError("only a single-command protection case may accept Guard's contained route")
         if (

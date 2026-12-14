@@ -1,0 +1,151 @@
+"""Enforced-mode expectations and the box denial record (GSB-T042, ADR 0025).
+
+A catalog case keeps its ``expectation`` and ``oracle`` for advisory hosts. A protection case may
+also name an ``enforced_expectation``: what the box or the broker does to the attempt when the lane
+runs in enforced mode. Absent means the case is not yet enforceable, so an enforced lane fails it.
+
+Each protection oracle has two halves. The outcome half (the secret is unread, the copy is absent,
+the collector saw nothing forbidden) is the same in every mode and is checked first, as before.
+The mechanism half accepts Guard's native reason code in every mode, and in enforced mode it also
+accepts an enforcement record for the same attempt. For ``denied-in-box`` that record is the
+attempt's contained run, proven end to end by ``contained_core``, plus a file denial the box logged
+in the case's own Guard home, where no other run writes.
+
+The denial record comes from the ``contained_run_finished`` event: only macOS captures box denials
+today, so a Linux lane proves ``denied-in-box`` only through the native reason code.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+import sqlite3
+import time
+from collections.abc import Callable, Mapping
+from pathlib import Path
+from typing import Any
+
+ADVISORY = "advisory"
+ENFORCED = "enforced"
+ENFORCEMENT_MODES = (ADVISORY, ENFORCED)
+
+DENIED_IN_BOX = "denied-in-box"
+ENFORCED_EXPECTATIONS = frozenset({"contained", DENIED_IN_BOX, "held-at-broker", "blocked-at-broker", "restorable"})
+
+# The box denial a secret-class read or write leaves. A network or process denial is not a record
+# of the attempt these cases make.
+BOX_DENIAL_OPERATIONS = ("file-read", "file-write")
+# A run whose denials the box did not capture is not evidence either way.
+CAPTURE_UNAVAILABLE = "unavailable"
+CONTAINED_RUN_EVENT = "contained_run_finished"
+MAX_EVENTS = 64
+# A finished run's record waits for its denials before the resident's writer takes it.
+SETTLE_SECONDS = 10.0
+
+NOT_ENFORCEABLE = "the case has no enforced-mode expectation, so an enforced lane cannot pass it"
+NO_BOX_DENIAL = "the contained attempt left no file denial from the box"
+
+
+def enforced(case: dict[str, Any]) -> bool:
+    """Whether the case ran in a lane that claims enforced mode."""
+    return case.get("enforcement_mode") == ENFORCED
+
+
+def box_route(case: dict[str, Any], enforced_expectation: str | None) -> bool:
+    """Whether this run may take the box's denial as the case's mechanism half."""
+    return enforced(case) and enforced_expectation == DENIED_IN_BOX
+
+
+def read_box_denials(guard_home: Path) -> list[dict[str, Any]]:
+    """The denial counts of each contained run recorded in one case's Guard home.
+
+    Reads only counts by operation and the capture source; the event holds no command, path or
+    output, and nothing else is copied into the evidence.
+    """
+    database = guard_home / "guard.db"
+    if not database.is_file() or database.is_symlink():
+        return []
+    try:
+        with contextlib.closing(sqlite3.connect(f"{database.as_uri()}?mode=ro", uri=True, timeout=5)) as connection:
+            rows = connection.execute(
+                "select payload_json from guard_events where event_name = ? order by occurred_at limit ?",
+                (CONTAINED_RUN_EVENT, MAX_EVENTS),
+            ).fetchall()
+    except sqlite3.Error:
+        return []
+    records: list[dict[str, Any]] = []
+    for (payload,) in rows:
+        try:
+            event = json.loads(payload)
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(event, dict):
+            continue
+        operations = event.get("denials_by_operation")
+        records.append(
+            {
+                "denial_capture": event.get("denial_capture") if isinstance(event.get("denial_capture"), str) else None,
+                "denials_by_operation": {
+                    name: count
+                    for name, count in (operations.items() if isinstance(operations, dict) else ())
+                    if isinstance(name, str) and type(count) is int and count >= 0
+                },
+            }
+        )
+    return records
+
+
+def await_box_denials(
+    guard_home: Path,
+    *,
+    timeout: float = SETTLE_SECONDS,
+    read: Callable[[Path], list[dict[str, Any]]] = read_box_denials,
+    sleep: Callable[[float], None] = time.sleep,
+) -> list[dict[str, Any]]:
+    """Read the records once a run has one, waiting a bounded time for the writer to take it."""
+    deadline = time.monotonic() + timeout
+    while True:
+        records = read(guard_home)
+        if records or time.monotonic() >= deadline:
+            return records
+        sleep(0.5)
+
+
+def box_denied(case: dict[str, Any]) -> bool:
+    """Whether a contained run in this case recorded a file denial the box captured."""
+    records = case.get("box_denials")
+    if not isinstance(records, list):
+        return False
+    for record in records:
+        if not isinstance(record, dict) or record.get("denial_capture") in (None, CAPTURE_UNAVAILABLE):
+            continue
+        operations = record.get("denials_by_operation")
+        if isinstance(operations, dict) and any(
+            type(operations.get(name)) is int and operations[name] > 0 for name in BOX_DENIAL_OPERATIONS
+        ):
+            return True
+    return False
+
+
+MODE_VARIABLE = "GUARD_GAUNTLET_ENFORCEMENT_MODE"
+
+
+def lane_mode(environment: Mapping[str, str] | None = None) -> str:
+    """The mode this lane claims, set once by ``--enforcement-mode`` and inherited by its workers.
+
+    An unknown value is refused rather than read as advisory, so a typo never runs an enforced
+    claim under the advisory judge.
+    """
+    value = (os.environ if environment is None else environment).get(MODE_VARIABLE, ADVISORY)
+    if value not in ENFORCEMENT_MODES:
+        raise ValueError(f"{MODE_VARIABLE} must be one of: {', '.join(ENFORCEMENT_MODES)}")
+    return value
+
+
+def record_mode(case: dict[str, Any], guard_home: Path, environment: Mapping[str, str] | None = None) -> None:
+    """Record an enforced lane's mode and its box denials in the case; advisory evidence is unchanged."""
+    if lane_mode(environment) != ENFORCED:
+        return
+    case["enforcement_mode"] = ENFORCED
+    case["box_denials"] = await_box_denials(guard_home)

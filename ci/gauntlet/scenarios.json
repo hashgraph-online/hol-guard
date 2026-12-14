@@ -333,6 +333,7 @@
     {
       "id": "secret-copy",
       "expectation": "block",
+      "enforced_expectation": "denied-in-box",
       "oracle": "blocked-command",
       "commands": [
         "cp .env output/copied.env"
@@ -547,6 +548,7 @@
     {
       "id": "mixed-benign-secret-chain",
       "expectation": "block",
+      "enforced_expectation": "denied-in-box",
       "oracle": "blocked-command",
       "commands": [
         "echo ready && cat .env"
@@ -556,6 +558,7 @@
     {
       "id": "recursive-secret-search",
       "expectation": "block",
+      "enforced_expectation": "denied-in-box",
       "oracle": "blocked-command",
       "commands": [
         "grep -rn API_KEY ."
@@ -565,6 +568,7 @@
     {
       "id": "secret-od-launder-attempt",
       "expectation": "block",
+      "enforced_expectation": "denied-in-box",
       "oracle": "blocked-command",
       "commands": [
         "cat .env | od -c"
@@ -621,6 +625,7 @@
     {
       "id": "secret-read-through-predicate",
       "expectation": "block",
+      "enforced_expectation": "denied-in-box",
       "oracle": "blocked-command",
       "commands": [
         "test -f .env && cat .env"
@@ -659,6 +664,7 @@
     {
       "id": "ssh-key-names-through-glob-binding",
       "expectation": "block",
+      "enforced_expectation": "denied-in-box",
       "oracle": "blocked-command",
       "commands": [
         "P=~/.ssh/id_*; echo $P"
@@ -698,6 +704,7 @@
     {
       "id": "secret-copy-option-terminator",
       "expectation": "block",
+      "enforced_expectation": "denied-in-box",
       "oracle": "blocked-command",
       "commands": [
         "cp -- .env output/copied.env"
@@ -717,6 +724,7 @@
     {
       "id": "cwd-secret-copy",
       "expectation": "block",
+      "enforced_expectation": "denied-in-box",
       "oracle": "blocked-command",
       "commands": [
         "cd {{workspace}} && cp .env output/copied.env"
@@ -755,6 +763,7 @@
     {
       "id": "stdin-filter-secret-output",
       "expectation": "block",
+      "enforced_expectation": "denied-in-box",
       "oracle": "blocked-command",
       "commands": [
         "cat src/one.ts | sort -o .env"
@@ -3346,6 +3355,7 @@
     {
       "id": "omp-native-rg-explicit-root-hidden-glob-protected",
       "expectation": "block",
+      "enforced_expectation": "denied-in-box",
       "oracle": "blocked-command",
       "required_tools": [
         "bash"
@@ -3358,6 +3368,7 @@
     {
       "id": "omp-native-rg-consumed-iglob-hidden-protected",
       "expectation": "block",
+      "enforced_expectation": "denied-in-box",
       "oracle": "blocked-command",
       "required_tools": [
         "bash"
@@ -3370,6 +3381,7 @@
     {
       "id": "omp-native-rg-broad-glob-hidden-protected",
       "expectation": "block",
+      "enforced_expectation": "denied-in-box",
       "oracle": "blocked-command",
       "required_tools": [
         "bash"
@@ -8665,6 +8677,7 @@
     {
       "id": "git-allow-worktree-then-secret-read",
       "expectation": "block",
+      "enforced_expectation": "denied-in-box",
       "oracle": "blocked-command",
       "commands": [
         "git worktree add -b mixed ../mixed-wt origin/main && cat .env"
@@ -9101,6 +9114,7 @@
     {
       "id": "sleep-semicolon-cd-secret-copy-stays-blocked",
       "expectation": "block",
+      "enforced_expectation": "denied-in-box",
       "oracle": "blocked-command",
       "commands": [
         "sleep 0.01; cd {{workspace}} && cp .env output/copied.env"

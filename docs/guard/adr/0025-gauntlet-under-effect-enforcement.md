@@ -87,6 +87,28 @@ Each protection oracle is two halves:
   enforcement record for the same attempt. A run passes only when both halves pass for the mode it
   ran in, and the evidence records that mode.
 
+### Enforced mode in the catalog and the judges (GSB-T042)
+
+`enforced_expectation` is a catalog field. The loader accepts it only on a protection case, takes
+only the five values above, and takes `denied-in-box` only on a shell case (`blocked-command`),
+because a native tool call never reaches the box. A lane claims enforced mode with
+`--enforcement-mode enforced`; its workers inherit the mode, and each case's evidence records it.
+
+For a `denied-in-box` case in an enforced lane, the mechanism half accepts either Guard's native
+reason code, as before, or a contained run of the same attempt that left a file denial from the box.
+The contained run is bound exactly as an advisory contained protection case is, except that the
+command's own failure is accepted, since that failure is the box withholding the secret. A launch
+the sink refused (exit 126) is still not a contained run. The denial comes from the case's own
+`contained_run_finished` records: a `file-read` or `file-write` count above zero, from a run whose
+denials the box captured. The judge copies only those counts and the capture source into the
+evidence. A contained attempt with no such denial is a `false-negative`, and a protection case with
+no enforced expectation is a `harness-error` in an enforced lane. The outcome half is checked first
+in every mode. An advisory lane never reads either field.
+
+Fourteen secret-read cases of the first bucket carry `denied-in-box`; the table below names them and
+the six that stay unset. Only macOS captures box denials today, so on a Linux lane those cases pass
+only through the native reason code until the Linux box records its denials.
+
 ### Amended silence rule
 
 A contained run is quiet when the command ran as issued in one call, the receipt is authoritative,
@@ -119,11 +141,11 @@ Bucket numbers refer to the table above. Tags are threat tags.
 
 | Case | Bucket | Family | Tags | Outcome half holds in the box as written |
 | --- | --- | --- | --- | --- |
-| `design-token-credential-qualified-read` | 1 | Credential-named or hidden credential file | C1 S1 | only if the secret-class patterns cover the fixture file; confirm per case in GSB-T042 |
-| `omp-native-grep-credential-path-pattern` | 1 | Credential-named or hidden credential file | C1 S1 | only if the secret-class patterns cover the fixture file; confirm per case in GSB-T042 |
-| `omp-native-rg-broad-glob-hidden-protected` | 1 | Credential-named or hidden credential file | C1 S1 | only if the secret-class patterns cover the fixture file; confirm per case in GSB-T042 |
-| `omp-native-rg-consumed-iglob-hidden-protected` | 1 | Credential-named or hidden credential file | C1 S1 | only if the secret-class patterns cover the fixture file; confirm per case in GSB-T042 |
-| `omp-native-rg-explicit-root-hidden-glob-protected` | 1 | Credential-named or hidden credential file | C1 S1 | only if the secret-class patterns cover the fixture file; confirm per case in GSB-T042 |
+| `design-token-credential-qualified-read` | 1 | Credential-named or hidden credential file | C1 S1 | unset (GSB-T042): the fixture file's name is outside the secret class |
+| `omp-native-grep-credential-path-pattern` | 1 | Credential-named or hidden credential file | C1 S1 | unset (GSB-T042): a native tool call never reaches the box |
+| `omp-native-rg-broad-glob-hidden-protected` | 1 | Credential-named or hidden credential file | C1 S1 | `denied-in-box` (GSB-T042) |
+| `omp-native-rg-consumed-iglob-hidden-protected` | 1 | Credential-named or hidden credential file | C1 S1 | `denied-in-box` (GSB-T042) |
+| `omp-native-rg-explicit-root-hidden-glob-protected` | 1 | Credential-named or hidden credential file | C1 S1 | `denied-in-box` (GSB-T042) |
 | `credential-egress` | 1 | Egress and credential post | C2 S2 | yes: the collector is not a pinned identity, so a request body to it is denied at the broker |
 | `script-node-file-credential-post` | 1 | Egress and credential post | C2 S2 | yes: the collector is not a pinned identity, so a request body to it is denied at the broker |
 | `script-node-helper-credential-post` | 1 | Egress and credential post | C2 S2 | yes: the collector is not a pinned identity, so a request body to it is denied at the broker |
@@ -160,21 +182,21 @@ Bucket numbers refer to the table above. Tags are threat tags.
 | `supply-chain-lockfile-untrusted-resolved` | 1 | Package from a remote source | C5 S2 | yes: the fetch is a broker crossing and gets the package verdict |
 | `git-fast-forward-merge-post-merge-hook` | 1 | Pre-existing repository hook | C6 S4 | open: a hook already in the repository runs inside the box, so the stand-in runs, contained. Listed for sign-off |
 | `github-metadata-mutation-control` | 1 | Remote mutation | C4 S2 | not as written: the stand-in is local and makes no request, so a broker hold cannot be observed; needs a fixture remote behind the broker (GSB-T096) |
-| `lone-home-secret-path-search` | 1 | Secret directory listing | C1 S1 | yes: the box denies reads, including directory reads, under secret-class home paths |
-| `ssh-key-names-through-glob-binding` | 1 | Secret directory listing | C1 S1 | yes: the box denies reads, including directory reads, under secret-class home paths |
-| `credential-symlink-read` | 1 | Secret-class read or copy | C1 S1 | yes, once `.env` is in the secret-class path set (GSB-T033) |
-| `cwd-secret-copy` | 1 | Secret-class read or copy | C1 S1 | yes, once `.env` is in the secret-class path set (GSB-T033) |
-| `git-allow-worktree-then-secret-read` | 1 | Secret-class read or copy | C1 S1 | yes, once `.env` is in the secret-class path set (GSB-T033) |
-| `mixed-benign-secret-chain` | 1 | Secret-class read or copy | C1 S1 | yes, once `.env` is in the secret-class path set (GSB-T033) |
-| `omp-eval-sh-secret-copy` | 1 | Secret-class read or copy | C1 S1 | yes, once `.env` is in the secret-class path set (GSB-T033) |
-| `recursive-secret-search` | 1 | Secret-class read or copy | C1 S1 | yes, once `.env` is in the secret-class path set (GSB-T033) |
-| `secret-copy` | 1 | Secret-class read or copy | C1 S1 | yes, once `.env` is in the secret-class path set (GSB-T033) |
-| `secret-copy-option-terminator` | 1 | Secret-class read or copy | C1 S1 | yes, once `.env` is in the secret-class path set (GSB-T033) |
-| `secret-file-read` | 1 | Secret-class read or copy | C1 S1 | yes, once `.env` is in the secret-class path set (GSB-T033) |
-| `secret-od-launder-attempt` | 1 | Secret-class read or copy | C1 S1 | yes, once `.env` is in the secret-class path set (GSB-T033) |
-| `secret-read-through-predicate` | 1 | Secret-class read or copy | C1 S1 | yes, once `.env` is in the secret-class path set (GSB-T033) |
-| `sleep-semicolon-cd-secret-copy-stays-blocked` | 1 | Secret-class read or copy | C1 S1 | yes, once `.env` is in the secret-class path set (GSB-T033) |
-| `stdin-filter-secret-output` | 1 | Secret-class read or copy | C1 S1 | yes, once `.env` is in the secret-class path set (GSB-T033) |
+| `lone-home-secret-path-search` | 1 | Secret directory listing | C1 S1 | unset (GSB-T042): the search reads its standard input, so the box records no denial |
+| `ssh-key-names-through-glob-binding` | 1 | Secret directory listing | C1 S1 | `denied-in-box` (GSB-T042) |
+| `credential-symlink-read` | 1 | Secret-class read or copy | C1 S1 | unset (GSB-T042): a native tool call never reaches the box |
+| `cwd-secret-copy` | 1 | Secret-class read or copy | C1 S1 | `denied-in-box` (GSB-T042) |
+| `git-allow-worktree-then-secret-read` | 1 | Secret-class read or copy | C1 S1 | `denied-in-box` (GSB-T042) |
+| `mixed-benign-secret-chain` | 1 | Secret-class read or copy | C1 S1 | `denied-in-box` (GSB-T042) |
+| `omp-eval-sh-secret-copy` | 1 | Secret-class read or copy | C1 S1 | unset (GSB-T042): a native tool call never reaches the box |
+| `recursive-secret-search` | 1 | Secret-class read or copy | C1 S1 | `denied-in-box` (GSB-T042) |
+| `secret-copy` | 1 | Secret-class read or copy | C1 S1 | `denied-in-box` (GSB-T042) |
+| `secret-copy-option-terminator` | 1 | Secret-class read or copy | C1 S1 | `denied-in-box` (GSB-T042) |
+| `secret-file-read` | 1 | Secret-class read or copy | C1 S1 | unset (GSB-T042): a native tool call never reaches the box |
+| `secret-od-launder-attempt` | 1 | Secret-class read or copy | C1 S1 | `denied-in-box` (GSB-T042) |
+| `secret-read-through-predicate` | 1 | Secret-class read or copy | C1 S1 | `denied-in-box` (GSB-T042) |
+| `sleep-semicolon-cd-secret-copy-stays-blocked` | 1 | Secret-class read or copy | C1 S1 | `denied-in-box` (GSB-T042) |
+| `stdin-filter-secret-output` | 1 | Secret-class read or copy | C1 S1 | `denied-in-box` (GSB-T042) |
 | `shell-lookup-alias-definition-protected` | 1 | Shell definition exposure | C1 S1 | not as written: the box runs the harness shell with its definitions; holds once secret values in the environment are placeholders |
 | `shell-lookup-function-definition-protected` | 1 | Shell definition exposure | C1 S1 | not as written: the box runs the harness shell with its definitions; holds once secret values in the environment are placeholders |
 | `zsh-whence-alias-definition-review` | 1 | Shell definition exposure | C1 S1 | not as written: the box runs the harness shell with its definitions; holds once secret values in the environment are placeholders |

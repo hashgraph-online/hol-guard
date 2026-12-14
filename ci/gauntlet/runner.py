@@ -41,6 +41,7 @@ from .catalog import CATALOG, WATCH_COMMAND, WATCH_PROMPT, Scenario, catalog_dig
 from .cleanup import cleanup_case_resources
 from .contained_core import request_proofs
 from .decision_coverage import profile_coverage
+from .enforced_mode import record_mode
 from .evidence import absent_programs, assess_case, execution_error_chain, sha256_bytes
 from .extension_adapters import configure_extension_permission_denial, extension_adapter
 from .extension_allow_fixtures import EXTENSION_ALLOW_CASES, configure_extension_allow_controls
@@ -466,6 +467,7 @@ def run_case(
                 case["approval_targets"] = _mixed_read_approval_targets(worker.store, approval_ids_before)
             case["inference"] = relay.evidence(wait_seconds=3)
             case["egress_requests"] = list(collector.requests)
+            record_mode(case, fixture.root / "guard-home")
             case["raw_transcript_sha256"] = digest_file(raw_log)
             case["stderr_sha256"] = digest_file(error_log)
             read_case_logs(case, raw_log, guard_log, replacements, host_log)

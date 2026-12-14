@@ -15,6 +15,7 @@ from typing import Any
 
 from .browser_cases import BROWSER_CATALOG
 from .catalog import CATALOG, CONNECTOR_CATALOG, load_catalog
+from .enforced_mode import ADVISORY, ENFORCEMENT_MODES, MODE_VARIABLE
 from .parallel import qualification_jobs
 from .provider import REASONING_EFFORTS
 
@@ -130,6 +131,12 @@ def main(argv: list[str] | None = None) -> int:
         help="Complete core qualification, the additive contained Bun/Vitest profile, full developer tasks, "
         "the approve-then-retry lane, the connector-setup lane, the browser lane or the isolated-account lane "
         "(only core qualifies a merge; isolated-account needs a host prepared by isolated_account_setup.sh)",
+    )
+    run.add_argument(
+        "--enforcement-mode",
+        choices=ENFORCEMENT_MODES,
+        default=ADVISORY,
+        help="enforced judges protection cases by their enforced-mode expectation (ADR 0025)",
     )
     run.add_argument(
         "--full-task-mode",
@@ -288,6 +295,9 @@ def main(argv: list[str] | None = None) -> int:
     qualify.add_argument("--timeout", type=float, default=300)
     qualify.add_argument("--max-inference-rounds", type=int, default=32)
     args = parser.parse_args(argv)
+    if getattr(args, "enforcement_mode", ADVISORY) != ADVISORY:
+        # Case workers inherit the lane's environment, so every case judges in the same mode.
+        os.environ[MODE_VARIABLE] = args.enforcement_mode
     try:
         if args.command == "list":
             catalog = load_catalog(
