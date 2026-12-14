@@ -32,7 +32,9 @@ def authenticated_approval_review_url(url: str, *, guard_home: Path) -> str | No
 
 
 def live_approval_review_url(url: str, *, guard_home: Path) -> str | None:
-    return _url(_target(guard_home, "live", url=url))
+    # MCP already bound this unsigned URL to its verified daemon locator.
+    answer = _target(guard_home, "live", url=url)
+    return _url(answer) if answer else url
 
 
 def shareable_signed_link(url: str, guard_home: Path) -> str | None:
@@ -41,4 +43,12 @@ def shareable_signed_link(url: str, guard_home: Path) -> str | None:
 
 def protect_review_urls(url: str, guard_home: Path) -> tuple[str | None, str | None]:
     answer = _target(guard_home, "protect", url=url)
+    if not answer:
+        # Keep the CLI's existing Cloud guidance when signing is offline.
+        from .cli.protect_approvals import _is_loopback_url
+
+        try:
+            return (None if _is_loopback_url(url) else url), None
+        except ValueError:
+            return None, None
     return _url(answer), _url(answer, "desktop")

@@ -40,6 +40,44 @@ def test_no_marker_offers_no_desktop_link(tmp_path: Path) -> None:
     assert desktop_review_url(tmp_path, REQUEST_ID) is None
 
 
+def test_native_reader_accepts_only_the_desktop_relay_fixture(tmp_path: Path) -> None:
+    from ci.gauntlet.approval_retry_relay import write_relay_config
+
+    for desktop in (True, False):
+        home = tmp_path / str(desktop)
+        write_relay_config(home, desktop=desktop)
+        assert desktop_opens_requests(home) is desktop
+
+
+def test_redirected_marker_is_refused(tmp_path: Path) -> None:
+    _marker(tmp_path)
+    marker = tmp_path / "desktop-deep-link.json"
+    moved = marker.rename(tmp_path / "other.json")
+    try:
+        marker.symlink_to(moved)
+    except OSError as exc:
+        pytest.skip(f"symlinks unavailable: {exc}")
+    assert not desktop_opens_requests(tmp_path)
+
+
+def test_transport_failure_preserves_public_copy_but_cannot_sign(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from codex_plugin_scanner.guard import desktop_review_link as links
+    from codex_plugin_scanner.guard import native_runner_authority as runner
+
+    def offline(*args: object, **kwargs: object) -> None:
+        raise runner.NativeRunnerAuthorityError("offline")
+
+    monkeypatch.setattr(runner, "native_runner_authority", offline)
+    external = "https://example.invalid/requests/1"
+    local = f"http://localhost/requests/{REQUEST_ID}"
+    assert links.protect_review_urls(external, tmp_path) == (external, None)
+    assert links.protect_review_urls(local, tmp_path) == (None, None)
+    assert links.live_approval_review_url(local, guard_home=tmp_path) == local
+    assert links.shareable_signed_link(local, tmp_path) is None
+
+
 @pytest.mark.parametrize(
     "overrides",
     [
