@@ -104,9 +104,7 @@ def _resolve_pr_comment_settings(
     config = None
     try:
         config = (
-            load_scanner_config(Path(plugin_dir).resolve(), config_path or None)
-            if trust_repository_policy
-            else None
+            load_scanner_config(Path(plugin_dir).resolve(), config_path or None) if trust_repository_policy else None
         )
     except ConfigError as error:
         print(
@@ -122,9 +120,7 @@ def _resolve_pr_comment_settings(
         ),
         configured_mode=config.github_pr_comment if config is not None else None,
         configured_style=config.github_pr_comment_style if config is not None else None,
-        configured_max_findings=config.github_pr_comment_max_findings
-        if config is not None
-        else None,
+        configured_max_findings=config.github_pr_comment_max_findings if config is not None else None,
     )
     return pr_comment.mode, pr_comment.style, pr_comment.max_findings
 
@@ -166,9 +162,7 @@ def _render_verify_output(verification, *, output_format: str) -> str:
     return build_verification_text(payload)
 
 
-def _render_lint_output(
-    result, *, output_format: str, profile: str, policy_pass: bool
-) -> str:
+def _render_lint_output(result, *, output_format: str, profile: str, policy_pass: bool) -> str:
     if output_format == "json":
         payload = {
             "profile": profile,
@@ -186,9 +180,7 @@ def _render_lint_output(
             ],
         }
         return json.dumps(payload, indent=2)
-    lines = [
-        f"Lint profile: {profile} | policy_pass={policy_pass} | effective_score={result.score}"
-    ]
+    lines = [f"Lint profile: {profile} | policy_pass={policy_pass} | effective_score={result.score}"]
     for finding in result.findings:
         lines.append(f"- {finding.rule_id} [{finding.severity.value}] {finding.title}")
     return "\n".join(lines)
@@ -256,9 +248,7 @@ HOL_PLUGINS_CONNECT_URL = "https://hol.org/plugins/connect"
 HOL_PLUGINS_PREFLIGHT_URL = "https://hol.org/plugins/preflight"
 
 
-def _public_repository_for_publish_hint(
-    *, repository: str, server_url: str, event_path: str
-) -> str:
+def _public_repository_for_publish_hint(*, repository: str, server_url: str, event_path: str) -> str:
     """Return the repository name only when the event payload marks it public on github.com."""
     if not repository or not event_path:
         return ""
@@ -271,10 +261,7 @@ def _public_repository_for_publish_hint(
     if not isinstance(payload, dict):
         return ""
     event_repository = payload.get("repository")
-    if (
-        not isinstance(event_repository, dict)
-        or event_repository.get("private") is not False
-    ):
+    if not isinstance(event_repository, dict) or event_repository.get("private") is not False:
         return ""
     if event_repository.get("full_name") != repository:
         return ""
@@ -298,9 +285,7 @@ def _build_publish_hint_lines(repository: str, plugin_dir: str = "") -> list[str
     folder = _preflight_folder(plugin_dir)
     if folder:
         preflight_params["path"] = folder
-    preflight_params.update(
-        {"utm_source": "hol-scanner-action", "utm_medium": "job-summary"}
-    )
+    preflight_params.update({"utm_source": "hol-scanner-action", "utm_medium": "job-summary"})
     preflight_query = urlencode(preflight_params)
     return [
         "",
@@ -358,29 +343,21 @@ def _build_step_summary_lines(
     if quality_signals is not None:
         lines.append(f"- Score delta: {quality_signals.score_delta:+d} points")
         lines.append(f"- Check coverage: {quality_signals.check_coverage_percent}%")
-        lines.append(
-            f"- Points earned: {quality_signals.points_covered}/{quality_signals.points_available}"
-        )
+        lines.append(f"- Points earned: {quality_signals.points_covered}/{quality_signals.points_available}")
         lines.append(f"- Confidence: {quality_signals.confidence}")
         lines.append(f"- Evidence freshness: {quality_signals.freshness}")
         lines.append(f"- Evidence age: {quality_signals.evidence_age}")
         if quality_signals.first_remediation:
-            lines.append(
-                f"- First remediation: {_escape_step_summary_text(quality_signals.first_remediation)}"
-            )
+            lines.append(f"- First remediation: {_escape_step_summary_text(quality_signals.first_remediation)}")
     if report_path:
         lines.append(f"- Report: `{report_path}`")
     if registry_payload_path:
         lines.append(f"- Registry payload: `{registry_payload_path}`")
     if submission_issues:
-        lines.append(
-            f"- Submission issues: {', '.join(issue.url for issue in submission_issues)}"
-        )
+        lines.append(f"- Submission issues: {', '.join(issue.url for issue in submission_issues)}")
     if mode in {"scan", "lint", "submit"}:
         if findings is None:
-            lines.extend(
-                ("", "### Findings", "", "Finding details could not be prepared.")
-            )
+            lines.extend(("", "### Findings", "", "Finding details could not be prepared."))
         else:
             lines.extend(_build_findings_summary_lines(findings))
             lines.extend(contributor_review_lines(findings))
@@ -444,16 +421,12 @@ def main() -> int:
         if publish_hint
         else ""
     )
-    pr_comment_mode, pr_comment_style, pr_comment_max_findings = (
-        _resolve_pr_comment_settings(
-            plugin_dir=plugin_dir,
-            config_path=config,
-            trust_repository_policy=trust_repository_policy,
-        )
+    pr_comment_mode, pr_comment_style, pr_comment_max_findings = _resolve_pr_comment_settings(
+        plugin_dir=plugin_dir,
+        config_path=config,
+        trust_repository_policy=trust_repository_policy,
     )
-    pull_request_number = (
-        load_pull_request_number(github_event_path) if github_event_path else None
-    )
+    pull_request_number = load_pull_request_number(github_event_path) if github_event_path else None
 
     workflow_url = ""
     if github_repository and github_run_id:
@@ -516,9 +489,7 @@ def main() -> int:
         and github_repository
         and github_token
     )
-    include_annotations = (
-        bool(write_step_summary and step_summary_path) or send_scan_comment
-    )
+    include_annotations = bool(write_step_summary and step_summary_path) or send_scan_comment
 
     def finish(return_code: int) -> int:
         output_values["report_path"] = report_path_value
@@ -536,9 +507,7 @@ def main() -> int:
                 try:
                     pr_comment_result = upsert_pr_comment(
                         repository=github_repository,
-                        pull_request_number=pull_request_number
-                        if pull_request_number is not None
-                        else 0,
+                        pull_request_number=pull_request_number if pull_request_number is not None else 0,
                         token=github_token,
                         api_base_url=normalized_github_api_url,
                         body=pr_comment_body,
@@ -675,9 +644,7 @@ def main() -> int:
         elif mode == "lint":
             rendered = _render_lint_output(
                 result,
-                output_format="json"
-                if output_format not in {"json", "text"}
-                else output_format,
+                output_format="json" if output_format not in {"json", "text"} else output_format,
                 profile=resolved_profile,
                 policy_pass=policy_eval.policy_pass,
             )
@@ -721,9 +688,7 @@ def main() -> int:
         if output_path and mode != "submit":
             target = Path(output_path)
             write_text_atomic_no_follow(target, rendered)
-            print(
-                f"Report written to {target.name if target.is_absolute() else target}"
-            )
+            print(f"Report written to {target.name if target.is_absolute() else target}")
             report_path_value = str(target)
         elif mode == "submit":
             report_path_value = artifact_path
@@ -740,12 +705,8 @@ def main() -> int:
                 "grade": result.grade,
                 "grade_label": GRADE_LABELS.get(result.grade, "Unknown"),
                 "policy_pass": "true" if policy_eval.policy_pass else "false",
-                "verify_pass": "true"
-                if verification is not None and verification.verify_pass
-                else "",
-                "max_severity": highest_severity.value
-                if highest_severity is not None
-                else "none",
+                "verify_pass": "true" if verification is not None and verification.verify_pass else "",
+                "max_severity": highest_severity.value if highest_severity is not None else "none",
                 "findings_total": str(sum(result.severity_counts.values())),
             }
         )
@@ -771,9 +732,7 @@ def main() -> int:
                     request_token=_read_env("ACTIONS_ID_TOKEN_REQUEST_TOKEN"),
                 )
             else:
-                ci_report_status = (
-                    "skipped: only public github.com repositories can report"
-                )
+                ci_report_status = "skipped: only public github.com repositories can report"
             print(f"HOL CI report: {ci_report_status}")
 
         if submission_enabled or registry_payload_output:
@@ -798,15 +757,11 @@ def main() -> int:
             )
             if registry_payload_output:
                 registry_path = Path(registry_payload_output)
-                write_text_atomic_no_follow(
-                    registry_path, json.dumps(registry_payload, indent=2)
-                )
+                write_text_atomic_no_follow(registry_path, json.dumps(registry_payload, indent=2))
                 registry_payload_path_value = str(registry_path)
                 output_values["registry_payload_path"] = registry_payload_path_value
 
-            verify_for_submission = (
-                verification.verify_pass if verification is not None else True
-            )
+            verify_for_submission = verification.verify_pass if verification is not None else True
             submission_eligible = (
                 submission_enabled
                 and result.score >= submission_threshold
@@ -868,16 +823,10 @@ def main() -> int:
                         )
                     )
 
-        output_values["submission_eligible"] = (
-            "true" if submission_eligible else "false"
-        )
+        output_values["submission_eligible"] = "true" if submission_eligible else "false"
         output_values["submission_performed"] = "true" if submission_issues else "false"
-        output_values["submission_issue_urls"] = ",".join(
-            issue.url for issue in submission_issues
-        )
-        output_values["submission_issue_numbers"] = ",".join(
-            str(issue.number) for issue in submission_issues
-        )
+        output_values["submission_issue_urls"] = ",".join(issue.url for issue in submission_issues)
+        output_values["submission_issue_numbers"] = ",".join(str(issue.number) for issue in submission_issues)
 
         if result.score < min_score:
             print(
@@ -894,11 +843,7 @@ def main() -> int:
         if not policy_eval.policy_pass:
             print(f'Policy profile "{resolved_profile}" failed.', file=sys.stderr)
             return finish(1)
-        if (
-            mode == "submit"
-            and verification is not None
-            and not verification.verify_pass
-        ):
+        if mode == "submit" and verification is not None and not verification.verify_pass:
             print("Submission blocked: runtime verification failed.", file=sys.stderr)
             return finish(1)
 

@@ -120,9 +120,7 @@ def _native_batch(
             "root": {
                 "parts": root.parts,
                 "absolute": root.is_absolute(),
-                "folded": (
-                    tuple(part.lower() for part in root.parts) if isinstance(root, PureWindowsPath) else None
-                ),
+                "folded": (tuple(part.lower() for part in root.parts) if isinstance(root, PureWindowsPath) else None),
             },
             "paths": [_facts(value, root) if value else None for value in unique],
             "uri_prefix": uri_prefix,
