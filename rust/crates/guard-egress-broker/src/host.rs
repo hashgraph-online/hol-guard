@@ -102,11 +102,14 @@ fn parse_port(text: &str) -> Option<u16> {
 
 fn looks_numeric(text: &str) -> bool {
     let last = text.trim_end_matches('.').rsplit('.').next().unwrap_or("");
+    // Compared as bytes: a label may hold characters wider than one byte
+    // before IDNA conversion, and a byte index can fall inside one.
+    let last = last.as_bytes();
     !last.is_empty()
-        && (last.bytes().all(|b| b.is_ascii_digit())
+        && (last.iter().all(u8::is_ascii_digit)
             || (last.len() > 2
-                && last[..2].eq_ignore_ascii_case("0x")
-                && last[2..].bytes().all(|b| b.is_ascii_hexdigit())))
+                && last[..2].eq_ignore_ascii_case(b"0x")
+                && last[2..].iter().all(u8::is_ascii_hexdigit)))
 }
 
 fn valid_label(label: &str) -> bool {
@@ -138,30 +141,62 @@ fn local_v4(v4: &Ipv4Addr) -> bool {
 }
 
 /// Addresses a public name must never resolve to before the broker connects:
-/// the local ones, private ranges, shared address space and multicast. A
-/// pinned development service is the only way to reach one of these.
+/// the local ones, private ranges, shared address space, protocol and
+/// benchmarking ranges, and multicast. An IPv6 form that carries an IPv4
+/// address is judged by that address. A pinned development service is the
+/// only way to reach one of these.
 pub fn is_internal_address(address: &IpAddr) -> bool {
     if is_local_address(address) {
         return true;
     }
     match address {
         IpAddr::V4(v4) => {
-            let [a, b, ..] = v4.octets();
+            let [a, b, c, _] = v4.octets();
             v4.is_private()
                 || v4.is_multicast()
                 || v4.is_broadcast()
                 || (a == 100 && (64..=127).contains(&b))
+                || (a == 192 && b == 0 && c == 0)
+                || (a == 198 && (b == 18 || b == 19))
                 || a == 0
                 || a >= 240
         }
         IpAddr::V6(v6) => {
-            if let Some(v4) = v6.to_ipv4_mapped() {
+            if let Some(v4) = embedded_v4(v6) {
                 return is_internal_address(&IpAddr::V4(v4));
             }
-            let first = v6.segments()[0];
-            v6.is_multicast() || (first & 0xfe00) == 0xfc00 || (first & 0xffc0) == 0xfec0
+            let segments = v6.segments();
+            let first = segments[0];
+            v6.is_multicast()
+                || (first & 0xfe00) == 0xfc00
+                || (first & 0xffc0) == 0xfec0
+                || (first == 0x2001 && segments[1] == 0)
+                || (first == 0x0064 && segments[1] == 0xff9b && segments[2] == 1)
         }
     }
+}
+
+/// The IPv4 address an IPv6 answer carries in a fixed place: mapped
+/// (`::ffff:a.b.c.d`), compatible (`::a.b.c.d`), NAT64 (`64:ff9b::/96`) and
+/// 6to4 (`2002::/16`). Teredo hides its address, so the caller refuses that
+/// whole prefix instead.
+fn embedded_v4(v6: &Ipv6Addr) -> Option<Ipv4Addr> {
+    if let Some(v4) = v6.to_ipv4() {
+        return Some(v4);
+    }
+    let segments = v6.segments();
+    let carried = |high: u16, low: u16| {
+        let [a, b] = high.to_be_bytes();
+        let [c, d] = low.to_be_bytes();
+        Ipv4Addr::new(a, b, c, d)
+    };
+    if segments[..6] == [0x0064, 0xff9b, 0, 0, 0, 0] {
+        return Some(carried(segments[6], segments[7]));
+    }
+    if segments[0] == 0x2002 {
+        return Some(carried(segments[1], segments[2]));
+    }
+    None
 }
 
 impl fmt::Display for Host {

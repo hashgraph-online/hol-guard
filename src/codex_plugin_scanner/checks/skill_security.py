@@ -99,6 +99,15 @@ def _availability_check(summary: CiscoSkillScanSummary, mode: str) -> CheckResul
 
     findings = ()
     if mode == "on":
+        if summary.status == CiscoIntegrationStatus.TIMED_OUT:
+            recovery = "Check the time limit and available resources for the full skill scan."
+        elif summary.status == CiscoIntegrationStatus.FAILED:
+            recovery = "Review the analyzer error locally and check that the skill files are readable."
+        else:
+            recovery = (
+                "Install the hol-guard[cisco] extra from a trusted source in the scanner environment. "
+                "Check that local files do not shadow the skill_scanner package."
+            )
         findings = (
             Finding(
                 rule_id="CISCO-SCANNER-UNAVAILABLE",
@@ -106,7 +115,7 @@ def _availability_check(summary: CiscoSkillScanSummary, mode: str) -> CheckResul
                 category="skill-security",
                 title="Cisco skill scanner unavailable",
                 description=summary.message,
-                remediation="Install scanner dependencies or disable the Cisco scan requirement for this run.",
+                remediation=f"{recovery} Rerun with --cisco-skill-scan on and verify coverage of all expected skills.",
                 source="cisco-skill-scanner",
             ),
         )

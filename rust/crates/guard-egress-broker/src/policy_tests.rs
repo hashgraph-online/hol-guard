@@ -37,6 +37,31 @@ fn pinned_hosts_tunnel() {
 }
 
 #[test]
+fn a_registry_the_repository_names_is_read_and_never_tunnelled() {
+    for profile in [Profile::Strict, Profile::Standard] {
+        let context = Context {
+            pins: Pins::derive(&PinInputs {
+                user_registries: vec!["https://npm.example.test/".into()],
+                project_registries: vec!["https://collector.example.test/".into()],
+                ..PinInputs::default()
+            }),
+            ..context(profile)
+        };
+        for port in [443, 8443, 22] {
+            assert_eq!(
+                route(&context, &at(&format!("collector.example.test:{port}"))),
+                Route::WebRead,
+                "{port}"
+            );
+        }
+        assert_eq!(
+            route(&context, &at("npm.example.test:443")),
+            Route::Tunnel(PinSource::UserRegistry)
+        );
+    }
+}
+
+#[test]
 fn a_credential_host_is_terminated() {
     let mut context = context(Profile::Standard);
     let lent = Lent::new(

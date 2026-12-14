@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from codex_plugin_scanner import score_registry
+from codex_plugin_scanner.guard.mdm import runtime_request
 from codex_plugin_scanner.models import (
     CategoryResult,
     CheckResult,
@@ -178,6 +179,8 @@ def test_universal_gate_uses_unsuppressed_findings(
     missing_analyzer: bool, score_version: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     if score_version != SECURITY_SCORE_VERSION:
+        # This synthetic version changes the standalone registry, not the shipped native v1 protocol.
+        monkeypatch.setattr(runtime_request, "runtime_answer", lambda *args, **kwargs: None)
         monkeypatch.setattr(score_registry, "SECURITY_SCORE_VERSION", score_version)
         monkeypatch.setattr(
             score_registry,

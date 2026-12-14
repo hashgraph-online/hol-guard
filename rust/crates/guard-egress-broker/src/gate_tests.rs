@@ -100,8 +100,7 @@ fn credentials_are_off_unless_the_gate_names_them() {
     let gate = Gate::new(harnesses(&["codex"]), Profile::Standard, BTreeSet::new()).unwrap();
     write(home.path(), &gate).unwrap();
     let text = std::fs::read_to_string(gate_path(home.path())).unwrap();
-    // Without credentials the file is what an older build reads.
-    assert!(!text.contains("credentials"));
+    assert!(text.contains(r#""credentials":[]"#));
     assert!(read(home.path()).unwrap().credentials.is_empty());
     let lending = gate.with_credentials([CredentialFamilyV1::GitHttps].into_iter().collect());
     write(home.path(), &lending).unwrap();

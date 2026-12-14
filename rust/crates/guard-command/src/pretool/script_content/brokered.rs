@@ -48,9 +48,24 @@ pub(in crate::pretool) fn carries_network(
     }
     let fits = |model: &CanonicalCommandV1| {
         let found = assess(model, context);
-        !found.is_empty() && found.iter().all(mediated)
+        // A program assessment skips, one whose source could not be read or
+        // reached, leaves no finding: every launched program must have one.
+        !found.is_empty()
+            && found.len() == launched_programs(model, context)
+            && found.iter().all(mediated)
     };
     fits(model) && sent_model(model, command_text).is_none_or(|sent| fits(&sent))
+}
+
+/// How many programs the command launches, counted on the same reading of
+/// the command [`assess`] makes.
+fn launched_programs(model: &CanonicalCommandV1, context: PathContext<'_>) -> usize {
+    super::structure(model, context).map_or(0, |(_, segments)| {
+        segments
+            .iter()
+            .filter(|segment| super::launch::launched_program(segment).is_some())
+            .count()
+    })
 }
 
 /// The broker is on for `harness` under the hook's Guard home. Windows boxes

@@ -14,7 +14,7 @@
 //! than [`MIN_FORM`] bytes is not registered, so a short value cannot refuse
 //! ordinary traffic by accident.
 
-use std::io::Read;
+use std::io::{Read, Write};
 
 use base64::Engine;
 use zeroize::Zeroizing;
@@ -74,9 +74,56 @@ impl KnownSecrets {
         self.forms.is_empty()
     }
 
-    /// Whether `bytes` carries any registered form.
+    /// Whether `bytes` carries any registered form. Text with percent escapes
+    /// is also read with them decoded, so an escape in either case, or a
+    /// value only partly escaped, is found as the value itself.
     pub fn found_in(&self, bytes: &[u8]) -> bool {
-        self.forms.iter().any(|form| contains(bytes, form))
+        if self.forms.iter().any(|form| contains(bytes, form)) {
+            return true;
+        }
+        percent_decoded(bytes)
+            .is_some_and(|decoded| self.forms.iter().any(|form| contains(&decoded, form)))
+    }
+
+    /// How many bytes of text one registered form can span, escaped: the
+    /// window a reader keeps between reads so a form split across them is
+    /// still found.
+    fn span(&self) -> usize {
+        self.forms.iter().map(|form| form.len()).max().unwrap_or(0) * 3
+    }
+
+    /// Copy `from` into `to`, stopping before any registered form would pass.
+    /// The end of each read that could start a form is held back until the
+    /// next read shows the form is absent, so a form split across reads is
+    /// still caught. Returns the bytes written and whether a form was found.
+    pub fn screened_copy(&self, from: &mut impl Read, to: &mut impl Write) -> (u64, bool) {
+        let hold = self.span().saturating_sub(1);
+        let mut window: Zeroizing<Vec<u8>> = Zeroizing::new(Vec::new());
+        let mut chunk = Zeroizing::new(vec![0u8; 16 * 1024]);
+        let mut total = 0u64;
+        loop {
+            let read = match from.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(read) => read,
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(_) => break,
+            };
+            window.extend_from_slice(&chunk[..read]);
+            if self.found_in(&window) {
+                return (total, true);
+            }
+            let release = window.len().saturating_sub(hold);
+            if to.write_all(&window[..release]).is_err() {
+                return (total, false);
+            }
+            total += release as u64;
+            window.drain(..release);
+        }
+        // What is left was checked with everything before it.
+        if to.write_all(&window).and_then(|()| to.flush()).is_ok() {
+            total += window.len() as u64;
+        }
+        (total, false)
     }
 
     /// Whether a request head carries any registered form: in its target,
@@ -94,7 +141,7 @@ impl KnownSecrets {
     /// each read is checked with the end of the one before it. An error, or
     /// more than `limit` bytes, answers `None`.
     pub fn found_in_stream(&self, reader: &mut impl Read, limit: u64) -> Option<bool> {
-        let keep = self.forms.iter().map(|form| form.len()).max().unwrap_or(0);
+        let keep = self.span();
         let mut window: Zeroizing<Vec<u8>> = Zeroizing::new(Vec::new());
         let mut chunk = Zeroizing::new(vec![0u8; 16 * 1024]);
         let mut total = 0u64;
@@ -131,6 +178,34 @@ fn percent_encoded(value: &[u8]) -> Vec<u8> {
         }
     }
     out
+}
+
+/// `bytes` with every `%XX` escape (either case) decoded, or `None` when it
+/// holds no escape. A `%` that starts no escape stays as it is.
+fn percent_decoded(bytes: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
+    if !bytes.contains(&b'%') {
+        return None;
+    }
+    let hex = |byte: u8| (byte as char).to_digit(16);
+    let mut out = Zeroizing::new(Vec::with_capacity(bytes.len()));
+    let mut index = 0;
+    while index < bytes.len() {
+        let escape = (bytes[index] == b'%')
+            .then(|| bytes.get(index + 1).copied().and_then(hex))
+            .flatten()
+            .zip(bytes.get(index + 2).copied().and_then(hex));
+        match escape {
+            Some((high, low)) => {
+                out.push((high * 16 + low) as u8);
+                index += 3;
+            }
+            None => {
+                out.push(bytes[index]);
+                index += 1;
+            }
+        }
+    }
+    Some(out)
 }
 
 /// The part of a base64 text that `value` alone decides when `lead` bytes

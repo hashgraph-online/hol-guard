@@ -1304,6 +1304,7 @@ export type GuardUpdateStatus = {
   update_suppressed?: boolean;
   retry_command?: string;
   update_attempt_message?: string;
+  update_attempt_started_at?: string;
   release_channel: "stable" | "alpha";
   update_mode: "automatic" | "ask" | "off";
 };
@@ -1312,6 +1313,7 @@ export type GuardUpdateReconnectOptions = {
   expectedPreviousVersion?: string | null;
   expectedLatestVersion?: string | null;
   sawUpdateInProgress?: boolean;
+  scheduledStartedAt?: string;
   authorization?: GuardDaemonReconnectAuthorization | null;
 };
 
@@ -1328,6 +1330,7 @@ export type GuardDaemonReconnectAuthorization = {
 
 export type GuardUpdateScheduleResult = {
   scheduled: boolean;
+  started_at?: string;
   message?: string;
   error?: string;
 };

@@ -193,7 +193,7 @@ pub(crate) fn plain(
         let _ = respond(&mut stream, 400, Refusal::BadRequest);
         return audit::refusal_event(&session.id, Refusal::BadRequest, None);
     };
-    let route = policy::route(&session.context, &destination);
+    let route = crate::server::route_now(shared, session, &destination);
     let deny = |stream: &mut TcpStream, status, refusal| {
         let _ = respond(stream, status, refusal);
         audit::refusal_event(&session.id, refusal, Some(&destination))

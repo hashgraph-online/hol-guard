@@ -1,6 +1,11 @@
 """A worker retry reuses the durable send outcome without notifying the chat twice."""
 
+import json
+import sqlite3
+from dataclasses import replace
 from pathlib import Path
+
+import pytest
 
 from codex_plugin_scanner.guard.continuation_contract import ContinuationOffer
 from codex_plugin_scanner.guard.continuation_worker import StoreContinuationPlan, run_store_continuation_plan
@@ -9,7 +14,7 @@ from tests.codex_app_server_fake import codex_app_server
 from tests.test_guard_codex_resume_endpoints import _request, _seed_codex_operation
 
 
-def test_worker_projects_one_send_and_one_replay(tmp_path: Path) -> None:
+def test_worker_projects_one_send_and_one_replay(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     store = GuardStore(tmp_path / "guard-home")
     now = "2026-05-19T10:00:00+00:00"
     store.add_approval_request(_request("worker"), now)
@@ -17,10 +22,18 @@ def test_worker_projects_one_send_and_one_replay(tmp_path: Path) -> None:
         correlation_id="gcr_00000000-0000-4000-8000-000000000001",
         harness="codex",
         capability="session-resume",
-        opaque_target_id="target-worker",
+        opaque_target_id="target-5ea53fd7828d937ba78623f4265fcfc3",
         original_hook_attached=False,
     )
     plan = StoreContinuationPlan(str(store.guard_home), "worker", now)
+    stale = replace(offer, opaque_target_id="target-another-thread")
+
+    def unexpected_projection(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("the worker must not revalidate a completed send against the default home")
+
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.continuation_contract.application_projection", unexpected_projection
+    )
     with codex_app_server() as server:
         _seed_codex_operation(
             store, request_id="worker", socket_path=server.socket_path, status="approval_wait_timeout"
@@ -28,10 +41,76 @@ def test_worker_projects_one_send_and_one_replay(tmp_path: Path) -> None:
         store.resolve_approval_request(
             "worker", resolution_action="allow", resolution_scope="artifact", reason="reviewed", resolved_at=now
         )
+        with monkeypatch.context() as blocked:
+            blocked.setattr("codex_plugin_scanner.guard.continuation_worker.GuardStore", unexpected_projection)
+            refused = run_store_continuation_plan(plan, offer, "block", 5.0)
+            missing = tmp_path / "unprepared"
+            with pytest.raises(RuntimeError, match="continuation_worker_unavailable"):
+                run_store_continuation_plan(
+                    StoreContinuationPlan(str(missing), "worker", now), offer, "allow_once", 5.0
+                )
+            assert not missing.exists()
+        assert refused.status == "manual_retry_required"
+        assert not server.continuations()
+        mismatch = run_store_continuation_plan(plan, stale, "allow_once", 5.0)
+        assert mismatch.status == "failed"
+        assert store.get_request_resume("worker") is None
+        assert not server.continuations()
         first = run_store_continuation_plan(plan, offer, "allow_once", 5.0)
         second = run_store_continuation_plan(plan, offer, "allow_once", 5.0)
+        assert run_store_continuation_plan(plan, stale, "allow_once", 5.0).status == "failed"
         assert len(server.continuations()) == 1
     assert first.status == "resumed"
     assert second.status == "already_resumed"
     assert first.correlation_id == second.correlation_id == offer.correlation_id
     assert first.evidence_id != second.evidence_id
+
+
+def test_worker_rechecks_the_saved_decision_before_sending(tmp_path: Path) -> None:
+    store = GuardStore(tmp_path / "guard-home")
+    now = "2026-05-19T10:00:00+00:00"
+    store.add_approval_request(_request("blocked-worker"), now)
+    offer = ContinuationOffer(
+        correlation_id="gcr_00000000-0000-4000-8000-000000000002",
+        harness="codex",
+        capability="session-resume",
+        opaque_target_id="target-5ea53fd7828d937ba78623f4265fcfc3",
+        original_hook_attached=False,
+    )
+    with codex_app_server() as server:
+        _seed_codex_operation(store, request_id="blocked-worker", socket_path=server.socket_path)
+        store.resolve_approval_request(
+            "blocked-worker", resolution_action="block", resolution_scope="artifact", reason="blocked", resolved_at=now
+        )
+        result = run_store_continuation_plan(
+            StoreContinuationPlan(str(store.guard_home), "blocked-worker", now), offer, "allow_once", 5.0
+        )
+        assert not server.continuations()
+    assert result.status == "failed"
+    assert result.reason == "codex_app_server_failed"
+    assert store.get_request_resume("blocked-worker") is None
+
+
+@pytest.mark.parametrize("key", ["conversationId", "conversation_id"])
+def test_conversation_only_target_preserves_manual_retry(tmp_path: Path, key: str) -> None:
+    store = GuardStore(tmp_path / "guard-home")
+    now = "2026-05-19T10:00:00+00:00"
+    store.add_approval_request(_request("conversation"), now)
+    _seed_codex_operation(store, request_id="conversation", socket_path=None)
+    store.resolve_approval_request(
+        "conversation", resolution_action="allow", resolution_scope="artifact", reason="reviewed", resolved_at=now
+    )
+    with sqlite3.connect(store.path) as connection:
+        connection.execute("update guard_operations set metadata_json = ?", (json.dumps({key: "thread-1"}),))
+    offer = ContinuationOffer(
+        correlation_id="gcr_00000000-0000-4000-8000-000000000003",
+        harness="codex",
+        capability="session-resume",
+        opaque_target_id="target-5ea53fd7828d937ba78623f4265fcfc3",
+        original_hook_attached=False,
+    )
+    result = run_store_continuation_plan(
+        StoreContinuationPlan(str(store.guard_home), "conversation", now), offer, "allow_once", 5.0
+    )
+    assert result.status == "manual_retry_required"
+    assert result.reason == "session_not_found"

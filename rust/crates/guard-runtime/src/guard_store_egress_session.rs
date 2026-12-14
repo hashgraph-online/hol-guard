@@ -287,6 +287,10 @@ fn start(guard_home: &Path) -> Option<Hub> {
         upstream_tls: guard_egress_broker::public_upstream_tls().ok()?,
     })
     .ok()?;
+    // The daemon may move to another port while the resident and its
+    // sessions live on; every local route asks for the ports as they are.
+    let home = guard_home.to_path_buf();
+    broker.reserve_live(Arc::new(move || reserved_ports(&home)));
     Some(Hub {
         broker,
         certificate_pem,

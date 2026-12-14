@@ -42,6 +42,15 @@ fn a_damaged_authority_is_replaced() {
     std::fs::write(custody_directory(home.path()).join(KEY_FILE), b"damaged").unwrap();
     let second = load_or_create(home.path()).unwrap();
     assert_ne!(first.certificate_der(), second.certificate_der());
+    // A truncated certificate beside a good key is replaced too.
+    let certificate = custody_directory(home.path()).join(CERTIFICATE_FILE);
+    std::fs::write(&certificate, &second.certificate_der()[..64]).unwrap();
+    let third = load_or_create(home.path()).unwrap();
+    assert_ne!(second.certificate_der(), third.certificate_der());
+    assert_eq!(
+        std::fs::read(&certificate).unwrap(),
+        third.certificate_der()
+    );
 }
 
 #[cfg(unix)]

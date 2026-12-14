@@ -411,11 +411,24 @@ fn read_private_regular_bytes(
     max_bytes: u64,
     _require_private_parent: bool,
 ) -> Option<Vec<u8>> {
-    let metadata = fs::metadata(path).ok()?;
-    if !metadata.is_file() || metadata.len() > max_bytes {
+    // Pin every directory during open even for callers that only require a
+    // private leaf. Canonicalizing first would follow a redirected marker.
+    if !path.is_absolute() {
         return None;
     }
-    fs::read(path).ok()
+    // A restart can atomically publish new state while this handle reads
+    // the previous snapshot. In-place writes remain excluded.
+    let file = guard_runtime_windows_process::open_bound_replaceable_file(path).ok()?;
+    let length = file.metadata().ok()?.len();
+    if length > max_bytes {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    let read = file
+        .take(max_bytes.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .ok()?;
+    (read as u64 == length).then_some(bytes)
 }
 
 #[cfg(not(any(unix, windows)))]

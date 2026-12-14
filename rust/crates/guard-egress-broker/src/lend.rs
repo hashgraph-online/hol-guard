@@ -14,7 +14,9 @@
 //!
 //! The body is read whole, up to a bound, so the known-secret filter sees it
 //! before any byte leaves, and it is sent on with a fresh `Content-Length`
-//! rather than the box's framing. The response streams back unchanged.
+//! rather than the box's framing. The response streams back unchanged,
+//! except that a response to a lent request is screened as it streams and
+//! cut off before a lent value would reach the box.
 
 use std::io::{self, BufRead, BufReader, Read, Write};
 
@@ -142,7 +144,10 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
     if usage == Use::Held || !effect.passes() {
         return held(box_tls, effect.id);
     }
-    let authorization = (usage == Use::Lend).then(|| lent.authorization());
+    // A git fetch of a repository the workspace's remotes do not name goes
+    // on with no credential, as a public read.
+    let authorization =
+        (usage == Use::Lend && lent.covers(&head.target)).then(|| lent.authorization());
     let host = terminate::host_header(destination, 443);
     let length = (announced || !body.is_empty()).then_some(body.len());
     let outgoing = lent_head(
@@ -169,14 +174,25 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
         return deny(box_tls, 502, Refusal::Upstream);
     }
     drop(outgoing);
+    // A response to a request the broker lent a credential to is screened:
+    // a remote that echoes the request's `Authorization` must not hand the
+    // credential to the box. The copy stops before a lent value passes.
     let received = match learning {
-        Some(learning) => code_host_lend::relay(&mut upstream.tls, box_tls, |body| {
-            let mut scope = credentials
-                .scope()
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
-            code_host_lend::learn(&mut scope, &learning, body);
-        }),
+        Some(learning) => {
+            code_host_lend::relay(&mut upstream.tls, box_tls, credentials.known(), |body| {
+                let mut scope = credentials
+                    .scope()
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
+                code_host_lend::learn(&mut scope, &learning, body);
+            })
+        }
+        None if authorization.is_some() => {
+            credentials
+                .known()
+                .screened_copy(&mut upstream.tls, box_tls)
+                .0
+        }
         None => copy_bounded(&mut upstream.tls, box_tls, u64::MAX).0,
     };
     Event {
@@ -227,6 +243,9 @@ pub(crate) fn lent_head(head: &Head, outgoing: &Outgoing<'_>) -> Zeroizing<Vec<u
         strip_credentials,
         identity,
     } = *outgoing;
+    // The response is read to learn from, or screened as it streams back to
+    // a lent request; both need it uncompressed.
+    let identity = identity || authorization.is_some();
     let mut out = Zeroizing::new(format!(
         "{} {} HTTP/1.1\r\nHost: {host}\r\n",
         head.method, head.target
@@ -370,10 +389,16 @@ pub(crate) fn body_carries(
     }
     let encodings = tokens(head, "content-encoding");
     let names: Vec<&str> = encodings.iter().map(String::as_str).collect();
+    // The raw bytes are read first, whatever the encoding claims.
+    if known.found_in(body) {
+        return Ok(true);
+    }
     match names.as_slice() {
-        [] | ["identity"] => Ok(known.found_in(body)),
+        [] | ["identity"] => Ok(false),
         ["gzip"] | ["x-gzip"] => {
-            let mut decoder = flate2::read::GzDecoder::new(body);
+            // Every gzip member, not only the first: a value hidden in a
+            // later member is still read.
+            let mut decoder = flate2::read::MultiGzDecoder::new(body);
             known
                 .found_in_stream(&mut decoder, MAX_DECODED)
                 .ok_or(Refusal::RequestBody)

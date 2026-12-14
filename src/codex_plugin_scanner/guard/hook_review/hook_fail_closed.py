@@ -55,6 +55,10 @@ def _load_contract() -> dict[str, Any]:
 
 
 _CONTRACT: Final = _load_contract()
+OFFLINE_AVAILABILITY: Final[dict[str, Any]] = _CONTRACT["offline_availability"]
+CURSOR_FROZEN: Final[dict[str, tuple[str, int]]] = {
+    name: (output, code) for name, (output, code) in _CONTRACT["cursor_frozen"].items()
+}
 _DEFAULTS: Final = _CONTRACT["defaults"]
 _EVENT_KINDS: Final = _CONTRACT["events"]
 _EVENT_PREFIX_KINDS: Final = _CONTRACT["event_prefixes"]

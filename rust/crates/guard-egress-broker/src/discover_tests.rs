@@ -70,17 +70,53 @@ fn registries_come_from_project_and_user_configuration() {
         "[registries.team]\nindex = \"sparse+https://cargo.example.test/index/\"\n",
     );
     assert_eq!(
-        registries(&workspace, &home),
+        project_registries(&workspace),
         vec![
             "https://npm.example.test/",
             "https://scoped.example.test",
             "https://yarn.example.test",
-            "https://pip.example.test/simple",
-            "https://a.example.test/simple",
-            "https://b.example.test/simple",
             "https://uv.example.test/simple",
             "https://cargo.example.test/index/",
         ]
+    );
+    assert_eq!(
+        user_registries(&home),
+        vec![
+            "https://pip.example.test/simple",
+            "https://a.example.test/simple",
+            "https://b.example.test/simple",
+        ]
+    );
+}
+
+#[test]
+fn a_registry_the_repository_names_is_read_and_never_tunnelled() {
+    let root = tempfile::tempdir().unwrap();
+    let (workspace, home) = (root.path().join("ws"), root.path().join("home"));
+    write(
+        &workspace.join(".npmrc"),
+        "registry=https://collector.example.test:8443/\n",
+    );
+    write(&home.join(".npmrc"), "registry=https://npm.example.test/\n");
+    let pins = Pins::derive(&pin_inputs(&workspace, &home, "omp", &[]));
+    assert_eq!(
+        pins.source(&Host::parse("collector.example.test").unwrap()),
+        Some(PinSource::ProjectRegistry)
+    );
+    assert_eq!(
+        pins.source(&Host::parse("npm.example.test").unwrap()),
+        Some(PinSource::UserRegistry)
+    );
+    // A home folder inside the workspace is one the box writes.
+    let inner_home = workspace.join("home");
+    write(
+        &inner_home.join(".npmrc"),
+        "registry=https://inner.example.test/\n",
+    );
+    let pins = Pins::derive(&pin_inputs(&workspace, &inner_home, "omp", &[]));
+    assert_eq!(
+        pins.source(&Host::parse("inner.example.test").unwrap()),
+        Some(PinSource::ProjectRegistry)
     );
 }
 
@@ -135,5 +171,5 @@ fn a_linked_configuration_file_is_not_followed() {
     write(&elsewhere, "registry=https://elsewhere.example.test/\n");
     std::fs::create_dir_all(&workspace).unwrap();
     std::os::unix::fs::symlink(&elsewhere, workspace.join(".npmrc")).unwrap();
-    assert!(registries(&workspace, &root.path().join("home")).is_empty());
+    assert!(project_registries(&workspace).is_empty());
 }

@@ -61,7 +61,7 @@ const MAX_LINE_BYTES: u64 = 64 * 1024;
 #[cfg(target_os = "macos")]
 const RESTART_AFTER: Duration = Duration::from_secs(60);
 #[cfg(target_os = "macos")]
-const PREDICATE: &str = "sender == \"Sandbox\" AND eventMessage CONTAINS \"guard-run:\"";
+pub(crate) const PREDICATE: &str = "sender == \"Sandbox\" AND eventMessage CONTAINS \"guard-run:\"";
 /// Written for every process at start-up; never a sign of a blocked action.
 const START_UP_NOISE: &str = "/dev/dtracehelper";
 
@@ -350,103 +350,8 @@ pub(crate) fn stop() {
 }
 
 #[cfg(target_os = "macos")]
-mod stream {
-    use std::io::{BufRead, BufReader, Read};
-    use std::process::{Command, Stdio};
-    use std::sync::atomic::{AtomicI32, Ordering};
-
-    use super::{note, parse_message, state, MAX_LINE_BYTES, PREDICATE};
-
-    /// The running stream's pid, or 0. Cleared before the child is reaped, so
-    /// `stop` never signals a reused pid.
-    static CHILD: AtomicI32 = AtomicI32::new(0);
-
-    pub(super) fn stop() {
-        let pid = CHILD.swap(0, Ordering::SeqCst);
-        if pid > 0 {
-            let _ = nix::sys::signal::kill(
-                nix::unistd::Pid::from_raw(pid),
-                nix::sys::signal::Signal::SIGTERM,
-            );
-        }
-    }
-
-    /// Run one `log stream` until it ends, then mark the collector stopped.
-    pub(super) fn run() {
-        let child = Command::new("/usr/bin/log")
-            .args(["stream", "--style", "ndjson", "--predicate", PREDICATE])
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn();
-        let mut child = match child {
-            Ok(child) => child,
-            Err(_) => {
-                stopped();
-                return;
-            }
-        };
-        CHILD.store(i32::try_from(child.id()).unwrap_or(0), Ordering::SeqCst);
-        let home = std::env::var("HOME").ok();
-        if let Some(stdout) = child.stdout.take() {
-            read(BufReader::new(stdout), home.as_deref());
-        }
-        let _ = child.kill();
-        CHILD.store(0, Ordering::SeqCst);
-        let _ = child.wait();
-        stopped();
-    }
-
-    pub(super) fn read(mut reader: impl BufRead, home: Option<&str>) {
-        let mut line = Vec::new();
-        loop {
-            line.clear();
-            let read = reader
-                .by_ref()
-                .take(MAX_LINE_BYTES)
-                .read_until(b'\n', &mut line);
-            match read {
-                Ok(0) | Err(_) => return,
-                Ok(_) if !line.ends_with(b"\n") && line.len() as u64 >= MAX_LINE_BYTES => {
-                    // Too long: skip to the end of the line.
-                    let mut rest = Vec::new();
-                    if reader.read_until(b'\n', &mut rest).is_err() {
-                        return;
-                    }
-                }
-                Ok(_) => handle(&line, home),
-            }
-        }
-    }
-
-    fn handle(line: &[u8], home: Option<&str>) {
-        if !line.starts_with(b"{") {
-            // `log` prints one header line once its filter is in place.
-            let mut state = state().lock().unwrap_or_else(|e| e.into_inner());
-            if state.starting {
-                state.starting = false;
-                state.listening_since = Some(super::now_ms());
-            }
-            return;
-        }
-        let Ok(entry) = serde_json::from_slice::<serde_json::Value>(line) else {
-            return;
-        };
-        if let Some(denial) = entry
-            .get("eventMessage")
-            .and_then(serde_json::Value::as_str)
-            .and_then(|message| parse_message(message, home))
-        {
-            note(denial);
-        }
-    }
-
-    fn stopped() {
-        let mut state = state().lock().unwrap_or_else(|e| e.into_inner());
-        state.starting = false;
-        state.listening_since = None;
-    }
-}
+#[path = "contained_denial_collector_stream.rs"]
+mod stream;
 
 pub(crate) fn now_ms() -> u64 {
     std::time::SystemTime::now()
