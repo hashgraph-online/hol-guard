@@ -33,6 +33,7 @@ export type ProfileAction =
   | { action: "list" }
   | { action: "setup"; name: string; scope: string }
   | { action: "create"; name: string; scope: string; request_id: string }
+  | { action: "rename"; name: string; scope: string; profile_id: string; expected_name: string }
   | { action: "default"; profile_id: string; scope: string };
 
 export async function deviceProfiles(input: ProfileAction) {

@@ -40,8 +40,27 @@ fn request(body: &Value, scope: &str) -> Reply {
             }
             payload["name"] = body["name"].clone();
         }
-        "default" => {
-            exact(body, &["profile_version", "action", "scope", "profile_id"])?;
+        "default" | "rename" => {
+            if action == "rename" {
+                exact(
+                    body,
+                    &[
+                        "profile_version",
+                        "action",
+                        "scope",
+                        "profile_id",
+                        "expected_name",
+                        "name",
+                    ],
+                )?;
+                if !valid_name(&body["expected_name"]) || !valid_name(&body["name"]) {
+                    return Err(invalid());
+                }
+                payload["expectedName"] = body["expected_name"].clone();
+                payload["name"] = body["name"].clone();
+            } else {
+                exact(body, &["profile_version", "action", "scope", "profile_id"])?;
+            }
             payload["profileId"] = json!(body["profile_id"]
                 .as_str()
                 .filter(|id| is_uuid(id))
@@ -109,6 +128,24 @@ mod tests {
         assert_eq!(request(&setup, "two").unwrap_err().0, 409);
         setup["runtime_id"] = json!("other");
         assert!(request(&setup, "one").is_err());
+    }
+
+    #[test]
+    fn rename_pins_both_the_profile_and_the_previous_name() {
+        let id = "27b0c14e-b7bc-44a4-8071-0f43e373aad9";
+        let edit = json!({"profile_version":1,"action":"rename","scope":"one",
+            "profile_id":id,"expected_name":"River","name":"Studio"});
+        assert_eq!(
+            request(&edit, "one").unwrap(),
+            json!({"profileVersion":1,"action":"rename","profileId":id,
+                "expectedName":"River","name":"Studio"})
+        );
+        assert_eq!(request(&edit, "two").unwrap_err().0, 409);
+        for field in ["profile_id", "expected_name", "name", "owner"] {
+            let mut invalid = edit.clone();
+            invalid[field] = json!("");
+            assert!(request(&invalid, "one").is_err());
+        }
     }
 
     #[test]

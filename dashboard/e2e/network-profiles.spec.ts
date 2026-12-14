@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { openNetwork } from "./network-enrollment-fixtures";
 import { freeStateSnapshot } from "./fixture-states";
 
@@ -59,14 +59,7 @@ test("first device and additional profiles require neither a run nor a registrat
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
 });
 
-test("leaving for Cloud consent resumes the preview without creating a profile", async ({ page }) => {
-  await openNetwork(page, "manual");
-  const actions: string[] = [];
-  await page.route("**/broker/pair", route => {
-    actions.push(route.request().postDataJSON().action);
-    if (actions.length === 1) return route.fulfill({ status: 401, json: { error: "network_consent_required" } });
-    return route.fulfill({ json: { account, scope, profiles: [] } });
-  });
+async function mockConsent(page: Page) {
   await page.route("**/v1/cloud/connect", async route => {
     if (route.request().method() !== "POST") {
       return route.fulfill({ json: { connect_required: false, connect_flow: null } });
@@ -84,6 +77,17 @@ test("leaving for Cloud consent resumes the preview without creating a profile",
       authorize_url: "https://hol.org/api/guard/oauth/authorize?network_enrollment=on",
     } } });
   });
+}
+
+test("leaving for Cloud consent resumes the preview without creating a profile", async ({ page }) => {
+  await openNetwork(page, "manual");
+  const actions: string[] = [];
+  await page.route("**/broker/pair", route => {
+    actions.push(route.request().postDataJSON().action);
+    if (actions.length === 1) return route.fulfill({ status: 401, json: { error: "network_consent_required" } });
+    return route.fulfill({ json: { account, scope, profiles: [] } });
+  });
+  await mockConsent(page);
   const panel = page.getByRole("region", { name: "Device profiles" });
   await panel.getByRole("button", { name: "Set up or manage profiles" }).click();
   await panel.getByRole("button", { name: "Continue with Guard Cloud" }).click();
@@ -91,11 +95,47 @@ test("leaving for Cloud consent resumes the preview without creating a profile",
   expect(actions).toEqual(["list", "list"]);
 });
 
+for (const changed of [false, true]) test(`renewing consent rechecks a pending profile before resubmission (changed=${changed})`, async ({ page }) => {
+  await openNetwork(page, "manual");
+  await mockConsent(page);
+  const writes: unknown[] = [];
+  await page.route("**/broker/pair", route => {
+    const input = route.request().postDataJSON();
+    if (input.action === "create") {
+      writes.push(input);
+      if (writes.length === 1) return route.fulfill({ status: 401, json: { error: "network_consent_required" } });
+    }
+    return route.fulfill({ json: { account, scope: writes.length && changed ? "b".repeat(64) : scope,
+      profiles: [profile, { ...profile, name: "Studio", isDefault: false, id: "2d3c00a1-0f17-4c53-b014-7c736a2ec84c" }] } });
+  });
+  const panel = page.getByRole("region", { name: "Device profiles" });
+  await panel.getByRole("button", { name: "Set up or manage profiles" }).click();
+  const add = panel.getByRole("button", { name: "Add another profile" });
+  await add.click();
+  await expect(panel.getByRole("button", { name: "Make Studio the default" })).toBeDisabled();
+  const field = panel.getByLabel("Work name");
+  await field.fill("Planning");
+  await field.press("Enter");
+  await panel.getByRole("button", { name: "Continue with Guard Cloud" }).click();
+  await expect(panel.getByText("River")).toBeVisible();
+  expect(writes).toHaveLength(1);
+  if (changed) {
+    await add.click();
+    await expect(field).toHaveValue("");
+  } else {
+    await expect(field).toHaveValue("Planning");
+    await field.press("Enter");
+    await expect(add).toBeVisible();
+    expect(writes).toEqual([writes[0], writes[0]]);
+  }
+});
+
 test("late sign-in suggests a name only until edited and changing accounts clears the draft", async ({ page }) => {
   await page.clock.install();
   await openNetwork(page, "manual");
   let display = "";
   let accountKey = "first";
+  let offline = false;
   await page.route("**/v1/runtime**", route => route.fulfill({ json: {
     ...freeStateSnapshot, cloud_user_profile: display ? { display_name: display, email: accountKey, avatar_url: "" } : null,
   } }));
@@ -113,12 +153,48 @@ test("late sign-in suggests a name only until edited and changing accounts clear
   await refresh();
   await expect(name).toHaveValue("River");
   await name.fill("My work name");
+  await page.route("**/v1/runtime**", route => offline ? route.fulfill({ status: 503, json: {} }) : route.fallback());
+  offline = true;
+  await refresh();
+  offline = false;
   display = "New suggestion";
   await refresh();
   await expect(name).toHaveValue("My work name");
   accountKey = "second";
   await refresh();
   await expect(name).toHaveCount(0);
+});
+
+test("editing a name keeps the profile and checks the original name", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await openNetwork(page, "manual");
+  const edits: unknown[] = [];
+  await page.route("**/broker/pair", route => {
+    const input = route.request().postDataJSON();
+    if (input.action !== "list") edits.push(input);
+    return route.fulfill({ json: { account, scope, profiles: [
+      { ...profile, name: input.name ?? profile.name },
+      { ...profile, id: "2d3c00a1-0f17-4c53-b014-7c736a2ec84c", name: "Studio", isDefault: false },
+    ] } });
+  });
+  const panel = page.getByRole("region", { name: "Device profiles" });
+  await panel.getByRole("button", { name: "Set up or manage profiles" }).click();
+  const rename = panel.getByRole("button", { name: "Rename River" });
+  await rename.click();
+  const field = panel.getByLabel("Work name");
+  await expect(field).toHaveValue("River");
+  const save = panel.getByRole("button", { name: "Save name" });
+  await expect(save).toBeDisabled();
+  await field.fill("Studio");
+  await expect(save).toBeDisabled();
+  await panel.getByRole("button", { name: "Cancel" }).click();
+  await expect(rename).toBeFocused();
+  await rename.click();
+  await field.fill("Research");
+  await field.press("Enter");
+  await expect(panel.getByRole("button", { name: "Rename Research" })).toBeFocused();
+  expect(edits).toEqual([{ action: "rename", profile_version: 1, scope,
+    profile_id: profile.id, expected_name: "River", name: "Research" }]);
 });
 
 test("a profile on a different device cannot be silently adopted", async ({ page }) => {
@@ -130,5 +206,5 @@ test("a profile on a different device cannot be silently adopted", async ({ page
   const panel = page.getByRole("region", { name: "Device profiles" });
   await expect(panel.getByText("On another device")).toBeVisible();
   await expect(panel.getByLabel("Work name")).toHaveCount(0);
-  await expect(panel.getByRole("button", { name: /Add another|Make .* default/ })).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: /Add another|Make .* default|Rename/ })).toHaveCount(0);
 });

@@ -11,7 +11,9 @@ export function NetworkProfiles({ cloudProfile }: { cloudProfile?: GuardCloudUse
   const [page, setPage] = useState<DeviceProfilePage>();
   const [draft, setName] = useState<string>();
   const account = useRef(cloudProfile?.email);
-  const [extra, setExtra] = useState("");
+  const resume = useRef<Exclude<ProfileAction, { action: "list" }> | undefined>(undefined);
+  const [edit, setEdit] = useState<{ create: string } | { rename: string }>();
+  const returnFocus = useRef<HTMLButtonElement | HTMLAnchorElement | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [consent, setConsent] = useState(false);
@@ -21,23 +23,30 @@ export function NetworkProfiles({ cloudProfile }: { cloudProfile?: GuardCloudUse
   const editor = useRef<HTMLFormElement>(null);
   const current = page?.profiles[0];
   const suggestion = cloudProfile?.display_name?.trim() ?? "";
-  const name = draft ?? (!current && !extra && suggestion.length <= 80 && !suggestion.includes("@") ? suggestion : "");
-  const duplicate = page?.profiles.some(profile => profile.name.normalize("NFC") === name.trim().normalize("NFC"));
+  const target = edit && "rename" in edit ? page?.profiles.find(p => p.id === edit.rename) : undefined;
+  const name = draft ?? target?.name ?? (!current && suggestion.length <= 80 && !suggestion.includes("@") ? suggestion : "");
+  const duplicate = page?.profiles.some(p => p.id !== target?.id && p.name.normalize("NFC") === name.trim().normalize("NFC"));
+  const canSave = !pending && !!name.trim() && !duplicate && name.trim() !== target?.name;
 
   useEffect(() => {
     const form = editor.current;
-    if (!form) return;
+    if (!form) {
+      returnFocus.current?.focus();
+      returnFocus.current = null;
+      return;
+    }
     form.scrollIntoView({ block: "center" });
     form.querySelector("input")?.focus({ preventScroll: true });
-  }, [page, extra]);
+  }, [page, edit]);
 
   function close() {
     generation.current++;
     active.current = false;
+    resume.current = undefined;
     setOpen(false);
     setPage(undefined);
     setName(undefined);
-    setExtra("");
+    setEdit(undefined);
     setConsent(false);
     setPending(false);
     setNotice("");
@@ -45,9 +54,10 @@ export function NetworkProfiles({ cloudProfile }: { cloudProfile?: GuardCloudUse
   }
 
   useLayoutEffect(() => {
+    if (cloudProfile === undefined) return;
     if (account.current && account.current !== cloudProfile?.email) close();
     account.current = cloudProfile?.email;
-  }, [cloudProfile?.email]);
+  }, [cloudProfile]);
 
   useEffect(() => () => { generation.current++; }, []);
   useEffect(() => {
@@ -71,18 +81,38 @@ export function NetworkProfiles({ cloudProfile }: { cloudProfile?: GuardCloudUse
       const result = await deviceProfiles(input);
       if (ticket !== generation.current) return;
       setPage(result);
-      setExtra("");
-      setName(undefined);
+      const saved = resume.current;
+      resume.current = undefined;
+      const restore = saved && saved.scope === result.scope && (
+        (saved.action === "setup" && !result.profiles.length) ||
+        (saved.action === "create" && result.profiles[0]?.thisDevice) ||
+        (saved.action === "rename" && result.profiles.some(p =>
+          p.thisDevice && p.id === saved.profile_id && p.name === saved.expected_name))
+      );
+      if (restore && "name" in saved) {
+        setName(saved.name);
+        setNotice("Review your work name and save again to finish.");
+      } else {
+        setEdit(undefined);
+        setName(undefined);
+      }
       if (input.action === "setup") setNotice("Device connected. Choose a Network to join or create your own.");
       if (input.action === "create") setNotice("Profile added. Your default is unchanged.");
+      if (input.action === "rename") setNotice("Private profile renamed. Your default is unchanged.");
       if (input.action === "default") setNotice("Default updated. Existing work stays with its original profile.");
     } catch (reason) {
       if (ticket !== generation.current) return;
       setPage(undefined);
-      setExtra("");
-      setName(undefined);
-      if (reason instanceof NetworkConsentRequired) setConsent(true);
-      else if (reason instanceof NetworkAlphaAccessRequired) setError("Device profiles need a verified alpha build.");
+      if (reason instanceof NetworkConsentRequired) {
+        if (input.action !== "list") resume.current = input;
+        setConsent(true);
+        return;
+      }
+      if (!resume.current) {
+        setEdit(undefined);
+        setName(undefined);
+      }
+      if (reason instanceof NetworkAlphaAccessRequired) setError("Device profiles need a verified alpha build.");
       else setError("We couldn’t confirm your profiles. Check your account and refresh before making changes.");
     } finally {
       if (ticket === generation.current) {
@@ -118,19 +148,24 @@ export function NetworkProfiles({ cloudProfile }: { cloudProfile?: GuardCloudUse
           <bdi className="min-w-0 break-all font-semibold">{profile.name}</bdi>
           {profile.isDefault && <span className="rounded-full bg-slate-100 px-2 py-1">Default</span>}
           {!profile.thisDevice && <span>On another device</span>}
-          {!profile.isDefault && profile.thisDevice && <ActionButton variant="quiet" disabled={pending}
+          {profile.thisDevice && <ActionButton variant="quiet" disabled={pending || !!edit}
+            ref={button => { if (button && target?.id === profile.id) returnFocus.current = button; }}
+            aria-label={`Rename ${profile.name}`}
+            onClick={() => { setEdit({ rename: profile.id }); setNotice(""); }}>Rename</ActionButton>}
+          {!profile.isDefault && profile.thisDevice && <ActionButton variant="quiet" disabled={pending || !!edit}
             aria-label={`Make ${profile.name} the default`}
             onClick={() => void run({ action: "default", scope: page.scope, profile_id: profile.id })}>Make default</ActionButton>}
         </div>)}
         {current && !current.thisDevice && <p>Use the device that set up this profile. Nothing has been transferred.</p>}
-        {current?.thisDevice && !extra && <ActionButton variant="quiet" disabled={pending}
-          onClick={() => { setExtra(crypto.randomUUID()); setNotice(""); }}>Add another profile</ActionButton>}
-        {(!current || extra) && <form ref={editor} className="max-w-md space-y-3" onSubmit={event => {
+        {current?.thisDevice && !edit && <ActionButton variant="quiet" disabled={pending}
+          onClick={() => { setEdit({ create: crypto.randomUUID() }); setNotice(""); }}>Add another profile</ActionButton>}
+        {(!current || edit) && <form ref={editor} className="max-w-md space-y-3" onSubmit={event => {
           event.preventDefault();
-          if (!name.trim() || pending || duplicate) return;
+          if (!canSave) return;
           const identity = { name: name.trim(), scope: page.scope };
-          if (extra) void run({ ...identity, action: "create", request_id: extra });
-          else void run({ ...identity, action: "setup" });
+          if (target) void run({ ...identity, action: "rename", profile_id: target.id, expected_name: target.name });
+          else if (edit && "create" in edit) void run({ ...identity, action: "create", request_id: edit.create });
+          else if (!current) void run({ ...identity, action: "setup" });
         }}>
           <label className="block font-medium">Work name
             <input className="mt-1 block min-h-11 w-full rounded-lg border border-slate-300 px-3 text-base" value={name}
@@ -139,9 +174,9 @@ export function NetworkProfiles({ cloudProfile }: { cloudProfile?: GuardCloudUse
           </label>
           {duplicate && <p role="alert">You already have a profile with this name. Choose a different name.</p>}
           <p>Guard Cloud saves your name and device connection privately. Setup is free. You choose when to join a Network.</p>
-          <ActionButton type="submit" disabled={pending || !name.trim() || duplicate}>{extra ? "Save profile" : "Set up this device"}</ActionButton>
-          {extra && <ActionButton type="button" variant="quiet" disabled={pending}
-            onClick={() => { setName(""); setExtra(""); }}>Cancel</ActionButton>}
+          <ActionButton type="submit" disabled={!canSave}>{target ? "Save name" : edit ? "Save profile" : "Set up this device"}</ActionButton>
+          {edit && <ActionButton type="button" variant="quiet" disabled={pending}
+            onClick={() => { setName(undefined); setEdit(undefined); }}>Cancel</ActionButton>}
         </form>}
       </>}
     </div>}

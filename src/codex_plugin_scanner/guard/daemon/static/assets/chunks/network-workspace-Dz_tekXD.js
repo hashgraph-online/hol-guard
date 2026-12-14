@@ -2483,7 +2483,9 @@ function NetworkProfiles({ cloudProfile }) {
   const [page, setPage] = reactExports.useState();
   const [draft, setName] = reactExports.useState();
   const account = reactExports.useRef(cloudProfile?.email);
-  const [extra, setExtra] = reactExports.useState("");
+  const resume = reactExports.useRef(void 0);
+  const [edit, setEdit] = reactExports.useState();
+  const returnFocus = reactExports.useRef(null);
   const [pending, setPending] = reactExports.useState(false);
   const [error, setError] = reactExports.useState("");
   const [consent, setConsent] = reactExports.useState(false);
@@ -2493,30 +2495,38 @@ function NetworkProfiles({ cloudProfile }) {
   const editor = reactExports.useRef(null);
   const current = page?.profiles[0];
   const suggestion = cloudProfile?.display_name?.trim() ?? "";
-  const name = draft ?? (!current && !extra && suggestion.length <= 80 && !suggestion.includes("@") ? suggestion : "");
-  const duplicate = page?.profiles.some((profile) => profile.name.normalize("NFC") === name.trim().normalize("NFC"));
+  const target = edit && "rename" in edit ? page?.profiles.find((p) => p.id === edit.rename) : void 0;
+  const name = draft ?? target?.name ?? (!current && suggestion.length <= 80 && !suggestion.includes("@") ? suggestion : "");
+  const duplicate = page?.profiles.some((p) => p.id !== target?.id && p.name.normalize("NFC") === name.trim().normalize("NFC"));
+  const canSave = !pending && !!name.trim() && !duplicate && name.trim() !== target?.name;
   reactExports.useEffect(() => {
     const form = editor.current;
-    if (!form) return;
+    if (!form) {
+      returnFocus.current?.focus();
+      returnFocus.current = null;
+      return;
+    }
     form.scrollIntoView({ block: "center" });
     form.querySelector("input")?.focus({ preventScroll: true });
-  }, [page, extra]);
+  }, [page, edit]);
   function close() {
     generation.current++;
     active.current = false;
+    resume.current = void 0;
     setOpen(false);
     setPage(void 0);
     setName(void 0);
-    setExtra("");
+    setEdit(void 0);
     setConsent(false);
     setPending(false);
     setNotice("");
     setError("");
   }
   reactExports.useLayoutEffect(() => {
+    if (cloudProfile === void 0) return;
     if (account.current && account.current !== cloudProfile?.email) close();
     account.current = cloudProfile?.email;
-  }, [cloudProfile?.email]);
+  }, [cloudProfile]);
   reactExports.useEffect(() => () => {
     generation.current++;
   }, []);
@@ -2541,18 +2551,33 @@ function NetworkProfiles({ cloudProfile }) {
       const result = await deviceProfiles(input);
       if (ticket !== generation.current) return;
       setPage(result);
-      setExtra("");
-      setName(void 0);
+      const saved = resume.current;
+      resume.current = void 0;
+      const restore = saved && saved.scope === result.scope && (saved.action === "setup" && !result.profiles.length || saved.action === "create" && result.profiles[0]?.thisDevice || saved.action === "rename" && result.profiles.some((p) => p.thisDevice && p.id === saved.profile_id && p.name === saved.expected_name));
+      if (restore && "name" in saved) {
+        setName(saved.name);
+        setNotice("Review your work name and save again to finish.");
+      } else {
+        setEdit(void 0);
+        setName(void 0);
+      }
       if (input.action === "setup") setNotice("Device connected. Choose a Network to join or create your own.");
       if (input.action === "create") setNotice("Profile added. Your default is unchanged.");
+      if (input.action === "rename") setNotice("Private profile renamed. Your default is unchanged.");
       if (input.action === "default") setNotice("Default updated. Existing work stays with its original profile.");
     } catch (reason) {
       if (ticket !== generation.current) return;
       setPage(void 0);
-      setExtra("");
-      setName(void 0);
-      if (reason instanceof NetworkConsentRequired) setConsent(true);
-      else if (reason instanceof NetworkAlphaAccessRequired) setError("Device profiles need a verified alpha build.");
+      if (reason instanceof NetworkConsentRequired) {
+        if (input.action !== "list") resume.current = input;
+        setConsent(true);
+        return;
+      }
+      if (!resume.current) {
+        setEdit(void 0);
+        setName(void 0);
+      }
+      if (reason instanceof NetworkAlphaAccessRequired) setError("Device profiles need a verified alpha build.");
       else setError("We couldn’t confirm your profiles. Check your account and refresh before making changes.");
     } finally {
       if (ticket === generation.current) {
@@ -2594,11 +2619,27 @@ function NetworkProfiles({ cloudProfile }) {
           /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { className: "min-w-0 break-all font-semibold", children: profile.name }),
           profile.isDefault && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "rounded-full bg-slate-100 px-2 py-1", children: "Default" }),
           !profile.thisDevice && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "On another device" }),
+          profile.thisDevice && /* @__PURE__ */ jsxRuntimeExports.jsx(
+            ActionButton,
+            {
+              variant: "quiet",
+              disabled: pending || !!edit,
+              ref: (button) => {
+                if (button && target?.id === profile.id) returnFocus.current = button;
+              },
+              "aria-label": `Rename ${profile.name}`,
+              onClick: () => {
+                setEdit({ rename: profile.id });
+                setNotice("");
+              },
+              children: "Rename"
+            }
+          ),
           !profile.isDefault && profile.thisDevice && /* @__PURE__ */ jsxRuntimeExports.jsx(
             ActionButton,
             {
               variant: "quiet",
-              disabled: pending,
+              disabled: pending || !!edit,
               "aria-label": `Make ${profile.name} the default`,
               onClick: () => void run({ action: "default", scope: page.scope, profile_id: profile.id }),
               children: "Make default"
@@ -2606,24 +2647,25 @@ function NetworkProfiles({ cloudProfile }) {
           )
         ] }, profile.id)),
         current && !current.thisDevice && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Use the device that set up this profile. Nothing has been transferred." }),
-        current?.thisDevice && !extra && /* @__PURE__ */ jsxRuntimeExports.jsx(
+        current?.thisDevice && !edit && /* @__PURE__ */ jsxRuntimeExports.jsx(
           ActionButton,
           {
             variant: "quiet",
             disabled: pending,
             onClick: () => {
-              setExtra(crypto.randomUUID());
+              setEdit({ create: crypto.randomUUID() });
               setNotice("");
             },
             children: "Add another profile"
           }
         ),
-        (!current || extra) && /* @__PURE__ */ jsxRuntimeExports.jsxs("form", { ref: editor, className: "max-w-md space-y-3", onSubmit: (event) => {
+        (!current || edit) && /* @__PURE__ */ jsxRuntimeExports.jsxs("form", { ref: editor, className: "max-w-md space-y-3", onSubmit: (event) => {
           event.preventDefault();
-          if (!name.trim() || pending || duplicate) return;
+          if (!canSave) return;
           const identity = { name: name.trim(), scope: page.scope };
-          if (extra) void run({ ...identity, action: "create", request_id: extra });
-          else void run({ ...identity, action: "setup" });
+          if (target) void run({ ...identity, action: "rename", profile_id: target.id, expected_name: target.name });
+          else if (edit && "create" in edit) void run({ ...identity, action: "create", request_id: edit.create });
+          else if (!current) void run({ ...identity, action: "setup" });
         }, children: [
           /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "block font-medium", children: [
             "Work name",
@@ -2643,16 +2685,16 @@ function NetworkProfiles({ cloudProfile }) {
           ] }),
           duplicate && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: "You already have a profile with this name. Choose a different name." }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Guard Cloud saves your name and device connection privately. Setup is free. You choose when to join a Network." }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "submit", disabled: pending || !name.trim() || duplicate, children: extra ? "Save profile" : "Set up this device" }),
-          extra && /* @__PURE__ */ jsxRuntimeExports.jsx(
+          /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "submit", disabled: !canSave, children: target ? "Save name" : edit ? "Save profile" : "Set up this device" }),
+          edit && /* @__PURE__ */ jsxRuntimeExports.jsx(
             ActionButton,
             {
               type: "button",
               variant: "quiet",
               disabled: pending,
               onClick: () => {
-                setName("");
-                setExtra("");
+                setName(void 0);
+                setEdit(void 0);
               },
               children: "Cancel"
             }
