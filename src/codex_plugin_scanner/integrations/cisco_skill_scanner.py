@@ -13,6 +13,7 @@ from pathlib import Path, PureWindowsPath
 
 from ..models import Finding, Severity, severity_from_value
 from ..path_support import read_text_file_within_root, resolves_within_root
+from ..rules.analyzer_guidance import ANALYZER_GUIDANCE
 from .cisco_skill_coverage import extract_analyzer_gaps, extract_analyzers_used
 from .cisco_skill_rule_ids import CISCO_SKILL_RULE_IDS
 from .scanner_subprocess import MAX_SCANNER_OUTPUT_BYTES, run_bounded_scanner_process, scrubbed_scanner_env
@@ -332,11 +333,16 @@ def _to_local_finding(
         relative_location = location.relative_to(plugin_dir).as_posix()
     line_number = finding.get("line_number")
     reported_rule = finding.get("rule_id")
-    rule_id = reported_rule if isinstance(reported_rule, str) and reported_rule in CISCO_SKILL_RULE_IDS else None
+    rule_id = (
+        reported_rule
+        if isinstance(reported_rule, str) and reported_rule in CISCO_SKILL_RULE_IDS
+        else "CISCO-SKILL-SCANNER"
+    )
 
     # Analyzer prose can quote instructions and bundled files.
     return Finding(
-        rule_id=rule_id or "CISCO-SKILL-SCANNER",
+        rule_id=rule_id,
+        remediation=ANALYZER_GUIDANCE[rule_id].remediation,
         severity=severity_from_value(str(finding.get("severity") or "info")),
         category="skill-security",
         title="Cisco Skill Scanner finding",
