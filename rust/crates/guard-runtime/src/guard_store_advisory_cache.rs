@@ -1,7 +1,10 @@
 //! Cloud advisory cache: the `publisher_cache` writes from a sync and the
 //! newest-first reads behind the advisory CLI, product view and projection.
 
-use guard_runtime_pyjson::{escaped_code_points, parse_escaping_lone_surrogates, PyVal};
+use guard_runtime_pyjson::{
+    escaped_code_points, parse_escaping_lone_surrogates,
+    parse_escaping_lone_surrogates_with_int_limit, PyVal,
+};
 use rusqlite::Connection;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -10,7 +13,7 @@ use crate::guard_store_args::Args;
 use crate::guard_store_db::{exec, query_all, query_each, StoreError, StoreResult};
 use crate::guard_store_json::{dumps_sorted, py_strip};
 
-pub(crate) const CLI_READ_FEATURE: &str = "guard-store-advisory-cli-read-v2";
+pub(crate) const CLI_READ_FEATURE: &str = "guard-store-advisory-cli-read-v3";
 
 const INVALID_PAYLOAD: StoreError = StoreError::Invalid("native_advisory_payload_invalid");
 const INVALID_ARGS: StoreError = StoreError::Invalid("native_guard_store_args_invalid");
@@ -164,13 +167,14 @@ pub(crate) fn cli_page(connection: &Connection, args: &Args) -> StoreResult<Valu
             _ => Err(INVALID_ARGS),
         })
         .transpose()?;
+    let max_int_digits = usize::try_from(args.int("max_int_digits")?).map_err(|_| INVALID_ARGS)?;
     let min_rank = args.opt_str("min_severity")?.and_then(severity_rank);
     let raw = cli_raw_page(connection, args)?;
     let rows = raw["rows"].as_array().ok_or(INVALID_PAYLOAD)?;
     let mut items = Vec::new();
     for row in rows {
         let payload = row["payload_json"].as_str().ok_or(INVALID_PAYLOAD)?;
-        let parsed = match parse_escaping_lone_surrogates(payload) {
+        let parsed = match parse_escaping_lone_surrogates_with_int_limit(payload, max_int_digits) {
             Ok(parsed) => parsed,
             // Preserve the original public decoding error on corrupt cache data.
             // This cell is never printed or treated as a usable partial result.
@@ -237,8 +241,32 @@ mod cli_tests {
         .unwrap();
     }
 
-    fn page(db: &Connection, args: Value) -> Value {
+    fn page(db: &Connection, mut args: Value) -> Value {
+        args.as_object_mut()
+            .unwrap()
+            .entry("max_int_digits")
+            .or_insert(json!(4300));
         cli_page(db, &Args(args.as_object().unwrap())).unwrap()
+    }
+
+    #[test]
+    fn discarded_advisories_still_obey_the_callers_integer_limit() {
+        let db = database();
+        let digits = "7".repeat(700);
+        let payload = format!(r#"{{"id":"discarded","severity":"low","value":-{digits}}}"#);
+        seed(&db, "discarded", &payload, "a");
+        for (selector, value) in [
+            ("min_severity", "high"),
+            ("advisory_id_json", r#""absent""#),
+        ] {
+            let mut args = json!({"max_int_digits": 640});
+            args[selector] = json!(value);
+            assert_eq!(page(&db, args.clone()), json!({"invalid_payload": payload}));
+            for limit in [0, 700, 4300] {
+                args["max_int_digits"] = json!(limit);
+                assert_eq!(page(&db, args.clone())["items"], json!([]));
+            }
+        }
     }
 
     #[test]

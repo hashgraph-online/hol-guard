@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import sys
 from typing import Protocol, cast
 
 from ..native_guard_store import GUARD_STORE_FEATURE
@@ -15,7 +16,7 @@ class _AdvisoryStore(Protocol):
     def list_cached_advisories(self, limit: int | None = 100) -> list[dict[str, object]]: ...
 
 
-_FEATURE = "guard-store-advisory-cli-read-v2"
+_FEATURE = "guard-store-advisory-cli-read-v3"
 _INVALID_PAGE = "native_advisory_cache_invalid"
 
 
@@ -44,17 +45,20 @@ def read_advisory_command(
     items: list[dict[str, object]] = []
     remaining = 100 if advisory_id is None else None
     after: dict[str, object] | None = None
+    # Early Python 3.10 patch releases had no conversion limit.
+    max_int_digits = sys.get_int_max_str_digits() if hasattr(sys, "get_int_max_str_digits") else 0
     # Rust decides which rows match and where each bounded page ends. The
     # client validates progress and its aggregate limit across separate
     # replies so an invalid page cannot loop or print a partial report.
     while True:
         page = store._native_store_call(
-            "read_cached_advisory_cli_page_v2",
+            "read_cached_advisory_cli_page_v3",
             {
                 "advisory_id_json": None if advisory_id is None else json.dumps(advisory_id),
                 "min_severity": min_severity,
                 "limit": remaining,
                 "after": after,
+                "max_int_digits": max_int_digits,
             },
         )
         if not isinstance(page, dict):

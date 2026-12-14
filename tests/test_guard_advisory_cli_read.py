@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -65,7 +66,7 @@ def test_late_capable_read_never_returns_a_partial_list_or_match(
             pytest.fail(f"a capable read must not fall back (limit={limit})")
 
         def _native_store_call(self, method: str, args: dict[str, object]) -> dict[str, object]:
-            assert method == "read_cached_advisory_cli_page_v2"
+            assert method == "read_cached_advisory_cli_page_v3"
             self.calls.append(args)
             cursor = {"rowid": 1, "updated_at": "z"}
             if len(self.calls) == 1:
@@ -100,8 +101,11 @@ def test_late_capable_read_never_returns_a_partial_list_or_match(
     assert store.calls[1]["advisory_id_json"] == ('"sample"' if lookup else None)
 
 
-def test_previous_draft_runtime_does_not_receive_the_new_advisory_wire(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The compact row tuple must never be decoded as the draft's encoded object."""
+@pytest.mark.parametrize("draft_feature", ["guard-store-advisory-cli-read-v1", "guard-store-advisory-cli-read-v2"])
+def test_previous_draft_runtime_does_not_receive_the_new_advisory_wire(
+    draft_feature: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Older draft runtimes do not understand the caller's decoder settings."""
 
     class OlderStore:
         def _native_store_call(self, method: str, args: dict[str, object]) -> object:
@@ -117,7 +121,7 @@ def test_previous_draft_runtime_does_not_receive_the_new_advisory_wire(monkeypat
         lambda: SimpleNamespace(
             available=True,
             compatible=True,
-            capabilities=SimpleNamespace(features=("guard-store-v1", "guard-store-advisory-cli-read-v1")),
+            capabilities=SimpleNamespace(features=("guard-store-v1", draft_feature)),
         ),
     )
     assert advisory_cache_read.read_advisory_command(OlderStore(), min_severity="high") == {
@@ -158,3 +162,38 @@ def test_public_advisories_keep_legacy_rows_with_a_null_cache_key(
     assert call("explain", "payload-key") == public[1]
     assert main(["guard", "advisories", "--home", str(home), "explain", "null-key"]) == 0
     assert "Legacy sample" in capsys.readouterr().out
+
+
+@pytest.mark.skipif(not hasattr(sys, "set_int_max_str_digits"), reason="interpreter has no configurable digit limit")
+def test_public_filter_cannot_hide_a_row_the_caller_cannot_decode(
+    native_hook_force: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    del native_hook_force
+    home = tmp_path / "guard"
+    store = GuardStore(home)
+    assert store.cache_advisories([{"id": "selected", "severity": "high"}], "z") == 1
+    digits = "7" * 700
+    with store._connect() as connection:
+        connection.execute(
+            "insert into publisher_cache values (?, ?, ?)",
+            ("filtered", f'{{"id":"filtered","severity":"low","sample":-{digits}}}', "a"),
+        )
+    status = native_runtime_status()
+    assert status.capabilities is not None
+    if advisory_cache_read._FEATURE in status.capabilities.features:
+        monkeypatch.setattr(GuardStore, "list_cached_advisories", lambda *_a, **_k: pytest.fail("legacy read"))
+    current = sys.get_int_max_str_digits()
+    try:
+        sys.set_int_max_str_digits(640)
+        for args in (("list", "--severity", "high"), ("explain", "selected")):
+            with pytest.raises(SystemExit) as error:
+                _ = main(["guard", "advisories", "--home", str(home), *args, "--json"])
+            assert error.value.code == 2
+            output = capsys.readouterr()
+            assert not output.out and "640 digits" in output.err
+        for limit in (0, 700):
+            sys.set_int_max_str_digits(limit)
+            assert main(["guard", "advisories", "--home", str(home), "list", "--severity", "high", "--json"]) == 0
+            assert [item["id"] for item in json.loads(capsys.readouterr().out)["items"]] == ["selected"]
+    finally:
+        sys.set_int_max_str_digits(current)

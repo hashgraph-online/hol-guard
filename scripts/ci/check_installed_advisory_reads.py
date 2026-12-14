@@ -7,7 +7,7 @@ import json
 import os
 import runpy
 import sys
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -73,7 +73,7 @@ def _check_package(wheel: Path) -> Path:
         or not identity.sha256 == manifest.runtime_sha256 == expected["runtime_sha256"] == runtime_sha
         or not capabilities.build_sha == manifest.source_sha == expected["source_sha"]
         or capabilities.runtime_version != manifest.package_version
-        or "guard-store-advisory-cli-read-v2" not in capabilities.features
+        or "guard-store-advisory-cli-read-v3" not in capabilities.features
     ):
         raise RuntimeError("installed runtime identity or advisory read capability did not verify")
 
@@ -94,7 +94,7 @@ def _exercise(console: Path, root: Path) -> None:
         if method == "list_cached_advisories":
             raise AssertionError("the compatible installed runtime must not use the legacy store read")
         result: object = real_call(store, method, args, busy_timeout_seconds=busy_timeout_seconds)
-        if method == "read_cached_advisory_cli_page_v2":
+        if method == "read_cached_advisory_cli_page_v3":
             reads.append(args)
         return result
 
@@ -151,6 +151,29 @@ def _exercise(console: Path, root: Path) -> None:
         assert json.loads(_console(console, home, "explain", "null-key", "--json")) == expected_legacy
         assert "Legacy advisory sample" in _console(console, home, "explain", "null-key")
 
+        # The filtered report must still report a decoding error in a later,
+        # nonmatching cache row under the calling process's smaller limit.
+        with store._connect() as connection:
+            digits = "7" * 700
+            connection.execute(
+                "insert into publisher_cache values (?, ?, ?)",
+                ("filtered-digits", f'{{"id":"filtered-digits","severity":"low","sample":-{digits}}}', "a"),
+            )
+        previous = sys.get_int_max_str_digits()
+        errors = io.StringIO()
+        try:
+            sys.set_int_max_str_digits(640)
+            with redirect_stderr(errors):
+                try:
+                    _ = _console(console, home, "list", "--severity", "high", "--json")
+                except SystemExit as exc:
+                    assert exc.code == 2
+                else:
+                    raise AssertionError("a filtered cache row concealed a decoding error")
+            assert "640 digits" in errors.getvalue()
+        finally:
+            sys.set_int_max_str_digits(previous)
+
     assert [(call["advisory_id_json"], call["limit"], call["min_severity"], call["after"]) for call in reads] == [
         (None, 100, None, None),
         (None, 100, None, None),
@@ -164,7 +187,9 @@ def _exercise(console: Path, root: Path) -> None:
         (None, 100, "high", None),
         ('"null-key"', None, None, None),
         ('"null-key"', None, None, None),
+        (None, 100, "high", None),
     ]
+    assert reads[-1]["max_int_digits"] == 640
 
 
 def main(wheel: Path) -> int:
