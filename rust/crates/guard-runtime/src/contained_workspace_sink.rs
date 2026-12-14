@@ -368,6 +368,21 @@ fn run_workspace_contained(
     } else {
         grant::decided(&store)?
     };
+    let entry = guard_command::contained_entry::enabled(
+        Some(&authority.arguments.guard_home),
+        &authority.arguments.harness,
+    );
+    // With contained entry on, what the user's own prompts named this session
+    // is readable in the box; the backends check each path again.
+    let session_reads = if entry {
+        crate::contained_prompt_grants::granted(
+            &authority.arguments.guard_home,
+            &authority.arguments.harness,
+            &Value::Object(payload.clone()),
+        )
+    } else {
+        Vec::new()
+    };
     let mut input = json!({
         "text": command,
         "workspace": root,
@@ -378,10 +393,7 @@ fn run_workspace_contained(
         "publish_suffix": publish,
         // Read from the same Guard home the decision used; the second
         // receipt below still has to bind this exact command.
-        "contained_entry": guard_command::contained_entry::enabled(
-            Some(&authority.arguments.guard_home),
-            &authority.arguments.harness,
-        ),
+        "contained_entry": entry,
     });
     let expected = match &decided {
         Some(decided) => {
@@ -428,6 +440,7 @@ fn run_workspace_contained(
         private: &private,
         exec_roots: &exec_roots,
         write_denials: &write_denials,
+        session_reads: &session_reads,
         signals,
         loopback: grant::LoopbackNote::new(&store, decided.as_ref()),
     };

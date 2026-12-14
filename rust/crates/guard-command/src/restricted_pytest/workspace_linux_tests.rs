@@ -25,6 +25,7 @@ fn input(root: &Path, command: &[&str]) -> Input {
         shared_work: None,
         _search_path: String::new(),
         home: None,
+        session_reads: Vec::new(),
     }
 }
 
@@ -361,4 +362,31 @@ fn a_declared_sibling_checkout_is_bound_read_only_with_its_credentials_hidden() 
         .position(|value| *value == format!("{lib_text}/.env"))
         .unwrap();
     assert!(bind < mask, "the mask mounts over the derived root");
+}
+
+#[test]
+fn a_path_the_users_prompt_named_is_bound_read_only_and_a_hidden_one_is_not() {
+    let root = root("prompted");
+    let data = root.join("data");
+    std::fs::create_dir_all(data.join("run-1")).unwrap();
+    std::fs::create_dir_all(root.join(".settings")).unwrap();
+    std::fs::write(data.join("report.csv"), "a,b\n").unwrap();
+    std::fs::write(data.join("run-1/deploy.key"), "placeholder").unwrap();
+    let mut request = input(&root, &["/bin/sh", "-c", "wc -l ../../data/report.csv"]);
+    request.session_reads = vec![
+        data.join("report.csv"),
+        data.join("run-1"),
+        root.join(".settings"),
+        root.join("ws/src"),
+    ];
+    let argv = workspace_argv(&request).unwrap();
+    for granted in [data.join("report.csv"), data.join("run-1")] {
+        let text = granted.to_string_lossy().into_owned();
+        assert!(after(&argv, "--ro-bind", &text), "{text}");
+        assert!(!after(&argv, "--bind", &text), "{text}");
+    }
+    let key = format!("{}/deploy.key", data.join("run-1").display());
+    assert!(after(&argv, "/dev/null", &key));
+    let hidden = root.join(".settings").to_string_lossy().into_owned();
+    assert!(!argv.contains(&hidden));
 }

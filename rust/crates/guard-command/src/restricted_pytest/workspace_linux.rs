@@ -66,6 +66,9 @@ struct Input {
     /// The caller's home, which no derived root may be or sit above.
     #[serde(default)]
     home: Option<PathBuf>,
+    /// Paths the user's own prompts named this session, read-only.
+    #[serde(default)]
+    session_reads: Vec<PathBuf>,
 }
 
 fn unavailable(message: &str) -> RestrictedPytestError {
@@ -357,6 +360,23 @@ fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
             unavailable("A derived root is too large for the workspace sandbox.")
         })?);
     }
+    // What the user's own prompts named this session, read-only, with any
+    // credential file inside a named directory hidden. A directory too large
+    // to search is left out, so the run meets an ordinary error there.
+    let mut prompted = Vec::new();
+    for root in crate::contained_prompt_reads::rechecked(
+        &input.session_reads,
+        &input.workspace,
+        input.home.as_deref(),
+    ) {
+        if root.is_dir() {
+            let Some(hidden) = credential_masks(&root, Unreadable::Hide) else {
+                continue;
+            };
+            masks.extend(hidden);
+        }
+        prompted.push(root);
+    }
     masks.sort();
     masks.dedup();
     // A committed, secret-free document those patterns name, which the read
@@ -392,7 +412,7 @@ fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
         let file = file.to_string_lossy().into_owned();
         argv.extend(["--ro-bind".to_owned(), file.clone(), file]);
     }
-    for root in &derived {
+    for root in derived.iter().chain(&prompted) {
         let root = root.to_string_lossy().into_owned();
         argv.extend(["--ro-bind".to_owned(), root.clone(), root]);
     }

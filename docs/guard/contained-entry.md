@@ -47,6 +47,12 @@ data in one table (`contained_path_classes.rs`), which each backend compiles int
   `link:` dependencies, `go.mod` `replace` targets and `go.work` `use` entries. A path that is
   absolute, under the home folder by `~`, inside or above the workspace, broad, or secret-classed
   is never a root, and credential files inside a sibling stay withheld.
+- **Paths your prompt names, read-only.** When Guard lets a prompt through and contained entry is
+  on, an absolute or `~/` path the prompt names becomes a read grant for that session's contained
+  runs. Guard records at most 16 grants per session, drops them after 12 hours, and checks each
+  one again at launch. A path that is missing, hidden, broad, inside or above the workspace or the
+  Guard home, or secret-classed is never granted, whether the prompt names it or a link leads to
+  it, and credential files inside a granted directory stay withheld.
 - **Box-owned caches.** Every common package manager and build tool cache (npm, Yarn, pnpm, Bun,
   pip, uv, Go, Cargo, Maven, Gradle, Deno, Ruff, Python bytecode and the XDG cache) is selected in
   the run's private directory through the tool's own variable, so a contained run never writes a

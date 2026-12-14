@@ -614,6 +614,7 @@ mod contained_package_test;
 #[cfg(unix)]
 pub mod contained_path_classes;
 mod contained_prefix;
+pub mod contained_prompt_reads;
 mod contained_run_prefix;
 pub mod contained_runner;
 mod containment_compatibility;

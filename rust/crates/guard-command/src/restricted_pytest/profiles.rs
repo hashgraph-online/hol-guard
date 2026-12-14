@@ -30,6 +30,9 @@ struct Input {
     /// `workspace-contained-grant-v1` only: the home a state directory must
     /// sit in; without it no state capability composes.
     home: Option<PathBuf>,
+    /// Paths the user's own prompts named this session, read-only; each one
+    /// is checked again before it reaches the profile.
+    session_reads: Vec<PathBuf>,
 }
 
 #[path = "collection_links.rs"]

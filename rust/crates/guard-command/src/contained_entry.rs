@@ -71,7 +71,7 @@ pub fn gate_path(guard_home: &Path) -> PathBuf {
 
 /// The gate as stored, or `None` when it is absent or fails any check.
 pub fn read(guard_home: &Path) -> Option<Gate> {
-    let text = read_private(&gate_path(guard_home))?;
+    let text = read_private(&gate_path(guard_home), MAX_GATE_BYTES)?;
     let gate: Gate = serde_json::from_str(&text).ok()?;
     (gate.schema == GATE_SCHEMA).then_some(())?;
     Gate::new(gate.harnesses)
@@ -123,8 +123,8 @@ pub fn clear(guard_home: &Path) -> std::io::Result<()> {
 }
 
 /// The file's text when it is a regular file of the current user that no
-/// other user can write, within the size cap, opened without following links.
-fn read_private(path: &Path) -> Option<String> {
+/// other user can write, within `cap` bytes, opened without following links.
+pub(crate) fn read_private(path: &Path, cap: u64) -> Option<String> {
     let mut options = std::fs::OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
@@ -134,7 +134,7 @@ fn read_private(path: &Path) -> Option<String> {
     }
     let file = options.open(path).ok()?;
     let metadata = file.metadata().ok()?;
-    if !metadata.is_file() || metadata.len() > MAX_GATE_BYTES {
+    if !metadata.is_file() || metadata.len() > cap {
         return None;
     }
     #[cfg(unix)]
@@ -146,10 +146,8 @@ fn read_private(path: &Path) -> Option<String> {
         }
     }
     let mut text = String::new();
-    file.take(MAX_GATE_BYTES + 1)
-        .read_to_string(&mut text)
-        .ok()?;
-    (text.len() as u64 <= MAX_GATE_BYTES).then_some(text)
+    file.take(cap + 1).read_to_string(&mut text).ok()?;
+    (text.len() as u64 <= cap).then_some(text)
 }
 
 #[cfg(test)]

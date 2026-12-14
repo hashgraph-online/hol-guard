@@ -643,3 +643,33 @@ fn a_declared_sibling_checkout_is_readable_and_never_writable() {
             || line.starts_with("(allow process-exec"))
         .all(|line| !line.contains(&subpath)));
 }
+
+#[test]
+fn a_path_the_users_prompt_named_is_readable_and_never_writable() {
+    let parent =
+        std::env::temp_dir().join(format!("guard-prompted-profile-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&parent);
+    std::fs::create_dir_all(parent.join("app")).unwrap();
+    std::fs::create_dir_all(parent.join("data")).unwrap();
+    std::fs::create_dir_all(parent.join(".settings")).unwrap();
+    let parent = parent.canonicalize().unwrap();
+    let workspace = parent.join("app");
+    let data = parent.join("data");
+    let workspace_text = workspace.to_string_lossy().into_owned();
+    let mut request = input(&workspace_text);
+    request.session_reads = vec![data.clone(), parent.join(".settings")];
+    let profile = workspace_profile::compose(&request, &[], &[]).unwrap();
+    let _ = std::fs::remove_dir_all(&parent);
+    let subpath = format!("(subpath \"{}\")", data.display());
+    let reads = profile
+        .lines()
+        .find(|line| line.starts_with("(allow file-read* "))
+        .unwrap();
+    assert!(reads.contains(&subpath), "{reads}");
+    assert!(!profile.contains(".settings"));
+    assert!(profile
+        .lines()
+        .filter(|line| line.starts_with("(allow file-write*")
+            || line.starts_with("(allow process-exec"))
+        .all(|line| !line.contains(&subpath)));
+}

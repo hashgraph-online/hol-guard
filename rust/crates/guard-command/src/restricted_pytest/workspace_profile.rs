@@ -373,6 +373,13 @@ pub(super) fn compose_with(
         workspace,
         input.home.as_deref(),
     ));
+    // What the user's own prompts named this session, read-only, under the
+    // same credential denials.
+    roots.extend(crate::contained_prompt_reads::rechecked(
+        &input.session_reads,
+        workspace,
+        input.home.as_deref(),
+    ));
     roots.extend_from_slice(system_roots);
     roots.extend(extra_reads.iter().cloned());
     let mut metadata = vec![PathBuf::from("/")];

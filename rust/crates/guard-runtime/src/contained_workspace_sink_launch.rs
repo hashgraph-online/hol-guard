@@ -23,6 +23,8 @@ pub(super) struct Launch<'a> {
     pub(super) private: &'a PrivateRoot,
     pub(super) exec_roots: &'a [String],
     pub(super) write_denials: &'a [String],
+    /// What the user's own prompts named this session, read-only.
+    pub(super) session_reads: &'a [String],
     pub(super) signals: &'a process::Signals,
     /// Kept when the run failed on a blocked connection to this machine.
     pub(super) loopback: grant::LoopbackNote<'a>,
@@ -78,6 +80,7 @@ impl Launch<'_> {
                 "exec_roots": self.exec_roots,
                 "write_denials": self.write_denials,
                 "linked_git": self.plan.linked_git,
+                "session_reads": self.session_reads,
                 "command": argv,
                 "backend_executable": wire_path(Path::new(&self.plan.backend_executable)),
             }),
@@ -143,6 +146,7 @@ impl Launch<'_> {
             "read_files": plan_paths(&self.plan.read_only_roots)?,
             "command": argv,
             "home": self.home,
+            "session_reads": self.session_reads,
         });
         if linked {
             request["linked_git"] = self.plan.linked_git.clone();
