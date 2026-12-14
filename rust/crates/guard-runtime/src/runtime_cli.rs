@@ -722,6 +722,12 @@ pub(super) fn run() -> Result<(), String> {
         [command, flag, rounds] if command == "provider-decide-bench" && flag == "--iterations" => {
             write_json(&crate::provider_integration_decide_bench::run(rounds)?)
         }
+        [command, flag]
+            if command == crate::harness_scanner_coverage::COMMAND && flag == "--stdin" =>
+        {
+            let bytes = read_stdin_bounded()?;
+            write_json(&crate::harness_scanner_coverage::project(&bytes)?)
+        }
         [command, flag] if command == "command-model" && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;
             let response = oneshot::evaluate_command_model_bytes(&bytes)?;
