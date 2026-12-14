@@ -1,0 +1,118 @@
+import { Buffer } from "node:buffer";
+import { expect, test } from "@playwright/test";
+import { openEnabledNetworks, settingsFixture } from "./network-settings-fixture";
+
+function file(text: string) {
+  return { name: "transfer.txt", mimeType: "text/plain", buffer: Buffer.from(text) };
+}
+
+test("local request export, bounded reply, expiration and discard never join implicitly", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const { toggle, save, networks } = await settingsFixture(page, true);
+  await toggle.click();
+  await save.click();
+  await expect(networks.first()).toBeAttached();
+  await page.getByTestId("mobile-more-navigation").click();
+  await page.locator('[data-navigation-item="networks"][data-navigation-variant="drawer"]').press("Enter");
+  await page.route("**/v1/agent-network/status", route => route.fulfill({ json: { enabled: true, networks: 0 } }));
+  await page.route("**/v1/agent-network/key-package", route => route.fulfill({ json: { key_package: "fixture_package" } }));
+  const writes: string[] = [];
+  page.on("request", request => {
+    if (request.url().endsWith("/agent-network/join")) writes.push(request.url());
+  });
+  await page.getByText("Browse Networks", { exact: true }).click();
+  await page.getByRole("button", { name: "Join a Network", exact: true }).click();
+  await page.getByRole("button", { name: "Create join request" }).click();
+  await expect(page.getByText("Waiting for the owner")).toBeVisible();
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Save join request" }).click();
+  const stream = await (await download).createReadStream();
+  let contents = "";
+  for await (const chunk of stream) contents += chunk.toString();
+  expect(contents).toBe("fixture_package");
+  await page.clock.install();
+  const input = page.locator('input[type="file"]');
+  const invite = file(JSON.stringify({
+    network_id: "team", display_name: "Team", invite_id: "fixture", owner_public_key: "fixture",
+    expires_at: new Date(Date.now() + 60000).toISOString(), owner_fingerprint_sha256: "a".repeat(64),
+    signature: "test", mls_welcome: "test", mls_ratchet_tree: "tree", mls_material_signature: "test",
+  }));
+  await input.setInputFiles(invite);
+  const confirm = page.getByLabel("The full owner fingerprint matches.");
+  const join = page.getByRole("button", { name: "Join verified Network" });
+  await expect(join).toBeDisabled();
+  await confirm.check();
+  await expect(join).toBeEnabled();
+  await input.setInputFiles(file("x".repeat(260 * 1024 + 1)));
+  await expect(page.getByText(/Choose a nonempty file/)).toBeVisible();
+  await expect(join).toBeDisabled();
+  await input.setInputFiles(invite);
+  await expect(confirm).not.toBeChecked();
+  await confirm.check();
+  await page.clock.fastForward(65000);
+  await expect(join).toBeDisabled();
+  await expect(page.getByText(/This invite has expired/)).toBeVisible();
+  await page.getByRole("button", { name: "Stop and discard" }).click();
+  await expect(input).toHaveCount(0);
+  expect(writes).toEqual([]);
+});
+
+test("an uncertain approval cannot be repeated after losing the response", async ({ page }) => {
+  await openEnabledNetworks(page);
+  await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+    enabled: true, networks: 1, local_networks: [{ network_id: "team", display_name: "Team", can_invite: true }],
+  } }));
+  let attempts = 0;
+  await page.route("**/v1/agent-network/members", route => {
+    attempts++;
+    expect(route.request().postDataJSON()).toEqual({ network_id: "team", key_package: "fixture_package" });
+    return route.abort();
+  });
+  await page.getByText("Browse Networks", { exact: true }).click();
+  await page.getByRole("button", { name: "Team", exact: true }).click();
+  const input = page.locator('input[type="file"]');
+  await input.setInputFiles(file("fixture_package"));
+  const approve = page.getByRole("button", { name: "Approve and create invite" });
+  await expect(approve).toBeEnabled();
+  expect(attempts).toBe(0);
+  await approve.click();
+  await expect(page.getByText(/Guard couldn’t confirm whether/)).toBeVisible();
+  await expect(approve).toBeDisabled();
+  await expect(input).toBeDisabled();
+  expect(attempts).toBe(1);
+});
+
+test("a prepared reply survives a failed refresh without exporting membership updates", async ({ page }) => {
+  await openEnabledNetworks(page);
+  await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+    enabled: true, networks: 1, local_networks: [{ network_id: "team", display_name: "Team", can_invite: true }],
+  } }));
+  const invite = {
+    network_id: "team", display_name: "Team", invite_id: "test", expires_at: "2099-01-01T00:00:00Z",
+    owner_fingerprint_sha256: "d".repeat(64), owner_public_key: "fixture", signature: "signed",
+  };
+  await page.route("**/v1/agent-network/members", route => route.fulfill({ json: {
+    invite, network_id: "team", welcome: "hello", ratchet_tree: "tree", mls_material_signature: "material",
+    commit: "existing-only", mls_commit_signature: "update",
+  } }));
+  await page.getByText("Browse Networks", { exact: true }).click();
+  await page.getByRole("button", { name: "Team", exact: true }).click();
+  await page.getByText("Paste text instead").click();
+  await page.getByRole("textbox", { name: "Member’s join request" }).fill("fixture_package");
+  await page.getByRole("button", { name: "Approve and create invite" }).click();
+  const save = page.getByRole("button", { name: "Save signed invite" });
+  await expect(save).toBeVisible();
+  await page.route("**/v1/agent-network/status", route => route.abort(), { times: 1 });
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByText("Guard could not refresh local Networks.")).toBeVisible();
+  await expect(save).toHaveCount(0);
+  await page.getByRole("button", { name: "Retry", exact: true }).click();
+  const download = page.waitForEvent("download");
+  await save.click();
+  const stream = await (await download).createReadStream();
+  let contents = "";
+  for await (const chunk of stream) contents += chunk.toString();
+  expect(JSON.parse(contents)).toEqual({
+    ...invite, mls_welcome: "hello", mls_ratchet_tree: "tree", mls_material_signature: "material",
+  });
+});

@@ -89,8 +89,9 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
     }
   }
   const localNetworks = status?.local_networks ?? [];
-  const selectedNetwork = statusUnavailable || !status?.enabled || status.recovery_required ? undefined :
+  const savedNetwork = !status?.enabled || status.recovery_required ? undefined :
     localNetworks.find((network) => network.network_id === routeNetworkId);
+  const selectedNetwork = statusUnavailable ? undefined : savedNetwork;
   const defaultTab = routeNetworkId ? 'swarm' : props.enrollmentAgent && route === '/networks' ? 'agents' : 'activity';
   const activeTab = section?.route === route ? section.tab : defaultTab;
   const [sectionTitle, sectionDescription] = sectionCopy(activeTab, !!routeNetworkId);
@@ -296,9 +297,13 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
           ))}
         </ul>
       ) : null}
+      {savedNetwork?.can_invite && (
+        <div hidden={statusUnavailable} inert={statusUnavailable}>
+          <NetworkInvitePanel key={savedNetwork.network_id} networkId={savedNetwork.network_id} name={savedNetwork.display_name} />
+        </div>
+      )}
       {selectedNetwork?.can_invite ? (
         <>
-          <NetworkInvitePanel key={selectedNetwork.network_id} networkId={selectedNetwork.network_id} />
           <NetworkMembershipUpdateHistory key={`updates-${selectedNetwork.network_id}`} networkId={selectedNetwork.network_id}
             rekeyEpoch={selectedNetwork.mls_epoch} rekeyRequired={selectedNetwork.mls_epoch_update_required}
             onRekey={refreshNetworkStatus} />

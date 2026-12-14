@@ -1579,6 +1579,126 @@ function Enrollment({ networks, initialAgent }) {
     )
   ] });
 }
+function TransferInput({ id, label: label2, limit, value, disabled, onChange }) {
+  const [reading, setReading] = reactExports.useState(false);
+  const [error, setError] = reactExports.useState("");
+  function accept(text) {
+    const oversized = text.length > limit || new Blob([text]).size > limit;
+    onChange(oversized ? "" : text);
+    setError(oversized ? "This is too large. Ask the sender for the original file." : "");
+  }
+  async function load(file) {
+    onChange("");
+    setError("");
+    if (file.size > limit || !file.size) {
+      setError("Choose a nonempty file within the size limit.");
+      return;
+    }
+    setReading(true);
+    try {
+      accept(new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer()));
+    } catch {
+      setError("Couldn’t read that file. Try pasting the text instead.");
+    } finally {
+      setReading(false);
+    }
+  }
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { disabled: disabled || reading, className: "min-w-0", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("legend", { className: "text-sm font-semibold text-brand-dark", children: label2 }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "mt-2 block text-sm text-slate-700", children: [
+      "Open a local file (up to ",
+      limit.toLocaleString(),
+      " bytes)",
+      /* @__PURE__ */ jsxRuntimeExports.jsx(
+        "input",
+        {
+          type: "file",
+          className: "mt-1 block w-full text-sm file:mr-3 file:rounded-lg file:bg-blue-50 file:px-3 file:py-2 file:font-semibold file:text-blue-800",
+          onChange: (event) => {
+            const file = event.currentTarget.files?.[0];
+            event.currentTarget.value = "";
+            if (file) void load(file);
+          }
+        }
+      )
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "mt-3 text-sm text-brand-dark", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer font-medium", children: "Paste text instead" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(
+        "textarea",
+        {
+          id,
+          "aria-label": label2,
+          className: "mt-2 w-full rounded-lg border p-2 font-mono",
+          rows: 3,
+          onPaste: (event) => {
+            const text = event.clipboardData.getData("text/plain");
+            if (text.length > limit || new Blob([text]).size > limit) {
+              event.preventDefault();
+              accept(text);
+            }
+          },
+          autoComplete: "off",
+          spellCheck: false,
+          value,
+          onChange: (event) => accept(event.target.value)
+        }
+      )
+    ] }),
+    reading && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Reading on this device…" }),
+    error && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: error })
+  ] });
+}
+function CopyValue({ id, label: label2, value }) {
+  const [status, setStatus] = reactExports.useState("");
+  function save() {
+    const anchor = document.createElement("a");
+    anchor.href = URL.createObjectURL(new Blob([value], { type: "text/plain" }));
+    anchor.download = id + ".txt";
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(anchor.href), 3e4);
+  }
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 text-sm text-brand-dark", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mb-2 text-slate-700", children: "Keep this private. Delete saved copies after sharing." }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-2", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs(ActionButton, { variant: "outline", onClick: async () => {
+        try {
+          await navigator.clipboard.writeText(value);
+          setStatus("Copied.");
+        } catch {
+          setStatus("Open the text below to copy it manually.");
+        }
+      }, children: [
+        "Copy ",
+        label2.toLowerCase()
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs(ActionButton, { variant: "quiet", onClick: save, children: [
+        "Save ",
+        label2.toLowerCase()
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { role: "status", children: status })
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "mt-2", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("summary", { className: "cursor-pointer", children: [
+        "Show ",
+        label2.toLowerCase(),
+        " text"
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(
+        "textarea",
+        {
+          id,
+          "aria-label": label2,
+          className: "mt-2 w-full rounded-lg border p-2 font-mono",
+          rows: 3,
+          value,
+          readOnly: true,
+          spellCheck: false
+        }
+      )
+    ] })
+  ] });
+}
 const fieldClass = "mt-2 w-full rounded-lg border border-brand-dark/25 bg-white px-3 py-2 text-sm text-brand-dark";
 const labelClass = "block text-sm font-semibold text-brand-dark";
 const inviteFields = {
@@ -1685,26 +1805,15 @@ function readInvite(input) {
     return null;
   }
 }
-function CopyValue({ id, label: label2, value }) {
-  const [copyStatus, setCopyStatus] = reactExports.useState("");
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-4", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx("label", { className: labelClass, htmlFor: id, children: label2 }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("textarea", { id, className: `${fieldClass} resize-y font-mono`, rows: 3, value, readOnly: true }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-2 flex flex-wrap items-center gap-3", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs(ActionButton, { variant: "quiet", onClick: async () => {
-        try {
-          await navigator.clipboard.writeText(value);
-          setCopyStatus("Copied.");
-        } catch {
-          setCopyStatus("Select the text to copy it.");
-        }
-      }, children: [
-        "Copy ",
-        label2.toLowerCase()
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-sm text-brand-dark/80", role: "status", children: copyStatus })
-    ] })
-  ] });
+function useExpired(deadline) {
+  const [, tick] = reactExports.useState(0);
+  const expired = !Number.isFinite(deadline) || deadline <= Date.now();
+  reactExports.useEffect(() => {
+    if (expired) return;
+    const timer = window.setTimeout(() => tick((value) => value + 1), Math.min(deadline - Date.now() + 1, 2147483647));
+    return () => window.clearTimeout(timer);
+  });
+  return expired;
 }
 function NetworkJoinPanel({ onJoined }) {
   const [request, setRequest] = reactExports.useState(null);
@@ -1715,7 +1824,8 @@ function NetworkJoinPanel({ onJoined }) {
   const [error, setError] = reactExports.useState("");
   const invite = inviteText ? readInvite(inviteText) : null;
   const expiresAt = invite ? Date.parse(invite.expires_at) : NaN;
-  const expired = invite !== null && (!Number.isFinite(expiresAt) || expiresAt <= Date.now());
+  const expired = useExpired(expiresAt);
+  const [hasInvite, setHasInvite] = reactExports.useState(false);
   const relayAddress = connectedAddress ?? request?.relay_uaid;
   async function requestInvite() {
     setPending("request");
@@ -1730,22 +1840,24 @@ function NetworkJoinPanel({ onJoined }) {
     }
   }
   async function join() {
-    if (!invite || !confirmed || expired) return;
+    if (!invite || pending || !confirmed || expired || expiresAt <= Date.now()) return;
     setPending("join");
     setError("");
     try {
       const reply = await joinAgentNetwork(invite, invite.owner_fingerprint_sha256);
+      if (reply.state !== "joined" || reply.network_id !== invite.network_id) throw new Error("Unexpected Network");
       onJoined(reply.network_id);
     } catch {
-      setError("Guard could not verify this invite for this device. Ask the owner to check your join request and send a fresh invite.");
+      setConfirmed(false);
+      setError("Guard couldn’t confirm the join. Check All Networks on this device before asking the owner for a new invite.");
     } finally {
       setPending(null);
     }
   }
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-6 space-y-5", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "aria-labelledby": "network-request-title", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { id: "network-request-title", className: labelClass, children: "Request an invite" }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "my-2 text-sm text-brand-dark/80", children: "Send a join request to the Network owner through a channel you trust." }),
+    !hasInvite && /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "aria-labelledby": "network-request-title", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { id: "network-request-title", className: labelClass, children: request ? "Waiting for the owner" : "Ask the owner for an invite for this device" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "my-2 text-sm text-slate-700", children: "Send your request privately to the owner. Open their reply here, on this device." }),
       request ? /* @__PURE__ */ jsxRuntimeExports.jsx(
         CopyValue,
         {
@@ -1758,31 +1870,37 @@ function NetworkJoinPanel({ onJoined }) {
       request && relayAddress ? /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "mt-4 text-sm text-brand-dark", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer font-medium", children: "Share a manual join request" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(CopyValue, { id: "network-join-request-manual", label: "Manual join request", value: request.key_package })
-      ] }) : null
+      ] }) : null,
+      !request && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: !!pending, onClick: () => setHasInvite(true), children: "I already have an invite" })
     ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "border-t border-brand-dark/15 pt-5", "aria-labelledby": "network-invite-label", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("label", { id: "network-invite-label", htmlFor: "network-invite", className: labelClass, children: "Paste the invite from the owner" }),
+    (request || hasInvite) && /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "border-t border-brand-dark/15 pt-5", "aria-label": "Check the owner’s invite", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(
-        "textarea",
+        TransferInput,
         {
           id: "network-invite",
-          className: `${fieldClass} resize-y font-mono`,
-          rows: 3,
-          maxLength: maxInviteLength,
+          label: "Invite from the owner",
+          limit: maxInviteLength,
           value: inviteText,
-          disabled: pending !== null,
-          onChange: (event) => {
-            setInviteText(event.target.value);
+          disabled: !!pending,
+          onChange: (text) => {
+            setInviteText(text);
             setConfirmed(false);
             setError("");
           }
         }
       ),
       inviteText && !invite ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm text-brand-dark/80", role: "status", children: "Paste the complete invite from the owner." }) : null,
-      expired ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm text-brand-dark/80", role: "status", children: "This invite has expired. Ask the owner for a fresh one." }) : null,
+      invite && expired ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm text-brand-dark/80", role: "status", children: "This invite has expired. Ask the owner for a fresh one." }) : null,
       invite && !expired ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "my-3 rounded-lg bg-surface-2 p-3", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: labelClass, children: invite.display_name }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-sm text-brand-dark/80", children: "Compare the full fingerprint with the owner through another trusted channel." }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: labelClass, children: [
+          "Unverified Network · ",
+          /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { className: "break-all", children: invite.display_name })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm text-slate-700", children: [
+          "Expires ",
+          new Date(expiresAt).toLocaleString()
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm text-slate-700", children: "Call the owner using a number you already trust. Compare every group of this fingerprint. If any differ, stop and discard the invite." }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "mt-2 block break-words text-xs", children: invite.owner_fingerprint_sha256.match(/.{4}/g)?.join(" ") }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "mt-3 flex items-start gap-2 text-sm text-brand-dark", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -1798,20 +1916,30 @@ function NetworkJoinPanel({ onJoined }) {
           "The full owner fingerprint matches."
         ] })
       ] }) : null,
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-3", children: /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", disabled: !invite || !confirmed || expired || pending !== null, onClick: () => void join(), children: pending === "join" ? "Verifying invite…" : "Join Network" }) })
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", disabled: !invite || !confirmed || expired || pending !== null, onClick: () => void join(), children: pending === "join" ? "Verifying invite…" : "Join verified Network" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: !!pending, onClick: () => {
+          setRequest(null);
+          setHasInvite(false);
+          setConfirmed(false);
+          setInviteText("");
+          setError("");
+        }, children: "Stop and discard" })
+      ] })
     ] }),
     error ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-brand-dark", role: "alert", children: error }) : null
   ] });
 }
-function NetworkInvitePanel({ networkId }) {
+function NetworkInvitePanel({ networkId, name }) {
   const [request, setRequest] = reactExports.useState("");
   const [relayConfirmed, setRelayConfirmed] = reactExports.useState(false);
   const [prepared, setPrepared] = reactExports.useState(null);
   const [pending, setPending] = reactExports.useState(false);
   const [error, setError] = reactExports.useState("");
   const joinRequest = readNetworkJoinRequest(request);
+  const expired = useExpired(Date.parse(prepared?.invite.expires_at ?? ""));
   async function prepare() {
-    if (!joinRequest) return;
+    if (!joinRequest || pending || error) return;
     setPending(true);
     setError("");
     try {
@@ -1822,7 +1950,7 @@ function NetworkInvitePanel({ networkId }) {
       );
       setPrepared(reply);
     } catch {
-      setError(relayConfirmed ? "Guard couldn’t set up relay delivery for this invite. Check your relay connection, or uncheck automatic delivery to prepare a manual invite." : "Guard could not prepare this invite. Check the join request and your access to this Network.");
+      setError("Guard couldn’t confirm whether this member was added. Check Recent membership updates before starting a new invite.");
     } finally {
       setPending(false);
     }
@@ -1830,10 +1958,10 @@ function NetworkInvitePanel({ networkId }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "mt-5 border-t border-brand-dark/15 pt-5", "aria-labelledby": "network-invite-title", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { id: "network-invite-title", className: labelClass, children: "Invite a member" }),
     prepared ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm text-brand-dark/80", children: "Send the invite back to the member. It expires in ten minutes." }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(CopyValue, { id: "network-signed-invite", label: "Signed invite", value: JSON.stringify(prepared.invite) }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-4 text-sm text-brand-dark/80", children: "Compare this fingerprint with the member through another trusted channel." }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(CopyValue, { id: "network-owner-fingerprint", label: "Owner fingerprint", value: prepared.invite.owner_fingerprint_sha256 }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", className: "mt-2 text-sm text-slate-700", children: expired ? "This invite expired. Check membership before inviting the device again." : "Send this invite privately to the member before " + new Date(prepared.invite.expires_at).toLocaleString() + "." }),
+      !expired && /* @__PURE__ */ jsxRuntimeExports.jsx(CopyValue, { id: "network-signed-invite", label: "Signed invite", value: JSON.stringify(prepared.invite) }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-4 text-sm text-slate-700", children: "Compare every group with the member over a trusted call." }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "block text-sm", children: prepared.invite.owner_fingerprint_sha256.match(/.{4}/g)?.join(" ") }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-4 text-sm text-brand-dark/80", children: "If the Network already has members, send them this membership update so they can continue receiving messages." }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(CopyValue, { id: "network-membership-update", label: "Membership update", value: JSON.stringify(prepared.membershipUpdate) }),
       !prepared.relayQueued ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-3 text-sm text-brand-dark", role: "status", children: "The relay queue is full. Share this membership update with existing members." }) : null,
@@ -1844,21 +1972,22 @@ function NetworkInvitePanel({ networkId }) {
         setRelayConfirmed(false);
       }, children: "Invite another member" })
     ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "my-2 text-sm text-brand-dark/80", children: "Paste the join request you received from this member." }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("label", { htmlFor: "network-peer-request", className: labelClass, children: "Member’s join request" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "my-2 text-sm text-slate-700", children: [
+        "Only accept a request from someone you’ve verified. Approval adds their device to ",
+        /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { className: "break-all", children: name }),
+        " immediately, even if they never receive the invite. They can read new messages once connected."
+      ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(
-        "textarea",
+        TransferInput,
         {
           id: "network-peer-request",
-          className: `${fieldClass} resize-y font-mono`,
-          rows: 3,
-          maxLength: maxJoinRequestLength,
+          label: "Member’s join request",
+          limit: maxJoinRequestLength,
           value: request,
-          disabled: pending,
-          onChange: (event) => {
-            setRequest(event.target.value);
+          disabled: pending || !!error,
+          onChange: (text) => {
+            setRequest(text);
             setRelayConfirmed(false);
-            setError("");
           }
         }
       ),
@@ -1873,10 +2002,9 @@ function NetworkInvitePanel({ networkId }) {
               type: "checkbox",
               className: "mt-1",
               checked: relayConfirmed,
-              disabled: pending,
+              disabled: pending || !!error,
               onChange: (event) => {
                 setRelayConfirmed(event.target.checked);
-                setError("");
               }
             }
           ),
@@ -1884,7 +2012,7 @@ function NetworkInvitePanel({ networkId }) {
         ] }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkRelayConnect, {})
       ] }) : null,
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-3", children: /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", disabled: pending || !joinRequest, onClick: () => void prepare(), children: pending ? "Preparing invite…" : "Prepare signed invite" }) })
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-3", children: /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", disabled: pending || !!error || !joinRequest, onClick: () => void prepare(), children: pending ? "Preparing invite…" : "Approve and create invite" }) })
     ] }),
     error ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-3 text-sm text-brand-dark", role: "alert", children: error }) : null
   ] });
@@ -2059,7 +2187,8 @@ function NetworkWorkspace(props) {
     }
   }
   const localNetworks = status?.local_networks ?? [];
-  const selectedNetwork = statusUnavailable || !status?.enabled || status.recovery_required ? void 0 : localNetworks.find((network) => network.network_id === routeNetworkId);
+  const savedNetwork = !status?.enabled || status.recovery_required ? void 0 : localNetworks.find((network) => network.network_id === routeNetworkId);
+  const selectedNetwork = statusUnavailable ? void 0 : savedNetwork;
   const defaultTab = routeNetworkId ? "swarm" : props.enrollmentAgent && route === "/networks" ? "agents" : "activity";
   const activeTab = section?.route === route ? section.tab : defaultTab;
   const [sectionTitle, sectionDescription] = sectionCopy(activeTab, !!routeNetworkId);
@@ -2253,8 +2382,8 @@ function NetworkWorkspace(props) {
         keyStatus(network)
       ] })
     ] }, network.network_id)) }) : null,
+    savedNetwork?.can_invite && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { hidden: statusUnavailable, inert: statusUnavailable, children: /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkInvitePanel, { networkId: savedNetwork.network_id, name: savedNetwork.display_name }, savedNetwork.network_id) }),
     selectedNetwork?.can_invite ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkInvitePanel, { networkId: selectedNetwork.network_id }, selectedNetwork.network_id),
       /* @__PURE__ */ jsxRuntimeExports.jsx(
         NetworkMembershipUpdateHistory,
         {
