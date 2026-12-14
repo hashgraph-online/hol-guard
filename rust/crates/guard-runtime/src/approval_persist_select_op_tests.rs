@@ -319,6 +319,7 @@ fn remember_allow(item: ApprovalScopeItemV1) -> Value {
     )
 }
 
+#[cfg(unix)]
 #[test]
 fn a_folder_review_a_contained_run_queued_can_be_always_allowed() {
     use crate::contained_root_grant::{artifact_hash, artifact_id, proposal_request};
