@@ -245,3 +245,31 @@ def test_public_aibom_export_matches_legacy_json_content_and_markdown(
     payload = json.loads(current)
     assert [item["present"] for item in payload["artifacts"]] == [True, False]
     assert all(item["present"] is True for item in store.list_inventory())
+
+
+@pytest.mark.parametrize(
+    ("config_path", "legacy"),
+    [
+        (r"~another\notes.md", True),
+        (r"C:notes.md", True),
+        (r"\notes.md", True),
+        (r"~\notes.md", False),
+        (r"C:\Sample\notes.md", False),
+        ("notes.md", False),
+    ],
+)
+def test_windows_paths_requiring_the_callers_profile_keep_legacy_expansion(
+    config_path: str, legacy: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pathlib import PureWindowsPath
+
+    monkeypatch.setattr(native_aibom_stored_export, "os", SimpleNamespace(name="nt"))
+    monkeypatch.setattr(native_aibom_stored_export, "Path", PureWindowsPath)
+    context = HarnessContext(tmp_path, None, tmp_path)
+    row = {**_row(tmp_path), "config_path": config_path}
+    assert (
+        native_aibom_stored_export._needs_legacy_paths(  # pyright: ignore[reportPrivateUsage]
+            [row], context, tmp_path
+        )
+        is legacy
+    )
