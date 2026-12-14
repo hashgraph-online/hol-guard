@@ -28,6 +28,8 @@ def test_omp_continues_while_selector_stays_pending(
     reason = str(held["reason"])
     pending = worker.store.list_approval_requests(status="pending")
     assert len(pending) == 1
+    resume = held["approval_resume"]
+    assert isinstance(resume, dict) and resume["request_id"] == pending[0]["request_id"]
 
     check = GateCase(
         "tracked", "tracked", "git", "omp", "shell", {"command": "git ls-files -- README.md"}, "worktree", "allow"
