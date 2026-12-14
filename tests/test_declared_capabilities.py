@@ -253,6 +253,9 @@ def test_snapshot_keeps_package_relative_components_only(tmp_path: Path) -> None
     manifest = tmp_path / ("." + "codex-plugin") / "plugin.json"
     manifest.parent.mkdir()
     for path in (
+        "./",
+        ".//outside",
+        "././outside",
         "./skills/",
         "skills/task-brief/SKILL.md",
         "private/outside",

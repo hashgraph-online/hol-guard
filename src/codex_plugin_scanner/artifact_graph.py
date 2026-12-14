@@ -60,6 +60,8 @@ def public_capabilities(capabilities: tuple[str, ...], *, snapshot: bool = False
 
 
 def _package_relative_component(value: str) -> bool:
+    if value == "./":
+        return True
     if not re.fullmatch(r"[A-Za-z0-9._/-]+", value):
         return False
     if re.search(r"(?:gh[pous]_|sk-)[\w-]{8,}|\b(?:gh[pous]_|sk-)", value, re.I):
