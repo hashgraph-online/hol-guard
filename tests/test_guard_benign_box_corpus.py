@@ -40,6 +40,7 @@ from tests.test_guard_benign_false_positive_gate import (
     _SANDBOX_HOST,
     GateCase,
     _review,
+    _tool_input,
     gate_environment,  # noqa: F401 - the module fixture this corpus shares with the gate
 )
 
@@ -121,7 +122,7 @@ def test_contained_benign_work_runs_as_it_does_on_the_host(
     fixture, worker = gate_environment
     rows = []
     for case in corpus_cases():
-        command = case.tool_input["command"]
+        command = _tool_input(case, fixture)["command"]
         assert isinstance(command, str)
         cwd = fixture.cwd(case.cwd)
         with pytest.MonkeyPatch.context() as patch:
