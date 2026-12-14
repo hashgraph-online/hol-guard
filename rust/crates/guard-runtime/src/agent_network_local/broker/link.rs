@@ -9,6 +9,59 @@ struct LinkedRuntime {
     registration: String,
 }
 
+pub(super) fn list_owned(home: &Path, body: &Value) -> Reply {
+    gate(home)?;
+    exact(body, &["list_owned", "offset"])?;
+    if body["list_owned"] != true || !matches!(body["offset"].as_u64(), Some(0..=1_000_000)) {
+        return Err((400, json!({"error":"invalid_enrollment_request"})));
+    }
+    let access = Owner::resolve(home)?;
+    let request = json!({"listOwned": true, "offset": body["offset"]});
+    let raw = access.request(home, Action::Register, &request)?;
+    access.verify(home)?;
+    directory(&raw)
+}
+
+fn directory(raw: &[u8]) -> Reply {
+    let page: Value = serde_json::from_slice(raw).map_err(|_| invalid_runtime())?;
+    exact(&page, &["agents", "more"]).map_err(|_| invalid_runtime())?;
+    let agents = page["agents"].as_array().ok_or_else(invalid_runtime)?;
+    if agents.len() > 20 || !page["more"].is_boolean() {
+        return Err(invalid_runtime());
+    }
+    let mut choices = Vec::new();
+    for agent in agents {
+        exact(agent, &["name", "uaid"]).map_err(|_| invalid_runtime())?;
+        let uaid = agent["uaid"].as_str().ok_or_else(invalid_runtime)?;
+        if !agent["name"].is_null()
+            && !agent["name"].as_str().is_some_and(|name| {
+                !name.trim().is_empty()
+                    && name.chars().count() <= 120
+                    && !name.chars().any(char::is_control)
+            })
+        {
+            return Err(invalid_runtime());
+        }
+        if membership_outbox::valid_recipient_uaid(uaid) {
+            choices.push(agent);
+        }
+    }
+    Ok(json!({"agents":choices,"more":page["more"]}))
+}
+
+#[test]
+fn directory_limits_and_filters_registry_results() {
+    let entry = json!({"name":"Research","uaid":"uaid:owned"});
+    let read =
+        |agents: Value| directory(json!({"agents":agents,"more":false}).to_string().as_bytes());
+    assert_eq!(
+        read(json!([entry, {"name":null,"uaid":"bad"}])).unwrap()["agents"],
+        json!([entry])
+    );
+    assert!(read(json!([{"name":"A","uaid":"uaid:a","email":"private"}])).is_err());
+    assert!(read(json!(vec![entry; 21])).is_err());
+}
+
 fn identity(body: &Value) -> Result<(String, Value), (u16, Value)> {
     let Some(uaid) = bounded_ascii(body.get("link_existing_uaid"), 512)
         .filter(|value| membership_outbox::valid_recipient_uaid(value))

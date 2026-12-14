@@ -111,10 +111,15 @@ def confirm_reserved_alpha(
     read_bounded: Callable[..., bytes],
     timeout: float,
     network_errors: tuple[type[BaseException], ...] = (),
+    published_alpha_lookup: Callable[[object], str | None] | None = None,
 ) -> ReservedAlphaConfirmation:
     """Offer the GitHub-reserved alpha when PyPI already serves files for it."""
 
-    published_alpha = newest_pypi_version(payload, include_stable=False, include_alpha=True)
+    published_alpha = (
+        published_alpha_lookup(payload)
+        if published_alpha_lookup is not None
+        else newest_pypi_version(payload, include_stable=False, include_alpha=True)
+    )
     reserved_alpha = reserved_lookup(published_alpha)
     unchanged = ReservedAlphaConfirmation(latest_version, payload, reserved_alpha)
     if reserved_alpha is None or not _is_newer(reserved_alpha, latest_version):

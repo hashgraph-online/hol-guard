@@ -14,6 +14,7 @@ import stat
 import threading
 import time
 from pathlib import Path
+from typing import TypedDict
 
 from .codex_hook_launch_runtime import BoundedHookProcessResult, run_isolated_hook_process
 from .group_write_trust import trusted_owner_and_mode as _trusted_owner_and_mode
@@ -201,6 +202,15 @@ def _isolated_environment_with(keys: tuple[str, ...]) -> dict[str, str]:
     return environment
 
 
+class _BoundedInputOptions(TypedDict, total=False):
+    bounded_input: bool
+    deadline_monotonic: float
+
+
+class _BoundedDeadlineOptions(TypedDict, total=False):
+    bounded_input_deadline: float
+
+
 def _run_native_process_result(
     path: Path,
     args: tuple[str, ...],
@@ -212,6 +222,7 @@ def _run_native_process_result(
     allow_windows_breakaway: bool = False,
     windows_kill_on_job_close: bool = True,
     environment_keys: tuple[str, ...] = (),
+    bounded_input_deadline: float | None = None,
 ) -> BoundedHookProcessResult:
     """Run one bounded native invocation and keep its whole result.
 
@@ -222,6 +233,9 @@ def _run_native_process_result(
     key and a directory it could not create.
     """
 
+    bounded_options: _BoundedInputOptions = {}
+    if bounded_input_deadline is not None:
+        bounded_options = {"bounded_input": True, "deadline_monotonic": bounded_input_deadline}
     return run_isolated_hook_process(
         (str(path), *args),
         input_text=input_text,
@@ -235,6 +249,7 @@ def _run_native_process_result(
         # The binary being run is the launcher: it is already identity-checked,
         # and asking for the current runtime here would probe it through itself.
         launcher=path,
+        **bounded_options,
     )
 
 
@@ -249,7 +264,11 @@ def _run_native_process(
     allow_windows_breakaway: bool = False,
     windows_kill_on_job_close: bool = True,
     environment_keys: tuple[str, ...] = (),
+    bounded_input_deadline: float | None = None,
 ) -> str | None:
+    bounded_options: _BoundedDeadlineOptions = (
+        {} if bounded_input_deadline is None else {"bounded_input_deadline": bounded_input_deadline}
+    )
     result = _run_native_process_result(
         path,
         args,
@@ -260,6 +279,7 @@ def _run_native_process(
         windows_kill_on_job_close=windows_kill_on_job_close,
         stop_event=stop_event,
         environment_keys=environment_keys,
+        **bounded_options,
     )
     if result.returncode != 0 or result.timed_out or result.output_limit_exceeded or result.containment_failed:
         return None

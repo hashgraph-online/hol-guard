@@ -559,7 +559,12 @@ def test_benign_agent_work_is_allowed_and_negative_controls_are_not(
         assert case.case_id not in _PENDING_FIX, "setup cases cannot be pending_fix"
         assert _decision(result) != "allow", f"connector was allowed without setup: {description}"
         assert_connector_setup(
-            _ROWS.get(case.case_id, []), result, description, home=fixture.home, guard_home=fixture.guard_home
+            _ROWS.get(case.case_id, []),
+            result,
+            description,
+            harness=case.harness,
+            home=fixture.home,
+            guard_home=fixture.guard_home,
         )
         return
     if case.expect == "review":
