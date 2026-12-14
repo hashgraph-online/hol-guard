@@ -220,7 +220,7 @@ fn replay(vector: &Value) -> Value {
         Some("status") => Outcome::Resume(status(&connection, &call).expect("status")),
         Some("retry") => {
             let force = call_spec["force"].as_bool().unwrap_or(false);
-            retry(&connection, &call, force, &send).expect("retry")
+            retry(&connection, &call, force, None, &send).expect("retry")
         }
         _ => Outcome::Resume(
             defer(
@@ -286,7 +286,8 @@ fn retry_without_a_codex_operation_reports_the_session_missing_without_sending()
         now: "2026-10-11T12:00:00+00:00",
     };
     let send = |_: &str, _: &Map<String, Value>| -> Value { panic!("no continuation expected") };
-    let Outcome::Resume(Some(resume)) = retry(&connection, &call, false, &send).expect("retry")
+    let Outcome::Resume(Some(resume)) =
+        retry(&connection, &call, false, None, &send).expect("retry")
     else {
         panic!("resume record expected");
     };
@@ -321,7 +322,8 @@ fn retry_sends_to_the_newest_codex_operation_listing_the_request() {
         *seen.borrow_mut() = metadata.get("codex_thread_id").cloned();
         json!({ "status": "sent", "reason": "turn_started" })
     };
-    let Outcome::Resume(Some(resume)) = retry(&connection, &call, false, &send).expect("retry")
+    let Outcome::Resume(Some(resume)) =
+        retry(&connection, &call, false, None, &send).expect("retry")
     else {
         panic!("resume record expected");
     };
@@ -357,6 +359,13 @@ fn local_continuation_routes_only_matching_decisions_and_preserves_exited_waiter
         .unwrap()
     };
     assert_eq!(run("block"), Outcome::Refused("resume_not_supported"));
+    assert_eq!(
+        retry(&connection, &call, false, Some("block"), &|_, _| panic!(
+            "unexpected delivery"
+        ))
+        .unwrap(),
+        Outcome::Refused("resume_not_supported")
+    );
     assert_eq!(run("allow"), Outcome::ContinueStored);
     assert!(
         crate::codex_request_resume_store::resume(&connection, "req-1")

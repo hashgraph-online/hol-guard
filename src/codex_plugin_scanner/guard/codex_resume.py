@@ -128,7 +128,7 @@ def local_request_resume(
         set(payload) != {"resume"}
         or record is None
         or record.get("request_id") != request_id
-        or not isinstance(record.get("status"), str)
+        or record.get("status") not in ("pending", "in_progress", "sent", "already_sent", "failed", "skipped")
     ):
         raise ResumeUnavailableError()
     return record

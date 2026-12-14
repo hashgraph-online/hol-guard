@@ -174,6 +174,12 @@ pub(crate) fn defer_live(
     defer(connection, call, action)
 }
 
+/// Keep the recovery gate and bounded transport pool aligned on every
+/// operation that might wait on a Codex socket.
+pub(crate) fn may_send(call: &str) -> bool {
+    matches!(call, "retry" | "local")
+}
+
 /// Route a saved local decision using one operation snapshot. An exited
 /// browser waiter may already have recorded terminal evidence. Let the
 /// continuation store replay it before considering any new delivery.
@@ -204,7 +210,7 @@ pub(crate) fn local(
             return Ok(Outcome::ContinueStored);
         }
     }
-    retry(connection, call, false, send)
+    retry(connection, call, false, Some(action), send)
 }
 
 /// `_live_hook_wait_is_active`: the explicit deadline of a hook that waits for
@@ -295,7 +301,7 @@ fn event_name(metadata: &Map<String, Value>) -> String {
 }
 
 /// `_first_string` of `codex_resume.py`: the first non-blank string, unstripped.
-fn first_string<'a>(mapping: &'a Map<String, Value>, keys: &[&str]) -> Option<&'a str> {
+pub(crate) fn first_string<'a>(mapping: &'a Map<String, Value>, keys: &[&str]) -> Option<&'a str> {
     keys.iter().find_map(|key| {
         mapping
             .get(*key)

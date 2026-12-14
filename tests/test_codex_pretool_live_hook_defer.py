@@ -241,6 +241,8 @@ def test_resume_call_lets_a_nested_storage_gate_error_escape(
         {"resume": None},
         {"resume": {}},
         {"resume": {"request_id": "unrelated", "status": "sent"}},
+        {"resume": {"request_id": "req-live", "status": ""}},
+        {"resume": {"request_id": "req-live", "status": "unknown"}},
         {"continue_stored": 1},
         {"continue_stored": True, "resume": {}},
         {"error": "resume_not_supported"},
