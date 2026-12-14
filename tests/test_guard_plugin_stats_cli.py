@@ -6,6 +6,7 @@ import contextlib
 import io
 import json
 import urllib.error
+from collections.abc import Mapping
 from email.message import Message
 from typing import Any
 
@@ -181,10 +182,12 @@ def test_stats_reads_the_key_only_from_the_environment_and_never_prints_it(
 def test_native_stats_keeps_transport_policy_and_key_at_the_http_boundary(
     requests: list[Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    calls = []
+    calls: list[Mapping[str, object]] = []
     schema = "guard.plugin-stats-report.v1"
 
-    def native(feature: str, command: str, request: Any, **kwargs: object) -> dict[str, object]:
+    def native(
+        feature: str, command: str, request: Mapping[str, object] | stats.RequestWithFeatures, **kwargs: object
+    ) -> dict[str, object]:
         assert feature == "plugin-kit-v1"
         assert command == "plugin-stats-report"
         assert "environment_keys" not in kwargs
@@ -193,9 +196,12 @@ def test_native_stats_keeps_transport_policy_and_key_at_the_http_boundary(
             if isinstance(request, stats.RequestWithFeatures)
             else request
         )
+        assert isinstance(wire, Mapping)
         assert "holp_abc" not in json.dumps(wire)
         calls.append(wire)
-        if wire["action"]["kind"] == "prepare":
+        action = wire["action"]
+        assert isinstance(action, Mapping)
+        if action["kind"] == "prepare":
             assert wire == {"schema": schema, "action": {"kind": "prepare", "slug": "acme/toolgate", "has_key": True}}
             return {
                 "schema": schema,
@@ -204,8 +210,12 @@ def test_native_stats_keeps_transport_policy_and_key_at_the_http_boundary(
                 "max_bytes": 65536,
                 "timeout_seconds": 20,
             }
-        assert wire["action"]["json"] is True
-        assert json.loads(bytes.fromhex(wire["action"]["reply"]["hex"])) == STATS
+        assert action["json"] is True
+        reply = action["reply"]
+        assert isinstance(reply, Mapping)
+        encoded = reply["hex"]
+        assert isinstance(encoded, str)
+        assert json.loads(bytes.fromhex(encoded)) == STATS
         return {"schema": schema, "result": "report", "body": '{"native_report": true}\n'}
 
     monkeypatch.setattr(stats, "runtime_answer", native)
@@ -218,8 +228,10 @@ def test_native_stats_keeps_transport_policy_and_key_at_the_http_boundary(
 def test_native_stats_will_not_send_a_key_to_an_unexpected_destination(
     requests: list[Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def native(feature: str, command: str, request: Any, **kwargs: object) -> dict[str, object]:
-        request.build(("native-plugin-stats-report-v1",))
+    def native(
+        _feature: str, _command: str, request: stats.RequestWithFeatures, **_kwargs: object
+    ) -> dict[str, object]:
+        assert request.build(("native-plugin-stats-report-v1",)) is not None
         return {
             "schema": "guard.plugin-stats-report.v1",
             "result": "request",
@@ -232,3 +244,49 @@ def test_native_stats_will_not_send_a_key_to_an_unexpected_destination(
     code, out, err = run(["plugin", "stats", "acme/toolgate"], monkeypatch)
     assert code == 2 and out == "" and requests == []
     assert "could not prepare" in err and "holp_abc" not in err
+
+
+@pytest.mark.parametrize("as_json", [False, True])
+def test_matching_native_stats_reports_the_same_content(
+    requests: list[Any], monkeypatch: pytest.MonkeyPatch, as_json: bool
+) -> None:
+    from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
+
+    if not runtime_offers("native-plugin-stats-report-v1"):
+        pytest.skip("matching native listing report is not installed")
+    expected = (json.dumps(STATS, indent=2, sort_keys=True) if as_json else "\n".join(stats.render_stats(STATS))) + "\n"
+    monkeypatch.setattr(
+        stats, "_legacy_render", lambda *args, **kwargs: pytest.fail("matching runtime used legacy stats")
+    )
+    code, out, err = run(["plugin", "stats", "acme/toolgate", *(["--json"] if as_json else [])], monkeypatch)
+    assert (code, out, err) == (0, expected, "")
+    assert len(requests) == 1
+
+
+@pytest.mark.parametrize("bounded", [False, True])
+def test_native_stats_does_not_repeat_the_http_request_after_reporting(
+    requests: list[Any], monkeypatch: pytest.MonkeyPatch, bounded: bool
+) -> None:
+    schema = "guard.plugin-stats-report.v1"
+
+    def native(
+        _feature: str, _command: str, request: Mapping[str, object] | stats.RequestWithFeatures, **_kwargs: object
+    ) -> dict[str, object] | None:
+        if isinstance(request, stats.RequestWithFeatures):
+            assert request.build(("native-plugin-stats-report-v1",)) is not None
+            return {
+                "schema": schema,
+                "result": "request",
+                "url": "https://hol.org/api/v1/guard/plugins/acme%2Ftoolgate/stats",
+                "max_bytes": 65536,
+                "timeout_seconds": 20,
+            }
+        return {"schema": schema, "result": "output_limit"} if bounded else None
+
+    monkeypatch.setattr(stats, "runtime_answer", native)
+    code, out, err = run(["plugin", "stats", "acme/toolgate", "--json"], monkeypatch)
+    assert len(requests) == 1
+    if bounded:
+        assert (code, json.loads(out), err) == (0, STATS, "")
+    else:
+        assert code == 2 and out == "" and "could not prepare" in err
