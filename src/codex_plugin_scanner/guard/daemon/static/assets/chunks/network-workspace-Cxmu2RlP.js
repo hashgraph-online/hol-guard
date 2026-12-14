@@ -524,6 +524,7 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
           "select",
           {
             id: `${id}-recipient`,
+            "aria-describedby": `${id}-privacy`,
             value: recipientKeyId,
             onChange: (event) => setRecipient(event.target.value),
             className: "min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm",
@@ -550,6 +551,7 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
           }
         )
       ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { id: `${id}-privacy`, className: "text-sm text-slate-600 sm:col-span-2", children: "Guard sends to the selected recipient. Other members have the group keys and could read a copy. For privacy, use a Network with just the two of you." }),
       (epoch != null || work) && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "grid gap-1 text-sm font-medium text-brand-dark sm:col-span-2", children: [
         "Send",
         /* @__PURE__ */ jsxRuntimeExports.jsxs(

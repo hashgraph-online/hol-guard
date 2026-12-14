@@ -1246,6 +1246,7 @@ mod relay_approved_call;
 mod relay_session_handoff;
 mod scanner_action_report;
 mod scanner_artifact_graph;
+mod scanner_integration_summary;
 mod update_release_candidate_plan;
 #[cfg(test)]
 use guard_policy_bundle::delivery as policy_bundle_delivery;

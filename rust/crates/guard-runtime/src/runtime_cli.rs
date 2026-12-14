@@ -511,9 +511,9 @@ pub(super) fn run() -> Result<(), String> {
             let bytes = read_stdin_bounded()?;
             write_bytes_response(&update_release_candidate_plan::run(&bytes)?)
         }
-        [command, flag] if command == scanner_action_report::COMMAND && flag == "--stdin" => {
+        [command, flag] if command == crate::scanner_integration_summary::COMMAND && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;
-            write_bytes_response(&scanner_action_report::run(&bytes)?)
+            write_json(&crate::scanner_integration_summary::project(&bytes)?)
         }
         [command, flag] if command == scanner_artifact_graph::COMMAND && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;
@@ -527,6 +527,10 @@ pub(super) fn run() -> Result<(), String> {
             let response = scanner_manifest_validation::run(io::stdin().lock())
                 .map_err(|error| error.to_string())?;
             write_bytes_response(&response)
+        }
+        [command, flag] if command == scanner_action_report::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_bytes_response(&scanner_action_report::run(&bytes)?)
         }
         [command, flag] if storage_retention::is_command(command) && flag == "--stdin" => {
             let response = storage_retention::run_command(io::stdin().lock())?;
