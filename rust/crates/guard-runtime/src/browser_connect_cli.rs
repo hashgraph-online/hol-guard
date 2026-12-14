@@ -101,6 +101,12 @@ pub(crate) fn render(plan: &Plan, link: Option<&str>, reason: Option<&str>) -> S
     let harness = connect::harness_label(plan.harness).unwrap_or(plan.harness);
     let restart = connect::restart_note(plan.harness);
     match plan.server.action {
+        "already_connected" if !plan.floating.is_empty() => format!(
+            "{driver} is already connected to {harness} as {}.\n{}\nSettings file: {}\n{restart}\n",
+            plan.server.connected_as.join(", "),
+            connect::pin_note(plan.driver),
+            plan.path.display(),
+        ),
         "already_connected" => format!(
             "{driver} is already connected to {harness} as {}.\n{restart}\n",
             plan.server.connected_as.join(", ")

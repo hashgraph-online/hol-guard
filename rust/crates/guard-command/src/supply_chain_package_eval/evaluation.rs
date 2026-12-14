@@ -109,7 +109,9 @@ pub fn evaluate_package_request_artifact(
                 triggers.as_ref(),
                 &mut result,
             );
-            Ok(result)
+            Ok(connected_driver::apply_connected_drivers(
+                deps, store, artifact, result,
+            ))
         }
         (None, Some(error)) => Err(error),
         (None, None) => Err(EvalError::Internal(

@@ -141,8 +141,8 @@ link. You do not edit MCP settings by hand.
 
 | Driver              | Entry Guard adds                                  |
 | ------------------- | ------------------------------------------------- |
-| Playwright MCP      | `npx -y @playwright/mcp@latest --isolated`        |
-| Chrome DevTools MCP | `npx -y chrome-devtools-mcp@latest --isolated`    |
+| Playwright MCP      | `npx -y @playwright/mcp@0.0.86 --isolated`         |
+| Chrome DevTools MCP | `npx -y chrome-devtools-mcp@1.14.0 --isolated`     |
 
 | AI tool     | Settings file                                                  |
 | ----------- | -------------------------------------------------------------- |
@@ -152,6 +152,26 @@ link. You do not edit MCP settings by hand.
 
 Both drivers start with `--isolated`, so each session gets a fresh browser profile and the agent
 never reaches the browser you are signed in to.
+
+Each entry names one exact driver version. When you press **Connect**, Guard also records that
+package and version, with the registry's integrity value, in its package policy store. When the AI
+tool then starts the driver, Guard's package policy allows that exact version without asking, as
+long as the only finding about it is that Guard has no intelligence on it yet or that Guard Cloud
+rates it low or medium from package signals (a browser driver starts processes, which earns a medium
+rating). A published advisory, a malware or KEV match, a high rating, or another package in the same
+launch still asks.
+
+A floating tag such as `@latest`, a bare package name, a range, or any other version starts whatever
+the registry hands out that day, so Guard keeps asking about it, and the card says first: "This is not
+the driver version you connected." When the driver is already connected through an entry like that,
+`hol-guard browser connect` and the connect page say so and show the exact version to put in the
+entry. After you change the entry, connect again so Guard records that version. Guard moves the
+pinned version forward in its own releases, after the newer driver has been out for at least a week.
+An entry you connected earlier keeps the version it names and the version Guard recorded for it, so
+it goes on starting without a prompt; the connect page reports it as not on the current version.
+
+If Guard's store does not exist yet when you connect (Guard has never run in that home), the entry is
+still written but no version is recorded, and the first launch asks as before.
 
 Guard writes nothing when:
 

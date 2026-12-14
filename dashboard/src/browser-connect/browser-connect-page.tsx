@@ -235,6 +235,16 @@ export function ReadyBody(props: {
   onCancel: () => void;
 }) {
   const { preview } = props;
+  if (preview.action === "already_connected" && preview.floatingEntries.length > 0) {
+    return (
+      <Notice tone="attention" role="status">
+        <p className="font-semibold">Connected as {preview.floatingEntries.join(", ")}, but not on the version Guard connects.</p>
+        {preview.pinNote ? <p>{preview.pinNote}</p> : null}
+        <p>Settings file: {preview.settingsPath}</p>
+        <p>{preview.restartNote}</p>
+      </Notice>
+    );
+  }
   if (preview.action === "already_connected") {
     return (
       <Notice tone="safe" role="status">

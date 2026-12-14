@@ -35,7 +35,7 @@ const answer = {
   harness: { id: "codex", label: "Codex" },
   settings_path: "~/.codex/config.toml",
   server_name: "playwright",
-  entry: { command: "npx", args: ["-y", "@playwright/mcp@latest", "--isolated"] },
+  entry: { command: "npx", args: ["-y", "@playwright/mcp@0.0.86", "--isolated"] },
   action: "add",
   connected_as: [],
   problem: null,
@@ -69,7 +69,7 @@ const render = (overrides: Partial<typeof preview>, error: string | null = null,
 // A writable preview shows the file, the entry, the isolated profile, the restart and one confirm button.
 const ready = render({});
 assert.match(ready, /~\/\.codex\/config\.toml/);
-assert.match(ready, /@playwright\/mcp@latest/);
+assert.match(ready, /@playwright\/mcp@0\.0\.86/);
 assert.match(ready, /--isolated/);
 assert.match(ready, /Isolated\./);
 assert.match(ready, /Restart Codex/);
@@ -92,6 +92,24 @@ assert.match(connectFailureMessage(new BrowserConnectError("unauthorized", 401))
 const connected = render({ action: "already_connected", connectedAs: ["web"], challenge: null });
 assert.match(connected, /Already connected as web/);
 assert.doesNotMatch(connected, /<button/);
+assert.deepEqual(preview.floatingEntries, []);
+assert.equal(preview.pinNote, null);
+// A connected entry that lets the version float says how to pin it.
+const floatingPreview = normalizePreview({
+  ...answer,
+  action: "already_connected",
+  connected_as: ["web"],
+  floating_entries: ["web", 7, ""],
+  pin_note: "Pin it by changing the package to `@playwright/mcp@0.0.86` in the entry's arguments.",
+  challenge: null,
+});
+assert.deepEqual(floatingPreview.floatingEntries, ["web"]);
+const floating = render(floatingPreview);
+assert.match(floating, /not on the version Guard connects/);
+assert.match(floating, /@playwright\/mcp@0\.0\.86/);
+assert.match(floating, /~\/\.codex\/config\.toml/);
+assert.doesNotMatch(floating, /Nothing needs to change/);
+assert.doesNotMatch(floating, /<button/);
 const conflict = render({ action: "conflict", problem: "The file has a different entry named playwright.", challenge: null });
 assert.match(conflict, /different entry named playwright/);
 assert.doesNotMatch(conflict, /Connect Playwright MCP/);

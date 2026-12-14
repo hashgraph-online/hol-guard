@@ -39,7 +39,16 @@ pub(crate) struct Driver {
     /// The programs those packages install, run directly or by path.
     programs: &'static [&'static str],
     command: &'static str,
-    args: &'static [&'static str],
+    /// The package the entry starts, at the exact version Guard vouches for.
+    /// A floating tag such as `@latest` changes what runs without anyone
+    /// reviewing it, so Guard's package policy asks again on every launch;
+    /// an exact version is the same reviewed package each time.
+    pinned: &'static str,
+    /// The registry's `dist.integrity` for the pinned version, recorded with
+    /// the connected driver so a later check can compare what was fetched.
+    integrity: &'static str,
+    /// The arguments after the pinned package.
+    options: &'static [&'static str],
 }
 
 pub(crate) const DRIVERS: [Driver; 2] = [
@@ -50,7 +59,9 @@ pub(crate) const DRIVERS: [Driver; 2] = [
         packages: &["@playwright/mcp"],
         programs: &["mcp-server-playwright"],
         command: "npx",
-        args: &["-y", "@playwright/mcp@latest", "--isolated"],
+        pinned: "@playwright/mcp@0.0.86",
+        integrity: "sha512-4SL9OSINmik3+EObCYJIxH8BkhcqqGU6CM8XIgztW015iBVR9WR6Q0xF180Ery+xuEVyyK5r6nC2bOg3zjgCoA==",
+        options: &["--isolated"],
     },
     Driver {
         id: "browser.chrome-devtools-mcp",
@@ -62,7 +73,9 @@ pub(crate) const DRIVERS: [Driver; 2] = [
         ],
         programs: &["chrome-devtools-mcp"],
         command: "npx",
-        args: &["-y", "chrome-devtools-mcp@latest", "--isolated"],
+        pinned: "chrome-devtools-mcp@1.14.0",
+        integrity: "sha512-sO7GYmqnvmjQ0l9jiuvw2DyPxi3nBATFbxvNU8ArapYOUXE79z6fbigKuDbJ8/jsi/4OA3OvHlGq83mHLwemGA==",
+        options: &["--isolated"],
     },
 ];
 
@@ -79,7 +92,7 @@ const SETTINGS_VARIABLES: [&str; 2] = ["CLAUDE_CONFIG_DIR", "CODEX_HOME"];
 impl Driver {
     /// Whether the entry runs the driver with its own temporary profile.
     pub(crate) fn isolated(&self) -> bool {
-        self.args.contains(&"--isolated")
+        self.options.contains(&"--isolated")
     }
 }
 
@@ -101,7 +114,27 @@ pub(crate) fn harness_label(slug: &str) -> Option<&'static str> {
 
 impl Driver {
     pub(crate) fn args(&self) -> Vec<String> {
-        self.args.iter().map(|arg| (*arg).to_owned()).collect()
+        ["-y", self.pinned]
+            .iter()
+            .chain(self.options)
+            .map(|arg| (*arg).to_owned())
+            .collect()
+    }
+
+    /// The exact package version the entry starts, such as `0.0.86`.
+    pub(crate) fn version(&self) -> &'static str {
+        let name = package_name(self.pinned);
+        self.pinned.get(name.len() + 1..).unwrap_or_default()
+    }
+
+    /// The npm package the entry starts, such as `@playwright/mcp`.
+    pub(crate) fn package(&self) -> &'static str {
+        package_name(self.pinned)
+    }
+
+    /// The registry integrity value of the pinned version.
+    pub(crate) fn integrity(&self) -> &'static str {
+        self.integrity
     }
 
     /// Whether an existing entry already runs this driver, by what it runs
@@ -111,9 +144,21 @@ impl Driver {
     /// package runner (`npx`, `bunx`, `pnpm dlx`, `npm exec`, behind `cmd /c`
     /// on Windows). A driver name among another program's arguments does not.
     fn launches(&self, entry: &Map<String, Value>) -> bool {
-        let Some(command) = entry.get("command").and_then(Value::as_str) else {
-            return false;
-        };
+        self.launch_of(entry).is_some()
+    }
+
+    /// Whether an entry that runs this driver lets the version float: it
+    /// hands the package runner a spec other than the exact pin, such as
+    /// `@playwright/mcp@latest` or a bare `@playwright/mcp`. Each launch of
+    /// such an entry may run a version nobody connected, so Guard's package
+    /// policy keeps reviewing it. An entry that runs an installed program has
+    /// no spec Guard could pin and is not reported.
+    pub(crate) fn floats(&self, entry: &Map<String, Value>) -> bool {
+        matches!(self.launch_of(entry), Some(Launch::Package(spec)) if spec != self.pinned)
+    }
+
+    fn launch_of(&self, entry: &Map<String, Value>) -> Option<Launch> {
+        let command = entry.get("command").and_then(Value::as_str)?;
         let args: Vec<&str> = entry
             .get("args")
             .and_then(Value::as_array)
@@ -124,27 +169,25 @@ impl Driver {
         self.runs(command, &args)
     }
 
-    fn runs(&self, command: &str, args: &[&str]) -> bool {
+    fn runs(&self, command: &str, args: &[&str]) -> Option<Launch> {
         let program = program_name(command);
         if self.programs.contains(&program.as_str()) {
-            return true;
+            return Some(Launch::Program);
         }
         let launched = match (program.as_str(), args.first().copied()) {
             ("cmd", Some(flag)) if flag.eq_ignore_ascii_case("/c") => {
-                return args
-                    .get(1)
-                    .is_some_and(|inner| self.runs(inner, &args[2..]));
+                return args.get(1).and_then(|inner| self.runs(inner, &args[2..]));
             }
             ("npx" | "bunx" | "pnpx", _) => args,
             ("npm" | "pnpm" | "yarn" | "bun", Some("exec" | "dlx" | "x")) => &args[1..],
-            _ => return false,
+            _ => return None,
         };
         self.runner_starts(launched)
     }
 
-    /// Whether a package runner given `args` starts this driver: a
+    /// What a package runner given `args` starts of this driver: a
     /// `--package` value or the first word that is not an option.
-    fn runner_starts(&self, args: &[&str]) -> bool {
+    fn runner_starts(&self, args: &[&str]) -> Option<Launch> {
         let mut words = args.iter().copied();
         while let Some(word) = words.next() {
             let package = match word {
@@ -153,18 +196,31 @@ impl Driver {
                 _ => match word.strip_prefix("--package=") {
                     Some(value) => Some(value),
                     None if word.starts_with('-') => continue,
-                    None => {
-                        return self.packages.contains(&package_name(word))
-                            || self.programs.contains(&program_name(word).as_str());
+                    None if self.packages.contains(&package_name(word)) => {
+                        return Some(Launch::Package(word.to_owned()));
                     }
+                    None if self.programs.contains(&program_name(word).as_str()) => {
+                        return Some(Launch::Program);
+                    }
+                    None => return None,
                 },
             };
-            if package.is_some_and(|package| self.packages.contains(&package_name(package))) {
-                return true;
+            if let Some(package) =
+                package.filter(|package| self.packages.contains(&package_name(package)))
+            {
+                return Some(Launch::Package(package.to_owned()));
             }
         }
-        false
+        None
     }
+}
+
+/// How an entry starts a driver.
+enum Launch {
+    /// The driver's own installed program.
+    Program,
+    /// The driver's package spec handed to a package runner.
+    Package(String),
 }
 
 /// `/usr/bin/npx`, `npx.cmd` and `NPX.EXE` read as `npx`.
@@ -229,6 +285,8 @@ pub(crate) struct Plan {
     pub(crate) server: ServerPlan,
     /// The settings file's bytes when read, `None` when it did not exist.
     pub(crate) before: Option<Vec<u8>>,
+    /// Entries that run this driver at a floating version, by server name.
+    pub(crate) floating: Vec<String>,
 }
 
 impl Plan {
@@ -253,11 +311,26 @@ impl Plan {
             "connected_as": self.server.connected_as,
             "problem": self.server.problem,
             "isolated_profile": self.driver.isolated(),
+            "pinned_version": self.driver.version(),
+            "floating_entries": self.floating,
+            "pin_note": (!self.floating.is_empty()).then(|| pin_note(self.driver)),
             "before_sha256": self.before_sha256(),
             "restart_required": true,
             "restart_note": restart_note(self.harness),
         })
     }
+}
+
+/// What to change in an entry that lets the driver's version float.
+pub(crate) fn pin_note(driver: &Driver) -> String {
+    format!(
+        "This entry does not start {pinned}, the version Guard connects. A tag such as \
+         `@latest` or a bare package name can start a version you never connected, so \
+         Guard asks each time it starts. To pin it, change {package} to `{pinned}` in the \
+         entry's arguments, then connect again so Guard records that version.",
+        package = driver.package(),
+        pinned = driver.pinned
+    )
 }
 
 /// What the person must do before the agent sees the driver's tools.
@@ -304,13 +377,21 @@ pub(crate) fn plan(
         Some(Ok(text)) => Some(text),
         None => None,
     };
+    let floating = std::cell::RefCell::new(Vec::<String>::new());
     let server = plan_server_text(
         harness,
         text,
         driver.server,
         driver.command,
         &driver.args(),
-        &|_, entry| driver.launches(entry),
+        &|name, entry| {
+            let floats = driver.floats(entry);
+            let mut floating = floating.borrow_mut();
+            if floats && !floating.iter().any(|known| known == name) {
+                floating.push(name.to_owned());
+            }
+            driver.launches(entry)
+        },
     )
     .ok_or_else(|| Failure::new("harness_unknown", "Guard does not edit this AI tool."))?;
     Ok(Plan {
@@ -319,6 +400,7 @@ pub(crate) fn plan(
         path,
         server,
         before,
+        floating: floating.into_inner(),
     })
 }
 
@@ -355,9 +437,17 @@ pub(crate) fn connect(
             problem.unwrap_or("Guard cannot add the entry to this settings file."),
         ));
     }
+    // The entry is in place; record the driver version in the package
+    // policy's store so the harness launching it is not asked about again.
+    // A store that is missing or busy leaves the launch reviewed as before,
+    // which the answer reports rather than failing the connect.
+    let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Micros, true);
+    let recorded = crate::browser_driver_record::record(guard_home, plan.driver, &now)
+        .unwrap_or(false);
     let mut answer = plan.to_json();
     answer["connected"] = json!(true);
     answer["written"] = json!(plan.writes());
+    answer["driver_recorded"] = json!(recorded);
     Ok(answer)
 }
 

@@ -1,0 +1,97 @@
+use super::*;
+use crate::browser_driver_connect::{driver, DRIVERS};
+use guard_command::supply_chain_package_eval::DRIVER_VERSION_MISMATCH_CODE;
+
+const NOW: &str = "2026-12-14T12:00:00.000000Z";
+
+fn store() -> tempfile::TempDir {
+    let home = tempfile::tempdir().expect("guard home");
+    let conn = Connection::open(home.path().join("guard.db")).expect("store");
+    conn.execute_batch(
+        "CREATE TABLE sync_state (state_key TEXT PRIMARY KEY, payload_json TEXT NOT NULL, \
+         updated_at TEXT NOT NULL);",
+    )
+    .expect("schema");
+    home
+}
+
+fn saved(home: &Path) -> Value {
+    let conn = Connection::open(home.join("guard.db")).expect("store");
+    let raw = read_payload(&conn, CONNECTED_BROWSER_DRIVERS_KEY)
+        .expect("read")
+        .expect("a record");
+    serde_json::from_str(&raw).expect("json")
+}
+
+#[test]
+fn connecting_records_the_pinned_package_version_and_integrity() {
+    let home = store();
+    let playwright = driver("browser.playwright-mcp").expect("driver");
+    assert!(record(home.path(), playwright, NOW).expect("recorded"));
+    assert_eq!(
+        saved(home.path()),
+        json!({"drivers": [{
+            "ecosystem": "npm",
+            "package": "@playwright/mcp",
+            "version": "0.0.86",
+            "integrity": playwright.integrity(),
+            "driver": "browser.playwright-mcp",
+            "connected_at": NOW,
+        }]})
+    );
+}
+
+#[test]
+fn a_second_driver_is_added_and_a_reconnect_replaces_its_own_record() {
+    let home = store();
+    for driver in &DRIVERS {
+        assert!(record(home.path(), driver, NOW).expect("recorded"));
+    }
+    let playwright = driver("browser.playwright-mcp").expect("driver");
+    assert!(record(home.path(), playwright, "2026-12-15T00:00:00.000000Z").expect("recorded"));
+    let drivers = saved(home.path())["drivers"].as_array().cloned().expect("drivers");
+    let packages: Vec<&str> = drivers
+        .iter()
+        .filter_map(|saved| saved["package"].as_str())
+        .collect();
+    assert_eq!(packages, ["chrome-devtools-mcp", "@playwright/mcp"]);
+}
+
+#[test]
+fn without_a_guard_store_nothing_is_created() {
+    let home = tempfile::tempdir().expect("guard home");
+    let playwright = driver("browser.playwright-mcp").expect("driver");
+    assert!(!record(home.path(), playwright, NOW).expect("no store"));
+    assert!(!home.path().join("guard.db").exists());
+}
+
+#[test]
+fn a_malformed_saved_value_starts_over() {
+    let playwright = driver("browser.playwright-mcp").expect("driver");
+    for raw in ["not json", "[]", r#"{"drivers": "x"}"#, r#"{"drivers": [1, "a"]}"#] {
+        let merged = merged(Some(raw), playwright, NOW);
+        assert_eq!(merged["drivers"].as_array().map(Vec::len), Some(1), "{raw}");
+    }
+}
+
+/// Every connect pin is the version the driver profile vouches for, and the
+/// record the package policy reads names that exact package and version.
+#[test]
+fn every_pin_matches_its_driver_profile_reference_version() {
+    let profiles = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../contributions/browser-drivers");
+    for driver in &DRIVERS {
+        let profile: Value = serde_json::from_slice(
+            &std::fs::read(profiles.join(format!("{}.json", driver.id))).expect("profile"),
+        )
+        .expect("profile json");
+        assert_eq!(
+            profile["referenceVersion"].as_str(),
+            Some(driver.version()),
+            "{}",
+            driver.id
+        );
+        assert!(driver.integrity().starts_with("sha512-"), "{}", driver.id);
+    }
+    assert_eq!(DRIVER_VERSION_MISMATCH_CODE, "browser_driver_version_mismatch");
+}

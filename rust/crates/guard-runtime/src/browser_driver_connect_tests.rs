@@ -51,6 +51,7 @@ fn every_harness_gets_an_isolated_entry_in_its_own_file() {
         assert_eq!(preview.server.action, "create_file", "{harness}");
         assert_eq!(preview.path, home.path().join(file));
         assert!(preview.to_json()["isolated_profile"].as_bool().unwrap());
+        assert_eq!(preview.to_json()["pinned_version"], "0.0.86");
         let answer = connect(
             "browser.playwright-mcp",
             harness,
@@ -60,8 +61,13 @@ fn every_harness_gets_an_isolated_entry_in_its_own_file() {
         )
         .unwrap();
         assert_eq!(answer["written"], Value::Bool(true));
+        // No Guard store exists in this home, so nothing records the driver
+        // and the connect still succeeds.
+        assert_eq!(answer["driver_recorded"], Value::Bool(false));
+        assert!(!guard_home.join("guard.db").exists());
         let text = fs::read_to_string(home.path().join(file)).unwrap();
-        assert!(text.contains("@playwright/mcp@latest"), "{text}");
+        assert!(text.contains("@playwright/mcp@0.0.86"), "{text}");
+        assert!(!text.contains("@latest"), "{text}");
         assert!(text.contains("--isolated"), "{text}");
         let again = plan("playwright", harness, &environment).unwrap();
         assert_eq!(again.server.action, "already_connected");
@@ -128,6 +134,43 @@ fn only_the_program_that_runs_counts_as_the_driver() {
         r#"{"args": ["@playwright/mcp"]}"#,
     ] {
         assert_eq!(action(other), "add", "{other}");
+    }
+}
+
+#[test]
+fn a_connected_entry_without_the_exact_pin_is_reported_as_floating() {
+    let home = tempfile::tempdir().unwrap();
+    let environment = environment(home.path());
+    let settings = home.path().join(".cursor/mcp.json");
+    fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    let floating = |entry: &str| {
+        fs::write(
+            &settings,
+            format!("{{\"mcpServers\": {{\"web\": {entry}}}}}"),
+        )
+        .unwrap();
+        let plan = plan("playwright", "cursor", &environment).unwrap();
+        assert_eq!(plan.server.action, "already_connected", "{entry}");
+        let json = plan.to_json();
+        assert_eq!(json["floating_entries"].as_array().unwrap().len(), plan.floating.len());
+        assert_eq!(json["pin_note"].is_string(), !plan.floating.is_empty(), "{entry}");
+        plan.floating
+    };
+
+    for floats in [
+        r#"{"command": "npx", "args": ["-y", "@playwright/mcp@latest", "--isolated"]}"#,
+        r#"{"command": "npx", "args": ["-y", "@playwright/mcp"]}"#,
+        r#"{"command": "npx", "args": ["-y", "@playwright/mcp@0.0.80"]}"#,
+        r#"{"command": "npx", "args": ["--package=@playwright/mcp@^0.0.86", "run"]}"#,
+        r#"{"command": "cmd", "args": ["/c", "npx", "-y", "@playwright/mcp@next"]}"#,
+    ] {
+        assert_eq!(floating(floats), vec!["web".to_owned()], "{floats}");
+    }
+    for pinned in [
+        r#"{"command": "npx", "args": ["-y", "@playwright/mcp@0.0.86", "--isolated"]}"#,
+        r#"{"command": "/opt/tools/bin/mcp-server-playwright"}"#,
+    ] {
+        assert!(floating(pinned).is_empty(), "{pinned}");
     }
 }
 
@@ -239,5 +282,38 @@ fn unknown_drivers_and_harnesses_are_refused() {
     assert_eq!(
         plan("playwright", "vim", &environment).unwrap_err().code,
         "harness_unknown"
+    );
+}
+
+#[test]
+fn every_driver_starts_one_exact_version() {
+    for driver in &super::DRIVERS {
+        let args = driver.args();
+        let package = &args[1];
+        assert_eq!(package_name(package), driver.packages[0], "{package}");
+        let version = driver.version();
+        assert!(
+            !version.is_empty()
+                && version
+                    .split('.')
+                    .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit())),
+            "{} must pin an exact version, not {version:?}",
+            driver.id
+        );
+        assert_eq!(args.last().map(String::as_str), Some("--isolated"));
+    }
+}
+
+#[test]
+fn the_playwright_pin_matches_the_gauntlet_reference_driver() {
+    let lock: Value = serde_json::from_str(include_str!(
+        "../../../../ci/gauntlet/docker/real-browser/package.json"
+    ))
+    .unwrap();
+    let playwright = driver("playwright").unwrap();
+    assert_eq!(
+        lock["dependencies"]["@playwright/mcp"],
+        playwright.version(),
+        "browser connect and the Gauntlet real-browser lane must run the same driver version"
     );
 }

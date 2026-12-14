@@ -40,6 +40,10 @@ export type BrowserConnectPreview = {
   isolatedProfile: boolean;
   beforeSha256: string | null;
   restartNote: string;
+  /** Entries that start the driver without its exact version, by server name. */
+  floatingEntries: string[];
+  /** What to change so those entries start the connected version. */
+  pinNote: string | null;
   challenge: string | null;
 };
 
@@ -92,6 +96,10 @@ export function normalizePreview(payload: unknown): BrowserConnectPreview {
     isolatedProfile: payload.isolated_profile === true,
     beforeSha256: text(payload.before_sha256),
     restartNote: text(payload.restart_note) ?? "Restart the AI tool to load the browser tools.",
+    floatingEntries: Array.isArray(payload.floating_entries)
+      ? payload.floating_entries.flatMap((name) => (text(name) === null ? [] : [name as string]))
+      : [],
+    pinNote: text(payload.pin_note),
     challenge: text(payload.challenge),
   };
 }

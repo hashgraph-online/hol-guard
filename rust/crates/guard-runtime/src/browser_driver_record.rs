@@ -1,0 +1,78 @@
+//! The record of a browser driver the person connected, kept in the Guard
+//! store's `sync_state` table under the key the package policy reads
+//! (`guard_command::CONNECTED_BROWSER_DRIVERS_KEY`).
+//!
+//! Connecting writes an MCP server entry that starts the driver package at
+//! one exact version. The package policy then treats a harness launch of
+//! exactly that package and version as already reviewed, and keeps the
+//! review, with a reason, for any other version. The record lives in the
+//! package policy's own store, so removing it (or the Guard home) brings the
+//! review back; nothing here allows a browser call or another package.
+
+use std::path::Path;
+
+use rusqlite::Connection;
+use serde_json::{json, Value};
+
+use crate::browser_driver_connect::Driver;
+use crate::sync_state_ledger::{read_payload, write_payload, LedgerCodes, SyncStateLedger};
+
+/// The `sync_state` key; the same text as the package policy's constant.
+pub(crate) const CONNECTED_BROWSER_DRIVERS_KEY: &str =
+    guard_command::supply_chain_package_eval::CONNECTED_BROWSER_DRIVERS_KEY;
+
+const BUSY: &str = "store_busy";
+const UNAVAILABLE: &str = "store_unavailable";
+
+/// Record `driver` at its pinned version. Returns `false` when the Guard
+/// store does not exist yet, so nothing is created on the side.
+pub(crate) fn record(guard_home: &Path, driver: &Driver, now: &str) -> Result<bool, String> {
+    let ledger = SyncStateLedger::new(
+        guard_home,
+        LedgerCodes {
+            busy: BUSY,
+            unavailable: UNAVAILABLE,
+        },
+    );
+    if !ledger.store_exists() {
+        return Ok(false);
+    }
+    ledger.transact(|conn| save(conn, driver, now))?;
+    Ok(true)
+}
+
+fn save(conn: &Connection, driver: &Driver, now: &str) -> Result<(), String> {
+    let raw = read_payload(conn, CONNECTED_BROWSER_DRIVERS_KEY).map_err(|()| UNAVAILABLE)?;
+    let payload = merged(raw.as_deref(), driver, now);
+    write_payload(conn, CONNECTED_BROWSER_DRIVERS_KEY, &payload, now)
+        .map_err(|()| UNAVAILABLE.to_owned())
+}
+
+/// The saved drivers with `driver` added, replacing any earlier record of
+/// the same package. A saved value that is not the expected shape starts
+/// over, which only ever drops records and so only brings reviews back.
+pub(crate) fn merged(raw: Option<&str>, driver: &Driver, now: &str) -> Value {
+    let package = driver.package();
+    let mut drivers: Vec<Value> = raw
+        .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
+        .and_then(|value| value.get("drivers").and_then(Value::as_array).cloned())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|saved| {
+            saved.is_object() && saved.get("package").and_then(Value::as_str) != Some(package)
+        })
+        .collect();
+    drivers.push(json!({
+        "ecosystem": "npm",
+        "package": package,
+        "version": driver.version(),
+        "integrity": driver.integrity(),
+        "driver": driver.id,
+        "connected_at": now,
+    }));
+    json!({"drivers": drivers})
+}
+
+#[cfg(test)]
+#[path = "browser_driver_record_tests.rs"]
+mod tests;
