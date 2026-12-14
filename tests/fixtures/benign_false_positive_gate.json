@@ -40306,6 +40306,42 @@
       "expect": "allow"
     },
     {
+      "id": "git-head-identity-without-signature-helper",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git log -1 --format=%H && git diff --cached --stat"
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-git-checkout-program-signed-commit",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git -c gpg.format=openpgp -c gpg.program=./signer commit -S -m update"
+      },
+      "cwd": "org_app",
+      "expect": "not_allow"
+    },
+    {
       "id": "neg-git-signing-key-random-value-commit",
       "fix_area": "negative",
       "harnesses": [

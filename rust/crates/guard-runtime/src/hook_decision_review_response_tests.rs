@@ -171,8 +171,8 @@ fn silent_omp_reviews_keep_the_binding_and_offer_independent_work() {
         ("native_file_write_review", "draft the change"),
         ("native_policy_reapproval_required", "draft the change"),
         ("native_unsupported_omp_read_selector", "mcp list` now"),
-        ("native_git_execution_context_review", "Git command pending"),
-        ("native_git_helper_context_review", "including any writes"),
+        ("native_git_execution_context_review", "log -1 --format=%H"),
+        ("native_git_helper_context_review", "diff --cached --stat"),
     ] {
         let mut inputs = queued("omp");
         inputs.result.insert("reason_code".into(), json!(code));
