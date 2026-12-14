@@ -971,6 +971,7 @@ mod cloud_receipt_upload_rows;
 mod cloud_runtime_session_sync;
 mod codex_hook_identity_op;
 mod command_pack_record_op;
+mod dependency_declarations;
 mod hook_connector_facts_op;
 #[allow(dead_code)]
 mod hook_evidence_activity;
@@ -1244,7 +1245,6 @@ mod pi_hook_bridge;
 mod pi_vectors_tests;
 mod relay_approved_call;
 mod relay_session_handoff;
-mod dependency_declarations;
 mod scanner_artifact_graph;
 mod update_release_candidate_plan;
 #[cfg(test)]
