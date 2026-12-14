@@ -35,6 +35,7 @@ def _installed_console(wheel: Path) -> Path:
             "guard/cli/doctor_reliability.py",
             "guard/mdm/runtime_request.py",
             "guard/native_daemon_manage.py",
+            "guard/native_daemon_reliability.py",
         ):
             assert (package / name).read_bytes() == archive.read(f"codex_plugin_scanner/{name}")
         manifest_bytes = archive.read("codex_plugin_scanner/_native/runtime-manifest.json")

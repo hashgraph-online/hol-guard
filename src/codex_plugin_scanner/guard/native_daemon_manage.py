@@ -46,8 +46,6 @@ _START_TIMEOUT_FLOOR_SECONDS = 14.0
 _RECOVERY_WORKER_TIMEOUT_SECONDS = 30.0
 _MANAGE_DEFAULT_SECONDS = 30.0
 _MANAGE_OUTPUT_LIMIT = 64 * 1024
-_RELIABILITY_TEXT_FEATURE = "daemon-reliability-text-v1"
-_RELIABILITY_TEXT_LIMIT = 2 * _MANAGE_OUTPUT_LIMIT + 4 * 1024
 _EPHEMERAL_REAP_INTERVAL_SECONDS = 30.0
 _LAUNCH_NONCE_ENV = "HOL_GUARD_DAEMON_LAUNCH_NONCE"
 _SHIM_TOOL_DIRS_ENV = "HOL_GUARD_SHIM_TOOL_DIRS"
@@ -144,9 +142,12 @@ def _daemon_manage(
         if launch_extra:
             payload.update({key: value for key, value in launch_extra.items() if value is not None})
         payload.update(launch_environment)
-        request_args = (
-            args_with_features(features) if args_with_features is not None else args() if callable(args) else args
-        )
+        if args_with_features is not None:
+            request_args = args_with_features(features)
+        elif callable(args):
+            request_args = args()
+        else:
+            request_args = args
         if request_args:
             payload["args"] = {key: value for key, value in request_args.items() if value is not None}
         budget = manage_deadline - time.monotonic()
@@ -919,58 +920,6 @@ def load_daemon_lifecycle_events(guard_home: Path, *, limit: int = 20) -> list[d
     """The newest lifecycle journal events, oldest first."""
 
     return _lifecycle_events(guard_home, limit=limit, incident=False)[0]
-
-
-def daemon_reliability_report(
-    guard_home: Path,
-    *,
-    days: int = 30,
-    crash_reports_dir: Path | None = None,
-    processes: bool = False,
-) -> dict[str, object]:
-    """The native reliability report for ``guard_home``; raises without the native runtime."""
-
-    args: dict[str, object] = {"days": days, "processes": processes}
-    if crash_reports_dir is not None:
-        args["crash_reports_dir"] = str(crash_reports_dir)
-    return _ask("reliability", guard_home, **args)
-
-
-def daemon_reliability_text_or_legacy(
-    guard_home: Path, *, days: int, crash_reports_dir: Path | None
-) -> str | dict[str, object]:
-    """Ask the selected executable for native text, or its original report if older."""
-
-    def capable(features: tuple[str, ...]) -> bool:
-        return _RELIABILITY_TEXT_FEATURE in features
-
-    use_text = False
-
-    def build_args(features: tuple[str, ...]) -> Mapping[str, object]:
-        nonlocal use_text
-        use_text = capable(features)
-        args: dict[str, object] = {"days": days, "processes": True}
-        if crash_reports_dir is not None:
-            args["crash_reports_dir"] = str(crash_reports_dir)
-        if use_text:
-            args["format"] = "text"
-        return args
-
-    answer = _checked_manage_answer(
-        _daemon_manage(
-            "reliability",
-            guard_home,
-            args_with_features=build_args,
-            output_limit=lambda features: _RELIABILITY_TEXT_LIMIT if capable(features) else _MANAGE_OUTPUT_LIMIT,
-        )
-    )
-    if not use_text:
-        return answer
-    if answer.keys() == {"schema", "text"} and answer["schema"] == _RELIABILITY_TEXT_FEATURE:
-        text = answer["text"]
-        if isinstance(text, str) and text.startswith("Guard daemon reliability, last ") and text.endswith("\n"):
-            return text
-    raise RuntimeError("Guard daemon management requires the native runtime.")
 
 
 def record_daemon_repair(guard_home: Path) -> None:

@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TextIO, cast
 
-from ..native_daemon_manage import daemon_reliability_report, daemon_reliability_text_or_legacy
+from ..native_daemon_reliability import daemon_reliability_report, daemon_reliability_text_or_legacy
 
 DEFAULT_DAYS = 30
 _COUNTED_CRASH_STATUSES = frozenset({"ok", "scan_limit", "incomplete"})
