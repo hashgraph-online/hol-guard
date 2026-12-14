@@ -76,7 +76,7 @@ def _finding_payload(finding: Finding, *, surface: str, include_category: bool) 
     return payload
 
 
-def _serialize_trust(result: ScanResult) -> dict[str, object]:
+def serialize_scan_trust(result: ScanResult) -> dict[str, object]:
     report = result.trust_report
     if report is None:
         return {
@@ -194,7 +194,7 @@ def build_json_payload(
                 for integration in result.integrations
             ],
         },
-        "trust": _serialize_trust(result),
+        "trust": serialize_scan_trust(result),
         "categories": [
             {
                 "name": category.name,
@@ -255,7 +255,7 @@ def build_json_payload(
                 "pluginDir": plugin.plugin_dir,
                 "score": plugin.score,
                 "grade": plugin.grade,
-                "trust": _serialize_trust(plugin),
+                "trust": serialize_scan_trust(plugin),
                 "summary": {
                     "findings": plugin.severity_counts,
                     "integrations": [
