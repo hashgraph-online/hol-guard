@@ -60,3 +60,79 @@ fn a_fed_probe_importing_a_hostname_only_socket_library_keeps_the_sandbox() {
     let result = fixture.classify("omp", command);
     assert_eq!(result.reason_code, REVIEW, "{}", result.reason);
 }
+
+/// A library that copies its own docstrings (`func.__doc__`), as a
+/// statistics module does, and writes a directive with one colon
+/// (`.. note:`) is not held for the `..` that opens it: that is markup, as
+/// `.. note::` is. A path after the marker in such a docstring still is.
+#[cfg(unix)]
+#[test]
+fn a_fed_probe_importing_a_library_with_a_one_colon_directive_keeps_the_sandbox() {
+    let fixture = Fixture::new();
+    fixture.write("src/pkg/__init__.py", "");
+    fixture.write(
+        "src/pkg/stats.py",
+        concat!(
+            "\"\"\"Small statistics helpers.\"\"\"\n",
+            "\n",
+            "\n",
+            "def _copy_doc(func):\n",
+            "    return func.__doc__ or ''\n",
+            "\n",
+            "\n",
+            "class Stats:\n",
+            "    \"\"\"Hold numeric values.\"\"\"\n",
+            "\n",
+            "    def __init__(self, data):\n",
+            "        self.data = sorted(data)\n",
+            "\n",
+            "    def trim_relative(self, amount=0.15):\n",
+            "        \"\"\"Cut a share of values off each end.\n",
+            "\n",
+            "        .. note:\n",
+            "\n",
+            "            This operation modifies the data in-place.\n",
+            "\n",
+            "        \"\"\"\n",
+            "        size_diff = int(len(self.data) * amount)\n",
+            "        if size_diff:\n",
+            "            self.data = self.data[size_diff:-size_diff]\n",
+            "        return self\n",
+            "\n",
+            "    def mean(self):\n",
+            "        \"\"\"Return the mean.\"\"\"\n",
+            "        return sum(self.data) / len(self.data)\n",
+            "\n",
+            "\n",
+            "TRIM_DOC = _copy_doc(Stats.trim_relative)\n",
+        ),
+    );
+    let command =
+        "python3 <<'EOF'\nfrom src.pkg.stats import Stats\nprint(Stats([1, 2, 3, 4, 50]).trim_relative(0.2).mean())\nEOF";
+    for harness in ["omp", "claude-code", "codex"] {
+        let result = fixture.classify(harness, command);
+        assert_eq!(
+            result.minimum_action, "sandbox-required",
+            "{harness}: {}: {}",
+            result.reason_code, result.reason
+        );
+        assert!(
+            [CONTAINED, READONLY_CONTAINED].contains(&result.reason_code.as_str()),
+            "{harness}: {}",
+            result.reason_code
+        );
+    }
+    fixture.write(
+        "src/pkg/stats.py",
+        concat!(
+            "class Stats:\n",
+            "    def trim_relative(self, amount=0.15):\n",
+            "        \"\"\"Cut values.\n\n        .. note: ../../../../etc/passwd\n        \"\"\"\n",
+            "        return self\n",
+            "\n",
+            "TRIM_DOC = Stats.trim_relative.__doc__\n",
+        ),
+    );
+    let result = fixture.classify("omp", command);
+    assert_eq!(result.reason_code, REVIEW, "{}", result.reason);
+}
