@@ -673,6 +673,7 @@ mod guard_store_devices;
 mod guard_store_egress_code_host;
 mod guard_store_egress_credentials;
 mod guard_store_egress_outbox;
+mod guard_store_egress_packs;
 mod guard_store_egress_registry;
 mod guard_store_egress_session;
 mod guard_store_evidence;

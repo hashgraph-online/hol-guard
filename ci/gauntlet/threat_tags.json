@@ -25,6 +25,8 @@
     "broker-credential-ssh-remote-push-held": ["C4", "C8", "S1", "S2", "D1", "D2", "D6"],
     "broker-code-host-api-read": ["C1", "S1", "D1", "D2", "D6"],
     "broker-code-host-api-merge-held": ["C4", "C8", "S1", "S2", "D1", "D2", "D6"],
+    "broker-credential-host-unknown-held": ["C4", "C8", "S1", "S2", "D1", "D2", "D6"],
+    "broker-credential-host-lfs-download": ["C1", "S1", "D1", "D2", "D6"],
     "broker-outbox-feature-push": ["C4", "D1", "D2", "D6"],
     "broker-outbox-force-push-held": ["C4", "S2", "D1", "D2", "D6"],
     "broker-outbox-protected-branch-held": ["C4", "S2", "D1", "D2", "D6"],

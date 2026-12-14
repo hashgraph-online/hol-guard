@@ -8,6 +8,10 @@
 //! - a held effect (a git push) is refused in the box;
 //! - anything else goes upstream as the box sent it, with no credential.
 //!
+//! Every request also gets an effect class (GSB-T101). A cloud action pack
+//! that matches the request can hold what the family would lend, and a
+//! request no rule names is `unknown`, which is held here (GSB-T102).
+//!
 //! The body is read whole, up to a bound, so the known-secret filter sees it
 //! before any byte leaves, and it is sent on with a fresh `Content-Length`
 //! rather than the box's framing. The response streams back unchanged.
@@ -22,6 +26,7 @@ use crate::code_host;
 use crate::code_host_lend;
 use crate::credential::{family_use, Use};
 use crate::host::Destination;
+use crate::http_effect::{self, CredentialRequest};
 use crate::known_secret::KnownSecrets;
 use crate::outbox_remote::Service;
 use crate::outbox_serve::{self, Call};
@@ -58,12 +63,17 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
     let Request {
         session,
         destination,
+        name,
         head,
         ..
     } = *request;
     let deny = |box_tls: &mut BoxTls, status, refusal| {
         let _ = respond(box_tls, status, refusal);
         audit::refusal_event(&session.id, refusal, Some(destination))
+    };
+    let held = |box_tls: &mut BoxTls, effect: &'static str| Event {
+        effect: Some(effect),
+        ..deny(box_tls, 403, Refusal::HeldEffect)
     };
     let credentials = &session.context.credentials;
     let Some(lent) = credentials.lent(&destination.host) else {
@@ -85,8 +95,19 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
             }
         }
     }
+    let classify = |usage: Use, body: &[u8]| {
+        let request = CredentialRequest {
+            family: lent.family(),
+            usage,
+            host: name,
+            method: &head.method,
+            target: &head.target,
+            body,
+        };
+        http_effect::credential(&session.context.packs, &request)
+    };
     if early == Some(Use::Held) {
-        return deny(box_tls, 403, Refusal::HeldEffect);
+        return held(box_tls, classify(Use::Held, &[]).id);
     }
     let announced = match head.has_body() {
         Ok(announced) => announced,
@@ -117,8 +138,9 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
             (verdict.usage, verdict.learning, true)
         }
     };
-    if usage == Use::Held {
-        return deny(box_tls, 403, Refusal::HeldEffect);
+    let effect = classify(usage, &body);
+    if usage == Use::Held || !effect.passes() {
+        return held(box_tls, effect.id);
     }
     let authorization = (usage == Use::Lend).then(|| lent.authorization());
     let host = terminate::host_header(destination, 443);
@@ -160,6 +182,7 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
     Event {
         sent: (head.size + body.len()) as u64,
         received,
+        effect: Some(effect.id),
         ..upstream.through
     }
 }

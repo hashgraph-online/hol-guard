@@ -178,6 +178,7 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
             credentials,
             reserved_ports: reserved_ports(guard_home),
             outbox: outbox.as_ref().map(|built| built.outbox.clone()),
+            packs: crate::guard_store_egress_packs::catalog(),
         };
         let session = Session::new(context, WEB_READ_BUDGET).map_err(|_| UNAVAILABLE)?;
         let session = hub.broker.open(session);

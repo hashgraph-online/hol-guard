@@ -363,7 +363,10 @@ pub fn refusal_text(refusal: Refusal) -> &'static str {
             "HOL Guard's sandbox does not send a credential it holds for this run anywhere but where it lends it."
         }
         Refusal::HeldEffect => {
-            "HOL Guard's sandbox does not push to a remote from inside a contained run."
+            "HOL Guard's sandbox does not make this change to a remote from inside a contained run."
+        }
+        Refusal::UnpinnedEffect => {
+            "HOL Guard's sandbox only reads from hosts this project does not use."
         }
         Refusal::RequestBody => "HOL Guard's sandbox could not check that request body.",
     }

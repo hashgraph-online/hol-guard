@@ -121,7 +121,7 @@ fn web_read(box_tls: &mut BoxTls, request: &lend::Request<'_>) -> Event {
         let _ = respond(box_tls, status, refusal);
         audit::refusal_event(&session.id, refusal, Some(destination))
     };
-    if let Err(refusal) = admit_web_read(session, head, name) {
+    if let Err(refusal) = admit_web_read(session, head, name, &head.target) {
         return deny(box_tls, 403, refusal);
     }
     let mut upstream = match upstream(request) {
@@ -205,7 +205,7 @@ pub(crate) fn plain(
             let Host::Name(name) = &destination.host else {
                 return deny(&mut stream, 403, Refusal::RawAddress);
             };
-            if let Err(refusal) = admit_web_read(session, head, name) {
+            if let Err(refusal) = admit_web_read(session, head, name, &target) {
                 return deny(&mut stream, 403, refusal);
             }
             let mut upstream = match open_upstream(shared, session, &destination, &route) {
@@ -253,10 +253,20 @@ pub(crate) fn plain(
 }
 
 /// The web-read rule for one request, then the bytes it spends: the head
-/// as received and the host name it names.
-fn admit_web_read(session: &Session, head: &Head, name: &str) -> Result<(), Refusal> {
+/// as received and the host name it names. `target` is the origin-form
+/// target, which a cloud action pack may name as more than a read
+/// (GSB-T101); that is refused, since nobody pinned this host.
+fn admit_web_read(
+    session: &Session,
+    head: &Head,
+    name: &str,
+    target: &str,
+) -> Result<(), Refusal> {
     let body = head.has_body()?;
     policy::web_read(&head.method, head.target.len(), body)?;
+    if !crate::http_effect::web_read(&session.context.packs, name, &head.method, target).passes() {
+        return Err(Refusal::UnpinnedEffect);
+    }
     session
         .budget()
         .charge(head.size as u64 + name.len() as u64)

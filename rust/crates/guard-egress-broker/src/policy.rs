@@ -53,6 +53,9 @@ pub enum Refusal {
     KnownSecret,
     /// A held effect, such as a push, which a box does not make itself.
     HeldEffect,
+    /// A request to a host nobody pinned that a cloud action pack names as
+    /// anything but a read.
+    UnpinnedEffect,
     /// A request body over the bound, or in a framing or encoding the
     /// known-secret filter cannot read.
     RequestBody,
@@ -77,6 +80,7 @@ impl Refusal {
             Refusal::Upstream => "broker_upstream",
             Refusal::KnownSecret => "broker_known_secret",
             Refusal::HeldEffect => "broker_held_effect",
+            Refusal::UnpinnedEffect => "broker_unpinned_effect",
             Refusal::RequestBody => "broker_request_body",
         }
     }
@@ -112,6 +116,9 @@ pub struct Context {
     pub reserved_ports: BTreeSet<u16>,
     /// The git outbox, when pushes from this session go through it.
     pub outbox: Option<std::sync::Arc<crate::outbox::Outbox>>,
+    /// The cloud action packs' HTTP actions, which name the effect class of
+    /// a request they match (GSB-T101).
+    pub packs: std::sync::Arc<crate::http_effect::PackCatalog>,
 }
 
 pub fn route(context: &Context, destination: &Destination) -> Route {

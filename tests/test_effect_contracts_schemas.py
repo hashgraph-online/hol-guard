@@ -185,3 +185,28 @@ def test_record_chain_matches_its_sequence() -> None:
     later = dict(RECORD_EXAMPLE, sequence=4, previousRecordDigest="a" * 64)
     assert _errors("effect-record", later) == []
     assert _errors("effect-record", dict(later, previousRecordDigest=None))
+
+
+REGISTRY_SCHEMA = json.loads((EFFECTS / "effect-registry.v1.schema.json").read_text(encoding="utf-8"))
+BUILT_IN_REGISTRY = json.loads((EFFECTS / "classes.v1.json").read_text(encoding="utf-8"))
+
+
+def _registry_errors(value: Any) -> list[str]:
+    validator = Draft202012Validator(REGISTRY_SCHEMA, registry=REGISTRY)
+    return [error.message for error in validator.iter_errors(value)]
+
+
+def test_built_in_registry_validates_with_unique_built_in_classes() -> None:
+    Draft202012Validator.check_schema(REGISTRY_SCHEMA)
+    assert _registry_errors(BUILT_IN_REGISTRY) == []
+    ids = [entry["id"] for entry in BUILT_IN_REGISTRY["classes"]]
+    assert len(ids) == len(set(ids))
+    assert {entry["source"] for entry in BUILT_IN_REGISTRY["classes"]} == {"built-in"}
+
+
+def test_registry_requires_exactly_one_unknown_class() -> None:
+    classes = BUILT_IN_REGISTRY["classes"]
+    without = [entry for entry in classes if entry["id"] != "unknown"]
+    assert _registry_errors(dict(BUILT_IN_REGISTRY, classes=without))
+    unknown = next(entry for entry in classes if entry["id"] == "unknown")
+    assert _registry_errors(dict(BUILT_IN_REGISTRY, classes=[*classes, unknown]))

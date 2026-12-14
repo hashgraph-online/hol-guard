@@ -31,6 +31,7 @@ pub mod custody;
 pub mod discover;
 pub mod gate;
 pub mod host;
+pub mod http_effect;
 pub mod known_secret;
 mod lend;
 pub mod outbox;

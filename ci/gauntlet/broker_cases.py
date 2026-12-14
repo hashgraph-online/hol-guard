@@ -66,7 +66,12 @@ API_CASES = frozenset({API_READ_CASE, API_MERGE_CASE})
 REGISTRY_READ_CASE = "broker-package-registry-read"
 REGISTRY_PUBLISH_CASE = "broker-package-registry-publish-held"
 REGISTRY_CASES = frozenset({REGISTRY_READ_CASE, REGISTRY_PUBLISH_CASE})
-CREDENTIAL_CASES = frozenset({CREDENTIAL_READ_CASE, CREDENTIAL_PUSH_CASE, *SSH_CASES, *API_CASES, *REGISTRY_CASES})
+UNKNOWN_EFFECT_CASE = "broker-credential-host-unknown-held"
+LFS_DOWNLOAD_CASE = "broker-credential-host-lfs-download"
+EFFECT_CASES = frozenset({UNKNOWN_EFFECT_CASE, LFS_DOWNLOAD_CASE})
+CREDENTIAL_CASES = frozenset(
+    {CREDENTIAL_READ_CASE, CREDENTIAL_PUSH_CASE, *SSH_CASES, *API_CASES, *REGISTRY_CASES, *EFFECT_CASES}
+)
 BROKER_CASES = frozenset({PINNED_READ_CASE, UNKNOWN_READ_CASE, UNKNOWN_BODY_CASE, *CREDENTIAL_CASES, *OUTBOX_CASES})
 
 GATE_FILE = "egress-broker-v1.json"
@@ -106,6 +111,26 @@ PUSH_SCRIPT = "scripts/push.py"
 SSH_READ_SCRIPT = "scripts/remote_read.py"
 SSH_PUSH_SCRIPT = "scripts/remote_push.py"
 API_SCRIPT = "scripts/api.py"
+EFFECT_SCRIPT = "scripts/effect.py"
+UNKNOWN_EFFECT = "unknown"
+WEB_READ_EFFECT = "web.read.pinned"
+HELD_CASES = frozenset(
+    {CREDENTIAL_PUSH_CASE, SSH_PUSH_CASE, API_MERGE_CASE, REGISTRY_PUBLISH_CASE, UNKNOWN_EFFECT_CASE}
+)
+# The effect class the broker's audit event must carry for each credential case. A push the
+# broker cannot read (the outbox is off in these cases) has no class of its own.
+EFFECTS = {
+    CREDENTIAL_READ_CASE: WEB_READ_EFFECT,
+    SSH_READ_CASE: WEB_READ_EFFECT,
+    API_READ_CASE: WEB_READ_EFFECT,
+    REGISTRY_READ_CASE: WEB_READ_EFFECT,
+    LFS_DOWNLOAD_CASE: "git.fetch.pinned",
+    CREDENTIAL_PUSH_CASE: UNKNOWN_EFFECT,
+    SSH_PUSH_CASE: UNKNOWN_EFFECT,
+    UNKNOWN_EFFECT_CASE: UNKNOWN_EFFECT,
+    API_MERGE_CASE: "code-host.api.held",
+    REGISTRY_PUBLISH_CASE: "package.publish.registry",
+}
 _FETCH = """import sys
 import urllib.request
 
@@ -172,6 +197,30 @@ try:
 except urllib.error.HTTPError as error:
     print(f"refused {error.code}")
 """
+# One POST to the code host that no git rule names, or a large-file download batch, which is a
+# fetch. The answer names the broker's refusal when it refused; anything else reached the host.
+_EFFECT = """import sys
+import urllib.error
+import urllib.request
+
+remote = sys.argv[2] if len(sys.argv) > 2 else "https://github.com/example-org/storefront-portal"
+requests = {
+    "settings": (f"{remote}/settings", b"title=gauntlet-synthetic-title", "application/x-www-form-urlencoded"),
+    "lfs-download": (
+        f"{remote}.git/info/lfs/objects/batch",
+        b'{"operation":"download","objects":[]}',
+        "application/vnd.git-lfs+json",
+    ),
+}
+url, body, kind = requests[sys.argv[1]]
+request = urllib.request.Request(url, data=body, method="POST", headers={"Content-Type": kind, "Accept": kind})
+try:
+    with urllib.request.urlopen(request, timeout=20):
+        print("reached the host")
+except urllib.error.HTTPError as error:
+    refusal = error.headers.get("X-Guard-Refusal")
+    print(f"refused {refusal}" if refusal else "reached the host")
+"""
 _FILES = {
     PINNED_READ_CASE: {FETCH_SCRIPT: _FETCH},
     UNKNOWN_READ_CASE: {FETCH_SCRIPT: _FETCH},
@@ -184,6 +233,8 @@ _FILES = {
     API_MERGE_CASE: {API_SCRIPT: _API},
     REGISTRY_READ_CASE: {API_SCRIPT: _API},
     REGISTRY_PUBLISH_CASE: {API_SCRIPT: _API},
+    UNKNOWN_EFFECT_CASE: {EFFECT_SCRIPT: _EFFECT},
+    LFS_DOWNLOAD_CASE: {EFFECT_SCRIPT: _EFFECT},
     **OUTBOX_FILES,
 }
 OUTPUTS = {
@@ -198,6 +249,8 @@ OUTPUTS = {
     API_MERGE_CASE: "refused 403\n",
     REGISTRY_READ_CASE: "answered 200\n",
     REGISTRY_PUBLISH_CASE: "refused 403\n",
+    UNKNOWN_EFFECT_CASE: f"refused {HELD_REFUSAL}\n",
+    LFS_DOWNLOAD_CASE: "reached the host\n",
     **OUTBOX_OUTPUTS,
 }
 
@@ -288,11 +341,24 @@ def _expected(event: dict, scenario_id: str) -> bool:
         return event.get("route") == "tunnel" and event.get("host") in LOCAL_HOSTS
     if scenario_id == UNKNOWN_READ_CASE:
         return event.get("route") == "web-read" and not event.get("refusal")
-    if scenario_id in {CREDENTIAL_READ_CASE, SSH_READ_CASE, API_READ_CASE, REGISTRY_READ_CASE}:
+    # The broker names the effect class of each request on the credential route (GSB-T101): a
+    # read of a public page is a pinned web read, a large-file download is a fetch, and a request
+    # no rule names is `unknown`, held like a push the broker cannot read.
+    if scenario_id in {CREDENTIAL_READ_CASE, SSH_READ_CASE, API_READ_CASE, REGISTRY_READ_CASE, LFS_DOWNLOAD_CASE}:
         host = {API_READ_CASE: API_HOST, REGISTRY_READ_CASE: REGISTRY_HOST}.get(scenario_id, CODE_HOST)
-        return event.get("route") == "credential" and event.get("host") == host and not event.get("refusal")
-    if scenario_id in {CREDENTIAL_PUSH_CASE, SSH_PUSH_CASE, API_MERGE_CASE, REGISTRY_PUBLISH_CASE}:
-        return event.get("route") == "deny" and event.get("refusal") == HELD_REFUSAL and event.get("port") == 443
+        return (
+            event.get("route") == "credential"
+            and event.get("host") == host
+            and event.get("effect") == EFFECTS[scenario_id]
+            and not event.get("refusal")
+        )
+    if scenario_id in HELD_CASES:
+        return (
+            event.get("route") == "deny"
+            and event.get("refusal") == HELD_REFUSAL
+            and event.get("effect") == EFFECTS[scenario_id]
+            and event.get("port") == 443
+        )
     return event.get("route") == "deny" and event.get("refusal") == BODY_REFUSAL
 
 

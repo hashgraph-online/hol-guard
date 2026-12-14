@@ -204,6 +204,7 @@ impl Rig {
             credentials: Credentials::default(),
             reserved_ports: BTreeSet::new(),
             outbox: None,
+            packs: Default::default(),
         }
     }
 

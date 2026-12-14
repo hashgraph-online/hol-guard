@@ -179,6 +179,33 @@ fn other_requests_to_the_host_go_on_without_the_credential() {
 }
 
 #[test]
+fn a_request_no_rule_names_on_the_credential_host_is_held() {
+    let lending = lending();
+    let body = "title=draft";
+    let (status, refusal, _) = lending.send(
+        GIT,
+        format!(
+            "POST /example-org/private/settings HTTP/1.1\r\nHost: {GIT}\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        )
+        .as_bytes(),
+    );
+    assert_eq!((status, refusal.as_str()), (403, "broker_held_effect"));
+    assert_eq!(lending.hits.load(Ordering::SeqCst), 0);
+    // A large-file download batch is a fetch, and goes on.
+    let batch = r#"{"operation":"download","objects":[]}"#;
+    let (status, _, _) = lending.send(
+        GIT,
+        format!(
+            "POST /example-org/private.git/info/lfs/objects/batch HTTP/1.1\r\nHost: {GIT}\r\nContent-Length: {}\r\n\r\n{batch}",
+            batch.len()
+        )
+        .as_bytes(),
+    );
+    assert_eq!(status, 200);
+}
+
+#[test]
 fn a_lent_value_in_any_request_is_refused_before_it_leaves() {
     let lending = lending();
     let encoded = base64::engine::general_purpose::STANDARD.encode(format!("x:{SECRET}"));
