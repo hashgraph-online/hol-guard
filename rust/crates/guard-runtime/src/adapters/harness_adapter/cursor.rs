@@ -449,20 +449,14 @@ pub(crate) fn dispatch(
             }
             // Prepare the timeout reply before bridge discovery consumes the
             // remaining budget. Only the managed command's event slot counts.
-            let event = match fields
-                .get("args")
-                .and_then(Value::as_array)
-                .map(Vec::as_slice)
-            {
-                Some([Value::String(flag), Value::String(event), ..])
-                    if flag == crate::cursor_hook_bridge::EVENT_FLAG =>
-                {
-                    event.as_str()
-                }
-                _ => "",
-            };
-            let (stdout, code) = crate::cursor_hook_bridge_response::unavailable_output(event);
-            Ok(json!({ "accepted": true, "unavailable_stdout": stdout, "unavailable_code": code }))
+            let args = fields.get("args").unwrap_or(&Value::Null);
+            let event = crate::cursor_hook_bridge_response::frozen_event(
+                args.get(0).and_then(Value::as_str),
+                args.get(1).and_then(Value::as_str),
+            );
+            let (_, code) = crate::cursor_hook_bridge_response::unavailable_output(event);
+            let unavailable = if code == 0 { "observer" } else { "deny" };
+            Ok(json!({ "accepted": true, "unavailable": unavailable }))
         }
         _ => common(spec, op, ctx),
     }

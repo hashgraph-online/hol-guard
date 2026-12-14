@@ -85,6 +85,7 @@ def cursor_runtime_hooks_verified(context: HarnessContext) -> bool | None:
 
 def run_frozen_cursor_hook(argv: Sequence[str]) -> int:
     """Hand a legacy frozen Cursor launch to the native bridge."""
+    from .hook_review.hook_fail_closed import CURSOR_FROZEN
     from .native_hook_bridge import native_hook_bridge_executable
     from .native_runtime import _isolated_environment_with
 
@@ -107,22 +108,10 @@ def run_frozen_cursor_hook(argv: Sequence[str]) -> int:
         return 3
 
     def unavailable() -> int:
-        code = plan.get("unavailable_code")
-        output = plan.get("unavailable_stdout")
-        try:
-            body = json.loads(output) if isinstance(output, str) else None
-        except (ValueError, RecursionError):
-            body = None
-        if (
-            type(code) is int
-            and isinstance(body, dict)
-            and ((code == 0 and not body) or (code == 2 and body.get("permission") == "deny"))
-        ):
-            sys.stdout.write(output)
-            return code
-        # Older residents only verified the script. Never infer success.
-        print('{"permission":"deny","user_message":"HOL Guard could not complete the native hook decision safely."}')
-        return 2
+        key = plan.get("unavailable")
+        output, code = CURSOR_FROZEN.get(key if isinstance(key, str) else "", CURSOR_FROZEN["deny"])
+        sys.stdout.write(output)
+        return code
 
     try:
         native = native_hook_bridge_executable(

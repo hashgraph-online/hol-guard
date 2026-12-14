@@ -72,15 +72,7 @@ def test_frozen_hook_uses_verified_spawn_with_environment_as_data(
 
 
 def _launch_plan(code: int) -> dict[str, object]:
-    output = (
-        {}
-        if code == 0
-        else {
-            "permission": "deny",
-            "user_message": "HOL Guard could not complete the native hook decision safely.",
-        }
-    )
-    return {"accepted": True, "unavailable_code": code, "unavailable_stdout": json.dumps(output) + "\n"}
+    return {"accepted": True, "unavailable": "observer" if code == 0 else "deny"}
 
 
 @pytest.mark.parametrize(("event", "exit_code"), [("beforeReadFile", 2), ("After-MCP_Execution", 0)])
@@ -193,8 +185,8 @@ def test_frozen_cursor_incomplete_reply_uses_the_event_fallback(
     [
         {},
         {"unavailable_code": 0, "unavailable_stdout": '{"permission":"allow"}'},
-        {"unavailable_code": 0, "unavailable_stdout": "{"},
-        {"unavailable_code": False, "unavailable_stdout": "{}"},
+        {"unavailable": "unknown"},
+        {"unavailable": []},
     ],
 )
 def test_frozen_cursor_missing_or_invalid_plan_never_grants_permission(

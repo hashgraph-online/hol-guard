@@ -8,6 +8,8 @@ use serde_json::{json, Map, Value};
 use super::{after, caller, dispatch, Home};
 use crate::runner_authority_op::KindResult;
 
+#[path = "tests_cursor_frozen.rs"]
+mod cursor_frozen_tests;
 #[path = "tests_cursor_rebind.rs"]
 mod cursor_rebind_tests;
 
@@ -73,26 +75,6 @@ fn bridge() -> Value {
 fn write(path: &Path, text: &str) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(path, text).unwrap();
-}
-
-#[test]
-fn a_frozen_cursor_install_attests_the_launcher_natively() {
-    let home = Home::new();
-    let answer = run(&home, "install", bridge()).unwrap();
-    let manifest: Value = serde_json::from_str(answer["manifest"].as_str().unwrap()).unwrap();
-    let identity = &manifest["guard_cli_identity"];
-    assert_eq!(identity["runtime"], "frozen-core");
-    assert_eq!(identity["entry_point"], "hol-guard");
-    let launcher = home.home().join("core").join("hol-guard-core");
-    assert_eq!(identity["command"], json!([launcher]));
-    assert_eq!(identity["interpreter"]["invocation_path"], json!(launcher));
-    assert_eq!(
-        identity["interpreter"]["target_sha256"]
-            .as_str()
-            .unwrap()
-            .len(),
-        64
-    );
 }
 
 #[test]
@@ -202,50 +184,6 @@ fn cursor_uninstall_of_an_empty_home_reports_inactive() {
     let manifest: Value = serde_json::from_str(answer["manifest"].as_str().unwrap()).unwrap();
     assert_eq!(manifest["active"], false);
     assert_eq!(manifest["restored"], false);
-}
-
-#[test]
-fn frozen_cursor_prepares_the_bridge_reply_only_for_a_managed_script() {
-    let home = Home::new();
-    let script = home.home().join(".cursor/hooks/hol-guard-cursor-hook.py");
-    write(&script, "raise SystemExit(79)\n");
-    let mut fields = Map::new();
-    fields.insert("script".into(), json!(script));
-    let flag = crate::cursor_hook_bridge::EVENT_FLAG;
-    for (args, code) in [
-        (json!([flag, " After-MCP_Execution "]), 0),
-        (json!([flag, "afterShellExecution"]), 0),
-        (json!([flag, "beforeReadFile"]), 2),
-        (json!(["unexpected", flag, "afterShellExecution"]), 2),
-        (json!([flag]), 2),
-        (json!([]), 2),
-    ] {
-        fields.insert("args".into(), args);
-        let answer = ask(&home, "frozen_hook_script", &fields).unwrap();
-        assert_eq!(answer["accepted"], true);
-        assert_eq!(answer["unavailable_code"], code);
-        let output: Value =
-            serde_json::from_str(answer["unavailable_stdout"].as_str().unwrap()).unwrap();
-        if code == 0 {
-            assert_eq!(output, json!({}));
-        } else {
-            assert_eq!(output["permission"], "deny");
-        }
-    }
-}
-
-#[test]
-fn cursor_rejects_a_missing_hook_script() {
-    let home = Home::new();
-    let missing = home
-        .home()
-        .join(".cursor")
-        .join("hooks")
-        .join("hol-guard-cursor-hook.py");
-    let mut fields = Map::new();
-    fields.insert("script".into(), json!(missing));
-    let answer = ask(&home, "frozen_hook_script", &fields).unwrap();
-    assert_eq!(answer, json!({"accepted": false}));
 }
 
 #[test]
