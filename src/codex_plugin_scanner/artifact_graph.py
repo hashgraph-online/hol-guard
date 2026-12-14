@@ -39,12 +39,18 @@ def _request(args: dict[str, object]) -> dict[str, object] | None:
     from .guard.mdm.runtime_request import runtime_answer
 
     try:
-        request = json.dumps({"schema": _SCHEMA, **args}, ensure_ascii=False, separators=(",", ":"))
-        size = len(request.encode("utf-8"))
+        value = {"schema": _SCHEMA, **args}
+        request = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+        if len(request.encode("utf-8")) > _LIMIT:
+            return None
+        if not request.isascii():
+            # Rust hashes a package's string identity with CPython ASCII escaping.
+            # Bounding the whole request in that encoding also bounds each identity.
+            request = json.dumps(value, ensure_ascii=True, separators=(",", ":"))
     except (TypeError, ValueError):
         # These are existing standalone scanner inputs the native wire cannot carry.
         return None
-    if size > _LIMIT:
+    if len(request) > _LIMIT:
         return None
 
     dispatched = False

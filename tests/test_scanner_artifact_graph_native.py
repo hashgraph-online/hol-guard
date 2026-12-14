@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import datetime, timezone
 
 import pytest
@@ -110,3 +111,28 @@ def test_unknown_node_fields_never_get_published(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(runtime_request, "runtime_answer", malformed)
     with pytest.raises(artifact_graph.ArtifactGraphUnavailableError, match="graph node"):
         artifact_graph.project_artifact_graph(sample)
+
+
+def test_non_ascii_wire_bound_is_checked_before_dispatch(monkeypatch: pytest.MonkeyPatch) -> None:
+    initial = _sample()
+    package = replace(
+        initial.packages[0], ecosystem="claude", package_kind="single-plugin",
+        manifest_path="/fixture/checkout/.claude-plugin/marketplace.json", name="Weather \U0001f321",
+    )
+    sample = replace(initial, packages=(package,))
+    expected = artifact_graph_legacy.build_artifact_graph(sample)
+    wire = {
+        "schema": artifact_graph._SCHEMA, "operation": "report",
+        "input": artifact_graph.graph_input(sample),
+        "snapshot_labels": list(sample.declared_capabilities),
+    }
+    utf8_size = len(json.dumps(wire, ensure_ascii=False, separators=(",", ":")).encode())
+    ascii_size = len(json.dumps(wire, ensure_ascii=True, separators=(",", ":")))
+    assert utf8_size < ascii_size
+
+    def no_dispatch(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("a report outside the canonical transport bound must not dispatch")
+
+    monkeypatch.setattr(artifact_graph, "_LIMIT", utf8_size)
+    monkeypatch.setattr(runtime_request, "runtime_answer", no_dispatch)
+    assert artifact_graph.project_artifact_graph(sample)[0] == expected
