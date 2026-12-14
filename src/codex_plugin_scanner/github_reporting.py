@@ -15,6 +15,7 @@ from .github_request import REQUEST_TIMEOUT_SECONDS, github_request_json
 from .markdown_support import escape_markdown_text
 from .models import GRADE_LABELS, SEVERITY_ORDER, Finding, ScanResult, max_severity
 from .pr_comment_projection import ScanProjection, project_scan, project_verify
+from .pr_comment_rendering import render_finding_line, render_findings_section
 from .universal_result import build_scan_decision_metadata
 
 PR_COMMENT_MARKER = "<!-- hol-guard-pr-comment -->"
@@ -250,13 +251,13 @@ def build_scan_pr_comment_body(
     if style == "detailed":
         if projection is None:
             findings_to_render = tuple(result.findings[:max_findings_to_render])
-            lines.extend(_render_findings_section(findings_to_render, max_findings_to_render, len(result.findings)))
+            lines.extend(render_findings_section(findings_to_render, max_findings_to_render, len(result.findings)))
         else:
             lines.extend(("", "### Top findings"))
             if projection.empty:
                 lines.append("- No findings.")
             lines.extend(
-                _render_finding_line(result.findings[ordinal], location) for ordinal, location in projection.rows
+                render_finding_line(result.findings[ordinal], location) for ordinal, location in projection.rows
             )
             if projection.omitted:
                 lines.append(f"- …and {len(result.findings) - max_findings_to_render} more.")
@@ -373,31 +374,6 @@ def _list_pr_comments(
         comments.extend(payload)
         next_url = _next_link_url(link_header)
     return comments
-
-
-def _render_findings_section(
-    findings: tuple[Finding, ...],
-    max_findings_to_render: int,
-    total_findings: int,
-) -> list[str]:
-    lines = ["", "### Top findings"]
-    if not findings:
-        lines.append("- No findings.")
-        return lines
-    for finding in findings:
-        location = 0 if finding.file_path is None else 1 + int(finding.line_number is not None)
-        lines.append(_render_finding_line(finding, location))
-    if total_findings > max_findings_to_render:
-        lines.append(f"- …and {total_findings - max_findings_to_render} more.")
-    return lines
-
-
-def _render_finding_line(finding: Finding, location_kind: int) -> str:
-    location = ""
-    if location_kind:
-        line_suffix = f":{finding.line_number}" if location_kind == 2 else ""
-        location = f" in `{escape_markdown_text(finding.file_path)}{line_suffix}`"
-    return f"- `{finding.severity.value}` {escape_markdown_text(finding.title)}{location}"
 
 
 def _request_json(
