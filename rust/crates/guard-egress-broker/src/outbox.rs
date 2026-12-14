@@ -16,10 +16,10 @@ use std::fmt;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use guard_contracts::{compute_effect_digest, compute_effect_key, EffectClassId, Sha256Hex};
 use sha2::{Digest, Sha256};
 
 use crate::outbox_classify::{classify, pattern_matches, Facts, PushClass, Screen};
+use crate::outbox_effect::{self, answered_since, effect};
 use crate::outbox_queue::{Entry, Held, Queue, State, Stored};
 use crate::outbox_remote::{PinnedRemote, Remote, Service, Transport};
 use crate::outbox_staging::Staging;
@@ -133,6 +133,17 @@ impl Answer {
         }
     }
 
+    /// The report a held or blocked push gets, on every attempt.
+    fn held(report: Vec<u8>, class: PushClass, digest: String) -> Self {
+        Answer {
+            status: 200,
+            content_type: Some(RESULT_TYPE.to_owned()),
+            body: report,
+            class: Some(class),
+            digest: Some(digest),
+        }
+    }
+
     pub(crate) fn plain(status: u16, text: &str) -> Self {
         Answer {
             status,
@@ -153,18 +164,22 @@ pub(crate) fn push(
     body: Vec<u8>,
 ) -> Answer {
     let payload = hex::encode(Sha256::digest(&body));
-    if let Some((digest, entry)) = outbox.queue().find(&remote.id, &payload) {
-        let answer = match &entry.state {
-            State::Pending(report) => Answer {
-                status: 200,
-                content_type: Some(RESULT_TYPE.to_owned()),
-                body: report.clone(),
-                class: Some(entry.class),
-                digest: Some(digest.to_owned()),
-            },
-            State::Done(stored) => Answer::stored(stored.clone(), entry.class, digest),
+    let queued = outbox
+        .queue()
+        .find(&remote.id, &payload)
+        .map(|(d, e)| (d.to_owned(), e.clone()));
+    if let Some((digest, entry)) = queued {
+        let report = match &entry.state {
+            State::Done(stored) => return Answer::stored(stored.clone(), entry.class, &digest),
+            State::Pending(report) => report.clone(),
         };
-        return answer;
+        // An answer saved since the push was held releases it on this attempt.
+        if answered_since(transport, &entry, &digest) {
+            if let Some((class, stored)) = complete(outbox, transport, &digest) {
+                return Answer::stored(stored, class, &digest);
+            }
+        }
+        return Answer::held(report, entry.class, digest);
     }
     let Some(parsed) = read_push(&body) else {
         return Answer::plain(400, "Guard could not read this push.\n");
@@ -177,7 +192,11 @@ pub(crate) fn push(
         return Answer::plain(500, "Guard could not name this push.\n");
     };
     let short = &digest[..12];
-    if class == PushClass::Routine {
+    // A held push a saved answer covers goes on as a routine one does.
+    let released = !class.blocked()
+        && class != PushClass::Routine
+        && outbox_effect::released(transport, class, remote, &parsed, &key, &digest);
+    if class == PushClass::Routine || released {
         let stored = replay(transport, remote, body.clone());
         if stored.status == 200 {
             keep_pushed(outbox, remote, &parsed);
@@ -213,13 +232,7 @@ pub(crate) fn push(
         );
         outbox.queue().insert(digest.clone(), entry);
     }
-    Answer {
-        status: 200,
-        content_type: Some(RESULT_TYPE.to_owned()),
-        body: report,
-        class: Some(class),
-        digest: Some(digest),
-    }
+    Answer::held(report, class, digest)
 }
 
 /// Replay a held push once it is authorized. `None` for a digest that is
@@ -381,33 +394,6 @@ fn replay(transport: &Transport<'_>, remote: &PinnedRemote, body: Vec<u8>) -> St
         },
         None => failed(),
     }
-}
-
-/// The push's effect key and digest. The target names the remote and the
-/// refs; the payload is the push itself.
-fn effect(
-    class: PushClass,
-    remote: &PinnedRemote,
-    push: &Push<'_>,
-    payload: &str,
-) -> Option<(String, String)> {
-    let class_id = EffectClassId::try_from(class.id().to_owned()).ok()?;
-    let mut refs: Vec<&str> = push.updates.iter().map(|u| u.name.as_str()).collect();
-    refs.sort_unstable();
-    let target = hash_hex(&format!("{}\n{}", remote.id, refs.join("\n")))?;
-    let credential = match &remote.remote {
-        Remote::Https { host, .. } => Some(hash_hex(&format!("git-https:{host}"))?),
-        Remote::Local { .. } => None,
-    };
-    let key =
-        compute_effect_key(&class_id, &target, credential.as_ref(), class.conditions()).ok()?;
-    let payload = Sha256Hex::try_from(payload.to_owned()).ok()?;
-    let digest = compute_effect_digest(&key, &payload).ok()?;
-    Some((key.as_str().to_owned(), digest.as_str().to_owned()))
-}
-
-fn hash_hex(text: &str) -> Option<Sha256Hex> {
-    Sha256Hex::try_from(hex::encode(Sha256::digest(text.as_bytes()))).ok()
 }
 
 #[cfg(test)]

@@ -84,6 +84,37 @@ struct Hub {
 
 static HUB: OnceLock<Mutex<Option<Hub>>> = OnceLock::new();
 
+/// Replay the push a live session's outbox holds under `digest`, now that
+/// its review is answered. The broker's lock is released before the replay
+/// reaches the remote. Whether a session held it.
+pub(crate) fn complete_held(digest: &str) -> bool {
+    let Some(cell) = HUB.get() else {
+        return false;
+    };
+    let (completer, sessions) = {
+        let Ok(slot) = cell.lock() else {
+            return false;
+        };
+        let Some(hub) = slot.as_ref() else {
+            return false;
+        };
+        let holding: Vec<Arc<Session>> =
+            hub.sessions
+                .values()
+                .filter(|entry| {
+                    entry.session.context.outbox.as_ref().is_some_and(|outbox| {
+                        outbox.held().iter().any(|held| held.digest == digest)
+                    })
+                })
+                .map(|entry| entry.session.clone())
+                .collect();
+        (hub.broker.completer(), holding)
+    };
+    sessions
+        .iter()
+        .any(|session| completer.complete(session, digest).is_some())
+}
+
 /// The method as the resident runs it. Outside the resident there is no
 /// broker to open a session on.
 pub(crate) fn open(
@@ -179,6 +210,10 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
             reserved_ports: reserved_ports(guard_home),
             outbox: outbox.as_ref().map(|built| built.outbox.clone()),
             packs: crate::guard_store_egress_packs::catalog(),
+            release: Some(
+                Arc::new(crate::guard_store_effect_ops::StoreRelease::new(guard_home))
+                    as Arc<dyn guard_egress_broker::EffectRelease>,
+            ),
         };
         let session = Session::new(context, WEB_READ_BUDGET).map_err(|_| UNAVAILABLE)?;
         let session = hub.broker.open(session);

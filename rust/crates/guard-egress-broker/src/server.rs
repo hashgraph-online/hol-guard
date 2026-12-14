@@ -131,6 +131,26 @@ impl Broker {
     /// authorized, and keep the remote's answer for the box's retry. The
     /// remote's HTTP status, or `None` when nothing is held under `digest`.
     pub fn complete(&self, session: &Session, digest: &str) -> Option<u16> {
+        self.completer().complete(session, digest)
+    }
+
+    /// What replays held pushes, kept apart from the broker so a replay
+    /// runs without the lock its owner keeps the broker under.
+    pub fn completer(&self) -> Completer {
+        Completer {
+            shared: self.shared.clone(),
+        }
+    }
+}
+
+/// Replays the pushes a session's outbox holds. See [`Broker::complete`].
+#[derive(Clone)]
+pub struct Completer {
+    shared: Arc<Shared>,
+}
+
+impl Completer {
+    pub fn complete(&self, session: &Session, digest: &str) -> Option<u16> {
         let outbox = session.context.outbox.as_deref()?;
         let transport = crate::outbox_remote::Transport {
             shared: &self.shared,

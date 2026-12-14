@@ -1,0 +1,139 @@
+//! The store-backed releaser a broker session checks held effects against,
+//! and the store methods the approval center calls (GSB-T111 to T114).
+//!
+//! Answering a held review saves the answer and commits it. The caller then
+//! replays the held effect with no store lock or storage gate held, and
+//! spends an Allow once answer the replay used. An effect no live session
+//! holds any more is released by the saved answer the next time it is
+//! attempted.
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use guard_command::local_supply_chain::Timestamp;
+use guard_contracts::EffectChoiceV1;
+use guard_egress_broker::{EffectRelease, HeldEffect, Release};
+use rusqlite::Connection;
+use serde_json::{json, Value};
+
+use crate::encrypted_secret_store::EncryptedFileSecretStore;
+use crate::guard_store_args::Args;
+use crate::guard_store_db::{StoreError, StoreResult};
+use crate::guard_store_effect_reviews as reviews;
+use crate::policy_integrity_resolver::{resolve_integrity_state, PolicyIntegrityMaterial};
+
+pub(crate) const LIST_METHOD: &str = "list_effect_reviews";
+pub(crate) const ANSWER_METHOD: &str = "answer_effect_review";
+pub(crate) const DECISIONS_METHOD: &str = "list_effect_decisions";
+pub(crate) const REMOVE_METHOD: &str = "remove_effect_decision";
+pub(crate) const SPEND_METHOD: &str = "spend_effect_decision";
+
+const UNSIGNED: StoreError = StoreError::Invalid("effect_decision_unsigned");
+const INVALID: StoreError = StoreError::Invalid("effect_review_invalid");
+const BUSY: Duration = Duration::from_secs(2);
+
+/// The install's policy-integrity key, when it resolves.
+pub(crate) fn material(guard_home: &Path) -> Option<PolicyIntegrityMaterial> {
+    let resolved = std::fs::canonicalize(guard_home).unwrap_or_else(|_| guard_home.to_path_buf());
+    let mut secrets = EncryptedFileSecretStore::new(&resolved);
+    resolve_integrity_state(&mut secrets, &resolved).0
+}
+
+/// The releaser of one broker session: the store under a Guard home.
+#[derive(Debug)]
+pub(crate) struct StoreRelease {
+    guard_home: PathBuf,
+}
+
+impl StoreRelease {
+    pub(crate) fn new(guard_home: &Path) -> Self {
+        Self {
+            guard_home: guard_home.to_path_buf(),
+        }
+    }
+
+    fn connect(&self) -> Option<Connection> {
+        // A home that is not there is not created: nothing is saved there.
+        if !self.guard_home.is_dir() {
+            return None;
+        }
+        let connection = Connection::open(self.guard_home.join("guard.db")).ok()?;
+        connection.busy_timeout(BUSY).ok()?;
+        Some(connection)
+    }
+}
+
+impl EffectRelease for StoreRelease {
+    fn release(&self, effect: &HeldEffect) -> Release {
+        // The store first: a releaser never creates a missing home.
+        let Some(connection) = self.connect() else {
+            return Release::Ask;
+        };
+        let Some(material) = material(&self.guard_home) else {
+            return Release::Ask;
+        };
+        reviews::release(&connection, &material, &effect.binding).unwrap_or(Release::Ask)
+    }
+
+    fn ask(&self, effect: &HeldEffect) {
+        if let Some(connection) = self.connect() {
+            let _ = reviews::record(&connection, effect, &Timestamp::now_utc().isoformat());
+        }
+    }
+}
+
+/// `list_effect_reviews`: the pending reviews.
+pub(crate) fn list(connection: &Connection) -> StoreResult<Value> {
+    let reviews = reviews::pending(connection)?;
+    Ok(json!({ "reviews": reviews }))
+}
+
+/// `list_effect_decisions`: the saved answers.
+pub(crate) fn decisions(connection: &Connection) -> StoreResult<Value> {
+    Ok(json!({ "decisions": reviews::decisions(connection)? }))
+}
+
+/// `remove_effect_decision`: remove one saved answer.
+pub(crate) fn remove(connection: &Connection, args: &Args) -> StoreResult<Value> {
+    let id = args.str("decision_id")?;
+    Ok(json!({ "removed": reviews::remove(connection, id)? }))
+}
+
+/// `answer_effect_review`: save the answer. Proof of presence is checked at
+/// the edge before this runs, and the edge replays a held effect after it.
+pub(crate) fn answer(connection: &Connection, guard_home: &str, args: &Args) -> StoreResult<Value> {
+    let id = args.str("review_id")?;
+    let choice: EffectChoiceV1 =
+        serde_json::from_value(Value::String(args.str("choice")?.to_owned()))
+            .map_err(|_| INVALID)?;
+    let now = args.str("now")?;
+    let material = material(Path::new(guard_home)).ok_or(UNSIGNED)?;
+    let transaction =
+        rusqlite::Transaction::new_unchecked(connection, rusqlite::TransactionBehavior::Immediate)?;
+    let Some(review) = reviews::answer(&transaction, &material, id, choice, now)? else {
+        return Ok(json!({ "answered": false }));
+    };
+    transaction.commit()?;
+    Ok(json!({ "answered": true, "review": review }))
+}
+
+/// `spend_effect_decision`: spend the Allow once answer for one digest, after
+/// the replay it released ran.
+pub(crate) fn spend(connection: &Connection, args: &Args) -> StoreResult<Value> {
+    let digest = guard_contracts::Sha256Hex::try_from(args.str("effect_digest")?.to_owned())
+        .map_err(|_| INVALID)?;
+    reviews::spend(connection, &digest)?;
+    Ok(json!({ "spent": true }))
+}
+
+/// Replay the held effect an answered review names, when a live session in
+/// this process still holds it. Runs with no store lock held.
+pub(crate) fn replay(review: &Value) -> bool {
+    let held = review.get("kind").and_then(Value::as_str) == Some("held");
+    let digest = review.get("effectDigest").and_then(Value::as_str);
+    held && digest.is_some_and(crate::guard_store_egress_session::complete_held)
+}
+
+#[cfg(test)]
+#[path = "guard_store_effect_ops_tests.rs"]
+mod tests;

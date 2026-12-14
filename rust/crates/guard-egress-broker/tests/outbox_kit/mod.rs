@@ -9,9 +9,10 @@ use std::sync::Arc;
 
 use crate::rig::*;
 use guard_contracts::CredentialFamilyV1;
+use guard_contracts::{EffectChoiceV1, EffectDecisionV1};
 use guard_egress_broker::{
-    Config, Credentials, Host, Lent, Outbox, OutboxConfig, PinnedRemote, Profile, Session,
-    OUTBOX_HOST,
+    Config, Credentials, EffectRelease, HeldEffect, Host, Lent, Outbox, OutboxConfig, PinnedRemote,
+    Profile, Release, Session, OUTBOX_HOST,
 };
 
 pub const GIT_HOST: &str = "git.example.test";
@@ -64,6 +65,11 @@ impl Fixture {
     /// A local remote with one commit on `main`, a clone of it, and an
     /// outbox that pins it.
     pub fn local() -> Fixture {
+        Fixture::local_with(None)
+    }
+
+    /// [`Fixture::local`], with saved answers checked before a push is held.
+    pub fn local_with(release: Option<Arc<dyn EffectRelease>>) -> Fixture {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().canonicalize().unwrap();
         let home = root.join("home");
@@ -95,6 +101,7 @@ impl Fixture {
         let mut context = rig.context(Profile::Standard, &[]);
         context.credentials = lent_elsewhere();
         context.outbox = Some(outbox.clone());
+        context.release = release;
         let session = rig.session_with(context, 1 << 20);
         let ca = root.join("box-ca.pem");
         std::fs::write(&ca, rig.box_authority.certificate_pem()).unwrap();
@@ -203,4 +210,53 @@ pub fn seed(seed: &Path, home: &Path, remote: &str) {
 
 pub fn stderr(output: &Output) -> String {
     String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+/// Saved answers kept in memory: Always allow covers its class and key,
+/// Allow once its digest, spent on use. Every ask is kept.
+#[derive(Debug, Default)]
+pub struct Answers {
+    pub saved: std::sync::Mutex<Vec<EffectDecisionV1>>,
+    pub asked: std::sync::Mutex<Vec<HeldEffect>>,
+}
+
+impl Answers {
+    /// Save `choice` for the effect a review was recorded for.
+    pub fn answer(&self, asked: &HeldEffect, choice: EffectChoiceV1) {
+        let digest = (choice == EffectChoiceV1::AllowOnce).then(|| asked.binding.digest.clone());
+        self.saved.lock().unwrap().push(EffectDecisionV1 {
+            choice,
+            class: asked.binding.class.clone(),
+            key: asked.binding.key.clone(),
+            digest,
+        });
+    }
+
+    pub fn asked(&self) -> Vec<HeldEffect> {
+        self.asked.lock().unwrap().clone()
+    }
+}
+
+impl EffectRelease for Answers {
+    fn release(&self, effect: &HeldEffect) -> Release {
+        let mut saved = self.saved.lock().unwrap();
+        let Some(index) = saved.iter().position(|d| d.covers(&effect.binding)) else {
+            return Release::Ask;
+        };
+        if saved[index].choice == EffectChoiceV1::AlwaysAllow {
+            return Release::Always;
+        }
+        saved.remove(index);
+        Release::Once
+    }
+
+    fn ask(&self, effect: &HeldEffect) {
+        let mut asked = self.asked.lock().unwrap();
+        if !asked
+            .iter()
+            .any(|a| a.binding.digest == effect.binding.digest)
+        {
+            asked.push(effect.clone());
+        }
+    }
 }

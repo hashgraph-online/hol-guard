@@ -15,6 +15,8 @@ const PROFILE: &str =
     include_str!("../../../../contracts/effects/examples/harness-profile.v1.example.json");
 const PATHS: &str =
     include_str!("../../../../contracts/effects/examples/path-classes.v1.example.json");
+const KEY_VECTORS: &str =
+    include_str!("../../../../contracts/effects/examples/effect-key-vectors.v1.json");
 
 fn value(text: &str) -> Value {
     serde_json::from_str(text).expect("example json")
@@ -216,6 +218,41 @@ fn effect_key_is_stable_across_releases() {
         hex::encode(Sha256::digest(text.as_bytes()))
     };
     assert_eq!(key.as_str(), expected);
+}
+
+/// GSB-T110: the published vectors pin the canonical encoding, so another
+/// implementation, or a later release, derives the same key and digest.
+#[test]
+fn effect_key_and_digest_match_the_published_vectors() {
+    let vectors = value(KEY_VECTORS);
+    assert_eq!(vectors["schema"], "guard.effect-key-vectors.v1");
+    let vectors = vectors["vectors"].as_array().expect("vectors");
+    assert!(vectors.len() >= 6);
+    for vector in vectors {
+        let name = vector["name"].as_str().expect("name");
+        let hex = |field: &str| {
+            Sha256Hex::try_from(vector[field].as_str().expect(field).to_owned()).expect(field)
+        };
+        let credential = vector["credential"]
+            .as_str()
+            .map(|text| Sha256Hex::try_from(text.to_owned()).expect("credential"));
+        let conditions: Vec<&str> = vector["conditions"]
+            .as_array()
+            .expect("conditions")
+            .iter()
+            .map(|c| c.as_str().expect("condition"))
+            .collect();
+        let key = compute_effect_key(
+            &class_id(vector["class"].as_str().expect("class")),
+            &hex("target"),
+            credential.as_ref(),
+            &conditions,
+        )
+        .expect("key");
+        assert_eq!(key, hex("key"), "{name}: key");
+        let digest = compute_effect_digest(&key, &hex("payload")).expect("digest");
+        assert_eq!(digest, hex("digest"), "{name}: digest");
+    }
 }
 
 #[test]

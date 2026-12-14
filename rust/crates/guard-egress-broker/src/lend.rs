@@ -5,7 +5,8 @@
 //!
 //! - a request the family lends to (a git fetch) goes upstream with every
 //!   credential header the box sent removed and the broker's own added;
-//! - a held effect (a git push) is refused in the box;
+//! - a held effect (a git push) is refused in the box, unless a saved answer
+//!   covers a class a pack or the unknown rule holds (GSB-T111);
 //! - anything else goes upstream as the box sent it, with no credential.
 //!
 //! Every request also gets an effect class (GSB-T101). A cloud action pack
@@ -18,13 +19,14 @@
 
 use std::io::{self, BufRead, BufReader, Read, Write};
 
-use guard_contracts::CredentialFamilyV1;
+use guard_contracts::{CredentialFamilyV1, EffectReviewKindV1, EffectTier};
 use zeroize::Zeroizing;
 
 use crate::audit::{self, Event};
 use crate::code_host;
 use crate::code_host_lend;
 use crate::credential::{family_use, Use};
+use crate::effect_release::{self, HeldEffect};
 use crate::host::Destination;
 use crate::http_effect::{self, CredentialRequest};
 use crate::known_secret::KnownSecrets;
@@ -139,7 +141,8 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
         }
     };
     let effect = classify(usage, &body);
-    if usage == Use::Held || !effect.passes() {
+    if usage == Use::Held || (!effect.passes() && !released(request, lent.family(), effect, &body))
+    {
         return held(box_tls, effect.id);
     }
     let authorization = (usage == Use::Lend).then(|| lent.authorization());
@@ -185,6 +188,43 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
         effect: Some(effect.id),
         ..upstream.through
     }
+}
+
+/// Whether a saved answer releases a request a cloud action pack or the
+/// unknown rule holds (GSB-T111). The family's own refusals and denied
+/// classes are never released; a held one records a review when no answer
+/// covers it.
+fn released(
+    request: &Request<'_>,
+    family: CredentialFamilyV1,
+    effect: http_effect::Classified,
+    body: &[u8],
+) -> bool {
+    if effect.tier != EffectTier::HeldCrossing {
+        return false;
+    }
+    let credential = serde_json::to_value(family)
+        .ok()
+        .and_then(|value| value.as_str().map(str::to_owned));
+    let head = request.head;
+    let Some(binding) = effect_release::http_binding(
+        effect.id,
+        credential.as_deref(),
+        request.name,
+        &head.method,
+        &head.target,
+        body,
+    ) else {
+        return false;
+    };
+    let held = HeldEffect {
+        session: request.session.id.clone(),
+        kind: EffectReviewKindV1::Held,
+        tier: EffectTier::HeldCrossing,
+        binding,
+        preview: effect_release::http_preview(request.name, &head.method, &head.target),
+    };
+    effect_release::check(request.session.context.release.as_deref(), &held).releases()
 }
 
 /// A family whose box holds a placeholder: its credential headers never

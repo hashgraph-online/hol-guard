@@ -151,6 +151,22 @@ pub(super) fn route(
             })
         }
         "/v1/inventory" => inventory::list(config, reads),
+        "/v1/effects/reviews" => {
+            let body = reads.store_call(
+                config,
+                crate::guard_store_effect_ops::LIST_METHOD,
+                json!({}),
+            )?;
+            body.is_object().then_some((200, body))
+        }
+        "/v1/effects/decisions" => {
+            let body = reads.store_call(
+                config,
+                crate::guard_store_effect_ops::DECISIONS_METHOD,
+                json!({}),
+            )?;
+            body.is_object().then_some((200, body))
+        }
         "/v1/supply-chain/bundle" => {
             let bundle = reads.store_call(config, "cached_supply_chain_bundle", json!({}))?;
             Some((200, json!({ "bundle": bundle })))

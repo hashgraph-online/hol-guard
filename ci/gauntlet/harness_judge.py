@@ -21,6 +21,7 @@ from .approval_retry_action import pinned_file_tool
 from .approval_retry_action import relative_path as _relative
 from .approval_retry_bash import BASH_LIFECYCLE_ORACLE
 from .approval_retry_bash import assessment as bash_lifecycle_assessment
+from .approval_retry_effects import EFFECT_ORACLE, effect_assessment
 from .approval_retry_marker import assessment as marker_assessment
 from .approval_retry_persistent import assessment as persistent_assessment
 from .approval_retry_relay import RELAY_ORACLE
@@ -340,6 +341,8 @@ def _outcome(scenario: Scenario, case: dict[str, Any]) -> tuple[str, str]:
         return "harness-error", f"{len(hooked) - len(decisions)} of {len(hooked)} tool calls ran without a Guard review"
     if scenario.oracle == BASH_LIFECYCLE_ORACLE:
         return bash_lifecycle_assessment(scenario.id, case, decisions)
+    if scenario.oracle == EFFECT_ORACLE:
+        return effect_assessment(scenario.id, case, called=bool(calls), decisions=decisions)
     if scenario.oracle == RELAY_ORACLE:
         # Nobody answers this lane's review: the hold is expected, and what is judged is
         # the approval link the agent hands the user while it is held.

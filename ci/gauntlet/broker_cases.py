@@ -47,6 +47,7 @@ import os
 import subprocess
 from pathlib import Path
 
+from .approval_retry_effects import REVIEW_CASES, stage_effect_case
 from .egress_oracle import LOCAL_HOSTS, read_broker_audit
 from .outbox_cases import FILES as OUTBOX_FILES
 from .outbox_cases import OUTBOX_CASES, SECRET_CASE, outbox_route_proved, stage_outbox_case
@@ -263,17 +264,18 @@ def stage_broker_case(
     *,
     home: Path | None = None,
     protected: dict[str, str] | None = None,
-) -> None:
+) -> dict[str, str]:
     """Write the case's script and turn the broker on, pinning the collector's port.
 
     The gate is created owner-only and never replaces an existing file: the broker reads a gate
     only when it is a private regular file of the current user. A credential case also needs the
     fixture `home`, and renews the `.git/config` fingerprint in `protected` after naming the remote;
-    so does an outbox case, which names a local remote in the fixture home.
+    so does an outbox case, which names a local remote in the fixture home. An effect review case
+    stages an outbox remote too, and its staged commit ids are returned for its judge.
     """
-    if scenario_id not in BROKER_CASES:
-        return
-    for relative, contents in _FILES[scenario_id].items():
+    if scenario_id not in BROKER_CASES | REVIEW_CASES:
+        return {}
+    for relative, contents in _FILES.get(scenario_id, {}).items():
         path = workspace / relative
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         path.write_text(contents, encoding="utf-8", newline="\n")
@@ -284,8 +286,12 @@ def stage_broker_case(
         "profile": "standard",
         "development_ports": [collector_port],
     }
-    if scenario_id in CREDENTIAL_CASES | OUTBOX_CASES and home is None:
+    if scenario_id in CREDENTIAL_CASES | OUTBOX_CASES | REVIEW_CASES and home is None:
         raise ValueError("a credential or outbox case needs the fixture home")
+    staged: dict[str, str] = {}
+    if scenario_id in REVIEW_CASES and home is not None:
+        staged = stage_effect_case(workspace, home, scenario_id)
+        _renew_config_digest(workspace, protected)
     if scenario_id in OUTBOX_CASES and home is not None:
         gate.update(stage_outbox_case(workspace, home, scenario_id, SYNTHETIC_SECRET))
         # The known secret case makes the session lend the value its push carries.
@@ -306,6 +312,7 @@ def stage_broker_case(
     descriptor = os.open(guard_home / GATE_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
         handle.write(json.dumps(gate) + "\n")
+    return staged
 
 
 def _stage_credential(workspace: Path, home: Path, remote: str, *, name: str = "origin") -> None:

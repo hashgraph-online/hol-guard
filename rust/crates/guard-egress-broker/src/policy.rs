@@ -119,6 +119,10 @@ pub struct Context {
     /// The cloud action packs' HTTP actions, which name the effect class of
     /// a request they match (GSB-T101).
     pub packs: std::sync::Arc<crate::http_effect::PackCatalog>,
+    /// The saved answers a held effect is checked against before it is held,
+    /// and where its review is recorded (GSB-T111). `None` holds every held
+    /// effect and records nothing.
+    pub release: Option<std::sync::Arc<dyn crate::effect_release::EffectRelease>>,
 }
 
 pub fn route(context: &Context, destination: &Destination) -> Route {

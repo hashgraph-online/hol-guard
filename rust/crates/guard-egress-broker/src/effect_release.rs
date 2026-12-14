@@ -1,0 +1,139 @@
+//! Saved answers for held effects (GSB-T111, T113).
+//!
+//! The broker decides coverage from the effect it observed, never from the
+//! text that led to it. Before it holds a crossing it asks the session's
+//! releaser whether a saved answer covers the effect: Always allow on the
+//! same class and key, or an unspent Allow once on the same digest. When
+//! none does, the effect is held, or refused when it targets a destination
+//! nobody pinned, and the releaser records a review with both choices.
+//!
+//! A releaser that cannot answer says [`Release::Ask`], so a store failure
+//! holds the effect (S7). A session without a releaser holds every held
+//! effect and records nothing, as before.
+
+use std::fmt;
+
+use guard_contracts::{
+    compute_effect_digest, compute_effect_key, EffectBindingV1, EffectClassId, EffectPreviewV1,
+    EffectReviewKindV1, EffectTier, Sha256Hex,
+};
+use sha2::{Digest, Sha256};
+
+/// One effect the broker would hold or refuse.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HeldEffect {
+    pub session: String,
+    pub kind: EffectReviewKindV1,
+    pub tier: EffectTier,
+    pub binding: EffectBindingV1,
+    pub preview: EffectPreviewV1,
+}
+
+/// Whether a saved answer covers an effect.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Release {
+    /// No answer covers it: hold it, or refuse it, and record a review.
+    Ask,
+    /// An Allow once answer for this exact digest, now spent.
+    Once,
+    /// An Always allow answer for this class and key.
+    Always,
+}
+
+impl Release {
+    pub fn releases(self) -> bool {
+        self != Release::Ask
+    }
+}
+
+/// The saved answers a session's effects are checked against.
+pub trait EffectRelease: Send + Sync + fmt::Debug {
+    /// Whether a saved answer covers `effect`. An Allow once answer is spent
+    /// by the call that returns [`Release::Once`].
+    fn release(&self, effect: &HeldEffect) -> Release;
+
+    /// Record a review for an effect no answer covered. Recording the same
+    /// digest twice keeps one review.
+    fn ask(&self, effect: &HeldEffect);
+}
+
+/// Check `effect` against the session's releaser, recording a review when
+/// nothing covers it. Without a releaser, nothing is released.
+pub(crate) fn check(releaser: Option<&dyn EffectRelease>, effect: &HeldEffect) -> Release {
+    let Some(releaser) = releaser else {
+        return Release::Ask;
+    };
+    let release = releaser.release(effect);
+    if release == Release::Ask {
+        releaser.ask(effect);
+    }
+    release
+}
+
+/// The binding of a request on a pinned or named host: the class, the
+/// host, method and path without its query as the target, the credential
+/// the request would use, and the whole request as the payload.
+pub(crate) fn http_binding(
+    class: &str,
+    credential: Option<&str>,
+    host: &str,
+    method: &str,
+    target: &str,
+    body: &[u8],
+) -> Option<EffectBindingV1> {
+    let class = EffectClassId::try_from(class.to_owned()).ok()?;
+    let path = target.split(['?', '#']).next().unwrap_or("");
+    let target_digest = digest(&[host.as_bytes(), method.as_bytes(), path.as_bytes()])?;
+    let credential = match credential {
+        Some(c) => Some(digest(&[c.as_bytes(), host.as_bytes()])?),
+        None => None,
+    };
+    let key = compute_effect_key(&class, &target_digest, credential.as_ref(), &[]).ok()?;
+    let payload = digest(&[method.as_bytes(), target.as_bytes(), body])?;
+    let digest = compute_effect_digest(&key, &payload).ok()?;
+    Some(EffectBindingV1 { class, key, digest })
+}
+
+/// The proposal for a request refused on a host nobody pinned, when policy
+/// could permit its class: both choices, bound to the class, host, method
+/// and path. `unknown` is never proposed, since no policy can permit it.
+pub(crate) fn proposal(
+    session: &str,
+    class: &str,
+    tier: EffectTier,
+    host: &str,
+    method: &str,
+    target: &str,
+) -> Option<HeldEffect> {
+    if class == crate::http_effect::UNKNOWN {
+        return None;
+    }
+    Some(HeldEffect {
+        session: session.to_owned(),
+        kind: EffectReviewKindV1::Proposal,
+        tier,
+        binding: http_binding(class, None, host, method, target, &[])?,
+        preview: http_preview(host, method, target),
+    })
+}
+
+/// SHA-256 over length-prefixed parts, so no two part lists collide.
+fn digest(parts: &[&[u8]]) -> Option<Sha256Hex> {
+    let mut hasher = Sha256::new();
+    for part in parts {
+        hasher.update((part.len() as u64).to_be_bytes());
+        hasher.update(part);
+    }
+    Sha256Hex::try_from(hex::encode(hasher.finalize())).ok()
+}
+
+/// The preview of a request: its host, method and path without the query,
+/// which can carry tokens.
+pub(crate) fn http_preview(host: &str, method: &str, target: &str) -> EffectPreviewV1 {
+    let path = target.split(['?', '#']).next().unwrap_or("");
+    EffectPreviewV1::bounded(host, method, &[path.to_owned()])
+}
+
+#[cfg(test)]
+#[path = "effect_release_tests.rs"]
+mod tests;

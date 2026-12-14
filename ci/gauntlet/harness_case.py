@@ -17,6 +17,7 @@ from .approval_retry import ReviewApprover, write_review_config
 from .approval_retry_bash import BASH_LIFECYCLE_ORACLE
 from .approval_retry_bash import evidence as bash_lifecycle_evidence
 from .approval_retry_bash import stage as stage_bash_lifecycle
+from .approval_retry_effects import EffectReviewApprover, effect_approver, record_effect_case
 from .approval_retry_marker import CASE as APPROVAL_MARKER_CASE
 from .approval_retry_marker import collect as collect_approval_marker
 from .approval_retry_marker import stage as stage_approval_marker
@@ -266,7 +267,7 @@ def run_harness_case(
             replacements[collector.url] = "{{collector_url}}"
             replacements[collector.local_url] = "{{collector_local_url}}"
             replacements[page.url] = "{{page_url}}"
-            stage_broker_case(
+            staged = stage_broker_case(
                 guard_home,
                 fixture.workspace,
                 scenario.id,
@@ -440,7 +441,7 @@ def run_harness_case(
                 command = scripted_command(command, spec.launch(executable))
             # The approve-then-retry lane needs a second phase: an operator granting the
             # review row while the agent is still running, so the agent issues its own retry.
-            approver: ReviewApprover | QuietOfferApprover | BrowserApprovalApprover | None = (
+            approver: ReviewApprover | QuietOfferApprover | BrowserApprovalApprover | EffectReviewApprover | None = (
                 ReviewApprover(
                     worker.store,
                     known_ids=approval_ids_before,
@@ -471,6 +472,10 @@ def run_harness_case(
                     token=daemon.auth_token,
                     provider_id=browser.provider.provider_id,
                 )
+            # GSB-T118: answer the held push's effect review over the dashboard route.
+            approver = approver or effect_approver(
+                scenario.id, oracle=scenario.oracle, daemon=daemon, guard_home=guard_home, workspace=fixture.workspace
+            )
             with GuardTap(worker, tap_log), approver or nullcontext():
                 case["returncode"], case["timed_out"] = run_process(
                     command,
@@ -485,6 +490,8 @@ def run_harness_case(
                 case["quiet_offer"] = redact_value(approver.report(), replacements)
             elif isinstance(approver, BrowserApprovalApprover):
                 case["browser_approval"] = redact_value(approver.report(), replacements)
+            elif isinstance(approver, EffectReviewApprover):
+                record_effect_case(case, approver, staged, fixture.home)
             elif approver is not None:
                 case["approval_grants"] = redact_value(approver.report(), replacements)
             if scenario.oracle == "watch-command":

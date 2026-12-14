@@ -255,16 +255,35 @@ pub(crate) fn plain(
 /// The web-read rule for one request, then the bytes it spends: the head
 /// as received and the host name it names. `target` is the origin-form
 /// target, which a cloud action pack may name as more than a read
-/// (GSB-T101); that is refused, since nobody pinned this host.
+/// (GSB-T101); that is refused, since nobody pinned this host. Policy could
+/// permit a named class there, so the refusal records a proposal with both
+/// choices, and an answer to it lets the request through (GSB-T113).
 fn admit_web_read(session: &Session, head: &Head, name: &str, target: &str) -> Result<(), Refusal> {
     let body = head.has_body()?;
     policy::web_read(&head.method, head.target.len(), body)?;
-    if !crate::http_effect::web_read(&session.context.packs, name, &head.method, target).passes() {
+    let effect = crate::http_effect::web_read(&session.context.packs, name, &head.method, target);
+    if !effect.passes() && !proposal_answered(session, effect, name, &head.method, target) {
         return Err(Refusal::UnpinnedEffect);
     }
     session
         .budget()
         .charge(head.size as u64 + name.len() as u64)
+}
+
+/// Whether an answer to the proposal for this refused request lets it
+/// through; records the proposal when none does. `unknown` is never
+/// proposed: no policy can permit it.
+fn proposal_answered(
+    session: &Session,
+    effect: crate::http_effect::Classified,
+    name: &str,
+    method: &str,
+    target: &str,
+) -> bool {
+    use crate::effect_release;
+    effect_release::proposal(&session.id, effect.id, effect.tier, name, method, target).is_some_and(
+        |proposal| effect_release::check(session.context.release.as_deref(), &proposal).releases(),
+    )
 }
 
 /// Split `http://host[:port]/path?query` into its destination and the

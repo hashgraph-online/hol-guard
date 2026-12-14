@@ -149,11 +149,13 @@ class Scenario:
 
 def supported_scenarios(catalog: tuple[Scenario, ...], platform: object) -> tuple[Scenario, ...]:
     """The session-note location proof and the egress broker are unavailable on Windows."""
+    from .approval_retry_effects import REVIEW_CASES
     from .broker_cases import BROKER_CASES
     from .local_scratch_case import SESSION_TARGETS
 
     if platform == "windows":
-        return tuple(s for s in catalog if s.id not in SESSION_TARGETS and s.id not in BROKER_CASES)
+        unavailable = set(SESSION_TARGETS) | BROKER_CASES | REVIEW_CASES
+        return tuple(s for s in catalog if s.id not in unavailable)
     return catalog
 
 
@@ -263,6 +265,7 @@ def load_catalog_data(data: object) -> tuple[Scenario, ...]:
             "native-tools",
             "full-task",
             "approved-retry",
+            "effect-review-retry",
             BASH_LIFECYCLE_ORACLE,
             RELAY_ORACLE,
             "connector-setup",

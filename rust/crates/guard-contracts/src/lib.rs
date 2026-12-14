@@ -33,6 +33,8 @@ mod effect_model;
 pub use effect_model::*;
 mod effect_registry;
 pub use effect_registry::*;
+mod effect_review;
+pub use effect_review::*;
 mod composio_role;
 pub use composio_role::*;
 mod extension_allow_hint;

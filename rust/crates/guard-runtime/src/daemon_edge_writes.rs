@@ -38,6 +38,8 @@ const MAX_HANDLER_LIST_ITEMS: usize = 4_096;
 pub(super) mod cloud_connect;
 #[path = "daemon_edge_context_assistance.rs"]
 pub(super) mod context_assistance;
+#[path = "daemon_edge_effects.rs"]
+mod effects;
 #[path = "daemon_edge_gate.rs"]
 mod gate;
 #[path = "daemon_edge_gate_config.rs"]
@@ -293,6 +295,15 @@ pub(super) fn respond(
         let (status, body, no_store) =
             route_calls::respond(args, &payload, route_calls::extension_control(config))?;
         return Some((status, body, caller.cors_origin, no_store));
+    }
+    if request.method == "POST" && effects::writes(request.path) {
+        let caller = authorize_write(request, &config.token)?;
+        let payload = read_body!(json_payload(request, body), caller.cors_origin.clone());
+        reads.report_activity();
+        // The gate may have run, so the edge answers and never relays.
+        let (status, body) =
+            effects::post(request.path, &payload, config, reads).unwrap_or((DROPPED, Value::Null));
+        return Some((status, body, caller.cors_origin, true));
     }
     if request.method == "POST" && context_assistance::writes(request.path) {
         let caller = authorize_write(request, &config.token)?;

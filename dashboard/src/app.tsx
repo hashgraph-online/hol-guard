@@ -25,6 +25,7 @@ import {
   ensureGuardDashboardSession,
 } from "./guard-api";
 import { ApprovalCenterLayout, type BulkGateCredentials } from "./approval-center-layout";
+import { EffectReviewsPanel } from "./effect-review-card";
 import { bulkApprovalProof, bulkApproveCooldownOpen } from "./queue-bulk-approval-credentials";
 import type { AppView } from "./approval-center-primitives";
 import { buildClearPayload } from "./clear-policy-payload";
@@ -1151,6 +1152,7 @@ export function App() {
       </>}
       homeContent={
         <Suspense fallback={<LazyFallback />}>
+          <EffectReviewsPanel approvalGate={approvalGate} />
           <HomeWorkspace
             onOpenCigar={() => navigate("/cigar")}
             requests={requests}
