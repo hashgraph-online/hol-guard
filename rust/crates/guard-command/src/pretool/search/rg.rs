@@ -58,6 +58,9 @@ pub(super) fn safe_rg_segment(
             .filter(|other| other.span != segment.span)
             .all(super::grep::creates_nothing);
     safe_rg_arguments_inner(&segment.arguments, context, false, true, absent)
+        || super::rg_widened::widened_names_listing(&segment.arguments, context, |kept| {
+            safe_rg_arguments_inner(kept, context, false, true, absent)
+        })
 }
 
 /// A review reason for a lone `rg` held back only because an ignore file
@@ -98,7 +101,7 @@ fn config_cannot_add_arguments(arguments: &[String], context: ReadContext<'_>) -
 
 /// Short options that take the next argument as their value, as the parsed
 /// pass below reads them.
-const RG_SHORT_VALUE_OPTIONS: [char; 13] = [
+pub(super) const RG_SHORT_VALUE_OPTIONS: [char; 13] = [
     'e', 'f', 'g', 'A', 'B', 'C', 'E', 'j', 'm', 'M', 'r', 't', 'T',
 ];
 
