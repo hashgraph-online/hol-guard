@@ -296,6 +296,7 @@ fn a_request_without_the_narrowing_gate_is_refused() {
 }
 
 /// A file read review with the fields a contained-root proposal queues.
+#[cfg(unix)]
 fn folder_review(harness: &str, artifact_id: String, artifact_hash: String) -> ApprovalScopeItemV1 {
     ApprovalScopeItemV1 {
         artifact_id: Some(json!(artifact_id)),
@@ -307,6 +308,7 @@ fn folder_review(harness: &str, artifact_id: String, artifact_hash: String) -> A
     }
 }
 
+#[cfg(unix)]
 fn remember_allow(item: ApprovalScopeItemV1) -> Value {
     let digest = digest_of(item.clone());
     persist(
