@@ -131,10 +131,15 @@ fn applied_mls_update_can_be_acknowledged_after_local_restart() {
             {"recipient_key_id":"former-member","recipient_uaid":"uaid:aid:former-member"}
         ]
     })).unwrap());
-    assert!(
-        queue_configured_membership(&mut owner_state, network_id, &owner, "AQIDBA", &signer)
-            .is_err()
-    );
+    assert!(queue_configured_membership(
+        &mut owner_state,
+        network_id,
+        &owner,
+        "AQIDBA",
+        &signer,
+        None
+    )
+    .is_err());
     assert!(owner_state.membership_outbox.is_empty());
     queue_configured_membership(
         &mut owner_state,
@@ -142,6 +147,7 @@ fn applied_mls_update_can_be_acknowledged_after_local_restart() {
         &owner,
         &encode(&commit),
         &signer,
+        None,
     )
     .unwrap();
     owner_state.networks[0].mls_snapshot = Some(encode(&owner.snapshot().unwrap()));

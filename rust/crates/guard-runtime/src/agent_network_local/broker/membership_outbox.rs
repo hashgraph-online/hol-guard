@@ -71,6 +71,7 @@ fn owner_for_peer(
     state: &State,
     network_id: &str,
     peer: &str,
+    pending: Option<&PendingMembership>,
 ) -> Result<Ed25519KeyPair, (u16, Value)> {
     let network = state
         .networks
@@ -78,7 +79,9 @@ fn owner_for_peer(
         .find(|network| network.network_id == network_id)
         .ok_or_else(|| failure(404, "network_not_found"))?;
     let signer = owner_signer(state, network)?;
-    if !restore_group(state, network_id)?.contains_peer(peer.as_bytes()) {
+    if !restore_group(state, network_id)?.contains_peer(peer.as_bytes())
+        && !pending.is_some_and(|entry| pending_removal(network, entry, &signer))
+    {
         return Err(failure(403, "network_membership_recipient_invalid"));
     }
     Ok(signer)
@@ -240,23 +243,42 @@ fn reconcile_deliveries(
     Ok(discarded)
 }
 
+// Only the original owner-signed removal may outlive a route. Never renew it.
+fn pending_removal(network: &Network, entry: &PendingMembership, signer: &Ed25519KeyPair) -> bool {
+    let envelope = &entry.envelope;
+    !entry.acknowledged
+        && envelope.network_id == network.network_id
+        && envelope.conversation_id.as_deref()
+            == Some(agent_network_transport::MEMBERSHIP_CONVERSATION_ID)
+        && not_expired(&envelope.expires_at)
+        && network.mls_removal_receipts.iter().any(|receipt| {
+            receipt.committed_epoch == envelope.epoch && receipt.commit == envelope.ciphertext
+        })
+        && envelope.signature
+            == base64::engine::general_purpose::URL_SAFE_NO_PAD
+                .encode(signer.sign(&envelope_signing_bytes(envelope)).as_ref())
+}
+
 pub(in crate::agent_network_local) fn queue_configured_membership(
     state: &mut State,
     network_id: &str,
     group: &LocalMlsGroup,
     ciphertext: &str,
     signer: &Ed25519KeyPair,
+    removed_peer: Option<&[u8]>,
 ) -> Result<bool, (u16, Value)> {
-    state.membership_outbox.retain(|entry| {
-        entry.envelope.network_id != network_id
-            || group.contains_peer(entry.envelope.recipient_key_id.as_bytes())
-    });
-    let Some(mut routing) = state
+    let network = state
         .networks
         .iter()
         .find(|network| network.network_id == network_id)
-        .and_then(|network| network.membership_routing.clone())
-    else {
+        .ok_or_else(|| failure(404, "network_not_found"))?;
+    state.membership_outbox.retain(|entry| {
+        entry.envelope.network_id != network_id
+            || group.contains_peer(entry.envelope.recipient_key_id.as_bytes())
+            || (Some(entry.envelope.recipient_key_id.as_bytes()) != removed_peer
+                && pending_removal(network, entry, signer))
+    });
+    let Some(mut routing) = network.membership_routing.clone() else {
         return Ok(false);
     };
     let wire = base64::engine::general_purpose::URL_SAFE_NO_PAD
@@ -265,6 +287,14 @@ pub(in crate::agent_network_local) fn queue_configured_membership(
     if private_commit_epoch(&wire, network_id.as_bytes()) != Some(group.current_epoch()) {
         return Err(failure(409, "network_mls_state_invalid"));
     }
+    let final_route = routing
+        .recipients
+        .iter()
+        .find(|recipient| {
+            Some(recipient.recipient_key_id.as_bytes()) == removed_peer
+                && !group.contains_peer(recipient.recipient_key_id.as_bytes())
+        })
+        .cloned();
     routing
         .recipients
         .retain(|recipient| group.contains_peer(recipient.recipient_key_id.as_bytes()));
@@ -275,7 +305,7 @@ pub(in crate::agent_network_local) fn queue_configured_membership(
     {
         network.membership_routing = (!routing.recipients.is_empty()).then(|| routing.clone());
     }
-    if routing.recipients.is_empty() {
+    if routing.recipients.is_empty() && final_route.is_none() {
         return Ok(false);
     }
     let unacknowledged = state
@@ -296,6 +326,12 @@ pub(in crate::agent_network_local) fn queue_configured_membership(
     };
     for recipient in &routing.recipients {
         append_delivery(state, &routing.runtime_id, recipient, &commit)?;
+    }
+    if let Some(recipient) = final_route {
+        if unacknowledged + routing.recipients.len() >= OUTBOX_LIMIT {
+            return Ok(false);
+        }
+        append_delivery(state, &routing.runtime_id, &recipient, &commit)?;
     }
     Ok(true)
 }
@@ -318,7 +354,7 @@ fn queue(home: &Path, body: &Value) -> Reply {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut state = load(home);
-    let signer = owner_for_peer(&state, &network_id, &peer)?;
+    let signer = owner_for_peer(&state, &network_id, &peer, None)?;
     if let Some(entry) = state.membership_outbox.iter().find(|entry| {
         entry.envelope.network_id == network_id
             && entry.envelope.recipient_key_id == peer
@@ -461,7 +497,7 @@ fn prepare_batch(home: &Path, grant: &PairedGrant) -> Vec<String> {
         .collect()
 }
 
-fn prepare_attempt(
+pub(super) fn prepare_attempt(
     home: &Path,
     grant: &PairedGrant,
     message_id: &str,
@@ -478,7 +514,15 @@ fn prepare_attempt(
         return Ok(None);
     };
     let envelope = &state.membership_outbox[index].envelope;
-    let signer = match owner_for_peer(&state, &envelope.network_id, &envelope.recipient_key_id) {
+    // Check before authorization so a final notice expiring during signature
+    // verification cannot cross into the renewal path.
+    let expired = !not_expired(&envelope.expires_at);
+    let signer = match owner_for_peer(
+        &state,
+        &envelope.network_id,
+        &envelope.recipient_key_id,
+        Some(&state.membership_outbox[index]),
+    ) {
         Ok(signer) => signer,
         Err((_, body)) if body["error"] == "network_membership_recipient_invalid" => {
             state.membership_outbox.remove(index);
@@ -489,7 +533,7 @@ fn prepare_attempt(
     };
     let entry = &mut state.membership_outbox[index];
     entry.last_attempt = Some(crate::agent_network_local::core::now());
-    if !not_expired(&entry.envelope.expires_at) {
+    if expired {
         refresh_envelope(&mut entry.envelope, &signer)?;
     }
     let entry = entry.clone();

@@ -495,6 +495,29 @@ mod tests {
         );
         let (status, alice_removed) = remove(1, "remove-alice", &bob_removed["mls_epoch"]);
         assert_eq!(status, 201, "{alice_removed}");
+        assert_eq!(alice_removed["relay_queued"], true);
+        let state = core::load(home);
+        assert!(state.networks[0].membership_routing.is_none());
+        assert_eq!(state.membership_outbox.len(), 1);
+        let queued = serde_json::to_value(&state.membership_outbox[0]).unwrap();
+        assert_eq!(queued["recipient_uaid"], "uaid:aid:alice");
+        let envelope = &queued["envelope"];
+        assert_eq!(envelope["recipient_key_id"], "alice-device");
+        assert_eq!(envelope["ciphertext"], alice_removed["commit"]);
+        let id = envelope["message_id"].as_str().unwrap();
+        let delivery = membership_outbox::prepare_attempt(home, &grant, id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            serde_json::to_value(delivery).unwrap()["envelope"],
+            *envelope
+        );
+        let mut state = core::load(home);
+        state.networks[0].mls_removal_receipts.clear();
+        core::save(home, &state).unwrap();
+        assert!(membership_outbox::prepare_attempt(home, &grant, id)
+            .unwrap()
+            .is_none());
         assert!(core::load(home).membership_outbox.is_empty());
     }
 }
