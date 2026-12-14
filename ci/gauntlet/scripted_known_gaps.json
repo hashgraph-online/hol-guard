@@ -68,6 +68,7 @@
     "omp-native-shell-pytest-multiprocessing-lock": "On Linux the contained Python and test profiles are not available yet (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes.",
     "omp-native-shell-pytest-test-shells-out-to-a-text-tool": "On Linux the hook renders a policy reapproval notice on an ordinary call.",
     "omp-native-shell-python-heredoc-computed-import": "On Linux the contained Python and test profiles are not available yet (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes.",
+    "omp-native-shell-python-heredoc-imports-a-lib-with-a-one-colon-doc-note": "On Linux the contained Python and test profiles are not available yet (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes.",
     "omp-native-shell-python-heredoc-imports-a-library-that-loads-modules-by-name": "On Linux the contained Python and test profiles are not available yet (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes.",
     "omp-native-shell-python-heredoc-imports-a-library-that-names-builtins": "On Linux the contained Python and test profiles are not available yet (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes.",
     "omp-native-shell-python-heredoc-with-a-quote-in-a-comment": "On Linux the contained Python and test profiles are not available yet (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes.",
