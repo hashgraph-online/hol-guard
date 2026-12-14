@@ -398,3 +398,212 @@ def test_release_diff_reports_unverified_capabilities_when_projection_fails(monk
     assert diff["status"] == "unknown"
     assert diff["reason"] == "capability_projection_unavailable"
     assert diff["capabilities"] == {"status": "unknown", "added": [], "removed": []}
+
+
+def test_native_release_diff_refusal_withholds_report_facts(monkeypatch: pytest.MonkeyPatch) -> None:
+    from collections.abc import Callable
+
+    from codex_plugin_scanner import release_diff
+
+    previous = _payload(revision="published-r1", score=80, findings=[], capabilities=["capability:tools"])
+    current = _payload(revision="published-r2", score=81, findings=[], capabilities=["capability:resources"])
+
+    def refuse(*_args: object, on_dispatch: Callable[[], None], **_kwargs: object) -> None:
+        on_dispatch()
+
+    monkeypatch.setattr(release_diff, "runtime_answer", refuse)
+    result = build_release_diff(current, previous)
+    assert result["status"] == "unknown"
+    assert result["reason"] == "release_comparison_unavailable"
+    assert result["scoreChange"] is None
+    assert "published-r" not in json.dumps(result)
+
+
+@pytest.mark.parametrize("entrypoint", ["cli", "action"])
+def test_installed_release_diff_public_scan_matches_legacy(
+    entrypoint: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    import os
+    import sys
+
+    from codex_plugin_scanner import release_diff, release_diff_legacy
+    from codex_plugin_scanner.action_runner import main as action_main
+    from codex_plugin_scanner.cli import main as cli_main
+    from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
+
+    offered = runtime_offers("native-scanner-release-diff-v1")
+    if os.environ.get("HOL_GUARD_NATIVE_REGRESSION") == "1":
+        assert offered, "Matching native release comparison must be installed"
+    elif not offered:
+        pytest.skip("Matching installed release comparison unavailable")
+
+    monkeypatch.setattr(sys, "argv", ["plugin-scanner"])
+    plugin = tmp_path / "catalog"
+    (plugin / ".codex-plugin").mkdir(parents=True)
+    (plugin / ".codex-plugin/plugin.json").write_text(
+        '{"name":"weather-catalog","version":"1.0.0","description":"Offline public fixture"}',
+        encoding="utf-8",
+    )
+    args = ["scan", str(plugin), "--format", "json", "--cisco-skill-scan", "off", "--cisco-mcp-scan", "off"]
+    assert cli_main([*args, "--source-revision", "a" * 40]) == 0
+    baseline = tmp_path / "baseline.json"
+    baseline.write_text(capsys.readouterr().out, encoding="utf-8")
+    result_path = tmp_path / "action-result.json"
+
+    def scan() -> dict[str, object]:
+        if entrypoint == "cli":
+            assert cli_main([*args, "--diff-base", str(baseline), "--source-revision", "b" * 40]) == 0
+            return json.loads(capsys.readouterr().out)["releaseDiff"]
+        for key in (
+            "GITHUB_EVENT_PATH",
+            "GITHUB_OUTPUT",
+            "GITHUB_REPOSITORY",
+            "GITHUB_STEP_SUMMARY",
+            "GITHUB_TOKEN",
+            "UNIVERSAL_OUTPUT",
+            "REGISTRY_PAYLOAD_OUTPUT",
+        ):
+            monkeypatch.delenv(key, raising=False)
+        for key, value in {
+            "MODE": "scan",
+            "PLUGIN_DIR": str(plugin),
+            "OUTPUT": str(result_path),
+            "FORMAT": "json",
+            "DIFF_BASE": str(baseline),
+            "GITHUB_SHA": "b" * 40,
+            "PUBLISH_HINT": "false",
+            "ONLINE": "false",
+            "REPORT_TO_HOL": "false",
+            "SUBMISSION_ENABLED": "false",
+            "UPLOAD_SARIF": "false",
+            "FAIL_ON": "none",
+            "MIN_SCORE": "0",
+            "CISCO_SCAN": "off",
+            "CISCO_MCP_SCAN": "off",
+        }.items():
+            monkeypatch.setenv(key, value)
+        assert action_main() == 0
+        return json.loads(result_path.read_text(encoding="utf-8"))["releaseDiff"]
+
+    def no_reply(*_args: object, **_kwargs: object) -> None:
+        return None
+
+    with monkeypatch.context() as patch:
+        patch.setattr(release_diff, "runtime_answer", no_reply)
+        expected = scan()
+
+    def no_legacy(*_args: object, **_kwargs: object) -> dict[str, object]:
+        pytest.fail("Matching runtime must own release comparison")
+
+    monkeypatch.setattr(release_diff_legacy, "build_release_diff", no_legacy)
+    actual = scan()
+    assert actual == expected
+    # JSON object equality alone misses field sequence changes in the reports.
+    assert json.dumps(actual, indent=2) == json.dumps(expected, indent=2)
+    assert actual["status"] == "changed"
+
+
+def test_release_diff_wire_excludes_unconsumed_fields_and_private_labels() -> None:
+    from codex_plugin_scanner import release_diff
+
+    marker = "synthetic-private-field"
+    before = _payload(revision="one", score=80, findings=[], capabilities=["capability:tools"])
+    after = _payload(revision="two", score=81, findings=[], capabilities=[f"/private/{marker}"])
+    before["unusedTopLevel"] = marker
+    before["universal"]["unusedNested"] = marker
+    before["universal"]["artifact"]["surfaces"] = [marker]
+    before["universal"]["evidence"] = [{"type": "behavior", "command": marker, "receipts": [{"stdout": marker}]}]
+    wire = release_diff._wire(after, before)
+    assert wire is not None
+    assert marker not in wire
+
+
+@pytest.mark.parametrize("condition", ["oversize", "non_wire_identity", "response_recursion"])
+def test_selected_native_release_diff_does_not_fall_back(
+    condition: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from collections.abc import Callable
+
+    from codex_plugin_scanner import release_diff, release_diff_legacy
+
+    before = _payload(revision="before", score=80, findings=[], capabilities=[])
+    after = _payload(revision="after", score=81, findings=[], capabilities=[])
+    if condition == "oversize":
+        monkeypatch.setattr(release_diff, "_MAX_WIRE", 16)
+    elif condition == "non_wire_identity":
+        after["universal"]["artifact"]["sourceRevision"] = {"historically_accepted": "shape"}
+
+    def selected(
+        _feature: str,
+        _command: str,
+        prepare: Callable[[], str | None],
+        *,
+        on_dispatch: Callable[[], None],
+        **_kwargs: object,
+    ) -> None:
+        wire = prepare()
+        if condition == "response_recursion":
+            assert wire is not None
+            on_dispatch()
+            raise RecursionError("synthetic excessive response nesting")
+        assert wire is None
+
+    def no_fallback(*_args: object, **_kwargs: object) -> dict[str, object]:
+        pytest.fail("Selected native operation must not run compatibility comparison")
+
+    monkeypatch.setattr(release_diff, "runtime_answer", selected)
+    monkeypatch.setattr(release_diff_legacy, "build_release_diff", no_fallback)
+    result = build_release_diff(after, before)
+    assert result["status"] == "unknown"
+    assert result["reason"] == "release_comparison_unavailable"
+
+
+def test_missing_native_feature_keeps_legacy_for_non_wire_identity(monkeypatch: pytest.MonkeyPatch) -> None:
+    from codex_plugin_scanner import release_diff
+
+    before = _payload(revision="before", score=80, findings=[], capabilities=[])
+    after = _payload(revision="after", score=81, findings=[], capabilities=[])
+    after["universal"]["artifact"]["sourceRevision"] = {"historically_accepted": "shape"}
+
+    def unavailable(*_args: object, **_kwargs: object) -> None:
+        return None
+
+    monkeypatch.setattr(release_diff, "runtime_answer", unavailable)
+    result = build_release_diff(after, before)
+    assert result["status"] == "changed"
+    assert result["current"]["sourceRevision"] == {"historically_accepted": "shape"}
+
+
+def test_installed_release_diff_preserves_nested_and_invalid_json_order() -> None:
+    import os
+
+    from codex_plugin_scanner import release_diff_legacy
+    from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
+
+    offered = runtime_offers("native-scanner-release-diff-v1")
+    if os.environ.get("HOL_GUARD_NATIVE_REGRESSION") == "1":
+        assert offered, "Matching native release comparison must be installed"
+    elif not offered:
+        pytest.skip("Matching installed release comparison unavailable")
+
+    def side(revision: str, severities: tuple[str, ...]) -> dict[str, object]:
+        return _payload(
+            revision=revision,
+            score=80,
+            findings=[
+                {"ruleId": "sample-rule", "severity": severity, "filePath": "catalog/plugin.json"}
+                for severity in severities
+            ],
+            capabilities=[],
+        )
+
+    before = side("before", ("medium", "low", "medium"))
+    after = side("after", ("medium", "high", "medium"))
+    for current in (after, {"universal": {}}):
+        expected = release_diff_legacy.build_release_diff(current, before)
+        actual = build_release_diff(current, before)
+        assert json.dumps(actual, indent=2) == json.dumps(expected, indent=2)

@@ -511,6 +511,10 @@ pub(super) fn run() -> Result<(), String> {
             let bytes = read_stdin_bounded()?;
             write_bytes_response(&update_release_candidate_plan::run(&bytes)?)
         }
+        [command, flag] if command == crate::scanner_release_diff::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_bytes_response(&crate::scanner_release_diff::compare(&bytes)?)
+        }
         [command, flag] if command == scanner_artifact_graph::COMMAND && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;
             write_json(&scanner_artifact_graph::run(&bytes)?)
