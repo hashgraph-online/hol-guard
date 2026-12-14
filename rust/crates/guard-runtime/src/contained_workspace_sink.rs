@@ -119,7 +119,7 @@ const PLAN_FIELDS: [&str; 20] = [
     "capabilities",
 ];
 /// The reasons a restricted-execution operation may fail with by name.
-const NATIVE_REASONS: [&str; 17] = [
+const NATIVE_REASONS: [&str; 18] = [
     "node_test_restricted_invalid_command",
     "node_test_restricted_sandbox_unavailable",
     "vitest_restricted_invalid_command",
@@ -137,6 +137,7 @@ const NATIVE_REASONS: [&str; 17] = [
     "node_tool_dependency_unavailable",
     "node_build_invalid_output",
     "package_test_invalid_command",
+    "workspace_contained_write_denied",
 ];
 const MAX_NATIVE_MESSAGE_CHARACTERS: usize = 4096;
 /// Preparing a run indexes the trees it may read; on a loaded host that can
@@ -460,6 +461,7 @@ fn run_workspace_contained(
         exec_roots: &exec_roots,
         write_denials: &write_denials,
         session_reads: &session_reads,
+        approved_reads: &granted_roots,
         session_tmp: session_tmp.as_deref(),
         derive_roots: entry,
         signals,

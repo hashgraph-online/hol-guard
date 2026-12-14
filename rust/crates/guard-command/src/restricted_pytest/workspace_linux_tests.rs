@@ -27,6 +27,7 @@ fn input(root: &Path, command: &[&str]) -> Input {
         home: None,
         guard_home: None,
         session_reads: Vec::new(),
+        approved_reads: Vec::new(),
         session_tmp: None,
         derive_roots: false,
     }
@@ -403,6 +404,24 @@ fn a_path_the_users_prompt_named_is_bound_read_only_and_a_hidden_one_is_not() {
 }
 
 #[test]
+fn an_allowed_folder_too_large_to_mount_fails_the_launch_and_a_prompted_one_is_left_out() {
+    let root = root("allowed-large");
+    let data = root.join("data");
+    for index in 0..=MAX_MASKS {
+        let run = data.join(format!("run-{index}"));
+        std::fs::create_dir_all(&run).unwrap();
+        std::fs::write(run.join("deploy.key"), "placeholder").unwrap();
+    }
+    let mut request = input(&root, &["/bin/sh", "-c", "ls ../../data"]);
+    request.session_reads = vec![data.clone()];
+    let argv = workspace_argv(&request).unwrap();
+    assert!(!argv.contains(&data.to_string_lossy().into_owned()));
+    request.approved_reads = vec![data];
+    let refused = workspace_argv(&request).unwrap_err();
+    assert_eq!(refused.reason_code, PYTEST_SANDBOX_UNAVAILABLE_REASON_CODE);
+}
+
+#[test]
 fn the_sessions_shared_temp_directory_is_bound_writable_and_a_foreign_one_refuses() {
     let root = root("session-tmp");
     let session = format!("linux-tmp-{}", std::process::id());
@@ -479,6 +498,54 @@ fn a_credential_named_link_hides_the_file_it_reads_through_to() {
     // A target outside every bound root is not mounted over.
     let private = root.join("private").to_string_lossy().into_owned();
     assert!(!after(&argv, "--tmpfs", &private));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_that_hides_the_directory_being_listed_ends_its_walk() {
+    use std::os::unix::fs::PermissionsExt;
+    // `store` holds a credential-named link to itself and many directories
+    // Guard cannot read. Once the link hides `store` whole, nothing below it
+    // is walked, so none of them refuses the launch, in whatever order the
+    // listing returns them.
+    let root = root("cred-self-link");
+    let ws = root.join("ws");
+    let store = ws.join("store");
+    std::fs::create_dir_all(&store).unwrap();
+    std::os::unix::fs::symlink(&store, store.join(".aws")).unwrap();
+    let mut locked = Vec::new();
+    for index in 0..32 {
+        let directory = store.join(format!("part{index}"));
+        std::fs::create_dir_all(&directory).unwrap();
+        std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o000)).unwrap();
+        locked.push(directory);
+    }
+    let readable = std::fs::read_dir(&locked[0]).is_ok();
+    let masks = credential_masks(&ws, Unreadable::Refuse);
+    for directory in &locked {
+        std::fs::set_permissions(directory, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    if readable {
+        // Permissions do not bind this user (root): nothing to prove here.
+        return;
+    }
+    assert_eq!(masks, Some(vec![(store, true)]));
+}
+
+#[test]
+fn the_argument_budget_holds_more_than_one_walk_of_masks() {
+    // Many roots each within their mask budget can still pass the kernel's
+    // argument limit together: the launch is refused, never trimmed.
+    let mask = "/".to_owned() + &"d".repeat(600);
+    let mut argv = vec!["bwrap".to_owned()];
+    while masks::fits(&argv) {
+        argv.extend(["--ro-bind".to_owned(), "/dev/null".to_owned(), mask.clone()]);
+    }
+    // Past one walk's mask budget: only many roots together reach this.
+    assert!(argv.len() > 3 * MAX_MASKS);
+    assert!(!masks::fits(&argv));
+    argv.truncate(argv.len() - 3);
+    assert!(masks::fits(&argv));
 }
 
 #[test]

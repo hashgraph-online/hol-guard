@@ -6,6 +6,8 @@
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 
+use super::Failure;
+
 /// Where an overlay's layers are made. Pinned rather than taken from the
 /// environment: the kernel needs a filesystem that carries the extended
 /// attributes an overlay's upper layer records whiteouts in.
@@ -65,4 +67,24 @@ impl Drop for OverlayRoot {
     fn drop(&mut self) {
         guard_command::restricted_pytest::remove_workspace_overlay_root(&self.path);
     }
+}
+
+/// The overlay check refused a change the command made.
+pub(super) const COPY_BACK_DENIED: &str = "workspace_contained_write_denied";
+
+/// A copy-back that stopped is a result of the run, not of its preparation:
+/// the command ran, and the changes copied before the stop are kept.
+pub(super) fn copy_back_failure(copy: Failure) -> Failure {
+    let cause = if copy.reason == COPY_BACK_DENIED {
+        copy.message.as_str()
+    } else {
+        "Guard could not finish copying them."
+    };
+    Failure::new(
+        &copy.reason,
+        format!(
+            "The command ran in the workspace sandbox, but not all of its workspace changes \
+             were copied back: {cause} Changes copied before that point were kept."
+        ),
+    )
 }

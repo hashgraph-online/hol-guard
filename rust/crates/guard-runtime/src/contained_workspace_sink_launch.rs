@@ -27,6 +27,10 @@ pub(super) struct Launch<'a> {
     pub(super) write_denials: &'a [String],
     /// What the user's own prompts named this session, read-only.
     pub(super) session_reads: &'a [String],
+    /// The folders of `session_reads` the user allowed. Linux fails the
+    /// launch when it cannot mount one, rather than leave it out.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub(super) approved_reads: &'a [String],
     /// The directory this session's contained runs share as `$TMPDIR`.
     pub(super) session_tmp: Option<&'a str>,
     /// Contained entry is on for the harness, so the sibling checkouts the
@@ -170,6 +174,7 @@ impl Launch<'_> {
             "home": self.home,
             "guard_home": path_text(self.guard_home)?,
             "session_reads": self.session_reads,
+            "approved_reads": self.approved_reads,
             "session_tmp": self.session_tmp,
             "derive_roots": self.derive_roots,
         });
@@ -217,7 +222,7 @@ impl Launch<'_> {
             applied["linked_git"] = self.plan.linked_git.clone();
             applied["shared_upper"] = Value::String(path_text(&overlay.shared_upper())?);
         }
-        native("apply_workspace_overlay", applied)?;
+        native("apply_workspace_overlay", applied).map_err(super::overlay::copy_back_failure)?;
         // Its writes were kept, so the outage cannot claim it never ran.
         ran.map_err(|failure| match failure.reason.as_str() {
             SANDBOX_UNAVAILABLE => Failure::with_exit(

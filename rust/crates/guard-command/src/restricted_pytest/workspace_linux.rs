@@ -71,12 +71,23 @@ struct Input {
     /// Paths the user's own prompts named this session, read-only.
     #[serde(default)]
     session_reads: Vec<PathBuf>,
+    /// The folders of `session_reads` the user allowed: one that cannot be
+    /// mounted fails the launch instead of being left out.
+    #[serde(default)]
+    approved_reads: Vec<PathBuf>,
     /// The directory this session's contained runs share as `$TMPDIR`.
     #[serde(default)]
     session_tmp: Option<PathBuf>,
     /// Contained entry is on: grant the declared sibling checkouts read-only.
     #[serde(default)]
     derive_roots: bool,
+}
+
+/// Whether `root` is one of the folders the user allowed.
+fn allowed(approved: &[PathBuf], root: &Path) -> bool {
+    approved
+        .iter()
+        .any(|folder| folder == root || folder.canonicalize().is_ok_and(|folder| folder == root))
 }
 
 fn unavailable(message: &str) -> RestrictedPytestError {
@@ -308,8 +319,11 @@ fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
         })?);
     }
     // What the user's own prompts named this session, read-only, with any
-    // credential file inside a named directory hidden. A directory too large
-    // to search is left out, so the run meets an ordinary error there.
+    // credential file inside a named directory hidden. A prompt-named
+    // directory too large to search is left out, so the run meets an
+    // ordinary error there. A folder the user allowed is never left out
+    // quietly: the allow stands, so every retry would meet the same missing
+    // mount, and the launch fails with the reason instead.
     let mut prompted = Vec::new();
     for root in crate::contained_prompt_reads::rechecked(
         &input.session_reads,
@@ -319,6 +333,11 @@ fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
     ) {
         if root.is_dir() {
             let Some(hidden) = credential_masks(&root, Unreadable::Hide) else {
+                if allowed(&input.approved_reads, &root) {
+                    return Err(unavailable(
+                        "A folder you allowed is too large for the workspace sandbox.",
+                    ));
+                }
                 continue;
             };
             masks.extend(hidden);
@@ -423,7 +442,9 @@ fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
     }
     argv.extend(["--chdir".to_owned(), workspace, "--".to_owned()]);
     argv.extend(input.command.iter().cloned());
-    Ok(argv)
+    masks::fits(&argv)
+        .then_some(argv)
+        .ok_or_else(|| unavailable(masks::TOO_LONG))
 }
 
 /// The linked worktree's shared directory and its overlay layers, when the

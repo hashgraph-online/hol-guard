@@ -5,6 +5,24 @@ use super::{patterns, MAX_ENTRIES, MAX_MASKS};
 use regex::Regex;
 use std::path::{Path, PathBuf};
 
+/// The most argument bytes one launch passes, counting each argument's
+/// terminator and pointer. The kernel shares its limit, at least 2 MiB on
+/// Linux, with the environment; half of it leaves the environment room.
+pub(super) const ARGV_BUDGET: usize = 1024 * 1024;
+pub(super) const TOO_LONG: &str =
+    "The workspace sandbox needs more mounts than one launch can pass.";
+
+/// Whether `argv` fits the launch budget. Each walk keeps its own masks
+/// within budget, but many roots together can still pass the kernel's limit,
+/// and a mask is never dropped to fit.
+pub(super) fn fits(argv: &[String]) -> bool {
+    let pointer = std::mem::size_of::<usize>();
+    argv.iter()
+        .map(|argument| argument.len() + 1 + pointer)
+        .sum::<usize>()
+        <= ARGV_BUDGET
+}
+
 /// What a directory the walk cannot enumerate does to the walk.
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Unreadable {
@@ -56,6 +74,13 @@ fn add(
     masks.push((path, directory));
 }
 
+/// Whether a directory mask already hides `path` whole.
+fn hidden(masks: &[(PathBuf, bool)], path: &Path) -> bool {
+    masks
+        .iter()
+        .any(|(existing, directory)| *directory && path.starts_with(existing))
+}
+
 /// Credential files and directories already inside `root`. Each is hidden
 /// behind an empty read-only mount, which also keeps it from being renamed or
 /// deleted. A directory the walk cannot enumerate is handled as `unreadable`
@@ -73,6 +98,9 @@ pub(super) fn credential_masks(
     let mut visited = 0usize;
     let hides = |directory: &Path| unreadable == Unreadable::Hide && directory != root;
     while let Some(directory) = pending.pop() {
+        if hidden(&masks, &directory) {
+            continue;
+        }
         let listing = match std::fs::read_dir(&directory) {
             Ok(listing) => listing,
             Err(_) if hides(&directory) => {
@@ -124,6 +152,12 @@ pub(super) fn credential_masks(
                 }
                 if masks.len() > MAX_MASKS {
                     return None;
+                }
+                // A link that hides the directory being listed, or one of its
+                // ancestors, ends the listing: nothing more below it is
+                // mounted, so counting it would only spend the entry budget.
+                if hidden(&masks, &directory) {
+                    break;
                 }
             } else if file_type.is_dir() {
                 pending.push(path);

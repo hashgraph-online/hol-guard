@@ -25,7 +25,12 @@ use toml::Value as Toml;
 
 /// A manifest larger than this is not read: real ones are a few kilobytes.
 const MANIFEST_BYTES: usize = 512 * 1024;
-/// At most this many derived roots, in the order the manifests name them.
+/// At most this many derived roots. The first ones found win, in a fixed
+/// precedence: `Cargo.toml`, `pyproject.toml`, `package.json`, `go.mod`,
+/// then `go.work`; within a manifest, its sections in the order this module
+/// reads them (for `package.json`: `dependencies`, `devDependencies`,
+/// `optionalDependencies`, `peerDependencies`, each by package name). TOML
+/// tables keep their file order.
 pub(super) const ROOT_LIMIT: usize = 16;
 /// The manifest a dependency of each kind keeps at its top: a root must hold
 /// one of its kind's, as a regular file, to be granted.

@@ -57,7 +57,9 @@ data in one table (`contained_path_classes.rs`), which each backend compiles int
   folder review below. A path that is absolute, under the home folder by `~`,
   inside or above the workspace, broad, or secret-classed is never a root, and credential files
   inside a sibling stay withheld. A glob in Cargo `members` names no single folder and grants
-  nothing.
+  nothing. At most 16 siblings are granted, taken in a fixed order: `Cargo.toml`,
+  `pyproject.toml`, `package.json` (`dependencies` before the development, optional and peer
+  sections), `go.mod`, then `go.work`.
 - **Paths your prompt names, read-only.** When Guard lets a prompt through and contained entry is
   on, an absolute or `~/` path the prompt names becomes a read grant for that session's contained
   runs. Guard records at most 16 grants per session, drops them after 12 hours, and checks each
@@ -70,7 +72,9 @@ data in one table (`contained_path_classes.rs`), which each backend compiles int
   harness in that workspace read the folder until the approval expires; Always allow keeps it
   until you remove the decision. Either answer covers that one folder in that one workspace, and
   Block stops Guard asking about it. A folder is granted only when both receipts a run takes
-  list it, and Guard checks it again at launch by the same rules as a prompt-named path. Write
+  list it, and Guard checks it again at launch by the same rules as a prompt-named path. On
+  Linux, a folder you allowed that holds too many credential files to hide fails the run with
+  that reason rather than being left out; a prompt-named folder in that state is left out. Write
   access outside the workspace is not granted this way; it waits for the session journal.
 - **One temporary directory per session.** With contained entry on, every contained run in a
   harness session gets the same `$TMPDIR`, so a file one call leaves there is still there for the

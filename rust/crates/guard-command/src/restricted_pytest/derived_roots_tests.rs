@@ -220,7 +220,39 @@ fn the_roots_are_capped() {
         format!("[dependencies]\n{}\n", dependencies.join("\n")),
     )
     .unwrap();
-    assert_eq!(declared(&workspace, None, None).len(), ROOT_LIMIT);
+    let kept: Vec<PathBuf> = names[..ROOT_LIMIT]
+        .iter()
+        .map(|name| sibling(&workspace, name))
+        .collect();
+    assert_eq!(declared(&workspace, None, None), kept);
+}
+
+#[test]
+fn a_package_manifest_fills_the_cap_from_its_dependencies_first() {
+    let names: Vec<String> = (0..=ROOT_LIMIT)
+        .map(|index| format!("dep{index:02}"))
+        .collect();
+    let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+    let (_parent, workspace) = layout(&refs);
+    mark(&workspace, &refs, "package.json");
+    // The development dependency is written first, yet the cap is filled
+    // from `dependencies`: that section takes precedence.
+    let entry = |name: &String| format!("\"{name}\": \"file:../{name}\"");
+    let dependencies: Vec<String> = names[1..].iter().map(entry).collect();
+    fs::write(
+        workspace.join("package.json"),
+        format!(
+            "{{\"devDependencies\": {{{}}}, \"dependencies\": {{{}}}}}",
+            entry(&names[0]),
+            dependencies.join(", ")
+        ),
+    )
+    .unwrap();
+    let kept: Vec<PathBuf> = names[1..]
+        .iter()
+        .map(|name| sibling(&workspace, name))
+        .collect();
+    assert_eq!(declared(&workspace, None, None), kept);
 }
 
 #[test]
