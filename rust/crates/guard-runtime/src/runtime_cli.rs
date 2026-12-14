@@ -99,6 +99,9 @@ pub(super) fn run() -> Result<(), String> {
         [command, rest @ ..] if command == friction_metrics_cli::COMMAND => {
             std::process::exit(friction_metrics_cli::run(rest))
         }
+        [command, rest @ ..] if command == contained_entry_cli::COMMAND => {
+            std::process::exit(contained_entry_cli::run(rest))
+        }
         [command, rest @ ..] if command == context_mcp::COMMAND => {
             std::process::exit(context_mcp::run(rest))
         }

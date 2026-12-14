@@ -142,6 +142,8 @@ pub(crate) use contained_exact_shape::{
     exact_shape as workspace_exact_shape, runs_whole as workspace_runs_whole,
 };
 #[cfg(unix)]
+pub(crate) use workspace_contained::entry::raw_shape as workspace_entry_shape;
+#[cfg(unix)]
 pub(crate) use workspace_contained::Shape;
 #[cfg(unix)]
 pub(crate) use workspace_contained::PROFILE as WORKSPACE_PROFILE;

@@ -353,6 +353,7 @@ mod consumer_outcome;
 mod consumer_result;
 mod consumer_url;
 mod contained_denial_note;
+mod contained_entry_cli;
 #[cfg(unix)]
 mod contained_op;
 mod contained_output_match;

@@ -143,3 +143,45 @@ fn a_failure_after_the_request_is_read_carries_the_call() {
     assert_eq!(body["payload"]["tool_use_id"], "call-1");
     assert_eq!(body["payload"]["tool_input"]["command"], "pytest");
 }
+
+/// S7: with contained entry on, a raw command the sink cannot authorize ends
+/// as a tool error and a record. It never runs on the host instead.
+#[test]
+fn an_entry_command_the_sink_cannot_authorize_never_runs_on_the_host() {
+    let guard_home = tempfile::tempdir().unwrap();
+    let gate = guard_command::contained_entry::Gate::new(["omp".to_owned()].into_iter().collect())
+        .unwrap();
+    guard_command::contained_entry::write(guard_home.path(), &gate).unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    let workspace = std::fs::canonicalize(workspace.path()).unwrap();
+    let marker = workspace.join("ran-on-host");
+    let raw = serde_json::to_vec(&json!({
+        "schema": REQUEST_SCHEMA,
+        "workspace": workspace,
+        "payload": {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "bash",
+            "tool_use_id": "call-entry",
+            "tool_input": { "command": "touch ran-on-host" },
+            "cwd": workspace,
+        },
+    }))
+    .unwrap();
+    let temp = tempfile::tempdir().unwrap();
+    let directory = temp.path().join(format!("{REQUEST_DIRECTORY_PREFIX}entry"));
+    std::fs::create_dir(&directory).unwrap();
+    std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let file = directory.join(REQUEST_FILE_NAME);
+    std::fs::write(&file, &raw).unwrap();
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let digest = hex::encode(Sha256::digest(&raw));
+    let args = arguments(guard_home.path(), &workspace, &file, &digest);
+    let (code, sent) = run(&args, false);
+    assert_eq!(code, 126);
+    assert!(!marker.exists(), "the command ran outside the sandbox");
+    assert_eq!(sent.len(), 1);
+    assert_eq!(
+        sent[0].1["request"]["reason_code"],
+        "contained_run_authorization_failed"
+    );
+}

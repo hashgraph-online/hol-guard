@@ -376,6 +376,12 @@ fn run_workspace_contained(
         "home": home,
         "git_environment": git_environment,
         "publish_suffix": publish,
+        // Read from the same Guard home the decision used; the second
+        // receipt below still has to bind this exact command.
+        "contained_entry": guard_command::contained_entry::enabled(
+            Some(&authority.arguments.guard_home),
+            &authority.arguments.harness,
+        ),
     });
     let expected = match &decided {
         Some(decided) => {

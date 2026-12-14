@@ -1,0 +1,131 @@
+use super::ENTRY_REASON_TEXT;
+use crate::contained_entry::{write, Gate};
+use crate::pretool::workspace_contained_tests::{controls, host, workspace, CONTAINED};
+use guard_contracts::PreToolResultV1;
+use std::path::{Path, PathBuf};
+
+const REVIEW: &str = "native_command_review_required";
+
+fn guard_home(name: &str, harnesses: &[&str]) -> PathBuf {
+    let root = std::env::temp_dir().join(format!("guard-entry-home-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    if !harnesses.is_empty() {
+        let gate = Gate::new(harnesses.iter().map(|name| (*name).to_owned()).collect()).unwrap();
+        write(&root, &gate).unwrap();
+    }
+    root
+}
+
+fn decide(harness: &str, command: &str, cwd: &Path, home: &Path) -> PreToolResultV1 {
+    let controls = controls();
+    let context = crate::pretool::PathContext {
+        guard_home: home.to_str(),
+        ..crate::pretool::PathContext::for_session(Some("/Users/nobody"), cwd.to_str(), None)
+    };
+    crate::pretool::evaluate_pre_tool_envelope_with_execution_context(
+        harness,
+        "PreToolUse",
+        &serde_json::json!({"tool_name": "bash", "tool_input": {"command": command}}),
+        Some(&controls),
+        None,
+        context,
+        None,
+    )
+}
+
+/// Generic reviews the classifier raises only because it cannot prove the
+/// command's shape: a path outside the workspace, a search past ignore
+/// rules. Inside the sandbox each one either works or fails with an
+/// ordinary error.
+const UNPROVEN: [&str; 7] = [
+    "python3 ../shared/tool.py",
+    "rg --no-ignore TODO",
+    "make -C ../lib",
+    "cp out.json ../other/",
+    "find .. -name '*.py'",
+    "tar -czf ../backup.tgz .",
+    "python3 tool.py ~/data.csv",
+];
+
+#[test]
+fn an_unproven_command_runs_contained_only_once_the_user_turns_entry_on() {
+    let ws = workspace("entry-on", true);
+    let off = guard_home("off", &[]);
+    let on = guard_home("on", &["omp"]);
+    for command in UNPROVEN {
+        let before = decide("omp", command, &ws, &off);
+        assert_eq!(before.minimum_action, "review", "{command}");
+        assert_eq!(before.reason_code, REVIEW, "{command}");
+        let after = decide("omp", command, &ws, &on);
+        if !(cfg!(unix) && host()) {
+            assert_eq!(after.reason_code, REVIEW, "{command}");
+            continue;
+        }
+        assert_eq!(after.reason_code, CONTAINED, "{command}");
+        assert_eq!(after.minimum_action, "sandbox-required", "{command}");
+        assert_eq!(after.reason, ENTRY_REASON_TEXT, "{command}");
+    }
+}
+
+#[test]
+fn entry_applies_only_to_the_harness_it_names() {
+    let ws = workspace("entry-harness", true);
+    let codex_only = guard_home("codex-only", &["codex"]);
+    for command in UNPROVEN {
+        assert_eq!(
+            decide("omp", command, &ws, &codex_only).reason_code,
+            REVIEW,
+            "{command}"
+        );
+    }
+}
+
+#[test]
+fn what_the_sandbox_cannot_answer_for_keeps_its_review() {
+    let ws = workspace("entry-kept", true);
+    let off = guard_home("kept-off", &[]);
+    let on = guard_home("kept-on", &["omp"]);
+    for command in [
+        // Removing the workspace is not undone by the sandbox.
+        "rm -rf .",
+        // Supply-chain admission owns one-shot executions and installs.
+        "npx cowsay hi",
+        "npm install left-pad",
+        // Network clients would only fail in the sandbox.
+        "curl -s https://example.invalid/a -o page.html",
+        "docker build .",
+        "ssh build-host make",
+        // Privilege escalation is never granted there.
+        "sudo make install",
+        "doas make install",
+    ] {
+        let before = decide("omp", command, &ws, &off);
+        let after = decide("omp", command, &ws, &on);
+        assert_ne!(after.reason_code, CONTAINED, "{command}");
+        assert_eq!(after.minimum_action, before.minimum_action, "{command}");
+        assert_eq!(after.reason_code, before.reason_code, "{command}");
+    }
+}
+
+#[test]
+fn a_proven_command_keeps_the_route_it_already_had() {
+    let ws = workspace("entry-proven", true);
+    let off = guard_home("proven-off", &[]);
+    let on = guard_home("proven-on", &["omp"]);
+    for command in ["python3 app.py", "git status", "ls"] {
+        let before = decide("omp", command, &ws, &off);
+        let after = decide("omp", command, &ws, &on);
+        assert_eq!(after.minimum_action, before.minimum_action, "{command}");
+        assert_eq!(after.reason_code, before.reason_code, "{command}");
+        assert_eq!(after.reason, before.reason, "{command}");
+    }
+}
+
+#[test]
+fn the_entry_reason_is_one_sentence() {
+    assert_eq!(ENTRY_REASON_TEXT.matches(". ").count(), 0);
+    assert!(ENTRY_REASON_TEXT.ends_with('.'));
+    assert!(!ENTRY_REASON_TEXT.contains("http"));
+    assert!(!ENTRY_REASON_TEXT.to_lowercase().contains("approv"));
+}

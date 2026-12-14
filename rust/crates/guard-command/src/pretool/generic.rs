@@ -1667,6 +1667,29 @@ fn evaluate_envelope(
             execution_environment,
         );
     }
+    // Last of the settles, so every proof that can allow a command has had
+    // its turn; what is still a generic review runs in the sandbox as issued
+    // when the user turned contained entry on for this harness.
+    {
+        let _entry_budget = super::search_scope_budget::begin_submission_budget(deadline);
+        super::workspace_contained::entry::admit(
+            &mut result,
+            &super::workspace_contained::entry::Call {
+                model: command_model,
+                controls,
+                context: super::PathContext {
+                    home_dir,
+                    cwd,
+                    ..context
+                },
+                execution_environment,
+                harness,
+                event,
+                payload,
+                command_text: signals.command.as_deref(),
+            },
+        );
+    }
     crate::native_command_controls::explain_expired_proof(
         &mut result,
         super::git_probe::probe_budget_spent(deadline),

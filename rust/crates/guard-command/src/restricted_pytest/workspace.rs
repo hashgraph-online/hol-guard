@@ -5,7 +5,8 @@ use crate::pretool::generic::contained_publish;
 use crate::pretool::workspace_git_config::{linked_git_dirs, workspace_write_denials};
 use crate::pretool::workspace_git_environment::GitVariables;
 use crate::pretool::{
-    workspace_exact_shape as exact_shape, workspace_runs_whole as runs_whole, WORKSPACE_PROFILE,
+    workspace_entry_shape as entry_shape, workspace_exact_shape as exact_shape,
+    workspace_runs_whole as runs_whole, WORKSPACE_PROFILE,
 };
 use crate::{parse_command, CommandModelRequestV1};
 use serde::Deserialize;
@@ -30,6 +31,9 @@ struct Input {
     publish_suffix: bool,
     /// The local CLI grant that widens the plan to `workspace-contained-grant-v1`.
     grant: Option<super::workspace_grant::GrantInput>,
+    /// The user turned contained entry on for the calling harness, so a
+    /// command the classifier cannot shape may still run whole.
+    contained_entry: bool,
 }
 
 fn invalid(message: &str) -> RestrictedPytestError {
@@ -80,6 +84,13 @@ fn prepare(input: &Input) -> Result<Value, RestrictedPytestError> {
                 || (shape.bootstrap.is_none()
                     && shape.prefix.is_none()
                     && shape.remainder.is_none())
+        })
+        .or_else(|| {
+            // Contained entry runs only the whole issued text: never with a
+            // host-side Git suffix, and never widened by a grant.
+            (input.contained_entry && native_suffix.is_none() && input.grant.is_none())
+                .then(|| entry_shape(&contained, &workspace, input.home.as_deref()))
+                .flatten()
         })
         .ok_or_else(|| invalid("The command is not eligible for the workspace sandbox."))?;
     let variables: GitVariables = input
@@ -299,3 +310,7 @@ pub(super) fn evaluate(operation: &str, input: &Value) -> Option<Value> {
 #[cfg(test)]
 #[path = "workspace_sole_tests.rs"]
 mod sole_tests;
+
+#[cfg(test)]
+#[path = "workspace_entry_tests.rs"]
+mod entry_tests;

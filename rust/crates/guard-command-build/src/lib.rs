@@ -81,6 +81,8 @@ mod command_structured_matchers;
 mod command_tokens;
 #[path = "../../guard-command/src/contained_argv.rs"]
 pub mod contained_argv;
+#[path = "../../guard-command/src/contained_entry.rs"]
+pub mod contained_entry;
 #[path = "../../guard-command/src/contained_expectation.rs"]
 mod contained_expectation;
 #[path = "../../guard-command/src/contained_git.rs"]

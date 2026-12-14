@@ -1,0 +1,187 @@
+//! `hol-guard sandbox entry`: turn contained entry on or off per harness.
+//!
+//! With contained entry on, a local command Guard cannot prove safe runs in
+//! the workspace sandbox as issued instead of asking the person. The gate is
+//! off by default and lives in the Guard home (`guard_command::contained_entry`),
+//! where the hook and the sink both read it. This module only edits that file.
+
+use std::collections::BTreeSet;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+use guard_command::contained_entry::{self, Gate, HARNESSES};
+use serde_json::json;
+
+pub(crate) const COMMAND: &str = "sandbox";
+
+const SCHEMA: &str = "guard-contained-entry-cli.v1";
+
+const USAGE: &str =
+    "usage: hol-guard sandbox entry {on,off,status} [-h] [--guard-home GUARD_HOME] \
+[--harness NAME] [--json]";
+
+const HELP: &str = "\n\nRun local commands Guard cannot prove safe in the workspace sandbox, as \
+issued, instead of asking.\nThe sandbox has no network, no home folder and no credential files. \
+Commands that need them still ask.\n\n\
+actions:\n\
+  on       turn contained entry on for each --harness\n\
+  off      turn it off for each --harness, or for every harness when none is named\n\
+  status   print the harnesses it is on for\n\n\
+options:\n\
+  --guard-home DIR   Guard home that holds the setting\n\
+  --harness NAME     harness to change (repeatable)\n\
+  --json             print the result as JSON\n";
+
+#[derive(Debug, PartialEq, Eq)]
+enum Action {
+    On,
+    Off,
+    Status,
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Options {
+    action: Option<Action>,
+    guard_home: Option<PathBuf>,
+    harnesses: BTreeSet<String>,
+    json: bool,
+    help: bool,
+}
+
+/// Run `sandbox` with the arguments after it; the process exit code.
+pub(crate) fn run(argv: &[String]) -> i32 {
+    let stdout = std::io::stdout();
+    let stderr = std::io::stderr();
+    let (mut out, mut err) = (stdout.lock(), stderr.lock());
+    match parse(argv) {
+        Ok(options) if options.help => {
+            let _ = out.write_all(format!("{USAGE}{HELP}").as_bytes());
+            0
+        }
+        Ok(options) => execute(&options, &mut out, &mut err),
+        Err(message) => {
+            let _ = writeln!(err, "{USAGE}");
+            let _ = writeln!(err, "hol-guard sandbox: error: {message}");
+            2
+        }
+    }
+}
+
+fn parse(argv: &[String]) -> Result<Options, String> {
+    let mut options = Options::default();
+    let mut items = argv.iter();
+    let mut entry = false;
+    while let Some(item) = items.next() {
+        let mut value = |name: &str| {
+            items
+                .next()
+                .filter(|value| !value.is_empty() && !value.starts_with('-'))
+                .cloned()
+                .ok_or_else(|| format!("{name} needs a value"))
+        };
+        match item.as_str() {
+            "-h" | "--help" => options.help = true,
+            "--json" => options.json = true,
+            "--guard-home" => options.guard_home = Some(PathBuf::from(value("--guard-home")?)),
+            "--harness" => {
+                let name = value("--harness")?;
+                if !HARNESSES.contains(&name.as_str()) {
+                    return Err(format!(
+                        "unknown harness; choose from {}",
+                        HARNESSES.join(", ")
+                    ));
+                }
+                options.harnesses.insert(name);
+            }
+            "entry" if !entry => entry = true,
+            "on" | "off" | "status" if entry && options.action.is_none() => {
+                options.action = Some(match item.as_str() {
+                    "on" => Action::On,
+                    "off" => Action::Off,
+                    _ => Action::Status,
+                });
+            }
+            _ => return Err("unrecognized arguments".into()),
+        }
+    }
+    if options.help {
+        return Ok(options);
+    }
+    if options.action.is_none() {
+        return Err("choose an action: entry on, entry off or entry status".into());
+    }
+    if options.action == Some(Action::On) && options.harnesses.is_empty() {
+        return Err("entry on needs at least one --harness".into());
+    }
+    if options.guard_home.is_none() {
+        return Err("--guard-home is required".into());
+    }
+    Ok(options)
+}
+
+fn execute(options: &Options, out: &mut dyn Write, err: &mut dyn Write) -> i32 {
+    let Some(home) = options.guard_home.as_deref() else {
+        return 2;
+    };
+    match apply(options, home) {
+        Ok(harnesses) => {
+            let _ = if options.json {
+                writeln!(
+                    out,
+                    "{}",
+                    json!({"schema": SCHEMA, "status": "ok", "harnesses": harnesses})
+                )
+            } else if harnesses.is_empty() {
+                writeln!(out, "Contained entry is off for every harness.")
+            } else {
+                writeln!(
+                    out,
+                    "Contained entry is on for: {}.",
+                    harnesses.iter().cloned().collect::<Vec<_>>().join(", ")
+                )
+            };
+            0
+        }
+        Err(error) => {
+            let _ = if options.json {
+                writeln!(
+                    out,
+                    "{}",
+                    json!({"schema": SCHEMA, "status": "error", "code": "contained_entry_write_failed"})
+                )
+            } else {
+                writeln!(
+                    err,
+                    "hol-guard sandbox: could not save the setting: {}",
+                    error.kind()
+                )
+            };
+            1
+        }
+    }
+}
+
+/// Apply the action and return the harnesses contained entry is on for.
+fn apply(options: &Options, home: &Path) -> std::io::Result<BTreeSet<String>> {
+    let current = contained_entry::read(home)
+        .map(|gate| gate.harnesses)
+        .unwrap_or_default();
+    let next = match options.action {
+        Some(Action::On) => current.union(&options.harnesses).cloned().collect(),
+        Some(Action::Off) if options.harnesses.is_empty() => BTreeSet::new(),
+        Some(Action::Off) => current.difference(&options.harnesses).cloned().collect(),
+        _ => return Ok(current),
+    };
+    if next.is_empty() {
+        contained_entry::clear(home)?;
+    } else {
+        let gate = Gate::new(next.clone())
+            .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::InvalidInput))?;
+        contained_entry::write(home, &gate)?;
+    }
+    Ok(next)
+}
+
+#[cfg(test)]
+#[path = "contained_entry_cli_tests.rs"]
+mod tests;
