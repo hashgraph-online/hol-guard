@@ -110,7 +110,11 @@ pub fn evaluate_package_request_artifact(
                 &mut result,
             );
             Ok(connected_driver::apply_connected_drivers(
-                deps, store, artifact, result,
+                deps,
+                store,
+                artifact,
+                workspace_dir,
+                result,
             ))
         }
         (None, Some(error)) => Err(error),

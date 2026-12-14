@@ -152,7 +152,11 @@ function BrowserConnectPage(props) {
         ] }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: page.preview.restartNote })
       ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-4 text-sm leading-6 text-brand-dark/75", children: "Guard reviews the agent's browser actions like any other action. A copy of the previous settings file is kept in Guard's backups." })
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-4 text-sm leading-6 text-brand-dark/75", children: [
+        "Guard reviews the agent's browser actions like any other action.",
+        " ",
+        page.preview.recordsOnly ? "The settings file was not changed." : "A copy of the previous settings file is kept in Guard's backups."
+      ] })
     ] }) : null,
     page.kind === "cancelled" ? /* @__PURE__ */ jsxRuntimeExports.jsxs(Notice, { tone: "safe", role: "status", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "font-semibold", children: "Cancelled. Nothing was written." }),
@@ -176,6 +180,33 @@ function ReadyBody(props) {
         preview.settingsPath
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: preview.restartNote })
+    ] });
+  }
+  if (preview.action === "already_connected" && preview.recordsOnly) {
+    return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs(Notice, { tone: "attention", role: "status", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "font-semibold", children: [
+          "Connected",
+          preview.connectedAs.length ? ` as ${preview.connectedAs.join(", ")}` : "",
+          ", but Guard has not recorded this version yet."
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
+          "Until it does, Guard asks each time ",
+          preview.harnessLabel,
+          " starts ",
+          preview.driverLabel,
+          ". Recording it changes no settings."
+        ] })
+      ] }),
+      props.error ? /* @__PURE__ */ jsxRuntimeExports.jsx(Notice, { tone: "attention", role: "alert", children: props.error }) : null,
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-6 flex flex-col-reverse gap-3 sm:flex-row", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: SECONDARY, disabled: props.busy, onClick: props.onCancel, children: "Cancel" }),
+        props.confirmFailed ? /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: PRIMARY, disabled: props.busy, onClick: () => {
+          void props.onReload();
+        }, children: "Review again" }) : /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: PRIMARY, disabled: props.busy || preview.challenge === null, onClick: () => {
+          void props.onConfirm(preview);
+        }, children: props.busy ? "Recording…" : "Record this version" })
+      ] })
     ] });
   }
   if (preview.action === "already_connected") {

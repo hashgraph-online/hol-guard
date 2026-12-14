@@ -208,7 +208,8 @@ export function BrowserConnectPage(props: { target: BrowserConnectTarget; onNavi
             <p>{page.preview.restartNote}</p>
           </Notice>
           <p className="mt-4 text-sm leading-6 text-brand-dark/75">
-            Guard reviews the agent's browser actions like any other action. A copy of the previous settings file is kept in Guard's backups.
+            Guard reviews the agent's browser actions like any other action.{" "}
+            {page.preview.recordsOnly ? "The settings file was not changed." : "A copy of the previous settings file is kept in Guard's backups."}
           </p>
         </>
       ) : null}
@@ -243,6 +244,27 @@ export function ReadyBody(props: {
         <p>Settings file: {preview.settingsPath}</p>
         <p>{preview.restartNote}</p>
       </Notice>
+    );
+  }
+  if (preview.action === "already_connected" && preview.recordsOnly) {
+    return (
+      <>
+        <Notice tone="attention" role="status">
+          <p className="font-semibold">Connected{preview.connectedAs.length ? ` as ${preview.connectedAs.join(", ")}` : ""}, but Guard has not recorded this version yet.</p>
+          <p>Until it does, Guard asks each time {preview.harnessLabel} starts {preview.driverLabel}. Recording it changes no settings.</p>
+        </Notice>
+        {props.error ? <Notice tone="attention" role="alert">{props.error}</Notice> : null}
+        <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row">
+          <button type="button" className={SECONDARY} disabled={props.busy} onClick={props.onCancel}>Cancel</button>
+          {props.confirmFailed ? (
+            <button type="button" className={PRIMARY} disabled={props.busy} onClick={() => { void props.onReload(); }}>Review again</button>
+          ) : (
+            <button type="button" className={PRIMARY} disabled={props.busy || preview.challenge === null} onClick={() => { void props.onConfirm(preview); }}>
+              {props.busy ? "Recording…" : "Record this version"}
+            </button>
+          )}
+        </div>
+      </>
     );
   }
   if (preview.action === "already_connected") {

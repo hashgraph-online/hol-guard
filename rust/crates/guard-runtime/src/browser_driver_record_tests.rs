@@ -61,6 +61,28 @@ fn a_second_driver_is_added_and_a_reconnect_replaces_its_own_record() {
 }
 
 #[test]
+fn connecting_a_new_version_keeps_the_record_of_an_older_one() {
+    let playwright = driver("browser.playwright-mcp").expect("driver");
+    let older = json!({"drivers": [{
+        "ecosystem": "npm",
+        "package": "@playwright/mcp",
+        "version": "0.0.85",
+        "integrity": "sha512-older",
+        "driver": "browser.playwright-mcp",
+        "connected_at": NOW,
+    }]})
+    .to_string();
+    let merged = merged(Some(&older), playwright, NOW);
+    let versions: Vec<&str> = merged["drivers"]
+        .as_array()
+        .expect("drivers")
+        .iter()
+        .filter_map(|saved| saved["version"].as_str())
+        .collect();
+    assert_eq!(versions, ["0.0.85", "0.0.86"]);
+}
+
+#[test]
 fn without_a_guard_store_nothing_is_created() {
     let home = tempfile::tempdir().expect("guard home");
     let playwright = driver("browser.playwright-mcp").expect("driver");

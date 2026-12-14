@@ -44,6 +44,8 @@ export type BrowserConnectPreview = {
   floatingEntries: string[];
   /** What to change so those entries start the connected version. */
   pinNote: string | null;
+  /** The entry already starts the pinned version; confirming only records it. */
+  recordsOnly: boolean;
   challenge: string | null;
 };
 
@@ -100,6 +102,7 @@ export function normalizePreview(payload: unknown): BrowserConnectPreview {
       ? payload.floating_entries.flatMap((name) => (text(name) === null ? [] : [name as string]))
       : [],
     pinNote: text(payload.pin_note),
+    recordsOnly: payload.records_only === true,
     challenge: text(payload.challenge),
   };
 }

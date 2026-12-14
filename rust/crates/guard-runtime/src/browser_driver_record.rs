@@ -41,6 +41,35 @@ pub(crate) fn record(guard_home: &Path, driver: &Driver, now: &str) -> Result<bo
     Ok(true)
 }
 
+/// Whether the store already holds `driver` at its pinned version. A missing
+/// or unreadable store counts as not recorded, so connecting offers to record
+/// it rather than hiding the choice.
+pub(crate) fn is_recorded(guard_home: &Path, driver: &Driver) -> bool {
+    let ledger = SyncStateLedger::new(
+        guard_home,
+        LedgerCodes {
+            busy: BUSY,
+            unavailable: UNAVAILABLE,
+        },
+    );
+    if !ledger.store_exists() {
+        return false;
+    }
+    ledger
+        .transact(|conn| {
+            read_payload(conn, CONNECTED_BROWSER_DRIVERS_KEY).map_err(|()| UNAVAILABLE.to_owned())
+        })
+        .ok()
+        .flatten()
+        .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+        .and_then(|value| value.get("drivers").and_then(Value::as_array).cloned())
+        .is_some_and(|saved| {
+            saved
+                .iter()
+                .any(|saved| same_record(saved, driver.package(), driver.version()))
+        })
+}
+
 fn save(conn: &Connection, driver: &Driver, now: &str) -> Result<(), String> {
     let raw = read_payload(conn, CONNECTED_BROWSER_DRIVERS_KEY).map_err(|()| UNAVAILABLE)?;
     let payload = merged(raw.as_deref(), driver, now);
@@ -49,28 +78,34 @@ fn save(conn: &Connection, driver: &Driver, now: &str) -> Result<(), String> {
 }
 
 /// The saved drivers with `driver` added, replacing any earlier record of
-/// the same package. A saved value that is not the expected shape starts
-/// over, which only ever drops records and so only brings reviews back.
+/// the same package and version. Records of other versions stay, so a
+/// launch still pinned to a version connected earlier keeps its allow. A
+/// saved value that is not the expected shape starts over, which only ever
+/// drops records and so only brings reviews back.
 pub(crate) fn merged(raw: Option<&str>, driver: &Driver, now: &str) -> Value {
     let package = driver.package();
+    let version = driver.version();
     let mut drivers: Vec<Value> = raw
         .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
         .and_then(|value| value.get("drivers").and_then(Value::as_array).cloned())
         .unwrap_or_default()
         .into_iter()
-        .filter(|saved| {
-            saved.is_object() && saved.get("package").and_then(Value::as_str) != Some(package)
-        })
+        .filter(|saved| saved.is_object() && !same_record(saved, package, version))
         .collect();
     drivers.push(json!({
         "ecosystem": "npm",
         "package": package,
-        "version": driver.version(),
+        "version": version,
         "integrity": driver.integrity(),
         "driver": driver.id,
         "connected_at": now,
     }));
     json!({"drivers": drivers})
+}
+
+fn same_record(saved: &Value, package: &str, version: &str) -> bool {
+    saved.get("package").and_then(Value::as_str) == Some(package)
+        && saved.get("version").and_then(Value::as_str) == Some(version)
 }
 
 #[cfg(test)]

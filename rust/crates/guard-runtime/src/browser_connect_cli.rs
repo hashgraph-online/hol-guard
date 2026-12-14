@@ -67,7 +67,8 @@ pub(crate) fn run_in(
         Err(failure) => return fail(failure.code, &failure.message, out, err),
     };
     let home = Path::new(guard_home);
-    let link = if plan.writes() {
+    let records_only = plan.records_only(home);
+    let link = if plan.writes() || records_only {
         Some(connect::connect_link(home, plan.driver, plan.harness))
     } else {
         None
@@ -86,6 +87,7 @@ pub(crate) fn run_in(
             None => Value::Null,
         };
         answer["written"] = json!(false);
+        answer["records_only"] = json!(records_only);
         let _ = writeln!(out, "{answer}");
         return 0;
     }
@@ -107,6 +109,26 @@ pub(crate) fn render(plan: &Plan, link: Option<&str>, reason: Option<&str>) -> S
             connect::pin_note(plan.driver),
             plan.path.display(),
         ),
+        // A link or a link failure here means the pinned version is not
+        // recorded yet, so the AI tool's launch of it is still reviewed.
+        "already_connected" if link.is_some() || reason.is_some() => {
+            let confirm = match link {
+                Some(link) => format!(
+                    "Nothing was written. Give the user this link to confirm recording it in \
+                     HOL Guard:\n\n  {link}\n"
+                ),
+                None => format!(
+                    "No confirmation link could be made. {}\n",
+                    reason.unwrap_or("HOL Guard did not answer.")
+                ),
+            };
+            format!(
+                "{driver} is already connected to {harness} as {}, but Guard has not recorded \
+                 version {}, so starting it is still reviewed.\n{confirm}\n{restart}\n",
+                plan.server.connected_as.join(", "),
+                plan.driver.version(),
+            )
+        }
         "already_connected" => format!(
             "{driver} is already connected to {harness} as {}.\n{restart}\n",
             plan.server.connected_as.join(", ")

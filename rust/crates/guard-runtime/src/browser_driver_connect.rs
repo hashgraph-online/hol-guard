@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Map, Value};
 
 use crate::cloud_actions_host_apply::files::sha256_hex;
-use crate::cloud_actions_host_config::{plan_server_text, ServerPlan};
+use crate::cloud_actions_host_config::{entry_turned_off, plan_server_text, ServerPlan};
 
 #[cfg(test)]
 #[path = "browser_driver_connect_tests.rs"]
@@ -299,6 +299,14 @@ impl Plan {
         matches!(self.server.action, "create_file" | "add")
     }
 
+    /// An entry already starts the exact pinned version, but Guard has not
+    /// recorded that version: confirming records it and writes nothing.
+    pub(crate) fn records_only(&self, guard_home: &Path) -> bool {
+        self.server.action == "already_connected"
+            && self.floating.is_empty()
+            && !crate::browser_driver_record::is_recorded(guard_home, self.driver)
+    }
+
     /// The plan as the CLI and the dashboard show it.
     pub(crate) fn to_json(&self) -> Value {
         json!({
@@ -385,7 +393,7 @@ pub(crate) fn plan(
         driver.command,
         &driver.args(),
         &|name, entry| {
-            let floats = driver.floats(entry);
+            let floats = driver.floats(entry) && !entry_turned_off(entry);
             let mut floating = floating.borrow_mut();
             if floats && !floating.iter().any(|known| known == name) {
                 floating.push(name.to_owned());

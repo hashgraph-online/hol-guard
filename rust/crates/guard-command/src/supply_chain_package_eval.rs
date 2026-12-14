@@ -314,6 +314,8 @@ mod registry_popularity;
 use registry_popularity::POPULAR_REGISTRY_PACKAGE_FIELD;
 #[path = "supply_chain_package_eval/connected_driver.rs"]
 mod connected_driver;
+#[path = "supply_chain_package_eval/connected_driver_source.rs"]
+mod connected_driver_source;
 pub use connected_driver::{
     CONNECTED_BROWSER_DRIVERS_KEY, CONNECTED_DRIVER_CODE, DRIVER_VERSION_MISMATCH_CODE,
 };

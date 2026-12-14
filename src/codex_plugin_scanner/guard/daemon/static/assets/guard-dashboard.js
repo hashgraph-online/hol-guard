@@ -45395,6 +45395,7 @@ function normalizePreview(payload) {
     restartNote: text(payload.restart_note) ?? "Restart the AI tool to load the browser tools.",
     floatingEntries: Array.isArray(payload.floating_entries) ? payload.floating_entries.flatMap((name) => text(name) === null ? [] : [name]) : [],
     pinNote: text(payload.pin_note),
+    recordsOnly: payload.records_only === true,
     challenge: text(payload.challenge)
   };
 }
@@ -45779,7 +45780,7 @@ const ReleasesWorkspace = lazyWorkspace(
 );
 const BrowserConnectPage = lazyWorkspace(
   "browser-connect-page",
-  () => __vitePreload(() => import("./chunks/browser-connect-page-CRqsgcXl.js"), true ? [] : void 0).then((m) => ({ default: m.BrowserConnectPage }))
+  () => __vitePreload(() => import("./chunks/browser-connect-page-B9TlsCOX.js"), true ? [] : void 0).then((m) => ({ default: m.BrowserConnectPage }))
 );
 const ProtectionRepairPage = lazyWorkspace(
   "protection-repair-page",

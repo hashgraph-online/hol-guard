@@ -163,6 +163,43 @@ fn a_connected_driver_previews_without_a_challenge() {
 }
 
 #[test]
+fn an_entry_pinned_by_hand_is_recorded_after_one_confirmation() {
+    let mut rig = Rig::new();
+    let guard_home = rig.home.path().join("guard");
+    fs::create_dir_all(&guard_home).unwrap();
+    rusqlite::Connection::open(guard_home.join("guard.db"))
+        .unwrap()
+        .execute_batch(
+            "CREATE TABLE sync_state (state_key TEXT PRIMARY KEY, payload_json TEXT NOT NULL, \
+             updated_at TEXT NOT NULL);",
+        )
+        .unwrap();
+    let settings =
+        r#"{"mcpServers": {"pw": {"command": "npx", "args": ["-y", "@playwright/mcp@0.0.86"]}}}"#;
+    fs::write(rig.home.path().join(".claude.json"), settings).unwrap();
+    let target = json!({"driver": "playwright", "harness": "claude-code"});
+    let (status, preview) = rig.call(CONNECT_PREVIEW, &target);
+    assert_eq!(status, 200, "{preview}");
+    assert_eq!(preview["action"], "already_connected");
+    assert_eq!(preview["records_only"], true);
+    let mut confirm = target.clone();
+    confirm["proof"] = preview["challenge"].clone();
+    confirm["before_sha256"] = preview["before_sha256"].clone();
+    let (status, done) = rig.call(CONNECT, &confirm);
+    assert_eq!(status, 200, "{done}");
+    assert_eq!(done["written"], false);
+    assert_eq!(done["driver_recorded"], true);
+    assert_eq!(
+        fs::read_to_string(rig.home.path().join(".claude.json")).unwrap(),
+        settings
+    );
+    // Once recorded, there is nothing left to confirm.
+    let (_, again) = rig.call(CONNECT_PREVIEW, &target);
+    assert_eq!(again["records_only"], false);
+    assert_eq!(again["challenge"], Value::Null);
+}
+
+#[test]
 fn malformed_requests_are_refused() {
     let mut rig = Rig::new();
     let (status, _) = rig.call(CONNECT_PREVIEW, &json!({"driver": "playwright"}));

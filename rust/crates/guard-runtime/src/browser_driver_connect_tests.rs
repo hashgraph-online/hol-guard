@@ -201,6 +201,9 @@ fn a_turned_off_entry_is_neither_connected_nor_overwritten() {
         .unwrap()
         .contains("turned off"));
     assert!(!preview.writes());
+    // The AI tool never starts a turned-off entry, so it gets no pin warning.
+    assert!(preview.floating.is_empty());
+    assert!(preview.to_json()["pin_note"].is_null());
 }
 
 #[test]

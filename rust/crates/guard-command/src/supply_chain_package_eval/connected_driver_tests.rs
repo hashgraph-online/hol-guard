@@ -21,6 +21,27 @@ fn launch(command: &str) -> GuardArtifact {
     build_package_request_artifact("claude-code", &intent, "hol-guard.toml", "project")
 }
 
+/// A launch directory and home folder with no `.npmrc` in them, so npm
+/// fetches from the public registry.
+fn public() -> LaunchSource {
+    let root = std::env::temp_dir().join("guard-connected-driver-no-npmrc");
+    LaunchSource {
+        cwd: Some(root.join("launch")),
+        home: Some(root.join("home")),
+    }
+}
+
+/// A launch directory whose `.npmrc` holds `npmrc`.
+fn configured(npmrc: &str) -> (tempfile::TempDir, LaunchSource) {
+    let folder = tempfile::tempdir().expect("launch folder");
+    std::fs::write(folder.path().join(".npmrc"), npmrc).expect("write .npmrc");
+    let source = LaunchSource {
+        cwd: Some(folder.path().to_path_buf()),
+        ..public()
+    };
+    (folder, source)
+}
+
 fn object(value: Value) -> Map<String, Value> {
     value.as_object().expect("object").clone()
 }
@@ -73,7 +94,7 @@ fn held(artifact: &GuardArtifact) -> PackageEvalResult {
 fn settle(command: &str, drivers: &[ConnectedDriver]) -> (Option<String>, PackageEvalResult) {
     let artifact = launch(command);
     let mut result = held(&artifact);
-    let decision = settle_connected_drivers(drivers, &artifact, &mut result);
+    let decision = settle_connected_drivers(drivers, &artifact, &public(), &mut result);
     (decision, result)
 }
 
@@ -112,7 +133,7 @@ fn a_launch_with_no_intelligence_yet_is_allowed_too() {
         &artifact,
         json!([{"code": "no_cached_match", "message": "recorded"}]),
     );
-    let decision = settle_connected_drivers(&drivers(), &artifact, &mut result);
+    let decision = settle_connected_drivers(&drivers(), &artifact, &public(), &mut result);
     assert_eq!(decision.as_deref(), Some("allow"));
 }
 
@@ -176,8 +197,106 @@ fn a_launch_that_also_runs_another_package_keeps_its_review() {
         "npx -y -p @playwright/mcp@0.0.86 -p left-pad@1.3.0 mcp-server-playwright",
         &drivers(),
     );
-    assert_ne!(decision.as_deref(), Some("allow"));
+    assert_eq!(decision, None);
     assert_eq!(result.decision, "ask");
+    // The driver version is the connected one, so the review does not say
+    // it is the wrong version.
+    assert!(!has_code(&result.reasons, DRIVER_VERSION_MISMATCH_CODE));
+}
+
+#[test]
+fn a_launch_from_another_registry_keeps_its_review() {
+    for command in [
+        "npx -y --registry https://registry.example.test @playwright/mcp@0.0.86 --isolated",
+        "npx -y --registry=https://registry.example.test @playwright/mcp@0.0.86 --isolated",
+        "npx -y --@playwright:registry=https://registry.example.test @playwright/mcp@0.0.86",
+        "npx -y --userconfig ./other.npmrc @playwright/mcp@0.0.86 --isolated",
+        "npm_config_registry=https://registry.example.test npx -y @playwright/mcp@0.0.86",
+    ] {
+        let (decision, result) = settle(command, &drivers());
+        assert_eq!(decision, None, "{command}");
+        assert_eq!(result.decision, "ask", "{command}");
+        assert!(
+            !has_code(&result.reasons, DRIVER_VERSION_MISMATCH_CODE),
+            "{command}"
+        );
+    }
+}
+
+#[test]
+fn an_npmrc_that_names_another_registry_keeps_the_review() {
+    let artifact = launch("npx -y @playwright/mcp@0.0.86 --isolated");
+    for npmrc in [
+        "registry=https://registry.example.test/\n",
+        "@playwright:registry=https://registry.example.test/\n",
+        "\"registry\" = https://registry.example.test\n",
+        "userconfig=/elsewhere/.npmrc\n",
+        "${SOME_SETTING}=https://registry.example.test\n",
+    ] {
+        let (_folder, source) = configured(npmrc);
+        let mut result = held(&artifact);
+        assert_eq!(
+            settle_connected_drivers(&drivers(), &artifact, &source, &mut result),
+            None,
+            "{npmrc}"
+        );
+        assert_eq!(result.decision, "ask", "{npmrc}");
+    }
+}
+
+#[test]
+fn an_npmrc_that_keeps_the_public_registry_is_allowed() {
+    let artifact = launch("npx -y @playwright/mcp@0.0.86 --isolated");
+    for npmrc in [
+        "registry=https://registry.npmjs.org/\n",
+        "# a comment\nfund=false\n",
+    ] {
+        let (_folder, source) = configured(npmrc);
+        let mut result = held(&artifact);
+        assert_eq!(
+            settle_connected_drivers(&drivers(), &artifact, &source, &mut result).as_deref(),
+            Some("allow"),
+            "{npmrc}"
+        );
+    }
+}
+
+#[test]
+fn an_unknown_launch_folder_keeps_the_review() {
+    let artifact = launch("npx -y @playwright/mcp@0.0.86 --isolated");
+    let mut result = held(&artifact);
+    let source = LaunchSource {
+        cwd: None,
+        ..public()
+    };
+    assert_eq!(
+        settle_connected_drivers(&drivers(), &artifact, &source, &mut result),
+        None
+    );
+}
+
+#[test]
+fn every_recorded_version_of_a_driver_stays_connected() {
+    let recorded = vec![
+        ConnectedDriver {
+            package: PLAYWRIGHT.to_owned(),
+            version: "0.0.85".to_owned(),
+        },
+        drivers().remove(0),
+    ];
+    for command in [
+        "npx -y @playwright/mcp@0.0.85 --isolated",
+        "npx -y @playwright/mcp@0.0.86 --isolated",
+    ] {
+        let (decision, _) = settle(command, &recorded);
+        assert_eq!(decision.as_deref(), Some("allow"), "{command}");
+    }
+    let (decision, result) = settle("npx -y @playwright/mcp@0.0.87 --isolated", &recorded);
+    assert_eq!(decision.as_deref(), Some("ask"));
+    assert_eq!(
+        first_code(&result.reasons),
+        Some(DRIVER_VERSION_MISMATCH_CODE)
+    );
 }
 
 #[test]
@@ -203,7 +322,7 @@ fn a_risk_finding_keeps_the_review_of_the_connected_version() {
     ] {
         let mut result = held_with(&artifact, reasons.clone());
         assert_eq!(
-            settle_connected_drivers(&drivers(), &artifact, &mut result),
+            settle_connected_drivers(&drivers(), &artifact, &public(), &mut result),
             None,
             "{reasons}"
         );
@@ -213,7 +332,7 @@ fn a_risk_finding_keeps_the_review_of_the_connected_version() {
     blocked.decision = "block".to_owned();
     blocked.packages[0].insert("decision".to_owned(), json!("block"));
     assert_eq!(
-        settle_connected_drivers(&drivers(), &artifact, &mut blocked),
+        settle_connected_drivers(&drivers(), &artifact, &public(), &mut blocked),
         None
     );
 }
@@ -224,7 +343,7 @@ fn a_watched_launch_is_left_alone() {
     let mut result = held(&artifact);
     result.decision = "monitor".to_owned();
     assert_eq!(
-        settle_connected_drivers(&drivers(), &artifact, &mut result),
+        settle_connected_drivers(&drivers(), &artifact, &public(), &mut result),
         None
     );
     assert!(!has_code(&result.reasons, DRIVER_VERSION_MISMATCH_CODE));
@@ -241,8 +360,8 @@ fn an_install_of_the_connected_version_is_not_a_launch() {
 fn the_mismatch_reason_is_added_once() {
     let artifact = launch("npx -y @playwright/mcp@0.0.87 --isolated");
     let mut result = held(&artifact);
-    settle_connected_drivers(&drivers(), &artifact, &mut result);
-    settle_connected_drivers(&drivers(), &artifact, &mut result);
+    settle_connected_drivers(&drivers(), &artifact, &public(), &mut result);
+    settle_connected_drivers(&drivers(), &artifact, &public(), &mut result);
     let count = result
         .reasons
         .iter()

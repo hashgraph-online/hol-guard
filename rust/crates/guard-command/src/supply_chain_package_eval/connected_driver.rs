@@ -15,10 +15,12 @@
 //! Every other launch keeps its review: a different version, a floating tag
 //! such as `latest`, a range, an alias or a source URL, a look-alike name, a
 //! published advisory, a malware or KEV match, a workspace rule, a high
-//! rating, or another package in the same launch. When the package is a
+//! rating, another package in the same launch, or a registry other than the
+//! public one (see `connected_driver_source`). When the package is a
 //! connected driver but the version is not the one connected, the review
 //! says so first.
 
+use super::connected_driver_source::{source_gap, LaunchSource};
 use super::registry_install_identity::registry_selector;
 use super::review_triggers::refinalize;
 use super::targets::targets_from_artifact;
@@ -74,10 +76,13 @@ pub(super) fn apply_connected_drivers(
     deps: &SupplyChainEvalDeps<'_>,
     store: &dyn SupplyChainStore,
     artifact: &GuardArtifact,
+    workspace_dir: Option<&Path>,
     mut result: PackageEvalResult,
 ) -> PackageEvalResult {
     let payload = store.get_sync_payload(CONNECTED_BROWSER_DRIVERS_KEY);
-    match settle_connected_drivers(&connected_drivers(payload.as_ref()), artifact, &mut result) {
+    let source = LaunchSource::for_artifact(artifact, workspace_dir);
+    let drivers = connected_drivers(payload.as_ref());
+    match settle_connected_drivers(&drivers, artifact, &source, &mut result) {
         Some(decision) => refinalize(deps, result, decision),
         None => result,
     }
@@ -88,6 +93,7 @@ pub(super) fn apply_connected_drivers(
 pub(crate) fn settle_connected_drivers(
     drivers: &[ConnectedDriver],
     artifact: &GuardArtifact,
+    source: &LaunchSource,
     result: &mut PackageEvalResult,
 ) -> Option<String> {
     if drivers.is_empty()
@@ -96,21 +102,24 @@ pub(crate) fn settle_connected_drivers(
         return None;
     }
     let targets = targets_from_artifact(artifact);
-    let named: Vec<(&Map<String, Value>, &ConnectedDriver)> = targets
+    let named: Vec<&Map<String, Value>> = targets
         .iter()
-        .filter_map(|target| driver_for(drivers, target).map(|driver| (target, driver)))
+        .filter(|target| names_driver(drivers, target))
         .collect();
     if named.is_empty() || decision_rank(&result.decision) < decision_rank("ask") {
         return None;
     }
-    let (target, driver) = named[0];
-    let connected = targets.len() == 1 && is_connected_version(target, driver);
-    if !connected {
+    let mismatched: Vec<&Map<String, Value>> = named
+        .iter()
+        .copied()
+        .filter(|target| !is_connected_version(target, drivers))
+        .collect();
+    if !mismatched.is_empty() {
         note_first(&mut result.reasons, mismatch_reason());
         for package in &mut result.packages {
-            if named
+            if mismatched
                 .iter()
-                .any(|(target, _)| same_package(target, package))
+                .any(|target| same_package(target, package))
             {
                 let mut reasons = dict_items(package.get("reasons"));
                 note_first(&mut reasons, mismatch_reason());
@@ -119,6 +128,13 @@ pub(crate) fn settle_connected_drivers(
         }
         return Some(result.decision.clone());
     }
+    // The version is the connected one. Another package in the launch, or
+    // another registry, is not what the person connected: the review stays
+    // as it was, without saying the version is wrong.
+    if targets.len() != 1 || source_gap(artifact, source).is_some() {
+        return None;
+    }
+    let target = named[0];
     let vouched = result.decision != "block"
         && !result.packages.is_empty()
         && result.packages.iter().all(|package| {
@@ -146,27 +162,35 @@ pub(crate) fn settle_connected_drivers(
     Some("allow".to_owned())
 }
 
-/// The connected driver a launch target names, by its npm package name.
-fn driver_for<'d>(
-    drivers: &'d [ConnectedDriver],
-    target: &Map<String, Value>,
-) -> Option<&'d ConnectedDriver> {
+/// The npm package name a launch target names, as npm spells it. npm package
+/// names are lowercase; any other spelling is not the package connected.
+fn target_package(target: &Map<String, Value>) -> Option<String> {
     if optional_string(target.get("ecosystem")).as_deref() != Some("npm") {
         return None;
     }
-    // npm package names are lowercase; any other spelling is not the
-    // package that was connected.
-    let name = optional_string(target.get("package_name"))?;
-    drivers.iter().find(|driver| driver.package == name.trim())
+    optional_string(target.get("package_name")).map(|name| name.trim().to_owned())
 }
 
-/// Whether the target is a plain registry spec naming exactly the connected
-/// version. A range, a dist-tag, an alias or a source URL is not, even when
-/// it would resolve to the same version today.
-fn is_connected_version(target: &Map<String, Value>, driver: &ConnectedDriver) -> bool {
+/// Whether the target names a connected driver package, at any version.
+fn names_driver(drivers: &[ConnectedDriver], target: &Map<String, Value>) -> bool {
+    target_package(target).is_some_and(|name| drivers.iter().any(|d| d.package == name))
+}
+
+/// Whether the target is a plain registry spec naming a version connected for
+/// its package. A range, a dist-tag, an alias or a source URL is not, even
+/// when it would resolve to the same version today.
+fn is_connected_version(target: &Map<String, Value>, drivers: &[ConnectedDriver]) -> bool {
+    let (Some(name), Some(version)) = (
+        target_package(target),
+        optional_string(target.get("version")),
+    ) else {
+        return false;
+    };
     registry_selector(target).is_some()
         && optional_string(target.get("range")).is_none()
-        && optional_string(target.get("version")).as_deref() == Some(driver.version.as_str())
+        && drivers
+            .iter()
+            .any(|driver| driver.package == name && driver.version == version)
 }
 
 /// Whether a package result is the launch target itself.

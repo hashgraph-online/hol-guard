@@ -110,6 +110,14 @@ assert.match(floating, /@playwright\/mcp@0\.0\.86/);
 assert.match(floating, /~\/\.codex\/config\.toml/);
 assert.doesNotMatch(floating, /Nothing needs to change/);
 assert.doesNotMatch(floating, /<button/);
+// An entry pinned by hand that Guard has not recorded offers one confirmation that only records it.
+const recordPreview = normalizePreview({ ...answer, action: "already_connected", connected_as: ["web"], records_only: true });
+assert.equal(recordPreview.recordsOnly, true);
+assert.equal(preview.recordsOnly, false);
+const record = render(recordPreview);
+assert.match(record, /has not recorded this version yet/);
+assert.match(record, /Record this version/);
+assert.doesNotMatch(record, /Already connected/);
 const conflict = render({ action: "conflict", problem: "The file has a different entry named playwright.", challenge: null });
 assert.match(conflict, /different entry named playwright/);
 assert.doesNotMatch(conflict, /Connect Playwright MCP/);
