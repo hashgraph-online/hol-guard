@@ -421,6 +421,7 @@ pub mod pretool_rust_version_probe;
 pub mod pretool_scratch_checkout_copies;
 pub mod pretool_scratch_edits;
 pub mod pretool_script_content;
+pub mod pretool_script_content_fed;
 pub mod pretool_search_absent_root;
 pub mod pretool_search_data;
 pub mod pretool_search_literal_bracket_links;

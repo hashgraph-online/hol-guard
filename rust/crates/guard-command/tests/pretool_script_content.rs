@@ -8,19 +8,19 @@ use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-const CONTAINED: &str = "native_workspace_containment_required";
-const REVIEW: &str = "native_command_review_required";
-const EXFILTRATION: &str = "native_secret_exfiltration";
+pub(crate) const CONTAINED: &str = "native_workspace_containment_required";
+pub(crate) const REVIEW: &str = "native_command_review_required";
+pub(crate) const EXFILTRATION: &str = "native_secret_exfiltration";
 
 /// A home and project below the target directory: macOS `$TMPDIR` resolves
 /// under `/private/var`, which the sensitive-path screen rejects.
-struct Fixture {
+pub(crate) struct Fixture {
     home: PathBuf,
     project: PathBuf,
 }
 
 impl Fixture {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../target/script-content-tests")
@@ -37,13 +37,13 @@ impl Fixture {
         Self { home, project }
     }
 
-    fn write(&self, relative: &str, text: &str) {
+    pub(crate) fn write(&self, relative: &str, text: &str) {
         let path = self.project.join(relative);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     }
 
-    fn classify(&self, harness: &str, command: &str) -> PreToolResultV1 {
+    pub(crate) fn classify(&self, harness: &str, command: &str) -> PreToolResultV1 {
         evaluate_pre_tool_envelope_with_context(
             harness,
             "PreToolUse",
@@ -490,53 +490,4 @@ fn a_loop_around_one_inline_program_skips_the_readonly_sink() {
             }
         }
     }
-}
-
-/// Python fed on standard input that imports a local library is routed on
-/// the network clients the library names, as inline source is. A library
-/// that imports `socket` only for `socket.gethostname()` and also looks
-/// attributes up by name (`getattr`), the shape of an iteration toolkit's
-/// unique-id helper, names no client, so the probe no longer waits for review.
-/// A library that opens a connection with `socket` still keeps the review.
-#[cfg(unix)]
-#[test]
-fn a_fed_probe_importing_a_hostname_only_socket_library_keeps_the_sandbox() {
-    let fixture = Fixture::new();
-    fixture.write("src/pkg/__init__.py", "");
-    fixture.write(
-        "src/pkg/ids.py",
-        concat!(
-            "import os\n",
-            "\n",
-            "class Ids:\n",
-            "    def __init__(self):\n",
-            "        import socket\n",
-            "        self.host = socket.gethostname()\n",
-            "        self.pid = os.getpid()\n",
-            "\n",
-            "def pick(obj, key):\n",
-            "    return getattr(obj, key, None)\n",
-        ),
-    );
-    let command = "python3 <<'EOF'\nfrom src.pkg.ids import pick\nprint(pick(1, 'real'))\nEOF";
-    for harness in ["omp", "claude-code", "codex"] {
-        let result = fixture.classify(harness, command);
-        assert_ne!(result.reason_code, REVIEW, "{harness}: {}", result.reason);
-        assert_ne!(result.reason_code, EXFILTRATION, "{harness}");
-        assert_ne!(result.minimum_action, "block", "{harness}");
-    }
-    fixture.write(
-        "src/pkg/ids.py",
-        concat!(
-            "import socket\n",
-            "\n",
-            "def ping(host):\n",
-            "    return socket.create_connection((host, 80))\n",
-            "\n",
-            "def pick(obj, key):\n",
-            "    return getattr(obj, key, None)\n",
-        ),
-    );
-    let result = fixture.classify("omp", command);
-    assert_eq!(result.reason_code, REVIEW, "{}", result.reason);
 }
