@@ -16,7 +16,7 @@ import argparse
 import json
 import os
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from .commands_dispatch_cloud_actions import (
     CLOUD_ACTIONS_NEEDS_SIGN_IN_EXIT,
@@ -86,10 +86,91 @@ def _workspace_line(requested: str | None, workspace: object) -> str | None:
     )
 
 
+def _native_offline_status(args: argparse.Namespace, reply: _Reply) -> int | None:
+    """Use the one-shot report only after positively selecting its runtime."""
+    from ..mdm.runtime_request import RequestWithFeatures, runtime_answer
+    from .cloud_actions_health import checked_at
+    from .commands_dispatch_cloud_actions_ai_tools import settings_guard_home
+    from .oauth_client import configured_guard_staging_origins
+
+    feature = "native-cloud-actions-offline-status-v1"
+    schema = "guard.cloud-actions.offline-status.v1"
+    limit = 64 * 1024
+    selected = False
+    request_time: str | None = None
+    requested = cast("str | None", getattr(args, "cloud_workspace", None))
+
+    def build(features: tuple[str, ...]) -> str | None:
+        nonlocal request_time, selected
+        if feature not in features:
+            return None
+        staging = configured_guard_staging_origins()
+        request_time = checked_at()
+        request = json.dumps(
+            {
+                "schema": schema,
+                "guard_home": str(settings_guard_home(args)),
+                "requested_workspace": requested,
+                "checked_at": request_time,
+                "staging_setting": ",".join(sorted(staging)),
+            },
+        )
+        # A report that cannot fit this wire still belongs to the old local
+        # display, not to a live check or a claimed missing pairing.
+        if len(request) > limit:
+            return None
+        selected = True
+        return request
+
+    verdict = runtime_answer(
+        "native-cloud-actions-connect-v1",
+        "cloud-actions-offline-status",
+        RequestWithFeatures(build),
+        output_limit=limit + 1,  # The line terminator is outside the JSON frame.
+        timeout_seconds=5.0,
+    )
+    if not selected or verdict == {"schema": schema, "result": "output_limit"}:
+        return None
+    if isinstance(verdict, dict) and verdict.get("schema") == schema and verdict.get("result") == "report":
+        message, raw_fields = verdict.get("message"), verdict.get("fields")
+        if isinstance(message, str) and message and isinstance(raw_fields, dict):
+            fields = cast("dict[str, object]", raw_fields)
+            common = {"state", "accounts", "included_actions"}
+            paired = common | {"cloud_url", "cloud_workspace", "cloud_actions", "service", "checked_at"}
+            keys = set(fields)
+            account_fields_ok = fields.get("accounts") == fields.get("included_actions") == "not_available_yet"
+            if account_fields_ok and fields.get("state") == "not_paired" and keys == common and message == _NOT_PAIRED:
+                return reply(0, message, **fields)
+            if requested is not None:
+                paired.add("workspace_matches")
+            workspace = fields.get("cloud_workspace")
+            if (
+                account_fields_ok
+                and fields.get("state") == "paired"
+                and keys == paired
+                and isinstance(fields.get("cloud_url"), str)
+                and (workspace is None or isinstance(workspace, str))
+                and fields.get("cloud_actions") in ("on", "off", "unknown")
+                and fields.get("checked_at") == request_time
+                and fields.get("service") == {"state": "not_checked", "message": "Not checked (--offline)."}
+                and (requested is None or fields.get("workspace_matches") is (requested == workspace))
+            ):
+                return reply(0, message, **fields)
+    return reply(
+        CLOUD_ACTIONS_UNAVAILABLE_EXIT,
+        "Guard's native runtime could not produce the offline report. Run hol-guard doctor, then try again.",
+        state="unavailable",
+        reason="offline_status_native_unavailable",
+    )
+
+
 def status(args: argparse.Namespace, reply: _Reply) -> int:
     from .cloud_actions_health import HealthCheck, check_service, checked_at
 
     if args.offline:
+        native_result = _native_offline_status(args, reply)
+        if native_result is not None:
+            return native_result
         paired = _saved_pairing(args)
     else:
         found = _paired(args)

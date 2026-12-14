@@ -338,6 +338,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     crate::windows_private_state::resident::FEATURE,
     "native-device-key-metadata-v1",
     "native-cloud-actions-connect-v1",
+    crate::cloud_actions_connect::offline::FEATURE,
     "native-registry-trust-v1",
     "native-cloud-actions-health-v1",
     "native-windows-process-lifecycle-v1",

@@ -95,6 +95,12 @@ def _resolve_extra_staging_origins() -> tuple[frozenset[str], dict[str, str]]:
     return frozenset(origins), prefixes
 
 
+def configured_guard_staging_origins() -> frozenset[str]:
+    """Expose caller-configured staging origins without OAuth path prefixes."""
+    origins, _ = _resolve_extra_staging_origins()
+    return origins
+
+
 def _all_allowed_staging_origins() -> frozenset[str]:
     extra, _ = _resolve_extra_staging_origins()
     return _ALLOWED_STAGING_GUARD_ORIGINS | extra

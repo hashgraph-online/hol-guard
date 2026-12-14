@@ -1,12 +1,85 @@
 //! Keep the offline display out of the mutable Guard store and the live
 //! Cloud actions access path. This is not an authorization or health check.
 
+use std::io::Read;
 use std::path::Path;
 use std::time::Duration;
 
 use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
+use serde::Deserialize;
 use serde_json::{json, Map, Value};
+
+pub(crate) const COMMAND: &str = "cloud-actions-offline-status";
+pub(crate) const FEATURE: &str = "native-cloud-actions-offline-status-v1";
+const SCHEMA: &str = "guard.cloud-actions.offline-status.v1";
+const MAX_WIRE_BYTES: usize = 64 * 1024;
+const INVALID: &str = "cloud_actions_offline_request_invalid";
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Request {
+    schema: String,
+    guard_home: String,
+    requested_workspace: Option<String>,
+    checked_at: String,
+    staging_setting: String,
+}
+
+fn timestamp_shape(value: &str) -> bool {
+    value.len() == 20
+        && value.bytes().enumerate().all(|(index, byte)| match index {
+            4 | 7 => byte == b'-',
+            10 => byte == b'T',
+            13 | 16 => byte == b':',
+            19 => byte == b'Z',
+            _ => byte.is_ascii_digit(),
+        })
+}
+
+/// Read and project one offline report. The result never echoes the local
+/// request or storage payload, and nothing writes to stdout before it fits.
+pub(crate) fn run_command(reader: impl Read) -> Result<Vec<u8>, String> {
+    let mut raw = Vec::new();
+    reader
+        .take((MAX_WIRE_BYTES + 1) as u64)
+        .read_to_end(&mut raw)
+        .map_err(|_| INVALID.to_owned())?;
+    if raw.len() > MAX_WIRE_BYTES {
+        return Err("cloud_actions_offline_request_limit".to_owned());
+    }
+    let request: Request = serde_json::from_slice(&raw).map_err(|_| INVALID.to_owned())?;
+    let home = Path::new(&request.guard_home);
+    if request.schema != SCHEMA
+        || !home.is_absolute()
+        || request.guard_home.contains('\0')
+        || !timestamp_shape(&request.checked_at)
+    {
+        return Err(INVALID.to_owned());
+    }
+    let saved = saved_display(home, |origin| {
+        guard_command::guard_sync_transport::saved_pairing_display_origin(
+            origin,
+            &request.staging_setting,
+        )
+    });
+    let (message, fields) = render(
+        saved,
+        request.requested_workspace.as_deref(),
+        &request.checked_at,
+    );
+    let answer = serde_json::to_vec(&json!({
+        "schema": SCHEMA, "result": "report", "message": message, "fields": fields,
+    }))
+    .map_err(|_| "cloud_actions_offline_response_invalid".to_owned())?;
+    if answer.len() <= MAX_WIRE_BYTES {
+        return Ok(answer);
+    }
+    // A generic runtime or transport error is not evidence of a large legacy
+    // report. Give the caller a distinct, bounded refusal for this case only.
+    serde_json::to_vec(&json!({"schema": SCHEMA, "result": "output_limit"}))
+        .map_err(|_| "cloud_actions_offline_response_invalid".to_owned())
+}
 
 const NOT_AVAILABLE: &str = "not_available_yet";
 const OFFLINE_SERVICE: &str = "Not checked (--offline).";
@@ -299,5 +372,52 @@ mod tests {
         assert_eq!(fields["workspace_matches"], true);
         let (_display, fields) = render(Some(saved(None, Some("hint"))), None, now);
         assert!(fields.get("workspace_matches").is_none());
+    }
+
+    #[test]
+    fn one_shot_protocol_checks_context_and_never_exposes_partial_or_private_rows() {
+        let home = tempfile::tempdir().unwrap();
+        fixture(
+            home.path(),
+            &[(
+                SAVED_PAIRING,
+                json!({"issuer":"https://placeholder.example", "client_id":"fixture-client",
+                   "grant_id":"saved", "workspace_id":"selected", "private_field":"excluded"}),
+            )],
+        );
+        let before = std::fs::read(home.path().join("guard.db")).unwrap();
+        let fixture_wire = |guard_home: &Path, requested: Option<&str>| {
+            json!({
+            "schema":SCHEMA, "guard_home":guard_home, "requested_workspace":requested,
+            "checked_at":"2030-01-01T00:00:00Z", "staging_setting":"https://placeholder.example|/points",
+        }).to_string()
+        };
+        let local = fixture_wire(home.path(), Some("selected"));
+        let answer = run_command(local.as_bytes()).unwrap();
+        let text = std::str::from_utf8(&answer).unwrap();
+        let decoded: Value = serde_json::from_slice(&answer).unwrap();
+        assert_eq!(decoded["schema"], SCHEMA);
+        assert_eq!(decoded["result"], "report");
+        assert_eq!(decoded["fields"]["workspace_matches"], true);
+        assert!(!text.contains(home.path().to_str().unwrap()));
+        assert!(!text.contains("fixture-client"));
+        assert!(!text.contains("excluded"));
+        assert_eq!(std::fs::read(home.path().join("guard.db")).unwrap(), before);
+        let relative = fixture_wire(Path::new("relative"), None);
+        assert_eq!(run_command(relative.as_bytes()), Err(INVALID.to_owned()));
+        let too_big_input = vec![b' '; MAX_WIRE_BYTES + 1];
+        assert_eq!(
+            run_command(too_big_input.as_slice()),
+            Err("cloud_actions_offline_request_limit".to_owned())
+        );
+
+        let large = "x".repeat(MAX_WIRE_BYTES / 2);
+        let oversized = fixture_wire(home.path(), Some(&large));
+        assert!(oversized.len() < MAX_WIRE_BYTES);
+        let answer = run_command(oversized.as_bytes()).unwrap();
+        let decoded: Value = serde_json::from_slice(&answer).unwrap();
+        assert_eq!(decoded, json!({"schema":SCHEMA, "result":"output_limit"}));
+        assert!(!std::str::from_utf8(&answer).unwrap().contains("selected"));
+        assert_eq!(std::fs::read(home.path().join("guard.db")).unwrap(), before);
     }
 }
