@@ -47,14 +47,23 @@ for (const count of [0, 1, 8, 100]) {
       const view = swarm.getByRole("combobox", { name: "View" });
       await view.selectOption("list");
       await expect(swarm.getByRole("button", { pressed: true })).toContainText(id);
+      const search = swarm.getByRole("searchbox");
+      await search.fill("no results");
+      await expect(swarm.getByText(`0 of ${count} shown`)).toBeVisible();
+      await search.fill(id.toUpperCase());
+      await expect(swarm.getByRole("listitem")).toHaveCount(1);
+      await swarm.getByText(/Pairing details for/).click();
+      await expect(swarm.getByText("Key prefix")).toBeVisible();
       await view.press("ArrowUp");
       await expect(view).toBeFocused();
       await expect(agent).toHaveValue(id);
       expect(reads).toBe(1);
       removed = true;
       await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      if (count === 1) await expect(swarm.getByText(/No agents paired/)).toBeVisible();
+      else await expect(agent.locator("option")).toHaveCount(count - 1);
       await expect(swarm).not.toContainText(id);
-      await expect(swarm).not.toContainText("Checking agents…");
+      await expect(swarm.getByText("Key prefix")).toBeHidden();
     }
     expect(writes).toEqual([]);
   });

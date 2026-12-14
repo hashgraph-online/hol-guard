@@ -36,12 +36,16 @@ export function NetworkSwarm({ agents, loading, unavailable }: {
 }) {
   const [selected, select] = useState("");
   const [list, setList] = useState(false);
+  const [query, setQuery] = useState("");
   if (unavailable) return <p role="status">Agent records unavailable. Check recovery and reconnect.</p>;
   if (loading) return <p role="status">Checking agents…</p>;
   const members = agents.filter(agent => agent.state !== "revoked");
   if (!members.length) return <p role="status">No agents paired or pending in this Network. Open Agents to add one.</p>;
   const current = members.find(agent => agent.agent_id === selected) ?? members[0];
   if (!current) return null;
+  const term = query.trim().toLowerCase();
+  const results = term ? members.filter(agent =>
+    [agent.display_name, agent.agent_id, agent.provider].some(field => field.toLowerCase().includes(term))) : members;
   return <>
     <div className="flex flex-wrap gap-3 text-sm text-brand-dark">
       <label className="min-w-0 flex-1 font-semibold">Inspect agent
@@ -57,14 +61,31 @@ export function NetworkSwarm({ agents, loading, unavailable }: {
         </select>
       </label>
     </div>
-    {list ? <ul className="max-h-96 divide-y divide-slate-200 overflow-auto" aria-label="Network agents">
-      {members.map(agent => <li key={agent.agent_id} className="break-all">
+    {list ? <>
+      <label className="block font-semibold text-sm text-brand-dark">Search this Network
+        <input type="search" autoComplete="off" spellCheck={false} value={query} placeholder="Name, provider or agent ID"
+          className="mt-1 block min-h-11 w-full rounded-lg border border-slate-400 px-3 font-normal"
+          onChange={event => setQuery(event.target.value)} />
+      </label>
+      <p role="status" className="text-sm text-slate-700">{results.length} of {members.length} shown</p>
+      <ul className="max-h-96 divide-y divide-slate-200 overflow-auto" aria-label="Network agents">
+      {results.map(agent => <li key={agent.agent_id} className="break-all">
         <button type="button" className="w-full rounded-lg px-3 py-3 text-left text-sm aria-pressed:bg-blue-50"
           aria-pressed={current.agent_id === agent.agent_id} onClick={() => select(agent.agent_id)}>
           <strong>{agent.display_name}</strong> · {pairingLabel(agent)}
           <span className="block text-slate-700">{agent.provider} · {agent.agent_id} · {agent.fingerprint_prefix}</span>
         </button>
       </li>)}
-    </ul> : <Connection agent={current} />}
+      </ul>
+    </> : <Connection agent={current} />}
+    <details key={current.agent_id} className="text-sm text-brand-dark">
+      <summary className="cursor-pointer break-all font-semibold">Pairing details for {current.display_name} · {current.agent_id}</summary>
+      <dl className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 break-all">
+        <dt>Provider</dt><dd>{current.provider}</dd>
+        <dt>Key prefix</dt><dd>{current.fingerprint_prefix}</dd>
+        <dt>Capabilities</dt><dd>{current.capability_state === "verified" ? "Verified" : "Pending"}</dd>
+      </dl>
+      <p className="mt-3 text-slate-700">A prefix helps identify a record. Compare the full fingerprint before trusting an agent.</p>
+    </details>
   </>;
 }

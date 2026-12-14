@@ -2201,12 +2201,15 @@ function Connection({ agent }) {
 function NetworkSwarm({ agents, loading, unavailable }) {
   const [selected, select] = reactExports.useState("");
   const [list, setList] = reactExports.useState(false);
+  const [query, setQuery] = reactExports.useState("");
   if (unavailable) return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Agent records unavailable. Check recovery and reconnect." });
   if (loading) return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Checking agents…" });
   const members = agents.filter((agent) => agent.state !== "revoked");
   if (!members.length) return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "No agents paired or pending in this Network. Open Agents to add one." });
   const current = members.find((agent) => agent.agent_id === selected) ?? members[0];
   if (!current) return null;
+  const term = query.trim().toLowerCase();
+  const results = term ? members.filter((agent) => [agent.display_name, agent.agent_id, agent.provider].some((field2) => field2.toLowerCase().includes(term))) : members;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap gap-3 text-sm text-brand-dark", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "min-w-0 flex-1 font-semibold", children: [
@@ -2241,27 +2244,67 @@ function NetworkSwarm({ agents, loading, unavailable }) {
         )
       ] })
     ] }),
-    list ? /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "max-h-96 divide-y divide-slate-200 overflow-auto", "aria-label": "Network agents", children: members.map((agent) => /* @__PURE__ */ jsxRuntimeExports.jsx("li", { className: "break-all", children: /* @__PURE__ */ jsxRuntimeExports.jsxs(
-      "button",
-      {
-        type: "button",
-        className: "w-full rounded-lg px-3 py-3 text-left text-sm aria-pressed:bg-blue-50",
-        "aria-pressed": current.agent_id === agent.agent_id,
-        onClick: () => select(agent.agent_id),
-        children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { children: agent.display_name }),
-          " · ",
-          pairingLabel(agent),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "block text-slate-700", children: [
-            agent.provider,
+    list ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "block font-semibold text-sm text-brand-dark", children: [
+        "Search this Network",
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          "input",
+          {
+            type: "search",
+            autoComplete: "off",
+            spellCheck: false,
+            value: query,
+            placeholder: "Name, provider or agent ID",
+            className: "mt-1 block min-h-11 w-full rounded-lg border border-slate-400 px-3 font-normal",
+            onChange: (event) => setQuery(event.target.value)
+          }
+        )
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", className: "text-sm text-slate-700", children: [
+        results.length,
+        " of ",
+        members.length,
+        " shown"
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "max-h-96 divide-y divide-slate-200 overflow-auto", "aria-label": "Network agents", children: results.map((agent) => /* @__PURE__ */ jsxRuntimeExports.jsx("li", { className: "break-all", children: /* @__PURE__ */ jsxRuntimeExports.jsxs(
+        "button",
+        {
+          type: "button",
+          className: "w-full rounded-lg px-3 py-3 text-left text-sm aria-pressed:bg-blue-50",
+          "aria-pressed": current.agent_id === agent.agent_id,
+          onClick: () => select(agent.agent_id),
+          children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { children: agent.display_name }),
             " · ",
-            agent.agent_id,
-            " · ",
-            agent.fingerprint_prefix
-          ] })
-        ]
-      }
-    ) }, agent.agent_id)) }) : /* @__PURE__ */ jsxRuntimeExports.jsx(Connection, { agent: current })
+            pairingLabel(agent),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "block text-slate-700", children: [
+              agent.provider,
+              " · ",
+              agent.agent_id,
+              " · ",
+              agent.fingerprint_prefix
+            ] })
+          ]
+        }
+      ) }, agent.agent_id)) })
+    ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx(Connection, { agent: current }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "text-sm text-brand-dark", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("summary", { className: "cursor-pointer break-all font-semibold", children: [
+        "Pairing details for ",
+        current.display_name,
+        " · ",
+        current.agent_id
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("dl", { className: "mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 break-all", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("dt", { children: "Provider" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("dd", { children: current.provider }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("dt", { children: "Key prefix" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("dd", { children: current.fingerprint_prefix }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("dt", { children: "Capabilities" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("dd", { children: current.capability_state === "verified" ? "Verified" : "Pending" })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-3 text-slate-700", children: "A prefix helps identify a record. Compare the full fingerprint before trusting an agent." })
+    ] }, current.agent_id)
   ] });
 }
 function keyStatus(network) {
