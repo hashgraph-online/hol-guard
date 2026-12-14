@@ -247,6 +247,7 @@ pub(crate) fn dispatch(kind: &str, args: &Value) -> KindResult {
         "oci_bundle_plan" => oci::oci_bundle_plan(args),
         "isolation_provider" => crate::isolation_provider_registry::dispatch(args),
         "aibom_trust_claims" => crate::aibom_trust_claims::dispatch(args),
+        "aibom_instruction_trust_claims" => crate::aibom_trust_claims::dispatch_instruction(args),
         "aibom_workspace_artifacts" => aibom::workspace_artifacts(args),
         "aibom_workspace_plan" => aibom::workspace_merge_plan(args),
         "aibom_codex_skills" => aibom::codex_skills(args),

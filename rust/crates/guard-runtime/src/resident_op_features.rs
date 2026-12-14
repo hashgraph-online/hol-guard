@@ -439,6 +439,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     crate::plugin_stats_report_request::FEATURE,
     crate::update_release_candidate_plan::FEATURE,
     crate::update_release_candidate_plan::OVERVIEW_FEATURE,
+    crate::aibom_instruction_trust::FEATURE,
     crate::aibom_stored_export_wire::FEATURE,
     "native-business-source-current-fence-v2",
     "native-guard-home-resolve-v1",
