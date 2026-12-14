@@ -28,6 +28,11 @@ def test_package_finding_help_reaches_all_reports():
     assert explanation["safeExample"] in rule["help"]["text"]
 
 
+def test_non_strict_marketplace_fix_identifies_the_destination():
+    example = get_rule_safe_example("CLAUDE_MARKETPLACE_COMPONENTS_CONFLICT")
+    assert example and "from the marketplace entry to plugin.json" in example
+
+
 def test_package_guidance_has_published_links_and_preserves_unknown_fallback():
     from codex_plugin_scanner.rules.package_guidance import PACKAGE_GUIDANCE
 

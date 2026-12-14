@@ -249,8 +249,8 @@ _GROUPS = {
     ),
     ("CLAUDE_MARKETPLACE_COMPONENTS_CONFLICT",): PackageGuidance(
         "host-configuration",
-        "With strict disabled, keep component declarations in one place.",
-        "Declare components in both the marketplace entry and plugin.json with strict disabled.",
+        "With strict disabled, move component declarations from the marketplace entry to plugin.json.",
+        "With strict disabled and plugin.json present, declare components only in the marketplace entry.",
     ),
     ("CLAUDE_MARKETPLACE_STRICT_INVALID",): PackageGuidance(
         "host-configuration",
