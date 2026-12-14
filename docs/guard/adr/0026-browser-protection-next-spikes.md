@@ -88,8 +88,8 @@ Every row names the plan item that changes it (BPN-T034 to BPN-T037, BPN-T065). 
 today's values so CI stays green; the slice that retypes a tool updates its row in the same PR.
 
 Measured on this branch: 46 tools or cases are typed `other`. The PRD's count of 43 covers the five
-MCP profiles (17 + 13 + 7 + 5 + 1) and leaves out the three built-in `browser` cases (`act`,
-`dialog`, `resize`).
+MCP profiles (17 + 13 + 7 + 5 + 1) and leaves out the three built-in cases: `act` and `dialog`
+on the `browser` tool, and `resize` on `browser_action`.
 
 ## 5. What each agent tool's hooks carry (BPN-T010)
 

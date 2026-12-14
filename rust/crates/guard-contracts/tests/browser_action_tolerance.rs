@@ -8,6 +8,8 @@
 //! - The current reader decodes an action stored today byte for byte, so a later field must be
 //!   optional and left out when empty.
 
+use std::collections::HashSet;
+
 use guard_contracts::*;
 use serde_json::{json, Value};
 
@@ -82,22 +84,50 @@ fn an_older_reader_refuses_a_newer_version() {
     );
 }
 
-/// Fails to compile when a verb is added, so the new verb's wire name gets a row above.
-fn pinned(verb: BrowserVerbV1) -> bool {
+/// Arms in `pinned_wire_name`. A new verb fails to compile there; its arm, this count and its row
+/// above then change together.
+const VERB_COUNT: usize = 20;
+
+/// Each verb's stored name, written out per arm so it does not depend on the table above.
+fn pinned_wire_name(verb: BrowserVerbV1) -> &'static str {
     use BrowserVerbV1::*;
     match verb {
-        Navigate | Read | Click | Type | Key | Select | Scroll | Screenshot | Upload | Download
-        | Evaluate | CookieRead | CookieWrite | StorageRead | StorageWrite | Intercept
-        | Permission | TabControl | Attach | Other => {
-            VERB_WIRE_NAMES.iter().any(|(_, row)| *row == verb)
-        }
+        Navigate => "navigate",
+        Read => "read",
+        Click => "click",
+        Type => "type",
+        Key => "key",
+        Select => "select",
+        Scroll => "scroll",
+        Screenshot => "screenshot",
+        Upload => "upload",
+        Download => "download",
+        Evaluate => "evaluate",
+        CookieRead => "cookie_read",
+        CookieWrite => "cookie_write",
+        StorageRead => "storage_read",
+        StorageWrite => "storage_write",
+        Intercept => "intercept",
+        Permission => "permission",
+        TabControl => "tab_control",
+        Attach => "attach",
+        Other => "other",
     }
+}
+
+#[test]
+fn the_wire_name_table_covers_every_verb_once() {
+    assert_eq!(VERB_WIRE_NAMES.len(), VERB_COUNT);
+    let verbs: HashSet<_> = VERB_WIRE_NAMES.iter().map(|(_, verb)| *verb).collect();
+    let names: HashSet<_> = VERB_WIRE_NAMES.iter().map(|(name, _)| *name).collect();
+    assert_eq!(verbs.len(), VERB_COUNT);
+    assert_eq!(names.len(), VERB_COUNT);
 }
 
 #[test]
 fn every_verb_keeps_its_wire_name() {
     for (name, verb) in VERB_WIRE_NAMES {
-        assert!(pinned(*verb));
+        assert_eq!(pinned_wire_name(*verb), *name);
         assert_eq!(serde_json::to_value(verb).unwrap(), json!(name));
         assert_eq!(
             serde_json::from_value::<BrowserVerbV1>(json!(name)).unwrap(),

@@ -74,7 +74,7 @@ const OTHER_TOOLS: &[(&str, &str)] = &[
     ("chrome-devtools-mcp uninstall_pwa", "BPN-T035"),
     ("harness-builtins browser#act", "BPN-T036"),
     ("harness-builtins browser#dialog", "BPN-T036"),
-    ("harness-builtins browser#resize", "BPN-T036"),
+    ("harness-builtins browser_action#resize", "BPN-T036"),
     ("playwright-mcp browser_auth_headers", "BPN-T034"),
     ("playwright-mcp browser_context_manage", "BPN-T034"),
     ("playwright-mcp browser_emulate_media", "BPN-T034"),
