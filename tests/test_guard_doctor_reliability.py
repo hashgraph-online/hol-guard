@@ -194,11 +194,13 @@ _NATIVE_TEXT = (
     "Daemons besides the published one: none\n\n"
     "Journal: ok; lifecycle records from 2026-11-20, recovery records from none\n"
 )
-_NATIVE_PARTIAL_TEXT = _NATIVE_TEXT.replace(
-    "Failed launches: 0 (no failures recorded)",
-    "Failed launches: 0 (a failure log could not be read safely; counts are partial)",
-).replace("Crash reports: unavailable", "Crash reports: 2 (scan_limit, partial)\n  by origin: other 2").replace(
-    "Journal: ok", "Journal: journal_scan_limit"
+_NATIVE_PARTIAL_TEXT = (
+    _NATIVE_TEXT.replace(
+        "Failed launches: 0 (no failures recorded)",
+        "Failed launches: 0 (a failure log could not be read safely; counts are partial)",
+    )
+    .replace("Crash reports: unavailable", "Crash reports: 2 (scan_limit, partial)\n  by origin: other 2")
+    .replace("Journal: ok", "Journal: journal_scan_limit")
 )
 
 
@@ -212,6 +214,8 @@ def _native_text_reply(text: str) -> dict[str, object]:
         (90, None, None),
         (90, {"window": {"days": 90}}, None),
         (90, {"schema": "daemon-reliability-text-v1"}, None),
+        (90, {"schema": "unknown", "text": _NATIVE_TEXT}, None),
+        (90, {"schema": "unknown", "error": "private synthetic diagnostic", "kind": "os"}, None),
         (90, _native_text_reply("unrelated\n"), None),
         (90, _native_text_reply("Guard daemon reliability, last 90 days\nNative view\n"), None),
         (90, _native_text_reply(_NATIVE_TEXT.replace("Repairs run: 0\n", "")), None),
@@ -232,11 +236,20 @@ def _native_text_reply(text: str) -> dict[str, object]:
     ],
 )
 def test_capable_local_text_uses_one_bound_route_without_legacy_fallback(
-    tmp_path, monkeypatch, days, response, text
+    tmp_path, monkeypatch, capsys, days, response, text
 ) -> None:
     from types import SimpleNamespace
 
+    from codex_plugin_scanner import cli, install_integrity
     from codex_plugin_scanner.guard import native_runtime
+
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setattr(sys, "argv", ["hol-guard"])
+    # Installation-shadow warnings are independent of the reliability reply.
+    monkeypatch.setattr(install_integrity, "warn_if_shadowed", lambda: None)
 
     monkeypatch.setattr(
         native_runtime,
@@ -255,15 +268,33 @@ def test_capable_local_text_uses_one_bound_route_without_legacy_fallback(
         return json.dumps(response) if response is not None else None
 
     monkeypatch.setattr(native_runtime, "_run_native_process", respond)
-    output = io.StringIO()
     monkeypatch.setattr(doctor_reliability, "render_reliability_report", lambda _: pytest.fail("legacy fallback"))
+    code = cli.main(
+        [
+            "doctor",
+            "reliability",
+            "--days",
+            str(days),
+            "--home",
+            str(home),
+            "--guard-home",
+            str(tmp_path / "guard-home"),
+        ]
+    )
+    output = capsys.readouterr()
     if text is None:
-        with pytest.raises(RuntimeError, match=r"^Guard daemon management requires the native runtime\.$"):
-            run_guard_command(_args(tmp_path, json=False, days=days), output_stream=output)
-        assert output.getvalue() == ""
+        expected = (
+            "Guard daemon management requires the native runtime."
+            if response is None
+            else "Guard daemon reliability returned an invalid native reply."
+        )
+        assert code == 1
+        assert output.err == expected + "\n"
+        assert output.out == ""
     else:
-        assert run_guard_command(_args(tmp_path, json=False, days=days), output_stream=output) == 0
-        assert output.getvalue() == text
+        assert code == 0
+        assert output.err == ""
+        assert output.out == text
     [(path, argv, request, kwargs)] = calls
     assert path == tmp_path / "runtime"
     assert argv == ("daemon-manage", "--stdin")

@@ -12,7 +12,9 @@ _RELIABILITY_TEXT_FEATURE = "daemon-reliability-text-v1"
 _RELIABILITY_TEXT_LIMIT = 2 * _MANAGE_OUTPUT_LIMIT + 4 * 1024
 
 
-# The leading lines and journal footer are invariant across v1 report statuses.
+# Rust's daemon_manage_reliability_text.rs owns rendering. Check the stable v1
+# envelope where it is received so incomplete transport replies cannot print
+# as reports. Legacy peers still return the original report on the one call.
 # Indented rows and parenthesized source notes are display copy, not markers.
 _SECTIONS = (
     ("Daemon exits: ", r"[0-9]+", True),
@@ -96,18 +98,16 @@ def daemon_reliability_text_or_legacy(
             args["format"] = "text"
         return args
 
-    answer = _checked_manage_answer(
-        _daemon_manage(
-            "reliability",
-            guard_home,
-            args_with_features=build_args,
-            output_limit=lambda features: _RELIABILITY_TEXT_LIMIT if capable(features) else _MANAGE_OUTPUT_LIMIT,
-        )
+    answer = _daemon_manage(
+        "reliability",
+        guard_home,
+        args_with_features=build_args,
+        output_limit=lambda features: _RELIABILITY_TEXT_LIMIT if capable(features) else _MANAGE_OUTPUT_LIMIT,
     )
-    if not use_text:
-        return answer
+    if answer is None or not use_text:
+        return _checked_manage_answer(answer)
     if answer.keys() == {"schema", "text"} and answer["schema"] == _RELIABILITY_TEXT_FEATURE:
         text = answer["text"]
         if isinstance(text, str) and _complete_text(text, days=days):
             return text
-    raise RuntimeError("Guard daemon management requires the native runtime.")
+    raise RuntimeError("Guard daemon reliability returned an invalid native reply.")
