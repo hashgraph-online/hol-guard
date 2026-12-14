@@ -2,6 +2,7 @@ use crate::git_helper_fixture as fixture;
 use fixture::*;
 use serde_json::json;
 
+#[cfg(unix)]
 #[test]
 fn staged_summary_does_not_start_configured_diff_helpers() {
     let s = crate::pretool_git_session_ops::session("staged-summary");
