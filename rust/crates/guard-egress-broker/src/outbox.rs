@@ -203,6 +203,12 @@ pub(crate) fn push(
     };
     let report = refusal_report(&parsed, &reason);
     if !class.blocked() {
+        // Written before the queue takes the body, which `parsed` borrows.
+        // Nothing holds a refused push, so nothing may offer to approve it.
+        let full = refusal_report(
+            &parsed,
+            &format!("refused by Guard: too many pushes await approval (effect {short})"),
+        );
         let entry = Entry::new(
             class,
             key,
@@ -212,13 +218,10 @@ pub(crate) fn push(
             State::Pending(report.clone()),
         );
         if !outbox.queue().insert(digest.clone(), entry) {
-            // Nothing holds this push, so nothing may offer to approve it.
-            let reason =
-                format!("refused by Guard: too many pushes await approval (effect {short})");
             return Answer {
                 status: 200,
                 content_type: Some(RESULT_TYPE.to_owned()),
-                body: refusal_report(&parsed, &reason),
+                body: full,
                 class: Some(class),
                 digest: None,
             };
