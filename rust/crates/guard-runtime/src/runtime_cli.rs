@@ -321,6 +321,10 @@ pub(super) fn run() -> Result<(), String> {
             let response = cloud_actions_connect::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
         }
+        [command, flag] if command == crate::dependency_declarations::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_json(&crate::dependency_declarations::project(&bytes)?)
+        }
         [command, flag] if registry_trust::is_command(command) && flag == "--stdin" => {
             let response = registry_trust::run_command(io::stdin().lock())?;
             write_bytes_response(&response)

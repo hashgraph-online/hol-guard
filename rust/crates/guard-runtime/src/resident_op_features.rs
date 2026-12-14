@@ -448,6 +448,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     crate::aibom_instruction_trust::FEATURE,
     crate::aibom_stored_export_wire::FEATURE,
     crate::policy_examples_op::FEATURE,
+    crate::dependency_declarations::FEATURE,
     "native-business-source-current-fence-v2",
     "native-guard-home-resolve-v1",
     "native-hook-launch-scan-v1",
