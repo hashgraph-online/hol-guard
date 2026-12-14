@@ -52,8 +52,9 @@ data in one table (`contained_path_classes.rs`), which each backend compiles int
 - **Declared siblings, read-only.** Checkouts the workspace names as local path dependencies:
   Cargo `path` dependencies and workspace members, uv and Poetry path sources, npm `file:` and
   `link:` dependencies, `go.mod` `replace` targets and `go.work` `use` entries. A root must sit
-  beside the workspace or inside the Git repository that holds it; a path that climbs further
-  waits for the folder review below. A path that is absolute, under the home folder by `~`,
+  beside the workspace or inside the nearest Git repository that holds it, so a checkout nested in
+  another repository claims nothing of the outer one; a path that climbs further waits for the
+  folder review below. A path that is absolute, under the home folder by `~`,
   inside or above the workspace, broad, or secret-classed is never a root, and credential files
   inside a sibling stay withheld. A glob in Cargo `members` names no single folder and grants
   nothing.

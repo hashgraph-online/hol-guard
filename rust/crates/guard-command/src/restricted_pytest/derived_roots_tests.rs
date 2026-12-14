@@ -319,6 +319,12 @@ fn a_path_that_climbs_past_the_workspace_parent_needs_a_shared_repository() {
         declared(&workspace, Some(&top_path), None),
         vec![top_path.join("group/lib")]
     );
+    // A checkout nested inside that repository is its own boundary.
+    fs::create_dir(workspace.join(".git")).unwrap();
+    assert_eq!(
+        declared(&workspace, None, None),
+        vec![top_path.join("group/lib")]
+    );
 }
 
 #[test]

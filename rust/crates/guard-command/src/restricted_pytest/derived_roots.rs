@@ -139,9 +139,12 @@ fn within_reach(root: &Path, workspace: &Path, home: Option<&Path>) -> bool {
     {
         return true;
     }
+    // The nearest repository marker wins, the workspace's own included: a
+    // checkout nested inside another repository claims nothing of the outer
+    // one, and a workspace that is its own repository reaches no further
+    // than its parent.
     workspace
         .ancestors()
-        .skip(1)
         .find(|ancestor| fs::symlink_metadata(ancestor.join(".git")).is_ok())
         .is_some_and(|repository| {
             root.starts_with(repository)
