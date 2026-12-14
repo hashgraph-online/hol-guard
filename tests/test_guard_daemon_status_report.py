@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from typing import cast
 
 import pytest
+
 from ci.guard_daemon_harness import GuardDaemonServer
 from codex_plugin_scanner.cli import main
 from codex_plugin_scanner.guard.cli import daemon_status, daemon_status_legacy
@@ -225,3 +226,34 @@ def test_active_status_only_uses_a_native_verified_endpoint(
         assert len(calls) == 2 and report["url"] == "http://127.0.0.1:6174"
     else:
         assert len(calls) == 1 and "url" not in report
+
+
+@pytest.mark.parametrize("enrichment", ["missing", "malformed", "stopped"])
+def test_optional_enrichment_preserves_valid_process_observation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, enrichment: str
+) -> None:
+    monkeypatch.setattr(
+        daemon_status,
+        "native_runtime_status",
+        lambda: SimpleNamespace(available=True, compatible=True, capabilities=SimpleNamespace(features=(_FEATURE,))),
+    )
+    monkeypatch.setattr(daemon_status_legacy, "legacy_daemon_status", _reject_legacy)
+    monkeypatch.setattr(daemon_status, "_current_state", lambda: {"runtime_fingerprint": "fixture"})
+    initial = {
+        "running": True,
+        "version": "unknown",
+        "cli_version": __version__,
+        "daemon_version": None,
+        "pid": 123,
+        "port": 6174,
+    }
+    stopped = {"running": False, "version": __version__, "cli_version": __version__, "daemon_version": None}
+    replies = iter([initial, {"missing": None, "malformed": {"running": False}, "stopped": stopped}[enrichment]])
+
+    def native_reply(*_args: object, **_kwargs: object) -> dict[str, object] | None:
+        return next(replies)
+
+    monkeypatch.setattr(daemon_status, "_daemon_manage", native_reply)
+    report = daemon_status.daemon_status_payload(tmp_path)
+    assert report == {"guard_home": str(tmp_path), **(stopped if enrichment == "stopped" else initial)}
+    assert next(replies, "done") == "done"

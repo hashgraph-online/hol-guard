@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use guard_secure_fs::SecureReadError;
 use serde_json::{json, Map, Value};
 
 use super::{host, peer, records};
@@ -9,6 +10,15 @@ use crate::daemon_policy_authority::load_authenticated_daemon_state;
 
 const STATE_BYTES: usize = 64 * 1024;
 pub(crate) const FEATURE: &str = "daemon-status-report-v1";
+
+fn retry_changed<T>(
+    mut read: impl FnMut() -> Result<T, SecureReadError>,
+) -> Result<T, SecureReadError> {
+    match read() {
+        Err(SecureReadError::Changed) => read(),
+        result => result,
+    }
+}
 
 #[derive(Clone, Copy, Default)]
 struct Observed {
@@ -18,7 +28,8 @@ struct Observed {
 
 impl Observed {
     fn read(home: &Path) -> Self {
-        guard_secure_fs::read_stable(&records::state_path(home), STATE_BYTES, false)
+        let path = records::state_path(home);
+        retry_changed(|| guard_secure_fs::read_stable(&path, STATE_BYTES, false))
             .ok()
             .and_then(|state| serde_json::from_slice::<Map<String, Value>>(&state.bytes).ok())
             .map_or_else(Self::default, |state| Self::from_state(&state))

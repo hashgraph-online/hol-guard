@@ -23,16 +23,16 @@ def _offline() -> dict[str, object]:
     }
 
 
-def _validated_report(answer: dict[str, object] | None) -> dict[str, object]:
+def _validated_report(answer: dict[str, object] | None) -> dict[str, object] | None:
     if answer is None or type(answer.get("running")) is not bool:
-        return _offline()
+        return None
     running = cast(bool, answer["running"])
     port = answer.get("port")
     pid = answer.get("pid")
     valid_port = type(port) is int and 0 < port <= 65535
     valid_pid = type(pid) is int and 0 < pid <= _PID_MAX
     if running and not valid_pid:
-        return _offline()
+        return None
     version = answer.get("version")
     daemon_version = answer.get("daemon_version")
     if (
@@ -45,7 +45,7 @@ def _validated_report(answer: dict[str, object] | None) -> dict[str, object]:
         )
         or version != (daemon_version or ("unknown" if running else __version__))
     ):
-        return _offline()
+        return None
     result: dict[str, object] = {
         "running": running,
         "version": version,
@@ -67,6 +67,8 @@ def _validated_report(answer: dict[str, object] | None) -> dict[str, object]:
 def _native_status_report(guard_home: Path) -> dict[str, object]:
     args: dict[str, object] = {"cli_version": __version__}
     result = _validated_report(_daemon_manage("status_report", guard_home, args=args, extra_features=(_FEATURE,)))
+    if result is None:
+        return _offline()
     # Native observation can report absent or stale daemons without the current
     # runtime fingerprint. Recheck only when a live port still needs verification.
     if result["running"] is not True or "port" not in result or "url" in result:
@@ -75,9 +77,10 @@ def _native_status_report(guard_home: Path) -> dict[str, object]:
         current = _current_state()
     except RuntimeError:
         return result
-    return _validated_report(
+    enriched = _validated_report(
         _daemon_manage("status_report", guard_home, args={**args, "current": current}, extra_features=(_FEATURE,))
     )
+    return result if enriched is None else enriched
 
 
 def daemon_status_payload(guard_home: Path) -> dict[str, object]:

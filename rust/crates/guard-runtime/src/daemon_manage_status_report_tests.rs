@@ -114,3 +114,27 @@ fn bounded_observation_keeps_only_typed_fields_from_regular_state() {
     assert!(Observed::read(home.path()).pid.is_none());
     assert!(Observed::read(home.path()).port.is_none());
 }
+
+#[test]
+fn a_changed_read_is_retried_once_and_other_failures_are_not_retried() {
+    use guard_secure_fs::SecureReadError;
+    let mut replaced = [Err(SecureReadError::Changed), Ok(42)].into_iter();
+    assert_eq!(
+        super::retry_changed(|| replaced.next().unwrap()).unwrap(),
+        42
+    );
+    let mut calls = 0;
+    assert!(matches!(
+        super::retry_changed(|| {
+            calls += 1;
+            Err::<(), _>(SecureReadError::Changed)
+        }),
+        Err(SecureReadError::Changed)
+    ));
+    assert_eq!(calls, 2);
+    for error in [SecureReadError::SymlinkInPath, SecureReadError::ReadFailed] {
+        let mut result = Some(error);
+        assert!(super::retry_changed(|| Err::<(), _>(result.take().unwrap())).is_err());
+        assert!(result.is_none());
+    }
+}
