@@ -133,13 +133,12 @@ def _valid_score_reply(facts: dict[str, object]) -> dict[str, object]:
         "no-maintenance-evidence",
         "redacted-evidence",
     )
-    reasons = (
-        ["score_capped_blocked"]
-        if facts["critical"] or not facts["policy_pass"]
-        else ["score_capped_high_risk"]
-        if facts["high"]
-        else []
-    )
+    if facts["critical"] or not facts["policy_pass"]:
+        reasons = ["score_capped_blocked"]
+    elif facts["high"]:
+        reasons = ["score_capped_high_risk"]
+    else:
+        reasons = []
     return {
         "schema": "guard.scanner-score-dimensions.v1",
         "scoreVersion": "security-score.v4",

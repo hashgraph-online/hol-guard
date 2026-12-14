@@ -202,7 +202,12 @@ def _score_dimensions(
     # Check the public response contract without recomputing the native score.
     blocked = critical_findings > 0 or not policy_pass
     high_risk = not blocked and high_findings > 0
-    expected_reasons = ["score_capped_blocked"] if blocked else ["score_capped_high_risk"] if high_risk else []
+    if blocked:
+        expected_reasons = ["score_capped_blocked"]
+    elif high_risk:
+        expected_reasons = ["score_capped_high_risk"]
+    else:
+        expected_reasons = []
     if reasons != expected_reasons or (blocked and weighted != 0) or (high_risk and weighted > 69):
         raise NativeScoreDimensionsUnavailableError(error)
     try:
