@@ -41,6 +41,8 @@ GITHUB_LONG_REPORT_CASE = "omp-native-gh-quoted-layout-report"
 GITHUB_BODY_FILE_CASE = "omp-native-gh-pull-request-text-from-body-file"
 # Opens pull requests with gh's one-letter options, attached values included.
 GITHUB_ONE_LETTER_CASE = "omp-native-gh-pull-request-one-letter-options"
+# Opens, edits and comments on pull requests with Markdown code spans in single-quoted text.
+GITHUB_MARKDOWN_CODE_SPAN_CASE = "omp-native-gh-pull-request-markdown-code-spans"
 # Drafts a body straight in /tmp, then posts it as a comment, a description and through the API.
 GITHUB_SHARED_TMP_BODY_CASE = "omp-native-gh-body-file-in-shared-tmp"
 # Polls a CI run and a pull request in loops that stop on the first answer.
@@ -67,6 +69,7 @@ GITHUB_STUB_CASES = frozenset(
         GITHUB_LONG_REPORT_CASE,
         GITHUB_BODY_FILE_CASE,
         GITHUB_ONE_LETTER_CASE,
+        GITHUB_MARKDOWN_CODE_SPAN_CASE,
         GITHUB_SHARED_TMP_BODY_CASE,
         GITHUB_POLL_LOOP_CASE,
         GITHUB_COUNTED_POLL_CASE,
