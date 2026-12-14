@@ -13,13 +13,27 @@ test("opening Agents from a Network keeps both registration paths scoped without
   const manual = page.getByLabel("Destination Network");
   await expect(manual).toHaveValue("alpha");
   await expect(manual).toBeDisabled();
-  await page.route("**/v1/agent-network/agents", route => route.fulfill({ json: { items: [] } }));
+  let finish!: () => void;
+  const held = new Promise<void>(resolve => { finish = resolve; });
+  await page.route("**/v1/agent-network/agents", async route => {
+    if (route.request().method() === "POST") {
+      await held;
+      return route.abort();
+    }
+    return route.fulfill({ json: { items: [] } });
+  });
   for (const field of ["Agent id", "Display name", "Fingerprint sha256", "Capability digest", "Public key"]) {
     await page.getByRole("textbox", { name: field, exact: true }).fill("a".repeat(64));
   }
   const post = page.waitForRequest(req => req.url().endsWith("/agent-network/agents") && req.method() === "POST");
   await page.getByRole("button", { name: "Register securely" }).click();
   expect((await post).postDataJSON().network_id).toBe("alpha");
+  const key = page.getByLabel("Public key", { exact: true });
+  await expect(key).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Registering…", exact: true })).toBeDisabled();
+  finish();
+  await expect(key).toBeEnabled();
+  await expect(key).toHaveValue("a".repeat(64));
   expect(calls).toEqual([]);
 });
 

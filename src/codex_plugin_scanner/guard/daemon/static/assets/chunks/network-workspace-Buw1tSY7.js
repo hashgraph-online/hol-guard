@@ -1,5 +1,5 @@
 const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-CLF2EL7a.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-DYtp0r05.js","assets/chunks/composer-CGVNje9G.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js"])))=>i.map(i=>d[i]);
-import { j as jsxRuntimeExports, n as HiMiniLockClosed, A as ActionButton, r as reactExports, o as fetchAgentNetworkWork, _ as __vitePreload, T as Tag, u as updateAgentNetworkWork, B as Badge, S as SettingsSaveProofModal, p as prepareAgentNetworkContext, q as ask, s as submitAgentNetworkHookEffect, t as AgentNetworkContextApprovalStaleError, l as listContextWorkspaces, v as fetchSettings, w as previewAgentNetworkContext, x as updateAgentNetworkContextProposal, y as fetchWithGuardAuth, z as createAgentNetworkJoinRequest, C as joinAgentNetwork, D as prepareAgentNetworkInvite, E as refreshAgentNetworkKeys, F as listAgentNetworkMembershipUpdates, G as applyAgentNetworkMembershipUpdate, I as connectAgentNetworkRelay, e as HiMiniComputerDesktop, a as HiMiniCommandLine, J as fetchAgentNetworkStatus, K as fetchAgentNetworkContextProposals, L as fetchAgentNetworkAgents, M as fetchAgentNetworkAudit, N as fetchAgentNetworkRecovery, O as EmptyState, W as WorkspacePageHeader, P as HiMiniBeaker, Q as SectionLabel, R as registerAgentNetworkAgent, U as acknowledgeAgentNetworkRecovery, V as createAgentNetwork, X as updateAgentNetworkAgent } from "../guard-dashboard.js";
+import { j as jsxRuntimeExports, n as HiMiniLockClosed, A as ActionButton, r as reactExports, o as fetchAgentNetworkWork, _ as __vitePreload, T as Tag, u as updateAgentNetworkWork, B as Badge, S as SettingsSaveProofModal, p as prepareAgentNetworkContext, q as ask, s as submitAgentNetworkHookEffect, t as AgentNetworkContextApprovalStaleError, l as listContextWorkspaces, v as fetchSettings, w as previewAgentNetworkContext, x as updateAgentNetworkContextProposal, y as fetchWithGuardAuth, z as createAgentNetworkJoinRequest, C as joinAgentNetwork, D as prepareAgentNetworkInvite, E as refreshAgentNetworkKeys, F as listAgentNetworkMembershipUpdates, G as applyAgentNetworkMembershipUpdate, I as connectAgentNetworkRelay, e as HiMiniComputerDesktop, a as HiMiniCommandLine, J as fetchAgentNetworkStatus, K as fetchAgentNetworkContextProposals, L as fetchAgentNetworkAgents, M as fetchAgentNetworkAudit, N as fetchAgentNetworkRecovery, O as EmptyState, W as WorkspacePageHeader, P as HiMiniBeaker, Q as SectionLabel, R as acknowledgeAgentNetworkRecovery, U as createAgentNetwork, V as registerAgentNetworkAgent, X as updateAgentNetworkAgent } from "../guard-dashboard.js";
 import { Q as QRCode } from "./index-BP7Ohe_Y.js";
 import { C as ConnectGuardCloudButton } from "./connect-guard-cloud-button-C62WPkro.js";
 import { r as readSwarm, e as enrollmentRef } from "./api-DYtp0r05.js";
@@ -2356,6 +2356,7 @@ function NetworkWorkspace(props) {
   const collectionRequests = reactExports.useRef({ status: 0, proposals: 0, agents: 0, audit: 0, recovery: 0 });
   const readingProposals = reactExports.useRef(false);
   const [registering, setRegistering] = reactExports.useState(false);
+  const [pairing, setPairing] = reactExports.useState(false);
   const [agentForm, setAgentForm] = reactExports.useState(emptyAgentForm);
   const [section, setSection] = reactExports.useState();
   const route = props.route ?? "/networks";
@@ -2521,6 +2522,25 @@ function NetworkWorkspace(props) {
       if (request === collectionRequests.current.recovery) setMessage("Guard could not read Network recovery state.");
     });
   }, [props.alphaEligible, props.enabled, status?.recovery_required, activeTab === "audit"]);
+  async function pairAgent() {
+    if (!canRegister || !registrationNetwork || pairing) return;
+    setPairing(true);
+    try {
+      await registerAgentNetworkAgent({ ...agentForm, network_id: registrationNetwork.network_id });
+      if (notifyNetworkSaved !== refreshSaved) return;
+      setRegistering(false);
+      setAgentForm(emptyAgentForm);
+      setDestination("");
+      setMessage("Agent registered. Compare the full fingerprint before verifying it.");
+    } catch {
+      if (notifyNetworkSaved === refreshSaved) {
+        setMessage("Guard could not confirm registration. Check the refreshed roster and your public key.");
+      }
+    } finally {
+      setPairing(false);
+      setRosterRevision((value) => value + 1);
+    }
+  }
   const changeAgent = async (agentId, action) => {
     const updateError = "Guard could not confirm the update. Check the refreshed roster.";
     setMessage((current) => current === updateError ? null : current);
@@ -2704,9 +2724,9 @@ function NetworkWorkspace(props) {
             /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "font-medium text-brand-dark", children: "Advanced · Pair by public key" }),
             /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-xs text-slate-500", children: "Use this for an external agent with its own keys. This only adds a local identity record. Keep private keys with the agent." })
           ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => setRegistering((value) => !value), children: registering ? "Close" : "Pair manually" })
+          /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: pairing, onClick: () => setRegistering((value) => !value), children: registering ? "Close" : "Pair manually" })
         ] }),
-        registering ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-4 grid gap-3 sm:grid-cols-2", children: [
+        registering ? /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { disabled: pairing, className: "mt-4 grid min-w-0 gap-3 sm:grid-cols-2", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "grid gap-2 text-sm sm:col-span-2", children: [
             "Destination Network",
             /* @__PURE__ */ jsxRuntimeExports.jsxs(
@@ -2733,13 +2753,7 @@ function NetworkWorkspace(props) {
           /* @__PURE__ */ jsxRuntimeExports.jsx("input", { "aria-label": "Fingerprint sha256", placeholder: "Fingerprint SHA-256", value: agentForm.fingerprint_sha256, onChange: (event) => setAgentForm((form) => ({ ...form, fingerprint_sha256: event.target.value })), className: "rounded-lg border px-3 py-2 text-sm" }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("input", { "aria-label": "Capability digest", placeholder: "Capability digest", value: agentForm.capability_digest, onChange: (event) => setAgentForm((form) => ({ ...form, capability_digest: event.target.value })), className: "rounded-lg border px-3 py-2 text-sm" }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("input", { "aria-label": "Public key", placeholder: "Public key, base64url", value: agentForm.public_key, onChange: (event) => setAgentForm((form) => ({ ...form, public_key: event.target.value })), className: "rounded-lg border px-3 py-2 text-sm" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "sm:col-span-2 flex justify-end", children: /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: !canRegister || Object.values(agentForm).some((value) => !value.trim()), onClick: () => registrationNetwork && void registerAgentNetworkAgent({ ...agentForm, network_id: registrationNetwork.network_id }).then(() => {
-            setRegistering(false);
-            setAgentForm(emptyAgentForm);
-            setMessage("Agent registered. Compare the full fingerprint before verifying it.");
-            setDestination("");
-            setRosterRevision((value) => value + 1);
-          }).catch(() => setMessage("Guard rejected the agent registration. Check every digest and public key.")), children: "Register securely" }) })
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "sm:col-span-2 flex justify-end", children: /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: !canRegister || Object.values(agentForm).some((value) => !value.trim()), onClick: pairAgent, children: pairing ? "Registering…" : "Register securely" }) })
         ] }) : null
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-4 space-y-3", children: rosterState === "loading" ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Loading registered runtimes…" }) : rosterState !== "ready" ? null : roster.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-500", children: routeNetworkId ? "No registered agents in this Network." : "No runtimes are registered on this device." }) : roster.map((agent) => /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "rounded-xl border border-slate-200 p-4", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between", children: [
