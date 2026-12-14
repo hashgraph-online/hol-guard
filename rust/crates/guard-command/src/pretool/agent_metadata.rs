@@ -95,10 +95,10 @@ pub(super) fn host_envelope_only(root: &serde_json::Map<String, Value>) -> bool 
                 | "transcript_path"
                 | "transcriptPath"
                 | "permission_mode"
-                // Claude Code's turn, reasoning effort and session scratch
-                // directory: host context that names nothing the tool runs.
+                // Claude Code's turn, effort, context size and scratch dir: nothing the tool runs.
                 | "prompt_id"
                 | "effort"
+                | "context_window"
                 | "scratchpad_dir"
                 | "harness"
                 | "guard_execution_environment"
