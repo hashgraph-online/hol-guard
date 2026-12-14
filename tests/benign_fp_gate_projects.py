@@ -107,10 +107,6 @@ _NODE_TOOLS = {
     # be here for a case that spells it from `.bin` to measure the route rather
     # than a missing program, which contains on its own.
     "npm-run-all": ("4.1.5", ("npm-run-all", "run-s", "run-p")),
-    # The browser test runner a web project installs. Its `playwright` binary
-    # also screenshots the project's own dev server, which is how an agent
-    # checks a page it changed.
-    "playwright": ("1.55.0", ("playwright",)),
 }
 _TOOL_SCRIPTS = {"lint": "eslint .", "typecheck": "tsc --noEmit", "format": "prettier --check ."}
 # The suite split into named parts, which is how a project with more than one
@@ -191,7 +187,6 @@ def _yarn_lockfile(packages: dict[str, str]) -> str:
 # those runners unrecognised and scores every spelling of them a plain allow.
 _PACKAGE_LAUNCHERS = {
     ("vitest", "vitest"): "vitest.mjs",
-    ("playwright", "playwright"): "cli.js",
     ("typescript", "tsc"): "bin/tsc",
     ("prettier", "prettier"): "bin/prettier.cjs",
     ("npm-run-all", "npm-run-all"): "bin/npm-run-all/index.js",
