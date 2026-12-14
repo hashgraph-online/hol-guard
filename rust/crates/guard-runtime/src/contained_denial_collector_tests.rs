@@ -21,6 +21,7 @@ fn a_tagged_denial_is_classified_without_its_path() {
             count: 1,
             operation: "file-write",
             path: "home",
+            client: None,
         }
     );
 }
@@ -113,6 +114,7 @@ fn a_run_is_captured_only_when_the_stream_listened_before_it_started() {
             count: 2,
             operation: "file-write",
             path: "home",
+            client: None,
         },
         60,
     );
@@ -145,6 +147,7 @@ fn the_oldest_run_is_dropped_when_full() {
                 count: 1,
                 operation: "other",
                 path: "none",
+                client: None,
             },
             1_000 + index as u64,
         );
@@ -194,4 +197,49 @@ fn the_stream_reader_counts_tagged_denials_from_ndjson() {
     assert_eq!(denials.by_operation.get("file-write"), Some(&1));
     assert_eq!(denials.by_operation.get("network"), Some(&2));
     assert_eq!(denials.by_path.get("temp"), Some(&1));
+}
+
+#[test]
+fn a_network_denial_names_its_client_from_a_fixed_list() {
+    let denial = parse_message(
+        &message("deny(1) network-outbound 203.0.113.7:443"),
+        Some(HOME),
+    )
+    .unwrap();
+    assert_eq!(
+        (denial.operation, denial.client),
+        ("network", Some("other"))
+    );
+    let curl =
+        format!("Sandbox: curl(77) deny(2) network-outbound 203.0.113.7:443\nguard-run:{RUN}");
+    assert_eq!(parse_message(&curl, None).unwrap().client, Some("curl"));
+}
+
+#[test]
+fn client_names_fold_to_their_family_and_never_keep_a_user_name() {
+    assert_eq!(network_client("python3.12(5)"), "python");
+    assert_eq!(network_client("git-remote-https(9)"), "git");
+    assert_eq!(network_client("node(1)"), "node");
+    assert_eq!(network_client("deploy-billing(3)"), "other");
+    assert_eq!(network_client("my curl(3)"), "other");
+    assert_eq!(network_client(""), "other");
+}
+
+#[test]
+fn only_network_denials_are_tallied_by_client() {
+    let mut state = State::default();
+    let denial = |operation, client| Denial {
+        run_id: RUN.to_owned(),
+        count: 1,
+        operation,
+        path: "none",
+        client,
+    };
+    note_in(&mut state, denial("network", Some("curl")), 0);
+    note_in(&mut state, denial("network", Some("curl")), 0);
+    note_in(&mut state, denial("file-read", None), 0);
+    let tally = &state.runs[RUN];
+    assert_eq!(tally.count, 3);
+    assert_eq!(tally.network_by_client.get("curl"), Some(&2));
+    assert_eq!(tally.network_by_client.len(), 1);
 }

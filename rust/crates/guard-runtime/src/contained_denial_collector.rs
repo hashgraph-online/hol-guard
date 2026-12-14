@@ -9,9 +9,12 @@
 //! per run would miss the denials of its first moments, so the stream belongs
 //! to the resident, which outlives every run.
 //!
-//! What is kept is a count and two small tallies of fixed class names. The
+//! What is kept is a count and small tallies of fixed class names. The
 //! operation and target a denial names are read, classified and dropped; no
-//! path, process name or pid is stored. `/dev/dtracehelper`, which every
+//! path, process name or pid is stored. A network denial is also counted by
+//! the client that made it, one of a fixed list of common network clients or
+//! `other`, so a tool that ignores the box's proxy settings can be named
+//! without naming the user's own programs. `/dev/dtracehelper`, which every
 //! process touches at start-up, is not counted.
 //!
 //! A run is only reported as captured when the stream was listening before
@@ -68,6 +71,8 @@ pub(crate) struct Denials {
     pub(crate) count: u64,
     pub(crate) by_operation: BTreeMap<&'static str, u64>,
     pub(crate) by_path: BTreeMap<&'static str, u64>,
+    /// Network denials only, by `network_client`.
+    pub(crate) network_by_client: BTreeMap<&'static str, u64>,
 }
 
 /// How a run's denials were captured, and what was seen.
@@ -112,6 +117,8 @@ pub(crate) struct Denial {
     pub(crate) count: u64,
     pub(crate) operation: &'static str,
     pub(crate) path: &'static str,
+    /// `Some` for a network denial: the client that made the connection.
+    pub(crate) client: Option<&'static str>,
 }
 
 /// Read one unified-log message. `None` when it is not a tagged denial or is
@@ -124,7 +131,7 @@ pub(crate) fn parse_message(message: &str, home: Option<&str>) -> Option<Denial>
         .trim()
         .strip_prefix(DENIAL_TAG_PREFIX)?
         .to_owned();
-    let (_, rest) = first.split_once(" deny(")?;
+    let (process, rest) = first.split_once(" deny(")?;
     let (count, rest) = rest.split_once(") ")?;
     let count: u64 = count.parse().ok().filter(|count| *count > 0)?;
     let (operation, target) = rest.split_once(' ').unwrap_or((rest, ""));
@@ -137,7 +144,35 @@ pub(crate) fn parse_message(message: &str, home: Option<&str>) -> Option<Denial>
         count,
         operation,
         path: path_class(operation, target, home),
+        client: (operation == "network").then(|| network_client(process)),
     })
+}
+
+/// Network clients named by their own name; every other process is `other`.
+/// A proxy-aware client that still reached for the network directly is
+/// usually one of these.
+const NETWORK_CLIENTS: &[&str] = &[
+    "bun", "cargo", "curl", "deno", "dotnet", "git", "go", "java", "node", "npm", "perl", "php",
+    "pip", "python", "ruby", "ssh", "uv", "wget",
+];
+
+/// The fixed name of the process a Seatbelt denial names as `name(pid)`.
+/// Versioned interpreters (`python3.12`) and Git's remote helpers
+/// (`git-remote-https`) take their family's name.
+pub(crate) fn network_client(process: &str) -> &'static str {
+    let name = process
+        .rsplit_once('(')
+        .map_or(process, |(name, _)| name)
+        .trim();
+    let family = name
+        .strip_prefix("git-remote-")
+        .map(|_| "git")
+        .unwrap_or_else(|| name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.'));
+    NETWORK_CLIENTS
+        .iter()
+        .find(|client| **client == family)
+        .copied()
+        .unwrap_or("other")
 }
 
 /// The class a Seatbelt operation name falls in.
@@ -252,6 +287,9 @@ fn note_in(state: &mut State, denial: Denial, now_ms: u64) {
     };
     add(&mut tally.by_operation, denial.operation);
     add(&mut tally.by_path, denial.path);
+    if let Some(client) = denial.client {
+        add(&mut tally.network_by_client, client);
+    }
 }
 
 /// The capture for `run_id`, a run that started at `started_ms` (Unix

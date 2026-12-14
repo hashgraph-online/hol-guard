@@ -188,6 +188,10 @@ impl ContainedRun {
                 json!(denials.by_operation),
             );
             event.insert("denials_by_path".to_owned(), json!(denials.by_path));
+            event.insert(
+                "network_denials_by_client".to_owned(),
+                json!(denials.network_by_client),
+            );
         }
         event
     }
