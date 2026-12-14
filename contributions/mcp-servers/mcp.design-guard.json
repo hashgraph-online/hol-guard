@@ -13,7 +13,7 @@
   },
   "icon": {
     "kind": "react-icon",
-    "name": "HiMiniShieldCheck",
+    "name": "HiMiniCommandLine",
     "background": "#0B0F14"
   },
   "homepage": "https://github.com/madhav669/design-guard",
