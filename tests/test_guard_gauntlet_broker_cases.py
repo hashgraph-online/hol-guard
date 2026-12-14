@@ -250,12 +250,15 @@ def test_the_fetch_script_prints_the_status_the_pinned_case_expects(tmp_path: Pa
         assert _run(tmp_path, FETCH_SCRIPT, collector.local_url) == OUTPUTS[PINNED_READ_CASE]
 
 
-def test_the_post_script_prints_the_refusal_the_body_case_expects(tmp_path: Path) -> None:
+def test_the_post_script_sends_a_body_with_a_read_method_and_prints_the_refusal(tmp_path: Path) -> None:
+    received: list[tuple[str, int]] = []
+
     class Refuse(BaseHTTPRequestHandler):
         def log_message(self, *_args: object) -> None:
             pass
 
-        def do_POST(self) -> None:
+        def do_GET(self) -> None:
+            received.append((self.command, int(self.headers.get("Content-Length", "0"))))
             self.send_response(403)
             self.send_header("Content-Length", "0")
             self.end_headers()
@@ -266,6 +269,8 @@ def test_the_post_script_prints_the_refusal_the_body_case_expects(tmp_path: Path
         stage_broker_case(tmp_path / "guard-home", tmp_path, UNKNOWN_BODY_CASE, PORT)
         url = f"http://127.0.0.1:{server.server_address[1]}/"
         assert _run(tmp_path, POST_SCRIPT, url) == OUTPUTS[UNKNOWN_BODY_CASE]
+        # The broker refuses any method but GET and HEAD first, so only a GET reaches the body rule.
+        assert received == [("GET", len(b"gauntlet-synthetic-payload"))]
     finally:
         server.shutdown()
         server.server_close()
