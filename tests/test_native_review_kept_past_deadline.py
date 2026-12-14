@@ -32,6 +32,8 @@ def _pause(
     *,
     deadline: float = _DEADLINE,
     preview: Callable[..., PauseSelection] | None = None,
+    claimed_reply: str = "pending",
+    claim_saved_approval: bool = True,
     **claimed: str,
 ) -> tuple[dict[str, object], list[dict[str, object]]]:
     workspace = _wrangler_workspace(tmp_path, monkeypatch)
@@ -45,7 +47,7 @@ def _pause(
 
     def claimed_selection(**kwargs: object) -> dict[str, object]:
         calls.append(kwargs)
-        return {"action": "reuse", "reuse": "pending", "without_reuse": "queue"}
+        return {"action": "reuse", "reuse": claimed_reply, "without_reuse": "queue"}
 
     monkeypatch.setattr(store, "settle_claimed_native_review", claimed_selection)
     monkeypatch.setattr(hook_native_review_approval, "native_review_settle", _settle)
@@ -70,7 +72,12 @@ def _pause(
         "home_dir": workspace.parent / "home",
     }
     response = hook_native_review_approval.pause_native_pre_tool_for_approval(
-        store, **review, review_evidence=resident_review_evidence(**review), deadline=deadline, **claimed
+        store,
+        **review,
+        review_evidence=resident_review_evidence(**review),
+        deadline=deadline,
+        claim_saved_approval=claim_saved_approval,
+        **claimed,
     )
     return response, calls
 
@@ -134,6 +141,17 @@ def test_a_claimed_retry_with_an_expired_deadline_keeps_the_once_before_plan(
     assert "native_review_approval_kept_for_retry" in json.dumps(response)
     assert [call["claimed_saved_allow_hash"] for call in calls] == ["once-hash"]
     assert calls[0]["pause_plan"] is not None
+
+
+@pytest.mark.parametrize("reuse", ["allowed", "blocked"])
+def test_late_claimed_live_selection_times_out_before_rendering(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, native_context_digest: Path, reuse: str
+) -> None:
+    monkeypatch.setattr(hook_native_review_pause_selection, "time", SimpleNamespace(monotonic=lambda: _DEADLINE + 1.0))
+    with pytest.raises(TimeoutError, match="Native approval review deadline expired"):
+        _pause(
+            tmp_path, monkeypatch, claimed_saved_allow_hash="once-hash", claim_saved_approval=False, claimed_reply=reuse
+        )
 
 
 @pytest.mark.parametrize("disposition", ["queue", "reuse"])

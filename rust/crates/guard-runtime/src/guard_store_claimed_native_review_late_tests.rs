@@ -27,7 +27,7 @@ fn claimed_selection_respects_precedence_deadlines_and_missing_claims() {
         });
         let select = |args: &Value| call(&home, args, "select_claimed_native_review");
         args["claim_saved_approval"] = json!(false);
-        assert_ne!(select(&args)["status"], "ok");
+        assert_eq!(select(&args)["payload"]["action"], "saved_decision");
         args["claim_saved_approval"] = json!(true);
         assert_eq!(select(&args)["payload"]["action"], "saved_decision");
         args["pause_plan"]["saved_decision"] = json!(false);
@@ -43,7 +43,7 @@ fn claimed_selection_respects_precedence_deadlines_and_missing_claims() {
         let late = select(&args);
         assert_eq!(
             late["payload"]["reuse"],
-            if blocked { "blocked" } else { "pending" },
+            json!(blocked.then_some("blocked")),
             "{late}"
         );
         assert_eq!(effects(&home), json!([]));

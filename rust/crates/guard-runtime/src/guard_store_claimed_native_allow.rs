@@ -167,7 +167,15 @@ fn settle_with(
             )
         },
         true,
-        &mut |_| {
+        &mut |locked| {
+            if args.raw("pause_plan").is_some()
+                && !matches!(
+                    crate::guard_store_native_review_consume::matching_block(locked, args),
+                    Ok(Value::Bool(false))
+                )
+            {
+                return Ok(None);
+            }
             let late =
                 crate::guard_store_native_review_consume::past_spend_deadline(args).unwrap_or(true);
             Ok((!late).then_some(()))
@@ -200,8 +208,9 @@ pub(crate) fn settle_review(
     Ok(plan.preview(settle_review_outcome(connection, guard_home, args)?))
 }
 
-/// Only a retry whose read-only preview selects reuse may spend. A separate
-/// method prevents an older resident from ignoring the plan and spending.
+/// The worker defers the claim until it verifies the final binding. Direct
+/// callers that claim here may only spend the exact local approval. Never
+/// substitute an unrelated inbox approval if that claim disappears.
 pub(crate) fn select_review(
     connection: &Connection,
     guard_home: &str,
@@ -209,25 +218,30 @@ pub(crate) fn select_review(
 ) -> StoreResult<Value> {
     let invalid = || StoreError::Invalid("native_hook_review_pause_plan_invalid");
     let plan = PauseContinuation::from_wire(args.raw("pause_plan").ok_or_else(invalid)?)?;
-    if !args.flag("claim_saved_approval")? {
+    let claim = args.flag("claim_saved_approval")?;
+    if !claim && args.raw("spend_before_ms").is_some() {
         return Err(invalid());
     }
     if plan.action(true) != "reuse" {
         return Ok(plan.preview(Value::Null));
     }
     use crate::guard_store_native_review_consume as consume;
-    if !consume::past_spend_deadline(args)? {
-        let mut preview = args.0.clone();
-        preview.insert("claim_saved_approval".into(), json!(false));
-        preview.remove("spend_before_ms");
-        let hint = settle_review_outcome(connection, guard_home, &Args(&preview))?;
-        if hint.is_null() || hint == "blocked" {
-            return Ok(plan.preview(hint));
-        }
+    let normalized = normalized_args(args)?;
+    let args = Args(&normalized);
+    if consume::matching_block(connection, &args)? == Value::Bool(true) {
+        return Ok(plan.preview(json!("blocked")));
     }
-    // Recheck blocks and the answer-by time at settlement. If the approval
-    // disappeared, select the continuation using the actual store outcome.
-    Ok(plan.preview(settle_review_outcome(connection, guard_home, args)?))
+    let late = claim && consume::past_spend_deadline(&args)?;
+    if !late && claimed_allow(connection, guard_home, &args, claim)? {
+        return Ok(plan.preview(json!("allowed")));
+    }
+    let pending = claim
+        && consume::past_spend_deadline(&args)?
+        && claimed_allow(connection, guard_home, &args, false)?;
+    if consume::matching_block(connection, &args)? == Value::Bool(true) {
+        return Ok(plan.preview(json!("blocked")));
+    }
+    Ok(plan.preview(json!(pending.then_some("pending"))))
 }
 
 fn settle_review_outcome(
