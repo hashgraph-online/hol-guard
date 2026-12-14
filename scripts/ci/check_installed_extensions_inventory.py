@@ -109,7 +109,7 @@ def _check(root: Path) -> None:
 def _check_mcp_report(console: Path, root: Path) -> None:
     from datetime import datetime, timezone
 
-    from codex_plugin_scanner.guard import native_runner_authority
+    from codex_plugin_scanner.guard import native_harness_client, native_runner_authority
     from codex_plugin_scanner.guard.cli import inventory_list_commands
     from codex_plugin_scanner.guard.runtime.observed_mcp_tools import ObservedMcpTool
     from codex_plugin_scanner.guard.store import GuardStore
@@ -147,12 +147,20 @@ def _check_mcp_report(console: Path, root: Path) -> None:
             reports.append(kind)
         return real_call(kind, *args, **kwargs)
 
-    with (
-        patch.object(native_runner_authority, "native_runner_authority", observe),
-        patch.object(inventory_list_commands, "_legacy_mcp_list", side_effect=AssertionError("legacy report used")),
-    ):
-        report = json.loads(_console(console, home, "--json", command="mcp"))
-        text = _console(console, home, command="mcp")
+    # Discovery still runs through the installed runtime. Bound its location
+    # and omit caller harness redirects so this fixture cannot scan real settings.
+    previous_dir = Path.cwd()
+    os.chdir(root)
+    try:
+        with (
+            patch.object(native_harness_client, "request_environment", return_value={}),
+            patch.object(native_runner_authority, "native_runner_authority", observe),
+            patch.object(inventory_list_commands, "_legacy_mcp_list", side_effect=AssertionError("legacy report used")),
+        ):
+            report = json.loads(_console(console, home, "--json", command="mcp"))
+            text = _console(console, home, command="mcp")
+    finally:
+        os.chdir(previous_dir)
     assert report["counts"] == {"needs_setup": 1, "allowed": 1, "blocked": 1}
     assert [row["name"] for row in report["items"]] == ["sample-pending", "sample-allowed", "sample-blocked"]
     assert report["protect_url"] is None

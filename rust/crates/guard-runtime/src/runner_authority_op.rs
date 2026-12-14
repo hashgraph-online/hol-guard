@@ -428,12 +428,19 @@ fn evaluate(request: &RunnerAuthorityRequestV1) -> KindResult {
 pub(crate) fn evaluate_runner_authority(
     request: &RunnerAuthorityRequestV1,
 ) -> Result<Vec<u8>, String> {
+    evaluate_runner_authority_with_encoder(request, crate::encode_response)
+}
+
+fn evaluate_runner_authority_with_encoder(
+    request: &RunnerAuthorityRequestV1,
+    encode: impl Fn(&RunnerAuthorityResultV1) -> Result<Vec<u8>, String>,
+) -> Result<Vec<u8>, String> {
     // Digest/size failures are this op's own typed error result, not a
     // transport error (which the resident would redact to invalid-json).
     let request_sha256 = match request_digest(request) {
         Ok(digest) => digest,
         Err(code) => {
-            return crate::encode_response(&RunnerAuthorityResultV1 {
+            return encode(&RunnerAuthorityResultV1 {
                 schema: RUNNER_AUTHORITY_RESULT_SCHEMA.to_owned(),
                 request_id: request.request_id.clone(),
                 request_sha256: String::new(),
@@ -447,7 +454,7 @@ pub(crate) fn evaluate_runner_authority(
         Ok(payload) => ("ok".to_owned(), "ok".to_owned(), Some(payload)),
         Err(code) => ("error".to_owned(), code.to_owned(), None),
     };
-    let encoded = crate::encode_response(&RunnerAuthorityResultV1 {
+    let encoded = encode(&RunnerAuthorityResultV1 {
         schema: RUNNER_AUTHORITY_RESULT_SCHEMA.to_owned(),
         request_id: request.request_id.clone(),
         request_sha256: request_sha256.clone(),
@@ -459,16 +466,14 @@ pub(crate) fn evaluate_runner_authority(
     // (2 MiB). A result past that bound is this op's own typed refusal, never
     // a bare transport error and never a partial answer.
     match encoded {
-        Err(reason) if reason == "native_response_too_large" => {
-            crate::encode_response(&RunnerAuthorityResultV1 {
-                schema: RUNNER_AUTHORITY_RESULT_SCHEMA.to_owned(),
-                request_id: request.request_id.clone(),
-                request_sha256,
-                status: "error".to_owned(),
-                code: ERR_RESPONSE_TOO_LARGE.to_owned(),
-                payload: None,
-            })
-        }
+        Err(reason) if reason == "native_response_too_large" => encode(&RunnerAuthorityResultV1 {
+            schema: RUNNER_AUTHORITY_RESULT_SCHEMA.to_owned(),
+            request_id: request.request_id.clone(),
+            request_sha256,
+            status: "error".to_owned(),
+            code: ERR_RESPONSE_TOO_LARGE.to_owned(),
+            payload: None,
+        }),
         other => other,
     }
 }
