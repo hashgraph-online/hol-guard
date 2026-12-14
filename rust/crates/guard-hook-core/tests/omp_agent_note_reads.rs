@@ -99,6 +99,39 @@ fn plan_evidence_data_and_scripts_keep_their_original_output() {
 }
 
 #[test]
+fn skill_docs_reach_the_full_scan_but_other_hidden_files_stay_withheld() {
+    let root = TestRoot::new();
+    for agent in [".agents", ".claude", ".codex"] {
+        for leaf in ["SKILL.md", "guides/usage.md"] {
+            let path = format!("workspace/{agent}/skills/example/{leaf}");
+            let (reason, action) = review(&root.0, &path, "Read the guide.\n");
+            assert_eq!(reason, "source_full_scan_allow", "{path}");
+            assert_eq!(action, "allow_original");
+        }
+    }
+    for path in [
+        "workspace/.claude/skills/example/.private/note.md",
+        "workspace/.claude/skills/example/data.db",
+        "workspace/.claude/skills/example/credentials.md",
+        "workspace/.claude/skills/guide.md",
+    ] {
+        assert_ne!(
+            review(&root.0, path, "sample").1,
+            "allow_original",
+            "{path}"
+        );
+    }
+    let secret = format!("{}{}", ["gh", "p_"].concat(), "c".repeat(30));
+    let (reason, action) = review(
+        &root.0,
+        "workspace/.agents/skills/example/SKILL.md",
+        &secret,
+    );
+    assert_eq!(reason, "source_secret_match");
+    assert_ne!(action, "allow_original");
+}
+
+#[test]
 fn plan_files_outside_the_note_formats_stay_withheld() {
     let root = TestRoot::new();
     for relative in [

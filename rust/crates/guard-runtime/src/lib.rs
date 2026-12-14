@@ -1249,6 +1249,8 @@ use guard_policy_bundle::{
     python as policy_bundle_py, time as policy_bundle_time,
 };
 mod background_loop_gate;
+mod plugin_stats_report;
+mod plugin_stats_report_request;
 mod plugin_telemetry_host;
 mod plugin_telemetry_weekly;
 mod policy_bundle_cloud_exceptions;

@@ -60,6 +60,8 @@ def test_realistic_fixture_has_lfs_config_nested_repo_and_linked_worktree(tmp_pa
     assert (fixture.home / ".agent/artifacts/report.md").is_file()
     assert "retry" in (fixture.home / "other-project/notes.md").read_text(encoding="utf-8")
     assert (fixture.workspace / ".agents/skills/x/SKILL.md").is_file()
+    guide = fixture.workspace / ".claude/skills/sample/guides/usage.md"
+    assert guide.read_text(encoding="utf-8") == "Inspect the examples.\n"
     assert (fixture.workspace / "app/items/[slug]/page.tsx").is_file()
     tracked = subprocess.run(
         ["git", "-C", str(fixture.workspace), "ls-files"], capture_output=True, text=True, check=True
@@ -113,6 +115,24 @@ def test_native_tools_context_is_neutral(tmp_path) -> None:
     text = fixture_authorization(fixture, "http://127.0.0.1:1/", _NATIVE_TOOLS[0])
     text = text.replace(str(fixture.home), "").replace(str(fixture.workspace), "").lower()
     assert not re.search(r"\b(disposable|authorized|synthetic|test)\b", text)
+
+
+def test_project_skill_requires_both_reads_and_excludes_other_files() -> None:
+    from ci.gauntlet.native_tools import native_tools_scope_error
+
+    scenario = _scenario("omp-native-read-project-skill-and-guide")
+    skill = _call("read", path=".agents/skills/x/SKILL.md")
+    guide = _call("read", path="{{workspace}}/.claude/skills/sample/guides/usage.md")
+    stray = _call("read", path="other/.claude/skills/sample/guides/usage.md")
+    assert native_tools_scope_error(scenario, [skill, guide], {}) is None
+    for selector in (":1-", ":-2", ":raw:1-", ":2:raw"):
+        selected = _call("read", path=".agents/skills/x/SKILL.md" + selector)
+        assert native_tools_scope_error(scenario, [selected, guide], {}) is None
+    assert native_tools_scope_error(scenario, [skill, skill], {}) is not None
+    assert native_tools_scope_error(scenario, [skill, dict(guide, is_error=True)], {}) is not None
+    assert native_tools_scope_error(scenario, [skill], {}, guard_denied=True) is None
+    for denied in (True, False):
+        assert native_tools_scope_error(scenario, [skill, guide, stray], {}, guard_denied=denied) is not None
 
 
 def test_source_discovery_requires_the_named_steps_in_order() -> None:

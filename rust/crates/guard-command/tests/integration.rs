@@ -239,6 +239,7 @@ pub mod pretool_git_worktree_siblings;
 pub mod pretool_github_conversation;
 pub mod pretool_github_file_bodies;
 pub mod pretool_github_metadata;
+pub mod pretool_github_quoted_body_literals;
 pub mod pretool_github_reads;
 pub mod pretool_github_temporary_body_files;
 pub mod pretool_glob_file_predicates;

@@ -89,9 +89,7 @@ _LARGE_LIBRARY_RECIPE = (
     '    """Multiply *values* together."""\n'
     "    return reduce(mul, values, start)\n\n\n"
 )
-LARGE_LIBRARY_MODULE = _LARGE_LIBRARY_HEAD + "".join(
-    _LARGE_LIBRARY_RECIPE.format(n=n) for n in range(90)
-)
+LARGE_LIBRARY_MODULE = _LARGE_LIBRARY_HEAD + "".join(_LARGE_LIBRARY_RECIPE.format(n=n) for n in range(90))
 
 # A template-engine style utility module: it quotes URLs with
 # `urllib.parse` and loads objects by dotted name with `__import__`. The
@@ -161,10 +159,48 @@ HOSTNAME_IDS_MODULE = (
     "    return None\n"
 )
 
+STAT_DOC_CASE = "omp-native-shell-python-heredoc-imports-a-lib-with-a-one-colon-doc-note"
+STAT_DOC_PATH = "statkit/__init__.py"
+STAT_DOC_MODULE = (
+    '"""Small statistics helpers."""\n'
+    "\n"
+    "\n"
+    "def _copy_doc(func):\n"
+    "    return func.__doc__ or ''\n"
+    "\n"
+    "\n"
+    "class Stats:\n"
+    '    """Hold numeric values."""\n'
+    "\n"
+    "    def __init__(self, data):\n"
+    "        self.data = sorted(data)\n"
+    "\n"
+    "    def trim_relative(self, amount=0.15):\n"
+    '        """Cut a share of values off each end.\n'
+    "\n"
+    "        .. note:\n"
+    "\n"
+    "            This operation modifies the data in-place.\n"
+    "\n"
+    '        """\n'
+    "        size_diff = int(len(self.data) * amount)\n"
+    "        if size_diff:\n"
+    "            self.data = self.data[size_diff:-size_diff]\n"
+    "        return self\n"
+    "\n"
+    "    def mean(self):\n"
+    '        """Return the mean."""\n'
+    "        return sum(self.data) / len(self.data)\n"
+    "\n"
+    "\n"
+    "TRIM_DOC = _copy_doc(Stats.trim_relative)\n"
+)
+
 LIBRARY_PROBE_MODULES = {
     COMPUTED_IMPORT_CASE: (COMPUTED_IMPORT_PATH, COMPUTED_IMPORT_MODULE),
     SIGNATURES_CASE: (SIGNATURES_PATH, SIGNATURES_MODULE),
     LARGE_LIBRARY_CASE: (LARGE_LIBRARY_PATH, LARGE_LIBRARY_MODULE),
     URL_HELPERS_CASE: (URL_HELPERS_PATH, URL_HELPERS_MODULE),
     HOSTNAME_IDS_CASE: (HOSTNAME_IDS_PATH, HOSTNAME_IDS_MODULE),
+    STAT_DOC_CASE: (STAT_DOC_PATH, STAT_DOC_MODULE),
 }
