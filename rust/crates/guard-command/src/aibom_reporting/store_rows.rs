@@ -1,5 +1,33 @@
+use std::path::Path;
+
 use super::*;
+use crate::inventory_path_redaction;
 use crate::target_identities::{py_str, py_truthy};
+
+/// Stored export redaction uses the calling CLI's working directory and home
+/// rather than those of a helper process.
+pub struct StoredExportRedaction<'a> {
+    pub cwd: &'a Path,
+}
+
+impl RedactionApi for StoredExportRedaction<'_> {
+    fn redact_local_path(&self, path: &Path, home_dir: &Path) -> String {
+        inventory_path_redaction::redact_local_path(
+            &path.to_string_lossy(),
+            Some(home_dir),
+            self.cwd,
+        )
+    }
+
+    fn _redact_command_value(
+        &self,
+        value: &str,
+        home_dir: &Path,
+        workspace_dir: Option<&Path>,
+    ) -> String {
+        inventory_path_redaction::redact_command_value(value, home_dir, workspace_dir, self.cwd)
+    }
+}
 
 fn string_or(row: &Map<String, Value>, field: &str, default: &str) -> String {
     row.get(field)

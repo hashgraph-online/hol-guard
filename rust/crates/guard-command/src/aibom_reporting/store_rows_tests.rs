@@ -226,3 +226,32 @@ fn stored_export_never_returns_partial_rows_after_path_or_inventory_failure() {
         Err(StoredExportError::InventoryUnavailable)
     );
 }
+
+#[test]
+fn complete_stored_export_uses_the_supplied_home_for_production_redaction() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("fixture-home");
+    std::fs::create_dir(&home).unwrap();
+    let entry = home.join("settings.txt");
+    let original = obj(json!({
+        "harness": "example", "artifact_type": "config", "artifact_id": "fixture",
+        "config_path": entry, "launch_command": "fixture-input", "present": true,
+    }));
+    let config = HarnessContext {
+        home_dir: home,
+        ..HarnessContext::default()
+    };
+    let store = Store(vec![original.clone()]);
+    let deps = ReportingDeps {
+        api: &TestServices,
+        redaction: &StoredExportRedaction { cwd: root.path() },
+        store: &store,
+    };
+    let result = _artifact_rows_from_store(&[], &deps, &config, "2030-01-01T00:00:00Z").unwrap();
+    assert_eq!(result[0]["config_path"], "{home}/settings.txt");
+    assert_eq!(result[0]["launch_command"], "fixture-input");
+    assert!(!serde_json::to_string(&result)
+        .unwrap()
+        .contains("fixture-home"));
+    assert_eq!(store.0[0], original);
+}

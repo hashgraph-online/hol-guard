@@ -33,7 +33,7 @@ pub use summaries::{
 };
 #[path = "aibom_reporting/store_rows.rs"]
 mod store_rows;
-pub use store_rows::_artifact_rows_from_store;
+pub use store_rows::{StoredExportRedaction, _artifact_rows_from_store};
 
 #[path = "aibom_reporting/redaction.rs"]
 mod redaction;
