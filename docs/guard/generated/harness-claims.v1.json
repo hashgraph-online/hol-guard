@@ -1091,6 +1091,56 @@
         "Protection is delegated to supported native providers on the Paseo daemon host. Paseo permission notifications are not blocking hooks. Terminals, daemon git/browser actions, plugin code, custom commands, ACP providers, relocated native homes, and remote hosts are not covered. Native runtime failure behavior and approval/resume support remain provider-specific."
       ],
       "evidence": {}
+    },
+    {
+      "harness": "qoder",
+      "event": "PreToolUse",
+      "tools": [],
+      "transport": "native_hook",
+      "mode": "blocking",
+      "surface": "foreground",
+      "failure_behavior": "fail_closed",
+      "state": "configured",
+      "expires_at": null,
+      "limitations": [],
+      "known_blind_spots": [
+        "A source declaration does not prove that a live Qoder session honored a deny response.",
+        "Qoder continues if the hook process crashes or times out, because any exit other than 0 or 2 is a non-blocking error."
+      ],
+      "evidence": {}
+    },
+    {
+      "harness": "qoder",
+      "event": "UserPromptSubmit",
+      "tools": [],
+      "transport": "native_hook",
+      "mode": "blocking",
+      "surface": "foreground",
+      "failure_behavior": "fail_closed",
+      "state": "configured",
+      "expires_at": null,
+      "limitations": [],
+      "known_blind_spots": [
+        "Prompt screening does not prove downstream model or host request rewriting.",
+        "Qoder continues if the hook process crashes or times out, because any exit other than 0 or 2 is a non-blocking error."
+      ],
+      "evidence": {}
+    },
+    {
+      "harness": "qoder",
+      "event": "PostToolUse",
+      "tools": [],
+      "transport": "native_hook",
+      "mode": "observe",
+      "surface": "foreground",
+      "failure_behavior": "observe_only",
+      "state": "observe_only",
+      "expires_at": null,
+      "limitations": [],
+      "known_blind_spots": [
+        "Post-tool observation does not block or replace model-visible output."
+      ],
+      "evidence": {}
     }
   ],
   "non_coverage": [
@@ -1912,6 +1962,44 @@
       "state": "unsupported",
       "known_blind_spots": [
         "Protection is delegated to supported native providers on the Paseo daemon host. Paseo permission notifications are not blocking hooks. Terminals, daemon git/browser actions, plugin code, custom commands, ACP providers, relocated native homes, and remote hosts are not covered. Native runtime failure behavior and approval/resume support remain provider-specific."
+      ],
+      "limitations": []
+    },
+    {
+      "harness": "qoder",
+      "event": "PreToolUse",
+      "tools": [],
+      "surface": "foreground",
+      "failure_behavior": "fail_closed",
+      "state": "configured",
+      "known_blind_spots": [
+        "A source declaration does not prove that a live Qoder session honored a deny response.",
+        "Qoder continues if the hook process crashes or times out, because any exit other than 0 or 2 is a non-blocking error."
+      ],
+      "limitations": []
+    },
+    {
+      "harness": "qoder",
+      "event": "UserPromptSubmit",
+      "tools": [],
+      "surface": "foreground",
+      "failure_behavior": "fail_closed",
+      "state": "configured",
+      "known_blind_spots": [
+        "Prompt screening does not prove downstream model or host request rewriting.",
+        "Qoder continues if the hook process crashes or times out, because any exit other than 0 or 2 is a non-blocking error."
+      ],
+      "limitations": []
+    },
+    {
+      "harness": "qoder",
+      "event": "PostToolUse",
+      "tools": [],
+      "surface": "foreground",
+      "failure_behavior": "observe_only",
+      "state": "observe_only",
+      "known_blind_spots": [
+        "Post-tool observation does not block or replace model-visible output."
       ],
       "limitations": []
     }

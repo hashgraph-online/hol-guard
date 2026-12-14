@@ -162,6 +162,82 @@ pub(super) fn retire_foreign_resident_rejecting_request(
     }
     // Record the rejection before the retirement attempt, which may fail.
     note("client_state_foreign_rejection_seen", 1);
+    retire_foreign_resident(scope, state, deadline)
+}
+
+/// Whether only a resident of this client's runtime may answer `payload`.
+///
+/// An installed-upgrade migration replaces packs an older engine compiled
+/// with packs this runtime's engine compiled, and the resident that runs it
+/// checks the candidate against its own engine. A resident of the release
+/// being replaced therefore refuses it as unauthorized, every time, and its
+/// refusal reads like tampering. After an update the previous runtime's
+/// resident still holds the home when the daemon's worker host first
+/// migrates: nothing of the new runtime has published a snapshot yet, so
+/// nothing has had a request rejected and retired it. The first migration
+/// after an update failed that way and only the retry, once publication had
+/// retired the old resident, went through.
+pub(super) fn requires_own_runtime(payload: &[u8]) -> bool {
+    crate::strict_json_value(payload).is_ok_and(|envelope| {
+        let request = &envelope["request"];
+        match envelope["operation"].as_str() {
+            Some("extension_control_authority") => request["op"] == "migrate",
+            // Bootstrap chooses the harness inside a resident-owned transaction.
+            // Select its runtime before acquiring an owner that cannot move.
+            Some("runner_authority") if request["kind"] == "transition_files" => {
+                let args = &request["args"];
+                args["op"] == "owned_begin" && args["actor"] == "bootstrap.install"
+            }
+            Some("runner_authority") if request["kind"] == "harness_adapter" => {
+                renders_pi_extension(&request["args"])
+            }
+            _ => false,
+        }
+    })
+}
+
+// A previous resident can both certify its own stale extension and write it
+// back during startup. Bind the comparison and the entire install transaction
+// to the caller's renderer, including a Pi target in a mixed install.
+fn renders_pi_extension(args: &serde_json::Value) -> bool {
+    let pi = |target: &serde_json::Value| matches!(target["harness"].as_str(), Some("pi" | "omp"));
+    match args["op"].as_str() {
+        // Paseo discovers its native providers inside the resident, after handoff.
+        Some("managed_install") if args["command"] == "install" => {
+            args["targets"].as_array().is_some_and(|targets| {
+                targets
+                    .iter()
+                    .any(|target| pi(target) || target["harness"] == "paseo")
+            })
+        }
+        Some(
+            "extension_current" | "extension_source" | "prepare_install" | "adapter_install"
+            | "apply_install",
+        ) => pi(args),
+        _ => false,
+    }
+}
+
+/// Asks a foreign resident to make way before it is sent a request only this
+/// runtime may answer (see `requires_own_runtime`), so the caller can start a
+/// resident of its own runtime. Returns false for a resident of this runtime,
+/// for any other request, and when the resident refused or did not finish the
+/// handoff; the caller must then not send it the request either.
+pub(super) fn retire_foreign_resident_for_request(
+    scope: &Path,
+    state: &ResidentState,
+    runtime_digest: &str,
+    payload: &[u8],
+    deadline: Instant,
+) -> bool {
+    if state.runtime_sha256 == runtime_digest || !requires_own_runtime(payload) {
+        return false;
+    }
+    note("client_state_foreign_runtime_bound_seen", 1);
+    retire_foreign_resident(scope, state, deadline)
+}
+
+fn retire_foreign_resident(scope: &Path, state: &ResidentState, deadline: Instant) -> bool {
     let deadline = deadline.min(Instant::now() + MANAGED_STOP_TIMEOUT);
     let process_ids = containment::state_process_identities(std::slice::from_ref(state));
     request_shutdown(

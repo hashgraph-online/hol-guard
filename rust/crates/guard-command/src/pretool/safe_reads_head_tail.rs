@@ -49,6 +49,32 @@ fn follow_option(argument: &str) -> bool {
     matches!(argument, "-f" | "--follow" | "--follow=descriptor")
 }
 
+/// A header option, alone or clustered ahead of a count: `-q`, `-v`, `-qn1`,
+/// `-vc10`, or `-qn` with the count in the next word. `-q` drops the
+/// `==> name <==` line printed before each file and `-v` prints it for a
+/// single file too. Neither changes which file is read or how much of it, so
+/// the operands still meet the same proof. `Some(true)` asks for the count in
+/// the next word. Any other letter in the cluster is not read here.
+fn header_cluster(argument: &str) -> Option<bool> {
+    match argument {
+        "--quiet" | "--silent" | "--verbose" => return Some(false),
+        _ => {}
+    }
+    let letters = argument.strip_prefix('-')?;
+    let rest = letters.trim_start_matches(['q', 'v']);
+    if rest.len() == letters.len() {
+        return None;
+    }
+    match rest {
+        "" => Some(false),
+        "n" | "c" => Some(true),
+        _ => rest
+            .strip_prefix(['n', 'c'])
+            .is_some_and(head_tail_count)
+            .then_some(false),
+    }
+}
+
 /// A head/tail count: `20`, or `+31` for "from line 31" (`tail -n +31`).
 fn head_tail_count(value: &str) -> bool {
     let digits = value.strip_prefix('+').unwrap_or(value);
@@ -91,6 +117,10 @@ fn safe_head_tail_with_targets(
         }
         if follow && follow_option(argument) {
             following = true;
+            continue;
+        }
+        if let Some(count_follows) = header_cluster(argument) {
+            expect_count = count_follows;
             continue;
         }
         if let Some(value) = argument

@@ -1,0 +1,368 @@
+{
+  "discoveryDigest": "3b46a27085fca9a9ea5732175f8a2a6f65efbdc1d7a6ed7eea0917a18754d34a",
+  "entries": {
+    "tool-0510d8493ce05a53": {
+      "evidenceUrl": "https://github.com/igormel81/genealogy-mcp/blob/d980763a5a3b4f8b400e4803edc24973a2338a6a/src/genealogy_mcp/server.py#L638",
+      "rationale": "Can persist changes to research permissions.",
+      "reviewed": true,
+      "riskClasses": [
+        "execution"
+      ],
+      "safeArgv": [],
+      "saferAlternative": "Inspect the exact target and required permissions before running this operation.",
+      "state": "review"
+    },
+    "tool-0e70609f129a9f51": {
+      "evidenceUrl": "https://github.com/igormel81/genealogy-mcp/blob/d980763a5a3b4f8b400e4803edc24973a2338a6a/src/genealogy_mcp/server.py#L616",
+      "rationale": "Traverses and returns names and family links.",
+      "reviewed": true,
+      "riskClasses": [
+        "execution",
+        "local_secret_read"
+      ],
+      "safeArgv": [],
+      "saferAlternative": "Inspect the exact target and required permissions before running this operation.",
+      "state": "review"
+    },
+    "tool-0fc0e4d12a09a455": {
+      "evidenceUrl": "https://github.com/igormel81/genealogy-mcp/blob/d980763a5a3b4f8b400e4803edc24973a2338a6a/src/genealogy_mcp/server.py#L268",
+      "rationale": "Can use research context from a named family project.",
+      "reviewed": true,
+      "riskClasses": [
+        "execution",
+        "local_secret_read"
+      ],
+      "safeArgv": [],
+      "saferAlternative": "Inspect the exact target and required permissions before running this operation.",
+      "state": "review"
+    },
+    "tool-17416ff555fbb044": {
+      "evidenceUrl": "https://github.com/igormel81/genealogy-mcp/blob/d980763a5a3b4f8b400e4803edc24973a2338a6a/src/genealogy_mcp/server.py#L649",
+      "rationale": "Persists research details in the project log.",
+      "reviewed": true,
+      "riskClasses": [
+        "execution"
+      ],
+      "safeArgv": [],
+      "saferAlternative": "Inspect the exact target and required permissions before running this operation.",
+      "state": "review"
+    },
+    "tool-17740229c4a59a2b": {
+      "evidenceUrl": "https://github.com/igormel81/genealogy-mcp/blob/d980763a5a3b4f8b400e4803edc24973a2338a6a/src/genealogy_mcp/server.py#L343",
+      "rationale": "Uses supplied arguments or bundled reference data. Retain the existing host decision.",
+      "reviewed": true,
+      "riskClasses": [
+        "execution"
+      ],
+      "safeArgv": [],
+      "saferAlternative": "Inspect the exact target and required permissions before running this operation.",
+      "state": "inherit"
+    },
+    "tool-19f419cc3574a387": {
+      "evidenceUrl": "https://github.com/igormel81/genealogy-mcp/blob/d980763a5a3b4f8b400e4803edc24973a2338a6a/src/genealogy_mcp/server.py#L423",
+      "rationale": "Uses supplied arguments or bundled reference data. Retain the existing host decision.",
+      "reviewed": true,
+      "riskClasses": [
+        "execution"
+      ],
+      "safeArgv": [],
+      "saferAlternative": "Inspect the exact target and required permissions before running this operation.",
+      "state": "inherit"
+    },
+    "tool-1f50137d9e7b49e9": {
+      "evidenceUrl": "https://github.com/igormel81/genealogy-mcp/blob/d980763a5a3b4f8b400e4803edc24973a2338a6a/src/genealogy_mcp/server.py#L120",
+      "rationale": "Uses supplied arguments or bundled reference data. Retain the existing host decision.",
+      "reviewed": true,
+      "riskClasses": [
+        "execution"
+      ],
+      "safeArgv": [],
+      "saferAlternative": "Inspect the exact target and required permissions before running this operation.",
+      "state": "inherit"
+    },
+    "tool-28ba33eb19af6bea": {
+      "evidenceUrl": "https://github.com/igormel81/genealogy-mcp/blob/d980763a5a3b4f8b400e4803edc24973a2338a6a/src/genealogy_mcp/server.py#L111",
+      "rationale": "Uses supplied arguments or bundled reference data. Retain the existing host decision.",
+      "reviewed": true,
+      "riskClasses": [
+        "execution"
+      ],
+      "safeArgv": [],
+      "saferAlternative": "Inspect the exact target and required permissions before running this operation.",
+      "state": "inherit"
+    },
+    "tool-2c3dc2e69a1f2768": {
+      "evidenceUrl": "https://github.com/igormel81/genealogy-mcp/blob/d980763a5a3b4f8b400e4803edc24973a2338a6a/src/genealogy_mcp/server.py#L480",
+      "rationale": "Uses supplied arguments or bundled reference data. Retain the existing host decision.",
+      "reviewed": true,
+      "riskClasses": [
+        "execution"
+      ],
+      "safeArgv": [],
+      "saferAlternative": "Inspect the exact target and required permissions before running this operation.",
+      "state": "inherit"
+    },
+    "tool-3ef12f117f417a01": {
+      "evidenceUrl": "https://github.com/igormel81/genealogy-mcp/blob/d980763a5a3b4f8b400e4803edc24973a2338a6a/src/genealogy_mcp/server.py#L220",
+      "rationale": "Sends the supplied research query to an external provider.",
+      "reviewed": true,
+      "riskClasses": [
+        "execution",
+        "network_egress"
+      ],
+      "safeArgv": [],
+      "saferAlternative": "Inspect the exact target and required permissions before running this operation.",
+      "state": "review"
+    },
+    "tool-47b0fdbb3e93e184": {
+      "evidenceUrl": "https://github.com/igormel81/genealogy-mcp/blob/d980763a5a3b4f8b400e4803edc24973a2338a6a/src/genealogy_mcp/server.py#L497",
+      "rationale": "Reads GEDCOM text or a local archive and returns information about people in the tree.",
+      "reviewed": true,
+      "riskClasses": [
+        "execution",
+        "local_secret_read"
+      ],
+      "safeArgv": [],
+      "saferAlternative": "Inspect the exact target and required permissions before running this operation.",
+      "state": "review"
+    },
+    "tool-52f63055c521e7bc": {
+      "evidenceUrl": "https://github.com/igormel81/genealogy-mcp/blob/d980763a5a3b4f8b400e4803edc24973a2338a6a/src/genealogy_mcp/server.py#L286",
+      "rationale": "Can consult coverage from a family project.",
+      "reviewed": true,
+      "riskClasses": [
+        "execution",
+        "local_secret_read"
+      ],
+      "safeArgv": [],
+      "saferAlternative": "Inspect the exact target and required permissions before running this operation.",
+      "state": "review"
+    },
+    "tool-63c5d410a47d16ef": {
+      "evidenceUrl": "https://github.com/igormel81/genealogy-mcp/blob/d980763a5a3b4f8b400e4803edc24973a2338a6a/src/genealogy_mcp/server.py#L534",
+      "rationale": "Uses supplied arguments or bundled reference data. Retain the existing host decision.",
+      "reviewed": true,
+      "riskClasses": [
+        "execution"
+      ],
+      "safeArgv": [],
+      "saferAlternative": "Inspect the exact target and required permissions before running this operation.",
+      "state": "inherit"
+    },
+    "tool-66e5bb326ff2a1ad": {
+      "evidenceUrl": "https://github.com/igormel81/genealogy-mcp/blob/d980763a5a3b4f8b400e4803edc24973a2338a6a/src/genealogy_mcp/server.py#L663",
+      "rationale": "Mark mode writes coverage records to the project.",
+      "reviewed": true,
+      "riskClasses": [
+        "execution"
+      ],
+      "safeArgv": [],
+      "saferAlternative": "Inspect the exact target and required permissions before running this operation.",
+      "state": "review"
+    },
+    "tool-6d60e91eaeece6a5": {
+      "evidenceUrl": "https://github.com/igormel81/genealogy-mcp/blob/d980763a5a3b4f8b400e4803edc24973a2338a6a/src/genealogy_mcp/server.py#L513",
+      "rationale": "May read project policy and assemble contact and family details in a draft.",
+      "reviewed": true,
+      "riskClasses": [
+        "execution",
+        "local_secret_read"
+      ],
+      "safeArgv": [],
+      "saferAlternative": "Inspect the exact target and required permissions before running this operation.",
+      "state": "review"
+    },
+    "tool-735efb090622885f": {
+      "evidenceUrl": "https://github.com/igormel81/genealogy-mcp/blob/d980763a5a3b4f8b400e4803edc24973a2338a6a/src/genealogy_mcp/server.py#L468",
+      "rationale": "Uses supplied arguments or bundled reference data. Retain the existing host decision.",
+      "reviewed": true,
+      "riskClasses": [
+        "execution"
+      ],
+      "safeArgv": [],
+      "saferAlternative": "Inspect the exact target and required permissions before running this operation.",
+      "state": "inherit"
+    },
+    "tool-7903603312c10595": {
+      "evidenceUrl": "https://github.com/igormel81/genealogy-mcp/blob/d980763a5a3b4f8b400e4803edc24973a2338a6a/src/genealogy_mcp/server.py#L91",
+      "rationale": "Uses supplied arguments or bundled reference data. Retain the existing host decision.",
+      "reviewed": true,
+      "riskClasses": [
+        "execution"
+      ],
+      "safeArgv": [],
+      "saferAlternative": "Inspect the exact target and required permissions before running this operation.",
+      "state": "inherit"
+    },
+    "tool-7e82a257711cc75e": {
+      "evidenceUrl": "https://github.com/igormel81/genealogy-mcp/blob/d980763a5a3b4f8b400e4803edc24973a2338a6a/src/genealogy_mcp/server.py#L591",
+      "rationale": "Can edit or delete a family record.",
+      "reviewed": true,
+      "riskClasses": [
+        "execution"
+      ],
+      "safeArgv": [],
+      "saferAlternative": "Inspect the exact target and required permissions before running this operation.",
+      "state": "review"
+    },
+    "tool-8580120d79d2d683": {
+      "evidenceUrl": "https://github.com/igormel81/genealogy-mcp/blob/d980763a5a3b4f8b400e4803edc24973a2338a6a/src/genealogy_mcp/server.py#L452",
+      "rationale": "Uses supplied arguments or bundled reference data. Retain the existing host decision.",
+      "reviewed": true,
+      "riskClasses": [
+        "execution"
+      ],
+      "safeArgv": [],
+      "saferAlternative": "Inspect the exact target and required permissions before running this operation.",
+      "state": "inherit"
+    },
+    "tool-8a0c571a9de486c1": {
+      "evidenceUrl": "https://github.com/igormel81/genealogy-mcp/blob/d980763a5a3b4f8b400e4803edc24973a2338a6a/src/genealogy_mcp/server.py#L574",
+      "rationale": "Can return family records, notes and sources.",
+      "reviewed": true,
+      "riskClasses": [
+        "execution",
+        "local_secret_read"
+      ],
+      "safeArgv": [],
+      "saferAlternative": "Inspect the exact target and required permissions before running this operation.",
+      "state": "review"
+    },
+    "tool-8a25a0e5c3280add": {
+      "evidenceUrl": "https://github.com/igormel81/genealogy-mcp/blob/d980763a5a3b4f8b400e4803edc24973a2338a6a/src/genealogy_mcp/server.py#L313",
+      "rationale": "Uses supplied arguments or bundled reference data. Retain the existing host decision.",
+      "reviewed": true,
+      "riskClasses": [
+        "execution"
+      ],
+      "safeArgv": [],
+      "saferAlternative": "Inspect the exact target and required permissions before running this operation.",
+      "state": "inherit"
+    },
+    "tool-8fd7f68a959153a3": {
+      "evidenceUrl": "https://github.com/igormel81/genealogy-mcp/blob/d980763a5a3b4f8b400e4803edc24973a2338a6a/src/genealogy_mcp/server.py#L429",
+      "rationale": "Uses supplied arguments or bundled reference data. Retain the existing host decision.",
+      "reviewed": true,
+      "riskClasses": [
+        "execution"
+      ],
+      "safeArgv": [],
+      "saferAlternative": "Inspect the exact target and required permissions before running this operation.",
+      "state": "inherit"
+    },
+    "tool-adcc50b83d9ca833": {
+      "evidenceUrl": "https://github.com/igormel81/genealogy-mcp/blob/d980763a5a3b4f8b400e4803edc24973a2338a6a/src/genealogy_mcp/server.py#L626",
+      "rationale": "Returns citation details and transcriptions for family events.",
+      "reviewed": true,
+      "riskClasses": [
+        "execution",
+        "local_secret_read"
+      ],
+      "safeArgv": [],
+      "saferAlternative": "Inspect the exact target and required permissions before running this operation.",
+      "state": "review"
+    },
+    "tool-c3821e738dfe6830": {
+      "evidenceUrl": "https://github.com/igormel81/genealogy-mcp/blob/d980763a5a3b4f8b400e4803edc24973a2338a6a/src/genealogy_mcp/server.py#L384",
+      "rationale": "Uses supplied arguments or bundled reference data. Retain the existing host decision.",
+      "reviewed": true,
+      "riskClasses": [
+        "execution"
+      ],
+      "safeArgv": [],
+      "saferAlternative": "Inspect the exact target and required permissions before running this operation.",
+      "state": "inherit"
+    },
+    "tool-c3bfab65686811e1": {
+      "evidenceUrl": "https://github.com/igormel81/genealogy-mcp/blob/d980763a5a3b4f8b400e4803edc24973a2338a6a/src/genealogy_mcp/server.py#L165",
+      "rationale": "Uses supplied arguments or bundled reference data. Retain the existing host decision.",
+      "reviewed": true,
+      "riskClasses": [
+        "execution"
+      ],
+      "safeArgv": [],
+      "saferAlternative": "Inspect the exact target and required permissions before running this operation.",
+      "state": "inherit"
+    },
+    "tool-c4e7bde192d38db7": {
+      "evidenceUrl": "https://github.com/igormel81/genealogy-mcp/blob/d980763a5a3b4f8b400e4803edc24973a2338a6a/src/genealogy_mcp/server.py#L239",
+      "rationale": "Sends the document identifier and search text to Gallica.",
+      "reviewed": true,
+      "riskClasses": [
+        "execution",
+        "network_egress"
+      ],
+      "safeArgv": [],
+      "saferAlternative": "Inspect the exact target and required permissions before running this operation.",
+      "state": "review"
+    },
+    "tool-c8a12628579d1067": {
+      "evidenceUrl": "https://github.com/igormel81/genealogy-mcp/blob/d980763a5a3b4f8b400e4803edc24973a2338a6a/src/genealogy_mcp/server.py#L335",
+      "rationale": "Uses supplied arguments or bundled reference data. Retain the existing host decision.",
+      "reviewed": true,
+      "riskClasses": [
+        "execution"
+      ],
+      "safeArgv": [],
+      "saferAlternative": "Inspect the exact target and required permissions before running this operation.",
+      "state": "inherit"
+    },
+    "tool-d024182b5122d814": {
+      "evidenceUrl": "https://github.com/igormel81/genealogy-mcp/blob/d980763a5a3b4f8b400e4803edc24973a2338a6a/src/genealogy_mcp/server.py#L249",
+      "rationale": "Sends the place name to an external lookup service.",
+      "reviewed": true,
+      "riskClasses": [
+        "execution",
+        "network_egress"
+      ],
+      "safeArgv": [],
+      "saferAlternative": "Inspect the exact target and required permissions before running this operation.",
+      "state": "review"
+    },
+    "tool-dcd098879e15391f": {
+      "evidenceUrl": "https://github.com/igormel81/genealogy-mcp/blob/d980763a5a3b4f8b400e4803edc24973a2338a6a/src/genealogy_mcp/server.py#L395",
+      "rationale": "Uses supplied arguments or bundled reference data. Retain the existing host decision.",
+      "reviewed": true,
+      "riskClasses": [
+        "execution"
+      ],
+      "safeArgv": [],
+      "saferAlternative": "Inspect the exact target and required permissions before running this operation.",
+      "state": "inherit"
+    },
+    "tool-ed4b881099596d63": {
+      "evidenceUrl": "https://github.com/igormel81/genealogy-mcp/blob/d980763a5a3b4f8b400e4803edc24973a2338a6a/src/genealogy_mcp/server.py#L688",
+      "rationale": "May import GEDCOM or write a GEDCOM export containing the tree.",
+      "reviewed": true,
+      "riskClasses": [
+        "execution"
+      ],
+      "safeArgv": [],
+      "saferAlternative": "Inspect the exact target and required permissions before running this operation.",
+      "state": "review"
+    },
+    "tool-fd12f739818af9ec": {
+      "evidenceUrl": "https://github.com/igormel81/genealogy-mcp/blob/d980763a5a3b4f8b400e4803edc24973a2338a6a/src/genealogy_mcp/server.py#L413",
+      "rationale": "Uses supplied arguments or bundled reference data. Retain the existing host decision.",
+      "reviewed": true,
+      "riskClasses": [
+        "execution"
+      ],
+      "safeArgv": [],
+      "saferAlternative": "Inspect the exact target and required permissions before running this operation.",
+      "state": "inherit"
+    },
+    "tool-fde40d248eed8b12": {
+      "evidenceUrl": "https://github.com/igormel81/genealogy-mcp/blob/d980763a5a3b4f8b400e4803edc24973a2338a6a/src/genealogy_mcp/server.py#L549",
+      "rationale": "Uses supplied arguments or bundled reference data. Retain the existing host decision.",
+      "reviewed": true,
+      "riskClasses": [
+        "execution"
+      ],
+      "safeArgv": [],
+      "saferAlternative": "Inspect the exact target and required permissions before running this operation.",
+      "state": "inherit"
+    }
+  },
+  "schemaVersion": "guard.extension-review.v1"
+}

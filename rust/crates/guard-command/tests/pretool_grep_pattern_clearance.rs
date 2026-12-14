@@ -106,10 +106,11 @@ fn omp_grep_keeps_its_review_when_a_sensitive_file_could_print() {
         json!({"pattern": "cookie_name"}),
         json!({"pattern": "session_secret", "gitignore": false}),
         json!({"pattern": "handler|session_secret"}),
-        // A pattern that is not plain text is never read as a clearance.
-        json!({"pattern": "hand.*er"}),
-        json!({"pattern": "^handler"}),
-        json!({"pattern": "[h]andler"}),
+        // A pattern with no literal every match needs, or one a dialect
+        // could read differently, is never read as a clearance.
+        json!({"pattern": "(?i)handler"}),
+        json!({"pattern": "\\x68andler"}),
+        json!({"pattern": "h[[:alpha:]]ndler"}),
         json!({"pattern": "(handler)"}),
     ] {
         let result = omp_grep(&f, input.clone());
@@ -227,7 +228,7 @@ fn bash_grep_keeps_its_review_when_a_sensitive_file_could_print() {
         "grep -rnv handler .",
         "grep -rnL handler .",
         "grep -rn --invert-match handler .",
-        "grep -rn '^handler' .",
+        "grep -rn '(handler)' .",
         "grep -rn -f patterns.txt .",
         // A count prints every file it reads, so a match-free sensitive file
         // would still be named in the output.

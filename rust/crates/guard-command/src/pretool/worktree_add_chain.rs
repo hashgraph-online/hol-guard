@@ -37,7 +37,18 @@ pub(in super::super) fn proven(
         return false;
     }
     let key = (
-        format!("\0worktree-chain:{}", model.normalized_text),
+        // Submodels keep the original text. Bind the memo to the actual
+        // segment range as well, so a refused prefix does not poison a retry.
+        format!(
+            "\0worktree-chain:{}:{}:{}:{}",
+            model
+                .segments
+                .first()
+                .map_or(0, |segment| segment.span.start),
+            model.segments.last().map_or(0, |segment| segment.span.end),
+            model.segments.len(),
+            model.normalized_text,
+        ),
         Vec::new(),
         context.home_dir.map(str::to_owned),
         context.cwd.map(str::to_owned),
@@ -49,7 +60,7 @@ pub(in super::super) fn proven(
 }
 
 /// The `git worktree add` segment directly followed by a `cd`, a routed
-/// `git -C` read, a `mkdir`, or an `ln`.
+/// `git -C` read, a `mkdir`, an `ln`, or a read of the new checkout.
 fn worktree_index(model: &CanonicalCommandV1) -> Option<usize> {
     let index = model.segments.iter().position(|segment| {
         segment
@@ -60,7 +71,8 @@ fn worktree_index(model: &CanonicalCommandV1) -> Option<usize> {
     })?;
     let next = model.segments.get(after_creation(model, index))?;
     (matches!(next.executable.as_deref(), Some("cd" | "mkdir" | "ln"))
-        || super::chain_route::routed_position(next).is_some())
+        || super::chain_route::routed_position(next).is_some()
+        || super::checkout_reads::checkout_reader(next))
     .then_some(index)
 }
 
@@ -211,11 +223,16 @@ pub(in super::super) fn reads_in_entered_checkout(
     };
     // Anything before the add may move the start point, so the proof then
     // admits only the standard LFS filter. A proven leading `cd` moves
-    // nothing: it names a directory and stops.
+    // nothing: it names a directory and stops. A strict-mode `set` and a
+    // shell-local literal assignment do not move it either.
+    let reference_may_move = match super::inert_literal_prefix(model, start) {
+        Some(covered) => add > covered,
+        None => true,
+    };
     matches!(
         super::proven_checkout(
             &model.segments[add],
-            add > start,
+            reference_may_move,
             context,
             deadline,
             execution_environment,

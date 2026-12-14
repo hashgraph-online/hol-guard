@@ -120,7 +120,7 @@ fn existing_keys(path: &str, cwd: Option<&str>) -> Vec<String> {
     };
     match std::fs::metadata(&full) {
         Ok(meta) if meta.is_file() && meta.len() <= MAX_MANIFEST_BYTES => {
-            std::fs::read_to_string(&full)
+            crate::pretool::regular_file::read_regular_to_string(&full)
                 .map(|body| install_keys(&body))
                 .unwrap_or_default()
         }

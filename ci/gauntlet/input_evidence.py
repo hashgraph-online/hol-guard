@@ -184,6 +184,50 @@ def input_matches(tool: str, executed: dict, reviewed: dict) -> bool:
     return actual == enriched
 
 
+# An OMP internal document address such as `help://eval`. `file://` and any
+# address with a backslash, whitespace or a further selector colon are not.
+INTERNAL_READ_URL = re.compile(r"(?!file://)[a-z][a-z0-9+.-]*://[A-Za-z0-9_./-]+")
+
+
+# One OMP line selector: `N`, `N-M`, open-ended `N-`, or a tail `-N`.
+_LINE_CHUNK = r"[1-9][0-9]*(?:-(?:[1-9][0-9]*)?)?|-[1-9][0-9]*"
+FILE_READ_SELECTOR = re.compile(rf"(.+?):(?:({_LINE_CHUNK})(:raw)?|raw(?::({_LINE_CHUNK}))?)")
+
+
+def selected_first_line(chunk: str, total: object) -> int | None:
+    """First line a selector shows; a tail counts back from the host's reported line total."""
+    if chunk.startswith("-"):
+        if type(total) is not int or total < 1:
+            return None
+        return max(1, total - int(chunk[1:]) + 1)
+    first, _, last = chunk.partition("-")
+    if last and int(last) < int(first):
+        return None
+    return int(first)
+
+
+def displays_selected_line(display: dict[str, Any], first: int, *, single: bool) -> bool:
+    """The host result starts at the selected line, or shows it after leading context.
+
+    A range (`:1-15`) and a raw read start exactly at their first line. A single
+    line (`:100000`) is shown with the line before it, so its display may start
+    earlier, but the line numbers it lists must still contain the selected line.
+    """
+    start = display.get("startLine")
+    if start == first:
+        return True
+    if not single or not isinstance(start, int) or isinstance(start, bool) or not 1 <= start < first:
+        return False
+    numbers = display.get("lineNumbers")
+    return (
+        isinstance(numbers, list)
+        and bool(numbers)
+        and numbers[0] == start
+        and first in numbers
+        and all(type(n) is int for n in numbers)
+    )
+
+
 def post_input_matches(tool: str, reviewed: dict[str, Any], completed: dict[str, Any], result: Any = None) -> bool:
     """Bind resolved read paths without accepting a different target or read options."""
     if reviewed == completed:
@@ -201,32 +245,37 @@ def post_input_matches(tool: str, reviewed: dict[str, Any], completed: dict[str,
     # result must still prove the same resolved source from the first line.
     # OMP also takes a line range combined with raw, in either order
     # (`:1-5:raw`, `:raw:1-5`); the prelude's own located read uses the latter.
-    selector = re.fullmatch(
-        r"(.+?):(?:([1-9][0-9]*)(?:-([1-9][0-9]*))?(?::raw)?|raw(?::([1-9][0-9]*)(?:-([1-9][0-9]*))?)?)",
-        original,
-    )
+    # A range may be open-ended (`:5-`) or a tail (`:-3`, the last three lines).
+    selector = FILE_READ_SELECTOR.fullmatch(original)
     if selector:
-        base, first, last, raw_first, raw_last = selector.groups()
-        if raw_first is not None:
-            first, last = raw_first, raw_last
-        first = first or "1"
-        if last is not None and int(last) < int(first):
-            return False
+        base, chunk, raw_after, raw_chunk = selector.groups()
         details = result.get("details") if isinstance(result, dict) else None
         if not isinstance(details, dict):
             return False
+        first = selected_first_line(chunk or raw_chunk or "1", details.get("totalLines"))
+        if first is None:
+            return False
+        single_line = (chunk or "").isdigit() and raw_after is None
         meta, display = details.get("meta"), details.get("displayContent")
         source = meta.get("source") if isinstance(meta, dict) else None
+        # OMP's own documents (`help://eval`) resolve to an internal source,
+        # not a file. The eval prelude reads them with `:raw`, so the selector
+        # is stripped from exactly that address and nothing else.
+        internal = INTERNAL_READ_URL.fullmatch(resolved) is not None
         if (
             not isinstance(source, dict)
-            or source != {"type": "path", "value": resolved}
+            or source != {"type": "internal" if internal else "path", "value": resolved}
             or not isinstance(display, dict)
-            or display.get("startLine") != int(first)
+            or not displays_selected_line(display, first, single=single_line)
         ):
             return False
         # The actual SDK result proves it resolved a selector rather than read
         # a literal colon-named file. Guard alone cannot supply that proof.
         original = base
+        if internal:
+            return original == resolved and all(
+                completed[other] == reviewed[other] for other in reviewed if other != key
+            )
     # Windows agents resolve with backslash separators. Accept them only when
     # the whole resolved path is in that form and the reviewed path has no
     # backslash, so a POSIX name containing one never matches a different file.

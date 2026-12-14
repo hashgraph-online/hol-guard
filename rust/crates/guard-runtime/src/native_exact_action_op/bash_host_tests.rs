@@ -81,6 +81,30 @@ fn bash_final_host_context_marks_only_an_inert_node_options_value() {
 }
 
 #[test]
+fn bash_final_host_context_marks_only_a_default_appdata_folder() {
+    let root = tempfile::tempdir().unwrap();
+    let intended = intended(root.path());
+    let stamp = |value: Option<String>| {
+        let mut values = environment(root.path());
+        values.extend(value.map(|value| ("APPDATA".into(), value.into())));
+        restamp(&intended, root.path(), values)
+            .unwrap()
+            .execution_environment
+    };
+    let default = root.path().join("AppData/Roaming");
+    let default = stamp(Some(default.to_str().unwrap().to_owned()));
+    let relocated = stamp(Some("/opt/elsewhere/Roaming".to_owned()));
+    assert!(default.appdata_default);
+    assert!(!relocated.appdata_default);
+    assert!(!stamp(None).appdata_default);
+    assert!(!serde_json::to_string(&relocated)
+        .unwrap()
+        .contains("elsewhere"));
+    // Both carry the same names, so only the verdict separates their digests.
+    assert_ne!(default.environment_digest, relocated.environment_digest);
+}
+
+#[test]
 fn bash_final_host_context_marks_only_quote_path_git_config_entries() {
     let root = tempfile::tempdir().unwrap();
     let intended = intended(root.path());

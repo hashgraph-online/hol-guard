@@ -70,3 +70,44 @@ pub(super) fn numeric_marker_file(canonical: &Path) -> bool {
         && value.len() <= LONGEST_MARKER_NUMBER
         && value.bytes().all(|byte| byte.is_ascii_digit())
 }
+
+/// The file Next.js writes its build identifier to, directly inside `.next`.
+const BUILD_ID_NAME: &str = "BUILD_ID";
+
+/// Whether `canonical` is the build identifier Next.js leaves in `.next`: a
+/// small file holding one word of letters, digits, `_` and `-`. The word is
+/// shaped like a token, so the name and its place carry the proof, as they do
+/// for the numeric markers.
+pub(super) fn build_id_marker(canonical: &Path) -> bool {
+    let named = canonical
+        .file_name()
+        .is_some_and(|name| name == BUILD_ID_NAME)
+        && canonical
+            .parent()
+            .and_then(Path::file_name)
+            .is_some_and(|parent| parent == ".next");
+    if !named {
+        return false;
+    }
+    let Ok(read) = guard_secure_fs::read_bounded(canonical, LONGEST_MARKER_FILE) else {
+        return false;
+    };
+    let value = read.bytes.trim_ascii();
+    !value.is_empty()
+        && value
+            .iter()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+}
+
+/// Whether the hidden directories above a file are all build output a
+/// framework regenerates, as `.next/static/chunks` is. A linked worktree of
+/// the session's own repository holds the same build there as the session's
+/// checkout, never notes or a tool's state of the developer's own.
+pub(super) fn build_output_parents(parents: &[String]) -> bool {
+    use crate::pretool::safe_writes::screens::build_output_dot_directory;
+    let mut hidden = parents
+        .iter()
+        .filter(|name| name.starts_with('.'))
+        .peekable();
+    hidden.peek().is_some() && hidden.all(|name| build_output_dot_directory(name))
+}

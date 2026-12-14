@@ -1,39 +1,49 @@
 #[path = "command_sequences.rs"]
 mod command_sequences;
+#[path = "date_arguments.rs"]
+mod date_arguments;
+#[path = "entered_directory.rs"]
+mod entered_directory;
 #[path = "safe_reads_head_tail.rs"]
 mod head_tail;
 #[path = "safe_reads_jq.rs"]
 mod jq_arguments;
 #[path = "jq_filter.rs"]
-mod jq_filter;
+pub(super) mod jq_filter;
 #[path = "read_globs.rs"]
 mod read_globs;
 #[path = "safe_reads_sed.rs"]
 mod sed_reads;
 #[path = "test_predicates.rs"]
 mod test_predicates;
-pub(super) use super::directory_targets::verified_cwd_target;
 pub(super) use super::read_paths::{
     bounded_file_read_target, bounded_omp_directory_read_target, bounded_omp_file_read_target,
     bounded_omp_selector_requires_review, bounded_read_target, bounded_structured_file_read_target,
     missing_read_target, safe_read_target, verified_path_context,
 };
-pub(super) use super::safe_scalar::{safe_date_arguments, safe_sleep_arguments};
+pub(super) use super::safe_scalar::safe_sleep_arguments;
 pub(crate) use super::safe_writes::plan_note_write_sources;
 pub(super) use super::safe_writes::{
     bounded_native_file_write_target, bounded_structured_file_write_target,
     safe_copy_arguments_into, safe_file_mutation_arguments,
 };
 pub(crate) use command_sequences::proven_created_file_removal;
-pub(super) use command_sequences::{exact_safe_sequence, leading_and_cd, leading_semicolon_cd};
+pub(super) use command_sequences::{
+    and_chained_cds, exact_safe_sequence, leading_and_cd, leading_and_cd_nested,
+    leading_and_cd_only, leading_semicolon_cd, leading_semicolon_cd_nested, nested_cd_proof,
+};
+pub(super) use date_arguments::{date_reads_file, safe_date_arguments};
 pub(super) use head_tail::{safe_head_tail_arguments, safe_head_tail_stdin_arguments};
 pub(super) use jq_arguments::{
     jq_filter_position, safe_jq_file_arguments, safe_jq_piped_arguments, safe_jq_stdin_arguments,
 };
 pub(crate) use jq_filter::rendering_format as jq_rendering_format;
 pub(crate) use jq_filter::variables_bound as jq_variables_bound;
-pub(super) use read_globs::{glob_file_matches, wildcard_matches, wildcard_may_match};
-pub(super) use sed_reads::{safe_sed_arguments, safe_sed_stdin_arguments};
+pub(super) use read_globs::{
+    directory_glob_file_matches, glob_file_matches, wildcard_matches, wildcard_may_match,
+    wildcard_sure_match,
+};
+pub(super) use sed_reads::{safe_sed_arguments, safe_sed_stdin_arguments, sed_writes_nothing};
 
 pub(super) fn safe_file_predicate_arguments(
     arguments: &[String],
@@ -48,14 +58,20 @@ pub(super) fn safe_file_predicate_arguments(
     };
     // Each predicate reads only the target's metadata: its type, permission
     // bits or size. `-x` is also true for a directory the caller may enter.
+    // `-L` and its older spelling `-h` ask `lstat` whether the name itself is
+    // a link and never follow it, one bit less than `-e` returns, so they
+    // take the same proof; a link is as often to a directory as to a file.
     verified_path_context(context.home_dir, context.cwd)
-        && matches!(predicate.as_str(), "-f" | "-d" | "-e" | "-r" | "-x" | "-s")
+        && matches!(
+            predicate.as_str(),
+            "-f" | "-d" | "-e" | "-r" | "-x" | "-s" | "-L" | "-h"
+        )
         && !target.starts_with('-')
         && (bounded_read_target(
             target,
             context.home_dir,
             context.cwd,
-            matches!(predicate.as_str(), "-d" | "-e" | "-x"),
+            matches!(predicate.as_str(), "-d" | "-e" | "-x" | "-L" | "-h"),
         ) || metadata_only_target(target, context)
             || super::listing_reads::tested_glob_operand(target, context))
 }
@@ -78,6 +94,7 @@ pub(super) fn safe_file_predicate_arguments(
 fn metadata_only_target(target: &str, context: super::PathContext<'_>) -> bool {
     super::tool_bin_listing::credential_file_metadata_operand(target, context)
         || super::listing_reads::absent_listing_operand(target, context)
+        || super::tool_bin_listing::venv_interpreter_operand(target, context)
 }
 
 pub(super) fn safe_listing_arguments(
@@ -104,9 +121,20 @@ pub(super) fn safe_listing_arguments(
                 && !super::search::skill_link_resolves_over_home(argument, context))
             || super::listing_reads::absent_listing_operand(argument, context)
             || super::tool_bin_listing::tool_bin_listing_operand(argument, context)
+            || super::git_bash_programs::git_bash_program_listing_operand(argument)
             || super::tool_bin_listing::node_bin_listing_operand(argument, context)
+            || super::tool_bin_listing::venv_interpreter_operand(argument, context)
             || super::tool_bin_listing::credential_file_metadata_operand(argument, context)
+            || super::tool_bin_listing::special_file_metadata_operand(argument, context)
             || super::tool_bin_listing::global_package_listing_operand(argument, context)
+            // A directory of the session's own repository whose every entry
+            // is committed prints only names Git already shows, whatever
+            // word the directory's own name carries, and a missing name
+            // under such a directory prints `No such file or directory`.
+            || super::search_scope_tracked::listing::resolves_to_listed_directory(
+                argument,
+                context.cwd,
+            )
     })
 }
 
@@ -143,9 +171,10 @@ pub(super) fn command_read_target(
             // A read of an absolute path with nothing at it prints the same
             // error the workspace-relative spelling already prints, as long
             // as no step of the command can put a file or a link there
-            // first.
-            || (!allow_directory
-                && context.creates_nothing
+            // first. Nothing is at the path, so it is neither a file nor a
+            // directory: a caller that would accept a directory accepts this
+            // for the same reason a caller that would not already does.
+            || (context.creates_nothing
                 && super::read_paths::bounded_missing_absolute_read_target(
                     value,
                     context.home_dir,

@@ -4,7 +4,7 @@
 
 use serde_json::{json, Value};
 
-use crate::opencode_plugin_render::render;
+use crate::opencode_plugin_render::{render, render_for_platform};
 use crate::runner_authority_op::ERR_INVALID;
 
 const VECTORS: &str = include_str!("../../testdata/opencode/plugin_render_vectors.json");
@@ -21,7 +21,7 @@ fn replays_every_recorded_plugin_source() {
     let cases = cases();
     for case in &cases {
         let name = case["name"].as_str().unwrap();
-        let answer = render(&case["args"]);
+        let answer = render_for_platform(&case["args"], false);
         let expected = case["source"].as_str().unwrap();
         match answer {
             Ok(answer) if answer == json!({ "source": expected }) => {}
@@ -44,6 +44,33 @@ fn replays_every_recorded_plugin_source() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
     assert!(cases.len() >= 9, "only {} cases recorded", cases.len());
+}
+
+#[test]
+fn windows_source_installs_add_the_job_supervisor_to_the_validated_bridge() {
+    let cases = cases();
+    let windows = |name: &str| {
+        let case = cases.iter().find(|case| case["name"] == name).unwrap();
+        render_for_platform(&case["args"], true).unwrap()["source"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let source = windows("windows_paths_quotes_and_control_characters");
+    assert!(source.contains("if (GUARD_NATIVE_BRIDGE === null)"));
+    assert!(source.contains("function spawnGuardProcessDirect("));
+    assert!(source.contains("nodeSpawn(runtime, [\"hook-launch\", \"--stdin\"]"));
+    assert!(source.contains("function spawnGuardProcess(options: GuardProcessOptions)"));
+    assert!(source.contains("return spawnGuardProcess({"));
+    assert!(source.contains("\"USERPROFILE\", \"HOMEDRIVE\", \"HOMEPATH\""));
+
+    for name in [
+        "frozen_cli_has_no_bridge_and_no_import_roots",
+        "bridge_argv_with_a_different_subcommand",
+    ] {
+        let case = cases.iter().find(|case| case["name"] == name).unwrap();
+        assert_eq!(windows(name), case["source"].as_str().unwrap());
+    }
 }
 
 #[test]

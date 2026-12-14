@@ -16,6 +16,7 @@ fn proven_in(command: &str, home: &str) -> bool {
             shell_home_matches: true,
             http_config_absent: true,
             openssl_config_absent: false,
+            ffreport_absent: false,
             ..Default::default()
         },
     )
@@ -108,6 +109,7 @@ fn a_home_the_proof_cannot_place_keeps_the_review() {
             // this proof never looked.
             http_config_absent: false,
             openssl_config_absent: false,
+            ffreport_absent: false,
             ..Default::default()
         },
         crate::pretool::PathContext {
@@ -115,6 +117,7 @@ fn a_home_the_proof_cannot_place_keeps_the_review() {
             shell_home_matches: false,
             http_config_absent: true,
             openssl_config_absent: false,
+            ffreport_absent: false,
             ..Default::default()
         },
         crate::pretool::PathContext {
@@ -122,6 +125,7 @@ fn a_home_the_proof_cannot_place_keeps_the_review() {
             shell_home_matches: true,
             http_config_absent: true,
             openssl_config_absent: false,
+            ffreport_absent: false,
             ..Default::default()
         },
         crate::pretool::PathContext {
@@ -129,6 +133,7 @@ fn a_home_the_proof_cannot_place_keeps_the_review() {
             shell_home_matches: true,
             http_config_absent: true,
             openssl_config_absent: false,
+            ffreport_absent: false,
             ..Default::default()
         },
     ] {

@@ -15,7 +15,6 @@
 //! Rust owns every verdict: the resident's receipt, the operations' plan.
 
 use std::collections::BTreeMap;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -27,6 +26,9 @@ mod daemon;
 mod directory;
 #[path = "contained_esbuild_image.rs"]
 mod esbuild_image;
+#[path = "contained_workspace_sink_failure_record.rs"]
+mod failure_record;
+pub(crate) use failure_record::run;
 #[path = "contained_workspace_sink_filters.rs"]
 mod filters;
 #[path = "contained_workspace_sink_grant.rs"]
@@ -68,7 +70,7 @@ use plan_check::{plan_paths, sibling_root, validated_plan};
 use runner::{bootstrap_init, Launch, PrivateRoot};
 use snapshot::read_request;
 
-pub(crate) use directory::directory_change;
+pub(crate) use directory::{directory_change, directory_request};
 #[cfg(all(unix, test))]
 pub(crate) use filters::matched;
 #[cfg(unix)]
@@ -135,7 +137,9 @@ const NATIVE_REASONS: [&str; 17] = [
     "package_test_invalid_command",
 ];
 const MAX_NATIVE_MESSAGE_CHARACTERS: usize = 4096;
-const NATIVE_BUDGET_MILLISECONDS: u64 = 9_000;
+/// Preparing a run indexes the trees it may read; on a loaded host that can
+/// outlast a hook's 9 s. Matches `BOOTSTRAP_TIMEOUT`.
+const NATIVE_BUDGET_MILLISECONDS: u64 = 30_000;
 const AUTHORIZE_BUDGET: Duration = Duration::from_secs(10);
 const IDENTITY_TIMEOUT: Duration = Duration::from_secs(10);
 const BOOTSTRAP_TIMEOUT: Duration = Duration::from_secs(30);
@@ -228,27 +232,11 @@ impl Arguments {
     }
 }
 
-/// `contained-workspace-sink --harness H --guard-home G --workspace W
-/// --request-file R --request-sha256 D --home HOME`: the exit code.
-pub(crate) fn run(args: &[String]) -> i32 {
-    let signals = process::Signals::install();
-    let Some(arguments) = Arguments::parse(args) else {
-        return report(&Failure::unauthorized());
-    };
-    match sink(&arguments, &signals) {
-        Ok(code) => code,
-        Err(failure) => report(&failure),
-    }
-}
-
-fn report(failure: &Failure) -> i32 {
-    let mut stderr = std::io::stderr().lock();
-    let _ = writeln!(stderr, "{}: {}", failure.reason, failure.message);
-    let _ = stderr.flush();
-    failure.exit_code
-}
-
-fn sink(arguments: &Arguments, signals: &process::Signals) -> Outcome<i32> {
+fn sink(
+    arguments: &Arguments,
+    signals: &process::Signals,
+    seen: &mut failure_record::Seen,
+) -> Outcome<i32> {
     let workspace = std::fs::canonicalize(&arguments.workspace)
         .ok()
         .filter(|path| path.is_dir())
@@ -261,11 +249,21 @@ fn sink(arguments: &Arguments, signals: &process::Signals) -> Outcome<i32> {
     let authority = Authority {
         arguments,
         workspace: path_text(&workspace)?,
+        diagnosis: Default::default(),
+        run_id: seen.run.as_ref().map(|run| run.run_id.clone()),
     };
-    let receipt = authority
+    seen.payload = Some(payload.clone());
+    let ran = authority
         .authorize(&payload)
-        .ok_or_else(Failure::unauthorized)?;
-    wrapper::contained(&payload, &workspace, &authority, &receipt, signals)
+        .ok_or_else(Failure::unauthorized)
+        .and_then(|receipt| {
+            seen.kind = failure_record::kind(&receipt);
+            failure_record::started(arguments, seen);
+            wrapper::contained(&payload, &workspace, &authority, &receipt, signals)
+        });
+    // The ask that stopped the run is the last one made.
+    seen.diagnosis = authority.diagnosis.take();
+    ran
 }
 
 fn path_text(path: &Path) -> Outcome<String> {
@@ -278,6 +276,10 @@ fn path_text(path: &Path) -> Outcome<String> {
 struct Authority<'a> {
     arguments: &'a Arguments,
     workspace: String,
+    /// How the latest ask went, for a failure record.
+    diagnosis: std::cell::RefCell<failure_record::Diagnosis>,
+    /// Names this run in every denial the box logs for it.
+    run_id: Option<String>,
 }
 
 impl Authority<'_> {
@@ -285,6 +287,19 @@ impl Authority<'_> {
     /// with the environment this process launches the command from, or the
     /// daemon's when the resident does not answer.
     fn authorize(&self, payload: &Map<String, Value>) -> Option<Map<String, Value>> {
+        let asked = Instant::now();
+        let answer = self.ask(payload);
+        *self.diagnosis.borrow_mut() = failure_record::Diagnosis {
+            cause: answer
+                .is_none()
+                .then(|| failure_record::NO_ANSWER.to_owned()),
+            direct_defer: None,
+            authority_elapsed_ms: u64::try_from(asked.elapsed().as_millis()).ok(),
+        };
+        answer
+    }
+
+    fn ask(&self, payload: &Map<String, Value>) -> Option<Map<String, Value>> {
         let mut asked = payload.clone();
         asked.insert(RECEIPT_ONLY_FIELD.to_owned(), Value::Bool(true));
         let text = serde_json::to_string(&asked).ok()?;
@@ -413,6 +428,7 @@ fn run_workspace_contained(
         write_denials: &write_denials,
         signals,
         loopback: grant::LoopbackNote::new(&store, decided.as_ref()),
+        run_id: authority.run_id.as_deref(),
     };
     if let Some(prefix) = &plan.prefix {
         // `prefix && git init && rest`: a failed prefix ends the command.
@@ -440,12 +456,14 @@ fn run_workspace_contained(
 /// failure it named.
 fn native(operation: &str, mut input: Value) -> Outcome<Value> {
     input["search_path"] = Value::String(search_path());
-    let budget =
-        crate::request_context_op::Budget::bounded_milliseconds(NATIVE_BUDGET_MILLISECONDS);
-    match crate::restricted_pytest_op::evaluate(operation, &input, &budget) {
+    match crate::restricted_pytest_op::evaluate(operation, &input, &native_budget()) {
         Ok(reply) => envelope(reply),
         Err(code) => Err(unavailable(code)),
     }
+}
+
+fn native_budget() -> crate::request_context_op::Budget {
+    crate::request_context_op::Budget::sink_milliseconds(NATIVE_BUDGET_MILLISECONDS)
 }
 
 fn envelope(reply: Value) -> Outcome<Value> {

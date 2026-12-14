@@ -47,6 +47,7 @@ const HARNESSES: &[&str] = &[
     "opencode",
     "paseo",
     "pi",
+    "qoder",
     "zcode",
 ];
 const EXECUTION_STATUSES: &[&str] = &[

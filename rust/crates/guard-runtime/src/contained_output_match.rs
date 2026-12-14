@@ -5,8 +5,9 @@
 //! `head` and `tail` stages itself and hands every other stage here. The
 //! filter runs exactly as Guard's own sink runs it: the installed binary
 //! located by ownership, an environment built here, and the captured text
-//! alone on its standard input. A host with no such binary, and every host
-//! without the Unix sink, answers as a shell's missing program.
+//! alone on its standard input. On Windows the binary is the copy Git for
+//! Windows installs under Program Files (`contained_output_match_windows`). A
+//! host with no such binary answers as a shell's missing program.
 //!
 //! The arguments are checked against the same stdin-only grammar native
 //! authority applied to the chain, so a request can never make the matcher
@@ -79,7 +80,17 @@ fn matched(input: &[u8], program: &str, arguments: &[String]) -> Option<(Vec<u8>
         .ok()
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+fn matched(input: &[u8], program: &str, arguments: &[String]) -> Option<(Vec<u8>, Vec<u8>, i32)> {
+    crate::contained_output_match_windows::matched_within(
+        input,
+        program,
+        arguments,
+        MAX_STDOUT_BYTES,
+    )
+}
+
+#[cfg(not(any(unix, windows)))]
 fn matched(_input: &[u8], program: &str, _arguments: &[String]) -> Option<(Vec<u8>, Vec<u8>, i32)> {
     let missing = format!("hol-guard: {program}: not found\n");
     Some((Vec::new(), missing.into_bytes(), 127))

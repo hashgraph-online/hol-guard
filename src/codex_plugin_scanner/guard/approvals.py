@@ -30,6 +30,7 @@ from .approval_scope_support import (
     resolve_request_workspace_scope,
     scope_payload_for_request,
 )
+from .browser_site_deny import parse_browser_site_deny_selection, record_browser_site_deny
 from .cli.connect_flow import (
     connect_retry_refresh_race_from_state,
     connect_retry_required_from_state,
@@ -37,7 +38,6 @@ from .cli.connect_flow import (
 )
 from .config import load_guard_config, maybe_auto_revert_watch
 from .consumer.projection import wire_artifact
-from .continuation_payload import parse_aware_timestamp
 from .continuation_runtime import continuation_offer_facts
 from .desktop_notifications import (
     DesktopApprovalNotification,
@@ -65,6 +65,7 @@ from .native_approval_resolution import (
 )
 from .native_approval_scope import UNAVAILABLE as APPROVAL_SCOPE_UNAVAILABLE
 from .native_approval_scope import ApprovalScopeUnavailableError
+from .native_continuation_authority import parse_aware_timestamp
 from .native_daemon_manage import load_guard_daemon_auth_token
 from .native_harness_ops import approval_flow
 from .native_package_workspace_scope import NativePackageWorkspaceScopeError
@@ -455,7 +456,16 @@ def apply_approval_resolution(
         raise ValueError("incomplete_temporary_mcp_approval")
     if mcp_grant_target is not None and local_tool_grant_target is not None:
         raise ValueError("mixed_temporary_grant_modes")
-    if mcp_grant_target is not None:
+    site_deny_selection = parse_browser_site_deny_selection(
+        request,
+        target=mcp_grant_target,
+        duration=mcp_grant_duration,
+        action=action,
+        scope=scope,
+        now=resolved_at,
+        guard_home=store.guard_home,
+    )
+    if mcp_grant_target is not None and site_deny_selection is None:
         if action != "allow" or scope != "artifact":
             raise ValueError("temporary_mcp_approval_requires_artifact_allow")
         temporary_mcp_selection = parse_temporary_mcp_grant_selection(
@@ -533,11 +543,16 @@ def apply_approval_resolution(
 
     # The resident refuses every request until this home's verifier key exists.
     # A store that cannot derive one may still have a key from an earlier run, so
-    # try the plan anyway and name the missing integrity backend if it fails.
+    # allow an existing key, but never let snapshot validation open a second
+    # store to provision one from a different integrity backend.
     integrity_unavailable = False
     try:
         provision_native_verifier_key_for_store(store)
-    except NativePolicySnapshotError:
+    except NativePolicySnapshotError as error:
+        from .native_policy_snapshot_constants import NATIVE_POLICY_VERIFIER_KEY_NAME, NATIVE_RUNTIME_STATE_DIRECTORY
+
+        if not (store.guard_home / NATIVE_RUNTIME_STATE_DIRECTORY / NATIVE_POLICY_VERIFIER_KEY_NAME).is_file():
+            raise ApprovalResolutionPlanUnavailableError(INTEGRITY_UNAVAILABLE) from error
         integrity_unavailable = True
     try:
         plan = native_approval_resolution_plan(
@@ -549,7 +564,8 @@ def apply_approval_resolution(
             temporary_mcp=temporary_mcp_selection is not None,
             local_tool=local_tool_selection is not None,
             resolve_scope_matches=resolve_scope_matches,
-            requires_local_once=action == "allow" and requires_local_once_approval(request),
+            requires_local_once=action == "allow"
+            and requires_local_once_approval(request, guard_home=store.guard_home),
             resolved_workspace=resolved_workspace,
             native_exact_token=exact_token if persist_policy is True and scope == "artifact" else None,
             resolved_at=resolved_at,
@@ -616,6 +632,16 @@ def apply_approval_resolution(
             request_id=request_id,
             row=local_once_row,
             created_at=resolved_at,
+        )
+    site_deny_result: dict[str, object] | None = None
+    if site_deny_selection is not None:
+        site_deny_result = record_browser_site_deny(
+            store,
+            harness=str(request["harness"]),
+            selection=site_deny_selection,
+            reason=reason,
+            resolved_at=resolved_at,
+            approval_gate_grant=resolved_gate_grant,
         )
 
     temporary_mcp_result: dict[str, object] | None = None
@@ -721,6 +747,8 @@ def apply_approval_resolution(
             result["scope_warning"] = selection.warning
         if changed_cli is not None:
             result["changed_cli"] = changed_cli
+        if site_deny_result is not None:
+            result["browser_site_deny"] = site_deny_result
         if temporary_mcp_selection is not None:
             result["temporary_mcp_grant"] = _temporary_mcp_grant_result(temporary_mcp_selection)
             if temporary_mcp_resolved_ids:
@@ -771,6 +799,8 @@ def apply_approval_resolution(
         updated["local_tool_grant"] = _local_tool_grant_result(local_tool_selection)
     if changed_cli is not None:
         updated["changed_cli"] = changed_cli
+    if site_deny_result is not None:
+        updated["browser_site_deny"] = site_deny_result
     return updated
 
 

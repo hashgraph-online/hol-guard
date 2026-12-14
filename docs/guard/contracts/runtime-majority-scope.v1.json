@@ -121,10 +121,6 @@
         "surface": "package_shims_protect_launch"
       },
       {
-        "module": "codex_plugin_scanner.guard.proxy.runtime_mcp",
-        "surface": "mcp_proxy_surface_tool_calls"
-      },
-      {
         "module": "codex_plugin_scanner.guard.proxy.stdio",
         "surface": "mcp_proxy_surface_tool_calls"
       },
@@ -149,14 +145,17 @@
       {
         "id": "scanner-product",
         "category": "offline_scanner_product",
-        "reason": "Plugin-scanner product (offline scan, scoring, reporting); reached from the package __init__/CLI hub or AIBOM inventory but never invoked on a request-admission-to-enforcement route.",
+        "reason": "Plugin-scanner product (offline scan, scoring, reporting, release verification); reached from the package __init__/CLI hub or AIBOM inventory but never invoked on a request-admission-to-enforcement route.",
         "path": [
           "src/codex_plugin_scanner/scanner.py",
           "src/codex_plugin_scanner/scanner_support.py",
+          "src/codex_plugin_scanner/dependency_declarations.py",
           "src/codex_plugin_scanner/checks/*",
           "src/codex_plugin_scanner/ecosystems/*",
           "src/codex_plugin_scanner/_scanner_commands.py",
+          "src/codex_plugin_scanner/ci_scaffold.py",
           "src/codex_plugin_scanner/verification.py",
+          "src/codex_plugin_scanner/release_provenance.py",
           "src/codex_plugin_scanner/reporting.py",
           "src/codex_plugin_scanner/trust_*.py",
           "src/codex_plugin_scanner/lint_fixes.py",
@@ -233,6 +232,7 @@
         "path": [
           "src/codex_plugin_scanner/guard/runtime/command_queue*.py",
           "src/codex_plugin_scanner/guard/runtime/command_capability.py",
+          "src/codex_plugin_scanner/guard/runtime/command_capability_keys.py",
           "src/codex_plugin_scanner/guard/runtime/command_executors.py",
           "src/codex_plugin_scanner/guard/cloud_control/command_queue_worker.py"
         ]
@@ -245,7 +245,10 @@
           "src/codex_plugin_scanner/guard/extension_builder/*",
           "src/codex_plugin_scanner/guard/cli/extension_builder_commands.py",
           "src/codex_plugin_scanner/guard/cli/extension_builder_cloud.py",
+          "src/codex_plugin_scanner/guard/cli/extension_builder_browser.py",
           "src/codex_plugin_scanner/guard/cli/cloud_pack_explain_command.py",
+          "src/codex_plugin_scanner/guard/cli/browser_command.py",
+          "src/codex_plugin_scanner/guard/cli/integrations_command.py",
           "src/codex_plugin_scanner/guard/cli/extension_catalog_reads.py",
           "src/codex_plugin_scanner/guard/runtime/custom_extension_continuity*.py",
           "src/codex_plugin_scanner/guard/cli/extension_controls_commands.py",
@@ -331,7 +334,7 @@
         "path": [
           "src/codex_plugin_scanner/guard/cli/commands_parser*.py",
           "src/codex_plugin_scanner/guard/cli/product.py",
-          "src/codex_plugin_scanner/guard/cli/docs.py",
+          "src/codex_plugin_scanner/guard/cli/install_connect_guide.py",
           "src/codex_plugin_scanner/guard/cli/progress.py",
           "src/codex_plugin_scanner/guard/cli/commands_dispatch_admin.py",
           "src/codex_plugin_scanner/guard/cli/commands_dispatch_cloud.py",
@@ -347,7 +350,8 @@
           "src/codex_plugin_scanner/guard/cli/approval_commands.py",
           "src/codex_plugin_scanner/guard/cli/inventory_list_commands.py",
           "src/codex_plugin_scanner/guard/cli/runtime_forward.py",
-          "src/codex_plugin_scanner/guard/cli/codebase_commands.py"
+          "src/codex_plugin_scanner/guard/cli/codebase_commands.py",
+          "src/codex_plugin_scanner/guard/cli/secrets_command.py"
         ]
       },
       {
@@ -495,12 +499,21 @@
     ],
     "reviewed_runtime": [
       {
+        "path": "src/codex_plugin_scanner/guard/launcher_input_pipe.py",
+        "reason": "Count bounded request delivery and cancellation polling for the existing contained runtime launch. The bridge does not select native commands or change containment rules."
+      },
+      {
+        "path": "src/codex_plugin_scanner/score_registry.py",
+        "reason": "Reviewed scanner score facts, policy gates, native reply validation, and standalone compatibility projection. Count the complete module, including retained Python scoring, in runtime scope."
+      },
+      {
         "path": [
           "src/codex_plugin_scanner/guard/resident_evidence_client.py",
+          "src/codex_plugin_scanner/guard/resident_evidence_contained.py",
+          "src/codex_plugin_scanner/guard/resident_evidence_edge.py",
           "src/codex_plugin_scanner/guard/route_metrics.py",
           "src/codex_plugin_scanner/guard/resident_evidence_drain.py",
-          "src/codex_plugin_scanner/guard/resident_evidence_dispatch.py",
-          "src/codex_plugin_scanner/guard/resident_route_counters.py"
+          "src/codex_plugin_scanner/guard/resident_evidence_dispatch.py"
         ],
         "reason": "Reviewed generic evidence adapters: the resident owns evidence persistence and native route decisions, while these callers carry bounded requests, acknowledgements, counters, and sanitized route dimensions. Count the complete adapters in runtime scope rather than treating their Python transport code as a decision implementation."
       },
@@ -567,10 +580,15 @@
           "src/codex_plugin_scanner/guard/containment_*.py",
           "src/codex_plugin_scanner/guard/desktop_core_currency.py",
           "src/codex_plugin_scanner/guard/shims.py",
+          "src/codex_plugin_scanner/guard/package_posture.py",
           "src/codex_plugin_scanner/guard/package_shim_*.py",
           "src/codex_plugin_scanner/guard/protect.py"
         ],
         "reason": "Reviewed: module is a decision, parser/scanner, transport, process-dispatch or containment component invoked by a runtime route."
+      },
+      {
+        "path": "src/codex_plugin_scanner/guard/blocked_request_mode.py",
+        "reason": "Reviewed shared deny-presentation adapter: native hook decisions own the verdict and reason code, while this module only carries bounded approval hints and safe-alternative text for legacy Python callers. It is retained in runtime scope until those callers are retired."
       },
       {
         "path": [
@@ -604,12 +622,8 @@
         "reason": "Reviewed: adapters: harness registry targets (codex, the Grok approval resume, the thin MCP server client, cursor native approval, attestation and path helpers). guard/contained_sink_command.py builds the contained test sink command hook routes hand to the native runtime. Loaded through the dynamic adapter registry and reached from approvals.py, cursor_hooks, hook workers and launch_command for run/protect. Install/diagnostics methods share the classes with the launch and approval paths, so the files stay whole in scope. guard/windows_paths.py is the trusted Windows profile lookup the native lifecycle lock uses to place its lock."
       },
       {
-        "path": [
-          "src/codex_plugin_scanner/guard/codex_hook_registration.py",
-          "src/codex_plugin_scanner/guard/codex_hook_runtime_trust.py",
-          "src/codex_plugin_scanner/guard/codex_hook_self_binding.py"
-        ],
-        "reason": "Reviewed: codex hook registration, runtime trust and self-binding modules: runtime_trust is used by frozen_codex_runtime.trusted_hook_launch. codex_hook_self_binding asks the native runtime whether an existing Codex handler belongs to this installation, which registration consults before it will replace or refuse one (the native runtime also writes the refusal that decision produces); both are reached from the same adapter and stay in scope with it."
+        "path": "src/codex_plugin_scanner/guard/codex_hook_runtime_trust.py",
+        "reason": "Reviewed: The frozen runtime uses the Codex launch trust client. Rust owns handler binding and shell launch authorization."
       },
       {
         "path": "src/codex_plugin_scanner/guard/store_policy_decision.py",
@@ -648,14 +662,13 @@
           "src/codex_plugin_scanner/guard/inventory_item_description.py",
           "src/codex_plugin_scanner/guard/local_cli_hook.py",
           "src/codex_plugin_scanner/guard/local_cli_trust.py",
-          "src/codex_plugin_scanner/guard/runtime_transition_hook_probe.py",
           "src/codex_plugin_scanner/guard/skill_document_evidence.py",
           "src/codex_plugin_scanner/guard/store_extension_control_manifest.py",
           "src/codex_plugin_scanner/guard/store_policy_list.py",
           "src/codex_plugin_scanner/guard/trust_metadata_boundary.py",
           "src/codex_plugin_scanner/guard/policy_bundle_decisions.py"
         ],
-        "reason": "Reviewed: shared policy, inventory, store and consumer modules: consumer/service (runtime runner), capabilities, local_cli_* trust decisions (native_mcp_tool_policy), business_policy_document_import (policy snapshot publisher and recovery), store_* mixins on the policy/MCP/extension paths, skill_document_evidence, trust_metadata_boundary, inventory_item_description, runtime_transition_hook_probe (daemon/server) and policy_bundle_decisions (local_supply_chain policy-bundle handling)."
+        "reason": "Reviewed: shared policy, inventory, store and consumer modules: consumer/service (runtime runner), capabilities, local_cli_* trust decisions (native_mcp_tool_policy), business_policy_document_import (policy snapshot publisher and recovery), store_* mixins on the policy/MCP/extension paths, skill_document_evidence, trust_metadata_boundary, inventory_item_description and policy_bundle_decisions (local_supply_chain policy-bundle handling)."
       },
       {
         "path": [
@@ -724,9 +737,15 @@
       },
       {
         "path": [
+          "src/codex_plugin_scanner/guard/policy_bundle_trusted_keys.py"
+        ],
+        "reason": "Reviewed: policy bundle trusted keys. synced_policy.py validates the cached signed policy bundle through it when a runtime decision builds the synced policy payload, so it is runtime policy-bundle verification and stays counted."
+      },
+      {
+        "path": [
           "src/codex_plugin_scanner/guard/synced_policy.py"
         ],
-        "reason": "Reviewed: synced policy payload. commands_support_runtime_resolution.py builds the synced policy payload from it while resolving a runtime decision, so it is runtime policy resolution and stays counted. approvals.py used to pull it in eagerly; it is now reached only through that lazy runtime path."
+        "reason": "Reviewed: synced policy payload. The supply-chain posture and package policy resolution build the synced policy payload from it while resolving a runtime decision, so it is runtime policy resolution and stays counted. approvals.py used to pull it in eagerly; it is now reached only through that lazy runtime path."
       },
       {
         "path": [
@@ -737,14 +756,12 @@
       {
         "path": [
           "src/codex_plugin_scanner/guard/codex_hook_authority_record.py",
-          "src/codex_plugin_scanner/guard/codex_hook_command_line.py",
-          "src/codex_plugin_scanner/guard/codex_hook_events.py",
           "src/codex_plugin_scanner/guard/codex_hook_file_integrity.py",
           "src/codex_plugin_scanner/guard/codex_hook_integrity.py",
           "src/codex_plugin_scanner/guard/codex_hook_manifest.py",
           "src/codex_plugin_scanner/guard/local_authority_integrity.py"
         ],
-        "reason": "Reviewed: Codex hook event names, manifest, integrity and compatibility modules. The Codex hook bridge no longer imports them at load; launch validation and the installer load them lazily. The event-name tuple was previously imported eagerly by the Python binding-capture modules, which now run natively, and the manifest still loads it when launch trust reads the hook manifest. They stay counted as runtime because launch trust still runs them until the native resident owns that lane. local_authority_integrity.py signs and verifies the local authority payloads those modules write and read, and codex_hook_recovery, codex_hook_repair_request, codex_publication_inverse and runtime_transition reach it the same way; it is now reached only lazily because the one-shot approval mint moved into the native store, so it is named here to stay counted rather than drop out of the measurement. codex_hook_authority_record.py is the thin client codex_hook_integrity uses to ask the runtime for the Codex hook key identity; the runtime holds the key. The bridge config argument decoder lives in the native runtime (codex_hook_bridge.rs); the Python module that duplicated it is gone."
+        "reason": "Codex launch validation and installer operations load the manifest and integrity clients lazily. codex_hook_integrity uses codex_hook_authority_record to request the key identity from the Rust runtime. codex_hook_recovery, codex_hook_repair_request, codex_publication_inverse, and runtime_transition call local_authority_integrity for record authentication. These calls keep the modules in runtime scope even though the bridge imports them on demand."
       },
       {
         "path": "src/codex_plugin_scanner/guard/protection_coverage.py",
@@ -776,12 +793,6 @@
       },
       {
         "path": [
-          "src/codex_plugin_scanner/guard/cli/native_hook_exit_code.py"
-        ],
-        "reason": "Reviewed and retained in runtime scope: the per-harness verdict exit-status table. The JSON document now carries the status the resident's directive decided, so commands_support_hook_payload no longer imports this table at load; commands_hook_native_authority uses it to give every hook answer, the fail-safe one included, the harness's own exit contract, so the table stays counted as runtime."
-      },
-      {
-        "path": [
           "src/codex_plugin_scanner/guard/durable_io.py"
         ],
         "reason": "Reviewed and retained in runtime scope: the retired Python command activity lifecycle imported it at load, so it counted as eager. It is now reached lazily through the Codex hook integrity and repair writers, which fsync a directory after a durable write. It runs while Guard records state, so it stays counted as runtime."
@@ -791,6 +802,12 @@
           "src/codex_plugin_scanner/guard/cli/command_extension_listing.py"
         ],
         "reason": "Reviewed and retained in runtime scope: the CLI reaches it lazily when `command extensions` runs, so the import graph counts it as lazy. It is transport and presentation only -- it asks the daemon for the delivered catalog over the same route `command controls` uses, falls back to the packaged catalog when nothing answers, and renders what comes back. The native read model still owns the catalog, so nothing here re-derives an extension."
+      },
+      {
+        "path": [
+          "src/codex_plugin_scanner/guard/cli/contained_failure_note.py"
+        ],
+        "reason": "Reviewed and retained in runtime scope: the Python fallback contained-test sink reaches it lazily from cli/commands_dispatch_contained when a contained run fails. It is transport and presentation only -- it forwards the failure's harness, kind, reason code and exit status to the resident's submit_contained_failure operation and prints whether the record was kept. The resident owns the receipt and activity row, and nothing here decides or changes the run's outcome."
       },
       {
         "path": [
@@ -1372,17 +1389,6 @@
         "entry_points": [],
         "reason": "Resolving queued approval requests (approve, deny, bulk allow-once) and building the dashboard runtime snapshot. These run when a person acts in the approval center, the dashboard or the guard approvals command; no hook or MCP proxy call reaches them.",
         "evidence": "Every caller of apply_approval_resolution, build_runtime_snapshot and bulk_allow_read_only_once is outside runtime scope: the daemon control-plane routes (server_control_routes_post.py, server_control_policy.py), the dashboard read routes (server_dashboard_runtime_read.py) and the guard approvals command (cli/approval_commands.py). The remaining symbols are reached only from apply_approval_resolution, build_runtime_snapshot and bulk_allow_read_only_once. The retained in-scope part of approvals.py (request queueing, build_approval_request_url, primary_approval_request, silent_review_center_url) does not reference them, and the report validates this reference closure on every run."
-      },
-      {
-        "id": "codex-hook-health-intercept-check",
-        "category": "install_config",
-        "path": "src/codex_plugin_scanner/guard/codex_hook_registration.py",
-        "symbols": [
-          "live_guard_codex_hooks_intercept"
-        ],
-        "entry_points": [],
-        "reason": "Checked whether the installed Codex hooks still route shell tool calls through Guard. The hook health report was its former caller; it now has no caller on the request path. It inspects installed configuration and never runs on a hook call.",
-        "evidence": "No runtime module calls live_guard_codex_hooks_intercept. The retained hook registration and doctor-finalization code does not reference these symbols, and the report validates this reference closure on every run."
       },
       {
         "id": "unlisted-cli-check-for-mcp-probe",

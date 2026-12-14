@@ -1,4 +1,4 @@
-import { fetchWithGuardAuth } from "../guard-api";
+import { fetchWithGuardAuth, withLocalProtectionDeadline } from "../guard-api";
 import { isGuardDemoMode } from "../guard-demo";
 import { ContextAssistanceApiError } from "./api";
 
@@ -14,6 +14,9 @@ export type ContextWorkspaceScope = {
   scope_id: string; workspace: string; app: string; policy_revision: string;
   sources: ContextSource[]; retained_contexts: number; revoked: boolean;
   native_policy_facts?: boolean;
+  network_context_admission?: boolean;
+  network_execution_verified?: boolean;
+  network_context_workspace_id?: string | null;
   sharing?: ContextSharing;
   receipt_window?: { enabled: boolean; retained: number; dropped: string; coverage: "bounded_recent_native_receipts" };
 };
@@ -44,6 +47,9 @@ export function parseContextScope(value: unknown): ContextWorkspaceScope {
       || !value.sources.every((source) => object(source) && text(source.source_id) && text(source.path)
         && digest(source.sha256) && count(source.documents))) invalid();
   if (value.native_policy_facts !== undefined && typeof value.native_policy_facts !== "boolean") invalid();
+  if (value.network_context_admission !== undefined && typeof value.network_context_admission !== "boolean") invalid();
+  if (value.network_execution_verified !== undefined && typeof value.network_execution_verified !== "boolean") invalid();
+  if (value.network_context_workspace_id != null && typeof value.network_context_workspace_id !== "string") invalid();
   if (value.sharing !== undefined) {
     const sharing = value.sharing;
     if (!object(sharing) || !["private_graph", "private_broker", "shared_broker"].includes(String(sharing.mode)) || !object(sharing.notes)
@@ -76,7 +82,7 @@ export function parseContextBrief(value: unknown): ContextBrief {
 
 /** Plain words for a refused request. A refused pick names its likely cause:
  *  reading files again cannot help with a secret-looking, blocked or private file. */
-function refusal(code: string, action: string, status: number): string {
+function refusal(code: string, action: string, status: number, maxActiveWorkspaces?: number): string {
   if (/runtime_(deadline_exceeded|not_verified|closed|crashed|cancelled|transport_failed)$/.test(code)) {
     return "CIGAR stopped before it could finish. Restart CIGAR at the top of this page, then try again. Your saved project choices are kept.";
   }
@@ -84,6 +90,14 @@ function refusal(code: string, action: string, status: number): string {
   if (code.endsWith("context_storage_outcome_unknown")) return "CIGAR's saved notes may have changed before this finished. Check CIGAR → Privacy, then try again.";
   if (code.endsWith("context_resource_limit") && action === "authorize_agent") {
     return "CIGAR is connected to as many apps as it can. Disconnect an app or remove a project you no longer use, then reconnect this app and use its new code.";
+  }
+  if (code.endsWith("context_path_limit") && action === "grant") {
+    return "CIGAR can read up to 32 files in one project. Pick fewer files, then try again.";
+  }
+  if (code.endsWith("context_resource_limit") && action === "grant") {
+    const limit = Number.isSafeInteger(maxActiveWorkspaces) && (maxActiveWorkspaces as number) > 0
+      ? ` (${maxActiveWorkspaces})` : "";
+    return `CIGAR is already working with as many projects as your Context size allows${limit}. Remove a project, or raise Active workspaces under Custom limits.`;
   }
   if (code.endsWith("context_busy") || code.endsWith("_busy")) return "CIGAR is still finishing something. Try again in a moment.";
   if (code.endsWith("context_scope_denied") && action === "grant") {
@@ -99,25 +113,26 @@ const refusalCode = (value: unknown): string | null => text(value) && /^[a-z0-9_
 /** CIGAR's own refusals carry `code`. The approval check's carry `error` and a
  *  plain-language `message` (a locked gate, a wrong code, a gate that did not
  *  answer), which is shown as is rather than replaced by a generic line. */
-function refusalFromBody(body: unknown, action: string, status: number): { code: string; message: string } {
+function refusalFromBody(body: unknown, action: string, status: number, maxActiveWorkspaces?: number): { code: string; message: string } {
   const fields = object(body) ? body : {};
   const engineCode = refusalCode(fields.code);
   const code = engineCode ?? refusalCode(fields.error) ?? "context_request_refused";
   const gateMessage = !engineCode && code.includes("approval_gate") && text(fields.message)
     && fields.message.trim() && fields.message.length <= 300 ? fields.message : null;
-  return { code, message: gateMessage ?? refusal(code, action, status) };
+  return { code, message: gateMessage ?? refusal(code, action, status, maxActiveWorkspaces) };
 }
 
 async function ask(route: "workspace" | "workspace-access" | "workspace-grant", input: Record<string, unknown>, proof?: ContextProof, signal?: AbortSignal) {
   if (isGuardDemoMode()) throw new ContextAssistanceApiError("demo_unavailable", "Context sources require a local Guard installation.");
-  const timeout = AbortSignal.timeout(12_000);
-  const response = await fetchWithGuardAuth(`/v1/context-assistance/${route}`, {
-    method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store",
-    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-    body: JSON.stringify({ input, ...(proof?.currentPassword ? { approval_password: proof.currentPassword } : {}),
-      ...(proof?.totpCode ? { approval_totp_code: proof.totpCode } : {}) }),
-  });
-  const body: unknown = await response.json().catch(() => null);
+  const { response, body } = await withLocalProtectionDeadline(async (timeout, deadline) => {
+    const response = await fetchWithGuardAuth(`/v1/context-assistance/${route}`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store",
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      body: JSON.stringify({ input, ...(proof?.currentPassword ? { approval_password: proof.currentPassword } : {}),
+        ...(proof?.totpCode ? { approval_totp_code: proof.totpCode } : {}) }),
+    }, { onPending: deadline.pause, onApproved: deadline.restart });
+    return { response, body: await response.json().catch(() => null) as unknown };
+  }, 12_000, "Guard did not finish the CIGAR request in time.");
   if (!response.ok) {
     const { code, message } = refusalFromBody(body, String(input.action), response.status);
     throw new ContextAssistanceApiError(code, message);

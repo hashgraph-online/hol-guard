@@ -15,8 +15,11 @@ fn emergency(lane: &Lane, harness: &str, command: &str) -> Value {
         home_dir: Some(HOME.to_owned()),
         workspace: None,
         deadline_budget_ms: None,
+        deadline_at_unix_micros: None,
         emergency_safe_only: true,
         lifecycle_only: false,
+        include_worker_route: false,
+        via_daemon: false,
         payload: json!({
             "hook_event_name": "PreToolUse",
             "tool_name": "Bash",
@@ -100,8 +103,11 @@ fn an_emergency_claude_question_bypasses_normal_settlement() {
         home_dir: Some(HOME.to_owned()),
         workspace: None,
         deadline_budget_ms: None,
+        deadline_at_unix_micros: None,
         emergency_safe_only: true,
         lifecycle_only: false,
+        include_worker_route: false,
+        via_daemon: false,
         payload: json!({
             "hook_event_name": "PostToolUse",
             "session_id": "emergency-question-session",

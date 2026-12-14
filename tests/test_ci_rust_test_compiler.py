@@ -24,12 +24,21 @@ ROOT = Path(__file__).resolve().parents[1]
         ),
         (["rustc", "--crate-type", "rlib", "src/lib.rs", "-C", "opt-level=1"], []),
         (["rustc", "--crate-type", "bin", "src/main.rs", "-C", "opt-level=1"], []),
+        (
+            ["rustc", "--crate-name", "hol_guard_runtime", "--crate-type", "bin", "src/main.rs"],
+            ["-C", "strip=debuginfo"],
+        ),
+        (["rustc", "--crate-name", "hol_guard_runtime", "--crate-type", "rlib", "src/lib.rs"], []),
+        (
+            ["rustc", "--crate-name", "hol_guard_runtime", "--crate-type", "bin", "--test", "src/main.rs"],
+            ["-C", "opt-level=0", "-C", "link-arg=-fuse-ld=lld"],
+        ),
         (["rustc", "-vV"], []),
         (["rustc", "--cfg", 'feature="--test"', "a file with spaces.rs"], []),
     ],
 )
 def test_compiler_wrapper_preserves_arguments(tmp_path: Path, arguments: list[str], extra: list[str]) -> None:
-    """Only an actual --test flag changes optimization, without shell re-parsing."""
+    """Only the intended test harness and runtime executable adjust compiler flags."""
     executable = tmp_path / "sccache"
     executable.write_text(
         f"#!{sys.executable}\nimport json, sys\nprint(json.dumps(sys.argv[1:]))\n",

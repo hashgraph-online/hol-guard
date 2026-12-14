@@ -6,9 +6,10 @@ import time
 import pytest
 
 from codex_plugin_scanner.guard import codex_hook_file_integrity as files
-from codex_plugin_scanner.guard import codex_hook_integrity as manifests
 from codex_plugin_scanner.guard import codex_hook_launch_runtime as launches
 from codex_plugin_scanner.guard import codex_hook_runtime_trust as trust
+from codex_plugin_scanner.guard import native_context
+from tests.codex_hook_integrity_fixtures import load_authenticated_hook_manifest_path
 
 
 def test_expired_validation_reads_no_authority_or_executable(monkeypatch):
@@ -42,10 +43,10 @@ def test_a_runtime_answer_after_the_original_budget_is_refused(monkeypatch):
 
     monkeypatch.setattr(authority, "native_runner_authority", slow_runtime)
     with pytest.raises(files.CodexHookIntegrityError, match="exhausted"), files.hook_validation_deadline(10):
-        files.verify_regular_file_identity({})
+        files._native("verify_regular", identity={})
     assert asked == [10]
     # A failed validator cannot leave a deadline attached to later operations.
-    files.verify_regular_file_identity({})
+    files._native("verify_regular", identity={})
     assert asked == [10, None]
 
 
@@ -80,11 +81,11 @@ def test_expiry_after_manifest_read_does_not_read_authority_key(tmp_path, monkey
         # The runtime reads the manifest and key in one call; an answer that
         # arrives after the deadline is not trusted.
         clock[0] = 11.0
-        return {"harness": "codex"}
+        return {"manifest": {"harness": "codex"}}
 
-    monkeypatch.setattr(authority, "authenticated_manifest", slow_runtime)
+    monkeypatch.setattr(authority, "_call", slow_runtime)
     with pytest.raises(files.CodexHookIntegrityError, match="exhausted"), files.hook_validation_deadline(10):
-        manifests.load_authenticated_hook_manifest_path(tmp_path, path)
+        load_authenticated_hook_manifest_path(tmp_path, path)
 
 
 def test_validation_deadline_does_not_leak_into_another_thread(tmp_path, monkeypatch):
@@ -132,6 +133,11 @@ def test_authenticated_children_keep_original_deadline_and_require_containment(t
 
 
 def test_expired_authenticated_context_cannot_start_a_child_with_fresh_budget(tmp_path, monkeypatch):
+    # The runtime's verdicts below read its status first. On a worker that
+    # has not probed the runtime yet, that probe starts the runtime through
+    # the same launcher; it is not the hook child this test forbids, so take
+    # it before the launcher is replaced.
+    native_context._native_runtime_status_memo()
     monkeypatch.setattr(trust.time, "monotonic", lambda: 5.0)
 
     def forbidden(*args, **kwargs):

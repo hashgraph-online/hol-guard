@@ -92,7 +92,14 @@ pub(super) fn run(op: &str, fields: &Map<String, Value>, syntax: &mut Syntax) ->
         }
         "install" => install(fields, syntax),
         "overlay" => codex_hook_state::overlay(fields, syntax),
-        "doctor" => doctor(fields),
+        "doctor" => doctor(
+            fields
+                .get("hook_state")
+                .and_then(Value::as_object)
+                .ok_or(Failure::Invalid)?,
+            fields.get("warnings"),
+            fields.get("base_status"),
+        ),
         _ => Err(Failure::Invalid),
     }
 }
@@ -423,13 +430,13 @@ fn integrity_valid(state: &Map<String, Value>) -> bool {
 
 /// `finalize_codex_doctor_warnings` then `finalize_codex_doctor_setup_status`
 /// and the leftover-config adjustment (`doctor_status`).
-fn doctor(fields: &Map<String, Value>) -> Step<Value> {
-    let state = fields
-        .get("hook_state")
-        .and_then(Value::as_object)
-        .ok_or(Failure::Invalid)?;
+pub(super) fn doctor(
+    state: &Map<String, Value>,
+    warnings: Option<&Value>,
+    base_status: Option<&Value>,
+) -> Step<Value> {
     let installed = state_flag(state, "managed_hook_installed");
-    let mut warnings = strings(fields.get("warnings"))?;
+    let mut warnings = strings(warnings)?;
     if state_flag(state, "config_present") {
         if !state_flag(state, "codex_hooks_enabled") {
             warnings.push(format!(
@@ -452,8 +459,7 @@ fn doctor(fields: &Map<String, Value>) -> Step<Value> {
     let joined = warnings.join(" ").to_lowercase();
     let setup_failure =
         joined.contains("command is not available") || joined.contains("native hooks are disabled");
-    let base = fields
-        .get("base_status")
+    let base = base_status
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty());
     let status = if installed {

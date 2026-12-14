@@ -1,5 +1,6 @@
 import { useEffect, useRef, type RefObject } from "react";
 import { fetchExtensionDiscoveryApi } from "../guard-api";
+import { discoveryFamily, discoveryMeasurementPath, type DiscoveryFamily } from "./discovery-family";
 import type { DiscoveryPlacement } from "./extensions-discover-model";
 
 /**
@@ -19,9 +20,11 @@ const VIEWABLE_DWELL_MS = 1_000;
 let measurementRefused = false;
 const tokens = new Map<string, Promise<string | null>>();
 const recorded = new WeakMap<Promise<string | null>, Set<DiscoveryEventKind>>();
+/** A token is redeemed in the discovery family that issued it. */
+const tokenFamily = new WeakMap<Promise<string | null>, DiscoveryFamily>();
 
-function postJson(path: "/v1/discovery/extensions/renders" | "/v1/discovery/extensions/events", body: unknown) {
-  return fetchExtensionDiscoveryApi(path, {
+function postJson(kind: "renders" | "events", family: DiscoveryFamily, body: unknown) {
+  return fetchExtensionDiscoveryApi(discoveryMeasurementPath(kind, family), {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
@@ -29,13 +32,14 @@ function postJson(path: "/v1/discovery/extensions/renders" | "/v1/discovery/exte
 }
 
 function renderToken(placement: DiscoveryPlacement, surface: DiscoverySurface, snapshotId: string): Promise<string | null> {
-  const key = `${placement.publicPlacementId}:${placement.creativeVersion}:${surface}`;
+  const family = discoveryFamily();
+  const key = `${family}:${placement.publicPlacementId}:${placement.creativeVersion}:${surface}`;
   const existing = tokens.get(key);
   if (existing) return existing;
   const pending = (async () => {
     if (measurementRefused || typeof crypto?.randomUUID !== "function") return null;
     try {
-      const response = await postJson("/v1/discovery/extensions/renders", {
+      const response = await postJson("renders", family, {
         snapshotId,
         publicPlacementId: placement.publicPlacementId,
         creativeVersion: placement.creativeVersion,
@@ -54,6 +58,7 @@ function renderToken(placement: DiscoveryPlacement, surface: DiscoverySurface, s
     }
   })();
   tokens.set(key, pending);
+  tokenFamily.set(pending, family);
   return pending;
 }
 
@@ -66,7 +71,7 @@ async function sendEvent(token: Promise<string | null>, kind: DiscoveryEventKind
   const value = await token;
   if (!value || measurementRefused) return;
   try {
-    await postJson("/v1/discovery/extensions/events", { events: [{ token: value, kind }] });
+    await postJson("events", tokenFamily.get(token) ?? "v1", { events: [{ token: value, kind }] });
   } catch {
     // Measurement never surfaces errors to the person using Guard.
   }

@@ -3333,7 +3333,7 @@ class TestGuardDaemonFastHookPath:
 
         assert result["decision"] == "allow"
         assert result["policy_action"] == "allow"
-        assert result["reason_code"] == "daemon_worker_exception"
+        assert result["reason_code"] == "native_post_tool_unavailable"
 
     @pytest.mark.usefixtures("native_hook_force")
     def test_fast_path_secret_source_file_is_denied(self, tmp_path, monkeypatch) -> None:

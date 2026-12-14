@@ -202,7 +202,13 @@ fn bounded(
     signals: &process::Signals,
     run: impl FnOnce() -> Outcome<i32>,
 ) -> Outcome<i32> {
-    let capture = output.is_some_and(|output| output.kind != "all");
+    // A scratch log is opened first, as the shell opens it, and takes the
+    // output the core prints in place of the terminal.
+    let log = match output.and_then(|output| output.file.as_deref()) {
+        Some(path) => Some(output::open_log(path).ok_or_else(Failure::unauthorized)?),
+        None => None,
+    };
+    let capture = output.is_some_and(|output| output.kind != "all") || log.is_some();
     let merge = output.is_some_and(|output| output.merge_stderr);
     // A core wrapped again is peeled only by Guard's own sink.
     if !signals.output.enter(merge, capture) {
@@ -210,11 +216,33 @@ fn bounded(
     }
     let result = run();
     let (captured, cut) = signals.output.leave();
-    let chain = match output {
-        Some(output) if capture => filters::emit(output, (&captured, cut), &signals.output)?,
+    let result = deadline_reported(result, output, signals);
+    let mut saved = true;
+    let chain = match (output, log) {
+        (_, Some(file)) => {
+            if let Err(error) = output::write_log(file, &captured, cut) {
+                // The log holds only part of the output, so the output goes to
+                // the terminal instead, and the run counts as failed, as a
+                // program that cannot write its output fails under the shell.
+                // The finished core is never run again.
+                saved = false;
+                signals.output.err(
+                    format!("hol-guard: the output could not be saved to the log: {error}\n")
+                        .as_bytes(),
+                );
+                signals.output.show_err(&captured, cut);
+            }
+            None
+        }
+        (Some(output), None) if capture => {
+            filters::emit(output, (&captured, cut), &signals.output)?
+        }
         _ => None,
     };
-    let exit_code = result?;
+    let exit_code = match result? {
+        0 if !saved => 1,
+        code => code,
+    };
     let Some(output) = output else {
         return Ok(exit_code);
     };
@@ -247,6 +275,32 @@ fn bounded(
     signals.output.out(format!("{label}\n").as_bytes());
     Ok(0)
 }
+
+/// A run stopped at its deadline ends as `timeout` ends it under the shell:
+/// with status 124, after which the report the agent wrote still runs, so a
+/// `|| echo <label>` fallback prints and the call succeeds. The deadline is
+/// the one the agent asked for or Guard's cap below it; nothing else the
+/// sink refuses ends this way.
+fn deadline_reported(
+    result: Outcome<i32>,
+    output: Option<&ContainedOutput>,
+    signals: &process::Signals,
+) -> Outcome<i32> {
+    let reported = output
+        .is_some_and(|output| output.status_label.is_some() || output.failure_label.is_some());
+    match result {
+        Err(failure) if reported && failure.reason == DEADLINE_REASON => {
+            signals
+                .output
+                .err(format!("{}: {}\n", failure.reason, failure.message).as_bytes());
+            Ok(failure.exit_code)
+        }
+        other => other,
+    }
+}
+
+/// The reason a run stopped at its deadline gives.
+const DEADLINE_REASON: &str = "pytest_restricted_timeout";
 
 /// What the echo's `$?` reads: after a chain, its last stage's status; after
 /// `head` or `tail`, theirs; otherwise the core's.

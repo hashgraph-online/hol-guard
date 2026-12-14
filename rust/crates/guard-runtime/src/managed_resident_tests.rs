@@ -469,3 +469,28 @@ mod owner_lock_tests; // includes managed_owner_lock_rejects_second_process cont
 
 #[path = "managed_resident_retry_tests.rs"]
 mod retry_tests;
+
+#[test]
+fn a_generation_bound_stop_names_only_the_resident_it_checked() {
+    // Recovery checks one resident and then stops it. A replacement started
+    // in between has a new start marker and must be left alone.
+    let state = crate::resident_state::ResidentState {
+        schema: String::new(),
+        generation: 1,
+        process_id: 4242,
+        process_start_marker: "checked-start".to_owned(),
+        owner_process_id: 1,
+        owner_process_start_marker: String::new(),
+        runtime_sha256: String::new(),
+        transport: String::new(),
+        endpoint: String::new(),
+        unix_endpoint_identity: None,
+        token_hex: String::new(),
+        created_ms: 1,
+        state_mac: String::new(),
+    };
+    assert!(names_resident(None, &state));
+    assert!(names_resident(Some((4242, "checked-start")), &state));
+    assert!(!names_resident(Some((4242, "replacement-start")), &state));
+    assert!(!names_resident(Some((4243, "checked-start")), &state));
+}

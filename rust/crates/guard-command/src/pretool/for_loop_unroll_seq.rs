@@ -1,0 +1,55 @@
+//! A `for` loop over `$(seq …)`, the other usual way to count passes besides
+//! a brace sequence such as `{1..60}`.
+
+/// The most digits a `seq` bound may have, matching the brace sequence bound.
+const MAX_SEQ_DIGITS: usize = 6;
+
+/// A `$(seq LAST)`, `$(seq FIRST LAST)` or `$(seq FIRST STEP LAST)` of plain
+/// numbers standing as a whole word. `seq` prints every number from FIRST
+/// (default 1) up to LAST, one per line, and the shell splits that output into
+/// one word per number. It returns the numbers, up to `limit + 1` so a longer
+/// run still reads as too long to write out per word, and the length of the
+/// text it consumed.
+///
+/// Only a rising run is read: GNU `seq 3 1` prints nothing while the BSD one
+/// counts down, so a falling run keeps the review. So do options such as
+/// `-w` or `-s`, a leading zero, a sign, a fraction, and anything else inside
+/// the parentheses.
+pub(super) fn seq_words(text: &str, limit: usize) -> Option<(Vec<String>, usize)> {
+    const OPEN: &str = "$(seq ";
+    let inner = text.strip_prefix(OPEN)?;
+    let close = inner.find(')')?;
+    let after = inner[close + 1..].chars().next();
+    if !matches!(after, None | Some(' ' | '\t' | '\n' | ';')) {
+        return None;
+    }
+    let parts: Vec<&str> = inner[..close]
+        .split([' ', '\t'])
+        .filter(|part| !part.is_empty())
+        .collect();
+    let number = |part: &str| {
+        (part.len() <= MAX_SEQ_DIGITS
+            && part.bytes().all(|byte| byte.is_ascii_digit())
+            && (part == "0" || !part.starts_with('0')))
+        .then(|| part.parse::<u64>().ok())
+        .flatten()
+    };
+    let (first, step, last) = match parts.as_slice() {
+        [last] => (1, 1, number(last)?),
+        [first, last] => (number(first)?, 1, number(last)?),
+        [first, step, last] => (number(first)?, number(step)?, number(last)?),
+        _ => return None,
+    };
+    if step == 0 || first > last {
+        return None;
+    }
+    let count = (last - first) / step + 1;
+    let numbers = (0..count.min(limit as u64 + 1))
+        .map(|pass| (first + pass * step).to_string())
+        .collect();
+    Some((numbers, OPEN.len() + close + 1))
+}
+
+#[cfg(test)]
+#[path = "for_loop_unroll_seq_tests.rs"]
+mod tests;

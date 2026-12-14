@@ -41,6 +41,16 @@ fn a_later_command_may_read_a_project_file_through_an_input_redirect() {
                 "echo x; sort < run.log | head -1; echo done".to_owned(),
                 true,
             ),
+            // A pipeline that ended before the redirect leaves it placed.
+            (
+                "grep -i line run.log | tail -2; wc -l < run.log".to_owned(),
+                true,
+            ),
+            ("ls src | head -1 && wc -l < run.log".to_owned(), true),
+            ("ls src | head -1 || wc -l < run.log".to_owned(), true),
+            ("ls | head -1; sort < run.log | head -1".to_owned(), true),
+            // Each step reads its own file through its own redirect.
+            ("wc -l < run.log; wc -l < src/main.rs".to_owned(), true),
             // The file read keeps the checks `cat` gets.
             ("echo x; wc -c < .env".to_owned(), false),
             ("echo x; wc -c < ~/.ssh/id_ed25519".to_owned(), false),
@@ -50,6 +60,16 @@ fn a_later_command_may_read_a_project_file_through_an_input_redirect() {
             // A pipe, group or substitution before the redirect, or a second
             // input redirect, leaves which command reads the file unclear.
             ("ls | wc -l < run.log".to_owned(), false),
+            ("echo x; ls | wc -l < run.log".to_owned(), false),
+            // A newline after a pipe continues the same pipeline.
+            ("ls |\nwc -l < run.log".to_owned(), false),
+            // `|&` and a background `&` keep it unclear past the pipeline.
+            ("ls |& head -1; wc -l < run.log".to_owned(), false),
+            ("ls | head -1 & wc -l < run.log".to_owned(), false),
+            // After the pipeline ends, the read and the reader keep their
+            // own checks.
+            ("ls | head -1; wc -c < .env".to_owned(), false),
+            ("ls | head -1; sh < run.log".to_owned(), false),
             // An escaped twin is a literal: these are a pipe and a
             // background `&`, not `||` and `&&`.
             (r"echo \|| wc -c < run.log".to_owned(), false),
@@ -57,7 +77,6 @@ fn a_later_command_may_read_a_project_file_through_an_input_redirect() {
             ("echo $(id); wc -l < run.log".to_owned(), false),
             ("(echo x); wc -l < run.log".to_owned(), false),
             ("echo x; wc -l < run.log < src/main.rs".to_owned(), false),
-            ("wc -l < run.log; wc -l < src/main.rs".to_owned(), false),
         ] {
             let result = evaluate_pre_tool_envelope_with_context(
                 harness,

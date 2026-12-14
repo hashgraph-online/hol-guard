@@ -9,6 +9,7 @@
 //! command without the value, so such a verdict goes to the reviewed
 //! projection, which knows which profiles drop or carry settings.
 
+use super::heredoc::line_breaks_as_separators;
 use super::settings::inert_assignment;
 use super::words::{assignment, shell_assignment};
 use super::COMMAND_SEPARATORS;
@@ -17,7 +18,12 @@ use crate::cloud_scrub_shell::shell_tokens;
 /// True when a leading setting of any simple command in `command` is not
 /// inert. Text that does not tokenize counts as carrying a value.
 pub(in crate::pretool::generic) fn removes_values(command: &str) -> bool {
-    let chars: Vec<char> = command.chars().collect();
+    let raw: Vec<char> = command.chars().collect();
+    // Read lines the way the projection reads them: heredoc bodies are
+    // blank space and each line break ends a simple command.
+    let Some(chars) = line_breaks_as_separators(&raw) else {
+        return true;
+    };
     let Some(tokens) = shell_tokens(&chars) else {
         return true;
     };
@@ -61,6 +67,8 @@ mod tests {
             "GH_TOKEN= gh repo view o/r",
             "ls FOO=1",
             "npm --prefix ../sibling run build",
+            // A heredoc body is data: its apostrophe opens no quote.
+            "cat > notes.txt <<'EOF'\nit's a note\nEOF\nLC_ALL=C ls src",
         ] {
             assert!(!removes_values(command), "{command}");
         }
@@ -83,6 +91,9 @@ mod tests {
             "RUSTFLAGS=-Dwarnings cargo test",
             "GOFLAGS=-count=1 go test ./...",
             "PYTEST_ADDOPTS=--maxfail=1 pytest",
+            // A setting on a later line leads its own simple command.
+            "echo start\nFOO=1 npm test",
+            "cat > notes.txt <<'EOF'\nit's a note\nEOF\nFOO=1 npm test",
         ] {
             assert!(removes_values(command), "{command}");
         }

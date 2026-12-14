@@ -119,17 +119,21 @@ fn is_temporary_root(candidate: &str) -> Result<bool, HookDirectDefer> {
 }
 
 /// The realpath the daemon validates, which is what the publisher settled.
-pub(super) fn settled_directory(candidate: &str) -> Result<String, HookDirectDefer> {
+pub(crate) fn settled_directory(candidate: &str) -> Result<String, HookDirectDefer> {
     let resolved = std::fs::canonicalize(Path::new(candidate))
         .map_err(|_| HookDirectDefer::WorkspaceInvalid)?;
     if !resolved.is_dir() {
         return Err(HookDirectDefer::WorkspaceInvalid);
     }
-    resolved
+    realpath_spelling(Path::new(candidate), resolved)
         .into_os_string()
         .into_string()
         .map_err(|_| HookDirectDefer::WorkspaceInvalid)
 }
+
+/// The realpath spelling of a resolved path, shared with every lane that
+/// settles a path the Python side also settles.
+pub(crate) use guard_command::windows_path_spelling::realpath_spelling;
 
 #[cfg(all(test, unix))]
 #[path = "hook_direct_workspace_tests.rs"]

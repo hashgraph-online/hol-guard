@@ -200,7 +200,7 @@ fn scan_npmrc(path: &Path, environment: &BTreeMap<String, String>) -> Option<Npm
         return None;
     }
     let mut bytes = Vec::new();
-    let read = fs::File::open(path)
+    let read = crate::pretool::regular_file::open_regular(path)
         .and_then(|file| file.take(NPMRC_READ_LIMIT + 1).read_to_end(&mut bytes));
     if read.is_err() || !u64::try_from(bytes.len()).is_ok_and(|length| length <= NPMRC_READ_LIMIT) {
         return None;

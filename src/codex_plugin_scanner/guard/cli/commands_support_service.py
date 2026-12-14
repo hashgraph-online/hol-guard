@@ -141,28 +141,9 @@ def _guard_sync_failure_message(error: GuardSyncNotConfiguredError) -> str:
     return _guard_sync_prerequisite_message()
 
 def _build_abom_payload(store: GuardStore) -> dict[str, object]:
-    inventory = store.list_inventory()
-    artifacts = []
-    markdown_lines = [
-        "# HOL Guard ABOM",
-        "",
-        "| Artifact | Harness | Type | Scope | Verdict | Present | Last changed |",
-        "| --- | --- | --- | --- | --- | --- | --- |",
-    ]
-    for item in inventory:
-        trust_verdict = str(item.get("last_policy_action") or "unknown")
-        artifacts.append({**item, "trust_verdict": trust_verdict})
-        markdown_lines.append(
-            "| "
-            f"{item['artifact_name']} | {item['harness']} | {item['artifact_type']} | {item['source_scope']} | "
-            f"{trust_verdict} | {'yes' if item['present'] else 'no'} | {item.get('last_changed_at') or 'never'} |"
-        )
-    return {
-        "generated_at": _now(),
-        "artifact_count": len(artifacts),
-        "artifacts": artifacts,
-        "markdown": "\n".join(markdown_lines) + "\n",
-    }
+    from .abom_export import build_abom_payload
+
+    return build_abom_payload(store, now=_now)
 
 def _build_explain_payload(
     store: GuardStore,
@@ -292,9 +273,17 @@ def _handle_daemon_repair(guard_home: Path, as_json: bool, *, home_dir: Path | N
 
 
 def _handle_daemon_stop(guard_home: Path, as_json: bool) -> int:
-    from ..daemon_stop import stop_guard_daemon
+    from ..daemon_stop import DaemonStopUnconfirmedError, stop_guard_daemon
 
-    _emit("daemon", stop_guard_daemon(guard_home), as_json)
+    try:
+        result = stop_guard_daemon(guard_home)
+    except DaemonStopUnconfirmedError as error:
+        if as_json:
+            _emit("daemon", error.as_payload(), True)
+        else:
+            print(str(error), file=sys.stderr)
+        return 1
+    _emit("daemon", result, as_json)
     return 0
 
 

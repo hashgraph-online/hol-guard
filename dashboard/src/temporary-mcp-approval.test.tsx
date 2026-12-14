@@ -2,7 +2,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { GuardApprovalRequest } from "./guard-types";
 import {
   TemporaryMcpApprovalControls,
-  TemporaryMcpRetryNotice,
 } from "./temporary-mcp-approval-controls";
 import {
   buildTemporaryMcpResolutionFields,
@@ -10,11 +9,13 @@ import {
   defaultTemporaryMcpTarget,
   temporaryMcpAllowButtonLabel,
   temporaryMcpApprovalOptions,
-  temporaryMcpApprovalNeedsRetry,
+  temporaryMcpDurationsFor,
   temporaryMcpExpiryLabel,
   temporaryMcpSummary,
+  temporaryMcpTargetLabel,
   validTemporaryMcpSelection,
 } from "./temporary-mcp-approval";
+import { useTemporaryMcpGrant } from "./use-temporary-mcp-grant";
 
 function assert(condition: boolean, message: string): void {
   if (!condition) throw new Error(message);
@@ -38,7 +39,7 @@ const options = temporaryMcpApprovalOptions(request);
 assert(options !== null, "eligible backend metadata produces temporary approval options");
 if (options === null) throw new Error("options unexpectedly unavailable");
 assert(defaultTemporaryMcpTarget(options) === "category", "capability is the bounded default target");
-assert(defaultTemporaryMcpDuration(options) === "1h", "one hour is the bounded default duration");
+assert(defaultTemporaryMcpDuration(options) === "once", "the card starts on Allow once");
 assert(temporaryMcpAllowButtonLabel("5h") === "Allow for 5 hours", "CTA mirrors selected duration");
 assert(
   temporaryMcpSummary(options, "category", "5h") === "Allow · chrome-devtools · Inspect · hol.org · 5 hours",
@@ -70,6 +71,153 @@ const refreshedSelection = validTemporaryMcpSelection(refreshedOptions, "server"
 assert(refreshedSelection.target === "exact", "refreshed options replace a stale target");
 assert(refreshedSelection.duration === "15m", "refreshed options replace a stale duration");
 
+const siteRequest = {
+  request_id: "site-request",
+  temporary_mcp_approval: {
+    eligible: true,
+    server_name: "playwright",
+    server_identity_hash: "sha256-site-binding",
+    category: "browser_navigation",
+    target_label: "docs.example.test",
+    allowed_targets: ["exact", "category", "server", "session-site", "site-category", "site", "site-group"],
+    allowed_durations: ["once", "15m", "1h", "5h", "session"],
+    hard_risk_exclusions: ["browser_privileged"],
+  },
+} as GuardApprovalRequest;
+const siteOptions = temporaryMcpApprovalOptions(siteRequest);
+if (siteOptions === null) throw new Error("site options unexpectedly unavailable");
+assert(siteOptions.allowed_targets.length === 7, "site targets survive parsing");
+assert(siteOptions.allowed_durations.includes("session"), "session duration survives parsing");
+assert(defaultTemporaryMcpTarget(siteOptions) === "site-category", "a site card defaults to the capability on the site");
+assert(defaultTemporaryMcpDuration(siteOptions) === "once", "a site card starts on Allow once");
+assert(
+  !temporaryMcpDurationsFor(siteOptions, "site-category").includes("session"),
+  "session pairs only with the session-site target",
+);
+assert(temporaryMcpDurationsFor(siteOptions, "session-site").includes("session"), "session-site offers the session");
+assert(
+  validTemporaryMcpSelection(siteOptions, "site-category", "session").duration === "once",
+  "a session pick on another target falls back to Allow once",
+);
+assert(
+  Object.keys(buildTemporaryMcpResolutionFields(siteOptions, "site", "session")).length === 0,
+  "a session duration is never submitted with another target",
+);
+assert(
+  temporaryMcpSummary(siteOptions, "session-site", "session") ===
+    "Allow · playwright · Routine tools · docs.example.test · This session",
+  "the session-site summary names routine tools",
+);
+assert(temporaryMcpTargetLabel("site-category", siteOptions) === "Navigate on docs.example.test", "site-category names verb and site");
+assert(temporaryMcpTargetLabel("site", siteOptions) === "Routine calls on docs.example.test", "site names the site");
+assert(temporaryMcpTargetLabel("site-group", siteOptions).includes("related sites"), "site-group names the related sites");
+assert(temporaryMcpTargetLabel("session-site", siteOptions).includes("browser session"), "session-site names the session");
+assert(temporaryMcpAllowButtonLabel("session") === "Allow for this session", "session CTA names the session");
+assert(temporaryMcpExpiryLabel("session", new Date("2026-07-21T12:00:00Z")) !== null, "session grant shows its upper bound");
+const siteFields = buildTemporaryMcpResolutionFields(siteOptions, "session-site", "session");
+assert(siteFields.mcp_grant_target === "session-site", "resolution binds a site target");
+assert(siteFields.mcp_grant_duration === "session", "resolution binds the session duration");
+const unknownTarget = {
+  ...siteRequest,
+  temporary_mcp_approval: { ...siteRequest.temporary_mcp_approval, allowed_targets: ["deny-site"], allowed_durations: ["15m"] },
+} as unknown as GuardApprovalRequest;
+assert(temporaryMcpApprovalOptions(unknownTarget) === null, "an unknown target is dropped, never offered");
+const sharedProfile = {
+  ...siteRequest,
+  temporary_mcp_approval: {
+    ...siteRequest.temporary_mcp_approval,
+    allowed_targets: ["session-site"],
+    allowed_durations: ["once", "15m", "1h", "5h", "session"],
+  },
+} as GuardApprovalRequest;
+const sharedOptions = temporaryMcpApprovalOptions(sharedProfile);
+if (sharedOptions === null) throw new Error("shared-profile options unexpectedly unavailable");
+assert(defaultTemporaryMcpTarget(sharedOptions) === "session-site", "a shared-profile card offers only the session site");
+const siteHtml = renderToStaticMarkup(
+  <TemporaryMcpApprovalControls
+    options={siteOptions}
+    target="session-site"
+    duration="session"
+    onTargetChange={() => undefined}
+    onDurationChange={() => undefined}
+  />,
+);
+assert(siteHtml.includes("This session"), "session duration is offered");
+assert(siteHtml.includes("current browser session only"), "session-site explains its reach");
+assert(siteHtml.includes("at the latest"), "session duration shows its upper bound");
+assert(siteHtml.includes("sm:grid-cols-5"), "five durations fit one row");
+assert(!siteHtml.includes("sha256-site-binding"), "site card never renders the server fingerprint");
+
+// BP-T063: the durable "Always allow <verb> on <site>" allow takes only `always`, and `always`
+// pairs with no other target.
+const durableRequest = {
+  ...siteRequest,
+  temporary_mcp_approval: {
+    ...siteRequest.temporary_mcp_approval,
+    verb: "click",
+    allowed_targets: ["exact", "session-site", "site-verb", "site-category", "site"],
+    allowed_durations: ["once", "15m", "1h", "5h", "session", "always"],
+  },
+} as GuardApprovalRequest;
+const durableOptions = temporaryMcpApprovalOptions(durableRequest);
+if (durableOptions === null) throw new Error("durable options unexpectedly unavailable");
+assert(durableOptions.verb === "click", "the offered verb survives parsing");
+assert(defaultTemporaryMcpDuration(durableOptions) === "once", "a durable-capable card still starts on Allow once");
+assert(
+  JSON.stringify(temporaryMcpDurationsFor(durableOptions, "site-verb")) === JSON.stringify(["always"]),
+  "site-verb takes only always",
+);
+for (const target of ["exact", "session-site", "site-category", "site"] as const) {
+  assert(!temporaryMcpDurationsFor(durableOptions, target).includes("always"), `${target} never takes always`);
+}
+assert(validTemporaryMcpSelection(durableOptions, "site-verb", "once").duration === "always", "site-verb snaps to always");
+assert(
+  Object.keys(buildTemporaryMcpResolutionFields(durableOptions, "site", "always")).length === 0,
+  "always is never submitted with another target",
+);
+const durableFields = buildTemporaryMcpResolutionFields(durableOptions, "site-verb", "always");
+assert(durableFields.mcp_grant_target === "site-verb", "resolution binds the durable target");
+assert(durableFields.mcp_grant_duration === "always", "resolution binds the durable duration");
+assert(temporaryMcpTargetLabel("site-verb", durableOptions) === "Click on docs.example.test, always", "site-verb names verb and site");
+assert(temporaryMcpAllowButtonLabel("always") === "Always allow", "durable CTA says Always allow");
+assert(temporaryMcpExpiryLabel("always") === null, "a durable allow has no expiry preview");
+assert(
+  temporaryMcpSummary(durableOptions, "site-verb", "always") === "Allow · playwright · Click · docs.example.test · Always",
+  "the durable summary names the verb",
+);
+const durableHtml = renderToStaticMarkup(
+  <TemporaryMcpApprovalControls
+    options={durableOptions}
+    target="site-verb"
+    duration="always"
+    onTargetChange={() => undefined}
+    onDurationChange={() => undefined}
+  />,
+);
+assert(durableHtml.includes("until you remove it"), "site-verb explains it lasts until removed");
+assert(durableHtml.includes("Stays until you remove it"), "always explains it has no expiry");
+
+type GrantProbe = ReturnType<typeof useTemporaryMcpGrant>;
+function probeGrant(item: GuardApprovalRequest | null, suppressed: boolean): GrantProbe {
+  let seen = null as GrantProbe | null;
+  function Probe() {
+    seen = useTemporaryMcpGrant(item, item?.request_id ?? null, suppressed);
+    return null;
+  }
+  renderToStaticMarkup(<Probe />);
+  if (seen === null) throw new Error("probe did not render");
+  return seen;
+}
+const siteGrant = probeGrant(siteRequest, false);
+assert(siteGrant.target === "site-category", "the review card preselects the capability on the site");
+assert(Object.keys(siteGrant.fields).length === 0, "an untouched card submits no grant, so Allow stays once");
+assert(siteGrant.allowLabel === null, "an untouched card keeps the scope's own allow label");
+const suppressedGrant = probeGrant(siteRequest, true);
+assert(Object.keys(suppressedGrant.fields).length === 0, "a remembered or broader allow carries no grant");
+assert(suppressedGrant.allowLabel === null, "a suppressed grant keeps the scope's own allow label");
+const noGrant = probeGrant({ ...request, temporary_mcp_approval: null }, false);
+assert(noGrant.options === null && Object.keys(noGrant.fields).length === 0, "a card without options offers no grant");
+
 const malformed = {
   ...request,
   temporary_mcp_approval: { ...request.temporary_mcp_approval, server_identity_hash: "" },
@@ -79,47 +227,6 @@ assert(
   temporaryMcpApprovalOptions({ ...request, temporary_mcp_approval: null }) === null,
   "legacy requests omit temporary controls",
 );
-assert(
-  temporaryMcpApprovalNeedsRetry({
-    ...request,
-    artifact_id: "codex:runtime:global:chrome-devtools:take_snapshot",
-    artifact_name: "chrome-devtools:take_snapshot",
-    artifact_type: "tool_call",
-    temporary_mcp_approval: null,
-  }),
-  "legacy routine browser requests expose inline retry guidance",
-);
-assert(
-  temporaryMcpApprovalNeedsRetry({
-    ...request,
-    artifact_id: "codex:runtime:global:chrome-devtools:list_pages",
-    artifact_name: "chrome-devtools:list_pages",
-    artifact_type: "tool_call",
-    temporary_mcp_approval: null,
-  }),
-  "existing routine navigation calls expose inline recovery guidance",
-);
-assert(
-  !temporaryMcpApprovalNeedsRetry({
-    ...request,
-    artifact_id: "codex:project:tool-action:shell",
-    artifact_name: "shell",
-    artifact_type: "tool_call",
-    temporary_mcp_approval: null,
-  }),
-  "ordinary tool calls do not show browser retry guidance",
-);
-assert(
-  !temporaryMcpApprovalNeedsRetry({
-    ...request,
-    artifact_id: "codex:runtime:global:chrome-devtools:evaluate_script",
-    artifact_name: "chrome-devtools:evaluate_script",
-    artifact_type: "tool_call",
-    temporary_mcp_approval: null,
-  }),
-  "privileged browser calls do not promise timed access on retry",
-);
-
 const html = renderToStaticMarkup(
   <TemporaryMcpApprovalControls
     options={options}
@@ -136,11 +243,5 @@ assert(html.includes("What should it cover?"), "coverage question is explicit");
 assert(html.includes("Privileged browser access"), "hard-risk boundary stays visible");
 assert(html.includes("min-h-11"), "controls preserve 44px touch targets");
 assert(!html.includes("sha256-secret-binding"), "stable server fingerprint is never rendered");
-
-const recoveryHtml = renderToStaticMarkup(<TemporaryMcpRetryNotice />);
-assert(recoveryHtml.includes("not available for this request"), "the request explains why timed access is unavailable");
-assert(recoveryHtml.includes("approve this browser action once"), "legacy requests offer an immediate safe choice");
-assert(recoveryHtml.includes("when Guard can safely verify them"), "timed access guidance preserves the safety boundary");
-assert(!recoveryHtml.includes("settings"), "legacy requests never send users to unrelated settings");
 
 console.log("temporary-mcp-approval.test.tsx: all tests passed");

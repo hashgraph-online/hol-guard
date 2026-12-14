@@ -119,6 +119,8 @@ impl UpgradeCapture {
                     contexts: BTreeMap::new(),
                     agent_contexts: BTreeMap::new(),
                     action_context: None,
+                    #[cfg(feature = "agent_network_mls")]
+                    network_review: None,
                     history,
                     revoked: false,
                     epoch: Default::default(),

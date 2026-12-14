@@ -82,11 +82,43 @@ fn run_as(lane: &Lane, harness: &str, home_dir: Option<&str>, payload: Value) ->
         home_dir: home_dir.map(str::to_owned),
         workspace: None,
         deadline_budget_ms: None,
+        deadline_at_unix_micros: None,
         emergency_safe_only: false,
         lifecycle_only: false,
+        include_worker_route: false,
+        via_daemon: false,
         payload,
     };
     serde_json::from_slice(&evaluate(request, &lane.fixture.store).unwrap()).unwrap()
+}
+
+#[test]
+fn deferred_replies_include_the_worker_route_only_when_requested() {
+    let lane = lane("worker-route", json!({}));
+    let mut request: HookDirectRequestV1 = serde_json::from_value(json!({
+        "harness": "cursor",
+        "guard_home": lane.fixture.root,
+        "home_dir": HOME,
+        "lifecycle_only": true,
+        "payload": {"hook_event_name": "PreToolUse", "tool_name": "Bash"},
+    }))
+    .unwrap();
+    let old: Value =
+        serde_json::from_slice(&evaluate(request.clone(), &lane.fixture.store).unwrap()).unwrap();
+    assert_eq!(old["outcome"], "defer");
+    assert!(old.get("worker_route").is_none());
+
+    request.include_worker_route = true;
+    let current: Value =
+        serde_json::from_slice(&evaluate(request.clone(), &lane.fixture.store).unwrap()).unwrap();
+    assert_eq!(current["outcome"], "defer");
+    assert_eq!(current["worker_route"], "cursor_pretool");
+
+    request.payload = Value::Null;
+    let missing: Value =
+        serde_json::from_slice(&evaluate(request, &lane.fixture.store).unwrap()).unwrap();
+    assert_eq!(missing["outcome"], "defer");
+    assert_eq!(missing["worker_route"], "hook_review");
 }
 
 /// A shell command the edge allows outright.
@@ -189,3 +221,6 @@ mod pi_lane;
 
 #[path = "hook_direct_cursor_tests.rs"]
 mod cursor_observer;
+
+#[path = "hook_direct_deadline_tests.rs"]
+mod deadline;

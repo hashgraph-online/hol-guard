@@ -441,7 +441,7 @@ def test_cli_handoff_human_output_confirms_the_safety_boundary(
     output = capsys.readouterr().out
 
     assert status == 0
-    assert "Contribution handoff is ready for command.demo." in output
+    assert "Contribution handoff is ready." in output
     assert "Source, fixture, external trust mapping, and generated projections agree." in output
     assert "No target was executed and active protection was not changed." in output
 

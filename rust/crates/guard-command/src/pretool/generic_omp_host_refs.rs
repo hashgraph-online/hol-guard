@@ -2,13 +2,61 @@
 //! background jobs, scratch files and tool docs. None of them names a
 //! filesystem path, so a read of one is answered from the host's own tables.
 
+use crate::pretool::read_paths::omp_targets::line_selector;
+
 /// `skill://<name>[/<relative.md>]` names a skill the host resolves from its
-/// own registered skill roots; the name is a bounded token, never a path.
+/// own registered skill roots; the name is a bounded token, never a path. The
+/// scheme takes line selectors, so the same `:N-M` / `:raw` tail as
+/// `local://` may follow.
 fn skill_reference(value: &str) -> bool {
     let Some(rest) = value.strip_prefix("skill://") else {
         return false;
     };
-    rest.len() <= 512 && rest.split('/').all(host_name_token)
+    let mut chunks = rest.split(':');
+    let name = chunks.next().unwrap_or_default();
+    rest.len() <= 512 && name.split('/').all(host_name_token) && selector_chunks_ok(chunks)
+}
+
+/// `cfg://` lists Oh My Pi's settings, `cfg://<namespace>` one subtree and
+/// `cfg://<setting>` one setting, rendered from the host's in-memory settings
+/// registry with every credential value replaced by `<redacted>`. Only a write
+/// to the scheme changes a setting, and the host asks the user first.
+fn cfg_reference(value: &str) -> bool {
+    let Some(rest) = value.strip_prefix("cfg://") else {
+        return false;
+    };
+    if rest.is_empty() {
+        return true;
+    }
+    let mut chunks = rest.split(':');
+    let name = chunks.next().unwrap_or_default();
+    let parts: Vec<&str> = name.split('/').collect();
+    rest.len() <= 256
+        && parts.len() <= 4
+        && parts.iter().copied().all(host_name_token)
+        && selector_chunks_ok(chunks)
+}
+
+/// `agent://<id>` reads a subagent's published output: the host lists its
+/// session artifact directories and serves `<id>.md` only when that exact name
+/// is listed, or the running agent's progress when none is yet. A `/`-joined
+/// tail picks a value out of the output's JSON sidecar. `agent://all` is a
+/// write-only broadcast target, so it stays out.
+fn agent_reference(value: &str) -> bool {
+    let Some(rest) = value.strip_prefix("agent://") else {
+        return false;
+    };
+    let mut chunks = rest.split(':');
+    let target = chunks.next().unwrap_or_default();
+    let mut parts = target.split('/');
+    let id = parts.next().unwrap_or_default();
+    let below: Vec<&str> = parts.collect();
+    rest.len() <= 512
+        && host_name_token(id)
+        && !id.eq_ignore_ascii_case("all")
+        && below.len() <= 8
+        && below.iter().copied().all(host_name_token)
+        && selector_chunks_ok(chunks)
 }
 
 /// One `/`-separated part of a `skill://` or `local://` name: a bounded,
@@ -30,9 +78,13 @@ pub(in crate::pretool) fn host_reference_reason(value: &str) -> Option<&'static 
         Some("native_omp_skill_read")
     } else if proc_reference(value) {
         Some("native_omp_proc_read")
+    } else if agent_reference(value) {
+        Some("native_omp_agent_read")
+    } else if cfg_reference(value) {
+        Some("native_omp_settings_read")
     } else if local_reference(value) {
         Some("native_omp_local_read")
-    } else if device_docs_reference(value) {
+    } else if device_docs_reference(value) || help_docs_reference(value) {
         Some("native_omp_device_docs_read")
     } else {
         None
@@ -55,6 +107,17 @@ fn local_reference(value: &str) -> bool {
     let mut chunks = rest.split(':');
     let name = chunks.next().unwrap_or_default();
     rest.len() <= 512 && name.split('/').all(host_name_token) && selector_chunks_ok(chunks)
+}
+
+/// `local://<name>` as an edit header: one file in the session's scratch
+/// root, which the host creates for the session outside the workspace and
+/// resolves the name under. The name takes the same bounded tokens as a read
+/// of the scheme and no selector tail, so `..`, hidden, `~`, absolute and
+/// percent-encoded names, and the bare root, stay reviewed.
+pub(in crate::pretool) fn local_scratch_file(value: &str) -> bool {
+    value
+        .strip_prefix("local://")
+        .is_some_and(|name| name.len() <= 512 && name.split('/').all(host_name_token))
 }
 
 /// `artifact://<digits>` names an Oh My Pi session artifact, never a path.
@@ -114,23 +177,45 @@ fn device_docs_reference(value: &str) -> bool {
     rest.len() <= 256 && parts.len() <= 2 && parts.iter().copied().all(host_name_token)
 }
 
-/// The `:`-separated tail the host peels from a reference: at most one `N-M`
-/// line range and one `raw`, in either order.
-fn selector_chunks_ok<'a>(mut chunks: impl Iterator<Item = &'a str>) -> bool {
-    let number = |part: &str| {
-        !part.is_empty() && part.len() <= 9 && part.bytes().all(|byte| byte.is_ascii_digit())
+/// `help://<tool>` lists one tool's doc topics and `help://<tool>/<topic>`
+/// reads one of them: the reference text a tool's description links, which
+/// Oh My Pi 19 serves read-only from memory in place of `xd://`'s docs. The
+/// scheme is immutable, so a write to it never runs anything. The eval
+/// prelude hands its own `read("help://...")` to the read tool with `:raw`
+/// appended, so the same selector tail as `local://` follows.
+fn help_docs_reference(value: &str) -> bool {
+    let Some(rest) = value.strip_prefix("help://") else {
+        return false;
     };
-    let (mut raw, mut range) = (false, false);
+    let mut chunks = rest.split(':');
+    let target = chunks.next().unwrap_or_default();
+    let parts: Vec<&str> = target.split('/').collect();
+    rest.len() <= 256
+        && (1..=2).contains(&parts.len())
+        && parts.iter().copied().all(host_name_token)
+        && selector_chunks_ok(chunks)
+}
+
+/// Whether `path` names Oh My Pi's own tool documentation, `xd://` or
+/// `help://`. The eval `read` helper hands such a URL to the read tool, whose
+/// own proof judges its exact shape.
+pub(in crate::pretool) fn tool_docs_url(path: &str) -> bool {
+    path.starts_with("xd://") || path.starts_with("help://")
+}
+
+/// The `:`-separated tail the host peels from a reference: at most one line
+/// window and one `raw`, in either order. The window takes the same forms as a
+/// file read's (`N`, `N-`, `N-M`, `N+K`, the last-lines `-N`, or a comma list
+/// of them); each picks lines of the one reference, never another target.
+fn selector_chunks_ok<'a>(mut chunks: impl Iterator<Item = &'a str>) -> bool {
+    let (mut raw, mut window) = (false, false);
     chunks.all(|chunk| {
         if chunk.eq_ignore_ascii_case("raw") && !raw {
             raw = true;
             return true;
         }
-        let is_range = chunk
-            .split_once('-')
-            .is_some_and(|(start, end)| number(start) && number(end));
-        let fresh = is_range && !range;
-        range |= is_range;
+        let fresh = !window && line_selector(chunk);
+        window = true;
         fresh
     })
 }

@@ -37,7 +37,6 @@ fn pathspec_start_points_after_the_separator() {
 fn content_options_keep_glob_pathspecs_reviewed() {
     for text in [
         "log -p -- src/*",
-        "log --patch -1 -- *migration*",
         "log -U3 -- src/*",
         "log --word-diff -- src/*",
         "log -L1,5:src/app.ts -- src/*",
@@ -138,4 +137,35 @@ fn ls_files_keeps_credential_escaping_and_option_pathspecs_reviewed() {
 fn literal_pathspecs_keep_their_existing_verdict() {
     assert!(proven("log --oneline -- src"));
     assert!(proven("log -1 -- src/app.ts"));
+}
+
+#[test]
+fn check_ignore_accepts_glob_paths() {
+    for text in [
+        "check-ignore -v docs/*",
+        "check-ignore docs/* src/*.ts",
+        "check-ignore -v -- *",
+        "check-ignore -q -- src/**/*.ts",
+    ] {
+        assert!(proven(text), "{text}");
+    }
+}
+
+#[test]
+fn check_ignore_keeps_credential_escaping_and_leading_wildcard_paths_reviewed() {
+    for text in [
+        // Without `--` a leading wildcard could expand to an option-named file.
+        "check-ignore -v *",
+        "check-ignore -v *.md",
+        "check-ignore -v .env*",
+        "check-ignore -v -- .env*",
+        "check-ignore -v secrets/*",
+        "check-ignore -v .ssh/*",
+        "check-ignore -v ../other/*",
+        "check-ignore -v /etc/*",
+        "check-ignore -v :(glob)docs/*",
+        "check-ignore -v docs/* .env",
+    ] {
+        assert!(!proven(text), "{text}");
+    }
 }

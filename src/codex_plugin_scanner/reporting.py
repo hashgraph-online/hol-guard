@@ -3,18 +3,80 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
+from datetime import datetime
 
 from .contributor_review import build_contributor_review, contributor_review_lines
+from .guard_coverage_bridge import build_guard_coverage_bridge, guard_coverage_markdown_lines
 from .markdown_support import escape_markdown_text
-from .models import GRADE_LABELS, SEVERITY_ORDER, Finding, ScanResult, Severity, severity_from_value
+from .models import GRADE_LABELS, SEVERITY_ORDER, Finding, ScanResult, Severity
+from .models import should_fail_for_severity as should_fail_for_severity
+from .release_diff import build_release_diff
+from .rules import get_rule_docs_url, get_rule_safe_example, get_rule_spec
+from .rules.analyzer_guidance import ANALYZER_GUIDANCE
+from .rules.package_guidance import PACKAGE_GUIDANCE
+from .universal_result import build_universal_result
+from .verification import VerificationResult, build_verification_payload
 from .version import __version__
+
+_RERUN_GUIDANCE = "Rerun the original plugin-scanner command from the directory where you ran it."
 
 
 def _sorted_findings(findings: tuple[Finding, ...]) -> list[Finding]:
     return sorted(findings, key=lambda finding: SEVERITY_ORDER[finding.severity], reverse=True)
 
 
-def _serialize_trust(result: ScanResult) -> dict[str, object]:
+def _finding_explanation(finding: Finding, *, surface: str) -> dict[str, object]:
+    """Attach stable, public remediation context to every serialized finding."""
+
+    spec = get_rule_spec(finding.rule_id)
+    guide = spec or PACKAGE_GUIDANCE.get(finding.rule_id) or ANALYZER_GUIDANCE.get(finding.rule_id)
+    docs_url = get_rule_docs_url(finding.rule_id)
+    confidence = "medium" if finding.source.startswith("cisco-") else "high"
+    location: dict[str, object] = {}
+    if finding.file_path:
+        location["filePath"] = finding.file_path
+    if finding.line_number:
+        location["lineNumber"] = finding.line_number
+    return {
+        "stableId": finding.rule_id,
+        "confidence": confidence,
+        "surface": surface,
+        "evidenceLocation": location,
+        "summary": finding.description or finding.title,
+        "safeExample": (
+            guide.safe_example
+            if guide is not None
+            else f"Use a documented safe configuration that avoids {finding.title.lower()}, then rerun the scanner."
+        ),
+        "dangerousExample": (
+            guide.dangerous_example
+            if guide is not None
+            else f"Ship with {finding.title.lower()} present or enabled without reviewing its impact."
+        ),
+        "docsUrl": docs_url,
+        "fixable": bool(spec and spec.fixable),
+    }
+
+
+def _finding_payload(finding: Finding, *, surface: str, include_category: bool) -> dict[str, object]:
+    payload: dict[str, object] = {
+        "ruleId": finding.rule_id,
+        "severity": finding.severity.value,
+        "title": finding.title,
+        "description": finding.description,
+        "remediation": finding.remediation,
+        "filePath": finding.file_path,
+        "lineNumber": finding.line_number,
+        "source": finding.source,
+        "explanation": _finding_explanation(finding, surface=surface),
+    }
+    if include_category:
+        payload["category"] = finding.category
+    return payload
+
+
+def serialize_scan_trust(result: ScanResult) -> dict[str, object]:
     report = result.trust_report
     if report is None:
         return {
@@ -76,19 +138,31 @@ def build_json_payload(
     *,
     profile: str = "default",
     policy_pass: bool = True,
-    verify_pass: bool = True,
+    verify_pass: bool | None = None,
     raw_score: int | None = None,
     effective_score: int | None = None,
+    security_result: ScanResult | None = None,
+    source_revision: str | None = None,
+    release_version: str | None = None,
+    package_digest: str | None = None,
+    verification: VerificationResult | None = None,
+    previous_capability_snapshot: dict[str, object] | None = None,
+    release_baseline: dict[str, object] | None = None,
+    now: datetime | None = None,
+    evidence_max_age_hours: Mapping[str, int] | None = None,
 ) -> dict[str, object]:
     """Convert a scan result into a JSON-serializable payload."""
 
+    resolved_verify_pass = (
+        verification.verify_pass if verification is not None and verify_pass is None else verify_pass is not False
+    )
     payload: dict[str, object] = {
         "schema_version": "scan-result.v1",
         "contributorReview": build_contributor_review(result),
         "tool_version": __version__,
         "profile": profile,
         "policy_pass": policy_pass,
-        "verify_pass": verify_pass,
+        "verify_pass": resolved_verify_pass,
         "scope": result.scope,
         "score": result.score,
         "raw_score": result.score if raw_score is None else raw_score,
@@ -120,7 +194,7 @@ def build_json_payload(
                 for integration in result.integrations
             ],
         },
-        "trust": _serialize_trust(result),
+        "trust": serialize_scan_trust(result),
         "categories": [
             {
                 "name": category.name,
@@ -134,16 +208,7 @@ def build_json_payload(
                         "maxPoints": check.max_points,
                         "message": check.message,
                         "findings": [
-                            {
-                                "ruleId": finding.rule_id,
-                                "severity": finding.severity.value,
-                                "title": finding.title,
-                                "description": finding.description,
-                                "remediation": finding.remediation,
-                                "filePath": finding.file_path,
-                                "lineNumber": finding.line_number,
-                                "source": finding.source,
-                            }
+                            _finding_payload(finding, surface=result.scope, include_category=False)
                             for finding in check.findings
                         ],
                     }
@@ -153,22 +218,32 @@ def build_json_payload(
             for category in result.categories
         ],
         "findings": [
-            {
-                "ruleId": finding.rule_id,
-                "severity": finding.severity.value,
-                "category": finding.category,
-                "title": finding.title,
-                "description": finding.description,
-                "remediation": finding.remediation,
-                "filePath": finding.file_path,
-                "lineNumber": finding.line_number,
-                "source": finding.source,
-            }
+            _finding_payload(finding, surface=result.scope, include_category=True)
             for finding in _sorted_findings(result.findings)
         ],
         "timestamp": result.timestamp,
         "pluginDir": result.plugin_dir,
+        "universal": build_universal_result(
+            result,
+            profile=profile,
+            policy_pass=policy_pass,
+            verify_pass=resolved_verify_pass,
+            raw_score=result.score if raw_score is None else raw_score,
+            effective_score=result.score if effective_score is None else effective_score,
+            security_result=security_result,
+            source_revision=source_revision,
+            release_version=release_version,
+            package_digest=package_digest,
+            verification=build_verification_payload(verification) if verification is not None else None,
+            previous_capability_snapshot=previous_capability_snapshot,
+            now=now,
+            evidence_max_age_hours=evidence_max_age_hours,
+        ),
     }
+    if verification is not None:
+        payload["verification"] = build_verification_payload(verification)
+    if release_baseline is not None:
+        payload["releaseDiff"] = build_release_diff(payload, release_baseline)
     if result.scope == "repository":
         payload["repository"] = {
             "marketplaceFile": result.marketplace_file,
@@ -180,7 +255,7 @@ def build_json_payload(
                 "pluginDir": plugin.plugin_dir,
                 "score": plugin.score,
                 "grade": plugin.grade,
-                "trust": _serialize_trust(plugin),
+                "trust": serialize_scan_trust(plugin),
                 "summary": {
                     "findings": plugin.severity_counts,
                     "integrations": [
@@ -205,6 +280,9 @@ def build_json_payload(
             }
             for skipped in result.skipped_targets
         ]
+    guard_coverage = build_guard_coverage_bridge(result)
+    if guard_coverage is not None:
+        payload["guardCoverage"] = guard_coverage
     return payload
 
 
@@ -216,6 +294,14 @@ def format_json(
     verify_pass: bool = True,
     raw_score: int | None = None,
     effective_score: int | None = None,
+    security_result: ScanResult | None = None,
+    source_revision: str | None = None,
+    release_version: str | None = None,
+    package_digest: str | None = None,
+    verification: VerificationResult | None = None,
+    previous_capability_snapshot: dict[str, object] | None = None,
+    release_baseline: dict[str, object] | None = None,
+    evidence_max_age_hours: Mapping[str, int] | None = None,
 ) -> str:
     """Render a scan result as indented JSON."""
 
@@ -227,6 +313,14 @@ def format_json(
             verify_pass=verify_pass,
             raw_score=raw_score,
             effective_score=effective_score,
+            security_result=security_result,
+            source_revision=source_revision,
+            release_version=release_version,
+            package_digest=package_digest,
+            verification=verification,
+            previous_capability_snapshot=previous_capability_snapshot,
+            release_baseline=release_baseline,
+            evidence_max_age_hours=evidence_max_age_hours,
         ),
         indent=2,
     )
@@ -278,11 +372,21 @@ def format_markdown(result: ScanResult) -> str:
         lines.append("- No findings detected.")
     else:
         for finding in top_findings:
-            path = f" (`{escape_markdown_text(finding.file_path)}`)" if finding.file_path else ""
+            location = finding.file_path
+            if location and finding.line_number and finding.line_number > 0:
+                location = f"{location}:{finding.line_number}"
+            path = f" (`{escape_markdown_text(location)}`)" if location else ""
             lines.append(f"- **{finding.severity.value.upper()}** {escape_markdown_text(finding.title)}{path}")
             lines.append(f"  - {escape_markdown_text(finding.description)}")
             if finding.remediation:
                 lines.append(f"  - Remediation: {escape_markdown_text(finding.remediation)}")
+            if example := get_rule_safe_example(finding.rule_id):
+                lines.append(f"  - {escape_markdown_text(example)}")
+            explanation = _finding_explanation(finding, surface=result.scope)
+            lines.append(f"  - Rule: `{escape_markdown_text(str(explanation['stableId']))}`")
+            lines.append(f"  - Confidence: `{escape_markdown_text(str(explanation['confidence']))}`")
+            lines.append(f"  - [Rule guidance]({explanation['docsUrl']})")
+        lines += ["", _RERUN_GUIDANCE]
 
     if result.trust_report and result.trust_report.domains:
         lines += ["", "## Trust Provenance", ""]
@@ -303,6 +407,10 @@ def format_markdown(result: ScanResult) -> str:
             f"{escape_markdown_text(integration.message)}"
         )
 
+    guard_coverage = build_guard_coverage_bridge(result)
+    if guard_coverage is not None:
+        lines += ["", *guard_coverage_markdown_lines(guard_coverage)]
+
     lines.extend(contributor_review_lines(result.findings))
     return "\n".join(lines)
 
@@ -316,17 +424,25 @@ def format_sarif(result: ScanResult) -> str:
     for finding in sorted_findings:
         if finding.rule_id in seen_rules:
             continue
+        explanation = _finding_explanation(finding, surface=result.scope)
+        help_lines = [finding.remediation or "Review and remediate this finding."]
+        if example := get_rule_safe_example(finding.rule_id):
+            help_lines.append(example)
+        help_lines.append(_RERUN_GUIDANCE)
         rules.append(
             {
                 "id": finding.rule_id,
                 "name": finding.title,
                 "shortDescription": {"text": finding.title},
                 "fullDescription": {"text": finding.description},
-                "help": {"text": finding.remediation or "Review and remediate this finding."},
+                "helpUri": explanation["docsUrl"],
+                "help": {"text": "\n\n".join(help_lines)},
                 "properties": {
                     "tags": [finding.category, finding.source],
-                    "precision": "high",
+                    "precision": explanation["confidence"],
                     "problem.severity": finding.severity.value,
+                    "docsUrl": explanation["docsUrl"],
+                    "confidence": explanation["confidence"],
                 },
             }
         )
@@ -334,6 +450,7 @@ def format_sarif(result: ScanResult) -> str:
 
     results = []
     for finding in sorted_findings:
+        explanation = _finding_explanation(finding, surface=result.scope)
         level = "note"
         if SEVERITY_ORDER[finding.severity] >= SEVERITY_ORDER[Severity.HIGH]:
             level = "error"
@@ -348,6 +465,8 @@ def format_sarif(result: ScanResult) -> str:
                 "severity": finding.severity.value,
                 "category": finding.category,
                 "source": finding.source,
+                "docsUrl": explanation["docsUrl"],
+                "confidence": explanation["confidence"],
             },
         }
         if finding.file_path:
@@ -378,12 +497,3 @@ def format_sarif(result: ScanResult) -> str:
         ],
     }
     return json.dumps(payload, indent=2)
-
-
-def should_fail_for_severity(result: ScanResult, threshold: str | None) -> bool:
-    """Return True when the result contains a finding at or above the threshold."""
-
-    if not threshold or threshold.lower() == "none":
-        return False
-    threshold_severity = severity_from_value(threshold)
-    return any(SEVERITY_ORDER[finding.severity] >= SEVERITY_ORDER[threshold_severity] for finding in result.findings)

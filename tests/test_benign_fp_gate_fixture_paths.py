@@ -114,8 +114,9 @@ def test_every_benign_case_finds_the_paths_it_reads() -> None:
                     continue
                 if any(character in resolved for character in _GLOB_CHARACTERS):
                     # A pattern names a set of paths, and the case was mined
-                    # from a session where it matched something.
-                    if not glob.glob(resolved):
+                    # from a session where it matched something. A tool
+                    # glob's ``**`` spans any number of directories.
+                    if not glob.glob(resolved, recursive=True):
                         missing.append(f"{case['id']}: {reference} (matched nothing)")
                     continue
                 missing.append(f"{case['id']}: {reference}")
@@ -235,3 +236,17 @@ def test_only_an_absent_creation_target_shelters_the_paths_below_it(tmp_path: Pa
     assert _referenced("bash", copy, tokens) == ["${ROOT}/there/missing.md"]
     link = {"command": "ln -s ${ROOT}/there ${ROOT}/fresh && cat ${ROOT}/fresh/a.md"}
     assert "${ROOT}/fresh/a.md" not in _referenced("bash", link, tokens)
+
+
+def test_hashline_tags_are_not_fixture_filenames() -> None:
+    """Hashline annotations identify content, not additional files."""
+    expected: dict[str, set[tuple[str, str]]] = {
+        "omp-hashline-edit-intent-label": {("WORKTREE", "src/one.ts")},
+        "omp-hashline-edit-intent-label-header-copies": set(),
+        "omp-hashline-edit-padded-header-sibling-note": set(),
+    }
+    catalogue = json.loads(_CATALOGUE.read_text())
+    cases = {case["id"]: case for case in catalogue["cases"] if case["id"] in expected}
+    assert cases.keys() == expected.keys()
+    for case_id, paths in expected.items():
+        assert benign_path_tokens({"cases": [cases[case_id]]}) == paths, case_id

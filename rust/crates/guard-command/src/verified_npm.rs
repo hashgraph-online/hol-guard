@@ -255,7 +255,7 @@ pub fn npmrc_redirects_fetch(path: &Path) -> bool {
     if !metadata.is_file() || metadata.len() > MAX_NPMRC_BYTES {
         return true;
     }
-    let Ok(text) = fs::read_to_string(path) else {
+    let Ok(text) = crate::pretool::regular_file::read_regular_to_string(path) else {
         return true;
     };
     // Python's `splitlines` also ends a line at a bare `\r`, and npm's ini
@@ -379,7 +379,10 @@ pub fn verified_npm_version(
     if fs::metadata(&package_json).ok()?.len() > MAX_PACKAGE_JSON_BYTES {
         return None;
     }
-    let manifest: Value = serde_json::from_str(&fs::read_to_string(&package_json).ok()?).ok()?;
+    let manifest: Value = serde_json::from_str(
+        &crate::pretool::regular_file::read_regular_to_string(&package_json).ok()?,
+    )
+    .ok()?;
     let manifest = manifest.as_object()?;
     if manifest.get("name").and_then(Value::as_str) != Some("npm") {
         return None;

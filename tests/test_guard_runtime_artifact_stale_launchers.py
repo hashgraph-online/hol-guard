@@ -297,3 +297,35 @@ def test_a_real_zcode_cli_setting_file_is_read_though_its_manifest_omits_it(tmp_
 
     assert _FOREIGN in setting.read_text(encoding="utf-8")
     assert _launches_stale("zcode", install, context.guard_home, planned("zcode", context))
+
+
+def test_a_frozen_guard_names_its_launchers_to_a_runtime_that_reads_them(monkeypatch: pytest.MonkeyPatch) -> None:
+    from codex_plugin_scanner.guard import stable_guard_cli
+
+    shim = "C:/app/core/current-hol-guard.cmd"
+    core = "C:/app/core/versions/1.0/hol-guard.exe"
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", core)
+    # A Windows Core writes the `.cmd` shim into bridge configs, while
+    # guard_cli_launcher() refuses batch launchers and names the executable.
+    monkeypatch.setattr(stable_guard_cli, "prune_safe_cli_executable", lambda _executable: shim)
+    monkeypatch.setattr(stable_guard_cli, "guard_cli_launcher", lambda: core)
+    offered: set[str] = {"native-hook-launch-scan-launchers-v1"}
+    monkeypatch.setattr(runtime_request, "runtime_offers", lambda feature: feature in offered)
+
+    assert reconciliation._scan_interpreter(Path("/g")) == {
+        "current": None,
+        "launchers": [shim, core],
+        "guard_home": str(Path("/g")),
+    }
+    monkeypatch.setattr(stable_guard_cli, "guard_cli_launcher", lambda: shim)
+    assert reconciliation._scan_interpreter(Path("/g"))["launchers"] == [shim]
+    offered.clear()
+    assert reconciliation._scan_interpreter(Path("/g")) == {"current": None, "guard_home": str(Path("/g"))}
+
+
+def test_a_source_guard_sends_no_launchers(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "frozen", False, raising=False)
+    monkeypatch.setattr(runtime_request, "runtime_offers", lambda _feature: True)
+
+    assert "launchers" not in reconciliation._scan_interpreter(Path("/g"))

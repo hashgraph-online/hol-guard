@@ -21,9 +21,9 @@ use crate::pyjson::PyVal;
 /// The harnesses whose Python bridge the native bridge answers for. Grok
 /// runs its own generated client, which `bounded_hook_bridge_grok` answers.
 /// Pi and OMP reach it from their Windows extension route.
-pub(crate) const NATIVE_HARNESSES: [&str; 11] = [
+pub(crate) const NATIVE_HARNESSES: [&str; 12] = [
     "copilot", "kimi", "devin", "zcode", "openclaw", "hermes", "cline", "opencode", "muse", "pi",
-    "omp",
+    "omp", "qoder",
 ];
 
 pub(crate) const FAILURE_REASON: &str =
@@ -51,7 +51,7 @@ const EVENT_ALIASES: [(&str, &str); 10] = [
     ("notification", "Notification"),
     ("stop", "Stop"),
 ];
-const LIFECYCLE_COMPACT_EVENTS: [&str; 13] = [
+const LIFECYCLE_COMPACT_EVENTS: [&str; 14] = [
     "sessionstart",
     "sessionend",
     "subagentstart",
@@ -62,6 +62,7 @@ const LIFECYCLE_COMPACT_EVENTS: [&str; 13] = [
     "taskerror",
     "sessionshutdown",
     "permissiondenied",
+    "postcompaction",
     "userpromptsubmit",
     "userpromptsubmitted",
     "subagentend",
@@ -173,13 +174,12 @@ pub(crate) fn is_guard_action(value: &str) -> bool {
 /// `hook_event_pauses_when_unavailable`.
 pub(crate) fn event_pauses_when_unavailable(event_name: &str) -> bool {
     let compact = compact_stripped(event_name);
-    if compact == "userpromptsubmit" || compact == "userpromptsubmitted" {
+    if matches!(compact.as_str(), "userpromptsubmit" | "userpromptsubmitted") {
         return true;
     }
-    if LIFECYCLE_COMPACT_EVENTS.contains(&compact.as_str()) {
-        return false;
-    }
-    !(compact == "posttooluse" || compact == "posttool" || compact.starts_with("after"))
+    !LIFECYCLE_COMPACT_EVENTS.contains(&compact.as_str())
+        && !matches!(compact.as_str(), "posttooluse" | "posttool")
+        && !compact.starts_with("after")
 }
 
 pub(crate) fn is_permission_event(event_name: &str) -> bool {
@@ -237,7 +237,10 @@ pub(crate) fn failure_payload(harness: &str, event_name: &str, reason: &str) -> 
             ])
         } else {
             str_dict(vec![
-                ("decision", text("block")),
+                (
+                    "decision",
+                    text(if harness == "qoder" { "deny" } else { "block" }),
+                ),
                 ("reason", text(PROMPT_UNAVAILABLE_REASON)),
                 ("systemMessage", text(PROMPT_UNAVAILABLE_REASON)),
                 ("policy_action", text("block")),
@@ -296,9 +299,13 @@ pub(crate) fn failure_payload(harness: &str, event_name: &str, reason: &str) -> 
                 ("permissionDecisionReason", text(reason)),
             ]),
         )]),
-        // Muse reads the JSON envelope on exit 0; exit 2 would discard it
-        // and show stderr instead, so its deny travels in the envelope.
-        if harness == "muse" { 0 } else { 2 },
+        // Muse and Qoder read the JSON envelope on exit 0; exit 2 would discard
+        // it and show stderr instead, so their deny travels in the envelope.
+        if harness == "muse" || harness == "qoder" {
+            0
+        } else {
+            2
+        },
     )
 }
 
@@ -337,10 +344,14 @@ fn zcode_exit_blocks(policy_action: &str, event_name: &str) -> bool {
     RESTRICTIVE.contains(&policy_action)
 }
 
-/// `_should_exit_block`. Grok, Pi and OMP reach it from the `hol-guard hook`
+/// Grok, Pi and OMP reach this from the `hol-guard hook`
 /// command and from the Python bridge's daemon answer; Grok's own bridge
 /// answers through `bounded_hook_bridge_grok`.
-fn should_exit_block(harness: &str, event_name: &str, policy_action: &str) -> bool {
+fn verdict_exit_code(harness: &str, event_name: &str, policy_action: &str) -> i32 {
+    if harness == "opencode" && event_name == "PreToolUse" {
+        let action = GuardAction::from_canonical(policy_action).unwrap_or(GuardAction::Review);
+        return crate::hook_decision_directive::exit_code(harness, action, event_name).unwrap_or(1);
+    }
     let compact = compact(event_name);
     let blocking = matches!(
         compact.as_str(),
@@ -351,12 +362,12 @@ fn should_exit_block(harness: &str, event_name: &str, policy_action: &str) -> bo
         "grok" | "kimi" | "hermes" | "pi" | "omp" | "zcode" | "devin"
     ) || !blocking
     {
-        return false;
+        return 0;
     }
     if harness == "zcode" {
-        return zcode_exit_blocks(policy_action, event_name);
+        return i32::from(zcode_exit_blocks(policy_action, event_name)) * 2;
     }
-    RESTRICTIVE.contains(&policy_action)
+    i32::from(RESTRICTIVE.contains(&policy_action)) * 2
 }
 
 /// A recognized decision: `value.strip().lower()` within the four words.
@@ -495,6 +506,25 @@ pub(crate) fn consistent_native_response(
         }
     }
 
+    if harness == "qoder" {
+        // Qoder honors allow/deny only; an "ask" or "block" it cannot read
+        // would let a reviewed call or prompt through unjudged.
+        if matches!(
+            decision_word(member(&response, "decision")).as_deref(),
+            Some("ask" | "block")
+        ) {
+            set_member(&mut response, "decision", text("deny"));
+        }
+        if let Some(entries) = hook_specific.as_mut() {
+            if matches!(
+                decision_word(member(entries, "permissionDecision")).as_deref(),
+                Some("ask" | "block")
+            ) {
+                set_member(entries, "permissionDecision", text("deny"));
+            }
+        }
+    }
+
     if let Some(entries) = hook_specific {
         set_member(&mut response, "hookSpecificOutput", PyVal::Dict(entries));
     }
@@ -552,6 +582,9 @@ fn native_permission_decision(harness: &str, policy_action: &str) -> Option<&'st
     match policy_action {
         "allow" | "warn" => Some("allow"),
         "sandbox-required" if harness == "zcode" => Some("deny"),
+        // Qoder cannot ask in chat; a review-tier verdict denies and opens the
+        // approval center, the same answer the resident's pre_tool_review gives.
+        "review" | "require-reapproval" | "sandbox-required" if harness == "qoder" => Some("deny"),
         "review" | "require-reapproval" | "sandbox-required" => Some("ask"),
         "block" => Some("deny"),
         _ => None,
@@ -629,7 +662,8 @@ pub(crate) fn daemon_response_to_native(
     if has_key(daemon_response, "hookSpecificOutput") || has_key(daemon_response, "decision") {
         let (mut response, action) =
             consistent_native_response(daemon_response, harness, event_name);
-        let blocks = should_exit_block(harness, event_name, &action);
+        let exit_code = verdict_exit_code(harness, event_name, &action);
+        let blocks = exit_code != 0;
         let mut stderr = String::new();
         if blocks && matches!(harness, "kimi" | "devin" | "zcode") {
             let mut reason = match member(&response, "reason") {
@@ -658,12 +692,7 @@ pub(crate) fn daemon_response_to_native(
                 set_member(&mut response, "reason", text(&stderr));
             }
         }
-        return Some(rendered(
-            &response,
-            stderr,
-            if blocks { 2 } else { 0 },
-            unmap,
-        ));
+        return Some(rendered(&response, stderr, exit_code, unmap));
     }
 
     let action = policy_action_from_daemon(daemon_response, event_name);
@@ -672,7 +701,11 @@ pub(crate) fn daemon_response_to_native(
     let mut payload: Vec<(String, PyVal)> = Vec::new();
     if event_name == "UserPromptSubmit" {
         if RESTRICTIVE.contains(&action.as_str()) {
-            payload.push(("decision".to_owned(), text("block")));
+            // Qoder honors allow/deny only; "block" is not a value it reads.
+            payload.push((
+                "decision".to_owned(),
+                text(if harness == "qoder" { "deny" } else { "block" }),
+            ));
             let shown = if reason.is_empty() {
                 &default_reason
             } else {
@@ -740,7 +773,8 @@ pub(crate) fn daemon_response_to_native(
         }
     }
 
-    let blocks = should_exit_block(harness, event_name, &action);
+    let exit_code = verdict_exit_code(harness, event_name, &action);
+    let blocks = exit_code != 0;
     if blocks && harness == "devin" {
         set_member(&mut payload, "decision", text("block"));
         if !member(&payload, "reason").is_some_and(py_truthy) {
@@ -766,10 +800,5 @@ pub(crate) fn daemon_response_to_native(
     } else {
         String::new()
     };
-    Some(rendered(
-        &payload,
-        stderr,
-        if blocks { 2 } else { 0 },
-        unmap,
-    ))
+    Some(rendered(&payload, stderr, exit_code, unmap))
 }

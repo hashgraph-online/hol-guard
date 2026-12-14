@@ -76,7 +76,10 @@ pub(super) fn ordinary_project_setting(
 ) -> bool {
     inert_tool_setting(name, value)
         || (plain_project_value(value) || workspace_path_value(value, context, first_command))
-            && crate::command_compatibility::environment::ordinary_setting_name(name)
+            && (crate::command_compatibility::environment::ordinary_setting_name(name)
+                || crate::command_compatibility::data_file_setting::data_file_path_setting(
+                    name, value,
+                ))
 }
 
 /// A value that spells a location inside the working directory, written in
@@ -123,13 +126,10 @@ fn workspace_path_value(value: &str, context: PathContext<'_>, first_command: bo
     }
     // Without a working directory there is nothing to measure the value
     // against, so a literal or offline context reads no path value here.
-    let Some(workspace) = context
-        .cwd
-        .map(|cwd| cwd.trim_end_matches('/'))
-        .filter(|cwd| cwd.len() > 1 && cwd.starts_with('/'))
-    else {
+    let Some(workspace) = context.cwd.and_then(workspace_root) else {
         return false;
     };
+    let workspace = workspace.as_str();
     let relative = if value.starts_with('/') {
         let Some(rest) = value.strip_prefix(workspace) else {
             return false;
@@ -168,6 +168,33 @@ fn workspace_path_value(value: &str, context: PathContext<'_>, first_command: bo
     // key file's own name.
     !crate::pretool::sensitive_location_text(&resolved)
         && !crate::pretool::sensitive_read_path_argument(&resolved)
+}
+
+/// The working directory as an absolute location [`workspace_path_value`]
+/// can measure a value against: a Unix path below `/`, or a Windows drive
+/// path below its drive root (`C:\work\site`, as a Windows harness reports
+/// it), spelled with `/` so the value joins it the same way.
+///
+/// A drive root, a drive-relative spelling (`C:work`), a UNC or device path
+/// (`\\server\share`, `\\?\C:\work`) and a name carrying a stream
+/// (`C:\work:data`) name no single folder the command is known to run in.
+fn workspace_root(cwd: &str) -> Option<String> {
+    if cwd.starts_with('/') {
+        let trimmed = cwd.trim_end_matches('/');
+        return (trimmed.len() > 1).then(|| trimmed.to_owned());
+    }
+    let bytes = cwd.as_bytes();
+    if !(bytes.len() > 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'\\' | b'/'))
+        || cwd[2..].contains(':')
+    {
+        return None;
+    }
+    let unified = cwd.replace('\\', "/");
+    let trimmed = unified.trim_end_matches('/');
+    (trimmed.len() > 3 && !trimmed[2..].contains("//")).then(|| trimmed.to_owned())
 }
 
 /// [`crate::pretool::generic::inert_tool_settings::inert_tool_setting`], reachable
@@ -251,10 +278,16 @@ pub(super) fn reviewable_assignment(name: &str, value: &str, context: PathContex
     if inert_tool_setting(name, value) {
         return true;
     }
-    let upper = name.to_ascii_uppercase();
-    if upper == "NODE_PATH" {
+    if name.eq_ignore_ascii_case("NODE_PATH") {
         return trusted_node_path(value, context);
     }
+    reviewable_name(name)
+}
+
+/// The name half of [`reviewable_assignment`]: no lookup, loading, tool
+/// family, proxy or credential name, whatever value it carries.
+fn reviewable_name(name: &str) -> bool {
+    let upper = name.to_ascii_uppercase();
     name.len() <= MAX_SETTING_CHARS
         && !UNREVIEWABLE_NAMES.contains(&upper.as_str())
         && !UNREVIEWABLE_PREFIXES
@@ -265,6 +298,14 @@ pub(super) fn reviewable_assignment(name: &str, value: &str, context: PathContex
             .iter()
             .any(|marker| upper.contains(marker))
         && !code_loading_name(&upper)
+}
+
+/// Whether an environment prefix could carry a setting of this name into a
+/// review, judged by the name alone because the value is not in the text:
+/// a plain identifier that passes [`reviewable_assignment`]'s name test. No
+/// value can make a name pass here, as the closed value lists can there.
+pub fn reviewable_setting_name(name: &str) -> bool {
+    assignment_name_shape(name) && !name.eq_ignore_ascii_case("NODE_PATH") && reviewable_name(name)
 }
 
 /// Whether `NAME=value` is a setting a one-time approval may bind by its

@@ -74,10 +74,32 @@ fn launches<'a>(model: &'a CanonicalCommandV1, cwd: &Path, cdpath_unset: bool) -
             }
             "popd" => places = vec![None],
             builtin if SHELL_BUILTINS.contains(&builtin) => {}
-            _ => launches.push((executable, places.clone())),
+            _ => {
+                launches.push((executable, places.clone()));
+                if let Some(child) = found_program(executable, &segment.arguments) {
+                    launches.push((child, places.clone()));
+                }
+            }
         }
     }
     launches
+}
+
+/// The program a modeled `find -exec` starts over what it found (`rm` or
+/// `sed`). `find` looks it up on the same `PATH` the shell gave it, so the
+/// sandbox must be able to run that program too.
+#[cfg(unix)]
+fn found_program<'a>(executable: &str, arguments: &'a [String]) -> Option<&'a str> {
+    if executable != "find" {
+        return None;
+    }
+    crate::find_regenerated_removal(arguments)
+        .and_then(|removal| removal.exec)
+        .or_else(|| {
+            crate::find_exec_sed(arguments)
+                .and_then(|child| child.first())
+                .map(String::as_str)
+        })
 }
 
 /// The directories possible after a `cd` or `pushd` that may or may not run.

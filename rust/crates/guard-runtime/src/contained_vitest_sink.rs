@@ -12,6 +12,7 @@ use std::os::unix::fs::OpenOptionsExt;
 
 use super::readonly::{self, ReadonlyPlan};
 use super::*;
+use guard_command::contained_argv::{transforms_through_esbuild, tsx_package_dir};
 
 /// The note for a failed run whose output names a denied write.
 const READ_ONLY_WRITE_NOTE: &str = "This run hit a denied file operation (EPERM or EROFS). HOL Guard runs these tests with the project read-only; only $TMPDIR is writable. If a test writes reports, caches or other files into the project, point that output at $TMPDIR and run the same command again.";
@@ -19,6 +20,8 @@ const READ_ONLY_WRITE_NOTE: &str = "This run hit a denied file operation (EPERM 
 /// The fixed `localhost` answer each Node runtime of the run loads first.
 /// It supplies a local address, not a DNS or network grant: other names
 /// still use Node's ordinary resolver under the unchanged OS deny boundary.
+/// It also lets `process.memoryUsage()` answer when the sandbox refuses the
+/// `/proc` read behind it, without granting that read.
 const LOCALHOST_RESOLUTION: &str = r#"
 const dns = require('node:dns');
 const originalLookup = dns.lookup.bind(dns);
@@ -50,6 +53,43 @@ threads.Worker = class extends OriginalWorker {
     super(filename, {...options, execArgv});
   }
 };
+// The sandbox grants nothing under /proc, so libuv cannot read the resident
+// set size and process.memoryUsage() throws. Worker pools such as tinypool
+// call it after every task, and the throw drops that task's result: the run
+// finishes its tests and then waits forever. A refused read answers with
+// V8's own heap figures, which need no /proc access; any other error still
+// throws.
+const v8 = require('node:v8');
+const originalMemoryUsage = process.memoryUsage;
+const originalRss = originalMemoryUsage.rss;
+const refused = (error) => error && (error.code === 'EACCES' || error.code === 'EPERM');
+function heapUsage() {
+  const heap = v8.getHeapStatistics();
+  return {
+    rss: heap.total_physical_size,
+    heapTotal: heap.total_heap_size,
+    heapUsed: heap.used_heap_size,
+    external: heap.external_memory || 0,
+    arrayBuffers: 0,
+  };
+}
+function memoryUsage() {
+  try {
+    return originalMemoryUsage.call(process);
+  } catch (error) {
+    if (refused(error)) return heapUsage();
+    throw error;
+  }
+}
+memoryUsage.rss = function() {
+  try {
+    return originalRss.call(originalMemoryUsage);
+  } catch (error) {
+    if (refused(error)) return heapUsage().rss;
+    throw error;
+  }
+};
+process.memoryUsage = memoryUsage;
 require('node:module').syncBuiltinESMExports();
 "#;
 
@@ -78,7 +118,8 @@ pub(super) fn run(
     signals.clean_up(private.path.clone());
     let images = Images::create()?;
     signals.clean_up(images.path.clone());
-    let image = transform_image(payload, authority, &mut plan, &contexts, &images, true)?;
+    let required = transforms_through_esbuild(&plan.command);
+    let image = transform_image(payload, authority, &mut plan, &contexts, &images, required)?;
     let mut environment = readonly::environment(&plan, &private)?;
     if let Some(image) = &image {
         environment.insert("ESBUILD_BINARY_PATH".into(), path_text(&image.image)?);
@@ -144,7 +185,14 @@ pub(super) fn transform_image(
         let Value::String(project) = project else {
             return Err(unavailable("invalid_reply"));
         };
-        esbuild_image::snapshot(Path::new(&project), &images.path)
+        // tsx resolves esbuild from its own package. Following Vite here
+        // would hand tsx a binary whose version it refuses.
+        let follow: &[&str] = if tsx_package_dir(&plan.command).is_some() {
+            &["tsx"]
+        } else {
+            &["vitest", "vite"]
+        };
+        esbuild_image::snapshot(Path::new(&project), &images.path, follow)
     };
     let image = match snapshot() {
         Err(_) if !required => None,
@@ -173,32 +221,8 @@ pub(super) fn transform_image(
 /// Whether the resident lets the run start the transform image: allowed
 /// outright, or read as a capability of this read-only Vitest run.
 fn capability_allowed(response: &Map<String, Value>, route: readonly::Route) -> bool {
-    let text = |name: &str| response.get(name).and_then(Value::as_str);
     response.get("observe_mode") != Some(&Value::Bool(true))
-        && ((text("decision") == Some("allow") && text("policy_action") == Some("allow"))
-            || readonly::readonly_route(response) == Some(route))
-}
-
-/// The tsx package a contained `--import` loader names, read as
-/// `urllib.parse` reads its `file:` URL.
-fn tsx_package_dir(command: &[String]) -> Option<PathBuf> {
-    command.windows(2).find_map(|pair| {
-        let value = pair[1]
-            .strip_prefix("file:")
-            .filter(|_| pair[0] == "--import")?;
-        let value = value.split(['#', '?']).next().unwrap_or_default();
-        let path = match value.strip_prefix("//") {
-            Some(authority) => authority.find('/').map_or("", |at| &authority[at..]),
-            None => value,
-        };
-        let path = PathBuf::from(guard_command::local_supply_chain::unquote(path));
-        let dist = path.parent()?;
-        let package = dist.parent()?;
-        (path.file_name()? == "loader.mjs"
-            && dist.file_name()? == "dist"
-            && package.file_name()? == "tsx")
-            .then(|| package.to_path_buf())
-    })
+        && (super::split::proven(response) || readonly::readonly_route(response) == Some(route))
 }
 
 /// Write the `localhost` preload, read-only, into the run's private root.

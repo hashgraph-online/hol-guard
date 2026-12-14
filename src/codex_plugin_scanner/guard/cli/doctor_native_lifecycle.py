@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, cast
 
-from typing_extensions import TypedDict
+from typing_extensions import NotRequired, TypedDict
 
 from ..command_probes import command_probes_enabled
 from ..native_policy_snapshot_constants import NATIVE_RUNTIME_STATE_DIRECTORY
@@ -29,7 +31,7 @@ def _counter(value: object, bound: int) -> int | None:
     return value
 
 
-class NativeResidentLifecycle(TypedDict, total=False):
+class NativeResidentLifecycle(TypedDict):
     """A day of this install's resident lifecycle; older runtimes omit the cold-start bands."""
 
     state: Literal["healthy", "degraded", "critical"]
@@ -41,9 +43,78 @@ class NativeResidentLifecycle(TypedDict, total=False):
     last_event: str
     last_event_age_seconds: int
     window_age_seconds: int
-    cold_starts_within_1s: int
-    cold_starts_within_5s: int
-    cold_starts_slower: int
+    cold_starts_within_1s: NotRequired[int]
+    cold_starts_within_5s: NotRequired[int]
+    cold_starts_slower: NotRequired[int]
+
+
+@dataclass(frozen=True, slots=True)
+class LifecycleDoctorNote:
+    lines: tuple[str, ...]
+    title: str | None = None
+    tone: str | None = None
+
+
+class _LifecycleWithDoctorNote(dict[str, object]):
+    """Keep the terminal projection out of doctor JSON and support bundles."""
+
+    __slots__ = ("doctor_note",)
+
+    def __init__(self, lifecycle: Mapping[str, object], doctor_note: LifecycleDoctorNote) -> None:
+        super().__init__(lifecycle)
+        self.doctor_note = doctor_note
+
+
+def native_lifecycle_doctor_note(lifecycle: object) -> LifecycleDoctorNote | None:
+    return lifecycle.doctor_note if isinstance(lifecycle, _LifecycleWithDoctorNote) else None
+
+
+def carry_redacted_lifecycle_note(
+    original: Mapping[str, object],
+    sanitized: Mapping[str, object],
+    redact: Callable[[str], str],
+) -> None:
+    """Carry presentation metadata across sanitization, never the raw note."""
+
+    before = original.get("native_runtime")
+    after = sanitized.get("native_runtime")
+    if not isinstance(before, dict) or not isinstance(after, dict):
+        return
+    note = native_lifecycle_doctor_note(before.get("lifecycle"))
+    lifecycle = after.get("lifecycle")
+    if note is None or not isinstance(lifecycle, dict):
+        return
+    after["lifecycle"] = _LifecycleWithDoctorNote(
+        lifecycle,
+        LifecycleDoctorNote(
+            lines=tuple(redact(line) for line in note.lines),
+            title=redact(note.title) if note.title is not None else None,
+            tone=note.tone,
+        ),
+    )
+
+
+def _note_text(value: object) -> bool:
+    return isinstance(value, str) and 0 < len(value) <= 300 and value.isprintable()
+
+
+def _validated_doctor_note(value: object, state: str) -> LifecycleDoctorNote | None:
+    if not isinstance(value, dict):
+        return None
+    if state == "healthy" and set(value) == {"kind", "text"} and value["kind"] == "line":
+        return LifecycleDoctorNote((value["text"],)) if _note_text(value["text"]) else None
+    if (
+        state in ("critical", "degraded")
+        and set(value) == {"kind", "title", "tone", "lines"}
+        and value["kind"] == "panel"
+        and value["tone"] == state
+        and _note_text(value["title"])
+        and isinstance(value["lines"], list)
+        and 3 <= len(value["lines"]) <= 5
+        and all(_note_text(line) for line in value["lines"])
+    ):
+        return LifecycleDoctorNote(tuple(value["lines"]), title=value["title"], tone=state)
+    return None
 
 
 _LIFECYCLE_STATES = ("healthy", "degraded", "critical")
@@ -154,4 +225,10 @@ def native_resident_lifecycle(guard_home: Path | None) -> NativeResidentLifecycl
         return None
     if not isinstance(payload, dict):
         return None
-    return _validated_lifecycle(payload.get("health"))
+    health = _validated_lifecycle(payload.get("health"))
+    if health is None:
+        return None
+    note = _validated_doctor_note(payload.get("doctor_note"), health["state"])
+    if note is None:
+        return health
+    return cast(NativeResidentLifecycle, cast(object, _LifecycleWithDoctorNote(health, note)))

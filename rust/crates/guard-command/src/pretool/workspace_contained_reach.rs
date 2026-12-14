@@ -107,7 +107,7 @@ pub(super) fn reaches_outside(
             _ if argument.starts_with('-') => return false,
             _ => argument,
         };
-        outside_from(value, name, workspace, below)
+        !system_reads::readable(name, value) && outside_from(value, name, workspace, below)
     })
 }
 
@@ -213,6 +213,8 @@ pub(in crate::pretool) fn private_temp_expansions_only(text: &str) -> bool {
 /// Whether every `$` in `text` is a `$?` the shell expands. The previous
 /// step's exit status is a decimal number, so it names no path the sandbox
 /// would resolve differently, as in `test -d out; printf 'out=%s\n' "$?"`.
+/// `${PIPESTATUS[0]}`, the status of a pipeline's first stage, is that same
+/// number wherever the sink's shell reads it ([`dollar::pipestatus_first_stage`]).
 fn exit_status_expansions_only(text: &str) -> bool {
     let characters: Vec<char> = text.chars().collect();
     let (mut single, mut double, mut count, mut index) = (false, false, 0usize, 0usize);
@@ -224,10 +226,13 @@ fn exit_status_expansions_only(text: &str) -> bool {
             '"' if !single => double = !double,
             '`' if !single => return false,
             '$' if !single => {
-                if characters.get(index) != Some(&'?') {
+                if characters.get(index) == Some(&'?') {
+                    index += 1;
+                } else if let Some(length) = dollar::pipestatus_first_stage(&characters[index..]) {
+                    index += length;
+                } else {
                     return false;
                 }
-                index += 1;
                 count += 1;
             }
             _ => {}
@@ -334,37 +339,6 @@ fn expansion_end(characters: &[char], start: usize) -> Option<usize> {
         }
     }
     (characters.get(index) == Some(&'}')).then_some(index + 1)
-}
-
-/// Text tools whose programs use `$` as an anchor or a field reference.
-const PATTERN_TOOLS: &[&str] = &[
-    "awk", "gawk", "mawk", "nawk", "sed", "grep", "egrep", "fgrep", "rg", "jq",
-];
-
-/// A `$` the shell expands. Inside single quotes it is literal, and a pattern
-/// tool reads it as program text (`awk '/x$/{f=1}'`). Any other tool may hand
-/// its arguments to a shell or expand them itself, so every `$` counts there.
-pub(super) fn expands_variable(text: &str, name: &str) -> bool {
-    if !PATTERN_TOOLS.contains(&name) {
-        return text.contains('$');
-    }
-    let mut single = false;
-    let mut double = false;
-    let mut escaped = false;
-    for current in text.chars() {
-        if escaped {
-            escaped = false;
-            continue;
-        }
-        match current {
-            '\\' if !single => escaped = true,
-            '\'' if !double => single = !single,
-            '"' if !single => double = !double,
-            '$' if !single => return true,
-            _ => {}
-        }
-    }
-    false
 }
 
 /// Redirect targets live only in the segment text: `> out`, `2>>log`, `&>x`.
@@ -493,11 +467,18 @@ pub(super) fn through_root_link(path: &Path, workspace: &Path) -> bool {
             .starts_with(workspace)
 }
 
+#[path = "workspace_contained_dollar.rs"]
+mod dollar;
+pub(super) use dollar::expands_variable;
+
 #[path = "workspace_contained_name_patterns.rs"]
 mod name_patterns;
 
 #[path = "workspace_contained_home_paths.rs"]
 mod home_paths;
+
+#[path = "workspace_contained_system_reads.rs"]
+mod system_reads;
 
 #[cfg(test)]
 #[path = "workspace_contained_reach_prefix_tests.rs"]

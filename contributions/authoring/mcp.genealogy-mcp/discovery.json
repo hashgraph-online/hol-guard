@@ -1,0 +1,373 @@
+{
+  "adapter": "mcp",
+  "digest": "3b46a27085fca9a9ea5732175f8a2a6f65efbdc1d7a6ed7eea0917a18754d34a",
+  "limitations": [
+    "mcp-inventory-is-snapshot",
+    "mcp-schemas-fingerprinted-not-executed",
+    "mcp-tool-annotations-untrusted",
+    "metadata-is-not-semantics"
+  ],
+  "metadata": {
+    "executable": "",
+    "homepage": "https://github.com/igormel81/genealogy-mcp",
+    "kind": "mcp",
+    "launcher": "uvx",
+    "name": "Genealogy MCP",
+    "package": "genealogy-mcp",
+    "publisher": {
+      "displayName": "genealogy-mcp",
+      "id": "community.igormel81"
+    },
+    "slug": "genealogy-mcp",
+    "upstreamVersion": "0.8.1"
+  },
+  "operations": [
+    {
+      "evidenceSha256": "c192b3f6d37acb62f0e6a917f9f17a33ea4e1fab863bf45f897db9d205d3624d",
+      "flags": [],
+      "hints": [
+        "read-only-hint"
+      ],
+      "id": "tool-47b0fdbb3e93e184",
+      "name": "audit_tree",
+      "optionsWithValues": [],
+      "path": []
+    },
+    {
+      "evidenceSha256": "aad8d946d5c7efefcd2aeccebadcc62fc782a46b3adf3c4ddf1c6566c523e2a6",
+      "flags": [],
+      "hints": [
+        "read-only-hint"
+      ],
+      "id": "tool-19f419cc3574a387",
+      "name": "birth_year_from_age",
+      "optionsWithValues": [],
+      "path": []
+    },
+    {
+      "evidenceSha256": "fc6947319b30f3d29d5a0014fcda1f9686de659fe78e1d091ed74070d0612353",
+      "flags": [],
+      "hints": [
+        "read-only-hint"
+      ],
+      "id": "tool-735efb090622885f",
+      "name": "check_match",
+      "optionsWithValues": [],
+      "path": []
+    },
+    {
+      "evidenceSha256": "74b2a773689150e40eafcba7cbbeeff63738073ca55a65a2e7d45f3045c9b730",
+      "flags": [],
+      "hints": [
+        "read-only-hint"
+      ],
+      "id": "tool-17740229c4a59a2b",
+      "name": "convert_calendar",
+      "optionsWithValues": [],
+      "path": []
+    },
+    {
+      "evidenceSha256": "857046e2b40a8c9fdef0fa43dc26c4151ae19de9dca4a3927a1e832190503d88",
+      "flags": [],
+      "hints": [
+        "read-only-hint"
+      ],
+      "id": "tool-dcd098879e15391f",
+      "name": "cyrillic_numerals",
+      "optionsWithValues": [],
+      "path": []
+    },
+    {
+      "evidenceSha256": "b9d7ae51939ec8d38c42162561cea782f791485cdb9e24aa403e705019dac845",
+      "flags": [],
+      "hints": [
+        "read-only-hint"
+      ],
+      "id": "tool-fd12f739818af9ec",
+      "name": "dna_match",
+      "optionsWithValues": [],
+      "path": []
+    },
+    {
+      "evidenceSha256": "7dc0888f193eb0f048e4096cc77b3dcb2102d1068c21a971608636a2ea9c24ff",
+      "flags": [],
+      "hints": [
+        "read-only-hint"
+      ],
+      "id": "tool-6d60e91eaeece6a5",
+      "name": "draft_archive_request",
+      "optionsWithValues": [],
+      "path": []
+    },
+    {
+      "evidenceSha256": "2ab38bf54104f4c5a646bed2da20a4441d7b761d49ee4046770ea7852f5d013e",
+      "flags": [],
+      "hints": [
+        "read-only-hint"
+      ],
+      "id": "tool-8fd7f68a959153a3",
+      "name": "estimate_birth_year",
+      "optionsWithValues": [],
+      "path": []
+    },
+    {
+      "evidenceSha256": "a8724f67f5c99f61823e4ab716caafd296a07363886a5b64efa049b5870f0609",
+      "flags": [],
+      "hints": [
+        "read-only-hint"
+      ],
+      "id": "tool-c3821e738dfe6830",
+      "name": "feast_date",
+      "optionsWithValues": [],
+      "path": []
+    },
+    {
+      "evidenceSha256": "8ef18c307d6c1111d231804d8491db727553b870fe191ca1b8b54b07c50e8abb",
+      "flags": [],
+      "hints": [
+        "read-only-hint"
+      ],
+      "id": "tool-52f63055c521e7bc",
+      "name": "film_reading_plan",
+      "optionsWithValues": [],
+      "path": []
+    },
+    {
+      "evidenceSha256": "dd44cb0bd1af58c0d97ffbcf5f2e5bffbb1755da8c1511c12b70020434a7f247",
+      "flags": [],
+      "hints": [
+        "read-only-hint"
+      ],
+      "id": "tool-7903603312c10595",
+      "name": "find_sources",
+      "optionsWithValues": [],
+      "path": []
+    },
+    {
+      "evidenceSha256": "eb319615d061c071e1f6dd4cca8ab10c231c4c7c9b030d5bab8fdc4b210814ea",
+      "flags": [],
+      "hints": [
+        "read-only-hint"
+      ],
+      "id": "tool-fde40d248eed8b12",
+      "name": "glossary",
+      "optionsWithValues": [],
+      "path": []
+    },
+    {
+      "evidenceSha256": "6416aa785eac0f42d618eff4737b39d20aca0df36bf7c9a6f42aab1c07cbd9de",
+      "flags": [],
+      "hints": [
+        "read-only-hint"
+      ],
+      "id": "tool-8580120d79d2d683",
+      "name": "kinship",
+      "optionsWithValues": [],
+      "path": []
+    },
+    {
+      "evidenceSha256": "1be068ade3079be94bbf8196d79af8ffdb2b0f1c10ec4616ab856f70443b1780",
+      "flags": [],
+      "hints": [
+        "read-only-hint"
+      ],
+      "id": "tool-8a25a0e5c3280add",
+      "name": "name_variants",
+      "optionsWithValues": [],
+      "path": []
+    },
+    {
+      "evidenceSha256": "e8f391e08ceb78b1d3c3295b38adf9a920d6e86521c756d8e32267604f093387",
+      "flags": [],
+      "hints": [
+        "read-only-hint"
+      ],
+      "id": "tool-c8a12628579d1067",
+      "name": "normalize_date",
+      "optionsWithValues": [],
+      "path": []
+    },
+    {
+      "evidenceSha256": "628d16204658000e2cbea48a99638cb98d104b5e3e5e6f31f0fe026df8e513a0",
+      "flags": [],
+      "hints": [
+        "read-only-hint"
+      ],
+      "id": "tool-2c3dc2e69a1f2768",
+      "name": "parent_hypothesis",
+      "optionsWithValues": [],
+      "path": []
+    },
+    {
+      "evidenceSha256": "f87b495810874ab762b64474d645b6e176f9c0718bf8962603e5cb2234408e82",
+      "flags": [],
+      "hints": [
+        "network-hint",
+        "read-only-hint"
+      ],
+      "id": "tool-d024182b5122d814",
+      "name": "place_history",
+      "optionsWithValues": [],
+      "path": []
+    },
+    {
+      "evidenceSha256": "08a73d54efe7e1153c33a6cbd4816b61a367f52ad2a31d36c0dec50f83242b57",
+      "flags": [],
+      "hints": [
+        "read-only-hint"
+      ],
+      "id": "tool-0fc0e4d12a09a455",
+      "name": "plan_research",
+      "optionsWithValues": [],
+      "path": []
+    },
+    {
+      "evidenceSha256": "090e8ce783dcbe0bda3c1cf7d823cdd17483c2ac9e0b5ad5e5d9d921c4d3d42e",
+      "flags": [],
+      "hints": [],
+      "id": "tool-66e5bb326ff2a1ad",
+      "name": "project_coverage",
+      "optionsWithValues": [],
+      "path": []
+    },
+    {
+      "evidenceSha256": "9478b0acba71c9e7a02d81d8dcb392c06786ad04490a66664a5a4e49b4c82f07",
+      "flags": [],
+      "hints": [
+        "read-only-hint"
+      ],
+      "id": "tool-adcc50b83d9ca833",
+      "name": "project_evidence",
+      "optionsWithValues": [],
+      "path": []
+    },
+    {
+      "evidenceSha256": "225d42a7bba0d5c92e6337e02e4fb6ebddb2232c3fd8639cb5d166ac48f542d0",
+      "flags": [],
+      "hints": [],
+      "id": "tool-17416ff555fbb044",
+      "name": "project_log",
+      "optionsWithValues": [],
+      "path": []
+    },
+    {
+      "evidenceSha256": "dde387a04ed9eb18849f0187eb0e6d0152d436b8c59a81f91089d36e8e97f0ff",
+      "flags": [],
+      "hints": [],
+      "id": "tool-0510d8493ce05a53",
+      "name": "project_policy",
+      "optionsWithValues": [],
+      "path": []
+    },
+    {
+      "evidenceSha256": "ee6f35268622cfa82c5989571744785749b8c375808f885d05427dabf0cae383",
+      "flags": [],
+      "hints": [
+        "read-only-hint"
+      ],
+      "id": "tool-0e70609f129a9f51",
+      "name": "project_relatives",
+      "optionsWithValues": [],
+      "path": []
+    },
+    {
+      "evidenceSha256": "e65e357a158378ee4d6b613864bc5a390a9000686de8a46bb8278697822cebd5",
+      "flags": [],
+      "hints": [],
+      "id": "tool-7e82a257711cc75e",
+      "name": "project_save",
+      "optionsWithValues": [],
+      "path": []
+    },
+    {
+      "evidenceSha256": "04cffd037c1dc058e5e4beef0d6734fefa4d08253d991968b5b2393369fedeb6",
+      "flags": [],
+      "hints": [],
+      "id": "tool-ed4b881099596d63",
+      "name": "project_transfer",
+      "optionsWithValues": [],
+      "path": []
+    },
+    {
+      "evidenceSha256": "3e05d92be6a5fae6928dd8672856de5607b294e0ee98f8c978df60e076e71689",
+      "flags": [],
+      "hints": [
+        "read-only-hint"
+      ],
+      "id": "tool-8a0c571a9de486c1",
+      "name": "project_view",
+      "optionsWithValues": [],
+      "path": []
+    },
+    {
+      "evidenceSha256": "d5cd5495328f5bf80d75e56356c97f641f50f0f1ac1edb05f1dfa2d65320ee90",
+      "flags": [],
+      "hints": [
+        "read-only-hint"
+      ],
+      "id": "tool-63c5d410a47d16ef",
+      "name": "record_guide",
+      "optionsWithValues": [],
+      "path": []
+    },
+    {
+      "evidenceSha256": "988f8a99dacb947cd24b17f2136e436e383f94a9a98834441e7f1c2ce6901768",
+      "flags": [],
+      "hints": [
+        "network-hint",
+        "read-only-hint"
+      ],
+      "id": "tool-c4e7bde192d38db7",
+      "name": "search_book_pages",
+      "optionsWithValues": [],
+      "path": []
+    },
+    {
+      "evidenceSha256": "4e4d24fad2f69fc76ab5851361b4e87d4a8bff0895202792c73f6cf4fa74f41a",
+      "flags": [],
+      "hints": [
+        "read-only-hint"
+      ],
+      "id": "tool-1f50137d9e7b49e9",
+      "name": "search_links",
+      "optionsWithValues": [],
+      "path": []
+    },
+    {
+      "evidenceSha256": "20ac09785bd3ac1a405e3fc2fa815b1f2895f50e7d95186e4fe3a83ec40de8ef",
+      "flags": [],
+      "hints": [
+        "network-hint",
+        "read-only-hint"
+      ],
+      "id": "tool-3ef12f117f417a01",
+      "name": "search_online",
+      "optionsWithValues": [],
+      "path": []
+    },
+    {
+      "evidenceSha256": "7057350cdb7e2b9ecf4ed0d2ece9095e678d0e961605e52b3b60d2eec5376730",
+      "flags": [],
+      "hints": [
+        "read-only-hint"
+      ],
+      "id": "tool-28ba33eb19af6bea",
+      "name": "source_details",
+      "optionsWithValues": [],
+      "path": []
+    },
+    {
+      "evidenceSha256": "f63734de05745c9e56f9adb25468f283e47f4fcd092a70a62158915597aa8801",
+      "flags": [],
+      "hints": [
+        "read-only-hint"
+      ],
+      "id": "tool-c3bfab65686811e1",
+      "name": "where_are_records",
+      "optionsWithValues": [],
+      "path": []
+    }
+  ],
+  "schemaVersion": "guard.extension-discovery.v1",
+  "sourceSha256": "7e32d94c5ccbb495fa1a06b0c6d7f4d7f9688ea79b91ff61ba6b0706d081837a"
+}

@@ -2,7 +2,7 @@
 //! Codex browser-approval resume record.
 //!
 //! The caller names the approval request, the call (`seed`, `status`,
-//! `retry`, `defer`, `defer_live` or `capabilities`) and its clock. The resident reads the approval, operation and
+//! `retry`, `local`, `defer`, `defer_live` or `capabilities`) and its clock. The resident reads the approval, operation and
 //! resume rows from `guard.db`, decides the next resume state, sends the
 //! continuation to the Codex thread for a retry and records the outcome.
 
@@ -33,10 +33,11 @@ pub struct CodexRequestResumeRequestV1 {
     /// missing record and reads it, `retry` sends the continuation
     /// and `defer` hands the decision to a Codex hook that is still waiting.
     /// `defer_live` first proves such a hook is waiting and does nothing when
-    /// none is. `capabilities` reports whether the Codex control socket is
+    /// none is. `local` selects live deferral, stored continuation or a non-forced
+    /// retry for a matching saved decision. `capabilities` reports whether the Codex control socket is
     /// reachable and the latest recorded attempt.
     pub call: String,
-    /// The resolution handed to a waiting hook; only read by `defer` and `defer_live`.
+    /// The resolution handed to a waiting hook; read by `local`, `defer` and `defer_live`.
     #[serde(default)]
     pub action: Option<String>,
     /// Send again although a continuation was already sent.

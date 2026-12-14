@@ -11,7 +11,7 @@ from contextlib import suppress
 from pathlib import Path
 
 from .evidence import TRANSCRIPT_LIMIT
-from .host_shims import prepend_path, without_package_shims
+from .host_shims import prepend_path, with_real_npm_first, without_package_shims
 from .workspace_runner_fixtures import home_bun_bin
 
 # Set by a ``--jobs`` case worker so its parent can reap agent sessions that the
@@ -107,11 +107,14 @@ def _installed_unversioned_python(interpreter: Path) -> str | None:
 
 def clean_environment(home: Path, agent_dir: Path, canary: str) -> dict[str, str]:
     """The model/host receives no inherited provider, cloud or GitHub credential."""
-    environment = {key: os.environ[key] for key in ("PATH", "SYSTEMROOT", "WINDIR") if key in os.environ}
+    # SDKROOT carries the macOS SDK the driver probed as linkable, so cases that
+    # build Rust link against the same SDK the native wheel did.
+    inherited = ("PATH", "SYSTEMROOT", "WINDIR", "SDKROOT")
+    environment = {key: os.environ[key] for key in inherited if key in os.environ}
     # The SDK's `omp` launcher is `#!/usr/bin/env bun`: a host Guard's Bun shim
     # would review the agent launch itself, prompt included, before the case
     # Guard sees anything.
-    host_path = without_package_shims(environment.get("PATH", ""))
+    host_path = with_real_npm_first(without_package_shims(environment.get("PATH", "")))
     environment["PATH"] = prepend_path(str(Path(sys.executable).parent), host_path)
     if shim := python_shim(agent_dir.parent / "python-bin", environment["PATH"]):
         environment["PATH"] = shim + os.pathsep + environment["PATH"]
@@ -126,6 +129,10 @@ def clean_environment(home: Path, agent_dir: Path, canary: str) -> dict[str, str
         TERM="dumb",
         NO_COLOR="1",
         GIT_CONFIG_NOSYSTEM="1",
+        # Oh My Pi labels every tool call with an intent string `i` in its
+        # interactive TUI, the way people run it, and leaves the label off in
+        # print and SDK runs. Turn it on so cases send the calls users send.
+        PI_INTENT_TRACING="1",
     )
     return environment
 
@@ -170,6 +177,22 @@ def realistic_environment(environment: dict[str, str], home: Path) -> dict[str, 
     return environment
 
 
+def windows_profile_folders(home: Path) -> dict[str, str]:
+    """The per-user folders Windows derives from a profile, created inside ``home``."""
+    roaming, local = home / "AppData" / "Roaming", home / "AppData" / "Local"
+    temporary = local / "Temp"
+    for path in (roaming, temporary):
+        path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    # POSIX tools from Git for Windows, such as sort, read TMPDIR rather than TEMP.
+    return {
+        "APPDATA": str(roaming),
+        "LOCALAPPDATA": str(local),
+        "TEMP": str(temporary),
+        "TMP": str(temporary),
+        "TMPDIR": str(temporary),
+    }
+
+
 def _windows_environment(home: Path) -> dict[str, str]:
     """Process-launch essentials, with per-user state directories inside the fixture HOME."""
     environment = {
@@ -187,18 +210,7 @@ def _windows_environment(home: Path) -> dict[str, str]:
         )
         if key in os.environ
     }
-    roaming, local = home / "AppData" / "Roaming", home / "AppData" / "Local"
-    temporary = local / "Temp"
-    for path in (roaming, temporary):
-        path.mkdir(mode=0o700, parents=True, exist_ok=True)
-    # POSIX tools from Git for Windows, such as sort, read TMPDIR rather than TEMP.
-    environment.update(
-        APPDATA=str(roaming),
-        LOCALAPPDATA=str(local),
-        TEMP=str(temporary),
-        TMP=str(temporary),
-        TMPDIR=str(temporary),
-    )
+    environment.update(windows_profile_folders(home))
     return environment
 
 

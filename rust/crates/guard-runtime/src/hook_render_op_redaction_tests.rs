@@ -129,5 +129,5 @@ fn cli_hook_emit_prints_the_whole_document_as_python_renders_it() {
     assert_eq!(answer["policy_action"], "review");
     let answer = printed("codex", "Stop", SURROGATE_INPUT, home);
     assert_eq!(answer["stdout"], SURROGATE_EXPECTED);
-    assert_eq!(printed("codex", "Stop", "{}", home)["stdout"], "{}");
+    assert_eq!(printed("codex", "Stop", "{}", home)["stdout"], "");
 }

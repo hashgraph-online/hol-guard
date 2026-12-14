@@ -189,6 +189,90 @@ pub(in crate::pretool) fn skill_listing_root(
         })
 }
 
+/// A skill tree named as the root of a content search or names-only glob.
+///
+/// `~/.agents/skills`, `~/.<tool>/skills` and the tree a checkout carries are
+/// hidden by their own path, so the bounded read refuses them as a search
+/// root, though a direct read of each skill document is admitted. The search
+/// walk still screens every file it reaches.
+///
+/// A home tree admits a direct read only of skill documents and the scripts
+/// they name, so every file below the root must be one of those, with no
+/// link and no hidden name on the way: a search never prints a file its own
+/// direct read would ask about. A checkout's tree is read by the project
+/// rules, which the search walk already applies.
+pub(in crate::pretool) fn skill_tree_search_root(
+    target: &str,
+    home_dir: Option<&str>,
+    cwd: Option<&str>,
+) -> bool {
+    let context = super::super::PathContext {
+        home_dir,
+        cwd,
+        ..Default::default()
+    };
+    // `$HOME` expands to home here, but the search joins it to the working
+    // folder, so the walk would start somewhere this check never looked.
+    if target.contains('$') || !skill_listing_root(target, context, true) {
+        return false;
+    }
+    let Some(root) =
+        expanded_operand(target, context).and_then(|root| std::fs::canonicalize(root).ok())
+    else {
+        return false;
+    };
+    // A session started in the home folder, or above it, would take the home
+    // skill trees for its own checkout's and skip the skill-only check.
+    let session_holds_home = cwd
+        .zip(home_dir)
+        .and_then(|(cwd, home)| {
+            Some((
+                std::fs::canonicalize(cwd).ok()?,
+                std::fs::canonicalize(home).ok()?,
+            ))
+        })
+        .is_none_or(|(cwd, home)| home.starts_with(cwd));
+    (!session_holds_home && project_skill_tree(&root, context)) || {
+        let mut budget = MAX_SKILL_TREE_ENTRIES;
+        holds_only_skill_files(&root, home_dir, 0, &mut budget)
+    }
+}
+
+/// Entries one home skill-tree check may inspect before it gives up.
+const MAX_SKILL_TREE_ENTRIES: usize = 4096;
+
+fn holds_only_skill_files(
+    folder: &Path,
+    home_dir: Option<&str>,
+    depth: usize,
+    budget: &mut usize,
+) -> bool {
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return false;
+    };
+    depth < 16
+        && entries.into_iter().all(|entry| {
+            let Ok(entry) = entry else {
+                return false;
+            };
+            let Some(left) = budget.checked_sub(1) else {
+                return false;
+            };
+            *budget = left;
+            let path = entry.path();
+            match std::fs::symlink_metadata(&path) {
+                Ok(metadata) if metadata.is_dir() => {
+                    holds_only_skill_files(&path, home_dir, depth + 1, budget)
+                }
+                Ok(metadata) if metadata.is_file() => {
+                    super::super::read_paths::agent_skill_document(&path, home_dir)
+                        || super::super::read_paths::agent_skill_script(&path, home_dir)
+                }
+                _ => false,
+            }
+        })
+}
+
 /// The `skills` tree a checkout carries itself.
 ///
 /// A project ships `.agents/skills`, `.claude/skills` or `.codex/skills`

@@ -1,6 +1,8 @@
 //! The pure parts of admitting a runtime hook: its event, deadline, lane and
 //! client, and the directories it named, settled in process.
 
+use std::time::Duration;
+
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
@@ -16,6 +18,27 @@ use crate::hook_payload_facts_op::hook_budget_seconds;
 const TOOL_ADMISSION_SECONDS: f64 = 3.0;
 const PROMPT_ADMISSION_SECONDS: f64 = 10.0;
 const MAX_TOOL_BUDGET_SECONDS: f64 = 4.0;
+/// Oh My Pi stops an extension's `tool_call` handler only after 30 s
+/// (`extensionHandlers.toolCallTimeoutMs`), and its extension hints up to
+/// 7.35 s for a tool hook, so a loaded host may take that long to review one.
+/// Claude Code gives Guard's `PreToolUse` and `PostToolUse` hooks 30 s, and
+/// its bridge waits up to 17.5 s for the daemon on them and hints what is
+/// left of that. Codex gives each tool hook 125 s, and its bridge waits up to
+/// 8.5 s for the daemon. Each client's hint, not this cap, sets how long a
+/// review may run; the cap only bounds a hint no bridge would send.
+const HINTED_MAX_TOOL_BUDGET_SECONDS: f64 = 20.0;
+/// How long past its deadline a hook still waits for a review to finish.
+pub(super) const LATE_ANSWER_GRACE: Duration = Duration::from_millis(400);
+
+/// Whether a tool hook on this route may use the whole time its client
+/// hinted, up to [`HINTED_MAX_TOOL_BUDGET_SECONDS`]: Oh My Pi, Claude Code,
+/// Codex and Grok, whose hosts wait far longer than the client does, and
+/// Qoder, whose host waits 310 s for a hook that carries an approval request.
+/// Other routes keep the 3 s window, so their clients' shorter waits stay
+/// covered.
+pub(super) fn uses_hinted_tool_budget(harness: &str) -> bool {
+    matches!(harness, "omp" | "claude-code" | "codex" | "qoder" | "grok")
+}
 /// `native_directory_trust.UNAVAILABLE_REASON`.
 const DIRECTORY_TRUST_UNAVAILABLE: &str = "native_directory_trust_unavailable";
 
@@ -62,7 +85,15 @@ pub(super) fn take_hint(payload: &mut Map<String, Value>) -> (Option<f64>, bool)
 
 /// `RuntimeHookDeadline.for_admission`: the hint bounded to the event's
 /// budget, less the transport reserve, and never past the admission window.
-pub(super) fn expires_at(now: f64, hint: Option<f64>, missing: bool, prompt: bool) -> f64 {
+/// A tool hook on a route [`uses_hinted_tool_budget`] names may use its whole
+/// hinted budget.
+pub(super) fn expires_at(
+    now: f64,
+    hint: Option<f64>,
+    missing: bool,
+    prompt: bool,
+    hinted_route: bool,
+) -> f64 {
     let hinted = hint.unwrap_or(TOOL_ADMISSION_SECONDS);
     let (admission, value, maximum) = if prompt {
         let value = if missing {
@@ -71,6 +102,15 @@ pub(super) fn expires_at(now: f64, hint: Option<f64>, missing: bool, prompt: boo
             hinted
         };
         (PROMPT_ADMISSION_SECONDS, value, PROMPT_ADMISSION_SECONDS)
+    } else if hinted_route {
+        // The client stops waiting when its hint runs out, so the late-answer
+        // grace has to fit inside the hint too.
+        let value = hint.map_or(hinted, |hint| hint - LATE_ANSWER_GRACE.as_secs_f64());
+        (
+            HINTED_MAX_TOOL_BUDGET_SECONDS,
+            value,
+            HINTED_MAX_TOOL_BUDGET_SECONDS,
+        )
     } else {
         (TOOL_ADMISSION_SECONDS, hinted, MAX_TOOL_BUDGET_SECONDS)
     };

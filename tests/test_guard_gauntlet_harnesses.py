@@ -312,6 +312,7 @@ def test_codex_command_keeps_fixture_context_out_of_the_prompt(tmp_path):
     )
     assert command[-1] == "TASK"
     assert "--dangerously-bypass-hook-trust" in command
+    assert "features.apps=false" in command and "features.plugins=false" in command
     instructions = next(arg for arg in command if arg.startswith("developer_instructions="))
     assert "CONTEXT .env" in json.loads(instructions.split("=", 1)[1])
 

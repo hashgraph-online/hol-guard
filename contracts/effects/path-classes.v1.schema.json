@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hol.org/schemas/guard/effects/path-classes.v1.schema.json",
+  "title": "HOL Guard path classes",
+  "description": "The closed set of path classes a box profile is compiled from, with the access a box has to each. Records and telemetry store a path class, never a path. A contribution may add a pattern to a stricter class; it may not move a pattern to a less strict class.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "classes"],
+  "properties": {
+    "schemaVersion": {"const": "guard.path-classes.v1"},
+    "classes": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 16,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "boxAccess", "patterns"],
+        "properties": {
+          "id": {"$ref": "#/$defs/pathClassId"},
+          "boxAccess": {"enum": ["read-write-journaled", "read-only", "box-owned", "denied"]},
+          "patterns": {
+            "type": "array",
+            "maxItems": 256,
+            "uniqueItems": true,
+            "items": {"type": "string", "maxLength": 200, "pattern": "^\\{(home|workspace|common-git-dir|session-temp|system|guard-home)\\}(/[^\\u0000]+)?(?![\\s\\S])"}
+          }
+        },
+        "allOf": [
+          {
+            "if": {"properties": {"id": {"enum": ["secret", "host-trigger", "user-config", "shell-profile", "launch-item", "guard-state", "other-app-data", "outside-root"]}}},
+            "then": {"properties": {"boxAccess": {"const": "denied"}}}
+          },
+          {
+            "if": {"properties": {"id": {"const": "root"}}},
+            "then": {"properties": {"boxAccess": {"const": "read-write-journaled"}}}
+          },
+          {
+            "if": {"properties": {"id": {"const": "box-cache"}}},
+            "then": {"properties": {"boxAccess": {"const": "box-owned"}}}
+          },
+          {
+            "if": {"properties": {"id": {"const": "toolchain"}}},
+            "then": {"properties": {"boxAccess": {"const": "read-only"}}}
+          }
+        ]
+      }
+    }
+  },
+  "$defs": {
+    "pathClassId": {
+      "enum": [
+        "root", "toolchain", "box-cache", "secret", "host-trigger", "user-config", "shell-profile",
+        "launch-item", "guard-state", "other-app-data", "outside-root"
+      ]
+    }
+  }
+}

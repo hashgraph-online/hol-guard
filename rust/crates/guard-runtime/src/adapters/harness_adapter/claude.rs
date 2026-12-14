@@ -32,7 +32,7 @@ const UNINSTALL_NOTE: &str = "Guard hook entries removed from ~/.claude/settings
 const SESSION_START_ERROR: &str =
     "claude_session_start_argv_invalid: reinstall the managed Claude hooks with \
      `hol-guard install claude`";
-const UNINSTALL_EVENTS: [&str; 7] = [
+const UNINSTALL_EVENTS: [&str; 8] = [
     "SessionStart",
     "PreToolUse",
     "PermissionRequest",
@@ -40,6 +40,7 @@ const UNINSTALL_EVENTS: [&str; 7] = [
     "UserPromptSubmit",
     "Notification",
     "Stop",
+    "SessionEnd",
 ];
 
 /// `claude_managed_settings_path`: hooks are always installed globally.
@@ -239,7 +240,7 @@ fn hook_argv(ctx: &Ctx, fields: &Map<String, Value>) -> Step<Value> {
         "hook" => argv::hook_argv(ctx, &facts)?,
         "daemon" => argv::daemon_argv(ctx, &facts, &contract)?,
         "session_start" => argv::session_start_argv(ctx, &facts, &contract)?,
-        "python_session_start" => argv::python_session_start_argv(ctx, &facts, &contract)?,
+        "python_session_start" => argv::python_session_start_argv(ctx, &contract)?,
         _ => return Err(Failure::Invalid),
     };
     Ok(json!({ "argv": argv }))
@@ -281,7 +282,7 @@ pub(super) fn session_start_output(context: &str) -> String {
     )
 }
 
-fn session_start(fields: &Map<String, Value>) -> Step<Value> {
+pub(super) fn session_start(fields: &Map<String, Value>) -> Step<Value> {
     let argv = fields
         .get("argv")
         .and_then(Value::as_array)

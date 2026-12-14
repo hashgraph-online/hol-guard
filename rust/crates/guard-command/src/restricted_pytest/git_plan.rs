@@ -157,7 +157,7 @@ fn metadata_pointer(path: &Path) -> Option<String> {
         return None;
     }
     let mut data = Vec::new();
-    fs::File::open(path)
+    crate::pretool::regular_file::open_regular(path)
         .ok()?
         .take(4097)
         .read_to_end(&mut data)

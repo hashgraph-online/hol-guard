@@ -309,7 +309,8 @@ def test_same_subject_refresh_updates_machine_binding_without_confirmation(tmp_p
     assert decode_stored_review_event(rows[0]).request_sequence == 1
 
 
-def test_a_native_outage_retries_the_event_instead_of_quarantining_it(tmp_path, monkeypatch) -> None:
+@pytest.mark.parametrize("failure", ["unavailable", "missing_snapshot", "invalid_snapshot_shape"])
+def test_an_unusable_native_response_retries_the_event(tmp_path, monkeypatch, failure: str) -> None:
     store = GuardStore(tmp_path / "guard")
     binding = _connect(store)
     store.add_approval_request(_request("request-1"), _NOW)
@@ -321,9 +322,17 @@ def test_a_native_outage_retries_the_event_instead_of_quarantining_it(tmp_path, 
     original = authority.native_runner_authority
 
     def unavailable(kind: str, *args: object, **kwargs: object) -> dict[str, object]:
-        if kind == "review_event_decode":
+        if kind == "review_event_decode" and failure == "unavailable":
             raise authority.NativeRunnerAuthorityError("native_runner_authority_unavailable")
-        return original(kind, *args, **kwargs)
+        answer = original(kind, *args, **kwargs)
+        if kind == "review_event_decode":
+            event = answer["event"]
+            assert isinstance(event, dict)
+            if failure == "missing_snapshot":
+                del event["continuation_snapshot"]
+            else:
+                event["continuation_snapshot"] = []
+        return answer
 
     monkeypatch.setattr(authority, "native_runner_authority", unavailable)
     with pytest.raises(StoredReviewEventError) as raised:

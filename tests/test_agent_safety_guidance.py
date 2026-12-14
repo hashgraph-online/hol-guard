@@ -207,6 +207,9 @@ _BEFORE_SCRIPT_FREE_INSTALLS_BODY = (
 _BEFORE_CONNECTOR_SETUP_BODY = (
     Path(__file__).parent / "fixtures" / "agent-safety-guidance-before-connector-setup.md"
 ).read_text(encoding="utf-8")
+_BEFORE_SHORTER_GUIDE_BODY = (
+    Path(__file__).parent / "fixtures" / "agent-safety-guidance-before-shorter-guide.md"
+).read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize(
@@ -225,6 +228,10 @@ _BEFORE_CONNECTOR_SETUP_BODY = (
         pytest.param(
             f"<!-- HOL GUARD MANAGED SAFETY DOCUMENT v2 -->\n{_BEFORE_CONNECTOR_SETUP_BODY}",
             id="before-connector-setup",
+        ),
+        pytest.param(
+            f"<!-- HOL GUARD MANAGED SAFETY DOCUMENT v2 -->\n{_BEFORE_SHORTER_GUIDE_BODY}",
+            id="before-shorter-guide",
         ),
     ],
 )

@@ -6,6 +6,8 @@ mod copies;
 mod hooks_path;
 #[path = "mkdir_targets.rs"]
 mod mkdir_targets;
+#[path = "omp_session_notes.rs"]
+pub(super) mod omp_notes;
 #[path = "plan_note_writes.rs"]
 mod plan_notes;
 #[path = "write_target_screens.rs"]
@@ -80,15 +82,19 @@ pub(super) fn bounded_native_temporary_write_target(
             cwd,
             cdpath_unset: false,
             rustup_override_absent: false,
+            go_toolchain_inert: false,
             cargo_config_inert: false,
+            cargo_compiler_inert: false,
             npm_config_inert: false,
             pip_config_inert: false,
             python_environment_inert: false,
+            perl_environment_inert: false,
             shell_home_matches: false,
             ripgrep_config_absent: false,
             gem_config_absent: false,
             http_config_absent: false,
             openssl_config_absent: false,
+            ffreport_absent: false,
             psql_environment: Default::default(),
             creates_nothing: false,
         },
@@ -167,7 +173,7 @@ fn bounded_write_target(
                 // Normalize only the trusted home-root alias. The suffix
                 // must still resolve exactly, rejecting redirected targets.
                 && home_spelling_matches_target(&target, &canonical, home_dir, home)
-                && !home_execution_control_target(&canonical, home, &workspace)
+                && !home_execution_control_target(&canonical, home, &workspace, literal_names)
         });
     // A plan note is a document, not harness configuration, so it is the one
     // thing the harness-directory and hidden-name screens let through.
@@ -183,8 +189,9 @@ fn bounded_write_target(
         return false;
     }
     let inside = canonical.starts_with(&workspace);
-    let linked =
-        !inside && super::worktree_writes::same_repository_worktree(&workspace, &canonical);
+    let linked = !inside
+        && (super::worktree_writes::same_repository_worktree(&workspace, &canonical)
+            || super::worktree_writes::session_folder_worktree(&workspace, &canonical, home_dir));
     // `git worktree add "$TMPDIR/<name>"` puts a checkout of this repository
     // in the user's private temporary directory below `/private/var`. That
     // checkout is the user's own work, not system state; every other location

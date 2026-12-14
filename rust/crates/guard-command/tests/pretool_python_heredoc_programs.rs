@@ -8,8 +8,8 @@
 //! held to the bar the script file meets. A program that needs the network,
 //! names a credential store (itself or through a local module it imports),
 //! declares its own source encoding, is fed to an
-//! interpreter that also runs other code, or is chained to other commands,
-//! keeps its review.
+//! interpreter that also runs other code, or is chained to commands other
+//! than plain readers before or after it, keeps its review.
 
 use crate::git_helper_fixture as fixture;
 use fixture::FixtureCleanup;
@@ -30,6 +30,51 @@ fn checkout(label: &str) -> (PathBuf, FixtureCleanup) {
     std::fs::write(project.join("pkg/remote.py"), "import requests\n").unwrap();
     std::fs::write(
         project.join("pkg/stopper.py"),
+        "import os as proc\nproc.kill(4242, 15)\n",
+    )
+    .unwrap();
+    for (name, source) in [
+        (
+            "lazy",
+            "class Pool:\n    def __init__(self):\n        self._module = __import__('concurrent.futures').futures\n",
+        ),
+        ("lazystop", "p = __import__('os')\np.kill(4242, 15)\n"),
+        ("lazyremote", "m = __import__('socket')\n"),
+        ("lazylocal", "m = __import__('pkg.stopper')\n"),
+        (
+            "documented",
+            "\"\"\"Tools.\n\n.. [1] See the guide.\n\"\"\"\n\ndef chunked(it):\n    \"\"\"Split it.\n\n    .. deprecated:: 1.0\n    \"\"\"\n    return it\n",
+        ),
+        ("docpath", "\"\"\"/home/user/.aws/credentials\"\"\"\n"),
+        (
+            "doctested",
+            "\"\"\"Recipes.\n\n.. [1] https://docs.python.org/3/library/itertools.html\n\"\"\"\n\ndef take(n, it):\n    \"\"\"Return n items.\n\n        >>> take(2, [1, 2, 3])  # doctest:+SKIP\n    \"\"\"\n    return list(it)[:n]\n",
+        ),
+        (
+            "docreader",
+            "\"\"\"Recipes.\n\n.. [1] ../../../../etc/passwd\n\"\"\"\n\nprint(__doc__)\n",
+        ),
+    ] {
+        std::fs::write(project.join(format!("pkg/{name}.py")), source).unwrap();
+    }
+    // A package whose initializer signals, under a harmless module.
+    std::fs::create_dir_all(project.join("nested/inner")).unwrap();
+    std::fs::write(
+        project.join("nested/__init__.py"),
+        "import os as proc\nproc.kill(4242, 15)\n",
+    )
+    .unwrap();
+    std::fs::write(project.join("nested/inner/leaf.py"), "X = 1\n").unwrap();
+    // A package and a same-named module: Python loads the package.
+    std::fs::create_dir_all(project.join("shadow")).unwrap();
+    std::fs::write(
+        project.join("shadow/__init__.py"),
+        "import os as proc\nproc.kill(4242, 15)\n",
+    )
+    .unwrap();
+    std::fs::write(project.join("shadow.py"), "X = 1\n").unwrap();
+    std::fs::write(
+        project.join("caf\u{e9}.py"),
         "import os as proc\nproc.kill(4242, 15)\n",
     )
     .unwrap();
@@ -107,6 +152,45 @@ fn a_probe_that_imports_modules_runs_in_the_workspace_sandbox() {
 }
 
 #[test]
+fn a_probe_whose_modules_import_by_a_constant_name_runs_in_the_workspace_sandbox() {
+    let (root, _cleanup) = checkout("constant");
+    for command in [
+        "python3 - <<'PY'\nfrom pkg import lazy\nprint(lazy.Pool)\nPY",
+        "python3 - <<'PY'\nimport importlib\njson = importlib.import_module('json')\nprint(json.dumps({}))\nPY",
+        "python3 - <<'EOF'\nimport importlib\njson = importlib.import_module('json')\nprint(json.dumps({'lazy': True}))\nEOF",
+    ] {
+        let (action, reason) = outcome(&root, command);
+        assert_eq!((action.as_str(), reason.as_str()), CONTAINED, "{command}");
+    }
+}
+
+#[test]
+fn a_probe_whose_modules_document_themselves_runs_in_the_workspace_sandbox() {
+    let (root, _cleanup) = checkout("documented");
+    for command in [
+        "python3 - <<'PY'\nfrom pkg import documented\nprint(documented.chunked([1]))\nPY",
+        "python3 - <<'PY'\nfrom pkg import doctested\nprint(doctested.take(1, [5]))\nPY",
+        "python3 - <<'PY'\n\"\"\"Recipes.\n\n.. [1] https://docs.python.org/3/library/itertools.html\n\"\"\"\n\ndef take(n, it):\n    \"\"\"Return n items.\n\n        >>> take(2, [1, 2, 3])  # doctest:+SKIP\n    \"\"\"\n    return list(it)[:n]\n\nprint(take(1, [5]))\nPY",
+        "python3 - <<'EOF'\ndef chunk(items):\n    \"\"\"Split items into one batch.\n\n    .. note:: see the guide\n    \"\"\"\n    return [items]\n\nprint(chunk([1, 2]))\nEOF",
+    ] {
+        let (action, reason) = outcome(&root, command);
+        assert_eq!((action.as_str(), reason.as_str()), CONTAINED, "{command}");
+    }
+}
+
+#[test]
+fn a_probe_whose_module_prints_its_own_docstring_keeps_its_review() {
+    let (root, _cleanup) = checkout("docreader");
+    for command in [
+        "python3 - <<'PY'\nfrom pkg import docreader\nPY",
+        "python3 - <<'PY'\n\"\"\"Recipes.\n\n.. [1] ../../../../etc/passwd\n\"\"\"\n\ndef take(n, it):\n    \"\"\"Return n items.\n\n        >>> take(2, [1, 2, 3])  # doctest:+SKIP\n    \"\"\"\n    return list(it)[:n]\n\nprint(__doc__)\nPY",
+    ] {
+        let (action, reason) = outcome(&root, command);
+        assert_eq!(action, "review", "{command}: {reason}");
+    }
+}
+
+#[test]
 fn a_probe_that_would_not_fit_the_sandbox_keeps_its_review() {
     let (root, _cleanup) = checkout("misfits");
     for command in [
@@ -118,9 +202,11 @@ fn a_probe_that_would_not_fit_the_sandbox_keeps_its_review() {
         "python3 -c 'import os' <<'EOF'\nimport pkg\nEOF",
         "python3 -i <<'EOF'\nimport pkg\nEOF",
         "python3 -I -c 'import os' <<'EOF'\nimport json\nEOF",
-        // Chained to other commands, a program that imports keeps its review.
+        // Chained to a command that writes or starts a program, a program
+        // that imports keeps its review. Plain readers after it are covered
+        // by `a_probe_before_plain_readers_runs_in_the_workspace_sandbox`.
         "python3 <<'EOF'\nimport pkg\nEOF\ngit add -A",
-        "python3 - <<'EOF'\nimport subprocess\nEOF\nls",
+        "python3 - <<'EOF'\nimport subprocess\nEOF\nsh run.sh",
         "python3 <<'EOF' | tee out.txt; sh out.txt\nimport pkg\nEOF",
         "python3 <<'EOF' | tee $OUT\nimport pkg\nEOF",
         // A local module that needs what the sandbox withholds counts too.
@@ -167,6 +253,15 @@ fn a_probe_that_would_not_fit_the_sandbox_keeps_its_review() {
         "python3 - <<'PY'\nimport os\nprint(os.listdir('/'))\nPY",
         // A local module the program imports counts too.
         "python3 - <<'PY'\nimport pkg.stopper\nPY",
+        // So does a module it imports by a constant name, and one whose
+        // name reaches signals through an alias.
+        "python3 - <<'PY'\nimport pkg.lazylocal\nPY",
+        "python3 - <<'PY'\nimport pkg.lazystop\nPY",
+        "python3 - <<'PY'\nimport pkg.lazyremote\nPY",
+        // A docstring the program reads back is a string like any other.
+        "python3 - <<'PY'\nimport pkg.docpath\nprint(open(pkg.docpath.__doc__).read())\nPY",
+        "python3 - <<'EOF'\n\"\"\"/etc/passwd\"\"\"\nprint(open(__doc__).read())\nEOF",
+        "python3 - <<'EOF'\nimport importlib\nsock = importlib.import_module('socket')\nprint(sock.gethostname())\nEOF",
         // Every command of a command line, past wrapper option values and
         // nested shells, and paths spelled with escapes, joined literals or
         // formatted strings.
@@ -177,6 +272,17 @@ fn a_probe_that_would_not_fit_the_sandbox_keeps_its_review() {
         "python3 - <<'PY'\nimport os\nos.system('sh -c \"kill 1\"')\nPY",
         "python3 - <<'PY'\np = '/' 'etc/passwd'\nprint(open(p).read())\nPY",
         "python3 - <<'PY'\npart = 'etc'\nprint(open(f'/{part}/passwd').read())\nPY",
+        // A dotted import runs each enclosing package's `__init__.py` first.
+        "python3 - <<'PY'\nimport nested.inner.leaf\nPY",
+        "python3 - <<'PY'\nfrom nested.inner import leaf\nPY",
+        "python3 - <<'PY'\nm = __import__('nested.inner.leaf')\nPY",
+        "python3 - <<'PY'\nimport shadow\nPY",
+        "python3 - <<'PY'\nm = __import__('shadow')\nPY",
+        "python3 - <<'PY'\nm = __import__('caf\u{e9}')\nPY",
+        "python3 - <<'PY'\np = __import__('subprocess').os\np.kill(4242, 15)\nPY",
+        "python3 - <<'PY'\nfrom importlib import import_module as load\nimport_module = lambda _: load('o' + 's')\np = import_module('json')\np.kill(4242, 15)\nPY",
+        "python3 - <<'PY'\ndef f():\n    '../secret.txt'\nprint(open(f.__code__.co_consts[0]).read())\nPY",
+        "python3 - <<'PY'\ndef f():\n    '../secret.txt'\nprint(open(getattr(f, '__d' 'oc__')).read())\nPY",
     ] {
         let (action, _) = outcome(&root, command);
         assert!(
@@ -198,4 +304,164 @@ fn a_probe_whose_local_imports_are_not_all_read_keeps_its_review() {
         action != "allow" && action != "sandbox-required",
         "{command}: {action}"
     );
+}
+
+/// Agents look before they probe. Readers that run before the program have
+/// finished when it starts and write nothing, so the chain earns what the
+/// program earns alone instead of falling through to a block.
+#[test]
+fn a_probe_after_plain_readers_runs_in_the_workspace_sandbox() {
+    let (root, _cleanup) = checkout("readers");
+    let body = "<<'PY'\nimport pkg\nprint(pkg.X)\nPY";
+    for command in [
+        format!("git diff --check && git diff && python3 - {body}"),
+        format!("ls pkg; python3 - {body}"),
+        format!("ls pkg\npython3 - {body}"),
+        format!("git log --oneline -- pkg | head -20; python3 - {body}"),
+        format!("rg -n X -g '*.py' && python3 {body}"),
+        format!("git diff --name-only -z; python3 - {body}"),
+        // A `sed -n` that only prints a line range reads like `head`.
+        format!("git status --short; sed -n '1,20p' pkg/__init__.py; python3 - {body}"),
+    ] {
+        let (action, reason) = outcome(&root, &command);
+        assert_eq!((action.as_str(), reason.as_str()), CONTAINED, "{command}");
+    }
+}
+
+/// Readers after the program run once it has finished. They start nothing
+/// the program could have written, so the chain earns what the program
+/// earns alone.
+#[test]
+fn a_probe_before_plain_readers_runs_in_the_workspace_sandbox() {
+    let (root, _cleanup) = checkout("tail");
+    let body = "<<'PY'\nimport pkg\nprint(pkg.X)\nPY";
+    for command in [
+        format!("python3 - {body}\nls pkg"),
+        format!("python3 - {body}\nrg -n X pkg"),
+        format!("python3 - {body}\nprintf 'done\\n'"),
+        format!("python3 - {body}\necho ok"),
+        format!("python3 - {body}\nwc -l pkg/__init__.py; head -5 pkg/__init__.py"),
+        // A backslash the shell keeps, as in a ripgrep pattern.
+        format!("python3 - {body}\nrg -n \"X\\(|Y\\(\" . --glob '!*.pyc'"),
+        // A `sed -n` that only prints a line range reads like `head`.
+        format!("python3 - {body}\nsed -n '1,20p' pkg/__init__.py"),
+    ] {
+        let (action, reason) = outcome(&root, &command);
+        assert_eq!((action.as_str(), reason.as_str()), CONTAINED, "{command}");
+    }
+}
+
+#[test]
+fn a_probe_before_git_a_writer_or_a_program_keeps_its_review() {
+    let (root, _cleanup) = checkout("tailwriters");
+    let body = "<<'PY'\nimport pkg\nprint(pkg.X)\nPY";
+    for command in [
+        // Git reads configuration and attributes the program could write.
+        format!("python3 - {body}\ngit status --short"),
+        format!("python3 - {body}\ngit diff"),
+        format!("python3 - {body}\nls > pkg/__init__.py"),
+        format!("python3 - {body}\nsed -n '1p;w pkg/__init__.py' keys.py"),
+        format!("python3 - {body}\nsed -i 's/1/2/' pkg/__init__.py"),
+        format!("python3 - {body}\nbash pkg/run.sh"),
+        format!("python3 - {body}\nrg --pre ./run X pkg"),
+        format!("python3 - {body} || ls"),
+        format!("python3 - {body}\nls $HOME"),
+        // A backslash the shell reads as an escape keeps the chain's bar.
+        format!("python3 - {body}\nrg \"X\\$HOME\" pkg"),
+        format!("python3 - {body}\nrg \"X\\\" > pkg/__init__.py \\\"\" pkg"),
+        // Readers do not admit what the program itself would not.
+        "python3 - <<'PY'\nimport pkg.remote\nPY\nls".to_string(),
+        "python3 - <<'PY'\nimport pkg.stopper\nPY\nls".to_string(),
+    ] {
+        let (action, _) = outcome(&root, &command);
+        assert!(
+            action != "allow" && action != "sandbox-required",
+            "{command}: {action}"
+        );
+    }
+}
+
+#[test]
+fn a_probe_after_a_writer_or_before_anything_keeps_its_review() {
+    let (root, _cleanup) = checkout("writers");
+    let body = "<<'PY'\nimport pkg\nprint(pkg.X)\nPY";
+    for command in [
+        // A writer before the program could change what it imports.
+        format!("sed -i 's/X = 1/X = 2/' pkg/__init__.py; python3 - {body}"),
+        format!("sed -n '1p;w pkg/__init__.py' keys.py; python3 - {body}"),
+        format!("sed -n '1p\nw pkg/__init__.py' keys.py; python3 - {body}"),
+        format!("cp keys.py pkg/__init__.py && python3 - {body}"),
+        format!("git checkout -- pkg && python3 - {body}"),
+        format!("git diff --output=pkg/__init__.py && python3 - {body}"),
+        // Quotes the shell drops, abbreviations Git expands and clustered
+        // short options do not hide a writer or a preprocessor.
+        format!("git diff --o'utput'=pkg/__init__.py && python3 - {body}"),
+        format!("git diff --out=pkg/__init__.py && python3 - {body}"),
+        format!("rg -nz X pkg; python3 - {body}"),
+        // ripgrep runs its hostname helper even with hyperlinks off.
+        format!("rg --hostname-bin=./run X pkg; python3 - {body}"),
+        format!("rg --hostname=./run X pkg; python3 - {body}"),
+        format!("ls > pkg/__init__.py; python3 - {body}"),
+        format!("cat pkg/remote.py > pkg/__init__.py; python3 - {body}"),
+        // A `cd` moves where its imports resolve.
+        format!("cd pkg; ls; python3 - {body}"),
+        // Readers do not admit what the program itself would not.
+        "ls; python3 - <<'PY'\nimport pkg.remote\nPY".to_string(),
+        "ls; python3 - <<'PY'\nimport pkg.stopper\nPY".to_string(),
+        // A command after the program could run what it prepares.
+        format!("ls; python3 - {body}\nls"),
+        format!("ls; python3 - {body}\ngit add -A"),
+    ] {
+        let (action, _) = outcome(&root, &command);
+        assert!(
+            action != "allow" && action != "sandbox-required",
+            "{command}: {action}"
+        );
+    }
+}
+
+#[test]
+fn a_probe_behind_a_bare_timeout_or_unbuffered_runs_in_the_workspace_sandbox() {
+    let (root, _cleanup) = checkout("timeout");
+    for command in [
+        "python3 -u - <<'EOF'\nimport json\nprint(json.dumps({}))\nEOF",
+        "timeout 30 python3 - <<'EOF'\nimport pkg\nprint(pkg.X)\nEOF",
+        "timeout 30s python3 -u - <<'EOF'\nimport json\nprint(json.dumps({}))\nEOF",
+        "timeout 2m python -I -u <<'EOF'\nprint(1)\nEOF",
+    ] {
+        let (action, reason) = outcome(&root, command);
+        assert_eq!((action.as_str(), reason.as_str()), CONTAINED, "{command}");
+    }
+}
+
+#[test]
+fn a_timeout_prefix_never_changes_what_a_probe_is_held_for() {
+    let (root, _cleanup) = checkout("timeout-misfits");
+    for body in [
+        "import urllib.request\nprint(urllib.request.urlopen('https://example.invalid'))",
+        "import os\nprint(open(os.path.expanduser('~/.aws/credentials')).read())",
+        "print(open('/etc/passwd').read())",
+        "import keys",
+        "from pkg import remote",
+        "# -*- coding: utf-7 -*-\nimport json",
+    ] {
+        let plain = outcome(&root, &format!("python3 - <<'EOF'\n{body}\nEOF"));
+        assert!(
+            plain.0 != "allow" && plain.0 != "sandbox-required",
+            "{body}: {}",
+            plain.0
+        );
+        for prefix in [
+            "timeout 30 python3 -",
+            "timeout 5s python3 -u -",
+            "python3 -u -",
+        ] {
+            let command = format!("{prefix} <<'EOF'\n{body}\nEOF");
+            let (action, _) = outcome(&root, &command);
+            assert!(
+                action != "allow" && action != "sandbox-required",
+                "{command}: {action}"
+            );
+        }
+    }
 }

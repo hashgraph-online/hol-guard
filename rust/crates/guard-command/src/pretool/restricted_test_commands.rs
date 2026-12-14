@@ -13,6 +13,9 @@ mod tests;
 #[cfg(test)]
 #[path = "restricted_test_commands_tsx_tests.rs"]
 mod tsx_tests;
+#[cfg(test)]
+#[path = "restricted_test_commands_unbuffered_tests.rs"]
+mod unbuffered_tests;
 
 use crate::contained_argv::{
     ava_contained_call, borp_contained_call, contained_runner_call, cucumber_contained_call,
@@ -51,7 +54,9 @@ fn python_runtime_name(name: &str) -> bool {
     })
 }
 
-/// Strip capability-reducing isolation flags; anything else ends the prefix.
+/// Strip capability-reducing isolation flags, and `-u`, which only stops
+/// Python buffering its own output; anything else ends the prefix. The sink
+/// reads the same flags (`crate::contained_argv::python_runtime_args`).
 fn python_after_isolation_flags(arguments: &[String]) -> Option<&[String]> {
     let mut rest = arguments;
     let mut flags = 0_u8;
@@ -60,6 +65,7 @@ fn python_after_isolation_flags(arguments: &[String]) -> Option<&[String]> {
             "-I" => 1,
             "-S" => 2,
             "-IS" | "-SI" => 3,
+            "-u" => 4,
             _ => break,
         };
         if flags & bits != 0 {
@@ -231,15 +237,10 @@ fn executable_is_bunx(executable: &str) -> bool {
     super::executable_basename(executable) == "bunx"
 }
 
-/// A lexical subdirectory; the sink resolves it and rejects escapes.
+/// A lexical subdirectory; the sink resolves it and rejects escapes. The
+/// sink reads the same answer, so the two cannot drift apart.
 fn workspace_relative(directory: &str) -> bool {
-    !directory.is_empty()
-        && !directory.starts_with(['-', '/', '~', '$'])
-        && !directory.contains(['\\', '$', '`'])
-        && directory
-            .trim_end_matches('/')
-            .split('/')
-            .all(|part| !part.is_empty() && part != "..")
+    crate::contained_node_tool::workspace_relative(directory)
 }
 
 fn bun_eval_flag(flag: &str) -> bool {
@@ -548,20 +549,30 @@ fn node_tool_mode(
     arguments: &[String],
     directory: Option<&Path>,
 ) -> Option<ToolMode> {
+    // The runner's own options are peeled where the route peels them, so the
+    // tool this reading admits is the tool the sink starts: `--no-install`
+    // only refuses to fetch what is missing, and Bun's `--cwd` names the
+    // directory the run stands in. That directory is where a `tsc` run reads
+    // its no-emit mode from, so it is read here as well.
+    let mut run_directory = directory.map(Path::to_path_buf);
     let (name, rest) = match (executable, arguments) {
-        // A local-bin runner names the tool, and `node` names the entrypoint
-        // file the tool published, so each is read back to the tool's own name.
-        // `--no-install` only refuses to fetch what is missing, so the route
-        // steps over it and this reading does too.
-        ("bunx" | "npx", [flag, tool, rest @ ..]) if flag == "--no-install" => {
+        ("bunx" | "npx", []) => return None,
+        ("bunx" | "npx", arguments) => {
+            let (named, rest) =
+                crate::contained_node_tool::runner_options_peeled(executable, arguments, directory);
+            if let Some(named) = named {
+                run_directory = run_directory.map(|base| base.join(named));
+            }
+            let (tool, rest) = rest.split_first()?;
             (tool.as_str(), rest)
         }
-        ("bunx" | "npx", [tool, rest @ ..]) => (tool.as_str(), rest),
+        // `node` names the entrypoint file the tool published, which is read
+        // back to the tool's own name.
         ("node" | "nodejs", [entry, rest @ ..]) => (entry_tool(entry), rest),
-        ("bunx" | "npx" | "node" | "nodejs", []) => return None,
+        ("node" | "nodejs", []) => return None,
         _ => (executable, arguments),
     };
-    supported_tool_in(name, rest, directory).map(|(_, _, mode)| mode)
+    supported_tool_in(name, rest, run_directory.as_deref()).map(|(_, _, mode)| mode)
 }
 
 pub(super) fn readonly_test_reason(
@@ -599,7 +610,11 @@ pub(super) fn readonly_test_reason(
         // inside the same credential-filtering, read-only Vitest boundary.
         return Some("native_vitest_readonly_containment_required");
     }
-    let arguments = if matches!(super::executable_basename(executable), "node" | "nodejs") {
+    // Windows hands over the resolved image, `node.exe` for `node` and
+    // `bun.exe` for `bun`; read those two by their program name.
+    let program = crate::program_basename(executable);
+    let runtime = matches!(program, "node" | "nodejs" | "bun");
+    let arguments = if matches!(program, "node" | "nodejs") {
         match arguments {
             [flag, rest @ ..] if flag.starts_with("--max-old-space-size=") => {
                 let value = flag.strip_prefix("--max-old-space-size=")?;
@@ -616,7 +631,14 @@ pub(super) fn readonly_test_reason(
     } else {
         arguments
     };
-    match (super::executable_basename(executable), arguments) {
+    match (
+        if runtime {
+            program
+        } else {
+            super::executable_basename(executable)
+        },
+        arguments,
+    ) {
         (name, args)
             if python_runtime_name(name)
                 && (python_inline_eval_args(args)

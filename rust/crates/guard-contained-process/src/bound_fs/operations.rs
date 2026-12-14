@@ -64,6 +64,28 @@ impl Directory {
         parent.verify()
     }
 
+    /// Read a file through one bound open, after `keep` has seen the open
+    /// handle. The open holds every ancestor without delete sharing and
+    /// shares only reads, so the name stays on the file `keep` judged and
+    /// the bytes that are read. `keep` returning false skips the read.
+    #[cfg(windows)]
+    pub fn read_held(
+        &self,
+        path: &Path,
+        max_bytes: usize,
+        keep: impl FnOnce(&File) -> io::Result<bool>,
+    ) -> io::Result<Option<ReadFile>> {
+        relative_components(path)?;
+        let mut file =
+            guard_runtime_windows_process::open_bound_executable_file(&self.path.join(path))?;
+        if !keep(&file)? {
+            return Ok(None);
+        }
+        let read = read_executable(&mut file, max_bytes)?;
+        self.verify()?;
+        Ok(Some(read))
+    }
+
     pub fn metadata(&self, path: &Path) -> io::Result<Metadata> {
         relative_components(path)?;
         if path == Path::new(".") {

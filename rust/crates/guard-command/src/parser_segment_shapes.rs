@@ -215,6 +215,14 @@ pub(super) fn blank_top_level_groups(chars: &[char]) -> Option<Vec<char>> {
                 last_significant = Some(index - 1);
                 continue;
             }
+            // A descriptor sink opens no file and stays on the command it
+            // follows once the brackets are blanked, so it reads as written.
+            '>' if inert_sink_end(chars, index).is_some() => {
+                let end = inert_sink_end(chars, index)?;
+                last_significant = Some(end);
+                index = end + 1;
+                continue;
+            }
             // An expansion, a redirect or a substitution owns the bracket
             // beside it, so this pass reads none of them.
             '`' | '<' | '>' | '$' => return None,
@@ -223,15 +231,13 @@ pub(super) fn blank_top_level_groups(chars: &[char]) -> Option<Vec<char>> {
                     return None;
                 }
                 let close = group_close(chars, index)?;
-                if !ends_a_list_element(chars, close) {
-                    return None;
-                }
+                let sinks_end = list_element_end(chars, close)?;
                 blanked[index] = ' ';
-                blanked[close] = ' ';
+                blank_close_and_sinks(&mut blanked, close, sinks_end);
                 found = true;
                 // `group_close` read the list inside the group already, so
                 // the scan carries on after the bracket it closed. The
-                // bracket is what the scan last saw, and `ends_a_list_element`
+                // bracket is what the scan last saw, and `list_element_end`
                 // has already required the next element's operator to follow
                 // it, so that operator is what a later group reads.
                 last_significant = Some(close);
@@ -248,12 +254,10 @@ pub(super) fn blank_top_level_groups(chars: &[char]) -> Option<Vec<char>> {
                     continue;
                 };
                 let terminator = brace_list_terminator(chars, index, close)?;
-                if !ends_a_list_element(chars, close) {
-                    return None;
-                }
+                let sinks_end = list_element_end(chars, close)?;
                 blanked[index] = ' ';
                 blanked[terminator] = ' ';
-                blanked[close] = ' ';
+                blank_close_and_sinks(&mut blanked, close, sinks_end);
                 found = true;
                 last_significant = Some(close);
                 index = close + 1;
@@ -296,15 +300,55 @@ fn opens_a_list_element(chars: &[char], last_significant: Option<usize>) -> bool
 /// it, or the operator that starts the next element does. A single `|` or `&`
 /// after the group keeps the child shell the blanked text loses, so the list
 /// inside would pipe or background only its own last command.
-fn ends_a_list_element(chars: &[char], close: usize) -> bool {
-    let rest = &chars[close + 1..];
-    let Some(offset) = rest.iter().position(|value| !matches!(*value, ' ' | '\t')) else {
-        return true;
+///
+/// Descriptor sinks may sit between the group and that operator, as in
+/// `(cat package.json; node -v) 2>&1 && ls`. A sink that opens no file
+/// (`2>&1`, `>&2`, `>/dev/null`) only moves where the group's output goes, so
+/// it changes nothing the list inside can run. Any other redirect still ends
+/// the reading here.
+///
+/// Returns the index just past the last sink, or `close + 1` when there is
+/// none, so the caller can blank the sinks with the bracket.
+fn list_element_end(chars: &[char], close: usize) -> Option<usize> {
+    let mut index = close + 1;
+    let mut sinks_end = close + 1;
+    loop {
+        while chars
+            .get(index)
+            .is_some_and(|value| matches!(*value, ' ' | '\t'))
+        {
+            index += 1;
+        }
+        let mut operator = index;
+        while chars.get(operator).is_some_and(char::is_ascii_digit) {
+            operator += 1;
+        }
+        if chars.get(operator) != Some(&'>') {
+            break;
+        }
+        let end = inert_sink_end(chars, operator)?;
+        index = end + 1;
+        sinks_end = index;
+    }
+    let ends = match chars.get(index) {
+        None => true,
+        Some(';' | '\n') => true,
+        Some(value @ ('&' | '|')) => chars.get(index + 1) == Some(value),
+        Some(_) => false,
     };
-    match rest[offset] {
-        ';' | '\n' => true,
-        '&' | '|' => rest.get(offset + 1) == Some(&rest[offset]),
-        _ => false,
+    ends.then_some(sinks_end)
+}
+
+/// Blanks the bracket that closed a group and the descriptor sinks after it.
+///
+/// Every segment's text is read back from the command as written, by offset.
+/// A sink left in place would stretch the last segment of the group over the
+/// blanked bracket, so `(cat package.json; ls) 2>&1` would read its last
+/// command as `ls) 2>&1`. The sinks open no file, so the commands the list
+/// can run are the same without them.
+fn blank_close_and_sinks(blanked: &mut [char], close: usize, sinks_end: usize) {
+    for value in &mut blanked[close..sinks_end] {
+        *value = ' ';
     }
 }
 
@@ -316,6 +360,7 @@ fn group_close(chars: &[char], open: usize) -> Option<usize> {
         match chars[index] {
             '\\' => index += 1,
             '\'' | '"' => index = quoted_word_end(chars, index)?,
+            '>' if inert_sink_end(chars, index).is_some() => index = inert_sink_end(chars, index)?,
             '`' | '<' | '>' | '$' | '(' => return None,
             ')' => return Some(index),
             _ => {}
@@ -347,6 +392,7 @@ fn brace_group_close(
         match chars[index] {
             '\\' => index += 1,
             '\'' | '"' => index = quoted_word_end(chars, index)?,
+            '>' if inert_sink_end(chars, index).is_some() => index = inert_sink_end(chars, index)?,
             '`' | '<' | '>' | '$' | '(' | ')' | '{' => return None,
             '}' => return Some(index),
             _ => {}
@@ -373,6 +419,53 @@ fn brace_list_terminator(chars: &[char], open: usize, close: usize) -> Option<us
         .rposition(|value| !matches!(*value, ' ' | '\t' | '\r'))?;
     let terminator = open + 1 + last;
     (chars[terminator] == ';').then_some(terminator)
+}
+
+/// The index of the last character of an inert descriptor sink whose `>` is
+/// at `at`: `>/dev/null`, `>>/dev/null` or a descriptor copy such as `>&1` or
+/// `>&-`, with any descriptor number or `&` before the `>` already read as an
+/// ordinary character. Such a sink opens no file and feeds no input, so the
+/// command it belongs to runs the same programs with or without the brackets
+/// around it. Any other target is `None`.
+fn inert_sink_end(chars: &[char], at: usize) -> Option<usize> {
+    let mut index = at + 1;
+    if chars.get(index) == Some(&'>') {
+        index += 1;
+    }
+    // Only a metacharacter or the end of the line ends the target word. A
+    // closing brace does not: bash reads `>&1}` as a redirect to a file named
+    // `1}`, which writes.
+    let boundary = |position: usize| {
+        chars
+            .get(position)
+            .is_none_or(|value| value.is_whitespace() || matches!(*value, ';' | '&' | '|' | ')'))
+    };
+    if chars.get(index) == Some(&'&') && index == at + 1 {
+        let start = index + 1;
+        let mut end = start;
+        while chars.get(end).is_some_and(char::is_ascii_digit) {
+            end += 1;
+        }
+        if end == start && chars.get(start) == Some(&'-') {
+            end += 1;
+        }
+        return (end > start && boundary(end)).then(|| end - 1);
+    }
+    while chars
+        .get(index)
+        .is_some_and(|value| matches!(*value, ' ' | '\t'))
+    {
+        index += 1;
+    }
+    // On Windows a drive with a `\dev` directory makes PowerShell and cmd open
+    // `\dev\null` as a file, so the null device is inert only where the
+    // ordinary redirect path also treats it as inert.
+    if !stderr_null_sink_is_inert() {
+        return None;
+    }
+    let target: Vec<char> = "/dev/null".chars().collect();
+    let end = index + target.len();
+    (chars.get(index..end) == Some(target.as_slice()) && boundary(end)).then(|| end - 1)
 }
 
 /// The index of the quote that closes the word opened at `open`.

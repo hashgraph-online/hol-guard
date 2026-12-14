@@ -8,13 +8,20 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard.hook_execution_environment import collect_hook_execution_environment
+from codex_plugin_scanner.guard.hook_execution_environment import (
+    HOOK_EXECUTION_ENVIRONMENT_KEY,
+    collect_hook_execution_environment,
+)
 from codex_plugin_scanner.guard.native_hook_edge import _encode_hook_envelope
 
 
 def encode(root: Path) -> bytes | None:
     return _encode_hook_envelope(
-        payload={"tool_name": "read", "tool_input": {"path": "ordinary.txt"}},
+        payload={
+            "tool_name": "read",
+            "tool_input": {"path": "ordinary.txt"},
+            HOOK_EXECUTION_ENVIRONMENT_KEY: collect_hook_execution_environment(),
+        },
         harness="omp",
         event="PreToolUse",
         guard_home=root,
@@ -49,3 +56,16 @@ def test_large_lookup_context_is_preserved_for_native_operation_specific_limits(
     context = json.loads(encoded)["source"]["execution_environment"]
     assert context["path"] == "p" * (32 * 1024 + 1)
     assert len(context["environment_digest"]) == 64
+
+
+def test_cursor_transcript_path_does_not_move_the_stamp(monkeypatch):
+    """Cursor exports its transcript path only once the transcript exists.
+
+    The native stamp drops it, so a contained run re-stamped here must too.
+    """
+    monkeypatch.delenv("CURSOR_TRANSCRIPT_PATH", raising=False)
+    before = collect_hook_execution_environment()
+    monkeypatch.setenv("CURSOR_TRANSCRIPT_PATH", "/home/dev/.cursor/transcripts/conversation-one.jsonl")
+    after = collect_hook_execution_environment()
+    assert "CURSOR_TRANSCRIPT_PATH" not in after["environment_names"]
+    assert after == before

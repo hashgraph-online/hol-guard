@@ -165,7 +165,7 @@ fn resolved_below(value: &str, cwd: &Path, destination: &Path) -> Option<bool> {
 
 /// `value` resolved from `cwd` as the kernel will once the checkout exists:
 /// the part that exists now physically, the rest as written.
-fn resolved_spelling(value: &str, cwd: &Path) -> Option<PathBuf> {
+pub(super) fn resolved_spelling(value: &str, cwd: &Path) -> Option<PathBuf> {
     if !super::valid_path_text(value) || value.ends_with('/') {
         return None;
     }

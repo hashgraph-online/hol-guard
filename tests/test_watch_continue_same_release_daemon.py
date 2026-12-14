@@ -10,10 +10,10 @@ from unittest.mock import MagicMock
 import pytest
 
 from codex_plugin_scanner.guard import native_daemon_manage as daemon_manager_module
-from codex_plugin_scanner.guard.hook_review.hook_availability_policy import (
+from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
+from codex_plugin_scanner.guard.native_hook_render import (
     availability_harness_response,
 )
-from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.store import GuardStore
 from codex_plugin_scanner.version import __version__
 
@@ -258,7 +258,10 @@ def test_watch_unavailable_pretool_records_command_activity(
         workspace=tmp_path / "workspace",
     )
     assert result["decision"] == "deny"
-    writer.submit_pre_tool_activity.assert_called_once()
-    recorded = writer.submit_pre_tool_activity.call_args.kwargs
-    assert recorded["response"]["policy_action"] == "block"
+    writer.submit_hook_edge_evidence.assert_called_once()
+    recorded = writer.submit_hook_edge_evidence.call_args.kwargs["activity"]
+    assert isinstance(recorded, dict)
+    response = recorded.get("response")
+    assert isinstance(response, dict)
+    assert response["policy_action"] == "block"
     assert recorded["settled"] is False

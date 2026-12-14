@@ -61,8 +61,11 @@ fn other_harnesses_and_homes_defer() {
         home_dir: Some(HOME.to_owned()),
         workspace: None,
         deadline_budget_ms: None,
+        deadline_at_unix_micros: None,
         emergency_safe_only: false,
         lifecycle_only: false,
+        include_worker_route: false,
+        via_daemon: false,
         payload: allowed_payload(&lane),
     };
     let result: Value =

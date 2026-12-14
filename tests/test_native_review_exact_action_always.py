@@ -441,6 +441,8 @@ def _hook_worker(
             "harness": _HARNESS,
             "event_name": "PreToolUse",
             "payload_kind": "inline",
+            "requires_approval": True,
+            "recording_only_response": False,
             "result": {
                 "schema": "guard-pre-tool-result.v1",
                 "version": 1,
@@ -524,6 +526,12 @@ def test_native_review_offers_and_honors_always_for_native_file_read(
     assert second["approval_reuse_status"] == "accepted"
     third = review("third")
     assert third["approval_reuse_status"] == "accepted"
+    assert review("second")["approval_reuse_status"] == "accepted"
+    with store._connect() as connection:
+        (count,) = connection.execute(
+            "select count(*) from guard_continuation_effects where event_name = 'native-review.call-admitted'"
+        ).fetchone()
+    assert count == 2  # One witness per admitted call despite the repeated delivery.
 
 
 @pytest.mark.parametrize("persist", [False, True])

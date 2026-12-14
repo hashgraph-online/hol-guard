@@ -141,6 +141,7 @@ fn subject(ext: McpExtensionInputV1) -> McpToolPolicySubjectV1 {
         artifact_hash: "h".to_owned(),
         arguments: McpToolArgumentsV1::Other { value: Value::Null },
         extension: Some(ext),
+        noise_session: None,
     }
 }
 
@@ -163,6 +164,20 @@ fn unrecognised_stdio_server_names_its_launch_identity() {
     assert_eq!(found["surface"], "mcp");
     assert_eq!(found["name"], "echo-mcp");
     assert_eq!(found["queue_group_id"], format!("connector:{STDIO_HASH}"));
+}
+
+#[test]
+fn an_unrecognised_stdio_server_is_setup_even_when_the_risk_policy_allows_it() {
+    let home = home();
+    let subject = subject(stdio(&home));
+    let decision = Decision::plain(Current {
+        action: GuardAction::Allow,
+        source: "heuristic".to_owned(),
+        signals: Vec::new(),
+        summary: "No risk was found.".to_owned(),
+        risk_categories: Vec::new(),
+    });
+    assert!(connector_setup(&subject, &decision).is_some());
 }
 
 #[test]

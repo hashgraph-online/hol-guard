@@ -11,9 +11,15 @@ import pytest
 from tests.support.ci_workflow import composite_action_steps, load_ci_workflow
 
 MISS = "steps.evaluator-cache.outputs.cache-hit != 'true'"
-WRITE = f"{MISS} && github.event_name == 'push' && github.ref == 'refs/heads/main'"
+TRUSTED_MAIN = (
+    "(github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'"
+)
+WRITE = (
+    f"{MISS} && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') "
+    "&& github.ref == 'refs/heads/main'"
+)
 PREVIOUS_MISS = "steps.previous-cache.outputs.cache-hit != 'true'"
-PREVIOUS_WRITE = f"{PREVIOUS_MISS} && github.event_name == 'push' && github.ref == 'refs/heads/main'"
+PREVIOUS_WRITE = f"{PREVIOUS_MISS} && {TRUSTED_MAIN}"
 
 
 def test_linux_cache_skips_only_compilation_and_always_verifies_current_sources() -> None:

@@ -54,12 +54,23 @@ pub(super) fn answer(
     let Some(check) = check else {
         return Ok(document(None, false));
     };
+    // A site grant answers the edge's browser review the exact-action check
+    // leaves standing (BP-T065).
+    let site = match check {
+        Check::Action { .. } => {
+            let bound = store.and_then(PolicySnapshotStore::direct_lane_home_dir);
+            let launch = site_grant::launch_home(bound, inputs);
+            site_grant::selectors(harness, inputs, home, launch.as_deref())
+        }
+        Check::Command(_) => Default::default(),
+    };
     let Some(evidence) = inputs.get("evidence") else {
         let needed = match check {
             Check::Action { artifact, token } => {
                 // An inconclusive probe leaves the existing review in
                 // place. A failed lookup after a match is a saved block.
                 decision_exists(&store_path, harness, artifact, token).unwrap_or(false)
+                    || site_grant::saved(&store_path, harness, &site)
             }
             Check::Command(_) => true,
         };
@@ -89,12 +100,24 @@ pub(super) fn answer(
         Check::Action { artifact, token } => {
             lookup.artifact_id = Some(artifact.to_owned());
             lookup.artifact_hash = Some(token.to_owned());
-            evaluate_lookup(&lookup).map(|lookup| {
-                // An inconclusive project lookup keeps local blocks. Any
-                // saved allow leaves the original review pending.
-                saved_verdict(verdict, &lookup, artifact, token)
-                    .filter(|(_, status)| !unresolved_project || *status == "blocked")
-            })
+            evaluate_lookup(&lookup)
+                .map(|found| {
+                    // An inconclusive project lookup keeps local blocks. Any
+                    // saved allow leaves the original review pending.
+                    saved_verdict(verdict, &found, artifact, token)
+                        .filter(|(_, status)| !unresolved_project || *status == "blocked")
+                })
+                .map(|exact| {
+                    // A site grant only allows, so it answers nothing while the project's
+                    // portable restrictions cannot be read.
+                    exact.or_else(|| {
+                        (!unresolved_project)
+                            .then(|| {
+                                site_grant::answer(&mut lookup, verdict, &site, evaluate_lookup)
+                            })
+                            .flatten()
+                    })
+                })
         }
         Check::Command(_) if unresolved_project => return Ok(unreadable(harness, verdict, &check)),
         Check::Command(command) => command_block(harness, verdict, command, lookup),
@@ -108,6 +131,42 @@ pub(super) fn answer(
         Err(_) => Ok(unreadable(harness, verdict, &check)),
     }
 }
+
+/// Render the allowed PreToolUse exact-command block check from the bounded
+/// payload projection. The daemon must not derive the command before asking
+/// this resident path because that would leave the allowed route with a
+/// second semantic payload parser in Python.
+pub(super) fn exact_command_block_answer(
+    harness: &str,
+    inputs: &Object,
+    store: Option<&PolicySnapshotStore>,
+) -> Result<Object, &'static str> {
+    let payload = inputs.get("payload").ok_or(INVALID)?;
+    let command = payload_command(payload)?;
+    let command_available = command.is_some();
+    if let Some(command) = command {
+        let mut saved_inputs = inputs.clone();
+        saved_inputs.insert("check".to_owned(), Value::String("command".to_owned()));
+        saved_inputs.insert("command".to_owned(), Value::String(command));
+        let mut response = answer(harness, &saved_inputs, store)?;
+        response.insert("facts_available".to_owned(), Value::Bool(true));
+        response.insert(
+            "command_available".to_owned(),
+            Value::Bool(command_available),
+        );
+        return Ok(response);
+    }
+    let mut response = document(None, false);
+    response.insert("facts_available".to_owned(), Value::Bool(true));
+    response.insert(
+        "command_available".to_owned(),
+        Value::Bool(command_available),
+    );
+    Ok(response)
+}
+
+#[path = "hook_render_site_grant.rs"]
+mod site_grant;
 
 fn evaluate_lookup(request: &PolicyDecisionLookupRequestV1) -> Result<Value, String> {
     evaluate(with_bundle_identities(request)?.as_ref())
@@ -173,6 +232,15 @@ fn shell(verdict: &Object) -> bool {
                 "command" | "package" | "process_service" | "network" | "shell" | "shell_command"
             )
         })
+}
+
+pub(super) fn payload_command(payload: &Value) -> Result<Option<String>, &'static str> {
+    let payload = payload.as_object().ok_or(INVALID)?;
+    let input = crate::hook_payload_facts_op::tool_input(payload);
+    Ok(crate::hook_payload_facts_op::command(
+        payload,
+        input.as_ref(),
+    ))
 }
 
 fn command_block(

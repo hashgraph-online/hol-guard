@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import type { AppView } from "./approval-center-primitives";
 import { ShellFooter } from "./shell-footer";
 import { ShellNavigation } from "./shell-navigation";
+import { navigateFromAnchor, shellHref } from "./shell-navigation-link";
 import { ReceiptsWorkspace } from "./receipts-workspace";
 import { ReviewWorkspace } from "./review-workspace";
 import { QueueConnectionError } from "./queue-connection-error";
@@ -78,8 +79,11 @@ type LayoutProps = {
   approvalGate?: GuardApprovalGatePublicConfig | null;
   homeContent: ReactNode;
   swarmContent?: ReactNode;
+  networkContent?: ReactNode;
+  networkAvailable?: boolean;
   fleetContent: ReactNode;
   settingsContent: ReactNode;
+  vaultContent?: ReactNode;
   extensionsContent: ReactNode;
   appDetailContent: ReactNode;
   supplyChainHubContent?: ReactNode;
@@ -174,6 +178,7 @@ function renderInboxContent(props: LayoutProps): ReactNode {
       activeRequestId={props.activeRequestId}
       detailError={props.detail.kind === "error" ? props.detail.message : null}
       detailLoading={props.detail.kind === "loading"}
+      detailGone={props.detail.kind === "stale"}
       onRetryDetail={props.onRetryDetail}
       detail={
         props.detail.kind === "ready"
@@ -196,6 +201,24 @@ function renderInboxContent(props: LayoutProps): ReactNode {
       onBulkApprove={props.onBulkApprove}
       onBulkBlock={props.onBulkBlock}
     />
+  );
+}
+
+function NetworkScope(props: Pick<LayoutProps, "view" | "onNavigate">) {
+  return (
+    <nav aria-label="Swarm scope" className="mb-5 flex gap-4 border-b border-slate-200">
+      {([["swarm", "This device"], ["networks", "Browse Networks"]] as const).map(([view, label]) => (
+        <a
+          key={view}
+          href={shellHref("/" + view)}
+          aria-current={view === props.view ? "location" : undefined}
+          className={`inline-flex min-h-11 items-center border-b-2 px-1 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-brand-blue ${
+            view === props.view ? "border-brand-blue text-brand-blue" : "border-transparent text-slate-600 hover:text-brand-dark"
+          }`}
+          onClick={event => navigateFromAnchor(event, "/" + view, props)}
+        >{label}</a>
+      ))}
+    </nav>
   );
 }
 
@@ -228,6 +251,10 @@ function renderViewContent(props: LayoutProps): ReactNode {
   }
   if (props.view === "settings" || props.view === "cigar") {
     return props.settingsContent;
+  }
+  if (props.view === "networks") return props.networkContent ?? null;
+  if (props.view === "vault") {
+    return props.vaultContent ?? null;
   }
   if (props.view === "about") {
     return props.aboutContent ?? null;
@@ -308,7 +335,7 @@ export function ApprovalCenterLayout(props: LayoutProps) {
   );
 
   return (
-    <div className="min-h-screen bg-white text-brand-dark">
+    <div className="min-h-dvh bg-white text-brand-dark">
       <ShellNavigation
         queuedCount={queuedCount}
         view={props.view}
@@ -339,6 +366,7 @@ export function ApprovalCenterLayout(props: LayoutProps) {
             ? props.runtime.snapshot.cloud_pairing_state.plan_id ?? null
             : null
         }
+        networkAvailable={props.networkAvailable}
       />
       <div
         className="guard-shell-content flex flex-col"
@@ -365,6 +393,9 @@ export function ApprovalCenterLayout(props: LayoutProps) {
                 />
               </div>
             ) : null}
+            {props.networkAvailable && (props.view === "swarm" || props.view === "networks") && (
+              <NetworkScope view={props.view} onNavigate={props.onNavigate} />
+            )}
             <ErrorBoundary key={props.view} onReset={props.onGoHome}>
               {renderViewContent(props)}
             </ErrorBoundary>

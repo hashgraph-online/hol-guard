@@ -67,6 +67,7 @@ fn the_hook_environment_keeps_exactly_the_documented_names_in_any_case() {
         "HOL_GUARD_TEST_MODE",
         "HOL_GUARD_NATIVE_DIAGNOSTIC",
         "HOL_GUARD_RESIDENT_TEST_SEAMS",
+        "HOL_GUARD_PROVIDER_FIXTURE_ORIGIN",
         "LANG",
         "PATH",
         "PATHEXT",

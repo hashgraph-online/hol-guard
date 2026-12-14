@@ -288,13 +288,13 @@ fn a_session_gets_its_uncommitted_edits_and_commits_since_its_first_prompt() {
             "{text}"
         );
     }
-    // A whole diff of a few thousand characters is still shown.
+    // A whole diff of a couple of thousand characters is still shown.
     let line = "value = 'a fairly long line of text'\n";
-    repo.write("src/big.py", &line.repeat(80));
+    repo.write("src/big.py", &line.repeat(50));
     repo.git(&["add", "src/big.py"]);
     let text = repo.changes(Some(&base)).unwrap();
     let shown = text.contains(&format!("\n\n`{command}` prints:\n```diff\n"));
-    assert!(shown && text.matches("\n+value = ").count() == 80, "{text}");
+    assert!(shown && text.matches("\n+value = ").count() == 50, "{text}");
     // Too big a whole diff leaves only the teammate's commit shown.
     repo.write("src/big.py", &line.repeat(200));
     let text = repo.changes(Some(&base)).unwrap();
@@ -467,4 +467,32 @@ fn a_note_about_many_files_stays_bounded() {
     assert!(text.contains(&name(0)), "{text}");
     assert!(text.contains("more changes left out"), "{text}");
     assert!(text.contains("change modules"), "{text}");
+}
+
+/// A Git call still running when the note's share of the wait ends is
+/// stopped then, not left to Git's own timeout: in a large project the
+/// change lists ran past the share and left the prompt no time to search.
+#[cfg(unix)]
+#[test]
+fn a_git_call_stops_when_the_share_ends() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = TempDir::new().unwrap();
+    let slow = dir.path().join("git");
+    fs::write(&slow, "#!/bin/sh\nexec sleep 5\n").unwrap();
+    fs::set_permissions(&slow, fs::Permissions::from_mode(0o755)).unwrap();
+    let git = Git {
+        path: slow,
+        root: dir.path().to_path_buf(),
+        environment: Environment::new(),
+    };
+    let started = Instant::now();
+    assert_eq!(
+        git.run(&["status"], started + Duration::from_millis(100)),
+        None
+    );
+    assert!(
+        started.elapsed() < Duration::from_millis(600),
+        "{:?}",
+        started.elapsed()
+    );
 }

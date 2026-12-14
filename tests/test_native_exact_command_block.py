@@ -10,7 +10,10 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.guard.models import PolicyDecision
-from codex_plugin_scanner.guard.native_hook_render import native_exact_command_block_response
+from codex_plugin_scanner.guard.native_hook_render import (
+    native_allowed_exact_command_block_response,
+    native_exact_command_block_response,
+)
 from codex_plugin_scanner.guard.store import GuardStore
 
 _COMMAND = "pytest -q"
@@ -124,3 +127,40 @@ def test_unresolved_project_identity_stops_the_requested_command_check(store, tm
     assert response is not None
     assert response["approval_reuse_status"] == "blocked"
     assert response["reason_code"] == "saved_exact_command_unreadable"
+
+
+def test_allowed_command_check_sends_only_bounded_payload_facts(monkeypatch, tmp_path: Path):
+    sent: dict[str, object] = {}
+
+    class Store:
+        guard_home = tmp_path / "guard-home"
+
+        def policy_lookup_evidence(self):
+            pytest.fail("the resident should answer from the bounded preflight")
+
+    def render(_kind, _harness, inputs, **_kwargs):
+        sent.update(inputs)
+        return ("document", {"value": None, "needs_lookup": False, "facts_available": True, "command_available": True})
+
+    monkeypatch.setattr("codex_plugin_scanner.guard.native_hook_render.native_render_cli", render)
+    result = native_allowed_exact_command_block_response(
+        Store(),
+        harness="codex",
+        payload={
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "tool_input": {"command": "echo demo"},
+            "tool_response": "x" * (5 * 1024 * 1024),
+        },
+        native_result={"action": {"action_type": "command"}},
+        workspace=tmp_path,
+    )
+
+    assert result.facts_available is True
+    assert result.command_available is True
+    assert sent["payload"] == {
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Bash",
+        "tool_input": {"command": "echo demo"},
+        "_guard_hook_harness": "codex",
+    }

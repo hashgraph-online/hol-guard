@@ -90,6 +90,131 @@ fn a_bound_queued_review_waits_links_and_can_be_resumed() {
 }
 
 #[test]
+fn silent_lookup_keeps_the_signed_link_without_interrupting_the_path_check() {
+    use crate::native_review_link::RELAY_SIGNED_LINK;
+    let mut inputs = queued("omp");
+    inputs.result.insert(
+        "reason_code".into(),
+        json!("native_command_review_required"),
+    );
+    inputs.result.insert(
+        "reason".into(),
+        json!("Check availability now with `type -p NAME` alone."),
+    );
+    let signed = |inputs: &SilentReviewBlockInputsV1| {
+        respond(inputs, |_, reason, _| {
+            Some(format!("{reason} [signed] {RELAY_SIGNED_LINK}"))
+        })
+        .expect("block")
+        .response
+    };
+    let response = signed(&inputs);
+    let text = response["reason"].as_str().unwrap();
+    assert!(text.contains("path-only check above as your next tool call"));
+    assert!(text.contains("[signed] Continue now."));
+    assert!(!text.contains(RELAY_SIGNED_LINK));
+    assert_eq!(response["decision"], "deny");
+    assert_eq!(response["approval_resume"]["request_id"], "abc");
+    inputs.ask = true;
+    assert!(signed(&inputs)["reason"]
+        .as_str()
+        .unwrap()
+        .ends_with(RELAY_SIGNED_LINK));
+    inputs.ask = false;
+    inputs.harness = "claude-code".into();
+    assert!(
+        signed(&inputs)["hookSpecificOutput"]["permissionDecisionReason"]
+            .as_str()
+            .unwrap()
+            .ends_with(RELAY_SIGNED_LINK)
+    );
+}
+
+#[test]
+fn silent_omp_local_setup_keeps_the_review_without_waiting() {
+    use crate::blocked_request_mode::connector_setup_reason_for as setup;
+    for surface in ["cli", "package-scripts"] {
+        for changed in [false, true] {
+            let mut inputs = queued("omp");
+            inputs.connector_is_local = true;
+            inputs.setup_reason = Some(setup("example", surface, false, &[], true, changed));
+            let response = answer(&inputs, None);
+            let text = response["reason"].as_str().unwrap();
+            for part in ["`example`", "next tool call", "read", "Do not poll"] {
+                assert!(text.contains(part), "{text}");
+            }
+            assert_eq!(text.contains("file has changed"), changed, "{text}");
+            assert!(!text.contains("It is waiting"), "{text}");
+            assert!(!text.contains("approvals wait"));
+            assert_eq!(response["decision"], "deny");
+            assert_eq!(response["approval_resume"]["request_id"], "abc");
+            inputs.ask = true;
+            assert!(answer(&inputs, None)["reason"]
+                .as_str()
+                .unwrap()
+                .contains("approvals wait"));
+            inputs.ask = false;
+            inputs.connector_is_local = false;
+            assert!(!answer(&inputs, None)["reason"]
+                .as_str()
+                .unwrap()
+                .contains("Do not poll"));
+        }
+    }
+}
+
+#[test]
+fn silent_omp_reviews_keep_the_binding_and_offer_independent_work() {
+    for (code, step) in [
+        ("native_command_review_required", "narrower permitted read"),
+        ("native_file_read_review", "narrower permitted read"),
+        ("native_file_write_review", "draft the change"),
+        ("native_policy_reapproval_required", "draft the change"),
+        ("native_unsupported_omp_read_selector", "mcp list` now"),
+        ("native_git_execution_context_review", "Git command pending"),
+        ("native_git_helper_context_review", "including any writes"),
+    ] {
+        let mut inputs = queued("omp");
+        inputs.result.insert("reason_code".into(), json!(code));
+        let response = answer(&inputs, None);
+        let text = response["reason"].as_str().unwrap();
+        assert!(text.contains(step), "{text}");
+        assert!(text.contains("Do not poll"), "{text}");
+        assert!(text.contains("next tool call"), "{text}");
+        assert!(!text.contains("approvals wait"), "{text}");
+        assert_eq!(response["approval_resume"]["request_id"], "abc");
+        assert_eq!(response["decision"], "deny");
+        inputs.ask = true;
+        assert!(answer(&inputs, None)["reason"]
+            .as_str()
+            .unwrap()
+            .contains("approvals wait"));
+        inputs.ask = false;
+        inputs.queued = false;
+        let absent = answer(&inputs, None);
+        assert!(!absent["reason"].as_str().unwrap().contains(step));
+        assert!(!absent.contains_key("approval_resume"));
+    }
+}
+
+#[test]
+fn custom_store_selector_review_uses_session_tools_without_a_second_review() {
+    let mut inputs = queued("omp");
+    inputs.guard_home = "custom-store".into();
+    inputs.result.insert(
+        "reason_code".into(),
+        json!("native_unsupported_omp_read_selector"),
+    );
+    let response = answer(&inputs, None);
+    let text = response["reason"].as_str().unwrap();
+    assert!(text.contains("tools already listed"));
+    assert!(!text.contains("mcp list"));
+    assert!(!text.contains("approvals wait"));
+    assert_eq!(response["approval_resume"]["request_id"], "abc");
+    assert_eq!(response["decision"], "deny");
+}
+
+#[test]
 fn an_unbound_review_gets_no_wait_hint_and_no_resume_handle() {
     let mut inputs = queued("claude-code");
     inputs.retry_reuses_approval = false;
@@ -345,4 +470,30 @@ fn a_paused_default_mode_setup_reason_gets_no_link() {
     assert_eq!(shown(&default), default);
     assert_eq!(shown(&ask), format!("{ask} {OPEN_GUARD} {external}."));
     assert_eq!(shown(&local), format!("{local} {OPEN_GUARD} {external}."));
+}
+
+#[test]
+fn a_shared_profile_browser_block_keeps_the_link_a_codex_bridge_waits_on() {
+    // BP-T072: the approval invariant keeps the link for every profile mode.
+    let row = json!({"browser_card": {
+        "site": {"origin": "https://shop.example"},
+        "profile_line": "shared",
+    }});
+    let row = row.as_object().expect("row");
+    for harness in ["claude-code", "codex"] {
+        let mut inputs = queued(harness);
+        crate::browser_hold_text::note_silent(
+            row,
+            true,
+            &mut inputs.result,
+            &mut inputs.setup_reason,
+        );
+        let text = Value::Object(answer(&inputs, Some("daemon-token"))).to_string();
+        assert!(
+            text.contains("on `https://shop.example`"),
+            "{harness}: {text}"
+        );
+        assert!(text.contains("/requests/abc"), "{harness}: {text}");
+        assert!(!text.contains(SIGNED_LINK_UNAVAILABLE), "{harness}: {text}");
+    }
 }

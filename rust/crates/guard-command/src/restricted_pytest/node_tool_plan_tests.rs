@@ -367,3 +367,117 @@ fn a_package_test_with_a_linked_manifest_or_lifecycle_is_refused() {
     assert!(reply.get("value").is_none());
     assert!(reply["reason_code"].is_string());
 }
+
+#[test]
+fn a_run_starts_in_the_directory_the_command_named() {
+    let (_directory, workspace) = project("{}");
+    let app = workspace.join("packages/app");
+    fs::create_dir_all(&app).unwrap();
+    fs::write(app.join("package.json"), r#"{"name":"app"}"#).unwrap();
+    fs::write(
+        app.join("tsconfig.json"),
+        r#"{"compilerOptions":{"noEmit":true}}"#,
+    )
+    .unwrap();
+    // The hoisted copy is the one a run in the workspace root would start;
+    // the project the command named installs its own.
+    install(&workspace.join("node_modules"), "typescript/bin/tsc");
+    let entry = install(&app.join("node_modules"), "typescript/bin/tsc");
+    let plan = &plan(
+        &["bunx", "--cwd", "packages/app", "tsc"],
+        &workspace,
+        &workspace,
+    )["value"];
+    assert_eq!(plan["cwd"], json!(app));
+    assert_eq!(plan["command"][1], json!(entry));
+    // The project declared the no-emit mode, so the run carries it.
+    assert_eq!(plan["command"][2], "--noEmit");
+}
+
+#[test]
+fn a_named_directory_outside_the_workspace_never_runs() {
+    let (directory, workspace) = project("{}");
+    let outside = directory.path().join("elsewhere");
+    fs::create_dir_all(&outside).unwrap();
+    install(&outside.join("node_modules"), "eslint/bin/eslint.js");
+    std::os::unix::fs::symlink(&outside, workspace.join("linked")).unwrap();
+    let reply = plan(
+        &["bunx", "--cwd", "linked", "eslint", "src"],
+        &workspace,
+        &workspace,
+    );
+    assert!(reply.get("value").is_none());
+}
+
+/// A linked worktree `workspace` of the main checkout `main`, with the
+/// worktree's `dashboard/node_modules` linked to the main checkout's copy, as
+/// `git worktree add` beside an installed checkout often leaves it.
+fn borrowed_vite() -> (tempfile::TempDir, PathBuf, PathBuf, PathBuf) {
+    let (directory, workspace) = project("{}");
+    let main = directory.path().canonicalize().unwrap().join("main");
+    let admin = main.join(".git/worktrees/project");
+    fs::create_dir_all(&admin).unwrap();
+    fs::write(admin.join("commondir"), "../..\n").unwrap();
+    fs::write(
+        admin.join("gitdir"),
+        format!("{}\n", workspace.join(".git").display()),
+    )
+    .unwrap();
+    fs::write(
+        workspace.join(".git"),
+        format!("gitdir: {}\n", admin.display()),
+    )
+    .unwrap();
+    let borrowed = main.join("dashboard/node_modules");
+    let entry = install(&borrowed, "vite/bin/vite.js");
+    let app = workspace.join("dashboard");
+    fs::create_dir_all(&app).unwrap();
+    fs::write(app.join("package.json"), "{}").unwrap();
+    std::os::unix::fs::symlink(&borrowed, app.join("node_modules")).unwrap();
+    (directory, workspace, borrowed, entry)
+}
+
+#[test]
+fn a_build_reads_the_node_modules_its_linked_worktree_borrows() {
+    let (_directory, workspace, borrowed, entry) = borrowed_vite();
+    let app = workspace.join("dashboard");
+    // `cd <workspace>/dashboard && node node_modules/vite/bin/vite.js build`
+    // starts in the app, and `cd dashboard && ...` names the same directory.
+    let started = vite_build(&workspace, &app, &[]);
+    let named = plan(
+        &["bunx", "--cwd", "dashboard", "vite", "build"],
+        &workspace,
+        &workspace,
+    )["value"]
+        .clone();
+    for plan in [&started, &named] {
+        assert_eq!(plan["profile_version"], BUILD_PROFILE);
+        assert_eq!(plan["cwd"], json!(app));
+        assert_eq!(plan["command"][1], json!(entry));
+        assert_eq!(plan["read_only_roots"], json!([borrowed]));
+    }
+}
+
+#[test]
+fn a_node_modules_linked_outside_a_linked_checkout_gets_no_grant() {
+    let (directory, workspace, _borrowed, _entry) = borrowed_vite();
+    let app = workspace.join("dashboard");
+    // Linked anywhere but the main checkout, the tool runs with nothing more.
+    let elsewhere = directory
+        .path()
+        .canonicalize()
+        .unwrap()
+        .join("elsewhere/node_modules");
+    install(&elsewhere, "vite/bin/vite.js");
+    fs::remove_file(app.join("node_modules")).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, app.join("node_modules")).unwrap();
+    assert!(vite_build(&workspace, &app, &[])
+        .get("read_only_roots")
+        .is_none());
+    // An installed copy of its own needs no grant either.
+    fs::remove_file(app.join("node_modules")).unwrap();
+    install(&app.join("node_modules"), "vite/bin/vite.js");
+    assert!(vite_build(&workspace, &app, &[])
+        .get("read_only_roots")
+        .is_none());
+}

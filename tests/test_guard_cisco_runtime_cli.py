@@ -226,7 +226,7 @@ def test_skill_scanner_no_longer_blocks_python_314(
         mcp_summary = cisco_mcp_scanner._run_cisco_mcp_scan_in_process(tmp_path, mode="on", timeout_seconds=None)
 
     assert mcp_summary.status is CiscoIntegrationStatus.UNAVAILABLE
-    assert "Cisco MCP scanner is required but not installed" in mcp_summary.message
+    assert "Cisco MCP scanning was requested but the analyzer is unavailable" in mcp_summary.message
 
 
 def test_guard_scan_skills_deep_uses_cisco_skill_scanner(

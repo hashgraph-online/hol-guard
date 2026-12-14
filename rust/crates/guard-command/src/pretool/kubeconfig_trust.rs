@@ -47,7 +47,7 @@ pub(super) fn trusted_kubeconfig(value: &str, context: crate::pretool::PathConte
     if !metadata.is_file() || metadata.len() > MAX_KUBECONFIG_BYTES {
         return false;
     }
-    let Ok(text) = fs::read_to_string(&canonical) else {
+    let Ok(text) = crate::pretool::regular_file::read_regular_to_string(&canonical) else {
         return false;
     };
     let lowered = text.to_ascii_lowercase();

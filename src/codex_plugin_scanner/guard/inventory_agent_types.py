@@ -23,6 +23,7 @@ AgentInventoryType = Literal[
     "copilot",
     "cline",
     "muse",
+    "qoder",
 ]
 _AGENT_INVENTORY_TYPES: tuple[AgentInventoryType, ...] = (
     "hermes",
@@ -43,6 +44,7 @@ _AGENT_INVENTORY_TYPES: tuple[AgentInventoryType, ...] = (
     "copilot",
     "cline",
     "muse",
+    "qoder",
 )
 
 

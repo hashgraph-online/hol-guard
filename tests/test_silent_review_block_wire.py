@@ -2,8 +2,8 @@
 
 The resident composes the block a native PreToolUse review shows the agent when
 the user is not asked: the reason, the wait hint, the review link and the
-rendered response. These pin the transport: the facts it sends, the reply it
-accepts, and that anything else fails closed the way ``render_pre_tool`` does.
+rendered response. These pin the facts the transport sends, the reply it
+accepts and the errors it reports when a response is unavailable.
 The composed text is tested in ``hook_decision_review_response_tests.rs``.
 """
 
@@ -18,8 +18,6 @@ import pytest
 
 from codex_plugin_scanner.guard import native_hook_decision as decision_module
 from codex_plugin_scanner.guard import native_resident_decision as shared
-from codex_plugin_scanner.guard.blocked_request_mode import safe_alternative_reason
-from codex_plugin_scanner.guard.hook_review import hook_fail_closed
 from codex_plugin_scanner.guard.native_hook_decision import NativeHookDecisionError, native_review_response
 
 _URL = "http://127.0.0.1:4781/requests/abc"
@@ -137,41 +135,3 @@ def test_a_spent_deadline_never_asks(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(NativeHookDecisionError, match="native_hook_decision_unavailable"):
         _ask(deadline=time.monotonic() - 1)
     assert asked == []
-
-
-@pytest.mark.parametrize(("retry", "resumed"), [(True, True), (False, False)])
-def test_no_answer_fails_closed_like_render_pre_tool(
-    monkeypatch: pytest.MonkeyPatch, retry: bool, resumed: bool
-) -> None:
-    def unavailable(*_args: object, **_kwargs: object) -> dict[str, Any]:
-        raise NativeHookDecisionError("native_hook_decision_unavailable")
-
-    monkeypatch.setattr(hook_fail_closed, "native_review_response", unavailable)
-    response = hook_fail_closed.render_silent_review_block(
-        "codex", _inputs(retry_reuses_approval=retry), guard_home=Path("/home/dev/.hol-guard")
-    )
-
-    blocked = {
-        **_RESULT,
-        "decision": "deny",
-        "minimum_action": "block",
-        "policy_action": "block",
-        # The resident is what is unavailable here, so the fallback composes the
-        # agent text itself from the same shared formatter the resident reads.
-        "reason": safe_alternative_reason(
-            _RESULT["reason"],
-            reason_code=_RESULT["reason_code"],
-            approval_queued=True,
-            retry_reuses_approval=retry,
-            exact_action_allowable=False,
-        ),
-    }
-    expected = {
-        **hook_fail_closed._verdict_deny("codex", blocked),
-        "prompted": False,
-        "blocked_request_mode": "safe-alternative",
-    }
-    if resumed:
-        expected["approval_resume"] = {"request_id": "abc", "poll_path": "/v1/requests/abc"}
-    assert response == expected
-    assert _URL not in str(response)

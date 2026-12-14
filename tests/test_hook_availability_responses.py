@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from codex_plugin_scanner.guard.hook_review.hook_availability_policy import (
+from codex_plugin_scanner.guard.native_hook_render import (
     availability_harness_response,
     canonical_hook_event_name,
     hook_event_pauses_when_unavailable,
@@ -144,7 +144,7 @@ def test_availability_blocks_grok_prompt_and_tools_but_continues_passive_lifecyc
 
 
 def test_availability_wrapper_uses_the_native_posture(monkeypatch) -> None:
-    from codex_plugin_scanner.guard.hook_review import hook_availability_policy as policy
+    from codex_plugin_scanner.guard import native_hook_availability as policy
 
     monkeypatch.setattr(
         policy,
@@ -154,8 +154,23 @@ def test_availability_wrapper_uses_the_native_posture(monkeypatch) -> None:
     assert hook_event_pauses_when_unavailable("PreToolUse") is False
 
 
+def test_canonical_event_uses_only_the_resident_event_projection(monkeypatch, tmp_path: Path) -> None:
+    from codex_plugin_scanner.guard import native_hook_availability as availability
+
+    calls = []
+
+    def project(fields, *, guard_home, deadline):
+        calls.append((fields, guard_home, deadline))
+        return {"event_name": "PermissionRequest", "worker_event_name": "copilotPermissionRequest"}
+
+    monkeypatch.setattr(availability, "_native_availability", project)
+    payload = {"hook_event_name": "copilotPermissionRequest", "tool_input": {"body": "unrelated"}}
+    assert canonical_hook_event_name(payload, guard_home=tmp_path, deadline=4.0) == "PermissionRequest"
+    assert calls == [({"hook_event_name": "copilotPermissionRequest"}, tmp_path, 4.0)]
+
+
 def test_complete_native_outage_preserves_wire_event_and_safe_fallback(monkeypatch) -> None:
-    from codex_plugin_scanner.guard.hook_review import hook_availability_policy as policy
+    from codex_plugin_scanner.guard import native_hook_availability as policy
 
     monkeypatch.setattr(policy, "_runtime_availability", lambda *_args, **_kwargs: None)
     assert canonical_hook_event_name({"hook_event_name": "PostToolUse"}) == "PostToolUse"
@@ -170,7 +185,7 @@ def test_complete_native_outage_preserves_wire_event_and_safe_fallback(monkeypat
 
 
 def test_prompt_alias_stays_blocked_when_rust_is_unavailable(monkeypatch) -> None:
-    from codex_plugin_scanner.guard.hook_review import hook_availability_policy as policy
+    from codex_plugin_scanner.guard import native_hook_availability as policy
 
     monkeypatch.setattr(policy, "_runtime_availability", lambda *_args, **_kwargs: None)
     event_name = canonical_hook_event_name({"hook_event_name": "prompt"})

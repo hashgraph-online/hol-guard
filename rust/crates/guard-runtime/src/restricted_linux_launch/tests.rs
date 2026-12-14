@@ -2,7 +2,7 @@
 use super::*;
 use serde_json::{json, Value};
 use sha2::Digest;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 fn expand(value: &Value, root: &str) -> Value {
@@ -350,6 +350,7 @@ fn namespace_argv_keeps_only_a_fixed_snapshot_and_native_helper() {
         vec![fixture.0.clone(), image.clone(), helper.clone()],
         vec![fixture.0.clone()],
         BTreeSet::from([image.clone()]),
+        BTreeMap::new(),
         &snapshot,
         &"f".repeat(64),
         plan::DIRECTORY,

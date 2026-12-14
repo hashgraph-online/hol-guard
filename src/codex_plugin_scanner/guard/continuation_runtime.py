@@ -6,7 +6,7 @@ import json
 import time
 from collections.abc import Callable, Mapping
 from datetime import datetime
-from hashlib import sha256
+from pathlib import Path
 from typing import Final, NamedTuple, cast
 
 from .codex_app_server_target import codex_app_server_target_reachable
@@ -15,38 +15,30 @@ from .continuation_contract import (
     ContinuationCoordinator,
     ContinuationOffer,
     ContinuationResult,
-    capability_offer,
 )
-from .continuation_payload import (
-    continuation_payload as _payload,
-)
-from .continuation_payload import (
-    continuation_result as _result,
-)
-from .continuation_payload import (
-    mapping_value as _mapping,
-)
-from .continuation_payload import (
-    offer_hash as _offer_hash,
-)
-from .continuation_payload import (
-    parse_aware_timestamp as _parse_aware_timestamp,
-)
-from .continuation_payload import (
-    previous_result as _previous_result,
-)
-from .continuation_payload import (
-    text_value as _text,
-)
-from .continuation_snapshot import canonical_continuation_correlation_id, validated_continuation_snapshot
+from .continuation_snapshot import correlation_fields, correlation_request
 from .continuation_worker import (
     StoreContinuationPlan,
     run_store_continuation_plan,
-    settle_without_harness,
 )
 from .desktop_notifications import DesktopApprovalNotification, notify_pending_approval_once
-from .native_continuation_authority import native_live_hook_target, offer_wire, result_wire
-from .setup_contracts import contract_for
+from .native_continuation_authority import (
+    application_projection,
+    live_hook_target_args,
+    offer_dto,
+    offer_wire,
+    parse_aware_timestamp,
+    result_dto,
+    result_wire,
+    wait_for_claim_result,
+)
+from .native_continuation_authority import (
+    continuation_payload as _payload,
+)
+from .native_runner_authority import (
+    NativeRunnerAuthorityRefusalError,
+    native_runner_authority,
+)
 from .store import GuardStore
 from .store_continuation import continuation_store_call
 
@@ -61,7 +53,6 @@ _SESSION_KEYS = (
 )
 _CLAIM_LEASE_SECONDS: Final = 30.0
 _run_store_continuation_plan = run_store_continuation_plan
-_settle_without_harness = settle_without_harness
 
 
 def continue_request_after_application(
@@ -76,22 +67,23 @@ def continue_request_after_application(
 ) -> dict[str, object]:
     """Continue one locally applied request without taking over Cloud delivery."""
 
-    request_id = _required_text(request_row.get("request_id"), "continuation_request_id_missing")
-    normalized_action = _continuation_action(action)
-    observed_at = _parse_aware_timestamp(now)
-    offer = _offer_from_request(
+    identity = application_projection(
+        "apply", guard_home=store.guard_home, request_id=_wire_id(request_row), action=action
+    )
+    request_id = identity["request_id"]
+    normalized_action = identity["action"]
+    observed_at = parse_aware_timestamp(now)
+    offer_args = _request_offer_args(
         store,
         request_row=request_row,
         request_id=request_id,
         observed_at=observed_at,
         headless=headless,
     )
-    offer_hash = _offer_hash(offer)
-    existing = store.get_request_resume(request_id)
-    recorded = _live_hook_recorded_offer(request_row, existing, offer=offer, action=normalized_action)
-    if recorded is not None:
-        offer, offer_hash = recorded
-    previous = _replayable_result(existing, offer=offer, offer_hash=offer_hash, action=normalized_action)
+    offer = offer_dto(native_runner_authority("continuation_request_offer", offer_args)["offer"])
+    offer, offer_hash, previous = _stored_continuation_replay(
+        store, request_id, offer=offer, action=normalized_action, request_row=request_row
+    )
     if previous is not None:
         _persist_attempt(
             store,
@@ -102,6 +94,9 @@ def continue_request_after_application(
             now=now,
         )
         return _payload(offer, previous, replayed=True)
+    notice = application_projection(
+        "notification", guard_home=store.guard_home, request_id=request_id, harness=offer.harness
+    )
     claim_id = store.claim_continuation_attempt(
         request_id=request_id,
         offer_hash=offer_hash,
@@ -110,24 +105,27 @@ def continue_request_after_application(
         lease_seconds=max(_CLAIM_LEASE_SECONDS, timeout_seconds + 5.0),
     )
     if claim_id is None:
-        wait_deadline = time.monotonic() + min(timeout_seconds, 0.5)
-        while True:
-            existing = store.get_request_resume(request_id)
-            previous = _replayable_result(existing, offer=offer, offer_hash=offer_hash, action=normalized_action)
-            if previous is not None:
-                _persist_attempt(
-                    store,
-                    request_id=request_id,
-                    action=normalized_action,
-                    offer=offer,
-                    result=previous,
-                    now=now,
-                )
-                return _payload(offer, previous, replayed=True)
-            if time.monotonic() >= wait_deadline:
-                break
-            time.sleep(0.01)
-        return _payload(offer, _result(offer, "waiting", "continuation_claimed", now), replayed=True)
+        deadline = time.monotonic() + max(0.0, min(timeout_seconds, 0.5))
+        answered, previous = wait_for_claim_result(
+            store.guard_home, store.path, request_id, offer, normalized_action, deadline=deadline
+        )
+        if not answered:
+            # Bundles predating the standalone wait still use resident reads.
+            while True:
+                _, _, previous = _stored_continuation_replay(store, request_id, offer=offer, action=normalized_action)
+                remaining = deadline - time.monotonic()
+                if previous is not None or remaining <= 0:
+                    break
+                time.sleep(min(0.01, remaining))
+        if previous is not None:
+            _persist_attempt(
+                store, request_id=request_id, action=normalized_action, offer=offer, result=previous, now=now
+            )
+            return _payload(offer, previous, replayed=True)
+        return native_runner_authority(
+            "continuation_pending_claim",
+            {"offer": offer_wire(offer), "now": observed_at.isoformat(), "action": normalized_action},
+        )
     coordinator = ContinuationCoordinator(
         record_attempt=lambda offer, action, result: _persist_attempt(
             store,
@@ -138,13 +136,7 @@ def continue_request_after_application(
             now=now,
             claim_id=claim_id,
         ),
-        notify_manual_retry=lambda offer, result: _notify_manual_retry(
-            store,
-            request_id=request_id,
-            offer=offer,
-            result=result,
-            now=now,
-        ),
+        notify_manual_retry=lambda _offer, _result: _notify_manual_retry(store, request_id, notice),
         now=lambda: observed_at,
         isolated_plan=StoreContinuationPlan(
             guard_home=str(store.guard_home),
@@ -152,9 +144,7 @@ def continue_request_after_application(
             observed_at=now,
         ),
         isolated_runner=_run_store_continuation_plan,
-        settle_inline=lambda offer, _action, offer_cancelled: _settle_without_harness(
-            offer, cancelled=offer_cancelled, observed_at=now
-        ),
+        attached_hook_waits=True,
     )
     result = coordinator.continue_after_application(
         offer,
@@ -162,13 +152,13 @@ def continue_request_after_application(
         timeout_seconds=timeout_seconds,
         cancelled=cancelled,
     )
-    authoritative = _previous_result(store.get_request_resume(request_id), offer=offer, action=normalized_action)
+    _, _, authoritative = _stored_continuation_replay(store, request_id, offer=offer, action=normalized_action)
     if authoritative is not None:
         return _payload(offer, authoritative, replayed=authoritative.evidence_id != result.evidence_id)
     return _payload(offer, result, replayed=False)
 
 
-def _offer_from_request(
+def _request_offer_args(
     store: GuardStore,
     *,
     request_row: Mapping[str, object],
@@ -176,25 +166,25 @@ def _offer_from_request(
     observed_at: datetime,
     headless: bool,
     operation_override: Mapping[str, object] | None = None,
-) -> ContinuationOffer:
+) -> dict[str, object]:
     operation = operation_override or store.get_guard_operation_for_approval_request(request_id)
     facts = continuation_offer_facts(
         store, harness=request_row.get("harness"), operation=operation, observed_at=observed_at
     )
-    return capability_offer(
-        correlation_id=canonical_continuation_correlation_id(
-            request_id=request_id,
-            request_row=request_row,
-            operation_metadata=facts.metadata,
-        ),
-        harness=facts.harness,
-        original_hook_attached=facts.original_hook_attached,
-        wait_deadline=facts.wait_deadline,
-        opaque_target_id=facts.opaque_target_id,
-        session_target_verified=facts.session_target_verified,
-        headless=headless,
-        now=lambda: observed_at,
-    )
+    return {
+        "request_id": request_id,
+        "request": correlation_request(request_row),
+        "operation_metadata": correlation_fields(facts.metadata),
+        "facts": {
+            "harness": facts.harness,
+            "original_hook_attached": facts.original_hook_attached,
+            "wait_deadline": facts.wait_deadline.isoformat() if facts.wait_deadline is not None else None,
+            "opaque_target_id": facts.opaque_target_id,
+            "session_target_verified": facts.session_target_verified,
+            "headless": headless,
+            "now": observed_at.isoformat(),
+        },
+    }
 
 
 class ContinuationOfferFacts(NamedTuple):
@@ -215,25 +205,27 @@ def continuation_offer_facts(
     operation: Mapping[str, object] | None,
     observed_at: datetime,
 ) -> ContinuationOfferFacts:
-    canonical = _canonical_harness(harness)
     metadata: Mapping[str, object] = _mapping(operation.get("metadata")) if isinstance(operation, Mapping) else {}
-    deadline, process_unavailable = native_live_hook_target(store.guard_home, operation=operation, metadata=metadata)
-    original_hook_attached = canonical == "codex" and deadline is not None and deadline > observed_at
-    raw_target = _first_text(metadata, _SESSION_KEYS)
-    session_target_verified = (
-        canonical == "codex"
-        and not original_hook_attached
-        and not process_unavailable
-        and raw_target is not None
-        and codex_app_server_target_reachable(metadata)
+    facts = native_runner_authority(
+        "continuation_offer_target",
+        {
+            "harness": harness if isinstance(harness, str) else None,
+            "observed_at": observed_at.isoformat(),
+            "live": live_hook_target_args(operation, metadata),
+            "session_json": json.dumps(
+                {key: value for key in _SESSION_KEYS if isinstance(value := metadata.get(key), str)}
+            ),
+        },
+        guard_home=store.guard_home,
     )
+    deadline = facts["wait_deadline"]
     return ContinuationOfferFacts(
-        canonical,
+        facts["harness"],
         metadata,
-        original_hook_attached,
-        deadline,
-        _opaque_target_id(canonical, raw_target),
-        session_target_verified,
+        facts["original_hook_attached"],
+        datetime.fromisoformat(deadline) if deadline is not None else None,
+        facts["opaque_target_id"],
+        facts["probe_session"] and codex_app_server_target_reachable(metadata),
     )
 
 
@@ -247,22 +239,18 @@ def continuation_offer_payload(
 ) -> dict[str, object]:
     """Serialize only capability facts that a Cloud reviewer may safely consume."""
 
-    request_id = _required_text(request_row.get("request_id"), "continuation_request_id_missing")
-    offer = _offer_from_request(
+    request_id = application_projection("offer", guard_home=store.guard_home, request_id=_wire_id(request_row))[
+        "request_id"
+    ]
+    offer_args = _request_offer_args(
         store,
         request_row=request_row,
         request_id=request_id,
-        observed_at=_parse_aware_timestamp(now),
+        observed_at=parse_aware_timestamp(now),
         headless=headless,
         operation_override=operation,
     )
-    return {
-        "correlationId": offer.correlation_id,
-        "capability": offer.capability,
-        "hookAttached": offer.original_hook_attached,
-        "opaqueTargetId": offer.opaque_target_id,
-        "waitDeadline": offer.wait_deadline.isoformat() if offer.wait_deadline is not None else None,
-    }
+    return native_runner_authority("continuation_public_offer", offer_args)
 
 
 def _finalize_persist_attempt(
@@ -276,103 +264,79 @@ def _finalize_persist_attempt(
     claim_id: str | None = None,
     approval_decision: Mapping[str, object] | None = None,
 ) -> bool:
-    finalized = continuation_store_call(
-        store,
-        "store_finalize_projected",
+    fields = dict(
         request_id=request_id,
         action=action,
         offer=offer_wire(offer),
         result=result_wire(result),
-        operation=store.get_guard_operation_for_approval_request(request_id),
-        prior=store.get_request_resume(request_id),
         now=now,
         claim_id=claim_id,
         approval_decision=approval_decision,
     )
+    try:
+        cwd = str(Path.cwd())
+    except OSError:
+        cwd = None
+    try:
+        finalized = continuation_store_call(store, "store_finalize_current", cwd=cwd, **fields)
+    except NativeRunnerAuthorityRefusalError as error:
+        # The older resident proved it did not recognize this write. Any
+        # transport or finalization failure leaves delivery uncertain.
+        if str(error) != "native_runner_authority_unknown_kind":
+            raise
+        finalized = continuation_store_call(
+            store,
+            "store_finalize_projected",
+            operation=store.get_guard_operation_for_approval_request(request_id),
+            prior=store.get_request_resume(request_id),
+            **fields,
+        )
     return cast(bool, finalized["finalized"])
 
 
-def _live_hook_recorded_offer(
-    request_row: Mapping[str, object],
-    existing: Mapping[str, object] | None,
+def _stored_continuation_replay(
+    store: GuardStore,
+    request_id: str,
     *,
     offer: ContinuationOffer,
     action: ContinuationAction,
-) -> tuple[ContinuationOffer, str] | None:
-    """The frozen offer a waiting Codex hook already completed this decision under.
-
-    The bridge completes its own decision as soon as it sees the resolution and
-    then exits. A caller that continues the request afterwards observes no live
-    hook and derives a retry-only offer, so without this it would record a second
-    terminal result for the same request under a different capability, which
-    Cloud rejects as a binding change. Returning the snapshot offer lets that
-    caller replay the hook's result instead. It applies only when the snapshot
-    reproduces the recorded offer hash exactly.
-    """
-    if (
-        offer.capability == "suspended-response"
-        or not isinstance(existing, Mapping)
-        or existing.get("continuation_capability") != "suspended-response"
-        or existing.get("continuation_action") != action
-        or existing.get("continuation_status") in {None, "waiting"}
-    ):
-        return None
-    raw_snapshot = request_row.get("continuation_snapshot")
-    if raw_snapshot is None:
-        raw_snapshot = request_row.get("continuation_snapshot_json")
-    if isinstance(raw_snapshot, str):
+    request_row: Mapping[str, object] | None = None,
+) -> tuple[ContinuationOffer, str, ContinuationResult | None]:
+    snapshot = None
+    if request_row is not None:
+        snapshot = request_row.get("continuation_snapshot")
+        if snapshot is None:
+            snapshot = request_row.get("continuation_snapshot_json")
+        if isinstance(snapshot, Mapping):
+            snapshot = dict(snapshot)
         try:
-            raw_snapshot = json.loads(raw_snapshot)
-        except ValueError:
-            return None
-    snapshot = validated_continuation_snapshot(raw_snapshot)
-    if (
-        snapshot is None
-        or snapshot["capability"] != "suspended-response"
-        or snapshot["correlationId"] != offer.correlation_id
-    ):
-        return None
-    # Rebuild the deadline exactly as frozen, offset included, so the hash can match.
-    try:
-        wait_deadline = datetime.fromisoformat(cast(str, snapshot["waitDeadline"]))
-    except ValueError:
-        return None
-    if wait_deadline.utcoffset() is None:
-        return None
-    frozen = ContinuationOffer(
-        correlation_id=offer.correlation_id,
-        harness=offer.harness,
-        capability="suspended-response",
-        original_hook_attached=True,
-        wait_deadline=wait_deadline,
-    )
-    frozen_hash = _offer_hash(frozen)
-    if existing.get("continuation_offer_hash") != frozen_hash:
-        return None
-    return frozen, frozen_hash
-
-
-def _replayable_result(
-    existing: Mapping[str, object] | None,
-    *,
-    offer: ContinuationOffer,
-    offer_hash: str,
-    action: ContinuationAction,
-) -> ContinuationResult | None:
-    """Ask the native replay only for a row bound to this offer and action.
-
-    Replay can only succeed for a row carrying this offer hash, this action and
-    a persisted status, so the claim-wait loop skips the native round trip for
-    every other row.
-    """
-    if (
-        not isinstance(existing, Mapping)
-        or existing.get("continuation_offer_hash") != offer_hash
-        or existing.get("continuation_action") != action
-        or not isinstance(existing.get("continuation_status"), str)
-    ):
-        return None
-    return _previous_result(existing, offer=offer, action=action)
+            snapshot = json.dumps(snapshot, ensure_ascii=True, separators=(",", ":"))
+        except (TypeError, ValueError, RecursionError):
+            snapshot = None
+    replay = {
+        "offer": offer_wire(offer),
+        "action": action,
+        "snapshot_source": snapshot,
+    }
+    response = store.get_request_continuation_replay(request_id, replay)
+    plan = response.get("replay_plan") if response is not None else None
+    if not isinstance(plan, dict):
+        # Older residents return the unprojected row from the same read.
+        plan = native_runner_authority("continuation_replay_source_plan", {**replay, "prior": response})
+    if plan["frozen_deadline"] is not None:
+        selected = plan.get("frozen_offer")
+        if selected is None:
+            selected = native_runner_authority(
+                "continuation_legacy_frozen_offer",
+                {
+                    "offer": replay["offer"],
+                    "frozen_deadline": plan["frozen_deadline"],
+                    "offer_hash": plan["offer_hash"],
+                },
+                guard_home=store.guard_home,
+            )
+        offer = offer_dto(selected)
+    return offer, plan["offer_hash"], result_dto(plan["result"])
 
 
 def _persist_attempt(
@@ -396,61 +360,23 @@ def _persist_attempt(
     )
 
 
-def _notify_manual_retry(
-    store: GuardStore,
-    *,
-    request_id: str,
-    offer: ContinuationOffer,
-    result: ContinuationResult,
-    now: str,
-) -> None:
-    _ = result, now
+def _notify_manual_retry(store: GuardStore, request_id: str, notice: Mapping[str, str]) -> None:
     request = store.get_approval_request(request_id)
     if not isinstance(request, Mapping):
         return
-    approval_url = _text(request.get("approval_url")) or ""
+    url = request.get("approval_url")
     _ = notify_pending_approval_once(
-        DesktopApprovalNotification(
-            request_id=f"continuation-{request_id}",
-            title="HOL Guard requires a manual retry",
-            message=f"{offer.harness.title()} cannot continue this approved action automatically. Retry it locally.",
-            approval_url=approval_url,
-        )
+        DesktopApprovalNotification(approval_url=url.strip() if isinstance(url, str) else "", **notice)
     )
 
 
-def _continuation_action(value: str) -> ContinuationAction:
-    if value in {"allow", "allow_once"}:
-        return "allow_once"
-    if value == "block":
-        return "block"
-    raise ValueError("continuation_action_invalid")
+def _wire_id(row: Mapping[str, object]) -> str | None:
+    request_id = row.get("request_id")
+    return request_id if isinstance(request_id, str) else None
 
 
-def _canonical_harness(value: object) -> str:
-    text = _text(value)
-    if text is None:
-        return "unknown"
-    contract = contract_for(text)
-    return contract.harness if contract is not None else text.lower()
-
-
-def _opaque_target_id(harness: str, raw_target: str | None) -> str | None:
-    if raw_target is None:
-        return None
-    return f"target-{sha256(f'{harness}:{raw_target}'.encode()).hexdigest()[:32]}"
-
-
-def _required_text(value: object, error: str) -> str:
-    result = _text(value)
-    if result is None:
-        raise ValueError(error)
-    return result
-
-
-def _first_text(mapping: Mapping[str, object], keys: tuple[str, ...]) -> str | None:
-    for key in keys:
-        value = _text(mapping.get(key))
-        if value is not None:
-            return value
-    return None
+def _mapping(value: object) -> Mapping[str, object]:
+    if not isinstance(value, Mapping):
+        return {}
+    mapping = cast(Mapping[object, object], value)
+    return {key: item for key, item in mapping.items() if isinstance(key, str)}

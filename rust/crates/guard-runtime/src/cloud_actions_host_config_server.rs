@@ -1,0 +1,128 @@
+//! Adding one named stdio MCP server to an AI tool's settings text, for
+//! `browser_driver_connect`. Split from `cloud_actions_host_config` as a
+//! `#[path]` child module so it shares the editors that keep JSON layout and
+//! TOML comments as they were.
+//!
+//! The rendering is read back and must differ from the old settings only by
+//! the new entry; otherwise nothing is offered.
+
+use serde_json::{Map, Value};
+
+use super::{document, render_named_edit, servers, tool, Fields, Tool, EDIT_ERROR};
+
+/// What adding a server would do to one settings text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ServerPlan {
+    /// `create_file`, `add`, `already_connected`, `conflict` or `unreadable`.
+    pub(crate) action: &'static str,
+    /// The entries that already launch this server, when `already_connected`.
+    pub(crate) connected_as: Vec<String>,
+    pub(crate) problem: Option<String>,
+    /// The whole settings text as it would be written, for `create_file` and `add`.
+    pub(crate) after: Option<String>,
+    /// The entry as the AI tool would read it.
+    pub(crate) entry: Value,
+}
+
+/// The plan for adding `name` launching `command args`; `None` for an AI tool
+/// Guard does not edit. `launches` says whether an existing entry already runs
+/// the same server under any name.
+pub(crate) fn plan_server_text(
+    ai_tool: &str,
+    before: Option<&str>,
+    name: &str,
+    command: &str,
+    args: &[String],
+    launches: &dyn Fn(&str, &Map<String, Value>) -> bool,
+) -> Option<ServerPlan> {
+    let tool = tool(ai_tool)?;
+    let fields = Fields::Bridge {
+        command: command.to_owned(),
+        args: args.to_vec(),
+    };
+    let entry = fields.wanted(tool);
+    let answer =
+        |action: &'static str, problem: Option<String>, after: Option<String>| ServerPlan {
+            action,
+            connected_as: Vec::new(),
+            problem,
+            after,
+            entry: entry.clone(),
+        };
+    let Some(before) = before else {
+        return Some(match render_named_edit(tool, "", name, &fields) {
+            Ok(after) => answer("create_file", None, Some(after)),
+            Err(problem) => answer("unreadable", Some(problem), None),
+        });
+    };
+    let (old, present) = match document(tool, before)
+        .and_then(|document| servers(tool, &document).map(|servers| (document, servers)))
+    {
+        Ok(read) => read,
+        Err(problem) => return Some(answer("unreadable", Some(problem), None)),
+    };
+    let runs =
+        |key: &String, entry: &Value| entry.as_object().is_some_and(|entry| launches(key, entry));
+    let connected_as: Vec<String> = present
+        .iter()
+        .filter(|(key, entry)| runs(key, entry) && !turned_off(entry))
+        .map(|(key, _)| key.clone())
+        .collect();
+    if !connected_as.is_empty() {
+        let mut connected = answer("already_connected", None, None);
+        connected.connected_as = connected_as;
+        return Some(connected);
+    }
+    if let Some(existing) = present.get(name) {
+        let problem = if runs(&name.to_owned(), existing) {
+            format!(
+                "An entry named {name} runs this server but is turned off. \
+                 Turn it on in the settings file, then restart the AI tool."
+            )
+        } else {
+            format!("An entry named {name} already exists with other settings.")
+        };
+        return Some(answer("conflict", Some(problem), None));
+    }
+    let rendered = render_named_edit(tool, before, name, &fields)
+        .and_then(|after| only_added(tool, &old, &after, name, &entry).map(|()| after));
+    Some(match rendered {
+        Ok(after) => answer("add", None, Some(after)),
+        Err(problem) => answer("unreadable", Some(problem), None),
+    })
+}
+
+/// Whether the AI tool skips this entry: Codex's `enabled = false`, or a
+/// `disabled: true` some JSON settings use.
+fn turned_off(entry: &Value) -> bool {
+    entry.get("enabled") == Some(&Value::Bool(false))
+        || entry.get("disabled") == Some(&Value::Bool(true))
+}
+
+/// Refuse a rendering that changes anything but the new entry.
+fn only_added(
+    tool: &Tool,
+    old: &Map<String, Value>,
+    after: &str,
+    name: &str,
+    entry: &Value,
+) -> Result<(), String> {
+    let mut new = document(tool, after)?;
+    let Some(Value::Object(servers)) = new.get_mut(tool.table) else {
+        return Err(EDIT_ERROR.to_owned());
+    };
+    if servers.remove(name).as_ref() != Some(entry) {
+        return Err(EDIT_ERROR.to_owned());
+    }
+    if servers.is_empty() && !old.contains_key(tool.table) {
+        new.remove(tool.table);
+    }
+    if new != *old {
+        return Err(EDIT_ERROR.to_owned());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "cloud_actions_host_config_server_tests.rs"]
+mod tests;

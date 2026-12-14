@@ -202,6 +202,34 @@ fn an_overwriting_transfer_carries_caution() {
 }
 
 #[test]
+fn remote_command_execution_is_never_a_one_tap_recommendation() {
+    // `ssh host 'cmd'` once reached the card as a plain "Recommended setting"
+    // with Approve & always allow: its rules are high, not critical, and carry
+    // only `execution` and `network_egress`, so no caution applied.
+    let catalog = catalog();
+    for permission_id in [
+        "command.remote.ssh.permission.execution",
+        "command.remote.ssh.permission.configured-execution",
+        "command.remote.rsync.permission.remote-shell",
+    ] {
+        let recommendation = recommendation(
+            hint(&catalog, &[permission_id]),
+            snapshot(&catalog, "protected", &[], &[]),
+        )
+        .expect("a remote execution permission is still recommended");
+        assert!(recommendation.caution, "{permission_id} needs a caution");
+        let permission = &recommendation.permissions[0];
+        assert!(permission.caution, "{permission_id} needs a caution");
+        assert_eq!(
+            permission.caution_reason.as_deref(),
+            Some("remote_execution"),
+            "{permission_id}"
+        );
+        assert!(permission.caution_detail.is_some(), "{permission_id}");
+    }
+}
+
+#[test]
 fn no_recommendation_when_not_applicable() {
     let catalog = catalog();
     let hint = hint(&catalog, &[GIT_ADD]);

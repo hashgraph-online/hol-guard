@@ -35,6 +35,13 @@ _ARTIFACT_TEXT_KEYS = ("artifact_id", "family", "os", "arch", "identity_assuranc
 
 
 @dataclass(frozen=True)
+class RuntimeInstanceCounts:
+    running: int
+    exited: int
+    unidentified: int
+
+
+@dataclass(frozen=True)
 class RuntimeProbe:
     artifacts: tuple[dict[str, object], ...]
     locations: tuple[dict[str, object], ...]
@@ -46,6 +53,7 @@ class RuntimeProbe:
     instances: tuple[dict[str, object], ...] | None = None
     unbound_processes: int = 0
     instance_limit_reached: bool = False
+    instance_counts: RuntimeInstanceCounts | None = None
 
 
 def probe_runtime_launches(
@@ -135,7 +143,22 @@ def _parse_result(result: object) -> RuntimeProbe:
         instances=None if instances is None else tuple(instances),
         unbound_processes=unbound,
         instance_limit_reached=instance_limit_reached,
+        instance_counts=(
+            _parse_instance_counts(result["instance_counts"], instances) if "instance_counts" in result else None
+        ),
     )
+
+
+def _parse_instance_counts(value: object, instances: list[object] | None) -> RuntimeInstanceCounts:
+    if not isinstance(value, dict) or set(value) != {"running", "exited", "unidentified"} or instances is None:
+        raise RuntimeIdentityError("runtime_identity_probe_failed")
+    counts = tuple(value[key] for key in ("running", "exited", "unidentified"))
+    if not all(type(count) is int and count >= 0 for count in counts):
+        raise RuntimeIdentityError("runtime_identity_probe_failed")
+    running, exited, unidentified = counts
+    if running + exited > len(instances) or unidentified > running:
+        raise RuntimeIdentityError("runtime_identity_probe_failed")
+    return RuntimeInstanceCounts(running, exited, unidentified)
 
 
 def _artifact_ok(row: object) -> bool:
@@ -200,6 +223,7 @@ def _instance_ok(row: object, artifact_ids: set[object], location_ids: set[objec
 __all__ = [
     "RUNTIME_PROBE_INSTANCE_STORE_FEATURE",
     "RUNTIME_PROBE_LAUNCH_FEATURE",
+    "RuntimeInstanceCounts",
     "RuntimeProbe",
     "probe_runtime_launches",
 ]

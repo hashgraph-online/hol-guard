@@ -45,14 +45,18 @@ def lane_scenarios(catalog: tuple[Scenario, ...], harness: str) -> tuple[Scenari
     needs a harness with that tool: Codex has a shell but no file-read tool, so a case
     pinning a read through the read tool can never bind there. Only the harness's own
     tools are compared; an MCP tool (``mcp__server__tool``) comes from the server the
-    case configures, which every lane can host.
+    case configures, which every lane can host. A relay case needs a harness Guard wraps a
+    browser server in its relay for.
     """
+    from .browser_runner import MANAGED_RELAY_HARNESSES
+
     lane = ADAPTERS.get(harness)
     tools = lane.native_tools if lane is not None else None
     return tuple(
         s
         for s in catalog
         if (harness in BASH_OWNER_HARNESSES or s.id not in BASH_LIFECYCLE_CASES)
+        and (not s.cdp_relay or harness in MANAGED_RELAY_HARNESSES)
         and (tools is None or {t for t in s.required_tools if not t.startswith("mcp__")} <= tools)
     )
 

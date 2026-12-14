@@ -7,9 +7,9 @@ use super::*;
 const GENERATED: &str = "2026-10-13T12:00:00.000Z";
 const LEASE: &str = "2026-10-13T12:00:25.000Z";
 // 2026-10-13T12:00:00.500Z in epoch milliseconds.
-const NOW_MS: i64 = 1_791_892_800_500;
+pub(super) const NOW_MS: i64 = 1_791_892_800_500;
 
-fn base_snapshot() -> Value {
+pub(super) fn base_snapshot() -> Value {
     json!({
         "schemaVersion": DISCOVERY_SNAPSHOT_SCHEMA,
         "snapshotId": "22222222-2222-4222-8222-222222222222",
@@ -43,7 +43,7 @@ fn base_snapshot() -> Value {
     })
 }
 
-fn request(body: Value, now_wall_ms: i64) -> DiscoveryPlacementProjectRequest {
+pub(super) fn request(body: Value, now_wall_ms: i64) -> DiscoveryPlacementProjectRequest {
     DiscoveryPlacementProjectRequest {
         schema: DISCOVERY_PROJECT_REQUEST_SCHEMA.to_owned(),
         body: serde_json::to_string(&body).unwrap(),
@@ -53,12 +53,12 @@ fn request(body: Value, now_wall_ms: i64) -> DiscoveryPlacementProjectRequest {
     }
 }
 
-fn run(request: DiscoveryPlacementProjectRequest) -> Value {
+pub(super) fn run(request: DiscoveryPlacementProjectRequest) -> Value {
     let bytes = evaluate_discovery_placement_project(&request).expect("frame bytes");
     serde_json::from_slice(&bytes).expect("frame json")
 }
 
-fn outcome(frame: &Value) -> (&str, Option<&str>) {
+pub(super) fn outcome(frame: &Value) -> (&str, Option<&str>) {
     (
         frame
             .get("outcome")
@@ -68,7 +68,7 @@ fn outcome(frame: &Value) -> (&str, Option<&str>) {
     )
 }
 
-fn projection_body(frame: &Value) -> Value {
+pub(super) fn projection_body(frame: &Value) -> Value {
     frame
         .get("body")
         .and_then(Value::as_str)
@@ -376,7 +376,7 @@ fn rejects_overdepth_and_malformed_bodies() {
         ("error", Some("discovery_body_invalid"))
     );
     let mut wrong_schema = request(base_snapshot(), NOW_MS);
-    wrong_schema.schema = "guard-discovery-project-request.v2".to_owned();
+    wrong_schema.schema = "guard-discovery-project-request.v3".to_owned();
     assert_eq!(
         outcome(&run(wrong_schema)),
         ("error", Some("discovery_request_invalid"))

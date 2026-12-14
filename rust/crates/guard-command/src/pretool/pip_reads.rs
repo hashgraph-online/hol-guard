@@ -138,7 +138,8 @@ fn pip_conf_inert(path: &Path) -> bool {
     if !metadata.is_file() || metadata.len() > MAX_PIP_CONF_BYTES {
         return false;
     }
-    fs::read_to_string(path).is_ok_and(|text| text.lines().all(inert_line))
+    crate::pretool::regular_file::read_regular_to_string(path)
+        .is_ok_and(|text| text.lines().all(inert_line))
 }
 
 /// Keys that only change how pip prints. Every other key is an option the

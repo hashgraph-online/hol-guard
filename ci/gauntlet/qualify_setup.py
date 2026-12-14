@@ -13,17 +13,16 @@ import os
 import platform
 import shutil
 import signal
-import stat
 import subprocess
 import sys
-from collections.abc import Iterator
-from contextlib import contextmanager, suppress
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
 from scripts.release.workspace_opt_profile import render_profile, workspace_member_names
 
-from .fixtures import digest_file, mkdir_private
+from .fixtures import digest_file
+from .qualify_roots import driver_owned, file_lock, private_dir
 
 REQUIRED_TOOLS = ("git", "uv", "bun", "npm", "rg", "curl")
 DEV_WHEEL_MARKER = "HOL_GUARD_DEV_WHEEL"
@@ -101,60 +100,6 @@ def git_show(repo: Path, sha: str, path: str) -> bytes:
     return subprocess.check_output(
         ["git", "show", f"{sha}:{path}"], cwd=repo, env={**os.environ, "GIT_CONFIG_NOSYSTEM": "1"}, timeout=120
     )
-
-
-DEFAULT_CACHE_ROOT = Path.home() / ".cache" / "hol-guard-gauntlet"
-
-
-def default_tmp_root() -> Path:
-    """The per-user private temporary root; POSIX only (``os.getuid``)."""
-    return Path("/tmp") / f"hol-guard-gauntlet-{os.getuid()}"
-
-
-def driver_owned(path: Path) -> bool:
-    """Whether path sits inside one of the driver's own default roots."""
-    resolved = path.resolve()
-    defaults = (DEFAULT_CACHE_ROOT.resolve(), default_tmp_root().resolve())
-    return any(resolved.is_relative_to(root) for root in defaults)
-
-
-def private_dir(path: Path, *, tighten: bool = False) -> Path:
-    """Create or verify a directory only this user can enter.
-
-    Missing components are created with mode 0o700. An existing directory with
-    group or other permissions is only tightened when ``tighten`` is set (the
-    driver's own default roots); every other location is verified, never
-    modified, and rejected outright.
-    """
-    mkdir_private(path)
-    info = os.lstat(path)
-    if not stat.S_ISDIR(info.st_mode):
-        raise RuntimeError("not a real directory: " + str(path))
-    if info.st_uid != os.getuid():
-        raise RuntimeError("not owned by this user: " + str(path))
-    if info.st_mode & 0o077:
-        if tighten:
-            # An older version left group/other bits on this user's own roots.
-            with suppress(OSError):
-                os.chmod(path, 0o700)
-        if os.lstat(path).st_mode & 0o077:
-            raise RuntimeError("directory is not private to this user: " + str(path))
-    return path
-
-
-@contextmanager
-def file_lock(path: Path) -> Iterator[None]:
-    """Serialize cache writers across driver processes; POSIX flock only."""
-    import fcntl
-
-    private_dir(path.parent, tighten=driver_owned(path.parent))
-    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
-        yield
-    finally:
-        fcntl.flock(fd, fcntl.LOCK_UN)
-        os.close(fd)
 
 
 def gnu_sed_dir(*, probe=subprocess.run) -> Path | None:
@@ -300,6 +245,73 @@ ASSET_OUTPUT_MARKER = "HOL_GUARD_BUNDLE_ASSET_OUTPUT"
 PACK_BUNDLE_SCRIPT = "scripts/command_pack_bundle_build.py"
 
 
+def _version_tuple(text: str) -> tuple[int, ...] | None:
+    parts = text.split(".")
+    if not 2 <= len(parts) <= 3 or not all(part.isdigit() for part in parts):
+        return None
+    return tuple(int(part) for part in parts) + (0,) * (3 - len(parts))
+
+
+def _required_rust(worktree: Path) -> tuple[str, tuple[int, ...]] | None:
+    manifest = worktree / "rust" / "Cargo.toml"
+    if not manifest.is_file():
+        return None
+    try:
+        import tomllib
+    except ModuleNotFoundError:  # Python 3.10
+        import tomli as tomllib
+    declared = tomllib.loads(manifest.read_text()).get("workspace", {}).get("package", {}).get("rust-version")
+    version = _version_tuple(declared) if isinstance(declared, str) else None
+    return (declared, version) if version else None
+
+
+def _probe(runner, argv: list[str], cwd: Path, env: dict[str, str]) -> str:
+    """Run a toolchain probe where the build runs; rustup resolves overrides per directory."""
+    try:
+        result = runner(argv, cwd=cwd, env=env, capture_output=True, text=True, timeout=60, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return result.stdout if result.returncode == 0 else ""
+
+
+def _rustc_version(env: dict[str, str], runner, cwd: Path) -> tuple[int, ...] | None:
+    words = _probe(runner, ["rustc", "--version"], cwd, env).split()
+    return _version_tuple(words[1].split("-")[0]) if len(words) >= 2 else None
+
+
+def _pin_rust_toolchain(worktree: Path, env: dict[str, str], *, runner=subprocess.run) -> None:
+    """Build with a Rust at least as new as the candidate's declared rust-version.
+
+    The host default can lag the workspace minimum; cargo then fails deep in the
+    build. Prefer the oldest installed numeric toolchain that satisfies it (the
+    release pipeline pins that minimum), and stop with a clear message otherwise.
+    """
+    required = _required_rust(worktree)
+    if required is None:
+        return
+    declared, minimum = required
+    current = _rustc_version(env, runner, worktree)
+    if current is not None and current >= minimum:
+        return
+    choices = []
+    for line in _probe(runner, ["rustup", "toolchain", "list"], worktree, env).splitlines():
+        name = line.split()[0] if line.split() else ""
+        version = _version_tuple(name.split("-")[0])
+        if version is not None and len(name.split("-")[0].split(".")) == 3 and version >= minimum:
+            choices.append((version, name))
+    for _version, name in sorted(choices):
+        pinned = {**env, "RUSTUP_TOOLCHAIN": name}
+        found = _rustc_version(pinned, runner, worktree)
+        if found is not None and found >= minimum:
+            env["RUSTUP_TOOLCHAIN"] = name
+            return
+    have = ".".join(map(str, current)) if current else "no working rustc"
+    raise RuntimeError(
+        f"candidate requires Rust {declared} (rust/Cargo.toml) but the build would use {have}; "
+        f"install it with `rustup toolchain install {declared}.0` or set RUSTUP_TOOLCHAIN"
+    )
+
+
 def _exported_assets(store: Path) -> Path | None:
     """The cached pack export, when the build actually wrote one."""
     assets = store / RELEASE_ASSETS_DIRECTORY
@@ -411,6 +423,9 @@ def _build_wheel(
         }
         if deployment:
             build_env["MACOSX_DEPLOYMENT_TARGET"] = deployment
+        # A cold build on every core, beside live cases, swapped a developer Mac until it hung.
+        build_env.setdefault("CARGO_BUILD_JOBS", str(max(2, (os.cpu_count() or 4) // 2)))
+        _pin_rust_toolchain(worktree, build_env)
         if profile == "dev":
             build_env.update(DEV_WHEEL_ENV)
             # Same PATH as the build, so a cargo that lives only under ~/.cargo/bin is found.

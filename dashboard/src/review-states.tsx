@@ -17,6 +17,7 @@ import {
   watchProtectedOutcome,
 } from "./approval-center-utils";
 import type {
+  GuardApprovalGatePublicConfig,
   GuardApprovalRequest,
   GuardCodexResumeResult,
   GuardProtectionState,
@@ -26,6 +27,9 @@ import { normalizeGuardAction } from "./guard-action";
 import { LoggedActionPanel } from "./logged-action-panel";
 import { explainMcpCall } from "./mcp-call/explain-mcp-call";
 import { McpCallCard } from "./mcp-call/mcp-call-card";
+import { BrowserBurstSteps } from "./browser-call/browser-burst-steps";
+import { BrowserCallCard } from "./browser-call/browser-call-card";
+import { parseBrowserCard } from "./mcp-call/browser-card";
 import { protectionHealthFor, unavailableProtectionHealth, useProtectionPresentationState } from "./protection-health";
 
 const PROTECTION_APPEARANCE = {
@@ -200,10 +204,25 @@ export function ReviewEmptyState({ runtime, resolutionMessage, codexResume, onRe
   );
 }
 
-export function PrimaryActionCard({ item }: { item: GuardApprovalRequest }) {
+export function PrimaryActionCard({
+  item,
+  approvalGate,
+}: {
+  item: GuardApprovalRequest;
+  approvalGate?: GuardApprovalGatePublicConfig | null;
+}) {
   const mcpCall = explainMcpCall(item);
+  const browserCard = parseBrowserCard(item.browser_card);
+  if (mcpCall !== null && browserCard !== null) {
+    return <BrowserCallCard item={item} card={browserCard} explanation={mcpCall} approvalGate={approvalGate} />;
+  }
   if (mcpCall !== null) {
-    return <McpCallCard item={item} explanation={mcpCall} />;
+    return (
+      <>
+        <McpCallCard item={item} explanation={mcpCall} />
+        <BrowserBurstSteps requestId={item.request_id} />
+      </>
+    );
   }
   return <LoggedActionCard item={item} />;
 }

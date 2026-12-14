@@ -103,10 +103,8 @@ fn other_expansions_and_shapes_keep_the_command_opaque() {
     let cwd = directory("shapes");
     let d = cwd.to_str().unwrap();
     for command in [
-        "echo $(pwd) $(id -u)",
         "echo $(pwd -P)",
         "echo $( pwd )",
-        "echo $(pwd)$(whoami)",
         "echo ${PWD%/*}",
         "echo ${PWD:-x}",
         "echo $PWD:h",
@@ -120,6 +118,28 @@ fn other_expansions_and_shapes_keep_the_command_opaque() {
     ] {
         assert_eq!(project(command, d), None, "{command}");
     }
+    // A use beside another substitution is written in; the other one keeps
+    // its own command opaque wherever it stands.
+    assert_eq!(
+        project("echo $(pwd) $(id -u)", d),
+        Some(format!("echo {d} $(id -u)"))
+    );
+    assert_eq!(
+        project("echo $(pwd)$(whoami)", d),
+        Some(format!("echo {d}$(whoami)"))
+    );
+    // A substitution body starts its own quoting: inside the outer double
+    // quote, `'$PWD/notes.txt'` names a directory literally called `$PWD`.
+    assert_eq!(
+        project("title=\"$(cat '$PWD/notes.txt')\"; echo \"$title\"", d),
+        None
+    );
+    assert_eq!(
+        project("title=\"$(cat \"$PWD/notes.txt\")\"; echo \"$title\"", d),
+        Some(format!(
+            "title=\"$(cat \"{d}/notes.txt\")\"; echo \"$title\""
+        ))
+    );
 }
 
 #[test]
@@ -181,9 +201,13 @@ fn a_parent_substitution_takes_the_parent_of_the_working_directory() {
             "{command}"
         );
     }
-    // Another spelling stays opaque, and so does a producer that is not
-    // allowed as its own command.
-    assert_eq!(project("ls $(dirname -- \"$PWD\")", d), None);
+    // Another spelling is not a parent use: only the directory inside it is
+    // written in, and the substitution stays for its own judgement. A
+    // producer that is not allowed as its own command stays opaque.
+    assert_eq!(
+        project("ls $(dirname -- \"$PWD\")", d),
+        Some(format!("ls $(dirname -- \"{d}\")"))
+    );
     assert_eq!(
         project_with("ls $(dirname \"$PWD\")", d, |command| !command
             .starts_with("dirname ")),
@@ -460,4 +484,38 @@ fn a_drive_path_is_relative_on_a_posix_host_and_is_refused() {
     // not stand in for an absolute one.
     assert!(!super::literal_path("a:/b"));
     assert!(super::literal_path("/home/dev"));
+}
+
+#[test]
+fn a_plain_for_loop_takes_the_working_directory_unless_it_changes_it() {
+    let cwd = directory("loop");
+    let spelling = spelled(&cwd);
+    let d = spelling.as_str();
+    assert_eq!(
+        project("for f in index about; do cat $PWD/public/$f.html; done", d).as_deref(),
+        Some(format!("for f in index about; do cat {d}/public/$f.html; done").as_str())
+    );
+    for command in [
+        "for f in index about; do cd sub; cat $PWD/$f.html; done",
+        "for f in a b; do cat $PWD/$f; cd sub; done",
+        "for f in a b; do X=1 cd sub; cat $PWD/$f; done",
+        "for f in a b; do X=1 Y=2 pushd sub; cat $PWD/$f; done",
+        "for PWD in /etc; do cat $PWD/hosts; done",
+        "for f in $(ls); do cat $PWD/$f; done",
+        "while true; do cat $PWD/a; done",
+    ] {
+        assert_eq!(project(command, d), None, "{command}");
+    }
+}
+
+#[test]
+fn a_substitution_spelled_inside_single_quotes_is_never_projected() {
+    let cwd = directory("single-quoted-body");
+    let spelling = spelled(&cwd);
+    let d = spelling.as_str();
+    let projected = project("echo '\\' '$(echo $PWD)'", d);
+    assert!(
+        projected.as_deref().is_none_or(|text| !text.contains(d)),
+        "{projected:?}"
+    );
 }

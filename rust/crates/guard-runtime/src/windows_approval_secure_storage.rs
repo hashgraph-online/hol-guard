@@ -20,6 +20,8 @@ const BLOB_SUFFIX: &str = ".bin";
 const MAX_BLOB_BYTES: usize = 1024 * 1024;
 const MAX_GC_ENTRIES: usize = 256;
 const MAX_DPAPI_OVERHEAD: usize = 16 * 1024;
+const DIRECT_CHUNK_BYTES: usize = 4 * 1024;
+const MAX_DIRECT_CHUNKS: usize = 32;
 const ENTROPY_DOMAIN: &[u8] = b"hol-guard-native-approval-dpapi-v1\0";
 const SCOPE_DOMAIN: &[u8] = b"hol-guard-native-approval-file-scope-v1\0";
 const CIPHERTEXT_DOMAIN: &[u8] = b"hol-guard-native-approval-ciphertext-v1\0";
@@ -35,6 +37,15 @@ struct Anchor {
     ciphertext_digest: String,
     ciphertext_len: u64,
     plaintext_len: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DirectChunkManifest {
+    version: u16,
+    generation: String,
+    chunks: u16,
+    length: u64,
 }
 
 const FRAME_VERSION: u8 = 1;
@@ -83,6 +94,17 @@ fn target_for_anchor(account: &str) -> String {
 
 fn target_for_device(account: &str) -> String {
     format!("org.hashgraphonline.hol-guard.native-approval.v1.device.{account}")
+}
+
+fn target_for_namespaced_device(namespace: &str, account: &str) -> String {
+    let mut material = Vec::with_capacity(namespace.len() + account.len() + 1);
+    material.extend_from_slice(namespace.as_bytes());
+    material.push(0);
+    material.extend_from_slice(account.as_bytes());
+    format!(
+        "org.hashgraphonline.hol-guard.native-secret.v1.device.{}",
+        digest_bytes(&material)
+    )
 }
 
 fn entropy_for(account: &str) -> Vec<u8> {
@@ -392,7 +414,7 @@ pub(super) fn read_direct(account: &str, max_bytes: usize) -> Result<Option<Stri
         guard_runtime_windows_process::secure_zero(&mut bytes);
         return Err(invalid());
     }
-    let trimmed = value.trim().to_owned();
+    let trimmed = value.strip_suffix('\n').unwrap_or(&value).to_owned();
     let mut bytes = value.into_bytes();
     guard_runtime_windows_process::secure_zero(&mut bytes);
     Ok(Some(trimmed))
@@ -404,6 +426,149 @@ pub(super) fn write_direct(account: &str, value: &str, max_bytes: usize) -> Resu
     }
     guard_runtime_windows_process::credential_write(&target_for_device(account), value.as_bytes())
         .map_err(map_storage_error)
+}
+
+pub(super) fn read_direct_namespaced(
+    namespace: &str,
+    account: &str,
+    max_bytes: usize,
+) -> Result<Option<String>, String> {
+    let target = target_for_namespaced_device(namespace, account);
+    if let Some(bytes) = credential_bytes(&target)? {
+        return decode_direct_value(bytes, max_bytes).map(Some);
+    }
+    let manifest_target = target_for_namespaced_device(namespace, &format!("{account}.manifest"));
+    let Some(bytes) = credential_bytes(&manifest_target)? else {
+        return Ok(None);
+    };
+    let manifest: DirectChunkManifest = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
+    let chunks = usize::from(manifest.chunks);
+    if manifest.version != 1
+        || manifest.generation.is_empty()
+        || chunks == 0
+        || chunks > MAX_DIRECT_CHUNKS
+        || manifest.length == 0
+        || usize::try_from(manifest.length)
+            .ok()
+            .is_none_or(|length| length > max_bytes)
+    {
+        return Err(invalid());
+    }
+    let mut value = Vec::with_capacity(manifest.length as usize);
+    for index in 0..chunks {
+        let target = chunk_target(namespace, account, &manifest.generation, index);
+        let Some(chunk) = credential_bytes(&target)? else {
+            return Err(unavailable());
+        };
+        value.extend_from_slice(&chunk);
+    }
+    if value.len() != manifest.length as usize {
+        return Err(invalid());
+    }
+    decode_direct_value(value, max_bytes).map(Some)
+}
+
+pub(super) fn write_direct_namespaced(
+    namespace: &str,
+    account: &str,
+    value: &str,
+    max_bytes: usize,
+) -> Result<(), String> {
+    if value.len() > max_bytes {
+        return Err(invalid());
+    }
+    let target = target_for_namespaced_device(namespace, account);
+    if value.len() <= DIRECT_CHUNK_BYTES {
+        guard_runtime_windows_process::credential_write(&target, value.as_bytes())
+            .map_err(map_storage_error)?;
+        let old_manifest = read_direct_manifest(namespace, account);
+        delete_manifest_and_chunks(namespace, account, old_manifest.as_ref());
+        let manifest_target =
+            target_for_namespaced_device(namespace, &format!("{account}.manifest"));
+        let _ = guard_runtime_windows_process::credential_delete(&manifest_target);
+        return Ok(());
+    }
+    let chunks = value.len().div_ceil(DIRECT_CHUNK_BYTES);
+    if chunks > MAX_DIRECT_CHUNKS {
+        return Err(invalid());
+    }
+    let old_manifest = read_direct_manifest(namespace, account);
+    let mut generation_bytes = [0_u8; 16];
+    getrandom::fill(&mut generation_bytes).map_err(|_| unavailable())?;
+    let generation = hex::encode(generation_bytes);
+    for (index, chunk) in value.as_bytes().chunks(DIRECT_CHUNK_BYTES).enumerate() {
+        let target = chunk_target(namespace, account, &generation, index);
+        guard_runtime_windows_process::credential_write(&target, chunk)
+            .map_err(map_storage_error)?;
+    }
+    let manifest = DirectChunkManifest {
+        version: 1,
+        generation: generation.clone(),
+        chunks: u16::try_from(chunks).map_err(|_| invalid())?,
+        length: value.len() as u64,
+    };
+    let manifest_bytes = serde_json::to_vec(&manifest).map_err(|_| invalid())?;
+    let manifest_target = target_for_namespaced_device(namespace, &format!("{account}.manifest"));
+    guard_runtime_windows_process::credential_write(&manifest_target, &manifest_bytes)
+        .map_err(map_storage_error)?;
+    let _ = guard_runtime_windows_process::credential_delete(&target);
+    delete_manifest_and_chunks(namespace, account, old_manifest.as_ref());
+    Ok(())
+}
+
+pub(super) fn delete_direct_namespaced(namespace: &str, account: &str) -> Result<(), String> {
+    let target = target_for_namespaced_device(namespace, account);
+    let manifest = read_direct_manifest(namespace, account);
+    let deleted = guard_runtime_windows_process::credential_delete(&target)
+        .map_err(map_storage_error)
+        .map(|_| ());
+    let manifest_target = target_for_namespaced_device(namespace, &format!("{account}.manifest"));
+    let manifest_deleted = guard_runtime_windows_process::credential_delete(&manifest_target)
+        .map_err(map_storage_error)
+        .map(|_| ());
+    delete_manifest_and_chunks(namespace, account, manifest.as_ref());
+    deleted.and(manifest_deleted)
+}
+
+fn credential_bytes(target: &str) -> Result<Option<Vec<u8>>, String> {
+    guard_runtime_windows_process::credential_read(target).map_err(map_storage_error)
+}
+
+fn decode_direct_value(mut bytes: Vec<u8>, max_bytes: usize) -> Result<String, String> {
+    let value = String::from_utf8(bytes.clone()).map_err(|_| invalid());
+    guard_runtime_windows_process::secure_zero(&mut bytes);
+    let value = value?;
+    if value.len() > max_bytes {
+        return Err(invalid());
+    }
+    Ok(value.trim().to_owned())
+}
+
+fn chunk_target(namespace: &str, account: &str, generation: &str, index: usize) -> String {
+    target_for_namespaced_device(namespace, &format!("{account}.chunk.{generation}.{index}"))
+}
+
+fn read_direct_manifest(namespace: &str, account: &str) -> Option<DirectChunkManifest> {
+    let target = target_for_namespaced_device(namespace, &format!("{account}.manifest"));
+    credential_bytes(&target)
+        .ok()
+        .flatten()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+}
+
+fn delete_manifest_and_chunks(
+    namespace: &str,
+    account: &str,
+    manifest: Option<&DirectChunkManifest>,
+) {
+    let Some(manifest) = manifest else {
+        return;
+    };
+    let chunks = usize::from(manifest.chunks).min(MAX_DIRECT_CHUNKS);
+    for index in 0..chunks {
+        let target = chunk_target(namespace, account, &manifest.generation, index);
+        let _ = guard_runtime_windows_process::credential_delete(&target);
+    }
 }
 
 pub(super) fn read(

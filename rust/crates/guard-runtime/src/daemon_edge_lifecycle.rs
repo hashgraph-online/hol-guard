@@ -41,10 +41,11 @@ pub(crate) const TERMINAL_EVENTS: [&str; 6] = [
     "unclean_exit_detected",
 ];
 /// Records only a daemon that published its state writes.
-const STARTED_EVENTS: [&str; 6] = [
+const STARTED_EVENTS: [&str; 7] = [
     "published",
     "workers_started",
     "hook_worker_warming",
+    "hook_worker_warmed",
     "ready",
     "reconciled",
     "reconcile_deferred",
@@ -75,6 +76,10 @@ pub(crate) struct Details<'a> {
     pub(crate) by_parent_pid: Option<u32>,
     /// `file.rs:line` of the panic that ended a daemon.
     pub(crate) location: Option<&'a str>,
+    /// Recovery/repair trigger class (e.g. `transient_load`, `daemon_down`, `control_plane`).
+    pub(crate) trigger_class: Option<&'a str>,
+    /// Whether the published daemon PID was alive when recovery was requested.
+    pub(crate) daemon_alive: Option<bool>,
 }
 
 /// Records `event` for this process; failures are ignored.
@@ -216,6 +221,9 @@ fn write(guard_home: &Path, pid: u32, event: &str, details: &Details<'_>) -> Opt
         || details
             .location
             .is_some_and(|location| !safe_location(location))
+        || details
+            .trigger_class
+            .is_some_and(|class| !safe_label(class))
     {
         return None;
     }
@@ -240,6 +248,9 @@ fn write(guard_home: &Path, pid: u32, event: &str, details: &Details<'_>) -> Opt
     if let Some(by_pid) = details.by_pid {
         payload.insert("by_pid".into(), by_pid.into());
     }
+    if let Some(daemon_alive) = details.daemon_alive {
+        payload.insert("daemon_alive".into(), daemon_alive.into());
+    }
     payload.insert("event".into(), event.into());
     if let Some(location) = details.location {
         payload.insert("location".into(), location.into());
@@ -257,6 +268,9 @@ fn write(guard_home: &Path, pid: u32, event: &str, details: &Details<'_>) -> Opt
     );
     if let Some(session_id) = details.session_id {
         payload.insert("session_id".into(), session_id.into());
+    }
+    if let Some(trigger_class) = details.trigger_class {
+        payload.insert("trigger_class".into(), trigger_class.into());
     }
     payload.insert("version".into(), 1.into());
     let mut nonce = [0u8; 16];

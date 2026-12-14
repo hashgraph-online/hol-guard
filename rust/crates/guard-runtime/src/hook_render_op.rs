@@ -10,12 +10,7 @@
 //! artifact id an event is filed under - so no rule that decides what a user
 //! sees or which override applies is evaluated outside the runtime.
 
-use std::path::Path;
-
 use crate::hook_cli_claude_text::claude_approval_copy;
-use crate::hook_cli_emit::{
-    cli_hook_emit_document, cli_hook_emit_printed_document, PrintedDocument,
-};
 use guard_command::hook_responses::cli_documents::{
     cli_document, cli_response, copilot_hook_response, CliOutcome,
 };
@@ -25,14 +20,20 @@ use guard_command::hook_responses::{
 use guard_contracts::{
     artifact_id_from_event, cursor_after_shell_observed, cursor_observer_event_for_payload,
     evaluation_has_terminal_policy_action, hook_render_max_bytes, HookRenderRequestV1,
-    HookRenderResultV1, HOOK_RENDER_RESULT_SCHEMA, MAX_NATIVE_RESPONSE_BYTES,
+    HookRenderResultV1, HOOK_RENDER_RESULT_SCHEMA,
 };
 use serde_json::{json, Value};
 
 use crate::package_authority_op::request_digest_with_limit;
 
+#[path = "hook_render_structured_outage.rs"]
+mod structured_outage;
+
 #[path = "hook_render_saved_approval.rs"]
 mod saved_approval;
+
+#[path = "hook_render_unavailable_event.rs"]
+pub(crate) mod unavailable_event;
 
 #[cfg(test)]
 fn evaluate_hook_render_request(request: &HookRenderRequestV1) -> Result<Vec<u8>, String> {
@@ -58,7 +59,11 @@ pub(crate) fn evaluate_with_store(
             saved_approval::answer(&request.harness, params, store)
                 .map(|document| cli_payload(CliOutcome::Document(document)))
         }
-        _ => render(request),
+        Some(params) if request.kind == "exact_command_block" => {
+            saved_approval::exact_command_block_answer(&request.harness, params, store)
+                .map(|document| cli_payload(CliOutcome::Document(document)))
+        }
+        _ => render(request, store),
     };
     let (status, code, payload) = match result {
         Ok(payload) => ("ok".to_owned(), "ok".to_owned(), Some(payload)),
@@ -74,12 +79,6 @@ pub(crate) fn evaluate_with_store(
     })
 }
 
-/// What a `cli_hook_emit` document may take up. A caller reads the answer
-/// over the resident stream, which refuses anything past
-/// `MAX_NATIVE_RESPONSE_BYTES`, so the rest of the result - its schema,
-/// request id and digest - has to fit alongside the document.
-const CLI_EMIT_DOCUMENT_BUDGET_BYTES: usize = MAX_NATIVE_RESPONSE_BYTES - 128 * 1024;
-
 fn object_of(value: Option<&Value>) -> Option<&Object> {
     value.and_then(Value::as_object)
 }
@@ -94,7 +93,10 @@ fn cli_payload(outcome: CliOutcome) -> Value {
     }
 }
 
-fn render(request: &HookRenderRequestV1) -> Result<Value, &'static str> {
+fn render(
+    request: &HookRenderRequestV1,
+    store: Option<&crate::policy_store::PolicySnapshotStore>,
+) -> Result<Value, &'static str> {
     let harness = request.harness.as_str();
     if request.kind == "review_reuse" {
         use crate::hook_direct::saved_decision::{consume::reuse_response, render_approval};
@@ -124,41 +126,62 @@ fn render(request: &HookRenderRequestV1) -> Result<Value, &'static str> {
             .get("event_name")
             .and_then(Value::as_str)
             .ok_or("native_hook_render_invalid")?;
-        return Ok(cli_payload(CliOutcome::Document(
-            crate::hook_direct::pi::outage_overlay(harness, event, params.get("view")),
-        )));
+        return Ok(structured_outage::render(
+            harness,
+            event,
+            params.get("view").cloned(),
+            store,
+        ));
     }
     if request.kind == "availability" {
         let params = object_of(request.cli.as_ref()).ok_or("native_hook_render_invalid")?;
         let payload = object_of(params.get("payload")).ok_or("native_hook_render_invalid")?;
         return Ok(json!({
-            "response": crate::hook_payload_facts_op::availability_response(payload)
+            "response": crate::hook_payload_facts_op::availability_query(payload)
         }));
     }
     if request.kind == "availability_response" {
         let params = object_of(request.cli.as_ref()).ok_or("native_hook_render_invalid")?;
-        let event = params
-            .get("event_name")
-            .and_then(Value::as_str)
-            .ok_or("native_hook_render_invalid")?;
-        let reason = params
-            .get("reason")
-            .and_then(Value::as_str)
-            .ok_or("native_hook_render_invalid")?;
-        let reason_code = params
-            .get("reason_code")
-            .and_then(Value::as_str)
-            .ok_or("native_hook_render_invalid")?;
-        let prompt_reason = params.get("prompt_reason").and_then(Value::as_str);
-        let response = guard_command::hook_responses::fail_closed::response(
-            harness,
-            event,
-            reason,
-            reason_code,
-            prompt_reason,
-        )
-        .map_err(|_| "native_hook_render_invalid")?;
+        let response = unavailable_event::availability_harness_response(harness, params)?;
         return Ok(cli_payload(CliOutcome::Document(response)));
+    }
+    if matches!(
+        request.kind.as_str(),
+        "unavailable_event" | "unavailable_event_failure_reason"
+    ) {
+        let params = object_of(request.cli.as_ref()).ok_or("native_hook_render_invalid")?;
+        let payload = object_of(params.get("payload")).ok_or("native_hook_render_invalid")?;
+        let mut document = unavailable_event::render(harness, payload, params, store)?;
+        if params.get("include_structured_outage") == Some(&Value::Bool(true)) {
+            let event = document["event_name"]
+                .as_str()
+                .ok_or("native_hook_render_invalid")?;
+            if let Some(outage) = structured_outage::bound(harness, event, store) {
+                document.insert("structured_outage".to_owned(), Value::Object(outage));
+            }
+        }
+        return Ok(cli_payload(CliOutcome::Document(document)));
+    }
+    if request.kind == "review_queue_failed" {
+        let params = object_of(request.cli.as_ref()).ok_or("native_hook_render_invalid")?;
+        let mut verdict = object_of(params.get("verdict"))
+            .ok_or("native_hook_render_invalid")?
+            .clone();
+        for (key, value) in [
+            ("decision", "deny"),
+            ("minimum_action", "block"),
+            ("policy_action", "block"),
+            ("reason_code", "native_review_queue_failed"),
+            (
+                "reason",
+                "HOL Guard could not record this review for approval.",
+            ),
+        ] {
+            verdict.insert(key.to_owned(), Value::String(value.to_owned()));
+        }
+        return Ok(cli_payload(CliOutcome::Document(pre_tool(
+            harness, &verdict,
+        ))));
     }
     if request.kind == "fail_closed_verdict" {
         let params = object_of(request.cli.as_ref()).ok_or("native_hook_render_invalid")?;
@@ -333,68 +356,8 @@ fn render(request: &HookRenderRequestV1) -> Result<Value, &'static str> {
         return Ok(cli_payload(CliOutcome::Document(document)));
     }
     if request.kind == "cli_hook_emit" {
-        // The `hol-guard hook` command prints the daemon's answer and exits
-        // with the status that answer means to the harness. Reading which
-        // verdict the answer gave is the resident's call, not the printer's.
         let params = object_of(request.cli.as_ref()).ok_or("native_hook_render_invalid")?;
-        let event_name = params
-            .get("event_name")
-            .and_then(Value::as_str)
-            .ok_or("native_hook_render_invalid")?;
-        let response_json = params
-            .get("response_json")
-            .and_then(Value::as_str)
-            .ok_or("native_hook_render_invalid")?;
-        // The store the caller's command names. Optional on the wire: a
-        // caller that sends none gets the recovery line for the default
-        // home, which is what every caller printed before this key existed.
-        let guard_home = params.get("guard_home").and_then(Value::as_str);
-        // The Python bounded bridge prints the harness's own output for
-        // every harness it launches, not only the ones `hol-guard hook`
-        // reshapes. Absent means the `hol-guard hook` reading.
-        let bridge = params
-            .get("bridge")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        // A caller that prints the document the resident renders asks for it
-        // with `document`, naming its own home so the paths it shortens are
-        // the caller's. Absent means the policy action alone, which is all a
-        // caller that printed its own document read.
-        let printed = params
-            .get("document")
-            .and_then(Value::as_bool)
-            .unwrap_or(false)
-            .then(|| PrintedDocument {
-                home_dir: params.get("home_dir").and_then(Value::as_str),
-            });
-        let document = match printed {
-            Some(printed) => cli_hook_emit_printed_document(
-                harness,
-                event_name,
-                response_json,
-                guard_home.map(Path::new),
-                bridge,
-                &printed,
-            ),
-            None => cli_hook_emit_document(
-                harness,
-                event_name,
-                response_json,
-                guard_home.map(Path::new),
-                bridge,
-            ),
-        }
-        .ok_or("native_hook_render_unrenderable")?;
-        // An answer may be four times the size of a response, and the
-        // printed document is larger again than the answer it renders: it
-        // is indented, written as ASCII and escaped a second time as a JSON
-        // string. A document the caller could never be handed is named here
-        // instead of being dropped unexplained when the stream reads it.
-        if serde_json::to_vec(&document).map_or(usize::MAX, |bytes| bytes.len())
-            > CLI_EMIT_DOCUMENT_BUDGET_BYTES
-        {
-            return Err("native_hook_render_document_too_large");
-        }
+        let document = crate::hook_cli_emit::render_request(harness, params)?;
         return Ok(cli_payload(CliOutcome::Document(document)));
     }
     if matches!(
@@ -424,6 +387,13 @@ fn render_edge(request: &HookRenderRequestV1) -> Result<Object, &'static str> {
             let mut response = pre_tool(harness, verdict);
             response.insert("approval_reuse_status".into(), json!("accepted"));
             Ok(response)
+        }
+        "containment_review" => {
+            let verdict =
+                object_of(request.verdict.as_ref()).ok_or("native_hook_render_invalid")?;
+            Ok(crate::hook_review_pause_op::containment_response(
+                harness, verdict,
+            ))
         }
         "pre_tool" => {
             let verdict =
@@ -458,3 +428,7 @@ fn render_edge(request: &HookRenderRequestV1) -> Result<Object, &'static str> {
 #[cfg(test)]
 #[path = "hook_render_op_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "hook_render_review_queue_failure_tests.rs"]
+mod review_queue_failure_tests;

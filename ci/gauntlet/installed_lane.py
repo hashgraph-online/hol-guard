@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .installed_browser_replay import with_browser_cases
 from .installed_registration import (
     GateBlockedError,
     assess_harness,
@@ -201,6 +202,11 @@ def aged_pass(
     assessment["first_install"] = [entry["exit_code"] for entry in first]
     assessment["second_install"] = [entry["exit_code"] for entry in second]
     assessment["ageing"] = ageing
+    for entry in first:
+        if entry["exit_code"] != 0:
+            assessment["failures"].append(
+                f"{entry['harness']}: initial install before ageing exited {entry['exit_code']}: {entry['stderr_tail']}"
+            )
     for entry in second:
         if entry["exit_code"] != 0:
             assessment["failures"].append(
@@ -255,7 +261,7 @@ def run_lane(
 ) -> dict[str, Any]:
     """Run the whole lane and return its evidence."""
 
-    contract = load_contract()
+    contract = with_browser_cases(load_contract())
     unknown = [harness for harness in harnesses if harness not in contract["harnesses"]]
     if unknown:
         raise InstalledRuntimeError(f"no installed-acceptance expectations for {', '.join(unknown)}")
@@ -303,6 +309,8 @@ def run_lane(
             )
             evidence["harnesses"][harness] = result
             failures.extend(result["failures"])
+            gaps = (result.get("replay") or {}).get("known_gaps") or []
+            evidence.setdefault("known_gaps", []).extend(f"{harness}: {gap}" for gap in gaps)
         if aged_store:
             replayable = [harness for harness in harnesses if contract["harnesses"][harness].get("replay")]
             evidence["aged_store"] = aged_pass(runtime, replayable or harnesses, contract, root=root)

@@ -56,6 +56,14 @@ pub struct ResidentLaneV1 {
     /// A peak at `queue_capacity` says the lane has refused work, even when
     /// `queued` reads zero by the time anyone asks.
     pub queued_max: u32,
+    /// Workers in this lane that are serving a request right now.
+    pub busy: u32,
+    /// Busy workers that have held their request for longer than any review is
+    /// allowed to take. Such a worker is waiting on something that will not
+    /// answer, and it will not come back: once every worker in the lane is
+    /// stuck, each later request runs out of time in the queue while this
+    /// operation, served from the control lane, still answers.
+    pub stuck: u32,
 }
 
 /// What the resident has done since it started serving.
@@ -133,4 +141,40 @@ pub struct ResidentHealthResultV1 {
     pub overloaded_requests: u64,
     /// What this resident has served, and how it has failed, since it started.
     pub counters: ResidentCountersV1,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ResidentLaneV1;
+    use serde_json::{from_value, json};
+
+    #[test]
+    fn resident_lane_requires_explicit_worker_counts() {
+        let lane = json!({
+            "workers": 4,
+            "queue_capacity": 16,
+            "queued": 0,
+            "queued_max": 3,
+            "busy": 2,
+            "stuck": 1
+        });
+        let decoded = from_value::<ResidentLaneV1>(lane.clone()).expect("complete lane");
+        assert_eq!((decoded.busy, decoded.stuck), (2, 1));
+        for field in ["busy", "stuck"] {
+            let mut incomplete = lane.clone();
+            incomplete
+                .as_object_mut()
+                .expect("lane object")
+                .remove(field);
+            assert!(
+                from_value::<ResidentLaneV1>(incomplete).is_err(),
+                "missing {field}"
+            );
+        }
+        let mut idle = lane;
+        idle["busy"] = json!(0);
+        idle["stuck"] = json!(0);
+        let decoded = from_value::<ResidentLaneV1>(idle).expect("explicit idle lane");
+        assert_eq!((decoded.busy, decoded.stuck), (0, 0));
+    }
 }

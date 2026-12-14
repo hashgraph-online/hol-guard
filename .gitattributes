@@ -10,6 +10,9 @@
 # Pinned provider exports are hashed as checkout bytes.
 /contracts/business-policy/providers/*.json text eol=lf
 
+# The public-suffix snapshot is pinned by SHA-256 over its checkout bytes.
+/rust/crates/guard-command-catalog-data/public-suffix/* -text
+
 # Contribution digests must match canonical Git blobs on every checkout.
 /contributions/extensions/*.json text eol=lf
 /contributions/command-sources/*.json text eol=lf
@@ -24,6 +27,7 @@
 /contracts/extensions/native-command-program.v1.json text eol=lf
 /contracts/extensions/*.json text eol=lf
 /src/codex_plugin_scanner/guard/contracts/data/extensions/*.json text eol=lf
+/src/codex_plugin_scanner/guard/contracts/data/guides/*.json text eol=lf
 /src/codex_plugin_scanner/guard/extension_builder/*.json text eol=lf
 
 /contracts/extensions/trust-class-map.v1.json text eol=lf
@@ -54,3 +58,10 @@
 # as checkout bytes.
 /src/codex_plugin_scanner/guard/agent-safety-guidance.md text eol=lf
 /tests/fixtures/agent-safety-guidance-*.md text eol=lf
+
+# Keep evaluator prompts separate from development inputs.
+/evaluation/gauntlet/held-out-*/cases.json export-ignore
+/evaluation/gauntlet/**/runs export-ignore
+/evaluation/gauntlet/**/summary.json export-ignore
+/evaluation/gauntlet/**/paired-efficacy.json export-ignore
+/evaluation/gauntlet/**/assignments.json export-ignore

@@ -144,3 +144,60 @@ fn says_nothing_about_the_work_the_resident_served() {
         ]
     );
 }
+
+#[test]
+fn a_worker_held_past_the_limit_counts_as_stuck_until_it_lets_go() {
+    // A worker blocked on a read that never answers stays busy for good, and
+    // only this figure tells that resident apart from one that is answering.
+    // Lane totals are shared with every worker other tests run, so this checks
+    // the slot the claim itself holds while it owns that slot.
+    let held = enter_busy(QueueLane::Evaluation);
+    let slot = held.0.expect("a free busy slot");
+    assert!(EVALUATION_BUSY
+        .iter()
+        .any(|lane_slot| std::ptr::eq(lane_slot, slot)));
+    std::thread::sleep(Duration::from_millis(5));
+
+    let since = slot.load(Ordering::Acquire);
+    let now = busy_stamp();
+    assert_ne!(since, 0);
+    assert!(held_too_long(since, now, 0));
+    // A worker busy for milliseconds is serving, not stuck.
+    let limit = u64::try_from(STUCK_AFTER.as_millis()).unwrap();
+    assert!(!held_too_long(since, now, limit));
+    assert!(held_too_long(since, since + limit + 1, limit));
+    let (busy, stuck) = busy_workers(QueueLane::Evaluation, Duration::ZERO);
+    assert!(busy >= 1 && stuck >= 1);
+
+    drop(held);
+    assert!(!held_too_long(0, now, 0));
+}
+
+#[test]
+fn a_busy_worker_is_charged_to_its_own_lane() {
+    let held = enter_busy(QueueLane::Control);
+    let slot = held.0.expect("a free busy slot");
+    assert!(CONTROL_BUSY
+        .iter()
+        .any(|lane_slot| std::ptr::eq(lane_slot, slot)));
+    assert!(!EVALUATION_BUSY
+        .iter()
+        .any(|lane_slot| std::ptr::eq(lane_slot, slot)));
+    assert_ne!(slot.load(Ordering::Acquire), 0);
+    drop(held);
+}
+
+#[test]
+fn dropping_a_busy_claim_clears_its_slot() {
+    // Use a dedicated slot for the release assertion: after a production lane
+    // slot is released another worker may immediately claim it again.
+    static SLOT: AtomicU64 = AtomicU64::new(0);
+    assert_eq!(
+        SLOT.compare_exchange(0, 1, Ordering::AcqRel, Ordering::Relaxed),
+        Ok(0)
+    );
+    let held = Busy(Some(&SLOT));
+    assert_eq!(SLOT.load(Ordering::Acquire), 1);
+    drop(held);
+    assert_eq!(SLOT.load(Ordering::Acquire), 0);
+}

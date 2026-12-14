@@ -296,7 +296,7 @@ fn inside(directory: &Path, relative: &str, workspace: &Path) -> Option<PathBuf>
 /// The text of a configuration file, `Some(None)` when it does not exist and
 /// `None` when it cannot be read whole.
 fn read_config(path: &Path) -> Option<Option<String>> {
-    let file = match std::fs::File::open(path) {
+    let file = match crate::pretool::regular_file::open_regular(path) {
         Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Some(None),
         Err(_) => return None,

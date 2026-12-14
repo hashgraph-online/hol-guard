@@ -1,0 +1,359 @@
+//! Moves messages between one driver and the browser once both upgrades are done.
+//!
+//! The driver side runs on the calling thread: each command is reduced to facts, decided, and then
+//! forwarded or answered with the hold error. The browser side runs on its own thread: events update
+//! target tracking, replies release their slot, and everything is forwarded to the driver untouched.
+//! Any error on either side closes both connections; nothing falls through unrelayed.
+
+use std::collections::HashMap;
+use std::io::{self, Read, Write};
+use std::net::{Shutdown, TcpStream};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use serde_json::Value;
+
+use crate::caps::{COMMANDS_AWAITING_REPLY, CONNECTION_BUFFER_BYTES, MESSAGE_BYTES};
+use crate::command::{
+    facts, hold_reply, note_forwarded, parse_command, RelayDecider, RelayDecision,
+};
+use crate::frame::{decode, encode, new_mask, Sender};
+use crate::message::{to_frame, Message, Reassembler};
+use crate::targets::Tracker;
+
+const READ_CHUNK: usize = 64 * 1024;
+/// Policy violation: the driver sent something that is not a protocol command.
+const CLOSE_POLICY: u16 = 1008;
+/// The driver sent a binary message, which the protocol never uses.
+const CLOSE_UNSUPPORTED: u16 = 1003;
+const TOO_MANY_WAITING: &str = "too many commands are waiting for the browser";
+const PAGE_MOVED: &str = "the page changed while Guard decided this command; send it again";
+
+/// One relayed connection after both opening handshakes.
+pub(crate) struct Pump {
+    pub(crate) client: TcpStream,
+    pub(crate) client_leftover: Vec<u8>,
+    pub(crate) upstream: TcpStream,
+    pub(crate) upstream_leftover: Vec<u8>,
+    pub(crate) tracker: Tracker,
+}
+
+#[derive(Debug)]
+enum Stop {
+    /// The peer went away or a socket failed.
+    Closed,
+    /// The peer broke the protocol; send this close status first.
+    Protocol(u16),
+}
+
+impl From<io::Error> for Stop {
+    fn from(_: io::Error) -> Self {
+        Self::Closed
+    }
+}
+
+/// Reads whole messages from one side, charging every buffered byte to the connection's budget.
+struct Reader {
+    stream: TcpStream,
+    sender: Sender,
+    buf: Vec<u8>,
+    reassembler: Reassembler,
+    budget: Arc<AtomicUsize>,
+    charged: usize,
+}
+
+impl Reader {
+    fn new(stream: TcpStream, leftover: Vec<u8>, sender: Sender, budget: Arc<AtomicUsize>) -> Self {
+        let mut reader = Self {
+            stream,
+            sender,
+            buf: leftover,
+            reassembler: Reassembler::new(MESSAGE_BYTES),
+            budget,
+            charged: 0,
+        };
+        let _ = reader.charge();
+        reader
+    }
+
+    fn next(&mut self) -> Result<Message, Stop> {
+        let mut chunk = vec![0_u8; READ_CHUNK];
+        loop {
+            match decode(&self.buf, self.sender, MESSAGE_BYTES) {
+                Ok(Some((frame, used))) => {
+                    self.buf.drain(..used);
+                    let pushed = self.reassembler.push(frame);
+                    self.charge()?;
+                    match pushed {
+                        Ok(Some(message)) => return Ok(message),
+                        Ok(None) => continue,
+                        Err(error) => return Err(Stop::Protocol(error.close_code())),
+                    }
+                }
+                Ok(None) => {}
+                Err(error) => return Err(Stop::Protocol(error.close_code())),
+            }
+            let read = self.stream.read(&mut chunk)?;
+            if read == 0 {
+                return Err(Stop::Closed);
+            }
+            self.buf.extend_from_slice(&chunk[..read]);
+            self.charge()?;
+        }
+    }
+
+    /// Moves this reader's share of the connection budget to what it holds now.
+    fn charge(&mut self) -> Result<(), Stop> {
+        let held = self.buf.len() + self.reassembler.buffered();
+        if held >= self.charged {
+            self.budget.fetch_add(held - self.charged, Ordering::SeqCst);
+        } else {
+            self.budget.fetch_sub(self.charged - held, Ordering::SeqCst);
+        }
+        self.charged = held;
+        if self.budget.load(Ordering::SeqCst) > CONNECTION_BUFFER_BYTES {
+            return Err(Stop::Protocol(1009));
+        }
+        Ok(())
+    }
+}
+
+impl Drop for Reader {
+    fn drop(&mut self) {
+        self.budget.fetch_sub(self.charged, Ordering::SeqCst);
+    }
+}
+
+/// A shared writer for one side. Frames toward the browser are masked.
+#[derive(Clone)]
+struct Writer {
+    stream: Arc<Mutex<TcpStream>>,
+    masked: bool,
+}
+
+impl Writer {
+    fn send(&self, message: &Message) -> io::Result<()> {
+        let mask = if self.masked {
+            Some(new_mask().map_err(|_| io::Error::other("no randomness for a mask"))?)
+        } else {
+            None
+        };
+        let bytes = encode(&to_frame(message), mask);
+        let mut stream = lock(&self.stream);
+        stream.write_all(&bytes)?;
+        stream.flush()
+    }
+
+    fn close(&self, code: u16) {
+        let _ = self.send(&Message::Close(Some(code)));
+    }
+
+    fn shutdown(&self) {
+        let _ = lock(&self.stream).shutdown(Shutdown::Both);
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Commands forwarded and not yet answered, by id.
+pub(crate) type Pending = Arc<Mutex<HashMap<u64, u32>>>;
+
+impl Pump {
+    /// Runs until either side closes or breaks the protocol.
+    pub(crate) fn run(self, decider: &mut dyn RelayDecider) -> io::Result<()> {
+        let budget = Arc::new(AtomicUsize::new(0));
+        let to_client = Writer {
+            stream: Arc::new(Mutex::new(self.client.try_clone()?)),
+            masked: false,
+        };
+        let to_browser = Writer {
+            stream: Arc::new(Mutex::new(self.upstream.try_clone()?)),
+            masked: true,
+        };
+        let tracker = Arc::new(Mutex::new(self.tracker));
+        let pending: Pending = Arc::default();
+        let mut from_client = Reader::new(
+            self.client,
+            self.client_leftover,
+            Sender::Client,
+            budget.clone(),
+        );
+        let from_browser = Reader::new(
+            self.upstream,
+            self.upstream_leftover,
+            Sender::Server,
+            budget,
+        );
+
+        let browser_side = {
+            let (to_client, to_browser) = (to_client.clone(), to_browser.clone());
+            let (tracker, pending) = (tracker.clone(), pending.clone());
+            std::thread::Builder::new()
+                .name("guard-browser-relay-upstream".to_owned())
+                .spawn(move || {
+                    browser_loop(from_browser, &to_client, &to_browser, &tracker, &pending)
+                })?
+        };
+        let stop = client_loop(
+            &mut from_client,
+            &to_client,
+            &to_browser,
+            &tracker,
+            &pending,
+            decider,
+        );
+        if let Stop::Protocol(code) = stop {
+            to_client.close(code);
+        }
+        to_client.shutdown();
+        to_browser.shutdown();
+        let _ = browser_side.join();
+        Ok(())
+    }
+}
+
+fn client_loop(
+    reader: &mut Reader,
+    to_client: &Writer,
+    to_browser: &Writer,
+    tracker: &Mutex<Tracker>,
+    pending: &Pending,
+    decider: &mut dyn RelayDecider,
+) -> Stop {
+    loop {
+        let message = match reader.next() {
+            Ok(message) => message,
+            Err(stop) => return stop,
+        };
+        let sent = match message {
+            Message::Text(text) => {
+                let Ok(command) = parse_command(&text) else {
+                    return Stop::Protocol(CLOSE_POLICY);
+                };
+                let waiting = lock(pending)
+                    .values()
+                    .map(|count| *count as usize)
+                    .sum::<usize>();
+                if waiting >= COMMANDS_AWAITING_REPLY {
+                    to_client.send(&Message::Text(hold_reply(&command, TOO_MANY_WAITING)))
+                } else {
+                    // The tracker lock is released before deciding, so events keep flowing while a
+                    // decision waits on the person.
+                    let command_facts = facts(&command, &lock(tracker));
+                    let decision = decider.decide(&command_facts);
+                    match decision {
+                        RelayDecision::Forward => {
+                            // Events kept flowing while the decision waited, so the page may have
+                            // moved. A command whose site changed is held, not sent to the new page.
+                            let still = {
+                                let mut tracker = lock(tracker);
+                                let same = facts(&command, &tracker).site == command_facts.site;
+                                if same {
+                                    note_forwarded(&command, &mut tracker);
+                                }
+                                same
+                            };
+                            if still {
+                                *lock(pending).entry(command.id).or_insert(0) += 1;
+                                to_browser.send(&Message::Text(text))
+                            } else {
+                                to_client.send(&Message::Text(hold_reply(&command, PAGE_MOVED)))
+                            }
+                        }
+                        RelayDecision::Hold { reason } => {
+                            to_client.send(&Message::Text(hold_reply(&command, &reason)))
+                        }
+                    }
+                }
+            }
+            Message::Binary(_) => return Stop::Protocol(CLOSE_UNSUPPORTED),
+            Message::Ping(payload) => to_client.send(&Message::Pong(payload)),
+            Message::Pong(_) => Ok(()),
+            Message::Close(code) => {
+                to_browser.close(code.unwrap_or(1000));
+                return Stop::Closed;
+            }
+        };
+        if sent.is_err() {
+            return Stop::Closed;
+        }
+    }
+}
+
+fn browser_loop(
+    mut reader: Reader,
+    to_client: &Writer,
+    to_browser: &Writer,
+    tracker: &Mutex<Tracker>,
+    pending: &Pending,
+) {
+    loop {
+        let sent = match reader.next() {
+            Ok(Message::Text(text)) => {
+                observe(&text, tracker, pending);
+                to_client.send(&Message::Text(text))
+            }
+            Ok(Message::Binary(bytes)) => to_client.send(&Message::Binary(bytes)),
+            Ok(Message::Ping(payload)) => to_browser.send(&Message::Pong(payload)),
+            Ok(Message::Pong(_)) => Ok(()),
+            Ok(Message::Close(code)) => {
+                to_client.close(code.unwrap_or(1000));
+                break;
+            }
+            Err(Stop::Protocol(code)) => {
+                to_browser.close(code);
+                break;
+            }
+            Err(Stop::Closed) => break,
+        };
+        if sent.is_err() {
+            break;
+        }
+    }
+    to_client.shutdown();
+    to_browser.shutdown();
+}
+
+/// Reads what target tracking needs from one browser message. A reply only releases its slot, so
+/// a large reply (a screenshot) is not parsed when the browser writes its id first, as it does.
+pub(crate) fn observe(text: &str, tracker: &Mutex<Tracker>, pending: &Pending) {
+    if let Some(id) = leading_id(text) {
+        release(pending, id);
+        return;
+    }
+    let Ok(Value::Object(message)) = serde_json::from_str::<Value>(text) else {
+        return;
+    };
+    if let Some(id) = message.get("id").and_then(Value::as_u64) {
+        release(pending, id);
+        return;
+    }
+    if let Some(method) = message.get("method").and_then(Value::as_str) {
+        let params = message.get("params").unwrap_or(&Value::Null);
+        let session = message.get("sessionId").and_then(Value::as_str);
+        lock(tracker).observe(method, params, session);
+    }
+}
+
+pub(crate) fn leading_id(text: &str) -> Option<u64> {
+    let rest = text.strip_prefix("{\"id\":")?;
+    let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+    if digits == 0 || !rest[digits..].starts_with([',', '}']) {
+        return None;
+    }
+    rest[..digits].parse().ok()
+}
+
+fn release(pending: &Pending, id: u64) {
+    let mut pending = lock(pending);
+    if let Some(count) = pending.get_mut(&id) {
+        *count -= 1;
+        if *count == 0 {
+            pending.remove(&id);
+        }
+    }
+}

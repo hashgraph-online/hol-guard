@@ -183,6 +183,22 @@ fn zcode_runtime_signal_counts_as_installed() {
     assert_eq!(answer["warnings"].as_array().unwrap().len(), 1);
 }
 
+/// ZCode Desktop reads Guard's hooks but installs no `zcode` command, so its
+/// own state directory stands in for the command.
+#[test]
+fn zcode_desktop_state_counts_as_the_command() {
+    let home = Home::new();
+    let env = json!({"PATH": ""});
+    let absent = home.ask_env("zcode", "detect", json!({}), env.clone());
+    assert_eq!(absent["command_available"], false);
+    let state = home.home().join(".zcode/v2/config.json");
+    fs::create_dir_all(state.parent().unwrap()).unwrap();
+    fs::write(&state, "{}\n").unwrap();
+    let present = home.ask_env("zcode", "detect", json!({}), env);
+    assert_eq!(present["command_available"], true);
+    assert_eq!(present["installed"], true);
+}
+
 #[test]
 fn grok_protection_names_the_hook_files_and_their_timeouts() {
     let home = Home::new();

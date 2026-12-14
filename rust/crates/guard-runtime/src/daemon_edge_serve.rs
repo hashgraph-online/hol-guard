@@ -305,8 +305,8 @@ fn start_and_serve(home: &Path, config: &LaunchConfig) -> i32 {
         .launcher_pid
         .filter(|pid| *pid != 0)
         .unwrap_or_else(std::process::id);
-    let secret = match publish(&home, config, port, pid) {
-        Ok(secret) => secret,
+    let Published { secret, state_id } = match publish(&home, config, port, pid) {
+        Ok(published) => published,
         Err(error) => {
             crate::runtime_output::stderr_line(format_args!(
                 "daemon-serve: cannot publish daemon state: {error}"
@@ -331,7 +331,9 @@ fn start_and_serve(home: &Path, config: &LaunchConfig) -> i32 {
     }
     reads.accept_handshake(&config.handshake(&secret));
     drop(secret);
-    let session_id = random_hex(16);
+    // The runtime row names the same id the published state does: repair
+    // proves the row belongs to this daemon by comparing the two.
+    let session_id = state_id;
     if config.workers {
         // Guard-owned hooks and launchers are brought in line with this
         // runtime before the daemon reports ready, as its start always did,
@@ -352,13 +354,18 @@ fn start_and_serve(home: &Path, config: &LaunchConfig) -> i32 {
             workers::exit_when_idle(&reads, &registration, timeout, pending);
         }
     }
-    warm_hook_worker(&reads, port, pid);
+    warm_hook_worker(&reads, port, pid, &home);
     super::lifecycle::record(&home, "hook_worker_warming", None, None, None);
     if config.workers {
         resident_prewarm::prewarm_resident(&home);
+        resident_prewarm::ensure_native_schema_beside(&home);
     }
+    // Off the decision path, and a no-op with no served provider. It runs without the workers
+    // too, so a fixture provider's queued lookups are sent by a daemon that starts none.
+    super::reads::start_provider_lookup_pass(&reads);
     crate::runtime_output::stdout_line(format_args!("{}", json!({"port": port, "pid": pid})));
     let _ = io::stdout().flush();
+    reads.mark_ready();
     super::lifecycle::record(&home, "ready", None, Some(&session_id), Some(port));
     match serve(
         &listener,
@@ -393,10 +400,18 @@ fn idle_timeout(seconds: Option<f64>) -> Option<std::time::Duration> {
 /// signed daemon state naming this process. Returns the auth secret.
 /// Builds the resident's hook worker in the background, so the first hook
 /// does not pay for the library's start inside its own deadline.
-fn warm_hook_worker(reads: &Arc<NativeReads>, port: u16, pid: u32) {
+///
+/// Records `hook_worker_warmed` when the warm-up ends, so a launcher can
+/// wait for the worker before it starts an agent whose hooks keep their own
+/// short deadline: `ok` when it built the worker, `unavailable` when it
+/// could not, and `timeout` when the call got no answer in time and may
+/// still be running in the resident.
+fn warm_hook_worker(reads: &Arc<NativeReads>, port: u16, pid: u32, home: &Path) {
     let Some(config) = reads.config() else {
         return;
     };
+    let home = home.to_path_buf();
+    let failure_home = home.clone();
     super::reads::set_hook_worker_warming(true);
     let spawned = std::thread::Builder::new()
         .name("hook-warm".to_owned())
@@ -406,17 +421,37 @@ fn warm_hook_worker(reads: &Arc<NativeReads>, port: u16, pid: u32) {
                 "daemon_pid": pid,
                 "home_dir": config.user_home.clone(),
             });
-            let _ = super::library::call_resident_within(
+            let warmed = super::library::call_resident_within(
                 &config,
                 "hook.warm",
                 args,
                 std::time::Duration::from_secs(60),
             );
             super::reads::set_hook_worker_warming(false);
+            let outcome = match warmed {
+                Ok(_) => "ok",
+                Err(super::library::CallError::NoAnswer) => "timeout",
+                Err(_) => "unavailable",
+            };
+            super::lifecycle::record(&home, "hook_worker_warmed", Some(outcome), None, None);
         });
     if spawned.is_err() {
         super::reads::set_hook_worker_warming(false);
+        super::lifecycle::record(
+            &failure_home,
+            "hook_worker_warmed",
+            Some("unavailable"),
+            None,
+            None,
+        );
     }
+}
+
+/// What a publish hands the starting daemon: the shared auth secret and the
+/// `state_id` the published state carries.
+pub(crate) struct Published {
+    pub(crate) secret: String,
+    pub(crate) state_id: String,
 }
 
 pub(crate) fn publish(
@@ -424,16 +459,21 @@ pub(crate) fn publish(
     config: &LaunchConfig,
     port: u16,
     pid: u32,
-) -> io::Result<String> {
+) -> io::Result<Published> {
     ensure_private_directory(home)?;
     let _lock = StateWriteLock::acquire(home)?;
     let key = ensure_discovery_key(home)?;
     let secret = ensure_auth_secret(home)?;
     let payload = state_payload(home, config, port, pid, &secret);
+    let state_id = payload
+        .get("state_id")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .ok_or_else(|| io::Error::other("daemon state has no state_id"))?;
     let signed = sign_state(payload, &key)?;
     let text = serde_json::to_string_pretty(&Value::Object(signed)).map_err(io::Error::other)?;
     write_private_atomic(&home.join(STATE_FILE), text.as_bytes())?;
-    Ok(secret)
+    Ok(Published { secret, state_id })
 }
 
 fn state_payload(

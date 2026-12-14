@@ -1,0 +1,149 @@
+//! How many rounds one relayed browser call takes before its pass settles.
+
+use guard_contracts::{
+    BrowserMcpArtifactV1, McpToolArgumentsV1, McpToolPolicyObservationV1, McpToolPolicySubjectV1,
+};
+use serde_json::{json, Map, Value};
+
+use crate::mcp_tool_policy_flow::{evaluate_pass, Ctx, Pass, Phase, Stop};
+
+fn navigate(session: Option<&str>) -> McpToolPolicySubjectV1 {
+    let metadata = json!({
+        "server_name": "playwright",
+        "mcp_server_identity": {"identity_hash": "server-identity-example"},
+        "mcp_tool_identity": {"schema_hash": "schema-text-example"},
+    });
+    let arguments: Map<String, Value> =
+        json!({"url": "https://docs.example.test/guide/getting-started"})
+            .as_object()
+            .cloned()
+            .unwrap();
+    McpToolPolicySubjectV1 {
+        config: Map::new(),
+        workspace: None,
+        artifact: BrowserMcpArtifactV1 {
+            name: "playwright".to_owned(),
+            command: Some("browser_navigate".to_owned()),
+            metadata: metadata.as_object().cloned().unwrap(),
+        },
+        artifact_type: "mcp_tool".to_owned(),
+        artifact_id: "codex:project:playwright:browser_navigate".to_owned(),
+        harness: "codex".to_owned(),
+        publisher: None,
+        artifact_hash: "exact-hash".to_owned(),
+        arguments: McpToolArgumentsV1::Mapping {
+            entries: arguments.into_iter().collect(),
+        },
+        extension: None,
+        noise_session: session.map(str::to_owned),
+    }
+}
+
+/// Rounds until the pass settles when every saved lookup misses and the driver ledger knows the
+/// driver, so every site-grant selector is tried.
+fn rounds(subject: &McpToolPolicySubjectV1) -> usize {
+    let home = tempfile::tempdir().expect("home");
+    settle(subject, home.path()).0
+}
+
+/// The rounds and the final action of `subject`'s pass, answering every need from `home`.
+fn settle(
+    subject: &McpToolPolicySubjectV1,
+    home: &std::path::Path,
+) -> (usize, guard_command::effect_decision::GuardAction) {
+    let mut observations: Vec<McpToolPolicyObservationV1> = Vec::new();
+    for round in 1..=64 {
+        let ctx = Ctx {
+            observations: &observations,
+            lookup: None,
+            memo: None,
+            catalog: None,
+            provider_store: None,
+            page_url: None,
+            page_script_hashes: &[],
+        };
+        match evaluate_pass(&ctx, subject, Phase::Initial, false) {
+            Ok(Pass::Final(decision)) => return (round, decision.action),
+            Ok(Pass::Claimed { .. }) => panic!("nothing was claimed"),
+            Err(Stop::Fail(code)) => panic!("the pass failed: {code}"),
+            Err(Stop::Need(need)) => {
+                // No command extension covers the tool, so its decision is empty.
+                let none = (need["kind"] == "extension_decision").then_some(Value::Null);
+                let result = none
+                    .or_else(|| crate::browser_grant_scope::answer(None, Some(home), &need))
+                    .or_else(|| crate::relay_session_handoff::answer(Some(home), &need))
+                    .or_else(|| crate::relay_approved_call::answer(Some(home), &need))
+                    .map(Ok)
+                    .unwrap_or_else(|| super::empty_store_answer(&need))
+                    .unwrap_or_else(|_| panic!("no answer for {need}"));
+                observations.push(McpToolPolicyObservationV1 { need, result });
+            }
+        }
+    }
+    panic!("the pass never settled");
+}
+
+#[test]
+fn a_browser_call_in_a_session_settles_within_the_round_bound() {
+    let without = rounds(&navigate(None));
+    let within = rounds(&navigate(Some(&"a".repeat(32))));
+    eprintln!("rounds without a session {without}, within one {within}");
+    // The session-site grant is one more lookup, the hook identity's site grants are one more
+    // again, the hook's session handoff is one more, and the hook's approval of the call is one
+    // more; the call still settles within the bound.
+    assert_eq!(within, without + 4);
+    assert!(within <= super::MAX_POLICY_ROUNDS);
+}
+
+#[test]
+fn a_relayed_call_the_hook_approved_is_allowed_once() {
+    use guard_command::effect_decision::GuardAction;
+    let home = tempfile::tempdir().expect("home");
+    let subject = navigate(Some(&"a".repeat(32)));
+    let (_, reviewed) = settle(&subject, home.path());
+    assert!(
+        matches!(
+            reviewed,
+            GuardAction::Review | GuardAction::RequireReapproval
+        ),
+        "{reviewed:?}"
+    );
+    let hooked = crate::hook_direct::saved_decision::review_request::browser::as_hook_filed_from(
+        &crate::browser_grant_scope::filed_intent(
+            &crate::mcp_tool_policy_grants::normalized_browser_intent(
+                &subject.artifact,
+                &subject.arguments,
+            )
+            .expect("normalizes")
+            .expect("browser intent"),
+        )
+        .expect("filed"),
+        &subject.harness,
+        &subject.artifact,
+    )
+    .expect("hook form");
+    let text = |key: &str| hooked[key].as_str().expect("named").to_owned();
+    let arguments = crate::browser_grant_scope::arguments_map(&subject.arguments);
+    let server = text("mcp_server_identity_hash");
+    crate::relay_approved_call::seed_resident_key(home.path());
+    crate::relay_approved_call::Approved {
+        guard_home: home.path().to_path_buf(),
+        call_digest: crate::relay_session_handoff::call_digest(
+            &subject.harness,
+            &server,
+            &text("mcp_tool_name"),
+            &arguments,
+        )
+        .expect("call digest"),
+        server_identity_hash: server,
+    }
+    .record();
+    assert_eq!(GuardAction::Allow, settle(&subject, home.path()).1);
+    assert_eq!(
+        reviewed,
+        settle(&subject, home.path()).1,
+        "a repeat of the call"
+    );
+    let other = navigate(Some(&"b".repeat(32)));
+    assert_eq!(reviewed, settle(&other, home.path()).1, "another relay");
+}

@@ -113,6 +113,9 @@ impl Harness {
                     group("PermissionRequest", tools, SHORT_TIMEOUT_SECONDS),
                     group("UserPromptSubmit", None, SHORT_TIMEOUT_SECONDS),
                     group("PostToolUse", tools, long),
+                    group("SessionStart", None, SHORT_TIMEOUT_SECONDS),
+                    group("Stop", None, SHORT_TIMEOUT_SECONDS),
+                    group("PostCompaction", None, SHORT_TIMEOUT_SECONDS),
                 ]
             }
         })

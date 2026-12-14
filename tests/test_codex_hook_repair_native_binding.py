@@ -10,10 +10,11 @@ import pytest
 from codex_plugin_scanner.guard import codex_hook_repair as repair
 from codex_plugin_scanner.guard.approval_gate import ApprovalGateError
 from codex_plugin_scanner.guard.codex_hook_file_integrity import CodexHookIntegrityError
-from codex_plugin_scanner.guard.codex_hook_manifest import CODEX_AUTHORITY_REPAIR_ACTION
+from codex_plugin_scanner.guard.codex_hook_manifest import CODEX_AUTHORITY_REPAIR_ACTION, PreparedCodexHookRepair
+from codex_plugin_scanner.guard.mdm import runtime_request
 from codex_plugin_scanner.guard.native_owned import codex_install_transaction
 from codex_plugin_scanner.guard.native_runtime import NativeRuntimeIdentity
-from codex_plugin_scanner.guard.runtime_transition import TransitionError
+from codex_plugin_scanner.guard.runtime_transition import TransitionError, TransitionFile
 
 from .test_codex_hook_recovery import installed  # noqa: F401 -- shared isolated fixture
 from .test_codex_hook_repair_authorization import PASSWORD, _grant, prepared_repair  # noqa: F401 -- shared fixture
@@ -45,6 +46,51 @@ def _prepare(plan, identity, workspace):
         workspace=workspace.resolve(),
         deadline_monotonic=time.monotonic() + 5,
     )
+
+
+@pytest.mark.parametrize("refused", [False, True])
+def test_repair_binding_negotiates_the_launcher_without_falling_back(tmp_path, monkeypatch, refused):
+    tmp_path = tmp_path.resolve()
+    change = TransitionFile(tmp_path / "manifest.json", None, b"{}")
+    dependency = TransitionFile(tmp_path / "comparison-native", None, None, expected_digest="a" * 64)
+    plan = PreparedCodexHookRepair(
+        change, (change,), tmp_path, tmp_path / "config.toml", "1b4e28ba-2fa1-41d2-883f-0016d3cca427"
+    )
+    identity = NativeRuntimeIdentity(dependency.path, 1, 2, "a" * 64)
+
+    def answer(feature, command, request, **kwargs):
+        assert feature == "native-codex-hook-authority-record-v1"
+        assert command == "codex-hook-authority-record"
+        assert request.build(()) is None
+        sent = request.build(("codex-hook-repair-verification-bind-v1",))
+        assert sent["op"] == "bind_repair_verification"
+        assert sent["payload"]["plan"] == {
+            "home": str(tmp_path),
+            "config": str(plan.config_path),
+            "change": change.payload(),
+            "files": [change.payload()],
+            "operation_id": plan.operation_id,
+            "native_runtime": None,
+            "verification_workspace": None,
+        }
+        assert sent["payload"]["native_runtime"]["sha256"] == identity.sha256
+        assert sent["payload"]["now"] < sent["payload"]["deadline"] <= kwargs["deadline"]
+        if refused:
+            return {"artifact_error": {"transition": "native_runtime_generation_changed"}}
+        return {"payload": {"files": [change.payload(), dependency.payload()]}}
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", answer)
+    monkeypatch.setattr(repair, "require_deadline", lambda _deadline: None)
+    monkeypatch.setattr(
+        repair, "_legacy_repair_verification", lambda *_args: pytest.fail("used legacy verification binding")
+    )
+    if refused:
+        with pytest.raises(TransitionError, match="native_runtime_generation_changed"):
+            _prepare(plan, identity, tmp_path)
+    else:
+        bound = _prepare(plan, identity, tmp_path)
+        assert bound.files == (change, dependency)
+        assert bound.native_runtime == identity
 
 
 def test_native_binding_is_read_only_and_changes_approved_subject(native_binding, tmp_path):
@@ -136,7 +182,7 @@ def test_unpinned_native_identity_is_not_a_valid_repair_plan(native_binding):
     "boundary",
     [
         "commit",
-        "commit-cleanup-crash",
+        "legacy-commit-cleanup-crash",
         "wrong-native",
         "tampered-proof",
         "record-cap",
@@ -228,15 +274,25 @@ def test_real_configured_hook_native_protection_commits_repair(
                 monkeypatch.setattr(recovery, "_publication", capped)
             if boundary == "stale-proof":
                 pass
-            elif boundary == "commit-cleanup-crash":
+            elif boundary == "legacy-commit-cleanup-crash":
 
                 class CleanupCrash(BaseException):
                     pass
+
+                native_publication = recovery._publication
+
+                def commit_without_cleanup(op, home, **fields):
+                    # Model the durable commit boundary that older peers expose
+                    # through the separate retirement operation.
+                    if op == "commit_repair":
+                        assert fields.pop("retire_committed") is True
+                    return native_publication(op, home, **fields)
 
                 def crash_cleanup(_home):
                     raise CleanupCrash
 
                 with monkeypatch.context() as crash_patch:
+                    crash_patch.setattr(recovery, "_publication", commit_without_cleanup)
                     crash_patch.setattr(recovery, "_remove_record", crash_cleanup)
                     with pytest.raises(CleanupCrash):
                         repair.verify_and_commit_codex_hook_repair(pending, receipt_store=store)
@@ -291,13 +347,18 @@ def test_real_configured_hook_native_protection_commits_repair(
                     if boundary == "tampered-proof":
                         assert tampered_proof_observed
             else:
+
+                def unexpected_cleanup(_home):
+                    pytest.fail("the current runtime must retire its own committed record")
+
+                monkeypatch.setattr(recovery, "_remove_record", unexpected_cleanup)
                 proof = repair.verify_and_commit_codex_hook_repair(pending, receipt_store=store)
                 observation = verified_admission_payload(proof)
                 assert observation["allow_receipt"]["decision"] == "allow"
                 assert observation["deny_receipt"]["decision"] == "deny"
                 assert observation["runtime_identity"]["sha256"] == identity.sha256
                 assert observation["installed_hook_evidence"]["harness"] == "codex"
-        if boundary == "commit-cleanup-crash":
+        if boundary == "legacy-commit-cleanup-crash":
             with codex_install_transaction(context.guard_home, config, actor="isolated-commit-recovery"):
                 assert recovery.recover_hook_publication(context.guard_home) is False
         if boundary in {"wrong-native", "tampered-proof", "record-cap", "revoked-proof", "stale-proof"}:

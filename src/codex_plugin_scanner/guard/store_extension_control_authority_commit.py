@@ -11,7 +11,6 @@ import time
 from collections.abc import Mapping
 
 from .native_extension_control_authority import view_to_wire
-from .native_extension_control_schema import extension_control_schema_compatible
 from .runtime.command_extensions import CommandSafetyExtensionRegistry
 from .runtime.extension_control_authority import (
     AuthorityAnchor,
@@ -32,6 +31,7 @@ from .runtime.extension_control_proof import (
     validate_extension_control_enrollment_proof,
     validate_extension_control_proof,
 )
+from .store_extension_control_authority_schema import require_compatible_extension_control_schema
 from .store_extension_control_authority_support import _now, _plan_int, _plan_map
 
 # A commit re-reads at most once to roll back another request's abandoned
@@ -64,7 +64,8 @@ class ExtensionControlAuthorityCommitMixin:
             retained = lifecycle_store.migration_retained(self)
         if not retained:
             with self._extension_control_authority_lock():
-                _ = extension_control_schema_compatible(self)
+                with self._connect() as connection:
+                    require_compatible_extension_control_schema(connection)
                 lifecycle_store.migrate_installed(self, installed)
         from .catalog_delivery.installed_upgrade import migrate_active
 
@@ -92,7 +93,12 @@ class ExtensionControlAuthorityCommitMixin:
             consume_extension_control_enrollment_proof(self.guard_home, proof, enrollment)
             return self._enroll_unenrolled_authority(catalog_digest)
 
-    def enroll_extension_control_authority_by_default(self, catalog_digest: str) -> ExtensionControlAuthorityView:
+    def enroll_extension_control_authority_by_default(
+        self,
+        catalog_digest: str,
+        *,
+        migration_registry: CommandSafetyExtensionRegistry | None = None,
+    ) -> ExtensionControlAuthorityView:
         """Enroll a never-enrolled authority at daemon startup, with no layers.
 
         Only a home with neither a snapshot nor a vault anchor reads as
@@ -101,10 +107,19 @@ class ExtensionControlAuthorityCommitMixin:
         authority starts at revision 0 with no layers, which grants nothing the
         packaged defaults do not already allow; every later control change
         still needs an approval-gated proof. Any other health is returned as is.
+
+        With ``migration_registry`` the check reads an authority stored under
+        another catalog the way an upgraded install does: rebound in memory,
+        with the migration itself left to the reader that owns it. Without it,
+        every catalog upgrade would read a healthy authority as tampered.
         """
 
         with self._extension_control_authority_lock():
-            current = self._read_extension_control_authority_locked(catalog_digest)
+            current = self._read_extension_control_authority_locked(
+                catalog_digest,
+                migration_registry=migration_registry,
+                allow_migration=migration_registry is None,
+            )
             if current.health is not AuthorityHealth.UNENROLLED:
                 return current
             return self._enroll_unenrolled_authority(catalog_digest)
@@ -228,7 +243,8 @@ class ExtensionControlAuthorityCommitMixin:
             assert key is not None
             # An unknown schema version must refuse the write by name rather
             # than surface as a generic unavailable authority.
-            _ = extension_control_schema_compatible(self)
+            with self._connect() as connection:
+                require_compatible_extension_control_schema(connection)
             commit = {
                 "actor_id": actor_id,
                 "idempotency_key": idempotency_key,

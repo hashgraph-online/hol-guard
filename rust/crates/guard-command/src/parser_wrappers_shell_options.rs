@@ -72,6 +72,53 @@ pub(super) fn carries_script(words: &[String]) -> Option<&[String]> {
     }
 }
 
+/// The index of the script file a shell runs after its startup options.
+///
+/// `bash -e ./build.sh`, `bash -euo pipefail ./build.sh`, `sh +x ./configure`
+/// and `bash --norc -- ./build.sh` run the file `bash ./build.sh` runs. The
+/// letters and names are the ones [`carries_script`] accepts in front of an
+/// inline script, so the file stays the only program the launch names. `-c`
+/// hands the shell inline code, `-s` reads standard input, `-n` only parses,
+/// and `-i`, `-l` and `--rcfile` read startup files the words do not name;
+/// each stops the walk, and so does a lone `-`.
+pub(super) fn script_operand(words: &[String]) -> Option<usize> {
+    let mut index = 0;
+    let mut short_seen = false;
+    loop {
+        let word = words.get(index)?;
+        if word == "--" {
+            return Some(index + 1);
+        }
+        if let Some(long) = word.strip_prefix("--") {
+            if short_seen || !INERT_LONG_OPTIONS.contains(&long) {
+                return None;
+            }
+            index += 1;
+            continue;
+        }
+        let Some(flags) = word.strip_prefix('-').or_else(|| word.strip_prefix('+')) else {
+            return Some(index);
+        };
+        short_seen = true;
+        index += 1;
+        let (flags, names) = match flags.chars().last() {
+            Some('o') => (&flags[..flags.len() - 1], Some(INERT_SET_OPTIONS)),
+            Some('O') => (&flags[..flags.len() - 1], Some(INERT_SHOPT_OPTIONS)),
+            Some(_) => (flags, None),
+            None => return None,
+        };
+        if !flags.chars().all(|flag| INERT_SHELL_FLAGS.contains(flag)) {
+            return None;
+        }
+        if let Some(names) = names {
+            if !names.contains(&words.get(index)?.as_str()) {
+                return None;
+            }
+            index += 1;
+        }
+    }
+}
+
 /// The option letters a shell reads without changing which words the script
 /// is or what the shell reads before running it: stop at the first failure,
 /// refuse an unset parameter, trace or echo what runs, leave globs as written,
@@ -114,3 +161,20 @@ const INERT_SHOPT_OPTIONS: &[&str] = &[
 
 /// The bash long options that only stop it reading a startup file.
 const INERT_LONG_OPTIONS: &[&str] = &["norc", "noprofile"];
+
+/// Whether the segment spells `script` as a bare word the shell expands.
+///
+/// Quote removal leaves `'~/bin/run.sh'`, `"~/bin/run.sh"`, `\~/bin/run.sh`
+/// and `~'/bin/run.sh'` as the same argument `~/bin/run.sh`, but the shell
+/// expands only the bare spelling: every quoted one names `./~/bin/run.sh`
+/// under the working directory. The argument alone cannot tell them apart,
+/// so a home script is read only when no `~` in the text sits beside a quote
+/// or backslash and the text carries the script as one bare word.
+pub(super) fn bare_home_word(text: &str, script: &str) -> bool {
+    let quoted_tilde = text.char_indices().any(|(index, letter)| {
+        letter == '~'
+            && (text[..index].ends_with(['\'', '"', '\\'])
+                || text[index + 1..].starts_with(['\'', '"', '\\']))
+    });
+    !quoted_tilde && text.split_whitespace().any(|word| word == script)
+}

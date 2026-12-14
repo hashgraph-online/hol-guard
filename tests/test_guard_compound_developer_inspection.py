@@ -9,7 +9,6 @@ import pytest
 
 from tests.developer_inspection_test_support import assert_leading_cd_inspection_allowed
 from tests.live_hook_review_support import (
-    LIVE_REVIEWS_RETIRED_ALLOW,
     live_allows_retired_review_on,
     live_decision,
     live_shell_review,
@@ -497,7 +496,6 @@ def test_guard_removal_wrappers_keep_the_destructive_floor(
     assert artifact["reason_code"] == "native_guard_self_protection"
 
 
-@LIVE_REVIEWS_RETIRED_ALLOW
 def test_compound_shell_syntax_check_is_inspection_only(live_hook_root: Path) -> None:
     home = live_hook_root / "home"
     workspace = home / "workspace"

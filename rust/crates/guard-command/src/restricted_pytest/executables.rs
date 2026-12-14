@@ -234,7 +234,7 @@ pub(super) fn script_interpreter(
     search_path: &str,
 ) -> Result<Option<Vec<PathBuf>>, RestrictedPytestError> {
     let first_line = {
-        let handle = match fs::File::open(executable) {
+        let handle = match crate::pretool::regular_file::open_regular(executable) {
             Ok(handle) => handle,
             Err(_) => return Ok(None),
         };

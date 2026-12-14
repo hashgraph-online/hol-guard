@@ -14,6 +14,12 @@ from rich.table import Table
 from rich.text import Text
 
 PayloadDict = dict[str, object]
+# Inspection never runs the command or writes state, so it cannot apply your
+# policy. Say where the policy does run, so the line reads as scope, not a gap.
+_POLICY_NOTE = (
+    "Applied when an agent runs the command through Guard's hooks (`hol-guard install <agent>`). "
+    "This inspection runs nothing and creates no approvals or receipts."
+)
 
 
 def _coerce_object_dict(value: object) -> PayloadDict:
@@ -71,7 +77,7 @@ def render_command_inspection(console: Console, payload: dict[str, object]) -> N
         summary.add_row("Rule", Text(str(rules[0].get("rule_id") or "unknown"), style="cyan"))
     if risk_classes:
         summary.add_row("Risk classes", Text(", ".join(risk_classes)))
-    summary.add_row("Policy", Text("Not evaluated; this inspection creates no approvals or receipts", style="dim"))
+    summary.add_row("Policy", Text(_POLICY_NOTE, style="dim"))
     _print(console, Panel(summary, title="HOL Guard command inspection", border_style=border_style))
     _print(console, Panel(Syntax(str(payload.get("command") or ""), "bash", word_wrap=True), title="Command"))
     reason = classification.get("reason")
@@ -151,7 +157,7 @@ def plain_text_command_inspection(payload: PayloadDict) -> str:
         f"Command: {payload.get('command') or ''}",
         f"Action class: {action_class}",
         f"Reason: {classification.get('reason') or ''}",
-        "Policy: Not evaluated; this inspection creates no approvals or receipts.",
+        f"Policy: {_POLICY_NOTE}",
     ]
     if _shows_minimum_action(payload):
         lines.insert(3, f"Minimum action: {str(payload.get('minimum_action') or 'review').upper()}")

@@ -6,8 +6,13 @@
 mod read_path_git;
 
 pub(in crate::pretool) use read_path_git::{
-    git_config_document, git_ref_document, worktree_gitfile,
+    git_config_document, git_config_text_free, git_ref_document, worktree_gitfile,
 };
+
+#[path = "read_path_agent_notes.rs"]
+pub(in crate::pretool) mod agent_notes;
+
+pub(in crate::pretool) use agent_notes::{codex_notes_document, AGENT_NOTE_ROOTS};
 
 /// A root the caller named, canonical and in the spelling these proofs
 /// compare in: Windows' verbatim `\\?\` prefix removed, as every other
@@ -479,41 +484,4 @@ pub(in crate::pretool) fn project_skill_document(
         && parts[marker + 2..]
             .iter()
             .all(|part| !part.to_string_lossy().starts_with('.'))
-}
-
-/// Agent planning and memory notes in the verified user home:
-/// `~/.codex/plans/**`, `~/.codex/memories/**`, `~/.claude/plans/**` and
-/// `~/.grok/memory-v2/**`. Notes are Markdown, plain text or JSON evidence.
-/// Auth material, config and sessions live elsewhere under `.codex`, `.claude`
-/// and `.grok` and stay guarded, and
-/// the caller has already refused credential names and sensitive families.
-pub(in crate::pretool) fn codex_notes_document(
-    canonical: &std::path::Path,
-    home_dir: Option<&str>,
-) -> bool {
-    let canonical: &std::path::Path = &plain(canonical);
-    let Some(home) = home_dir.and_then(canonical_root) else {
-        return false;
-    };
-    if canonical
-        .extension()
-        .and_then(|extension| extension.to_str())
-        .is_none_or(|extension| !matches!(extension, "md" | "txt" | "json"))
-    {
-        return false;
-    }
-    [
-        ".codex/plans",
-        ".codex/memories",
-        ".claude/plans",
-        ".grok/memory-v2",
-    ]
-    .iter()
-    .any(|name| {
-        let root = under(&home, name);
-        crate::runtime_read_paths::canonicalize_text(&root).is_ok_and(|resolved| resolved == root)
-            && canonical.strip_prefix(&root).is_ok_and(|relative| {
-                visible_components(relative).is_some_and(|parts| !parts.is_empty())
-            })
-    })
 }

@@ -67,7 +67,7 @@ fn the_rest_of_the_line_still_answers_for_what_it_moves() {
     for text in [
         // An assignment outlives the command the heredoc feeds.
         "FOO=1 sort <<'EOF' > out.txt\nb\nEOF",
-        "export OUT=out.txt && sort <<'EOF' > out.txt\nb\nEOF",
+        "export PATH=./bin && sort <<'EOF' > out.txt\nb\nEOF",
         // An unquoted delimiter leaves the body free to run a substitution.
         "sort <<EOF > out.txt\n$(id)\nEOF",
         // Nothing closes the body, so the delimiter names no end to it.

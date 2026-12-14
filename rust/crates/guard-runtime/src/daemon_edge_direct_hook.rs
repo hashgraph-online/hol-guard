@@ -11,7 +11,7 @@
 //! an identity proof on the same connection (`identity`).
 
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use serde_json::Value;
 
@@ -19,11 +19,10 @@ use super::super::http::{query_value, Request};
 use super::{authorize_token, json_response, ReadConfig};
 use crate::claude_hook_bridge_render::py_strip;
 use crate::codex_hook_bridge_direct::{daemon_direct_answer, daemon_direct_harness};
+use crate::codex_hook_bridge_direct_resident::direct_timeout;
 
 /// The harnesses whose hooks need a redeemed identity proof first.
 const PROOF_HARNESSES: [&str; 2] = ["codex", "claude-code"];
-/// The bridges' `DIRECT_TIMEOUT`.
-const DIRECT_TIMEOUT: Duration = Duration::from_secs(1);
 
 /// The harness a hook path names, when the direct lane may answer it.
 fn harness(path: &str) -> Option<&str> {
@@ -73,13 +72,20 @@ pub(in crate::daemon_edge) fn respond(
         return None;
     };
     payload.remove("hook_env");
+    let timeout = direct_timeout(
+        payload
+            .get("hook_event_name")
+            .or_else(|| payload.get("event"))
+            .and_then(Value::as_str)
+            .unwrap_or_default(),
+    );
     let answer = daemon_direct_answer(
         harness,
         Path::new(&config.guard_home),
         home.as_deref(),
         workspace,
         &Value::Object(payload),
-        Instant::now() + DIRECT_TIMEOUT,
+        Instant::now() + timeout,
     )?;
     let response: Value = serde_json::from_str(&answer).ok()?;
     Some(json_response(

@@ -7,7 +7,12 @@
 
 #[path = "generic_omp_eval.rs"]
 mod eval;
+#[cfg(test)]
+pub(crate) use eval::loopback_browser_program;
 pub use eval::omp_eval_commit_drafts;
+pub(crate) use eval::{
+    tokenize_browser_eval, BrowserEvalToken, BROWSER_EVAL_MAX_CODE_BYTES, BROWSER_EVAL_OPEN_KEYS,
+};
 #[path = "generic_omp_goal.rs"]
 mod goal;
 #[path = "generic_omp_grep_glob.rs"]
@@ -27,6 +32,7 @@ use crate::native_command_controls::CompiledNativeCommandControls;
 use goal::{goal_input, goal_state};
 use guard_contracts::{PreToolActionTypeV1, PreToolOperationV1, PreToolResultV1};
 pub(super) use host_refs::host_reference_reason;
+pub(in crate::pretool) use host_refs::local_scratch_file;
 use listing_proof::{listing, search_targets, walk_inside_session};
 use serde_json::{Map, Value};
 use std::time::Instant;
@@ -50,11 +56,8 @@ pub(super) fn edit_signal_payload(payload: &Value) -> Option<Value> {
         return None;
     }
     let input = strict_tool_input(payload)?;
-    if input.len() < 2
-        || !input
-            .keys()
-            .all(|key| matches!(key.as_str(), "input" | "path" | "paths"))
-    {
+    let keys = || super::super::omp_hashline_writes::edit_keys(input).map(|(key, _)| key);
+    if keys().count() < 2 || !keys().all(|key| matches!(key.as_str(), "input" | "path" | "paths")) {
         return None;
     }
     let headers = super::super::omp_hashline_writes::header_paths(input.get("input")?.as_str()?)?;
@@ -482,8 +485,10 @@ fn grep_scope(
         && !input.contains_key("type");
     let (home, cwd) = (context.path.home_dir, context.path.cwd);
     // A plain pattern that no reachable sensitive file contains cannot print
-    // a line from one, so those files need not hold the search.
-    let clearance = super::super::search_pattern_clearance::PatternClearance::new(pattern);
+    // a line from one, so those files need not hold the search. The native
+    // grep skips a file holding a NUL byte in every mode.
+    let clearance = super::super::search_pattern_clearance::PatternClearance::new(pattern)
+        .map(super::super::search_pattern_clearance::PatternClearance::stopping_at_binary);
     let globs = grep_glob::EntryProofs::default();
     let proven = |target: &str| {
         super::super::search_scope::omp_grep_scope_proven(
@@ -620,7 +625,8 @@ pub(super) fn grep_review_note(
     let clearance = strict_tool_input(payload)?
         .get("pattern")
         .and_then(Value::as_str)
-        .and_then(super::super::search_pattern_clearance::PatternClearance::new);
+        .and_then(super::super::search_pattern_clearance::PatternClearance::new)
+        .map(super::super::search_pattern_clearance::PatternClearance::stopping_at_binary);
     targets.iter().find_map(|target| {
         let blocker = super::super::search_scope::content_search_blocker(
             target,

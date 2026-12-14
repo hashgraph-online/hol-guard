@@ -2041,7 +2041,7 @@
     "hook_event_name": "PreToolUse",
     "tool_name": "bash",
     "tool_input": {
-     "command": "pytest -k 'a and b' \"x\"",
+     "command": "pytest -q --no-header -k 'a and b' \"x\"",
      "extra": {
       "n": [
        1,
@@ -4101,7 +4101,7 @@
     "hook_event_name": "PreToolUse",
     "tool_name": "bash",
     "tool_input": {
-     "command": "pytest -k 'a and b' \"x\"",
+     "command": "pytest -q --no-header -k 'a and b' \"x\"",
      "extra": {
       "n": [
        1,

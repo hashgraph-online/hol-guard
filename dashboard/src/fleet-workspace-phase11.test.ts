@@ -24,6 +24,7 @@ function testSupportedAppSlugs(): void {
     "grok",
     "devin",
     "muse",
+    "qoder",
   ];
   for (const slug of expected) {
     assert(SUPPORTED_APP_SLUGS.includes(slug as typeof SUPPORTED_APP_SLUGS[number]), `SUPPORTED_APP_SLUGS missing: ${slug}`);

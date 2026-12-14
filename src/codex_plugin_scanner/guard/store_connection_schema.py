@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 import threading
-from contextlib import suppress
+from contextlib import ExitStack, suppress
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, ClassVar, cast
@@ -31,7 +31,6 @@ from .sqlite_profile import (
     sqlite_error_is_busy_locked,
 )
 from .sqlite_quarantine_forensics import (
-    quarantine_file_stats,
     update_quarantine_forensics_outcome,
     write_quarantine_forensics,
 )
@@ -66,8 +65,11 @@ from .store_resume import ensure_resume_schema
 from .store_review_event_outbox_schema import ensure_review_event_outbox_schema
 from .store_secret_policy_integrity import _POLICY_INTEGRITY_LOOKUP_UNSET
 from .store_storage_maintenance import (
+    STORAGE_HOT_PATH_INDEX_MIGRATION_VERSION,
     STORAGE_MAINTENANCE_MIGRATION_VERSION,
+    STORAGE_OUTBOX_APPROVAL_INDEX_MIGRATION_VERSION,
     STORAGE_QUERY_INDEX_MIGRATION_VERSION,
+    ensure_index_migrations,
     storage_maintenance_schema_statements,
 )
 from .store_watch_only_approval_schema import WATCH_ONLY_APPROVAL_MIGRATION_VERSION, ensure_watch_only_approval_schema
@@ -205,6 +207,8 @@ _REQUIRED_SCHEMA_MIGRATION_VERSIONS = (  # Keep retired-index databases on the p
     BASH_INVOCATION_MIGRATION_VERSION,
     WORKSPACE_ASSESSMENT_MIGRATION_VERSION,
     WORKSPACE_FIX_PROPOSAL_MIGRATION_VERSION,
+    STORAGE_HOT_PATH_INDEX_MIGRATION_VERSION,
+    STORAGE_OUTBOX_APPROVAL_INDEX_MIGRATION_VERSION,
 )
 
 
@@ -269,6 +273,7 @@ class StoreConnectionSchemaMixin:
         error: BaseException,
         *,
         failed_identity: tuple[int, int] | None = None,
+        accept_healthy: bool = False,
     ) -> bool:
         self._last_sqlite_recovery = "skipped"
         self._last_sqlite_recovery_details = None
@@ -299,15 +304,19 @@ class StoreConnectionSchemaMixin:
                 self._last_sqlite_recovery = "replaced"
                 return True
 
-            if not self._store_is_proven_unusable(error):
-                self._storage_recovery_local.last_probe_detail = None
-                return False
-
+            unusable = self._store_is_proven_unusable(error)
             # The decision above already ran the probe; reuse its detail for
             # forensics so recovery holds the exclusive gate for one probe
             # sequence, not two. A monkeypatched decision leaves this None.
             probe_detail = getattr(self._storage_recovery_local, "last_probe_detail", None)
             self._storage_recovery_local.last_probe_detail = None
+            if not unusable:
+                return (
+                    accept_healthy
+                    and probe_detail is not None
+                    and probe_detail.identity_stable
+                    and (probe_detail.second_state or probe_detail.first_state) == "healthy"
+                )
             quarantined_at = datetime.now(timezone.utc)
             stamp = quarantined_at.strftime("%Y%m%dT%H%M%S%fZ")
             quarantine_id = f"{stamp}-{uuid4().hex[:8]}"
@@ -319,7 +328,6 @@ class StoreConnectionSchemaMixin:
                     quarantined_at=quarantined_at,
                     error=error,
                     probe=probe_detail,
-                    files=quarantine_file_stats(self.path),
                     store_path=self.path,
                 )
             except Exception as forensics_error:
@@ -1273,6 +1281,11 @@ class StoreConnectionSchemaMixin:
                 connection,
                 version=STORAGE_QUERY_INDEX_MIGRATION_VERSION,
             )
+            ensure_index_migrations(
+                connection,
+                is_applied=self._schema_version_applied,
+                record_version=self._record_schema_version,
+            )
             if not self._schema_version_applied(connection, version=2):
                 self._record_schema_version(connection, version=2)
             # Preserve the legacy wait-timeout recovery without reopening cards
@@ -1298,10 +1311,15 @@ class StoreConnectionSchemaMixin:
                 create=False
             )
             self._startup_prefetched_policy_integrity_repair_failed = False
-            self._prepare_startup_prefetched_policy_integrity_state()
             try:
-                with self._connect() as connection:
-                    self._refresh_policy_integrity_state(connection, now=_now(), create_key=False)
+                with ExitStack() as startup:
+                    try:
+                        startup.enter_context(self.hold_policy_integrity_generation_lock(timeout_seconds=0))
+                    except OSError:
+                        return
+                    self._prepare_startup_prefetched_policy_integrity_state()
+                    with self._connect() as connection:
+                        self._refresh_policy_integrity_state(connection, now=_now(), create_key=False)
             finally:
                 self._startup_prefetched_policy_integrity_secret_material = _POLICY_INTEGRITY_LOOKUP_UNSET
                 self._startup_prefetched_policy_integrity_trusted_state = _POLICY_INTEGRITY_LOOKUP_UNSET

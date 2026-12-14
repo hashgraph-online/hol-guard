@@ -41,10 +41,10 @@ use crate::hook_direct::CONNECTOR_NOTICE_FIELD;
 const FENCE_WAIT_RECORDED: &str = "fence_wait_recorded";
 /// The binding capture sealed this record's Codex receipt.
 const CAPTURE_RECORDED: &str = "capture_recorded";
-/// `native_codex_binding_capture._MARKER_PARTS`.
+/// Private marker that opts into Codex binding capture.
 #[cfg(unix)]
 const CAPTURE_MARKER: [&str; 2] = ["diagnostics", "codex-binding-capture.v2.json"];
-/// `native_codex_binding_capture._MAX_TEXT_BYTES`.
+/// Maximum encoded size for each capture input.
 #[cfg(unix)]
 const CAPTURE_TEXT_BYTES: usize = 64 * 1024;
 /// How long one page may spend on captures. A capture waits on the capture
@@ -101,8 +101,8 @@ pub(super) fn needs_work(paged: &Paged, guard_home: &str) -> bool {
         || capture_pending(paged, capture_marker_present(Path::new(guard_home)))
 }
 
-/// `CodexBindingCaptureWriter.submit_native_capture`, sealed in process. The
-/// capture is diagnostics only, so one it cannot seal is left unrecorded.
+/// Seal the optional diagnostic capture in process. Records the runtime
+/// cannot seal remain pending.
 #[cfg(unix)]
 fn capture(guard_home: &Path, record: &Value) -> bool {
     let (Some(payload), Some(receipt)) = (record.get("payload"), record.get("receipt")) else {
@@ -130,7 +130,7 @@ fn capture(guard_home: &Path, record: &Value) -> bool {
     )
 }
 
-/// Python never captures on Windows.
+/// Capture requires Unix private-file support.
 #[cfg(not(unix))]
 fn capture(_guard_home: &Path, _record: &Value) -> bool {
     false
@@ -163,6 +163,19 @@ fn submit_fence_window(writer: &RuntimeHookEvidenceWriter, waited_ms: u64) -> bo
         return false;
     };
     writer.submit_guard_event(POLICY_SOURCE_FENCE_WINDOW_EVENT, payload, &ended_at)
+}
+
+/// Offer a record's command activity to the writer once. The drain is the
+/// activity's last stop, so a refusal settles it the same way an acceptance
+/// does: the writer refuses metadata its journal would reject on recovery and
+/// drops what it cannot queue, and neither changes on a retry. Keeping the
+/// record pending instead would stop every later page and, at shutdown, keep
+/// the resident from ever confirming it had drained.
+fn settle_activity(
+    writer: &guard_command::hook_evidence_writer::RuntimeHookEvidenceWriter,
+    record: &Value,
+) {
+    let _ = crate::edge_receipt::submit_activity(writer, record);
 }
 
 /// Record the receipts, the activity the bound daemon allowed, the fence
@@ -222,11 +235,8 @@ pub(super) fn leftovers(
                     }
                 }
                 // The activity cites the receipt, so it follows one the writer took.
-                if receipt_taken
-                    && paged.activity
-                    && !activity_recorded
-                    && crate::edge_receipt::submit_activity(writer, &paged.record)
-                {
+                if receipt_taken && paged.activity && !activity_recorded {
+                    settle_activity(writer, &paged.record);
                     activity_recorded = true;
                     recorded.push(DIRECT_ACTIVITY_RECORDED);
                 }
@@ -240,8 +250,8 @@ pub(super) fn leftovers(
                 && (!flagged(&paged.record, RECEIPT_VALID)
                     || !paged.record.get("receipt").is_some_and(Value::is_object)
                     || flagged(&paged.record, DIRECT_RECEIPT_RECORDED))
-                && crate::edge_receipt::submit_activity(writer, &paged.record)
             {
+                settle_activity(writer, &paged.record);
                 recorded.push(DIRECT_ACTIVITY_RECORDED);
             }
             if capture_pending(paged, capturing)

@@ -76,6 +76,19 @@ fn the_codex_hint_asks_for_the_edit_and_the_test_as_two_tool_calls() {
     assert!(!ACT_ON_IT.contains("apply the patch and run the tests)"));
 }
 
+/// Codex also ran the whole suite and printed its own diff after the focused
+/// check had passed, unasked. The hint says that check finishes the change,
+/// and that it has to run first: told only that a passing check ends the
+/// change, Codex once finished a fix without running any test.
+#[test]
+fn the_codex_hint_says_the_passing_check_finishes_the_change() {
+    assert!(ACT_ON_IT.contains("Run the test that covers the change before you finish."));
+    assert!(ACT_ON_IT.contains("Once it passes, the change is done"));
+    assert!(
+        ACT_ON_IT.contains("a full test run, or a diff of your own edits, that nobody asked for")
+    );
+}
+
 /// Claude Code ran the whole suite and committed after the doctest or test a
 /// note named had passed, a turn each. The hint says that check finishes the
 /// change.
@@ -175,4 +188,23 @@ fn code_cut_from_a_note_is_forgotten() {
     );
     assert_eq!(seen::earlier(&session), [older]);
     assert_eq!(files, ["src/a.py"]);
+}
+
+/// A Codex note whose excerpts are all documents (copy, data, price lists)
+/// asks for no test run; one code excerpt keeps the code ending.
+#[test]
+fn documents_only_notes_get_the_document_ending() {
+    let ending = |context: &str| {
+        let mut response = json!({"hookSpecificOutput": {"additionalContext": context}});
+        end_note(&mut response, "codex", 0, None);
+        response["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let docs = "a.md (lines 1-3)\n````markdown\n# Plans\n```\nx\n```\n````\n\nb.csv (lines 1-2)\n```csv\nname,price\n```";
+    assert!(ending(docs).ends_with(ACT_ON_DOCUMENTS));
+    let mixed = format!("{docs}\n\nc.py (lines 1-2)\n```python\ndef f():\n```");
+    assert!(ending(&mixed).ends_with(ACT_ON_IT));
+    assert!(ending("notice only").ends_with(ACT_ON_IT));
 }

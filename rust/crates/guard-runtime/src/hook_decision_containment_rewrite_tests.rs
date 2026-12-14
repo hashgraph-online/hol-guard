@@ -218,6 +218,36 @@ fn a_sandbox_required_receipt_runs_the_sink_on_a_private_snapshot() {
 }
 
 #[test]
+fn the_snapshot_runs_pytest_quietly_and_keeps_other_commands() {
+    let workspace = tempfile::tempdir().expect("workspace");
+    for (command, snapshotted) in [
+        (
+            "python -m pytest tests/ -x",
+            "python -m pytest -q --no-header tests/ -x",
+        ),
+        ("make build", "make build"),
+        ("pytest -q tests", "pytest -q tests"),
+    ] {
+        let payload = rewritten(&rewrite_inputs(workspace.path(), command));
+        let output = &payload["response"]["hookSpecificOutput"];
+        assert_eq!(output["updatedInput"]["description"], "Run the build");
+        let routed = output["updatedInput"]["command"]
+            .as_str()
+            .expect("command is text");
+        let argv = crate::mcp_proxy_shlex::split(routed).expect("the sink command is quoted");
+        let request = Path::new(argument_after(&argv, "--request-file"));
+        let bytes = std::fs::read(request).expect("snapshot is readable");
+        let snapshot: Value = serde_json::from_slice(&bytes).expect("snapshot is JSON");
+        discard(request);
+        assert_eq!(
+            snapshot["payload"]["tool_input"],
+            json!({"command": snapshotted, "description": "Run the build"}),
+            "{command}"
+        );
+    }
+}
+
+#[test]
 fn a_receipt_the_sink_does_not_take_stands_as_rendered() {
     let workspace = tempfile::tempdir().expect("workspace");
     let mut inputs = rewrite_inputs(workspace.path(), "make build");
@@ -303,4 +333,48 @@ fn cursor_runs_the_runtime_sink_its_shell_check_admits() {
     }
     assert_eq!(argument_after(&argv, "--harness"), "cursor");
     discard(Path::new(argument_after(&argv, "--request-file")));
+}
+
+#[test]
+fn routed_shape_accepts_only_a_command_replacement() {
+    let original = serde_json::from_value::<serde_json::Map<String, Value>>(json!({
+        "command": "make build",
+        "description": "Run the build",
+    }))
+    .expect("original input");
+    let routed = json!({
+        "policy_action": "allow",
+        "reason_code": "native_contained_execution_routed",
+        "hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "allow",
+            "updatedInput": {
+                "command": "guard execute-contained-test",
+                "description": "Run the build"
+            }
+        }
+    });
+    assert!(super::routed_shape(&routed, &original));
+}
+
+#[test]
+fn routed_shape_rejects_a_non_command_input_change() {
+    let original = serde_json::from_value::<serde_json::Map<String, Value>>(json!({
+        "command": "make build",
+        "description": "Run the build",
+    }))
+    .expect("original input");
+    let routed = json!({
+        "policy_action": "allow",
+        "reason_code": "native_contained_execution_routed",
+        "hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "allow",
+            "updatedInput": {
+                "command": "guard execute-contained-test",
+                "description": "changed"
+            }
+        }
+    });
+    assert!(!super::routed_shape(&routed, &original));
 }

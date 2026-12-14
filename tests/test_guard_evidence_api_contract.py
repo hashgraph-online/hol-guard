@@ -116,11 +116,19 @@ def test_receipts_list_accepts_harness_and_limit_query(tmp_path: Path) -> None:
 
 def test_evidence_export_json_and_csv_include_warning_and_redaction(tmp_path: Path) -> None:
     store = GuardStore(tmp_path / "guard-home")
+    credentials = [
+        "hol_agt_" + "A" * 42 + "-",
+        "hol_pair_" + "B" * 31 + "_",
+        "rbk_" + "1a" * 32,
+        "eyJheader.payload." + "s" * 86,
+    ]
+    _store_record(store, _record("network-sensitive", summary="Received " + " ".join(credentials)))
     _store_record(
         store,
         _record(
             "export-sensitive",
             workspace="/Users/alice/private/project",
+            confidence=1e-7,
             summary="Read /Users/alice/private/project/.env with token sk-live-secret-value",
             details={"token": "sk-live-secret-value", "path": "/Users/alice/private/project/.env"},
         ),
@@ -158,6 +166,11 @@ def test_evidence_export_json_and_csv_include_warning_and_redaction(tmp_path: Pa
     assert csv_headers["Content-Type"].startswith("text/csv")
     assert json_payload["privacy_warning"]
     assert "privacy_warning" in csv_text
+    assert b'"confidence": 1e-07' in json_body
+    assert ",1e-07," in csv_text
+    for exported in (json_encoded, csv_text):
+        assert "network-sensitive" in exported
+        assert all(credential not in exported for credential in credentials)
     assert "sk-live-secret-value" not in json_encoded
     assert "sk-live-secret-value" not in csv_text
     assert "/Users/alice" not in json_encoded

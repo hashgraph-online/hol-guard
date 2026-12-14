@@ -26,12 +26,27 @@ pub(super) fn inert_with(
                 || (key == "diff.external" && !external_off)
                 || key == "extensions.partialclone"
                 || (key.starts_with("diff.") && key.ends_with(".command") && !external_off)
-                || (key.starts_with("diff.") && key.ends_with(".textconv") && !textconv_off)
+                || (key.starts_with("diff.")
+                    && key.ends_with(".textconv")
+                    && !textconv_off
+                    && !installer_textconv(key, values, repository))
                 || (key.starts_with("trailer.")
                     && (key.ends_with(".command") || key.ends_with(".cmd")))
                 || (key.starts_with("remote.") && key.ends_with(".promisor") && enabled)
                 || (matches!(key.as_str(), "core.fsmonitor" | "submodule.recurse") && enabled)
         })
+}
+
+/// Every Git for Windows install sets `diff.astextplain.textconv` to its own
+/// `astextplain` script in the system configuration, as the Git LFS installer
+/// writes its filter; the Git reads beside these writes already accept that
+/// exact pair (`git_config`). A repository that sets it itself, or any other
+/// value, keeps the review.
+fn installer_textconv(key: &str, values: &[String], repository: &GitConfig) -> bool {
+    cfg!(windows)
+        && key == "diff.astextplain.textconv"
+        && !repository.contains_key(key)
+        && values.iter().all(|value| value.trim() == "astextplain")
 }
 
 /// Whether every local write is a `stash show` whose flags keep the named
@@ -51,4 +66,32 @@ pub(super) fn diff_drivers_disarmed(
                 .map(|(external, textconv)| (acc.0 && external, acc.1 && textconv))
         })
         .unwrap_or((false, false))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn config(pairs: &[(&str, &str)]) -> GitConfig {
+        let mut config = GitConfig::new();
+        for (key, value) in pairs {
+            config
+                .entry((*key).to_string())
+                .or_default()
+                .push((*value).to_string());
+        }
+        config
+    }
+
+    #[test]
+    fn only_the_git_for_windows_text_conversion_is_quiet() {
+        let installer = config(&[("diff.astextplain.textconv", "astextplain")]);
+        let empty = config(&[]);
+        assert_eq!(inert_with(&installer, &empty, false, false), cfg!(windows));
+        assert!(!inert_with(&installer, &installer, false, false));
+        let other = config(&[("diff.astextplain.textconv", "astextplain; calc")]);
+        assert!(!inert_with(&other, &empty, false, false));
+        let renamed = config(&[("diff.pdf.textconv", "astextplain")]);
+        assert!(!inert_with(&renamed, &empty, false, false));
+    }
 }

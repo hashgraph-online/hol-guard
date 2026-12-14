@@ -11,11 +11,17 @@ and authorizes again.
 from __future__ import annotations
 
 import shlex
+import sys
 from pathlib import Path
 
+from ..mdm.runtime_request import runtime_offers
+from ..native_restricted_pytest import restricted_native
 from .restricted_pytest import RestrictedPytestError
 
+_DIRECTORY_FEATURE = "native-contained-run-directory-v1"
 _OTHER_INPUT_KEYS = ("toolInput", "arguments")
+# A backslash separates the parts of a Windows path; elsewhere the host rewrites it.
+_WINDOWS = sys.platform == "win32"
 
 
 def _reject() -> RestrictedPytestError:
@@ -28,26 +34,41 @@ def requested_directory(value: object, *, workspace: Path, home: Path | None) ->
     """The canonical directory `value` names, or None for the session directory.
 
     An empty value or a root of only slashes keeps the session directory, as
-    on the host. `~` and `~/x` expand to home and any other text is joined to
-    the session directory. Forms the host rewrites before resolving (`@` and
-    `:` prefixes, `file:` and other URLs, non-ASCII text, backslashes) are
+    on the host. `~` and `~/x` (`~\\x` on Windows) expand to home and any other
+    text is joined to the session directory. Forms the host rewrites before
+    resolving (`@` and `:` prefixes, `file:` and other URLs, non-ASCII text,
+    and backslashes except on Windows, where they separate path parts) are
     rejected, as native authority sends them to review.
     """
     if not isinstance(value, str):
+        raise _reject()
+    if not _WINDOWS and runtime_offers(_DIRECTORY_FEATURE):
+        answer: list[str] = restricted_native(
+            "contained_run_directory",
+            {"cwd": value, "workspace": str(workspace.absolute()), "home": str(home.absolute()) if home else None},
+            list,
+        )
+        if not answer:
+            return None
+        if len(answer) == 1:
+            resolved = Path(answer[0])
+            if resolved.is_absolute():
+                return resolved
         raise _reject()
     if not value or set(value) == {"/"}:
         return None
     if (
         not value.isascii()
-        or any(character < " " or character in "\x7f\\" for character in value)
+        or any(character < " " or character == "\x7f" or (character == "\\" and not _WINDOWS) for character in value)
         or value.startswith(("@", ":", "file:"))
         or "://" in value
     ):
         raise _reject()
-    if value == "~" or value.startswith("~/"):
+    separators = "/\\" if _WINDOWS else "/"
+    if value == "~" or value.startswith(tuple(f"~{separator}" for separator in separators)):
         if home is None:
             raise _reject()
-        path = home / value[1:].lstrip("/")
+        path = home / value[1:].lstrip(separators)
     elif value.startswith("~"):
         raise _reject()
     else:

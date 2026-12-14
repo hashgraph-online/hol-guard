@@ -103,6 +103,17 @@ assert(
   museCoverageApps.join(",") === "muse",
   "App coverage includes Muse when the daemon detects it and inventory reports its artifacts",
 );
+const qoderCoverageApps = visibleHarnessesFor({
+  managed: [],
+  observed: [],
+  inventory: ["qoder"],
+  detected: ["qoder"],
+  policies: [],
+});
+assert(
+  qoderCoverageApps.join(",") === "qoder",
+  "App coverage includes Qoder when the daemon detects it and inventory reports its artifacts",
+);
 assert(
   isHarnessDetectedItems([{ harness: "zcode", status: "found" }], "zcode"),
   "app detail preserves detection for config-only harnesses",

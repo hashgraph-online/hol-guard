@@ -78,6 +78,63 @@ fn intent(categories: Value) -> Map<String, Value> {
     row
 }
 
+/// Mark `found` the way the decide does for a page with these flags.
+fn mark(found: &mut Projection, left_granted_site: bool, reached_mid_task: bool) {
+    let page = crate::mcp_relay_decide::BrowserPageV1 {
+        url: "https://example.test/".to_owned(),
+        confirmed: false,
+        left_granted_site,
+        reached_mid_task,
+        script_hashes: Vec::new(),
+    };
+    if let Some(intent) = found.browser_intent.as_mut() {
+        page.mark_intent(intent);
+    }
+}
+
+#[test]
+fn only_an_intent_filed_on_the_page_is_marked_as_outside_the_granted_site() {
+    let paged = json!({"target_origin": "https://pay.example.invalid", "origin_source": "page"});
+    let mut on_page = projection(Some(paged));
+    mark(&mut on_page, true, false);
+    assert_eq!(
+        on_page.browser_intent.as_ref().unwrap()["left_granted_site"],
+        true
+    );
+    // A call that names its own URL is not judged by the page it left.
+    let named = json!({"target_origin": "https://pay.example.invalid"});
+    let mut by_url = projection(Some(named.clone()));
+    mark(&mut by_url, true, false);
+    assert_eq!(by_url.browser_intent, Some(named));
+    let mut none = projection(None);
+    mark(&mut none, true, false);
+    assert!(none.browser_intent.is_none());
+}
+
+#[test]
+fn a_page_first_reached_mid_task_marks_only_its_own_flag() {
+    let paged =
+        json!({"target_origin": "https://sign-in.example.invalid", "origin_source": "page"});
+    let mut found = projection(Some(paged));
+    mark(&mut found, false, true);
+    let intent = found.browser_intent.unwrap();
+    assert_eq!(intent["first_visit_in_task"], true);
+    assert!(intent.get("left_granted_site").is_none());
+    let wire = json!({"url": "https://sign-in.example.invalid/", "reached_mid_task": true});
+    let page: crate::mcp_relay_decide::BrowserPageV1 = serde_json::from_value(wire).unwrap();
+    assert!(page.reached_mid_task && !page.left_granted_site);
+}
+
+#[test]
+fn a_page_outside_the_granted_site_reaches_the_decide_request() {
+    let wire = json!({"url": "https://pay.example.invalid/", "left_granted_site": true});
+    let page: crate::mcp_relay_decide::BrowserPageV1 = serde_json::from_value(wire).unwrap();
+    assert!(page.left_granted_site && !page.confirmed);
+    let plain: crate::mcp_relay_decide::BrowserPageV1 =
+        serde_json::from_value(json!({"url": "https://shop.example.test/"})).unwrap();
+    assert!(!plain.left_granted_site);
+}
+
 #[test]
 fn the_review_item_carries_the_projection_and_the_decision_signals() {
     let artifact = artifact();
@@ -117,8 +174,95 @@ fn the_review_item_carries_the_projection_and_the_decision_signals() {
         item["changed_fields"],
         json!(["runtime_tool_call", "runtime_browser_tool_call"])
     );
-    assert_eq!(item["browser_intent"], browser);
+    assert_eq!(
+        item["browser_intent"],
+        json!({"intent": "browser.navigation", "risk_categories": ["browser_navigation"]})
+    );
     assert_eq!(item["policy_action"], json!("review"));
+}
+
+/// The normalized intent carries no risk of its own, so the row files the
+/// decision's: without it no grant could ever be offered for the call.
+#[test]
+fn the_filed_intent_carries_the_decision_risk_and_so_offers_a_grant() {
+    let mut normalized = intent(json!([]));
+    let mut browser = normalized.remove("browser_intent").unwrap();
+    browser.as_object_mut().unwrap().remove("risk_categories");
+    assert_eq!(
+        crate::temporary_mcp_grant::approval(Some(&browser)),
+        None,
+        "an intent without risk is never eligible"
+    );
+    let decision = decision("approval-gate");
+    let item = review_item(
+        &artifact(),
+        "sha256:token",
+        &decision.signals,
+        &projection(Some(browser)),
+        "require-reapproval",
+        &decision,
+    );
+    assert_eq!(
+        item["browser_intent"]["risk_categories"],
+        json!(["browser_navigation"])
+    );
+    assert!(temporary_mcp_approval(&item).is_some());
+}
+
+/// A safe-alternative block's silent row is answered from the same card, so
+/// its intent is scoped and carries the call's risk like a prompted row's.
+#[test]
+fn the_silent_row_files_its_intent_like_a_prompted_row() {
+    let mut normalized = intent(json!([]));
+    let mut browser = normalized.remove("browser_intent").unwrap();
+    browser.as_object_mut().unwrap().remove("risk_categories");
+    let mut projected = projection(Some(browser.clone()));
+    let arguments = crate::browser_grant_scope::arguments_map(&request().arguments);
+    let hash =
+        crate::browser_grant_scope::driver_identity_hash(std::path::Path::new("/guard"), &browser);
+    let mut expected = crate::browser_grant_scope::scoped_intent(
+        &browser,
+        hash.as_deref(),
+        &arguments,
+        "opencode",
+        None,
+    );
+    expected["risk_categories"] = json!(["browser_navigation"]);
+    scope_intent(
+        &mut projected,
+        "/guard",
+        &arguments,
+        "opencode",
+        (None, None),
+    );
+    let queue = Queue {
+        harness: "opencode",
+        cwd: Value::Null,
+        prompt_shown: false,
+        center: "http://127.0.0.1:4781",
+        now: "2026-04-02T12:30:00+00:00",
+        redaction_level: "full",
+    };
+    let decision = decision("policy-safe-alternative");
+    let mut args = silent_review_args(
+        &queue,
+        &artifact(),
+        "sha256:token",
+        &decision.signals,
+        &projected,
+        "require-reapproval",
+        Vec::new(),
+    );
+    let Some(Value::Object(item)) = args.get_mut("items").and_then(|items| items.get_mut(0)) else {
+        panic!("the silent row queues one item");
+    };
+    file_risk(item, &decision.risk_categories);
+    assert_eq!(item["browser_intent"], expected);
+    assert_ne!(
+        item["browser_intent"], browser,
+        "the silent row scopes its intent"
+    );
+    assert!(temporary_mcp_approval(item).is_some());
 }
 
 #[test]
@@ -221,3 +365,6 @@ fn the_temporary_grant_hint_follows_the_intent_the_row_carries() {
     // A row of a call that is not a browser intent at all.
     assert_eq!(temporary_mcp_approval(&Map::new()), None);
 }
+
+#[path = "mcp_relay_decide_ask_invariant_tests.rs"]
+mod invariant;

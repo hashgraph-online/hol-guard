@@ -345,15 +345,18 @@ pub(crate) fn read_small_runtime_text_file(
 
 /// `O_RDONLY | O_NOFOLLOW`; `symlink_metadata` above already rejected links.
 /// Windows has no `O_NOFOLLOW` (Python used flags `0` there), so the no-follow
-/// regular-file check before this open is the guard.
+/// regular-file check before this open is the guard. `O_NONBLOCK` keeps a
+/// named pipe swapped in after that check from holding the review, and the
+/// opened handle must still be a regular file.
 #[cfg(unix)]
 fn open_runtime_file(path: &Path) -> Option<std::fs::File> {
     use std::os::unix::fs::OpenOptionsExt;
     std::fs::OpenOptions::new()
         .read(true)
-        .custom_flags(libc::O_NOFOLLOW)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(path)
         .ok()
+        .filter(|file| file.metadata().is_ok_and(|metadata| metadata.is_file()))
 }
 
 #[cfg(not(unix))]

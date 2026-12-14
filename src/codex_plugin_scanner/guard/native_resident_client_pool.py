@@ -12,8 +12,8 @@ import json
 import os
 import threading
 import time
-from collections.abc import Mapping
-from contextvars import ContextVar
+from collections.abc import Iterator, Mapping
+from contextvars import ContextVar, Token
 from pathlib import Path
 
 from .native_process_stop_scope import native_process_stop_requested
@@ -48,6 +48,28 @@ def background_resident_requests(label: str):
         yield
     finally:
         _BACKGROUND_REQUEST_LABEL.reset(token)
+
+
+_BACKGROUND_LANE: ContextVar[bool] = ContextVar("_background_resident_lane", default=False)
+
+
+@contextlib.contextmanager
+def background_resident_lane():
+    """Leave the last parked stream to the hook calls this thread runs beside.
+
+    A daemon thread (policy publication, evidence drains) has seconds of budget;
+    a hook has milliseconds. Opening a stream starts a client process, which a
+    loaded host can take more than a second to do, so a hook that finds every
+    parked stream borrowed by background work pays that start inside its own
+    deadline. Calls made in this scope open a stream of their own rather than
+    take the only parked one.
+    """
+
+    token = _BACKGROUND_LANE.set(True)
+    try:
+        yield
+    finally:
+        _BACKGROUND_LANE.reset(token)
 
 
 def _record_resident_request(payload: bytes = b"") -> None:
@@ -92,10 +114,60 @@ _MAX_PERSISTENT_CLIENTS = 16
 # keeps a child process alive. A stream parked this long behind a newer one is
 # retired, so bursts keep their streams warm and a quiet process sheds them.
 _IDLE_STREAM_TTL_SECONDS = 30.0
-_LAST_FAILURE_CODE: ContextVar[str | None] = ContextVar(
-    "native_resident_client_failure_code",
-    default=None,
-)
+
+
+class FailureCodeVar:
+    """A context variable for a privacy-safe failure code.
+
+    A later request in the same context, such as rendering the refusal for an
+    unavailable runtime, replaces the code. ``first_failure`` keeps the first
+    code set while it is open, so a caller can still report what failed first.
+    """
+
+    def __init__(self, name: str) -> None:
+        self._code: ContextVar[str | None] = ContextVar(name, default=None)
+        self._first: ContextVar[list[str] | None] = ContextVar(f"{name}_first", default=None)
+
+    def get(self) -> str | None:
+        return self._code.get()
+
+    def set(self, code: str | None) -> Token[str | None]:
+        first = self._first.get()
+        if code and first is not None and not first:
+            first.append(code)
+        return self._code.set(code)
+
+    def reset(self, token: Token[str | None]) -> None:
+        self._code.reset(token)
+
+    @contextlib.contextmanager
+    def suspended(self) -> Iterator[None]:
+        """Leave the first failure alone while open, as a diagnostic must."""
+
+        token = self._first.set(None)
+        try:
+            yield
+        finally:
+            self._first.reset(token)
+
+    @contextlib.contextmanager
+    def first_failure(self) -> Iterator[list[str]]:
+        seen: list[str] = []
+        token = self._first.set(seen)
+        try:
+            yield seen
+        finally:
+            self._first.reset(token)
+
+
+_LAST_FAILURE_CODE = FailureCodeVar("native_resident_client_failure_code")
+
+
+def native_resident_client_first_failure() -> contextlib.AbstractContextManager[list[str]]:
+    """Keep the first failure code this context sets while the block runs."""
+    return _LAST_FAILURE_CODE.first_failure()
+
+
 # The pool whose restart hold produced the current context's refusal. A caller
 # deciding whether to wait out that hold needs the key it was armed under, not
 # whichever runtime happens to hold the longest one.
@@ -170,7 +242,17 @@ class _PersistentNativeClientPool:
                     if retiring.close(deadline_monotonic=time.monotonic()):
                         self._retiring.discard(retiring)
                         self._clients.discard(retiring)
-                if self._idle:
+                # Background work keeps the last parked stream for hooks while
+                # the pool can still open one of its own. Not while a restart
+                # hold is armed: the resident is crash-looping, and a new
+                # stream would only start another client the hold refuses.
+                spare_last = (
+                    _BACKGROUND_LANE.get()
+                    and len(self._idle) == 1
+                    and len(self._clients) < _MAX_PERSISTENT_CLIENTS
+                    and not restart_hold_active(self._hold_key)
+                )
+                if self._idle and not spare_last:
                     client = self._idle.pop()
                     self._parked_at.pop(client, None)
                     return client
@@ -234,6 +316,7 @@ class _PersistentNativeClientPool:
         diagnostic: bool = False,
         idle_only: bool = False,
         idle_wait_seconds: float = 0.0,
+        native_restart_wait: bool = False,
     ) -> bytes | None:
         """Send one request. ``diagnostic`` asks a question about the resident
         rather than giving it work: the answer must not arm or clear the hold
@@ -248,7 +331,12 @@ class _PersistentNativeClientPool:
         if native_process_stop_requested():
             _LAST_FAILURE_CODE.set("native_client_timed_out")
             return None
-        if not idle_only and restart_hold_active(self._hold_key) and not self.has_idle_client():
+        if (
+            not idle_only
+            and not native_restart_wait
+            and restart_hold_active(self._hold_key)
+            and not self.has_idle_client()
+        ):
             # The Rust client just refused to respawn a crash-looping resident.
             # Answer the same bounded refusal instead of spawning a client per call.
             _LAST_FAILURE_CODE.set(RESTART_BLOCKED_CODE)
@@ -260,6 +348,7 @@ class _PersistentNativeClientPool:
         if client is None:
             return None
         response: bytes | None = None
+        reusable_refusal = False
         try:
             _record_resident_request(payload)
             response = (
@@ -269,9 +358,14 @@ class _PersistentNativeClientPool:
             )
             if response is not None and not diagnostic:
                 if is_restart_blocked_frame(response):
-                    arm_restart_hold(self._hold_key)
                     _LAST_FAILURE_CODE.set(RESTART_BLOCKED_CODE)
-                    _LAST_HOLD_KEY.set(self._hold_key)
+                    if native_restart_wait:
+                        # The client stream remains available to check the
+                        # circuit on the next request without another launch.
+                        reusable_refusal = True
+                    else:
+                        arm_restart_hold(self._hold_key)
+                        _LAST_HOLD_KEY.set(self._hold_key)
                 else:
                     clear_restart_hold(self._hold_key)
             return response
@@ -280,7 +374,12 @@ class _PersistentNativeClientPool:
             with self._condition:
                 if client not in self._clients:
                     close_client = True
-                elif self._closed or diagnostic or response is None or _is_resident_startup_error(response):
+                elif (
+                    self._closed
+                    or diagnostic
+                    or response is None
+                    or (not reusable_refusal and _is_resident_startup_error(response))
+                ):
                     self._retiring.add(client)
                     close_client = True
                 else:

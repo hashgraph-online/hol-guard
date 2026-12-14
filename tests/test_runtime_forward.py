@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import queue
 import subprocess
 from pathlib import Path
@@ -230,3 +231,168 @@ def test_ctx_is_a_short_name_for_context(monkeypatch, prerequisite, tmp_path: Pa
     )
     assert run_guard_command(args, output_stream=io.StringIO()) == 0
     assert calls[0][1] == "context" and calls[0][-2:] == ["status", "--json"]
+
+
+def test_metrics_forwards_without_preparing_the_resident(monkeypatch, prerequisite, tmp_path: Path) -> None:
+    from codex_plugin_scanner.cli import _build_parser
+    from codex_plugin_scanner.guard.cli.commands_router import run_guard_command
+
+    calls: list[list[str]] = []
+
+    def run(argv: list[str], **_: object) -> SimpleNamespace:
+        calls.append(list(argv))
+        return SimpleNamespace(returncode=0, stdout=b"{}\n")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    args = _build_parser("hol-guard", program_mode="hol-guard").parse_args(
+        ["metrics", "--guard-home", str(tmp_path), "--json", "--days", "7"]
+    )
+    assert run_guard_command(args, output_stream=io.StringIO()) == 0
+    assert prerequisite == []
+    assert calls[0][1] == "metrics"
+    assert calls[0][2:] == ["--guard-home", str(tmp_path), "--json", "--days", "7"]
+
+
+def test_metrics_keeps_every_value_flag_in_order(monkeypatch, prerequisite, tmp_path: Path) -> None:
+    from codex_plugin_scanner.cli import _build_parser
+    from codex_plugin_scanner.guard.cli.commands_router import run_guard_command
+
+    calls: list[list[str]] = []
+
+    def run(argv: list[str], **_: object) -> SimpleNamespace:
+        calls.append(list(argv))
+        return SimpleNamespace(returncode=0, stdout=b"")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    args = _build_parser("hol-guard", program_mode="hol-guard").parse_args(
+        [
+            "metrics",
+            "--days",
+            "3",
+            "--exclude-harness",
+            "harness-a",
+            "--guard-home",
+            str(tmp_path),
+            "--exclude-harness=harness-b",
+            "--until",
+            "2026-01-08",
+        ]
+    )
+    assert run_guard_command(args, output_stream=io.StringIO()) == 0
+    assert prerequisite == []
+    assert calls[0][2:] == [
+        "--guard-home",
+        str(tmp_path),
+        "--days",
+        "3",
+        "--exclude-harness",
+        "harness-a",
+        "--exclude-harness",
+        "harness-b",
+        "--until",
+        "2026-01-08",
+    ]
+
+
+def _metrics(argv: list[str], monkeypatch: pytest.MonkeyPatch) -> tuple[list[list[str]], int, io.StringIO]:
+    from codex_plugin_scanner.cli import _build_parser
+    from codex_plugin_scanner.guard.cli.commands_router import run_guard_command
+
+    calls: list[list[str]] = []
+
+    def run(command: list[str], **_: object) -> SimpleNamespace:
+        calls.append(list(command))
+        return SimpleNamespace(returncode=0, stdout=b"")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    args = _build_parser("hol-guard", program_mode="hol-guard").parse_args(["metrics", *argv])
+    out = io.StringIO()
+    code = run_guard_command(args, output_stream=out)
+    return calls, code, out
+
+
+def _no_migration(monkeypatch: pytest.MonkeyPatch, home: Path) -> None:
+    from codex_plugin_scanner.guard import config
+
+    def refuse(*_: object, **__: object) -> Path:
+        raise AssertionError("a read-only command resolved the home through the migrating path")
+
+    monkeypatch.setattr(config, "resolve_guard_home", refuse)
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
+
+
+def test_metrics_reads_a_legacy_home_in_place(monkeypatch, prerequisite, tmp_path: Path) -> None:
+    legacy = tmp_path / ".holguard"
+    legacy.mkdir()
+    (legacy / "guard.db").write_bytes(b"")
+    _no_migration(monkeypatch, tmp_path)
+    calls, code, _ = _metrics(["--days", "7"], monkeypatch)
+    assert code == 0
+    assert calls[0][2:] == ["--guard-home", str(legacy), "--days", "7"]
+    assert not (tmp_path / ".hol-guard").exists()
+    assert legacy.is_dir()
+
+
+def test_metrics_prefers_the_canonical_home_when_it_holds_state(monkeypatch, prerequisite, tmp_path: Path) -> None:
+    for name in (".holguard", ".hol-guard"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "guard.db").write_bytes(b"")
+    _no_migration(monkeypatch, tmp_path)
+    calls, _, _ = _metrics([], monkeypatch)
+    assert calls[0][2:] == ["--guard-home", str(tmp_path / ".hol-guard")]
+
+
+def test_metrics_skips_an_empty_canonical_home_for_a_legacy_store(monkeypatch, prerequisite, tmp_path: Path) -> None:
+    legacy = tmp_path / ".holguard"
+    legacy.mkdir()
+    (legacy / "guard.db").write_bytes(b"")
+    (tmp_path / ".hol-guard").mkdir()
+    _no_migration(monkeypatch, tmp_path)
+    calls, _, _ = _metrics([], monkeypatch)
+    assert calls[0][2:] == ["--guard-home", str(legacy)]
+
+
+def test_metrics_reports_an_unreadable_canonical_home_instead_of_a_legacy_store(
+    monkeypatch, prerequisite, tmp_path: Path
+) -> None:
+    legacy = tmp_path / ".holguard"
+    legacy.mkdir()
+    (legacy / "guard.db").write_bytes(b"")
+    canonical = tmp_path / ".hol-guard"
+    canonical.mkdir()
+    _no_migration(monkeypatch, tmp_path)
+    real_scandir = os.scandir
+
+    def scandir(path: object) -> object:
+        if Path(str(path)) == canonical:
+            raise PermissionError(str(path))
+        return real_scandir(path)
+
+    monkeypatch.setattr(os, "scandir", scandir)
+    calls, code, out = _metrics(["--json"], monkeypatch)
+    assert calls == []
+    assert code == 1
+    assert json.loads(out.getvalue())["status"] == "unavailable"
+
+
+def test_metrics_with_a_named_store_needs_no_home(monkeypatch, prerequisite, tmp_path: Path) -> None:
+    _no_migration(monkeypatch, tmp_path)
+    store = str(tmp_path / "copy.db")
+    calls, code, _ = _metrics(["--db", store, "--json"], monkeypatch)
+    assert code == 0
+    assert calls[0][2:] == ["--json", "--db", store]
+    assert prerequisite == []
+
+
+def test_metrics_reports_its_own_schema_when_the_runtime_is_missing(monkeypatch, prerequisite, tmp_path: Path) -> None:
+    def missing(feature: str) -> str:
+        raise RuntimeError(feature)
+
+    monkeypatch.setattr(native_recovery_store, "recovery_runtime_path", missing)
+    _, code, out = _metrics(["--guard-home", str(tmp_path), "--json"], monkeypatch)
+    assert code == 1
+    assert json.loads(out.getvalue()) == {
+        "schema": "guard-friction-metrics.v1",
+        "status": "unavailable",
+        "code": "native_runtime_unavailable",
+    }

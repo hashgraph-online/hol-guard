@@ -1,0 +1,44 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.daecore",
+  "version": "1.0.0",
+  "name": "Daecore MCP",
+  "description": "Daecore gives AI agents a shared local memory across sessions and tools. With guidance from Daecore, agents choose what to remember and when to recall it. A decision saved in Claude Code can guide a later Codex session. Agents can trace its sources, see which searches returned it, review who corrected it and why, and undo a mistaken correction. Enable this Guard preset to review memory changes.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "io.github.tuan-hg",
+    "displayName": "Tuan Hoang",
+    "url": "https://github.com/tuan-hg"
+  },
+  "icon": { "kind": "none" },
+  "homepage": "https://github.com/tuan-hg/daecore",
+  "license": "Apache-2.0",
+  "launch": { "kind": "direct-command", "command": "daecore-mcp" },
+  "riskClasses": ["local-data-access", "local-file-write"],
+  "tools": [
+    { "name": "recall", "state": "inherit" },
+    { "name": "browse", "state": "inherit" },
+    { "name": "inspect", "state": "inherit" },
+    { "name": "explore_link", "state": "inherit" },
+    { "name": "fetch_stats", "state": "inherit" },
+    { "name": "recent_context", "state": "inherit" },
+    { "name": "health", "state": "inherit" },
+    { "name": "remember", "state": "review" },
+    { "name": "correct_memory", "state": "review" },
+    { "name": "annotate_memory", "state": "review" },
+    { "name": "update_citations", "state": "review" },
+    { "name": "revert_correction", "state": "review" },
+    { "name": "other", "state": "review" }
+  ],
+  "referenceUrls": [
+    "https://github.com/tuan-hg/daecore/blob/v0.3.1/docs/reference/mcp-tools.md",
+    "https://github.com/tuan-hg/daecore/blob/v0.3.1/src/daecore/setup/render.py",
+    "https://github.com/tuan-hg/daecore/blob/v0.3.1/docs/quickstart.md"
+  ],
+  "saferAlternatives": [
+    "Use inspect to read a memory and its sources before approving a correction or citation change.",
+    "Read tools can return private memories and indexed documents to the connected agent. Recall also records which results it delivered.",
+    "Daecore setup normally runs a Python relay. Guard can review calls named mcp__daecore__<tool> on hooks that expose that name. Executable matching covers the daecore-mcp launcher only. A renamed Python relay needs its own device policy."
+  ]
+}

@@ -7,7 +7,7 @@ const RECOMMENDATION_SCHEMA = "guard.approval-extension-recommendation.v1";
 const MAX_PERMISSIONS = 3;
 const CATALOG_ID = /^command\.[A-Za-z0-9._-]{1,248}$/;
 const DIGEST = /^[0-9a-f]{64}$/;
-const CAUTION_REASONS = new Set(["critical", "destructive", "sensitive"]);
+const CAUTION_REASONS = new Set(["critical", "remote_execution", "destructive", "sensitive"]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -96,11 +96,11 @@ export type ApprovalExtensionRecommendationCopy = {
   /** The permission names joined for a sentence, such as "Git add and Git commit". */
   commandText: string;
   /**
-   * False when any permission is destructive, critical or sensitive. Allowing one of those
-   * reaches every matching command, so the card links to the extension instead of offering it.
+   * False when any permission is critical, runs remote commands, or is destructive or sensitive.
+   * Allowing one of those reaches every matching command, so the card links to the extension
+   * instead of offering it.
    */
   oneTap: boolean;
-  eyebrow: string;
   title: string;
   body: string;
   primaryLabel: string;
@@ -115,13 +115,16 @@ export type ApprovalExtensionRecommendationCopy = {
 
 const CAUTION_REASON_COPY: Record<NonNullable<GuardApprovalExtensionRecommendationPermission["caution_reason"]>, string> = {
   critical: "is a critical-risk command",
+  remote_execution: "runs commands on another machine, where Guard cannot check what they do",
   destructive: "can destroy work or history",
   sensitive: "touches sensitive data or access",
 };
 
 function cautionLine(permission: GuardApprovalExtensionRecommendationPermission): string {
   const reason = CAUTION_REASON_COPY[permission.caution_reason ?? "sensitive"];
-  if (permission.caution_detail) return `${permission.label} ${reason}. ${permission.caution_detail}`;
+  // A remote command is best explained by an example; the rule text describes the matcher.
+  const detail = permission.caution_reason === "remote_execution" ? null : permission.caution_detail;
+  if (detail) return `${permission.label} ${reason}. ${detail}`;
   const example = permission.example_command;
   return example ? `${permission.label} ${reason}, such as ${example}.` : `${permission.label} ${reason}.`;
 }
@@ -140,12 +143,12 @@ export function approvalExtensionRecommendationCopy(
     commands,
     commandText,
     oneTap,
-    eyebrow: oneTap ? "Recommended setting" : "Extension rule",
-    title: `${owner} asks before ${commandText}`,
+    title: oneTap ? `${owner} asks before every ${commandText}` : `Guard keeps asking before ${commandText}`,
     body: oneTap
-      ? `Allow ${commandText} in ${owner} and agents run matching commands without asking. Other protections still apply.`
-      : `Allowing ${commandText} would let agents run every matching command without asking, not only this one. ` +
-        `Decide on this request below, or review the rule in ${owner}.`,
+      ? `If ${commandText} is routine in your work, you can allow it in ${owner} so agents stop asking. ` +
+        "That covers every matching command, not only this one. Other protections still apply."
+      : `Guard does not suggest always allowing ${commandText}. Agents could then run every matching command ` +
+        `without asking, not only this one. Decide on this request below, or review the rule in ${owner}.`,
     primaryLabel: `Approve & always allow ${commandText}`,
     configureVerb,
     configureLabel: `${configureVerb} in ${firstExtension}`,

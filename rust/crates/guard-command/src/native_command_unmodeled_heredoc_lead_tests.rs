@@ -27,12 +27,15 @@ fn a_quoted_cd_before_a_heredoc_python_edit_is_not_blocked() {
 #[test]
 fn a_quoted_lead_keeps_the_failure_for_what_it_always_failed() {
     let controls = controls(serde_json::json!([]), false);
-    for command in [
-        // A body that can start a program.
-        "cd 'src' && python3 - <<'EOF'\nimport os\nos.system('gh pr list')\nEOF",
-        // A shell reading its program from the heredoc.
-        "cd 'src' && sh <<'EOF'\ngh pr view 12\nEOF",
-    ] {
-        assert_eq!(decision(&controls, command).1, FAILED, "{command}");
-    }
+    // A shell reading its program from the heredoc.
+    let command = "cd 'src' && sh <<'EOF'\ngh pr view 12\nEOF";
+    assert_eq!(decision(&controls, command).1, FAILED, "{command}");
+    // A Python program that starts one is literal text the approval binds, so
+    // it reaches the review its `-c` spelling reaches.
+    let fed = "cd 'src' && python3 - <<'EOF'\nimport os\nos.system('gh pr list')\nEOF";
+    let inline = "cd 'src' && python3 -c \"import os\nos.system('gh pr list')\"";
+    let (action, code) = decision(&controls, fed);
+    assert_ne!(code, FAILED, "{fed}");
+    assert_ne!(action, "allow", "{fed}");
+    assert_eq!(action, decision(&controls, inline).0, "{fed}");
 }

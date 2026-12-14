@@ -27,6 +27,8 @@ pub(crate) mod fd;
 mod group;
 #[path = "read_only_fanout_listing.rs"]
 pub(crate) mod listing;
+#[path = "read_only_fanout_window.rs"]
+pub(crate) mod window;
 
 /// Placeholder operand the child proof stands in for the unknown file names.
 pub(crate) const PLACEHOLDER: &str = "guard-fanout-result";
@@ -36,14 +38,15 @@ pub(crate) const OBJECT_NAME_PLACEHOLDER: &str = "0123456789abcdef0123456789abcd
 
 /// Children worth proving at all. Each still has to pass its own read-only
 /// proof with the file operand appended; this list adds no admission.
-const CHILDREN: [&str; 10] = [
-    "cat", "head", "tail", "wc", "grep", "rg", "ls", "stat", "od", "echo",
+const CHILDREN: [&str; 11] = [
+    "cat", "head", "tail", "wc", "grep", "rg", "ls", "stat", "od", "echo", "basename",
 ];
 
 /// Children that print counts, metadata or their own arguments, never file
 /// contents. `echo` opens nothing at all: `find src -exec echo {} +` prints
-/// the paths the walk found, which is what `ls` already prints.
-const METADATA_CHILDREN: [&str; 4] = ["wc", "ls", "stat", "echo"];
+/// the paths the walk found, which is what `ls` already prints. `basename`
+/// opens nothing either and prints the last component of each path.
+const METADATA_CHILDREN: [&str; 5] = ["wc", "ls", "stat", "echo", "basename"];
 
 const MAX_ROOTS: usize = 8;
 const MAX_PATTERN_BYTES: usize = 256;
@@ -192,10 +195,15 @@ pub(crate) fn find_shape(arguments: &[String]) -> Option<FindShape<'_>> {
                 index += 1;
             }
             "-type" if !negated => {
-                if expression.get(index).map(String::as_str) != Some("f") {
-                    return None;
+                // `-type d` only narrows a walk the shape already takes with
+                // no type test at all, so it widens nothing; it does not make
+                // the result regular files, so a content reader still needs
+                // `-type f`.
+                match expression.get(index).map(String::as_str) {
+                    Some("f") => shape.regular_files_only = true,
+                    Some("d") => {}
+                    _ => return None,
                 }
-                shape.regular_files_only = true;
                 index += 1;
             }
             "-maxdepth" | "-mindepth" if !negated => {
@@ -305,6 +313,28 @@ pub(crate) fn find_exec(arguments: &[String]) -> Option<FindExec<'_>> {
     child_listed(child).then_some(FindExec { shape, child })
 }
 
+/// Whether the parser can treat `find ... -exec CHILD {}` as a read-only
+/// fanout.
+///
+/// A `basename` child joins the fanout only when every root that names a
+/// shell parameter is written as a path segment inside double quotes, which
+/// is what `text` (the segment as written) shows and the parsed words no
+/// longer do. Written bare, the value is split on IFS and a word of it could
+/// become a find action, so that walk keeps the unmodeled reading it had
+/// before `basename` was a fanout child. Without the text the parameter roots
+/// stay unmodeled too.
+pub(crate) fn find_exec_modeled(arguments: &[String], text: Option<&str>) -> bool {
+    find_exec(arguments).is_some_and(|exec| {
+        let basename = exec
+            .child
+            .first()
+            .is_some_and(|name| executable_basename(name) == "basename");
+        !basename
+            || !exec.shape.roots.iter().any(|root| root.contains('$'))
+            || text.is_some_and(crate::native_command_controls::parameters_only_root_paths)
+    })
+}
+
 fn bounded_count(value: &str) -> bool {
     !value.is_empty() && value.len() <= 3 && value.bytes().all(|byte| byte.is_ascii_digit())
 }
@@ -394,6 +424,20 @@ pub(crate) fn xargs_follows_object_names(
         && xargs_git(arguments).is_some()
 }
 
+/// Whether a `find` feeding `xargs` prints a walk this module reads: the flat
+/// shape, or roots followed only by a bare choice of names.
+fn find_listing(arguments: &[String]) -> bool {
+    find_shape(arguments).is_some() || {
+        let end = arguments
+            .iter()
+            .position(|argument| {
+                argument.starts_with('-') || matches!(argument.as_str(), "!" | "(")
+            })
+            .unwrap_or(arguments.len());
+        (1..=MAX_ROOTS).contains(&end) && group::bare_name_choice(&arguments[end..]).is_some()
+    }
+}
+
 /// A `xargs` segment fed directly by a `find` segment of the same pipeline.
 pub(crate) fn xargs_follows_find(
     previous: &CommandSegmentV1,
@@ -410,7 +454,7 @@ pub(crate) fn xargs_follows_find(
             .executable
             .as_deref()
             .is_some_and(|name| executable_basename(name) == "find")
-        && find_shape(&previous.arguments).is_some()
+        && find_listing(&previous.arguments)
         && xargs(arguments).is_some()
 }
 

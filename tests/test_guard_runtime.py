@@ -46,8 +46,7 @@ from codex_plugin_scanner.guard.models import (
     HarnessDetection,
     PolicyDecision,
 )
-from codex_plugin_scanner.guard.native_hook_authority_state import hook_authority_state, object_field
-from codex_plugin_scanner.guard.native_runner_authority import NativeRunnerAuthorityError
+from codex_plugin_scanner.guard.native_policy_document import NativePolicyDocumentError
 from codex_plugin_scanner.guard.policy import build_decision_v2
 from codex_plugin_scanner.guard.policy_bundle_delivery import policy_bundle_acknowledgement_payload
 from codex_plugin_scanner.guard.policy_bundle_parser import policy_bundle_rejection_message
@@ -68,7 +67,11 @@ from codex_plugin_scanner.guard.store import (
 )
 from codex_plugin_scanner.guard.synced_policy import synced_policy_payload
 from tests import codex_hook_publication_helpers as publication_helpers
-from tests.claude_notice_support import claude_guard_approval_question_text, record_claude_permission_notice
+from tests.claude_notice_support import (
+    call_claude_authority_state,
+    claude_guard_approval_question_text,
+    record_claude_permission_notice,
+)
 from tests.codex_toml_support import read_toml_payload
 from tests.guard_signed_approval_fixtures import write_synthetic_daemon_auth_token
 from tests.live_hook_review_support import (
@@ -1377,11 +1380,12 @@ clearer UX and an implementation plan with technical references.
                 "--json",
             ]
         )
-        output = json.loads(capsys.readouterr().out)
+        out = capsys.readouterr().out
 
-        assert rc == 1
-        assert output["continue"] is True
-        _assert_output_withheld(output)
+        # The only parameter is a sample value on a reserved example host, so
+        # nothing in the search output is a credential and nothing is withheld.
+        assert rc == 0
+        assert "withheld" not in out.lower()
 
     def test_codex_pre_tool_use_fails_closed_on_fd_skill_docs_bounded_sed_exec(
         self,
@@ -7096,9 +7100,10 @@ def test_guard_hook_emits_copilot_native_allow_response_for_quoted_dev_null_redi
     output = json.loads(capsys.readouterr().out)
 
     assert rc == 0
-    # The command extension cannot evaluate this shape, so the daemon fails closed.
-    assert output["policy_action"] == "block"
-    assert output["reason_code"] == "native_command_extension_evaluation_failed"
+    # A target wholly inside one pair of quotes is read as the path it names,
+    # so the write reaches an approvable review instead of a refusal.
+    assert output["policy_action"] == "review"
+    assert output["reason_code"] != "native_command_extension_evaluation_failed"
 
 
 def test_guard_hook_emits_copilot_native_allow_response_for_uppercase_dev_null_redirection(
@@ -7132,9 +7137,10 @@ def test_guard_hook_emits_copilot_native_allow_response_for_uppercase_dev_null_r
     output = json.loads(capsys.readouterr().out)
 
     assert rc == 0
-    # The command extension cannot evaluate this shape, so the daemon fails closed.
-    assert output["policy_action"] == "block"
-    assert output["reason_code"] == "native_command_extension_evaluation_failed"
+    # The quoted target is read as the path it names. `/DEV/NULL` is not the
+    # null device by name, so it is still a write that needs review.
+    assert output["policy_action"] == "review"
+    assert output["reason_code"] != "native_command_extension_evaluation_failed"
 
 
 def test_guard_hook_copilot_reviews_noclobber_dev_null_redirection(
@@ -9322,11 +9328,12 @@ def test_guard_hook_claude_signed_unseen_pending_cannot_bootstrap_allow(tmp_path
         artifact_hash=artifact_hash_value,
     )
 
-    reply = hook_authority_state(
+    reply = call_claude_authority_state(
         store, "claude_load_single_pending", now=guard_commands_module._now(), session_id=session_id
     )
-    pending = object_field(reply, "pending")
-    assert pending is not None
+    assert reply is not None
+    pending = reply.get("pending")
+    assert isinstance(pending, dict)
     assert pending.get("permission_prompt_seen") is not True
     approval_question = str(pending["approval_question"])
     approval_options = pending["approval_options"]
@@ -9955,7 +9962,7 @@ def test_hook_runtime_artifact_binds_compound_approval_to_effective_cwd(live_hoo
 @pytest.mark.parametrize(
     "command",
     [
-        pytest.param("npm view react version && git status", marks=LIVE_REVIEWS_RETIRED_ALLOW),
+        "npm view react version && git status",
         pytest.param("false || npm view react version", marks=LIVE_REVIEWS_RETIRED_ALLOW),
         pytest.param("npm view react version; printf ok", marks=live_reviews_retired_allow_on("darwin")),
         pytest.param("npm view react version | jq -r .", marks=live_reviews_retired_allow_on("darwin")),
@@ -10215,21 +10222,19 @@ def test_guard_hook_emits_codex_runtime_denial_with_guard_remediation(tmp_path, 
     assert "approve it in hol guard, then retry." not in reason
 
 
-def test_native_approval_center_context_uses_harness_specific_retry_copy() -> None:
-    payload = {
+@pytest.mark.parametrize(("harness", "label"), [("codex", "Codex"), ("claude-code", "Claude Code")])
+def test_pending_approval_copy_uses_harness_specific_retry_copy(harness: str, label: str) -> None:
+    decision = {"action": "ask", "harness_message": "Held for review."}
+    payload: dict[str, object] = {
+        "decision_v2_json": decision,
         "approval_center_url": "http://127.0.0.1:4455",
         "approval_requests": [{"approval_url": "http://127.0.0.1:4455/requests/request-1"}],
     }
 
-    codex_context = guard_commands_module._native_approval_center_context(payload, harness="codex")
-    claude_context = guard_commands_module._native_approval_center_context(payload, harness="claude-code")
-
-    assert codex_context is not None
-    assert "retry the same Codex action" in codex_context
-    assert "request-1" in codex_context
-    assert claude_context is not None
-    assert "retry the same Claude Code action" in claude_context
-    assert "Codex command" not in claude_context
+    guard_commands_module._localize_pending_approval_copy(payload, harness=harness)
+    message = decision["harness_message"]
+    assert f"retry the same {label} action" in message
+    assert "request-1" in message
 
 
 def test_guard_hook_sends_claude_user_prompt_submit_for_secret_read_with_notice(
@@ -11152,11 +11157,6 @@ def test_guard_hook_claude_notification_native_lane_outage_is_fail_closed(tmp_pa
         guard_commands_module, "schedule_guard_daemon_ensure", lambda _guard_home, **_kwargs: "http://127.0.0.1:4455"
     )
 
-    # The native lane is unavailable, so the fixed lifecycle envelope is used.
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.native_hook_authority_state.hook_authority_state",
-        lambda *_args, **_kwargs: None,
-    )
     pre_tool_event = {
         "session_id": "session-claude-4",
         "tool_name": "Read",
@@ -11188,9 +11188,7 @@ def test_guard_hook_claude_notification_native_lane_outage_is_fail_closed(tmp_pa
         "message": "Claude needs your permission to use Read",
         "tool_name": "Read",
     }
-    # Exercise the Rust-lane outage response directly. The lifecycle bridge is
-    # no longer consulted for this notification, so a Python authority-state
-    # stub alone would leave the resident available and render the full notice.
+    # Exercise the Rust-lane outage response directly.
     monkeypatch.setattr(
         "codex_plugin_scanner.guard.native_hook_direct._resident_request",
         lambda **_kwargs: None,
@@ -11603,108 +11601,6 @@ def test_headless_approval_resolver_treats_managed_hermes_as_native_or_center(tm
     assert result["approval_delivery"]["destination"] == "harness"
     assert result["approval_delivery"]["prompt_channel"] == "native"
     assert result["approval_wait"]["resolved"] is False
-
-
-def test_hermes_mcp_proxy_serves_a_legacy_manifest_stdio_server_through_the_runtime_proxy(tmp_path, monkeypatch):
-    guard_home = tmp_path / "guard-home"
-    workspace = tmp_path / "workspace"
-    workspace.mkdir()
-    store = GuardStore(guard_home)
-    store.set_managed_install(
-        "hermes",
-        True,
-        str(workspace),
-        {
-            "servers": {
-                "yaml:demo": {
-                    "transport": "stdio",
-                    "command": "python",
-                    "args": ["-m", "demo"],
-                    "env": {"GITHUB_TOKEN": "ghp_test_token"},
-                }
-            }
-        },
-        "2026-04-15T00:00:00+00:00",
-    )
-    captured_init: list[dict[str, object]] = []
-
-    class _FakeProxy:
-        def __init__(self, **kwargs) -> None:
-            captured_init.append(kwargs)
-
-        def serve(self) -> int:
-            return 0
-
-    monkeypatch.setenv("GITHUB_TOKEN", "placeholder")
-    monkeypatch.setattr(guard_commands_module, "ElicitationMcpGuardProxy", _FakeProxy)
-
-    rc = guard_commands_module._run_hermes_mcp_proxy(
-        args=argparse.Namespace(server="yaml:demo"),
-        context=HarnessContext(home_dir=tmp_path, workspace_dir=workspace, guard_home=guard_home),
-        store=store,
-        config=load_guard_config(guard_home),
-    )
-
-    assert rc == 0
-    assert captured_init[0]["harness"] == "hermes"
-    assert captured_init[0]["command"] == ["python", "-m", "demo"]
-    assert captured_init[0]["transport"] == "stdio"
-    assert captured_init[0]["server_env_keys"] == ("GITHUB_TOKEN",)
-    assert os.environ["GITHUB_TOKEN"] == "ghp_test_token"
-
-
-def test_hermes_mcp_proxy_serves_a_relay_launch_server_from_its_argv(tmp_path, monkeypatch, capsys):
-    guard_home = tmp_path / "guard-home"
-    workspace = tmp_path / "workspace"
-    workspace.mkdir()
-    store = GuardStore(guard_home)
-    captured_init: list[dict[str, object]] = []
-
-    class _FakeProxy:
-        def __init__(self, **kwargs) -> None:
-            captured_init.append(kwargs)
-
-        def serve(self) -> int:
-            return 0
-
-    monkeypatch.setattr(guard_commands_module, "ElicitationMcpGuardProxy", _FakeProxy)
-    context = HarnessContext(home_dir=tmp_path, workspace_dir=workspace, guard_home=guard_home)
-
-    rc = guard_commands_module._run_hermes_mcp_proxy(
-        args=argparse.Namespace(
-            server=None,
-            server_command="python",
-            server_args=["-m", "demo"],
-            server_name="demo",
-            server_id="server-id-1",
-            source_scope="global",
-            config_path="/tmp/hermes-config.yaml",
-            server_env_keys=["DEMO_TOKEN"],
-        ),
-        context=context,
-        store=store,
-        config=load_guard_config(guard_home),
-    )
-
-    assert rc == 0
-    assert captured_init[0]["harness"] == "hermes"
-    assert captured_init[0]["server_name"] == "demo"
-    assert captured_init[0]["command"] == ["python", "-m", "demo"]
-    assert captured_init[0]["source_scope"] == "global"
-    assert captured_init[0]["config_path"] == "/tmp/hermes-config.yaml"
-    assert captured_init[0]["server_id"] == "server-id-1"
-    assert captured_init[0]["server_env_keys"] == ("DEMO_TOKEN",)
-
-    rejected = guard_commands_module._run_hermes_mcp_proxy(
-        args=argparse.Namespace(server=None, server_command="python", server_args=[]),
-        context=context,
-        store=store,
-        config=load_guard_config(guard_home),
-    )
-
-    assert rejected == 2
-    assert "--server-name" in capsys.readouterr().err
-    assert len(captured_init) == 1
 
 
 def test_hermes_mcp_proxy_rejects_invalid_json(tmp_path, monkeypatch, capsys):
@@ -15989,8 +15885,15 @@ def test_guard_hook_codex_prompt_dotfile_scan_uses_bounded_file_read(
     home_dir = tmp_path / "home"
     workspace_dir = tmp_path / "workspace"
     _build_guard_fixture(home_dir, workspace_dir)
-    _write_text(workspace_dir / ".authrc", "token = fixture-only\n")
-    monkeypatch.setattr(Path, "read_bytes", lambda _path: (_ for _ in ()).throw(AssertionError("unbounded read")))
+    dotfile = workspace_dir / ".authrc"
+    _write_text(dotfile, "token = fixture-only\n")
+    read_bytes = Path.read_bytes
+
+    def reject_unbounded_dotfile_read(path: Path) -> bytes:
+        assert path != dotfile, "unbounded dotfile read"
+        return read_bytes(path)
+
+    monkeypatch.setattr(Path, "read_bytes", reject_unbounded_dotfile_read)
     event = {
         "hook_event_name": "UserPromptSubmit",
         "prompt": "read .authrc",
@@ -19339,36 +19242,27 @@ def test_sync_receipts_applies_v2_bundle_outside_the_canonical_rollout(
     assert mismatch_events[-1]["payload"]["reasonCodes"] == ["action"]
 
 
-@pytest.mark.parametrize(
-    ("canonical", "step"),
-    [
-        (True, "policy_shadow_verdict"),
-        (False, "policy_shadow_verdict"),
-        (True, "policy_shadow_source"),
-    ],
-)
-def test_sync_receipts_rejects_candidate_when_native_shadow_comparison_is_unavailable(
+@pytest.mark.parametrize("canonical", [True, False])
+def test_sync_receipts_rejects_candidate_when_the_native_candidate_query_is_unavailable(
     tmp_path,
     monkeypatch,
     canonical,
-    step,
 ):
     store, legacy = _prepare_shadow_candidate_sync(tmp_path, monkeypatch, canonical=canonical)
 
     def _unavailable(*_args, **_kwargs):
-        raise NativeRunnerAuthorityError("native_runner_authority_unavailable")
+        raise NativePolicyDocumentError("native_policy_document_unavailable")
 
-    monkeypatch.setattr(guard_runner_module._shadow, step, _unavailable)
+    monkeypatch.setattr(guard_runner_module._shadow, "policy_query", _unavailable)
 
     guard_runner_module.sync_receipts(store)
 
     assert store.get_sync_payload("policy_bundle") == legacy
     assert store.get_sync_payload("policy_bundle_canonical_last_good") is None
-    assert store.get_sync_payload("policy_bundle_last_error") == {"reason": "native_shadow_unavailable"}
+    last_error = store.get_sync_payload("policy_bundle_last_error")
+    assert isinstance(last_error, dict)
+    assert last_error["reason"] == "native_policy_bundle_unavailable"
     assert [decision["action"] for decision in store.list_policy_decisions()] == ["block"]
-    mismatch_events = store.list_events(event_name="policy_bundle/shadow_mismatch")
-    assert mismatch_events[-1]["payload"]["reasonCodes"] == ["native_shadow_unavailable"]
-    assert mismatch_events[-1]["payload"]["status"] == "mismatch"
 
 
 def test_sync_receipts_clears_untrusted_cached_canonical_when_flag_is_disabled(

@@ -331,7 +331,7 @@ pub fn collect_lockfile_parse_results(
         }
         match resolved
             .is_file()
-            .then(|| std::fs::read(&resolved).ok())
+            .then(|| crate::pretool::regular_file::read_regular(&resolved).ok())
             .flatten()
         {
             Some(bytes) => results.push(parse_text_result(&name, &bytes)),

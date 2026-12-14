@@ -7,10 +7,12 @@ import {
   HiMiniHome,
   HiMiniInbox,
   HiMiniInformationCircle,
+  HiMiniKey,
   HiMiniPuzzlePiece,
   HiMiniRocketLaunch,
   HiMiniShieldCheck,
   HiMiniSquares2X2,
+  HiMiniGlobeAlt,
 } from "react-icons/hi2";
 
 import type { AppView } from "./approval-center-primitives";
@@ -54,6 +56,7 @@ export type ShellNavigationProps = {
   approvalGate?: GuardApprovalGatePublicConfig | null;
   cloudUserProfile?: GuardCloudUserProfile | null;
   workspaceId?: string | null;
+  networkAvailable?: boolean;
   planId?: string | null;
 };
 
@@ -93,6 +96,16 @@ export const SHELL_NAV_ITEMS: readonly ShellNavigationItem[] = [
     view: "swarm",
     group: "primary",
     icon: HiMiniSquares2X2,
+    badge: "Alpha",
+  },
+  {
+    href: "/networks",
+    label: "Networks",
+    shortLabel: "Networks",
+    description: "Manage local Swarm agents and encrypted Networks",
+    view: "networks",
+    group: "primary",
+    icon: HiMiniGlobeAlt,
     badge: "Alpha",
   },
   {
@@ -140,6 +153,15 @@ export const SHELL_NAV_ITEMS: readonly ShellNavigationItem[] = [
     view: "settings",
     group: "manage",
     icon: HiMiniAdjustmentsHorizontal,
+  },
+  {
+    href: "/vault",
+    label: "Vault",
+    shortLabel: "Vault",
+    description: "Native secrets and future provider connections",
+    view: "vault",
+    group: "manage",
+    icon: HiMiniKey,
   },
   {
     href: "/evidence",
@@ -194,8 +216,17 @@ export function isNavigationItemActive(item: ShellNavigationItem, view: AppView)
   return item.view === canonicalNavigationView(view);
 }
 
-export function mobilePrimaryNavigationItems(): readonly ShellNavigationItem[] {
-  return SHELL_NAV_ITEMS.filter((item) => MOBILE_PRIMARY_VIEWS.has(item.view));
+const standaloneItems = SHELL_NAV_ITEMS.filter(item => item.view !== "networks");
+const nestedItems = SHELL_NAV_ITEMS
+  .filter(item => item.view !== "swarm")
+  .map(item => item.view === "networks" ? { ...item, href: "/swarm" } : item);
+
+export function visibleNavigationItems(networkAvailable = false): readonly ShellNavigationItem[] {
+  return networkAvailable ? nestedItems : standaloneItems;
+}
+
+export function mobilePrimaryNavigationItems(networkAvailable = false): readonly ShellNavigationItem[] {
+  return visibleNavigationItems(networkAvailable).filter((item) => MOBILE_PRIMARY_VIEWS.has(item.view));
 }
 
 export function isMobilePrimaryView(view: AppView): boolean {

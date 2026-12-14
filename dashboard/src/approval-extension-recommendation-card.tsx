@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { HiMiniArrowTopRightOnSquare, HiMiniInformationCircle, HiMiniSparkles } from "react-icons/hi2";
+import { HiMiniAdjustmentsHorizontal, HiMiniArrowTopRightOnSquare, HiMiniInformationCircle } from "react-icons/hi2";
 import { ActionButton } from "./approval-center-primitives";
 import { ExtensionAuthoritySetup, useExtensionAuthorityWatch } from "./approval-extension-authority-setup";
 import { approvalExtensionRecommendationCopy } from "./approval-extension-recommendation";
@@ -155,8 +155,8 @@ export function ApprovalExtensionRecommendationCard(props: {
     </button>
   ));
 
-  // Allowing a destructive, critical or sensitive permission reaches every command it
-  // matches, not only this one. Name the rule and link to it; the decision on this
+  // Allowing a critical, remote, destructive or sensitive permission reaches every command
+  // it matches, not only this one. Name the rule and link to it; the decision on this
   // request stays with the ordinary review choices below.
   if (!copy.oneTap) {
     return (
@@ -169,18 +169,17 @@ export function ApprovalExtensionRecommendationCard(props: {
         <div className="flex items-start gap-3">
           <HiMiniInformationCircle className="mt-0.5 h-5 w-5 shrink-0 text-slate-500" aria-hidden="true" />
           <div className="min-w-0 flex-1">
-            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{copy.eyebrow}</p>
-            <h3 id="approval-extension-recommendation-title" className="mt-1 text-sm font-semibold text-brand-dark">
+            <h3 id="approval-extension-recommendation-title" className="text-sm font-semibold text-brand-dark">
               {copy.title}
             </h3>
-            <p className="mt-1 text-sm leading-relaxed text-brand-dark/80">{copy.body}</p>
-            <ul className="mt-2 space-y-1" aria-label="Why this is not offered as a one-tap setting">
+            <ul className="mt-1 space-y-1" aria-label="Why Guard keeps asking">
               {copy.cautionLines.map((line) => (
-                <li key={line} className="text-sm font-medium text-brand-attention">
+                <li key={line} className="text-sm font-medium leading-relaxed text-brand-dark">
                   {line}
                 </li>
               ))}
             </ul>
+            <p className="mt-2 text-sm leading-relaxed text-brand-dark/80">{copy.body}</p>
             <div className="mt-2 flex flex-wrap items-center gap-2">{reviewLinks}</div>
           </div>
         </div>
@@ -198,10 +197,9 @@ export function ApprovalExtensionRecommendationCard(props: {
       data-testid="approval-extension-recommendation"
     >
       <div className="flex items-start gap-3">
-        <HiMiniSparkles className="mt-0.5 h-5 w-5 shrink-0 text-brand-blue" aria-hidden="true" />
+        <HiMiniAdjustmentsHorizontal className="mt-0.5 h-5 w-5 shrink-0 text-brand-blue" aria-hidden="true" />
         <div className="min-w-0 flex-1">
-          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{copy.eyebrow}</p>
-          <h3 id="approval-extension-recommendation-title" className="mt-1 text-sm font-semibold text-brand-dark">
+          <h3 id="approval-extension-recommendation-title" className="text-sm font-semibold text-brand-dark">
             {copy.title}
           </h3>
           <p className="mt-1 text-sm leading-relaxed text-brand-dark/80">{copy.body}</p>

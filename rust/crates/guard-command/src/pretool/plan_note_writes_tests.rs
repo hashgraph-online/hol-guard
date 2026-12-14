@@ -8,7 +8,54 @@ fn scratch(name: &str) -> PathBuf {
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("home/.codex/plans")).unwrap();
     std::fs::create_dir_all(root.join("home/.claude/plans")).unwrap();
+    std::fs::create_dir_all(root.join("home/.claude/projects/-work-example-app/memory/archive"))
+        .unwrap();
     root.canonicalize().unwrap()
+}
+
+#[test]
+fn a_topic_note_directly_inside_a_claude_memory_folder_qualifies() {
+    let root = scratch("memory");
+    let home = root.join("home");
+    for relative in [
+        ".claude/projects/-work-example-app/memory/review-flow.md",
+        ".claude/projects/-work-example-app/memory/Release Notes.md",
+        ".claude/projects/-work-example-app/memory/user-role.MD",
+    ] {
+        assert!(plan_note_path(&home.join(relative), &home), "{relative}");
+    }
+    for relative in [
+        // The index is loaded into every session, like an instruction file.
+        ".claude/projects/-work-example-app/memory/MEMORY.md",
+        ".claude/projects/-work-example-app/memory/memory.md",
+        ".claude/projects/-work-example-app/memory/CLAUDE.md",
+        ".claude/projects/-work-example-app/memory/.hidden.md",
+        ".claude/projects/-work-example-app/memory/notes.txt",
+        ".claude/projects/-work-example-app/memory/settings.json",
+        ".claude/projects/-work-example-app/memory/archive/old.md",
+        ".claude/projects/-work-example-app/review-flow.md",
+        ".claude/projects/-work-example-app/session.jsonl",
+        ".claude/projects/.hidden/memory/review-flow.md",
+        ".claude/projects/review-flow.md",
+        ".claude/memory/review-flow.md",
+        ".claude/projects/-work-example-app/memories/review-flow.md",
+        ".codex/projects/-work-example-app/memory/review-flow.md",
+        ".claude/projects/-work-example-app/memory",
+    ] {
+        assert!(!plan_note_path(&home.join(relative), &home), "{relative}");
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_missing_memory_folder_does_not_qualify() {
+    let root = scratch("memory-missing");
+    let home = root.join("home");
+    assert!(!plan_note_path(
+        &home.join(".claude/projects/-work-other-app/memory/review-flow.md"),
+        &home
+    ));
+    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]

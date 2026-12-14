@@ -14,7 +14,7 @@ use crate::harness_adapter::describe::{spec, Spec};
 use crate::harness_adapter::{path_text, route, Ctx, Failure, Step};
 
 /// The registry order `list_adapters` returned the harnesses in.
-pub(super) const ORDER: [&str; 18] = [
+pub(super) const ORDER: [&str; 19] = [
     "codex",
     "claude-code",
     "copilot",
@@ -33,6 +33,7 @@ pub(super) const ORDER: [&str; 18] = [
     "zcode",
     "paseo",
     "muse",
+    "qoder",
 ];
 
 fn invalid() -> Failure {

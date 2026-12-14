@@ -17,7 +17,7 @@ use super::*;
 use regex::Regex;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::fs::{File, FileTimes, OpenOptions};
+use std::fs::{FileTimes, OpenOptions};
 use std::os::unix::fs::{DirBuilderExt, FileTypeExt, OpenOptionsExt, PermissionsExt};
 
 pub(crate) const WRITE_DENIED_REASON_CODE: &str = "workspace_contained_write_denied";
@@ -321,11 +321,12 @@ fn copy_file(source: &Path, target: &Path) -> Result<(), RestrictedPytestError> 
             .custom_flags(libc::O_NOFOLLOW)
             .mode(0o600)
             .open(path)?;
-        let written = std::io::copy(&mut File::open(source)?, &mut output)
-            .and_then(|_| {
-                output.set_permissions(fs::Permissions::from_mode(metadata.mode() & 0o777))
-            })
-            .and_then(|_| output.set_times(FileTimes::new().set_modified(metadata.modified()?)));
+        let written = std::io::copy(
+            &mut crate::pretool::regular_file::open_regular(source)?,
+            &mut output,
+        )
+        .and_then(|_| output.set_permissions(fs::Permissions::from_mode(metadata.mode() & 0o777)))
+        .and_then(|_| output.set_times(FileTimes::new().set_modified(metadata.modified()?)));
         if let Err(error) = written {
             let _ = fs::remove_file(path);
             // Any failure after creation must not read as a name collision.

@@ -112,6 +112,9 @@ def _output_filter(encoded: object) -> OutputFilter | None:
     stages = fields.get("stages") or ()
     if not isinstance(count, int) or not isinstance(stages, Sequence):
         raise ValueError("unsupported wrapper shape")
+    if fields.get("file") is not None:
+        # Only the native sink writes a peeled scratch log.
+        raise ValueError("unsupported wrapper shape")
     label = fields.get("status_label")
     success = fields.get("success_label")
     failure = fields.get("failure_label")
@@ -125,6 +128,11 @@ def _output_filter(encoded: object) -> OutputFilter | None:
         failure_label=None if failure is None else str(failure),
         stages=tuple(tuple(str(word) for word in _words(stage)) for stage in stages),
     )
+
+
+def output_filter(encoded: object) -> OutputFilter | None:
+    """The output handling native authority described for one step of a list."""
+    return _output_filter(encoded)
 
 
 def _words(stage: object) -> Sequence[object]:
@@ -172,6 +180,18 @@ def anchored_sibling_root(command: str, *, workspace: Path, cwd: Path, home: Pat
     return _root(answer, "anchored_sibling_root")
 
 
+def peels_contained_wrapper(command: str, *, workspace: Path, home: Path | None = None) -> bool:
+    """Whether native authority peels `command` run from `workspace`.
+
+    A refused or unanswerable shape counts as not peeled, so the caller keeps
+    running the text whole in the sandbox native authority chose for it.
+    """
+    try:
+        return peel_contained_wrapper(command, workspace=workspace, home=home, cwd=workspace) is not None
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
 def peel_contained_wrapper(
     command: str, *, workspace: Path, home: Path | None = None, cwd: Path | None = None
 ) -> tuple[str, Path, OutputFilter | None] | None:
@@ -180,8 +200,10 @@ def peel_contained_wrapper(
     A cd target must lie in the workspace or, given `home`, in a sibling
     repository (see `sibling_project_root`). A relative target is accepted only
     when it names a sibling repository's root from `cwd`, such as a linked
-    worktree beside the checkout, or, on Windows, a workspace directory joined
-    by `&&`; after a cd into a sibling root, the core may be an `&&` list of
+    worktree beside the checkout, when it climbs with `..` from `cwd` into a
+    repository outside the workspace and resolves to the directory it spells,
+    or, on Windows, a workspace directory joined by `&&`; after a cd into a
+    sibling root, the core may be an `&&` list of
     plain commands, each optionally bounded by one `| head -N` or `| tail -N`,
     which is re-authorized there. Only a cd into a sibling
     repository may end in `;` or carry `2>/dev/null`: the directory is resolved
@@ -270,6 +292,7 @@ def bounded_output(output: OutputFilter | None) -> Iterator[None]:
         else:
             text = "".join(keep_lines(captured.getvalue().splitlines(keepends=True), output.kind, output.count))
             # A line bound cuts between characters, so this text keeps the
-            # stream's own encoding rather than being re-encoded as UTF-8.
-            destination.write(text)
-            destination.flush()
+            # stream's own encoding rather than being re-encoded as UTF-8. A
+            # host step's bytes that are not UTF-8 arrive escaped and go back
+            # out as themselves.
+            _write_through(destination, text, destination.encoding or "utf-8")

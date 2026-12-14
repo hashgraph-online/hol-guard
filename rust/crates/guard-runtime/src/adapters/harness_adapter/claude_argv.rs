@@ -270,7 +270,7 @@ pub(super) fn session_start_argv(
     facts: &Facts,
     contract: &HookGroupsContract,
 ) -> Step<Vec<String>> {
-    let python_argv = python_session_start_argv(ctx, facts, contract)?;
+    let python_argv = python_session_start_argv(ctx, contract)?;
     Ok(native_session_start_argv(ctx, facts, contract, &python_argv)?.unwrap_or(python_argv))
 }
 
@@ -290,9 +290,35 @@ fn native_session_start_argv(
     }
     let marker = &contract.daemon_hook_marker;
     let template = template(ctx, facts, query(ctx))?;
+    let refresh_identity = if let (Ok(executable), Ok(version)) = (
+        super::caller::resolved_executable(ctx),
+        super::caller::version(ctx),
+    ) {
+        // Frozen builds extract into a different temporary directory on each
+        // launch. Bind the saved command to the stable executable directory.
+        let package_root = if facts.frozen {
+            Path::new(executable)
+                .parent()
+                .and_then(Path::to_str)
+                .unwrap_or(&facts.package_root)
+        } else {
+            &facts.package_root
+        };
+        let mut identity = json!({
+            "executable": executable,
+            "package_root": package_root,
+            "version": version,
+        });
+        if facts.frozen {
+            identity["frozen"] = json!(true);
+        }
+        format!(",\"refresh_identity\":{}", identity)
+    } else {
+        String::new()
+    };
     let config = format!(
         "{{\"fallback_command\":{},\"home\":{},\"home_dir\":{},\"runtime_build\":{},\
-         \"daemon_hook_command\":{},\"bridge_config\":{}}}",
+         \"daemon_hook_command\":{},\"bridge_config\":{}{refresh_identity}}}",
         list(python_argv),
         json_string(&path_text(&ctx.user_home), false, false),
         json_string(&path_text(&ctx.home), false, false),
@@ -312,15 +338,14 @@ fn native_session_start_argv(
 /// The Python SessionStart command over a shell-free path vector.
 pub(super) fn python_session_start_argv(
     ctx: &Ctx,
-    facts: &Facts,
     contract: &HookGroupsContract,
 ) -> Step<Vec<String>> {
     let marker = contract.session_start_hook_marker.clone();
     let mut paths = vec![path_text(&ctx.guard_home), path_text(&ctx.home)];
     paths.extend(workspace(ctx));
-    let mut argv = if facts.frozen {
+    let mut argv = if super::caller::frozen(ctx)? {
         vec![
-            facts.launcher()?.to_owned(),
+            super::caller::launcher(ctx)?.to_owned(),
             FROZEN_COMMAND.to_owned(),
             marker,
         ]
@@ -332,9 +357,13 @@ pub(super) fn python_session_start_argv(
              _run_session_start_from_argv;\
              raise SystemExit(_run_session_start_from_argv(sys.argv[1:]))",
             py_repr_str(&marker),
-            facts.root()
+            py_repr_str(super::caller::package_root(ctx)?)
         );
-        vec![facts.python.clone(), "-c".to_owned(), code]
+        vec![
+            super::caller::executable(ctx)?.to_owned(),
+            "-c".to_owned(),
+            code,
+        ]
     };
     argv.extend(paths);
     Ok(argv)

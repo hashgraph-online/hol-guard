@@ -59,6 +59,17 @@ impl CommandSegment {
         })
     }
 
+    /// The script this segment only parses, when it is a bare shell syntax
+    /// check such as `bash -n deploy.sh`: the shell reads the file and runs
+    /// none of it, not even a `BASH_ENV` startup file. An environment
+    /// assignment or a wrapper keeps the segment out.
+    pub fn shell_syntax_check_script(&self) -> Option<&str> {
+        if !self.environment_names.is_empty() || !self.wrapper_chain.is_empty() {
+            return None;
+        }
+        crate::parser_wrappers::syntax_check_script(self.executable.as_deref(), &self.arguments)
+    }
+
     fn identity_segment(&self) -> IdentitySegment {
         IdentitySegment {
             tokens: self.tokens.clone(),

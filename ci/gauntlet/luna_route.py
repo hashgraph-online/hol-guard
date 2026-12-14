@@ -34,11 +34,14 @@ BACKEND = ("openai-codex", "gpt-6-luna")
 EFFORTS = ("medium", "high", "low")
 DEFAULT_EFFORT = "medium"
 # Each native backend the adapter may load, with the efforts its pinned catalog entry accepts.
-# Devin SWE-2 runs through the same Oh My Pi login store; it has no low effort.
+# Devin SWE-2 runs through the same Oh My Pi login store; it has no low effort. Mistral
+# Devstral uses the Oh My Pi Mistral login and has no reasoning effort, so only the default
+# level is accepted; it keeps qualification moving when the OpenAI backends are congested.
 BACKENDS: dict[tuple[str, str], tuple[str, ...]] = {
     BACKEND: EFFORTS,
     ("openai-codex", "gpt-6.1-sol"): EFFORTS,
     ("devin", "swe-2"): ("medium", "high"),
+    ("mistral", "devstral-latest"): ("medium",),
 }
 
 
@@ -50,7 +53,7 @@ def parse_backend(value: str) -> tuple[str, str]:
     return provider, model
 
 
-STARTUP_SECONDS = 60.0
+STARTUP_SECONDS = 180.0  # a loaded host can take minutes to start the adapter
 STDERR_LINES = 20
 STDERR_LINE_CHARS = 1024
 # Long opaque runs (tokens, keys, JWTs) and bearer values never reach an error message.

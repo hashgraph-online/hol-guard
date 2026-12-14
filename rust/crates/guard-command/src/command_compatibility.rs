@@ -11,6 +11,8 @@ use std::time::Instant;
 
 #[path = "command_compatibility/catalog.rs"]
 mod catalog;
+#[path = "command_compatibility/data_file_setting.rs"]
+pub(crate) mod data_file_setting;
 #[path = "command_compatibility/domains.rs"]
 mod domains;
 #[path = "command_compatibility/environment.rs"]
@@ -19,6 +21,8 @@ pub(crate) mod environment;
 mod git;
 #[path = "command_compatibility/github.rs"]
 mod github;
+#[path = "command_compatibility/kubernetes_payloads.rs"]
+mod kubernetes_payloads;
 #[path = "command_compatibility/settles.rs"]
 mod settles;
 
@@ -28,11 +32,14 @@ pub(crate) use environment::{
     code_or_redirect_environment_name, credential_routing_environment_name, plain_printed_name,
 };
 pub(crate) use git::{
-    canonical_subcommand as canonical_git_subcommand, command_index as git_command_index,
+    canonical_subcommand as canonical_git_subcommand,
+    checkout_index_writes_work_tree_only as git_checkout_index_writes_work_tree_only,
+    command_index as git_command_index,
     repository_routes_verified as git_repository_routes_verified,
     rooted_hooks_inert as git_rooted_hooks_inert,
     runs_configured_program as git_runs_configured_program,
 };
+pub(crate) use kubernetes_payloads::prints_no_secret as kubernetes_prints_no_secret;
 pub(crate) use settles::segment_settles_uncertainty;
 
 /// Whether `name` changes nothing about how the Git command it prefixes runs:
@@ -55,6 +62,15 @@ pub(crate) fn git_inspection_arguments<'a>(
     context: crate::pretool::PathContext<'_>,
 ) -> Option<&'a [String]> {
     git::inspection_arguments(arguments, context)
+}
+
+/// The directory Git resolves a bare pathspec against: the last `-C` an
+/// admitted read routes through, or the shell's own working directory.
+pub(crate) fn git_operand_directory(
+    arguments: &[String],
+    context: crate::pretool::PathContext<'_>,
+) -> Option<std::path::PathBuf> {
+    git::read_operand_directory(arguments, context)
 }
 
 /// Whether a `symbolic-ref` form only prints where a symbolic ref points. A
@@ -217,10 +233,13 @@ pub(crate) fn basename(segment: &CommandSegmentV1) -> String {
 /// name swaps whose authority it runs with, as `env NAME=` already does.
 /// Neither is a reviewable steer of that program.
 fn assignment_prefix_is_unsupported(segment: &CommandSegmentV1) -> bool {
+    use crate::pretool::generic::inert_tool_settings::inert_tool_setting;
+    use data_file_setting::data_file_path_setting;
     segment.environment_names.iter().any(|name| {
         environment::credential_routing_environment_name(name)
             || (environment::code_loading_environment_name(name)
-                && !screened_build_setting(segment, name))
+                && !prefix_values_pass(segment, name, inert_tool_setting)
+                && !prefix_values_pass(segment, name, data_file_path_setting))
     })
 }
 
@@ -243,7 +262,14 @@ fn assignment_prefix_is_unsupported(segment: &CommandSegmentV1) -> bool {
 /// reading either as the screened one would clear
 /// `GOFLAGS=-v GOFLAGS=-toolexec=./x go test ./...` on the strength of a value
 /// the run never sees.
-fn screened_build_setting(segment: &CommandSegmentV1, name: &str) -> bool {
+///
+/// A `*_PATH` setting naming one data file passes the same way; see
+/// [`data_file_setting`].
+fn prefix_values_pass(
+    segment: &CommandSegmentV1,
+    name: &str,
+    pass: fn(&str, &str) -> bool,
+) -> bool {
     let prefix = crate::command_tokens::leading_environment(&segment.tokens).1;
     let mut values = segment.tokens[..prefix.min(segment.tokens.len())]
         .iter()
@@ -253,10 +279,7 @@ fn screened_build_setting(segment: &CommandSegmentV1, name: &str) -> bool {
                 .and_then(|rest| rest.strip_prefix('='))
         })
         .peekable();
-    values.peek().is_some()
-        && values.all(|value| {
-            crate::pretool::generic::inert_tool_settings::inert_tool_setting(name, value)
-        })
+    values.peek().is_some() && values.all(|value| pass(name, value))
 }
 
 /// A list item such as `OUT=build/report.json` only sets shell variables, so
@@ -271,11 +294,48 @@ pub(crate) fn sets_ordinary_variables(segment: &CommandSegmentV1) -> bool {
         && segment.tokens.len() == segment.environment_names.len()
         && segment.arguments.is_empty()
         && segment.wrapper_chain.is_empty()
-        && !segment.text.contains(['$', '`'])
-        && segment
-            .environment_names
-            .iter()
-            .all(|name| environment::ordinary_setting_name(name))
+        && ((expands_nothing(&segment.text)
+            && segment.environment_names.iter().all(|name| {
+                crate::pretool::generic::chain_literals::shell_variable::ordinary_variable_setting(
+                    name,
+                )
+            }))
+            || crate::pretool::generic::chain_literals::shell_variable::saves_exit_status(
+                segment.text.trim(),
+            ))
+}
+
+/// Whether `text` holds no expansion or substitution: every `$` and backtick
+/// sits inside single quotes or after a backslash, or opens an ANSI-C word.
+/// `$'…'` is single-quoted text with its escapes written out, so `x=$'a'`
+/// sets the same literal `x='a'` does; refusing it left the bare assignment an
+/// evaluation failure with no approval to give.
+fn expands_nothing(text: &str) -> bool {
+    let characters: Vec<char> = text.chars().collect();
+    let (mut index, mut double) = (0, false);
+    while index < characters.len() {
+        match characters[index] {
+            '\\' => index += 1,
+            '\'' if !double => {
+                let Some(close) = characters[index + 1..].iter().position(|c| *c == '\'') else {
+                    return false;
+                };
+                index += 1 + close;
+            }
+            '"' => double = !double,
+            '$' if !double && characters.get(index + 1) == Some(&'\'') => {
+                let Some((_, close)) = crate::parser_segments::ansi_c_word(&characters, index)
+                else {
+                    return false;
+                };
+                index = close;
+            }
+            '$' | '`' => return false,
+            _ => {}
+        }
+        index += 1;
+    }
+    !double
 }
 
 /// A list item such as `status=$?` or `dir=$ROOT` binds a name to another
@@ -292,10 +352,9 @@ fn binds_plain_parameters(segment: &CommandSegmentV1) -> bool {
         && segment.arguments.is_empty()
         && segment.wrapper_chain.is_empty()
         && plain_parameter_expansions(&segment.text)
-        && segment
-            .environment_names
-            .iter()
-            .all(|name| environment::ordinary_setting_name(name))
+        && segment.environment_names.iter().all(|name| {
+            crate::pretool::generic::chain_literals::shell_variable::ordinary_variable_setting(name)
+        })
 }
 
 /// Names the shell keeps for a directory or the account it runs as. Setting
@@ -321,6 +380,8 @@ fn plain_parameter_expansions(text: &str) -> bool {
         match characters[index] {
             '`' => return false,
             '\\' => index += 2,
+            // Literal-only ANSI-C assignments are handled by expands_nothing.
+            // This separate parameter proof must not skip quoted spans.
             '$' => {
                 let rest = &characters[index + 1..];
                 let braced = rest.first() == Some(&'{');
@@ -335,7 +396,7 @@ fn plain_parameter_expansions(text: &str) -> bool {
                     Some(character) if name(character) => {
                         let length = inner.iter().take_while(|c| name(c)).count();
                         let referenced: String = inner[..length].iter().collect();
-                        if !(environment::ordinary_setting_name(&referenced)
+                        if !(crate::pretool::generic::chain_literals::shell_variable::ordinary_variable_setting(&referenced)
                             || readable_location_name(&referenced))
                         {
                             return false;
@@ -434,9 +495,21 @@ pub(crate) fn compatibility_observations_in(
     // Set once a list item assigns a non-inert shell variable, which every
     // later command inherits when the session had already exported it.
     let mut assigned = false;
+    // Whether every such list item named only a lowercase shell variable that
+    // Git never reads (`dir=`, `out_dir=`). Git's own settings, the proxy
+    // names curl reads and the names a shell ties to its state stay steering.
+    let mut git_blind = true;
+    // The same, also counting a plain capitalised name (`REF=`). One the
+    // session already exported reaches every hook and credential helper Git
+    // starts, which read any name they like, so it is ignored only before a
+    // Git read that starts neither.
+    let mut read_blind = true;
     for (index, segment) in command.segments.iter().enumerate() {
         deadline_check(deadline)?;
-        if assigned {
+        if assigned
+            && !(basename(segment) == "git"
+                && (git_blind || read_blind && git::starts_no_user_program(&segment.arguments)))
+        {
             steered.push(index);
         }
         if (segment.executable.is_none()
@@ -470,7 +543,17 @@ pub(crate) fn compatibility_observations_in(
                 || git && environment::git_identity_environment_name(name))
         }) {
             steered.push(index);
-            assigned |= segment.executable.is_none();
+            if segment.executable.is_none() {
+                assigned = true;
+                git_blind &= segment
+                    .environment_names
+                    .iter()
+                    .all(|name| git_ignores_shell_variable(name));
+                read_blind &= segment
+                    .environment_names
+                    .iter()
+                    .all(|name| git_read_ignores_shell_variable(name));
+            }
         }
         // A trailing `2>&1` only joins stderr to the segment's own stdout. It
         // writes no file and is not an operand, so the Git and GitHub CLI
@@ -514,4 +597,50 @@ pub(crate) fn compatibility_observations_in(
     result.mark_uncertain(&steered);
     result.normalize();
     Ok(result)
+}
+
+/// Whether `git ARGUMENTS` is a read that starts no hook or helper, which
+/// read whatever environment names they like.
+pub(crate) fn git_read_starts_no_user_program(arguments: &[String]) -> bool {
+    git::starts_no_user_program(arguments)
+}
+
+/// A lowercase shell variable such as `dir` or `out_dir` is not one Git, or
+/// a program Git starts, reads from its environment. Git's own settings are
+/// uppercase (`GIT_DIR`, `PAGER`, `EDITOR`), and
+/// [`crate::pretool::generic::chain_literals::ordinary_name`] refuses the lowercase
+/// names that still steer: the proxy names curl reads (`http_proxy`) and the
+/// ones a shell ties to its own state (zsh's `path`, `cdpath`).
+fn git_ignores_shell_variable(name: &str) -> bool {
+    name.bytes()
+        .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
+        && name.bytes().any(|byte| byte.is_ascii_lowercase())
+        && crate::pretool::generic::chain_literals::ordinary_name(name)
+}
+
+/// [`git_ignores_shell_variable`], or a capitalised name such as `REF` that
+/// [`plain_name`](crate::pretool::generic::chain_literals::inert::assigned::plain_name)
+/// accepts: no Git setting, no name the shell or a pager reads, and no part
+/// of a name a program reads to choose what it runs (`*_COMMAND`, `*_DIR`,
+/// `*_CONFIG`). Git itself reads none of these, so it holds before a Git
+/// read that starts no hook or helper.
+fn git_read_ignores_shell_variable(name: &str) -> bool {
+    git_ignores_shell_variable(name)
+        || name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+            && name.bytes().any(|byte| byte.is_ascii_alphabetic())
+            && crate::pretool::generic::chain_literals::inert::assigned::plain_name(name)
+}
+
+#[cfg(test)]
+mod parameter_expansion_regression_tests {
+    use super::{expands_nothing, plain_parameter_expansions};
+
+    #[test]
+    fn ansi_c_literal_proof_does_not_skip_parameter_expansion() {
+        assert!(expands_nothing("x=$'a'"));
+        assert!(plain_parameter_expansions("x=$?"));
+        assert!(!plain_parameter_expansions(r#"x="$'$GIT_DIR'""#));
+    }
 }

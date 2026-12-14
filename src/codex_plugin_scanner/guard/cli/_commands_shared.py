@@ -194,7 +194,6 @@ from .connect_flow import (
     run_guard_device_connect_command,
     run_guard_disconnect_command,
 )
-from .docs import build_install_connect_docs_payload
 from .install_commands import (
     apply_managed_install,
     build_harness_setup_plan,
@@ -262,12 +261,7 @@ ensure_guard_daemon = _load_lazy_export("..native_daemon_manage", "ensure_guard_
 load_guard_surface_daemon_client = _load_lazy_export("..native_daemon_client", "load_guard_surface_daemon_client")
 repair_approval_center_locator = _load_lazy_export("..native_daemon_manage", "repair_approval_center_locator")
 repair_guard_daemon_runtime = _load_lazy_export("..runtime_health.runtime_repair", "repair_guard_daemon_runtime")
-CodexMcpGuardProxy = _load_lazy_export("..proxy", "CodexMcpGuardProxy")
-CopilotMcpGuardProxy = _load_lazy_export("..proxy", "CopilotMcpGuardProxy")
-CursorMcpGuardProxy = _load_lazy_export("..proxy", "CursorMcpGuardProxy")
-OpenCodeMcpGuardProxy = _load_lazy_export("..proxy", "OpenCodeMcpGuardProxy")
 RemoteGuardProxy = _load_lazy_export("..proxy", "RemoteGuardProxy")
-ElicitationMcpGuardProxy = _load_lazy_export("..proxy", "ElicitationMcpGuardProxy")
 add_approval_parser = _load_lazy_export(".approval_commands", "add_approval_parser")
 run_approval_command = _load_lazy_export(".approval_commands", "run_approval_command")
 run_approval_open_command = _load_lazy_export(".approval_commands", "run_approval_open_command")

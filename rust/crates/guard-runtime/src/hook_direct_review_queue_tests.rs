@@ -847,7 +847,7 @@ fn a_queued_cursor_review_reaches_the_agent_with_one_signed_link() {
         unmap,
     )
     .expect("the bridge answers the paused review");
-    assert_eq!(code, 0);
+    assert_eq!(code, 2);
     let rendered: Value = serde_json::from_str(&stdout).unwrap();
     for field in ["user_message", "agent_message"] {
         let message = rendered[field].as_str().unwrap();

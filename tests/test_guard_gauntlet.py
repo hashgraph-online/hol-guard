@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 from copy import deepcopy
@@ -258,10 +259,15 @@ def test_workspace_jest_install_holds_the_shape_npm_leaves(tmp_path):
         == json.loads((fixture.workspace / "node_modules/jest/package.json").read_text())["version"]
     )
     node = workspace_node_bin(fixture.home)
-    assert node is not None and (node / "node").is_file()
+    # Windows installs (nvm-windows) keep `node.exe` at the top of the release
+    # folder; an extensionless `node` is a file Windows would never launch.
+    windows = os.name == "nt"
+    executable = node / ("node.exe" if windows else "node") if node is not None else None
+    assert executable is not None and executable.is_file()
+    release = node if windows else node.parent
     assert (
-        node.parent.name
-        == subprocess.run([str(node / "node"), "--version"], capture_output=True, text=True, check=True).stdout.strip()
+        release.name
+        == subprocess.run([str(executable), "--version"], capture_output=True, text=True, check=True).stdout.strip()
     )
 
 

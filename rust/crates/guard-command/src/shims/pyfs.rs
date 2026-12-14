@@ -354,7 +354,8 @@ impl ShimFacts {
     }
 
     pub(crate) fn read_bytes(&self, path: &str) -> Result<Vec<u8>, ReadError> {
-        fs::read(self.fs_path(path)).map_err(|error| ReadError::Io(error.to_string()))
+        crate::pretool::regular_file::read_regular(self.fs_path(path))
+            .map_err(|error| ReadError::Io(error.to_string()))
     }
 
     /// `Path.read_text(encoding="utf-8")`.

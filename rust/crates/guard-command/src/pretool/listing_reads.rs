@@ -9,10 +9,15 @@
 use super::read_paths::hidden_listing;
 use super::{safe_reads, search};
 
+#[path = "listing_glob_matches.rs"]
+mod glob_matches;
+#[path = "listing_leaf_glob.rs"]
+mod leaf_glob;
+pub(super) use leaf_glob::{leaf_glob_operand, matched_leaf_glob_operand};
 #[path = "listing_words.rs"]
 mod words;
 pub(super) use words::literal_words;
-use words::quoted_words;
+pub(super) use words::quoted_words;
 
 enum Operand {
     Plain,
@@ -115,8 +120,10 @@ pub(super) fn safe_listing_segment(
                 true
             }
             Operand::Glob => {
-                search::safe_unmatched_glob_operand(argument, context, recursive)
+                search::safe_unmatched_listing_glob_operand(argument, context, recursive)
                     || (!recursive && leaf_glob_operand(argument, context))
+                    || (!recursive
+                        && glob_matches::lists_like_its_matches(argument, arguments, context))
                     || (!recursive
                         && search::safe_literal_bracket_listing_target(argument, context))
             }
@@ -135,7 +142,7 @@ pub(super) fn safe_listing_segment(
 /// the word takes that listing's proof.
 pub(super) fn listable_glob(value: &str, context: super::PathContext<'_>) -> bool {
     search::safe_glob_operand(value, context, false)
-        || search::safe_unmatched_glob_operand(value, context, false)
+        || search::safe_unmatched_listing_glob_operand(value, context, false)
         || leaf_glob_operand(value, context)
 }
 
@@ -144,15 +151,25 @@ pub(super) fn listable_glob(value: &str, context: super::PathContext<'_>) -> boo
 /// arrives: the literal spelling when nothing matches, or a match. So the
 /// literal spelling must name nothing, which keeps a file called
 /// `tests/[ab].py` from standing in for the pattern, and every match must clear
-/// the read proof `cat` needs, or the pattern must match nothing. A quoted
+/// the read proof `cat` needs or, for the version directories a loop guard
+/// such as `[ -d ~/.nvm/versions/node/*/lib/node_modules ]` names, the proof
+/// `ls` of those matches needs, or the proof `echo` of the pattern needs,
+/// since printing the names says more than one bit about each, or the
+/// pattern must match nothing. A quoted
 /// `~` stays literal and names `./~`, so a home spelling also needs the
 /// working directory to hold no `~` entry.
 pub(super) fn tested_glob_operand(value: &str, context: super::PathContext<'_>) -> bool {
     value.contains(['*', '?', '['])
         && (!value.starts_with('~') || no_literal_home_entry(context))
-        && expanded_path(value, context)
-            .is_some_and(|path| std::fs::symlink_metadata(path).is_err_and(|error| absent(&error)))
+        && expanded_path(value, context).is_some_and(|path| {
+            std::fs::symlink_metadata(path)
+                .is_err_and(|error| absent(&error) || unnameable_pattern(value, &error))
+        })
         && (safe_reads::glob_file_matches(value, context).is_some()
+            || safe_reads::directory_glob_file_matches(value, context).is_some()
+            || ((!value.starts_with('~') || context.shell_home_matches)
+                && (glob_matches::lists_like_its_matches(value, &[], context)
+                    || listable_glob(value, context)))
             || search::safe_unmatched_glob_operand(value, context, false))
 }
 
@@ -214,13 +231,23 @@ pub(super) fn absent_listing_operand(value: &str, context: super::PathContext<'_
                     &expanded, ancestor, home,
                 ) || hidden_listing::absent_repository_hidden_path(
                     &expanded, ancestor, home, cwd,
-                ) || private_temporary;
+                ) || private_temporary
+                    || super::listing_temporary::absent_shared_temporary_leaf(
+                        &expanded, ancestor, &missing,
+                    );
+                // A missing name below a tool's own directory in the home
+                // directory (`lib` below `~/.nvm/versions/node/v24.9.0`).
+                let home_tool_ancestor = hidden_listing::absent_below_home_tool_directory(
+                    &expanded, ancestor, home, cwd,
+                );
                 // The owner's private temporary root itself (`$TMPDIR`) sits
                 // in a location the listing screens deny, but nobody else can
                 // put an entry there, so a missing name below it is enough.
                 return !missing.is_empty()
                     && spelled
-                    && (private_temporary || listable_ancestor(ancestor, context));
+                    && (private_temporary
+                        || listable_ancestor(ancestor, context)
+                        || home_tool_ancestor);
             }
             Err(error) if absent(&error) => {
                 let Some(name) = ancestor.file_name() else {
@@ -246,6 +273,17 @@ fn absent(error: &std::io::Error) -> bool {
     )
 }
 
+/// Windows refuses `*` and `?` in any file name, so a pattern holding one
+/// cannot name an entry there. The lookup then fails with an invalid-name
+/// error instead of not-found; that is the same proof that no literal entry
+/// stands in for the pattern. `[` is a legal Windows name character, so a
+/// pattern whose only wildcard is a bracket class still needs not-found.
+fn unnameable_pattern(value: &str, error: &std::io::Error) -> bool {
+    cfg!(windows)
+        && value.contains(['*', '?'])
+        && error.kind() == std::io::ErrorKind::InvalidFilename
+}
+
 /// The path an operand names, with `~` and a relative cwd resolved.
 ///
 /// A `~` is expanded here from the declared `home_dir`, which is the home the
@@ -262,6 +300,8 @@ fn expanded_path(value: &str, context: super::PathContext<'_>) -> Option<std::pa
     if value.starts_with('~') {
         super::read_paths::expand_home_read_path(value, context.home_dir)
             .map(std::path::PathBuf::from)
+    } else if let Some(mapped) = git_bash_temporary_path(value, context) {
+        Some(mapped)
     } else if std::path::Path::new(value).is_absolute() {
         Some(std::path::PathBuf::from(value))
     } else {
@@ -273,126 +313,50 @@ fn expanded_path(value: &str, context: super::PathContext<'_>) -> Option<std::pa
     }
 }
 
-/// Upper bound on the entries a leaf glob's directory may hold.
-const MAX_LEAF_ENTRIES: usize = 4096;
+/// Git Bash mounts the user's temporary folder as `/tmp`, so on Windows a
+/// path spelled `/tmp/...` names a place below `<home>\AppData\Local\Temp`.
+/// Without that mapping the path reads as drive-relative (`C:\tmp\...`), a
+/// folder no shell uses. The mapping holds only while the user's own `TEMP`
+/// or `TMP` is that folder, so a shell whose `/tmp` is somewhere else keeps
+/// its review. Elsewhere `/tmp` is already a real path.
+#[cfg(windows)]
+fn git_bash_temporary_path(
+    value: &str,
+    context: super::PathContext<'_>,
+) -> Option<std::path::PathBuf> {
+    let rest = value.strip_prefix("/tmp")?;
+    if !(rest.is_empty() || rest.starts_with('/')) {
+        return None;
+    }
+    let root = std::path::Path::new(context.home_dir?)
+        .join("AppData")
+        .join("Local")
+        .join("Temp");
+    let canonical_root = std::fs::canonicalize(&root).ok()?;
+    let mounted = ["TEMP", "TMP"].iter().all(|name| {
+        std::env::var_os(name).is_some_and(|spelled| {
+            std::fs::canonicalize(spelled).is_ok_and(|temporary| temporary == canonical_root)
+        })
+    });
+    if !mounted {
+        return None;
+    }
+    let mut mapped = root;
+    for part in rest.split('/').filter(|part| !part.is_empty()) {
+        if matches!(part, "." | "..") {
+            return None;
+        }
+        mapped.push(part);
+    }
+    Some(mapped)
+}
 
-/// Screen every leaf glob match below a listable, owner-controlled non-home directory.
-fn leaf_glob_operand(value: &str, context: super::PathContext<'_>) -> bool {
-    // Windows spells the home path with `\`, so there it is a separator.
-    let separator = |c: char| c == '/' || (c == '\\' && cfg!(windows));
-    let Some((directory, pattern)) = value.rsplit_once(separator) else {
-        return false;
-    };
-    if directory.is_empty()
-        || directory.contains(['*', '?', '[', ']'])
-        || pattern.is_empty()
-        || value.contains(['$', '`', '|', ';', '&', '<', '>', '\n', '\r', '\0'])
-        || (value.contains('\\') && !cfg!(windows))
-        || value.contains(['{', '}', '(', ')', '!'])
-        // zsh extended globs can reach hidden names; `**` reaches unchecked nested paths.
-        // Reject both rather than trusting the leaf-only proof.
-        || pattern.contains(['#', '^', '~'])
-        || pattern.contains("**")
-        // The fixed directory and every wildcard match need screening.
-        || super::sensitive_path_argument(value)
-        || super::sensitive_read_path_argument(directory)
-    {
-        return false;
-    }
-    // A superset of every match. A pattern of only `*` and `?` is matched
-    // as the shell matches it, without case, so `*pr7519*` is judged by the
-    // names it can expand to and not by every sibling, such as a hidden
-    // `.factory` beside it. That match is byte-wise, so a name that is not
-    // ASCII uses a looser match that holds under any locale. A bracket class
-    // uses the literal prefix and suffix around the wildcards.
-    let lowered = pattern.to_ascii_lowercase();
-    let prefix = &lowered[..lowered.find(['*', '?', '[']).unwrap_or(lowered.len())];
-    let suffix = &lowered[lowered.rfind(['*', '?', ']']).map_or(0, |at| at + 1)..];
-    let bracketed = pattern.contains(['[', ']']);
-    let candidate = |name: &str| {
-        if !bracketed && name.is_ascii() && pattern.is_ascii() {
-            return safe_reads::wildcard_matches(pattern.as_bytes(), name.as_bytes());
-        }
-        if !bracketed {
-            return safe_reads::wildcard_may_match(pattern, name);
-        }
-        let name = name.to_ascii_lowercase();
-        name.len() >= prefix.len() + suffix.len()
-            && name.starts_with(prefix)
-            && name.ends_with(suffix)
-    };
-    // A shell matches `.` and `..` (the directory, its parent) only by a `.`-led pattern.
-    if pattern.starts_with(['.', '[']) && (candidate(".") || candidate("..")) {
-        return false;
-    }
-    let Some(base) = expanded_path(directory, context) else {
-        return false;
-    };
-    let Ok(canonical_base) = std::fs::canonicalize(&base) else {
-        return false;
-    };
-    if context
-        .home_dir
-        .is_some_and(|h| !std::fs::canonicalize(h).is_ok_and(|home| home != canonical_base))
-    {
-        return false;
-    }
-    // Shell expansion races are unsafe in world-writable directories.
-    if super::listing_temporary::writable_by_anyone(&base) {
-        return false;
-    }
-    if !safe_reads::safe_listing_arguments(&[directory.to_owned()], context)
-        && !super::listing_temporary::temporary_glob_directory(&base, context)
-    {
-        return false;
-    }
-    let Ok(entries) = std::fs::read_dir(&base) else {
-        return false;
-    };
-    let mut seen = 0_usize;
-    for entry in entries {
-        seen += 1;
-        let Some(name) = entry
-            .ok()
-            .and_then(|entry| entry.file_name().into_string().ok())
-        else {
-            return false;
-        };
-        if seen > MAX_LEAF_ENTRIES {
-            return false;
-        }
-        if !candidate(&name) {
-            continue;
-        }
-        let path = base.join(&name);
-        let Some(text) = path.to_str() else {
-            return false;
-        };
-        // Never a hidden directory (`.config`) or a key file (`server.pem`), as in `ls -R`.
-        let listed = if std::fs::metadata(&path).is_ok_and(|metadata| metadata.is_dir()) {
-            !name.starts_with('.')
-                && safe_reads::safe_listing_arguments(&[text.to_owned()], context)
-        } else {
-            !super::sensitive_read_path_argument(text)
-                && !search::key_file_name(&name)
-                && std::fs::canonicalize(&path).is_ok_and(|canonical| {
-                    canonical
-                        .file_name()
-                        .and_then(|n| n.to_str())
-                        .is_some_and(|name| !search::key_file_name(name))
-                        && super::read_paths::resolved_location_allowed(
-                            &canonical,
-                            context.home_dir,
-                            context.cwd,
-                            false,
-                        )
-                })
-        };
-        if !listed {
-            return false;
-        }
-    }
-    true
+#[cfg(not(windows))]
+fn git_bash_temporary_path(
+    _value: &str,
+    _context: super::PathContext<'_>,
+) -> Option<std::path::PathBuf> {
+    None
 }
 
 /// `..` may only lead a relative operand (`../sibling/missing`). A parent
@@ -500,3 +464,7 @@ pub(super) fn follows_links(argument: &str) -> bool {
 #[cfg(test)]
 #[path = "listing_reads_tests.rs"]
 mod tests;
+
+#[cfg(all(test, windows))]
+#[path = "listing_reads_windows_tests.rs"]
+mod windows_tests;

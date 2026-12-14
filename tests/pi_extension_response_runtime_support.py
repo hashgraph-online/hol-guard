@@ -40,6 +40,7 @@ const GUARD_HOME_DIR = "";
 const GUARD_TEXT_LIMIT_CHARS = 12000;
 const GUARD_TIMEOUT_MS = 4250;
 const GUARD_DEADLINE_RESERVE_MS = 250;
+const GUARD_TOOL_HOOK_TIMEOUT_MS = GUARD_TIMEOUT_MS, GUARD_TOOL_HOOK_DAEMON_MS = undefined;
 const GUARD_DAEMON_RECOVERY_TIMEOUT_MS = 250;
 const GUARD_DAEMON_RETRY_TIMEOUT_MS = 150;
 const GUARD_SOURCE_REF_MAX_OUTPUT_CHARS = 5 * 1024 * 1024;
@@ -287,6 +288,8 @@ const GUARD_MAX_SERIALIZED_PAYLOAD_CHARS = 24000;
 const GUARD_MAX_SERIALIZED_RESPONSE_CHARS = 12 * GUARD_TEXT_LIMIT_CHARS + GUARD_MAX_SERIALIZED_PAYLOAD_CHARS;
 const GUARD_TIMEOUT_MS = 4250;
 const GUARD_DEADLINE_RESERVE_MS = 250;
+const GUARD_TOOL_HOOK_TIMEOUT_MS = GUARD_TIMEOUT_MS, GUARD_TOOL_HOOK_DAEMON_MS = undefined;
+const GUARD_DAEMON_TIMEOUT_MS = GUARD_TIMEOUT_MS;
 const GUARD_STRUCTURED_MAX_BYTES = 64 * 1024;
 const GUARD_STRUCTURED_MAX_DEPTH = 8;
 const GUARD_STRUCTURED_MAX_NODES = 128;
@@ -299,6 +302,7 @@ const handlers = {{}};
 const notifications = [];
 let guardResponse = {{ decision: "allow", model_output_action: "allow_original" }};
 
+{_generated_output_text_keys(source)}
 {_generated_preprocessing_helper(source)}
 {_generated_structured_helper(source)}
 
@@ -350,6 +354,11 @@ guardResponse = {{ decision: "allow", model_output_action: "allow_original", rev
 result.valid = (await handlers.tool_result(event, ctx)) === undefined;
 guardResponse = {{ decision: "allow", reason_code: "native_policy_not_ready" }};
 result.missing_directive = (await handlers.tool_result(event, ctx)) === undefined;
+const imageData = "A".repeat(16000);
+const image = {{ type: "image", mimeType: "image/png", data: imageData }};
+const imageEvent = {{ ...event, content: [...event.content, image] }};
+result.image_preserved = (await handlers.tool_result(imageEvent, ctx)) === undefined
+  && imageEvent.content[1].data === imageData;
 guardResponse = {{
   decision: "allow",
   model_output_action: "replace_with_reviewed_excerpt",

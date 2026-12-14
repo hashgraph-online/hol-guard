@@ -45,6 +45,7 @@ fn restamp(
     let mut context = BTreeMap::new();
     let mut node_options_inert = false;
     let mut cargo_home = None;
+    let mut appdata = None;
     let mut git_config = BTreeMap::new();
     for (name, value) in environment {
         let name = name.into_string().map_err(|_| invalid())?;
@@ -69,6 +70,10 @@ fn restamp(
             // Kept only long enough to compare with HOME below; the value
             // itself never leaves this process either.
             cargo_home = value.to_str().map(str::to_owned);
+        }
+        if name == "APPDATA" {
+            // Compared with HOME below like CARGO_HOME; never sent on.
+            appdata = value.to_str().map(str::to_owned);
         }
         if guard_contracts::git_config_count_entry(&name)
             && git_config.len() <= 2 * guard_contracts::MAX_INERT_GIT_CONFIG_ENVIRONMENT_ENTRIES
@@ -103,6 +108,7 @@ fn restamp(
     observed.file_creation_mask = None; // A previous hook's value cannot survive restamping.
     let cargo_home_default =
         guard_contracts::cargo_home_default(Some(home.as_str()), cargo_home.as_deref());
+    let appdata_default = guard_contracts::appdata_default(Some(home.as_str()), appdata.as_deref());
     let git_config_environment_inert = guard_contracts::git_config_environment_inert(|name| {
         git_config.get(name).map(String::as_str)
     });
@@ -117,6 +123,11 @@ fn restamp(
         // decision taken while the file was where Cargo reads it anyway.
         material.extend(b"\0cargo_home_default");
     }
+    if appdata_default {
+        // A switch to a relocated profile folder must not reuse a decision
+        // taken while the go settings file was where the proof read it.
+        material.extend(b"\0appdata_default");
+    }
     if git_config_environment_inert {
         // Different `GIT_CONFIG_COUNT` entries must not reuse a decision taken
         // while they only changed how Git quotes paths.
@@ -129,6 +140,7 @@ fn restamp(
         environment_digest: guard_policy_snapshot::digest_bytes(&material),
         node_options_inert,
         cargo_home_default,
+        appdata_default,
         git_config_environment_inert,
         ..GuardExecutionEnvironmentV1::unavailable()
     };

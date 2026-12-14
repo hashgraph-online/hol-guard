@@ -8,6 +8,7 @@ import pytest
 
 from codex_plugin_scanner.guard.cli.commands_hook_native_authority import try_native_hook_authority
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
+from codex_plugin_scanner.guard.native_hook_direct_route import native_or_daemon_edge
 from codex_plugin_scanner.guard.native_runtime import NativeRuntimeStatus
 from codex_plugin_scanner.guard.store import GuardStore
 
@@ -122,6 +123,36 @@ class _ActivityWriter:
     ) -> bool:
         self.calls.append({"harness": harness, "event": event, "payload": payload})
         return True
+
+
+def test_native_route_forwards_activity_eligibility_to_rust(tmp_path: Path) -> None:
+    class _Host:
+        activity_writer = None
+
+        def __init__(self) -> None:
+            self.kwargs: dict[str, object] = {}
+
+        def _review_raw_hook_native(self, **kwargs: object) -> dict[str, object]:
+            self.kwargs = kwargs
+            return {}
+
+    host = _Host()
+    native_or_daemon_edge(
+        host,  # pyright: ignore[reportArgumentType]
+        payload={},
+        harness="codex",
+        event_name="PreToolUse",
+        default_harness="codex",
+        home_dir=tmp_path,
+        guard_home=tmp_path,
+        workspace=None,
+        deadline=None,
+        policy_snapshot={"generation": 1},
+        recording_only=False,
+        defer_accepted_recording=False,
+        claim_saved_approval=False,
+    )
+    assert host.kwargs["record_activity"] is True
 
 
 def test_hook_worker_records_activity_when_auto_native_is_unavailable(

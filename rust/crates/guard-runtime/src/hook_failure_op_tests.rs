@@ -2,6 +2,42 @@ use serde_json::{json, Value};
 
 use super::dispatch;
 
+#[test]
+fn offline_document_status_matches_native_delivery() {
+    let rows = &super::contract()["cli_document_pause_status"];
+    for harness in [
+        "claude-code",
+        "cursor",
+        "codex",
+        "pi",
+        "omp",
+        "opencode",
+        "superagent",
+        "unknown",
+    ] {
+        assert!(super::cli_bridge_outage(harness).is_none());
+        let row = rows.get(harness).unwrap_or(&rows["*"]);
+        for event in [
+            "PreToolUse",
+            "UserPromptSubmit",
+            "PermissionRequest",
+            "pre_tool_use",
+            "unknown",
+        ] {
+            let status = crate::hook_decision_directive::document_status(
+                harness,
+                guard_contracts::GuardAction::Block,
+                event,
+            );
+            assert_eq!(
+                row.get(event).unwrap_or(&row["*"]),
+                &json!(status),
+                "{harness}/{event}"
+            );
+        }
+    }
+}
+
 const REASON: &str = "Guard could not finish.";
 
 fn answer(harness: &str, event_name: &str) -> (Value, i64) {
@@ -120,6 +156,21 @@ fn the_document_is_ascii_only() {
 }
 
 #[test]
+fn a_reason_code_request_uses_the_shared_fail_closed_contract() {
+    let result = dispatch(&json!({
+        "harness": "PI",
+        "event_name": "PreToolUse",
+        "reason": REASON,
+        "reason_code": "native_hook_worker_unavailable"
+    }))
+    .expect("a well-formed request");
+    let document: Value = serde_json::from_str(result["document"].as_str().unwrap()).unwrap();
+    assert_eq!(document["decision"], "deny");
+    assert_eq!(document["policy_action"], "block");
+    assert_eq!(document["reason_code"], "native_hook_worker_unavailable");
+}
+
+#[test]
 fn a_malformed_request_is_refused() {
     assert!(dispatch(&json!({"harness": "kimi", "event_name": "Stop"})).is_err());
     assert!(dispatch(&json!({"harness": 1, "event_name": "Stop", "reason": "x"})).is_err());
@@ -156,6 +207,18 @@ fn a_stderr_harness_refuses_only_where_something_would_run() {
             .expect("a well-formed request")
     };
     for event in ["PreToolUse", "PermissionRequest", "user_prompt-submit"] {
+        assert_eq!(
+            ask(event),
+            json!({"document": "", "stderr": REASON, "exit_code": 2}),
+            "{event}"
+        );
+    }
+    for event in [
+        "PreToolCall",
+        "PermissionRequestV2",
+        "UserPromptSubmitted",
+        " beforeShellExecution ",
+    ] {
         assert_eq!(
             ask(event),
             json!({"document": "", "stderr": REASON, "exit_code": 2}),

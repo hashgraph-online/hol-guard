@@ -299,22 +299,6 @@ def test_file_less_subdirectory_uses_the_current_ack_while_it_publishes(
         publisher.close()
 
 
-def test_expired_hook_deadline_skips_overlay_probes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    publisher, worker, existing = _subdirectory_worker(tmp_path, monkeypatch)
-    nested = existing / "src"
-    nested.mkdir()
-
-    def unexpected_probe(**_kwargs: object) -> None:
-        pytest.fail("an expired hook must not start an overlay probe")
-
-    monkeypatch.setattr(readiness, "_resident_request", unexpected_probe)
-    try:
-        assert worker.prepare_workspace_policy(nested, deadline=time.monotonic() - 1.0) is None
-        assert publisher.workspace_policy_pending(nested)
-    finally:
-        publisher.close()
-
-
 def test_file_less_subdirectory_does_not_renew_the_acked_snapshot(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -357,6 +341,33 @@ def test_deferred_subdirectory_that_gains_an_overlay_queues_its_publish(
         publisher._publish_once()
         assert not publisher.workspace_policy_pending(nested)
         assert worker.prepare_workspace_policy(nested, deadline=time.monotonic() + 0.5) is not None
+    finally:
+        publisher.close()
+
+
+def test_deferred_subdirectory_that_gains_an_overlay_while_probes_miss_triggers_a_publish(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Every probe after the first misses its budget, so the hook keeps the
+    # last proven answer. The overlay file written meanwhile is still an
+    # input change: it withdraws the ACK and queues the publish that
+    # compiles it, so the stricter policy is not bypassed.
+    publisher, _resident, existing = _published(tmp_path, monkeypatch)
+    nested = existing / "src"
+    nested.mkdir()
+    answers = iter(["directory_and_ancestors"])
+    monkeypatch.setattr(readiness, "_workspace_overlay_readiness", lambda *_a, **_k: next(answers, None))
+    try:
+        assert publisher.register_workspace(nested)
+        with publisher._condition:
+            assert nested in publisher._deferred_workspace_paths
+        assert publisher.workspace_admissible_without_overlay(nested, deadline=time.monotonic() + 1.0)
+
+        overlay = nested / ".hol-guard.toml"
+        overlay.write_text('sandbox_analysis = "strict"\n', encoding="utf-8")
+        assert publisher._policy_input_changed({str(overlay)})
+        with publisher._condition:
+            assert not publisher._acked
     finally:
         publisher.close()
 

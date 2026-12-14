@@ -11,8 +11,9 @@
 //! and inside the harness homes only notes, see `harness_globs`), matching
 //! ignores ASCII case (`nocaseglob`), and a hidden entry the pattern would
 //! match under `dotglob` sends the read to review instead of relying on the
-//! shell default. Entries with non-ASCII names also send it to review,
-//! because `?` matches a byte or a character depending on the locale. The
+//! shell default. A non-ASCII name counts as a match when the pattern could
+//! match it under any locale, since `?` matches a byte or a character
+//! depending on the locale, so it is screened like every other match. The
 //! directory prefix stays in every expanded word, so no match can begin with
 //! `-` and be read as an option, nor spell the `name=value` an `awk` operand
 //! would take as a variable assignment rather than a file. A pattern with no
@@ -72,6 +73,18 @@ pub(in crate::pretool) fn glob_file_matches(
     glob_words(value, context).filter(|words| !words.is_empty())
 }
 
+/// The words a pattern with a wildcard directory expands to, such as
+/// `packages/*/package.json`, when every one of them clears the literal read
+/// proof; `None` otherwise, including when nothing matches. A copy keeps the
+/// single-directory model of [`glob_file_matches`]; a file test only needs to
+/// know each match is one a reader may name.
+pub(in crate::pretool) fn directory_glob_file_matches(
+    value: &str,
+    context: super::super::PathContext<'_>,
+) -> Option<Vec<String>> {
+    directory_globs::directory_glob_matches(value, context)
+}
+
 /// Every word the pattern expands to, which is empty when the directory was
 /// listed in full and no name matched.
 fn glob_words(value: &str, context: super::super::PathContext<'_>) -> Option<Vec<String>> {
@@ -92,12 +105,18 @@ fn glob_words(value: &str, context: super::super::PathContext<'_>) -> Option<Vec
         || directory.contains(['*', '?', '[', ']', '{', '}', '\\'])
         || !literal_pattern(pattern)
         || !super::verified_path_context(context.home_dir, context.cwd)
-        || !super::bounded_read_target(directory, context.home_dir, context.cwd, true)
     {
         return None;
     }
+    // A pattern below a directory that is not there matches nothing, as
+    // `cat docs/NOTE* 2>/dev/null` in a checkout with no `docs`.
+    if !super::bounded_read_target(directory, context.home_dir, context.cwd, true) {
+        return absent_directory(directory, context).then(Vec::new);
+    }
     let base = directory_path(directory, context)?;
-    let entries = std::fs::read_dir(&base).ok()?;
+    let Ok(entries) = std::fs::read_dir(&base) else {
+        return absent_directory(directory, context).then(Vec::new);
+    };
     let mut matches = Vec::new();
     for (inspected, entry) in entries.enumerate() {
         if inspected >= MAX_ENTRIES {
@@ -105,10 +124,7 @@ fn glob_words(value: &str, context: super::super::PathContext<'_>) -> Option<Vec
         }
         let name = entry.ok()?.file_name();
         let name = name.to_str()?;
-        if !name.is_ascii() {
-            return None;
-        }
-        if !wildcard_matches(pattern.as_bytes(), name.as_bytes()) {
+        if !may_name(pattern, name) {
             continue;
         }
         let word = if bare {
@@ -125,6 +141,15 @@ fn glob_words(value: &str, context: super::super::PathContext<'_>) -> Option<Vec
         matches.push(word);
     }
     Some(matches)
+}
+
+/// The literal read of a missing name is admitted on the listing rule, so a
+/// pattern's missing directory has to clear that rule too: every missing
+/// component visible and the nearest existing ancestor a directory this
+/// context may name, which keeps a credential store refused. The pattern
+/// itself has nothing to match, and one led by `.` never reaches here.
+fn absent_directory(directory: &str, context: super::super::PathContext<'_>) -> bool {
+    super::super::listing_reads::absent_listing_operand(directory, context)
 }
 
 /// A last component holding `*` or `?` and otherwise only plain filename
@@ -164,6 +189,17 @@ fn directory_path(directory: &str, context: super::super::PathContext<'_>) -> Op
         .then(|| Path::new(&root).join(expanded))
 }
 
+/// Whether `pattern` could name `name` under any case option and locale, the
+/// superset every match is screened over. `café.ts` is skipped by `s*.ts`,
+/// whose `s` no locale folds a `c` onto, and screened for `caf?.ts`.
+fn may_name(pattern: &str, name: &str) -> bool {
+    if name.is_ascii() {
+        wildcard_matches(pattern.as_bytes(), name.as_bytes())
+    } else {
+        wildcard_may_match(pattern, name)
+    }
+}
+
 /// A match is admitted exactly as the literal word the shell passes on.
 fn readable_match(
     word: &str,
@@ -173,23 +209,50 @@ fn readable_match(
 ) -> bool {
     readable_name(name, base)
         && super::bounded_read_target(word, context.home_dir, context.cwd, false)
+        && split_fields_readable(word, context)
+}
+
+/// A word holding a space is one argument to the shell that expanded the
+/// pattern, but several once it passes through an unquoted expansion: `for f
+/// in src/*.ts; do cat $f; done` turns `src/path with spaces.ts` into `cat
+/// src/path with spaces.ts`, three reads. The proof reads the pattern the
+/// loop is handed and cannot see whether the body quotes `$f`, so each field
+/// has to be a read of its own as well: a bare `.env` or `-n` field keeps the
+/// review, and a field naming nothing reads nothing. The shell expanded a
+/// leading `~` before the pattern, but never expands one in a later field,
+/// so such a field keeps the review, and a field without a directory holding
+/// `=` is an `awk` assignment. Whitespace other than a space keeps the
+/// review, and so does a word that starts or ends with a space: the path
+/// screens trim it, so they would judge another file than the one a quoted
+/// `"$f"` opens, and a split drops it, so ` ~/x` reaches the program as a
+/// literal `~/x` the screens would read as a home path.
+fn split_fields_readable(word: &str, context: super::super::PathContext<'_>) -> bool {
+    if !word.contains(char::is_whitespace) {
+        return true;
+    }
+    if word.contains(|character: char| character.is_whitespace() && character != ' ')
+        || word.starts_with(' ')
+        || word.ends_with(' ')
+    {
+        return false;
+    }
+    let fields = word.split(' ').filter(|field| !field.is_empty());
+    fields.enumerate().all(|(index, field)| {
+        !field.starts_with('-')
+            && (index == 0 || !field.starts_with('~'))
+            && (field.contains('/') || !field.contains('='))
+            && super::command_read_target(field, context, false)
+    })
 }
 
 /// A matched file name that is visible, not sensitive, not a directory, and
-/// reads the same after a second word split or expansion.
+/// reads the same after a second pathname expansion. A second word split is
+/// [`split_fields_readable`]'s to prove.
 fn readable_name(name: &str, base: &Path) -> bool {
     if name.starts_with('.') {
         return false;
     }
-    // A name holding whitespace is one word to the shell that expanded the
-    // pattern, but several arguments once that word passes through an
-    // unquoted expansion: `for f in src/*-n; do cat $f; done` reads
-    // `src/public -n` here and runs `cat src/public -n`. The two are not the
-    // same read, so a directory holding such a name keeps its review.
-    if name.contains(char::is_whitespace) {
-        return false;
-    }
-    // The same unquoted expansion is a pathname expansion as well: a matched
+    // An unquoted expansion is a pathname expansion as well: a matched
     // name that holds a glob character is a pattern once it passes through
     // `$f`, and the shell then reads whatever that pattern matches. A decoy
     // `x[.]pem` beside `x.pem` matches `src/x?.?pem` here with the harmless
@@ -223,6 +286,37 @@ pub(in crate::pretool) fn wildcard_matches(pattern: &[u8], name: &[u8]) -> bool 
             for index in 1..=name.len() {
                 current[index] = previous[index - 1]
                     && (token == b'?' || token.eq_ignore_ascii_case(&name[index - 1]));
+            }
+        }
+        previous = current;
+    }
+    previous[name.len()]
+}
+
+/// Every shell expands `pattern` to `name` whatever its options: an ASCII
+/// `*` and `?` pattern that matches with case, and a leading `.` only when
+/// the pattern spells it. [`wildcard_matches`] ignores case, so it is looser.
+pub(in crate::pretool) fn wildcard_sure_match(pattern: &str, name: &str) -> bool {
+    if !pattern.is_ascii()
+        || !name.is_ascii()
+        || pattern.contains(['[', ']'])
+        || (name.starts_with('.') && !pattern.starts_with('.'))
+    {
+        return false;
+    }
+    let (pattern, name) = (pattern.as_bytes(), name.as_bytes());
+    let mut previous = vec![false; name.len() + 1];
+    previous[0] = true;
+    for &token in pattern {
+        let mut current = vec![false; name.len() + 1];
+        if token == b'*' {
+            current[0] = previous[0];
+            for index in 1..=name.len() {
+                current[index] = previous[index] || current[index - 1];
+            }
+        } else {
+            for index in 1..=name.len() {
+                current[index] = previous[index - 1] && (token == b'?' || token == name[index - 1]);
             }
         }
         previous = current;

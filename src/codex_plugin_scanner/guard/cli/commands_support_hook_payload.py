@@ -43,14 +43,6 @@ def _managed_install_for(store: GuardStore, harness: str) -> dict[str, object] |
     return resolve_managed_install_for(store, harness)
 
 
-def _hook_event_name(payload: dict[str, object]) -> str | None:
-    """Read hook event names lazily to avoid the CLI support import cycle."""
-
-    from .commands_support_runtime_artifacts import _hook_event_name as resolve_hook_event_name
-
-    return resolve_hook_event_name(payload)
-
-
 if TYPE_CHECKING:
     from ..store import GuardStore
     from ._commands_shared import _GUARD_CLIENT_VERSION, _now
@@ -61,25 +53,6 @@ if TYPE_CHECKING:
 from ._commands_shared import *
 from .commands_parser_helpers import *
 from ..browser_opener import open_browser_url
-from .commands_support_hook_payload_loader import _load_hook_payload as _load_hook_payload_impl
-
-
-def _load_hook_payload(
-    event_file: str | None,
-    *,
-    input_text: str | None = None,
-    harness: str | None = None,
-    normalize: bool = True,
-) -> dict[str, object]:
-    """Load the raw hook payload; the native runtime prepares it per harness.
-
-    ``harness`` and ``normalize`` are accepted for the hook command's call
-    shape and ignored: Python never rewrites a payload before native authority.
-    """
-
-    return _load_hook_payload_impl(event_file, input_text=input_text)
-
-_BLOCKING_ACTIONS = frozenset({"review", "require-reapproval", "sandbox-required", "block"})
 
 
 def _object_list(value: object | None) -> list[object]:
@@ -380,7 +353,7 @@ def _hook_action_envelope(
     try:
         return normalize_harness_payload(
             _canonical_harness_name(harness),
-            _hook_event_name(payload) or "PreToolUse",
+            "PreToolUse",  # Default only. The native adapter reads all event aliases.
             payload,
             workspace=workspace,
             home_dir=home_dir,
@@ -400,6 +373,5 @@ __all__ = [
     "_approval_center_browser_url",
     "_approval_surface_policy_for_flow", "_browser_url_with_guard_params", "_coalesce_string",
     "_headless_approval_resolver", "_hook_action_envelope",
-    "_load_hook_payload",
     "_open_approval_center", "_public_approval_center_url",
 ]

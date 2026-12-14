@@ -22,6 +22,7 @@ pub static AGENT_INVENTORY_TYPES: &[&str] = &[
     "copilot",
     "cline",
     "muse",
+    "qoder",
 ];
 
 /// `agent_type(value)`.

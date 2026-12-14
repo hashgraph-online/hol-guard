@@ -178,7 +178,7 @@ fn a_bounded_hook_asks_under_the_daemons_own_homes() {
             .map(|bytes| serde_json::from_slice::<Value>(&bytes).unwrap())
     };
     for harness in [
-        "copilot", "kimi", "devin", "zcode", "openclaw", "hermes", "cline", "opencode",
+        "copilot", "kimi", "devin", "zcode", "openclaw", "hermes", "cline", "opencode", "qoder",
     ] {
         assert_eq!(
             built(harness, &homes.guard_home).unwrap(),
@@ -223,7 +223,7 @@ fn a_bounded_hook_whose_daemon_failed_asks_for_the_emergency_safe_profile_alone(
             .map(|bytes| serde_json::from_slice::<Value>(&bytes).unwrap())
     };
     for harness in [
-        "copilot", "kimi", "devin", "zcode", "openclaw", "hermes", "cline", "opencode",
+        "copilot", "kimi", "devin", "zcode", "openclaw", "hermes", "cline", "opencode", "qoder",
     ] {
         assert_eq!(
             built(harness, &homes.guard_home).unwrap(),

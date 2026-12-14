@@ -2,7 +2,7 @@ use guard_contracts::{GuardStoreRequestV1, GUARD_STORE_REQUEST_SCHEMA};
 use rusqlite::Connection;
 use serde_json::{json, Map, Value};
 
-use super::{call_key, LOOKUP_METHOD, RECORD_METHOD};
+use super::{call_key, LOOKUP_METHOD, RECORD_METHOD, REVIEW_METHOD};
 use crate::guard_store_cmd_vectors_tests::temp_home;
 use crate::guard_store_op::evaluate_guard_store_request;
 
@@ -40,7 +40,7 @@ fn seeded_home(tag: &str) -> std::path::PathBuf {
 }
 
 fn call(home: &std::path::Path, method: &str, payload: &Map<String, Value>, now: &str) -> Value {
-    call_as(home, "omp", method, payload, now)
+    call_as(home, "omp", method, payload, now, None)
 }
 
 fn call_as(
@@ -49,11 +49,15 @@ fn call_as(
     method: &str,
     payload: &Map<String, Value>,
     now: &str,
+    approval_reuse_status: Option<Value>,
 ) -> Value {
     let mut args = Map::new();
     args.insert("harness".to_owned(), json!(harness));
     args.insert("payload".to_owned(), Value::Object(payload.clone()));
     args.insert("now".to_owned(), json!(now));
+    if let Some(status) = approval_reuse_status {
+        args.insert("approval_reuse_status".to_owned(), status);
+    }
     let request = GuardStoreRequestV1 {
         schema: GUARD_STORE_REQUEST_SCHEMA.to_owned(),
         request_id: "admitted-call".to_owned(),
@@ -135,17 +139,17 @@ fn codex_post_tool_use_finds_the_admitted_call() {
     let home = seeded_home("admitted-call-codex");
     let pre = codex_payload("PreToolUse", "exec-1");
     assert_eq!(
-        call_as(&home, "codex", RECORD_METHOD, &pre, AT),
+        call_as(&home, "codex", RECORD_METHOD, &pre, AT, None),
         json!(true)
     );
     let post = codex_payload("PostToolUse", "exec-1");
     assert_eq!(
-        call_as(&home, "codex", LOOKUP_METHOD, &post, AT),
+        call_as(&home, "codex", LOOKUP_METHOD, &post, AT, None),
         json!(true)
     );
     let other = codex_payload("PostToolUse", "exec-2");
     assert_eq!(
-        call_as(&home, "codex", LOOKUP_METHOD, &other, AT),
+        call_as(&home, "codex", LOOKUP_METHOD, &other, AT, None),
         json!(false)
     );
 }
@@ -169,6 +173,55 @@ fn post_tool_use_finds_only_the_admitted_call() {
     let mut other_tool = admitted.clone();
     other_tool.insert("tool_name".to_owned(), json!("write"));
     assert_eq!(call(&home, LOOKUP_METHOD, &other_tool, AT), json!(false));
+}
+
+#[test]
+fn only_an_explicitly_accepted_review_writes_a_witness() {
+    let home = seeded_home("admitted-call-status");
+    let admitted = payload("call-1", "ls -la");
+    assert_eq!(call(&home, REVIEW_METHOD, &admitted, AT), json!(false));
+    for method in [REVIEW_METHOD, RECORD_METHOD] {
+        for status in [
+            json!("blocked"),
+            json!("pending"),
+            json!("rejected"),
+            json!("not-applicable"),
+            json!("Accepted"),
+            Value::Null,
+            json!(true),
+            json!({"status": "accepted"}),
+        ] {
+            assert_eq!(
+                call_as(&home, "omp", method, &admitted, AT, Some(status.clone())),
+                json!(false),
+                "{method} with {status}"
+            );
+        }
+    }
+    assert_eq!(call(&home, LOOKUP_METHOD, &admitted, AT), json!(false));
+    assert_eq!(
+        call_as(
+            &home,
+            "omp",
+            REVIEW_METHOD,
+            &admitted,
+            AT,
+            Some(json!("accepted"))
+        ),
+        json!(true)
+    );
+    assert_eq!(
+        call_as(
+            &home,
+            "omp",
+            REVIEW_METHOD,
+            &admitted,
+            AT,
+            Some(json!("accepted"))
+        ),
+        json!(false)
+    );
+    assert_eq!(call(&home, LOOKUP_METHOD, &admitted, AT), json!(true));
 }
 
 #[test]

@@ -8,6 +8,18 @@ only then issues the same short-lived grant a correct password or code would.
 This document records what was changed, why, how it was tested, and what is
 still open.
 
+## Sponsorship
+
+Yanez sponsors HOL Guard. Sponsorship never changes a Guard decision or what
+Guard covers. Pulse is an approval factor the user turns on: it confirms an
+approval the user already has to give, the same way the password and the
+authenticator app do, and it never allows an action Guard would block or skips
+a review. The same rule holds for every provider integration, sponsored or not:
+one a user connects only adds evidence under the same rules for every provider,
+and a provider answer can only tighten a decision. A sponsored listing in the
+dashboard comes from a live, validated discovery placement, never from a
+manifest field, and never enables or connects anything.
+
 ## How it works
 
 ```text

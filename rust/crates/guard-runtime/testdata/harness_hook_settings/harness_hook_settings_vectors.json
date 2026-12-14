@@ -5086,6 +5086,48 @@
         "matcher": "^(exec|read|write|edit|apply_patch|notebook_read|notebook_edit|grep|glob|webfetch|mcp_call_tool|mcp__.*)$"
        }
       ]
+     ],
+     [
+      "SessionStart",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "Stop",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "PostCompaction",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
      ]
     ]
    }
@@ -5158,6 +5200,48 @@
          }
         ],
         "matcher": "^(exec|read|write|edit|apply_patch|notebook_read|notebook_edit|grep|glob|webfetch|mcp_call_tool|mcp__.*)$"
+       }
+      ]
+     ],
+     [
+      "SessionStart",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "Stop",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "PostCompaction",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
        }
       ]
      ]
@@ -5287,6 +5371,48 @@
         "matcher": "^(exec|read|write|edit|apply_patch|notebook_read|notebook_edit|grep|glob|webfetch|mcp_call_tool|mcp__.*)$"
        }
       ]
+     ],
+     [
+      "SessionStart",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "Stop",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "PostCompaction",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
      ]
     ]
    }
@@ -5361,6 +5487,48 @@
         "matcher": "^(exec|read|write|edit|apply_patch|notebook_read|notebook_edit|grep|glob|webfetch|mcp_call_tool|mcp__.*)$"
        }
       ]
+     ],
+     [
+      "SessionStart",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "Stop",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "PostCompaction",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
      ]
     ]
    }
@@ -5433,6 +5601,48 @@
          }
         ],
         "matcher": "^(exec|read|write|edit|apply_patch|notebook_read|notebook_edit|grep|glob|webfetch|mcp_call_tool|mcp__.*)$"
+       }
+      ]
+     ],
+     [
+      "SessionStart",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "Stop",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "PostCompaction",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
        }
       ]
      ]
@@ -5558,6 +5768,48 @@
         "matcher": "^(exec|read|write|edit|apply_patch|notebook_read|notebook_edit|grep|glob|webfetch|mcp_call_tool|mcp__.*)$"
        }
       ]
+     ],
+     [
+      "SessionStart",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "Stop",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "PostCompaction",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
      ]
     ]
    }
@@ -5648,6 +5900,48 @@
         "matcher": "^(exec|read|write|edit|apply_patch|notebook_read|notebook_edit|grep|glob|webfetch|mcp_call_tool|mcp__.*)$"
        }
       ]
+     ],
+     [
+      "SessionStart",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "Stop",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "PostCompaction",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
      ]
     ]
    }
@@ -5687,7 +5981,17 @@
      ],
      [
       "Stop",
-      null
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
      ],
      [
       "PermissionRequest",
@@ -5730,6 +6034,34 @@
          }
         ],
         "matcher": "^(exec|read|write|edit|apply_patch|notebook_read|notebook_edit|grep|glob|webfetch|mcp_call_tool|mcp__.*)$"
+       }
+      ]
+     ],
+     [
+      "SessionStart",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "PostCompaction",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
        }
       ]
      ]
@@ -5835,6 +6167,48 @@
         "matcher": "^(exec|read|write|edit|apply_patch|notebook_read|notebook_edit|grep|glob|webfetch|mcp_call_tool|mcp__.*)$"
        }
       ]
+     ],
+     [
+      "SessionStart",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "Stop",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "PostCompaction",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
      ]
     ]
    }
@@ -5930,6 +6304,48 @@
          }
         ],
         "matcher": "^(exec|read|write|edit|apply_patch|notebook_read|notebook_edit|grep|glob|webfetch|mcp_call_tool|mcp__.*)$"
+       }
+      ]
+     ],
+     [
+      "SessionStart",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "Stop",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "PostCompaction",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
        }
       ]
      ]
@@ -6077,6 +6493,48 @@
         "matcher": "^(exec|read|write|edit|apply_patch|notebook_read|notebook_edit|grep|glob|webfetch|mcp_call_tool|mcp__.*)$"
        }
       ]
+     ],
+     [
+      "SessionStart",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "Stop",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "PostCompaction",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
      ]
     ]
    }
@@ -6176,6 +6634,48 @@
         "matcher": "^(exec|read|write|edit|apply_patch|notebook_read|notebook_edit|grep|glob|webfetch|mcp_call_tool|mcp__.*)$"
        }
       ]
+     ],
+     [
+      "SessionStart",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "Stop",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "PostCompaction",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
      ]
     ]
    }
@@ -6268,6 +6768,48 @@
          }
         ],
         "matcher": "^(exec|read|write|edit|apply_patch|notebook_read|notebook_edit|grep|glob|webfetch|mcp_call_tool|mcp__.*)$"
+       }
+      ]
+     ],
+     [
+      "SessionStart",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "Stop",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "PostCompaction",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
        }
       ]
      ]
@@ -6407,6 +6949,48 @@
         "matcher": "^(exec|read|write|edit|apply_patch|notebook_read|notebook_edit|grep|glob|webfetch|mcp_call_tool|mcp__.*)$"
        }
       ]
+     ],
+     [
+      "SessionStart",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "Stop",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "PostCompaction",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
      ]
     ]
    }
@@ -6499,6 +7083,48 @@
      ],
      [
       "UserPromptSubmit",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "SessionStart",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "Stop",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "PostCompaction",
       [
        {
         "hooks": [
@@ -6605,6 +7231,48 @@
         "matcher": "^(exec|read|write|edit|apply_patch|notebook_read|notebook_edit|grep|glob|webfetch|mcp_call_tool|mcp__.*)$"
        }
       ]
+     ],
+     [
+      "SessionStart",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "Stop",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "PostCompaction",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
      ]
     ]
    }
@@ -6700,6 +7368,48 @@
          }
         ],
         "matcher": "^(exec|read|write|edit|apply_patch|notebook_read|notebook_edit|grep|glob|webfetch|mcp_call_tool|mcp__.*)$"
+       }
+      ]
+     ],
+     [
+      "SessionStart",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "Stop",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "PostCompaction",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
        }
       ]
      ]
@@ -6805,6 +7515,48 @@
          }
         ],
         "matcher": "^(exec|read|write|edit|apply_patch|notebook_read|notebook_edit|grep|glob|webfetch|mcp_call_tool|mcp__.*)$"
+       }
+      ]
+     ],
+     [
+      "SessionStart",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "Stop",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "PostCompaction",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
        }
       ]
      ]
@@ -6934,6 +7686,48 @@
          }
         ],
         "matcher": "^(exec|read|write|edit|apply_patch|notebook_read|notebook_edit|grep|glob|webfetch|mcp_call_tool|mcp__.*)$"
+       }
+      ]
+     ],
+     [
+      "SessionStart",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "Stop",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "PostCompaction",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
        }
       ]
      ]
@@ -7071,6 +7865,48 @@
          }
         ],
         "matcher": "^(exec|read|write|edit|apply_patch|notebook_read|notebook_edit|grep|glob|webfetch|mcp_call_tool|mcp__.*)$"
+       }
+      ]
+     ],
+     [
+      "SessionStart",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "Stop",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "PostCompaction",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
        }
       ]
      ]
@@ -7225,6 +8061,48 @@
         ]
        }
       ]
+     ],
+     [
+      "SessionStart",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "Stop",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "PostCompaction",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
      ]
     ]
    }
@@ -7338,6 +8216,48 @@
         "matcher": "^(exec|read|write|edit|apply_patch|notebook_read|notebook_edit|grep|glob|webfetch|mcp_call_tool|mcp__.*)$"
        }
       ]
+     ],
+     [
+      "SessionStart",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "Stop",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "PostCompaction",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
      ]
     ]
    }
@@ -7445,6 +8365,48 @@
         "matcher": "^(exec|read|write|edit|apply_patch|notebook_read|notebook_edit|grep|glob|webfetch|mcp_call_tool|mcp__.*)$"
        }
       ]
+     ],
+     [
+      "SessionStart",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "Stop",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "PostCompaction",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
      ]
     ]
    }
@@ -7530,6 +8492,48 @@
          }
         ],
         "matcher": "^(exec|read|write|edit|apply_patch|notebook_read|notebook_edit|grep|glob|webfetch|mcp_call_tool|mcp__.*)$"
+       }
+      ]
+     ],
+     [
+      "SessionStart",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "Stop",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "PostCompaction",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
        }
       ]
      ]
@@ -7647,6 +8651,48 @@
          }
         ],
         "matcher": "^(exec|read|write|edit|apply_patch|notebook_read|notebook_edit|grep|glob|webfetch|mcp_call_tool|mcp__.*)$"
+       }
+      ]
+     ],
+     [
+      "SessionStart",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "Stop",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "PostCompaction",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
        }
       ]
      ]
@@ -7814,6 +8860,48 @@
         "matcher": "^(exec|read|write|edit|apply_patch|notebook_read|notebook_edit|grep|glob|webfetch|mcp_call_tool|mcp__.*)$"
        }
       ]
+     ],
+     [
+      "SessionStart",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "Stop",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "PostCompaction",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
      ]
     ]
    }
@@ -7919,6 +9007,48 @@
         "matcher": "^(exec|read|write|edit|apply_patch|notebook_read|notebook_edit|grep|glob|webfetch|mcp_call_tool|mcp__.*)$"
        }
       ]
+     ],
+     [
+      "SessionStart",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "Stop",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "PostCompaction",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
      ]
     ]
    }
@@ -7968,7 +9098,14 @@
       "Stop",
       [
        {
-        "note": "é"
+        "note": "é",
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
        }
       ]
      ],
@@ -8013,6 +9150,34 @@
          }
         ],
         "matcher": "^(exec|read|write|edit|apply_patch|notebook_read|notebook_edit|grep|glob|webfetch|mcp_call_tool|mcp__.*)$"
+       }
+      ]
+     ],
+     [
+      "SessionStart",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "PostCompaction",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
        }
       ]
      ]
@@ -8102,6 +9267,48 @@
          }
         ],
         "matcher": "^(exec|read|write|edit|apply_patch|notebook_read|notebook_edit|grep|glob|webfetch|mcp_call_tool|mcp__.*)$"
+       }
+      ]
+     ],
+     [
+      "SessionStart",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "Stop",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "PostCompaction",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
        }
       ]
      ]
@@ -8212,6 +9419,48 @@
         "matcher": "^(exec|read|write|edit|apply_patch|notebook_read|notebook_edit|grep|glob|webfetch|mcp_call_tool|mcp__.*)$"
        }
       ]
+     ],
+     [
+      "SessionStart",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "Stop",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "PostCompaction",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
      ]
     ]
    }
@@ -8310,6 +9559,48 @@
          }
         ],
         "matcher": "^(exec|read|write|edit|apply_patch|notebook_read|notebook_edit|grep|glob|webfetch|mcp_call_tool|mcp__.*)$"
+       }
+      ]
+     ],
+     [
+      "SessionStart",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "Stop",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "PostCompaction",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
        }
       ]
      ]
@@ -8431,6 +9722,48 @@
         "matcher": "^(exec|read|write|edit|apply_patch|notebook_read|notebook_edit|grep|glob|webfetch|mcp_call_tool|mcp__.*)$"
        }
       ]
+     ],
+     [
+      "SessionStart",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "Stop",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "PostCompaction",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
      ]
     ]
    }
@@ -8550,6 +9883,48 @@
         "matcher": "^(exec|read|write|edit|apply_patch|notebook_read|notebook_edit|grep|glob|webfetch|mcp_call_tool|mcp__.*)$"
        }
       ]
+     ],
+     [
+      "SessionStart",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "Stop",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "PostCompaction",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
      ]
     ]
    }
@@ -8645,6 +10020,48 @@
          }
         ],
         "matcher": "^(exec|read|write|edit|apply_patch|notebook_read|notebook_edit|grep|glob|webfetch|mcp_call_tool|mcp__.*)$"
+       }
+      ]
+     ],
+     [
+      "SessionStart",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "Stop",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "PostCompaction",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
        }
       ]
      ]
@@ -8763,6 +10180,48 @@
         "matcher": "^(exec|read|write|edit|apply_patch|notebook_read|notebook_edit|grep|glob|webfetch|mcp_call_tool|mcp__.*)$"
        }
       ]
+     ],
+     [
+      "SessionStart",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "Stop",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
+     ],
+     [
+      "PostCompaction",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
+       }
+      ]
      ]
     ]
    }
@@ -8862,6 +10321,11 @@
           "type": "command",
           "command": "echo user-pretool",
           "timeout": 10
+         },
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
          }
         ]
        }
@@ -8876,6 +10340,11 @@
           "type": "command",
           "command": "echo user-pretool",
           "timeout": 10
+         },
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
          }
         ]
        }
@@ -8969,6 +10438,20 @@
          }
         ],
         "matcher": "^(exec|read|write|edit|apply_patch|notebook_read|notebook_edit|grep|glob|webfetch|mcp_call_tool|mcp__.*)$"
+       }
+      ]
+     ],
+     [
+      "PostCompaction",
+      [
+       {
+        "hooks": [
+         {
+          "type": "command",
+          "command": "/opt/guard/python -I /var/guard-user/.hol-guard/managed/bounded-hooks/devin.py",
+          "timeout": 30
+         }
+        ]
        }
       ]
      ]

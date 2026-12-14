@@ -23,11 +23,15 @@ const TEXT_LIMIT: u64 = 4096;
 /// session's certificate anchors (`GIT_SSL_CAINFO`, `GIT_SSL_CAPATH`) are
 /// accepted as well, as they are for a push: they pick which authority signs
 /// for the server, usually a company's TLS-inspecting proxy, and run nothing.
+/// `GIT_SEQUENCE_EDITOR` is read only by `git rebase -i` and `--edit-todo`,
+/// which no probed form proves; Oh My Pi exports it into every shell, so the
+/// contained run's second receipt refused what the hook had contained.
 const INERT_GIT_VARIABLES: &[&str] = &[
     "GIT_CONFIG_NOSYSTEM",
     "GIT_EDITOR",
     "GIT_OPTIONAL_LOCKS",
     "GIT_PAGER",
+    "GIT_SEQUENCE_EDITOR",
     "GIT_TERMINAL_PROMPT",
 ];
 
@@ -48,6 +52,48 @@ impl Probe {
         deadline: Option<Instant>,
         execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
     ) -> Option<Self> {
+        Self::build(
+            executable,
+            leading,
+            context,
+            deadline,
+            execution_environment,
+            true,
+        )
+    }
+
+    /// A probe that reads repository state for a command that is not Git, a
+    /// `find` or `rm` whose effect no `GIT_*` variable or `SSH_ASKPASS` can
+    /// change. The probe clears its own environment, so the session's Git
+    /// variables reach neither it nor the command it answers for. Agent shells
+    /// export some of them for every command (Oh My Pi sets
+    /// `GIT_SEQUENCE_EDITOR` and `SSH_ASKPASS`), and refusing on them made the
+    /// contained run's second receipt disagree with the hook's first.
+    pub(super) fn for_workspace_state(
+        executable: &str,
+        leading: &[String],
+        context: super::PathContext<'_>,
+        deadline: Option<Instant>,
+        execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
+    ) -> Option<Self> {
+        Self::build(
+            executable,
+            leading,
+            context,
+            deadline,
+            execution_environment,
+            false,
+        )
+    }
+
+    fn build(
+        executable: &str,
+        leading: &[String],
+        context: super::PathContext<'_>,
+        deadline: Option<Instant>,
+        execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
+        screen_git_variables: bool,
+    ) -> Option<Self> {
         let deadline = super::git_probe::probe_deadline(deadline);
         let environment = execution_environment?;
         let declared_home = Path::new(context.home_dir?);
@@ -64,13 +110,14 @@ impl Probe {
         if !home.is_dir()
             || !cwd.is_dir()
             || !super::git_config::clean_environment(Some(environment), &home, &cwd)
-            || environment.environment_names.iter().any(|name| {
-                let key = name.to_ascii_uppercase();
-                (key.starts_with("GIT_")
-                    && !INERT_GIT_VARIABLES.contains(&key.as_str())
-                    && !super::git_push::CERTIFICATE_ANCHORS.contains(&key.as_str()))
-                    || key == "SSH_ASKPASS"
-            })
+            || screen_git_variables
+                && environment.environment_names.iter().any(|name| {
+                    let key = name.to_ascii_uppercase();
+                    (key.starts_with("GIT_")
+                        && !INERT_GIT_VARIABLES.contains(&key.as_str())
+                        && !super::git_push::CERTIFICATE_ANCHORS.contains(&key.as_str()))
+                        || key == "SSH_ASKPASS"
+                })
         {
             return None;
         }
@@ -121,6 +168,17 @@ impl Probe {
         let (status, output) = self.run(true, arguments, TEXT_LIMIT)?;
         status.success().then_some(())?;
         line(&output)
+    }
+
+    /// The default user attribute source, using the session's XDG setting.
+    pub(super) fn default_global_attributes_path(&self) -> PathBuf {
+        self.environment
+            .xdg_config_home
+            .as_deref()
+            .map(Path::new)
+            .filter(|path| !path.as_os_str().is_empty())
+            .map_or_else(|| self.home.join(".config"), Path::to_path_buf)
+            .join("git/attributes")
     }
 
     /// Everything a successful query prints, or `None`.

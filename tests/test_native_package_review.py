@@ -34,31 +34,26 @@ def _respond(tmp_path: Path, native_result: dict[str, object] = REVIEW, *, guard
     return _outcome(tmp_path, native_result, guard_home=guard_home).response
 
 
-def _outcome(tmp_path: Path, native_result: dict[str, object] = REVIEW, *, guard_home: Path | None = None):
+def _outcome(
+    tmp_path: Path, native_result: dict[str, object] = REVIEW, *, guard_home: Path | None = None, planned: bool = True
+):
     return package_review.native_package_review_response(
         object(),
         harness="omp",
         payload={"tool_input": {"command": f"npm install zod {SAFE_FLAGS}"}},
         native_result=native_result,
+        review_reason=str(native_result["reason_code"]) if planned else None,
         workspace=tmp_path,
         guard_home=guard_home if guard_home is not None else tmp_path / "guard",
     )
 
 
-@pytest.mark.parametrize(
-    "native_result",
-    [
-        {"reason_code": "native_file_read_review", "minimum_action": "review"},
-        {"reason_code": "native_package_review", "minimum_action": "block"},
-        {"reason_code": "native_command_review_required", "minimum_action": "block"},
-    ],
-)
-def test_only_a_package_or_command_review_is_planned(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, native_result: dict[str, object]
+def test_the_evaluator_is_skipped_when_the_edge_selects_no_package_review(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(package_review, "package_review_plan", _plan(AssertionError("planned")))
 
-    assert _respond(tmp_path, native_result) is None
+    assert _outcome(tmp_path, planned=False).response is None
 
 
 @pytest.mark.parametrize("reason_code", ["native_package_review", "native_command_review_required"])
@@ -348,6 +343,7 @@ def test_the_package_key_resolves_npm_through_the_agents_path(
 
     outcome = package_review.native_package_review_response(
         object(),
+        review_reason="native_package_review",
         harness="omp",
         payload={"tool_input": {"command": "npm ci --ignore-scripts"}, "guard_execution_environment": stamp},
         native_result=REVIEW,

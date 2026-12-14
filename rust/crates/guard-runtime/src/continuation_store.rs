@@ -77,6 +77,46 @@ pub(crate) fn evaluate(args: &Value) -> super::runner_authority_op::KindResult {
         Err(_) => Err("native_runner_authority_continuation_store_unavailable"),
     }
 }
+
+pub(crate) fn finalize_current(
+    args: &Value,
+    guard_home: &str,
+) -> super::runner_authority_op::KindResult {
+    if !args.is_object() {
+        return Err(super::runner_authority_op::ERR_INVALID);
+    }
+    let mut args = args.clone();
+    args["guard_home"] = json!(guard_home);
+    args["call"] = json!("store_finalize_current");
+    evaluate(&args)
+}
+
+fn project_current(connection: &Connection, args: &Value) -> StoreResult<Value> {
+    let request_id = string(args, "request_id")?;
+    let operation =
+        crate::codex_live_operation::read(connection, request_id, args["cwd"].as_str())?;
+    let (operation, nonfinite) = operation.map_or((Value::Null, Vec::new()), |operation| {
+        (operation.carried, operation.nonfinite)
+    });
+    let prior = crate::codex_request_resume_store::resume(connection, request_id)?;
+    let fields = json!({
+        "request_id": request_id,
+        "action": args["action"],
+        "offer": args["offer"],
+        "result": args["result"],
+        "operation": operation,
+        "prior": prior,
+        "now": args["now"],
+        "claim_id": args["claim_id"],
+        "approval_decision": args["approval_decision"],
+    });
+    let mut finalization = crate::continuation_authority_op::finalize(&fields)
+        .map_err(StoreError::Invalid)?["finalization"]
+        .take();
+    finalization["metadata_nonfinite"] = Value::Array(nonfinite);
+    Ok(finalization)
+}
+
 fn sqlite_exception(error: &rusqlite::Error) -> &'static str {
     // CPython Modules/_sqlite/util.c selects by the primary SQLite result code.
     let rusqlite::Error::SqliteFailure(code, _) = error else {
@@ -127,7 +167,14 @@ fn run(args: &Value) -> StoreResult<Value> {
     let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let output = match string(args, "call")? {
         "store_claim" => claim(&tx, args)?,
-        "store_finalize" => {
+        call @ ("store_finalize" | "store_finalize_current") => {
+            let current;
+            let args = if call == "store_finalize_current" {
+                current = project_current(&tx, args)?;
+                &current
+            } else {
+                args
+            };
             if !args["approval_decision"].is_null() {
                 let Some(material) = material else {
                     return Ok(json!({"finalized":false}));

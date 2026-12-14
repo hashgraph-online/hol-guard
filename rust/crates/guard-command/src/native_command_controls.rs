@@ -220,6 +220,7 @@ impl CompiledNativeCommandControls {
         context: crate::pretool::PathContext<'_>,
         environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
     ) -> PreToolResultV1 {
+        let eval_started = Instant::now();
         // Record the active set the decision is actually made with. Compiling
         // a later snapshot on another thread must not change what this
         // request reports.
@@ -233,6 +234,7 @@ impl CompiledNativeCommandControls {
         // evidence field stays one value for both, because consumers pin it;
         // this flag carries the difference to the floor below.
         let mut deadline_expired = false;
+        let mut delegated_failed = false;
         // An administrator disable is a floor the user cannot clear. A check
         // that ran out of time keeps the block when a disabled extension
         // could own the command, rather than offering an approval that would
@@ -258,6 +260,7 @@ impl CompiledNativeCommandControls {
                 Ok(action) => action,
                 Err(error) => {
                     deadline_expired = is_deadline_error(error);
+                    delegated_failed = !deadline_expired;
                     if deadline_expired {
                         // The main pass already finished. A disabled rule or a
                         // critical one it recorded still has to raise the floor
@@ -421,12 +424,35 @@ impl CompiledNativeCommandControls {
             precedence::settle_with_explicit_allow(&mut result);
         }
         let evaluation_error = batch.evaluation_error.clone();
+        let evaluation_error_kind = evaluation_error.as_ref().map(|_| {
+            if self.global_block {
+                "global_block"
+            } else if deadline_expired {
+                if admin_disabled() {
+                    "deadline_expired_admin_disabled"
+                } else {
+                    "deadline_expired_reviewable"
+                }
+            } else if delegated_failed {
+                "delegated_evaluation_failed"
+            } else {
+                "unmodeled_construct"
+            }
+            .to_owned()
+        });
+        let evaluation_elapsed_ms = Some(
+            u64::try_from(eval_started.elapsed().as_millis())
+                .unwrap_or(600_000)
+                .min(600_000),
+        );
         result.command_extensions = Some(NativeCommandObservationsV1 {
             schema: NATIVE_COMMAND_OBSERVATIONS_SCHEMA.to_owned(),
             binding,
             observations: batch.observations,
             permission_observations: batch.permission_observations,
             evaluation_error: batch.evaluation_error,
+            evaluation_error_kind,
+            evaluation_elapsed_ms,
         });
         if evaluation_error.is_some() && !self.global_block {
             // A deadline that ran out leaves Guard unable to show the command
@@ -458,6 +484,7 @@ impl CompiledNativeCommandControls {
                 .is_ok_and(|(batch, _)| batch.evaluation_error.is_none())
         };
         floor::explain_home_redirect(&mut result, command, evaluates);
+        floor::explain_variable_redirect(&mut result, command, evaluates);
         floor::explain_startup_shell(&mut result, command, evaluates);
         floor::explain_expired_deadline(&mut result, deadline);
         let global_lockdown = self
@@ -529,10 +556,15 @@ impl CompiledNativeCommandControls {
         // GitHub permission-only owners run last so they never hide an
         // ungranted rule.
         let granted = self.github_granted_segments(permission_observations);
+        // Grants that read the starting directory (its origin, a relative
+        // body file) do not carry past a `cd` later in the list, so the
+        // mid-list walk below counts only rules and whole-extension Allow.
+        let argv_permitted = permitted.clone();
         permitted.extend(granted.iter().copied());
         covered.extend(granted);
         let full = self.fully_allowed_extension_segments(command, &benign, context);
         permitted.extend(full.iter().copied());
+        let argv_permitted: BTreeSet<usize> = argv_permitted.union(&full).copied().collect();
         // A `cd` into the checkout a `git worktree add` of this command
         // creates, and the `head`/`tail`/`wc` stages after it, are covered
         // when the Git and GitHub steps after it are, and any other step
@@ -547,9 +579,29 @@ impl CompiledNativeCommandControls {
             environment,
             &permitted_action,
         ));
+        // A `cd` later in the list is covered when every step after it is an
+        // action a rule the user enabled, or the extension's full Allow,
+        // covers. A GitHub grant is left out: it read the repository and the
+        // files of the directory the command started in, not the one the
+        // step runs in.
+        covered.extend(crate::pretool::entered_mid_chain(
+            command,
+            context,
+            environment,
+            &|index| argv_permitted.contains(&index),
+        ));
+        // A step that passes as a command of its own changes nothing a later
+        // Git read runs under, so a read after one keeps the carry the steps
+        // before it gave, as it does after a benign step.
+        let alone: BTreeSet<usize> =
+            crate::pretool::segments_safe_alone(command, context, environment)
+                .into_iter()
+                .collect();
+        let passing: BTreeSet<usize> = benign.union(&alone).copied().collect();
+        let passed: BTreeSet<usize> = covered.union(&alone).copied().collect();
         // A Git ref read after covered steps keeps the proof it has alone.
         covered.extend(crate::pretool::git_reads_after_allowed_steps(
-            command, context, &benign, &covered,
+            command, context, &passing, &passed,
         ));
         // Without the entered directory the rules the user enabled cover
         // every program in `cd <dir> && gh pr merge 1; gh pr view 1` and the
@@ -566,11 +618,7 @@ impl CompiledNativeCommandControls {
         // whose other steps the user allowed: each step is judged alone, and
         // the compound passes when every step does. The check below that a
         // Git step's output stays clear of `.git` still applies to it.
-        covered.extend(crate::pretool::segments_safe_alone(
-            command,
-            context,
-            environment,
-        ));
+        covered.extend(alone);
         // A Git step that points its own output over `.git` or out of the
         // workspace writes whichever route covered it: a `git log` rule the
         // user enabled reads the verb, not the `--output=.git/config` that
@@ -611,6 +659,7 @@ impl CompiledNativeCommandControls {
     ) -> bool {
         observations.evaluation_error.is_none()
             && !crate::pretool::fixed_command_floor(command)
+            && !crate::pretool::names_guard_from_start(command, context)
             && !crate::pretool::protected_checkout_destination(command, context)
             && !crate::shell_secret_read_stdin_search::lone_home_dotpath_search(
                 command,
@@ -708,13 +757,15 @@ mod full_allow;
 mod precedence;
 #[path = "native_command_unmodeled.rs"]
 mod unmodeled;
-pub(crate) use floor::explain_expired_proof;
 use floor::{add_authority_repair_hint, evaluation_error_reason, rank, rule_floor, strengthen};
+pub(crate) use floor::{explain_expired_proof, TIMED_OUT_REVIEW_REASON};
 pub(crate) use precedence::settle_with_explicit_allow;
 pub(crate) use unmodeled::{
-    bounds_its_owners, launcher_body, prefix_reads_a_program_file, python_is_builtin_only,
-    python_stdin, unread_file_interpreter, Handover,
+    bounds_its_owners, launcher_body, literal_inherited_pythonpath, local_pythonpath,
+    prefix_reads_a_program_file, python_is_builtin_only, python_stdin, unread_file_interpreter,
+    without_local_pythonpath, without_python_timeouts, Handover,
 };
+pub(crate) use unmodeled::{may_leave_a_link, parameters_only_root_paths};
 
 #[cfg(test)]
 #[path = "native_command_controls_tests.rs"]
@@ -723,6 +774,10 @@ mod review_regressions;
 #[cfg(test)]
 #[path = "native_command_uncertainty_tests.rs"]
 mod uncertainty_regressions;
+
+#[cfg(test)]
+#[path = "native_command_push_helper_tests.rs"]
+mod push_helper_regressions;
 
 #[cfg(test)]
 #[path = "native_command_precedence_tests.rs"]

@@ -19,7 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE_PREFIX = "contributions/command-sources/"
 FIXTURE_PREFIX = "tests/fixtures/command-source-"
-MAX_FIXTURE_BYTES = 1_048_576
+MAX_FIXTURE_BYTES = 2_097_152  # 2 MiB: fixtures added by the Nov 2026 catalog sync exceed 1 MiB
 # Compiler digest to command packs staged once for this process.
 _STAGED_PACKS: dict[str, Path] = {}
 

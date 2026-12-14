@@ -56,10 +56,11 @@ pub(crate) fn handles(method: &str) -> bool {
         || command_pack_pending::handles(method)
         || command_pack_legacy_evidence::handles(method)
         || extension_control_head::handles(method)
-        || command_pack_baseline::handles(method)
         || matches!(
             method,
-            "read_command_pack_activation" | "extension_control_schema_state"
+            "read_command_pack_activation"
+                | "extension_control_schema_state"
+                | "command_pack_baseline_retained"
         )
 }
 
@@ -72,17 +73,15 @@ pub(crate) fn dispatch(
         _ if extension_control_head::handles(method) => {
             extension_control_head::dispatch(connection, method, args)
         }
-        _ if command_pack_baseline::handles(method) => command_pack_baseline::dispatch(connection),
         _ if command_pack_legacy_evidence::handles(method) => {
             command_pack_legacy_evidence::dispatch(connection, method, args)
         }
         _ if extension_control_snapshot::handles(method) => {
             extension_control_snapshot::dispatch(connection)
         }
-        _ if command_pack_pending::handles(method) => {
-            command_pack_pending::dispatch(connection, args)
-        }
+        _ if command_pack_pending::handles(method) => command_pack_pending::dispatch(connection),
         "extension_control_schema_state" => schema_state(connection),
+        "command_pack_baseline_retained" => command_pack_baseline::baseline_retained(connection),
         _ => read(connection),
     }
 }

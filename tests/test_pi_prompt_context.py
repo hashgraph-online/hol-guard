@@ -18,6 +18,8 @@ PRELUDE = """
 const callbacks = {}, payloads = [], FOUND = FOUND_TEXT;
 const GUARD_CONFIG_PATH = '/fixture/settings.json';
 const GUARD_TIMEOUT_MS = TIMEOUT_VALUE, GUARD_DEADLINE_RESERVE_MS = 10;
+const GUARD_TOOL_HOOK_TIMEOUT_MS = GUARD_TIMEOUT_MS, GUARD_TOOL_HOOK_DAEMON_MS = undefined;
+const GUARD_DAEMON_TIMEOUT_MS = GUARD_TIMEOUT_MS;
 let inputApprovalResumeGeneration = 0, setupDelayMs = 0, idle = true;
 const pi = {
   on(name, callback) { callbacks[name] = callback; },

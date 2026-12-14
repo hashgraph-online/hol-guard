@@ -240,7 +240,7 @@ fn approved_node(executable: &Path, workspace: &Path, home: Option<&Path>) -> bo
 /// ELF or Mach-O, not a script that would choose its own interpreter.
 fn native_image(executable: &Path) -> bool {
     let mut magic = [0u8; 4];
-    let Ok(mut file) = fs::File::open(executable) else {
+    let Ok(mut file) = crate::pretool::regular_file::open_regular(executable) else {
         return false;
     };
     file.read_exact(&mut magic).is_ok()

@@ -65,21 +65,29 @@ fn evaluating_forms_are_not_inert() {
 
 #[test]
 fn a_literal_subscript_reads_as_the_plain_name() {
-    use super::without_literal_subscripts;
+    use super::as_plain_parameters;
     assert_eq!(
-        without_literal_subscripts("test ${PIPESTATUS[0]} -eq 0 || true"),
+        as_plain_parameters("test ${PIPESTATUS[0]} -eq 0 || true"),
         "test ${PIPESTATUS} -eq 0 || true"
     );
     assert_eq!(
-        without_literal_subscripts("echo ${#ITEMS[@]} ${ITEMS[*]} ${X}"),
+        as_plain_parameters("echo ${#ITEMS[@]} ${ITEMS[*]} ${X}"),
         "echo ${#ITEMS} ${ITEMS} ${X}"
+    );
+    assert_eq!(
+        as_plain_parameters("st=${SHA%% *}; echo ${p##*/} ${B:-main x} \"${D%/*}\""),
+        "st=${SHA}; echo ${p} ${B} \"${D}\""
     );
     for kept in [
         "${ARRAY[$(id)]}",
+        "${NAME/a/b}",
+        "${X:-$(id)}",
+        "${!NAME}",
+        "${X@P}",
         "${ARRAY[1+I]}",
         "${ARRAY[0]/a/b}",
         "${OPEN",
     ] {
-        assert_eq!(without_literal_subscripts(kept), kept);
+        assert_eq!(as_plain_parameters(kept), kept);
     }
 }

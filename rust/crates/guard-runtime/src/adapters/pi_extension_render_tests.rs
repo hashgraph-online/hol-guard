@@ -31,6 +31,22 @@ fn case_args(name: &str) -> Value {
 }
 
 #[test]
+fn only_omp_reserves_separate_setup_time_before_tool_review() {
+    let omp = source(&case_args("active_omp_posix"));
+    let pi = source(&case_args("active_pi_posix"));
+    let setup = omp
+        .find("toolWorkspaceReadiness(snapshot.cwd, setupDeadlineAt)")
+        .unwrap();
+    let ready = omp[setup..].find("await workspaceSetup").unwrap();
+    let review = omp[setup..]
+        .find("const hookDeadlineAt = Math.min(Date.now(), setupDeadlineAt)")
+        .unwrap();
+    assert!(ready < review);
+    assert!(!pi.contains("setupDeadlineAt"));
+    assert!(pi.contains("toolWorkspaceReadiness(snapshot.cwd, hookDeadlineAt)"));
+}
+
+#[test]
 fn every_recorded_source_replays() {
     let cases = cases();
     assert_eq!(cases.len(), 11);
@@ -70,6 +86,31 @@ fn a_placeholder_spelled_in_a_value_is_not_rescanned() {
     let mut args = case_args("active_omp_posix");
     args["guard_home"] = json!("/home/@@cli_command@@");
     assert!(source(&args).contains("\"/home/@@cli_command@@\""));
+}
+
+#[test]
+fn native_live_recovery_is_optional_and_active_only() {
+    let facts = json!({
+        "command": "C:\\Guard\\hol-guard-runtime.exe",
+        "executable": "C:\\Guard\\python.exe",
+        "source_root": "C:\\Guard\\site-packages",
+        "package_version": "1.0.0",
+        "size": 1024,
+        "sha256": "a".repeat(64),
+        "dll_path": "C:\\Guard;C:\\Windows\\System32",
+        "bundled": true,
+    });
+    let mut active = case_args("active_omp_posix");
+    assert!(!source(&active).contains("recover_live"));
+    active["native_live_recovery"] = facts.clone();
+    let rendered = source(&active);
+    assert!(rendered.contains("op: 'recover_live'"));
+    assert!(rendered.contains("outcome !== 'legacy_recovery_required'"));
+    active["native_live_recovery"]["sha256"] = json!("unverified");
+    assert_eq!(render(&active), Err(ERR_INVALID));
+    let mut previous = case_args("previous_pi_posix");
+    previous["native_live_recovery"] = facts;
+    assert_eq!(render(&previous), Err(ERR_INVALID));
 }
 
 #[test]

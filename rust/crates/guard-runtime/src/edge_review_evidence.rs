@@ -89,6 +89,7 @@ fn hook_review_query(
         environment: rules.env.clone(),
         extension_control_digest: digest.clone(),
         budget_ms: BUDGET_MS,
+        review_payload_facts: rules.review_payload_facts,
     })
 }
 

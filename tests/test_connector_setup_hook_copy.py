@@ -49,9 +49,9 @@ def test_default_mode_names_only_computed_redirects() -> None:
 
 @pytest.mark.parametrize("surface", ["cli", "package-scripts"])
 @pytest.mark.parametrize("ask", [False, True])
-def test_a_local_tool_is_an_ordinary_review_offering_the_users_choice(surface: str, ask: bool) -> None:
+def test_a_local_tool_is_an_ordinary_review_waiting_for_the_users_approval(surface: str, ask: bool) -> None:
     text = connector_setup_reason("lanectl", surface, ask=ask)
-    assert "Allow once or Always allow" in text
+    assert "waiting for the user's approval" in text
     assert "hol-guard approvals" in text
     assert SAFE_ALTERNATIVE_GUIDANCE not in text
     assert "seek permission" not in text

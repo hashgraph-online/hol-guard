@@ -7,7 +7,7 @@ use serde_json::Value;
 /// Apps whose prompt hook passes Guard's added context to the model. Copilot
 /// CLI and Grok drop what an allowing prompt hook adds, Cursor's prompt hook
 /// can only allow or block, and Guard has no prompt hook in the rest.
-pub(crate) const CIGAR_APPS: [&str; 9] = [
+pub(crate) const CIGAR_APPS: [&str; 10] = [
     "claude-code",
     "codex",
     "pi",
@@ -16,6 +16,7 @@ pub(crate) const CIGAR_APPS: [&str; 9] = [
     "muse",
     "zcode",
     "kimi",
+    "qoder",
     "cline",
 ];
 

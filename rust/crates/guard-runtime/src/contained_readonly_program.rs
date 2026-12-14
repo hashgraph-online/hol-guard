@@ -24,6 +24,23 @@ pub(crate) enum Kind {
 /// front of it allows, and its kind.
 pub(crate) type Program = (Vec<String>, Option<u64>, Kind);
 
+/// Seconds the sandbox gets to start on top of what a system `timeout` asked
+/// for. The agent's `timeout 2` budgets its program; setting up the sandbox
+/// around it can take seconds on a busy machine, and counting that against
+/// the program stopped trivial scripts at their deadline.
+pub(crate) const START_ALLOWANCE_SECONDS: u64 = 10;
+
+/// The deadline a read-only run gets: Guard's cap when no `timeout` is in
+/// front, and otherwise the seconds it asked for plus the sandbox's start,
+/// never more than the cap.
+pub(crate) fn run_deadline(seconds: Option<u64>) -> u64 {
+    seconds.map_or(RUN_TIMEOUT_SECONDS, |seconds| {
+        seconds
+            .saturating_add(START_ALLOWANCE_SECONDS)
+            .min(RUN_TIMEOUT_SECONDS)
+    })
+}
+
 /// The program a plain read-only run starts, the seconds a system `timeout`
 /// in front of it allows, and its kind, read with the operations Guard's
 /// own sink reads it with. `None` for anything else: a setting, carried or
@@ -140,6 +157,26 @@ pub(crate) fn inline_program(command: &str) -> Option<(Carried, Program)> {
         },
         program,
     ))
+}
+
+/// The inline run a single Python heredoc is, read the way the review read
+/// it: `python3 - <<'PY'` with its body runs what `python3 -c BODY` runs. The
+/// heredoc is the command as issued and draws the receipt; the inline argv,
+/// which must itself be a plain or carried read-only run, is what runs.
+pub(crate) fn heredoc_program(command: &str) -> Option<(Carried, Program)> {
+    let behind = guard_command::python_heredoc_eval::python_heredoc_argv(command)?;
+    let inline = crate::mcp_proxy_shlex::join(&behind);
+    match plain_program(&inline) {
+        Some(program) => Some((
+            Carried {
+                settings: Vec::new(),
+                behind,
+            },
+            program,
+        )),
+        // Settings in front carry into the run as they do for any command.
+        None => carried_program(&inline),
+    }
 }
 
 /// The kind of run `core` is, as native authority reads it.

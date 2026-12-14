@@ -171,6 +171,47 @@ fn tool_shim_directories_below_a_sibling_work_tree_list_quietly() {
 }
 
 #[test]
+#[cfg(unix)]
+fn a_sibling_hidden_directory_lists_through_parent_steps() {
+    let root = fixture_root();
+    let home = root.join("home");
+    let session = home.join("code/app");
+    let sibling = home.join("code/app-fix");
+    for directory in [
+        session.join(".git"),
+        sibling.join(".git"),
+        sibling.join(".github/workflows"),
+        sibling.join("node_modules/.ssh"),
+        home.join("code/plain/.cache"),
+        home.join(".ssh"),
+    ] {
+        std::fs::create_dir_all(directory).unwrap();
+    }
+    let in_session =
+        |value: &str| repository_hidden_directory(value, home.to_str(), session.to_str());
+    // `..` resolves against the working directory to the sibling checkout.
+    assert!(in_session("../app-fix/.github"));
+    assert!(in_session("../app-fix/.github/workflows"));
+    assert!(in_session("./../app-fix/.github"));
+    // The resolved directory keeps every screen the absolute spelling gets.
+    for denied in [
+        "../app-fix/node_modules/.ssh",
+        "../plain/.cache",
+        "../../.ssh",
+        "../app-fix/.missing",
+        "~/code/app/../app-fix/.github",
+    ] {
+        assert!(!in_session(denied), "{denied}");
+    }
+    // A link in the spelling is followed before `..` applies, as the kernel
+    // does: `link/..` is the parent of the link's target, not the session.
+    std::os::unix::fs::symlink(home.join(".ssh"), session.join("keys")).unwrap();
+    std::fs::create_dir_all(home.join(".ssh/.inner")).unwrap();
+    assert!(!in_session("keys/../.ssh"));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn only_a_short_well_formed_worktree_gitfile_is_readable() {
     let root = fixture_root();
     let worktree = root.join("app-fix");
@@ -215,21 +256,51 @@ fn codex_plan_evidence_reads_but_auth_and_config_do_not() {
     let home = root.join("home");
     let plans = home.join(".codex/plans");
     std::fs::create_dir_all(&plans).unwrap();
-    for name in ["todo.md", "evidence.json", "notes.txt", "run.sh"] {
+    for name in [
+        "todo.md",
+        "evidence.json",
+        "notes.txt",
+        "run.sh",
+        "matched-cohort.sql",
+        "reach.mjs",
+        "run.log",
+        "rollout.jsonl",
+    ] {
         std::fs::write(plans.join(name), "x").unwrap();
     }
+    std::fs::create_dir_all(plans.join("secrets")).unwrap();
+    std::fs::write(plans.join("secrets/export.sh"), "x").unwrap();
+    std::fs::write(plans.join("github-token.py"), "x").unwrap();
+    std::fs::write(plans.join("run.py"), "x").unwrap();
+    std::fs::write(plans.join("id_ecdsa_backup.py"), "x").unwrap();
+    std::fs::write(plans.join("old-private-key.sh"), "x").unwrap();
+    std::fs::write(plans.join("id_map.py"), "x").unwrap();
     std::fs::write(home.join(".codex/auth.json"), "{}").unwrap();
     std::fs::write(home.join(".codex/config.toml"), "").unwrap();
     // Callers pass the resolved path (`\\?\` verbatim on Windows).
     let resolved = |path: PathBuf| std::fs::canonicalize(path).unwrap();
-    for allowed in ["todo.md", "evidence.json", "notes.txt"] {
+    for allowed in [
+        "todo.md",
+        "evidence.json",
+        "notes.txt",
+        "run.sh",
+        "matched-cohort.sql",
+        "reach.mjs",
+        "run.py",
+        "id_map.py",
+    ] {
         assert!(
             codex_notes_document(&resolved(plans.join(allowed)), home.to_str()),
             "{allowed}"
         );
     }
     for denied in [
-        plans.join("run.sh"),
+        plans.join("run.log"),
+        plans.join("rollout.jsonl"),
+        plans.join("secrets/export.sh"),
+        plans.join("github-token.py"),
+        plans.join("id_ecdsa_backup.py"),
+        plans.join("old-private-key.sh"),
         home.join(".codex/auth.json"),
         home.join(".codex/config.toml"),
     ] {

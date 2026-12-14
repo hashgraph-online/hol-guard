@@ -30,6 +30,9 @@ struct Input {
     /// `workspace-contained-grant-v1` only: the home a state directory must
     /// sit in; without it no state capability composes.
     home: Option<PathBuf>,
+    /// Workspace profiles only: `guard-run:<run id>`, written into every
+    /// deny rule so the run's denials can be counted.
+    denial_tag: Option<String>,
 }
 
 #[path = "collection_links.rs"]
@@ -39,6 +42,12 @@ mod collection_links;
 mod workspace_grant_profile_tests;
 #[path = "workspace_profile.rs"]
 pub(super) mod workspace_profile;
+#[cfg(test)]
+#[path = "workspace_profile_denial_tag_tests.rs"]
+mod workspace_profile_denial_tag_tests;
+#[cfg(test)]
+#[path = "workspace_profile_ipc_tests.rs"]
+mod workspace_profile_ipc_tests;
 #[cfg(test)]
 #[path = "workspace_profile_loopback_tests.rs"]
 mod workspace_profile_loopback_tests;
@@ -267,6 +276,7 @@ fn compose_macos_profile(
         ),
         "(allow signal (target self) (target children))".to_owned(),
         "(allow sysctl-read)".to_owned(),
+        workspace_profile::PYTHON_SEMAPHORES.to_owned(),
         "(allow file-read-data (literal \"/\"))".to_owned(),
         format!(
             "(allow file-read-metadata {})",

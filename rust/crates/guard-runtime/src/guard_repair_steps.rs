@@ -321,14 +321,18 @@ pub(super) fn package_shims_step(object: &Map<String, Value>, dry_run: bool) -> 
     if managers.is_empty() {
         return plain(NAME, "ok", "No package-manager shims installed.");
     }
-    let list = managers.join(", ");
     if dry_run {
+        let planned = shims_needing_repair(&managers, object.get("manager_states"));
+        if planned.is_empty() {
+            return plain(NAME, "ok", "Package-manager shims are intact and on PATH.");
+        }
         return plain(
             NAME,
             "planned",
-            &format!("Would regenerate shims for: {list}."),
+            &format!("Would regenerate shims for: {}.", planned.join(", ")),
         );
     }
+    let list = managers.join(", ");
     step(
         NAME,
         "changed",
@@ -357,4 +361,26 @@ pub(super) fn command_queue_step(object: &Map<String, Value>, dry_run: bool) -> 
             &format!("Cleared {cleared} stuck queue item(s)."),
         ),
     }
+}
+
+/// The installed managers a repair would change: any shim the resident does
+/// not report as both intact and on PATH. A real repair rewrites the shim and
+/// restores the shell-profile PATH entry, so either gap needs it. Without the
+/// per-manager states every installed manager is planned, as before.
+fn shims_needing_repair(managers: &[String], states: Option<&Value>) -> Vec<String> {
+    let Some(states) = states.and_then(Value::as_array) else {
+        return managers.to_vec();
+    };
+    let healthy = |manager: &str| {
+        states.iter().any(|state| {
+            state.get("manager").and_then(Value::as_str) == Some(manager)
+                && state.get("integrity").and_then(Value::as_str) == Some("ok")
+                && state.get("path_active").and_then(Value::as_bool) == Some(true)
+        })
+    };
+    managers
+        .iter()
+        .filter(|manager| !healthy(manager))
+        .cloned()
+        .collect()
 }

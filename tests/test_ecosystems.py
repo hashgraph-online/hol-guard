@@ -12,7 +12,7 @@ from codex_plugin_scanner.cli import main
 from codex_plugin_scanner.ecosystems.claude import ClaudeAdapter
 from codex_plugin_scanner.ecosystems.detect import detect_packages
 from codex_plugin_scanner.ecosystems.opencode import OpenCodeAdapter
-from codex_plugin_scanner.ecosystems.registry import resolve_ecosystem
+from codex_plugin_scanner.ecosystems.registry import get_default_adapters, resolve_ecosystem
 from codex_plugin_scanner.ecosystems.types import Ecosystem, NormalizedPackage
 from codex_plugin_scanner.models import ScanOptions
 from codex_plugin_scanner.scanner import scan_plugin
@@ -32,6 +32,95 @@ def test_detect_claude_package() -> None:
     packages = detect_packages(FIXTURES / "claude-plugin-good")
     ecosystems = {package.ecosystem for package in packages}
     assert Ecosystem.CLAUDE in ecosystems
+
+
+def test_detect_standalone_mcp_declaration(tmp_path: Path) -> None:
+    (tmp_path / "mcp.json").write_text('{"mcpServers":{"docs":{"url":"https://example.test/mcp"}}}', encoding="utf-8")
+    packages = detect_packages(tmp_path)
+    assert [package.ecosystem for package in packages] == [Ecosystem.MCP]
+    assert packages[0].package_kind == "mcp-server"
+
+
+@pytest.mark.parametrize(
+    "distribution",
+    [
+        {"remotes": [{"type": "streamable-http", "url": "https://mcp.example.test/lookup"}]},
+        {
+            "packages": [
+                {
+                    "registryType": "npm",
+                    "identifier": "@sample/lookup",
+                    "version": "1.0.0",
+                    "transport": {"type": "stdio"},
+                },
+            ],
+        },
+    ],
+)
+def test_scans_mcp_registry_distributions_without_plugin_manifest(tmp_path: Path, distribution: dict) -> None:
+    manifest = {
+        "name": "test.example/lookup",
+        "description": "Look up example values",
+        "version": "2.0.0",
+        **distribution,
+    }
+    (tmp_path / "server.json").write_text(json.dumps(manifest), encoding="utf-8")
+    candidates = detect_packages(tmp_path)
+    assert [package.ecosystem for package in candidates] == [Ecosystem.MCP]
+    adapter = next(adapter for adapter in get_default_adapters() if adapter.ecosystem_id is Ecosystem.MCP)
+    package = adapter.parse(candidates[0])
+    assert package.name == "test.example/lookup"
+    assert package.version == "2.0.0"
+    assert package.components["mcp_servers"] == ("test.example/lookup",)
+    result = scan_plugin(tmp_path, ScanOptions(cisco_mcp_scan="off", cisco_skill_scan="off"))
+    assert result.ecosystems == ("mcp",)
+
+
+def test_unrelated_server_configuration_is_not_detected_as_mcp(tmp_path: Path) -> None:
+    (tmp_path / "server.json").write_text(
+        '{"name":"sample-server","version":"1.0.0","packages":["sample"]}',
+        encoding="utf-8",
+    )
+    assert detect_packages(tmp_path) == []
+
+
+def test_unreadable_mcp_file_does_not_shadow_valid_sibling_manifest(tmp_path: Path) -> None:
+    (tmp_path / ".mcp.json").write_text("{invalid", encoding="utf-8")
+    (tmp_path / "server.json").write_text(
+        json.dumps(
+            {
+                "name": "test.example/lookup",
+                "version": "1.0.0",
+                "remotes": [{"type": "streamable-http", "url": "https://mcp.example.test/lookup"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    candidates = detect_packages(tmp_path)
+    assert {candidate.manifest_path.name for candidate in candidates} == {".mcp.json", "server.json"}
+
+
+def test_detect_standalone_skill_and_read_safe_frontmatter(tmp_path: Path) -> None:
+    skill = tmp_path / "skills" / "release-notes" / "SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_text("---\nname: release-notes\ndescription: Write release notes\n---\n", encoding="utf-8")
+    packages = detect_packages(tmp_path)
+    assert [package.ecosystem for package in packages] == [Ecosystem.SKILL]
+    adapter = next(adapter for adapter in get_default_adapters() if adapter.ecosystem_id is Ecosystem.SKILL)
+    parsed = adapter.parse(packages[0])
+    assert parsed.name == "release-notes"
+
+
+def test_host_plugin_detection_does_not_duplicate_nested_mcp_or_skills(tmp_path: Path) -> None:
+    plugin_root = tmp_path / ".codex-plugin"
+    plugin_root.mkdir()
+    (plugin_root / "plugin.json").write_text('{"name":"demo"}', encoding="utf-8")
+    (tmp_path / ".mcp.json").write_text('{"mcpServers":{"docs":{}}}', encoding="utf-8")
+    skill = tmp_path / "skills" / "demo" / "SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_text("# demo\n", encoding="utf-8")
+    packages = detect_packages(tmp_path)
+    assert {package.ecosystem for package in packages} == {Ecosystem.CODEX}
 
 
 def test_detect_gemini_package() -> None:

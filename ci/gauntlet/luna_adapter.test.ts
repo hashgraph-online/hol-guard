@@ -2,7 +2,7 @@ import { test, expect } from 'bun:test';
 import { authorized, convertMessages, convertTools, finishReason, requirePromptable, eventDelta, setModel, WireArguments,
   StreamedArguments, nativeBackend,
   requireTransportSelection, thinkingLevel, promptCacheKey, usageChunk,
-  REQUEST_MODEL, THINKING_LEVELS, keepStreamAlive } from './luna_adapter';
+  REQUEST_MODEL, THINKING_LEVELS, BACKENDS, keepStreamAlive } from './luna_adapter';
 
 test('tool conversion preserves strictness and the original optional result schema', async () => {
   const parameters = { type: 'object', properties: { data: { type: 'object' },
@@ -229,6 +229,12 @@ test.skipIf(!process.env.GUARD_GAUNTLET_SDK_ROOT)('pinned SDK exposes the Luna m
     expect(typeof agent.prompt).toBe('function');
     expect(typeof agent.abort).toBe('function');
   }
+  const devstral = registry.find('mistral', 'devstral-latest');
+  expect(devstral?.id).toBe('devstral-latest');
+  for (const thinkingLevel of BACKENDS['mistral/devstral-latest']) {
+    const agent = new Agent({ initialState: { model: devstral, thinkingLevel, systemPrompt: '', tools: [], messages: [] } });
+    expect(agent.state.thinkingLevel).toBe(thinkingLevel);
+  }
   expect(typeof registry.resolver).toBe('function');
 });
 
@@ -249,6 +255,11 @@ test('listed native backends include GPT-6.1 Sol with medium thinking and Respon
   expect(devin).toMatchObject({ provider: 'devin', id: 'swe-2', sse: false });
   expect(thinkingLevel('high', devin.levels)).toBe('high');
   expect(() => thinkingLevel('max', devin.levels)).toThrow();
+  const devstral = nativeBackend('mistral/devstral-latest');
+  expect(devstral).toMatchObject({ provider: 'mistral', id: 'devstral-latest', sse: false });
+  expect(thinkingLevel('medium', devstral.levels)).toBe('medium');
+  expect(() => thinkingLevel('high', devstral.levels)).toThrow();
+  expect(() => nativeBackend('mistral/mistral-large-latest')).toThrow('Unsupported native backend');
   expect(() => thinkingLevel('max')).toThrow();
   expect(() => nativeBackend('openrouter/anything')).toThrow('Unsupported native backend');
 });

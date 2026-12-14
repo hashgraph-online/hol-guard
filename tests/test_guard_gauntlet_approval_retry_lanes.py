@@ -11,16 +11,17 @@ from ci.gauntlet.catalog import CONNECTOR_CATALOG, load_catalog
 
 
 @pytest.mark.parametrize("harness", ["omp", "pi"])
-def test_a_native_bash_owner_lane_drives_every_case(harness: str):
+def test_a_native_bash_owner_lane_drives_every_case_but_the_relay_ones(harness: str):
+    # Guard wraps a browser server in its relay only for Codex and Cursor.
     catalog = load_catalog(APPROVAL_RETRY_CATALOG)
-    assert lane_scenarios(catalog, harness) == catalog
+    assert lane_scenarios(catalog, harness) == tuple(s for s in catalog if not s.cdp_relay)
 
 
 @pytest.mark.parametrize(
     ("harness", "no_tool"),
     [
         ("codex", {"approved-retry-identical-file-read"}),
-        ("claude-code", set()),
+        ("claude-code", {"browser-approval-relay-session-site"}),
         ("cursor", set()),
     ],
 )

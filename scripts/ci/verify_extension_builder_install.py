@@ -228,7 +228,7 @@ def verify(python: Path, wheel: Path, source: Path) -> dict[str, object]:
             root,
             environment,
         )
-        if listing_schema != {"schemaVersion": "guard.extension-listing.v2"}:
+        if listing_schema != {"schemaVersion": "guard.extension-listing.v3"}:
             raise AssertionError("Installed wheel did not include the current extension listing schema")
         results = [_example(binary, source, root, environment, kind) for kind in ("cli", "mcp")]
         maximum = _maximum_inventory(binary, root, environment)

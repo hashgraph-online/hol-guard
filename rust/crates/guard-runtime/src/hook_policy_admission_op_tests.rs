@@ -19,6 +19,14 @@ fn reason(last_error: Option<&str>, streak: u64) -> String {
         .to_owned()
 }
 
+fn waits_for_ack(last_error: Option<&str>, streak: u64) -> bool {
+    let value: Value = serde_json::from_slice(&evaluate(&request(last_error, streak)).unwrap())
+        .expect("valid admission response");
+    value["result"]["wait_for_ack"]
+        .as_bool()
+        .expect("wait_for_ack")
+}
+
 #[test]
 fn no_error_uses_retry_advice() {
     assert_eq!(
@@ -48,6 +56,29 @@ fn policy_source_fence_has_fixed_retry_window() {
 }
 
 #[test]
+fn transient_publication_errors_wait_for_a_fresh_ack() {
+    assert!(waits_for_ack(
+        Some("native_policy_snapshot_resident_changed"),
+        0
+    ));
+    assert!(waits_for_ack(Some("native_policy_snapshot_expired"), 0));
+    assert!(waits_for_ack(Some("native_client_timed_out"), 3));
+}
+
+#[test]
+fn unrecoverable_or_repeated_resident_errors_fail_fast() {
+    assert!(!waits_for_ack(
+        Some("native_policy_snapshot_ack_mismatch"),
+        0
+    ));
+    assert!(!waits_for_ack(
+        Some("native_command_program_binding_mismatch"),
+        0
+    ));
+    assert!(!waits_for_ack(Some("native_client_timed_out"), 4));
+}
+
+#[test]
 fn malformed_state_is_rejected() {
     let mut request = request(Some("bad\ncode"), 0);
     assert_eq!(
@@ -59,4 +90,18 @@ fn malformed_state_is_rejected() {
         evaluate(&request).unwrap_err(),
         "hook_policy_admission_payload_invalid"
     );
+}
+
+#[test]
+fn standalone_cli_matches_the_resident_posture() {
+    let response = super::cli(
+        br#"{"schema":"guard-hook-policy-admission-request.v1","request_id":"request-1","last_error":"native_client_timed_out","resident_failure_streak":4}"#,
+    )
+    .expect("valid standalone response");
+    assert_eq!(response["result"]["request_id"], "request-1");
+    assert_eq!(response["result"]["wait_for_ack"], false);
+    assert!(response["result"]["reason"]
+        .as_str()
+        .expect("reason")
+        .contains("hol-guard repair"));
 }
