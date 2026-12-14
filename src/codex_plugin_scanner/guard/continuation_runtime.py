@@ -88,20 +88,24 @@ def continue_request_after_application(
         timeout_seconds=timeout_seconds,
         snapshot_source=_snapshot_source(request_row),
     )
-    offer = offer_dto(admission["offer"])
+    offer = offer_dto(admission["offer"], admitted=True)
     previous = result_dto(admission["result"])
     claim_id = admission["claim_id"]
     if previous is None and claim_id is None:
+        deadline = time.monotonic() + admission["wait_seconds"]
         answered, previous = wait_for_claim_result(
             store.guard_home,
             store.path,
             request_id,
             offer,
             normalized_action,
-            deadline=time.monotonic() + admission["wait_seconds"],
+            deadline=deadline,
         )
         if not answered:
-            # If the native wait cannot run, make one last bound read.
+            # Give the owner its full native budget before the final bound read.
+            remaining = deadline - time.monotonic()
+            if remaining > 0:
+                time.sleep(remaining)
             _, _, previous = _stored_continuation_replay(store, request_id, offer=offer, action=normalized_action)
         if previous is None:
             return native_runner_authority(
