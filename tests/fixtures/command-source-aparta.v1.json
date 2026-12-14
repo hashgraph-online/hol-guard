@@ -14,7 +14,7 @@
           "conflicts": [],
           "delegated_protection": null,
           "dependencies": [],
-          "description": "Reviews aparta commands that rewrite per-folder developer identities, run with another profile's credentials, or export stored GitHub and Azure DevOps tokens. Covers aparta 0.10.3 and later.",
+          "description": "Reviews aparta commands that rewrite per-folder developer identities, run with another profile's credentials, or export stored GitHub and Azure DevOps tokens. Requires aparta 0.10.4 or later; the matcher does not detect the installed version, so older releases may write during help or previews.",
           "ecosystem_ids": [
             "aparta"
           ],
@@ -41,7 +41,7 @@
               "default_enabled": true,
               "dependencies": [],
               "deprecated": false,
-              "description": "Identifies aparta commands that rewrite profile records, git includes, agent environment files, shell hooks, launchd agents or the global gcloud default: apply, remove, init, add, shell-install, update (it reapplies every profile), bridge on/off, doctor --fix, fallback --secure/--restore and login --switch (it revokes or signs out the previous account). A global --dry-run preview is the safe counterpart where aparta honors it.",
+              "description": "Identifies aparta commands that rewrite profile records, git includes, agent environment files, shell hooks, launchd agents or the global gcloud default: apply, remove, init, add, shell-install, update (it reapplies every profile), bridge on/off, doctor --fix, fallback --secure/--restore and login --switch (it revokes or signs out the previous account). A global --dry-run preview, such as `aparta --dry-run apply`, is the safe counterpart; update and login --switch have no preview.",
               "example_command": "aparta apply client-a",
               "family": null,
               "fixed_reason": null,
@@ -53,7 +53,7 @@
               "replacement_permission_id": null,
               "risk_tier": "high",
               "safer_guidance": [
-                "Preview with `aparta --dry-run <command>` first; aparta keeps a backup of every file it rewrites.",
+                "Preview apply, remove, init, add, shell-install, bridge, doctor --fix and fallback with `aparta --dry-run <command>`, for example `aparta --dry-run apply`; update and login --switch ignore --dry-run and have no preview. aparta keeps a backup of every file it rewrites.",
                 "Use `aparta doctor` or `aparta status` to inspect without writing."
               ],
               "typed_capabilities": []
@@ -121,7 +121,7 @@
           },
           "reference_urls": [
             "https://github.com/lucascarvalhal/aparta",
-            "https://github.com/lucascarvalhal/aparta/blob/v0.10.3/src/aparta/cli.py"
+            "https://github.com/lucascarvalhal/aparta/blob/v0.10.4/src/aparta/cli.py"
           ],
           "required": false,
           "risk_classes": [
@@ -135,7 +135,7 @@
                 "aparta identity rewrite command"
               ],
               "default_mode": "review",
-              "description": "Identifies aparta commands that rewrite profile records, git includes, agent environment files, shell hooks, launchd agents or the global gcloud default: apply, remove, init, add, shell-install, update (it reapplies every profile), bridge on/off, doctor --fix, fallback --secure/--restore and login --switch (it revokes or signs out the previous account). A global --dry-run preview is the safe counterpart where aparta honors it.",
+              "description": "Identifies aparta commands that rewrite profile records, git includes, agent environment files, shell hooks, launchd agents or the global gcloud default: apply, remove, init, add, shell-install, update (it reapplies every profile), bridge on/off, doctor --fix, fallback --secure/--restore and login --switch (it revokes or signs out the previous account). A global --dry-run preview, such as `aparta --dry-run apply`, is the safe counterpart; update and login --switch have no preview.",
               "family": null,
               "matcher": {
                 "config": {},
@@ -9580,7 +9580,7 @@
                 }
               ],
               "safer_alternatives": [
-                "Preview with `aparta --dry-run <command>` first; aparta keeps a backup of every file it rewrites.",
+                "Preview apply, remove, init, add, shell-install, bridge, doctor --fix and fallback with `aparta --dry-run <command>`, for example `aparta --dry-run apply`; update and login --switch ignore --dry-run and have no preview. aparta keeps a backup of every file it rewrites.",
                 "Use `aparta doctor` or `aparta status` to inspect without writing."
               ],
               "severity": "high",
@@ -13055,7 +13055,7 @@
             }
           ],
           "safer_alternatives": [
-            "Preview identity writes with `aparta --dry-run`.",
+            "Preview identity writes with a global dry run such as `aparta --dry-run apply`; update and login --switch have no preview.",
             "Keep credentials inside the git credential helper and the profile's own CLIs instead of exporting them."
           ],
           "source": "built-in",
@@ -13514,7 +13514,7 @@
       "rule_id": "command.aparta.identity-write"
     },
     {
-      "command": "uvx aparta@0.10.3 apply client-a",
+      "command": "uvx aparta@0.10.4 apply client-a",
       "disabled_permissions": [],
       "enabled_extensions": [
         "command.aparta"
@@ -13579,7 +13579,7 @@
       "rule_id": "command.aparta.identity-write"
     },
     {
-      "command": "npx aparta-cli@0.10.3 run -p client-a -- ls",
+      "command": "npx aparta-cli@0.10.4 run -p client-a -- ls",
       "disabled_permissions": [],
       "enabled_extensions": [
         "command.aparta"
@@ -13605,7 +13605,7 @@
       "rule_id": "command.aparta.token-export"
     },
     {
-      "command": "uvx aparta@0.10.3 --dry-run apply client-a",
+      "command": "uvx aparta@0.10.4 --dry-run apply client-a",
       "disabled_permissions": [],
       "enabled_extensions": [
         "command.aparta"
@@ -13618,7 +13618,7 @@
       "rule_id": "command.aparta.identity-write"
     },
     {
-      "command": "uvx aparta@0.10.3 doctor",
+      "command": "uvx aparta@0.10.4 doctor",
       "disabled_permissions": [],
       "enabled_extensions": [
         "command.aparta"
