@@ -466,4 +466,6 @@ import { assert, card, item, render } from "./browser-call-fixtures";
   assert(!away.includes("as if it were you"), "T-BCC-78: the password lead replaces the generic note");
   const home = typing({ origin: "https://shop.example.test", first_visit_in_task: false, left_granted_site: false });
   assert(home.includes("Types into a password field on shop.example.test. What is typed goes to that site."), "T-BCC-79: a password on the allowed site stays a plain note");
+  const fresh = typing({ origin: "https://sign-in.example.invalid", first_visit_in_task: true, left_granted_site: false });
+  assert(fresh.includes("Types into a password field on sign-in.example.invalid, a site this task only just reached"), "T-BCC-80: a password on a site first reached mid-task leads with that");
 }

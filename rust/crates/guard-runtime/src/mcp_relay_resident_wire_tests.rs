@@ -49,6 +49,7 @@ fn only_a_known_page_travels_with_the_decide_request() {
             url: "https://shop.example.test/cart",
             confirmed,
             left_granted_site,
+            reached_mid_task: false,
             script_hashes: &[],
         })
     };
@@ -94,11 +95,33 @@ fn only_a_known_page_travels_with_the_decide_request() {
         left["browser_page"],
         json!({"url": "https://shop.example.test/cart", "left_granted_site": true})
     );
+    let mid_task = Some(crate::mcp_relay_browser_page::SentPage {
+        url: "https://sign-in.example.invalid/login",
+        confirmed: false,
+        left_granted_site: false,
+        reached_mid_task: true,
+        script_hashes: &[],
+    });
+    let (_, reached, _) = prepare(
+        &facts,
+        &message,
+        None,
+        &catalog,
+        &no_prompt(),
+        mid_task,
+        false,
+    )
+    .unwrap();
+    assert_eq!(
+        reached["browser_page"],
+        json!({"url": "https://sign-in.example.invalid/login", "reached_mid_task": true})
+    );
     let hashes = ["a".repeat(64)];
     let inventoried = Some(crate::mcp_relay_browser_page::SentPage {
         url: "https://shop.example.test/cart",
         confirmed: true,
         left_granted_site: false,
+        reached_mid_task: false,
         script_hashes: &hashes,
     });
     let (_, scripts, _) = prepare(
@@ -201,6 +224,7 @@ fn the_unknown_page_probe_offer_travels_only_without_a_page() {
         url: "https://shop.example.test/cart",
         confirmed: false,
         left_granted_site: false,
+        reached_mid_task: false,
         script_hashes: &[],
     });
     let (_, paged, _) =

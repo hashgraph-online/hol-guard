@@ -67,7 +67,8 @@ function leadNote(card: GuardBrowserCardV1, files: BrowserFiles | null, explanat
   if (sendsSecret(files)) return { ...explanation, consequence: browserSecretUploadConsequence(site) };
   if (typesPassword(card)) {
     const receiver = card.site.registrable_domain ?? site;
-    return { ...explanation, consequence: browserPasswordEntryConsequence(receiver, card.site.left_granted_site) };
+    const doubt = card.site.left_granted_site ? "left-granted-site" : card.site.first_visit_in_task ? "first-visit" : null;
+    return { ...explanation, consequence: browserPasswordEntryConsequence(receiver, doubt) };
   }
   return explanation;
 }

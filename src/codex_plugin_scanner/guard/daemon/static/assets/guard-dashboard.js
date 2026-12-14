@@ -15350,12 +15350,16 @@ function browserSecretUploadConsequence(site) {
     text: `Sends what looks like a key or sign-in file to ${site ?? "the page"}. Whoever receives it may be able to sign in as you, and it cannot be taken back once sent.`
   };
 }
-function browserPasswordEntryConsequence(site, leftGrantedSite) {
+const PASSWORD_DOUBT_WHERE = {
+  "left-granted-site": "outside the site you allowed",
+  "first-visit": "a site this task only just reached"
+};
+function browserPasswordEntryConsequence(site, doubt) {
   const on = site ?? "this page";
-  if (leftGrantedSite) {
+  if (doubt) {
     return {
       tone: "danger",
-      text: `Types into a password field on ${on}, outside the site you allowed. If this is not the site you meant, whoever runs it gets what is typed and can sign in as you.`
+      text: `Types into a password field on ${on}, ${PASSWORD_DOUBT_WHERE[doubt]}. If this is not the site you meant, whoever runs it gets what is typed and can sign in as you.`
     };
   }
   return { tone: "care", text: `Types into a password field on ${on}. What is typed goes to that site.` };
@@ -37470,7 +37474,8 @@ function leadNote(card, files, explanation) {
   if (sendsSecret(files)) return { ...explanation, consequence: browserSecretUploadConsequence(site) };
   if (typesPassword(card)) {
     const receiver = card.site.registrable_domain ?? site;
-    return { ...explanation, consequence: browserPasswordEntryConsequence(receiver, card.site.left_granted_site) };
+    const doubt = card.site.left_granted_site ? "left-granted-site" : card.site.first_visit_in_task ? "first-visit" : null;
+    return { ...explanation, consequence: browserPasswordEntryConsequence(receiver, doubt) };
   }
   return explanation;
 }
