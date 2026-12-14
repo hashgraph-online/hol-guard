@@ -181,7 +181,13 @@ fn subcommand_write(arguments: &[String]) -> Option<(Option<&str>, Vec<Body<'_>>
     let mut number = false;
     let mut index = 0;
     while let Some(argument) = arguments.get(index) {
+        // `-b'text'` attaches the value to its one-letter option, as `gh`
+        // reads it.
+        let short_attached = !argument.starts_with("--")
+            && argument.len() > 2
+            && matches!(argument.get(..2), Some("-R" | "-b" | "-F" | "-t"));
         let (name, attached) = match argument.split_once('=') {
+            _ if short_attached => (&argument[..2], Some(&argument[2..])),
             Some((name, value)) if name.starts_with("--") => (name, Some(value)),
             _ => (argument.as_str(), None),
         };

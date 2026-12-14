@@ -78,6 +78,8 @@ fn markdown_code_spans_in_single_quoted_pull_request_text_are_allowed() {
         "gh pr create --title 'docs: explain $(command) syntax' --body 'Prefer $(cmd) to backticks.'"
             .to_owned(),
         "gh pr create -t 'docs' -b'Prefer $(cmd).'".to_owned(),
+        "gh pr edit 12 -t'docs: $(cmd)' -b'Summary.'".to_owned(),
+        "gh issue comment 7 -b'Prefer $(cmd).'".to_owned(),
         format!("gh issue comment 7 -b 'Fixed by {tick}parse_input{tick} -> {tick}validate{tick}.'"),
         format!("gh pr edit 12 -t 'docs: explain {tick}$(cmd){tick} syntax' -b 'Prefer {tick}$(cmd){tick}.'"),
         format!("gh pr edit --title 'fix: reject empty input' --body 'Renames {tick}parse{tick}.'"),
