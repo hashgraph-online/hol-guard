@@ -584,6 +584,14 @@ fn dashboard_network_payload_allowed(path: &str, body: &Value) -> bool {
                 Some("default") => {
                     exact_fields(&["profile_version", "action", "scope", "profile_id"])
                 }
+                Some("rename") => exact_fields(&[
+                    "profile_version",
+                    "action",
+                    "scope",
+                    "profile_id",
+                    "expected_name",
+                    "name",
+                ]),
                 _ => false,
             }
         }
@@ -651,6 +659,11 @@ fn dashboard_broker_requests_keep_paid_and_link_payloads_separate() {
             "/v1/agent-network/broker/pair",
             json!({"profile_version":1,"action":"setup","scope":"current","name":"River"}),
             json!({"profile_version":1,"action":"setup","profile_id":"id","name":"River"}),
+        ),
+        (
+            "/v1/agent-network/broker/pair",
+            json!({"profile_version":1,"action":"rename","scope":"current","profile_id":"id","expected_name":"River","name":"Studio"}),
+            json!({"profile_version":1,"action":"rename","scope":"current","profile_id":"id","name":"Studio"}),
         ),
         (
             "/v1/agent-network/broker/pair",

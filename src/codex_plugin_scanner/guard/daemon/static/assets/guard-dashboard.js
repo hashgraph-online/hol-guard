@@ -46749,7 +46749,7 @@ function App() {
             alphaEligible: true,
             enabled: true,
             onNavigate: navigate,
-            cloudProfile: runtime2.kind === "ready" ? runtime2.snapshot.cloud_user_profile ?? null : void 0
+            cloudProfile: runtime2.kind === "ready" ? runtime2.snapshot.cloud_user_profile ?? (runtime2.snapshot.cloud_state === "local_only" ? null : void 0) : void 0
           }
         ) }) : /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkUnavailable, { alphaEligible: networkAccess && networkAccess.alphaEligible, onNavigate: navigate }),
         networkAvailable,

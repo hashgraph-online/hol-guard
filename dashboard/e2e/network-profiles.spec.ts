@@ -137,7 +137,8 @@ test("late sign-in suggests a name only until edited and changing accounts clear
   let accountKey = "first";
   let offline = false;
   await page.route("**/v1/runtime**", route => route.fulfill({ json: {
-    ...freeStateSnapshot, cloud_user_profile: display ? { display_name: display, email: accountKey, avatar_url: "" } : null,
+    ...freeStateSnapshot, cloud_state: "paired_active",
+    cloud_user_profile: display ? { display_name: display, email: accountKey, avatar_url: "" } : null,
   } }));
   await page.route("**/broker/pair", route => route.fulfill({ json: { account, scope, profiles: [] } }));
   const panel = page.getByRole("region", { name: "Device profiles" });
@@ -157,6 +158,9 @@ test("late sign-in suggests a name only until edited and changing accounts clear
   offline = true;
   await refresh();
   offline = false;
+  display = "";
+  await refresh();
+  await expect(name).toHaveValue("My work name");
   display = "New suggestion";
   await refresh();
   await expect(name).toHaveValue("My work name");
