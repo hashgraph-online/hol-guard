@@ -85,6 +85,9 @@ fn the_box_environment_points_every_client_at_the_broker() {
     }
     let authority = std::fs::read_to_string(&environment["NODE_EXTRA_CA_CERTS"]).unwrap();
     assert_eq!(authority, PEM);
+    for (name, value) in SWITCH_VARIABLES {
+        assert_eq!(environment[*name], *value, "{name}");
+    }
     for path in [
         &environment["SSL_CERT_FILE"],
         &environment["NODE_EXTRA_CA_CERTS"],

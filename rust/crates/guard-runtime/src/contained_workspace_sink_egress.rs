@@ -72,9 +72,14 @@ const BUNDLE_VARIABLES: &[&str] = &[
     "CARGO_HTTP_CAINFO",
     "YARN_CA_FILE_PATH",
     "DENO_CERT",
+    "npm_config_cafile",
+    "AWS_CA_BUNDLE",
 ];
 /// Variables that add to a client's trust store: they get the authority.
 const EXTRA_VARIABLES: &[&str] = &["NODE_EXTRA_CA_CERTS"];
+/// Switches a client needs before it reads the proxy variables at all:
+/// Node's built-in `fetch` and `http` ignore them unless this is set.
+const SWITCH_VARIABLES: &[(&str, &str)] = &[("NODE_USE_ENV_PROXY", "1")];
 /// The box's own listeners are reached directly, never through the broker.
 const NO_PROXY: &str = "localhost,127.0.0.1,::1";
 /// With development services pinned, `localhost` goes through the broker,
@@ -160,6 +165,9 @@ impl Egress {
         }
         for name in EXTRA_VARIABLES {
             environment.insert((*name).to_owned(), authority.clone());
+        }
+        for (name, value) in SWITCH_VARIABLES {
+            environment.insert((*name).to_owned(), (*value).to_owned());
         }
         Ok(())
     }
