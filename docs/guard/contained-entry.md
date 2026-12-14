@@ -99,6 +99,12 @@ of them fails, the agent gets a tool error and Guard records the failure. Nothin
 running the command on the host. If the sandbox is not available on the host when the hook runs, the
 command keeps its review.
 
+The same holds when the sandbox itself fails to start the run. A missing `sandbox-exec` or `bwrap`
+is refused before anything starts. A launcher that cannot start the run, a profile the sandbox
+cannot compile or apply, and a `bwrap` setup failure each end as the tool error
+`pytest_restricted_sandbox_unavailable` with a failure record, instead of passing as the command's
+own exit status. A program the sandbox cannot find is still the command's own error.
+
 ## Scope
 
 Contained entry is available on macOS and on Linux hosts whose bubblewrap passes Guard's overlay

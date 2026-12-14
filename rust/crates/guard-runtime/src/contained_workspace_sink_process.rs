@@ -161,6 +161,11 @@ pub(super) fn run_backend(
     timeout_seconds: u64,
     notes: Notes<'_>,
 ) -> Outcome<i32> {
+    // A read-only Node run names its memory bound before the backend.
+    box_start::preflight(match backend {
+        [word, rest @ ..] if word == NODE_MEMORY => rest,
+        all => all,
+    })?;
     let ceiling = ceiling()?;
     let launcher = std::env::current_exe().map_err(|error| not_started(&error))?;
     let stdout = capture_file(scratch, "stdout")?;
@@ -190,6 +195,10 @@ pub(super) fn run_backend(
         ));
     }
     let code = status.map_or(1, exit_code);
+    let errors = if merge { &stdout_text } else { &stderr_text };
+    if box_start::never_started(code, errors) {
+        return Err(box_start::failure());
+    }
     let outputs = [stdout_text.as_slice(), stderr_text.as_slice()];
     let note = match notes {
         _ if code == 0 => None,
@@ -275,7 +284,7 @@ pub(super) fn run_tracked(
 fn not_started(error: &std::io::Error) -> Failure {
     Failure::new(
         SANDBOX_UNAVAILABLE,
-        format!("Restricted pytest sandbox could not start; execution was not started: {error}"),
+        format!("{}: {error}", box_start::LAUNCH_FAILED),
     )
 }
 
@@ -441,12 +450,15 @@ fn launch_failed(detail: &str) -> i32 {
     let mut stderr = std::io::stderr().lock();
     let _ = writeln!(
         stderr,
-        "{SANDBOX_UNAVAILABLE}: Restricted pytest sandbox could not start; execution was not started: {detail}"
+        "{SANDBOX_UNAVAILABLE}: {}: {detail}",
+        box_start::LAUNCH_FAILED
     );
     let _ = stderr.flush();
     126
 }
 
+#[path = "contained_workspace_sink_box_start.rs"]
+mod box_start;
 #[path = "contained_workspace_sink_limits.rs"]
 mod limits;
 
