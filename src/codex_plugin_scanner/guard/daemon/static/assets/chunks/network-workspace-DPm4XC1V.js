@@ -1200,10 +1200,12 @@ function useRegistrationName() {
   const [selected, select] = reactExports.useState("");
   const [message, setMessage] = reactExports.useState("");
   const [loading, setLoading] = reactExports.useState(false);
+  const [consent, setConsent] = reactExports.useState(false);
   const generation = reactExports.useRef(0);
   const setName = reactExports.useCallback((value) => {
     generation.current++;
     setManual(value);
+    setConsent(false);
     setPage(void 0);
     setMessage("");
     setLoading(false);
@@ -1220,6 +1222,7 @@ function useRegistrationName() {
     generation.current++;
   }, []);
   async function lookup() {
+    setConsent(false);
     setLoading(true);
     setMessage("");
     const current = ++generation.current;
@@ -1233,25 +1236,33 @@ function useRegistrationName() {
       }
       setPage({ ...result, profiles });
       select((profiles.find((p) => p.isDefault) ?? profiles[0]).id);
-    } catch {
-      if (current === generation.current) setMessage("Couldn’t load your profiles. Try again or type an agent name.");
+    } catch (error) {
+      if (current !== generation.current) return;
+      if (error instanceof NetworkConsentRequired) setConsent(true);
+      else setMessage("Couldn’t load your profiles. Try again or type an agent name.");
     } finally {
       if (current === generation.current) setLoading(false);
     }
   }
   const picker = /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0 space-y-2 sm:col-span-2", children: [
-    page ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+    page && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
       page.profiles.length > 1 && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: label, children: [
         "Work profile",
         /* @__PURE__ */ jsxRuntimeExports.jsx("select", { className: field, value: selected, onChange: (e) => select(e.target.value), children: page.profiles.map((p) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: p.id, children: p.name }, p.id)) })
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "This name will be public if you confirm registration. Changing your profile later won’t rename the public agent." }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", onClick: () => setName(manual), children: "Use another name" })
-    ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", disabled: loading, onClick: () => void lookup(), children: loading ? "Checking profiles…" : "Use my work name" }),
+    ] }),
+    consent && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Allow Networks in Guard Cloud to use your work name, or type a name below." }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ConnectGuardCloudButton, { networkEnrollment: true, label: "Continue with Guard Cloud", onConnected: () => void lookup() }),
+      manual && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", onClick: () => setName(manual), children: "Keep my typed name" })
+    ] }),
+    !page && !consent && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", disabled: loading, onClick: () => void lookup(), children: loading ? "Checking profiles…" : "Use my work name" }),
     message && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: message })
   ] });
   return {
-    name: page?.profiles.find((p) => p.id === selected)?.name ?? manual,
+    name: consent ? "" : page?.profiles.find((p) => p.id === selected)?.name ?? manual,
     setName,
     picker,
     loading,

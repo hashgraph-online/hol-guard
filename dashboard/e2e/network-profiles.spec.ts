@@ -6,6 +6,27 @@ const scope = "a".repeat(64);
 const account = { account_suffix: "11223344", workspace_suffix: "55667788" };
 const profile = { id: "c0818314-058f-42bc-a327-dc2341debffe", name: "River", isDefault: true, thisDevice: true };
 
+test("work names resume after renewing consent without starting registration", async ({ page }) => {
+  const { openTab, calls } = await openNetwork(page);
+  await mockConsent(page);
+  let lookups = 0;
+  await page.route("**/broker/pair", route => {
+    expect(route.request().postDataJSON()).toEqual({ action: "list", profile_version: 1 });
+    if (++lookups === 1) return route.fulfill({ status: 401, json: { error: "network_consent_required" } });
+    return route.fulfill({ json: { account, scope, profiles: [profile] } });
+  });
+  await openTab("Agents");
+  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  await panel.getByLabel("Agent name", { exact: true }).fill("Draft");
+  await panel.getByRole("button", { name: "Use my work name" }).click();
+  await expect(panel.getByLabel("Agent name", { exact: true })).toHaveValue("");
+  await expect(panel.getByRole("button", { name: "Keep my typed name" })).toBeVisible();
+  await panel.getByRole("button", { name: "Continue with Guard Cloud" }).click();
+  await expect(panel.getByLabel("Agent name", { exact: true })).toHaveValue("River");
+  expect(lookups).toBe(2);
+  expect(calls).toEqual([]);
+});
+
 test("work names stay private until a matching registration preview is confirmed", async ({ page }) => {
   const { openTab, calls } = await openNetwork(page);
   let profileScope = "b".repeat(64);
