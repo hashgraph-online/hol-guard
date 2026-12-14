@@ -624,6 +624,7 @@ fn a_declared_sibling_checkout_is_readable_and_never_writable() {
     let lib = parent.join("lib");
     std::fs::create_dir_all(&workspace).unwrap();
     std::fs::create_dir_all(&lib).unwrap();
+    std::fs::write(lib.join("package.json"), "{}").unwrap();
     std::fs::write(
         workspace.join("package.json"),
         r#"{"dependencies":{"lib":"file:../lib"}}"#,

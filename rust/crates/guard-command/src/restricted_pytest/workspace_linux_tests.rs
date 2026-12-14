@@ -347,6 +347,7 @@ fn a_declared_sibling_checkout_is_bound_read_only_with_its_credentials_hidden() 
     let lib = root.join("lib");
     std::fs::create_dir_all(lib.join("src")).unwrap();
     std::fs::write(lib.join(".env"), "TOKEN=1").unwrap();
+    std::fs::write(lib.join("Cargo.toml"), "[package]\nname = \"lib\"\n").unwrap();
     std::fs::write(
         root.join("ws/Cargo.toml"),
         "[dependencies]\nlib = { path = \"../lib\" }\n",

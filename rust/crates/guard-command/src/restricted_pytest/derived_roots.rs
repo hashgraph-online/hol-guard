@@ -7,9 +7,15 @@
 //! workspace's own top-level manifests name those directories, so the run may
 //! read them and nothing else outside its roots. A derived root is read-only,
 //! it is never the home directory, a broad system directory, an ancestor of
-//! the workspace or a credential location, and the credential denials still
-//! cover every file inside it. The profile compiles them from the workspace
-//! each time it is built, so a root appears and goes with the manifest.
+//! the workspace, a hidden directory or a credential location, and the
+//! credential denials still cover every file inside it.
+//!
+//! The manifests are the repository's own text, so a root must also be what
+//! the manifest says it is: a project of the same kind, with its own manifest
+//! at the top. A dependency entry that names a documents folder or another
+//! data directory grants nothing. The profile compiles the roots from the
+//! workspace each time it is built, so a root appears and goes with the
+//! manifest.
 
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -21,32 +27,41 @@ use toml::Value as Toml;
 const MANIFEST_BYTES: u64 = 512 * 1024;
 /// At most this many derived roots, in the order the manifests name them.
 pub(super) const ROOT_LIMIT: usize = 16;
+/// The manifest a dependency of each kind keeps at its top: a root must hold
+/// one of its kind's, as a regular file, to be granted.
+const CARGO_PROJECT: &[&str] = &["Cargo.toml"];
+const PYTHON_PROJECT: &[&str] = &["pyproject.toml", "setup.py", "setup.cfg"];
+const NODE_PROJECT: &[&str] = &["package.json"];
+const GO_PROJECT: &[&str] = &["go.mod"];
 
 /// The directories outside `workspace` that its manifests declare as path
 /// dependencies, each canonical, existing and admissible as a read root.
 pub(crate) fn declared(workspace: &Path, home: Option<&Path>) -> Vec<PathBuf> {
-    let mut named = Vec::new();
+    let mut named: Vec<(String, &[&str])> = Vec::new();
+    let mut add = |paths: Vec<String>, markers: &'static [&'static str]| {
+        named.extend(paths.into_iter().map(|path| (path, markers)));
+    };
     if let Some(text) = manifest(workspace, "Cargo.toml") {
-        named.extend(toml_paths(&text, cargo_paths));
+        add(toml_paths(&text, cargo_paths), CARGO_PROJECT);
     }
     if let Some(text) = manifest(workspace, "pyproject.toml") {
-        named.extend(toml_paths(&text, python_paths));
+        add(toml_paths(&text, python_paths), PYTHON_PROJECT);
     }
     if let Some(text) = manifest(workspace, "package.json") {
-        named.extend(node_paths(&text));
+        add(node_paths(&text), NODE_PROJECT);
     }
     if let Some(text) = manifest(workspace, "go.mod") {
-        named.extend(go_replace_paths(&text));
+        add(go_replace_paths(&text), GO_PROJECT);
     }
     if let Some(text) = manifest(workspace, "go.work") {
-        named.extend(go_work_paths(&text));
+        add(go_work_paths(&text), GO_PROJECT);
     }
     let mut roots: Vec<PathBuf> = Vec::new();
-    for relative in named {
+    for (relative, markers) in named {
         if roots.len() == ROOT_LIMIT {
             break;
         }
-        if let Some(root) = admissible(workspace, &relative, home) {
+        if let Some(root) = admissible(workspace, &relative, markers, home) {
             if !roots.contains(&root) {
                 roots.push(root);
             }
@@ -64,10 +79,16 @@ fn manifest(workspace: &Path, name: &str) -> Option<String> {
         .flatten()
 }
 
-/// A named path that is a readable directory outside the workspace and safe
-/// to grant: relative, without a home shorthand, not broad or sensitive, not
-/// an ancestor of the workspace and not a credential location.
-fn admissible(workspace: &Path, named: &str, home: Option<&Path>) -> Option<PathBuf> {
+/// A named path that is a project directory outside the workspace and safe
+/// to grant: relative, without a home shorthand, holding one of `markers`,
+/// not broad or sensitive, not hidden, not an ancestor of the workspace and
+/// not a credential location.
+fn admissible(
+    workspace: &Path,
+    named: &str,
+    markers: &[&str],
+    home: Option<&Path>,
+) -> Option<PathBuf> {
     let relative = Path::new(named);
     if named.is_empty()
         || relative.is_absolute()
@@ -87,9 +108,36 @@ fn admissible(workspace: &Path, named: &str, home: Option<&Path>) -> Option<Path
     (root.is_dir()
         && !root.starts_with(workspace)
         && !workspace.starts_with(&root)
+        && !hidden(&root, workspace)
+        && project(&root, markers)
         && !crate::workspace_roots::workspace_is_broad_or_sensitive_for_home(&root, home)
-        && !crate::secret_path_probe::is_request_secret_path(text, None, None))
+        && !crate::secret_path_probe::is_request_secret_path(text, None, home)
+        && !guard_secure_fs::credential_named_path(&root))
     .then_some(root)
+}
+
+/// Whether `root` reaches a hidden name below the directory it shares with
+/// the workspace: tool state, caches and key stores live under those, never
+/// a dependency's checkout. The shared part is where the workspace itself
+/// lives, so it is not judged here.
+fn hidden(root: &Path, workspace: &Path) -> bool {
+    let mut shared = workspace.components();
+    let mut below = false;
+    root.components().any(|part| {
+        below = below || shared.next() != Some(part);
+        below
+            && match part {
+                Component::Normal(name) => name.to_str().is_none_or(|name| name.starts_with('.')),
+                _ => false,
+            }
+    })
+}
+
+/// Whether `root` holds one of `markers` as a regular file.
+fn project(root: &Path, markers: &[&str]) -> bool {
+    markers.iter().any(|marker| {
+        fs::symlink_metadata(root.join(marker)).is_ok_and(|meta| meta.file_type().is_file())
+    })
 }
 
 fn toml_paths(text: &str, collect: fn(&Toml, &mut Vec<String>)) -> Vec<String> {

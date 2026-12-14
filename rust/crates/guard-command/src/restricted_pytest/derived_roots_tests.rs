@@ -19,9 +19,21 @@ fn sibling(workspace: &Path, name: &str) -> PathBuf {
     workspace.parent().unwrap().join(name)
 }
 
+/// Make each named sibling a project: `marker` at its top.
+fn mark(workspace: &Path, names: &[&str], marker: &str) {
+    for name in names {
+        fs::write(sibling(workspace, name).join(marker), "").unwrap();
+    }
+}
+
 #[test]
 fn cargo_path_dependencies_in_every_table_are_roots() {
     let (_parent, workspace) = layout(&["core", "tools", "macros", "shim", "sys"]);
+    mark(
+        &workspace,
+        &["core", "tools", "macros", "shim", "sys"],
+        "Cargo.toml",
+    );
     fs::write(
         workspace.join("Cargo.toml"),
         r#"
@@ -54,6 +66,10 @@ shim = { path = "../shim" }
 #[test]
 fn node_python_and_go_manifests_name_their_local_paths() {
     let (_parent, workspace) = layout(&["ui", "lib", "py", "poetry", "go-mod", "go-work"]);
+    mark(&workspace, &["ui", "lib"], "package.json");
+    mark(&workspace, &["py"], "pyproject.toml");
+    mark(&workspace, &["poetry"], "setup.py");
+    mark(&workspace, &["go-mod", "go-work"], "go.mod");
     fs::write(
         workspace.join("package.json"),
         r#"{"dependencies":{"ui":"file:../ui","left":"^1.0.0"},"devDependencies":{"lib":"link:../lib"}}"#,
@@ -89,6 +105,8 @@ fn a_named_path_that_is_not_a_safe_sibling_directory_is_never_a_root() {
     fs::create_dir(workspace.join("inner")).unwrap();
     fs::write(sibling(&workspace, "file.txt"), "x").unwrap();
     fs::create_dir_all(parent.path().join(".ssh")).unwrap();
+    fs::write(parent.path().join(".ssh/Cargo.toml"), "").unwrap();
+    mark(&workspace, &["lib"], "Cargo.toml");
     let home = parent.path().canonicalize().unwrap();
     let cases = [
         "/opt/absolute",
@@ -133,6 +151,7 @@ fn the_roots_are_capped() {
         .collect();
     let refs: Vec<&str> = names.iter().map(String::as_str).collect();
     let (_parent, workspace) = layout(&refs);
+    mark(&workspace, &refs, "Cargo.toml");
     let dependencies: Vec<String> = names
         .iter()
         .map(|name| format!("{name} = {{ path = \"../{name}\" }}"))
@@ -143,4 +162,36 @@ fn the_roots_are_capped() {
     )
     .unwrap();
     assert_eq!(declared(&workspace, None).len(), ROOT_LIMIT);
+}
+
+#[test]
+fn a_named_directory_that_is_not_a_project_of_its_kind_is_never_a_root() {
+    // A repository's manifest is its own text: naming a documents folder, a
+    // hidden data directory, a project of another kind or a project behind a
+    // linked manifest grants nothing.
+    let (parent, workspace) = layout(&["Documents", "share/.store", "node-lib", "linked", "real"]);
+    fs::write(sibling(&workspace, "Documents/notes.txt"), "x").unwrap();
+    fs::write(sibling(&workspace, "share/.store/Cargo.toml"), "").unwrap();
+    mark(&workspace, &["node-lib"], "package.json");
+    mark(&workspace, &["real"], "Cargo.toml");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(
+        sibling(&workspace, "real/Cargo.toml"),
+        sibling(&workspace, "linked/Cargo.toml"),
+    )
+    .unwrap();
+    fs::write(
+        workspace.join("Cargo.toml"),
+        "[dependencies]\ndocs = { path = \"../Documents\" }\n\
+         store = { path = \"../share/.store\" }\n\
+         node = { path = \"../node-lib\" }\n\
+         linked = { path = \"../linked\" }\n\
+         real = { path = \"../real\" }\n",
+    )
+    .unwrap();
+    let home = parent.path().canonicalize().unwrap();
+    assert_eq!(
+        declared(&workspace, Some(&home)),
+        vec![sibling(&workspace, "real")]
+    );
 }
