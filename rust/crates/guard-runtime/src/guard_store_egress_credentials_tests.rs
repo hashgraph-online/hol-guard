@@ -225,6 +225,32 @@ fn a_host_credential_is_scoped_to_the_repositories_the_remotes_name() {
 }
 
 #[test]
+fn a_remote_the_host_list_skips_adds_no_repository() {
+    let remotes: Vec<String> = [
+        "https://code.example.test/owner/allowed.git",
+        "https://code.example.test:8443/owner/ported.git",
+        "https://user:embedded@code.example.test/owner/embedded.git",
+        "ssh://deploy@code.example.test/owner/other-user.git",
+        "ssh://git@code.example.test:2222/owner/other-port.git",
+        "deploy@code.example.test:owner/scp-user.git",
+        "http://code.example.test/owner/plain.git",
+        "git@code.example.test:owner/scp.git",
+        "ssh://git@code.example.test:22/owner/ssh.git",
+    ]
+    .map(String::from)
+    .to_vec();
+    assert_eq!(
+        repository_paths(&remotes, "code.example.test"),
+        ["/owner/allowed.git", "/owner/scp.git", "/owner/ssh.git"]
+    );
+    assert_eq!(
+        https_hosts(&remotes),
+        [("code.example.test".to_owned(), None)]
+    );
+    assert_eq!(ssh_hosts(&remotes), ["code.example.test"]);
+}
+
+#[test]
 fn only_plain_names_are_written_into_git_configuration() {
     for good in ["code.example.test", "a-b.example", "x1"] {
         assert!(plain_host_name(good), "{good}");

@@ -112,20 +112,76 @@ pub(crate) fn lend(
 /// broker does not lend what it did not find through a helper.
 pub(crate) fn https_hosts(remotes: &[String]) -> Vec<(String, Option<String>)> {
     let mut seen = BTreeMap::new();
-    for remote in remotes {
-        let Ok(url) = url::Url::parse(remote) else {
-            continue;
-        };
-        if url.scheme() != "https" || url.password().is_some() || url.port().is_some() {
-            continue;
+    for remote in remotes.iter().filter_map(|remote| eligible(remote)) {
+        if !remote.ssh {
+            seen.entry(remote.host).or_insert(remote.username);
         }
-        let Some(url::Host::Domain(host)) = url.host() else {
-            continue;
-        };
-        let username = (!url.username().is_empty()).then(|| url.username().to_owned());
-        seen.entry(host.to_ascii_lowercase()).or_insert(username);
     }
     seen.into_iter().take(MAX_HOSTS).collect()
+}
+
+/// A remote the broker may lend a host credential for, read once so the
+/// host list and the repository scope can never disagree.
+struct Eligible {
+    host: String,
+    username: Option<String>,
+    path: String,
+    ssh: bool,
+}
+
+/// An `https://` remote on the default port with no embedded password, or a
+/// `git`-user SSH remote on the default port. Every other remote is `None`:
+/// it names no host the broker lends for, and no repository it lends to.
+fn eligible(remote: &str) -> Option<Eligible> {
+    let remote = remote.trim();
+    if !remote.contains("://") {
+        let (authority, path) = remote.split_once(':')?;
+        let host = authority.strip_prefix("git@")?.to_ascii_lowercase();
+        if path.starts_with("//") || !ssh_host(&host) {
+            return None;
+        }
+        let path = format!("/{}", path.trim_start_matches('/'));
+        return Some(Eligible {
+            host,
+            username: None,
+            path,
+            ssh: true,
+        });
+    }
+    let url = url::Url::parse(remote).ok()?;
+    if url.password().is_some() {
+        return None;
+    }
+    match url.scheme() {
+        "https" if url.port().is_none() => {
+            let url::Host::Domain(host) = url.host()? else {
+                return None;
+            };
+            Some(Eligible {
+                host: host.to_ascii_lowercase(),
+                username: (!url.username().is_empty()).then(|| url.username().to_owned()),
+                path: url.path().to_owned(),
+                ssh: false,
+            })
+        }
+        "ssh" | "git+ssh" | "ssh+git"
+            if url.username() == "git" && url.port().unwrap_or(22) == 22 =>
+        {
+            let host = url.host_str()?.to_ascii_lowercase();
+            ssh_host(&host).then(|| Eligible {
+                host,
+                username: None,
+                path: url.path().to_owned(),
+                ssh: true,
+            })
+        }
+        _ => None,
+    }
+}
+
+fn ssh_host(host: &str) -> bool {
+    plain_host_name(host)
+        && matches!(Host::parse(host), Some(name @ Host::Name(_)) if !name.is_local())
 }
 
 /// The distinct hosts of SSH remotes the box's git fetches over HTTPS
@@ -134,73 +190,28 @@ pub(crate) fn https_hosts(remotes: &[String]) -> Vec<(String, Option<String>)> {
 /// serves a repository at the same path over both transports under it. Any
 /// other SSH remote keeps its transport, which has no route out of a box.
 pub(crate) fn ssh_hosts(remotes: &[String]) -> Vec<String> {
-    let mut seen = BTreeSet::new();
-    for remote in remotes {
-        let remote = remote.trim();
-        let host = if remote.contains("://") {
-            let Ok(url) = url::Url::parse(remote) else {
-                continue;
-            };
-            if !matches!(url.scheme(), "ssh" | "git+ssh" | "ssh+git")
-                || url.username() != "git"
-                || url.password().is_some()
-                || url.port().is_some_and(|port| port != 22)
-            {
-                continue;
-            }
-            let Some(host) = url.host_str() else {
-                continue;
-            };
-            host.to_owned()
-        } else {
-            let Some((authority, path)) = remote.split_once(':') else {
-                continue;
-            };
-            let Some(host) = authority.strip_prefix("git@") else {
-                continue;
-            };
-            if path.starts_with("//") {
-                continue;
-            }
-            host.to_owned()
-        };
-        let host = host.to_ascii_lowercase();
-        if plain_host_name(&host)
-            && matches!(Host::parse(&host), Some(name @ Host::Name(_)) if !name.is_local())
-        {
-            seen.insert(host);
-        }
-    }
+    let seen: BTreeSet<String> = remotes
+        .iter()
+        .filter_map(|remote| eligible(remote))
+        .filter(|remote| remote.ssh)
+        .map(|remote| remote.host)
+        .collect();
     seen.into_iter().take(MAX_HOSTS).collect()
 }
 
-/// The repository paths the workspace's remotes name on `host`: HTTPS
-/// remotes, and the `git`-user SSH remotes the box's git fetches over HTTPS
-/// at the same path. The broker lends the host's credential to fetches of
-/// these repositories only.
+/// The repository paths the workspace's eligible remotes name on `host`:
+/// HTTPS remotes on the default port, and the `git`-user SSH remotes the
+/// box's git fetches over HTTPS at the same path. A remote the host list
+/// skips (another port, another SSH user, an embedded password) adds no
+/// path. The broker lends the host's credential to fetches of these
+/// repositories only.
 pub(crate) fn repository_paths(remotes: &[String], host: &str) -> Vec<String> {
-    let mut paths = BTreeSet::new();
-    for remote in remotes {
-        let remote = remote.trim();
-        let path = if remote.contains("://") {
-            url::Url::parse(remote).ok().and_then(|url| {
-                let served = matches!(url.scheme(), "https" | "ssh" | "git+ssh" | "ssh+git");
-                let here = url
-                    .host_str()
-                    .is_some_and(|named| named.eq_ignore_ascii_case(host));
-                (served && here).then(|| url.path().to_owned())
-            })
-        } else {
-            remote.split_once(':').and_then(|(authority, path)| {
-                let here = authority
-                    .strip_prefix("git@")
-                    .is_some_and(|named| named.eq_ignore_ascii_case(host));
-                (here && !path.starts_with("//"))
-                    .then(|| format!("/{}", path.trim_start_matches('/')))
-            })
-        };
-        paths.extend(path);
-    }
+    let paths: BTreeSet<String> = remotes
+        .iter()
+        .filter_map(|remote| eligible(remote))
+        .filter(|remote| remote.host.eq_ignore_ascii_case(host))
+        .map(|remote| remote.path)
+        .collect();
     paths.into_iter().collect()
 }
 

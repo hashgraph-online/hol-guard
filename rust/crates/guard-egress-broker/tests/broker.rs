@@ -245,23 +245,28 @@ fn past_the_connection_cap_the_broker_answers_busy() {
 
 #[test]
 fn silent_connections_fill_only_the_unidentified_pool() {
+    // A deadline long enough that the silent connection still holds its place
+    // when the second one arrives, however slowly the test host runs.
     let rig = rig(Config {
         max_unidentified: 1,
-        head_deadline: Duration::from_millis(500),
+        head_deadline: Duration::from_secs(2),
         ..Config::default()
     });
     let _silent = rig.connect();
+    // Wait for the silent connection's worker to take the only place, not just
+    // for the accept loop to count it.
     for _ in 0..50 {
-        if rig.broker.active_connections() == 1 {
+        if rig.broker.unidentified_connections() == 1 {
             break;
         }
         thread::sleep(Duration::from_millis(20));
     }
+    assert_eq!(rig.broker.unidentified_connections(), 1);
     let mut stream = rig.connect();
     let (status, refusal, _) = read_response(&mut stream);
     assert_eq!((status, refusal.as_str()), (503, "broker_busy"));
     // The silent connection runs out of time and gives its place back.
-    for _ in 0..100 {
+    for _ in 0..250 {
         if rig.broker.active_connections() == 0 {
             break;
         }

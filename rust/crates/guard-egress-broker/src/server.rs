@@ -159,6 +159,12 @@ impl Broker {
     pub fn active_connections(&self) -> usize {
         self.shared.active.load(Ordering::SeqCst)
     }
+
+    /// Connections holding a place in the unidentified pool: accepted, and
+    /// not yet past their request head.
+    pub fn unidentified_connections(&self) -> usize {
+        self.shared.unidentified.load(Ordering::SeqCst)
+    }
 }
 
 impl Drop for Broker {
