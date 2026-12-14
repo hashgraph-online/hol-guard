@@ -1,0 +1,248 @@
+"""Private transport for the complete native stored-artifact projection."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Protocol, cast
+
+from .harness_context import HarnessContext
+from .inventory_contract import GuardAgentInventorySnapshot
+from .inventory_contract_constants import _AIBOM_METADATA_KEYS  # pyright: ignore[reportPrivateUsage]
+from .mdm.runtime_request import runtime_answer, runtime_offers
+
+_FEATURE = "native-aibom-stored-export-v1"
+_COMMAND = "aibom-stored-export"
+_SCHEMA = "guard.aibom-stored-export.v1"
+_BATCH_SCHEMA = "guard.aibom-stored-export-batch.v1"
+_BATCH_BYTES = 1024 * 1024
+_REPLY_BYTES = 2 * 1024 * 1024
+_ROWS = 256
+_SNAPSHOT_ITEMS = 2048
+_BINDING = re.compile(r"[0-9a-f]{64}\Z")
+
+
+class _InventorySource(Protocol):
+    def list_inventory(self) -> list[dict[str, object]]: ...
+
+
+class NativeStoredExportError(ValueError):
+    """A capable runtime did not return a complete stored report."""
+
+
+def _failed() -> NativeStoredExportError:
+    return NativeStoredExportError("native_aibom_stored_export_unavailable")
+
+
+@dataclass(frozen=True, slots=True)
+class _CapturedInventory:
+    rows: list[dict[str, object]]
+
+    def list_inventory(self) -> list[dict[str, object]]:
+        return self.rows
+
+
+def _json_default(value: object) -> str:
+    # The inventory serializer treats a pathlib value as a filename.
+    if isinstance(value, Path):
+        return value.name
+    raise TypeError("Unsupported inventory metadata value")
+
+
+def _json(value: object) -> str:
+    return json.dumps(value, ensure_ascii=True, default=_json_default, separators=(",", ":"))
+
+
+def _requires_python_encoding(value: object) -> bool:
+    if isinstance(value, Path):
+        return _requires_python_encoding(value.name)
+    if isinstance(value, str):
+        return any(0xD800 <= ord(character) <= 0xDFFF for character in value)
+    if isinstance(value, dict):
+        entries = cast("dict[object, object]", value)
+        return any(_requires_python_encoding(key) or _requires_python_encoding(item) for key, item in entries.items())
+    if isinstance(value, (list, tuple)):
+        return any(_requires_python_encoding(item) for item in cast("list[object] | tuple[object, ...]", value))
+    return False
+
+
+def _snapshot_items(snapshots: tuple[GuardAgentInventorySnapshot, ...]) -> list[dict[str, str]]:
+    result: list[dict[str, str]] = []
+    for snapshot in snapshots:
+        for item in snapshot.items:
+            metadata = {key: item.metadata[key] for key in _AIBOM_METADATA_KEYS if key in item.metadata}
+            if _requires_python_encoding((snapshot.agent_type, item.item_id, metadata)):
+                raise ValueError("snapshot metadata needs the legacy Python wire format")
+            result.append({"harness": snapshot.agent_type, "artifact_id": item.item_id, "metadata": _json(metadata)})
+    return result
+
+
+def _needs_legacy_paths(rows: list[dict[str, object]], context: HarnessContext, user_home: Path) -> bool:
+    if not context.home_dir.is_absolute() or not user_home.is_absolute():
+        return True
+    for row in rows:
+        if row.get("artifact_type") != "skill_file":
+            continue
+        raw = row.get("config_path")
+        if not isinstance(raw, str):
+            continue
+        if os.name == "nt":
+            path = Path(raw)
+            if not path.is_absolute() and (
+                path.anchor or (path.parts and path.parts[0].startswith("~") and path.parts[0] != "~")
+            ):
+                return True
+        elif raw.startswith("//") and not raw.startswith("///"):
+            return True
+    return False
+
+
+def _answer(action: dict[str, object]) -> dict[str, object]:
+    reply = runtime_answer(
+        _FEATURE,
+        _COMMAND,
+        {"schema": _SCHEMA, "action": action},
+        output_limit=_REPLY_BYTES,
+        timeout_seconds=10.0,
+    )
+    if reply is None or reply.get("schema") != _SCHEMA:
+        raise _failed()
+    return reply
+
+
+def _legacy(
+    rows: list[dict[str, object]],
+    snapshots: tuple[GuardAgentInventorySnapshot, ...],
+    context: HarnessContext,
+    generated_at: str,
+) -> list[dict[str, object]]:
+    from . import aibom_cli as api
+
+    # Overflow is rendering-only compatibility. Reuse the exact already-read
+    # inventory; do not expand the store's access or reread mutable rows.
+    return api._artifact_rows_from_store(  # pyright: ignore[reportPrivateUsage]
+        _CapturedInventory(rows), snapshots, context=context, generated_at=generated_at
+    )
+
+
+def _evidence(
+    requests: list[object], rows: list[dict[str, object]], context: HarnessContext, generated_at: str
+) -> list[dict[str, object]]:
+    from . import aibom_cli as api
+
+    validated: list[tuple[int, dict[str, str]]] = []
+    seen: set[int] = set()
+    for request in requests:
+        if not isinstance(request, dict) or request.keys() != {"index", "artifact"}:
+            raise _failed()
+        scope = cast("dict[str, object]", request)
+        index, artifact = scope["index"], scope["artifact"]
+        if type(index) is not int or index < 0 or index >= len(rows) or index in seen:
+            raise _failed()
+        row = rows[index]
+        if row.get("artifact_type") != "skill_file":
+            raise _failed()
+        path = api._store_row_config_path(row)  # pyright: ignore[reportPrivateUsage]
+        if path is None:
+            raise _failed()
+        artifact_id = str(row.get("artifact_id") or "")
+        expected = {
+            "artifact_type": "skill_file",
+            "artifact_id": artifact_id,
+            "name": str(row.get("artifact_name") or artifact_id or "skill_file"),
+            "config_path": str(path),
+        }
+        if artifact != expected:
+            raise _failed()
+        seen.add(index)
+        validated.append((index, expected))
+    return [
+        {
+            "index": index,
+            "metadata": _json(
+                api.apply_local_trust_metadata(
+                    SimpleNamespace(**artifact),
+                    captured_at=generated_at,
+                    item_kind="skill",
+                    metadata={"artifactType": "skill_file"},
+                    workspace_dir=context.workspace_dir,
+                )
+            ),
+        }
+        for index, artifact in validated
+    ]
+
+
+def project_stored_export(
+    store: _InventorySource,
+    snapshots: tuple[GuardAgentInventorySnapshot, ...],
+    context: HarnessContext,
+    *,
+    generated_at: str,
+) -> list[dict[str, object]] | None:
+    """Return the complete native projection, or no native provider selected."""
+    if not runtime_offers(_FEATURE):
+        return None
+
+    rows = store.list_inventory()
+    try:
+        user_home = Path.home()
+        if _requires_python_encoding(rows) or _needs_legacy_paths(rows, context, user_home):
+            raise ValueError("stored row needs legacy host or encoding semantics")
+        items = _snapshot_items(snapshots)
+        batch = _json(
+            {
+                "schema": _BATCH_SCHEMA,
+                "cwd": str(Path.cwd()),
+                "report_home": str(context.home_dir),
+                "user_home": str(user_home),
+                "python_minor": sys.version_info.minor,
+                "rows": rows,
+                "snapshot_items": items,
+            }
+        )
+    except (OSError, RuntimeError, TypeError, ValueError):
+        return _legacy(rows, snapshots, context, generated_at)
+
+    # Known compatibility only, before requesting native work or trust scans.
+    if len(rows) > _ROWS or len(items) > _SNAPSHOT_ITEMS or len(batch) > _BATCH_BYTES:
+        return _legacy(rows, snapshots, context, generated_at)
+
+    answer = _answer({"kind": "prepare", "batch": batch})
+    if answer == {"schema": _SCHEMA, "result": "output_limit"}:
+        return _legacy(rows, snapshots, context, generated_at)
+    if answer.keys() == {"schema", "result", "binding", "requests"} and answer["result"] == "needs_local_trust":
+        binding, requests = answer["binding"], answer["requests"]
+        if not isinstance(binding, str) or not _BINDING.fullmatch(binding) or not isinstance(requests, list):
+            raise _failed()
+        if not requests:
+            raise _failed()
+        evidence = _evidence(cast("list[object]", requests), rows, context, generated_at)
+        answer = _answer({"kind": "complete", "batch": batch, "binding": binding, "evidence": evidence})
+    if answer.keys() != {"schema", "result", "rows"} or answer["result"] != "complete":
+        raise _failed()
+    projected = answer["rows"]
+    if not isinstance(projected, list):
+        raise _failed()
+    ordered = cast("list[object]", projected)
+    if len(ordered) != len(rows):
+        raise _failed()
+    result: list[dict[str, object]] = []
+    for original, item in zip(rows, ordered, strict=True):
+        if not isinstance(item, dict):
+            raise _failed()
+        row = cast("dict[str, object]", item)
+        if (
+            row.get("artifact_id") != original.get("artifact_id")
+            or row.get("harness") != original.get("harness")
+            or not isinstance(row.get("trust_verdict"), str)
+            or row.keys() - original.keys() - set(_AIBOM_METADATA_KEYS) - {"trust_verdict", "present"}
+        ):
+            raise _failed()
+        result.append(row)
+    return result

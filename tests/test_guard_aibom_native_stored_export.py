@@ -1,0 +1,247 @@
+"""Native stored artifact export accepts only evidence for captured rows."""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime, tzinfo
+from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
+
+import pytest
+
+from codex_plugin_scanner.guard import aibom_cli, native_aibom_stored_export
+from codex_plugin_scanner.guard.harness_context import HarnessContext
+
+_SCHEMA = "guard.aibom-stored-export.v1"
+_GENERATED = "2030-01-01T00:00:00Z"
+
+
+class CapturedStore:
+    def __init__(self, row: dict[str, object]) -> None:
+        self.row = row
+        self.reads = 0
+
+    def list_inventory(self) -> list[dict[str, object]]:
+        self.reads += 1
+        return [dict(self.row)]
+
+
+def _row(home: Path) -> dict[str, object]:
+    return {
+        "harness": "sample",
+        "artifact_id": "notes",
+        "artifact_name": "Fixture Notes",
+        "artifact_type": "skill_file",
+        "config_path": str(home / "notes.md"),
+        "present": True,
+    }
+
+
+@pytest.mark.parametrize("mismatch", [False, True])
+def test_projected_rows_only_enrich_the_captured_skill(
+    mismatch: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = CapturedStore(_row(tmp_path))
+    context = HarnessContext(tmp_path, None, tmp_path)
+    requests: list[dict[str, object]] = []
+    observed: list[object] = []
+    nonce = "a" * 64
+
+    def report(_feature: str, _command: str, request: dict[str, object], **_kwargs: object) -> dict[str, object]:
+        requests.append(request)
+        if len(requests) == 1:
+            artifact = {
+                "artifact_id": "notes",
+                "name": "Fixture Notes",
+                "artifact_type": "skill_file",
+                "config_path": str(tmp_path / ("different.md" if mismatch else "notes.md")),
+            }
+            return {
+                "schema": _SCHEMA,
+                "result": "needs_local_trust",
+                "binding": nonce,
+                "requests": [{"index": 0, "artifact": artifact}],
+            }
+        assert request == {
+            "schema": _SCHEMA,
+            "action": {
+                "kind": "complete",
+                "batch": cast("dict[str, object]", requests[0]["action"])["batch"],
+                "binding": nonce,
+                "evidence": [{"index": 0, "metadata": '{"versionInfo":{"label":"fixture"}}'}],
+            },
+        }
+        projected = {**store.row, "config_path": "{home}/notes.md", "trust_verdict": "unknown"}
+        return {"schema": _SCHEMA, "result": "complete", "rows": [projected]}
+
+    def enrich(artifact: SimpleNamespace, **_kwargs: object) -> dict[str, object]:
+        observed.append(artifact)
+        return {"versionInfo": {"label": "fixture"}}
+
+    monkeypatch.setattr(native_aibom_stored_export, "runtime_offers", lambda _feature: True)
+    monkeypatch.setattr(native_aibom_stored_export, "runtime_answer", report)
+    monkeypatch.setattr(aibom_cli, "apply_local_trust_metadata", enrich)
+    if mismatch:
+        with pytest.raises(native_aibom_stored_export.NativeStoredExportError):
+            native_aibom_stored_export.project_stored_export(store, (), context, generated_at=_GENERATED)
+        assert observed == [] and len(requests) == 1
+    else:
+        rows = native_aibom_stored_export.project_stored_export(store, (), context, generated_at=_GENERATED)
+        assert rows and rows[0]["config_path"] == "{home}/notes.md"
+        assert len(requests) == 2 and len(observed) == 1
+        assert str(tmp_path) not in json.dumps(rows)
+    assert store.reads == 1
+
+
+def test_capable_stored_export_refuses_a_wrong_result_without_rereading(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = CapturedStore(_row(tmp_path))
+    context = HarnessContext(tmp_path, None, tmp_path)
+    monkeypatch.setattr(native_aibom_stored_export, "runtime_offers", lambda _feature: True)
+    monkeypatch.setattr(
+        native_aibom_stored_export,
+        "runtime_answer",
+        lambda *_args, **_kwargs: {"schema": _SCHEMA, "result": "complete", "rows": []},
+    )
+    with pytest.raises(native_aibom_stored_export.NativeStoredExportError):
+        native_aibom_stored_export.project_stored_export(store, (), context, generated_at=_GENERATED)
+    assert store.reads == 1
+
+
+def test_older_runtime_does_not_read_store_in_compatibility_selection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = CapturedStore(_row(tmp_path))
+    context = HarnessContext(tmp_path, None, tmp_path)
+    monkeypatch.setattr(native_aibom_stored_export, "runtime_offers", lambda _feature: False)
+    assert native_aibom_stored_export.project_stored_export(store, (), context, generated_at=_GENERATED) is None
+    assert store.reads == 0
+
+
+def test_matching_native_runtime_completes_the_same_stored_export(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
+
+    if not runtime_offers("native-aibom-stored-export-v1"):
+        pytest.skip("matching native stored export runtime is not installed")
+    row = {
+        **_row(tmp_path),
+        "source_scope": "user",
+        "last_policy_action": "allow",
+        "launch_command": f"python {tmp_path}/sample.py",
+    }
+    (tmp_path / "notes.md").write_text("# A synthetic note\n", encoding="utf-8")
+    store = CapturedStore(row)
+    context = HarnessContext(tmp_path, None, tmp_path)
+    enrichment_inputs: list[str] = []
+
+    def enrich(artifact: SimpleNamespace, **_kwargs: object) -> dict[str, object]:
+        path = str(artifact.config_path)
+        enrichment_inputs.append(path)
+        return {"versionInfo": {"label": "native fixture"}}
+
+    monkeypatch.setattr(aibom_cli, "apply_local_trust_metadata", enrich)
+    expected = aibom_cli._artifact_rows_from_store(  # pyright: ignore[reportPrivateUsage]
+        store, (), context=context, generated_at=_GENERATED
+    )
+
+    def cannot_fallback(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("matching native runtime used Python's stored-report fallback")
+
+    monkeypatch.setattr(native_aibom_stored_export, "_legacy", cannot_fallback)
+    generated = native_aibom_stored_export.project_stored_export(store, (), context, generated_at=_GENERATED)
+    assert generated == expected and generated is not None
+    assert generated[0]["config_path"] == "{home}/notes.md"
+    assert str(tmp_path) not in json.dumps(generated)
+    assert enrichment_inputs == [str(tmp_path / "notes.md")] * 2
+    assert store.reads == 2
+
+
+def test_public_aibom_export_matches_legacy_json_content_and_markdown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from codex_plugin_scanner.cli import main
+    from codex_plugin_scanner.guard.cli import _commands_shared
+    from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
+    from codex_plugin_scanner.guard.models import GuardArtifact
+    from codex_plugin_scanner.guard.store import GuardStore
+
+    if not runtime_offers("native-aibom-stored-export-v1"):
+        pytest.skip("matching native stored export runtime is not installed")
+
+    home = tmp_path / "fixture-home"
+    home.mkdir()
+    guard_home = tmp_path / "guard"
+    store = GuardStore(guard_home)
+    for item in ("first", "second"):
+        store.record_inventory_artifact(
+            artifact=GuardArtifact(
+                artifact_id=item,
+                name=item,
+                harness="codex",
+                artifact_type="skill_file",
+                source_scope="global",
+                config_path=str(home / f"{item}.md"),
+            ),
+            artifact_hash=f"sample-{item}",
+            policy_action="allow",
+            changed=False,
+            now=_GENERATED,
+            approved=True,
+        )
+    (home / "first.md").write_text("# A synthetic local note\n", encoding="utf-8")
+    monkeypatch.setattr(aibom_cli, "collect_aibom_snapshots", lambda *_args, **_kwargs: ())
+    monkeypatch.setattr(aibom_cli, "_resolve_trust_attestation_context", lambda *_args, **_kwargs: {})
+
+    class FixedDatetime(datetime):
+        @classmethod
+        def now(cls, tz: tzinfo | None = None) -> datetime:
+            stamp = datetime.fromisoformat(_GENERATED)
+            return stamp.astimezone(tz) if tz is not None else stamp.replace(tzinfo=None)
+
+    monkeypatch.setattr(_commands_shared, "datetime", FixedDatetime)
+
+    def enrich(_artifact: object, **_kwargs: object) -> dict[str, object]:
+        return {"versionInfo": {"label": "sample installed skill"}}
+
+    monkeypatch.setattr(aibom_cli, "apply_local_trust_metadata", enrich)
+
+    def invoke(fmt: str) -> str:
+        code = main(
+            [
+                "guard",
+                "aibom",
+                "export",
+                "--home",
+                str(home),
+                "--guard-home",
+                str(guard_home),
+                "--workspace",
+                str(home),
+                "--format",
+                fmt,
+            ]
+        )
+        captured = capsys.readouterr()
+        assert code == 0, captured.err
+        return captured.out
+
+    with monkeypatch.context() as prior:
+        prior.setattr(native_aibom_stored_export, "runtime_offers", lambda _feature: False)
+        old_json = invoke("json")
+        old_markdown = invoke("markdown")
+
+    def cannot_fallback(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("matching runtime used the legacy stored rows")
+
+    monkeypatch.setattr(aibom_cli, "_artifact_rows_from_store", cannot_fallback)
+    current = invoke("json")
+    assert json.loads(current) == json.loads(old_json)
+    assert invoke("markdown") == old_markdown
+    assert str(home) not in current
+    payload = json.loads(current)
+    assert [item["present"] for item in payload["artifacts"]] == [True, False]
+    assert all(item["present"] is True for item in store.list_inventory())

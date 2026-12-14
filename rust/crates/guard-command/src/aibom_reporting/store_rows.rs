@@ -1,5 +1,7 @@
 use std::path::Path;
 
+use sha2::{Digest, Sha256};
+
 use super::*;
 use crate::inventory_path_redaction;
 use crate::target_identities::{py_str, py_truthy};
@@ -40,6 +42,24 @@ fn string_or(row: &Map<String, Value>, field: &str, default: &str) -> String {
 pub enum StoredExportRowPlan {
     Complete(Map<String, Value>),
     NeedsLocalTrust(StoredSkillTrustWork),
+}
+
+impl StoredExportRowPlan {
+    /// Frame a private plan binding without exposing unfinished rows.
+    pub fn bind(&self, digest: &mut Sha256) -> Result<(), StoredExportError> {
+        let (tag, row, artifact) = match self {
+            Self::Complete(row) => (0_u8, row, None),
+            Self::NeedsLocalTrust(work) => (1_u8, &work.row, Some(&work.artifact)),
+        };
+        digest.update([tag]);
+        for entry in std::iter::once(row).chain(artifact) {
+            let bytes =
+                serde_json::to_vec(entry).map_err(|_| StoredExportError::MetadataUnavailable)?;
+            digest.update((bytes.len() as u64).to_be_bytes());
+            digest.update(bytes);
+        }
+        Ok(())
+    }
 }
 
 pub struct StoredSkillTrustWork {
