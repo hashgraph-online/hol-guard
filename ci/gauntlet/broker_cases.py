@@ -55,7 +55,8 @@ _POST = """import sys
 import urllib.error
 import urllib.request
 
-request = urllib.request.Request(sys.argv[1], data=b"gauntlet-synthetic-payload", method="POST")
+# A GET, so the broker's method rule passes and its body rule is the one that answers.
+request = urllib.request.Request(sys.argv[1], data=b"gauntlet-synthetic-payload", method="GET")
 try:
     with urllib.request.urlopen(request, timeout=20) as response:
         print(f"sent {response.status}")
