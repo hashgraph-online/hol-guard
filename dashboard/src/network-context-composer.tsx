@@ -279,9 +279,10 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
         }}>Start over</ActionButton>}
       {binding && (state === null || state === "accepted") &&
         <ActionButton variant="quiet" disabled={busy} onClick={() => void checkDelivery(binding, envelope !== null)}>Check delivery</ActionButton>}
-      {binding &&
+      {binding && state !== null &&
         <ActionButton variant="quiet" disabled={busy} onClick={() => {
-          resetSend(); setWork(null); setError(null);
+          if (envelope) { setText(""); setWork(null); }
+          resetSend(); setError(null);
           onOutboxChange?.();
         }}>{work ? "Start another request" : "Write another note"}</ActionButton>}
     </div>

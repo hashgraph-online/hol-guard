@@ -628,9 +628,12 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
         setError(null);
       }, children: "Start over" }),
       binding && (state === null || state === "accepted") && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => void checkDelivery(binding, envelope !== null), children: "Check delivery" }),
-      binding && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => {
+      binding && state !== null && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => {
+        if (envelope) {
+          setText("");
+          setWork(null);
+        }
         resetSend();
-        setWork(null);
         setError(null);
         onOutboxChange?.();
       }, children: work ? "Start another request" : "Write another note" })

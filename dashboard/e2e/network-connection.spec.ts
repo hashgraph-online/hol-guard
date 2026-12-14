@@ -21,6 +21,10 @@ async function checkDelivery(page: Page, outcome: "acknowledged" | "peer_verifie
     const input = route.request().postDataJSON().input;
     if (input.action !== "list") {
       expect(input).toEqual({ action: "approve_network_context_send", scope_id: "scope", envelope });
+      if (!calls.includes("refused")) {
+        calls.push("refused");
+        return route.fulfill({ status: 403, json: { error: "approval_gate_required", message: "private-approval-canary" } });
+      }
       calls.push("approve");
     }
     return route.fulfill({ json: { schema: "guard-cigar-workspace-result.v1", data_role: true,
@@ -60,8 +64,13 @@ async function checkDelivery(page: Page, outcome: "acknowledged" | "peer_verifie
   await expect(page.getByText(/Network keys changed/)).toBeVisible();
   expect(calls).toEqual(["encrypt"]);
   await send.click();
+  await expect(page.getByText(/Enter your current approval credentials/)).toBeVisible();
+  await expect(page.getByText("private-approval-canary")).toHaveCount(0);
+  await page.getByRole("button", { name: "Retry approval" }).click();
   await expect(page.getByText(/couldn’t confirm the send/)).toBeVisible();
   await expect(page.getByText("private-relay-canary")).toHaveCount(0);
+  const another = page.getByRole("button", { name: "Write another note" });
+  await expect(another).toHaveCount(0);
   const check = page.getByRole("button", { name: "Check delivery" });
   await check.click();
   await expect(page.getByText(/waiting for relay confirmation/)).toBeVisible();
@@ -73,5 +82,7 @@ async function checkDelivery(page: Page, outcome: "acknowledged" | "peer_verifie
   await expect(page.getByText(verified ? "Delivery verified" : "Relay reports an acknowledgement")).toBeVisible();
   await expect(page.getByText(verified ? /may still be unread/ : /could not verify a receipt/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Check delivery" })).toHaveCount(0);
-  expect(calls).toEqual(["encrypt", "encrypt", "approve", "unavailable", "unknown", "accepted", outcome]);
+  await another.click();
+  await expect(note).toHaveValue("");
+  expect(calls).toEqual(["encrypt", "encrypt", "refused", "approve", "unavailable", "unknown", "accepted", outcome]);
 }
