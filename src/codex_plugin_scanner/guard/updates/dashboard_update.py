@@ -186,7 +186,17 @@ def write_dashboard_update_outcome(
     guard_home: Path, update_payload: dict[str, object], *, attempt_token: str | None = None
 ) -> None:
     status = str(update_payload.get("status") or "")
-    planner_unverified = status in {"blocked", "stale"} and planner_update_unverified(update_payload)
+    previous = update_payload.get("current_version")
+    resulting = update_payload.get("resulting_version")
+    verified_version_change = (
+        status == "updated"
+        and isinstance(previous, str) and previous not in {"", "unknown"}
+        and isinstance(resulting, str) and resulting not in {"", "unknown"}
+        and previous != resulting
+    )
+    planner_unverified = (status in {"blocked", "stale"} or verified_version_change) and planner_update_unverified(
+        update_payload
+    )
     if status not in {"stale", "failed"} and not planner_unverified:
         clear_dashboard_update_outcome(guard_home)
         return
@@ -245,15 +255,15 @@ def merge_dashboard_update_outcome(
     current_version = payload.get("current_version")
     latest_version = payload.get("latest_version")
     if outcome.get("reason_code") == PLAN_UNAVAILABLE_REASON:
-        # An unavailable poll cannot confirm that the scheduled target changed.
-        if current_version == outcome.get("current_version") and candidate_plan_unavailable(
-            payload.get("version_check")
-        ):
+        same_install = current_version == outcome.get("current_version")
+        recheck_unavailable = candidate_plan_unavailable(payload.get("version_check"))
+        changed_install = outcome.get("status") == "updated"
+        # A no-op with no known next candidate cannot offer an explicit retry.
+        if same_install and recheck_unavailable and not changed_install:
             return payload
-        if (
-            current_version == outcome.get("current_version")
-            and latest_version == outcome.get("target_version")
-            and payload.get("update_available") is True
+        if same_install and (
+            (changed_install and (recheck_unavailable or latest_version == current_version))
+            or (latest_version == outcome.get("target_version") and payload.get("update_available") is True)
         ):
             message = outcome.get("message")
             if isinstance(message, str) and message.strip():

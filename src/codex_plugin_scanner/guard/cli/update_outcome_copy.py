@@ -88,7 +88,10 @@ def _success_message(
         and resulting_version != "unknown"
         and current_version != resulting_version
     ):
-        return f"Updated HOL Guard from {current_version} to {resulting_version}."
+        message = f"Updated HOL Guard from {current_version} to {resulting_version}."
+        if candidate_plan_unavailable(version_check):
+            return f"{message} The latest release could not be rechecked."
+        return message
     return "HOL Guard update completed successfully."
 
 

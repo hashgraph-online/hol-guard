@@ -126,6 +126,27 @@ GitHub Action dependency updates are absent. Enable update coverage for workflow
 ### dependency-lockfile-missing
 The package has no lockfile. Commit the ecosystem lockfile so releases are reproducible.
 
+## Package checks
+
+### manifest-fields
+Open the manifest from the release archive. Check the field named in the report against the host's
+expected type, spelling and format. For a portable package, run
+`hol-guard plugin check --spec agent-plugins-1.0` from the package directory.
+
+### package-contents
+Compare declared paths with the files in the release. Verify that each local reference resolves inside
+the package and that the scanner could read it. For a skipped archive, review the contents separately
+and record the digest of the archive you inspected. A skipped file leaves a gap in scan coverage.
+
+### host-configuration
+Check how the target host loads the reported command, hook or skill. Review the permissions and data
+it needs before enabling it. Confirm the installed package uses the same declarations you reviewed.
+
+### server-configuration
+Check each MCP server entry against its selected transport. Review the executable and arguments for
+local servers and the destination and authorization method for remote servers. Keep credentials out of
+distributed settings. If an analyzer failed, rerun it and confirm it inspected the intended server.
+
 ## Skills and external analyzers
 
 ### analyzer-findings
