@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from .artifact_graph import build_artifact_graph, public_capabilities
-from .capabilities import observed_capability_drift
+from .capabilities import observed_capability_drift, public_observation
 from .evidence_lifetime import evidence_expiry, evidence_freshness, parse_timestamp, resolve_evidence_max_age_hours
 from .models import IntegrationResult, ScanResult
 from .score_registry import ScoreCoverage, evaluate_security_score
@@ -146,7 +146,7 @@ def _capability_snapshot(
         if isinstance(capabilities, list):
             observed.update(f"capability:{item}" for item in capabilities if isinstance(item, str) and item)
     declared = public_capabilities(declared_capabilities, snapshot=True)
-    if not observed and not declared:
+    if not all(map(public_observation, observed)) or (not observed and not declared):
         return None
     body = {"declared": declared, "observed": sorted(observed)}
     return {

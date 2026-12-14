@@ -255,6 +255,10 @@ def test_snapshot_keeps_package_relative_components_only(tmp_path: Path) -> None
     for path in (
         "./skills/",
         "skills/task-brief/SKILL.md",
+        "private/outside",
+        "skills/Private/outside",
+        "skills/prefix_sk-outside-canary.md",
+        "skills/prefix_gho_outsidecanary.md",
         "../outside",
         "skills/../outside",
         "Z:/outside",

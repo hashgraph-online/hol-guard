@@ -7,6 +7,7 @@ from collections import defaultdict
 from collections.abc import Mapping
 
 from .artifact_graph import public_capabilities
+from .capabilities import public_observation
 
 SCHEMA_VERSION = "release-diff.v1"
 
@@ -104,7 +105,7 @@ def _capabilities(payload: Mapping[str, object]) -> tuple[set[str], set[str]] | 
         return None
     declared = snapshot.get("declared")
     observed = snapshot.get("observed")
-    if not isinstance(declared, list) or not isinstance(observed, list):
+    if not isinstance(declared, list) or not isinstance(observed, list) or not all(map(public_observation, observed)):
         return None
     labels = _string_set(declared)
     if len(public_capabilities(tuple(labels), snapshot=True)) != len(labels):

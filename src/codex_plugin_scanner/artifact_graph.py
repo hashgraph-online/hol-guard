@@ -60,10 +60,12 @@ def public_capabilities(capabilities: tuple[str, ...], *, snapshot: bool = False
 
 
 def _package_relative_component(value: str) -> bool:
-    if not re.fullmatch(r"[A-Za-z0-9._/-]+", value) or re.search(r"\b(?:gh[pous]_|sk-)[\w-]+", value, re.I):
+    if not re.fullmatch(r"[A-Za-z0-9._/-]+", value):
+        return False
+    if re.search(r"(?:gh[pous]_|sk-)[\w-]{8,}|\b(?:gh[pous]_|sk-)", value, re.I):
         return False
     parts = value.removeprefix("./").removesuffix("/").split("/")
-    return all(part not in {"", ".", ".."} for part in parts)
+    return all(part.lower() not in {"", ".", "..", "private"} for part in parts)
 
 
 def _package_id(package: PackageSummary, scan_root: Path) -> str | None:
