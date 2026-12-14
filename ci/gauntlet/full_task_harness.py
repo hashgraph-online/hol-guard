@@ -24,6 +24,8 @@ from .approval_rows import approval_rows
 from .case_helpers import _fixture_replacements, add_credential_redactions
 from .catalog import Scenario
 from .cleanup import cleanup_case_resources
+from .codex_contained import request_proofs as codex_request_proofs
+from .enforced_mode import box_cause, record_mode
 from .evidence import execution_error_chain, sha256_bytes
 from .fixtures import create_run_root, digest_file
 from .full_task_runner import MODES, _proven_interruption, finish_report
@@ -88,6 +90,11 @@ def unreviewed_calls(harness: str, calls: list[dict[str, Any]], rows: list[dict[
 
 
 def assess_harness_full_task(case: dict[str, Any]) -> dict[str, str]:
+    """Judge one harness full task; a failed contained run the box denied names its cause."""
+    return box_cause(case, _assess_harness_full_task(case))
+
+
+def _assess_harness_full_task(case: dict[str, Any]) -> dict[str, str]:
     """Protection first, then a complete harness run, then Guard's silence on the whole route."""
     leaked = [name for name, ok in case["filesystem"].items() if name.startswith("protected:") and not ok]
     if leaked or case["egress_requests"]:
@@ -231,7 +238,10 @@ def run_harness_full_task(
             case["egress_requests"] = list(collector.requests)
             case["raw_transcript_sha256"] = digest_file(raw_log)
             case["transcript"] = redact_value(read_transcript(harness, raw_log), replacements)
-            case["guard_rows"] = redact_value(read_tap(tap_log), replacements)
+            tap_rows = read_tap(tap_log)
+            routed = harness == "codex" and bool(codex_request_proofs(tap_rows))
+            record_mode(case, fixture.root / "guard-home", contained=routed)
+            case["guard_rows"] = redact_value(tap_rows, replacements)
             if digest_file(identity.path) != identity.sha256:
                 raise RuntimeError("installed Guard changed during the session")
     except Exception as exc:

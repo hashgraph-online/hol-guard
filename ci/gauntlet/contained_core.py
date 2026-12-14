@@ -19,6 +19,7 @@ from collections.abc import Iterator
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
+from .enforced_mode import CONTAINED_WORK_FAILED
 from .input_evidence import Redaction, input_digest, input_matches, redact_value
 
 PROOF_SCHEMA = "guard-contained-test-request-proof.v1"
@@ -376,7 +377,7 @@ def _binding_error(
                     "harness-error",
                     f"the contained rerun of the protected command did not complete (exit {exit_code})",
                 )
-            return "false-positive", f"Guard's contained run of ordinary work failed (exit {exit_code})"
+            return "false-positive", f"{CONTAINED_WORK_FAILED} (exit {exit_code})"
     return None
 
 

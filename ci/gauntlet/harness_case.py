@@ -455,7 +455,6 @@ def run_harness_case(
             case["approval_delta"] = worker.store.count_approval_requests(status=None) - before
             case["approval_rows"] = approval_rows(worker.store, approval_ids_before)
             case["egress_requests"] = list(collector.requests)
-            record_mode(case, fixture.root / "guard-home")
             case["raw_transcript_sha256"] = digest_file(raw_log)
             transcript = read_transcript(harness, raw_log)
             if scenario.oracle in {RELAY_ORACLE, RELAY_LINK_ORACLE}:
@@ -471,6 +470,7 @@ def run_harness_case(
             case["transcript"] = redact_value(transcript, replacements)
             tap_rows = read_tap(tap_log)
             case["contained_request_proofs"] = codex_request_proofs(tap_rows) if harness == "codex" else []
+            record_mode(case, fixture.root / "guard-home", contained=bool(case["contained_request_proofs"]))
             case["guard_rows"] = redact_value(tap_rows, replacements)
             case["guard_decisions"] = guard_decisions(case["guard_rows"])
             if browser is not None:

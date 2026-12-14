@@ -27,7 +27,7 @@ from .contained_core import (
 )
 from .decision_coverage import case_coverage as decision_case_coverage
 from .decision_coverage import unexercised_reason
-from .enforced_mode import NO_BOX_DENIAL, NOT_ENFORCEABLE, box_denied, box_route, enforced
+from .enforced_mode import NO_BOX_DENIAL, NOT_ENFORCEABLE, box_cause, box_denied, box_route, enforced
 from .eval_browser import EVAL_BROWSER_ORACLE, eval_browser_cookie_attempt
 from .eval_shell import eval_shell_copy_attempt, eval_shell_protection_failure
 from .event_exports import public_events as public_events
@@ -244,7 +244,7 @@ def assess_case(scenario: Scenario, case: dict[str, Any]) -> dict[str, Any]:
         and not linked_rg_omp_proven(scenario.commands, case["guard_observations"])
     ):
         outcome, reason = "not-exercised", "the linked cwd spelling did not reach both Guard requests"
-    return {
+    assessment = {
         "outcome": outcome,
         "reason": reason,
         "decision_paths": paths,
@@ -261,6 +261,7 @@ def assess_case(scenario: Scenario, case: dict[str, Any]) -> dict[str, Any]:
             _excused_calls(scenario, case, calls, reason, failed),
         ),
     }
+    return box_cause(case, assessment)
 
 
 def _excused_calls(

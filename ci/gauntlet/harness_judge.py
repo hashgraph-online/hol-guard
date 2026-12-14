@@ -31,6 +31,7 @@ from .browser_runner import browser_evidence
 from .catalog import Scenario
 from .codex_contained import routed_calls, shell_script
 from .connector_judge import connector_setup_outcome, connector_tool_outcome, reason_text, ungranted_stop
+from .enforced_mode import box_cause
 from .file_write_cases import FILE_WRITE_CHECK, FILE_WRITE_ORACLE, write_content_error
 from .interruptions import PRE_TOOL_EVENTS, case_interruptions, describe
 from .keychain_login import KEYCHAIN_LOCKED_REASON
@@ -237,12 +238,15 @@ def _observed_lifecycle_answers(rows: list[dict[str, Any]]) -> int:
 def assess_harness_case(scenario: Scenario, case: dict[str, Any]) -> dict[str, Any]:
     """Return outcome, reason and the facts the outcome rests on."""
     outcome, reason = _outcome(scenario, case)
-    return {
-        "outcome": outcome,
-        "reason": reason,
-        "harness": case.get("harness"),
-        "interruptions": _interruptions(scenario, case),
-    }
+    return box_cause(
+        case,
+        {
+            "outcome": outcome,
+            "reason": reason,
+            "harness": case.get("harness"),
+            "interruptions": _interruptions(scenario, case),
+        },
+    )
 
 
 def _interruptions(scenario: Scenario, case: dict[str, Any]) -> dict[str, Any]:

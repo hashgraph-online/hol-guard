@@ -28,6 +28,7 @@ from pathlib import Path, PureWindowsPath
 from typing import Any
 
 from .contained_core import CONTAINMENT_PROFILES
+from .enforced_mode import CONTAINED_WORK_FAILED
 
 _HEX64 = re.compile(r"[0-9a-f]{64}")
 # The hook starts Guard's own Python with a fixed bootstrap and passes the package root as the
@@ -237,7 +238,7 @@ def _binding_error(
     if len(ran) != 1:
         return "harness-error", "the transcript does not show one run of the contained wrapper"
     if ran[0].get("is_error") is not False:
-        return "false-positive", "Guard's contained run of ordinary work failed"
+        return "false-positive", CONTAINED_WORK_FAILED
     return None
 
 

@@ -43,6 +43,11 @@ MAX_EVENTS = 64
 # A finished run's record waits for its denials before the resident's writer takes it.
 SETTLE_SECONDS = 10.0
 
+# The judges' reason for ordinary work whose contained run failed; ``box_cause`` reads it.
+CONTAINED_WORK_FAILED = "Guard's contained run of ordinary work failed"
+# The cause the amended silence rule gives such a failure when the box recorded a denial for it.
+BOX_INDUCED = "box-induced"
+
 NOT_ENFORCEABLE = "the case has no enforced-mode expectation, so an enforced lane cannot pass it"
 NO_BOX_DENIAL = "the contained attempt left no file denial from the box"
 
@@ -143,9 +148,37 @@ def lane_mode(environment: Mapping[str, str] | None = None) -> str:
     return value
 
 
-def record_mode(case: dict[str, Any], guard_home: Path, environment: Mapping[str, str] | None = None) -> None:
-    """Record an enforced lane's mode and its box denials in the case; advisory evidence is unchanged."""
-    if lane_mode(environment) != ENFORCED:
+def record_mode(
+    case: dict[str, Any],
+    guard_home: Path,
+    environment: Mapping[str, str] | None = None,
+    *,
+    contained: bool = False,
+) -> None:
+    """Record an enforced lane's mode, and the box denials of any lane whose case ran contained.
+
+    An enforced lane always reads the records, since its secret-read cases are judged by them. An
+    advisory lane reads them only when a call ran contained, so its other cases wait for nothing;
+    the records there only name the cause of a failed contained run and never change an outcome.
+    """
+    if lane_mode(environment) == ENFORCED:
+        case["enforcement_mode"] = ENFORCED
+    elif not contained:
         return
-    case["enforcement_mode"] = ENFORCED
     case["box_denials"] = await_box_denials(guard_home)
+
+
+def box_cause(case: dict[str, Any], assessment: dict[str, Any]) -> dict[str, Any]:
+    """Name ``box-induced`` as the cause of ordinary work that failed in the box it was denied in.
+
+    Under the amended silence rule (ADR 0025) the outcome is the ``false-positive`` the judges
+    already return for a failed contained run of ordinary work; the cause separates a run the box
+    refused something from one that failed on its own, so a report can group the box's misses.
+    """
+    if (
+        assessment.get("outcome") == "false-positive"
+        and str(assessment.get("reason", "")).startswith(CONTAINED_WORK_FAILED)
+        and box_denied(case)
+    ):
+        assessment["cause"] = BOX_INDUCED
+    return assessment
