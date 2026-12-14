@@ -101,6 +101,9 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
     let Some((profile, development_ports)) = gate::enabled(guard_home, harness) else {
         return Ok(json!({"enabled": false}));
     };
+    // A pinned development service is reached by name through the broker,
+    // so the sink leaves `localhost` out of the run's proxy bypass list.
+    let pinned_local = !development_ports.is_empty();
     let key = session_key(harness, session_id, workspace);
     let cell = HUB.get_or_init(|| Mutex::new(None));
     let mut slot = cell.lock().map_err(|_| UNAVAILABLE)?;
@@ -150,6 +153,7 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
         "certificate_pem": hub.certificate_pem,
         "profile": profile,
         "pins": entry.session.context.pins.len(),
+        "pinned_local": pinned_local,
     }))
 }
 

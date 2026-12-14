@@ -101,6 +101,7 @@ fn a_session_is_reused_within_its_key_and_is_live_on_the_broker() {
         .unwrap()
         .starts_with("-----BEGIN CERTIFICATE-----"));
     assert!(first["pins"].as_u64().unwrap() > 0);
+    assert_eq!(first["pinned_local"], json!(false));
 
     // The session answers on the broker: a raw address is refused with the
     // broker's own refusal, not the 407 an unknown identity gets.

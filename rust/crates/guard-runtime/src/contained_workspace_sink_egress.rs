@@ -77,12 +77,17 @@ const BUNDLE_VARIABLES: &[&str] = &[
 const EXTRA_VARIABLES: &[&str] = &["NODE_EXTRA_CA_CERTS"];
 /// The box's own listeners are reached directly, never through the broker.
 const NO_PROXY: &str = "localhost,127.0.0.1,::1";
+/// With development services pinned, `localhost` goes through the broker,
+/// which tunnels only to the pinned ports. The box's own listeners stay
+/// direct by address.
+const NO_PROXY_PINNED: &str = "127.0.0.1,::1";
 
 /// One run's egress session.
 pub(super) struct Egress {
     pub(super) port: u16,
     proxy_url: Zeroizing<String>,
     certificate_pem: String,
+    pinned_local: bool,
 }
 
 impl Egress {
@@ -114,6 +119,7 @@ impl Egress {
             port,
             proxy_url: Zeroizing::new(proxy_url.to_owned()),
             certificate_pem: certificate_pem.to_owned(),
+            pinned_local: payload.get("pinned_local") == Some(&Value::Bool(true)),
         })
     }
 
@@ -138,7 +144,12 @@ impl Egress {
             environment.insert((*name).to_owned(), self.proxy_url.as_str().to_owned());
         }
         for name in ["NO_PROXY", "no_proxy"] {
-            environment.insert(name.to_owned(), NO_PROXY.to_owned());
+            let bypass = if self.pinned_local {
+                NO_PROXY_PINNED
+            } else {
+                NO_PROXY
+            };
+            environment.insert(name.to_owned(), bypass.to_owned());
         }
         for name in BUNDLE_VARIABLES {
             environment.insert((*name).to_owned(), bundle.clone());

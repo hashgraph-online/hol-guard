@@ -94,6 +94,22 @@ fn the_box_environment_points_every_client_at_the_broker() {
 }
 
 #[test]
+fn a_session_with_pinned_services_sends_localhost_through_the_broker() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut pinned = session(48123);
+    pinned["pinned_local"] = json!(true);
+    let egress = Egress::from_reply(&reply(pinned)).unwrap();
+    let mut environment = BTreeMap::new();
+    egress.apply(directory.path(), &mut environment).unwrap();
+    for name in ["NO_PROXY", "no_proxy"] {
+        assert_eq!(environment[name], NO_PROXY_PINNED);
+        assert!(!environment[name]
+            .split(',')
+            .any(|entry| entry == "localhost"));
+    }
+}
+
+#[test]
 fn the_request_names_this_run_session() {
     let arguments = arguments(PathBuf::from("/w/guard"));
     let payload = json!({"session_id": "session-1"});
