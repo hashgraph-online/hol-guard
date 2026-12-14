@@ -168,7 +168,7 @@ pub(super) fn set_aside_named(code: &str) -> Cow<'_, str> {
 /// other mention remains: an alias, a `from socket import`, or any other
 /// attribute such as `socket.create_connection`.
 fn set_aside_hostname_socket(code: &str) -> Cow<'_, str> {
-    if !SOCKET_HOSTNAME.is_match(code) {
+    if !SOCKET_HOSTNAME.is_match(code) || !SOCKET_HOSTNAME.is_match(&executable_text(code)) {
         return code.into();
     }
     let mut renamed = code.to_owned();
@@ -190,3 +190,76 @@ fn set_aside_hostname_socket(code: &str) -> Cow<'_, str> {
 #[cfg(test)]
 #[path = "pure_urllib_tests.rs"]
 mod tests;
+
+/// ASCII `code` with the text of string literals and comments blanked, so a
+/// pattern found in the result is in code the program runs. The fields of an
+/// f-string (`f"{socket.gethostname()}"`) stay, since they are code; a field
+/// that nests its own string is blanked whole, which only ever hides a call.
+fn executable_text(code: &str) -> String {
+    let bytes = code.as_bytes();
+    let mut out = bytes.to_vec();
+    let mut at = 0;
+    while at < bytes.len() {
+        match bytes[at] {
+            b'#' => {
+                while at < bytes.len() && bytes[at] != b'\n' {
+                    out[at] = b' ';
+                    at += 1;
+                }
+            }
+            quote @ (b'\'' | b'"') => {
+                let formatted = f_string_prefix(&code[..at]);
+                let triple = bytes[at..].starts_with(&[quote; 3]);
+                let width = if triple { 3 } else { 1 };
+                at += width;
+                let mut field = false;
+                while at < bytes.len() {
+                    let byte = bytes[at];
+                    if byte == b'\\' && !field {
+                        out[at] = b' ';
+                        if at + 1 < bytes.len() {
+                            out[at + 1] = b' ';
+                        }
+                        at += 2;
+                        continue;
+                    }
+                    if byte == quote && (!triple || bytes[at..].starts_with(&[quote; 3])) {
+                        at += width;
+                        break;
+                    }
+                    if !triple && byte == b'\n' {
+                        break;
+                    }
+                    if formatted && byte == b'{' && !field {
+                        if bytes.get(at + 1) == Some(&b'{') {
+                            out[at] = b' ';
+                            out[at + 1] = b' ';
+                            at += 2;
+                            continue;
+                        }
+                        field = true;
+                    } else if field && byte == b'}' {
+                        field = false;
+                    } else if !field && byte != b'\n' {
+                        out[at] = b' ';
+                    }
+                    at += 1;
+                }
+            }
+            _ => at += 1,
+        }
+    }
+    String::from_utf8(out).unwrap_or_default()
+}
+
+/// Whether the text before a quote ends in an f-string prefix (`f`, `rf`,
+/// `fr` in any case) that is a whole word, not the end of a name like `elif`.
+fn f_string_prefix(before: &str) -> bool {
+    let word = before
+        .bytes()
+        .rev()
+        .take_while(|byte| byte.is_ascii_alphanumeric() || *byte == b'_')
+        .count();
+    let prefix = before[before.len() - word..].to_ascii_lowercase();
+    matches!(prefix.as_str(), "f" | "rf" | "fr")
+}

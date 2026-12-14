@@ -104,6 +104,7 @@ fn a_socket_used_only_for_the_host_name_names_no_client() {
     for code in [
         "import socket\nprint(socket.gethostname())\n",
         "def f():\n    import socket\n    return socket.gethostname()\n",
+        "import socket\nlabel = f'{socket.gethostname()}-x'\n",
         "import os\nimport socket  # host label\nh = socket.gethostname() or 'x'\n",
         "x = 1; import socket\nh = socket.gethostname()\n",
     ] {
@@ -119,6 +120,11 @@ fn a_socket_used_only_for_the_host_name_names_no_client() {
     }
     for code in [
         "import socket\n",
+        "import socket\nlabel = \"socket.gethostname(\"\n",
+        "import socket\nlabel = '''\nsocket.gethostname(\n'''\n",
+        "import socket\n# socket.gethostname()\n",
+        "import socket\nif\"{socket.gethostname()}\": pass\n",
+        "import socket\nlabel = f\"{{socket.gethostname()}}\"\n",
         "import socket\nprint('gethostname')\n",
         "import socket\nsocket.create_connection(('h', 80))\n",
         "import socket\nh = socket.gethostname()\ns = socket.socket()\n",
