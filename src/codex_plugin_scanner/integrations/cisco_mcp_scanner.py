@@ -20,6 +20,7 @@ from typing import Protocol, TypeGuard, TypeVar
 
 from ..models import Finding, Severity, severity_from_value
 from ..path_support import read_text_file_within_root
+from ..rules.analyzer_guidance import ANALYZER_GUIDANCE
 from .cisco_mcp_inputs import InputCoverage, StaticScanTarget, collect_static_targets, safe_resolved_static_target
 from .cisco_skill_scanner import CiscoIntegrationStatus, _is_safe_sys_path_entry
 from .scanner_subprocess import (
@@ -428,8 +429,10 @@ def _extract_rule_id(details: object, analyzer: str) -> str:
 def _normalize_finding(plugin_dir: Path, file_path: Path, finding: object, *, analyzer: str) -> Finding:
     details = getattr(finding, "details", {})
     # Analyzer prose can quote the scanned configuration.
+    rule_id = _extract_rule_id(details, analyzer)
     return Finding(
-        rule_id=_extract_rule_id(details, analyzer),
+        rule_id=rule_id,
+        remediation=ANALYZER_GUIDANCE[rule_id].remediation,
         severity=severity_from_value(str(getattr(finding, "severity", "info") or "info")),
         category="security",
         title="Cisco MCP Scanner finding",

@@ -30,6 +30,9 @@ mod aibom_primary_content;
 mod aibom_report_summaries_op;
 mod aibom_skill_rules;
 mod aibom_skills;
+mod aibom_stored_export_batch;
+mod aibom_stored_export_wire;
+mod aibom_stored_skill_path;
 mod aibom_symlink;
 mod aibom_trust_claims;
 #[cfg(all(test, unix))]
