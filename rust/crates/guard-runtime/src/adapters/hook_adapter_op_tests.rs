@@ -131,6 +131,32 @@ fn codex_live_precheck_uses_the_adapter_payload_and_rebuilds_the_envelope() {
         resident(packet).unwrap()
     };
     let matching = raw_check(raw_query.clone());
+    let mut projection = json!({
+        "kind": "codex_live_projection", "adapter": raw_query["adapter"],
+        "hook_input": raw_query["hook_input"],
+    });
+    let split = raw_check(projection.clone());
+    assert_eq!(
+        split["payload"]["hook_payload"],
+        matching["payload"]["hook_payload"]
+    );
+    assert_eq!(split["payload"]["fresh_envelope"], stored);
+    assert_eq!(split["payload"]["hook_event_name"], "PreToolUse");
+    projection["adapter"]["payload"] = query["adapter"]["payload"].clone();
+    assert_eq!(
+        raw_check(projection.clone())["code"],
+        "native_hook_adapter_payload_invalid"
+    );
+    projection["adapter"] = Value::Null;
+    assert_eq!(
+        raw_check(projection.clone())["payload"],
+        json!({"hook_payload": matching["payload"]["hook_payload"]})
+    );
+    projection["hook_input"] = json!("[]");
+    assert_eq!(
+        raw_check(projection)["payload"],
+        json!({"hook_payload": null})
+    );
     assert_eq!(matching["payload"]["precheck"]["review_required"], true);
     assert_eq!(
         matching["payload"]["hook_payload"],

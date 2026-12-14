@@ -11,7 +11,6 @@ import pytest
 
 from codex_plugin_scanner.guard import codex_live_decision_revalidation as revalidation_module
 from codex_plugin_scanner.guard import native_hook_artifact_compose as hook_compose
-from codex_plugin_scanner.guard.cli import commands_support_hook_payload as hook_payload_support
 from codex_plugin_scanner.guard.cli.commands_support_hook_payload import (
     _action_envelope_json,
     _hook_action_envelope,
@@ -57,12 +56,6 @@ def native_live_allow(
 
     monkeypatch.setattr(revalidation_module, "native_hook_compose", session_compose)
     monkeypatch.setattr(hook_compose, "native_hook_compose", session_compose)
-    precheck = revalidation_module._native_precheck
-
-    def session_precheck(facts, hook_payload, *, workspace, home_dir, guard_home):
-        return precheck(facts, hook_payload, workspace=workspace, home_dir=home_dir, guard_home=_native_context_home)
-
-    monkeypatch.setattr(revalidation_module, "_native_precheck", session_precheck)
     native_input = revalidation_module._native_input
 
     def session_input(facts, hook_input, *, workspace, home_dir, guard_home):
@@ -136,14 +129,16 @@ def test_oversized_combined_precheck_keeps_the_saved_allow(
             },
         },
     }
-    monkeypatch.setattr(revalidation_module, "runtime_offers", lambda _feature: True)
-    monkeypatch.setattr(revalidation_module, "native_runtime_status", lambda **_kwargs: _raw_input_runtime())
+    call = revalidation_module._call
     attempts: list[str] = []
 
-    def oversized(build, *, shape, **_kwargs):
+    def oversized(build, **kwargs):
         query, _tagger = build(False)
-        attempts.append("raw" if "hook_input" in query else shape)
-        raise NativeHookAdapterError(revalidation_module._REQUEST_TOO_LARGE)
+        attempts.append(query["kind"])
+        if query["kind"] == "codex_live_precheck":
+            raise NativeHookAdapterError(revalidation_module._REQUEST_TOO_LARGE)
+        assert kwargs["required_feature"] == revalidation_module._PROJECTION_FEATURE
+        return call(build, **{**kwargs, "guard_home": native_live_allow})
 
     monkeypatch.setattr(revalidation_module, "_call", oversized)
     claims: list[tuple[str | None, str | None]] = []
@@ -165,7 +160,7 @@ def test_oversized_combined_precheck_keeps_the_saved_allow(
         prepared=prepared if projected else None,
         reviewer=reviewer,
     )
-    assert attempts == ["raw", "json"]
+    assert attempts == ["codex_live_precheck", "codex_live_projection"]
     assert claims == [("approval-context-hash", "request-replay")]
 
 
@@ -179,7 +174,7 @@ def test_malformed_projected_precheck_refuses_without_contacting_the_reviewer(
     def unexpected(*_args, **_kwargs):
         pytest.fail("an invalid preparation must stop before the native precheck or fresh review")
 
-    monkeypatch.setattr(revalidation_module, "_native_precheck", unexpected)
+    monkeypatch.setattr(revalidation_module, "_native_input", unexpected)
     assert not revalidate_codex_live_allow(
         None,
         {"hook_input": '{"hook_event_name":"PreToolUse"}'},
@@ -202,13 +197,12 @@ def test_a_decision_completes_when_the_action_adapter_cannot_build_an_envelope(
     """
 
     request, hook_payload, home_dir = _fixture(tmp_path)
-    monkeypatch.setattr(revalidation_module, "runtime_offers", lambda _feature: False)
     monkeypatch.setattr(revalidation_module, "_native_input", lambda *_args, **_kwargs: None)
 
-    def unavailable(**_kwargs: object) -> None:
+    def unavailable(*_args: object, **_kwargs: object) -> None:
         raise NativeHookAdapterError("native_hook_adapter_unavailable")
 
-    monkeypatch.setattr(hook_payload_support, "_hook_action_envelope", unavailable)
+    monkeypatch.setattr(revalidation_module, "_call", unavailable)
 
     authorized = revalidate_codex_live_allow(
         {**request, "resolution_action": "block"},

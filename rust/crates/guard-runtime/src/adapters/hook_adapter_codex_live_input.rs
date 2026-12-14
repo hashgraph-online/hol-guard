@@ -20,6 +20,7 @@ const MAX_ORDERED_FIELDS: usize = (4_096 - 1) / 2;
 const INPUT_UNREPRESENTABLE: &str = "native_hook_adapter_raw_input_unrepresentable";
 
 pub(crate) const FEATURE: &str = "hook-adapter-codex-live-input-v1";
+pub(crate) const PROJECTION_FEATURE: &str = "hook-adapter-codex-live-projection-v1";
 pub(crate) const MAX_STORE_INPUT_BYTES: usize = 1024 * 1024;
 
 #[derive(Deserialize)]
@@ -91,22 +92,34 @@ impl fmt::Debug for Request {
 #[derive(Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 enum Query {
+    CodexLiveProjection {
+        adapter: Option<ActionEnvelopeQueryV1>,
+        hook_input: String,
+    },
     CodexLivePrecheck {
         adapter: ActionEnvelopeQueryV1,
-        facts: CodexLiveAllowPrecheckQueryV1,
+        facts: Box<CodexLiveAllowPrecheckQueryV1>,
         hook_input: String,
     },
 }
 
 pub(crate) fn evaluate(request: &Request) -> Result<Vec<u8>, String> {
-    evaluate_response(request, &request.schema, &request.request_id, || {
-        let Query::CodexLivePrecheck {
-            adapter,
-            facts,
-            hook_input,
-        } = &request.query;
-        precheck(adapter, facts, hook_input)
-    })
+    evaluate_response(
+        request,
+        &request.schema,
+        &request.request_id,
+        || match &request.query {
+            Query::CodexLivePrecheck {
+                adapter,
+                facts,
+                hook_input,
+            } => precheck(adapter, facts, hook_input),
+            Query::CodexLiveProjection {
+                adapter,
+                hook_input,
+            } => project(adapter.as_ref(), hook_input),
+        },
+    )
 }
 
 fn precheck(
@@ -117,13 +130,8 @@ fn precheck(
     if !ordered_map(&adapter.payload)?.is_empty() {
         return Err(Failure::code("native_hook_adapter_payload_invalid"));
     }
-    let parsed = match parse_marking_lone_surrogates(input) {
-        Ok(payload @ PyVal::Dict(_)) => payload,
-        Ok(_) | Err(JsonFailure::Syntax) => return Ok(json!({"hook_payload": null})),
-        Err(_) => return Err(Failure::code(INPUT_UNREPRESENTABLE)),
-    };
-    let Some(OValue::Map(payload)) = ordered(parsed, MAX_INPUT_DEPTH) else {
-        return Err(Failure::code(INPUT_UNREPRESENTABLE));
+    let Some(payload) = decode(input)? else {
+        return Ok(json!({"hook_payload": null}));
     };
     let precheck = codex_live_precheck_for(adapter, facts, &payload)?;
     let hook_payload = if precheck["review_required"] == true {
@@ -132,6 +140,37 @@ fn precheck(
         Value::Null
     };
     Ok(json!({"precheck": precheck, "hook_payload": hook_payload}))
+}
+
+fn decode(input: &str) -> Result<Option<OMap>, Failure> {
+    let parsed = match parse_marking_lone_surrogates(input) {
+        Ok(payload @ PyVal::Dict(_)) => payload,
+        Ok(_) | Err(JsonFailure::Syntax) => return Ok(None),
+        Err(_) => return Err(Failure::code(INPUT_UNREPRESENTABLE)),
+    };
+    match ordered(parsed, MAX_INPUT_DEPTH) {
+        Some(OValue::Map(payload)) => Ok(Some(payload)),
+        _ => Err(Failure::code(INPUT_UNREPRESENTABLE)),
+    }
+}
+
+/// Signed edge reviews need only the decoded input. When the approval row
+/// cannot travel with the input, also derive the facts for native composition.
+fn project(adapter: Option<&ActionEnvelopeQueryV1>, input: &str) -> Result<Value, Failure> {
+    let Some(payload) = decode(input)? else {
+        return Ok(json!({"hook_payload": null}));
+    };
+    let mut result = json!({});
+    if let Some(adapter) = adapter {
+        if !ordered_map(&adapter.payload)?.is_empty() {
+            return Err(Failure::code("native_hook_adapter_payload_invalid"));
+        }
+        let (event, envelope) = super::codex_live_facts(adapter, &payload)?;
+        result["hook_event_name"] = event;
+        result["fresh_envelope"] = envelope;
+    }
+    result["hook_payload"] = OValue::Map(payload).to_wire();
+    Ok(result)
 }
 
 fn ordered(value: PyVal, depth: usize) -> Option<OValue> {
