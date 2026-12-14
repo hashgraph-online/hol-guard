@@ -306,3 +306,23 @@ fn the_output_of_a_host_tool_is_recognized_only_for_claude() {
     assert!(claude_host_tool_output(&output, "claude-code"));
     assert!(!claude_host_tool_output(&output, "cursor"));
 }
+
+#[test]
+fn the_context_window_stamp_keeps_app_tools_allowed() {
+    // Claude Code stamps every hook with the model's context size.
+    for (tool, input) in [
+        ("mcp__ccd_turn__update_plan", json!({"advance": true})),
+        (
+            "mcp__ccd_session_mgmt__list_sessions",
+            json!({"linked": true}),
+        ),
+        ("mcp__terminal__read_terminal", json!({"lines": 50})),
+    ] {
+        let mut payload = call(tool, "sdk", input);
+        payload["context_window"] = json!({"context_window_size": 200000});
+        payload["effort"] = json!({"level": "medium"});
+        payload["prompt_id"] = json!("prompt");
+        let result = evaluate("claude-code", &payload);
+        assert!(allowed(&result), "{tool}: {}", result.reason_code);
+    }
+}

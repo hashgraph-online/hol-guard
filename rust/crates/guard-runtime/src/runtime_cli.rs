@@ -333,6 +333,12 @@ pub(super) fn run() -> Result<(), String> {
             let response = user_health_state::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
         }
+        [command, flag]
+            if command == cloud_actions_connect::offline::COMMAND && flag == "--stdin" =>
+        {
+            let response = cloud_actions_connect::offline::run_command(io::stdin().lock())?;
+            write_bytes_response(&response)
+        }
         [command, flag] if cloud_actions_connect::is_command(command) && flag == "--stdin" => {
             let response = cloud_actions_connect::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
@@ -555,6 +561,12 @@ pub(super) fn run() -> Result<(), String> {
         [command, flag] if command == scanner_sarif_projection::COMMAND && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;
             write_json(&scanner_sarif_projection::run(&bytes)?)
+        }
+        [command, flag]
+            if command == scanner_pr_comment_projection::COMMAND && flag == "--stdin" =>
+        {
+            let bytes = read_stdin_bounded()?;
+            write_json(&scanner_pr_comment_projection::run(&bytes)?)
         }
         [command, flag] if command == scanner_action_report::COMMAND && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;
@@ -882,6 +894,10 @@ pub(super) fn run() -> Result<(), String> {
         [command, flag] if command == crate::scanner_score_dimensions::COMMAND && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;
             write_json(&crate::scanner_score_dimensions::project(&bytes)?)
+        }
+        [command, flag] if command == crate::submit_quality_verification::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_json(&crate::submit_quality_verification::project(&bytes)?)
         }
         [command, flag] if command == crate::scanner_ci_report::COMMAND && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;

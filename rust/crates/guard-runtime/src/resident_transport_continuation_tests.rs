@@ -285,6 +285,7 @@ fn only_socket_capable_resume_calls_use_continuation_slots() {
     for call in [
         "retry",
         "local",
+        "worker",
         "defer_live",
         "defer",
         "status",
@@ -295,7 +296,7 @@ fn only_socket_capable_resume_calls_use_continuation_slots() {
             serde_json::json!({"operation":"codex_request_resume","request":{"call":call}});
         assert_eq!(
             super::is_codex_resume_retry(request.to_string().as_bytes()),
-            matches!(call, "retry" | "local")
+            matches!(call, "retry" | "local" | "worker")
         );
     }
 }

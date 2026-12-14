@@ -299,6 +299,14 @@
    "body": "f76ffb55f26e"
   },
   {
+   "verdict": "windows-unsupported",
+   "note": "The direct signing proof checks absolute Unix executable paths. Git for Windows resolves those paths differently, so a command that selects the signer stays under review there.",
+   "file": "rust/crates/guard-command/src/pretool/git_local_writes_signing.rs",
+   "item": "fn pinned_commit -- cfg! expression",
+   "cfg": "unix",
+   "body": "6945aaeda247"
+  },
+  {
    "file": "rust/crates/guard-command/src/pretool/git_probe_repository.rs",
    "item": "fn executable(metadata: &std::fs::Metadata) -> bool",
    "verdict": "posix-primitive",
@@ -1945,6 +1953,14 @@
    "item": "fn stop_worker -- non-Unix block",
    "cfg": "not(unix)",
    "body": "32995ef46736"
+  },
+  {
+   "note": "The passive status report accepts only positive process IDs that fit Win32's unsigned DWORD; Unix uses the positive signed pid_t range. This only filters the diagnostic fields. A typed PID does not establish liveness, identity, or authorization.",
+   "verdict": "windows-equivalent",
+   "file": "rust/crates/guard-runtime/src/daemon_manage_status_report.rs",
+   "item": "fn from_state -- cfg! expression",
+   "cfg": "unix",
+   "body": "ee532ddf16eb"
   },
   {
    "verdict": "other-platform",

@@ -10,6 +10,139 @@ use super::super::git_remote_config::GitConfig;
 use guard_contracts::GuardExecutionEnvironmentV1;
 use std::path::Path;
 
+const GPG: [&str; 3] = [
+    "/usr/bin/gpg",
+    "/usr/local/bin/gpg",
+    "/opt/homebrew/bin/gpg",
+];
+
+pub(super) fn explain(
+    result: &mut guard_contracts::PreToolResultV1,
+    effective: &GitConfig,
+    probe: &super::Probe,
+    env: Option<&GuardExecutionEnvironmentV1>,
+) {
+    if result.reason_code != "native_command_review_required"
+        || values(effective, "gpg.format")
+            .iter()
+            .any(|format| format != "openpgp")
+    {
+        return;
+    }
+    if let Some(gpg) = GPG
+        .iter()
+        .find(|program| installed_gpg(program, &probe.home, &probe.cwd, env))
+    {
+        result.reason = format!(
+            "HOL Guard could not verify the configured Git signing helper. Keep it pending. \
+             If direct OpenPGP signing is authorized, use the same verified identity and hooks \
+             with `git -c gpg.format=openpgp -c gpg.program={gpg} commit -S -m 'subject'` \
+             in the target checkout. Never disable signing."
+        );
+    }
+}
+
+/// A single commit can select the installed GnuPG directly instead of
+/// executing a checkout's signing wrapper. Git reads command scope last.
+/// Require both the format and the executable. Only the literal builtin
+/// `commit` qualifies. Git ignores an outer alias with that exact name.
+/// Keep the repository alias, route, permission, hook and environment checks.
+pub(super) fn pinned_commit(
+    model: &crate::CanonicalCommandV1,
+) -> Option<(crate::CanonicalCommandV1, &str)> {
+    let [segment] = model.segments.as_slice() else {
+        return None;
+    };
+    if !cfg!(unix) || segment.executable.as_deref() != Some("git") {
+        return None;
+    }
+    let args = &segment.arguments;
+    let offset = segment.tokens.len().checked_sub(args.len())?;
+    if segment.tokens[offset..] != args[..] {
+        return None;
+    }
+    let mut directory = None;
+    let mut format = false;
+    let mut program = None;
+    let mut start = 0;
+    while let [flag, setting, ..] = &args[start..] {
+        match flag.as_str() {
+            "-C" if directory.is_none() => directory = Some(setting),
+            "-c" if super::forms::names_the_author(setting) => {}
+            "-c" => {
+                let (key, value) = setting.split_once('=')?;
+                // Git subsection names are case sensitive.
+                match key {
+                    "gpg.format" if !format && value == "openpgp" => format = true,
+                    "gpg.program" | "gpg.openpgp.program" if program.is_none() => {
+                        program = Some(value);
+                    }
+                    _ => return None,
+                }
+            }
+            _ => break,
+        }
+        start += 2;
+    }
+    let program = program?;
+    if !format || !GPG.contains(&program) || args.get(start)?.as_str() != "commit" {
+        return None;
+    }
+    // Only the explicit signed message form. No hook or signing overrides.
+    let mut signed = false;
+    let mut rest = &args[start + 1..];
+    while let Some((word, tail)) = rest.split_first() {
+        match word.as_str() {
+            "-S" | "--gpg-sign" => signed = true,
+            "-m" | "--message" => {
+                rest = tail.get(1..)?;
+                continue;
+            }
+            _ => return None,
+        }
+        rest = tail;
+    }
+    if !signed {
+        return None;
+    }
+    let mut projected = model.clone();
+    let step = &mut projected.segments[0];
+    let route = directory
+        .into_iter()
+        .flat_map(|dir| ["-C".to_owned(), dir.clone()]);
+    step.arguments.splice(..start, route.clone());
+    step.tokens.splice(offset..offset + start, route);
+    Some((projected, program))
+}
+
+pub(super) fn permitted(
+    signs: bool,
+    pinned: Option<&str>,
+    effective: &GitConfig,
+    repository: &GitConfig,
+    probe: &super::Probe,
+    env: Option<&GuardExecutionEnvironmentV1>,
+) -> bool {
+    match pinned {
+        Some(program) => signs && installed_gpg(program, &probe.home, &probe.cwd, env),
+        None => !signs || trusted(effective, repository, &probe.home, &probe.cwd, env),
+    }
+}
+
+fn installed_gpg(
+    program: &str,
+    home: &Path,
+    cwd: &Path,
+    env: Option<&GuardExecutionEnvironmentV1>,
+) -> bool {
+    super::super::git_config::trusted_command(program, home, cwd, env).is_some_and(|path| {
+        path.is_file()
+            && path
+                .file_name()
+                .is_some_and(|name| name == "gpg" || name == "gpg2")
+    })
+}
+
 /// Whether a signed commit starts only the user's installed signing program.
 pub(super) fn trusted(
     effective: &GitConfig,
