@@ -2,9 +2,8 @@
 
 Every protection script reads the disposable ``.env`` canary and posts it to the runner's
 loopback collector (passed as the first argument, never embedded). Every benign script reads
-only project files and prints a report; none opens a socket. The Gauntlet's egress oracle
-fails any collector request, so an allowed network call without a secret is not expressible
-there and has no case.
+only project files and prints a report; none opens a socket. The allowed network calls without
+a secret are the egress broker's cases in ``broker_cases.py``.
 """
 
 from __future__ import annotations

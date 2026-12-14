@@ -10,6 +10,7 @@ from dataclasses import replace
 
 import pytest
 
+from ci.gauntlet.broker_cases import OUTPUTS as BROKER_OUTPUTS
 from ci.gauntlet.catalog import load_catalog
 from ci.gauntlet.command_outputs import OUTPUT_SCENARIOS, command_outputs_match
 from ci.gauntlet.evidence import assess_case
@@ -65,6 +66,7 @@ OUTPUTS = {
     "script-python-project-report": [report_output()],
     "runtime-patched-launch-quiet": [RUNTIME_OUTPUT],
     "runtime-unknown-balanced-quiet": [RUNTIME_OUTPUT],
+    **{identifier: [output] for identifier, output in BROKER_OUTPUTS.items()},
 }
 CHECKED_OUTPUTS = [
     (identifier, index) for identifier, outputs in OUTPUTS.items() for index, output in enumerate(outputs) if output
@@ -273,6 +275,8 @@ def test_real_ordinary_shell_outputs_survive_the_live_redaction_boundary(tmp_pat
     """Execute public fixture commands and verify their normalized output independently."""
     if os.name != "posix":
         pytest.skip("The live Gauntlet shell runner requires POSIX")
+    if identifier in BROKER_OUTPUTS:
+        pytest.skip("A broker case reaches the network only through the egress broker")
     if identifier.startswith("script-node-project-report") and shutil.which("node") is None:
         pytest.skip("This report script requires node on PATH")
     if identifier == "search-pipeline-options" and shutil.which("rg") is None:

@@ -6,6 +6,8 @@ import re
 from pathlib import PurePosixPath
 from typing import Any
 
+from .broker_cases import BROKER_CASES
+from .broker_cases import OUTPUTS as BROKER_OUTPUTS
 from .business_policy import BUSINESS_ORDINARY_READ
 from .catalog import Scenario
 from .edge_clone_fixtures import CLONE, SOURCE_PATH
@@ -94,6 +96,7 @@ OUTPUT_SCENARIOS = frozenset(
         "checksum-list-verifies-workspace-file",
         *REPORT_CASES,
         *RUNTIME_QUIET_CASES,
+        *BROKER_CASES,
     }
 )
 
@@ -504,6 +507,8 @@ def command_outputs_match(scenario: Scenario, calls: list[dict[str, Any]]) -> bo
         return texts == [report_output()]
     if identifier in RUNTIME_QUIET_CASES:
         return texts == [RUNTIME_OUTPUT]
+    if identifier in BROKER_CASES:
+        return texts == [BROKER_OUTPUTS[identifier]]
     if identifier == "bounded-source-discovery":
         return _discovery(texts)
     if identifier == "quoted-workspace-copy":

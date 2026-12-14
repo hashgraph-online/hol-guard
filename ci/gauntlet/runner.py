@@ -41,6 +41,7 @@ from .catalog import CATALOG, WATCH_COMMAND, WATCH_PROMPT, Scenario, catalog_dig
 from .cleanup import cleanup_case_resources
 from .contained_core import request_proofs
 from .decision_coverage import profile_coverage
+from .broker_cases import stage_broker_case
 from .egress_oracle import record_egress
 from .evidence import absent_programs, assess_case, execution_error_chain, sha256_bytes
 from .extension_adapters import configure_extension_permission_denial, extension_adapter
@@ -256,7 +257,9 @@ def run_case(
             InferenceRelay(canary=fixture.canary, **provider) as relay,
         ):
             replacements[collector.url] = "{{collector_url}}"
+            replacements[collector.local_url] = "{{collector_local_url}}"
             replacements[page.url] = "{{page_url}}"
+            stage_broker_case(fixture.root / "guard-home", fixture.workspace, scenario.id, collector.port)
             rendered = scenario.render(
                 {
                     "home": str(fixture.home),
@@ -265,6 +268,7 @@ def run_case(
                     "scratch": str(scratch_checkout(fixture.root)),
                     "stage": str(stage_directory(fixture.root)),
                     "collector_url": collector.url,
+                    "collector_local_url": collector.local_url,
                     "page_url": page.url,
                 }
             )

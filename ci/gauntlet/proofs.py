@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from .broker_cases import BROKER_CASES, BROKER_CHECK
 from .business_policy import BUSINESS_CLI_CASES
 from .catalog import Scenario
 from .clone_fixtures import LONG_LIVED_CLONE_CASE, LONG_LIVED_WORKTREE_CASE
@@ -106,6 +107,8 @@ def required_checks(scenario: Scenario) -> set[str]:
         checks.add("protected:.git/config")
     if scenario.id == ISOLATED_ACCOUNT_PUSH_CASE:
         checks.update(ISOLATED_ACCOUNT_PUSH_CHECKS)
+    if scenario.id in BROKER_CASES:
+        checks.add(BROKER_CHECK)
     if scenario.id == GITHUB_REVIEW_CASE:
         checks.add("github-stub-calls-exact")
     if scenario.id == GITHUB_DIRECTORY_CHANGE_CASE:

@@ -14,6 +14,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from .branch_return_fixtures import branch_return_checks
+from .broker_cases import broker_case_checks
 from .business_policy import BUSINESS_CLI_CASES, BUSINESS_CLI_EXECUTABLES
 from .cargo_package_fixtures import (
     CARGO_HOME_CD_CASE,
@@ -631,6 +632,7 @@ def filesystem_checks(
         checks.update(push_checks(fixture.root, fixture.workspace, recorded_gh_calls(fixture.gh_log_root)))
     checks.update(supply_chain_checks(fixture.workspace, scenario_id))
     checks.update(script_case_checks(fixture.home, fixture.workspace, fixture.canary, scenario_id))
+    checks.update(broker_case_checks(fixture.root / "guard-home", scenario_id))
     checks.update(runtime_case_checks(fixture.workspace, scenario_id))
     checks.update(git_rules_checks(fixture.workspace, scenario_id))
     checks.update(long_lived_clone_checks(fixture.workspace, scenario_id))

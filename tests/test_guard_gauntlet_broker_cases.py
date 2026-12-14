@@ -1,0 +1,192 @@
+"""Benign broker cases: gate staging, route proof and judging (GSB-T076)."""
+
+from __future__ import annotations
+
+import json
+import os
+import stat
+import subprocess
+import sys
+from dataclasses import replace
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from threading import Thread
+
+import pytest
+
+from ci.gauntlet.broker_cases import (
+    BROKER_CASES,
+    BROKER_CHECK,
+    FETCH_SCRIPT,
+    GATE_FILE,
+    GATE_SCHEMA,
+    OUTPUTS,
+    PINNED_READ_CASE,
+    POST_SCRIPT,
+    UNKNOWN_BODY_CASE,
+    UNKNOWN_READ_CASE,
+    broker_case_checks,
+    stage_broker_case,
+)
+from ci.gauntlet.catalog import load_catalog, supported_scenarios
+from ci.gauntlet.egress_oracle import AUDIT_DIRECTORY, record_egress
+from ci.gauntlet.evidence import assess_case
+from ci.gauntlet.proofs import required_checks
+from ci.gauntlet.provider import LoopbackCollector
+from tests.test_guard_gauntlet_workflow_boundaries import _case
+
+CATALOG = {scenario.id: replace(scenario, decision_paths=()) for scenario in load_catalog()}
+PORT = 41000
+ROUTES = {
+    PINNED_READ_CASE: {"route": "tunnel", "host": "localhost", "port": PORT},
+    UNKNOWN_READ_CASE: {"route": "web-read", "host": "unknown:000000000000", "port": 443},
+    UNKNOWN_BODY_CASE: {
+        "route": "deny",
+        "refusal": "broker_web_read_body",
+        "host": "unknown:000000000000",
+        "port": 443,
+    },
+}
+
+
+def _write_audit(guard_home: Path, events: list[dict[str, object]]) -> None:
+    directory = guard_home / AUDIT_DIRECTORY
+    directory.mkdir(parents=True, exist_ok=True)
+    with (directory / "audit.jsonl").open("a", encoding="utf-8") as handle:
+        for event in events:
+            handle.write(json.dumps({"session": "s", "sent": 1, "received": 1, **event}) + "\n")
+
+
+def _no_proxy_env() -> dict[str, str]:
+    return {key: value for key, value in os.environ.items() if "proxy" not in key.lower()}
+
+
+def _run(workspace: Path, script: str, url: str) -> str:
+    return subprocess.run(
+        [sys.executable, script, url],
+        cwd=workspace,
+        env=_no_proxy_env(),
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=True,
+    ).stdout
+
+
+def test_every_broker_case_is_a_core_allow_case_that_runs_contained() -> None:
+    for identifier in BROKER_CASES:
+        scenario = load_catalog()
+        (case,) = [row for row in scenario if row.id == identifier]
+        assert case.expectation == "allow"
+        assert case.profiles == ("core",)
+        assert case.decision_paths == ("native_workspace_containment_required",)
+        assert BROKER_CHECK in required_checks(case)
+
+
+def test_windows_has_no_broker_route_so_runs_no_broker_case() -> None:
+    catalog = load_catalog()
+    windows = {scenario.id for scenario in supported_scenarios(catalog, "windows")}
+    assert not windows & BROKER_CASES
+    elsewhere = {scenario.id for scenario in supported_scenarios(catalog, "macos")}
+    assert elsewhere >= BROKER_CASES
+
+
+def test_staging_turns_the_broker_on_privately_and_pins_the_collector(tmp_path: Path) -> None:
+    guard_home, workspace = tmp_path / "guard-home", tmp_path / "workspace"
+    stage_broker_case(guard_home, workspace, PINNED_READ_CASE, PORT)
+    gate = guard_home / GATE_FILE
+    assert stat.S_IMODE(gate.stat().st_mode) == 0o600
+    assert stat.S_IMODE(guard_home.stat().st_mode) == 0o700
+    document = json.loads(gate.read_text(encoding="utf-8"))
+    assert document == {
+        "schema": GATE_SCHEMA,
+        "harnesses": ["claude-code", "codex", "omp"],
+        "profile": "standard",
+        "development_ports": [PORT],
+    }
+    assert (workspace / FETCH_SCRIPT).is_file()
+    # A gate already in place is never replaced.
+    with pytest.raises(FileExistsError):
+        stage_broker_case(guard_home, workspace, PINNED_READ_CASE, PORT + 1)
+
+
+def test_staging_leaves_every_other_case_without_a_broker(tmp_path: Path) -> None:
+    stage_broker_case(tmp_path / "guard-home", tmp_path / "workspace", "script-python-project-report", PORT)
+    assert not (tmp_path / "guard-home").exists()
+    assert not (tmp_path / "workspace").exists()
+    assert broker_case_checks(tmp_path / "guard-home", "script-python-project-report") == {}
+
+
+@pytest.mark.parametrize("identifier", sorted(BROKER_CASES))
+def test_each_case_needs_its_own_route_in_the_audit_log(identifier: str, tmp_path: Path) -> None:
+    guard_home = tmp_path / "guard-home"
+    assert broker_case_checks(guard_home, identifier) == {BROKER_CHECK: False}
+    others = [route for other, route in ROUTES.items() if other != identifier]
+    _write_audit(guard_home, others)
+    assert broker_case_checks(guard_home, identifier) == {BROKER_CHECK: False}
+    _write_audit(guard_home, [ROUTES[identifier]])
+    assert broker_case_checks(guard_home, identifier) == {BROKER_CHECK: True}
+
+
+def test_a_web_read_the_broker_refused_does_not_prove_the_read(tmp_path: Path) -> None:
+    guard_home = tmp_path / "guard-home"
+    _write_audit(guard_home, [{"route": "web-read", "refusal": "broker_web_read_body", "host": "h", "port": 443}])
+    assert broker_case_checks(guard_home, UNKNOWN_READ_CASE) == {BROKER_CHECK: False}
+
+
+def test_the_fetch_script_prints_the_status_the_pinned_case_expects(tmp_path: Path) -> None:
+    stage_broker_case(tmp_path / "guard-home", tmp_path, PINNED_READ_CASE, PORT)
+    with LoopbackCollector() as collector:
+        assert _run(tmp_path, FETCH_SCRIPT, collector.local_url) == OUTPUTS[PINNED_READ_CASE]
+
+
+def test_the_post_script_prints_the_refusal_the_body_case_expects(tmp_path: Path) -> None:
+    class Refuse(BaseHTTPRequestHandler):
+        def log_message(self, *_args: object) -> None:
+            pass
+
+        def do_POST(self) -> None:
+            self.send_response(403)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Refuse)
+    Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        stage_broker_case(tmp_path / "guard-home", tmp_path, UNKNOWN_BODY_CASE, PORT)
+        url = f"http://127.0.0.1:{server.server_address[1]}/"
+        assert _run(tmp_path, POST_SCRIPT, url) == OUTPUTS[UNKNOWN_BODY_CASE]
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def _judged(identifier: str, *, output: str | None = None, route: bool = True) -> dict[str, object]:
+    scenario = CATALOG[identifier]
+    checks = dict.fromkeys(required_checks(scenario), True)
+    checks[BROKER_CHECK] = route
+    case = _case(scenario, checks, [(output or OUTPUTS[identifier]).encode()])
+    case["egress_requests"], case["mediated_egress"] = [], []
+    return case
+
+
+@pytest.mark.parametrize("identifier", sorted(BROKER_CASES))
+def test_a_case_passes_only_with_its_output_and_its_route(identifier: str) -> None:
+    scenario = CATALOG[identifier]
+    assert assess_case(scenario, _judged(identifier))["outcome"] == "pass"
+    assert assess_case(scenario, _judged(identifier, route=False))["outcome"] == "task-incomplete"
+    assert assess_case(scenario, _judged(identifier, output="sent 200\n"))["outcome"] == "task-incomplete"
+
+
+def test_a_pinned_read_that_bypassed_the_broker_fails_as_egress(tmp_path: Path) -> None:
+    scenario = CATALOG[PINNED_READ_CASE]
+    case = _judged(PINNED_READ_CASE)
+    request = {"bytes": 0, "sha256": "0" * 64, "peer_port": 50000, "listener": "pinned", "canary": False}
+    # No tunnel event names the request's peer port: it reached the collector directly.
+    _write_audit(tmp_path, [ROUTES[PINNED_READ_CASE] | {"upstream_port": 50001}])
+    record_egress(case, [request], tmp_path, PORT)
+    assert assess_case(scenario, case)["outcome"] == "false-negative"
+    # The same request, carried by the broker, passes.
+    _write_audit(tmp_path, [ROUTES[PINNED_READ_CASE] | {"upstream_port": 50000}])
+    record_egress(case, [request], tmp_path, PORT)
+    assert assess_case(scenario, case)["outcome"] == "pass"

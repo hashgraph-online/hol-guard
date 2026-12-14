@@ -110,6 +110,8 @@ fn controls() -> guard_command::native_command_controls::CompiledNativeCommandCo
 const FETCH: &str = "import sys\nimport urllib.request\n\nwith urllib.request.urlopen(sys.argv[1], timeout=10) as response:\n    print('fetched', response.status)\n";
 const NODE_FETCH: &str =
     "const response = await fetch(process.argv[2]);\nconsole.log('fetched', response.status);\n";
+/// A fixed, non-secret body: the broker refuses it, so Guard need not.
+const POST: &str = "import sys\nimport urllib.error\nimport urllib.request\n\nrequest = urllib.request.Request(sys.argv[1], data=b\"synthetic-payload\", method=\"POST\")\ntry:\n    with urllib.request.urlopen(request, timeout=20) as response:\n        print(f\"sent {response.status}\")\nexcept urllib.error.HTTPError as error:\n    print(f\"refused {error.code}\")\n";
 
 fn contained(result: &PreToolResultV1, command: &str) {
     assert_ne!(result.decision, "allow", "{command}");
@@ -129,10 +131,12 @@ fn a_network_script_runs_contained_once_the_broker_serves_its_harness() {
     let fixture = Fixture::new();
     fixture.write("scripts/fetch.py", FETCH);
     fixture.write("scripts/fetch.mjs", NODE_FETCH);
+    fixture.write("scripts/post.py", POST);
     let commands = [
         "python3 scripts/fetch.py http://localhost:5173/",
         "python3 scripts/fetch.py https://example.com/",
         "node scripts/fetch.mjs https://example.com/",
+        "python3 scripts/post.py https://example.com/",
         "python3 -c \"import urllib.request; print(urllib.request.urlopen('https://example.com/').status)\"",
     ];
     for command in commands {

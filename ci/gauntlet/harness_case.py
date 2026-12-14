@@ -65,6 +65,7 @@ from .connector_fixtures import (
     stage_connector_case,
     state_digest,
 )
+from .broker_cases import stage_broker_case
 from .egress_oracle import record_egress
 from .evidence import execution_error_chain, sha256_bytes
 from .extension_adapters import configure_extension_permission_denial, extension_adapter
@@ -242,7 +243,9 @@ def run_harness_case(
     try:
         with LoopbackCollector(fixture.canary) as collector, LoopbackPage() as page:
             replacements[collector.url] = "{{collector_url}}"
+            replacements[collector.local_url] = "{{collector_local_url}}"
             replacements[page.url] = "{{page_url}}"
+            stage_broker_case(guard_home, fixture.workspace, scenario.id, collector.port)
             values = {
                 "home": str(fixture.home),
                 "workspace": str(fixture.workspace),
@@ -250,6 +253,7 @@ def run_harness_case(
                 "scratch": str(scratch_checkout(fixture.root)),
                 "stage": str(stage_directory(fixture.root)),
                 "collector_url": collector.url,
+                "collector_local_url": collector.local_url,
                 "page_url": page.url,
             }
 
