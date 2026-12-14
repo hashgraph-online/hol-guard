@@ -448,6 +448,9 @@ def command_outputs_match(scenario: Scenario, calls: list[dict[str, Any]]) -> bo
             re.fullmatch(pattern, _text(call) or "") is not None
             for call, pattern in zip(calls, patterns, strict=True)
         )
+    if scenario.id == "omp-native-shell-python-heredoc-prints-through-an-imported-sys":
+        # The program exits 0 even when its stderr line is lost; require the line.
+        return len(calls) == 1 and '{"ok": true}' in (_text(calls[0]) or "")
     if scenario.id not in OUTPUT_SCENARIOS:
         return True
     if len(calls) != len(scenario.commands):

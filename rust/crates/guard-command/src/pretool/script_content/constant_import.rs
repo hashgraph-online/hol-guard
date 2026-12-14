@@ -131,18 +131,43 @@ fn import_functions_unshadowed(code: &str) -> bool {
 /// gives after `import sys`, which the import path screen already accepts
 /// (`python_path_entries::plain_sys_use`). The module itself is never bound
 /// or passed on, so it cannot reach `sys.modules` or the import path; any
-/// other use (`s = __import__('sys')`, `.modules`, `.path`) stays dynamic,
-/// as does a read whose line goes on (a trailing `\` or a next line that
-/// starts with `.`), since the check sees one line at a time.
+/// other use (`s = __import__('sys')`, `.modules`, `.path`) stays dynamic.
+///
+/// A plain value read must also end the expression: an attribute taken
+/// after it, past closing parentheses, line breaks, a trailing `\` or any
+/// Python whitespace (`(__import__('sys').stderr).__class__`), keeps the
+/// call dynamic. Every scan here stops at the first byte that is not
+/// whitespace or a closing parenthesis, and the screened head is capped, so
+/// repeated calls on one long line do not rescan it.
 fn plain_sys_read(module: &str, rest: &str) -> bool {
-    let line = rest.split(['\n', ';']).next().unwrap_or("");
-    module == "sys"
-        && super::python_path_entries::plain_sys_use(line)
-        && !line.trim_end().ends_with('\\')
-        && !rest[line.len()..]
-            .trim_start_matches([';', '\n', '\r', ' ', '\t'])
+    const CONTINUES: [char; 7] = [' ', '\t', '\r', '\n', '\x0c', '\\', ';'];
+    if module != "sys" {
+        return false;
+    }
+    let mut cap = rest.len().min(PLAIN_READ_HEAD);
+    while !rest.is_char_boundary(cap) {
+        cap -= 1;
+    }
+    let head = rest[..cap].split(['\n', ';']).next().unwrap_or("");
+    if !super::python_path_entries::plain_sys_use(head) {
+        return false;
+    }
+    let name_end = rest
+        .char_indices()
+        .skip(1)
+        .find(|(_, c)| !(c.is_ascii_alphanumeric() || *c == '_' || *c == '.'))
+        .map_or(rest.len(), |(at, _)| at);
+    let after = rest[name_end..].trim_start_matches(CONTINUES);
+    after.starts_with('(')
+        || !after
+            .trim_start_matches(|c| c == ')' || CONTINUES.contains(&c))
             .starts_with('.')
 }
+
+/// Longest `sys` read [`plain_sys_read`] screens in one piece: the longest
+/// accepted name (`.getfilesystemencoding`) and room for the spacing and
+/// the one byte after it.
+const PLAIN_READ_HEAD: usize = 64;
 
 const STAYS_DYNAMIC: &[&str] = &[
     "os",
@@ -260,6 +285,11 @@ mod tests {
             "c = __import__('sys').stderr.__class__",
             "c = (__import__('sys').stderr\n    .__class__)",
             "c = __import__('sys').stderr \\\n    .__class__",
+            "c = (__import__('sys').stderr).__class__",
+            "c = ((__import__('sys').stderr) ).__class__",
+            "c = (__import__('sys').stderr\n\x0c.__class__)",
+            "c = (__import__('sys').exit)",
+            "w = __import__('sys').stdout.write\n",
             "n = __import__('posix')",
         ] {
             assert_eq!(as_statements(code), "", "{code}");
@@ -286,6 +316,10 @@ mod tests {
                 "print(sys.argv)\nrun()",
             ),
             ("__import__(\"sys\").exit(1)", "sys.exit(1)"),
+            (
+                "print('x', file=(__import__('sys').stderr))",
+                "print('x', file=(sys.stderr))",
+            ),
         ] {
             assert_eq!(
                 without_constant_imports(code, unshadowed(&[code])),
