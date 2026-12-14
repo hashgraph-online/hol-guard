@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from threading import Lock
 from time import monotonic
-from typing import TypedDict
+from typing import Any, TypedDict
 
 _FAILURE_REASON_FEATURE = "hook-unavailable-failure-reason-v1"
 _FAILURE_REASON_PROBE_SECONDS = 0.05
@@ -22,24 +22,15 @@ _RUNTIME_HARNESS_QUERY = "runtime_harness_query"
 _RUNTIME_HARNESS_VALUES = "runtime_harness_values"
 _WORKER_ROUTES = ("claude_question", "permission_passthrough", "cursor_pretool", "hook_review")
 _WORKER_TOOL_NAME_MAX_CHARS = 4 * 1024
-_PASSIVE_EVENT_COMPACT = frozenset(
-    {
-        "sessionstart",
-        "sessionend",
-        "subagentstart",
-        "subagentstop",
-        "subagentend",
-        "stop",
-        "notification",
-        "taskstart",
-        "taskerror",
-        "sessionshutdown",
-        "permissiondenied",
-        "postcompaction",
-    }
-)
 _RUNTIME_AVAILABILITY_CACHE: dict[tuple[tuple[str, str], ...], dict[str, object]] = {}
 _RUNTIME_AVAILABILITY_LOCK = Lock()
+
+
+def offline_availability() -> dict[str, Any]:
+    """Load the fixed replies only when the native transport needs a fallback."""
+    from .hook_review.hook_fail_closed import OFFLINE_AVAILABILITY
+
+    return OFFLINE_AVAILABILITY
 
 
 def _wire_event_name(payload: Mapping[str, object]) -> str:
@@ -50,10 +41,8 @@ def _wire_event_name(payload: Mapping[str, object]) -> str:
         if isinstance(value, str) and value.strip():
             stripped = value.strip()
             compact = stripped.lower().replace("_", "").replace("-", "")
-            if compact in {"prompt", "userpromptsubmit", "userpromptsubmitted"}:
-                return "UserPromptSubmit"
-            return stripped
-    return "PreToolUse"
+            return str(offline_availability()["wire_aliases"].get(compact, stripped))
+    return str(offline_availability()["default_event"])
 
 
 def _runtime_availability(payload: Mapping[str, object], *, deadline: float | None = None) -> dict[str, object] | None:
@@ -257,10 +246,8 @@ def hook_event_pauses_when_unavailable(
     if isinstance(pauses, bool):
         return pauses
     compact = event_name.strip().lower().replace("_", "").replace("-", "")
-    return not (
-        compact in _PASSIVE_EVENT_COMPACT
-        or compact.startswith("after")
-        or compact in {"posttool", "posttooluse", "posttoolcall"}
+    return compact not in offline_availability()["passive"] and not compact.startswith(
+        offline_availability()["passive_prefix"]
     )
 
 
