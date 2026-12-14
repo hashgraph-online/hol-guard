@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -14,6 +15,7 @@ from codex_plugin_scanner.models import ScanOptions, ScanResult
 from codex_plugin_scanner.reporting import build_json_payload
 
 from codex_plugin_scanner.checks import manifest, manifest_native
+from codex_plugin_scanner.cli import main
 from codex_plugin_scanner.scanner import scan_plugin
 
 
@@ -162,3 +164,38 @@ def test_dispatched_expiry_names_the_manifest_deadline(tmp_path: Path, monkeypat
 def test_serializer_reserved_metadata_is_not_dispatched() -> None:
     assert not manifest_native._fits_native_json({"keywords": [{"$serde_json::private::fixture": []}]})
     assert manifest_native._fits_native_json({"keywords": [{"ordinary": []}]})
+
+
+@pytest.mark.parametrize("command", ["scan", "lint", "submit"])
+def test_scanner_cli_reports_selected_native_refusal(
+    command: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _plugin(tmp_path)
+    monkeypatch.setattr(sys, "argv", ["plugin-scanner"])
+    artifact = tmp_path / "attestation.json"
+
+    def refuse(*_args: object, **options: object) -> None:
+        callback = options["on_dispatch"]
+        assert callable(callback)
+        callback()
+
+    def not_legacy(_path: Path) -> None:
+        pytest.fail("Legacy scanner checks must not run after a selected native refusal")
+
+    monkeypatch.setattr(manifest_native, "runtime_answer", refuse)
+    monkeypatch.setattr(manifest, "run_manifest_checks", not_legacy)
+    args = [command, str(tmp_path)]
+    if command == "scan":
+        args += ["--cisco-skill-scan", "off", "--cisco-mcp-scan", "off"]
+    if command == "submit":
+        args += ["--attest", str(artifact)]
+    assert main(args) == 2
+    result = capsys.readouterr()
+    assert result.out == ""
+    assert result.err == (
+        f"{command.capitalize()} could not finish: The selected runtime did not return manifest checks.\n"
+    )
+    assert not artifact.exists()
