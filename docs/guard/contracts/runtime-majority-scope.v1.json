@@ -499,6 +499,10 @@
     ],
     "reviewed_runtime": [
       {
+        "path": "src/codex_plugin_scanner/pr_comment_projection.py",
+        "reason": "Count offline pull-request report fact encoding and native reply validation. This compatibility bridge cannot change a scan verdict, verification outcome, or GitHub publication policy."
+      },
+      {
         "path": "src/codex_plugin_scanner/score_registry.py",
         "reason": "Reviewed scanner score facts, policy gates, native reply validation, and standalone compatibility projection. Count the complete module, including retained Python scoring, in runtime scope."
       },
