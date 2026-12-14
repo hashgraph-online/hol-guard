@@ -224,8 +224,10 @@ fn literal_prose(original: &[String], index: usize, text: &str) -> bool {
             Some("create" | "edit" | "comment")
         );
     let value = original[index].as_str();
+    // `-b'text'` attaches the value to its one-letter option.
     let prose_value = value.starts_with("--title=")
         || value.starts_with("--body=")
+        || (value.len() > 2 && (value.starts_with("-t") || value.starts_with("-b")))
         || index.checked_sub(1).is_some_and(|option| {
             matches!(
                 original[option].as_str(),

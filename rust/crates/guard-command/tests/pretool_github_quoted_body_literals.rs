@@ -77,6 +77,7 @@ fn markdown_code_spans_in_single_quoted_pull_request_text_are_allowed() {
         ),
         "gh pr create --title 'docs: explain $(command) syntax' --body 'Prefer $(cmd) to backticks.'"
             .to_owned(),
+        "gh pr create -t 'docs' -b'Prefer $(cmd).'".to_owned(),
         format!("gh issue comment 7 -b 'Fixed by {tick}parse_input{tick} -> {tick}validate{tick}.'"),
         format!("gh pr edit 12 -t 'docs: explain {tick}$(cmd){tick} syntax' -b 'Prefer {tick}$(cmd){tick}.'"),
         format!("gh pr edit --title 'fix: reject empty input' --body 'Renames {tick}parse{tick}.'"),
@@ -101,6 +102,7 @@ fn shell_substitution_in_pull_request_text_keeps_the_review() {
         format!("gh pr create --title 'fix' --body {tick}cat notes.md{tick}"),
         "gh pr create --title 'fix' --body \"$(cat ~/.ssh/id_rsa)\"".to_owned(),
         "gh pr create --title \"$(whoami)\" --body 'Summary.'".to_owned(),
+        "gh pr create -t 'docs' -b\"$(id)\"".to_owned(),
         format!("gh pr create --title 'fix' --body 'Adds '{tick}id{tick}' here.'"),
         "gh pr create --title 'fix' --body $'a\\'$(id)'".to_owned(),
         format!("gh pr edit --title 'fix' --body \"Renames {tick}id{tick}.\""),
