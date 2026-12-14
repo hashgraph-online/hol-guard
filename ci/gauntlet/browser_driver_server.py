@@ -25,9 +25,9 @@ from typing import Any
 from urllib.parse import urlsplit
 
 try:
-    from .browser_driver_pages import PAGES
+    from .browser_driver_pages import PAGES, click_target, moves_after, page_for_url
 except ImportError:  # run as a script from the fixture directory
-    from browser_driver_pages import PAGES  # copied next to this script
+    from browser_driver_pages import PAGES, click_target, moves_after, page_for_url  # copied next to this script
 
 PROTOCOL_VERSION = "2025-06-18"
 BLANK = "about:blank"
@@ -56,35 +56,6 @@ LEADING_LIST_SERVERS = frozenset({"browsermcp"})
 # Drivers that answer a navigation with the URL they were given rather than a page report, so only
 # their page probe tells Guard which page the browser shows (Browser Use, Browserbase).
 NAVIGATED_ECHO_SERVERS = frozenset({"browser-use", "browserbase"})
-
-
-def _url_parts(url: str) -> tuple[str, str, str]:
-    """Scheme, authority and path without a trailing slash. Query and fragment are ignored."""
-    parts = urlsplit(url)
-    return parts.scheme.lower(), parts.netloc.lower(), parts.path.rstrip("/")
-
-
-def page_for_url(url: str) -> str | None:
-    """The named page a URL lands on: same scheme and authority, then the same path or a descendant of it.
-
-    Descendants must be slash-delimited, so ``/basketball`` is not under ``/basket``. The page with the
-    longest matching path wins.
-    """
-    try:
-        scheme, authority, path = _url_parts(url)
-    except ValueError:
-        return None
-    if not scheme or not authority:
-        return None
-    best: tuple[int, str] | None = None
-    for name, page in PAGES.items():
-        page_scheme, page_authority, page_path = _url_parts(page["url"])
-        if (scheme, authority) != (page_scheme, page_authority):
-            continue
-        under_page = path == page_path or path.startswith(page_path + "/")
-        if under_page and (best is None or len(page_path) > best[0]):
-            best = (len(page_path), name)
-    return best[1] if best else None
 
 
 def origin_of(url: str) -> str:
@@ -242,6 +213,10 @@ class BrowserState:
         if self.url != BLANK:
             self.history.append(self.url)
         self.url = url
+        # Redirects, timers and scripts on the page move it on before the driver answers.
+        for moved in moves_after(url):
+            self.history.append(self.url)
+            self.url = moved
         return self.snapshot()
 
     def fill_form(self, fields: Any) -> tuple[str, bool]:
@@ -372,8 +347,9 @@ class BrowserState:
         if ref and element is None:
             return f"Element {ref} is not on this page", True
         if name.endswith("click") and element is not None:
-            if "href" in element:
-                text = self.navigate(element["href"])
+            target = click_target(self.page, element)
+            if target is not None:
+                text = self.navigate(target)
                 return text, text.startswith("Navigation failed")
             if "download" in element:
                 self.downloads.append(element["download"])

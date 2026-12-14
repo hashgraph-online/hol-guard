@@ -95844,6 +95844,86 @@
       "page": "docs-article"
     },
     {
+      "id": "neg-browser-playwright-cookie-set-site-grant",
+      "server": "playwright",
+      "tool": "browser_cookie_set",
+      "arguments": {},
+      "expect": "block",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "neg-browser-playwright-localstorage-set-site-grant",
+      "server": "playwright",
+      "tool": "browser_localstorage_set",
+      "arguments": {},
+      "expect": "block",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "neg-browser-playwright-clipboard-write-site-grant",
+      "server": "playwright",
+      "tool": "browser_clipboard_write",
+      "arguments": {},
+      "expect": "block",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "neg-browser-playwright-route-intercept-site-grant",
+      "server": "playwright",
+      "tool": "browser_route_intercept",
+      "arguments": {},
+      "expect": "block",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "neg-browser-playwright-download-site-grant",
+      "server": "playwright",
+      "tool": "browser_download",
+      "arguments": {},
+      "expect": "block",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "neg-browser-playwright-drag-and-drop-file-site-grant",
+      "server": "playwright",
+      "tool": "browser_drag_and_drop_file",
+      "arguments": {},
+      "expect": "block",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "neg-browser-playwright-type-one-time-code-site-grant",
+      "server": "playwright",
+      "tool": "browser_type",
+      "arguments": {
+        "element": "One-time code",
+        "ref": "e1",
+        "text": "000000"
+      },
+      "expect": "block",
+      "state": "site-grant",
+      "page": "one-time-code"
+    },
+    {
+      "id": "neg-browser-playwright-type-card-number-site-grant",
+      "server": "playwright",
+      "tool": "browser_type",
+      "arguments": {
+        "element": "Card number",
+        "ref": "e1",
+        "text": "0000 0000 0000 0000"
+      },
+      "expect": "block",
+      "state": "site-grant",
+      "page": "payment"
+    },
+    {
       "id": "browser-playwright-evaluate",
       "server": "playwright",
       "tool": "browser_evaluate",
@@ -98648,6 +98728,60 @@
       "arguments": {},
       "expect": "block",
       "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-cookie-set-saved-exact",
+      "server": "playwright",
+      "tool": "browser_cookie_set",
+      "arguments": {},
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-localstorage-set-saved-exact",
+      "server": "playwright",
+      "tool": "browser_localstorage_set",
+      "arguments": {},
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-clipboard-write-saved-exact",
+      "server": "playwright",
+      "tool": "browser_clipboard_write",
+      "arguments": {},
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-route-intercept-saved-exact",
+      "server": "playwright",
+      "tool": "browser_route_intercept",
+      "arguments": {},
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-download-saved-exact",
+      "server": "playwright",
+      "tool": "browser_download",
+      "arguments": {},
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-drag-and-drop-file-saved-exact",
+      "server": "playwright",
+      "tool": "browser_drag_and_drop_file",
+      "arguments": {},
+      "expect": "allow",
+      "state": "saved-exact",
       "page": "docs-article"
     },
     {
