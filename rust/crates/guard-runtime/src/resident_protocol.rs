@@ -318,6 +318,7 @@ pub(crate) enum ResidentOperationV1 {
     PackagePosture(PackagePostureRequestV1),
     PackageAuditProjection(PackageAuditProjectionRequestV1),
     WorkspaceInventory(WorkspaceInventoryRequestV1),
+    WorkspaceAuditTargetChunk(WorkspaceInventoryRequestV1),
     PolicyDecisionLookup(Box<PolicyDecisionLookupRequestV1>),
     PolicyDocumentDecide(guard_contracts::PolicyDocumentDecisionRequestV1),
     CommandPolicyDecide(guard_contracts::CommandPolicyDecisionRequestV1),
@@ -444,7 +445,6 @@ pub(crate) enum ResidentRequestV1 {
     Edge(Box<GuardHookEnvelopeV2>),
     Hook(NativeHookRequestV1),
 }
-
 pub(crate) fn strict_json_value(bytes: &[u8]) -> Result<Value, String> {
     crate::strict_json::parse(bytes)
 }

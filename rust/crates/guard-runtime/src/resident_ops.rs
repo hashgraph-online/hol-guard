@@ -790,6 +790,9 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
             ResidentOperationV1::WorkspaceInventory(request) => {
                 crate::workspace_inventory_op::evaluate_workspace_inventory(&request)
             }
+            ResidentOperationV1::WorkspaceAuditTargetChunk(request) => {
+                crate::workspace_inventory_op::evaluate_workspace_audit_target_chunk(&request)
+            }
             #[cfg(unix)]
             ResidentOperationV1::ContainedNodeExecute(request) => {
                 crate::contained_op::evaluate_contained_node_execute(&request)

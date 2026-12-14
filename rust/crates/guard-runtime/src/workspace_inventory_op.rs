@@ -24,7 +24,7 @@ use crate::workspace_inventory_dependencies::{
 use crate::workspace_inventory_files::{
     basename, expanduser, read_sbom_text, read_text, resolve_sbom_paths, workspace_files,
 };
-use crate::workspace_scan_targets::{scan_targets, target_for_spec};
+use crate::workspace_scan_targets::{scan_target, scan_targets, target_for_spec};
 
 fn invalid() -> String {
     "native_workspace_inventory_invalid".to_owned()
@@ -228,6 +228,46 @@ fn page_values(items: &[Value], offset: usize) -> Result<(Vec<Value>, Option<usi
     Ok((page, (index < total).then_some(index)))
 }
 
+/// The existing audit artifact budget counts compact CPython ASCII JSON for
+/// each complete target, without an extra comma between those measured rows.
+const AUDIT_TARGET_PAGE_BYTES: usize = 512 * 1024;
+const TARGET_EXCEEDS_AUDIT_BOUND: &str = "workspace_inventory_target_exceeds_request_bound";
+
+fn audit_target_values(
+    items: &[Value],
+    offset: usize,
+    limit: usize,
+    project: impl Fn(&Value) -> Result<Value, String>,
+) -> Result<(Vec<Value>, Option<usize>), String> {
+    if offset > items.len() || (offset == items.len() && offset != 0) {
+        return Err(invalid());
+    }
+    let mut encoded = Vec::new();
+    let mut page = Vec::new();
+    let mut end = offset;
+    let mut bytes = 0;
+    for item in items.iter().skip(offset) {
+        let target = project(item)?;
+        encoded.clear();
+        guard_contracts::write_canonical_json_with_limit(
+            &target,
+            &mut encoded,
+            limit,
+            TARGET_EXCEEDS_AUDIT_BOUND,
+        )?;
+        if encoded.len() > limit {
+            return Err(TARGET_EXCEEDS_AUDIT_BOUND.to_owned());
+        }
+        if end != offset && encoded.len() > limit - bytes {
+            break;
+        }
+        bytes += encoded.len();
+        page.push(target);
+        end += 1;
+    }
+    Ok((page, (end < items.len()).then_some(end)))
+}
+
 /// Largest explicit package target a reply carries. The target repeats the
 /// spec several times, so an oversized spec is refused before the reply is built
 /// rather than failing at response encoding.
@@ -309,7 +349,15 @@ pub(crate) fn inventory_snapshot(
     })
 }
 
-fn inventory_payload(request: &WorkspaceInventoryRequestV1) -> Result<Value, String> {
+fn inventory_payload(
+    request: &WorkspaceInventoryRequestV1,
+    audit_chunk: bool,
+) -> Result<Value, String> {
+    if audit_chunk
+        && (!request.targets_only || request.files_only || request.package_spec.is_some())
+    {
+        return Err(invalid());
+    }
     let after_dir = request.workspace_dir.as_str();
     let package_target = package_target(request)?;
     if request.files_only {
@@ -357,7 +405,24 @@ fn inventory_payload(request: &WorkspaceInventoryRequestV1) -> Result<Value, Str
         return Err(invalid());
     }
     let (inventory, targets, next_offset) = if request.targets_only {
-        let (targets, next_offset) = page_values(&scan_targets(&items)?, request.inventory_offset)?;
+        let result = if audit_chunk {
+            audit_target_values(
+                &items,
+                request.inventory_offset,
+                AUDIT_TARGET_PAGE_BYTES,
+                scan_target,
+            )
+        } else {
+            page_values(&scan_targets(&items)?, request.inventory_offset)
+        };
+        let (targets, next_offset) = match result {
+            Err(error) if audit_chunk && error == TARGET_EXCEEDS_AUDIT_BOUND => {
+                // Carry the exact old public refusal across the authenticated
+                // envelope without sending any part of the refused target.
+                return Ok(json!({"target_bound_exceeded": true}));
+            }
+            other => other?,
+        };
         (Vec::new(), targets, next_offset)
     } else {
         let (page, next_offset) = page_values(&items, request.inventory_offset)?;
@@ -380,6 +445,19 @@ fn inventory_payload(request: &WorkspaceInventoryRequestV1) -> Result<Value, Str
 pub(crate) fn evaluate_workspace_inventory(
     request: &WorkspaceInventoryRequestV1,
 ) -> Result<Vec<u8>, String> {
+    evaluate_inventory_mode(request, false)
+}
+
+pub(crate) fn evaluate_workspace_audit_target_chunk(
+    request: &WorkspaceInventoryRequestV1,
+) -> Result<Vec<u8>, String> {
+    evaluate_inventory_mode(request, true)
+}
+
+fn evaluate_inventory_mode(
+    request: &WorkspaceInventoryRequestV1,
+    audit_chunk: bool,
+) -> Result<Vec<u8>, String> {
     let request_sha256 = request_digest(request)?;
     if request.schema != PACKAGE_AUTHORITY_REQUEST_SCHEMA {
         return Err("native_workspace_inventory_schema_mismatch".to_owned());
@@ -401,7 +479,7 @@ pub(crate) fn evaluate_workspace_inventory(
         request_sha256,
         status: "ok".to_owned(),
         code: "ok".to_owned(),
-        payload: Some(inventory_payload(request)?),
+        payload: Some(inventory_payload(request, audit_chunk)?),
     })
 }
 
