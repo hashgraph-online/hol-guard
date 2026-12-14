@@ -910,8 +910,6 @@ def test_design_guard_local_opt_in_and_device_local_grant_precedence(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Require local-admin opt-in, review unknown tools, and let device-local grants override in production."""
-    from dataclasses import replace
-
     from codex_plugin_scanner.guard.config import GuardConfig
     from codex_plugin_scanner.guard.local_cli_trust import utc_now
     from codex_plugin_scanner.guard.mcp_tool_calls import build_tool_call_hash, evaluate_tool_call
@@ -961,7 +959,7 @@ def test_design_guard_local_opt_in_and_device_local_grant_precedence(
 
     # Enable both catalog review and a device-local grant in the same store, then evaluate via production path.
     store = GuardStore(tmp_path / "guard-home")
-    config = replace(GuardConfig(), guard_home=tmp_path / "guard-home")
+    config = GuardConfig(guard_home=tmp_path / "guard-home", workspace=tmp_path)
     view = ExtensionControlAuthorityView(
         health=AuthorityHealth.PROTECTED,
         revision=1,
