@@ -295,9 +295,25 @@ pub(super) fn apply_relay_context_enabled(
         stage_context(home, source, &ciphertext, Some(envelope), relay_receipt);
     if status == 202 {
         receipt["message_id"] = json!(envelope.message_id);
+        // Expired packages also return 202 to drain the inbox, even when
+        // they never reached quarantine. Never attest those or their retries.
+        if runtime_id.is_some()
+            && matches!(receipt["state"].as_str(), Some("quarantined" | "admitted"))
+        {
+            if let Some(proof) = sign_delivery(home, envelope) {
+                receipt["peer_signature"] = json!(proof);
+            }
+        }
     }
     (status, receipt)
 }
+
+#[cfg(feature = "agent_network_mls")]
+mod receipt;
+#[cfg(feature = "agent_network_mls")]
+use receipt::sign_delivery;
+#[cfg(feature = "agent_network_mls")]
+pub(super) use receipt::verifies_delivery;
 
 #[cfg(feature = "agent_network_mls")]
 fn stage_context(

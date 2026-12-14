@@ -83,6 +83,76 @@ test("discarding an invite ignores a file read that finishes after reopening", a
   await expect(input).toHaveValue("replacement");
 });
 
+for (const action of ["join", "creation", "creation after returning", "creation on overview", "join outside Networks", "creation while disabled"]) test(`a lost ${action} reply leads to saved Networks without resubmitting`, async ({ page }) => {
+  const joining = action.startsWith("join");
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  await openEnabledNetworks(page);
+  let writes = 0;
+  await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+    enabled: true, networks: writes, local_networks: writes ? [{ network_id: "team", display_name: "Saved team" }] : [],
+  } }));
+  const endpoint = `**/v1/agent-network/${joining ? "join" : "networks"}`;
+  await page.route(endpoint, async route => {
+    await hold;
+    writes++;
+    return route.abort();
+  });
+  await page.getByText("Browse Networks", { exact: true }).click();
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await button(joining ? "Join a Network" : "Create a Network").click();
+  if (joining) {
+    await button("I already have an invite").click();
+    await page.locator('input[type="file"]').setInputFiles(file(JSON.stringify({
+      network_id: "team", display_name: "Untrusted name", invite_id: "fixture", owner_public_key: "fixture",
+      expires_at: "2099-01-01T00:00:00Z", owner_fingerprint_sha256: "a".repeat(64),
+      signature: "test", mls_welcome: "test", mls_ratchet_tree: "tree", mls_material_signature: "test",
+    })));
+    await page.getByLabel("The full owner fingerprint matches.").check();
+  } else await page.getByLabel("Network name", { exact: true }).fill("Saved team");
+  const submit = button(joining ? "Join verified Network" : "Create Network");
+  const pending = page.waitForRequest(endpoint);
+  await submit.press("Enter");
+  await pending;
+  if (action === "creation after returning") {
+    await page.goBack();
+    await button("Create a Network").click();
+    await expect(page.getByLabel("Network name", { exact: true })).toBeVisible();
+  }
+  if (action === "creation while disabled") {
+    await page.route("**/v1/agent-network/status", route => route.fulfill({ json: { enabled: false } }), { times: 1 });
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(button("Open Experimental features")).toBeVisible();
+    const failed = page.waitForEvent("requestfailed", request => request.url().endsWith(endpoint.slice(2)));
+    release();
+    await failed;
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  } else if (action === "creation on overview" || action === "join outside Networks") {
+    await page.goBack();
+    await expect(button("Create a Network")).toBeVisible();
+    if (joining) {
+      await page.goBack();
+      await expect(button("Create a Network")).toHaveCount(0);
+    }
+    const failed = page.waitForEvent("requestfailed", request => request.url().endsWith(endpoint.slice(2)));
+    release();
+    await failed;
+    if (joining) await page.goForward();
+    else await expect(button("Saved team")).toBeVisible();
+    await button(joining ? "Join a Network" : "Create a Network").click();
+  } else release();
+  await expect(page.getByText(/Open All Networks to check/)).toBeVisible();
+  await expect(submit).toHaveCount(0);
+  await expect(page.getByText(/Network saved|Untrusted name/)).toHaveCount(0);
+  await button("All Networks").press("Enter");
+  await expect(button("Saved team")).toBeVisible();
+  expect(writes).toBe(1);
+  if (!joining) {
+    await button("Create a Network").click();
+    await expect(page.getByLabel("Network name", { exact: true })).toHaveValue("");
+  }
+});
+
 test("an uncertain approval cannot be repeated after losing the response", async ({ page }) => {
   await openEnabledNetworks(page);
   await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {

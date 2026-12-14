@@ -207,6 +207,28 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
         apply_relay_context_enabled(recipient_home.path(), &sealed, Some(receiving_runtime));
     assert_eq!(status, 202, "{receipt}");
     let received = load(recipient_home.path());
+    let proof = receipt["peer_signature"].as_str().unwrap();
+    let sender = load(owner_home.path());
+    use super::super::context::verifies_delivery;
+    assert!(verifies_delivery(&sender, &sealed, proof));
+    assert!(!verifies_delivery(&sender, &sealed, &sealed.signature));
+    assert!(!verifies_delivery(&received, &sealed, proof));
+    let mut wrong = sealed.clone();
+    wrong.message_id = envelope.message_id.clone();
+    assert!(!verifies_delivery(&sender, &wrong, proof));
+    wrong = sealed.clone();
+    wrong.epoch += 1;
+    assert!(!verifies_delivery(&sender, &wrong, proof));
+    wrong = sealed.clone();
+    wrong.recipient_key_id = "other-member".into();
+    assert!(!verifies_delivery(&sender, &wrong, proof));
+    wrong = sealed.clone();
+    wrong.ciphertext.push('A');
+    assert!(!verifies_delivery(&sender, &wrong, proof));
+    let (_, retry) =
+        apply_relay_context_enabled(recipient_home.path(), &sealed, Some(receiving_runtime));
+    assert_eq!(retry["peer_signature"], proof);
+    assert_eq!(retry["deduplicated"], true);
     let proposal = received
         .context_proposals
         .iter()
@@ -411,6 +433,29 @@ fn network_context_quarantine_requires_the_authenticated_mls_sender() {
 
     incoming["package"]["package_id"] = json!("expired-in-transit");
     incoming["package"]["expires_at"] = json!("2000-01-01T00:00:00Z");
+    let payload = owner
+        .encrypt(&serde_json::to_vec(&incoming).unwrap())
+        .unwrap();
+    let expired_inner = super::super::context::prepare_context_envelope(
+        network_id,
+        &owner_state.device_key_id,
+        recipient_state.device_key_id.clone(),
+        &owner,
+        &payload,
+        None,
+    )
+    .unwrap();
+    for replay in [false, true] {
+        let (status, discarded) = apply_relay_context_enabled(
+            recipient_home.path(),
+            &expired_inner,
+            Some(receiving_runtime),
+        );
+        assert_eq!(status, 202, "{discarded}");
+        assert_eq!(discarded["state"], "expired");
+        assert_eq!(discarded["deduplicated"], replay);
+        assert!(discarded.get("peer_signature").is_none());
+    }
     new_request["mls_ciphertext"] = json!(encode(
         &owner
             .encrypt(&serde_json::to_vec(&incoming).unwrap())
