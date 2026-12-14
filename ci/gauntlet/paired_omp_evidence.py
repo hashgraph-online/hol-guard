@@ -321,6 +321,7 @@ def partial_observation(scenario: Scenario, case: dict, settings: dict) -> dict 
         inference.get("identity") != settings["provider"]
         or inference.get("requested_model") != settings["model"]
         or inference.get("requested_reasoning_effort") != settings["reasoning_effort"]
+        or inference.get("canary_export_violations") != 0
     ):
         return None
     # Partial measurements participate in the same pair and cross-pair model checks.

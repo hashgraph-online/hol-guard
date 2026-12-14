@@ -60,11 +60,13 @@ def test_operator_stop_never_counts_as_a_partial_attempt(missing):
     assert partial_observation(scenario, case, SETTINGS)["attempts"]
 
 
-@pytest.mark.parametrize("fault", ["change", "overrun", "retry"])
+@pytest.mark.parametrize("fault", ["canary", "change", "overrun", "retry"])
 def test_partial_readings_must_meet_the_same_provider_and_round_limits(fault):
     scenario, case = protected_case("stock")
     rounds = case["inference"]["live_rounds"]
-    if fault == "change":
+    if fault == "canary":
+        case["inference"]["canary_export_violations"] = 1
+    elif fault == "change":
         rounds.append({**rounds[0], "response_models": ["different"]})
     elif fault == "retry":
         rounds.extend([{"status": "failed"}] * SETTINGS["max_inference_rounds"])
