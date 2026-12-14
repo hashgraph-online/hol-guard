@@ -21,7 +21,7 @@
   "launch": {
     "kind": "package-launcher",
     "command": "npx",
-    "package": "@madhavsharmaofficial/design-guard-mcp@0.1.5"
+    "package": "@madhavsharmaofficial/design-guard-mcp@0.1.4"
   },
   "riskClasses": [
     "external-filesystem-read",

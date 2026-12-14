@@ -883,7 +883,7 @@ def test_design_guard_contribution_is_external_opt_in_and_version_pinned() -> No
     assert payload["launch"] == {
         "kind": "package-launcher",
         "command": "npx",
-        "package": "@madhavsharmaofficial/design-guard-mcp@0.1.5",
+        "package": "@madhavsharmaofficial/design-guard-mcp@0.1.4",
     }
 
 
@@ -914,7 +914,7 @@ def test_design_guard_local_opt_in_and_device_local_grant_precedence(tmp_path: P
     identity = build_mcp_server_identity(
         config_path=".mcp.json",
         command="npx",
-        args=("-y", "@madhavsharmaofficial/design-guard-mcp@0.1.5"),
+        args=("-y", "@madhavsharmaofficial/design-guard-mcp@0.1.4"),
         transport="stdio",
     )
 
@@ -951,7 +951,7 @@ def test_design_guard_local_opt_in_and_device_local_grant_precedence(tmp_path: P
         name=identity.package_name or "design-guard-mcp",
         kind="executable",
         identity_hash=identity.identity_hash,
-        example_label="npx -y @madhavsharmaofficial/design-guard-mcp@0.1.5",
+        example_label="npx -y @madhavsharmaofficial/design-guard-mcp@0.1.4",
     )
     store.record_local_cli_observation(
         cli_identity,
