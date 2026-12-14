@@ -202,7 +202,9 @@ jobs:
        (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true' &&
         needs.plan.outputs.platform_required != 'false'))
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # A cold, single-job build can spend 15 minutes on dependencies alone.
+    # Keep the runtime library and test binary serialized to bound peak memory.
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
