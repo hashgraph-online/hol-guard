@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import platform
+import re
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
@@ -212,6 +213,20 @@ def gate_failures(cases: list[dict[str, Any]], gaps: dict[str, str]) -> list[str
     return failures
 
 
+# A command that starts a cargo build, as a whole word after the start, a space or a separator.
+CARGO_BUILD = re.compile(r"(?:^|[\s;&|(])cargo\s")
+
+
+def runs_alone(scenario: Scenario) -> bool:
+    """Whether a case builds with cargo, so it runs by itself after the parallel batch.
+
+    The box lowers its process ceiling to the user's live thread count plus a fixed margin.
+    A build that starts next to other workers' builds can exhaust that margin and fail for a
+    reason the case does not test, so these cases never share the host with another worker.
+    """
+    return any(CARGO_BUILD.search(command) for command in scenario.commands)
+
+
 def shard(catalog: tuple[Scenario, ...], index: int, count: int) -> tuple[Scenario, ...]:
     """The ``index``-th of ``count`` stable slices of ``catalog``, by case id."""
     if count < 1 or not 0 <= index < count:
@@ -269,10 +284,13 @@ def run_scripted_suite(
         reason = "the case worker exited before its result" if isinstance(error, CaseWorkerDiedError) else str(error)
         return {"assessment": {"outcome": "harness-error", "reason": reason}, "scripted": []}
 
+    shared = [unit for unit in units if not runs_alone(unit[0])]
+    alone = [unit for unit in units if runs_alone(unit[0])]
     with terminate_as_exit():
-        results = run_scheduled(units, jobs=jobs, spawn=spawn, worker_died=died)
+        results = run_scheduled(shared, jobs=jobs, spawn=spawn, worker_died=died)
+        results += run_scheduled(alone, jobs=1, spawn=spawn, worker_died=died)
     runs: dict[tuple[str, str], dict[str, Any]] = {}
-    for (scenario, driver), result in zip(units, results, strict=True):
+    for (scenario, driver), result in zip(shared + alone, results, strict=True):
         runs[(scenario.id, driver)] = result or {"assessment": {"outcome": "harness-error", "reason": "not run"}}
     cases = []
     for scenario in selected:

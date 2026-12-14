@@ -18,6 +18,7 @@ from ci.gauntlet.scripted import (
     gate_failures,
     known_gaps,
     percentile,
+    runs_alone,
     scripted_catalog,
     shard,
 )
@@ -163,7 +164,14 @@ def test_sink_reason_names_a_runner_that_could_not_start_its_sandbox() -> None:
 
 def test_the_lane_keeps_the_sink_reason_of_each_recorded_command(tmp_path: Path) -> None:
     rows = [
-        {"index": 0, "route": "rewritten", "exit": 126, "output_sha256": "a", "duration_ms": 1, "sink_reason": "contained_x_failed"},
+        {
+            "index": 0,
+            "route": "rewritten",
+            "exit": 126,
+            "output_sha256": "a",
+            "duration_ms": 1,
+            "sink_reason": "contained_x_failed",
+        },
     ]
     (tmp_path / RECORD_NAME).write_text("\n".join(json.dumps(row) for row in rows), encoding="utf-8")
     assert read_scripted_record(tmp_path)[0]["sink_reason"] == "contained_x_failed"
@@ -291,3 +299,13 @@ def test_shards_cover_the_catalog_once() -> None:
     assert len(ids) == len(set(ids))
     with pytest.raises(ValueError):
         shard(catalog, 4, 4)
+
+
+def test_cargo_builds_run_alone() -> None:
+    catalog = scripted_catalog()
+    alone = {s.id for s in catalog if runs_alone(s)}
+    assert "omp-native-cargo-test-name-filters-with-credential-words" in alone
+    assert alone and len(alone) < len(catalog) // 10
+    for scenario in catalog:
+        if scenario.id in alone:
+            assert any("cargo " in command for command in scenario.commands)
