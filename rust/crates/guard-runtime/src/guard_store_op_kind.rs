@@ -174,6 +174,7 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         | "get_next_pending_request"
         | "get_approval_extension_allow_hint"
         | "pending_connector_group_rows"
+        | "command_pack_baseline_retained"
         | "read_command_pack_activation"
         | "extension_control_schema_state"
         | "extension_control_snapshot_layers"
