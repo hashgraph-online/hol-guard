@@ -200,6 +200,36 @@ pub(crate) fn settle_review(
     Ok(plan.preview(settle_review_outcome(connection, guard_home, args)?))
 }
 
+/// Only a retry whose read-only preview selects reuse may spend. A separate
+/// method prevents an older resident from ignoring the plan and spending.
+pub(crate) fn select_review(
+    connection: &Connection,
+    guard_home: &str,
+    args: &Args<'_>,
+) -> StoreResult<Value> {
+    let invalid = || StoreError::Invalid("native_hook_review_pause_plan_invalid");
+    let plan = PauseContinuation::from_wire(args.raw("pause_plan").ok_or_else(invalid)?)?;
+    if !args.flag("claim_saved_approval")? {
+        return Err(invalid());
+    }
+    if plan.action(true) != "reuse" {
+        return Ok(plan.preview(Value::Null));
+    }
+    use crate::guard_store_native_review_consume as consume;
+    if !consume::past_spend_deadline(args)? {
+        let mut preview = args.0.clone();
+        preview.insert("claim_saved_approval".into(), json!(false));
+        preview.remove("spend_before_ms");
+        let hint = settle_review_outcome(connection, guard_home, &Args(&preview))?;
+        if hint.is_null() || hint == "blocked" {
+            return Ok(plan.preview(hint));
+        }
+    }
+    // Recheck blocks and the answer-by time at settlement. If the approval
+    // disappeared, select the continuation using the actual store outcome.
+    Ok(plan.preview(settle_review_outcome(connection, guard_home, args)?))
+}
+
 fn settle_review_outcome(
     connection: &Connection,
     guard_home: &str,

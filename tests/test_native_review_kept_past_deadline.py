@@ -43,6 +43,11 @@ def _pause(
         late = isinstance(kwargs.get("spend_before_ms"), int) and kwargs["spend_before_ms"] <= 0
         return "pending" if kwargs.get("peek") or late else None
 
+    def claimed_selection(**kwargs: object) -> dict[str, object]:
+        calls.append(kwargs)
+        return {"action": "reuse", "reuse": "pending", "without_reuse": "queue"}
+
+    monkeypatch.setattr(store, "settle_claimed_native_review", claimed_selection)
     monkeypatch.setattr(hook_native_review_approval, "native_review_settle", _settle)
     monkeypatch.setattr(
         hook_native_review_pause_selection, "native_hook_review_pause_preview", preview or (lambda *_a, **_k: None)
@@ -107,7 +112,7 @@ def test_a_claimed_retry_past_its_deadline_sends_the_passed_time(
         hook_native_review_pause_selection, "time", SimpleNamespace(monotonic=lambda: _DEADLINE + 1.0, time=lambda: 0.5)
     )
     response, calls = _pause(tmp_path, monkeypatch, claimed_saved_allow_hash="once-hash")
-    assert [(call["spend"], call["peek"], call["spend_before_ms"]) for call in calls] == [(False, True, None)]
+    assert [(call["claim_saved_approval"], call["spend_before_ms"]) for call in calls] == [(True, -500)]
     assert "native_review_approval_kept_for_retry" in json.dumps(response)
 
 
@@ -127,7 +132,8 @@ def test_a_claimed_retry_with_an_expired_deadline_keeps_the_once_before_plan(
         claimed_saved_allow_hash="once-hash",
     )
     assert "native_review_approval_kept_for_retry" in json.dumps(response)
-    assert [(call["spend"], call["peek"]) for call in calls] == [(False, True)]
+    assert [call["claimed_saved_allow_hash"] for call in calls] == ["once-hash"]
+    assert calls[0]["pause_plan"] is not None
 
 
 @pytest.mark.parametrize("disposition", ["queue", "reuse"])
