@@ -164,4 +164,9 @@ location and remediation, then report missing guidance to the scanner maintainer
 The project has no ignore policy for local scanner artifacts. Add one when local files must stay out of reports.
 
 ### cisco-scanner-unavailable
-The optional external analyzer did not run. Treat the result as lower coverage and review the remaining evidence.
+The required skill scan did not finish. If the analyzer is missing, install the
+`hol-guard[cisco]` extra for your current Guard version in the environment that runs
+`plugin-scanner`. Check that a local file is not shadowing the installed `skill_scanner` package.
+For a timeout, check the runner's available resources. For a failed scan, check that the skill
+files are readable and investigate the analyzer error locally. Rerun the original command with
+`--cisco-skill-scan on` and confirm the report covers every expected skill.

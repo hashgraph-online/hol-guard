@@ -100,7 +100,7 @@ def _build_parser(program_name: str, *, program_mode: str) -> argparse.ArgumentP
         "--cisco-skill-scan",
         choices=("auto", "on", "off"),
         default="auto",
-        help="Run Cisco skill scanning from the baseline install.",
+        help="Run Cisco skill scanning with the optional hol-guard[cisco] extra.",
     )
     scan_parser.add_argument(
         "--cisco-mcp-scan",
