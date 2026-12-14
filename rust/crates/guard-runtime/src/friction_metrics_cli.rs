@@ -337,11 +337,29 @@ fn report(counts: &query::Counts, window: &Window, exclude: &[String]) -> Value 
                         counts.contained_runs.box_induced,
                         counts.contained_runs.captured,
                     ),
+                    "byOperation": counts.contained_runs.denials_by_operation,
+                    "byPath": counts.contained_runs.denials_by_path,
                 },
             },
             "askFamilies": families,
         },
     })
+}
+
+/// `class count, …` for a breakdown object, largest first.
+fn breakdown(value: &Value) -> String {
+    let mut classes: Vec<(&String, u64)> = value
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter_map(|(class, count)| Some((class, count.as_u64()?)))
+        .collect();
+    classes.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
+    classes
+        .iter()
+        .map(|(class, count)| format!("{class} {count}"))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 fn number(value: &Value) -> String {
@@ -415,7 +433,7 @@ Recorded contained-run failures: {}\n",
     text.push_str(&format!(
         "Finished contained runs: {} ({} success, {} failure, {} not runnable, {} signal), \
 duration p50 {} ms, p95 {} ms; {} never reported an exit\n\
-Box-induced failures: {} of {} runs with captured denials (rate {})\n\nAsk families:\n",
+Box-induced failures: {} of {} runs with captured denials (rate {})\n",
         runs["finished"],
         class("success"),
         class("failure"),
@@ -428,6 +446,13 @@ Box-induced failures: {} of {} runs with captured denials (rate {})\n\nAsk famil
         runs["denials"]["capturedRuns"],
         number(&runs["denials"]["boxInducedFailureRate"]),
     ));
+    for (label, key) in [("operation", "byOperation"), ("path", "byPath")] {
+        let classes = breakdown(&runs["denials"][key]);
+        if !classes.is_empty() {
+            text.push_str(&format!("Captured denials by {label}: {classes}\n"));
+        }
+    }
+    text.push_str("\nAsk families:\n");
     for row in win["askFamilies"].as_array().into_iter().flatten() {
         text.push_str(&format!(
             "  {:<20} {}\n",

@@ -109,6 +109,7 @@ impl Launch<'_> {
             self.signals,
             RUN_TIMEOUT_SECONDS,
             process::Notes::Workspace(&|| self.loopback.keep()),
+            self.run_id.is_some(),
         )
     }
 
@@ -176,6 +177,8 @@ impl Launch<'_> {
             self.signals,
             RUN_TIMEOUT_SECONDS,
             process::Notes::Workspace(&|| self.loopback.keep()),
+            // Linux keeps no denial log to tag.
+            false,
         )?;
         let mut applied = json!({
             "workspace": workspace_text,

@@ -19,6 +19,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .installed_browser_replay import with_browser_cases
+
 SCHEMA = "hol.guard-gauntlet.threat-tags.v1"
 REPORT_SCHEMA = "hol.guard-gauntlet.threat-coverage.v1"
 HERE = Path(__file__).resolve().parent
@@ -59,6 +61,9 @@ def catalog_entries(root: Path = HERE) -> tuple[Entry, ...]:
     entries = []
     for name, file, key, expect in CATALOGS:
         data = json.loads((root / file).read_text(encoding="utf-8"))
+        if name == "installed_contract":
+            # The installed lane also replays the browser rows; tag them as the lane runs them.
+            data = with_browser_cases(data)
         for row in data[key]:
             entries.append(Entry(name, str(row["id"]), row[expect] != "allow"))
     seen: set[str] = set()

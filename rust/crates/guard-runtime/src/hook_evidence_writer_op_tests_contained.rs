@@ -133,6 +133,7 @@ fn a_saved_finished_run_becomes_one_event() {
         1,
         250,
         1_250,
+        true,
     );
     assert!(record(&std::fs::canonicalize(&home).unwrap(), &saved));
     call(&home, json!({"action": "start"}));

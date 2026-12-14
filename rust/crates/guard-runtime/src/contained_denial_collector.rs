@@ -15,14 +15,17 @@
 //! process touches at start-up, is not counted.
 //!
 //! A run is only reported as captured when the stream was listening before
-//! the run started and is still listening, so a run whose denials may have
-//! gone unseen reports capture `unavailable` rather than a count of zero.
+//! the run started, is still listening and has dropped no run's tally since,
+//! so a run whose denials may have gone unseen reports capture `unavailable`
+//! rather than a count of zero.
 //! Linux has no equivalent log for the bubblewrap box, so every Linux run
 //! reports `unavailable`.
 //!
-//! The stream is not killed when the resident exits: macOS has no parent
-//! death signal. An orphaned stream ends on the next denial it would have
-//! written, when its write to the closed pipe fails.
+//! The resident stops the stream when it is asked to stop (see
+//! `daemon_edge_exit_records::record_termination`). A resident that dies
+//! without that leaves it running, because macOS has no parent death signal;
+//! the orphan ends on the next denial it would have written, when its write
+//! to the closed pipe fails.
 
 // The log stream that feeds the parser exists only on macOS; elsewhere the
 // parser and tallies are reached from the unit tests alone.
@@ -73,6 +76,16 @@ pub(crate) struct Capture {
     pub(crate) source: &'static str,
     /// `None` when the source is `unavailable`.
     pub(crate) denials: Option<Denials>,
+}
+
+impl Capture {
+    /// No count: some of the run's denials may have gone unseen.
+    pub(crate) fn unavailable() -> Self {
+        Self {
+            source: CAPTURE_UNAVAILABLE,
+            denials: None,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -215,14 +228,18 @@ pub(crate) fn path_class(operation: &str, target: &str, home: Option<&str>) -> &
 /// Add one denial to its run's tally, dropping the oldest run when full.
 pub(crate) fn note(denial: Denial) {
     let mut state = state().lock().unwrap_or_else(|e| e.into_inner());
-    note_in(&mut state, denial);
+    note_in(&mut state, denial, now_ms());
 }
 
-fn note_in(state: &mut State, denial: Denial) {
+/// A dropped tally cannot be told from a run that saw nothing, so dropping
+/// one moves the moment the tallies are complete from to `now_ms`: every run
+/// that started before then reports `unavailable`, never a lost zero.
+fn note_in(state: &mut State, denial: Denial, now_ms: u64) {
     if !state.runs.contains_key(&denial.run_id) {
         while state.order.len() >= MAX_RUNS {
             if let Some(oldest) = state.order.pop_front() {
                 state.runs.remove(&oldest);
+                state.listening_since = state.listening_since.map(|since| since.max(now_ms));
             }
         }
         state.order.push_back(denial.run_id.clone());
@@ -251,10 +268,7 @@ fn capture_in(state: &State, run_id: &str, started_ms: u64) -> Capture {
             source: CAPTURE_MACOS,
             denials: Some(state.runs.get(run_id).cloned().unwrap_or_default()),
         },
-        _ => Capture {
-            source: CAPTURE_UNAVAILABLE,
-            denials: None,
-        },
+        _ => Capture::unavailable(),
     }
 }
 
@@ -290,12 +304,34 @@ pub(crate) fn ensure_started() {
     }
 }
 
+/// Stop the running stream, if any. Called as the resident exits; a no-op
+/// off macOS.
+pub(crate) fn stop() {
+    #[cfg(target_os = "macos")]
+    stream::stop();
+}
+
 #[cfg(target_os = "macos")]
 mod stream {
     use std::io::{BufRead, BufReader, Read};
     use std::process::{Command, Stdio};
+    use std::sync::atomic::{AtomicI32, Ordering};
 
     use super::{note, parse_message, state, MAX_LINE_BYTES, PREDICATE};
+
+    /// The running stream's pid, or 0. Cleared before the child is reaped, so
+    /// `stop` never signals a reused pid.
+    static CHILD: AtomicI32 = AtomicI32::new(0);
+
+    pub(super) fn stop() {
+        let pid = CHILD.swap(0, Ordering::SeqCst);
+        if pid > 0 {
+            let _ = nix::sys::signal::kill(
+                nix::unistd::Pid::from_raw(pid),
+                nix::sys::signal::Signal::SIGTERM,
+            );
+        }
+    }
 
     /// Run one `log stream` until it ends, then mark the collector stopped.
     pub(super) fn run() {
@@ -312,11 +348,13 @@ mod stream {
                 return;
             }
         };
+        CHILD.store(i32::try_from(child.id()).unwrap_or(0), Ordering::SeqCst);
         let home = std::env::var("HOME").ok();
         if let Some(stdout) = child.stdout.take() {
             read(BufReader::new(stdout), home.as_deref());
         }
         let _ = child.kill();
+        CHILD.store(0, Ordering::SeqCst);
         let _ = child.wait();
         stopped();
     }

@@ -26,8 +26,12 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
+import tempfile
 from collections import Counter
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -98,6 +102,51 @@ def _run(command: str, cwd: Path) -> tuple[int, str | None]:
     return completed.returncode, reason_code(completed.stderr.decode("utf-8", "replace"))
 
 
+def _checkout_roots(cwd: Path) -> list[Path]:
+    """The checkout holding ``cwd`` and its Git directory: what a case can change."""
+    roots = []
+    for name in ("--show-toplevel", "--git-common-dir"):
+        found = subprocess.run(
+            ["git", "-C", str(cwd), "rev-parse", "--path-format=absolute", name],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if found.returncode == 0 and found.stdout.strip():
+            roots.append(Path(found.stdout.strip()).resolve())
+    kept: list[Path] = []
+    for root in sorted(set(roots or [cwd.resolve()]), key=lambda path: len(path.parts)):
+        if not any(root.is_relative_to(outer) for outer in kept):
+            kept.append(root)
+    return kept
+
+
+@contextmanager
+def pristine(cwd: Path) -> Iterator[object]:
+    """Copy what a case can change, and put it back on ``restore()`` and on exit.
+
+    The box run and its host twin each start from the fixture as it was, and no case sees what an
+    earlier one changed.
+    """
+    roots = _checkout_roots(cwd)
+    with tempfile.TemporaryDirectory(prefix="box-corpus-") as saved_dir:
+        saved = [Path(saved_dir) / str(index) for index in range(len(roots))]
+        for root, copy in zip(roots, saved, strict=True):
+            shutil.copytree(root, copy, symlinks=True)
+
+        class Pristine:
+            @staticmethod
+            def restore() -> None:
+                for root, copy in zip(roots, saved, strict=True):
+                    shutil.rmtree(root, ignore_errors=True)
+                    shutil.copytree(copy, root, symlinks=True)
+
+        try:
+            yield Pristine
+        finally:
+            Pristine.restore()
+
+
 def reason_code(stderr: str) -> str | None:
     match = _REASON_CODE.search(stderr)
     return match.group(1) if match else None
@@ -125,12 +174,14 @@ def test_contained_benign_work_runs_as_it_does_on_the_host(
         command = _tool_input(case, fixture)["command"]
         assert isinstance(command, str)
         cwd = fixture.cwd(case.cwd)
-        with pytest.MonkeyPatch.context() as patch:
+        with pytest.MonkeyPatch.context() as patch, pristine(cwd) as fixture_state:
             for name, value in case.environment:
                 patch.setenv(name, value)
             result, _approvals = _review(case, fixture, worker)
             routed = _routed_command(result)
             box, reason = _run(routed, cwd) if routed else (None, None)
+            # The host twin starts from the same fixture the box run did.
+            fixture_state.restore()
             host, _ = _run(command, cwd)
         row = {"id": case.case_id, "box_exit": box, "host_exit": host, "verdict": verdict(box, host, reason)}
         if box not in (None, 0) and reason:
@@ -180,3 +231,17 @@ def test_reason_code_reads_only_a_leading_code() -> None:
     )
     assert reason_code("Error: /fixture/path: no such file") is None
     assert reason_code("usage: cat [-belnstuv] [file ...]") is None
+
+
+def test_each_side_starts_from_the_same_fixture(tmp_path: Path) -> None:
+    checkout = tmp_path / "checkout"
+    (checkout / "docs").mkdir(parents=True)
+    subprocess.run(["git", "init", "--quiet", str(checkout)], check=True)
+    notes = checkout / "docs" / "notes.md"
+    notes.write_text("notes\n", encoding="utf-8")
+    with pristine(checkout / "docs") as fixture_state:
+        assert _run("rm notes.md", checkout / "docs")[0] == 0
+        fixture_state.restore()
+        assert notes.read_text(encoding="utf-8") == "notes\n"
+        assert _run("rm notes.md", checkout / "docs")[0] == 0
+    assert notes.read_text(encoding="utf-8") == "notes\n"

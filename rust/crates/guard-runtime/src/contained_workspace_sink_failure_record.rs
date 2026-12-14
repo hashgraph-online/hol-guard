@@ -89,12 +89,22 @@ pub(super) fn run_with(args: &[String], send: impl FnOnce(&Path, &[u8], Instant)
     let started = Instant::now();
     let failure = match super::sink(&arguments, &signals, &mut seen) {
         Ok(code) => {
-            finished(&arguments, seen, code, started);
+            finished(&arguments, &seen, code, started, signals.tagged());
             return code;
         }
         Err(failure) => failure,
     };
-    if seen.run_saved {
+    if signals.launched() {
+        // The command ran, then the run failed: a later step was refused or
+        // timed out. The run still counts, ended with the failure's code.
+        finished(
+            &arguments,
+            &seen,
+            failure.exit_code,
+            started,
+            signals.tagged(),
+        );
+    } else if seen.run_saved {
         if let Some(saved) = &seen.run {
             run::forget(&arguments.guard_home, saved);
         }
@@ -126,17 +136,18 @@ pub(super) fn started(arguments: &Arguments, seen: &mut Seen) {
 /// Save the record of a run whose command ran to an exit, replacing its
 /// started copy. It never waits on the resident and never prints: a run that
 /// finished says nothing more to the agent than its own output and exit code.
-fn finished(arguments: &Arguments, seen: Seen, code: i32, started: Instant) {
-    let Some(run) = seen.run else {
+fn finished(arguments: &Arguments, seen: &Seen, code: i32, started: Instant, tagged: bool) {
+    let Some(run) = seen.run.clone() else {
         return;
     };
-    let kind = seen.kind.unwrap_or_else(|| run.kind.clone());
+    let kind = seen.kind.clone().unwrap_or_else(|| run.kind.clone());
     let record = run.finished(
         Timestamp::now_utc().isoformat(),
         &kind,
         code,
         started.elapsed().as_millis(),
         crate::contained_denial_collector::now_ms(),
+        tagged,
     );
     let _ = run::record(&arguments.guard_home, &record);
 }

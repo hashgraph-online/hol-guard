@@ -64,6 +64,7 @@ async function mountCommandFixture(page: Page): Promise<{
   frictionDays: string[];
   feedbackLabels: string[];
   setActivityDelay: (milliseconds: number) => void;
+  setFrictionDelay: (milliseconds: number) => void;
   setActivityMode: (mode: "normal" | "empty" | "error") => void;
   setActivityCount: (count: number) => void;
 }> {
@@ -71,6 +72,7 @@ async function mountCommandFixture(page: Page): Promise<{
   const feedbackLabels: string[] = [];
   const frictionDays: string[] = [];
   let activityDelay = 0;
+  let frictionDelay = 0;
   let activityMode: "normal" | "empty" | "error" = "normal";
   let activityCount = 1;
   await page.route("**/v1/**", async (route) => {
@@ -104,6 +106,7 @@ async function mountCommandFixture(page: Page): Promise<{
       };
     } else if (path.endsWith("/metrics/friction")) {
       frictionDays.push(url.searchParams.get("days") ?? "");
+      if (frictionDelay > 0) await new Promise((resolve) => setTimeout(resolve, frictionDelay));
       body = {
         schema: "guard-friction-metrics.v1",
         status: "ok",
@@ -156,6 +159,9 @@ async function mountCommandFixture(page: Page): Promise<{
     feedbackLabels,
     setActivityDelay: (milliseconds) => {
       activityDelay = milliseconds;
+    },
+    setFrictionDelay: (milliseconds) => {
+      frictionDelay = milliseconds;
     },
     setActivityMode: (mode) => {
       activityMode = mode;
@@ -220,8 +226,13 @@ test("Commands shows interruption metrics for a chosen window", async ({ page })
   await expect(panel.getByText("12.5%")).toBeVisible();
   await expect(panel.getByRole("rowheader", { name: "codex" })).toBeVisible();
   await expect.poll(() => fixture.frictionDays).toEqual(["7"]);
+  await expect(panel.getByRole("button", { name: "7 days" })).toHaveAttribute("aria-pressed", "true");
+  fixture.setFrictionDelay(1500);
   await panel.getByRole("button", { name: "30 days" }).click();
+  await expect(panel.getByRole("button", { name: "30 days" })).toHaveAttribute("aria-pressed", "true");
+  await expect(panel.getByRole("status").filter({ hasText: "Loading the last 30 days. Showing the last 7 days until it arrives." })).toBeVisible();
   await expect.poll(() => fixture.frictionDays).toEqual(["7", "30"]);
+  await expect(panel.getByText("Loading the last 30 days.", { exact: false })).toHaveCount(0);
   await expect(page.getByText(SECRET_SENTINEL)).toHaveCount(0);
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(panel.getByText("Re-issued calls").first()).toBeVisible();

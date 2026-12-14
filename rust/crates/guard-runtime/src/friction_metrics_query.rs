@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use rusqlite::{params, Connection, OpenFlags};
+use serde_json::Value;
 
 use super::Window;
 
@@ -92,6 +93,45 @@ pub(in crate::friction_metrics_cli) struct ContainedRuns {
     /// Nearest-rank duration percentiles, in milliseconds.
     pub(in crate::friction_metrics_cli) duration_p50_ms: Option<u64>,
     pub(in crate::friction_metrics_cli) duration_p95_ms: Option<u64>,
+    /// Captured denials summed over the finished runs, by operation class
+    /// and by path class.
+    pub(in crate::friction_metrics_cli) denials_by_operation: BTreeMap<String, u64>,
+    pub(in crate::friction_metrics_cli) denials_by_path: BTreeMap<String, u64>,
+}
+
+/// The most distinct classes one breakdown holds; the collector names far
+/// fewer, so a longer list was not written by it.
+const MAX_DENIAL_CLASSES: usize = 32;
+
+#[cfg(test)]
+pub(in crate::friction_metrics_cli) fn add_classes_for_test(
+    into: &mut BTreeMap<String, u64>,
+    saved: Option<String>,
+) {
+    add_classes(into, saved);
+}
+
+/// Add the class counts in `saved`, a run's JSON breakdown, to `into`. Only
+/// short lowercase class names the collector could have written are read.
+fn add_classes(into: &mut BTreeMap<String, u64>, saved: Option<String>) {
+    let Some(Ok(Value::Object(classes))) = saved.map(|text| serde_json::from_str(&text)) else {
+        return;
+    };
+    for (class, count) in classes {
+        let named = !class.is_empty()
+            && class.len() <= 32
+            && class
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte == b'-' || byte == b'_');
+        let Some(count) = count.as_u64().filter(|_| named) else {
+            continue;
+        };
+        if into.len() >= MAX_DENIAL_CLASSES && !into.contains_key(&class) {
+            continue;
+        }
+        let total = into.entry(class).or_default();
+        *total = total.saturating_add(count);
+    }
 }
 
 /// The exit classes a finished run is recorded with.
@@ -360,7 +400,9 @@ pub(in crate::friction_metrics_cli) fn contained_runs(
         "select json_extract(payload_json, '$.exit_class'),
                 json_extract(payload_json, '$.duration_ms'),
                 json_extract(payload_json, '$.denial_capture'),
-                json_extract(payload_json, '$.denial_count')
+                json_extract(payload_json, '$.denial_count'),
+                json_extract(payload_json, '$.denials_by_operation'),
+                json_extract(payload_json, '$.denials_by_path')
          from guard_events
          where event_name = 'contained_run_finished' and occurred_at >= ?1 and occurred_at < ?2",
     )?;
@@ -390,6 +432,8 @@ pub(in crate::friction_metrics_cli) fn contained_runs(
         if let (Some(capture), Some(denials)) = (capture, denials) {
             if capture != NOT_CAPTURED {
                 runs.captured += 1;
+                add_classes(&mut runs.denials_by_operation, row.get(4)?);
+                add_classes(&mut runs.denials_by_path, row.get(5)?);
                 if denials > 0 {
                     runs.with_denials += 1;
                     if index != 0 {

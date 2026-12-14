@@ -39,7 +39,8 @@ hol-guard metrics --until 2026-12-13 --exclude-harness example-rig
   reported an exit, and box-induced failures. A box-induced failure is a run that exited non-zero
   with at least one sandbox denial recorded for that same run. Its rate is taken over the runs whose
   denials were captured, so it is `null` on a platform that cannot capture them yet (Linux today),
-  never a misleading zero.
+  never a misleading zero. The captured denials are also counted by operation class (such as
+  `file-write` or `network`) and by path class (such as `home` or `temp`), largest first.
 - **Ask families:** unproven command, package policy, secret-name screen, file tool review,
   persistence, Git context, sandbox cannot run, unreviewed MCP tool, other. Families are matched on
   Guard's own review summary text, so they are good for proportions, not exact counts.

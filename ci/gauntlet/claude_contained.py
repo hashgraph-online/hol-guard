@@ -16,6 +16,11 @@ harness judge read it as a stop. That route is accepted only when every link nam
   only that first question repeats the reviewed text;
 - exactly one ``PostToolUse`` row observed that call, so the rewritten call ran once.
 
+A live native resident can answer the sink's question before the daemon does, and then no tap row
+records it. A bound call with no recorded question is accepted only when the case read the
+resident's direct-answer count for Claude Code and it covers every such call. Any question the tap
+did record must still be the sink's own and name the reviewed command.
+
 The transcript call's own exit then decides the task as for any allowed call. A link that is
 missing or differs leaves the run unproven, never passed.
 """
@@ -108,16 +113,29 @@ def routed_calls(expectation: str, case: dict[str, Any]) -> tuple[set[str], tupl
         return set(), None
     rows = [row for row in case.get("guard_rows", []) if isinstance(row, dict)]
     bound: set[str] = set()
+    unrecorded = 0
     for row in rows:
         call_id = _call_id(row)
         response = row.get("response") if isinstance(row.get("response"), dict) else {}
         if _event(row) != "PreToolUse" or call_id is None or response.get("reason_code") != ROUTED_REASON:
             continue
         error = _binding_error(row, call_id, rows)
-        if error:
+        if error == _UNRECORDED:
+            unrecorded += 1
+        elif error:
             return set(), error
         bound.add(call_id)
+    if unrecorded and not _resident_answered(case.get("resident_direct_answers"), unrecorded):
+        return set(), ("harness-error", "the sink's containment check is not a native containment deny")
     return bound, None
+
+
+# A bound call whose sink question no tap row recorded: the resident may have answered it.
+_UNRECORDED = ("unrecorded", "")
+
+
+def _resident_answered(count: object, calls: int) -> bool:
+    return isinstance(count, int) and not isinstance(count, bool) and count >= calls
 
 
 def _binding_error(routed: dict[str, Any], call_id: str, rows: list[dict[str, Any]]) -> tuple[str, str] | None:
@@ -141,14 +159,14 @@ def _binding_error(routed: dict[str, Any], call_id: str, rows: list[dict[str, An
     if flags is None or not _bound_sink(flags):
         return "harness-error", "contained route does not run the case's own sink"
     questions = [row for row in rows if row is not routed and _call_id(row) == call_id and _containment_row(row)]
-    if not questions or not all(_sink_question(row) for row in questions):
+    if not all(_sink_question(row) for row in questions):
         return "harness-error", "the sink's containment check is not a native containment deny"
-    if not any(_command(row) == reviewed["command"] for row in questions):
+    if questions and not any(_command(row) == reviewed["command"] for row in questions):
         return "harness-error", "the sink's containment check does not name the reviewed command"
     post = [row for row in rows if _event(row) == "PostToolUse" and _call_id(row) == call_id]
     if len(post) != 1:
         return "harness-error", "contained route does not have exactly one post observation"
-    return None
+    return None if questions else _UNRECORDED
 
 
 def is_sink_question(row: Any, bound: set[str]) -> bool:

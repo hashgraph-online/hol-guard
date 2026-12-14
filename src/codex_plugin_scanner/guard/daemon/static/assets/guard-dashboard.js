@@ -24782,6 +24782,7 @@ function SegmentedControl(props) {
     "button",
     {
       type: "button",
+      "aria-pressed": props.value === opt.value,
       onClick: () => props.onChange(opt.value),
       className: `rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${props.value === opt.value ? "bg-white text-brand-dark shadow-sm" : "text-slate-500 hover:text-brand-dark"}`,
       children: opt.label
@@ -33767,6 +33768,9 @@ function Metric(props) {
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-0.5 text-xs text-slate-500", children: props.detail })
   ] });
 }
+function windowText(days) {
+  return days === 1 ? "the last day" : `the last ${days} days`;
+}
 function rateText(rate2) {
   return rate2 === null ? "n/a" : rate2.toLocaleString(void 0, { maximumFractionDigits: 1 });
 }
@@ -33822,7 +33826,14 @@ function FrictionMetricsPanel(props) {
       )
     ] }),
     metrics === null && state.kind === "loading" ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "guard-skeleton h-28 w-full", "aria-label": "Loading interruption metrics" }) : null,
-    state.kind === "error" ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900", role: "status", children: metrics ? "Refresh failed. Showing the last loaded interruption metrics." : "Interruption metrics are unavailable." }) : null,
+    state.kind === "error" ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900", role: "status", children: metrics ? `Refresh failed. Showing the last loaded metrics, for ${windowText(metrics.days)}.` : "Interruption metrics are unavailable." }) : null,
+    state.kind === "loading" && metrics && metrics.days !== days ? /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-xs text-slate-500", role: "status", children: [
+      "Loading ",
+      windowText(days),
+      ". Showing ",
+      windowText(metrics.days),
+      " until it arrives."
+    ] }) : null,
     metrics && runs ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
       !metrics.windowFullyRetained ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700", role: "status", children: "Guard has pruned older records, so this window may count fewer events than happened." }) : null,
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "grid gap-4 sm:grid-cols-2 xl:grid-cols-4", children: [

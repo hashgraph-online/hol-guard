@@ -28,6 +28,10 @@ function Metric(props: { label: string; value: string; detail: string }) {
   );
 }
 
+function windowText(days: number): string {
+  return days === 1 ? "the last day" : `the last ${days} days`;
+}
+
 function rateText(rate: number | null): string {
   return rate === null ? "n/a" : rate.toLocaleString(undefined, { maximumFractionDigits: 1 });
 }
@@ -108,8 +112,15 @@ export function FrictionMetricsPanel(props: { harness?: string | null }) {
       ) : null}
       {state.kind === "error" ? (
         <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900" role="status">
-          {metrics ? "Refresh failed. Showing the last loaded interruption metrics." : "Interruption metrics are unavailable."}
+          {metrics
+            ? `Refresh failed. Showing the last loaded metrics, for ${windowText(metrics.days)}.`
+            : "Interruption metrics are unavailable."}
         </div>
+      ) : null}
+      {state.kind === "loading" && metrics && metrics.days !== days ? (
+        <p className="text-xs text-slate-500" role="status">
+          Loading {windowText(days)}. Showing {windowText(metrics.days)} until it arrives.
+        </p>
       ) : null}
       {metrics && runs ? (
         <>

@@ -20,7 +20,16 @@ fn run(exit_code: i32) -> ContainedRun {
         exit_code,
         42,
         1_042,
+        true,
     )
+}
+
+fn dead(_pid: u32) -> bool {
+    false
+}
+
+fn alive(_pid: u32) -> bool {
+    true
 }
 
 fn unavailable() -> Capture {
@@ -153,19 +162,22 @@ fn a_run_that_never_started_its_command_leaves_nothing() {
 #[test]
 fn a_finished_copy_waits_for_its_denials_and_a_started_one_for_the_ceiling() {
     let finished = run(0);
-    assert_eq!(finished.handling_at(1_042), Handling::Keep);
+    assert_eq!(finished.handling_at(1_042, dead), Handling::Keep);
     assert_eq!(
-        finished.handling_at(1_042 + DENIAL_SETTLE_MS - 1),
+        finished.handling_at(1_042 + DENIAL_SETTLE_MS - 1, dead),
         Handling::Keep
     );
     assert_eq!(
-        finished.handling_at(1_042 + DENIAL_SETTLE_MS),
+        finished.handling_at(1_042 + DENIAL_SETTLE_MS, alive),
         Handling::Submit
     );
     let open = started();
-    assert_eq!(open.handling_at(1_000 + DENIAL_SETTLE_MS), Handling::Keep);
     assert_eq!(
-        open.handling_at(1_000 + UNFINISHED_AFTER_MS),
+        open.handling_at(1_000 + DENIAL_SETTLE_MS, dead),
+        Handling::Keep
+    );
+    assert_eq!(
+        open.handling_at(1_000 + UNFINISHED_AFTER_MS, dead),
         Handling::Submit
     );
     assert_eq!(open.class(), UNFINISHED);
@@ -199,7 +211,111 @@ fn a_long_run_is_clamped_to_one_day() {
         0,
         u128::MAX,
         2_000,
+        true,
     );
     assert_eq!(long.duration_ms, MAX_DURATION_MS);
     assert!(long.is_valid());
+}
+
+/// One run can start more than one command, each under the sink's ceiling,
+/// so a run past that ceiling whose sink still runs is not unfinished yet.
+#[test]
+fn a_started_run_whose_sink_still_runs_is_not_unfinished() {
+    let open = started();
+    assert_eq!(open.sink_pid, Some(std::process::id()));
+    assert_eq!(
+        open.handling_at(1_000 + UNFINISHED_AFTER_MS, alive),
+        Handling::Keep
+    );
+    assert_eq!(
+        open.handling_at(1_000 + MAX_DURATION_MS - 1, alive),
+        Handling::Keep
+    );
+    // A day on, a live process under that id is no longer taken as the sink.
+    assert_eq!(
+        open.handling_at(1_000 + MAX_DURATION_MS, alive),
+        Handling::Submit
+    );
+    // This test's own process is alive; a child that exited and was reaped is not.
+    assert!(process_alive(std::process::id()));
+    let mut child = exited_child();
+    let pid = child.id();
+    child.wait().expect("reap the child");
+    assert!(!process_alive(pid));
+}
+
+/// A run with an untagged command cannot have its denials counted, so its
+/// event says capture is unavailable even when the collector listened.
+#[test]
+fn an_untagged_run_never_reports_a_count() {
+    let untagged = started().finished(
+        "2026-01-02T03:04:05.042000+00:00".to_owned(),
+        "workspace-contained-v1",
+        1,
+        42,
+        1_042,
+        false,
+    );
+    let event = Spooled::event(&untagged);
+    assert_eq!(event["denial_capture"], "unavailable");
+    assert_eq!(event["denial_count"], Value::Null);
+}
+
+/// A record saved before this field existed reads as untagged.
+#[test]
+fn an_older_record_reads_as_untagged_with_no_sink() {
+    let mut saved = serde_json::to_value(run(0)).unwrap();
+    let object = saved.as_object_mut().unwrap();
+    object.remove("sink_pid");
+    object.remove("denial_tagged");
+    let read: ContainedRun = serde_json::from_value(saved).unwrap();
+    assert!(!read.denial_tagged);
+    assert_eq!(read.sink_pid, None);
+}
+
+/// A finished copy saved between a drain's read and its claim goes back
+/// for the next drain, rather than being dropped behind the stale copy.
+#[test]
+fn a_copy_replaced_after_the_read_is_left_for_the_next_drain() {
+    let home = tempfile::tempdir().unwrap();
+    assert!(record(home.path(), &started()));
+    let mut submitted = Vec::new();
+    spool::claim_with_of::<ContainedRun>(
+        home.path(),
+        |_| {
+            // The sink saves its finished copy while the drain decides.
+            assert!(record(home.path(), &run(0)));
+            Handling::Submit
+        },
+        |saved| {
+            submitted.push(saved.clone());
+            true
+        },
+    );
+    assert!(submitted.is_empty());
+    let mut next = Vec::new();
+    spool::claim_with_of::<ContainedRun>(
+        home.path(),
+        |_| Handling::Submit,
+        |saved| {
+            next.push(saved.clone());
+            true
+        },
+    );
+    assert_eq!(next, [run(0)]);
+}
+
+#[cfg(unix)]
+fn exited_child() -> std::process::Child {
+    std::process::Command::new("/usr/bin/true")
+        .spawn()
+        .expect("start a child")
+}
+
+#[cfg(windows)]
+fn exited_child() -> std::process::Child {
+    std::process::Command::new("cmd")
+        .args(["/C", "exit", "0"])
+        .spawn()
+        .expect("start a child")
 }

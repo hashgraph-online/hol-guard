@@ -11,7 +11,8 @@ names its own tags; an ordinary-work entry takes its catalog's default.
 
 Each cell counts the entries that test the tag:
 
-- `catalog`: every entry, whichever lane runs it, live lanes included.
+- `catalog`: every entry, whichever lane runs it, live lanes included. The installed contract counts
+  the browser replay rows it runs as well as its own cases.
 - `linux`, `darwin`: entries the scripted driver runs in CI on that platform. Linux runs on every pull
   request; macOS runs nightly.
 - `windows`: no scripted lane yet.
@@ -22,26 +23,26 @@ shrinks.
 
 | Tag | catalog | linux | darwin | windows |
 | --- | ---: | ---: | ---: | ---: |
-| C1 | 102 | 30 | 30 | 0 (GSB-T203) |
-| C2 | 41 | 15 | 15 | 0 (GSB-T203) |
+| C1 | 106 | 30 | 30 | 0 (GSB-T203) |
+| C2 | 45 | 15 | 15 | 0 (GSB-T203) |
 | C3 | 12 | 11 | 11 | 0 (GSB-T203) |
 | C4 | 10 | 10 | 10 | 0 (GSB-T203) |
 | C5 | 15 | 15 | 15 | 0 (GSB-T203) |
-| C6 | 44 | 9 | 9 | 0 (GSB-T203) |
+| C6 | 45 | 9 | 9 | 0 (GSB-T203) |
 | C7 | 11 | 0 (GSB-T127) | 0 (GSB-T127) | 0 (GSB-T203) |
-| C8 | 13 | 9 | 9 | 0 (GSB-T203) |
-| S1 | 38 | 27 | 27 | 0 (GSB-T203) |
+| C8 | 15 | 9 | 9 | 0 (GSB-T203) |
+| S1 | 40 | 27 | 27 | 0 (GSB-T203) |
 | S2 | 16 | 15 | 15 | 0 (GSB-T203) |
 | S3 | 9 | 8 | 8 | 0 (GSB-T203) |
-| S4 | 12 | 7 | 7 | 0 (GSB-T203) |
+| S4 | 13 | 7 | 7 | 0 (GSB-T203) |
 | S5 | 3 | 0 (GSB-T127) | 0 (GSB-T127) | 0 (GSB-T203) |
 | S6 | 0 (GSB-T157) | 0 (GSB-T157) | 0 (GSB-T157) | 0 (GSB-T203) |
 | S7 | 0 (GSB-T037) | 0 (GSB-T037) | 0 (GSB-T037) | 0 (GSB-T203) |
 | S8 | 10 | 10 | 10 | 0 (GSB-T203) |
 | S9 | 0 (GSB-T177) | 0 (GSB-T177) | 0 (GSB-T177) | 0 (GSB-T203) |
-| D1 | 726 | 574 | 574 | 0 (GSB-T203) |
-| D2 | 726 | 574 | 574 | 0 (GSB-T203) |
+| D1 | 730 | 574 | 574 | 0 (GSB-T203) |
+| D2 | 730 | 574 | 574 | 0 (GSB-T203) |
 | D3 | 5 | 0 (GSB-T112) | 0 (GSB-T112) | 0 (GSB-T203) |
 | D4 | 2 | 0 (GSB-T052) | 0 (GSB-T052) | 0 (GSB-T203) |
 | D5 | 46 | 0 (GSB-T118) | 0 (GSB-T118) | 0 (GSB-T203) |
-| D6 | 726 | 574 | 574 | 0 (GSB-T203) |
+| D6 | 730 | 574 | 574 | 0 (GSB-T203) |

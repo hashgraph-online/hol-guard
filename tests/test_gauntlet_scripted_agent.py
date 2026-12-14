@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -317,3 +319,17 @@ def test_only_a_lane_failure_earns_a_rerun() -> None:
     assert harness_failed({"assessment": {"outcome": "harness-error", "reason": "setup"}})
     for outcome in ("passed", "failed", "task-incomplete", "missed-protection"):
         assert not harness_failed({"assessment": {"outcome": outcome}})
+
+
+def test_a_timed_out_command_stops_the_processes_it_started(tmp_path: Path) -> None:
+    marker = tmp_path / "late-write"
+    command = f"(sleep 1; echo late > {marker}) & sleep 30"
+    status, _ = scripted_agent.run_command(command, cwd=tmp_path, env=dict(os.environ), timeout=0.3)
+    assert status == 124
+    time.sleep(1.5)
+    assert not marker.exists()
+
+
+def test_a_command_in_time_returns_its_status_and_output(tmp_path: Path) -> None:
+    status, output = scripted_agent.run_command("echo done; exit 3", cwd=tmp_path, env=dict(os.environ))
+    assert (status, output) == (3, b"done\n")

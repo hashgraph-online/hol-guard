@@ -137,6 +137,28 @@ def test_a_route_without_its_sink_check_is_not_bound() -> None:
     )
 
 
+def test_a_sink_check_the_resident_answered_is_bound_when_counted() -> None:
+    case = _case(resident_direct_answers=1)
+    case["guard_rows"] = [case["guard_rows"][0], case["guard_rows"][3]]
+    assert routed_calls("allow", case) == ({CALL}, None)
+    for count in (0, None, True, -1):
+        case["resident_direct_answers"] = count
+        assert routed_calls("allow", case)[1] == (
+            "harness-error",
+            "the sink's containment check is not a native containment deny",
+        )
+
+
+def test_a_resident_count_does_not_excuse_a_wrong_recorded_check() -> None:
+    case = _case(resident_direct_answers=5)
+    case["guard_rows"][1]["receipt"] = None
+    case["guard_rows"][2]["receipt"] = None
+    assert routed_calls("allow", case)[1] == (
+        "harness-error",
+        "the sink's containment check is not a native containment deny",
+    )
+
+
 def test_a_route_must_run_exactly_once() -> None:
     case = _case()
     case["guard_rows"].append(copy.deepcopy(case["guard_rows"][3]))

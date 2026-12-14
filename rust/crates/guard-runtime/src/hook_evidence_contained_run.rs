@@ -10,8 +10,10 @@
 //! The record is saved when the run is authorized to start, and saved again
 //! under the same name when its command exits. A run that never reports its
 //! exit (the sink was killed, the machine slept) still leaves its first
-//! copy, which the writer records as `unfinished` once the run could no
-//! longer be going; a run that fails before its command starts removes it.
+//! copy, which the writer records as `unfinished` once its sink has exited
+//! and the run is past the sink's command ceiling; a run that fails before
+//! its command starts removes it, and one that fails after it started is
+//! saved with the failure's exit code.
 //!
 //! A run never waits on the resident: the record is saved to its own
 //! directory and taken by the writer's next drain, the same way a failure the
@@ -36,8 +38,10 @@ pub(crate) const RUN_DIRECTORY: &str = "contained-runs.v1";
 const MAX_DURATION_MS: u64 = 24 * 60 * 60 * 1000;
 /// How long a finished copy waits for the denials its run logged.
 pub(crate) const DENIAL_SETTLE_MS: u64 = 3_000;
-/// When a run with no exit is recorded as unfinished: the sink's own run
-/// ceiling of thirty minutes, plus five.
+/// When a run with no exit can first be recorded as unfinished: the sink's
+/// own ceiling of thirty minutes for one command, plus five. One run can
+/// start more than one command, each under that ceiling, so a run whose sink
+/// is still alive waits on, up to the one-day ceiling a record carries.
 pub(crate) const UNFINISHED_AFTER_MS: u64 = 35 * 60 * 1000;
 /// The class of a run that never reported its exit.
 pub(crate) const UNFINISHED: &str = "unfinished";
@@ -59,6 +63,15 @@ pub(crate) struct ContainedRun {
     pub(crate) started_ms: u64,
     /// Unix milliseconds this copy was saved.
     pub(crate) saved_ms: u64,
+    /// The sink's process id, so a run with no exit is never called
+    /// unfinished while its sink is still running it.
+    #[serde(default)]
+    pub(crate) sink_pid: Option<u32>,
+    /// Whether every sandboxed command the run started carried its denial
+    /// tag. A run with an untagged command (a read-only route) cannot have
+    /// its denials counted, so its capture is `unavailable`, never zero.
+    #[serde(default)]
+    pub(crate) denial_tagged: bool,
 }
 
 /// What an exit code says about how the command ended.
@@ -104,11 +117,14 @@ impl ContainedRun {
             duration_ms: 0,
             started_ms,
             saved_ms: started_ms,
+            sink_pid: Some(std::process::id()),
+            denial_tagged: false,
         }
     }
 
     /// This run, ended with `exit_code` after `duration_ms`, saved at
-    /// `saved_ms`.
+    /// `saved_ms`. `denial_tagged` says whether every sandboxed command it
+    /// started carried the run's denial tag.
     pub(crate) fn finished(
         mut self,
         occurred_at: String,
@@ -116,7 +132,9 @@ impl ContainedRun {
         exit_code: i32,
         duration_ms: u128,
         saved_ms: u64,
+        denial_tagged: bool,
     ) -> Self {
+        self.denial_tagged = denial_tagged;
         self.occurred_at = occurred_at;
         kind.clone_into(&mut self.kind);
         self.exit_code = Some(exit_code);
@@ -132,13 +150,17 @@ impl ContainedRun {
         self.exit_code.map_or(UNFINISHED, exit_class)
     }
 
-    /// How a drain at `now_ms` handles this copy.
-    pub(crate) fn handling_at(&self, now_ms: u64) -> Handling {
+    /// How a drain at `now_ms` handles this copy. `alive` says whether a
+    /// process id is still running.
+    pub(crate) fn handling_at(&self, now_ms: u64, alive: impl Fn(u32) -> bool) -> Handling {
         let due = match self.exit_code {
             Some(_) => self.saved_ms.saturating_add(DENIAL_SETTLE_MS),
             None => self.started_ms.saturating_add(UNFINISHED_AFTER_MS),
         };
-        if now_ms < due {
+        let running = self.exit_code.is_none()
+            && now_ms < self.started_ms.saturating_add(MAX_DURATION_MS)
+            && self.sink_pid.is_some_and(alive);
+        if now_ms < due || running {
             Handling::Keep
         } else {
             Handling::Submit
@@ -185,6 +207,9 @@ impl Spooled for ContainedRun {
     }
 
     fn event(&self) -> Map<String, Value> {
+        if !self.denial_tagged {
+            return self.event_with(&Capture::unavailable());
+        }
         self.event_with(&collector::capture(&self.run_id, self.started_ms))
     }
 
@@ -196,13 +221,19 @@ impl Spooled for ContainedRun {
     /// its denials, and a copy with no exit waits until the run could no
     /// longer be going.
     fn handling(&self, _now: RuntimeHookEvidenceSettlement) -> Handling {
-        self.handling_at(collector::now_ms())
+        self.handling_at(collector::now_ms(), process_alive)
     }
 
     /// One name per run, so the finished copy replaces the started one.
     fn file_stem(&self) -> Option<String> {
         Some(format!("{:016}-{}", self.started_ms, self.run_id))
     }
+}
+
+/// Whether process `pid` is still running. A pid that cannot be proven gone
+/// counts as running; the one-day ceiling still ends the wait.
+fn process_alive(pid: u32) -> bool {
+    crate::onefile_extraction_reclaim::pid_alive(i64::from(pid))
 }
 
 #[cfg(test)]

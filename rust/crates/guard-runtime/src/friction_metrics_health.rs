@@ -67,8 +67,17 @@ pub(super) fn from_connection(connection: &Connection, now: DateTime<Utc>) -> Op
         "window_days": DEFAULT_DAYS,
         "finished": finished,
         "unfinished": runs.unfinished,
+        "by_exit_class": runs
+            .by_class
+            .iter()
+            .map(|(class, n)| ((*class).to_owned(), json!(n)))
+            .collect::<serde_json::Map<String, Value>>(),
+        "duration_p50_ms": runs.duration_p50_ms,
+        "duration_p95_ms": runs.duration_p95_ms,
         "captured_runs": runs.captured,
         "box_induced_failures": runs.box_induced,
         "box_induced_failure_rate": share(runs.box_induced, runs.captured),
+        "denials_by_operation": runs.denials_by_operation,
+        "denials_by_path": runs.denials_by_path,
     }))
 }

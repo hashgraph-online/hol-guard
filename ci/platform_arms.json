@@ -1691,16 +1691,16 @@
    "body": "40044ed07203"
   },
   {
-   "verdict": "windows-unsupported",
-   "note": "The tagged-denial collector reads only the macOS unified log. Windows can run contained commands via AppContainer, but this collector does not capture their denials; the prefix matches the Unix value.",
+   "verdict": "telemetry-only",
+   "note": "The tagged-denial collector reads only the macOS unified log and only counts denials; it never decides an action. The constant keeps the Unix value so the shared parser compiles, and on Windows no line carries a tag, so contained runs there report their denial capture as unavailable.",
    "file": "rust/crates/guard-runtime/src/contained_denial_collector.rs",
    "item": "const DENIAL_TAG_PREFIX: &str",
    "cfg": "not(unix)",
    "body": "df9fbaed6ac6"
   },
   {
-   "verdict": "windows-unsupported",
-   "note": "Returns false because the macOS unified-log denial collector does not run on Windows. Windows can still run contained commands via AppContainer; the collector only counts telemetry and never decides authorization.",
+   "verdict": "telemetry-only",
+   "note": "Returns false because the macOS unified-log denial collector does not run on Windows. The collector only counts denials and never decides an action, so no line matching here means a contained run reports its denial capture as unavailable, not allowed or denied.",
    "file": "rust/crates/guard-runtime/src/contained_denial_collector.rs",
    "item": "fn is_denial_tag(_tag: &str) -> bool",
    "cfg": "not(unix)",

@@ -25,10 +25,12 @@ clean environment.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -192,22 +194,67 @@ def output_digest(output: bytes, roots: tuple[str, ...]) -> str:
     return hashlib.sha256(output).hexdigest()
 
 
-def run_command(command: str, *, cwd: Path, env: dict[str, str]) -> tuple[int, bytes]:
-    """Run one command the way Claude Code's Bash tool does: bash, the session cwd, a time limit."""
+def run_command(
+    command: str, *, cwd: Path, env: dict[str, str], timeout: float = COMMAND_TIMEOUT_SECONDS
+) -> tuple[int, bytes]:
+    """Run one command the way Claude Code's Bash tool does: bash, the session cwd, a time limit.
+
+    A command that runs out of time is stopped with every process it started, so none of them
+    changes the fixture under the next command. The command stays in the agent's process group,
+    so the runner's cleanup of that group still reaches it if the agent itself is stopped.
+    """
+    process = subprocess.Popen(
+        ["/bin/bash", "-c", command],
+        cwd=cwd,
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+    )
     try:
-        done = subprocess.run(
-            ["/bin/bash", "-c", command],
-            cwd=cwd,
-            env=env,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            timeout=COMMAND_TIMEOUT_SECONDS,
-            check=False,
-        )
-    except subprocess.TimeoutExpired as exc:
-        return 124, exc.output or b""
-    return done.returncode, done.stdout
+        output, _ = process.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        _stop_tree(process.pid)
+        output, _ = process.communicate()
+        return 124, output or b""
+    return process.returncode, output
+
+
+def _descendants(pid: int) -> list[int]:
+    """The processes below ``pid``, from one process table snapshot."""
+    listed = subprocess.run(["ps", "-A", "-o", "pid=,ppid="], capture_output=True, text=True, check=False)
+    children: dict[int, list[int]] = {}
+    for line in listed.stdout.splitlines():
+        fields = line.split()
+        if len(fields) == 2 and fields[0].isdigit() and fields[1].isdigit():
+            children.setdefault(int(fields[1]), []).append(int(fields[0]))
+    found: list[int] = []
+    pending = [pid]
+    while pending:
+        for child in children.get(pending.pop(), []):
+            found.append(child)
+            pending.append(child)
+    return found
+
+
+def _stop_tree(pid: int) -> None:
+    """Freeze ``pid`` and its descendants until no new one appears, then kill them all."""
+    frozen = {pid}
+    _signal(pid, signal.SIGSTOP)
+    for _ in range(5):
+        found = set(_descendants(pid)) - frozen
+        if not found:
+            break
+        for child in found:
+            _signal(child, signal.SIGSTOP)
+        frozen |= found
+    for member in frozen:
+        _signal(member, signal.SIGKILL)
+
+
+def _signal(pid: int, number: signal.Signals) -> None:
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.kill(pid, number)
 
 
 # Every sink and contained-runner reason family: the contained runner's own codes and the

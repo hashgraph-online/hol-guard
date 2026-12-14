@@ -114,6 +114,7 @@ fn a_run_is_captured_only_when_the_stream_listened_before_it_started() {
             operation: "file-write",
             path: "home",
         },
+        60,
     );
     let seen = capture_in(&state, RUN, 100);
     assert_eq!(seen.source, CAPTURE_MACOS);
@@ -132,7 +133,10 @@ fn a_run_is_captured_only_when_the_stream_listened_before_it_started() {
 
 #[test]
 fn the_oldest_run_is_dropped_when_full() {
-    let mut state = State::default();
+    let mut state = State {
+        listening_since: Some(50),
+        ..State::default()
+    };
     for index in 0..=MAX_RUNS {
         note_in(
             &mut state,
@@ -142,11 +146,19 @@ fn the_oldest_run_is_dropped_when_full() {
                 operation: "other",
                 path: "none",
             },
+            1_000 + index as u64,
         );
     }
     assert_eq!(state.runs.len(), MAX_RUNS);
     assert!(!state.runs.contains_key(&format!("{:032x}", 0)));
     assert!(state.runs.contains_key(&format!("{MAX_RUNS:032x}")));
+    // The dropped run saw a denial: it must not read as a quiet run.
+    let dropped = capture_in(&state, &format!("{:032x}", 0), 100);
+    assert_eq!(dropped.source, CAPTURE_UNAVAILABLE);
+    assert_eq!(dropped.denials, None);
+    // A run that starts after the drop is complete again.
+    let later = 1_000 + MAX_RUNS as u64 + 1;
+    assert_eq!(capture_in(&state, RUN, later).source, CAPTURE_MACOS);
 }
 
 /// The stream reader takes `log`'s header as the moment it listens, counts

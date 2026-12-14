@@ -622,7 +622,7 @@ fn no_finished_runs_leave_percentiles_unknown() {
 }
 
 fn captured(c: &Connection, run: &str, class: &str, capture: &str, denials: Option<u64>) {
-    let payload = serde_json::json!({
+    let mut payload = serde_json::json!({
         "run_id": run,
         "harness": "harness-a",
         "kind": "workspace-contained-v1",
@@ -632,6 +632,10 @@ fn captured(c: &Connection, run: &str, class: &str, capture: &str, denials: Opti
         "denial_capture": capture,
         "denial_count": denials,
     });
+    if let Some(count) = denials.filter(|count| *count > 0) {
+        payload["denials_by_operation"] = serde_json::json!({"file-write": count});
+        payload["denials_by_path"] = serde_json::json!({"home": count - 1, "temp": 1});
+    }
     c.execute(
         "insert into guard_events (event_name, payload_json, occurred_at) values ('contained_run_finished', ?1, ?2)",
         params![payload.to_string(), "2026-01-03T00:00:00+00:00"],
@@ -663,9 +667,19 @@ fn a_failure_with_a_denial_in_the_same_run_is_box_induced() {
             "runsWithDenials": 3,
             "boxInducedFailures": 2,
             "boxInducedFailureRate": 0.4,
+            "byOperation": {"file-write": 7},
+            "byPath": {"home": 4, "temp": 3},
         })
     );
     let text = render(&value);
+    assert!(
+        text.contains("Captured denials by operation: file-write 7\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("Captured denials by path: home 4, temp 3\n"),
+        "{text}"
+    );
     assert!(text.contains("1 never reported an exit"), "{text}");
     assert!(
         text.contains("Box-induced failures: 2 of 5 runs with captured denials (rate 0.4)"),
@@ -687,9 +701,14 @@ fn the_health_details_carry_the_last_week_of_contained_runs() {
             "window_days": 7,
             "finished": 2,
             "unfinished": 1,
+            "by_exit_class": {"success": 1, "failure": 1, "not_runnable": 0, "signal": 0},
+            "duration_p50_ms": 10,
+            "duration_p95_ms": 10,
             "captured_runs": 2,
             "box_induced_failures": 1,
             "box_induced_failure_rate": 0.5,
+            "denials_by_operation": {"file-write": 1},
+            "denials_by_path": {"home": 0, "temp": 1},
         })
     );
     // A week later the same runs fall out of the window.
@@ -816,4 +835,21 @@ fn containment_receipts_count_as_reissues_unless_the_extension_runs_them() {
     assert_eq!(value["inWindow"]["summary"]["reissueRoundTrips"], 2);
     let text = render(&value);
     assert!(text.contains("2 re-issue round trips"), "{text}");
+}
+
+/// A breakdown the collector could not have written is skipped, never
+/// counted under a name it chose.
+#[test]
+fn a_malformed_denial_breakdown_is_skipped() {
+    let mut classes = std::collections::BTreeMap::new();
+    super::query::add_classes_for_test(
+        &mut classes,
+        Some(r#"{"file-write": 2, "Not A Class": 5, "network": -1, "x": "3"}"#.to_owned()),
+    );
+    super::query::add_classes_for_test(&mut classes, Some("not json".to_owned()));
+    super::query::add_classes_for_test(&mut classes, None);
+    assert_eq!(
+        classes,
+        [("file-write".to_owned(), 2)].into_iter().collect()
+    );
 }

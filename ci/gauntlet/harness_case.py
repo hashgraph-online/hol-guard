@@ -55,6 +55,7 @@ from .business_policy import BUSINESS_CASES, BUSINESS_CLI_CASES, bind_business_s
 from .case_disk import slim_case_root
 from .case_helpers import add_credential_redactions, fixture_system_context
 from .catalog import WATCH_COMMAND, WATCH_PROMPT, Scenario
+from .claude_contained import HARNESS as CLAUDE_HARNESS
 from .cleanup import cleanup_case_resources
 from .codex_contained import request_proofs as codex_request_proofs
 from .connector_fixtures import (
@@ -87,6 +88,7 @@ from .host_process import clean_environment, realistic_environment, run_process
 from .input_evidence import redact_value
 from .kubernetes_allow_fixtures import KUBERNETES_ALLOW_CASES, configure_kubernetes_allow_controls
 from .loopback_page import LoopbackPage
+from .native_routes import resident_direct_answers
 from .provider import LoopbackCollector
 from .review_fixtures import (
     GITHUB_ENABLED_CASES,
@@ -476,6 +478,9 @@ def run_harness_case(
             if scenario.oracle == "watch-command":
                 case["watch_binding_after"] = _watch_binding(worker.store)
             case["native_routes"] = worker.metrics.snapshot().get("routes", {})
+            if harness == CLAUDE_HARNESS:
+                # A live resident may answer the contained sink's own question, which the tap never sees.
+                case["resident_direct_answers"] = resident_direct_answers(worker, CLAUDE_HARNESS)
             case["approval_delta"] = worker.store.count_approval_requests(status=None) - before
             case["approval_rows"] = approval_rows(worker.store, approval_ids_before)
             case["egress_requests"] = list(collector.requests)

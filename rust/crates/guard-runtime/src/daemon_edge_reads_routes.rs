@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 
 use guard_contracts::DaemonRoutePayloadV1;
 
-use super::super::http::{query_int, query_value, Request};
+use super::super::http::{python_int, query_int, query_value, Request};
 use super::{activity, business, evidence, inventory, records, settings};
 use super::{authorize, composed, dispatch, health_details, network, plugin_updates, requests};
 use super::{NativeReads, ReadConfig, MAX_READ_STATE_PAGES};
@@ -383,15 +383,10 @@ const FRICTION_STORE_BUSY_MS: u64 = 200;
 /// `GET /v1/metrics/friction?days=N`: the metrics command's report over the
 /// last N days (default 7, at most 90), aggregate counts only.
 fn friction(query: &str, config: &ReadConfig) -> Option<(u16, Value)> {
-    use crate::friction_metrics_cli::{
-        friction_report, DASHBOARD_DEFAULT_DAYS, DASHBOARD_MAX_DAYS,
-    };
-    let Ok(days) = query_int(query, "days", DASHBOARD_DEFAULT_DAYS) else {
+    use crate::friction_metrics_cli::friction_report;
+    let Some(days) = friction_days(query) else {
         return Some((400, json!({"error": "invalid_days"})));
     };
-    if !(1..=DASHBOARD_MAX_DAYS).contains(&days) {
-        return Some((400, json!({"error": "invalid_days"})));
-    }
     let report = friction_report(
         config.guard_home(),
         chrono::Utc::now(),
@@ -401,11 +396,34 @@ fn friction(query: &str, config: &ReadConfig) -> Option<(u16, Value)> {
     Some((200, report))
 }
 
+/// The `days` a friction read asks for: the default when it names none, and
+/// nothing when the value is not a whole number from 1 to the maximum.
+fn friction_days(query: &str) -> Option<i64> {
+    use crate::friction_metrics_cli::{DASHBOARD_DEFAULT_DAYS, DASHBOARD_MAX_DAYS};
+    let days = match query_value(query, "days").ok()? {
+        None => DASHBOARD_DEFAULT_DAYS,
+        Some(value) => python_int(&value)?,
+    };
+    (1..=DASHBOARD_MAX_DAYS).contains(&days).then_some(days)
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
 
-    use super::mcp_policy_request_body;
+    use super::{friction_days, mcp_policy_request_body};
+
+    #[test]
+    fn friction_days_reads_only_a_whole_number_in_range() {
+        assert_eq!(friction_days(""), Some(7));
+        // A blank value reads as absent, as the query parser keeps no blanks.
+        assert_eq!(friction_days("days="), Some(7));
+        assert_eq!(friction_days("days=30"), Some(30));
+        assert_eq!(friction_days("days=90"), Some(90));
+        for query in ["days=abc", "days=1.5", "days=0", "days=91", "days=-1"] {
+            assert_eq!(friction_days(query), None, "{query}");
+        }
+    }
 
     #[test]
     fn a_policy_request_reads_as_the_dashboard_summary() {

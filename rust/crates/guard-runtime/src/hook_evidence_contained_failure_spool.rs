@@ -436,8 +436,11 @@ pub(crate) fn claim_with_of<T: Spooled>(
             guard_home,
             "contained_failure_spool",
         );
-        let failure = match read {
-            Ok(Some(bytes)) => serde_json::from_slice::<T>(&bytes).ok().filter(T::is_valid),
+        let (bytes, failure) = match read {
+            Ok(Some(bytes)) => {
+                let failure = serde_json::from_slice::<T>(&bytes).ok().filter(T::is_valid);
+                (bytes, failure)
+            }
             // Gone already: another drain took it.
             Ok(None) => continue,
             // Not a private regular file this module wrote. Leave it, so a
@@ -455,6 +458,20 @@ pub(crate) fn claim_with_of<T: Spooled>(
         if fs::rename(&path, &claimed).is_err() {
             // Another drain claimed it, or the directory is not writable.
             break;
+        }
+        // A run's finished copy replaces its started one under the same
+        // name, so the file claimed may be newer than the one read. Submit
+        // only what was read: a replaced file goes back for the next drain.
+        let again = crate::managed_resident::private_file::read_private_bytes(
+            &claimed,
+            guard_home,
+            "contained_failure_spool",
+        );
+        if !matches!(&again, Ok(Some(again)) if *again == bytes) {
+            if !path.exists() {
+                let _ = fs::rename(&claimed, &path);
+            }
+            continue;
         }
         if submit(&failure) {
             taken.push(name);
