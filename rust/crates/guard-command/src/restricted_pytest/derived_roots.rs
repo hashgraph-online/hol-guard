@@ -138,10 +138,14 @@ fn admissible(
 /// that climbs further reaches projects the repository has no claim on and
 /// waits for the "Folder outside the workspace" review instead.
 fn within_reach(root: &Path, workspace: &Path, home: Option<&Path>) -> bool {
-    if workspace
-        .parent()
-        .is_some_and(|parent| root.starts_with(parent))
-    {
+    // A sibling counts only when the shared parent is a folder of projects
+    // in its own right. Beside a workspace that sits directly in the home
+    // folder or another broad folder, every project of the user is a
+    // sibling, so the manifest claims nothing there.
+    if workspace.parent().is_some_and(|parent| {
+        root.starts_with(parent)
+            && !crate::workspace_roots::workspace_is_broad_or_sensitive_for_home(parent, home)
+    }) {
         return true;
     }
     // The nearest repository marker wins, the workspace's own included: a

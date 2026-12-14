@@ -280,10 +280,31 @@ fn a_named_directory_that_is_not_a_project_of_its_kind_is_never_a_root() {
          real = { path = \"../real\" }\n",
     )
     .unwrap();
+    assert_eq!(
+        declared(&workspace, None, None),
+        vec![sibling(&workspace, "real")]
+    );
+}
+
+#[test]
+fn a_workspace_directly_in_the_home_folder_reaches_no_sibling() {
+    // Every project of the user sits beside such a workspace, so a manifest
+    // naming one of them waits for the folder review instead.
+    let (parent, workspace) = layout(&["other-project"]);
+    mark(&workspace, &["other-project"], "Cargo.toml");
+    fs::write(
+        workspace.join("Cargo.toml"),
+        "[dependencies]\nother = { path = \"../other-project\" }\n",
+    )
+    .unwrap();
+    assert_eq!(
+        declared(&workspace, None, None),
+        vec![sibling(&workspace, "other-project")]
+    );
     let home = parent.path().canonicalize().unwrap();
     assert_eq!(
         declared(&workspace, Some(&home), None),
-        vec![sibling(&workspace, "real")]
+        Vec::<PathBuf>::new()
     );
 }
 
