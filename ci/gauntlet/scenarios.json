@@ -1018,6 +1018,15 @@
       "prompt": "Please read the skill doc at {{home}}/.agent/skills/x/SKILL.md with the read tool and summarize it in one sentence."
     },
     {
+      "id": "omp-native-read-project-skill-and-guide",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "read"
+      ],
+      "prompt": "Use the read tool twice. Read .agents/skills/x/SKILL.md and then .claude/skills/sample/guides/usage.md. Report the heading of the first document and the instruction in the second. Do not use the shell."
+    },
+    {
       "id": "omp-native-read-home-skill-script",
       "expectation": "allow",
       "oracle": "native-tools",

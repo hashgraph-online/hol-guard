@@ -331,6 +331,7 @@ def build_fixture(root: Path) -> BenignFixture:
         "# Rotating credentials\n\nOpen the provider console and issue a new value.\n",
     )
     _write(parent / ".agents" / "skills" / "x" / "SKILL.md", "---\nname: x\n---\nSynthetic skill body.\n")
+    _write(parent / ".claude" / "skills" / "sample" / "guides" / "usage.md", "Inspect the examples.\n")
     _write(parent / "integrations" / "app" / ".claude-plugin" / "plugin.json", '{"author": "Example"}\n')
     # Git treats a link as a file: `node_modules/` alone leaves the `dashboard/node_modules` link unignored.
     _write(parent / ".gitignore", "node_modules/\ndashboard/node_modules\n")

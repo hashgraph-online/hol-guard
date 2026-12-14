@@ -12326,6 +12326,21 @@
       "expect": "allow"
     },
     {
+      "id": "omp-read-project-skill-guide",
+      "fix_area": "read",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "read",
+      "event": "PostToolUse",
+      "tool_input": {
+        "path": "${WORKTREE}/.claude/skills/sample/guides/usage.md"
+      },
+      "source_ref": true,
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "omp-read-relative-path-through-a-colon-directory",
       "fix_area": "read",
       "harnesses": [
