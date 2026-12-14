@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Mapping
-from functools import cache
 from pathlib import Path
 from threading import Lock
 from time import monotonic
@@ -28,14 +26,11 @@ _RUNTIME_AVAILABILITY_CACHE: dict[tuple[tuple[str, str], ...], dict[str, object]
 _RUNTIME_AVAILABILITY_LOCK = Lock()
 
 
-@cache
 def offline_availability() -> dict[str, Any]:
     """Load the fixed replies only when the native transport needs a fallback."""
-    path = Path(__file__).resolve().parent / "contracts" / "hook-offline-availability.v1.json"
-    table = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(table, dict) or table.get("schema") != "hol-guard.hook-offline-availability.v1":
-        raise ValueError("hook_offline_availability_invalid")
-    return table
+    from .hook_review.hook_fail_closed import OFFLINE_AVAILABILITY
+
+    return OFFLINE_AVAILABILITY
 
 
 def _wire_event_name(payload: Mapping[str, object]) -> str:

@@ -70,10 +70,8 @@ fn offline_availability_matches_native_rules() {
     use crate::hook_direct::pi;
     use crate::hook_payload_facts_op as facts;
 
-    let packaged: Value = serde_json::from_str(include_str!(
-        "../../../../src/codex_plugin_scanner/guard/contracts/hook-offline-availability.v1.json"
-    ))
-    .unwrap();
+    let contract: Value =
+        serde_json::from_str(crate::hook_fail_closed_envelopes::ENVELOPES).unwrap();
     let prompt_aliases: Map<String, Value> = facts::PROMPT_EVENTS
         .iter()
         .map(|&alias| {
@@ -133,7 +131,7 @@ fn offline_availability_matches_native_rules() {
         "structured": {"PostToolUse": structured},
         "overlay": overlay,
     });
-    assert_eq!(packaged, expected);
+    assert_eq!(contract["offline_availability"], expected);
 }
 
 /// After a tool has run there is nothing to retry: the post-tool fallback
