@@ -37469,13 +37469,17 @@ function sendsSecret(files) {
 function typesPassword(card) {
   return card.verb === "type" && card.risk_chips.includes("password_field");
 }
+function passwordSiteDoubt(card) {
+  if (card.site.left_granted_site) return "left-granted-site";
+  if (card.site.first_visit_in_task) return "first-visit";
+  return null;
+}
 function leadNote(card, files, explanation) {
   const site = browserSiteLabel(card.site.origin);
   if (sendsSecret(files)) return { ...explanation, consequence: browserSecretUploadConsequence(site) };
   if (typesPassword(card)) {
     const receiver = card.site.registrable_domain ?? site;
-    const doubt = card.site.left_granted_site ? "left-granted-site" : card.site.first_visit_in_task ? "first-visit" : null;
-    return { ...explanation, consequence: browserPasswordEntryConsequence(receiver, doubt) };
+    return { ...explanation, consequence: browserPasswordEntryConsequence(receiver, passwordSiteDoubt(card)) };
   }
   return explanation;
 }

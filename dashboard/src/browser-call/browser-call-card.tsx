@@ -14,6 +14,7 @@ import { BrowserBurstSteps } from "./browser-burst-steps";
 import { BrowserCookieRows } from "./browser-cookie-rows";
 import { BrowserGatePrompt, browserGateNeedsSetup } from "./browser-gate-prompt";
 import {
+  type BrowserPasswordSiteDoubt,
   browserPasswordEntryConsequence,
   browserSecretUploadConsequence,
   browserSiteLabel,
@@ -61,14 +62,20 @@ function typesPassword(card: GuardBrowserCardV1): boolean {
   return card.verb === "type" && card.risk_chips.includes("password_field");
 }
 
+/** Why the site receiving a password may not be the one the person meant, if there is a reason. */
+function passwordSiteDoubt(card: GuardBrowserCardV1): BrowserPasswordSiteDoubt {
+  if (card.site.left_granted_site) return "left-granted-site";
+  if (card.site.first_visit_in_task) return "first-visit";
+  return null;
+}
+
 /** The note that leads the card: a key-file upload or a password entry replaces the generic one. */
 function leadNote(card: GuardBrowserCardV1, files: BrowserFiles | null, explanation: McpCallExplanation): McpCallExplanation {
   const site = browserSiteLabel(card.site.origin);
   if (sendsSecret(files)) return { ...explanation, consequence: browserSecretUploadConsequence(site) };
   if (typesPassword(card)) {
     const receiver = card.site.registrable_domain ?? site;
-    const doubt = card.site.left_granted_site ? "left-granted-site" : card.site.first_visit_in_task ? "first-visit" : null;
-    return { ...explanation, consequence: browserPasswordEntryConsequence(receiver, doubt) };
+    return { ...explanation, consequence: browserPasswordEntryConsequence(receiver, passwordSiteDoubt(card)) };
   }
   return explanation;
 }
