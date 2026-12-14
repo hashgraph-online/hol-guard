@@ -6,6 +6,11 @@ import { ActionButton } from "./approval-center-primitives";
 export const field = "mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm";
 export const label = "block text-sm font-medium text-brand-dark";
 
+// Offsets count registry index positions. Each page scans 20 before ownership
+// checks, so even an empty page with more=true advances by 20.
+const registryPageSize = 20;
+const lookupError = "We couldn’t load your registered agents. Nothing was linked or charged. Try again.";
+
 export async function managedAgents(signal?: AbortSignal) {
   const snapshot = await readSwarm(signal);
   const labels = new Map<string, number>();
@@ -23,7 +28,7 @@ export async function managedAgents(signal?: AbortSignal) {
 }
 
 export function useAgentPicker(active: boolean, refresh: number, setName: (value: string) => void,
-  setError: (value: string) => void, failure: (error: unknown) => void) {
+  setError: React.Dispatch<React.SetStateAction<string>>, failure: (error: unknown) => void) {
   const id = useId();
   const [owned, setOwned] = useState<string>();
   const [page, setPage] = useState<OwnedPage>();
@@ -41,12 +46,14 @@ export function useAgentPicker(active: boolean, refresh: number, setName: (value
     setOwned("");
     setLookupFailed(false);
     void listOwnedAgents(offset).then(result => {
-      if (current) setPage(result);
+      if (!current) return;
+      setPage(result);
+      setError(previous => previous === lookupError ? "" : previous);
     }).catch(reason => {
       if (!current) return;
       setLookupFailed(true);
       if (reason instanceof NetworkConsentRequired || reason instanceof NetworkAlphaAccessRequired) failure(reason);
-      else setError("We couldn’t load your registered agents. Nothing was linked or charged. Try again.");
+      else setError(lookupError);
     });
     return () => { current = false; };
   }, [lookingUp, offset, refresh]);
@@ -94,7 +101,7 @@ export function useAgentPicker(active: boolean, refresh: number, setName: (value
           </option>)}
         </select></label>}
       {page && !page.agents.length && <p role="status">{offset || page.more ? "No available agents on this page." : "No registered agents found. Check your Guard Cloud account or choose Register a new agent."}</p>}
-      {page && [offset > 0 && -20, page.more && 20].map(step => step && <ActionButton key={step} type="button" variant="quiet"
+      {page && [offset > 0 && -registryPageSize, page.more && registryPageSize].map(step => step && <ActionButton key={step} type="button" variant="quiet"
         onClick={() => { setPage(undefined); setOwned(""); setName(""); setOffset(offset + step); }}>{step < 0 ? "Previous agents" : "More agents"}</ActionButton>)}
     </div>}
   </>;

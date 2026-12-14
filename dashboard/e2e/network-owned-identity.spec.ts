@@ -37,8 +37,10 @@ test("free lookup can retry, page and distinguish names without buying", async (
   const panel = page.getByRole("region", { name: "Register an agent with Broker" });
   await panel.getByLabel(/Link an existing agent/).check();
   await expect(panel.getByRole("alert")).toContainText("Nothing was linked");
-  await panel.getByRole("button", { name: "Refresh agents" }).click();
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await panel.getByRole("button", { name: "More agents" }).click();
+  await expect(panel.getByRole("alert")).toHaveCount(0);
   const picker = panel.getByRole("combobox", { name: "Registered agent" });
   await expect(picker.getByRole("option", { name: /Lab/ })).toHaveCount(2);
   await picker.selectOption({ index: 2 });

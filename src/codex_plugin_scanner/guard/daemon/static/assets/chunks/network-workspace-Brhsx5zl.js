@@ -1051,6 +1051,8 @@ function connectAgentNetworkEnrollment(intent_id, runtime_id, agent_ref) {
 }
 const field = "mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm";
 const label = "block text-sm font-medium text-brand-dark";
+const registryPageSize = 20;
+const lookupError = "We couldn’t load your registered agents. Nothing was linked or charged. Try again.";
 async function managedAgents(signal) {
   const snapshot = await readSwarm(signal);
   const labels2 = /* @__PURE__ */ new Map();
@@ -1086,12 +1088,14 @@ function useAgentPicker(active, refresh, setName, setError, failure) {
     setOwned("");
     setLookupFailed(false);
     void listOwnedAgents(offset).then((result) => {
-      if (current) setPage(result);
+      if (!current) return;
+      setPage(result);
+      setError((previous) => previous === lookupError ? "" : previous);
     }).catch((reason) => {
       if (!current) return;
       setLookupFailed(true);
       if (reason instanceof NetworkConsentRequired || reason instanceof NetworkAlphaAccessRequired) failure(reason);
-      else setError("We couldn’t load your registered agents. Nothing was linked or charged. Try again.");
+      else setError(lookupError);
     });
     return () => {
       current = false;
@@ -1158,7 +1162,7 @@ function useAgentPicker(active, refresh, setName, setError, failure) {
         ] })
       ] }),
       page && !page.agents.length && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: offset || page.more ? "No available agents on this page." : "No registered agents found. Check your Guard Cloud account or choose Register a new agent." }),
-      page && [offset > 0 && -20, page.more && 20].map((step) => step && /* @__PURE__ */ jsxRuntimeExports.jsx(
+      page && [offset > 0 && -registryPageSize, page.more && registryPageSize].map((step) => step && /* @__PURE__ */ jsxRuntimeExports.jsx(
         ActionButton,
         {
           type: "button",
