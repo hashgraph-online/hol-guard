@@ -297,6 +297,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     "native-approval-validation-v4",
     "native-approval-consume-v4",
     "native-approval-replay-memory-v1",
+    crate::guard_store_state_ops::CODEBASE_REPORT_FEATURE,
     "native-workspace-review-authority-v1",
     "native-workspace-review-enrollment-resident-v1",
     "native-workspace-review-context-v1",

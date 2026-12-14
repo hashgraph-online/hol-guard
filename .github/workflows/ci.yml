@@ -1308,6 +1308,12 @@ jobs:
         with:
           bun-version: "1.3.14"
       - run: cd dashboard && bun install --frozen-lockfile
+      - name: Check installed Codebases report
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          "$DASHBOARD_E2E_PYTHON" -I "$GITHUB_WORKSPACE/scripts/ci/check_installed_codebases_list.py" \
+            "$RUNNER_TEMP"/dashboard-integration-wheel/hol_guard-*.whl
       # Uses the runner's preinstalled Google Chrome, so no browser download.
       - name: Dashboard integration suite
         run: cd dashboard && bun run test:e2e:integration
