@@ -1,4 +1,4 @@
-import { x as fetchWithGuardAuth } from "../guard-dashboard.js";
+import { y as fetchWithGuardAuth } from "../guard-dashboard.js";
 const AGENT_STATES = ["starting", "running", "observed", "awaiting_input", "needs_attention", "completed", "failed", "stopping", "stopped", "interrupted"];
 const object = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const text = (v, max = 4096) => typeof v === "string" && v.length <= max;

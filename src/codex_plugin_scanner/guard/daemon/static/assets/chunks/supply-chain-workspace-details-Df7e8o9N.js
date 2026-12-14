@@ -1,10 +1,10 @@
-import { j as jsxRuntimeExports, r as reactExports, bW as HiMiniArrowTopRightOnSquare, aT as HiMiniExclamationTriangle, fG as HiMiniBugAnt, B as Badge, T as Tag, a1 as formatRelativeTime, a6 as HiMiniChevronDown, g0 as fetchReceipts, A as ActionButton, ae as HiMiniCheckCircle, bi as HiMiniXCircle, a2 as harnessDisplayName, a5 as HiMiniChevronUp, i as HiMiniArrowPath } from "../guard-dashboard.js";
-import { m as missingBundleMessage, f as formatBundleExpiry, i as isBundleExpired, b as bundleRefreshKey, r as resolveIntelFreshness } from "./feed-health-workspace-Dr05CEZj.js";
-import { u as useSupplyChainBundle } from "./supply-chain-hub-workspace-DNfxQTes.js";
+import { j as jsxRuntimeExports, r as reactExports, bW as HiMiniArrowTopRightOnSquare, aT as HiMiniExclamationTriangle, fG as HiMiniBugAnt, B as Badge, T as Tag, a0 as formatRelativeTime, a5 as HiMiniChevronDown, g0 as fetchReceipts, A as ActionButton, ad as HiMiniCheckCircle, bi as HiMiniXCircle, a1 as harnessDisplayName, a4 as HiMiniChevronUp, i as HiMiniArrowPath } from "../guard-dashboard.js";
+import { m as missingBundleMessage, f as formatBundleExpiry, i as isBundleExpired, b as bundleRefreshKey, r as resolveIntelFreshness } from "./feed-health-workspace-peEdK5Rd.js";
+import { u as useSupplyChainBundle } from "./supply-chain-hub-workspace-fv2icEou.js";
 import { s as supplyChainEvidenceHref, d as deriveSupplyChainEvidenceRail } from "./supply-chain-protection-stats-Bre0QBAf.js";
-import { r as resolveSupplyChainIssues } from "./supply-chain-issues-WdJqU9lM.js";
+import { r as resolveSupplyChainIssues } from "./supply-chain-issues-BFzRZUlk.js";
 import "./harness-action-errors-DMXrBYp4.js";
-import "./home-protection-module-B9EiMYud.js";
+import "./home-protection-module-PelmdIzt.js";
 function SupplyChainDetailSection({
   id,
   title,
