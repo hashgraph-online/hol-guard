@@ -5,12 +5,14 @@ from __future__ import annotations
 import json
 import re
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from typing import cast
 
 from .artifact_graph import ArtifactGraphUnavailableError, public_capability_groups
 from .capabilities import public_observation
 from .guard.mdm.runtime_request import runtime_answer
+from .release_diff_batch import collect_findings, finding_frames
+from .release_diff_native_reply import valid_reply
 
 SCHEMA_VERSION = "release-diff.v1"
 _FEATURE = "native-scanner-release-diff-v1"
@@ -18,6 +20,11 @@ _WIRE_SCHEMA = "guard.scanner-release-diff.v1"
 _MAX_WIRE = 512 * 1024
 _MAX_ROWS = 4096
 _FIELDS = ("sourceRevision", "releaseVersion", "packageDigest")
+_COMPARE_TIMEOUT = 8.0
+_GRAPH_TIMEOUT = 2.0
+_COMPARE_RESERVE = 3.0
+_BATCH_TIMEOUT = 30.0
+_MAX_RAW_EVIDENCE_ROWS = 100_000
 _DIGEST = re.compile(r"[a-f0-9]{64}")
 
 
@@ -37,10 +44,13 @@ class _WireBudget:
         if not isinstance(value, list):
             return None
         result = cast(list[object], value)
-        self.rows_left -= len(result)
+        self.take(len(result))
+        return result
+
+    def take(self, count: int) -> None:
+        self.rows_left -= count
         if self.rows_left < 0:
             raise _UnrepresentableError
-        return result
 
 
 def _bounded_json(payload: dict[str, object]) -> str | None:
@@ -72,33 +82,42 @@ def _digest_fact(value: object) -> str | None:
     return value if isinstance(value, str) and _DIGEST.fullmatch(value) else ""
 
 
+def _finding_rows(payload: Mapping[str, object]) -> list[object]:
+    candidates = _mapping(payload.get("universal")).get("findings")
+    if not isinstance(candidates, list):
+        candidates = payload.get("findings")
+    return cast(list[object], candidates) if isinstance(candidates, list) else []
+
+
+def _finding_row(finding: object) -> dict[str, object] | None:
+    item = _mapping(finding)
+    rule = _string(item.get("ruleId"))
+    severity = _string(item.get("severity"))
+    if rule is None or severity is None:
+        return None
+    line = item.get("lineNumber")
+    if isinstance(line, int) and _number(line) is None:
+        raise _UnrepresentableError
+    return {"rule": rule, "severity": severity, "path": _string(item.get("filePath")), "line": _number(line)}
+
+
 def _findings(findings: list[object]) -> list[dict[str, object]]:
-    result: list[dict[str, object]] = []
-    for finding in findings:
-        item = _mapping(finding)
-        rule = _string(item.get("ruleId"))
-        severity = _string(item.get("severity"))
-        if rule is None or severity is None:
-            continue
-        line = item.get("lineNumber")
-        if isinstance(line, int) and _number(line) is None:
-            raise _UnrepresentableError
-        result.append(
-            {"rule": rule, "severity": severity, "path": _string(item.get("filePath")), "line": _number(line)}
-        )
-    return result
+    return [row for finding in findings if (row := _finding_row(finding)) is not None]
 
 
 def _evidence(value: object, budget: _WireBudget) -> tuple[list[dict[str, object]] | None, bool]:
-    evidence = budget.sequence(value)
-    if evidence is None:
+    if not isinstance(value, list):
         return None, True
+    evidence = cast(list[object], value)
+    if len(evidence) > _MAX_RAW_EVIDENCE_ROWS:
+        raise _UnrepresentableError
     result: list[dict[str, object]] = []
     permit_public_projection = True
     for entry in evidence:
         item = _mapping(entry)
         if item.get("type") != "behavior":
             continue
+        budget.take(1)
         receipts = budget.sequence(item.get("receipts"))
         failed = item.get("verificationPass") is False
         facts = (
@@ -138,29 +157,35 @@ def _receipt(row: Mapping[str, object], budget: _WireBudget) -> dict[str, object
     }
 
 
-def _side(payload: Mapping[str, object], budget: _WireBudget) -> tuple[dict[str, object], list[str] | None]:
+def _valid_header(payload: Mapping[str, object]) -> bool:
+    universal = _mapping(payload.get("universal"))
+    artifact = _mapping(universal.get("artifact"))
+    decision = _mapping(universal.get("decision"))
+    coverage = _mapping(universal.get("coverage"))
+    return (
+        universal.get("schemaVersion") == "universal-scan-result.v1"
+        and artifact.get("artifactKind") in ("plugin", "repository")
+        and all(key in artifact for key in (*_FIELDS, "surfaces"))
+        and isinstance(decision.get("securityScore"), int)
+        and isinstance(coverage.get("coveragePercent"), int)
+    )
+
+
+def _side(
+    payload: Mapping[str, object], budget: _WireBudget, *, with_findings: bool = True
+) -> tuple[dict[str, object], list[str] | None]:
     u = _mapping(payload.get("universal"))
     artifact = _mapping(u.get("artifact"))
     decision = _mapping(u.get("decision"))
     coverage = _mapping(u.get("coverage"))
     artifact_kind = _string(artifact.get("artifactKind"))
-    if (
-        u.get("schemaVersion") != "universal-scan-result.v1"
-        or artifact_kind not in ("plugin", "repository")
-        or not all(key in artifact for key in (*_FIELDS, "surfaces"))
-        or not isinstance(decision.get("securityScore"), int)
-        or not isinstance(coverage.get("coveragePercent"), int)
-    ):
-        return {"artifact": None}, None
     identity: dict[str, object] = {key: artifact[key] for key in _FIELDS}
     if not all(value is None or isinstance(value, str) for value in identity.values()):
         raise _UnrepresentableError
     # Rust determines comparability; carry only score/coverage/version facts.
     identity["artifactKind"] = artifact_kind
     identity["securityScore"] = _number(decision.get("securityScore"))
-    findings = budget.sequence(u.get("findings"))
-    if findings is None:
-        findings = budget.sequence(payload.get("findings"))
+    findings = budget.sequence(_finding_rows(payload)) if with_findings else None
     evidence, permit_public_projection = _evidence(u.get("evidence"), budget)
     snapshot = _mapping(u.get("capabilitySnapshot"))
     declared = budget.sequence(snapshot.get("declared"))
@@ -188,11 +213,27 @@ def _side(payload: Mapping[str, object], budget: _WireBudget) -> tuple[dict[str,
     )
 
 
-def _wire(current: Mapping[str, object], baseline: Mapping[str, object]) -> str | None:
+def _wire(
+    current: Mapping[str, object],
+    baseline: Mapping[str, object],
+    *,
+    deadline: float | None = None,
+    with_findings: bool = True,
+) -> str | None:
     try:
+        # Both headers must be acceptable before inspecting any findings or evidence.
+        if not _valid_header(current) or not _valid_header(baseline):
+            return _bounded_json(
+                {
+                    "schema": _WIRE_SCHEMA,
+                    "current": {"artifact": None},
+                    "baseline": {"artifact": None},
+                    "projection_unavailable": False,
+                }
+            )
         budget = _WireBudget()
-        now, now_labels = _side(current, budget)
-        old, old_labels = _side(baseline, budget)
+        now, now_labels = _side(current, budget, with_findings=with_findings)
+        old, old_labels = _side(baseline, budget, with_findings=with_findings)
         payload: dict[str, object] = {
             "schema": _WIRE_SCHEMA,
             "current": now,
@@ -210,7 +251,13 @@ def _wire(current: Mapping[str, object], baseline: Mapping[str, object]) -> str 
             if sum(map(len, now_labels)) + sum(map(len, old_labels)) > _MAX_WIRE:
                 return None
             try:
-                public = public_capability_groups((now_labels, old_labels), snapshot=True)
+                if deadline is None:
+                    public = public_capability_groups((now_labels, old_labels), snapshot=True)
+                else:
+                    graph_deadline = min(time.monotonic() + _GRAPH_TIMEOUT, deadline - _COMPARE_RESERVE)
+                    if graph_deadline <= time.monotonic():
+                        raise ArtifactGraphUnavailableError("No public graph budget remains.")
+                    public = public_capability_groups((now_labels, old_labels), snapshot=True, deadline=graph_deadline)
             except ArtifactGraphUnavailableError:
                 payload["projection_unavailable"] = True
             else:
@@ -244,50 +291,77 @@ def _unavailable() -> dict[str, object]:
     }
 
 
+def _native_request(
+    request: str | Callable[[], str | None], deadline: float, *, on_dispatch: Callable[[], None] | None = None
+) -> dict[str, object] | None:
+    reply = runtime_answer(
+        _FEATURE,
+        "scanner-release-diff",
+        request,
+        output_limit=_MAX_WIRE * 3,
+        deadline=deadline,
+        on_dispatch=on_dispatch,
+    )
+    if reply is not None and not valid_reply(reply):
+        raise ValueError("invalid native release comparison")
+    return reply
+
+
+def _batch_requests(current: Mapping[str, object], baseline: Mapping[str, object]) -> Iterator[str]:
+    for now, old in finding_frames(_finding_rows(current), _finding_rows(baseline), _finding_row, _MAX_ROWS, _MAX_WIRE):
+        # Native handles these counts from complete, disjoint keys without metadata changes.
+        stub = {"artifact": {"artifactKind": "plugin"}}
+        payload: dict[str, object] = {
+            "schema": _WIRE_SCHEMA,
+            "current": {**stub, "findings": now},
+            "baseline": {**stub, "findings": old},
+            "projection_unavailable": False,
+        }
+        wire = _bounded_json(payload)
+        if wire is None:
+            raise _UnrepresentableError
+        yield wire
+
+
 def build_release_diff(current: Mapping[str, object], baseline: Mapping[str, object]) -> dict[str, object]:
     """Compare two reports without transferring raw scan envelopes to the runtime."""
     selected = False
+    batched = False
+    start = time.monotonic()
+    deadline = start + _COMPARE_TIMEOUT
 
     def prepare() -> str | None:
-        # runtime_answer calls this only after discovering a compatible feature.
-        nonlocal selected
+        # Only a compatible runtime calls this. Even invalid facts do not fall back.
+        nonlocal selected, batched
         selected = True
-        return _wire(current, baseline)
+        wire = _wire(current, baseline, deadline=deadline)
+        if wire is not None:
+            return wire
+        batched = True
+        return _wire(current, baseline, deadline=deadline, with_findings=False)
 
     def mark_dispatched() -> None:
         nonlocal selected
         selected = True
 
     try:
-        reply = runtime_answer(
-            _FEATURE,
-            "scanner-release-diff",
-            prepare,
-            output_limit=_MAX_WIRE * 3,
-            deadline=time.monotonic() + 5.0,
-            on_dispatch=mark_dispatched,
-        )
-    except RecursionError:
+        reply = _native_request(prepare, deadline, on_dispatch=mark_dispatched)
+        if reply is not None:
+            if not batched or reply.get("reason") == "invalid_universal_result":
+                return reply
+            batch_deadline = start + _BATCH_TIMEOUT
+            if collect_findings(
+                reply,
+                _batch_requests(current, baseline),
+                lambda request: _native_request(request, batch_deadline),
+                deadline=batch_deadline,
+            ):
+                return reply
+            return _unavailable()
+    except (RecursionError, ValueError):
         return _unavailable()
-    if reply is None and not selected:
+    if not selected:
         from .release_diff_legacy import build_release_diff as legacy
 
         return legacy(current, baseline, capability_filter=_filter)
-    if (
-        reply is None
-        or reply.get("schemaVersion") != SCHEMA_VERSION
-        or set(reply) - {"reason"}
-        != {
-            "schemaVersion",
-            "status",
-            "comparable",
-            "current",
-            "baseline",
-            "scoreChange",
-            "findings",
-            "capabilities",
-            "mcpToolInventory",
-        }
-    ):
-        return _unavailable()
-    return reply
+    return _unavailable()
