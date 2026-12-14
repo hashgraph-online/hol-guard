@@ -222,7 +222,9 @@ impl Launch<'_> {
             applied["linked_git"] = self.plan.linked_git.clone();
             applied["shared_upper"] = Value::String(path_text(&overlay.shared_upper())?);
         }
-        native("apply_workspace_overlay", applied).map_err(super::overlay::copy_back_failure)?;
+        let outage = ran.is_err();
+        native("apply_workspace_overlay", applied)
+            .map_err(|copy| super::overlay::copy_back_failure(copy, outage))?;
         // Its writes were kept, so the outage cannot claim it never ran.
         ran.map_err(|failure| match failure.reason.as_str() {
             SANDBOX_UNAVAILABLE => Failure::with_exit(

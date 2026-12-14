@@ -73,18 +73,25 @@ impl Drop for OverlayRoot {
 pub(super) const COPY_BACK_DENIED: &str = "workspace_contained_write_denied";
 
 /// A copy-back that stopped is a result of the run, not of its preparation:
-/// the command ran, and the changes copied before the stop are kept.
-pub(super) fn copy_back_failure(copy: Failure) -> Failure {
+/// the changes copied before the stop are kept. When the backend reported a
+/// sandbox outage (`outage`), Guard cannot tell whether the command started,
+/// so the message says it may have run rather than that it ran.
+pub(super) fn copy_back_failure(copy: Failure, outage: bool) -> Failure {
     let cause = if copy.reason == COPY_BACK_DENIED {
         copy.message.as_str()
     } else {
         "Guard could not finish copying them."
     };
+    let ran = if outage {
+        "The workspace sandbox reported a failure and the command may have run"
+    } else {
+        "The command ran in the workspace sandbox"
+    };
     Failure::new(
         &copy.reason,
         format!(
-            "The command ran in the workspace sandbox, but not all of its workspace changes \
-             were copied back: {cause} Changes copied before that point were kept."
+            "{ran}, but not all of its workspace changes were copied back: {cause} \
+             Changes copied before that point were kept."
         ),
     )
 }

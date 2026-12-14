@@ -364,7 +364,7 @@ fn a_refused_copy_back_reports_a_run_that_happened() {
         "message": "A change under a protected path was refused."
     }))
     .unwrap_err();
-    let reported = super::overlay::copy_back_failure(refused);
+    let reported = super::overlay::copy_back_failure(refused, false);
     assert_eq!(reported.reason, super::overlay::COPY_BACK_DENIED);
     assert!(reported
         .message
@@ -375,10 +375,25 @@ fn a_refused_copy_back_reports_a_run_that_happened() {
     assert!(!reported.message.contains("not started"));
     // An unreadable reply still says the command ran, without its preparation
     // text.
-    let unreadable = super::overlay::copy_back_failure(unavailable("invalid_reply"));
+    let unreadable = super::overlay::copy_back_failure(unavailable("invalid_reply"), false);
     assert_eq!(unreadable.reason, SANDBOX_UNAVAILABLE);
     assert!(!unreadable.message.contains("not started"));
     assert!(unreadable.message.contains("could not finish copying"));
+    // After a sandbox outage the run is uncertain, so the message never says
+    // the command ran, nor that it did not start.
+    let refused_again = envelope(json!({
+        "reason_code": super::overlay::COPY_BACK_DENIED,
+        "message": "A change under a protected path was refused."
+    }))
+    .unwrap_err();
+    let uncertain = super::overlay::copy_back_failure(refused_again, true);
+    assert_eq!(uncertain.reason, super::overlay::COPY_BACK_DENIED);
+    assert!(uncertain.message.contains("may have run"));
+    assert!(!uncertain.message.contains("The command ran"));
+    assert!(!uncertain.message.contains("not started"));
+    assert!(uncertain
+        .message
+        .contains("A change under a protected path was refused."));
 }
 
 #[test]

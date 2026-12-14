@@ -284,7 +284,8 @@ fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
         .filter(|root| !root.starts_with(&input.workspace))
         .cloned()
         .collect();
-    let mut masks = credential_masks(&input.workspace, Unreadable::Refuse).ok_or_else(uninspected)?;
+    let mut masks =
+        credential_masks(&input.workspace, Unreadable::Refuse).ok_or_else(uninspected)?;
     if let Some((linked, _, _)) = shared {
         masks.extend(
             credential_masks(linked.checkout(), Unreadable::Refuse).ok_or_else(uninspected)?,
