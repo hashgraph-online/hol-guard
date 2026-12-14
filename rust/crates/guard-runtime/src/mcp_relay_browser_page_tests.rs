@@ -440,7 +440,7 @@ fn a_new_site_reached_mid_task_is_flagged_until_the_session_leaves_it() {
 fn a_grant_on_the_new_site_or_an_unknown_page_clears_the_flag() {
     let mut page = BrowserPage::default();
     answered(&mut page, &state("https://shop.example.test/"));
-    answered(&mut page, &text_response("clicked"));
+    answered(&mut page, "clicked");
     assert!(!page.reached_mid_task(), "an unknown page is never flagged");
     granted_then(
         &mut page,
