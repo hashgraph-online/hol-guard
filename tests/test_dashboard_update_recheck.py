@@ -39,11 +39,22 @@ def test_dashboard_keeps_the_installed_version_when_the_recheck_is_unavailable(t
     assert dashboard.read_dashboard_update_outcome(tmp_path) is None
     dashboard.write_dashboard_update_outcome(tmp_path, outcome, attempt_token=token)
 
-    unknown: dict[str, object] = {"current_version": "3.0.2", "latest_version": None, "update_available": False, "version_check": recheck}
+    unknown: dict[str, object] = {
+        "current_version": "3.0.2", "latest_version": None, "update_available": False, "version_check": recheck,
+    }
     report = dashboard.merge_dashboard_update_outcome(tmp_path, unknown)
     assert report["update_attempt_message"] == message
     assert report["update_attempt_started_at"] == _STARTED
     assert "update_suppressed" not in report
+    # A fresh check can fail before the native planner receives release metadata.
+    cold_check: dict[str, object] = {
+        **unknown,
+        "version_check": {"status": "unavailable", "latest_version": None},
+    }
+    cold_report = dashboard.merge_dashboard_update_outcome(tmp_path, cold_check)
+    assert cold_report["update_attempt_message"] == message
+    assert cold_report["update_attempt_started_at"] == _STARTED
+    assert "update_suppressed" not in cold_report
     known: dict[str, object] = {"current_version": "3.0.2", "latest_version": "3.0.2", "update_available": False}
     assert dashboard.merge_dashboard_update_outcome(tmp_path, known)["update_attempt_message"] == message
 

@@ -13,7 +13,7 @@ import threading
 from contextlib import suppress
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import NamedTuple, TextIO, TypedDict
+from typing import NamedTuple, TextIO, TypedDict, cast
 
 from ..cli.update_commands import build_guard_update_status_payload
 from ..cli.update_release_candidates import PLAN_UNAVAILABLE_REASON, candidate_plan_unavailable
@@ -256,13 +256,17 @@ def merge_dashboard_update_outcome(
     latest_version = payload.get("latest_version")
     if outcome.get("reason_code") == PLAN_UNAVAILABLE_REASON:
         same_install = current_version == outcome.get("current_version")
-        recheck_unavailable = candidate_plan_unavailable(payload.get("version_check"))
+        check = payload.get("version_check")
+        recheck_unavailable = candidate_plan_unavailable(check)
+        metadata_unavailable = (
+            isinstance(check, dict) and cast("dict[str, object]", check).get("status") == "unavailable"
+        )
         changed_install = outcome.get("status") == "updated"
         # A no-op with no known next candidate cannot offer an explicit retry.
         if same_install and recheck_unavailable and not changed_install:
             return payload
         if same_install and (
-            (changed_install and (recheck_unavailable or latest_version == current_version))
+            (changed_install and (recheck_unavailable or metadata_unavailable or latest_version == current_version))
             or (latest_version == outcome.get("target_version") and payload.get("update_available") is True)
         ):
             message = outcome.get("message")
