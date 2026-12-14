@@ -1,5 +1,7 @@
 use super::*;
+use crate::credential::Lent;
 use crate::pins::PinInputs;
+use guard_contracts::CredentialFamilyV1;
 
 fn context(profile: Profile) -> Context {
     Context {
@@ -10,7 +12,7 @@ fn context(profile: Profile) -> Context {
             development_ports: vec![5173, 7000],
             ..PinInputs::default()
         }),
-        credential_hosts: BTreeSet::new(),
+        credentials: Credentials::default(),
         reserved_ports: [7000, 5474].into_iter().collect(),
     }
 }
@@ -35,12 +37,25 @@ fn pinned_hosts_tunnel() {
 #[test]
 fn a_credential_host_is_terminated() {
     let mut context = context(Profile::Standard);
-    context
-        .credential_hosts
-        .insert(Host::Name("code.example.test".into()));
+    let lent = Lent::new(
+        CredentialFamilyV1::GitHttps,
+        "example-user".into(),
+        "synthetic-lent-secret-value".into(),
+    )
+    .unwrap();
+    context.credentials = Credentials::new(
+        [(Host::Name("code.example.test".into()), lent)]
+            .into_iter()
+            .collect(),
+    );
     assert_eq!(
         route(&context, &at("code.example.test:443")),
         Route::Credential(PinSource::RepositoryRemote)
+    );
+    // Another port on the same host is not TLS the broker can terminate.
+    assert_eq!(
+        route(&context, &at("code.example.test:22")),
+        Route::Tunnel(PinSource::RepositoryRemote)
     );
 }
 
@@ -142,6 +157,9 @@ fn refusal_codes_are_distinct() {
         Refusal::ProxyIdentity,
         Refusal::Busy,
         Refusal::Upstream,
+        Refusal::KnownSecret,
+        Refusal::HeldEffect,
+        Refusal::RequestBody,
     ];
     let codes: BTreeSet<_> = all.iter().map(|r| r.code()).collect();
     assert_eq!(codes.len(), all.len());

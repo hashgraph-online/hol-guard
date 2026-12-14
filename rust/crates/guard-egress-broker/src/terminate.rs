@@ -18,6 +18,7 @@ use rustls::{ClientConnection, ServerConfig, ServerConnection, StreamOwned};
 
 use crate::audit::{self, Event};
 use crate::host::{Destination, Host};
+use crate::lend;
 use crate::policy::{self, Refusal, Route};
 use crate::request::{read_head, Head};
 use crate::server::{open_upstream, respond, Shared};
@@ -26,7 +27,18 @@ use crate::splice::{copy_bounded, splice};
 
 const ESTABLISHED: &[u8] = b"HTTP/1.1 200 Connection established\r\n\r\n";
 
-/// A `CONNECT` the route sends through the broker's own TLS.
+/// The box side of a terminated connection.
+pub(crate) type BoxTls = StreamOwned<ServerConnection, Prefixed>;
+
+/// The broker's own TLS connection to the destination, and the audit event
+/// that names its local port.
+pub(crate) struct Upstream {
+    pub tls: StreamOwned<ClientConnection, TcpStream>,
+    pub through: Event,
+}
+
+/// A `CONNECT` the route sends through the broker's own TLS: the web-read
+/// rule for an unknown host, or a lent credential for a credential host.
 pub(crate) fn tls(
     mut stream: TcpStream,
     shared: &Shared,
@@ -36,9 +48,8 @@ pub(crate) fn tls(
     rest: Vec<u8>,
 ) -> Event {
     let deny = |refusal| audit::refusal_event(&session.id, refusal, Some(destination));
-    // Credential hosts are empty until the credential adapters land. Until a
-    // route can lend a credential, refusing is the fail-closed answer.
-    let (Route::WebRead, Host::Name(name)) = (route, &destination.host) else {
+    let (Route::WebRead | Route::Credential(_), Host::Name(name)) = (route, &destination.host)
+    else {
         let _ = respond(&mut stream, 502, Refusal::Upstream);
         return deny(Refusal::Upstream);
     };
@@ -67,53 +78,94 @@ pub(crate) fn tls(
     {
         return finish(box_tls, deny(Refusal::BadRequest));
     }
-    let head = match read_head(&mut box_tls) {
-        Ok((head, _)) => head,
+    let (head, body) = match read_head(&mut box_tls) {
+        Ok(parsed) => parsed,
         Err(refusal) => return finish(box_tls, deny(refusal)),
     };
     if !head.target.starts_with('/') {
         let _ = respond(&mut box_tls, 400, Refusal::BadRequest);
         return finish(box_tls, deny(Refusal::BadRequest));
     }
-    if let Err(refusal) = admit_web_read(session, &head, name) {
-        let _ = respond(&mut box_tls, 403, refusal);
-        return finish(box_tls, deny(refusal));
+    if session.context.credentials.known().found_in_head(&head) {
+        let _ = respond(&mut box_tls, 403, Refusal::KnownSecret);
+        return finish(box_tls, deny(Refusal::KnownSecret));
     }
-    let upstream = match open_upstream(shared, session, destination, &route) {
-        Ok(upstream) => upstream,
-        Err(refusal) => {
-            let _ = respond(&mut box_tls, 502, refusal);
-            return finish(box_tls, deny(refusal));
-        }
+    let request = lend::Request {
+        shared,
+        session,
+        destination,
+        name,
+        route: &route,
+        head: &head,
     };
-    let Ok(server_name) = ServerName::try_from(name.clone()) else {
-        return finish(box_tls, deny(Refusal::Upstream));
-    };
-    let Ok(client) = ClientConnection::new(shared.upstream_tls.clone(), server_name) else {
-        return finish(box_tls, deny(Refusal::Upstream));
-    };
-    let through = audit::event(&session.id, &route, Some(destination), 0, 0).through(&upstream);
-    let mut upstream_tls = StreamOwned::new(client, upstream);
-    let request = rebuilt_head(&head, &head.target, &host_header(destination, 443));
-    if upstream_tls
-        .write_all(&request)
-        .and_then(|()| upstream_tls.flush())
-        .is_err()
-    {
-        let _ = respond(&mut box_tls, 502, Refusal::Upstream);
-        return finish(box_tls, deny(Refusal::Upstream));
-    }
-    let (received, _) = copy_bounded(
-        &mut upstream_tls,
-        &mut box_tls,
-        shared.config.max_web_read_response,
-    );
-    let event = Event {
-        sent: request.len() as u64,
-        received,
-        ..through
+    let event = match route {
+        Route::Credential(_) => lend::forward(&mut box_tls, &request, &body),
+        _ => web_read(&mut box_tls, &request),
     };
     finish(box_tls, event)
+}
+
+/// One bounded `GET` or `HEAD` to an unknown host.
+fn web_read(box_tls: &mut BoxTls, request: &lend::Request<'_>) -> Event {
+    let lend::Request {
+        session,
+        destination,
+        name,
+        head,
+        shared,
+        ..
+    } = *request;
+    let deny = |box_tls: &mut BoxTls, status, refusal| {
+        let _ = respond(box_tls, status, refusal);
+        audit::refusal_event(&session.id, refusal, Some(destination))
+    };
+    if let Err(refusal) = admit_web_read(session, head, name) {
+        return deny(box_tls, 403, refusal);
+    }
+    let mut upstream = match upstream(request) {
+        Ok(upstream) => upstream,
+        Err(refusal) => return deny(box_tls, 502, refusal),
+    };
+    let outgoing = rebuilt_head(head, &head.target, &host_header(destination, 443));
+    if upstream
+        .tls
+        .write_all(&outgoing)
+        .and_then(|()| upstream.tls.flush())
+        .is_err()
+    {
+        return deny(box_tls, 502, Refusal::Upstream);
+    }
+    let (received, _) = copy_bounded(
+        &mut upstream.tls,
+        box_tls,
+        shared.config.max_web_read_response,
+    );
+    Event {
+        sent: outgoing.len() as u64,
+        received,
+        ..upstream.through
+    }
+}
+
+/// Connect to the destination and verify its TLS against the public roots.
+pub(crate) fn upstream(request: &lend::Request<'_>) -> Result<Upstream, Refusal> {
+    let lend::Request {
+        shared,
+        session,
+        destination,
+        name,
+        route,
+        ..
+    } = *request;
+    let socket = open_upstream(shared, session, destination, route)?;
+    let server_name = ServerName::try_from(name.to_owned()).map_err(|_| Refusal::Upstream)?;
+    let client = ClientConnection::new(shared.upstream_tls.clone(), server_name)
+        .map_err(|_| Refusal::Upstream)?;
+    let through = audit::event(&session.id, route, Some(destination), 0, 0).through(&socket);
+    Ok(Upstream {
+        tls: StreamOwned::new(client, socket),
+        through,
+    })
 }
 
 /// A plain-HTTP request in absolute form (`GET http://host/path`).
@@ -231,7 +283,7 @@ pub(crate) fn absolute_target(target: &str) -> Option<(Destination, String)> {
     Some((Destination { host, port }, origin))
 }
 
-fn host_header(destination: &Destination, default_port: u16) -> String {
+pub(crate) fn host_header(destination: &Destination, default_port: u16) -> String {
     let host = match &destination.host {
         Host::Address(std::net::IpAddr::V6(address)) => format!("[{address}]"),
         host => host.to_string(),
@@ -283,7 +335,7 @@ fn handshake(connection: &mut ServerConnection, socket: &mut Prefixed) -> io::Re
     Ok(())
 }
 
-fn finish(mut box_tls: StreamOwned<ServerConnection, Prefixed>, event: Event) -> Event {
+fn finish(mut box_tls: BoxTls, event: Event) -> Event {
     box_tls.conn.send_close_notify();
     let _ = box_tls.flush();
     let _ = box_tls.sock.stream.shutdown(std::net::Shutdown::Both);

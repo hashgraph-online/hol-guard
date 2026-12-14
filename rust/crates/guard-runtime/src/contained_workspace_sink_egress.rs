@@ -80,6 +80,8 @@ const EXTRA_VARIABLES: &[&str] = &["NODE_EXTRA_CA_CERTS"];
 /// Switches a client needs before it reads the proxy variables at all:
 /// Node's built-in `fetch` and `http` ignore them unless this is set.
 const SWITCH_VARIABLES: &[(&str, &str)] = &[("NODE_USE_ENV_PROXY", "1")];
+/// At most this many SSH remote hosts are rewritten for one run.
+const MAX_GIT_SSH_HOSTS: usize = 8;
 /// The box's own listeners are reached directly, never through the broker.
 const NO_PROXY: &str = "localhost,127.0.0.1,::1";
 /// With development services pinned, `localhost` goes through the broker,
@@ -93,6 +95,9 @@ pub(super) struct Egress {
     proxy_url: Zeroizing<String>,
     certificate_pem: String,
     pinned_local: bool,
+    /// Pinned code hosts whose SSH remotes the box's git fetches over
+    /// HTTPS through the broker instead (GSB-T082).
+    git_ssh_hosts: Vec<String>,
     /// The Linux route, served once per run: the self-check and the command
     /// share it, and a second listener on the same socket would fail.
     route: std::sync::OnceLock<Option<Value>>,
@@ -128,6 +133,7 @@ impl Egress {
             proxy_url: Zeroizing::new(proxy_url.to_owned()),
             certificate_pem: certificate_pem.to_owned(),
             pinned_local: payload.get("pinned_local") == Some(&Value::Bool(true)),
+            git_ssh_hosts: git_ssh_hosts(payload),
             route: std::sync::OnceLock::new(),
         })
     }
@@ -172,6 +178,20 @@ impl Egress {
         Ok(())
     }
 
+    /// The box's own Git configuration. An SSH remote of a pinned code host
+    /// becomes the host's HTTPS remote, which reaches the broker and, when
+    /// one is lent, the person's credential. The box holds no key and has no
+    /// SSH route of its own.
+    pub(super) fn git_config(&self) -> String {
+        let mut config = String::new();
+        for host in &self.git_ssh_hosts {
+            config.push_str(&format!(
+                "[url \"https://{host}/\"]\n\tinsteadOf = git@{host}:\n\tinsteadOf = ssh://git@{host}/\n"
+            ));
+        }
+        config
+    }
+
     /// This run's Linux route to the broker, served on first use.
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub(super) fn linux_route(&self, private_root: &Path) -> Option<Value> {
@@ -179,6 +199,21 @@ impl Egress {
             .get_or_init(|| linux_route(private_root, self.port))
             .clone()
     }
+}
+
+/// The reply's SSH remote hosts. Only plain DNS names are taken, since each
+/// is written into the box's Git configuration; anything else is dropped.
+fn git_ssh_hosts(payload: &Value) -> Vec<String> {
+    let Some(hosts) = payload.get("git_ssh_hosts").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    hosts
+        .iter()
+        .filter_map(Value::as_str)
+        .filter(|host| crate::guard_store_egress_credentials::plain_host_name(host))
+        .take(MAX_GIT_SSH_HOSTS)
+        .map(str::to_owned)
+        .collect()
 }
 
 fn text(path: &Path) -> std::io::Result<String> {

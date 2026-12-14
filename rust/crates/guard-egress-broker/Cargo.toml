@@ -8,6 +8,8 @@ publish = false
 
 [dependencies]
 base64.workspace = true
+flate2 = { version = "1.1.9", default-features = false, features = ["rust_backend"] }
+guard-contracts = { path = "../guard-contracts" }
 getrandom.workspace = true
 hex.workspace = true
 idna.workspace = true

@@ -22,6 +22,7 @@ use std::collections::BTreeSet;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
+use guard_contracts::CredentialFamilyV1;
 use serde::{Deserialize, Serialize};
 
 use crate::policy::Profile;
@@ -46,6 +47,12 @@ pub struct Gate {
     pub profile: Profile,
     #[serde(default)]
     pub development_ports: BTreeSet<u16>,
+    /// Credential families the broker lends (GSB-T081). Off unless named.
+    /// Left out of the file when empty, so a gate without credentials stays
+    /// readable by a build that predates them; a build that predates them
+    /// rejects a gate that names one, which reads as the broker being off.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub credentials: BTreeSet<CredentialFamilyV1>,
 }
 
 impl Gate {
@@ -64,7 +71,14 @@ impl Gate {
             harnesses,
             profile,
             development_ports,
+            credentials: BTreeSet::new(),
         })
+    }
+
+    /// This gate, lending the credential families `credentials` names.
+    pub fn with_credentials(mut self, credentials: BTreeSet<CredentialFamilyV1>) -> Self {
+        self.credentials = credentials;
+        self
     }
 
     /// The profile and development ports for `harness`, when the broker is on
@@ -99,6 +113,7 @@ pub fn read(guard_home: &Path) -> Option<Gate> {
     let gate: Gate = serde_json::from_str(&text).ok()?;
     (gate.schema == GATE_SCHEMA).then_some(())?;
     Gate::new(gate.harnesses, gate.profile, gate.development_ports)
+        .map(|checked| checked.with_credentials(gate.credentials))
 }
 
 /// The profile and development ports for `harness` under `guard_home`, or

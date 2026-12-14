@@ -1,0 +1,215 @@
+//! Lent credentials end to end (GSB-T081, T085): the box's git reaches a
+//! credential host through the broker, which adds the credential only to a
+//! fetch, refuses a push, and refuses any request that carries a lent value.
+
+mod rig;
+
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpListener};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::thread;
+
+use base64::Engine;
+use guard_contracts::CredentialFamilyV1;
+use guard_egress_broker::{Authority, Config, Credentials, Host, Lent, Profile, Session};
+use rig::*;
+use rustls::{ServerConfig, ServerConnection, StreamOwned};
+
+const GIT: &str = "git.example.test";
+const USER: &str = "example-user";
+const SECRET: &str = "synthetic-lent-secret-value";
+
+/// An HTTPS stand-in that answers `200` with the request head and body it
+/// received, and counts the connections that reached it.
+fn recording_server(public: &Authority, name: &str, hits: Arc<AtomicUsize>) -> SocketAddr {
+    let leaf = public.leaf(&Host::parse(name).unwrap()).unwrap();
+    let config = Arc::new(
+        ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(leaf.chain.clone(), leaf.key())
+            .unwrap(),
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(stream) = stream else { return };
+            hits.fetch_add(1, Ordering::SeqCst);
+            let config = config.clone();
+            thread::spawn(move || {
+                let mut tls = StreamOwned::new(ServerConnection::new(config).unwrap(), stream);
+                let mut seen = Vec::new();
+                let mut byte = [0u8; 1];
+                while !seen.ends_with(b"\r\n\r\n") {
+                    match tls.read(&mut byte) {
+                        Ok(1) => seen.push(byte[0]),
+                        _ => return,
+                    }
+                }
+                let length = String::from_utf8_lossy(&seen)
+                    .lines()
+                    .find_map(|line| line.strip_prefix("Content-Length: ").map(str::to_owned))
+                    .and_then(|text| text.trim().parse::<usize>().ok())
+                    .unwrap_or(0);
+                let mut body = vec![0u8; length];
+                if tls.read_exact(&mut body).is_err() {
+                    return;
+                }
+                seen.extend_from_slice(&body);
+                let _ = write!(
+                    tls,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    seen.len()
+                );
+                let _ = tls.write_all(&seen);
+                tls.conn.send_close_notify();
+                let _ = tls.flush();
+            });
+        }
+    });
+    address
+}
+
+struct Lending {
+    rig: Rig,
+    session: Arc<Session>,
+    hits: Arc<AtomicUsize>,
+}
+
+fn lending() -> Lending {
+    let hits = Arc::new(AtomicUsize::new(0));
+    let counter = hits.clone();
+    let rig = rig_with(Config::default(), move |public| {
+        vec![(GIT.to_owned(), recording_server(public, GIT, counter))]
+    });
+    let mut context = rig.context(
+        Profile::Standard,
+        &[format!("https://{GIT}/example-org/private.git")],
+    );
+    let lent = Lent::new(CredentialFamilyV1::GitHttps, USER.into(), SECRET.into()).unwrap();
+    context.credentials =
+        Credentials::new([(Host::parse(GIT).unwrap(), lent)].into_iter().collect());
+    let session = rig.session_with(context, 4096);
+    Lending { rig, session, hits }
+}
+
+impl Lending {
+    /// Send `request` to `host` through the broker's TLS and read the answer.
+    fn send(&self, host: &str, request: &[u8]) -> (u16, String, String) {
+        let (status, _, stream) = connect_to(&self.rig, &self.session, &format!("{host}:443"));
+        assert_eq!(status, 200);
+        let mut tls = box_tls(&self.rig, stream, host);
+        tls.write_all(request).unwrap();
+        tls.flush().unwrap();
+        read_response(&mut tls)
+    }
+}
+
+fn lent_authorization() -> String {
+    format!(
+        "Basic {}",
+        base64::engine::general_purpose::STANDARD.encode(format!("{USER}:{SECRET}"))
+    )
+}
+
+#[test]
+fn a_fetch_carries_the_lent_credential_and_never_the_box_one() {
+    let lending = lending();
+    let (status, _, text) = lending.send(
+        GIT,
+        format!(
+            "GET /example-org/private.git/info/refs?service=git-upload-pack HTTP/1.1\r\nHost: {GIT}\r\nAuthorization: Basic Ym94OmJveA==\r\nGit-Protocol: version=2\r\n\r\n"
+        )
+        .as_bytes(),
+    );
+    assert_eq!(status, 200);
+    assert!(text.contains(&format!("Authorization: {}\r\n", lent_authorization())));
+    assert_eq!(text.matches("Authorization:").count(), 1);
+    assert!(!text.contains("Ym94OmJveA=="));
+    assert!(text.contains("Git-Protocol: version=2"));
+    thread::sleep(std::time::Duration::from_millis(200));
+    let events = lending.rig.audit.events();
+    let event = events.iter().find(|e| e.route == "credential").unwrap();
+    assert_eq!(event.host, GIT);
+    assert!(event.upstream_port.is_some());
+}
+
+#[test]
+fn an_upload_pack_body_is_reframed_with_the_credential() {
+    let lending = lending();
+    let (status, _, text) = lending.send(
+        GIT,
+        format!(
+            "POST /example-org/private.git/git-upload-pack HTTP/1.1\r\nHost: {GIT}\r\nContent-Type: application/x-git-upload-pack-request\r\nTransfer-Encoding: chunked\r\n\r\n9\r\n0009done\n\r\n4\r\n0000\r\n0\r\n\r\n"
+        )
+        .as_bytes(),
+    );
+    assert_eq!(status, 200);
+    assert!(text.contains(&format!("Authorization: {}\r\n", lent_authorization())));
+    assert!(text.contains("Content-Length: 13\r\n"));
+    assert!(!text.contains("Transfer-Encoding"));
+    assert!(text.ends_with("\r\n\r\n0009done\n0000"));
+}
+
+#[test]
+fn a_push_is_held_and_never_reaches_the_host() {
+    let lending = lending();
+    for request in [
+        format!("GET /example-org/private.git/info/refs?service=git-receive-pack HTTP/1.1\r\nHost: {GIT}\r\n\r\n"),
+        format!("POST /example-org/private.git/git-receive-pack HTTP/1.1\r\nHost: {GIT}\r\nContent-Length: 4\r\n\r\n0000"),
+    ] {
+        let (status, refusal, _) = lending.send(GIT, request.as_bytes());
+        assert_eq!((status, refusal.as_str()), (403, "broker_held_effect"));
+    }
+    assert_eq!(lending.hits.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn other_requests_to_the_host_go_on_without_the_credential() {
+    let lending = lending();
+    let (status, _, text) = lending.send(
+        GIT,
+        format!("GET /example-org/private HTTP/1.1\r\nHost: {GIT}\r\n\r\n").as_bytes(),
+    );
+    assert_eq!(status, 200);
+    assert!(!text.contains("Authorization"));
+}
+
+#[test]
+fn a_lent_value_in_any_request_is_refused_before_it_leaves() {
+    let lending = lending();
+    let encoded = base64::engine::general_purpose::STANDARD.encode(format!("x:{SECRET}"));
+    // Inside the TLS of an unknown host: in the target, then in a header.
+    for request in [
+        format!("GET /?q={SECRET} HTTP/1.1\r\nHost: {UNKNOWN}\r\n\r\n"),
+        format!("GET / HTTP/1.1\r\nHost: {UNKNOWN}\r\nX-Note: {encoded}\r\n\r\n"),
+    ] {
+        let (status, refusal, _) = lending.send(UNKNOWN, request.as_bytes());
+        assert_eq!((status, refusal.as_str()), (403, "broker_known_secret"));
+    }
+    // In a body bound for the credential host itself.
+    let body = format!("0032want {SECRET}\n");
+    let (status, refusal, _) = lending.send(
+        GIT,
+        format!(
+            "POST /example-org/private.git/git-upload-pack HTTP/1.1\r\nHost: {GIT}\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        )
+        .as_bytes(),
+    );
+    assert_eq!((status, refusal.as_str()), (403, "broker_known_secret"));
+    assert_eq!(lending.hits.load(Ordering::SeqCst), 0);
+    // In the proxy request itself, before any route is chosen.
+    let mut stream = lending.rig.connect();
+    write!(
+        stream,
+        "GET http://plain.example.test/?k={SECRET} HTTP/1.1\r\nHost: plain.example.test\r\nProxy-Authorization: {}\r\n\r\n",
+        authorization(&lending.session)
+    )
+    .unwrap();
+    let (status, refusal, _) = read_response(&mut stream);
+    assert_eq!((status, refusal.as_str()), (403, "broker_known_secret"));
+}

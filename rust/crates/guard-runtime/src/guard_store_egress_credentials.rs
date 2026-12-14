@@ -1,0 +1,344 @@
+//! Credentials the resident finds for the egress broker to lend (GSB-T081).
+//!
+//! Only for a family the broker gate names. For git over HTTPS that is the
+//! person's own credential helper, asked through `git credential fill` for
+//! each HTTPS remote host of the workspace. The helper runs on the host,
+//! never in a box, and never from the workspace: the working directory is
+//! the filesystem root, repository discovery is capped there, and the
+//! environment is rebuilt from a short list, so a repository's own
+//! configuration cannot choose the helper and nothing the agent set in its
+//! environment reaches it. Prompts are off, and the run has a deadline.
+//!
+//! Anything short of a clean answer lends nothing, and the host stays the
+//! plain tunnel it was before.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+use guard_contracts::CredentialFamilyV1;
+use guard_egress_broker::{Credentials, Host, Lent};
+use zeroize::Zeroizing;
+
+const FILL_DEADLINE: Duration = Duration::from_secs(5);
+/// How long an answer, or the lack of one, is reused before the helper is
+/// asked again. A miss is remembered too, so a host without a credential
+/// does not cost every run the deadline.
+const CACHE_TTL: Duration = Duration::from_secs(10 * 60);
+const MAX_OUTPUT: u64 = 64 * 1024;
+const MAX_HOSTS: usize = 8;
+/// Variables a credential helper may need, passed through from the
+/// resident's own environment. Everything else, every `GIT_*` included, is
+/// cleared.
+const PASSED_ENV: &[&str] = &[
+    "PATH",
+    "USER",
+    "LOGNAME",
+    "TMPDIR",
+    "LANG",
+    "XDG_CONFIG_HOME",
+    "XDG_RUNTIME_DIR",
+    "DBUS_SESSION_BUS_ADDRESS",
+];
+#[cfg(target_os = "macos")]
+const GIT_CANDIDATES: &[&str] = &[
+    "/usr/bin/git",
+    "/opt/homebrew/bin/git",
+    "/usr/local/bin/git",
+];
+#[cfg(not(target_os = "macos"))]
+const GIT_CANDIDATES: &[&str] = &["/usr/bin/git", "/usr/local/bin/git"];
+
+type Answer = Option<(Zeroizing<String>, Zeroizing<String>)>;
+
+static CACHE: OnceLock<Mutex<HashMap<String, (Instant, Answer)>>> = OnceLock::new();
+
+/// The credentials to lend a session for `remotes`, by host.
+///
+/// Nothing is lent when the home folder lies inside the workspace: the box
+/// can write there, so its Git configuration could name the helper.
+pub(crate) fn lend(
+    families: &BTreeSet<CredentialFamilyV1>,
+    remotes: &[String],
+    home: &Path,
+    workspace: &Path,
+) -> Credentials {
+    if !families.contains(&CredentialFamilyV1::GitHttps) || box_writes_home(home, workspace) {
+        return Credentials::default();
+    }
+    let Some(git) = system_git() else {
+        return Credentials::default();
+    };
+    let mut hosts = https_hosts(remotes);
+    // An SSH remote the box's git reaches over HTTPS needs the same lent
+    // credential as an HTTPS remote of the host would.
+    for host in ssh_hosts(remotes) {
+        if hosts.len() < MAX_HOSTS && !hosts.iter().any(|(seen, _)| *seen == host) {
+            hosts.push((host, None));
+        }
+    }
+    let mut lent = BTreeMap::new();
+    for (host, username) in hosts {
+        let Some(parsed) = Host::parse(&host) else {
+            continue;
+        };
+        let Some((user, secret)) = cached_fill(&git, &host, username.as_deref(), home) else {
+            continue;
+        };
+        if let Some(credential) = Lent::new(
+            CredentialFamilyV1::GitHttps,
+            user.to_string(),
+            secret.to_string(),
+        ) {
+            lent.insert(parsed, credential);
+        }
+    }
+    Credentials::new(lent)
+}
+
+/// The distinct hosts of `https://` remotes on the default port, each with
+/// the user name its URL names. A remote that embeds a password is skipped:
+/// that secret is already in the repository's configuration, and the
+/// broker does not lend what it did not find through a helper.
+pub(crate) fn https_hosts(remotes: &[String]) -> Vec<(String, Option<String>)> {
+    let mut seen = BTreeMap::new();
+    for remote in remotes {
+        let Ok(url) = url::Url::parse(remote) else {
+            continue;
+        };
+        if url.scheme() != "https" || url.password().is_some() || url.port().is_some() {
+            continue;
+        }
+        let Some(url::Host::Domain(host)) = url.host() else {
+            continue;
+        };
+        let username = (!url.username().is_empty()).then(|| url.username().to_owned());
+        seen.entry(host.to_ascii_lowercase()).or_insert(username);
+    }
+    seen.into_iter().take(MAX_HOSTS).collect()
+}
+
+/// The distinct hosts of SSH remotes the box's git fetches over HTTPS
+/// through the broker instead (GSB-T082): `git@host:path` and
+/// `ssh://git@host[:22]/path`. Only the `git` user is rewritten: a code host
+/// serves a repository at the same path over both transports under it. Any
+/// other SSH remote keeps its transport, which has no route out of a box.
+pub(crate) fn ssh_hosts(remotes: &[String]) -> Vec<String> {
+    let mut seen = BTreeSet::new();
+    for remote in remotes {
+        let remote = remote.trim();
+        let host = if remote.contains("://") {
+            let Ok(url) = url::Url::parse(remote) else {
+                continue;
+            };
+            if !matches!(url.scheme(), "ssh" | "git+ssh" | "ssh+git")
+                || url.username() != "git"
+                || url.password().is_some()
+                || url.port().is_some_and(|port| port != 22)
+            {
+                continue;
+            }
+            let Some(host) = url.host_str() else {
+                continue;
+            };
+            host.to_owned()
+        } else {
+            let Some((authority, path)) = remote.split_once(':') else {
+                continue;
+            };
+            let Some(host) = authority.strip_prefix("git@") else {
+                continue;
+            };
+            if path.starts_with("//") {
+                continue;
+            }
+            host.to_owned()
+        };
+        let host = host.to_ascii_lowercase();
+        if plain_host_name(&host)
+            && matches!(Host::parse(&host), Some(name @ Host::Name(_)) if !name.is_local())
+        {
+            seen.insert(host);
+        }
+    }
+    seen.into_iter().take(MAX_HOSTS).collect()
+}
+
+/// A DNS name of letters, digits, dots and hyphens, which can be written
+/// into a Git configuration file as it is.
+pub(crate) fn plain_host_name(host: &str) -> bool {
+    !host.is_empty()
+        && host.len() <= 253
+        && host.bytes().all(|byte| {
+            byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'.' || byte == b'-'
+        })
+        && !host.starts_with(['.', '-'])
+        && !host.ends_with(['.', '-'])
+        && !host.contains("..")
+}
+
+fn box_writes_home(home: &Path, workspace: &Path) -> bool {
+    let resolve = |path: &Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    !home.is_absolute() || resolve(home).starts_with(resolve(workspace))
+}
+
+fn system_git() -> Option<PathBuf> {
+    GIT_CANDIDATES.iter().map(PathBuf::from).find(|path| {
+        std::fs::canonicalize(path)
+            .and_then(std::fs::metadata)
+            .is_ok_and(|meta| meta.is_file() && !writable_by_others(&meta))
+    })
+}
+
+#[cfg(unix)]
+fn writable_by_others(meta: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    meta.permissions().mode() & 0o022 != 0
+}
+
+#[cfg(not(unix))]
+fn writable_by_others(_meta: &std::fs::Metadata) -> bool {
+    false
+}
+
+fn cached_fill(git: &Path, host: &str, username: Option<&str>, home: &Path) -> Answer {
+    let key = format!(
+        "{}\n{host}\n{}",
+        home.display(),
+        username.unwrap_or_default()
+    );
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    let now = Instant::now();
+    if let Ok(mut entries) = cache.lock() {
+        entries.retain(|_, (at, _)| now.duration_since(*at) < CACHE_TTL);
+        if let Some((_, answer)) = entries.get(&key) {
+            return answer.clone();
+        }
+    }
+    let answer = fill(git, host, username, home);
+    if let Ok(mut entries) = cache.lock() {
+        entries.insert(key, (now, answer.clone()));
+    }
+    answer
+}
+
+/// One `git credential fill`.
+pub(crate) fn fill(git: &Path, host: &str, username: Option<&str>, home: &Path) -> Answer {
+    fill_within(git, host, username, home, FILL_DEADLINE)
+}
+
+fn fill_within(
+    git: &Path,
+    host: &str,
+    username: Option<&str>,
+    home: &Path,
+    limit: Duration,
+) -> Answer {
+    let mut command = Command::new(git);
+    command
+        .args(["credential", "fill"])
+        .current_dir("/")
+        .env_clear()
+        .env("HOME", home)
+        .env("GIT_CEILING_DIRECTORIES", "/")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GCM_INTERACTIVE", "never")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    for name in PASSED_ENV {
+        if let Some(value) = std::env::var_os(name) {
+            command.env(name, value);
+        }
+    }
+    // Its own process group, so a stop also reaches the helpers Git starts.
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    let mut child = command.spawn().ok()?;
+    let mut request = format!("protocol=https\nhost={host}\n");
+    if let Some(username) = username {
+        request.push_str(&format!("username={username}\n"));
+    }
+    request.push('\n');
+    let written = child
+        .stdin
+        .take()
+        .map(|mut stdin| stdin.write_all(request.as_bytes()))
+        .is_some_and(|written| written.is_ok());
+    let output = child.stdout.take()?;
+    let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+    std::thread::spawn(move || {
+        let mut text = Zeroizing::new(Vec::new());
+        let _ = output.take(MAX_OUTPUT).read_to_end(&mut text);
+        let _ = sender.send(text);
+    });
+    let deadline = Instant::now() + limit;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            _ => {
+                stop(&mut child);
+                break None;
+            }
+        }
+    };
+    // A helper that outlived Git may still hold the pipe open: the reader
+    // gets what is left of the deadline and is then left to finish alone.
+    status.as_ref()?;
+    let text = receiver
+        .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+        .ok()?;
+    if !written || !status?.success() {
+        return None;
+    }
+    parse_fill(&text, host)
+}
+
+/// Stop Git and, on Unix, everything in its process group. The group goes
+/// first: the unreaped program keeps the group id from being reused.
+fn stop(child: &mut std::process::Child) {
+    #[cfg(unix)]
+    {
+        use nix::sys::signal::{killpg, Signal};
+        use nix::unistd::Pid;
+        if let Ok(id) = i32::try_from(child.id()) {
+            let _ = killpg(Pid::from_raw(id), Signal::SIGKILL);
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// The user name and secret of a fill answer that names `host`.
+pub(crate) fn parse_fill(text: &[u8], host: &str) -> Answer {
+    let text = std::str::from_utf8(text).ok()?;
+    let (mut named, mut username, mut password) = (None, None, None);
+    for line in text.lines() {
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        match key {
+            "host" => named = Some(value),
+            "username" => username = Some(Zeroizing::new(value.to_owned())),
+            "password" => password = Some(Zeroizing::new(value.to_owned())),
+            _ => {}
+        }
+    }
+    if !named?.eq_ignore_ascii_case(host) {
+        return None;
+    }
+    Some((username?, password?))
+}
+
+#[cfg(test)]
+#[path = "guard_store_egress_credentials_tests.rs"]
+mod tests;

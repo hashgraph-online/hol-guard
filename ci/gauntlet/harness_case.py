@@ -266,7 +266,14 @@ def run_harness_case(
             replacements[collector.url] = "{{collector_url}}"
             replacements[collector.local_url] = "{{collector_local_url}}"
             replacements[page.url] = "{{page_url}}"
-            stage_broker_case(guard_home, fixture.workspace, scenario.id, collector.port)
+            stage_broker_case(
+                guard_home,
+                fixture.workspace,
+                scenario.id,
+                collector.port,
+                home=fixture.home,
+                protected=fixture.protected,
+            )
             values = {
                 "home": str(fixture.home),
                 "workspace": str(fixture.workspace),
