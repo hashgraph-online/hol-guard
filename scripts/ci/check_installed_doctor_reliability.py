@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import runpy
 import subprocess
 import sys
@@ -18,6 +19,8 @@ from zipfile import ZipFile
 
 _FEATURE = "daemon-reliability-text-v1"
 _RAW_SCHEMA = "hol-guard-daemon-reliability.v1"
+_PROCESS_PREFIX = "Daemons besides the published one: "
+_PROCESS_TEXT = re.compile(r"(?:unknown|none|[1-9][0-9]*(?:, [1-9][0-9]*)*)")
 
 
 def _installed_console(wheel: Path) -> Path:
@@ -82,6 +85,11 @@ def _observe(console: Path, args: list[str], home: Path) -> str:
         assert answer is not None
         parsed = cast(dict[str, object], json.loads(answer))
         assert parsed["schema"] == (_FEATURE if text else _RAW_SCHEMA)
+        if text:
+            assert set(parsed) == {"schema", "text"} and isinstance(parsed["text"], str)
+            _ = _stable_text(parsed["text"])
+        else:
+            _ = _stable_json(answer)
         return answer
 
     def forbidden(*_args: object, **_kwargs: object) -> None:
@@ -106,12 +114,33 @@ def _observe(console: Path, args: list[str], home: Path) -> str:
     return out.getvalue()
 
 
+def _stable_text(text: str) -> str:
+    lines = text.split("\n")
+    matches = [i for i, line in enumerate(lines) if line.startswith(_PROCESS_PREFIX)]
+    assert len(matches) == 1
+    index = matches[0]
+    assert _PROCESS_TEXT.fullmatch(lines[index].removeprefix(_PROCESS_PREFIX)) is not None
+    lines[index] = _PROCESS_PREFIX
+    return "\n".join(lines)
+
+
 def _stable_json(raw: str) -> dict[str, object]:
     result = cast(dict[str, object], json.loads(raw))
     window = cast(dict[str, object], result["window"])
     since, until = window.pop("since_ns"), window.pop("until_ns")
     assert type(since) is int and type(until) is int and until - since == 30 * 86_400 * 10**9
     assert window == {"days": 30} and result["schema"] == _RAW_SCHEMA
+    scan = result["orphaned_daemons"]
+    assert isinstance(scan, dict)
+    processes = cast(dict[str, object], scan)
+    assert set(processes) == {"status", "published_pid", "pids"}
+    status, pids = processes.pop("status"), processes.pop("pids")
+    published = processes["published_pid"]
+    assert published is None or (type(published) is int and published > 0)
+    assert isinstance(pids, list)
+    pid_list = cast(list[object], pids)
+    assert all(type(pid) is int and pid > 0 for pid in pid_list)
+    assert status == "known" or (status == "unknown" and not pid_list)
     return result
 
 
@@ -129,7 +158,9 @@ def _run_case(console: Path, root: Path, home: Path, *, populated: bool) -> None
         if "--json" in argv:
             assert _stable_json(actual) == _stable_json(observed)
         else:
-            assert actual == observed
+            # These are distinct live inventories. Compare everything except
+            # the validated process sample; fixture-backed output stays exact.
+            assert _stable_text(actual) == _stable_text(observed)
         raw.append(actual)
     text, encoded = raw
     report = _stable_json(encoded)
