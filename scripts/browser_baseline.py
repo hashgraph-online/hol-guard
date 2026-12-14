@@ -49,7 +49,7 @@ MiningError = miner.MiningError
 DEFAULT_PROFILES = _ROOT / "contributions" / "browser-drivers"
 _SLUG = re.compile(r"[a-z][a-z0-9_.-]{0,63}")
 _EXACT = re.compile(r"\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?")
-_SEGMENT = re.compile(r"\|\||&&|[;|\n]")
+_SEPARATORS = frozenset(";|&\n")
 _RUNNERS = {"npx", "bunx", "pnpx"}
 _EXEC_RUNNERS = {"npm", "pnpm", "yarn", "bun"}
 _EXEC_VERBS = {"exec", "dlx", "x"}
@@ -108,6 +108,31 @@ def outcome(status: object, action: object) -> str:
 
 def _slug(value: object) -> str:
     return value if isinstance(value, str) and _SLUG.fullmatch(value) else "other"
+
+
+def _segments(command: str) -> list[str]:
+    """Split at shell separators that sit outside quotes, so a quoted search pattern stays one word."""
+    parts: list[str] = []
+    current: list[str] = []
+    quote: str | None = None
+    escaped = False
+    for char in command:
+        if escaped:
+            escaped = False
+        elif char == "\\" and quote != "'":
+            escaped = True
+        elif quote is not None:
+            if char == quote:
+                quote = None
+        elif char in "'\"":
+            quote = char
+        elif char in _SEPARATORS:
+            parts.append("".join(current))
+            current = []
+            continue
+        current.append(char)
+    parts.append("".join(current))
+    return [part for part in parts if part.strip()]
 
 
 def _words(segment: str) -> list[str]:
@@ -214,7 +239,9 @@ def driver_launches(rows: Iterable[dict[str, object]], packages: dict[str, str])
         if row.get("artifact_type") != "package_request":
             continue
         name = row.get("artifact_name")
-        if not isinstance(name, str):
+        # The stored name is "<manager> <intent> <package>". Only an execute intent starts a driver;
+        # an install or sync of the same package does not.
+        if not isinstance(name, str) or "execute" not in name.split():
             continue
         hit = next((package_name(word) for word in name.split() if package_name(word) in packages), None)
         if hit is None:
@@ -243,7 +270,7 @@ def shell_rows(rows: Iterable[dict[str, object]], packages: dict[str, str]) -> d
         command = row.get("raw_command_text")
         if not isinstance(command, str) or not _mentions(command, packages):
             continue
-        found = [shape for part in _SEGMENT.split(command) if (shape := launch_shape(part, packages))]
+        found = [shape for part in _segments(command) if (shape := launch_shape(part, packages))]
         if found:
             launch += 1
             shapes[found[0]] += 1

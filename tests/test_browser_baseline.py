@@ -43,6 +43,12 @@ ROWS = [
      "pending", None, SECRET_WORKSPACE, "2026-12-03T10:00:00Z"),
     ("s-05", "codex", "tool_call", "Bash", "ls -la",
      "pending", None, SECRET_WORKSPACE, "2026-12-03T10:00:00Z"),
+    # A search whose quoted pattern holds a pipe and a launch is still only a search.
+    ("s-06", "codex", "tool_call", "Bash", "rg 'playwright|npx playwright screenshot' .",
+     "pending", None, SECRET_WORKSPACE, "2026-12-03T10:00:00Z"),
+    # Installing a driver package starts no driver.
+    ("p-06", "codex", "package_request", "npm install @playwright/mcp", "npm install @playwright/mcp@0.0.86",
+     "pending", None, SECRET_WORKSPACE, "2026-12-03T10:00:00Z"),
     ("b-01", "codex", "tool_call", "browser_navigate", None,
      "pending", None, SECRET_WORKSPACE, "2026-12-04T10:00:00Z"),
     ("b-02", "codex", "tool_call", "browser_click", None,
@@ -89,9 +95,9 @@ def test_counts_driver_launches_by_driver_pin_and_outcome(tmp_path: Path) -> Non
 def test_splits_shell_rows_into_launches_and_mentions(tmp_path: Path) -> None:
     shell = baseline.baseline(_store(tmp_path), live=[])["shell_rows"]
     assert shell == {
-        "total": 4,
+        "total": 5,
         "launch": 3,
-        "mention": 1,
+        "mention": 2,
         "launch_shapes": {
             "npx playwright screenshot": 1,
             "bunx playwright test": 1,
