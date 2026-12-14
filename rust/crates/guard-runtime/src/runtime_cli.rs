@@ -77,6 +77,10 @@ pub(super) fn run() -> Result<(), String> {
             let digest = if args.len() == 2 { args[1].as_str() } else { "" };
             std::process::exit(restricted_linux_launch::launch(digest))
         }
+        #[cfg(target_os = "macos")]
+        [command, rest @ ..] if command == contained_denial_collector_relay::COMMAND => {
+            std::process::exit(contained_denial_collector_relay::run(rest))
+        }
         #[cfg(unix)]
         [command, rest @ ..] if command == contained_workspace_sink::SINK_COMMAND => {
             std::process::exit(contained_workspace_sink::run(rest))
@@ -867,6 +871,10 @@ pub(super) fn run() -> Result<(), String> {
             let bytes = read_stdin_bounded()?;
             write_json(&crate::plugin_stats_report_request::run_request(&bytes))
         }
+        [command, flag] if command == crate::scanner_analyzer_availability::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_json(&crate::scanner_analyzer_availability::project(&bytes)?)
+        }
         [command, flag] if command == crate::scanner_score_dimensions::COMMAND && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;
             write_json(&crate::scanner_score_dimensions::project(&bytes)?)
@@ -937,6 +945,7 @@ pub(super) fn run() -> Result<(), String> {
                 managed_resident::parse_process_id(owner_process_id)?,
                 digest,
             );
+            contained_denial_collector::stop();
             mcp_stdio_session_op::close_all_sessions();
             result
         }

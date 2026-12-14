@@ -40,6 +40,8 @@ const MARKER_SQL: &str =
      case when typeof(checksum) = 'text' then checksum end as checksum \
      from extension_control_schema_migration where singleton = 1";
 
+#[path = "guard_store_command_pack_baseline.rs"]
+mod command_pack_baseline;
 #[path = "guard_store_command_pack_legacy_evidence.rs"]
 mod command_pack_legacy_evidence;
 #[path = "guard_store_command_pack_pending.rs"]
@@ -56,7 +58,9 @@ pub(crate) fn handles(method: &str) -> bool {
         || extension_control_head::handles(method)
         || matches!(
             method,
-            "read_command_pack_activation" | "extension_control_schema_state"
+            "read_command_pack_activation"
+                | "extension_control_schema_state"
+                | "command_pack_baseline_retained"
         )
 }
 
@@ -77,6 +81,7 @@ pub(crate) fn dispatch(
         }
         _ if command_pack_pending::handles(method) => command_pack_pending::dispatch(connection),
         "extension_control_schema_state" => schema_state(connection),
+        "command_pack_baseline_retained" => command_pack_baseline::baseline_retained(connection),
         _ => read(connection),
     }
 }

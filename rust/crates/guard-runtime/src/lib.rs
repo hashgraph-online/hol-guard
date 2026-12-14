@@ -358,6 +358,8 @@ mod consumer_outcome;
 mod consumer_result;
 mod consumer_url;
 mod contained_denial_collector;
+#[cfg(target_os = "macos")]
+mod contained_denial_collector_relay;
 mod contained_denial_note;
 #[cfg(unix)]
 mod contained_op;
@@ -1407,6 +1409,7 @@ mod runtime_known_vulnerable;
 mod runtime_known_vulnerable_source;
 mod runtime_transition_record;
 mod runtime_upgrade_advice;
+mod scanner_analyzer_availability;
 mod scanner_manifest_validation;
 mod scanner_score_dimensions;
 mod secrets_cli;
