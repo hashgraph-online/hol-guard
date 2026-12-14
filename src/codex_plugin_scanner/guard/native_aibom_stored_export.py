@@ -21,6 +21,7 @@ _COMMAND = "aibom-stored-export"
 _SCHEMA = "guard.aibom-stored-export.v1"
 _BATCH_SCHEMA = "guard.aibom-stored-export-batch.v1"
 _BATCH_BYTES = 1024 * 1024
+_ENVELOPE_BYTES = 3 * _BATCH_BYTES
 _REPLY_BYTES = 2 * 1024 * 1024
 _ROWS = 256
 _SNAPSHOT_ITEMS = 2048
@@ -102,11 +103,15 @@ def _needs_legacy_paths(rows: list[dict[str, object]], context: HarnessContext, 
     return False
 
 
+def _wire(action: dict[str, object]) -> str:
+    return _json({"schema": _SCHEMA, "action": action})
+
+
 def _answer(action: dict[str, object]) -> dict[str, object]:
     reply = runtime_answer(
         _FEATURE,
         _COMMAND,
-        {"schema": _SCHEMA, "action": action},
+        _wire(action),
         output_limit=_REPLY_BYTES,
         timeout_seconds=10.0,
     )
@@ -130,8 +135,20 @@ def _legacy(
     )
 
 
+@dataclass(frozen=True, slots=True)
+class _Evidence:
+    artifact: dict[str, str]
+    metadata: str
+
+
 def _evidence(
-    requests: list[object], rows: list[dict[str, object]], context: HarnessContext, generated_at: str
+    requests: list[object],
+    rows: list[dict[str, object]],
+    context: HarnessContext,
+    generated_at: str,
+    *,
+    offset: int,
+    cached: dict[int, _Evidence],
 ) -> list[dict[str, object]]:
     from . import aibom_cli as api
 
@@ -161,21 +178,84 @@ def _evidence(
             raise _failed()
         seen.add(index)
         validated.append((index, expected))
-    return [
-        {
-            "index": index,
-            "metadata": _json(
-                api.apply_local_trust_metadata(
-                    SimpleNamespace(**artifact),
-                    captured_at=generated_at,
-                    item_kind="skill",
-                    metadata={"artifactType": "skill_file"},
-                    workspace_dir=context.workspace_dir,
-                )
-            ),
-        }
-        for index, artifact in validated
-    ]
+    result: list[dict[str, object]] = []
+    for index, artifact in validated:
+        original = offset + index
+        evidence = cached.get(original)
+        if evidence is None:
+            evidence = _Evidence(
+                artifact,
+                _json(
+                    api.apply_local_trust_metadata(
+                        SimpleNamespace(**artifact),
+                        captured_at=generated_at,
+                        item_kind="skill",
+                        metadata={"artifactType": "skill_file"},
+                        workspace_dir=context.workspace_dir,
+                    )
+                ),
+            )
+            cached[original] = evidence
+        elif evidence.artifact != artifact:
+            raise _failed()
+        result.append({"index": index, "metadata": evidence.metadata})
+    return result
+
+
+@dataclass(frozen=True, slots=True)
+class _BatchProjection:
+    header: dict[str, object]
+    context: HarnessContext
+    generated_at: str
+    cached: dict[int, _Evidence]
+
+    def batch(self, rows: list[dict[str, object]]) -> str:
+        return _json({**self.header, "rows": rows})
+
+    def project(self, rows: list[dict[str, object]], *, offset: int = 0) -> list[dict[str, object]] | None:
+        batch = self.batch(rows)
+        prepare: dict[str, object] = {"kind": "prepare", "batch": batch}
+        if len(batch) > _BATCH_BYTES or len(_wire(prepare)) > _ENVELOPE_BYTES:
+            return self.split(rows, offset)
+        answer = _answer(prepare)
+        if self.limit(answer):
+            return self.split(rows, offset)
+        if answer.keys() == {"schema", "result", "binding", "requests"} and answer["result"] == "needs_local_trust":
+            binding, requests = answer["binding"], answer["requests"]
+            if not isinstance(binding, str) or not _BINDING.fullmatch(binding):
+                raise _failed()
+            if not isinstance(requests, list) or not requests:
+                raise _failed()
+            evidence = _evidence(
+                cast("list[object]", requests), rows, self.context, self.generated_at, offset=offset, cached=self.cached
+            )
+            complete: dict[str, object] = {"kind": "complete", "batch": batch, "binding": binding, "evidence": evidence}
+            # Both encodings are ASCII. The Rust evidence total counts just
+            # metadata bytes, while the envelope also carries its escaping.
+            if (
+                sum(len(cast("str", item["metadata"])) for item in evidence) > _BATCH_BYTES
+                or len(_wire(complete)) > _ENVELOPE_BYTES
+            ):
+                return self.split(rows, offset)
+            answer = _answer(complete)
+            if self.limit(answer):
+                return self.split(rows, offset)
+        return _completed_rows(answer, rows)
+
+    @staticmethod
+    def limit(answer: dict[str, object]) -> bool:
+        return answer in ({"schema": _SCHEMA, "result": "input_limit"}, {"schema": _SCHEMA, "result": "output_limit"})
+
+    def split(self, rows: list[dict[str, object]], offset: int) -> list[dict[str, object]] | None:
+        if len(rows) < 2:
+            return None
+        middle = len(rows) // 2
+        first = self.project(rows[:middle], offset=offset)
+        if first is None:
+            return None
+        later = self.project(rows[middle:], offset=offset + middle)
+        # The caller sees no rows unless every subbatch completed.
+        return None if later is None else first + later
 
 
 def project_stored_export(
@@ -195,35 +275,31 @@ def project_stored_export(
         if _requires_python_encoding(rows) or _needs_legacy_paths(rows, context, user_home):
             raise ValueError("stored row needs legacy host or encoding semantics")
         items = _snapshot_items(snapshots)
-        batch = _json(
+        projection = _BatchProjection(
             {
                 "schema": _BATCH_SCHEMA,
                 "cwd": str(Path.cwd()),
                 "report_home": str(context.home_dir),
                 "user_home": str(user_home),
                 "python_minor": sys.version_info.minor,
-                "rows": rows,
                 "snapshot_items": items,
-            }
+            },
+            context,
+            generated_at,
+            {},
         )
+        batch = projection.batch(rows)
     except (OSError, RuntimeError, TypeError, ValueError):
         return _legacy(rows, snapshots, context, generated_at)
 
     # Known compatibility only, before requesting native work or trust scans.
     if len(rows) > _ROWS or len(items) > _SNAPSHOT_ITEMS or len(batch) > _BATCH_BYTES:
         return _legacy(rows, snapshots, context, generated_at)
+    result = projection.project(rows)
+    return _legacy(rows, snapshots, context, generated_at) if result is None else result
 
-    answer = _answer({"kind": "prepare", "batch": batch})
-    if answer == {"schema": _SCHEMA, "result": "output_limit"}:
-        return _legacy(rows, snapshots, context, generated_at)
-    if answer.keys() == {"schema", "result", "binding", "requests"} and answer["result"] == "needs_local_trust":
-        binding, requests = answer["binding"], answer["requests"]
-        if not isinstance(binding, str) or not _BINDING.fullmatch(binding) or not isinstance(requests, list):
-            raise _failed()
-        if not requests:
-            raise _failed()
-        evidence = _evidence(cast("list[object]", requests), rows, context, generated_at)
-        answer = _answer({"kind": "complete", "batch": batch, "binding": binding, "evidence": evidence})
+
+def _completed_rows(answer: dict[str, object], rows: list[dict[str, object]]) -> list[dict[str, object]]:
     if answer.keys() != {"schema", "result", "rows"} or answer["result"] != "complete":
         raise _failed()
     projected = answer["rows"]

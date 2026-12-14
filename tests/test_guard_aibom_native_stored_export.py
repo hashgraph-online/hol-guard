@@ -48,7 +48,8 @@ def test_projected_rows_only_enrich_the_captured_skill(
     observed: list[object] = []
     nonce = "a" * 64
 
-    def report(_feature: str, _command: str, request: dict[str, object], **_kwargs: object) -> dict[str, object]:
+    def report(_feature: str, _command: str, wire: str, **_kwargs: object) -> dict[str, object]:
+        request = cast("dict[str, object]", json.loads(wire))
         requests.append(request)
         if len(requests) == 1:
             artifact = {
@@ -273,3 +274,113 @@ def test_windows_paths_requiring_the_callers_profile_keep_legacy_expansion(
         )
         is legacy
     )
+
+
+class CapturedRows:
+    def __init__(self, rows: list[dict[str, object]]) -> None:
+        self.rows = rows
+        self.reads = 0
+
+    def list_inventory(self) -> list[dict[str, object]]:
+        self.reads += 1
+        return [dict(row) for row in self.rows]
+
+
+def _multiple_skills(root: Path, count: int) -> CapturedRows:
+    rows: list[dict[str, object]] = []
+    for index in range(count):
+        label = f"sample-{index:02}"
+        path = root / f"{label}.md"
+        path.write_text("# Synthetic local note\n", encoding="utf-8")
+        rows.append({**_row(root), "artifact_id": label, "artifact_name": label, "config_path": str(path)})
+    return CapturedRows(rows)
+
+
+def test_matching_runtime_splits_large_skill_evidence_and_preserves_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
+
+    if not runtime_offers("native-aibom-stored-export-v1"):
+        pytest.skip("matching native stored export runtime is not installed")
+    store = _multiple_skills(tmp_path, 8)
+    context = HarnessContext(tmp_path, None, tmp_path)
+    enrichment: list[str] = []
+    transmitted: list[tuple[int, int]] = []
+    answer = native_aibom_stored_export._answer  # pyright: ignore[reportPrivateUsage]
+
+    def enrich(artifact: SimpleNamespace, **_kwargs: object) -> dict[str, object]:
+        enrichment.append(str(artifact.artifact_id))
+        return {"versionInfo": {"label": ("ordinary synthetic evidence\n" * 7000)}}
+
+    def observe(action: dict[str, object]) -> dict[str, object]:
+        if action["kind"] == "complete":
+            items = cast("list[dict[str, object]]", action["evidence"])
+            transmitted.append((len(items), sum(len(cast("str", item["metadata"])) for item in items)))
+        return answer(action)
+
+    def reject_legacy(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("large multi-skill report should stay on the native path")
+
+    monkeypatch.setattr(aibom_cli, "apply_local_trust_metadata", enrich)
+    monkeypatch.setattr(native_aibom_stored_export, "_answer", observe)
+    monkeypatch.setattr(native_aibom_stored_export, "_legacy", reject_legacy)
+    result = native_aibom_stored_export.project_stored_export(store, (), context, generated_at=_GENERATED)
+    expected = [row["artifact_id"] for row in store.rows]
+    assert result is not None and [row["artifact_id"] for row in result] == expected
+    assert store.reads == 1 and enrichment == expected
+    assert len(transmitted) > 1 and sum(count for count, _ in transmitted) == len(expected)
+    assert all(size <= 1024 * 1024 for _, size in transmitted)
+
+
+def test_a_late_native_subbatch_failure_never_returns_partial_rows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = _multiple_skills(tmp_path, 2)
+    context = HarnessContext(tmp_path, None, tmp_path)
+    monkeypatch.setattr(native_aibom_stored_export, "runtime_offers", lambda _feature: True)
+    monkeypatch.setattr(native_aibom_stored_export, "_BATCH_BYTES", 1400)
+    enriched: list[str] = []
+    completed: list[str] = []
+
+    def enrich(artifact: SimpleNamespace, **_kwargs: object) -> dict[str, object]:
+        enriched.append(str(artifact.artifact_id))
+        return {"versionInfo": {"label": "fixture " * 105}}
+
+    def answer(action: dict[str, object]) -> dict[str, object]:
+        batch = cast("dict[str, object]", json.loads(cast("str", action["batch"])))
+        rows = cast("list[dict[str, object]]", batch["rows"])
+        if action["kind"] == "prepare":
+            return {
+                "schema": _SCHEMA,
+                "result": "needs_local_trust",
+                "binding": "a" * 64,
+                "requests": [
+                    {
+                        "index": index,
+                        "artifact": {
+                            "artifact_type": "skill_file",
+                            "artifact_id": row["artifact_id"],
+                            "name": row["artifact_name"],
+                            "config_path": row["config_path"],
+                        },
+                    }
+                    for index, row in enumerate(rows)
+                ],
+            }
+        assert len(rows) == 1
+        assert [item["index"] for item in cast("list[dict[str, object]]", action["evidence"])] == [0]
+        completed.append(cast("str", rows[0]["artifact_id"]))
+        if len(completed) == 2:
+            return {"schema": _SCHEMA, "result": "unavailable"}
+        return {"schema": _SCHEMA, "result": "complete", "rows": [{**rows[0], "trust_verdict": "unknown"}]}
+
+    def reject_legacy(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("an unavailable later batch must not cause fallback")
+
+    monkeypatch.setattr(aibom_cli, "apply_local_trust_metadata", enrich)
+    monkeypatch.setattr(native_aibom_stored_export, "_answer", answer)
+    monkeypatch.setattr(native_aibom_stored_export, "_legacy", reject_legacy)
+    with pytest.raises(native_aibom_stored_export.NativeStoredExportError):
+        native_aibom_stored_export.project_stored_export(store, (), context, generated_at=_GENERATED)
+    assert completed == enriched == ["sample-00", "sample-01"] and store.reads == 1

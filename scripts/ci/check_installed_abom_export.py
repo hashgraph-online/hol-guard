@@ -146,19 +146,26 @@ def _check(root: Path, wheel: Path) -> None:
         assert calls == [True, False]
 
     _check_stored_aibom(console, root)
+    _check_stored_aibom(console, root, large=True)
 
 
-def _check_stored_aibom(console: Path, root: Path) -> None:
+def _check_stored_aibom(console: Path, root: Path, *, large: bool = False) -> None:
     from codex_plugin_scanner.guard import aibom_cli, native_aibom_stored_export
     from codex_plugin_scanner.guard.models import GuardArtifact
     from codex_plugin_scanner.guard.store import GuardStore
 
-    home, guard = root / "fixture-home", root / "aibom-guard"
-    home.mkdir()
+    scope = root / ("aibom-large" if large else "aibom-small")
+    home, guard = scope / "fixture-home", scope / "aibom-guard"
+    home.mkdir(parents=True)
     store = GuardStore(guard)
-    note = home / "first.md"
-    note.write_text("# A synthetic local note\n", encoding="utf-8")
-    for name in ("first", "second"):
+    names = ["first", "second"]
+    if large:
+        names.extend(f"sample-{index:02}" for index in range(7))
+    present_names = [name for name in sorted(names) if name != "second"]
+    label = "ordinary synthetic evidence\n" * 7000 if large else "synthetic evidence"
+    for name in names:
+        if name in present_names:
+            (home / f"{name}.md").write_text("# A synthetic local note\n", encoding="utf-8")
         store.record_inventory_artifact(
             artifact=GuardArtifact(
                 artifact_id=name,
@@ -184,9 +191,10 @@ def _check_stored_aibom(console: Path, root: Path) -> None:
         return answer(action)
 
     def trust(artifact: GuardArtifact, **_kwargs: object) -> dict[str, object]:
-        assert artifact.artifact_id == "first" and artifact.config_path == str(note)
+        assert artifact.artifact_id in present_names
+        assert artifact.config_path == str(home / f"{artifact.artifact_id}.md")
         enriched.append(artifact.artifact_id)
-        return {"versionInfo": {"label": "synthetic evidence"}}
+        return {"versionInfo": {"label": label}}
 
     def invoke(form: str) -> str:
         out, err = io.StringIO(), io.StringIO()
@@ -223,15 +231,20 @@ def _check_stored_aibom(console: Path, root: Path) -> None:
         patch.object(native_aibom_stored_export, "_answer", observe),
     ):
         report = json.loads(invoke("json"))
-        markdown = invoke("markdown")
-    assert [row["artifact_id"] for row in report["artifacts"]] == ["first", "second"]
-    assert [row["present"] for row in report["artifacts"]] == [True, False]
-    assert report["artifacts"][0]["config_path"] == "{home}/first.md"
-    assert report["artifacts"][0]["versionInfo"]["label"] == "synthetic evidence"
-    assert "| first |" in markdown and "| second |" in markdown
+        markdown = "" if large else invoke("markdown")
+    rows = report["artifacts"]
+    assert [row["artifact_id"] for row in rows] == sorted(names)
+    assert [row["artifact_id"] for row in rows if row["present"]] == present_names
+    assert rows[0]["config_path"] == "{home}/first.md"
+    assert all(row["versionInfo"]["label"] == label for row in rows if row["present"])
     assert all(row["present"] is True for row in store.list_inventory())
-    assert enriched == ["first", "first"]
-    assert phases == ["prepare", "complete", "prepare", "complete"]
+    if large:
+        assert len(label.encode("utf-8")) * len(present_names) > 1024 * 1024
+        assert phases.count("complete") > 1 and enriched == present_names
+    else:
+        assert "| first |" in markdown and "| second |" in markdown
+        assert enriched == ["first", "first"]
+        assert phases == ["prepare", "complete", "prepare", "complete"]
 
 
 def main() -> int:
@@ -247,7 +260,9 @@ def main() -> int:
         with patch.dict(os.environ, {"HOME": str(root), "XDG_CACHE_HOME": str(root / "cache")}):
             _check(root, wheel)
     print("Installed ABOM: native text and JSON parity, redaction, and atomic late failure verified.")
-    print("Installed stored AIBOM: native Markdown and JSON, scoped evidence, and unchanged inventory verified.")
+    print(
+        "Installed stored AIBOM: native Markdown and JSON, bounded evidence batches, and unchanged inventory verified."
+    )
     return 0
 
 
