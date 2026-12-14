@@ -63,6 +63,9 @@ struct Input {
     /// Added to every request by the Python bridge; unused here.
     #[serde(default, rename = "search_path")]
     _search_path: String,
+    /// The caller's home, which no derived root may be or sit above.
+    #[serde(default)]
+    home: Option<PathBuf>,
 }
 
 fn unavailable(message: &str) -> RestrictedPytestError {
@@ -346,6 +349,14 @@ fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
             unavailable("A granted package tree is too large for the workspace sandbox.")
         })?);
     }
+    // The sibling checkouts the workspace's manifests depend on by path are
+    // bound read-only, with any credential file inside them hidden.
+    let derived = super::derived_roots::declared(&input.workspace, input.home.as_deref());
+    for root in &derived {
+        masks.extend(credential_masks(root, Unreadable::Hide).ok_or_else(|| {
+            unavailable("A derived root is too large for the workspace sandbox.")
+        })?);
+    }
     masks.sort();
     masks.dedup();
     // A committed, secret-free document those patterns name, which the read
@@ -380,6 +391,10 @@ fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
         }
         let file = file.to_string_lossy().into_owned();
         argv.extend(["--ro-bind".to_owned(), file.clone(), file]);
+    }
+    for root in &derived {
+        let root = root.to_string_lossy().into_owned();
+        argv.extend(["--ro-bind".to_owned(), root.clone(), root]);
     }
     let private = input.private_root.to_string_lossy().into_owned();
     argv.extend(["--bind".to_owned(), private.clone(), private]);

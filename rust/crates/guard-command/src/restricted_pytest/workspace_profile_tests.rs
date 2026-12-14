@@ -615,3 +615,31 @@ fn the_reopened_page_cannot_be_swapped_for_another_file() {
     assert!(workspace.join(PAGE).is_file());
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn a_declared_sibling_checkout_is_readable_and_never_writable() {
+    let parent = tempfile::tempdir().unwrap();
+    let parent = parent.path().canonicalize().unwrap();
+    let workspace = parent.join("app");
+    let lib = parent.join("lib");
+    std::fs::create_dir_all(&workspace).unwrap();
+    std::fs::create_dir_all(&lib).unwrap();
+    std::fs::write(
+        workspace.join("package.json"),
+        r#"{"dependencies":{"lib":"file:../lib"}}"#,
+    )
+    .unwrap();
+    let workspace_text = workspace.to_string_lossy().into_owned();
+    let profile = workspace_profile::compose(&input(&workspace_text), &[], &[]).unwrap();
+    let subpath = format!("(subpath \"{}\")", lib.display());
+    let reads = profile
+        .lines()
+        .find(|line| line.starts_with("(allow file-read* "))
+        .unwrap();
+    assert!(reads.contains(&subpath), "{reads}");
+    assert!(profile
+        .lines()
+        .filter(|line| line.starts_with("(allow file-write*")
+            || line.starts_with("(allow process-exec"))
+        .all(|line| !line.contains(&subpath)));
+}

@@ -24,6 +24,7 @@ fn input(root: &Path, command: &[&str]) -> Input {
         shared_upper: None,
         shared_work: None,
         _search_path: String::new(),
+        home: None,
     }
 }
 
@@ -336,4 +337,28 @@ fn a_committed_key_named_page_is_bound_over_itself_read_only() {
         "only the page's own bind names it"
     );
     let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_declared_sibling_checkout_is_bound_read_only_with_its_credentials_hidden() {
+    let root = root("derived");
+    let lib = root.join("lib");
+    std::fs::create_dir_all(lib.join("src")).unwrap();
+    std::fs::write(lib.join(".env"), "TOKEN=1").unwrap();
+    std::fs::write(
+        root.join("ws/Cargo.toml"),
+        "[dependencies]\nlib = { path = \"../lib\" }\n",
+    )
+    .unwrap();
+    let argv = workspace_argv(&input(&root, &["/bin/sh", "-c", "cargo build"])).unwrap();
+    let lib_text = lib.to_string_lossy().into_owned();
+    assert!(after(&argv, "--ro-bind", &lib_text));
+    assert!(after(&argv, &lib_text, &lib_text));
+    assert!(after(&argv, "/dev/null", &format!("{lib_text}/.env")));
+    let bind = argv.iter().position(|value| *value == lib_text).unwrap();
+    let mask = argv
+        .iter()
+        .position(|value| *value == format!("{lib_text}/.env"))
+        .unwrap();
+    assert!(bind < mask, "the mask mounts over the derived root");
 }

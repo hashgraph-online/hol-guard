@@ -207,6 +207,7 @@ mod contained_tests;
 #[cfg(test)]
 mod contained_tsx_tests;
 mod credentials;
+mod derived_roots;
 mod developer_shim;
 mod environment;
 mod executables;

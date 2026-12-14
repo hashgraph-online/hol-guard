@@ -218,11 +218,41 @@ pub(super) fn filter(
             maven_user_home(private_tmp).to_string_lossy().into_owned(),
         );
     }
+    // Every other common tool cache is named explicitly in the run's private
+    // directory, so a run never writes a cache a host tool later executes
+    // from (an `npx` or `uvx` tool cache, a pip wheel cache, a Gradle home),
+    // whatever the inherited configuration would otherwise select. Compiled
+    // Python bytecode goes there too, so a run leaves no `__pycache__` in the
+    // workspace for a host interpreter to load.
+    if allowed.is_empty() {
+        for (key, value) in box_caches(private_tmp) {
+            result.insert(key.to_owned(), value.to_string_lossy().into_owned());
+        }
+    }
     // A linked user site is read through the private HOME; otherwise it stays off.
     if !user_site {
         result.insert("PYTHONNOUSERSITE".to_owned(), "1".to_owned());
     }
     Ok(result)
+}
+
+/// The cache each common package manager and build tool selects through its
+/// own environment variable, all in the run's private directory.
+pub(super) fn box_caches(private_tmp: &Path) -> [(&'static str, PathBuf); 11] {
+    let cache = private_tmp.join("cache");
+    [
+        ("XDG_CACHE_HOME", cache.clone()),
+        ("npm_config_cache", cache.join("npm")),
+        ("YARN_CACHE_FOLDER", cache.join("yarn")),
+        ("npm_config_store_dir", cache.join("pnpm-store")),
+        ("BUN_INSTALL_CACHE_DIR", cache.join("bun")),
+        ("PIP_CACHE_DIR", cache.join("pip")),
+        ("UV_CACHE_DIR", cache.join("uv")),
+        ("PYTHONPYCACHEPREFIX", cache.join("pycache")),
+        ("GRADLE_USER_HOME", cache.join("gradle")),
+        ("DENO_DIR", cache.join("deno")),
+        ("RUFF_CACHE_DIR", cache.join("ruff")),
+    ]
 }
 
 /// The private Maven local repository a contained run uses. Maven writes its

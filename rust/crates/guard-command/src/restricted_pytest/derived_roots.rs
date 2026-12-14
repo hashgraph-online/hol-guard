@@ -1,0 +1,272 @@
+//! Roots a workspace declares itself, granted to its contained runs without
+//! asking.
+//!
+//! A build that depends on a sibling checkout by path needs that checkout to
+//! read: a Cargo `path` dependency, a Node `file:` or `link:` dependency, a Go
+//! `replace` or `go.work` `use` directive, a uv or Poetry path source. The
+//! workspace's own top-level manifests name those directories, so the run may
+//! read them and nothing else outside its roots. A derived root is read-only,
+//! it is never the home directory, a broad system directory, an ancestor of
+//! the workspace or a credential location, and the credential denials still
+//! cover every file inside it. The profile compiles them from the workspace
+//! each time it is built, so a root appears and goes with the manifest.
+
+use std::fs;
+use std::path::{Component, Path, PathBuf};
+
+use serde_json::Value as Json;
+use toml::Value as Toml;
+
+/// A manifest larger than this is not read: real ones are a few kilobytes.
+const MANIFEST_BYTES: u64 = 512 * 1024;
+/// At most this many derived roots, in the order the manifests name them.
+pub(super) const ROOT_LIMIT: usize = 16;
+
+/// The directories outside `workspace` that its manifests declare as path
+/// dependencies, each canonical, existing and admissible as a read root.
+pub(crate) fn declared(workspace: &Path, home: Option<&Path>) -> Vec<PathBuf> {
+    let mut named = Vec::new();
+    if let Some(text) = manifest(workspace, "Cargo.toml") {
+        named.extend(toml_paths(&text, cargo_paths));
+    }
+    if let Some(text) = manifest(workspace, "pyproject.toml") {
+        named.extend(toml_paths(&text, python_paths));
+    }
+    if let Some(text) = manifest(workspace, "package.json") {
+        named.extend(node_paths(&text));
+    }
+    if let Some(text) = manifest(workspace, "go.mod") {
+        named.extend(go_replace_paths(&text));
+    }
+    if let Some(text) = manifest(workspace, "go.work") {
+        named.extend(go_work_paths(&text));
+    }
+    let mut roots: Vec<PathBuf> = Vec::new();
+    for relative in named {
+        if roots.len() == ROOT_LIMIT {
+            break;
+        }
+        if let Some(root) = admissible(workspace, &relative, home) {
+            if !roots.contains(&root) {
+                roots.push(root);
+            }
+        }
+    }
+    roots
+}
+
+/// A regular manifest file directly in `workspace`, read whole when small.
+fn manifest(workspace: &Path, name: &str) -> Option<String> {
+    let path = workspace.join(name);
+    let meta = fs::symlink_metadata(&path).ok()?;
+    (meta.file_type().is_file() && meta.len() <= MANIFEST_BYTES)
+        .then(|| fs::read_to_string(&path).ok())
+        .flatten()
+}
+
+/// A named path that is a readable directory outside the workspace and safe
+/// to grant: relative, without a home shorthand, not broad or sensitive, not
+/// an ancestor of the workspace and not a credential location.
+fn admissible(workspace: &Path, named: &str, home: Option<&Path>) -> Option<PathBuf> {
+    let relative = Path::new(named);
+    if named.is_empty()
+        || relative.is_absolute()
+        || named.starts_with('~')
+        || named.contains('$')
+        || !relative.components().all(|part| {
+            matches!(
+                part,
+                Component::Normal(_) | Component::ParentDir | Component::CurDir
+            )
+        })
+    {
+        return None;
+    }
+    let root = workspace.join(relative).canonicalize().ok()?;
+    let text = root.to_str()?;
+    (root.is_dir()
+        && !root.starts_with(workspace)
+        && !workspace.starts_with(&root)
+        && !crate::workspace_roots::workspace_is_broad_or_sensitive_for_home(&root, home)
+        && !crate::secret_path_probe::is_request_secret_path(text, None, None))
+    .then_some(root)
+}
+
+fn toml_paths(text: &str, collect: fn(&Toml, &mut Vec<String>)) -> Vec<String> {
+    let mut paths = Vec::new();
+    if let Ok(document) = text.parse::<Toml>() {
+        collect(&document, &mut paths);
+    }
+    paths
+}
+
+/// The `path` of every dependency in a dependency table, at any depth that
+/// Cargo reads one: `[dependencies]`, `[dev-dependencies]`,
+/// `[build-dependencies]`, `[target.*.dependencies]`,
+/// `[workspace.dependencies]` and `[patch.*]`.
+fn cargo_paths(document: &Toml, paths: &mut Vec<String>) {
+    let Some(table) = document.as_table() else {
+        return;
+    };
+    for (key, value) in table {
+        match key.as_str() {
+            "workspace" => cargo_paths(value, paths),
+            "target" | "patch" => {
+                for inner in value.as_table().into_iter().flat_map(|t| t.values()) {
+                    if key == "target" {
+                        cargo_paths(inner, paths);
+                    } else if let Some(sources) = inner.as_table() {
+                        dependency_paths(sources, paths);
+                    }
+                }
+            }
+            name if name.ends_with("dependencies") => {
+                if let Some(dependencies) = value.as_table() {
+                    dependency_paths(dependencies, paths);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn dependency_paths(table: &toml::map::Map<String, Toml>, paths: &mut Vec<String>) {
+    for value in table.values() {
+        if let Some(path) = value.get("path").and_then(Toml::as_str) {
+            paths.push(path.to_owned());
+        }
+    }
+}
+
+/// uv's `[tool.uv.sources]` and Poetry's dependency groups.
+fn python_paths(document: &Toml, paths: &mut Vec<String>) {
+    let tool = document.get("tool");
+    if let Some(sources) = tool
+        .and_then(|tool| tool.get("uv"))
+        .and_then(|uv| uv.get("sources"))
+        .and_then(Toml::as_table)
+    {
+        for source in sources.values() {
+            let entries = match source {
+                Toml::Array(items) => items.iter().collect(),
+                other => vec![other],
+            };
+            for entry in entries {
+                if let Some(path) = entry.get("path").and_then(Toml::as_str) {
+                    paths.push(path.to_owned());
+                }
+            }
+        }
+    }
+    let Some(poetry) = tool.and_then(|tool| tool.get("poetry")) else {
+        return;
+    };
+    let mut tables: Vec<&Toml> = ["dependencies", "dev-dependencies"]
+        .iter()
+        .filter_map(|key| poetry.get(*key))
+        .collect();
+    if let Some(groups) = poetry.get("group").and_then(Toml::as_table) {
+        tables.extend(
+            groups
+                .values()
+                .filter_map(|group| group.get("dependencies")),
+        );
+    }
+    for table in tables.into_iter().filter_map(Toml::as_table) {
+        dependency_paths(table, paths);
+    }
+}
+
+/// `file:` and `link:` specifiers in the dependency maps of `package.json`.
+fn node_paths(text: &str) -> Vec<String> {
+    let Ok(document) = serde_json::from_str::<Json>(text) else {
+        return Vec::new();
+    };
+    [
+        "dependencies",
+        "devDependencies",
+        "optionalDependencies",
+        "peerDependencies",
+    ]
+    .iter()
+    .filter_map(|key| document.get(*key).and_then(Json::as_object))
+    .flat_map(|map| map.values())
+    .filter_map(Json::as_str)
+    .filter_map(|spec| {
+        spec.strip_prefix("file:")
+            .or_else(|| spec.strip_prefix("link:"))
+    })
+    .map(str::to_owned)
+    .collect()
+}
+
+/// The local targets of `replace` directives in `go.mod`, single-line and in
+/// a block. A target that does not start with `./` or `../` is a module path.
+fn go_replace_paths(text: &str) -> Vec<String> {
+    let mut paths = Vec::new();
+    let mut block = false;
+    for line in text
+        .lines()
+        .map(|line| line.split("//").next().unwrap_or("").trim())
+    {
+        let directive = if block {
+            if line == ")" {
+                block = false;
+                continue;
+            }
+            line
+        } else if let Some(rest) = line.strip_prefix("replace") {
+            let rest = rest.trim();
+            if rest == "(" {
+                block = true;
+                continue;
+            }
+            rest
+        } else {
+            continue;
+        };
+        if let Some((_, target)) = directive.split_once("=>") {
+            if let Some(path) = target.split_whitespace().next() {
+                if path.starts_with("./") || path.starts_with("../") {
+                    paths.push(path.to_owned());
+                }
+            }
+        }
+    }
+    paths
+}
+
+/// The directories `go.work` names in `use` directives.
+fn go_work_paths(text: &str) -> Vec<String> {
+    let mut paths = Vec::new();
+    let mut block = false;
+    for line in text
+        .lines()
+        .map(|line| line.split("//").next().unwrap_or("").trim())
+    {
+        let target = if block {
+            if line == ")" {
+                block = false;
+                continue;
+            }
+            line
+        } else if let Some(rest) = line.strip_prefix("use") {
+            let rest = rest.trim();
+            if rest == "(" {
+                block = true;
+                continue;
+            }
+            rest
+        } else {
+            continue;
+        };
+        if !target.is_empty() {
+            paths.push(target.trim_matches('"').to_owned());
+        }
+    }
+    paths
+}
+
+#[cfg(test)]
+#[path = "derived_roots_tests.rs"]
+mod tests;

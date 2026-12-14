@@ -17,9 +17,8 @@ pub(super) struct Launch<'a> {
     pub(super) plan: &'a Plan,
     pub(super) workspace: &'a Path,
     pub(super) workspace_text: &'a str,
-    /// Read by the Seatbelt profile; Linux runs in a fresh namespace instead,
-    /// where no part of the home directory is mounted.
-    #[cfg_attr(target_os = "linux", allow(dead_code))]
+    /// Read by the Seatbelt profile, and on Linux only to keep a derived root
+    /// from being the home or above it: no part of the home is mounted there.
     pub(super) home: &'a str,
     pub(super) private: &'a PrivateRoot,
     pub(super) exec_roots: &'a [String],
@@ -143,6 +142,7 @@ impl Launch<'_> {
             "exec_roots": self.exec_roots,
             "read_files": plan_paths(&self.plan.read_only_roots)?,
             "command": argv,
+            "home": self.home,
         });
         if linked {
             request["linked_git"] = self.plan.linked_git.clone();

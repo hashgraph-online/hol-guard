@@ -367,6 +367,12 @@ pub(super) fn compose_with(
     writable.extend(grant.writes.iter().cloned());
     let mut roots = vec![workspace.clone(), input.private_root.clone()];
     roots.extend(linked.map(|linked| linked.checkout().to_path_buf()));
+    // The sibling checkouts the workspace's own manifests depend on by path,
+    // read-only; the credential denials below still cover what they hold.
+    roots.extend(super::super::derived_roots::declared(
+        workspace,
+        input.home.as_deref(),
+    ));
     roots.extend_from_slice(system_roots);
     roots.extend(extra_reads.iter().cloned());
     let mut metadata = vec![PathBuf::from("/")];
