@@ -2523,30 +2523,39 @@ function ProfileDevices({ scope, profile, refresh }) {
   reactExports.useEffect(() => {
     title.current?.focus();
     void load({ action: thisDevice ? "review_devices" : "request_device" });
-    const timer = window.setInterval(() => setNow(Date.now()), 1e3);
     return () => {
       ticket.current++;
-      window.clearInterval(timer);
     };
   }, [scope, id, thisDevice]);
+  reactExports.useEffect(() => {
+    if (!data) return;
+    const requests = "requestId" in data ? [data] : data.pending;
+    const next = Math.min(...requests.map((r) => Date.parse(r.expiresAt)).filter((time) => time > now));
+    if (!Number.isFinite(next)) return;
+    const timer = window.setTimeout(() => setNow(Date.now()), Math.min(3e5, next - Date.now() + 1));
+    return () => window.clearTimeout(timer);
+  }, [data, now]);
+  const request = data && "requestId" in data ? data : void 0;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0 basis-full space-y-3", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { tabIndex: -1, ref: title, className: "font-semibold", children: thisDevice ? "Linked devices" : "Approve on another device" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Linked devices can manage this profile. Network access and messages stay separate." }),
     busy && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Checking devices…" }),
     error && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: "Couldn’t confirm access. Return to profiles and check the current devices before trying again." }),
-    data && ("requestId" in data ? Date.parse(data.expiresAt) <= now ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Code expired. Check your profile before requesting another code." }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2 rounded-xl bg-slate-50 p-4", children: [
+    request && Date.parse(request.expiresAt) <= now && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Code expired. Check your profile before requesting another code." }),
+    request && Date.parse(request.expiresAt) > now && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2 rounded-xl bg-slate-50 p-4", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
         "On your linked computer, open Networks → Set up or manage profiles. Choose Devices beside ",
         /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { className: "break-all", children: profile.name }),
         ". Allow only if all three groups match."
       ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { className: "block font-mono text-xl tracking-wide", children: code(data.requestId) }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { className: "block font-mono text-xl tracking-wide", children: code(request.requestId) }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
         "Expires at ",
-        new Date(data.expiresAt).toLocaleTimeString(),
+        new Date(request.expiresAt).toLocaleTimeString(),
         ". Keep this code private."
       ] })
-    ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+    ] }),
+    data && "devices" in data && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
       data.pending.map(({ requestId, expiresAt }) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2 rounded-xl bg-slate-50 p-4", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Compare with the computer you’re adding. Deny any request you didn’t start." }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { className: "block font-mono text-xl tracking-wide", children: code(requestId) }),
@@ -2592,7 +2601,7 @@ function ProfileDevices({ scope, profile, refresh }) {
         ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => confirm(device.id), children: "Unlink device" }))
       ] }, device.id)),
       /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => void load({ action: "review_devices" }), children: "Refresh devices" })
-    ] })),
+    ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: refresh, children: thisDevice ? "Back to profiles" : "Check profile access" })
   ] });
 }

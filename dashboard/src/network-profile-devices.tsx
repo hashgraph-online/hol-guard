@@ -44,22 +44,34 @@ export function ProfileDevices({ scope, profile, refresh }: {
   useEffect(() => {
     title.current?.focus();
     void load({ action: thisDevice ? "review_devices" : "request_device" });
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => { ticket.current++; window.clearInterval(timer); };
+    return () => { ticket.current++; };
   }, [scope, id, thisDevice]);
+
+  useEffect(() => {
+    if (!data) return;
+    const requests = "requestId" in data ? [data] : data.pending;
+    const next = Math.min(...requests.map(r => Date.parse(r.expiresAt)).filter(time => time > now));
+    if (!Number.isFinite(next)) return;
+    const timer = window.setTimeout(() => setNow(Date.now()), Math.min(300000, next - Date.now() + 1));
+    return () => window.clearTimeout(timer);
+  }, [data, now]);
+
+  const request = data && "requestId" in data ? data : undefined;
 
   return <div className="min-w-0 basis-full space-y-3">
     <h3 tabIndex={-1} ref={title} className="font-semibold">{thisDevice ? "Linked devices" : "Approve on another device"}</h3>
     <p>Linked devices can manage this profile. Network access and messages stay separate.</p>
     {busy && <p role="status">Checking devices…</p>}
     {error && <p role="alert">Couldn’t confirm access. Return to profiles and check the current devices before trying again.</p>}
-    {data && ("requestId" in data ? Date.parse(data.expiresAt) <= now ?
-      <p role="status">Code expired. Check your profile before requesting another code.</p> :
+    {request && Date.parse(request.expiresAt) <= now &&
+      <p role="status">Code expired. Check your profile before requesting another code.</p>}
+    {request && Date.parse(request.expiresAt) > now &&
       <div className="space-y-2 rounded-xl bg-slate-50 p-4">
         <p>On your linked computer, open Networks → Set up or manage profiles. Choose Devices beside <bdi className="break-all">{profile.name}</bdi>. Allow only if all three groups match.</p>
-        <strong className="block font-mono text-xl tracking-wide">{code(data.requestId)}</strong>
-        <p>Expires at {new Date(data.expiresAt).toLocaleTimeString()}. Keep this code private.</p>
-      </div> : <>
+        <strong className="block font-mono text-xl tracking-wide">{code(request.requestId)}</strong>
+        <p>Expires at {new Date(request.expiresAt).toLocaleTimeString()}. Keep this code private.</p>
+      </div>}
+    {data && "devices" in data && <>
       {data.pending.map(({ requestId, expiresAt }) => <div key={requestId} className="space-y-2 rounded-xl bg-slate-50 p-4">
         <p>Compare with the computer you’re adding. Deny any request you didn’t start.</p>
         <strong className="block font-mono text-xl tracking-wide">{code(requestId)}</strong>
@@ -82,7 +94,7 @@ export function ProfileDevices({ scope, profile, refresh }: {
         </> : <ActionButton variant="quiet" disabled={busy} onClick={() => confirm(device.id)}>Unlink device</ActionButton>)}
       </div>)}
       <ActionButton variant="quiet" disabled={busy} onClick={() => void load({ action: "review_devices" })}>Refresh devices</ActionButton>
-    </>)}
+    </>}
     <ActionButton variant="quiet" disabled={busy} onClick={refresh}>{thisDevice ? "Back to profiles" : "Check profile access"}</ActionButton>
   </div>;
 }
