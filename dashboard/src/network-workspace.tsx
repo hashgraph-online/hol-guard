@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import QRCode from "react-qr-code";
 import { HiMiniBeaker } from "react-icons/hi2";
 import { NetworkStart } from "./network-start";
-import { ActionButton, Badge, EmptyState, SectionLabel } from "./approval-center-primitives";
+import { ActionButton, Badge, SectionLabel } from "./approval-center-primitives";
+import { NetworkUnavailable } from "./network-unavailable";
 import { acknowledgeAgentNetworkRecovery, createAgentNetwork, fetchAgentNetworkAgents, fetchAgentNetworkAudit, fetchAgentNetworkContextProposals, fetchAgentNetworkRecovery, fetchAgentNetworkStatus, registerAgentNetworkAgent, updateAgentNetworkAgent, type AgentNetworkAgent, type AgentNetworkAuditRecord, type AgentNetworkContextProposal, type AgentNetworkLocalStatus, type AgentNetworkRecovery } from "./guard-api";
 import { NetworkWorkPanel } from "./network-work-panel";
 import { NetworkContextPanel } from "./network-context-panel";
@@ -219,11 +220,13 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
     void fetchAgentNetworkAudit().then((response) => { if (request === collectionRequests.current.audit) setAudit(response.items); }).catch(() => setMessage("Guard could not read local Network audit."));
   }, [activeTab, props.alphaEligible, props.enabled]);
   useEffect(() => {
-    if (!props.alphaEligible || !props.enabled) return;
+    if (!props.alphaEligible || !props.enabled || activeTab !== 'audit') return;
+    setRecovery(null);
     const request = ++collectionRequests.current.recovery;
     void fetchAgentNetworkRecovery().then((value) => { if (request === collectionRequests.current.recovery) setRecovery(value); }).catch(() => {
       if (request === collectionRequests.current.recovery) setMessage("Guard could not read Network recovery state.");
     });
+    return () => { collectionRequests.current.recovery++; };
   }, [props.alphaEligible, props.enabled, status?.recovery_required, activeTab === 'audit']);
   async function pairAgent() {
     if (!canRegister || !registrationNetwork || pairing) return;
@@ -256,7 +259,7 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
       setRosterRevision(value => value + 1);
     }
   };
-  if (!props.alphaEligible || !props.enabled || status?.enabled === false) return <EmptyState title={props.alphaEligible ? "Enable Agent Networks in Settings" : "Networks are unavailable in this build"} body={props.alphaEligible ? "Open Settings → Experimental features to opt in. Guard keeps the feature idle until you enable it." : "Networks are available only in an eligible Guard alpha release. Stable builds cannot discover or enable this feature."} tone="teach" action={props.alphaEligible ? <ActionButton onClick={() => props.onNavigate("/settings?section=experimental")}>Open Experimental features</ActionButton> : undefined} />;
+  if (!props.alphaEligible || !props.enabled || status?.enabled === false) return <NetworkUnavailable alphaEligible={props.alphaEligible} onNavigate={props.onNavigate} />;
   const tabs = routeNetworkId ? [['swarm', 'Swarm'], ['agents', 'Agents'], ['context', 'Context'], ['work', 'Work']] as const : [
     ['activity', 'Activity'], ['agents', 'Agents'], ['context', 'Context'],
     ['work', 'Work'], ['policies', 'Policies'], ['audit', 'Audit'],
