@@ -154,7 +154,7 @@ def native_hook_review_pause_preview(
     return _pause_preview(result, select_without_spend=select_without_spend)
 
 
-def native_hook_review_claimed_pause_preview(
+def native_hook_review_claimed_selection(
     store: object,
     *,
     harness: str,
@@ -166,8 +166,10 @@ def native_hook_review_claimed_pause_preview(
     claimed_saved_allow_hash: str,
     claimed_approval_request_id: str | None,
     inputs: Mapping[str, object],
-) -> PausePreview:
-    """Ask the resident for the disposition without spending the live claim."""
+    claim_saved_approval: bool,
+    spend_before_ms: int | None,
+) -> PauseSelection:
+    """Request one final disposition. Never replay a possibly spent claim."""
     settle = getattr(store, "settle_claimed_native_review", None)
     if not callable(settle) or identity is None:
         raise NativeHookReviewPauseError("native_hook_review_pause_unavailable")
@@ -178,14 +180,19 @@ def native_hook_review_claimed_pause_preview(
             identity=identity,
             claimed_saved_allow_hash=claimed_saved_allow_hash,
             claimed_approval_request_id=claimed_approval_request_id,
-            claim_saved_approval=False,
+            claim_saved_approval=claim_saved_approval,
+            spend_before_ms=spend_before_ms,
             pause_plan=inputs,
         )
     except (OSError, RuntimeError, TypeError, ValueError, sqlite3.Error):
         raise NativeHookReviewPauseError("native_hook_review_pause_unavailable") from None
     if not isinstance(reply, Mapping):
         raise NativeHookReviewPauseError("native_hook_review_pause_unavailable")
-    return _pause_preview(reply)
+    preview = _pause_preview(reply)
+    if preview.plan is None or preview.terminal_reuse:
+        raise NativeHookReviewPauseError("native_hook_review_pause_unavailable")
+    action = preview.plan.action
+    return PauseSelection(action, preview.reuse if action == "reuse" else None)
 
 
 def _pause_preview(result: Mapping[str, object], *, select_without_spend: bool = False) -> PausePreview:
