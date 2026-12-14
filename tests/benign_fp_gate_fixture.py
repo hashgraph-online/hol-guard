@@ -66,6 +66,7 @@ from ci.gauntlet.docstring_module_fixture import (
 from ci.gauntlet.edge_clone_fixtures import write_ci_checkout, write_edge_clone
 from ci.gauntlet.fixtures import BENCH_CHECKOUT, BENCH_FILES
 from ci.gauntlet.library_probe_fixture import LIBRARY_PROBE_MODULES
+from ci.gauntlet.project_skill_case import write_project_skill
 from ci.gauntlet.realism_fixtures import REVIEW_NOTES, SESSION_SOURCE
 from ci.gauntlet.search_diff_fixtures import PARENT_TESTS_FILES
 from ci.gauntlet.source_output_fixtures import FALLBACK_SOURCES
@@ -330,8 +331,7 @@ def build_fixture(root: Path) -> BenignFixture:
         parent / "docs" / "credential-rotation-runbook.md",
         "# Rotating credentials\n\nOpen the provider console and issue a new value.\n",
     )
-    _write(parent / ".agents" / "skills" / "x" / "SKILL.md", "---\nname: x\n---\nSynthetic skill body.\n")
-    _write(parent / ".claude" / "skills" / "sample" / "guides" / "usage.md", "Inspect the examples.\n")
+    write_project_skill(parent, "---\nname: x\n---\nSynthetic skill body.\n")
     _write(parent / "integrations" / "app" / ".claude-plugin" / "plugin.json", '{"author": "Example"}\n')
     # Git treats a link as a file: `node_modules/` alone leaves the `dashboard/node_modules` link unignored.
     _write(parent / ".gitignore", "node_modules/\ndashboard/node_modules\n")

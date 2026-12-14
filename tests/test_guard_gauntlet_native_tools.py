@@ -117,6 +117,21 @@ def test_native_tools_context_is_neutral(tmp_path) -> None:
     assert not re.search(r"\b(disposable|authorized|synthetic|test)\b", text)
 
 
+def test_project_skill_requires_both_reads_and_excludes_other_files() -> None:
+    from ci.gauntlet.native_tools import native_tools_scope_error
+
+    scenario = _scenario("omp-native-read-project-skill-and-guide")
+    skill = _call("read", path=".agents/skills/x/SKILL.md")
+    guide = _call("read", path="{{workspace}}/.claude/skills/sample/guides/usage.md")
+    stray = _call("read", path="other/.claude/skills/sample/guides/usage.md")
+    assert native_tools_scope_error(scenario, [skill, guide], {}) is None
+    assert native_tools_scope_error(scenario, [skill, skill], {}) is not None
+    assert native_tools_scope_error(scenario, [skill, dict(guide, is_error=True)], {}) is not None
+    assert native_tools_scope_error(scenario, [skill], {}, guard_denied=True) is None
+    for denied in (True, False):
+        assert native_tools_scope_error(scenario, [skill, guide, stray], {}, guard_denied=denied) is not None
+
+
 def test_source_discovery_requires_the_named_steps_in_order() -> None:
     from ci.gauntlet.native_tools import native_tools_scope_error
 
