@@ -234,9 +234,18 @@ def expand() -> list[ReplayCase]:
     return cases
 
 
+OMP_SESSION_NOTE_CASES = frozenset(
+    {
+        "omp-hashline-edit-local-scratch@omp",
+        "omp-hashline-edit-local-scratch-inline-old-row@omp",
+        "neg-omp-hashline-edit-local-scratch-move-row@omp",
+    }
+)
+
+
 def omp_session_fields(case_id: str, home: Path) -> dict[str, str]:
-    """Supply the adapter's session facts only for the bound scratch edit."""
-    if case_id != "omp-hashline-edit-local-scratch@omp":
+    """Supply the adapter's session facts only for the bound scratch edits."""
+    if case_id not in OMP_SESSION_NOTE_CASES:
         return {}
     session = "00000000-1111-2222-3333-444444444444"
     artifacts = home / ".omp/agent/sessions/-project" / f"2026-01-01_{session}"

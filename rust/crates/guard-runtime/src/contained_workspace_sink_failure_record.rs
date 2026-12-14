@@ -19,7 +19,7 @@ use crate::codex_hook_bridge_direct::STATE_DIRECTORY;
 pub(super) use crate::hook_evidence_writer_op::contained_failure::Diagnosis;
 use crate::hook_evidence_writer_op::{
     contained_failure::{
-        new_failure_id, recording_note, saved_note, spool, RECORD_BUDGET_MS, UNAUTHORIZED_KIND,
+        new_failure_id, recording_note, run, saved_note, spool, RECORD_BUDGET_MS, UNAUTHORIZED_KIND,
     },
     HOOK_EVIDENCE_WRITER_REQUEST_SCHEMA,
 };
@@ -40,6 +40,12 @@ pub(super) struct Seen {
     pub(super) diagnosis: Diagnosis,
     /// Shared by the live record and a saved copy.
     pub(super) failure_id: Option<String>,
+    /// This run's record, saved once the run is authorized to start. Its id
+    /// tags the box's denials for the run.
+    pub(super) run: Option<run::ContainedRun>,
+    /// Whether `run` was saved, so a run that fails before its command
+    /// starts removes it.
+    pub(super) run_saved: bool,
 }
 
 /// The containment kind a receipt names.
@@ -68,11 +74,41 @@ pub(super) fn run_with(args: &[String], send: impl FnOnce(&Path, &[u8], Instant)
     let Some(arguments) = Arguments::parse(args) else {
         return print(&Failure::unauthorized(), None);
     };
-    let mut seen = Seen::default();
+    let mut seen = Seen {
+        run: new_failure_id().map(|run_id| {
+            run::ContainedRun::started(
+                run_id,
+                Timestamp::now_utc().isoformat(),
+                &arguments.harness,
+                "unknown",
+                crate::contained_denial_collector::now_ms(),
+            )
+        }),
+        ..Seen::default()
+    };
+    let started = Instant::now();
     let failure = match super::sink(&arguments, &signals, &mut seen) {
-        Ok(code) => return code,
+        Ok(code) => {
+            finished(&arguments, &seen, code, started, signals.tagged());
+            return code;
+        }
         Err(failure) => failure,
     };
+    if signals.launched() {
+        // The command ran, then the run failed: a later step was refused or
+        // timed out. The run still counts, ended with the failure's code.
+        finished(
+            &arguments,
+            &seen,
+            failure.exit_code,
+            started,
+            signals.tagged(),
+        );
+    } else if seen.run_saved {
+        if let Some(saved) = &seen.run {
+            run::forget(&arguments.guard_home, saved);
+        }
+    }
     let occurred_at = Timestamp::now_utc().isoformat();
     seen.failure_id = new_failure_id();
     let state_base = arguments.guard_home.join(STATE_DIRECTORY);
@@ -84,6 +120,36 @@ pub(super) fn run_with(args: &[String], send: impl FnOnce(&Path, &[u8], Instant)
         saved_note(save(&arguments, &seen, &failure, occurred_at))
     };
     print(&failure, Some(note))
+}
+
+/// Save the record of a run authorized to start, before its command runs,
+/// so a run that never reports its exit is still recorded.
+pub(super) fn started(arguments: &Arguments, seen: &mut Seen) {
+    if let Some(run) = &mut seen.run {
+        if let Some(kind) = &seen.kind {
+            kind.clone_into(&mut run.kind);
+        }
+        seen.run_saved = run::record(&arguments.guard_home, run);
+    }
+}
+
+/// Save the record of a run whose command ran to an exit, replacing its
+/// started copy. It never waits on the resident and never prints: a run that
+/// finished says nothing more to the agent than its own output and exit code.
+fn finished(arguments: &Arguments, seen: &Seen, code: i32, started: Instant, tagged: bool) {
+    let Some(run) = seen.run.clone() else {
+        return;
+    };
+    let kind = seen.kind.clone().unwrap_or_else(|| run.kind.clone());
+    let record = run.finished(
+        Timestamp::now_utc().isoformat(),
+        &kind,
+        code,
+        started.elapsed().as_millis(),
+        crate::contained_denial_collector::now_ms(),
+        tagged,
+    );
+    let _ = run::record(&arguments.guard_home, &record);
 }
 
 /// Save a failure the resident did not take for its writer.

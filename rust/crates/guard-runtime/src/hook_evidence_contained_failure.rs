@@ -382,6 +382,9 @@ impl ContainedFailure {
 #[path = "hook_evidence_contained_failure_spool.rs"]
 pub(crate) mod spool;
 
+#[path = "hook_evidence_contained_run.rs"]
+pub(crate) mod run;
+
 #[cfg(test)]
 #[path = "hook_evidence_contained_failure_tests.rs"]
 mod tests;

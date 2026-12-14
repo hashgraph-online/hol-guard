@@ -176,3 +176,31 @@ def test_unicode_local_release_keeps_packaging_compatibility(monkeypatch: pytest
     label = "2.0+\N{KELVIN SIGN}"
     published = {"releases": {label: [{}], "1.0": [{}]}}
     assert releases.newest_live_pypi_version(published, alpha_is_live=lambda _: False, max_lookups=1) == label
+
+
+def test_legacy_plans_share_order_budget_and_first_stable_boundary(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(runtime_request, "runtime_answer", lambda *_args, **_kwargs: None)
+    labels = ["6.0.0", "5.0a1", "8.0a1", "6.0", "9.0a1", "7.0a1", "4.0"]
+    payload = {"releases": {label: [{}] for label in labels}}
+    probes: list[str] = []
+
+    def not_live(label: str) -> bool:
+        probes.append(label)
+        return False
+
+    overview = releases.published_release_overview(payload)
+    assert (overview.newest_stable, overview.newest_alpha) == ("6.0.0", "9.0a1")
+    assert overview.newest_live(not_live) == "6.0.0"
+    assert probes == ["9.0a1", "8.0a1", "7.0a1"]
+
+    probes.clear()
+    assert releases.newest_live_pypi_version(payload, alpha_is_live=not_live, max_lookups=2) == "6.0.0"
+    assert probes == ["9.0a1", "8.0a1"]
+
+    probes.clear()
+    assert releases.live_release_candidates(labels, alpha_is_live=not_live, max_lookups=4) == ["6.0.0", "6.0", "4.0"]
+    assert probes == ["9.0a1", "8.0a1", "7.0a1", "5.0a1"]
+
+    probes.clear()
+    assert releases.live_release_candidates(labels, alpha_is_live=not_live, max_lookups=-1) == ["6.0.0", "6.0", "4.0"]
+    assert not probes

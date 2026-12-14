@@ -13592,19 +13592,19 @@ function normalizeSetting(value) {
   if (typeof value.require_fresh_check !== "boolean") throw new Error("Invalid fresh-check setting");
   return { capability: text$6(value.capability), effect, requireFreshCheck: value.require_fresh_check };
 }
-function count$3(value) {
+function count$4(value) {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : 0;
 }
 function normalizeProviderNoise(value) {
   const noise = isRecord$h(value) ? value : {};
   const codes = isRecord$h(noise.quieted_reason_codes) ? noise.quieted_reason_codes : {};
   return {
-    windowDays: count$3(noise.window_days) || 7,
-    reviews: count$3(noise.reviews),
-    allowedThrough: count$3(noise.allowed_through),
-    blocks: count$3(noise.blocks),
-    wouldHaveReviewed: count$3(noise.would_have_reviewed),
-    quietedReasonCodes: Object.entries(codes).map(([code, value2]) => ({ code, count: count$3(value2) })).filter((entry) => entry.count > 0).sort((left, right) => right.count - left.count || left.code.localeCompare(right.code))
+    windowDays: count$4(noise.window_days) || 7,
+    reviews: count$4(noise.reviews),
+    allowedThrough: count$4(noise.allowed_through),
+    blocks: count$4(noise.blocks),
+    wouldHaveReviewed: count$4(noise.would_have_reviewed),
+    quietedReasonCodes: Object.entries(codes).map(([code, value2]) => ({ code, count: count$4(value2) })).filter((entry) => entry.count > 0).sort((left, right) => right.count - left.count || left.code.localeCompare(right.code))
   };
 }
 function normalizeProviderDetail(value) {
@@ -21098,6 +21098,12 @@ async function fetchCommandActivityApi(input, init) {
   }
   return fetchWithGuardAuth(input, init);
 }
+async function fetchFrictionMetricsApi(input, init) {
+  if (typeof input !== "string" || !/^\/v1\/metrics\/friction\?days=(?:7|30|90)$/.test(input)) {
+    throw new Error("Invalid friction metrics API path");
+  }
+  return fetchWithGuardAuth(input, init);
+}
 async function fetchExtensionControlApi(input, init) {
   const approvedPath = typeof input === "string" && /^\/v1\/extension-controls\/(?:catalog|effective|history|preview|test|apply|refresh|recover-authority|acknowledge-degraded)$/.test(input);
   if (!approvedPath) {
@@ -24772,6 +24778,19 @@ function ProofStrip(props) {
     ] }, item.label);
   }) });
 }
+function SegmentedControl(props) {
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5", children: props.options.map((opt) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+    "button",
+    {
+      type: "button",
+      "aria-pressed": props.value === opt.value,
+      onClick: () => props.onChange(opt.value),
+      className: `rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${props.value === opt.value ? "bg-white text-brand-dark shadow-sm" : "text-slate-500 hover:text-brand-dark"}`,
+      children: opt.label
+    },
+    opt.value
+  )) });
+}
 function TabBar(props) {
   return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "tablist", className: "flex flex-wrap gap-1 rounded-lg border border-slate-200 bg-slate-50 p-0.5", children: props.tabs.map((tab) => /* @__PURE__ */ jsxRuntimeExports.jsx(
     "button",
@@ -28028,7 +28047,7 @@ function shouldResumeTurnOn(requestedAt, now2, status, plan, approvalRequired) {
   if (!status || status.effective_enabled || plan?.kind !== "run") return false;
   return !(approvalRequired && plan.approval);
 }
-const record$6 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+const record$7 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const digest$7 = (value) => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 const timestamp = (value) => value === null || typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 const keys = /* @__PURE__ */ new Set([
@@ -28050,7 +28069,7 @@ const keys = /* @__PURE__ */ new Set([
   "send_boundary_atomicity"
 ]);
 function isContextExecutionObservation(value) {
-  if (!record$6(value) || Object.keys(value).length !== keys.size || Object.keys(value).some((key) => !keys.has(key))) return false;
+  if (!record$7(value) || Object.keys(value).length !== keys.size || Object.keys(value).some((key) => !keys.has(key))) return false;
   return value.schema === "guard-cigar-native-execution-observation.v1" && value.data_role === true && typeof value.effect_id === "string" && /^execution:[a-f0-9]{64}$/.test(value.effect_id) && digest$7(value.snapshot_id) && typeof value.scope_id === "string" && /^scope:[a-f0-9]{64}$/.test(value.scope_id) && (value.execution_reference === null || digest$7(value.execution_reference)) && ["prepared", "not_dispatched", "dispatch_acknowledged", "completed", "outcome_unknown"].includes(String(value.phase)) && value.source_qualification === "captured_native_facts_only" && timestamp(value.SDK_checked_at_ms) && timestamp(value.native_barrier_checked_at_ms) && typeof value.context_eligible_at_last_check === "boolean" && typeof value.association_applied === "boolean" && typeof value.native_dispatch_acknowledged === "boolean" && (value.reason === null || ["captured_native_binding_changed", "context_revoked_expired_or_unavailable", "native_operation_already_recorded"].includes(String(value.reason))) && value.approval_grant === false && value.send_boundary_atomicity === false && (!value.association_applied || value.native_dispatch_acknowledged && value.context_eligible_at_last_check && value.native_barrier_checked_at_ms !== null) && (value.phase !== "not_dispatched" || !value.native_dispatch_acknowledged) && (value.phase !== "dispatch_acknowledged" || value.native_dispatch_acknowledged);
 }
 const PEP440_VERSION = /^(?:[0-9]+!)?[0-9]+(?:\.[0-9]+)*(?:(?:a|b|rc)[0-9]+)?(?:\.post[0-9]+)?(?:\.dev[0-9]+)?(?:\+[a-z0-9]+(?:[._-][a-z0-9]+)*)?$/i;
@@ -28067,13 +28086,13 @@ function isCigarReleaseBinding(value) {
   if (!object$3(value) || !isCigarBuildIdentity(value.identity)) return false;
   return identifier(value.profile_id) && identifier(value.adapter_id) && Number.isSafeInteger(value.adapter_revision) && Number(value.adapter_revision) >= 1 && Number(value.adapter_revision) <= 65535 && digest$6(value.profile_sha256) && typeof value.platform === "string" && ["darwin-arm64", "darwin-x64", "linux-x64-gnu", "linux-arm64-gnu", "linux-x64-musl", "linux-arm64-musl", "win32-x64"].includes(value.platform);
 }
-const record$5 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+const record$6 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const text$4 = (value, max = 256) => typeof value === "string" && value.length <= max;
 const digest$5 = (value) => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 const revision = (value) => typeof value === "string" && /^[1-9][0-9]{0,19}$/.test(value);
 const version$1 = (value) => Array.isArray(value) && value.length === 3 && value.every((part) => Number.isSafeInteger(part) && part >= 0 && part <= 65535);
 function config(value) {
-  if (!record$5(value) || value.schema_version !== 1 || typeof value.enabled !== "boolean" || !text$4(value.runtime_id, 128) || !["low_memory", "balanced", "custom"].includes(String(value.resource_profile)) || !record$5(value.features) || !record$5(value.sources) || !record$5(value.storage) || !record$5(value.limits)) return false;
+  if (!record$6(value) || value.schema_version !== 1 || typeof value.enabled !== "boolean" || !text$4(value.runtime_id, 128) || !["low_memory", "balanced", "custom"].includes(String(value.resource_profile)) || !record$6(value.features) || !record$6(value.sources) || !record$6(value.storage) || !record$6(value.limits)) return false;
   const { features, sources, storage: storage2, limits } = value;
   return ["review_briefs", "agent_context", "shared_agents"].every((key) => typeof features[key] === "boolean") && (features.execution_context === void 0 || typeof features.execution_context === "boolean") && ["native_policy_facts", "sanitized_receipt_facts", "workspace_documents"].every((key) => typeof sources[key] === "boolean") && text$4(sources.source_set_id, 128) && (storage2.mode === "memory" || storage2.mode === "sqlite") && Number.isSafeInteger(storage2.retention_hours) && ["context_tokens", "reserve_tokens", "max_active_workspaces", "idle_shutdown_seconds"].every((key) => Number.isSafeInteger(limits[key]));
 }
@@ -28081,13 +28100,13 @@ function engineLabel(facts) {
   return facts.schema === "guard-cigar-builtin.v1" ? "Built into Guard" : "Python " + facts.version.join(".");
 }
 function runtime(value) {
-  if (!record$5(value) || value.schema !== "guard-cigar-runtime-status.v1" || !record$5(value.interpreter)) return false;
+  if (!record$6(value) || value.schema !== "guard-cigar-runtime-status.v1" || !record$6(value.interpreter)) return false;
   const facts = value.interpreter;
   const builtinFacts = facts.schema === "guard-cigar-builtin.v1" && facts.implementation === "guard-builtin" && facts.abi === "none" && value.adapter_id === "guard-cigar-builtin-v1";
   return (facts.schema === "guard-cigar-interpreter.v1" || builtinFacts) && version$1(facts.version) && ["implementation", "release_level", "abi", "platform"].every((key) => text$4(facts[key])) && typeof facts.free_threaded === "boolean" && typeof facts.debug_build === "boolean" && isCigarProducerVersion(value.package_version) && text$4(value.protocol) && (value.core_version === void 0 || isCigarCoreLabel(value.core_version)) && (value.release === void 0 || isCigarReleaseBinding(value.release) && value.package_version === value.release.identity.sdk_version && value.core_version === value.release.identity.core_version && value.adapter_id === value.release.adapter_id && value.adapter_revision === value.release.adapter_revision) && digest$5(value.package_fingerprint) && digest$5(value.worker_fingerprint) && Array.isArray(value.features) && value.features.length <= 64 && value.features.every((item) => text$4(item, 64)) && typeof value.compile_verified === "boolean" && typeof value.active === "boolean" && (value.shared_compile_verified === void 0 || typeof value.shared_compile_verified === "boolean") && (value.persistence_compile_verified === void 0 || typeof value.persistence_compile_verified === "boolean") && (value.execution_handoff_verified === void 0 || typeof value.execution_handoff_verified === "boolean");
 }
 function installation(value) {
-  if (!record$5(value) || !text$4(value.runtime_id, 128) || !["local_candidate", "guard_qualified", "guard_builtin"].includes(String(value.qualification)) || !text$4(value.platform) || !digest$5(value.worker_fingerprint)) return false;
+  if (!record$6(value) || !text$4(value.runtime_id, 128) || !["local_candidate", "guard_qualified", "guard_builtin"].includes(String(value.qualification)) || !text$4(value.platform) || !digest$5(value.worker_fingerprint)) return false;
   if (value.qualification === "guard_builtin") {
     return value.runtime_id === "builtin" && value.builtin === true && value.python_version === null && value.managed === false && value.build_id === null && isCigarProducerVersion(value.sdk_version) && isCigarCoreLabel(value.core_version) && text$4(value.adapter_id, 128) && value.adapter_revision === 1;
   }
@@ -28098,16 +28117,16 @@ function installation(value) {
   return value.qualification === "guard_qualified" ? value.managed && typeof value.build_id === "string" && value.build_id === value.build_id.trim() && /^[a-z0-9_:-]{1,128}$/i.test(value.build_id) : !value.managed && value.build_id === null;
 }
 function parseContextAssistanceStatus(value) {
-  if (!record$5(value) || value.schema !== "guard-context-assistance-status.v2" || !["off", "unavailable", "checking", "ready"].includes(String(value.availability)) || typeof value.requested_enabled !== "boolean" || typeof value.effective_enabled !== "boolean" || !config(value.preferences) || !config(value.effective_preferences) || !revision(value.generation) || !(value.restriction === null || text$4(value.restriction)) || typeof value.verification_permitted !== "boolean" || !(value.diagnostic === null || text$4(value.diagnostic)) || !(value.runtime === null || runtime(value.runtime)) || !(value.last_check === null || runtime(value.last_check)) || !(value.qualification === null || ["local_candidate", "guard_qualified"].includes(String(value.qualification))) || !(value.capabilities === void 0 || record$5(value.capabilities) && typeof value.capabilities.shared_agents === "boolean" && typeof value.capabilities.private_persistence === "boolean" && (value.capabilities.execution_context === void 0 || typeof value.capabilities.execution_context === "boolean")) || !(value.execution_ready === void 0 || typeof value.execution_ready === "boolean") || !(value.execution_observations === void 0 || value.execution_observations === null || Array.isArray(value.execution_observations) && value.execution_observations.length <= 32 && value.execution_observations.every(isContextExecutionObservation)) || !(value.installation_options === null || Array.isArray(value.installation_options) && value.installation_options.length <= 9 && value.installation_options.every(installation)) || !(value.job === null || record$5(value.job) && revision(value.job.id) && (value.job.operation === "activate" || value.job.operation === "recheck") && (value.job.phase === "verifying" || value.job.phase === "cancelling"))) {
+  if (!record$6(value) || value.schema !== "guard-context-assistance-status.v2" || !["off", "unavailable", "checking", "ready"].includes(String(value.availability)) || typeof value.requested_enabled !== "boolean" || typeof value.effective_enabled !== "boolean" || !config(value.preferences) || !config(value.effective_preferences) || !revision(value.generation) || !(value.restriction === null || text$4(value.restriction)) || typeof value.verification_permitted !== "boolean" || !(value.diagnostic === null || text$4(value.diagnostic)) || !(value.runtime === null || runtime(value.runtime)) || !(value.last_check === null || runtime(value.last_check)) || !(value.qualification === null || ["local_candidate", "guard_qualified"].includes(String(value.qualification))) || !(value.capabilities === void 0 || record$6(value.capabilities) && typeof value.capabilities.shared_agents === "boolean" && typeof value.capabilities.private_persistence === "boolean" && (value.capabilities.execution_context === void 0 || typeof value.capabilities.execution_context === "boolean")) || !(value.execution_ready === void 0 || typeof value.execution_ready === "boolean") || !(value.execution_observations === void 0 || value.execution_observations === null || Array.isArray(value.execution_observations) && value.execution_observations.length <= 32 && value.execution_observations.every(isContextExecutionObservation)) || !(value.installation_options === null || Array.isArray(value.installation_options) && value.installation_options.length <= 9 && value.installation_options.every(installation)) || !(value.job === null || record$6(value.job) && revision(value.job.id) && (value.job.operation === "activate" || value.job.operation === "recheck") && (value.job.phase === "verifying" || value.job.phase === "cancelling"))) {
     throw new Error("Context assistance returned an incompatible status. Update Guard and check again.");
   }
   if (value.qualification === "guard_qualified") {
     const checked = value.runtime ?? value.last_check;
-    if (!record$5(checked) || !isCigarReleaseBinding(checked.release)) {
+    if (!record$6(checked) || !isCigarReleaseBinding(checked.release)) {
       throw new Error("Context assistance did not provide a qualified release identity. Check again.");
     }
   }
-  if (value.requested_enabled !== value.preferences.enabled || value.effective_enabled && (value.availability !== "ready" || !value.requested_enabled || !value.effective_preferences.enabled || !value.verification_permitted || !record$5(value.runtime) || value.runtime.active !== true || value.runtime.compile_verified !== true || value.effective_preferences.features.shared_agents && value.runtime.shared_compile_verified !== true || value.effective_preferences.storage.mode === "sqlite" && (value.runtime.persistence_compile_verified !== true || !record$5(value.capabilities) || value.capabilities.private_persistence !== true)) || value.availability === "ready" && !value.effective_enabled || value.execution_ready === true && (!value.effective_enabled || value.effective_preferences.features.execution_context !== true || !value.effective_preferences.sources.native_policy_facts || !record$5(value.capabilities) || value.capabilities.execution_context !== true || !record$5(value.runtime) || value.runtime.execution_handoff_verified !== true)) {
+  if (value.requested_enabled !== value.preferences.enabled || value.effective_enabled && (value.availability !== "ready" || !value.requested_enabled || !value.effective_preferences.enabled || !value.verification_permitted || !record$6(value.runtime) || value.runtime.active !== true || value.runtime.compile_verified !== true || value.effective_preferences.features.shared_agents && value.runtime.shared_compile_verified !== true || value.effective_preferences.storage.mode === "sqlite" && (value.runtime.persistence_compile_verified !== true || !record$6(value.capabilities) || value.capabilities.private_persistence !== true)) || value.availability === "ready" && !value.effective_enabled || value.execution_ready === true && (!value.effective_enabled || value.effective_preferences.features.execution_context !== true || !value.effective_preferences.sources.native_policy_facts || !record$6(value.capabilities) || value.capabilities.execution_context !== true || !record$6(value.runtime) || value.runtime.execution_handoff_verified !== true)) {
     throw new Error("Context assistance did not provide a current readiness proof. Check again.");
   }
   return value;
@@ -28220,10 +28239,10 @@ function ContextBriefView({ brief, scope }) {
     ] })
   ] });
 }
-const count$2 = (value, max) => Number.isSafeInteger(value) && Number(value) >= 0 && Number(value) <= max;
+const count$3 = (value, max) => Number.isSafeInteger(value) && Number(value) >= 0 && Number(value) <= max;
 function parseSavedEvidence(value) {
   const v = value;
-  if (!v || typeof v !== "object" || Array.isArray(v) || v.schema !== "guard-cigar-saved-evidence.v1" || !["empty", "saved", "busy", "repair_required", "unavailable", "unsupported"].includes(String(v.status)) || v.max_slots !== 8 || v.max_bytes !== 553648128 || v.authority_restored !== false || v.storage !== "private_posix_files" || !(v.diagnostic === null || typeof v.diagnostic === "string" && /^[a-z0-9_]{1,160}$/.test(v.diagnostic)) || !["slots", "active_slots", "unresolved_writes", "invalid_records", "expired_slots"].every((k) => v[k] === null || count$2(v[k], 8)) || !(v.bytes === null || count$2(v.bytes, 553648128)) || v.slots !== null && ["active_slots", "unresolved_writes", "invalid_records", "expired_slots"].some((k) => v[k] !== null && Number(v[k]) > Number(v.slots)) || ["empty", "saved"].includes(String(v.status)) && (v.diagnostic !== null || v.slots === null || v.bytes === null || Number(v.invalid_records) !== 0 || Number(v.unresolved_writes) !== 0 || ["active_slots", "unresolved_writes", "invalid_records", "expired_slots"].some((k) => v[k] === null) || (v.status === "empty" ? v.slots !== 0 || v.bytes !== 0 : Number(v.slots) === 0)) || !["empty", "saved"].includes(String(v.status)) && v.diagnostic === null) {
+  if (!v || typeof v !== "object" || Array.isArray(v) || v.schema !== "guard-cigar-saved-evidence.v1" || !["empty", "saved", "busy", "repair_required", "unavailable", "unsupported"].includes(String(v.status)) || v.max_slots !== 8 || v.max_bytes !== 553648128 || v.authority_restored !== false || v.storage !== "private_posix_files" || !(v.diagnostic === null || typeof v.diagnostic === "string" && /^[a-z0-9_]{1,160}$/.test(v.diagnostic)) || !["slots", "active_slots", "unresolved_writes", "invalid_records", "expired_slots"].every((k) => v[k] === null || count$3(v[k], 8)) || !(v.bytes === null || count$3(v.bytes, 553648128)) || v.slots !== null && ["active_slots", "unresolved_writes", "invalid_records", "expired_slots"].some((k) => v[k] !== null && Number(v[k]) > Number(v.slots)) || ["empty", "saved"].includes(String(v.status)) && (v.diagnostic !== null || v.slots === null || v.bytes === null || Number(v.invalid_records) !== 0 || Number(v.unresolved_writes) !== 0 || ["active_slots", "unresolved_writes", "invalid_records", "expired_slots"].some((k) => v[k] === null) || (v.status === "empty" ? v.slots !== 0 || v.bytes !== 0 : Number(v.slots) === 0)) || !["empty", "saved"].includes(String(v.status)) && v.diagnostic === null) {
     throw new ContextAssistanceApiError("saved_evidence_payload_invalid", "Guard returned incompatible saved-data status. Refresh or update Guard.");
   }
   return value;
@@ -28239,7 +28258,7 @@ function savedEvidenceCopy(value) {
 const object$2 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const text$3 = (value) => typeof value === "string";
 const digest$4 = (value) => text$3(value) && /^[a-f0-9]{64}$/.test(value);
-const count$1 = (value) => Number.isSafeInteger(value) && value >= 0;
+const count$2 = (value) => Number.isSafeInteger(value) && value >= 0;
 function invalid$3() {
   throw new ContextAssistanceApiError("workspace_payload_invalid", "CIGAR sent back something this page does not understand. Refresh and try again.");
 }
@@ -28247,20 +28266,20 @@ function validContextBrokerRevision(value) {
   return object$2(value) && digest$4(value.epoch) && text$3(value.version) && /^(0|[1-9][0-9]{0,19})$/.test(value.version) && (value.version.length < 20 || value.version <= "18446744073709551615");
 }
 function parseContextScope(value) {
-  if (!object$2(value) || !text$3(value.scope_id) || !text$3(value.workspace) || !text$3(value.app) || !digest$4(value.policy_revision) || !count$1(value.retained_contexts) || typeof value.revoked !== "boolean" || !Array.isArray(value.sources) || value.sources.length > 32 || !value.sources.every((source) => object$2(source) && text$3(source.source_id) && text$3(source.path) && digest$4(source.sha256) && count$1(source.documents))) invalid$3();
+  if (!object$2(value) || !text$3(value.scope_id) || !text$3(value.workspace) || !text$3(value.app) || !digest$4(value.policy_revision) || !count$2(value.retained_contexts) || typeof value.revoked !== "boolean" || !Array.isArray(value.sources) || value.sources.length > 32 || !value.sources.every((source) => object$2(source) && text$3(source.source_id) && text$3(source.path) && digest$4(source.sha256) && count$2(source.documents))) invalid$3();
   if (value.native_policy_facts !== void 0 && typeof value.native_policy_facts !== "boolean") invalid$3();
   if (value.network_context_admission !== void 0 && typeof value.network_context_admission !== "boolean") invalid$3();
   if (value.network_execution_verified !== void 0 && typeof value.network_execution_verified !== "boolean") invalid$3();
   if (value.network_context_workspace_id != null && typeof value.network_context_workspace_id !== "string") invalid$3();
   if (value.sharing !== void 0) {
     const sharing = value.sharing;
-    if (!object$2(sharing) || !["private_graph", "private_broker", "shared_broker"].includes(String(sharing.mode)) || !object$2(sharing.notes) || typeof sharing.notes.read !== "boolean" || typeof sharing.notes.propose !== "boolean" || sharing.notes.propose && !sharing.notes.read || !count$1(sharing.notes.documents) || sharing.notes.documents > 32 || !(sharing.notes.revision === null || validContextBrokerRevision(sharing.notes.revision)) || (sharing.mode === "shared_broker" ? sharing.client_lease_seconds !== 300 : sharing.client_lease_seconds !== null || sharing.notes.read || sharing.notes.propose)) invalid$3();
+    if (!object$2(sharing) || !["private_graph", "private_broker", "shared_broker"].includes(String(sharing.mode)) || !object$2(sharing.notes) || typeof sharing.notes.read !== "boolean" || typeof sharing.notes.propose !== "boolean" || sharing.notes.propose && !sharing.notes.read || !count$2(sharing.notes.documents) || sharing.notes.documents > 32 || !(sharing.notes.revision === null || validContextBrokerRevision(sharing.notes.revision)) || (sharing.mode === "shared_broker" ? sharing.client_lease_seconds !== 300 : sharing.client_lease_seconds !== null || sharing.notes.read || sharing.notes.propose)) invalid$3();
   }
-  if (value.receipt_window !== void 0 && (!object$2(value.receipt_window) || typeof value.receipt_window.enabled !== "boolean" || !count$1(value.receipt_window.retained) || value.receipt_window.retained > 16 || !text$3(value.receipt_window.dropped) || !/^(0|[1-9][0-9]{0,19})$/.test(value.receipt_window.dropped) || value.receipt_window.coverage !== "bounded_recent_native_receipts")) invalid$3();
+  if (value.receipt_window !== void 0 && (!object$2(value.receipt_window) || typeof value.receipt_window.enabled !== "boolean" || !count$2(value.receipt_window.retained) || value.receipt_window.retained > 16 || !text$3(value.receipt_window.dropped) || !/^(0|[1-9][0-9]{0,19})$/.test(value.receipt_window.dropped) || value.receipt_window.coverage !== "bounded_recent_native_receipts")) invalid$3();
   return value;
 }
 function parseContextBrief(value) {
-  if (!object$2(value) || value.schema !== "guard-cigar-context-brief.v1" || value.data_role !== true || !digest$4(value.snapshot_id) || !text$3(value.policy_revision) || !count$1(value.graph_revision) || !text$3(value.rendered) || value.rendered.length > 262144 || !count$1(value.rendered_tokens) || !Array.isArray(value.excerpts) || value.excerpts.length > 16 || !value.excerpts.every((excerpt) => object$2(excerpt) && text$3(excerpt.text) && Array.isArray(excerpt.citations)) || !Array.isArray(value.citations) || value.citations.length > 1024 || !value.citations.every((citation) => object$2(citation) && text$3(citation.source) && text$3(citation.node_id) && count$1(citation.start_line) && citation.start_line > 0 && count$1(citation.end_line) && citation.end_line >= citation.start_line && digest$4(citation.document_digest))) invalid$3();
+  if (!object$2(value) || value.schema !== "guard-cigar-context-brief.v1" || value.data_role !== true || !digest$4(value.snapshot_id) || !text$3(value.policy_revision) || !count$2(value.graph_revision) || !text$3(value.rendered) || value.rendered.length > 262144 || !count$2(value.rendered_tokens) || !Array.isArray(value.excerpts) || value.excerpts.length > 16 || !value.excerpts.every((excerpt) => object$2(excerpt) && text$3(excerpt.text) && Array.isArray(excerpt.citations)) || !Array.isArray(value.citations) || value.citations.length > 1024 || !value.citations.every((citation) => object$2(citation) && text$3(citation.source) && text$3(citation.node_id) && count$2(citation.start_line) && citation.start_line > 0 && count$2(citation.end_line) && citation.end_line >= citation.start_line && digest$4(citation.document_digest))) invalid$3();
   return value;
 }
 function refusal(code, action, status, maxActiveWorkspaces) {
@@ -28328,7 +28347,7 @@ async function grantContextWorkspace(workspace, sources, proof, signal, app = "d
 }
 async function listContextAgentSessions(signal) {
   const result = await ask("workspace", { action: "list_agents" }, void 0, signal);
-  if (!Array.isArray(result.agent_sessions) || result.agent_sessions.length > 8 || !result.agent_sessions.every((item) => object$2(item) && text$3(item.session_id) && (item.scope_id === null || text$3(item.scope_id)) && ["pending", "authorized"].includes(String(item.phase)) && count$1(item.expires_in_seconds) && item.expires_in_seconds <= 3600)) invalid$3();
+  if (!Array.isArray(result.agent_sessions) || result.agent_sessions.length > 8 || !result.agent_sessions.every((item) => object$2(item) && text$3(item.session_id) && (item.scope_id === null || text$3(item.scope_id)) && ["pending", "authorized"].includes(String(item.phase)) && count$2(item.expires_in_seconds) && item.expires_in_seconds <= 3600)) invalid$3();
   return result.agent_sessions;
 }
 async function authorizeContextAgentSession(sessionId, scopeId, proof, signal) {
@@ -28379,12 +28398,12 @@ async function prepareNativeDecisionContext(scope, decisionId, harness, signal, 
 const object = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const text$2 = (value) => typeof value === "string";
 const digest$2 = (value) => text$2(value) && /^[a-f0-9]{64}$/.test(value);
-const count = (value, max) => Number.isSafeInteger(value) && Number(value) >= 0 && Number(value) <= max;
+const count$1 = (value, max) => Number.isSafeInteger(value) && Number(value) >= 0 && Number(value) <= max;
 function invalid$1() {
   throw new ContextAssistanceApiError("history_payload_invalid", "Guard returned incompatible context history. Refresh its status.");
 }
 function parseContextDataSummary(value) {
-  if (!object(value) || !["guard-cigar-data-summary.v1", "guard-cigar-data-summary.v2"].includes(String(value.schema)) || value.storage !== "memory" || value.data_role !== true || !count(value.active_scopes, 8) || !count(value.selected_files, 256) || !count(value.current_contexts, 64) || !count(value.history_entries, 64) || !count(value.history_encoded_bytes, 4194304) || !count(value.agent_sessions, 8) || value.max_history_entries_per_scope !== 8 || value.max_history_encoded_bytes_per_scope !== 524288 || value.saved_context !== "unavailable" || typeof value.cleared_history !== "boolean") invalid$1();
+  if (!object(value) || !["guard-cigar-data-summary.v1", "guard-cigar-data-summary.v2"].includes(String(value.schema)) || value.storage !== "memory" || value.data_role !== true || !count$1(value.active_scopes, 8) || !count$1(value.selected_files, 256) || !count$1(value.current_contexts, 64) || !count$1(value.history_entries, 64) || !count$1(value.history_encoded_bytes, 4194304) || !count$1(value.agent_sessions, 8) || value.max_history_entries_per_scope !== 8 || value.max_history_encoded_bytes_per_scope !== 524288 || value.saved_context !== "unavailable" || typeof value.cleared_history !== "boolean") invalid$1();
   if (value.schema === "guard-cigar-data-summary.v2") {
     if (value.history_storage !== "memory" || typeof value.cleared_saved !== "boolean") invalid$1();
     parseSavedEvidence(value.saved_evidence);
@@ -28392,7 +28411,7 @@ function parseContextDataSummary(value) {
   return value;
 }
 function parseContextHistoryEntry(value) {
-  if (!object(value) || !text$2(value.history_id) || !/^history:[1-9][0-9]{0,19}$/.test(value.history_id) || !text$2(value.prepared_at_ms) || !/^(0|[1-9][0-9]{0,19})$/.test(value.prepared_at_ms) || !digest$2(value.snapshot_id) || !digest$2(value.policy_revision) || !count(value.graph_revision, Number.MAX_SAFE_INTEGER) || !count(value.rendered_tokens, 32768) || !isCigarProducerVersion(value.sdk_version) || !digest$2(value.worker_fingerprint) || value.historical !== true || value.text_retained !== true || value.observation !== "prepared_not_delivery_or_execution" || !Array.isArray(value.sources) || value.sources.length > 32 || !value.sources.every((source) => object(source) && text$2(source.source_id) && text$2(source.path) && source.path.length <= 1024 && digest$2(source.sha256))) invalid$1();
+  if (!object(value) || !text$2(value.history_id) || !/^history:[1-9][0-9]{0,19}$/.test(value.history_id) || !text$2(value.prepared_at_ms) || !/^(0|[1-9][0-9]{0,19})$/.test(value.prepared_at_ms) || !digest$2(value.snapshot_id) || !digest$2(value.policy_revision) || !count$1(value.graph_revision, Number.MAX_SAFE_INTEGER) || !count$1(value.rendered_tokens, 32768) || !isCigarProducerVersion(value.sdk_version) || !digest$2(value.worker_fingerprint) || value.historical !== true || value.text_retained !== true || value.observation !== "prepared_not_delivery_or_execution" || !Array.isArray(value.sources) || value.sources.length > 32 || !value.sources.every((source) => object(source) && text$2(source.source_id) && text$2(source.path) && source.path.length <= 1024 && digest$2(source.sha256))) invalid$1();
   parseContextBrief({ ...value, schema: "guard-cigar-context-brief.v1", data_role: true, rendered: "", excerpts: [] });
   const association = value.association === null ? null : parseNativeDecisionAssociation(value.association);
   return { ...value, association };
@@ -28411,7 +28430,7 @@ function parseContextHistory(value, expected, decisionId) {
   if (!Array.isArray(value.entries) || value.entries.length > 8) invalid$1();
   const entries = value.entries.map(parseContextHistoryEntry);
   const summary = value.summary;
-  if (!object(summary) || !count(summary.entries, 8) || !count(summary.encoded_bytes, 524288) || !text$2(summary.dropped) || !/^(0|[1-9][0-9]{0,19})$/.test(summary.dropped) || summary.max_entries !== 8 || summary.max_encoded_bytes !== 524288 || summary.storage !== "memory") invalid$1();
+  if (!object(summary) || !count$1(summary.entries, 8) || !count$1(summary.encoded_bytes, 524288) || !text$2(summary.dropped) || !/^(0|[1-9][0-9]{0,19})$/.test(summary.dropped) || summary.max_entries !== 8 || summary.max_encoded_bytes !== 524288 || summary.storage !== "memory") invalid$1();
   if (new Set(entries.map((entry) => entry.history_id)).size !== entries.length || entries.some((entry) => decisionId && entry.association?.decision_id !== decisionId)) invalid$1();
   return { scope, entries, summary };
 }
@@ -32912,7 +32931,7 @@ function CommandActivityHealthNotice(props) {
     ] })
   ] });
 }
-function Metric(props) {
+function Metric$1(props) {
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "border-l-2 border-slate-200 pl-3", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs font-medium text-slate-500", children: props.label }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-xl font-semibold text-brand-dark", children: typeof props.value === "number" ? props.value.toLocaleString() : props.value }),
@@ -32970,9 +32989,9 @@ function CommandActivitySummary(props) {
     healthCopy ? /* @__PURE__ */ jsxRuntimeExports.jsx(CommandActivityHealthNotice, { copy: healthCopy, onRepaired: props.onHealthRepaired }) : null,
     props.state.kind === "error" ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900", role: "status", children: "Refresh failed. Showing the last loaded command activity summary." }) : null,
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "grid gap-4 sm:grid-cols-2 xl:grid-cols-4", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Metric, { label: "Commands checked", value: metrics.commandsChecked, detail: "One per recorded activity" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(Metric$1, { label: "Commands checked", value: metrics.commandsChecked, detail: "One per recorded activity" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(
-        Metric,
+        Metric$1,
         {
           label: "Review prompts",
           value: globalOnly ? "Global only" : metrics.prompted,
@@ -32980,7 +32999,7 @@ function CommandActivitySummary(props) {
         }
       ),
       /* @__PURE__ */ jsxRuntimeExports.jsx(
-        Metric,
+        Metric$1,
         {
           label: "Run results recorded",
           value: globalOnly ? "Global only" : metrics.postProof,
@@ -32988,7 +33007,7 @@ function CommandActivitySummary(props) {
         }
       ),
       /* @__PURE__ */ jsxRuntimeExports.jsx(
-        Metric,
+        Metric$1,
         {
           label: "Allowed; result not recorded",
           value: globalOnly ? "Global only" : metrics.unconfirmed,
@@ -33127,7 +33146,7 @@ const FORBIDDEN_KEYS = /* @__PURE__ */ new Set([
 function invalid(kind) {
   throw new Error(`Invalid ${kind} payload`);
 }
-function record$4(value, kind) {
+function record$5(value, kind) {
   if (value === null || typeof value !== "object" || Array.isArray(value)) invalid(kind);
   return value;
 }
@@ -33179,7 +33198,7 @@ function objectArray(value, kind, limit = 100) {
   return value;
 }
 function normalizeMatch(value) {
-  const item = record$4(value, "command activity");
+  const item = record$5(value, "command activity");
   return {
     ordinal: integer$3(item.ordinal, "command activity"),
     extension_id: stringValue(item.extension_id, "command activity"),
@@ -33195,7 +33214,7 @@ function normalizeMatch(value) {
   };
 }
 function normalizeActivity(value) {
-  const item = record$4(value, "command activity");
+  const item = record$5(value, "command activity");
   const matches = objectArray(item.matches, "command activity").map(normalizeMatch);
   const matchCount = integer$3(item.match_count, "command activity");
   if (matches.length !== matchCount) invalid("command activity");
@@ -33234,7 +33253,7 @@ function normalizeActivity(value) {
 }
 function normalizeCommandActivityPage(value) {
   rejectForbidden(value, "command activity");
-  const payload = record$4(value, "command activity");
+  const payload = record$5(value, "command activity");
   if (payload.schema_version !== COMMAND_ACTIVITY_API_SCHEMA_VERSION) invalid("command activity");
   return {
     schema_version: COMMAND_ACTIVITY_API_SCHEMA_VERSION,
@@ -33244,17 +33263,17 @@ function normalizeCommandActivityPage(value) {
 }
 function countBuckets(value, kind) {
   return objectArray(value, kind, 50).map((raw) => {
-    const item = record$4(raw, kind);
+    const item = record$5(raw, kind);
     return { value: stringValue(item.value, kind), count: integer$3(item.count, kind) };
   });
 }
 function normalizeCommandActivityAnalytics(value) {
   rejectForbidden(value, "command activity analytics");
-  const payload = record$4(value, "command activity analytics");
-  const window2 = record$4(payload.window, "command activity analytics");
-  const scope = record$4(payload.scope, "command activity analytics");
-  const dimensions = record$4(payload.dimensions, "command activity analytics");
-  const health = record$4(payload.health, "command activity analytics");
+  const payload = record$5(value, "command activity analytics");
+  const window2 = record$5(payload.window, "command activity analytics");
+  const scope = record$5(payload.scope, "command activity analytics");
+  const dimensions = record$5(payload.dimensions, "command activity analytics");
+  const health = record$5(payload.health, "command activity analytics");
   if (payload.schema_version !== COMMAND_ACTIVITY_API_SCHEMA_VERSION) invalid("command activity analytics");
   const normalizedDimensions = Object.fromEntries(
     ANALYTICS_DIMENSIONS.map((name) => [name, countBuckets(dimensions[name], "command activity analytics")])
@@ -33272,13 +33291,13 @@ function normalizeCommandActivityAnalytics(value) {
     },
     commands_checked: integer$3(payload.commands_checked, "command activity analytics"),
     trend: objectArray(payload.trend, "command activity analytics", 397).map((raw) => {
-      const item = record$4(raw, "command activity analytics");
+      const item = record$5(raw, "command activity analytics");
       return { day: stringValue(item.day, "command activity analytics"), count: integer$3(item.count, "command activity analytics") };
     }),
     dimensions: normalizedDimensions,
     dimension_breakdowns_scope: enumValue$2(payload.dimension_breakdowns_scope, ["global"], "command activity analytics"),
     feedback: objectArray(payload.feedback, "command activity analytics", 2).map((raw) => {
-      const item = record$4(raw, "command activity analytics");
+      const item = record$5(raw, "command activity analytics");
       return {
         label: enumValue$2(item.label, FEEDBACK_LABELS, "command activity analytics"),
         count: integer$3(item.count, "command activity analytics")
@@ -33295,7 +33314,7 @@ function normalizeCommandActivityAnalytics(value) {
 }
 function normalizeCommandExtensionsPage(value) {
   rejectForbidden(value, "command extensions");
-  const payload = record$4(value, "command extensions");
+  const payload = record$5(value, "command extensions");
   if (payload.schema_version !== COMMAND_EXTENSION_SCHEMA_VERSION || payload.source !== "built-in") {
     invalid("command extensions");
   }
@@ -33303,9 +33322,9 @@ function normalizeCommandExtensionsPage(value) {
     schema_version: COMMAND_EXTENSION_SCHEMA_VERSION,
     source: "built-in",
     items: objectArray(payload.items, "command extensions").map((raw) => {
-      const item = record$4(raw, "command extensions");
+      const item = record$5(raw, "command extensions");
       const rules = objectArray(item.rules, "command extensions").map((ruleRaw) => {
-        const rule2 = record$4(ruleRaw, "command extensions");
+        const rule2 = record$5(ruleRaw, "command extensions");
         return {
           rule_id: stringValue(rule2.rule_id, "command extensions"),
           title: stringValue(rule2.title, "command extensions", 512),
@@ -33342,7 +33361,7 @@ function normalizeCommandExtensionsPage(value) {
 }
 function normalizeCommandFeedbackResult(value) {
   rejectForbidden(value, "command feedback");
-  const payload = record$4(value, "command feedback");
+  const payload = record$5(value, "command feedback");
   if (payload.schema_version !== COMMAND_ACTIVITY_API_SCHEMA_VERSION) invalid("command feedback");
   return {
     schema_version: COMMAND_ACTIVITY_API_SCHEMA_VERSION,
@@ -33354,14 +33373,14 @@ function normalizeCommandFeedbackResult(value) {
   };
 }
 function normalizedCounts(value, keys2, kind) {
-  const payload = record$4(value, kind);
+  const payload = record$5(value, kind);
   return Object.fromEntries(keys2.map((key) => [key, integer$3(payload[key], kind)]));
 }
 function normalizeCommandActivityDiagnostics(value) {
   rejectForbidden(value, "command activity diagnostics");
-  const payload = record$4(value, "command activity diagnostics");
-  const schemas = record$4(payload.schemas, "command activity diagnostics");
-  const stableIds = record$4(payload.stable_ids, "command activity diagnostics");
+  const payload = record$5(value, "command activity diagnostics");
+  const schemas = record$5(payload.schemas, "command activity diagnostics");
+  const stableIds = record$5(payload.stable_ids, "command activity diagnostics");
   if (payload.schema_version !== COMMAND_ACTIVITY_DIAGNOSTICS_SCHEMA_VERSION) invalid("command activity diagnostics");
   return {
     schema_version: COMMAND_ACTIVITY_DIAGNOSTICS_SCHEMA_VERSION,
@@ -33377,7 +33396,7 @@ function normalizeCommandActivityDiagnostics(value) {
       "command activity diagnostics"
     ),
     proof_coverage: objectArray(payload.proof_coverage, "command activity diagnostics", 3).map((raw) => {
-      const item = record$4(raw, "command activity diagnostics");
+      const item = record$5(raw, "command activity diagnostics");
       return {
         proof_level: enumValue$2(item.proof_level, PROOF_LEVELS, "command activity diagnostics"),
         count: integer$3(item.count, "command activity diagnostics")
@@ -33389,7 +33408,7 @@ function normalizeCommandActivityDiagnostics(value) {
       rules: stringArray(stableIds.rules, "command activity diagnostics", 1e3)
     },
     error_classes: objectArray(payload.error_classes, "command activity diagnostics", 4).map((raw) => {
-      const item = record$4(raw, "command activity diagnostics");
+      const item = record$5(raw, "command activity diagnostics");
       return {
         error_class: stringValue(item.error_class, "command activity diagnostics"),
         count: integer$3(item.count, "command activity diagnostics")
@@ -33399,7 +33418,7 @@ function normalizeCommandActivityDiagnostics(value) {
 }
 function normalizeCommandActivityDeletion(value) {
   rejectForbidden(value, "command activity deletion");
-  const payload = record$4(value, "command activity deletion");
+  const payload = record$5(value, "command activity deletion");
   if (payload.schema_version !== COMMAND_ACTIVITY_DIAGNOSTICS_SCHEMA_VERSION) invalid("command activity deletion");
   return {
     schema_version: COMMAND_ACTIVITY_DIAGNOSTICS_SCHEMA_VERSION,
@@ -33409,7 +33428,7 @@ function normalizeCommandActivityDeletion(value) {
 function normalizeCommandActivityInvalidation(sequence, value) {
   rejectForbidden(value, "command activity invalidation");
   const id2 = integer$3(sequence, "command activity invalidation");
-  const payload = record$4(value, "command activity invalidation");
+  const payload = record$5(value, "command activity invalidation");
   if (payload.event === "command_activity_invalidated") {
     return {
       sequence: id2,
@@ -33667,6 +33686,198 @@ function createCommandActivityClient(transport) {
     streamInvalidations: (cursor, signal) => streamCommandActivityInvalidations(cursor, signal, transport)
   };
 }
+const MAX_HARNESS_ROWS = 50;
+const HARNESS_NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+function record$4(value, label) {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error(`Invalid friction metrics ${label}`);
+  }
+  return value;
+}
+function count(value, label) {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
+    throw new Error(`Invalid friction metrics ${label}`);
+  }
+  return value;
+}
+function rate(value, label) {
+  if (value === null || value === void 0) return null;
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+    throw new Error(`Invalid friction metrics ${label}`);
+  }
+  return value;
+}
+function harnessRow(value) {
+  const row = record$4(value, "harness row");
+  if (row.excludedFromSummary === true) return null;
+  if (typeof row.harness !== "string" || !HARNESS_NAME.test(row.harness)) return null;
+  return {
+    harness: row.harness,
+    toolCalls: count(row.toolCalls, "tool calls"),
+    asks: count(row.asks, "asks"),
+    asksPerThousandToolCalls: rate(row.asksPerThousandToolCalls, "ask rate"),
+    reissueRoundTrips: count(row.reissueRoundTrips ?? 0, "re-issues")
+  };
+}
+function normalizeFrictionMetrics(value) {
+  const body = record$4(value, "payload");
+  if (body.schema !== "guard-friction-metrics.v1" || body.status !== "ok") {
+    throw new Error("Invalid friction metrics payload");
+  }
+  const window2 = record$4(body.window, "window");
+  const retention = record$4(body.retention, "retention");
+  const inWindow = record$4(body.inWindow, "window counts");
+  const summary = record$4(inWindow.summary, "summary");
+  const contained = record$4(inWindow.containedRuns, "contained runs");
+  const duration = record$4(contained.durationMs, "duration");
+  const denials = record$4(contained.denials, "denials");
+  const rows = Array.isArray(inWindow.harnesses) ? inWindow.harnesses : [];
+  return {
+    days: count(window2.days, "days"),
+    windowFullyRetained: retention.windowFullyRetained === true,
+    asks: count(summary.asks, "asks"),
+    toolCalls: count(summary.toolCalls, "tool calls"),
+    asksPerThousandToolCalls: rate(summary.asksPerThousandToolCalls, "ask rate"),
+    reissueRoundTrips: count(summary.reissueRoundTrips ?? 0, "re-issues"),
+    harnesses: rows.slice(0, MAX_HARNESS_ROWS).map(harnessRow).filter((row) => row !== null),
+    containedRuns: {
+      finished: count(contained.finished, "finished runs"),
+      p50Ms: rate(duration.p50, "p50"),
+      p95Ms: rate(duration.p95, "p95"),
+      capturedRuns: count(denials.capturedRuns, "captured runs"),
+      boxInducedFailures: count(denials.boxInducedFailures, "box-induced failures"),
+      boxInducedFailureRate: rate(denials.boxInducedFailureRate, "box-induced failure rate")
+    }
+  };
+}
+const FRICTION_WINDOW_DAYS = [7, 30, 90];
+async function fetchFrictionMetrics(days, signal, transport) {
+  if (!FRICTION_WINDOW_DAYS.includes(days)) throw new Error("Invalid friction metrics window");
+  return normalizeFrictionMetrics(await requestJson(`/v1/metrics/friction?days=${days}`, { signal }, transport));
+}
+function formatRunDuration(ms) {
+  if (ms === null) return "–";
+  if (ms >= 1e3) return `${(ms / 1e3).toFixed(1)} s`;
+  return `${Math.round(ms)} ms`;
+}
+function formatShare(share) {
+  if (share === null) return "n/a";
+  return `${(share * 100).toFixed(1).replace(/\.0$/, "")}%`;
+}
+const WINDOW_OPTIONS = FRICTION_WINDOW_DAYS.map((days) => ({ value: String(days), label: `${days} days` }));
+function Metric(props) {
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "border-l-2 border-slate-200 pl-3", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs font-medium text-slate-500", children: props.label }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-xl font-semibold tabular-nums text-brand-dark", children: props.value }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-0.5 text-xs text-slate-500", children: props.detail })
+  ] });
+}
+function windowText(days) {
+  return days === 1 ? "the last day" : `the last ${days} days`;
+}
+function rateText(rate2) {
+  return rate2 === null ? "n/a" : rate2.toLocaleString(void 0, { maximumFractionDigits: 1 });
+}
+function HarnessTable(props) {
+  const rows = props.metrics.harnesses.filter((row) => props.harness === null || row.harness === props.harness);
+  if (rows.length === 0) return null;
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "overflow-x-auto", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("table", { className: "w-full min-w-[20rem] text-left text-sm", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("caption", { className: "sr-only", children: "Interruptions by harness" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("thead", { children: /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { className: "border-b border-slate-100 text-xs text-slate-500", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("th", { scope: "col", className: "py-2 pr-3 font-medium", children: "Harness" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("th", { scope: "col", className: "py-2 pr-3 text-right font-medium", children: "Tool calls" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("th", { scope: "col", className: "py-2 pr-3 text-right font-medium", children: "Asks per 1,000" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("th", { scope: "col", className: "py-2 text-right font-medium", children: "Re-issued calls" })
+    ] }) }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("tbody", { children: rows.map((row) => /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { className: "border-b border-slate-50 last:border-0", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("th", { scope: "row", className: "py-2 pr-3 font-medium text-brand-dark", children: row.harness }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-2 pr-3 text-right tabular-nums text-slate-600", children: row.toolCalls.toLocaleString() }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-2 pr-3 text-right tabular-nums text-slate-600", children: rateText(row.asksPerThousandToolCalls) }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-2 text-right tabular-nums text-slate-600", children: row.reissueRoundTrips.toLocaleString() })
+    ] }, row.harness)) })
+  ] }) });
+}
+function FrictionMetricsPanel(props) {
+  const [days, setDays] = reactExports.useState(7);
+  const [state, setState] = reactExports.useState({ kind: "loading", previous: null });
+  reactExports.useEffect(() => {
+    const controller = new AbortController();
+    setState((current) => ({ kind: "loading", previous: current.kind === "ready" ? current.data : current.previous }));
+    fetchFrictionMetrics(days, controller.signal, fetchFrictionMetricsApi).then(
+      (data) => setState({ kind: "ready", data }),
+      () => {
+        if (controller.signal.aborted) return;
+        setState((current) => ({ kind: "error", previous: current.kind === "ready" ? current.data : current.previous }));
+      }
+    );
+    return () => controller.abort();
+  }, [days]);
+  const metrics = state.kind === "ready" ? state.data : state.previous;
+  const runs = metrics?.containedRuns;
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "min-w-0 space-y-4 rounded-lg border border-slate-200 bg-white p-4", "aria-labelledby": "friction-metrics-title", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center justify-between gap-3", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { id: "friction-metrics-title", className: "font-mono text-[11px] font-semibold uppercase tracking-[0.22em] text-brand-blue", children: "Interruptions" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-xs text-slate-500", children: props.harness ? "Totals cover every harness. The table shows this harness." : "How often Guard stopped the agent, and how sandboxed runs went." })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(
+        SegmentedControl,
+        {
+          options: WINDOW_OPTIONS,
+          value: String(days),
+          onChange: (value) => setDays(Number(value))
+        }
+      )
+    ] }),
+    metrics === null && state.kind === "loading" ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "guard-skeleton h-28 w-full", "aria-label": "Loading interruption metrics" }) : null,
+    state.kind === "error" ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900", role: "status", children: metrics ? `Refresh failed. Showing the last loaded metrics, for ${windowText(metrics.days)}.` : "Interruption metrics are unavailable." }) : null,
+    state.kind === "loading" && metrics && metrics.days !== days ? /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-xs text-slate-500", role: "status", children: [
+      "Loading ",
+      windowText(days),
+      ". Showing ",
+      windowText(metrics.days),
+      " until it arrives."
+    ] }) : null,
+    metrics && runs ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+      !metrics.windowFullyRetained ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700", role: "status", children: "Guard has pruned older records, so this window may count fewer events than happened." }) : null,
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "grid gap-4 sm:grid-cols-2 xl:grid-cols-4", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          Metric,
+          {
+            label: "Asks per 1,000 tool calls",
+            value: rateText(metrics.asksPerThousandToolCalls),
+            detail: `${metrics.asks.toLocaleString()} asks over ${metrics.toolCalls.toLocaleString()} tool calls`
+          }
+        ),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          Metric,
+          {
+            label: "Re-issued calls",
+            value: metrics.reissueRoundTrips.toLocaleString(),
+            detail: "Calls the agent sent again to run them in the sandbox"
+          }
+        ),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          Metric,
+          {
+            label: "Contained runs",
+            value: runs.finished.toLocaleString(),
+            detail: `Median ${formatRunDuration(runs.p50Ms)}, p95 ${formatRunDuration(runs.p95Ms)}`
+          }
+        ),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          Metric,
+          {
+            label: "Broken by the sandbox",
+            value: formatShare(runs.boxInducedFailureRate),
+            detail: runs.capturedRuns === 0 ? "No run recorded its sandbox denials" : `${runs.boxInducedFailures.toLocaleString()} of ${runs.capturedRuns.toLocaleString()} runs failed after a denial`
+          }
+        )
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(HarnessTable, { metrics, harness: props.harness ?? null })
+    ] }) : null
+  ] });
+}
 const client = createCommandActivityClient(fetchCommandActivityApi);
 const COMMAND_SELECTED_PARAM = "command_selected";
 function initialFilters(harness) {
@@ -33896,6 +34107,7 @@ function CommandActivityWorkspace(props) {
         onHealthRepaired: activity.retry
       }
     ),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(FrictionMetricsPanel, { harness: props.harness ?? null }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600", children: commandExecutionEvidenceCopy(props.harness ?? null, hasPostProof) }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(CommandActivityFiltersPanel, { filters: activity.filters, extensions, analytics, lockedHarness: props.harness ?? null, resultCount: activity.pageData?.items.length ?? null, onChange: activity.updateFilters }),
     loadingWithoutData ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "guard-skeleton h-64 w-full", "aria-label": "Loading command activity" }) : null,

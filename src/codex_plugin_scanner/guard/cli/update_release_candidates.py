@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from typing import cast
 
@@ -214,7 +214,7 @@ def _overview_label(value: object, given: dict[str, str], *, alpha: bool) -> str
     return value
 
 
-def _first_live(plan: Sequence[tuple[str, bool]], alpha_is_live: Callable[[str], bool]) -> str | None:
+def _first_live(plan: Iterable[tuple[str, bool]], alpha_is_live: Callable[[str], bool]) -> str | None:
     return next((label for label, check in plan if not check or alpha_is_live(label)), None)
 
 
@@ -227,18 +227,10 @@ def published_release_overview(payload: object) -> PublishedReleaseOverview:
     )
     if answer is not None:
         return answer
-    candidates = sorted(
-        _pypi_candidates(payload, include_stable=True, include_alpha=True), key=lambda entry: entry[0], reverse=True
-    )
+    candidates = _legacy_ranked(_pypi_candidates(payload, include_stable=True, include_alpha=True))
     stable = next((label for version, label in candidates if not version.is_prerelease), None)
     alpha = next((label for version, label in candidates if version.is_prerelease), None)
-    steps: list[tuple[str, bool]] = []
-    for version, label in candidates:
-        if not version.is_prerelease:
-            steps.append((label, False))
-            break
-        if len(steps) < MAX_ALPHA_LIVENESS_LOOKUPS:
-            steps.append((label, True))
+    steps = _legacy_liveness_steps(candidates, MAX_ALPHA_LIVENESS_LOOKUPS, stop_at_stable=True)
     return PublishedReleaseOverview(stable, alpha, tuple(steps))
 
 
@@ -318,16 +310,28 @@ def select_live_release(
 def _legacy_first_live(
     candidates: Iterable[tuple[Version, str]], alpha_is_live: Callable[[str], bool], max_lookups: int
 ) -> str | None:
+    return _first_live(
+        _legacy_liveness_steps(_legacy_ranked(candidates), max_lookups, stop_at_stable=True), alpha_is_live
+    )
+
+
+def _legacy_ranked(candidates: Iterable[tuple[Version, str]]) -> list[tuple[Version, str]]:
+    return sorted(candidates, key=lambda candidate: candidate[0], reverse=True)
+
+
+def _legacy_liveness_steps(
+    ordered: Iterable[tuple[Version, str]], max_lookups: int, *, stop_at_stable: bool
+) -> Iterator[tuple[str, bool]]:
+    # Compatibility only: current runtimes return this plan already ranked.
     lookups = 0
-    for version, version_text in sorted(candidates, key=lambda candidate: candidate[0], reverse=True):
+    for version, label in ordered:
         if not version.is_prerelease:
-            return version_text
-        if lookups >= max_lookups:
-            continue
-        lookups += 1
-        if alpha_is_live(version_text):
-            return version_text
-    return None
+            yield label, False
+            if stop_at_stable:
+                return
+        elif lookups < max_lookups:
+            lookups += 1
+            yield label, True
 
 
 def live_release_candidates(
@@ -356,18 +360,8 @@ def live_release_candidates(
             parsed.append((Version(text.strip()), text.strip()))
         except InvalidVersion:
             continue
-    live: list[str] = []
-    lookups = 0
-    for version, version_text in sorted(parsed, key=lambda candidate: candidate[0], reverse=True):
-        if not version.is_prerelease:
-            live.append(version_text)
-            continue
-        if lookups >= max_lookups:
-            continue
-        lookups += 1
-        if alpha_is_live(version_text):
-            live.append(version_text)
-    return live
+    legacy = _legacy_liveness_steps(_legacy_ranked(parsed), max_lookups, stop_at_stable=False)
+    return [label for label, check in legacy if not check or alpha_is_live(label)]
 
 
 def newest_live_pypi_version(
