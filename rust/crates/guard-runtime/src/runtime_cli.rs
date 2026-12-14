@@ -511,6 +511,10 @@ pub(super) fn run() -> Result<(), String> {
             let bytes = read_stdin_bounded()?;
             write_bytes_response(&update_release_candidate_plan::run(&bytes)?)
         }
+        [command, flag] if command == scanner_action_report::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_bytes_response(&scanner_action_report::run(&bytes)?)
+        }
         [command, flag] if command == scanner_artifact_graph::COMMAND && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;
             write_json(&scanner_artifact_graph::run(&bytes)?)

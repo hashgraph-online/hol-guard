@@ -17,6 +17,7 @@ from urllib.parse import urlencode
 from . import __version__
 from ._scanner_commands import _scan_with_policy
 from .action_environment import drop_external_analyzer_credentials
+from .action_report_native import NativeActionReportError
 from .action_scan_reports import action_report_findings, build_action_scan_payload, render_action_scan_output
 from .cli_ui import build_verification_text
 from .config import ConfigError, load_scanner_config
@@ -552,7 +553,11 @@ def main() -> int:
             _baseline_path,
         ) = _scan_with_policy(args, Path(plugin_dir).resolve())
         workspace = _read_env("GITHUB_WORKSPACE")
-        summary_findings = action_report_findings(result, workspace)
+        try:
+            summary_findings = action_report_findings(result, workspace)
+        except NativeActionReportError as error:
+            print(str(error), file=sys.stderr)
+            return finish(2)
         summary_guard_coverage = build_guard_coverage_bridge(result)
         scan_now = datetime.now(timezone.utc)
         summary_quality_signals = build_scan_quality_signals(
@@ -587,29 +592,33 @@ def main() -> int:
                     return finish(1)
                 if not output_path:
                     output_path = "ai-plugin-scanner.sarif"
-            rendered = render_action_scan_output(
-                result,
-                output_format=output_format,
-                profile=resolved_profile,
-                policy_pass=policy_eval.policy_pass,
-                raw_score=raw_result.score,
-                release_baseline=release_baseline,
-                workspace=workspace,
-            )
-            universal_output = _read_env("UNIVERSAL_OUTPUT")
-            if universal_output:
-                universal_payload = build_action_scan_payload(
+            try:
+                rendered = render_action_scan_output(
                     result,
+                    output_format=output_format,
                     profile=resolved_profile,
                     policy_pass=policy_eval.policy_pass,
                     raw_score=raw_result.score,
                     release_baseline=release_baseline,
+                    workspace=workspace,
                 )
-                write_text_atomic_no_follow(
-                    Path(universal_output),
-                    json.dumps(universal_payload, indent=2) + "\n",
-                )
-                output_values["universal_path"] = universal_output
+                universal_output = _read_env("UNIVERSAL_OUTPUT")
+                if universal_output:
+                    universal_payload = build_action_scan_payload(
+                        result,
+                        profile=resolved_profile,
+                        policy_pass=policy_eval.policy_pass,
+                        raw_score=raw_result.score,
+                        release_baseline=release_baseline,
+                    )
+                    write_text_atomic_no_follow(
+                        Path(universal_output),
+                        json.dumps(universal_payload, indent=2) + "\n",
+                    )
+                    output_values["universal_path"] = universal_output
+            except NativeActionReportError as error:
+                print(str(error), file=sys.stderr)
+                return finish(2)
             pr_comment_body = build_scan_pr_comment_body(
                 result=replace(result, findings=summary_findings),
                 profile=resolved_profile,

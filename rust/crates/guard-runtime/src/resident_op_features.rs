@@ -438,6 +438,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     "native-context-cli-v1",
     "native-macos-code-signing-v1",
     "native-local-risk-report-v1",
+    crate::scanner_action_report::FEATURE,
     crate::scanner_artifact_graph::FEATURE,
     crate::plugin_stats_report_request::FEATURE,
     crate::update_release_candidate_plan::FEATURE,
