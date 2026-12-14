@@ -1,0 +1,88 @@
+import { useEffect, useRef, useState } from "react";
+import { ActionButton } from "./approval-center-primitives";
+import { profileDevices, type DeviceAction, type DeviceRequest, type DeviceReview } from "./network-enrollment-api";
+
+function code(id: string) {
+  return id.replaceAll("-", "").slice(0, 12).toUpperCase().match(/.{4}/g)?.join(" ");
+}
+
+export function ProfileDevices({ scope, profile, refresh }: {
+  scope: string; profile: { id: string; name: string; thisDevice: boolean }; refresh: () => void;
+}) {
+  const [data, setData] = useState<DeviceRequest | DeviceReview>();
+  const [busy, setBusy] = useState(true);
+  const [error, setError] = useState(false);
+  const [confirmed, confirm] = useState("");
+  const [now, setNow] = useState(Date.now);
+  const title = useRef<HTMLHeadingElement>(null);
+  const ticket = useRef(0);
+  const { id, thisDevice } = profile;
+
+  async function load(input: DeviceAction) {
+    const current = ++ticket.current;
+    setBusy(true);
+    setError(false);
+    confirm("");
+    try {
+      let result = await profileDevices(scope, id, input);
+      if (ticket.current !== current) return;
+      if ("updated" in result) result = await profileDevices(scope, id, { action: "review_devices" });
+      if (ticket.current !== current) return;
+      if ("updated" in result || thisDevice !== ("devices" in result)) throw new Error();
+      setData(result);
+      setNow(Date.now());
+    } catch {
+      if (ticket.current === current) {
+        setData(undefined);
+        setError(true);
+      }
+    } finally {
+      if (ticket.current === current) setBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    title.current?.focus();
+    void load({ action: thisDevice ? "review_devices" : "request_device" });
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => { ticket.current++; window.clearInterval(timer); };
+  }, [scope, id, thisDevice]);
+
+  return <div className="min-w-0 basis-full space-y-3">
+    <h3 tabIndex={-1} ref={title} className="font-semibold">{thisDevice ? "Linked devices" : "Approve on another device"}</h3>
+    <p>Linked devices can manage this profile. Network access and messages stay separate.</p>
+    {busy && <p role="status">Checking devices…</p>}
+    {error && <p role="alert">Couldn’t confirm access. Return to profiles and check the current devices before trying again.</p>}
+    {data && ("requestId" in data ? Date.parse(data.expiresAt) <= now ?
+      <p role="status">Code expired. Check your profile before requesting another code.</p> :
+      <div className="space-y-2 rounded-xl bg-slate-50 p-4">
+        <p>On your linked computer, open Networks → Set up or manage profiles. Choose Devices beside <bdi className="break-all">{profile.name}</bdi>. Allow only if all three groups match.</p>
+        <strong className="block font-mono text-xl tracking-wide">{code(data.requestId)}</strong>
+        <p>Expires at {new Date(data.expiresAt).toLocaleTimeString()}. Keep this code private.</p>
+      </div> : <>
+      {data.pending.map(({ requestId, expiresAt }) => <div key={requestId} className="space-y-2 rounded-xl bg-slate-50 p-4">
+        <p>Compare with the computer you’re adding. Deny any request you didn’t start.</p>
+        <strong className="block font-mono text-xl tracking-wide">{code(requestId)}</strong>
+        {Date.parse(expiresAt) <= now ? <p>Expired</p> : <>
+          <label className="flex min-h-11 items-center gap-2"><input type="checkbox" disabled={busy}
+            checked={confirmed === requestId} onChange={e => confirm(e.target.checked ? requestId : "")} />The codes match</label>
+          <ActionButton disabled={busy || confirmed !== requestId}
+            onClick={() => void load({ action: "approve_device", request_id: requestId })}>Allow device</ActionButton>
+          <ActionButton variant="quiet" disabled={busy}
+            onClick={() => void load({ action: "deny_device", request_id: requestId })}>Deny</ActionButton>
+        </>}
+      </div>)}
+      {data.devices.map(device => <div key={device.id} className="flex flex-wrap items-center gap-2">
+        <span>{device.current ? "This computer" : "Other computer"}</span>
+        <span className="font-mono">{code(device.id)}</span>
+        {!device.current && (confirmed === device.id ? <>
+          <p>Unlink this computer from the profile? Its existing Network access will remain active.</p>
+          <ActionButton disabled={busy} onClick={() => void load({ action: "remove_device", device_id: device.id })}>Confirm unlink</ActionButton>
+          <ActionButton variant="quiet" disabled={busy} onClick={() => confirm("")}>Cancel</ActionButton>
+        </> : <ActionButton variant="quiet" disabled={busy} onClick={() => confirm(device.id)}>Unlink device</ActionButton>)}
+      </div>)}
+      <ActionButton variant="quiet" disabled={busy} onClick={() => void load({ action: "review_devices" })}>Refresh devices</ActionButton>
+    </>)}
+    <ActionButton variant="quiet" disabled={busy} onClick={refresh}>{thisDevice ? "Back to profiles" : "Check profile access"}</ActionButton>
+  </div>;
+}

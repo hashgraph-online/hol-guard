@@ -3,12 +3,14 @@ import type { GuardCloudUserProfile } from "./guard-types";
 import { HiMiniComputerDesktop } from "react-icons/hi2";
 import { ActionButton } from "./approval-center-primitives";
 import { ConnectGuardCloudButton } from "./connect-guard-cloud-button";
+import { ProfileDevices } from "./network-profile-devices";
 import { deviceProfiles, NetworkAlphaAccessRequired, NetworkConsentRequired,
   type DeviceProfilePage, type ProfileAction } from "./network-enrollment-api";
 
 export function NetworkProfiles({ cloudProfile }: { cloudProfile?: GuardCloudUserProfile | null }) {
   const [open, setOpen] = useState(false);
   const [page, setPage] = useState<DeviceProfilePage>();
+  const [devices, setDevices] = useState<string>();
   const [draft, setName] = useState<string>();
   const account = useRef(cloudProfile?.email);
   const resume = useRef<Exclude<ProfileAction, { action: "list" }> | undefined>(undefined);
@@ -44,6 +46,7 @@ export function NetworkProfiles({ cloudProfile }: { cloudProfile?: GuardCloudUse
     active.current = false;
     resume.current = undefined;
     setOpen(false);
+    setDevices(undefined);
     setPage(undefined);
     setName(undefined);
     setEdit(undefined);
@@ -73,6 +76,7 @@ export function NetworkProfiles({ cloudProfile }: { cloudProfile?: GuardCloudUse
     active.current = true;
     const ticket = ++generation.current;
     setOpen(true);
+    setDevices(undefined);
     setPending(true);
     setConsent(false);
     setError("");
@@ -144,20 +148,26 @@ export function NetworkProfiles({ cloudProfile }: { cloudProfile?: GuardCloudUse
           <p>Account ending in {page.account.account_suffix}</p>
           <p>Workspace ending in {page.account.workspace_suffix}</p>
         </details>
-        {page.profiles.map(profile => <div key={profile.id} className="flex flex-wrap items-center gap-2">
+        {page.profiles.filter(p => !devices || p.id === devices).map(profile => <div key={profile.id} className="flex flex-wrap items-center gap-2">
           <bdi className="min-w-0 break-all font-semibold">{profile.name}</bdi>
           {profile.isDefault && <span className="rounded-full bg-slate-100 px-2 py-1">Default</span>}
           {!profile.thisDevice && <span>On another device</span>}
-          {profile.thisDevice && <ActionButton variant="quiet" disabled={pending || !!edit}
+          {devices ? <ProfileDevices scope={page.scope} profile={profile} refresh={() => void run()} /> :
+            <ActionButton variant="quiet" disabled={pending || !!edit}
+              aria-label={profile.thisDevice ? `Devices for ${profile.name}` : `Use ${profile.name} here`}
+              onClick={() => { setDevices(profile.id); setNotice(""); }}>
+              {profile.thisDevice ? "Devices" : "Use here"}
+            </ActionButton>}
+          {!devices && profile.thisDevice && <ActionButton variant="quiet" disabled={pending || !!edit}
             ref={button => { if (button && target?.id === profile.id) returnFocus.current = button; }}
             aria-label={`Rename ${profile.name}`}
             onClick={() => { setEdit({ rename: profile.id }); setNotice(""); }}>Rename</ActionButton>}
-          {!profile.isDefault && profile.thisDevice && <ActionButton variant="quiet" disabled={pending || !!edit}
+          {!devices && !profile.isDefault && profile.thisDevice && <ActionButton variant="quiet" disabled={pending || !!edit}
             aria-label={`Make ${profile.name} the default`}
             onClick={() => void run({ action: "default", scope: page.scope, profile_id: profile.id })}>Make default</ActionButton>}
         </div>)}
-        {current && !current.thisDevice && <p>Use the device that set up this profile. Nothing has been transferred.</p>}
-        {current?.thisDevice && !edit && <ActionButton variant="quiet" disabled={pending}
+        {current && !current.thisDevice && !devices && <p>Choose your profile, then approve this computer on a linked device.</p>}
+        {current?.thisDevice && !devices && !edit && <ActionButton variant="quiet" disabled={pending}
           onClick={() => { setEdit({ create: crypto.randomUUID() }); setNotice(""); }}>Add another profile</ActionButton>}
         {(!current || edit) && <form ref={editor} className="max-w-md space-y-3" onSubmit={event => {
           event.preventDefault();
