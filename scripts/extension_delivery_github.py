@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import threading
 import time
+from http.client import IncompleteRead
 from pathlib import Path
 
 from publish_extension_snapshot import REPOSITORY, github, github_id, upload_asset
@@ -142,7 +143,7 @@ def upload_or_reconcile(identity, path, name, spec):
         pace_write()
         try:
             return upload_asset(identity, path, expected=expected)
-        except (ConnectionResetError, TimeoutError):
+        except (ConnectionResetError, TimeoutError, IncompleteRead):
             # A lost response can mean the server already committed the bytes.
             # Never overwrite an existing asset. The caller verifies its digest.
             time.sleep(2**attempt)
