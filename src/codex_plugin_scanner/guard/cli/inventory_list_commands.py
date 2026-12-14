@@ -16,7 +16,7 @@ from pathlib import Path
 from time import monotonic
 from typing import TYPE_CHECKING, TextIO, cast
 
-from ..runtime.connector_setup_items import connector_setup_href, connector_setup_summary
+from ..runtime.connector_setup_items import connector_setup_href, connector_setup_input, connector_setup_summary
 from ..runtime.fleet_posture_aibom import fleet_inventory_rows
 from ..runtime.fleet_posture_inventory import projected_rows, reportable_inventory_rows, store_home
 
@@ -175,8 +175,84 @@ _STATE_ORDER = {"needs_setup": 0, "allowed": 1, "blocked": 2}
 def mcp_list_payload(store: GuardStore, *, generated_at: str, dashboard_url: str | None) -> dict[str, object]:
     """MCP servers as the Protect page lists them, grouped by what they need."""
 
+    from ..native_runner_authority import (
+        NativeRunnerAuthorityError,
+        NativeRunnerAuthorityRefusalError,
+        native_runner_authority,
+    )
+
+    inputs = connector_setup_input(store)
+    try:
+        reply: dict[str, object] = native_runner_authority(
+            "connector_mcp_report",
+            {"items": inputs, "dashboard_url": dashboard_url, "generated_at": generated_at},
+            guard_home=store.guard_home,
+        )
+    except NativeRunnerAuthorityRefusalError as error:
+        # The extra report metadata can exceed the encoder limit even when
+        # the same captured items fit the older Rust setup-rows request.
+        if str(error) not in {
+            "native_runner_authority_unknown_kind",
+            "native_runner_authority_request_too_large",
+            "native_runner_authority_response_too_large",
+        }:
+            raise
+        return _legacy_mcp_list(store, inputs=inputs, generated_at=generated_at, dashboard_url=dashboard_url)
+
+    keys = ("generated_at", "kind", "count", "counts", "protect_url", "items")
+    rows, counts, count = reply.get("items"), reply.get("counts"), reply.get("count")
+    protect_url = reply.get("protect_url")
+    if (
+        reply.keys() != set(keys)
+        or reply.get("generated_at") != generated_at
+        or reply.get("kind") != "mcp"
+        or not isinstance(rows, list)
+        or type(count) is not int
+        or count != len(cast("list[object]", rows))
+        or not isinstance(counts, dict)
+        or counts.keys() != _STATE_ORDER.keys()
+        or (protect_url is not None and not isinstance(protect_url, str))
+    ):
+        raise NativeRunnerAuthorityError("native_mcp_inventory_list_invalid")
+    totals = list(cast("dict[str, object]", counts).values())
+    if any(type(total) is not int or total < 0 for total in totals) or sum(cast("list[int]", totals)) != count:
+        raise NativeRunnerAuthorityError("native_mcp_inventory_list_invalid")
+    # Keep the CLI's original JSON key order independent of the native map.
+    items = [_checked_mcp_row(row) for row in cast("list[object]", rows)]
+    typed_counts = cast("dict[str, object]", counts)
+    return {
+        **{name: reply[name] for name in keys},
+        "counts": {status: typed_counts[status] for status in _STATE_ORDER},
+        "items": items,
+    }
+
+
+def _checked_mcp_row(row: object) -> dict[str, object]:
+    from ..native_runner_authority import NativeRunnerAuthorityError
+
+    keys = ("cli_id", "name", "status", "source_label", "remote_origin", "declared_sources", "setup_url")
+    if not isinstance(row, dict):
+        raise NativeRunnerAuthorityError("native_mcp_inventory_list_invalid")
+    row = cast("dict[str, object]", row)
+    if not (
+        row.keys() == set(keys)
+        and isinstance(row["cli_id"], str)
+        and isinstance(row["name"], str)
+        and isinstance(status := row["status"], str)
+        and status in _STATE_ORDER
+        and all(row[key] is None or isinstance(row[key], str) for key in ("source_label", "remote_origin", "setup_url"))
+        and isinstance(sources := row["declared_sources"], list)
+        and all(isinstance(source, str) for source in cast("list[object]", sources))
+    ):
+        raise NativeRunnerAuthorityError("native_mcp_inventory_list_invalid")
+    return {key: row[key] for key in keys}
+
+
+def _legacy_mcp_list(
+    store: GuardStore, *, inputs: list[dict[str, object]], generated_at: str, dashboard_url: str | None
+) -> dict[str, object]:
     items: list[dict[str, object]] = []
-    for item in connector_setup_summary(store).items:
+    for item in connector_setup_summary(store, inputs=inputs).items:
         if item.surface != "mcp":
             continue
         status = "needs_setup" if item.needs_setup else item.state

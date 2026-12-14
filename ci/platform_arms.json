@@ -1339,6 +1339,14 @@
    "body": "64bcd9c10c5c"
   },
   {
+   "verdict": "windows-unsupported",
+   "note": "The CLI retains its existing Windows path expansion for named profiles before dispatch. A direct native request fails closed instead of guessing another user's home. Bare ~ uses the caller's bound home.",
+   "file": "rust/crates/guard-runtime/src/aibom_stored_skill_path.rs",
+   "item": "fn named_home(_name: &str) -> Option<PathBuf>",
+   "cfg": "not(unix)",
+   "body": "cda7a86085f5"
+  },
+  {
    "file": "rust/crates/guard-runtime/src/approval_enrollment.rs",
    "item": "fn open_transition_lock(path: &Path) -> Result<OpenedTransitionLock, String>",
    "verdict": "windows-equivalent",

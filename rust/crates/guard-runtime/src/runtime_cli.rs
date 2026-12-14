@@ -805,6 +805,12 @@ pub(super) fn run() -> Result<(), String> {
             let bytes = read_stdin_bounded()?;
             write_json(&secrets_cli::run_command(&bytes)?)
         }
+        [command, flag]
+            if command == crate::aibom_stored_export_wire::COMMAND && flag == "--stdin" =>
+        {
+            let bytes = read_stdin_bounded()?;
+            write_json(&crate::aibom_stored_export_wire::answer(&bytes))
+        }
         [command, flag] if command == guard_plugin_kit::COMMAND && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;
             write_json(&guard_plugin_kit::run_request(&bytes))

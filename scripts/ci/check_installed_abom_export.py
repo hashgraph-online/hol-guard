@@ -1,4 +1,4 @@
-"""Check the public ABOM against the runtime shipped in the CI wheel."""
+"""Check public ABOM and stored AIBOM exports with the CI wheel runtime."""
 
 from __future__ import annotations
 
@@ -54,6 +54,7 @@ def _report_without_clock(output: str) -> dict[str, object]:
 
 def _check(root: Path, wheel: Path) -> None:
     import codex_plugin_scanner
+    from codex_plugin_scanner.guard import native_aibom_stored_export
     from codex_plugin_scanner.guard.cli import abom_export
     from codex_plugin_scanner.guard.models import GuardArtifact
     from codex_plugin_scanner.guard.store import GuardStore
@@ -67,7 +68,7 @@ def _check(root: Path, wheel: Path) -> None:
     assert module.is_relative_to(package) and native_root.is_relative_to(prefix)
     manifest_file = native_root / "runtime-manifest.json"
     with ZipFile(wheel) as archive:
-        for installed in (module, manifest_file):
+        for installed in (module, manifest_file, Path(native_aibom_stored_export.__file__).resolve()):
             member = f"codex_plugin_scanner/{installed.relative_to(package).as_posix()}"
             assert installed.read_bytes() == archive.read(member), member
     status = abom_export.native_runtime_status()
@@ -79,6 +80,7 @@ def _check(root: Path, wheel: Path) -> None:
     assert capabilities.build_sha == manifest.source_sha
     assert capabilities.runtime_version == manifest.package_version
     assert "abom-export-fragment-v1" in capabilities.features
+    assert capabilities.features.count("native-aibom-stored-export-v1") == 1
 
     home = root / "guard"
     store = GuardStore(home)
@@ -143,6 +145,107 @@ def _check(root: Path, wheel: Path) -> None:
             _console(console, home, "--json", expected=1)
         assert calls == [True, False]
 
+    _check_stored_aibom(console, root)
+    _check_stored_aibom(console, root, large=True)
+
+
+def _check_stored_aibom(console: Path, root: Path, *, large: bool = False) -> None:
+    from codex_plugin_scanner.guard import aibom_cli, native_aibom_stored_export
+    from codex_plugin_scanner.guard.models import GuardArtifact
+    from codex_plugin_scanner.guard.store import GuardStore
+
+    scope = root / ("aibom-large" if large else "aibom-small")
+    home, guard = scope / "fixture-home", scope / "aibom-guard"
+    home.mkdir(parents=True)
+    store = GuardStore(guard)
+    names = ["first", "second"]
+    if large:
+        names.extend(f"sample-{index:02}" for index in range(7))
+    present_names = [name for name in sorted(names) if name != "second"]
+    label = "ordinary synthetic evidence\n" * 7000 if large else "synthetic evidence"
+    for name in names:
+        if name in present_names:
+            (home / f"{name}.md").write_text("# A synthetic local note\n", encoding="utf-8")
+        store.record_inventory_artifact(
+            artifact=GuardArtifact(
+                artifact_id=name,
+                name=name,
+                harness="codex",
+                artifact_type="skill_file",
+                source_scope="global",
+                config_path=str(home / f"{name}.md"),
+            ),
+            artifact_hash="a" * 64,
+            policy_action="allow",
+            changed=False,
+            now="2026-10-01T12:00:00+00:00",
+            approved=True,
+        )
+
+    phases: list[object] = []
+    enriched: list[str] = []
+    answer = native_aibom_stored_export._answer
+
+    def observe(action: dict[str, object]) -> dict[str, object]:
+        phases.append(action["kind"])
+        return answer(action)
+
+    def trust(artifact: GuardArtifact, **_kwargs: object) -> dict[str, object]:
+        assert artifact.artifact_id in present_names
+        assert artifact.config_path == str(home / f"{artifact.artifact_id}.md")
+        enriched.append(artifact.artifact_id)
+        return {"versionInfo": {"label": label}}
+
+    def invoke(form: str) -> str:
+        out, err = io.StringIO(), io.StringIO()
+        argv = [
+            str(console),
+            "guard",
+            "aibom",
+            "export",
+            "--home",
+            str(home),
+            "--guard-home",
+            str(guard),
+            "--workspace",
+            str(home),
+            "--format",
+            form,
+        ]
+        with patch.object(sys, "argv", argv), redirect_stdout(out), redirect_stderr(err):
+            try:
+                runpy.run_path(str(console), run_name="__main__")
+            except SystemExit as exc:
+                assert exc.code == 0, err.getvalue()
+            else:
+                raise RuntimeError("installed AIBOM console did not exit")
+        assert str(home) not in out.getvalue()
+        return out.getvalue()
+
+    with (
+        patch.object(aibom_cli, "collect_aibom_snapshots", return_value=()),
+        patch.object(aibom_cli, "_resolve_trust_attestation_context", return_value={}),
+        patch.object(aibom_cli, "apply_local_trust_metadata", side_effect=trust),
+        patch.object(aibom_cli, "_artifact_rows_from_store", side_effect=AssertionError("legacy rows used")),
+        patch.object(native_aibom_stored_export, "_legacy", side_effect=AssertionError("legacy export used")),
+        patch.object(native_aibom_stored_export, "_answer", observe),
+    ):
+        report = json.loads(invoke("json"))
+        markdown = "" if large else invoke("markdown")
+    rows = report["artifacts"]
+    assert [row["artifact_id"] for row in rows] == sorted(names)
+    assert [row["artifact_id"] for row in rows if row["present"]] == present_names
+    assert rows[0]["config_path"] == "{home}/first.md"
+    assert all(row["versionInfo"]["label"] == label for row in rows if row["present"])
+    assert all(row["present"] is True for row in store.list_inventory())
+    if large:
+        assert len(label.encode("utf-8")) * len(present_names) > 1024 * 1024
+        assert phases.count("complete") > 1 and enriched == present_names
+    else:
+        assert "| first |" in markdown and "| second |" in markdown
+        assert enriched == ["first", "first"]
+        assert phases == ["prepare", "complete", "prepare", "complete"]
+
 
 def main() -> int:
     if not sys.flags.isolated or sys.prefix == sys.base_prefix:
@@ -157,6 +260,9 @@ def main() -> int:
         with patch.dict(os.environ, {"HOME": str(root), "XDG_CACHE_HOME": str(root / "cache")}):
             _check(root, wheel)
     print("Installed ABOM: native text and JSON parity, redaction, and atomic late failure verified.")
+    print(
+        "Installed stored AIBOM: native Markdown and JSON, bounded evidence batches, and unchanged inventory verified."
+    )
     return 0
 
 

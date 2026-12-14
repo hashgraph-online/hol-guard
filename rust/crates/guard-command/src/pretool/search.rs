@@ -24,6 +24,7 @@ mod rg_exclusions;
 mod rg_unmatched_glob_tests;
 mod rg_whitelist;
 mod rg_whitelist_file;
+mod rg_widened;
 mod roots;
 mod sibling;
 mod tree;

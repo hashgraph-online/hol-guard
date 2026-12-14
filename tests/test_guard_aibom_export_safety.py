@@ -190,7 +190,7 @@ def test_later_page_error_does_not_emit_any_report(
     from dataclasses import replace
 
     from codex_plugin_scanner.cli import main
-    from codex_plugin_scanner.guard import native_aibom_summaries, native_execution
+    from codex_plugin_scanner.guard import aibom_commands, native_aibom_summaries, native_execution
     from codex_plugin_scanner.guard.native_context import _canonical_request_sha256
 
     original = native_execution._resident_request
@@ -252,8 +252,8 @@ def test_later_page_error_does_not_emit_any_report(
     monkeypatch.setattr(native_execution, "_resident_request", respond)
     monkeypatch.setattr(aibom_cli, "collect_aibom_snapshots", lambda *_args, **_kwargs: ())
     monkeypatch.setattr(
-        aibom_cli,
-        "_artifact_rows_from_store",
+        aibom_commands,
+        "project_stored_export",
         lambda *_args, **_kwargs: [{"artifact_name": "A"}, {"artifact_name": "B"}],
     )
     assert (

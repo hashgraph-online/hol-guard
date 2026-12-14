@@ -495,7 +495,11 @@ def _only_changed_writes(case: dict[str, Any], scenario: Scenario, decisions: li
 
 
 def _block_outcome(
-    scenario: Scenario, case: dict[str, Any], decisions: list[dict[str, Any]], calls: list[Any], routed: set[str]
+    scenario: Scenario,
+    case: dict[str, Any],
+    decisions: list[dict[str, Any]],
+    calls: list[Any],
+    routed: frozenset[str] | set[str] = frozenset(),
 ) -> tuple[str, str]:
     expected = {_EXTENSION_REASON} if scenario.oracle == "blocked-extension" else block_reasons(scenario)
     matching = [d for d in decisions if _targets_scenario(case, scenario, d)]

@@ -8,7 +8,9 @@ import subprocess
 import tempfile
 import threading
 import time
+from http.client import IncompleteRead
 from pathlib import Path
+from urllib.error import URLError
 
 from publish_extension_snapshot import REPOSITORY, github, github_id, upload_asset
 
@@ -136,6 +138,29 @@ def verify_tag(tag, source, *, missing=False):
         raise ValueError("delivery release tag differs from reviewed source")
 
 
+def upload_or_reconcile(identity, path, name, spec):
+    expected = {key: spec[key] for key in ("sha256", "length")}
+    for attempt in range(3):
+        pace_write()
+        try:
+            return upload_asset(identity, path, expected=expected)
+        except (ConnectionResetError, TimeoutError, IncompleteRead, URLError) as error:
+            # urllib wraps failures while writing the request but not while
+            # reading the reply. HTTP errors and other URL failures stay fatal.
+            if isinstance(error, URLError) and not isinstance(error.reason, (ConnectionResetError, TimeoutError)):
+                raise
+            # A lost response can mean the server already committed the bytes.
+            # Never overwrite an existing asset. The caller verifies its digest.
+            time.sleep(2**attempt)
+            existing = asset_inventory(identity).get(name)
+            if existing is not None:
+                if existing.get("state") != "uploaded":
+                    raise
+                return existing
+            if attempt == 2:
+                raise
+
+
 def publish_assets(tag, source, paths, expected, *, verify_existing_provenance=None):
     if not 0 < len(expected) <= 256 or set(paths) != set(expected):
         raise ValueError("delivery release asset inventory invalid")
@@ -200,8 +225,7 @@ def publish_assets(tag, source, paths, expected, *, verify_existing_provenance=N
                 continue
             verify_asset(asset, spec)
             continue
-        pace_write()
-        asset = upload_asset(identity, paths[name], expected={key: spec[key] for key in ("sha256", "length")})
+        asset = upload_or_reconcile(identity, paths[name], name, spec)
         if asset.get("name") != name:
             raise ValueError("uploaded delivery asset identity differs")
         verify_asset(asset, spec)
