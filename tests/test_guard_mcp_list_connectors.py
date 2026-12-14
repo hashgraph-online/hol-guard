@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import cast
@@ -342,3 +343,108 @@ def test_mcp_list_records_no_stdio_server(
     rc, _out = _run(capsys, "mcp", "list", "--home", str(tmp_path / "home"), "--json")
 
     assert rc == 0
+
+
+def test_native_mcp_report_matches_legacy_rows_from_one_store(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from codex_plugin_scanner.guard import native_runner_authority as authority
+    from codex_plugin_scanner.guard.cli import inventory_list_commands as listing
+    from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
+
+    if not runtime_offers("connector-mcp-report-v1"):
+        pytest.skip("the matching MCP report runtime is not installed")
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+    store = GuardStore(tmp_path / "home")
+    for server, state in (("charlie", "allowed"), ("bravo", "blocked"), ("alpha", "allowed")):
+        _observe(store, "codex", server)
+        _set_state(store, "codex", server, state)
+    _observe(store, "codex", "delta")
+    url = "http://127.0.0.1:4781/"
+    real_authority = authority.native_runner_authority
+    calls: list[str] = []
+
+    def prior(kind: str, args: Mapping[str, object], guard_home: Path | None = None) -> dict[str, object]:
+        calls.append(kind)
+        if kind == "connector_mcp_report":
+            raise authority.NativeRunnerAuthorityRefusalError("native_runner_authority_unknown_kind")
+        return real_authority(kind, args, guard_home=guard_home)
+
+    with monkeypatch.context() as old:
+        old.setattr(authority, "native_runner_authority", prior)
+        expected = listing.mcp_list_payload(store, generated_at=_NOW, dashboard_url=url)
+    assert calls == ["connector_mcp_report", "connector_setup_rows"]
+
+    def no_legacy(*_args: object, **_kwargs: object) -> dict[str, object]:
+        pytest.fail("matching Rust runtime used the old MCP projection")
+
+    monkeypatch.setattr(listing, "_legacy_mcp_list", no_legacy)
+    assert json.dumps(listing.mcp_list_payload(store, generated_at=_NOW, dashboard_url=url)) == json.dumps(expected)
+    revision = store.read_local_cli_revision()
+    result, output = _run(capsys, "mcp", "list", "--home", str(store.guard_home), "--json")
+    assert result == 0
+    report = json.loads(output)
+    assert report["counts"] == expected["counts"]
+    assert [row["name"] for row in report["items"]] == ["delta", "alpha", "charlie", "bravo"]
+    result, text = _run(capsys, "mcp", "list", "--home", str(store.guard_home))
+    assert result == 0 and "1 needing setup" in text
+    assert store.read_local_cli_revision() == revision
+
+
+@pytest.mark.parametrize("limit", ["request", "response"])
+def test_mcp_list_reuses_a_small_enough_capture_after_a_report_size_refusal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], limit: str
+) -> None:
+    from dataclasses import replace
+
+    from codex_plugin_scanner.guard import native_daemon_peer
+    from codex_plugin_scanner.guard import native_runner_authority as authority
+    from codex_plugin_scanner.guard.cli import inventory_list_commands as listing
+
+    store = GuardStore(tmp_path / "home")
+    _observe(store, "codex", "alpha")
+    revision = store.read_local_cli_revision()
+    url = "http://127.0.0.1:4781/" + ("x" * 4_096 if limit == "request" else "")
+    monkeypatch.setattr(native_daemon_peer, "load_guard_daemon_endpoint_url", lambda _home: url)
+    if limit == "request":
+        limits = replace(authority._CALL, max_request_bytes=4_096)
+        monkeypatch.setattr(authority, "_CALL", limits)
+    captured: list[list[dict[str, object]]] = []
+    actual_input = listing.connector_setup_input
+    run_authority = authority.native_runner_authority
+    received: list[tuple[str, object]] = []
+    refusals: list[str] = []
+
+    def collect(source: GuardStore) -> list[dict[str, object]]:
+        captured.append(actual_input(source))
+        return captured[-1]
+
+    def call(kind: str, args: Mapping[str, object], guard_home: Path | None = None) -> dict[str, object]:
+        received.append((kind, args["items"]))
+        try:
+            if kind == "connector_mcp_report" and limit == "response":
+                raise authority.NativeRunnerAuthorityRefusalError("native_runner_authority_response_too_large")
+            return run_authority(kind, args, guard_home=guard_home)
+        except authority.NativeRunnerAuthorityRefusalError as error:
+            refusals.append(str(error))
+            raise
+
+    monkeypatch.setattr(listing, "connector_setup_input", collect)
+    monkeypatch.setattr(authority, "native_runner_authority", call)
+    for flags in ((), ("--json",)):
+        rc, out = _run(capsys, "mcp", "list", "--home", str(store.guard_home), *flags)
+        assert rc == 0
+        assert "alpha" in out
+        if flags:
+            report = json.loads(out)
+            assert report["protect_url"] == f"{url.rstrip('/')}/extensions"
+            assert report["counts"] == {"needs_setup": 1, "allowed": 0, "blocked": 0}
+    assert len(captured) == 2
+    assert refusals == [f"native_runner_authority_{limit}_too_large"] * 2
+    assert [kind for kind, _ in received] == ["connector_mcp_report", "connector_setup_rows"] * 2
+    assert received[0][1] is received[1][1] is captured[0]
+    assert received[2][1] is received[3][1] is captured[1]
+    assert store.read_local_cli_revision() == revision

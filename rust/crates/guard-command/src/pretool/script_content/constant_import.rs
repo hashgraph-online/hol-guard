@@ -126,6 +126,57 @@ fn import_functions_unshadowed(code: &str) -> bool {
     })
 }
 
+/// `__import__('sys')` used on the spot for one plain read, such as
+/// `print(x, file=__import__('sys').stderr)`: the same value `sys.stderr`
+/// gives after `import sys`, which the import path screen already accepts
+/// (`python_path_entries::plain_sys_use`). The module itself is never bound
+/// or passed on, so it cannot reach `sys.modules` or the import path; any
+/// other use (`s = __import__('sys')`, `.modules`, `.path`) stays dynamic.
+///
+/// The `.name` chain after the call is read whole, so no length cap can
+/// cut an expression short. A chain followed on the same logical line by
+/// `(` is a call, checked as one (`.stdout.write(`); a line break that is
+/// not escaped ends it, so `w = __import__('sys').stdout.write` on its own
+/// line stays dynamic. A plain value read must end the expression: if an
+/// attribute or a comment follows it, past closing parentheses, line breaks,
+/// a trailing `\` or any Python whitespace
+/// (`(__import__('sys').stderr).__class__`), the call stays dynamic. Each
+/// scan stops at the first byte it does not skip, so successive calls on one
+/// line read disjoint stretches of it.
+fn plain_sys_read(module: &str, rest: &str) -> bool {
+    if module != "sys" {
+        return false;
+    }
+    let name_end = rest
+        .char_indices()
+        .skip(1)
+        .find(|(_, c)| !(c.is_alphanumeric() || *c == '_' || *c == '.'))
+        .map_or(rest.len(), |(at, _)| at);
+    let (chain, after) = rest.split_at(name_end);
+    if same_line(after).starts_with('(') {
+        return super::python_path_entries::plain_sys_use(&format!("{chain}("));
+    }
+    super::python_path_entries::plain_sys_use(chain)
+        && !after
+            .trim_start_matches([')', ' ', '\t', '\r', '\n', '\x0c', '\\', ';'])
+            .starts_with(['.', '#'])
+}
+
+/// `text` past the spacing that keeps it on the same logical line: spaces,
+/// tabs, form feeds and backslash line continuations.
+fn same_line(mut text: &str) -> &str {
+    loop {
+        let trimmed = text.trim_start_matches([' ', '\t', '\x0c']);
+        let Some(next) = trimmed
+            .strip_prefix("\\\r\n")
+            .or_else(|| trimmed.strip_prefix("\\\n"))
+        else {
+            return trimmed;
+        };
+        text = next;
+    }
+}
+
 const STAYS_DYNAMIC: &[&str] = &[
     "os",
     "posix",
@@ -190,7 +241,7 @@ pub(super) fn without_constant_imports(code: &str, unshadowed: bool) -> Cow<'_, 
         };
         let lead = &whole.as_str()[..call.start() - whole.start()];
         let module = module(captures);
-        let kept = if read_as_import(module) {
+        let kept = if read_as_import(module) || plain_sys_read(module, &code[whole.end()..]) {
             module
         } else {
             call.as_str()
@@ -236,6 +287,21 @@ mod tests {
             "b = __import__('builtins'); b.eval(text)",
             "i = importlib.import_module('importlib')",
             "s = __import__('sys')",
+            "m = __import__('sys').modules",
+            "__import__('sys').path.insert(0, 'lib')",
+            "f = __import__('sys').exit",
+            "c = __import__('sys').stderr.__class__",
+            "c = (__import__('sys').stderr\n    .__class__)",
+            "c = __import__('sys').stderr \\\n    .__class__",
+            "c = (__import__('sys').stderr).__class__",
+            "c = ((__import__('sys').stderr) ).__class__",
+            "c = (__import__('sys').stderr\n\x0c.__class__)",
+            "c = (__import__('sys').exit)",
+            "w = __import__('sys').stdout.write\n",
+            "w = __import__('sys').stdout.write\n('x')",
+            "w = __import__('sys').stdout.write;('x')",
+            "c = (__import__('sys').stderr # {\n).__class__",
+            "c = __import__('sys').stderré",
             "n = __import__('posix')",
         ] {
             assert_eq!(as_statements(code), "", "{code}");
@@ -243,6 +309,40 @@ mod tests {
                 without_constant_imports(code, unshadowed(&[code])).contains("import"),
                 "{code}"
             );
+        }
+    }
+
+    #[test]
+    fn a_plain_read_of_an_imported_sys_is_read_as_sys() {
+        for (code, read) in [
+            (
+                "print('x', file=__import__('sys').stderr)",
+                "print('x', file=sys.stderr)",
+            ),
+            (
+                "__import__('sys').stdout.write('x'); go()",
+                "sys.stdout.write('x'); go()",
+            ),
+            (
+                "print(__import__('sys').argv)\nrun()",
+                "print(sys.argv)\nrun()",
+            ),
+            ("__import__(\"sys\").exit(1)", "sys.exit(1)"),
+            (
+                "print('x', file=(__import__('sys').stderr))",
+                "print('x', file=(sys.stderr))",
+            ),
+            (
+                "__import__('sys').stdout.write\\\n    ('x')",
+                "sys.stdout.write\\\n    ('x')",
+            ),
+        ] {
+            assert_eq!(
+                without_constant_imports(code, unshadowed(&[code])),
+                read,
+                "{code}"
+            );
+            assert_eq!(as_statements(code), "", "{code}");
         }
     }
 
