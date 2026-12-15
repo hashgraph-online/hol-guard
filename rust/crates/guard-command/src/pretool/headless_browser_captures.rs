@@ -106,10 +106,11 @@ fn private_parent(path: &str) -> bool {
         .is_some_and(|metadata| metadata.is_dir() && metadata.mode() & 0o022 == 0)
 }
 
-/// Windows temporary folders are per user; the temporary-copy check owns them.
+/// Folder permissions are not probed off Unix, so a capture into a temporary
+/// folder stays reviewed there.
 #[cfg(not(unix))]
 fn private_parent(_path: &str) -> bool {
-    true
+    false
 }
 
 #[cfg(test)]
