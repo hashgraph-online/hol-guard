@@ -36,6 +36,21 @@ test("only unsent approvals can be canceled and a racing submit is never reporte
   await expect(page.getByRole("button", { name: "Resume delivery" })).toHaveCount(1);
   await expect(page.getByRole("button", { name: "Check delivery" })).toHaveCount(1);
   expect(calls).toEqual(Array(2).fill("/v1/agent-network/hooks/effect/" + "a".repeat(64) + "/cancel"));
+  let attempts = 0;
+  await page.route("**/v1/agent-network/hooks/effect", route => {
+    attempts++;
+    expect(route.request().postDataJSON()).toEqual({ effect: "Submit", binding: sends[1].binding });
+    return route.fulfill({ status: 503, json: {} });
+  });
+  await page.getByRole("button", { name: "Resume delivery" }).click();
+  await expect(page.getByText(/couldn’t confirm the send/)).toBeVisible();
+  await page.getByRole("button", { name: "Back to pending sends" }).press("Enter", { timeout: 3000 });
+  const pending = page.getByRole("list", { name: "Pending context sends" });
+  await expect(pending.getByRole("listitem")).toHaveCount(2);
+  await expect(pending).toContainText(sends[1].recipient_uaid);
+  await expect(pending).toContainText(sends[2].recipient_uaid);
+  expect(attempts).toBe(1);
+  expect(calls).toHaveLength(2);
 });
 
 for (const outcome of ["acknowledged", "peer_verified"] as const) {

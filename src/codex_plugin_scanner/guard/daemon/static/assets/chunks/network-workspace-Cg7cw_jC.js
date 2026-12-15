@@ -579,7 +579,9 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
     );
   }
   let message = binding ? "Waiting for relay confirmation" : null;
-  const hasSeparateDraft = !envelope && !!(text || work);
+  let returnLabel = work ? "Start another request" : "Write another note";
+  if (!envelope && (text || work)) returnLabel = "Back to draft";
+  else if (!envelope && (state === null || recoverable.length)) returnLabel = "Back to pending sends";
   if (state) message = deliveryLabels[state];
   let sendLabel = "Approve and send";
   if (busy) sendLabel = "Sending…";
@@ -723,7 +725,7 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
       }, children: "Start over" }),
       binding && (state === null || state === "accepted") && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => void checkDelivery(binding, envelope !== null), children: state === "accepted" ? "Check delivery" : "Resume delivery" }),
       binding && state === null && cancelButton(recoverable.find((send2) => send2.binding.effect_digest === binding.effect_digest)),
-      binding && (state !== null || hasSeparateDraft) && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => {
+      binding && (state !== null || !envelope) && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => {
         if (envelope) {
           setText("");
           setWork(null);
@@ -731,7 +733,7 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
         resetSend();
         setError(null);
         onOutboxChange?.();
-      }, children: hasSeparateDraft ? "Back to draft" : work ? "Start another request" : "Write another note" })
+      }, children: returnLabel })
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(
       SettingsSaveProofModal,

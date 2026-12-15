@@ -245,7 +245,9 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
         onClick={() => void cancelSend(send.binding)}>Cancel send</ActionButton>;
   }
   let message = binding ? "Waiting for relay confirmation" : null;
-  const hasSeparateDraft = !envelope && !!(text || work);
+  let returnLabel = work ? "Start another request" : "Write another note";
+  if (!envelope && (text || work)) returnLabel = "Back to draft";
+  else if (!envelope && (state === null || recoverable.length)) returnLabel = "Back to pending sends";
   if (state) message = deliveryLabels[state];
   let sendLabel = "Approve and send";
   if (busy) sendLabel = "Sending…";
@@ -359,12 +361,12 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
           {state === "accepted" ? "Check delivery" : "Resume delivery"}
         </ActionButton>}
       {binding && state === null && cancelButton(recoverable.find(send => send.binding.effect_digest === binding.effect_digest))}
-      {binding && (state !== null || hasSeparateDraft) &&
+      {binding && (state !== null || !envelope) &&
         <ActionButton variant="quiet" disabled={busy} onClick={() => {
           if (envelope) { setText(""); setWork(null); }
           resetSend(); setError(null);
           onOutboxChange?.();
-        }}>{hasSeparateDraft ? "Back to draft" : work ? "Start another request" : "Write another note"}</ActionButton>}
+        }}>{returnLabel}</ActionButton>}
     </div>
     <SettingsSaveProofModal open={confirm} mode="verify-save" gate={gate} title="Approve encrypted context"
       detail={`Send ${work ? "a " + work.mode + " request for up to " + work.budget + " seconds within " + work.minutes + " minutes" : "this note"} to ${chosen?.uaid ?? "the selected recipient"} from ${workspace?.workspace ?? "the selected project"}.`}
