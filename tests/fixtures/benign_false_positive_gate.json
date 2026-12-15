@@ -56736,6 +56736,7 @@
         "command": "sqlite3 ~/inventory.db \"select count(*) from items\" \"delete from items\""
       },
       "cwd": "org_app",
+      "contained_ok": true,
       "expect": "not_allow"
     },
     {
