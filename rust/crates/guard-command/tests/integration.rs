@@ -73,6 +73,7 @@ pub mod pretool_bare_assignment_lists;
 pub mod pretool_blank_structured_field;
 pub mod pretool_brace_operands;
 pub mod pretool_brew_reads;
+pub mod pretool_brokered_network;
 pub mod pretool_bun_eval;
 pub mod pretool_cat_glob_missing_folder;
 pub mod pretool_cd_canonical_workspace;
@@ -531,6 +532,7 @@ fn every_test_file_is_compiled() {
         "declare these test files in tests/integration.rs: {missing:?}"
     );
 }
+pub mod pretool_cd_gh_read_chain;
 pub mod pretool_empty_command_and_widened_rg_listing;
 pub mod pretool_exit_status_variable;
 pub mod pretool_for_loop_arithmetic;

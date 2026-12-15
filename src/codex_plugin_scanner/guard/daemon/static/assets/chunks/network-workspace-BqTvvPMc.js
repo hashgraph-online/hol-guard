@@ -381,6 +381,7 @@ function noteFitsRelay(text) {
 }
 function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, pendingSends = [], workspaces, gate, onOutboxChange }) {
   const id = reactExports.useId();
+  const composer = reactExports.useRef(null);
   const [recipientKeyId, setRecipient] = reactExports.useState("");
   const [scopeId, setScope] = reactExports.useState("");
   const [text, setText] = reactExports.useState("");
@@ -463,7 +464,9 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
           expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1e3).toISOString(),
           text
         };
+        if (!composer.current) return;
         const draft = await prepareAgentNetworkContext({ networkId, recipientKeyId, ...content });
+        if (!composer.current) return;
         packet = draft.envelope;
         if (currentEpoch.current !== epoch || epoch != null && packet.epoch !== epoch || packet.network_id !== networkId || packet.recipient_key_id !== recipientKeyId) {
           throw new DraftError("Network keys changed. Refresh the Network before sending.");
@@ -485,6 +488,10 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
         }
         throw new DraftError("Guard couldn’t confirm approval. Check the approval gate and try again.");
       });
+      if (!composer.current) {
+        onOutboxChange?.();
+        return;
+      }
       const candidate = approved.binding;
       if (typeof candidate?.effect_digest !== "string") {
         throw new DraftError("Guard did not confirm the approval. Try again with this draft.");
@@ -561,7 +568,7 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
   let sendLabel = "Approve and send";
   if (busy) sendLabel = "Sending…";
   else if (envelope) sendLabel = "Retry approval";
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-5 space-y-3 rounded-xl border border-slate-200 p-4", children: [
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { ref: composer, className: "mt-5 space-y-3 rounded-xl border border-slate-200 p-4", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { className: "font-medium text-brand-dark", children: work ? "Request work" : "Share a context note" }),
     !binding && recoverable.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { "aria-label": "Pending context sends", className: "space-y-2", children: recoverable.map((send2) => /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "flex flex-wrap items-center gap-2 text-sm", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "break-all", children: send2.recipient_uaid }),
@@ -1128,7 +1135,8 @@ async function managedAgents(signal) {
     const ref = enrollmentRef(a);
     if (!ref) return [];
     const provider = ["openclaw", "grok", "dot", "muse", "api"].includes(a.harness) ? a.harness : "other";
-    const label2 = a.label + " · " + a.harness;
+    const tool = snapshot.adapters.find((adapter) => adapter.id === a.harness)?.label || a.harness;
+    const label2 = a.label && a.label !== tool ? a.label + " · " + tool : tool;
     labels2.set(label2, (labels2.get(label2) ?? 0) + 1);
     return [{ ref, provider, label: label2, id: a.id }];
   });
@@ -1257,22 +1265,34 @@ function useRegistrationName() {
   const [loading, setLoading] = reactExports.useState(false);
   const [consent, setConsent] = reactExports.useState(false);
   const generation = reactExports.useRef(0);
-  const setName = reactExports.useCallback((value) => {
+  const away = reactExports.useRef(false);
+  const clearLookup = reactExports.useCallback(() => {
     generation.current++;
-    setManual(value);
-    setConsent(false);
     setPage(void 0);
     setMessage("");
     setLoading(false);
     select("");
   }, []);
+  const setName = reactExports.useCallback((value) => {
+    clearLookup();
+    setConsent(false);
+    setManual(value);
+  }, [clearLookup]);
   reactExports.useEffect(() => {
-    const clear = () => {
-      if (page || loading) setName("");
+    const blur = () => {
+      away.current = true;
+      clearLookup();
     };
-    window.addEventListener("blur", clear);
-    return () => window.removeEventListener("blur", clear);
-  }, [page, loading, setName]);
+    const focus = () => {
+      away.current = false;
+    };
+    window.addEventListener("blur", blur);
+    window.addEventListener("focus", focus);
+    return () => {
+      window.removeEventListener("blur", blur);
+      window.removeEventListener("focus", focus);
+    };
+  }, [clearLookup]);
   reactExports.useEffect(() => () => {
     generation.current++;
   }, []);
@@ -1310,7 +1330,12 @@ function useRegistrationName() {
     ] }),
     consent && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Allow Networks in Guard Cloud to use your work name, or type a name below." }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(ConnectGuardCloudButton, { networkEnrollment: true, label: "Continue with Guard Cloud", onConnected: () => void lookup() }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ConnectGuardCloudButton, { networkEnrollment: true, label: "Continue with Guard Cloud", onConnected: () => {
+        if (away.current || document.hidden || !document.hasFocus()) {
+          setConsent(false);
+          setMessage("Connected. Choose Use my work name to load your profiles.");
+        } else void lookup();
+      } }),
       manual && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", onClick: () => setName(manual), children: "Keep my typed name" })
     ] }),
     !page && !consent && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", disabled: loading, onClick: () => void lookup(), children: loading ? "Checking profiles…" : "Use my work name" }),
@@ -1321,6 +1346,7 @@ function useRegistrationName() {
     setName,
     picker,
     loading,
+    clearLookup,
     profileScope: page?.scope
   };
 }
@@ -1427,7 +1453,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }) {
   const [agents, setAgents] = reactExports.useState([]);
   const [agent, setAgent] = reactExports.useState(initialAgent ?? "");
   const [network, setNetwork] = reactExports.useState(scope ?? (networks.length === 1 ? networks[0].network_id : ""));
-  const { name, setName, picker: workName, loading, profileScope } = useRegistrationName();
+  const { name, setName, picker: workName, loading, profileScope, clearLookup } = useRegistrationName();
   const [quote, setQuote] = reactExports.useState();
   const [saved, setSaved] = reactExports.useState();
   const previewEpoch = reactExports.useRef(0);
@@ -1569,7 +1595,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }) {
     return () => window.removeEventListener("focus", recheck);
   }, [saved, connected]);
   function reload() {
-    if (profileScope || loading) setName("");
+    clearLookup();
     setChecking(true);
     setConnected(false);
     setNeedsConsent(false);
@@ -1765,7 +1791,10 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }) {
         children: [
           !saved && !locked && !connected && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
             agents.length ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Choose a running agent and where you want to use it. You’ll review everything before joining." }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2", children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "You can set up this device now in Networks under “This device”. To register an agent, start it in Swarm and choose “Add to Network”." }),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", children: [
+                scope ? "To set up this device, open “All Networks” and look for “This device”." : "You can set up this device now under “This device”.",
+                " To register an agent, start it in Swarm and choose “Add to Network”."
+              ] }),
               openSwarm && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", onClick: openSwarm, children: "Open Swarm" })
             ] }),
             !networks.length && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Create or join a Network to continue." }),
@@ -1808,6 +1837,10 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }) {
               invalidName && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { id: id + "-error", children: "Use up to 120 characters and remove any control characters." })
             ] }),
             quote && selected && destination && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: "status", className: "space-y-1 break-words rounded-lg bg-slate-50 p-3", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "break-all", children: [
+                "Local session: ",
+                /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { children: selected.label })
+              ] }),
               /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
                 /* @__PURE__ */ jsxRuntimeExports.jsxs("strong", { children: [
                   link ? "" : "Bill ",
@@ -3470,7 +3503,7 @@ function NetworkWorkspace(props) {
       /* @__PURE__ */ jsxRuntimeExports.jsx(SectionLabel, { children: tabs.find(([value]) => value === activeTab)?.[1] ?? "Activity" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "mt-2 text-xl font-semibold text-brand-dark", children: sectionTitle }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 max-w-2xl text-sm leading-6 text-slate-500", children: sectionDescription }),
-      activeTab === "context" && selectedNetwork && /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkContextPanel, { epoch: sendEpoch, rekeyRequired: selectedNetwork.mls_epoch_update_required, proposals, networkId: selectedNetwork.network_id, recipients: selectedNetwork.context_recipients ?? [], pendingSends: selectedNetwork.pending_context_sends, onOutboxChange: refreshNetworkStatus, onRefresh: refreshAfterContextReview, onUpdate: confirmContextReview }, selectedNetwork.network_id),
+      activeTab === "context" && selectedNetwork && /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkContextPanel, { epoch: sendEpoch, rekeyRequired: selectedNetwork.mls_epoch_update_required, proposals, networkId: selectedNetwork.network_id, recipients: selectedNetwork.context_recipients ?? [], pendingSends: selectedNetwork.pending_context_sends, onOutboxChange: refreshNetworkStatus, onRefresh: refreshAfterContextReview, onUpdate: confirmContextReview }, `${enrollmentScope}:${selectedNetwork.network_id}`),
       /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkWorkPanel, { networkId: routeNetworkId, onNavigate: props.onNavigate, active: activeTab === "work" && (!routeNetworkId || !!selectedNetwork) }, routeNetworkId ?? "")
     ] }),
     activeTab === "agents" && status?.enabled && !status.recovery_required && (!routeNetworkId || savedNetwork) ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { hidden: statusUnavailable, inert: statusUnavailable, children: [

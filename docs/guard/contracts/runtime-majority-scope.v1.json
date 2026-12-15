@@ -608,6 +608,7 @@
           "src/codex_plugin_scanner/guard/cli/commands_support_runtime_policy.py",
           "src/codex_plugin_scanner/guard/cli/commands_support_runtime_resolution.py",
           "src/codex_plugin_scanner/guard/cli/commands_support_workspace.py",
+          "src/codex_plugin_scanner/guard/cli/workspace_paths.py",
           "src/codex_plugin_scanner/guard/cli/prompt.py",
           "src/codex_plugin_scanner/guard/cli/protect_inline_approval.py",
           "src/codex_plugin_scanner/guard/cli/render.py"
@@ -1119,7 +1120,6 @@
         "category": "async_control_plane",
         "path": "src/codex_plugin_scanner/guard/continuation_runtime.py",
         "symbols": [
-          "_CLAIM_LEASE_SECONDS",
           "_run_store_continuation_plan",
           "continue_request_after_application",
           "_persist_attempt",

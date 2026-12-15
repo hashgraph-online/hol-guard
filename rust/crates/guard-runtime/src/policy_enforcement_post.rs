@@ -205,8 +205,25 @@ fn post_tool_policy(
             GuardHookPayloadKindV2::EncryptedPayloadRef => false,
         };
     let verified_delivery = delivery.is_some() && clean_scan;
-    let task_metadata = payload_kind == GuardHookPayloadKindV2::Inline
-        && guard_command::pretool::bounded_task_metadata_output(&request.payload, &request.harness);
+    // The edge has authenticated and decrypted the complete task result. Reuse
+    // the inline input proof only when the scan covers that exact result.
+    // This does not grant execution admission or a delivery witness.
+    let task_payload = payload_kind == GuardHookPayloadKindV2::Inline
+        || (payload_kind == GuardHookPayloadKindV2::EncryptedPayloadRef
+            && request.harness == "omp"
+            && scanned_output
+            && response.reason_code == "output_scan_allow"
+            && request.payload.get("tool_response_summary").is_none());
+    let task_metadata = task_payload
+        && guard_command::pretool::generic::bounded_task_metadata_output_with_environment(
+            &request.payload,
+            &request.harness,
+            if payload_kind == GuardHookPayloadKindV2::EncryptedPayloadRef {
+                execution_environment
+            } else {
+                None
+            },
+        );
     let omp_output_action = (payload_kind == GuardHookPayloadKindV2::Inline)
         .then(|| {
             eval_output::bounded_output_action_in(

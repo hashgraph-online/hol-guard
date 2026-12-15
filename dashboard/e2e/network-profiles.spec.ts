@@ -1,12 +1,30 @@
 import { expect, test, type Page } from "@playwright/test";
-import { openNetwork, selection, confirmation, intent_id } from "./network-enrollment-fixtures";
+import { openNetwork, selection, confirmation, intent_id, runtimeId, uaid } from "./network-enrollment-fixtures";
 import { freeStateSnapshot } from "./fixture-states";
 
 const scope = "a".repeat(64);
 const account = { account_suffix: "11223344", workspace_suffix: "55667788" };
 const profile = { id: "c0818314-058f-42bc-a327-dc2341debffe", name: "River", isDefault: true, thisDevice: true };
 
-test("work names resume after renewing consent without starting registration", async ({ page }) => {
+test("leaving during a work name lookup keeps the typed draft and ignores late results", async ({ page }) => {
+  const { openTab, calls } = await openNetwork(page);
+  await openTab("Agents");
+  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  const name = panel.getByLabel("Agent name", { exact: true });
+  await name.fill("Draft");
+  await page.route("**/broker/pair", async route => {
+    await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+    await route.fulfill({ json: { account, scope, profiles: [profile] } });
+  });
+  const response = page.waitForResponse("**/broker/pair");
+  await panel.getByRole("button", { name: "Use my work name" }).click();
+  await (await response).finished();
+  await expect(panel.getByRole("button", { name: "Use my work name" })).toBeEnabled();
+  await expect(name).toHaveValue("Draft");
+  expect(calls).toEqual([]);
+});
+
+for (const away of [true, false]) test(`work names resume after consent only in the active window (away=${away})`, async ({ page }) => {
   const { openTab, calls } = await openNetwork(page);
   await mockConsent(page);
   let lookups = 0;
@@ -21,7 +39,15 @@ test("work names resume after renewing consent without starting registration", a
   await panel.getByRole("button", { name: "Use my work name" }).click();
   await expect(panel.getByLabel("Agent name", { exact: true })).toHaveValue("");
   await expect(panel.getByRole("button", { name: "Keep my typed name" })).toBeVisible();
+  if (away) await page.evaluate(() => window.dispatchEvent(new Event("blur")));
   await panel.getByRole("button", { name: "Continue with Guard Cloud" }).click();
+  if (away) {
+    await expect(panel.getByText(/Connected. Choose Use my work name/)).toBeVisible();
+    expect(lookups).toBe(1);
+    await expect(panel.getByLabel("Agent name", { exact: true })).toHaveValue("Draft");
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await panel.getByRole("button", { name: "Use my work name" }).click();
+  }
   await expect(panel.getByLabel("Agent name", { exact: true })).toHaveValue("River");
   expect(lookups).toBe(2);
   expect(calls).toEqual([]);
@@ -59,12 +85,31 @@ test("work names stay private until a matching registration preview is confirmed
   await expect(name).toHaveValue("");
   await expect(panel.getByText(/Check your Cloud workspace/)).toBeVisible();
   profileScope = scope;
+  await name.fill("Draft");
   await choose.click();
   await quote.click();
   await expect(panel.getByText(/publish “River”/)).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(new Event("blur")));
-  await expect(name).toHaveValue("");
+  await expect(name).toHaveValue("Draft");
+  await expect(panel.getByText(/publish “River”/)).toHaveCount(0);
   expect(calls).toEqual([]);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await choose.click();
+  await expect(name).toHaveValue("River");
+  await quote.click();
+  await page.route("**/broker/register", route => route.fulfill({ json: {
+    runtime_id: runtimeId, registration: "registered", uaid, awaiting_credits: false,
+  } }));
+  await panel.getByRole("button", { name: "Register for 7 credits" }).click();
+  await page.route("**/broker/intent", route => route.fulfill({ json: {
+    runtime_id: runtimeId, confirmed: true, expired: false,
+  } }));
+  await page.route("**/broker/pair", route => route.fulfill({ json: {
+    runtime_id: runtimeId, state: "paired", relay_uaid: uaid,
+  } }));
+  await panel.getByRole("button", { name: "Connect agent" }).click();
+  await panel.getByRole("button", { name: "Register another agent" }).click();
+  await expect(name).toHaveValue("");
 });
 
 test("a second computer compares a code before the first one allows private profile access", async ({ page }) => {

@@ -1,5 +1,6 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Route } from "@playwright/test";
 import { openEnabledNetworks } from "./network-settings-fixture";
+import { freeStateSnapshot } from "./fixture-states";
 
 test("only unsent approvals can be canceled and a racing submit is never reported as canceled", async ({ page }) => {
   await openEnabledNetworks(page);
@@ -43,7 +44,53 @@ for (const outcome of ["acknowledged", "peer_verified"] as const) {
   });
 }
 
-async function checkDelivery(page: Page, outcome: "acknowledged" | "peer_verified") {
+for (const stage of ["encrypt", "workspace-grant"]) {
+  test(`changing workspace during ${stage} clears the draft and stops the next step`, async ({ page }) => {
+    await page.clock.install();
+    const { calls, note, send, envelope, binding } = await openDraft(page);
+    let workspace = "first";
+    await page.route("**/v1/runtime**", route => route.fulfill({ json: {
+      ...freeStateSnapshot, cloud_state: "paired_active", cloud_workspace_id: workspace,
+      cloud_user_profile: { display_name: "River", email: "same", avatar_url: "" },
+    } }));
+    async function refresh(elapsed = 12_100) {
+      const response = page.waitForResponse(r => new URL(r.url()).pathname === "/v1/runtime");
+      await page.clock.fastForward(elapsed);
+      await response;
+    }
+    await refresh();
+    await expect(note).toHaveValue("Edited check");
+    const path = stage === "encrypt" ? "**/agent-network/encrypt" : "**/context-assistance/workspace-grant";
+    if (stage !== "encrypt") await page.route("**/agent-network/encrypt", route => route.fulfill({ json: { envelope } }));
+    let hold!: (route: Route) => void;
+    const pending = new Promise<Route>(resolve => { hold = resolve; });
+    await page.route(path, hold);
+    // Switch at the next runtime poll, before the local request timeout.
+    await page.clock.fastForward(7_000);
+    await send.click();
+    const route = await pending;
+    workspace = "second";
+    await refresh(5_100);
+    await expect(note).toHaveValue("");
+    await expect(page.getByRole("combobox", { name: "Recipient" })).toHaveValue("");
+    if (stage === "workspace-grant") {
+      await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+        enabled: true, networks: 1, local_networks: [{ network_id: "team", display_name: "Team", mls_epoch: 3,
+          pending_context_sends: [{ message_id: "late", recipient_uaid: "uaid:aid:peer",
+            state: "approved", can_cancel: true, binding }] }],
+      } }));
+    }
+    const response = page.waitForResponse(r => r.request() === route.request());
+    await route.fulfill({ json: stage === "encrypt" ? { envelope } :
+      { schema: "guard-cigar-workspace-result.v1", data_role: true, result: { binding } } });
+    await (await response).finished();
+    if (stage === "workspace-grant") await expect(page.getByRole("button", { name: "Cancel send" })).toBeVisible();
+    await refresh();
+    expect(calls).toEqual([]);
+  });
+}
+
+async function openDraft(page: Page, outcome: "acknowledged" | "peer_verified" = "acknowledged") {
   await openEnabledNetworks(page);
   const calls: string[] = [];
   const binding = { effect_digest: "a".repeat(64) };
@@ -98,6 +145,11 @@ async function checkDelivery(page: Page, outcome: "acknowledged" | "peer_verifie
   await note.fill("Edited check");
   expect(calls).toEqual([]);
   const send = page.getByRole("button", { name: "Approve and send" });
+  return { calls, note, send, envelope, binding };
+}
+
+async function checkDelivery(page: Page, outcome: "acknowledged" | "peer_verified") {
+  const { calls, note, send } = await openDraft(page, outcome);
   await send.click();
   await expect(page.getByText(/Network keys changed/)).toBeVisible();
   expect(calls).toEqual(["encrypt"]);

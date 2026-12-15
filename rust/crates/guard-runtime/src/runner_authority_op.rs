@@ -103,6 +103,7 @@ pub(crate) fn request_digest(request: &RunnerAuthorityRequestV1) -> Result<Strin
 
 pub(crate) fn dispatch(kind: &str, args: &Value) -> KindResult {
     match kind {
+        "hook_launch_approval" => crate::hook_launch_approval::dispatch(args),
         "approval_wait_hint" => crate::blocked_request_mode::wait_hint_projection(args),
         "approval_link" => crate::approval_link::dispatch(args),
         "protect_approval_plan" => crate::protect_approval_plan::dispatch(args),
@@ -423,6 +424,9 @@ fn evaluate(request: &RunnerAuthorityRequestV1) -> KindResult {
             &request.args,
             &request.guard_home,
         ),
+        "continuation_store_begin" => {
+            crate::continuation_store::admission::dispatch(&request.args, &request.guard_home)
+        }
         "continuation_store_finalize" => {
             crate::continuation_store::finalize_current(&request.args, &request.guard_home)
         }
