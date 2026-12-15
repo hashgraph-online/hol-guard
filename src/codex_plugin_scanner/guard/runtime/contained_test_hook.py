@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import shlex
 import sys
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 from ..native_restricted_pytest import contained_target
@@ -19,8 +19,14 @@ from .contained_command_prefix import (
     read_program_preflight,
 )
 from .contained_command_prefix import _split_command_prefix as _split_command_prefix
-from .contained_run_directory import as_directory_change, as_run_root
-from .contained_test_request import _contained_receipt, _names_pytest, _reject, check_receipt
+from .contained_test_request import (
+    _contained_receipt,
+    _names_pytest,
+    _reject,
+    anchored_argv,
+    check_receipt,
+    directory_plan,
+)
 from .contained_test_request import read_contained_test_request as read_contained_test_request
 from .contained_wrapper import (
     anchored_sibling_root,
@@ -52,29 +58,6 @@ def _runs_from_workspace(tool_input: Mapping[str, object], workspace: Path) -> b
         return False
 
 
-def _anchored(argv: Sequence[str], directory: Path) -> tuple[str, ...]:
-    """`argv` with each relative operand, and each relative `--name=value`
-    value, made absolute under `directory`, the folder the run starts in.
-    Only words that name an existing file or folder there are rewritten, so
-    subcommands such as `build` and plain values such as `es2020` stay as
-    issued."""
-
-    def absolute(value: str) -> str:
-        if not value or Path(value).is_absolute():
-            return value
-        candidate = directory / value
-        return str(candidate) if candidate.exists() else value
-
-    words: list[str] = []
-    for word in argv:
-        name, equals, value = word.partition("=")
-        if word.startswith("-"):
-            words.append(f"{name}={absolute(value)}" if equals and value else word)
-        else:
-            words.append(absolute(word))
-    return tuple(words)
-
-
 def run_authorized_contained_test(
     payload: dict[str, object],
     *,
@@ -89,20 +72,9 @@ def run_authorized_contained_test(
 ) -> int:
     """Recheck native authority for the original input before protected execution.
 
-    `workspace` stays the approved root for dependency and profile resolution;
-    `cwd` is only the directory a peeled `cd` selected to run in. A `cd` into a
-    sibling repository moves the approved root to that repository.
-
-    `wrapped` is the call as issued when a `cd` peeled this core into a
-    workspace directory. Asked from there, authority cannot see tools
-    installed further up, so a reviewed core is asked again as `wrapped`
-    (as the native sink does); that answer must still name the route.
-
-    `issued` is the contained receipt the original command carried when this
-    call runs the core left after peeling leading settings. Native authority
-    may answer that bare core with a plain allow (`python3 -c ...` is an exact
-    safe command); the core then still runs contained under the receipt the
-    original was issued. A review or deny of the core still rejects.
+    Keep the approved workspace for dependency resolution and recheck a
+    peeled command in its run directory. A wrapped retry must still name
+    the route, and an allowed core keeps its issued containment.
     """
     tool_input = payload.get("tool_input")
     if not isinstance(tool_input, dict) or not isinstance(tool_input.get("command"), str):
@@ -114,9 +86,7 @@ def run_authorized_contained_test(
         and _runs_from_workspace(tool_input, workspace)
         and _runs_from_workspace({"cwd": str(cwd)}, workspace)
     ):
-        # An AppContainer has no shell, so native authority reads the command
-        # list into steps and the sink walks them; any other receipt, or a
-        # list it does not read, takes the routes below.
+        # An AppContainer needs a native step plan because it has no shell.
         first = settled_authority(authorize, payload)
         if receipt_matches(first) and isinstance(first, Mapping):
             stepped = run_windows_chain(
@@ -130,25 +100,12 @@ def run_authorized_contained_test(
             if stepped is not None:
                 return stepped
     if "cwd" in tool_input:
-        # Oh My Pi runs the command in its `cwd` argument. The call as issued
-        # must carry the receipt; the explicit `cd` form is then authorized
-        # and run by the wrapper path below.
         receipt = settled_authority(authorize, payload)
         if not _contained_receipt(receipt):
             raise _reject(receipt)
+        root, bounded, rooted, changed = directory_plan(payload, workspace=workspace, home=home_dir)
         if receipt_matches(receipt):
-            # The `cd` form is judged from the session folder and can lose
-            # the workspace sandbox native authority chose inside `cwd` (a
-            # setting such as `REPORT_DIR=... vitest` in a linked worktree).
-            # Ask again rooted at that directory and, when the answer is the
-            # same sandbox, run the command as issued there.
-            # Only a directory the `cd` form could also root the sandbox at
-            # is asked about: inside the workspace, or a sibling repository's
-            # own root. Any other `cwd` keeps the directory change below.
-            root, rooted = as_run_root(payload, workspace=workspace, home=home_dir)
-            bounded = _path_is_within(root, workspace.resolve(strict=True)) or (
-                sibling_project_root(root, home=home_dir) == root
-            )
+            # Reauthorize the rooted call before falling back to the explicit directory change.
             first = settled_authority(authorize, rooted) if bounded else None
             if receipt_matches(first) and isinstance(first, Mapping):
                 rooted_input = rooted["tool_input"]
@@ -157,12 +114,7 @@ def run_authorized_contained_test(
                     contained_target(command, cwd=root, home_dir=home_dir) is not None
                     or peels_contained_wrapper(command, workspace=root, home=home_dir)
                 ):
-                    # A home-spelled launcher, a trailing group, a virtualenv
-                    # activation or a `cd` into a sibling repository was
-                    # answered for the text it runs, and the workspace planner
-                    # plans only that text. The rooted call carries no `cwd`
-                    # argument, so it takes the projection or wrapper path
-                    # below, as the runtime's own sink does.
+                    # Reapply wrapper planning to the rooted call without its cwd argument.
                     return run_authorized_contained_test(
                         rooted,
                         workspace=root,
@@ -183,7 +135,7 @@ def run_authorized_contained_test(
                     merge_stderr=merge_stderr,
                 )
         return run_authorized_contained_test(
-            as_directory_change(payload, workspace=workspace, home=home_dir),
+            changed,
             workspace=workspace,
             authorize=authorize,
             timeout_seconds=timeout_seconds,
@@ -484,7 +436,7 @@ def run_authorized_contained_test(
             # reads the same entry and configuration the run uses.
             issued_input = wrapped.get("tool_input")
             if isinstance(issued_input, dict):
-                anchored = shlex.join(_anchored(node_tool_plan.command, Path(node_tool_plan.cwd)))
+                anchored = shlex.join(anchored_argv(node_tool_plan.command, Path(node_tool_plan.cwd)))
                 underlying_receipt = settled_authority(
                     authorize, {**wrapped, "tool_input": {**issued_input, "command": anchored}}
                 )
