@@ -314,14 +314,55 @@ for (const changed of [false, true]) test(`renewing consent rechecks a pending p
   }
 });
 
+test("switching workspace clears private and public drafts under the same account", async ({ page }) => {
+  await page.clock.install();
+  const { openTab } = await openNetwork(page);
+  let workspace = "first";
+  let email = "same";
+  await page.route("**/v1/runtime**", route => route.fulfill({ json: {
+    ...freeStateSnapshot, cloud_state: "paired_active", cloud_workspace_id: workspace,
+    cloud_user_profile: email ? { display_name: "River", email, avatar_url: "" } : null,
+  } }));
+  const refresh = async () => {
+    const response = page.waitForResponse(r => new URL(r.url()).pathname === "/v1/runtime");
+    await page.clock.fastForward(12_100);
+    await response;
+  };
+  await refresh();
+  await page.route("**/broker/pair", route => route.fulfill({ json: { account, scope, profiles: [] } }));
+  await openTab("Agents");
+  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  await panel.getByLabel("Managed agent").selectOption(selection.agent_ref);
+  await panel.getByLabel("Network for registration").selectOption(selection.network_id);
+  const alias = panel.getByLabel("Agent name", { exact: true });
+  await alias.fill("Private design");
+  await page.getByRole("button", { name: "Set up or manage profiles" }).click();
+  const draft = page.getByLabel("Work name", { exact: true });
+  await draft.fill("Design");
+  await refresh();
+  await expect(draft).toHaveValue("Design");
+  await expect(alias).toHaveValue("Private design");
+  workspace = "second";
+  email = "";
+  await refresh();
+  await expect(draft).toHaveCount(0);
+  await expect(alias).not.toHaveValue("Private design");
+  await alias.fill("Between snapshots");
+  email = "different";
+  await refresh();
+  await expect(alias).not.toHaveValue("Between snapshots");
+});
+
 test("late sign-in suggests a name only until edited and changing accounts clears the draft", async ({ page }) => {
   await page.clock.install();
   await openNetwork(page, "manual");
   let display = "";
   let accountKey = "first";
   let offline = false;
+  let storage = "healthy";
   await page.route("**/v1/runtime**", route => route.fulfill({ json: {
-    ...freeStateSnapshot, cloud_state: "paired_active",
+    ...freeStateSnapshot, cloud_state: storage === "healthy" ? "paired_active" : "local_only",
+    oauth_storage_health: { configured: storage !== "not_configured", state: storage },
     cloud_user_profile: display ? { display_name: display, email: accountKey, avatar_url: "" } : null,
   } }));
   await page.route("**/broker/pair", route => route.fulfill({ json: { account, scope, profiles: [] } }));
@@ -345,10 +386,20 @@ test("late sign-in suggests a name only until edited and changing accounts clear
   display = "";
   await refresh();
   await expect(name).toHaveValue("My work name");
+  storage = "degraded";
+  await refresh();
+  await expect(name).toHaveValue("My work name");
+  storage = "healthy";
   display = "New suggestion";
   await refresh();
   await expect(name).toHaveValue("My work name");
   accountKey = "second";
+  await refresh();
+  await expect(name).toHaveCount(0);
+  await panel.getByRole("button", { name: "Set up or manage profiles" }).click();
+  await name.fill("Second account");
+  display = "";
+  storage = "not_configured";
   await refresh();
   await expect(name).toHaveCount(0);
 });

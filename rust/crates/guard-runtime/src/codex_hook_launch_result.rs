@@ -4,6 +4,9 @@
 //! The launcher sends the child's result as facts; the runtime decides which
 //! failure kind the child is told about and whether the child succeeded.
 
+use std::path::Path;
+
+use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
 use crate::runner_authority_op::{KindResult, ERR_INVALID};
@@ -18,12 +21,44 @@ const FAILURE_KINDS: [&str; 3] = [
 /// `launch_failure_kind`: `failure_kind` as the child is told it, which is
 /// `transport-failure` unless it is one of the three the bridge knows.
 pub(crate) fn failure_kind(args: &Map<String, Value>) -> KindResult {
-    let kind = args
-        .get("failure_kind")
-        .and_then(Value::as_str)
-        .filter(|kind| FAILURE_KINDS.contains(kind))
-        .unwrap_or(DEFAULT_KIND);
-    Ok(json!({ "failure_kind": kind }))
+    let kind = args.get("failure_kind").and_then(Value::as_str);
+    Ok(json!({ "failure_kind": normalized_kind(kind) }))
+}
+
+fn normalized_kind(kind: Option<&str>) -> &str {
+    kind.filter(|kind| FAILURE_KINDS.contains(kind))
+        .unwrap_or(DEFAULT_KIND)
+}
+
+/// Read the same strict path pair at manifest verification and worker handoff.
+/// Decode directly from the private argument so duplicate keys cannot collapse.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RecoveryPaths {
+    pub(crate) guard_home: String,
+    pub(crate) home_dir: String,
+}
+
+pub(crate) fn recovery_paths(raw: &str) -> Option<RecoveryPaths> {
+    if !raw.trim_start().starts_with('{') {
+        return None;
+    }
+    let paths: RecoveryPaths = serde_json::from_str(raw).ok()?;
+    [&paths.guard_home, &paths.home_dir]
+        .iter()
+        .all(|path| Path::new(path).is_absolute() && !path.contains('\0'))
+        .then_some(paths)
+}
+
+pub(crate) fn frozen_recovery(raw: &str, kind: Option<&str>) -> Value {
+    let Some(paths) = recovery_paths(raw) else {
+        return json!({"error": "Invalid frozen daemon recovery payload"});
+    };
+    json!({
+        "guard_home": paths.guard_home,
+        "home_dir": paths.home_dir,
+        "failure_kind": normalized_kind(kind),
+    })
 }
 
 /// `launch_result`: the child succeeded only when it exited zero without

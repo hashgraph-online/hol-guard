@@ -684,6 +684,7 @@ export type GuardRuntimeSnapshot = {
   thread_count?: number;
   cloud_user_profile?: GuardCloudUserProfile | null;
   cloud_workspace_id?: string | null;
+  oauth_storage_health?: { configured: boolean; state: "healthy" | "degraded" | "not_configured" };
   sync_configured: boolean;
   cloud_state: "local_only" | "paired_waiting" | "paired_active";
   cloud_state_label: string;
