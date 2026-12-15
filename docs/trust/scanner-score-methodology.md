@@ -136,6 +136,23 @@ against a bundled local fixture while checking a labeled pair of workflow config
 analyzer or contained probe cannot produce high-confidence evidence, the two cases count as unavailable.
 The default run uses static checks only.
 
+Read `errorRateByConfidence` alongside the sample counts in `correctnessByConfidence`.
+Each rate counts false positives and false negatives divided by evaluated labeled cases
+at that level. Empty levels show `null`. Confidence describes the evidence available
+for a scan. It has no assigned probability of being correct.
+
+`maxConfidenceErrorIncrease` measures the largest rise in error rate from any lower
+confidence level to a higher one. For example, if low confidence has 1 error in 10
+and high confidence has 3 in 10, the increase is 0.20 (20 percentage points).
+Zero means no observed increase. Fewer than two populated levels yield `null`.
+Check the rule and integration breakdown before drawing conclusions because the
+levels can contain different kinds of fixtures.
+
+`evaluatedReproducibility` shows how often both runs returned identical measurements
+for cases with a labeled outcome on the first run. A failed repeat counts as a
+difference. A fixture that was unavailable on both runs cannot improve this rate.
+Use `labeledCaseCoverage` to see how much of the corpus was evaluated.
+
 Each fixture runs twice in separate temporary directories with a fixed observation time. The report counts false positives and negatives against the designated rule, reports unavailable scans separately, and shows how many labeled cases were correct at each confidence level. Ambiguous and incomplete fixtures stay outside the error-rate denominators. The report contains rule IDs and decision fields. Both modes use local fixtures with reserved domains.
 
 Read `labeledCaseCoverage` alongside the error rates. A missing, unfinished, or unexpectedly inapplicable check is unavailable. `expectedNotApplicable` counts deliberate exceptions, such as a benign fixture whose MCP URL appears only in documentation. Those cases contribute to coverage because the scanner correctly recognized that the check did not apply. Compare only unchanged cases when the expected checks or corpus change.

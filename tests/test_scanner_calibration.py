@@ -74,6 +74,31 @@ def test_corpus_reports_labeled_outcomes_without_fixture_contents(report):
     assert "Summarize user-supplied notes" not in serialized
 
 
+def test_confidence_comparison_skips_empty_levels_and_counts_both_kinds_of_error():
+    def case(confidence, outcome, reproducible=True):
+        label = "vulnerable" if outcome in {"true_positive", "false_negative"} else "benign"
+        return {"label": label, "outcome": outcome, "confidence": confidence, "reproducible": reproducible}
+
+    cases = [
+        case("low", "true_negative"),
+        case("low", "true_positive"),
+        case("high", "false_negative", False),
+        case("high", "false_positive"),
+        case("high", "true_negative"),
+        case("high", "unavailable"),
+    ]
+    metrics = summarize(cases)
+    assert metrics["errorRateByConfidence"] == {"low": 0, "medium": None, "high": 2 / 3}
+    assert metrics["maxConfidenceErrorIncrease"] == 2 / 3
+    assert metrics["evaluatedReproducibility"] == {"identical": 4, "evaluated": 5, "rate": 0.8}
+    assert summarize(cases[:2])["maxConfidenceErrorIncrease"] is None
+    assert summarize(cases[5:])["evaluatedReproducibility"]["rate"] is None
+    improving = summarize([case("medium", "false_positive"), case("high", "true_positive")])
+    assert improving["maxConfidenceErrorIncrease"] == 0
+    mixed = summarize([case("low", "true_positive"), case("medium", "false_negative"), case("high", "true_positive")])
+    assert mixed["maxConfidenceErrorIncrease"] == 1
+
+
 def test_metrics_count_misses_and_exclude_unavailable_cases():
     def case(label, outcome):
         return {"label": label, "outcome": outcome, "confidence": "low", "reproducible": True}
