@@ -61,7 +61,8 @@ mod tests {
     #[test]
     fn fallback_preserves_workspace_and_charges_discovery_time() {
         let root = std::env::current_dir().unwrap().display().to_string();
-        let args = ["250000000".to_owned(), root.clone(), root.clone()];
+        let python = std::env::current_exe().unwrap().display().to_string();
+        let args = ["250000000".to_owned(), python.clone(), root.clone()];
         let argv = serde_json::json!([
             "guard",
             "hook",
@@ -77,6 +78,15 @@ mod tests {
         let parsed = parse_launch_config(&raw, false).unwrap();
         assert_eq!(parsed.harness, "opencode");
         assert_eq!(parsed.guard_home, Path::new(&root));
+        assert_eq!(
+            parsed.start_command,
+            crate::hook_process_spawn::isolated_daemon_start_command(
+                &python,
+                Path::new(&root),
+                Path::new(&root),
+                None,
+            )
+        );
         assert_eq!(parsed.timeout, Duration::from_millis(24750));
         assert_eq!(
             serde_json::from_str::<serde_json::Value>(&raw).unwrap()["cli_args"],

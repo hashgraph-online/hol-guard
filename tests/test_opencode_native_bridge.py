@@ -7,12 +7,16 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
 
 from codex_plugin_scanner.guard.bounded_cli_hook_bridge import NATIVE_BOUNDED_HOOK_FEATURE
 from codex_plugin_scanner.guard.harness_context import HarnessContext
+from codex_plugin_scanner.guard.native_daemon_manage import write_guard_daemon_state
+from tests.codex_daemon_hook_bridge_fixtures import _DaemonHandler
 from tests.native_runtime_stamp import stamp_native_runtime
 from tests.opencode_test_support import pretool_plugin_test_module
 
@@ -106,11 +110,11 @@ def test_recovery_launcher_passes_stdin_and_workspace_to_rust(tmp_path: Path, na
     ]
     config = dict(json.loads(source.split("} | null = ", 1)[1].split(";\n", 1)[0])["config"], cli_args=argv)
 
-    def run(command: list[str]) -> subprocess.CompletedProcess[bytes]:
+    def run(command: list[str], payload: bytes = b"[]") -> subprocess.CompletedProcess[bytes]:
         return subprocess.run(
             command,
             env={**os.environ, "HOL_GUARD_HOOK_ARGV": json.dumps(argv)},
-            input=b"[]",
+            input=payload,
             capture_output=True,
             timeout=30,
             check=False,
@@ -121,6 +125,29 @@ def test_recovery_launcher_passes_stdin_and_workspace_to_rust(tmp_path: Path, na
     recovery = [sys.executable, "-I", "-S", "-s", "-c", launcher]
     fallback = run(recovery)
     assert (fallback.returncode, fallback.stdout) == (direct.returncode, direct.stdout), fallback.stderr
+
+    class Handler(_DaemonHandler):
+        response_body = b'{"policy_action":"allow","decision":"allow"}'
+
+        def do_POST(self) -> None:  # noqa: N802 - HTTP handler method
+            assert self.path == "/v1/hooks/opencode"
+            super().do_POST()
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as daemon:
+        write_guard_daemon_state(context.guard_home, daemon.server_port, Handler.auth_token, pid=os.getpid())
+        thread = threading.Thread(target=daemon.serve_forever, daemon=True)
+        thread.start()
+        try:
+            payload = {"hook_event_name": "PreToolUse", "tool_name": "bash", "tool_input": {"command": "ls"}}
+            allowed = run(recovery, json.dumps(payload).encode())
+        finally:
+            daemon.shutdown()
+            thread.join(timeout=5)
+    assert allowed.returncode == 0, (allowed.stdout, allowed.stderr)
+    assert json.loads(allowed.stdout)["decision"] == "allow"
+    assert Handler.captured_guard_token == Handler.auth_token
+    assert Handler.captured_hook_body is not None
+    assert json.loads(Handler.captured_hook_body)["tool_input"] == payload["tool_input"]
 
     argv[5] = "other"
     invalid = run(recovery)
