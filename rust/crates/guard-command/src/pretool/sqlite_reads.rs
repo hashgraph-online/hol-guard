@@ -1,8 +1,8 @@
 //! Read-only `sqlite3` queries against a local database file.
 //!
-//! The shipped shape is `sqlite3 [OUTPUT OPTIONS] FILE "select ..."`: the CLI
-//! opens the named database, runs one statement and exits. Only that shape is
-//! proven. Every statement must be a `SELECT` (or a `WITH` whose body is
+//! The shipped shape is `sqlite3 [OUTPUT OPTIONS] FILE "select ..." [...]`:
+//! the CLI opens the named database, runs each SQL argument in turn and exits.
+//! Only that shape is proven. Every statement must be a `SELECT` (or a `WITH` whose body is
 //! one), because SQLite accepts a data-modifying statement wherever a query
 //! fits, so each statement after a `;` is read the same way as the first.
 //! The schema-describing pragmas (`table_info`, `index_list` and the like) are
@@ -92,12 +92,14 @@ fn admitted(
     context: super::PathContext<'_>,
     startup_file_absent: impl FnOnce() -> bool,
 ) -> bool {
-    let Some((database, statement)) = parse(arguments) else {
+    let Some((database, statements)) = parse(arguments) else {
         return false;
     };
     database_argument(database, context)
-        && (read_only_statement(statement)
-            || super::sqlite_dot_reads::describing_dot_command(statement))
+        && statements.iter().all(|statement| {
+            read_only_statement(statement)
+                || super::sqlite_dot_reads::describing_dot_command(statement)
+        })
         && startup_file_absent()
 }
 
@@ -114,7 +116,10 @@ pub(super) fn segment_without_query_literals(segment: &crate::CommandSegmentV1) 
     {
         return None;
     }
-    let (_, statement) = parse(&segment.arguments)?;
+    let (_, statements) = parse(&segment.arguments)?;
+    let &[statement] = statements.as_slice() else {
+        return None;
+    };
     // Tokenization can reduce shell arithmetic to a numeric placeholder.
     // Refuse the exemption before that can hide an environment reference.
     if segment.text.contains('`')
@@ -159,9 +164,10 @@ fn literal_dollars(raw: &str, statement: &str) -> bool {
         })
 }
 
-/// The database path and the one statement, or `None` when any other option,
-/// operand or count appears.
-fn parse(arguments: &[String]) -> Option<(&str, &str)> {
+/// The database path and the statements after it, or `None` when any other
+/// option appears. The CLI runs each SQL argument in turn, as if joined by
+/// `;`, so every one is read the same way; at most eight are taken.
+fn parse(arguments: &[String]) -> Option<(&str, Vec<&str>)> {
     let mut operands: Vec<&str> = Vec::new();
     let mut index = 0;
     while index < arguments.len() {
@@ -183,8 +189,10 @@ fn parse(arguments: &[String]) -> Option<(&str, &str)> {
             return None;
         }
     }
-    match operands.as_slice() {
-        [database, statement] => Some((database, statement)),
+    match operands.split_first() {
+        Some((database, statements)) if (1..=8).contains(&statements.len()) => {
+            Some((database, statements.to_vec()))
+        }
         _ => None,
     }
 }

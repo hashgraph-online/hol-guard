@@ -139,17 +139,30 @@ fn setting_and_unlisted_pragmas_stay_reviewed() {
 }
 
 #[test]
-fn writes_dot_commands_and_second_statements_stay_reviewed() {
+fn writes_and_dot_commands_stay_reviewed() {
     let root = fixture("writes");
     let results: Vec<bool> = [
         &["inventory.db"][..],
-        &["inventory.db", "select 1", "select 2"],
+        &["inventory.db", "select 1", "delete from items"],
+        &["inventory.db", ".tables", ".shell id"],
+        &["inventory.db", ".schema", "select 1", ".output notes.txt"],
         &["inventory.db", "delete from items"],
         &["inventory.db", "select 1; drop table items"],
         &["inventory.db", ".dump"],
         &["inventory.db", ".output notes.txt"],
         &["inventory.db", ".schema items\n.shell id"],
-        &["inventory.db", ".tables", "select 1"],
+        &[
+            "inventory.db",
+            "select 1",
+            "select 2",
+            "select 3",
+            "select 4",
+            "select 5",
+            "select 6",
+            "select 7",
+            "select 8",
+            "select 9",
+        ],
         &["inventory.db", "pragma journal_mode=wal"],
         &[
             "inventory.db",
@@ -174,6 +187,38 @@ fn writes_dot_commands_and_second_statements_stay_reviewed() {
     let _ = std::fs::remove_dir_all(&root);
     for (index, result) in results.iter().enumerate() {
         assert!(!result, "case {index}");
+    }
+}
+
+#[test]
+fn every_sql_argument_after_the_database_is_read_in_turn() {
+    let root = fixture("multi");
+    let results: Vec<bool> = [
+        &["inventory.db", "select 1", "select 2"][..],
+        &[
+            "-readonly",
+            "inventory.db",
+            ".tables",
+            "select count(*) from items",
+        ],
+        &[
+            "inventory.db",
+            "select count(*) from items;",
+            "select status, count(*) from items group by 1 order by 2 desc;",
+        ],
+        &[
+            "inventory.db",
+            "select 1",
+            ".schema items",
+            "pragma table_info(items)",
+        ],
+    ]
+    .iter()
+    .map(|arguments| safe(&root, arguments))
+    .collect();
+    let _ = std::fs::remove_dir_all(&root);
+    for (index, result) in results.iter().enumerate() {
+        assert!(result, "case {index}");
     }
 }
 
