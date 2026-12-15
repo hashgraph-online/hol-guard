@@ -319,6 +319,7 @@
       "src/package_intent_parser.rs",
       "src/package_intent_parser/execution_context.rs",
       "src/package_intent_parser/execution_intent.rs",
+      "src/package_intent_parser/launch_environment.rs",
       "src/package_intent_parser/local_execution.rs",
       "src/package_intent_parser/local_files.rs",
       "src/package_intent_parser/managers_js.rs",

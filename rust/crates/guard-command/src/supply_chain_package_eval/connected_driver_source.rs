@@ -80,16 +80,17 @@ impl LaunchSource {
 /// Where npm looks for its global config: `etc/npmrc` under the prefix of
 /// the first `node` on the launch `PATH`. npm takes the prefix from node's
 /// resolved location, so both the folder `PATH` names and the resolved one
-/// are listed. `None` when no `node` is found.
+/// are listed. `None` when no `node` is found, or when a relative or empty
+/// `PATH` entry comes before it: the shell resolves that entry against the
+/// launch folder, so which `node` runs is not known.
 pub(crate) fn global_config_paths(environment: &[(String, String)]) -> Option<Vec<PathBuf>> {
     let path = environment
         .iter()
         .find(|(name, _)| name.eq_ignore_ascii_case("PATH"))
         .map(|(_, value)| value.as_str())?;
     let node = std::env::split_paths(path)
-        .filter(|folder| folder.is_absolute())
-        .map(|folder| folder.join(NODE_PROGRAM))
-        .find(|candidate| candidate.is_file())?;
+        .map(|folder| folder.is_absolute().then(|| folder.join(NODE_PROGRAM)))
+        .find(|candidate| candidate.as_ref().is_none_or(|program| program.is_file()))??;
     let mut programs = vec![node.clone()];
     if let Ok(resolved) = std::fs::canonicalize(&node) {
         programs.push(resolved);
@@ -301,11 +302,13 @@ fn line_is_public(line: &str) -> bool {
         return true;
     }
     let (raw_name, value) = text.split_once('=').unwrap_or((text, ""));
-    let name = raw_name
+    let lowered = raw_name
         .trim()
         .trim_matches(['"', '\''])
         .trim()
         .to_ascii_lowercase();
+    // npm reads `registry[]=` as an array entry of `registry`.
+    let name = lowered.strip_suffix("[]").unwrap_or(&lowered).trim_end();
     if name.contains("${") {
         return false;
     }

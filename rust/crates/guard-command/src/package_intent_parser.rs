@@ -57,6 +57,10 @@ use managers_other::*;
 mod execution_context;
 use execution_context::*;
 
+#[path = "package_intent_parser/launch_environment.rs"]
+mod launch_environment;
+use launch_environment::*;
+
 #[path = "package_intent_parser/shell_normalization.rs"]
 mod shell_normalization;
 use shell_normalization::*;

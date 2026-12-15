@@ -221,6 +221,12 @@ fn a_launch_from_another_registry_keeps_its_review() {
         "npm_config_userconfig=/tmp/other.npmrc npx -y @playwright/mcp@0.0.86",
         "HOME=/tmp/other npx -y @playwright/mcp@0.0.86",
         "env npm_config_userconfig=/tmp/other.npmrc npx -y @playwright/mcp@0.0.86",
+        "export npm_config_registry=https://registry.example.test && npx -y @playwright/mcp@0.0.86",
+        "npm_config_registry=https://registry.example.test; npx -y @playwright/mcp@0.0.86",
+        "export HOME=/tmp/other; npx -y @playwright/mcp@0.0.86",
+        "source ./registry.env && npx -y @playwright/mcp@0.0.86",
+        "alias npx='npx --registry=https://registry.example.test'; npx -y @playwright/mcp@0.0.86",
+        "sudo -u builder npx -y @playwright/mcp@0.0.86",
     ] {
         let (decision, result) = settle(command, &drivers());
         assert_eq!(decision, None, "{command}");
@@ -239,6 +245,8 @@ fn an_npmrc_that_names_another_registry_keeps_the_review() {
         "registry=https://registry.example.test/\n",
         "@playwright:registry=https://registry.example.test/\n",
         "\"registry\" = https://registry.example.test\n",
+        "registry[]=https://registry.example.test/\n",
+        "@playwright:registry[] = https://registry.example.test/\n",
         "userconfig=/elsewhere/.npmrc\n",
         "${SOME_SETTING}=https://registry.example.test\n",
     ] {
@@ -457,4 +465,10 @@ fn the_global_config_is_found_under_the_prefix_of_node_on_the_launch_path() {
     let found = global_config_paths(&environment).expect("node on the path");
     assert!(found.contains(&prefix.path().join("etc").join("npmrc")));
     assert_eq!(global_config_paths(&[]), None);
+    for first in ["prefix/bin", ""] {
+        let entries = [std::path::PathBuf::from(first), bin.clone()];
+        let path = std::env::join_paths(entries).expect("path");
+        let environment = vec![("PATH".to_owned(), path.to_string_lossy().into_owned())];
+        assert_eq!(global_config_paths(&environment), None, "{first:?}");
+    }
 }
