@@ -145,3 +145,12 @@ fn a_persons_entry_that_merely_mentions_the_sink_is_kept() {
     assert!(!wire(&ctx(false), &mut payload, false, None).unwrap());
     assert_eq!(excluded(&payload).unwrap().len(), 2);
 }
+
+#[cfg(unix)]
+#[test]
+fn the_excluded_verb_is_the_one_the_runtime_answers() {
+    assert_eq!(
+        super::NATIVE_SINK_VERB,
+        crate::contained_workspace_sink::SINK_COMMAND
+    );
+}

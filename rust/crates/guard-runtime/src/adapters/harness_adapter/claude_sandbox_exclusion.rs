@@ -37,6 +37,9 @@ use crate::pyjson::PyVal;
 
 const SANDBOX: &str = "sandbox";
 const EXCLUDED: &str = "excludedCommands";
+/// The runtime's own sink verb (`contained_workspace_sink::SINK_COMMAND`),
+/// spelled here because that module is built only on Unix.
+const NATIVE_SINK_VERB: &str = "contained-workspace-sink";
 const PYTHON_SINK: [&str; 2] = ["guard", "execute-contained-test"];
 const NOT_OBJECT: &str =
     "The settings `sandbox` value must be a JSON object to let Guard's box run in Claude Code.";
@@ -98,8 +101,7 @@ pub(super) fn wire(
 fn entries(ctx: &Ctx, runtime: Option<&Path>) -> Step<Vec<String>> {
     let mut entries = Vec::new();
     if let Some(runtime) = runtime.and_then(Path::to_str) {
-        let sink = crate::contained_workspace_sink::SINK_COMMAND;
-        entries.push(entry(&[runtime.to_owned(), sink.to_owned()]));
+        entries.push(entry(&[runtime.to_owned(), NATIVE_SINK_VERB.to_owned()]));
     }
     if !caller::frozen(ctx)? {
         let python = caller::executable(ctx)?;
@@ -121,9 +123,8 @@ fn owned(item: &PyVal) -> bool {
     let PyVal::Str(text) = item else {
         return false;
     };
-    let sink = crate::contained_workspace_sink::SINK_COMMAND;
     [
-        format!(" {sink}:*"),
+        format!(" {NATIVE_SINK_VERB}:*"),
         format!(" {}:*", PYTHON_SINK.join(" ")),
     ]
     .iter()
