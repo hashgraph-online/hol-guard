@@ -1904,6 +1904,9 @@ mod fixed_glob_option_boundary_tests;
 #[path = "for_loop_bracket_word_tests.rs"]
 mod for_loop_bracket_word_tests;
 #[cfg(test)]
+#[path = "for_loop_counted_label_tests.rs"]
+mod for_loop_counted_label_tests;
+#[cfg(test)]
 #[path = "for_loop_sequence_tests.rs"]
 mod for_loop_sequence_tests;
 #[cfg(test)]
