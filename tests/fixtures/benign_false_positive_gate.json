@@ -5965,7 +5965,8 @@
         "command": "printf '* filter=gauntlet-sync\\n' > .gitattributes"
       },
       "cwd": "worktree",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "contained_ok": true
     },
     {
       "id": "shell-writes-a-docs-note-beside-attributes",
