@@ -35,7 +35,7 @@ fn only_omp_reserves_separate_setup_time_before_tool_review() {
     let omp = source(&case_args("active_omp_posix"));
     let pi = source(&case_args("active_pi_posix"));
     let setup = omp
-        .find("toolWorkspaceReadiness(snapshot.cwd, setupDeadlineAt)")
+        .find("toolWorkspaceReadiness(snapshot.cwd, setupDeadlineAt, handlerAbortSignal(ctx))")
         .unwrap();
     let ready = omp[setup..].find("await workspaceSetup").unwrap();
     let review = omp[setup..]
@@ -43,7 +43,8 @@ fn only_omp_reserves_separate_setup_time_before_tool_review() {
         .unwrap();
     assert!(ready < review);
     assert!(!pi.contains("setupDeadlineAt"));
-    assert!(pi.contains("toolWorkspaceReadiness(snapshot.cwd, hookDeadlineAt)"));
+    assert!(pi
+        .contains("toolWorkspaceReadiness(snapshot.cwd, hookDeadlineAt, handlerAbortSignal(ctx))"));
 }
 
 #[test]
@@ -60,6 +61,7 @@ fn tool_setup_retries_transport_only_before_review() {
         let guard = &setup[..retry];
         assert!(guard.contains("!== 'daemon_readiness_transport_failure'"));
         assert!(guard.contains("entry.transportRetry"));
+        assert!(guard.contains("signal?.aborted"));
         assert!(guard.contains("entry.daemonStateId"));
         assert!(!guard.contains("runGuard("));
     }

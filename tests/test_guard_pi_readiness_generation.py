@@ -29,6 +29,8 @@ from tests.pi_extension_support import managed_extension_source
         "stale",
         "changed",
         "cancel-retry",
+        "abort",
+        "mixed",
         "cached",
         "late",
     ],
@@ -64,17 +66,20 @@ function snapshotToolCall(event, ctx) {return {cwd: ctx.cwd, payload: {...event}
 function toolCallStillMatches(event, ctx, config, snapshot) {
   return ctx.cwd === snapshot.cwd && event.arguments === snapshot.payload.arguments;
 }
-function handlerAbortSignal() {return undefined;}
+const controller = new AbortController();
+function handlerAbortSignal(ctx) {return ctx.signal;}
 let mode = 'ready';
 let event;
 async function daemonWorkspaceReadiness(_cwd, options) {
   calls++;
   const stateId = connection.stateId;
   await Promise.resolve();
-  if (['transport', 'persistent', 'stale', 'changed', 'cancel-retry', 'cached', 'late'].includes(mode)) {
+  const failures = ['transport', 'persistent', 'stale', 'changed', 'cancel-retry', 'cached', 'late', 'abort', 'mixed'];
+  if (failures.includes(mode)) {
     if (mode === 'late') await new Promise(resolve => setTimeout(resolve, 100));
     if (mode === 'stale') connection = {stateId: 'other'};
     if (mode === 'cancel-retry') invalidateApprovalContinuations();
+    if (mode === 'abort' || mode === 'mixed') controller.abort();
     if (calls === 2 || mode === 'persistent') {
       return {ready: false, reasonCode: 'daemon_readiness_transport_failure', daemonStateId: stateId};
     }
@@ -105,8 +110,9 @@ connection = {stateId: 'b'};
 event = {arguments: 'byte-exact original'};
 const ctx = {cwd: '/fixture', ui: {notify() {}}};
 if (mode === 'cached') await prepareGuardWorkspaceForTurn(ctx.cwd);
-const parallel = ['transport', 'persistent', 'cached'].includes(mode);
-const batch = await Promise.all(Array.from({length: parallel ? 3 : 1}, () => callbacks.tool_call(event, ctx)));
+const parallel = ['transport', 'persistent', 'cached', 'mixed'].includes(mode);
+const batch = await Promise.all(Array.from({length: parallel ? 3 : 1}, (_, i) =>
+  callbacks.tool_call(event, i === 0 ? {...ctx, signal: controller.signal} : ctx)));
 const first = batch[0];
 if (mode === 'late') await new Promise(resolve => setTimeout(resolve, 120));
 if (mode === 'persistent') await callbacks.tool_call(event, ctx);
@@ -131,7 +137,11 @@ console.log(JSON.stringify({first, second, calls, invalidations, reviews}));
     if mode in {"transport", "cached"}:
         assert output["reviews"] == 3
         assert output["calls"] == 3
-    elif mode in {"persistent", "stale", "changed", "cancel-retry", "late"}:
+    elif mode == "mixed":
+        assert output["first"]["block"] is True
+        assert output["reviews"] == 2
+        assert output["calls"] == 3
+    elif mode in {"persistent", "stale", "changed", "cancel-retry", "late", "abort"}:
         assert output["reviews"] == 0
         assert output["first"]["block"] is True
         assert output["calls"] == (3 if mode in {"persistent", "changed"} else 2)
