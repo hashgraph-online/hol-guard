@@ -6,7 +6,6 @@ import json
 import os
 import zipfile
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 from codex_plugin_scanner.guard.evaluation_cli import main
@@ -59,34 +58,62 @@ def test_native_package_preserves_legacy_archive_bytes(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     "case",
-    ["force-old", "failed-probe", "unbound-reply", "invalid-layout", "size-mismatch"],
+    [
+        "force-old",
+        "new-cli-old-resident",
+        "new-native",
+        "failed-probe",
+        "invalid-probe",
+        "unbound-reply",
+        "invalid-layout",
+        "size-mismatch",
+    ],
 )
 def test_evidence_archive_only_falls_back_before_native_selection(tmp_path, monkeypatch, case):
-    from codex_plugin_scanner.guard.native_runner_authority import (
-        NativeRunnerAuthorityError,
-    )
+    from codex_plugin_scanner.guard.native_runner_authority import NativeRunnerAuthorityError
 
     from codex_plugin_scanner.guard import evaluation_evidence_package as module
 
     _, _, profile = _write_profile(tmp_path)
     result = _result(profile)
-    monkeypatch.setenv("HOL_GUARD_NATIVE", "force")
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.native_context._native_runtime_status_memo",
-        lambda: SimpleNamespace(
-            mode="force",
-            available=case != "failed-probe",
-            compatible=case != "failed-probe",
-            identity=object(),
-            capabilities=SimpleNamespace(
-                features=() if case in {"force-old", "failed-probe"} else ("evaluation-evidence-archive-v1",)
-            ),
-        ),
-    )
-    calls = []
+    if case == "force-old":
+        monkeypatch.setenv("HOL_GUARD_NATIVE", "force")
 
-    def answer(*args, **kwargs):
-        calls.append(args)
+    calls = []
+    legacy_calls = []
+    original_archive = module._compatibility_archive
+    profile_bytes, result_bytes = module._json_bytes(profile), module._json_bytes(result)
+    manifest_bytes = module._json_bytes(module._manifest(profile, result, profile_bytes, result_bytes))
+    expected = original_archive(profile_bytes, result_bytes, manifest_bytes)
+
+    def compatibility(*args):
+        legacy_calls.append(True)
+        return original_archive(*args)
+
+    def answer(kind, args):
+        calls.append(kind)
+        if kind == "evaluation_contract":
+            assert args["op"] == "profile"
+            assert args["portable"] is True
+            assert args["probe"] == "evaluation-evidence-archive-v1"
+            if case in {"force-old", "new-cli-old-resident"}:
+                return {"ok": True}
+            if case == "failed-probe":
+                raise NativeRunnerAuthorityError("synthetic transport refusal")
+            if case == "invalid-probe":
+                return {"ok": 1}
+            return {"ok": True, "feature": args["probe"]}
+        assert kind == "evaluation_evidence_archive_layout"
+        if case == "new-native":
+            with zipfile.ZipFile(io.BytesIO(expected)) as archive:
+                first, second, manifest = [entry.header_offset for entry in archive.infolist()]
+            return {
+                "schema": "guard.evaluation-evidence-package.v1",
+                "profile": expected[first : second - len(profile_bytes)].hex(),
+                "result": expected[second : manifest - len(result_bytes)].hex(),
+                "suffix": expected[manifest:].hex(),
+                "size": len(expected),
+            }
         if case == "unbound-reply":
             raise NativeRunnerAuthorityError("synthetic request digest mismatch")
         return {
@@ -97,17 +124,24 @@ def test_evidence_archive_only_falls_back_before_native_selection(tmp_path, monk
             "size": 1,
         }
 
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.native_runner_authority.native_runner_authority",
-        answer,
-    )
-    if case == "force-old":
+    monkeypatch.setattr(module, "_compatibility_archive", compatibility)
+    monkeypatch.setattr("codex_plugin_scanner.guard.native_runner_authority.native_runner_authority", answer)
+    if case in {"force-old", "new-cli-old-resident"}:
         assert module._package_bytes(profile, result).startswith(b"PK\x03\x04")
-        assert not calls
+        assert calls == ["evaluation_contract"]
+        assert legacy_calls == [True]
+    elif case == "new-native":
+        assert module._package_bytes(profile, result) == expected
+        assert calls == ["evaluation_contract", "evaluation_evidence_archive_layout"]
+        assert not legacy_calls
     else:
         with pytest.raises(EvaluationEvidencePackageError, match="unavailable"):
             module._package_bytes(profile, result)
-        assert len(calls) == (0 if case == "failed-probe" else 1)
+        assert not legacy_calls
+        if case in {"failed-probe", "invalid-probe"}:
+            assert calls == ["evaluation_contract"]
+        else:
+            assert calls == ["evaluation_contract", "evaluation_evidence_archive_layout"]
 
 
 def test_verify_evidence_reports_canonical_manifest(tmp_path: Path, capsys) -> None:

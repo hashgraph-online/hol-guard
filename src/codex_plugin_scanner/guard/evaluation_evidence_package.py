@@ -109,21 +109,9 @@ def _package_bytes(profile_payload: Mapping[str, object], result_payload: Mappin
         raise EvaluationEvidencePackageError(
             "output_limit", "evaluation evidence package exceeds the declared output limit"
         )
-    from .native_context import _native_runtime_status_memo
-    from .native_process_stop_scope import native_process_stop_requested
-
-    status = _native_runtime_status_memo()
-    if (
-        native_process_stop_requested()
-        or not status.available
-        or not status.compatible
-        or status.identity is None
-        or status.capabilities is None
-    ):
-        raise _native_unavailable()
-    if "evaluation-evidence-archive-v1" not in status.capabilities.features:
-        # A compatible older runtime may already have validated both records.
-        # No fallback is reachable after a capable resident is selected.
+    if not _serving_resident_can_layout(profile_payload):
+        # A successful bound probe proved the serving resident is older.
+        # Never fall back after a failed probe or selected archive request.
         packaged = _compatibility_archive(
             profile_bytes,
             result_bytes,
@@ -135,6 +123,40 @@ def _package_bytes(profile_payload: Mapping[str, object], result_payload: Mappin
             )
         return packaged
     return _native_archive(profile_payload, result_payload, profile_bytes, result_bytes, limit=limit)
+
+
+_LAYOUT_FEATURE = "evaluation-evidence-archive-v1"
+
+
+def _serving_resident_can_layout(profile: Mapping[str, object]) -> bool:
+    """Ask the actual authenticated resident, not the local launch binary."""
+    from tempfile import gettempdir
+
+    from .native_process_stop_scope import native_process_stop_requested
+    from .native_runner_authority import NativeRunnerAuthorityError, native_runner_authority
+
+    if native_process_stop_requested():
+        raise _native_unavailable()
+    try:
+        answer = native_runner_authority(
+            "evaluation_contract",
+            {
+                "op": "profile",
+                "profile": profile,
+                "portable": True,
+                "temp_root": gettempdir(),
+                "probe": _LAYOUT_FEATURE,
+            },
+        )
+    except NativeRunnerAuthorityError as error:
+        raise _native_unavailable() from error
+    if native_process_stop_requested():
+        raise _native_unavailable()
+    if answer == {"ok": True, "feature": _LAYOUT_FEATURE} and answer["ok"] is True:
+        return True
+    if answer == {"ok": True} and answer["ok"] is True:
+        return False
+    raise _native_unavailable()
 
 
 def _native_unavailable() -> EvaluationEvidencePackageError:
