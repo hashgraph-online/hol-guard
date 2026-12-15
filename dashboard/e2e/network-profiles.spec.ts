@@ -218,7 +218,14 @@ async function mockConsent(page: Page) {
   });
 }
 
-test("a private invite survives first sign-in and device setup without sharing the work name", async ({ page }) => {
+async function refreshRuntime(page: Page) {
+  const response = page.waitForResponse(r => new URL(r.url()).pathname === "/v1/runtime");
+  await page.clock.fastForward(12_100);
+  await response;
+}
+
+for (const change of [false, true]) test(`a private invite survives first sign-in and device setup (switch workspace=${change})`, async ({ page }) => {
+  await page.clock.install();
   await page.setViewportSize({ width: 375, height: 812 });
   const { calls } = await openNetwork(page, "manual");
   await mockConsent(page);
@@ -258,6 +265,25 @@ test("a private invite survives first sign-in and device setup without sharing t
   await button("Set up or manage profiles").press("Enter");
   await button("Continue with Guard Cloud").press("Enter");
   const workName = page.getByLabel("Work name");
+  await expect(workName).toBeVisible();
+  let workspace = "first";
+  await page.route("**/v1/runtime**", route => route.fulfill({ json: {
+    ...freeStateSnapshot, cloud_state: "paired_active", cloud_workspace_id: workspace,
+    cloud_user_profile: { display_name: "River", email: "same", avatar_url: "" },
+  } }));
+  await refreshRuntime(page);
+  await expect(workName).toHaveValue("River");
+  await expect(input).toHaveValue(JSON.stringify(invite));
+  if (change) {
+    workspace = "second";
+    await refreshRuntime(page);
+    await expect(button("I already have an invite")).toBeVisible();
+    await expect(input).toHaveCount(0);
+    await expect(workName).toHaveCount(0);
+    expect(joins).toEqual([]);
+    expect(calls).toEqual([]);
+    return;
+  }
   const long = "R".repeat(81);
   await workName.fill(long);
   await expect(workName).toHaveValue(long);
@@ -269,7 +295,7 @@ test("a private invite survives first sign-in and device setup without sharing t
   await expect(button("Set up this device")).toBeDisabled();
   await workName.fill("River");
   await button("Set up this device").press("Enter");
-  await expect(page.getByText("River", { exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Device profiles" }).getByText("River", { exact: true })).toBeVisible();
   await expect(input).toHaveValue(JSON.stringify(invite));
   await expect(check).not.toBeChecked();
   await expect(button("Join verified Network")).toBeDisabled();
@@ -363,11 +389,7 @@ test("switching workspace clears private and public drafts under the same accoun
     ...freeStateSnapshot, cloud_state: "paired_active", cloud_workspace_id: workspace,
     cloud_user_profile: { display_name: "River", email: "same", avatar_url: "" },
   } }));
-  const refresh = async () => {
-    const response = page.waitForResponse(r => new URL(r.url()).pathname === "/v1/runtime");
-    await page.clock.fastForward(12_100);
-    await response;
-  };
+  const refresh = () => refreshRuntime(page);
   await refresh();
   await page.route("**/broker/pair", route => route.fulfill({ json: { account, scope, profiles: [] } }));
   await openTab("Agents");
@@ -403,11 +425,7 @@ test("late sign-in suggests a name only until edited and changing accounts clear
   await panel.getByRole("button", { name: "Set up or manage profiles" }).click();
   const name = panel.getByLabel("Work name");
   await expect(name).toHaveValue("");
-  const refresh = async () => {
-    const refreshed = page.waitForResponse(response => new URL(response.url()).pathname === "/v1/runtime");
-    await page.clock.fastForward(12_100);
-    await refreshed;
-  };
+  const refresh = () => refreshRuntime(page);
   display = "River";
   await refresh();
   await expect(name).toHaveValue("River");
