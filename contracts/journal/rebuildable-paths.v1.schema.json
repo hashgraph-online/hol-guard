@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hol.org/schemas/guard/journal/rebuildable-paths.v1.schema.json",
+  "title": "Rebuildable paths v1",
+  "description": "Directories the undo journal does not keep, because a package manager or a build recreates them.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "description", "directories"],
+  "properties": {
+    "schema": { "const": "guard-rebuildable-paths.v1" },
+    "description": { "type": "string", "minLength": 1, "maxLength": 400 },
+    "directories": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 128,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9._-]+$",
+            "not": { "enum": [".", ".."] }
+          },
+          "parent": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9._-]+$",
+            "not": { "enum": [".", ".."] }
+          },
+          "beside": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 8,
+            "items": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9._-]+$" }
+          },
+          "inside": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 8,
+            "items": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9._-]+$" }
+          }
+        }
+      }
+    }
+  }
+}

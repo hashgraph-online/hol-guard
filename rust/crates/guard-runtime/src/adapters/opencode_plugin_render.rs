@@ -9,7 +9,7 @@
 
 use serde_json::{Map, Value};
 
-use super::bounded_hook_bridge::BRIDGE_COMMAND;
+use super::bounded_hook_bridge::{opencode, BRIDGE_COMMAND};
 use super::pyjson::{
     float_repr, in_surrogate_plane, parse_marking_lone_surrogates, PyVal, LONE_SURROGATE_MARK,
     SURROGATE_PLANE_BASE,
@@ -20,8 +20,6 @@ use super::runner_authority_op::{KindResult, ERR_INVALID};
 const TEMPLATE: &str = include_str!("opencode_plugin_render.ts.txt");
 const TEMPLATE_HOOK: &str = include_str!("opencode_plugin_render_hook.ts.txt");
 const TEMPLATE_WINDOWS: &str = include_str!("opencode_plugin_render_windows.ts.txt");
-const HOOK_ARGV_ENV: &str = "HOL_GUARD_HOOK_ARGV";
-const HOOK_TIMEOUT_SECONDS: u32 = 25;
 const INTERCEPT_TOOLS: &[&str] = &[
     "bash",
     "ctx_shell",
@@ -251,7 +249,7 @@ fn hook_launcher_code(import_roots: &[String]) -> String {
             .collect(),
     );
     [
-        "import json,os,sys;".to_owned(),
+        "import os,sys;".to_owned(),
         format!("trusted={};", dumps(&trusted)),
         "sys.path[:0]=trusted;".to_owned(),
         "from codex_plugin_scanner.guard.codex_hook_windows_job import ".to_owned(),
@@ -263,17 +261,12 @@ fn hook_launcher_code(import_roots: &[String]) -> String {
         "sys.stderr.flush() if _windows_job is not None else None;".to_owned(),
         "from pathlib import Path;".to_owned(),
         "import codex_plugin_scanner;".to_owned(),
-        "from codex_plugin_scanner.guard.bounded_cli_hook_bridge import main_from_argv;"
-            .to_owned(),
-        format!("argv=json.loads(os.environ['{HOOK_ARGV_ENV}']);"),
-        "guard_index=argv.index('--guard-home');".to_owned(),
-        "guard_home=argv[guard_index+1];".to_owned(),
-        "package_root=Path(codex_plugin_scanner.__file__).resolve().parent.parent;".to_owned(),
-        "config={'python_executable':sys.executable,'package_root':str(package_root),".to_owned(),
+        "from codex_plugin_scanner.guard.bounded_cli_hook_bridge import forward_native;".to_owned(),
+        "root=Path(codex_plugin_scanner.__file__).resolve().parent.parent;".to_owned(),
         format!(
-            "'guard_home':guard_home,'cli_args':argv,'harness':'opencode','timeout_seconds':{HOOK_TIMEOUT_SECONDS}}};"
+            "sys.exit(forward_native([sys.executable,str(root)],'{}','--opencode-forward',{}))",
+            opencode::FEATURE, opencode::TIMEOUT
         ),
-        "raise SystemExit(main_from_argv([json.dumps(config)]))".to_owned(),
     ]
     .concat()
 }

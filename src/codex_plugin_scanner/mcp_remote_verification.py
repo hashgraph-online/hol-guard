@@ -33,7 +33,7 @@ def _remote_origin(parsed: urllib.parse.ParseResult) -> tuple[str, int]:
     return host, parsed.port or 443
 
 
-def _display_remote_url(parsed: urllib.parse.ParseResult) -> str:
+def _remote_evidence_url(parsed: urllib.parse.ParseResult) -> str:
     hostname = parsed.hostname or "invalid-host"
     if ":" in hostname:
         hostname = f"[{hostname}]"
@@ -46,7 +46,7 @@ def _display_remote_url(parsed: urllib.parse.ParseResult) -> str:
 
 def _remote_probe_trace(
     *,
-    display_url: str,
+    evidence_url: str,
     status: int,
     auth_required: bool | None,
     details: dict[str, object] | None = None,
@@ -72,7 +72,7 @@ def _remote_probe_trace(
         sort_keys=True,
         separators=(",", ":"),
     )
-    evidence_hash = hashlib.sha256(f"{display_url}\n{summary}".encode()).hexdigest()
+    evidence_hash = hashlib.sha256(f"{evidence_url}\n{summary}".encode()).hexdigest()
     return RuntimeTrace(
         component="mcp",
         name="remote",
@@ -99,7 +99,7 @@ def check_mcp_http(
     traces: list[RuntimeTrace] = []
     if rate_limited_origins is None:
         rate_limited_origins = set()
-    for remote in remotes:
+    for index, remote in enumerate(remotes, start=1):
         if not isinstance(remote, dict):
             continue
         url = str(remote.get("url", ""))
@@ -107,7 +107,7 @@ def check_mcp_http(
             continue
         deadline = time.monotonic() + MCP_REMOTE_TIMEOUT_SECONDS if online else None
         parsed, validation_error, addresses = validate_url(url, resolve_dns=online, deadline=deadline)
-        display_url = _display_remote_url(parsed)
+        endpoint_label = f"remote #{index}"
         if validation_error is not None:
             cases.append(VerificationCase("mcp", "remote destination", False, validation_error, "unsafe-destination"))
             continue
@@ -119,7 +119,7 @@ def check_mcp_http(
                         "mcp",
                         "remote reachability",
                         False,
-                        f"Skipped rate-limited origin: {display_url}",
+                        f"Skipped rate-limited origin: {endpoint_label}",
                         "rate-limited",
                     )
                 )
@@ -138,13 +138,15 @@ def check_mcp_http(
                     rate_limit = rate_limit_details(challenge)
                     traces.append(
                         _remote_probe_trace(
-                            display_url=display_url,
+                            evidence_url=_remote_evidence_url(parsed),
                             status=status,
                             auth_required=None,
                             rate_limit=rate_limit,
                         )
                     )
-                    cases.append(rate_limited_case("remote reachability", f"Rate limited: {display_url}", rate_limit))
+                    cases.append(
+                        rate_limited_case("remote reachability", f"Rate limited: {endpoint_label}", rate_limit)
+                    )
                 elif status in (401, 403):
                     authorization_details: dict[str, object] = {"metadataStatus": "not-probed"}
                     try:
@@ -164,14 +166,14 @@ def check_mcp_http(
                                 "mcp",
                                 "remote auth metadata",
                                 False,
-                                f"Authorization metadata probe failed for {display_url}",
+                                f"Authorization metadata probe failed for {endpoint_label}",
                                 "authorization-metadata",
                             )
                         )
                         authorization_details = {"metadataStatus": "probe-failed"}
                     traces.append(
                         _remote_probe_trace(
-                            display_url=display_url,
+                            evidence_url=_remote_evidence_url(parsed),
                             status=status,
                             auth_required=True,
                             details=authorization_details,
@@ -182,26 +184,26 @@ def check_mcp_http(
                             "mcp",
                             "remote auth",
                             True,
-                            f"Auth required for {display_url}",
+                            f"Auth required for {endpoint_label}",
                             "auth-required",
                         )
                     )
                 elif 200 <= status < 300:
                     traces.append(
                         _remote_probe_trace(
-                            display_url=display_url,
+                            evidence_url=_remote_evidence_url(parsed),
                             status=status,
                             auth_required=False,
                         )
                     )
-                    cases.append(VerificationCase("mcp", "remote reachability", True, f"Reachable: {display_url}"))
+                    cases.append(VerificationCase("mcp", "remote reachability", True, f"Reachable: {endpoint_label}"))
                 elif 300 <= status < 400:
                     cases.append(
                         VerificationCase(
                             "mcp",
                             "remote reachability",
                             False,
-                            f"Redirect refused for {display_url}",
+                            f"Redirect refused for {endpoint_label}",
                             "unsafe-redirect",
                         )
                     )
@@ -211,17 +213,17 @@ def check_mcp_http(
                             "mcp",
                             "remote reachability",
                             False,
-                            f"HTTP {status} for {display_url}",
+                            f"HTTP {status} for {endpoint_label}",
                             "transport",
                         )
                     )
-            except Exception as exc:
+            except Exception:
                 cases.append(
                     VerificationCase(
                         "mcp",
                         "remote reachability",
                         False,
-                        f"Transport failure for {display_url}: {exc}",
+                        f"Transport failure for {endpoint_label}",
                         "transport",
                     )
                 )
@@ -231,7 +233,7 @@ def check_mcp_http(
                     "mcp",
                     "remote reachability",
                     True,
-                    f"Offline mode skipped: {display_url}",
+                    f"Offline mode skipped: {endpoint_label}",
                     "offline-skip",
                 )
             )
