@@ -29,6 +29,7 @@ import { bulkApprovalProof, bulkApproveCooldownOpen } from "./queue-bulk-approva
 import type { AppView } from "./approval-center-primitives";
 import { buildClearPayload } from "./clear-policy-payload";
 import { harnessDisplayName, normalizeHarnessSlug } from "./approval-center-utils";
+import { localAppStatus } from "./network-app-status";
 import { ErrorBoundary } from "./error-boundary";
 import { lazyWorkspace } from "./lazy-workspace";
 import { runAutomaticProtectionRepair } from "./protection-repair-flow";
@@ -1242,6 +1243,7 @@ export function App() {
       networkContent={
         networkAvailable ? <Suspense fallback={<LazyFallback />}>
           <NetworkWorkspace enrollmentAgent={enrollmentAgent} route={pathname} alphaEligible enabled onNavigate={navigate}
+            localApps={view === "networks" && runtime.kind === "ready" ? localAppStatus(runtime.snapshot) : undefined}
             cloudProfile={runtime.kind === "ready" ? runtime.snapshot.cloud_user_profile ??
               (runtime.snapshot.cloud_state === "local_only" ? null : undefined) : undefined} />
         </Suspense> : <NetworkUnavailable alphaEligible={networkAccess && networkAccess.alphaEligible} onNavigate={navigate} />
