@@ -1070,7 +1070,19 @@ def approval_center_hint(
         flow=approval_prompt_flow(harness, managed_install=managed_install),
         signals=[_string_list(item.get("risk_signals")) for item in queued],
     )
-    return _text(answer.get("hint")) or review_url or approval_center_url
+    # Older residents can still bind the link even without the hint renderer.
+    return (
+        _text(answer.get("hint"))
+        or review_url
+        or primary_approval_url(
+            queued,
+            harness=harness,
+            approval_center_url=approval_center_url,
+            request_id=request_id,
+            artifact_id=artifact_id,
+        )
+        or approval_center_url
+    )
 
 
 def attach_primary_approval_link(
@@ -1319,7 +1331,12 @@ def approval_prompt_flow(
 
 
 def approval_prompt_plan(flow: Mapping[str, object], policy: str) -> dict[str, object]:
-    return _approval_link("prompt", None, flow=dict(flow), policy=policy)
+    prompt = _approval_link("prompt", None, flow=dict(flow), policy=policy)
+    if not prompt:
+        # Preserve the adapter's display fields without inventing a destination
+        # or granting permission to open a browser.
+        return {"delivery": {key: flow[key] for key in ("summary", "prompt_channel") if key in flow}}
+    return prompt
 
 
 def approval_delivery_payload(flow: dict[str, object]) -> dict[str, object]:

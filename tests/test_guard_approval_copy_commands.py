@@ -82,6 +82,27 @@ def test_hook_prompt_binds_delivery_and_risk_copy(tmp_path: Path) -> None:
     assert "Risk signals: network, files." in hint
 
 
+def test_older_resident_keeps_prompt_copy_and_bound_link(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from codex_plugin_scanner.guard import approvals
+
+    original = approvals._approval_link
+
+    def legacy(mode, queued, **fields):
+        return {} if mode in ("hint", "prompt") else original(mode, queued, **fields)
+
+    monkeypatch.setattr(approvals, "_approval_link", legacy)
+    flow = {"summary": "Review.", "prompt_channel": "hook"}
+    assert approval_prompt_plan(flow, "auto-open-once") == {"delivery": flow}
+    hint = approval_center_hint(
+        context=HarnessContext(home_dir=tmp_path, guard_home=tmp_path / "guard", workspace_dir=None),
+        harness="pi",
+        approval_center_url="http://127.0.0.1:5474",
+        queued=[_make_queue_item("pi", "another"), _make_queue_item("pi", "selected")],
+        request_id="selected",
+    )
+    assert hint == "http://127.0.0.1:5474/requests/selected"
+
+
 def test_unavailable_prompt_cannot_open_browser(monkeypatch: pytest.MonkeyPatch) -> None:
     from codex_plugin_scanner.guard import native_runner_authority as authority
     from codex_plugin_scanner.guard.cli.commands_support_hook_payload import _approval_surface_policy_for_flow
