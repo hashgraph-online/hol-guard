@@ -1,5 +1,5 @@
 const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-uE3nkyWS.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-DMCoAkJ6.js","assets/chunks/composer-CC-CjPgG.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js"])))=>i.map(i=>d[i]);
-import { j as jsxRuntimeExports, n as HiMiniLockClosed, A as ActionButton, r as reactExports, o as fetchAgentNetworkWork, _ as __vitePreload, T as Tag, u as updateAgentNetworkWork, B as Badge, S as SettingsSaveProofModal, p as prepareAgentNetworkContext, q as ask, s as submitAgentNetworkHookEffect, t as AgentNetworkContextApprovalStaleError, v as fetchWithGuardAuth, l as listContextWorkspaces, w as fetchSettings, x as previewAgentNetworkContext, y as updateAgentNetworkContextProposal, z as createAgentNetworkJoinRequest, C as joinAgentNetwork, D as prepareAgentNetworkInvite, E as refreshAgentNetworkKeys, F as listAgentNetworkMembershipUpdates, G as applyAgentNetworkMembershipUpdate, I as connectAgentNetworkRelay, e as HiMiniComputerDesktop, a as HiMiniCommandLine, J as fetchAgentNetworkStatus, K as fetchAgentNetworkContextProposals, L as fetchAgentNetworkAgents, M as fetchAgentNetworkAudit, N as fetchAgentNetworkRecovery, O as NetworkUnavailable, W as WorkspacePageHeader, P as HiMiniBeaker, Q as SectionLabel, R as acknowledgeAgentNetworkRecovery, U as createAgentNetwork, V as registerAgentNetworkAgent, X as updateAgentNetworkAgent } from "../guard-dashboard.js";
+import { j as jsxRuntimeExports, n as HiMiniLockClosed, A as ActionButton, r as reactExports, o as fetchAgentNetworkWork, _ as __vitePreload, T as Tag, u as updateAgentNetworkWork, B as Badge, S as SettingsSaveProofModal, p as prepareAgentNetworkContext, q as ask, s as submitAgentNetworkHookEffect, t as AgentNetworkContextApprovalStaleError, v as fetchWithGuardAuth, l as listContextWorkspaces, w as fetchSettings, x as previewAgentNetworkContext, y as updateAgentNetworkContextProposal, e as HiMiniComputerDesktop, z as createAgentNetworkJoinRequest, C as joinAgentNetwork, D as prepareAgentNetworkInvite, E as refreshAgentNetworkKeys, F as listAgentNetworkMembershipUpdates, G as applyAgentNetworkMembershipUpdate, I as connectAgentNetworkRelay, a as HiMiniCommandLine, J as fetchAgentNetworkStatus, K as fetchAgentNetworkContextProposals, L as fetchAgentNetworkAgents, M as fetchAgentNetworkAudit, N as fetchAgentNetworkRecovery, O as NetworkUnavailable, W as WorkspacePageHeader, P as HiMiniBeaker, Q as SectionLabel, R as acknowledgeAgentNetworkRecovery, U as createAgentNetwork, V as registerAgentNetworkAgent, X as updateAgentNetworkAgent } from "../guard-dashboard.js";
 import { Q as QRCode } from "./index-so4A_ymv.js";
 import { C as ConnectGuardCloudButton } from "./connect-guard-cloud-button-B_McoW2A.js";
 import { r as readSwarm, e as enrollmentRef } from "./api-DMCoAkJ6.js";
@@ -1090,7 +1090,7 @@ async function profileDevices(scope, profile_id, input) {
 }
 async function deviceProfiles(input) {
   const result = await enrollmentRequest("pair", { profile_version: 1, ...input });
-  if (!Array.isArray(result.profiles) || !result.account || !result.scope || input.action !== "list" && result.scope !== input.scope) throw new NetworkSelectionChanged();
+  if (!Array.isArray(result.profiles) || !result.account || !result.scope || input.action === "setup" && (!result.profiles[0]?.isDefault || !result.profiles[0].thisDevice) || input.action !== "list" && result.scope !== input.scope) throw new NetworkSelectionChanged();
   return result;
 }
 class AgentNetworkEnrollmentConflictError extends Error {
@@ -1820,11 +1820,8 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }) {
         },
         children: [
           !saved && !locked && !connected && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-            agents.length ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Choose a running agent and where you want to use it. You’ll review everything before joining." }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2", children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", children: [
-                scope ? "To set up this device, open “All Networks” and look for “This device”." : "You can set up this device now under “This device”.",
-                " To register an agent, start it in Swarm and choose “Add to Network”."
-              ] }),
+            agents.length ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Choose a session you started in Swarm. You’ll review the agent and Network before registering." }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "You can set up this device now with your apps closed. To add a local agent later, start it in Swarm and choose “Add to Network”." }),
               openSwarm && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", onClick: openSwarm, children: "Open Swarm" })
             ] }),
             !networks.length && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Create or join a Network to continue." }),
@@ -2084,6 +2081,394 @@ function CopyValue({ id, label: label2, value }) {
     ] })
   ] });
 }
+function code(id) {
+  return id.replaceAll("-", "").slice(0, 12).toUpperCase().match(/.{4}/g)?.join(" ");
+}
+function ProfileDevices({ scope, profile, refresh }) {
+  const [data, setData] = reactExports.useState();
+  const [busy, setBusy] = reactExports.useState(true);
+  const [error, setError] = reactExports.useState(false);
+  const [confirmed, confirm] = reactExports.useState("");
+  const [now, setNow] = reactExports.useState(Date.now);
+  const title = reactExports.useRef(null);
+  const ticket = reactExports.useRef(0);
+  const { id, thisDevice } = profile;
+  async function load(input) {
+    const current = ++ticket.current;
+    setBusy(true);
+    setError(false);
+    confirm("");
+    try {
+      let result = await profileDevices(scope, id, input);
+      if (ticket.current !== current) return;
+      if ("updated" in result) result = await profileDevices(scope, id, { action: "review_devices" });
+      if (ticket.current !== current) return;
+      if ("updated" in result || thisDevice !== "devices" in result) throw new Error();
+      setData(result);
+      setNow(Date.now());
+    } catch {
+      if (ticket.current === current) {
+        setData(void 0);
+        setError(true);
+      }
+    } finally {
+      if (ticket.current === current) setBusy(false);
+    }
+  }
+  reactExports.useEffect(() => {
+    title.current?.focus();
+    void load({ action: thisDevice ? "review_devices" : "request_device" });
+    return () => {
+      ticket.current++;
+    };
+  }, [scope, id, thisDevice]);
+  reactExports.useEffect(() => {
+    if (!data) return;
+    const requests = "requestId" in data ? [data] : data.pending;
+    const next = Math.min(...requests.map((r) => Date.parse(r.expiresAt)).filter((time) => time > now));
+    if (!Number.isFinite(next)) return;
+    const timer = window.setTimeout(() => setNow(Date.now()), Math.min(3e5, next - Date.now() + 1));
+    return () => window.clearTimeout(timer);
+  }, [data, now]);
+  const request = data && "requestId" in data ? data : void 0;
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0 basis-full space-y-3", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { tabIndex: -1, ref: title, className: "font-semibold", children: thisDevice ? "Linked devices" : "Approve on another device" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Linked devices can manage this profile. Network access and messages stay separate." }),
+    busy && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Checking devices…" }),
+    error && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: "Couldn’t confirm access. Return to profiles and check the current devices before trying again." }),
+    request && Date.parse(request.expiresAt) <= now && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Code expired. Check your profile before requesting another code." }),
+    request && Date.parse(request.expiresAt) > now && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2 rounded-xl bg-slate-50 p-4", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
+        "On your linked computer, open Networks → Set up or manage profiles. Choose Devices beside ",
+        /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { className: "break-all", children: profile.name }),
+        ". Allow only if all three groups match."
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { className: "block font-mono text-xl tracking-wide", children: code(request.requestId) }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
+        "Expires at ",
+        new Date(request.expiresAt).toLocaleTimeString(),
+        ". Keep this code private."
+      ] })
+    ] }),
+    data && "devices" in data && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+      data.pending.map(({ requestId, expiresAt }) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2 rounded-xl bg-slate-50 p-4", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Compare with the computer you’re adding. Deny any request you didn’t start." }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { className: "block font-mono text-xl tracking-wide", children: code(requestId) }),
+        Date.parse(expiresAt) <= now ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Expired" }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex min-h-11 items-center gap-2", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(
+              "input",
+              {
+                type: "checkbox",
+                disabled: busy,
+                checked: confirmed === requestId,
+                onChange: (e) => confirm(e.target.checked ? requestId : "")
+              }
+            ),
+            "The codes match"
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(
+            ActionButton,
+            {
+              disabled: busy || confirmed !== requestId,
+              onClick: () => void load({ action: "approve_device", request_id: requestId }),
+              children: "Allow device"
+            }
+          ),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(
+            ActionButton,
+            {
+              variant: "quiet",
+              disabled: busy,
+              onClick: () => void load({ action: "deny_device", request_id: requestId }),
+              children: "Deny"
+            }
+          )
+        ] })
+      ] }, requestId)),
+      data.devices.map((device) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-2", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: device.current ? "This computer" : "Other computer" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-mono", children: code(device.id) }),
+        !device.current && (confirmed === device.id ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Unlink this computer from the profile? Its existing Network access will remain active." }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: busy, onClick: () => void load({ action: "remove_device", device_id: device.id }), children: "Confirm unlink" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => confirm(""), children: "Cancel" })
+        ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => confirm(device.id), children: "Unlink device" }))
+      ] }, device.id)),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => void load({ action: "review_devices" }), children: "Refresh devices" })
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: refresh, children: thisDevice ? "Back to profiles" : "Check profile access" })
+  ] });
+}
+function useEnrollmentScope(profile, workspace) {
+  const last = reactExports.useRef({});
+  const [revision, reset] = reactExports.useState(0);
+  const email = profile?.email;
+  const signedOut = profile === null;
+  reactExports.useLayoutEffect(() => {
+    const previous = last.current;
+    const changed = email && previous.email && email !== previous.email || workspace && previous.workspace && workspace !== previous.workspace;
+    if (changed || signedOut && (previous.email || previous.workspace)) reset((n) => n + 1);
+    last.current = signedOut ? {} : { email: email || previous.email, workspace: workspace || previous.workspace };
+  }, [email, workspace, signedOut]);
+  return revision;
+}
+function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }) {
+  const [open, setOpen] = reactExports.useState(false);
+  const [page, setPage] = reactExports.useState();
+  const [devices, setDevices] = reactExports.useState();
+  const [draft, setName] = reactExports.useState();
+  const resume = reactExports.useRef(void 0);
+  const [edit, setEdit] = reactExports.useState();
+  const returnFocus = reactExports.useRef(null);
+  const [pending, setPending] = reactExports.useState(false);
+  const [error, setError] = reactExports.useState("");
+  const [consent, setConsent] = reactExports.useState(false);
+  const [notice, setNotice] = reactExports.useState("");
+  const generation = reactExports.useRef(0);
+  const active = reactExports.useRef(false);
+  const editor = reactExports.useRef(null);
+  const hint = reactExports.useId();
+  const current = page?.profiles[0];
+  const suggestion = cloudProfile?.display_name?.trim() ?? "";
+  const target = edit && "rename" in edit ? page?.profiles.find((p) => p.id === edit.rename) : void 0;
+  const name = draft ?? target?.name ?? (!current && suggestion.length <= 80 && !suggestion.includes("@") ? suggestion : "");
+  const duplicate = page?.profiles.some((p) => p.id !== target?.id && p.name.normalize("NFC") === name.trim().normalize("NFC"));
+  const problem = name.trim().length > 80 ? "Shorten your work name to 80 characters or fewer." : /[\p{Cc}\p{Bidi_Control}]/u.test(name.trim()) ? "Retype your name without hidden formatting or control characters." : duplicate ? "You already have a profile with this name. Choose a different name." : "";
+  const canSave = !pending && !!name.trim() && !problem && name.trim() !== target?.name;
+  reactExports.useEffect(() => {
+    const form = editor.current;
+    if (!form) {
+      returnFocus.current?.focus();
+      returnFocus.current = null;
+      return;
+    }
+    form.scrollIntoView({ block: "center" });
+    form.querySelector("input")?.focus({ preventScroll: true });
+  }, [page, edit]);
+  function close() {
+    generation.current++;
+    active.current = false;
+    resume.current = void 0;
+    setOpen(false);
+    setDevices(void 0);
+    setPage(void 0);
+    setName(void 0);
+    setEdit(void 0);
+    setConsent(false);
+    setPending(false);
+    setNotice("");
+    setError("");
+  }
+  reactExports.useEffect(() => () => {
+    generation.current++;
+  }, []);
+  reactExports.useLayoutEffect(() => {
+    if (!pending || !onInviteSetup) return;
+    onInviteSetup(true);
+    return () => onInviteSetup(false);
+  }, [pending, onInviteSetup]);
+  reactExports.useEffect(() => {
+    if (consent) return;
+    const hide = () => {
+      if (document.hidden) close();
+    };
+    document.addEventListener("visibilitychange", hide);
+    return () => document.removeEventListener("visibilitychange", hide);
+  }, [consent]);
+  async function run(input = { action: "list" }) {
+    if (active.current || inviteExpired) return;
+    active.current = true;
+    const ticket = ++generation.current;
+    setOpen(true);
+    setDevices(void 0);
+    setPending(true);
+    setConsent(false);
+    setError("");
+    setNotice("");
+    try {
+      const result = await deviceProfiles(input);
+      if (ticket !== generation.current) return;
+      setPage(result);
+      const saved = resume.current;
+      resume.current = void 0;
+      const restore = saved && saved.scope === result.scope && (saved.action === "setup" && !result.profiles.length || saved.action === "create" && result.profiles[0]?.thisDevice || saved.action === "rename" && result.profiles.some((p) => p.thisDevice && p.id === saved.profile_id && p.name === saved.expected_name));
+      if (restore && "name" in saved) {
+        setName(saved.name);
+        setNotice("Review your work name and save again to finish.");
+      } else {
+        setEdit(void 0);
+        setName(void 0);
+      }
+      if (input.action === "setup") {
+        const connected = result.profiles[0].name === input.name ? "Device connected." : "Already connected. We kept your existing work name. Choose Rename to change it.";
+        setNotice(onInviteSetup ? connected : connected + " Choose a Network to join or create your own.");
+      }
+      if (input.action === "create") setNotice("Profile added. Your default is unchanged.");
+      if (input.action === "rename") setNotice("Private profile renamed. Your default is unchanged.");
+      if (input.action === "default") setNotice("Default updated. Existing work stays with its original profile.");
+    } catch (reason) {
+      if (ticket !== generation.current) return;
+      setPage(void 0);
+      if ((reason instanceof NetworkConsentRequired || reason instanceof NetworkAuthorizationUnavailable) && "name" in input) resume.current = input;
+      if (reason instanceof NetworkConsentRequired) {
+        setConsent(true);
+        return;
+      }
+      if (!resume.current) {
+        setEdit(void 0);
+        setName(void 0);
+      }
+      if (reason instanceof NetworkAlphaAccessRequired) setError("Device profiles need a verified alpha build.");
+      else if (reason instanceof NetworkAuthorizationUnavailable) {
+        setError("Guard couldn’t verify your sign-in. Check your connection, unlock your device if needed, then refresh profiles.");
+      } else setError("We couldn’t confirm your profiles. Check your account and refresh before making changes.");
+    } finally {
+      if (ticket === generation.current) {
+        active.current = false;
+        setPending(false);
+      }
+    }
+  }
+  if (inviteExpired && !open) return null;
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "aria-label": "Device profiles", className: "rounded-2xl border border-brand-dark/15 bg-white p-5 text-sm text-brand-dark", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-3", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniComputerDesktop, { "aria-hidden": "true", className: "size-6" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0 flex-1 basis-48", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "font-semibold", children: "This device" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-slate-600", children: inviteExpired ? "Your private profile is separate from the expired invite." : onInviteSetup ? "Optional. Set up your work profile here. Your invite stays on this device and your work name stays out of the join request." : "Set up one work profile with your apps closed. To reply, an app needs an active session and your permission." })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", "aria-expanded": open, onClick: () => {
+        if (open) return close();
+        void run();
+      }, children: open ? "Close profiles" : "Set up or manage profiles" })
+    ] }),
+    open && /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { disabled: inviteExpired, className: "mt-4 min-w-0 space-y-3 border-t border-slate-200 pt-4", children: [
+      pending && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Checking your device and profiles…" }),
+      notice && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: notice }),
+      consent && /* @__PURE__ */ jsxRuntimeExports.jsx(ConnectGuardCloudButton, { networkEnrollment: true, label: "Continue with Guard Cloud", onConnected: () => void run() }),
+      error && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: error }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => void run(), children: "Refresh profiles" })
+      ] }),
+      page && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "text-slate-600", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer", children: "Guard Cloud account details" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
+            "Account ending in ",
+            page.account.account_suffix
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
+            "Workspace ending in ",
+            page.account.workspace_suffix
+          ] })
+        ] }),
+        page.profiles.filter((p) => !devices || p.id === devices).map((profile) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-2", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { className: "min-w-0 break-all font-semibold", children: profile.name }),
+          profile.isDefault && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "rounded-full bg-slate-100 px-2 py-1", children: "Default" }),
+          !profile.thisDevice && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "On another device" }),
+          devices ? /* @__PURE__ */ jsxRuntimeExports.jsx(ProfileDevices, { scope: page.scope, profile, refresh: () => void run() }) : /* @__PURE__ */ jsxRuntimeExports.jsx(
+            ActionButton,
+            {
+              variant: "quiet",
+              disabled: pending || !!edit,
+              "aria-label": profile.thisDevice ? `Devices for ${profile.name}` : `Use ${profile.name} here`,
+              onClick: () => {
+                setDevices(profile.id);
+                setNotice("");
+              },
+              children: profile.thisDevice ? "Devices" : "Use here"
+            }
+          ),
+          !devices && profile.thisDevice && /* @__PURE__ */ jsxRuntimeExports.jsx(
+            ActionButton,
+            {
+              variant: "quiet",
+              disabled: pending || !!edit,
+              ref: (button) => {
+                if (button && target?.id === profile.id) returnFocus.current = button;
+              },
+              "aria-label": `Rename ${profile.name}`,
+              onClick: () => {
+                setEdit({ rename: profile.id });
+                setNotice("");
+              },
+              children: "Rename"
+            }
+          ),
+          !devices && !profile.isDefault && profile.thisDevice && /* @__PURE__ */ jsxRuntimeExports.jsx(
+            ActionButton,
+            {
+              variant: "quiet",
+              disabled: pending || !!edit,
+              "aria-label": `Make ${profile.name} the default`,
+              onClick: () => void run({ action: "default", scope: page.scope, profile_id: profile.id }),
+              children: "Make default"
+            }
+          )
+        ] }, profile.id)),
+        current && !current.thisDevice && !devices && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Choose your profile, then approve this computer on a linked device." }),
+        current?.thisDevice && !devices && !edit && /* @__PURE__ */ jsxRuntimeExports.jsx(
+          ActionButton,
+          {
+            variant: "quiet",
+            disabled: pending,
+            onClick: () => {
+              setEdit({ create: crypto.randomUUID() });
+              setNotice("");
+            },
+            children: "Add another profile"
+          }
+        ),
+        (!current || edit) && /* @__PURE__ */ jsxRuntimeExports.jsxs("form", { ref: editor, className: "max-w-md space-y-3", onSubmit: (event) => {
+          event.preventDefault();
+          if (!canSave) return;
+          const identity = { name: name.trim(), scope: page.scope };
+          if (target) void run({ ...identity, action: "rename", profile_id: target.id, expected_name: target.name });
+          else if (edit && "create" in edit) void run({ ...identity, action: "create", request_id: edit.create });
+          else if (!current) void run({ ...identity, action: "setup" });
+        }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "block font-medium", children: [
+            "Work name",
+            /* @__PURE__ */ jsxRuntimeExports.jsx(
+              "input",
+              {
+                className: "mt-1 block min-h-11 w-full rounded-lg border border-slate-300 px-3 text-base",
+                value: name,
+                placeholder: "Your name or work username",
+                "aria-invalid": !!problem,
+                "aria-describedby": problem ? `${hint}-error` : hint,
+                onChange: (event) => setName(event.target.value),
+                required: true,
+                disabled: pending
+              }
+            )
+          ] }),
+          problem && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { id: `${hint}-error`, role: "alert", children: problem }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: "group", "aria-label": "Profile preview", className: "rounded-xl bg-slate-50 p-3", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs text-slate-600", children: "Private profile · Guard Cloud" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { className: "block break-all font-semibold", children: !problem && name.trim() || "Your work name" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("p", { id: hint, className: "mt-1 text-slate-700", children: target ? "Only your private name changes. Nothing is published." : "Setup is free. Guard Cloud saves your name and device connection. Nothing is published or shared with teammates." })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "submit", disabled: !canSave, children: target ? "Save name" : edit ? "Save profile" : "Set up this device" }),
+          edit && /* @__PURE__ */ jsxRuntimeExports.jsx(
+            ActionButton,
+            {
+              type: "button",
+              variant: "quiet",
+              disabled: pending,
+              onClick: () => {
+                setName(void 0);
+                setEdit(void 0);
+              },
+              children: "Cancel"
+            }
+          )
+        ] })
+      ] })
+    ] })
+  ] });
+}
 const fieldClass = "mt-2 w-full rounded-lg border border-brand-dark/25 bg-white px-3 py-2 text-sm text-brand-dark";
 const labelClass = "block text-sm font-semibold text-brand-dark";
 const inviteFields = {
@@ -2200,12 +2585,18 @@ function useExpired(deadline) {
   });
   return expired;
 }
-function NetworkJoinPanel({ onJoined, onUnconfirmed }) {
+function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }) {
   const [request, setRequest] = reactExports.useState(null);
   const [connectedAddress, setConnectedAddress] = reactExports.useState();
   const [inviteText, setInviteText] = reactExports.useState("");
   const [confirmed, setConfirmed] = reactExports.useState(false);
   const [pending, setPending] = reactExports.useState(null);
+  const [profilePending, setProfilePending] = reactExports.useState(false);
+  const onInviteSetup = reactExports.useCallback((saving) => {
+    setProfilePending(saving);
+    if (saving) setConfirmed(false);
+  }, []);
+  const busy = !!pending || profilePending;
   const [error, setError] = reactExports.useState("");
   const invite = inviteText ? readInvite(inviteText) : null;
   const expiresAt = invite ? Date.parse(invite.expires_at) : NaN;
@@ -2225,7 +2616,7 @@ function NetworkJoinPanel({ onJoined, onUnconfirmed }) {
     }
   }
   async function join() {
-    if (!invite || pending || !confirmed || expired || expiresAt <= Date.now()) return;
+    if (!invite || busy || !confirmed || expired || expiresAt <= Date.now()) return;
     setPending("join");
     setError("");
     try {
@@ -2266,7 +2657,7 @@ function NetworkJoinPanel({ onJoined, onUnconfirmed }) {
           label: "Invite from the owner",
           limit: maxInviteLength,
           value: inviteText,
-          disabled: !!pending,
+          disabled: busy,
           onChange: (text) => {
             setInviteText(text);
             setConfirmed(false);
@@ -2276,6 +2667,7 @@ function NetworkJoinPanel({ onJoined, onUnconfirmed }) {
       ),
       inviteText && !invite ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm text-brand-dark/80", role: "status", children: "Paste the complete invite from the owner." }) : null,
       invite && expired ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm text-brand-dark/80", role: "status", children: "This invite has expired. Ask the owner for a fresh one." }) : null,
+      invite && profiles && !pending && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-4", children: /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkProfiles, { cloudProfile: profiles.cloudProfile, inviteExpired: expired, onInviteSetup }) }),
       invite && !expired ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "my-3 rounded-lg bg-surface-2 p-3", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: labelClass, children: [
           "Unverified Network · ",
@@ -2294,7 +2686,7 @@ function NetworkJoinPanel({ onJoined, onUnconfirmed }) {
               type: "checkbox",
               className: "mt-1",
               checked: confirmed,
-              disabled: pending !== null,
+              disabled: busy,
               onChange: (event) => setConfirmed(event.target.checked)
             }
           ),
@@ -2302,8 +2694,8 @@ function NetworkJoinPanel({ onJoined, onUnconfirmed }) {
         ] })
       ] }) : null,
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", disabled: !invite || !confirmed || expired || pending !== null, onClick: () => void join(), children: pending === "join" ? "Verifying invite…" : "Join verified Network" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: !!pending, onClick: () => {
+        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", disabled: !invite || !confirmed || expired || busy, onClick: () => void join(), children: pending === "join" ? "Verifying invite…" : "Join verified Network" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => {
           setRequest(null);
           setHasInvite(false);
           setConfirmed(false);
@@ -2687,376 +3079,6 @@ function NetworkSwarm({ agents, loading, unavailable }) {
     ] }, current.agent_id)
   ] });
 }
-function code(id) {
-  return id.replaceAll("-", "").slice(0, 12).toUpperCase().match(/.{4}/g)?.join(" ");
-}
-function ProfileDevices({ scope, profile, refresh }) {
-  const [data, setData] = reactExports.useState();
-  const [busy, setBusy] = reactExports.useState(true);
-  const [error, setError] = reactExports.useState(false);
-  const [confirmed, confirm] = reactExports.useState("");
-  const [now, setNow] = reactExports.useState(Date.now);
-  const title = reactExports.useRef(null);
-  const ticket = reactExports.useRef(0);
-  const { id, thisDevice } = profile;
-  async function load(input) {
-    const current = ++ticket.current;
-    setBusy(true);
-    setError(false);
-    confirm("");
-    try {
-      let result = await profileDevices(scope, id, input);
-      if (ticket.current !== current) return;
-      if ("updated" in result) result = await profileDevices(scope, id, { action: "review_devices" });
-      if (ticket.current !== current) return;
-      if ("updated" in result || thisDevice !== "devices" in result) throw new Error();
-      setData(result);
-      setNow(Date.now());
-    } catch {
-      if (ticket.current === current) {
-        setData(void 0);
-        setError(true);
-      }
-    } finally {
-      if (ticket.current === current) setBusy(false);
-    }
-  }
-  reactExports.useEffect(() => {
-    title.current?.focus();
-    void load({ action: thisDevice ? "review_devices" : "request_device" });
-    return () => {
-      ticket.current++;
-    };
-  }, [scope, id, thisDevice]);
-  reactExports.useEffect(() => {
-    if (!data) return;
-    const requests = "requestId" in data ? [data] : data.pending;
-    const next = Math.min(...requests.map((r) => Date.parse(r.expiresAt)).filter((time) => time > now));
-    if (!Number.isFinite(next)) return;
-    const timer = window.setTimeout(() => setNow(Date.now()), Math.min(3e5, next - Date.now() + 1));
-    return () => window.clearTimeout(timer);
-  }, [data, now]);
-  const request = data && "requestId" in data ? data : void 0;
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0 basis-full space-y-3", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { tabIndex: -1, ref: title, className: "font-semibold", children: thisDevice ? "Linked devices" : "Approve on another device" }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Linked devices can manage this profile. Network access and messages stay separate." }),
-    busy && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Checking devices…" }),
-    error && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: "Couldn’t confirm access. Return to profiles and check the current devices before trying again." }),
-    request && Date.parse(request.expiresAt) <= now && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Code expired. Check your profile before requesting another code." }),
-    request && Date.parse(request.expiresAt) > now && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2 rounded-xl bg-slate-50 p-4", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
-        "On your linked computer, open Networks → Set up or manage profiles. Choose Devices beside ",
-        /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { className: "break-all", children: profile.name }),
-        ". Allow only if all three groups match."
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { className: "block font-mono text-xl tracking-wide", children: code(request.requestId) }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
-        "Expires at ",
-        new Date(request.expiresAt).toLocaleTimeString(),
-        ". Keep this code private."
-      ] })
-    ] }),
-    data && "devices" in data && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-      data.pending.map(({ requestId, expiresAt }) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2 rounded-xl bg-slate-50 p-4", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Compare with the computer you’re adding. Deny any request you didn’t start." }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { className: "block font-mono text-xl tracking-wide", children: code(requestId) }),
-        Date.parse(expiresAt) <= now ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Expired" }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex min-h-11 items-center gap-2", children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx(
-              "input",
-              {
-                type: "checkbox",
-                disabled: busy,
-                checked: confirmed === requestId,
-                onChange: (e) => confirm(e.target.checked ? requestId : "")
-              }
-            ),
-            "The codes match"
-          ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(
-            ActionButton,
-            {
-              disabled: busy || confirmed !== requestId,
-              onClick: () => void load({ action: "approve_device", request_id: requestId }),
-              children: "Allow device"
-            }
-          ),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(
-            ActionButton,
-            {
-              variant: "quiet",
-              disabled: busy,
-              onClick: () => void load({ action: "deny_device", request_id: requestId }),
-              children: "Deny"
-            }
-          )
-        ] })
-      ] }, requestId)),
-      data.devices.map((device) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-2", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: device.current ? "This computer" : "Other computer" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-mono", children: code(device.id) }),
-        !device.current && (confirmed === device.id ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Unlink this computer from the profile? Its existing Network access will remain active." }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: busy, onClick: () => void load({ action: "remove_device", device_id: device.id }), children: "Confirm unlink" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => confirm(""), children: "Cancel" })
-        ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => confirm(device.id), children: "Unlink device" }))
-      ] }, device.id)),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => void load({ action: "review_devices" }), children: "Refresh devices" })
-    ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: refresh, children: thisDevice ? "Back to profiles" : "Check profile access" })
-  ] });
-}
-function useEnrollmentScope(profile, workspace) {
-  const last = reactExports.useRef({});
-  const [revision, reset] = reactExports.useState(0);
-  const email = profile?.email;
-  const signedOut = profile === null;
-  reactExports.useLayoutEffect(() => {
-    const previous = last.current;
-    const changed = email && previous.email && email !== previous.email || workspace && previous.workspace && workspace !== previous.workspace;
-    if (changed || signedOut && (previous.email || previous.workspace)) reset((n) => n + 1);
-    last.current = signedOut ? {} : { email: email || previous.email, workspace: workspace || previous.workspace };
-  }, [email, workspace, signedOut]);
-  return revision;
-}
-function NetworkProfiles({ cloudProfile }) {
-  const [open, setOpen] = reactExports.useState(false);
-  const [page, setPage] = reactExports.useState();
-  const [devices, setDevices] = reactExports.useState();
-  const [draft, setName] = reactExports.useState();
-  const resume = reactExports.useRef(void 0);
-  const [edit, setEdit] = reactExports.useState();
-  const returnFocus = reactExports.useRef(null);
-  const [pending, setPending] = reactExports.useState(false);
-  const [error, setError] = reactExports.useState("");
-  const [consent, setConsent] = reactExports.useState(false);
-  const [notice, setNotice] = reactExports.useState("");
-  const generation = reactExports.useRef(0);
-  const active = reactExports.useRef(false);
-  const editor = reactExports.useRef(null);
-  const current = page?.profiles[0];
-  const suggestion = cloudProfile?.display_name?.trim() ?? "";
-  const target = edit && "rename" in edit ? page?.profiles.find((p) => p.id === edit.rename) : void 0;
-  const name = draft ?? target?.name ?? (!current && suggestion.length <= 80 && !suggestion.includes("@") ? suggestion : "");
-  const duplicate = page?.profiles.some((p) => p.id !== target?.id && p.name.normalize("NFC") === name.trim().normalize("NFC"));
-  const canSave = !pending && !!name.trim() && !duplicate && name.trim() !== target?.name;
-  reactExports.useEffect(() => {
-    const form = editor.current;
-    if (!form) {
-      returnFocus.current?.focus();
-      returnFocus.current = null;
-      return;
-    }
-    form.scrollIntoView({ block: "center" });
-    form.querySelector("input")?.focus({ preventScroll: true });
-  }, [page, edit]);
-  function close() {
-    generation.current++;
-    active.current = false;
-    resume.current = void 0;
-    setOpen(false);
-    setDevices(void 0);
-    setPage(void 0);
-    setName(void 0);
-    setEdit(void 0);
-    setConsent(false);
-    setPending(false);
-    setNotice("");
-    setError("");
-  }
-  reactExports.useEffect(() => () => {
-    generation.current++;
-  }, []);
-  reactExports.useEffect(() => {
-    if (consent) return;
-    const hide = () => {
-      if (document.hidden) close();
-    };
-    document.addEventListener("visibilitychange", hide);
-    return () => document.removeEventListener("visibilitychange", hide);
-  }, [consent]);
-  async function run(input = { action: "list" }) {
-    if (active.current) return;
-    active.current = true;
-    const ticket = ++generation.current;
-    setOpen(true);
-    setDevices(void 0);
-    setPending(true);
-    setConsent(false);
-    setError("");
-    setNotice("");
-    try {
-      const result = await deviceProfiles(input);
-      if (ticket !== generation.current) return;
-      setPage(result);
-      const saved = resume.current;
-      resume.current = void 0;
-      const restore = saved && saved.scope === result.scope && (saved.action === "setup" && !result.profiles.length || saved.action === "create" && result.profiles[0]?.thisDevice || saved.action === "rename" && result.profiles.some((p) => p.thisDevice && p.id === saved.profile_id && p.name === saved.expected_name));
-      if (restore && "name" in saved) {
-        setName(saved.name);
-        setNotice("Review your work name and save again to finish.");
-      } else {
-        setEdit(void 0);
-        setName(void 0);
-      }
-      if (input.action === "setup") setNotice("Device connected. Choose a Network to join or create your own.");
-      if (input.action === "create") setNotice("Profile added. Your default is unchanged.");
-      if (input.action === "rename") setNotice("Private profile renamed. Your default is unchanged.");
-      if (input.action === "default") setNotice("Default updated. Existing work stays with its original profile.");
-    } catch (reason) {
-      if (ticket !== generation.current) return;
-      setPage(void 0);
-      if ((reason instanceof NetworkConsentRequired || reason instanceof NetworkAuthorizationUnavailable) && "name" in input) resume.current = input;
-      if (reason instanceof NetworkConsentRequired) {
-        setConsent(true);
-        return;
-      }
-      if (!resume.current) {
-        setEdit(void 0);
-        setName(void 0);
-      }
-      if (reason instanceof NetworkAlphaAccessRequired) setError("Device profiles need a verified alpha build.");
-      else if (reason instanceof NetworkAuthorizationUnavailable) {
-        setError("Guard couldn’t verify your sign-in. Check your connection, unlock your device if needed, then refresh profiles.");
-      } else setError("We couldn’t confirm your profiles. Check your account and refresh before making changes.");
-    } finally {
-      if (ticket === generation.current) {
-        active.current = false;
-        setPending(false);
-      }
-    }
-  }
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "aria-label": "Device profiles", className: "rounded-2xl border border-brand-dark/15 bg-white p-5 text-sm text-brand-dark", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-3", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniComputerDesktop, { "aria-hidden": "true", className: "size-6" }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0 flex-1 basis-48", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "font-semibold", children: "This device" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-slate-600", children: "Use one work profile across your local apps. You can set it up before opening them." })
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", "aria-expanded": open, onClick: () => open ? close() : void run(), children: open ? "Close profiles" : "Set up or manage profiles" })
-    ] }),
-    open && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-4 space-y-3 border-t border-slate-200 pt-4", children: [
-      pending && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Checking your device and profiles…" }),
-      notice && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: notice }),
-      consent && /* @__PURE__ */ jsxRuntimeExports.jsx(ConnectGuardCloudButton, { networkEnrollment: true, label: "Continue with Guard Cloud", onConnected: () => void run() }),
-      error && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: error }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => void run(), children: "Refresh profiles" })
-      ] }),
-      page && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "text-slate-600", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer", children: "Guard Cloud account details" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
-            "Account ending in ",
-            page.account.account_suffix
-          ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
-            "Workspace ending in ",
-            page.account.workspace_suffix
-          ] })
-        ] }),
-        page.profiles.filter((p) => !devices || p.id === devices).map((profile) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-2", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { className: "min-w-0 break-all font-semibold", children: profile.name }),
-          profile.isDefault && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "rounded-full bg-slate-100 px-2 py-1", children: "Default" }),
-          !profile.thisDevice && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "On another device" }),
-          devices ? /* @__PURE__ */ jsxRuntimeExports.jsx(ProfileDevices, { scope: page.scope, profile, refresh: () => void run() }) : /* @__PURE__ */ jsxRuntimeExports.jsx(
-            ActionButton,
-            {
-              variant: "quiet",
-              disabled: pending || !!edit,
-              "aria-label": profile.thisDevice ? `Devices for ${profile.name}` : `Use ${profile.name} here`,
-              onClick: () => {
-                setDevices(profile.id);
-                setNotice("");
-              },
-              children: profile.thisDevice ? "Devices" : "Use here"
-            }
-          ),
-          !devices && profile.thisDevice && /* @__PURE__ */ jsxRuntimeExports.jsx(
-            ActionButton,
-            {
-              variant: "quiet",
-              disabled: pending || !!edit,
-              ref: (button) => {
-                if (button && target?.id === profile.id) returnFocus.current = button;
-              },
-              "aria-label": `Rename ${profile.name}`,
-              onClick: () => {
-                setEdit({ rename: profile.id });
-                setNotice("");
-              },
-              children: "Rename"
-            }
-          ),
-          !devices && !profile.isDefault && profile.thisDevice && /* @__PURE__ */ jsxRuntimeExports.jsx(
-            ActionButton,
-            {
-              variant: "quiet",
-              disabled: pending || !!edit,
-              "aria-label": `Make ${profile.name} the default`,
-              onClick: () => void run({ action: "default", scope: page.scope, profile_id: profile.id }),
-              children: "Make default"
-            }
-          )
-        ] }, profile.id)),
-        current && !current.thisDevice && !devices && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Choose your profile, then approve this computer on a linked device." }),
-        current?.thisDevice && !devices && !edit && /* @__PURE__ */ jsxRuntimeExports.jsx(
-          ActionButton,
-          {
-            variant: "quiet",
-            disabled: pending,
-            onClick: () => {
-              setEdit({ create: crypto.randomUUID() });
-              setNotice("");
-            },
-            children: "Add another profile"
-          }
-        ),
-        (!current || edit) && /* @__PURE__ */ jsxRuntimeExports.jsxs("form", { ref: editor, className: "max-w-md space-y-3", onSubmit: (event) => {
-          event.preventDefault();
-          if (!canSave) return;
-          const identity = { name: name.trim(), scope: page.scope };
-          if (target) void run({ ...identity, action: "rename", profile_id: target.id, expected_name: target.name });
-          else if (edit && "create" in edit) void run({ ...identity, action: "create", request_id: edit.create });
-          else if (!current) void run({ ...identity, action: "setup" });
-        }, children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "block font-medium", children: [
-            "Work name",
-            /* @__PURE__ */ jsxRuntimeExports.jsx(
-              "input",
-              {
-                className: "mt-1 block min-h-11 w-full rounded-lg border border-slate-300 px-3 text-base",
-                value: name,
-                placeholder: "Your name or work username",
-                "aria-invalid": duplicate,
-                onChange: (event) => setName(event.target.value),
-                required: true,
-                maxLength: 80,
-                disabled: pending
-              }
-            )
-          ] }),
-          duplicate && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: "You already have a profile with this name. Choose a different name." }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Guard Cloud saves your name and device connection privately. Setup is free. You choose when to join a Network." }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "submit", disabled: !canSave, children: target ? "Save name" : edit ? "Save profile" : "Set up this device" }),
-          edit && /* @__PURE__ */ jsxRuntimeExports.jsx(
-            ActionButton,
-            {
-              type: "button",
-              variant: "quiet",
-              disabled: pending,
-              onClick: () => {
-                setName(void 0);
-                setEdit(void 0);
-              },
-              children: "Cancel"
-            }
-          )
-        ] })
-      ] })
-    ] })
-  ] });
-}
 function localName(harness, label2) {
   if (harness === "muse") return "Muse Code";
   if (harness === "grok") return "Grok CLI";
@@ -3124,6 +3146,10 @@ function subscribeSetup(listener) {
 const emptyAgentForm = { agent_id: "", display_name: "", provider: "api", fingerprint_sha256: "", capability_digest: "", public_key: "" };
 function NetworkWorkspace(props) {
   const enrollmentScope = useEnrollmentScope(props.cloudProfile, props.cloudWorkspace);
+  const currentScope = reactExports.useRef(enrollmentScope);
+  reactExports.useLayoutEffect(() => {
+    currentScope.current = enrollmentScope;
+  }, [enrollmentScope]);
   const [status, setStatus] = reactExports.useState(null);
   const [name, setName] = reactExports.useState("");
   const [creating, setCreating] = reactExports.useState(false);
@@ -3392,7 +3418,15 @@ function NetworkWorkspace(props) {
       creatingNetwork ? "new Network" : "join",
       ". Open All Networks to check what was saved on this device before trying again."
     ] }),
-    !uncertain && route === "/networks/join" && status?.enabled && !status.recovery_required && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { hidden: statusUnavailable, inert: statusUnavailable, children: /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkJoinPanel, { onJoined: openNetwork, onUnconfirmed: checkUnconfirmedSetup }) }),
+    !uncertain && route === "/networks/join" && status?.enabled && !status.recovery_required && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { hidden: statusUnavailable, inert: statusUnavailable, children: /* @__PURE__ */ jsxRuntimeExports.jsx(
+      NetworkJoinPanel,
+      {
+        onJoined: (id) => currentScope.current === enrollmentScope ? openNetwork(id) : refreshNetworkStatus(),
+        onUnconfirmed: () => currentScope.current === enrollmentScope ? checkUnconfirmedSetup() : refreshNetworkStatus(),
+        profiles: status.enrollment_auth === "cloud_dpop_v1" ? { cloudProfile: props.cloudProfile } : void 0
+      },
+      enrollmentScope
+    ) }),
     route === "/networks" && !statusUnavailable && !status?.recovery_required && localNetworks.length > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { "aria-label": "Local Networks", className: "mt-5 divide-y divide-brand-dark/15 border-y border-brand-dark/15", children: localNetworks.map((network) => /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "flex flex-wrap items-center justify-between gap-x-4 py-3", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => openNetwork(network.network_id), children: network.display_name }),
@@ -3482,6 +3516,7 @@ function NetworkWorkspace(props) {
   ] });
   if (setup) return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { ref: workspace, className: "py-4 pb-12", children: membership });
   const showMembershipFirst = !firstUse && !routeNetworkId && activeTab === "activity";
+  const profiles = status?.enabled && !status.recovery_required && status.enrollment_auth === "cloud_dpop_v1" && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { hidden: statusUnavailable, inert: statusUnavailable, children: /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkProfiles, { cloudProfile: props.cloudProfile }, enrollmentScope) });
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { ref: workspace, className: "space-y-8 pb-12", children: [
     firstUse ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkStart, { navigate: props.onNavigate }),
@@ -3497,12 +3532,13 @@ function NetworkWorkspace(props) {
         ] })
       }
     ),
-    !routeNetworkId && !statusUnavailable && status?.enabled && !status.recovery_required && status.enrollment_auth === "cloud_dpop_v1" && /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkProfiles, { cloudProfile: props.cloudProfile }, enrollmentScope),
+    !routeNetworkId && profiles,
     /* @__PURE__ */ jsxRuntimeExports.jsx("nav", { className: "flex flex-wrap gap-1 sm:gap-2 border-b border-slate-200", "aria-label": "Network sections", children: tabs.map(([value, label2]) => /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: () => {
       setSection({ route, tab: value });
       if (value === "context") refreshNetworkStatus();
     }, className: `min-h-11 grow ${routeNetworkId ? "basis-[23%]" : "basis-[30%]"} sm:flex-none whitespace-nowrap border-b-2 px-1 sm:px-3 text-sm font-medium ${activeTab === value ? "border-brand-blue text-blue-700" : "border-transparent text-slate-600"}`, "aria-current": activeTab === value ? "page" : void 0, children: label2 }, value)) }),
     showMembershipFirst && membership,
+    savedNetwork && activeTab === "agents" && profiles,
     routeNetworkId && !selectedNetwork && !statusUnavailable && !status?.recovery_required && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: status ? "This Network is no longer on this device." : "Checking membership…" }),
     activeTab === "swarm" && selectedNetwork && /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "space-y-4", "aria-label": "Network Swarm", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center justify-between gap-3", children: [
