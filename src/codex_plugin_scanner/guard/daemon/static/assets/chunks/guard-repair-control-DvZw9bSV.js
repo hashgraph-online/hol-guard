@@ -1,4 +1,4 @@
-import { c6 as isGuardDemoMode, bW as isRecord, y as fetchWithGuardAuth, r as reactExports, bo as fetchResolvedApprovalGate, j as jsxRuntimeExports, A as ActionButton, bp as ApprovalProofModal, T as Tag } from "../guard-dashboard.js";
+import { c6 as isGuardDemoMode, bW as isRecord, v as fetchWithGuardAuth, r as reactExports, bo as fetchResolvedApprovalGate, j as jsxRuntimeExports, A as ActionButton, bp as ApprovalProofModal, T as Tag } from "../guard-dashboard.js";
 const HOOK_REMOVAL_CONFIRMATION = "remove-guard-hooks";
 class GuardRepairRequestError extends Error {
   status;
