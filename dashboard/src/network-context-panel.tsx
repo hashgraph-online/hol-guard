@@ -19,6 +19,12 @@ function currentWork(proposal: AgentNetworkContextProposal, work?: NetworkWorkPr
 }
 
 type Action = "admitted" | "rejected" | "reported";
+type Review = { packageId: string; digest: string; sender: string };
+
+function matchesSource(review: Review, proposal?: AgentNetworkContextProposal) {
+  const source = proposal?.verified_source;
+  return !!source && review.digest === source.ciphertext_digest && review.sender === source.sender_key_id;
+}
 
 function isReviewable(proposal?: AgentNetworkContextProposal): boolean {
   return proposal?.state === "quarantined"
@@ -40,11 +46,11 @@ export function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired
   const [workspaces, setWorkspaces] = useState<ContextWorkspaceScope[]>([]);
   const [scopeId, setScopeId] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
-  const [confirm, setConfirm] = useState<{ packageId: string; digest: string; scopeId: string } | null>(null);
+  const [confirm, setConfirm] = useState<Review & { scopeId: string } | null>(null);
   const [gate, setGate] = useState<GuardApprovalGatePublicConfig | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [projectStatus, setProjectStatus] = useState<"loading" | "ready" | "unavailable">("loading");
-  const [loadedPreview, setPreview] = useState<{ networkId: string; epoch?: number | null; packageId: string; digest: string; documents: { id: string; text: string }[]; work?: NetworkWorkPreview } | null>(null);
+  const [loadedPreview, setPreview] = useState<Review & { networkId: string; epoch?: number | null; documents: { id: string; text: string }[]; work?: NetworkWorkPreview } | null>(null);
   const preview = loadedPreview?.work && (epoch == null || loadedPreview.epoch !== epoch) ? null : loadedPreview;
   useEffect(() => {
     if (loadedPreview && !preview) {
@@ -66,7 +72,7 @@ export function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired
 
   const confirmationCurrent = useCallback(() => {
     return isReviewable(confirmProposal) && !!confirmProject
-      && confirm?.digest === confirmProposal?.verified_source?.ciphertext_digest
+      && !!confirm && matchesSource(confirm, confirmProposal)
       && (!confirmingWork || (!!confirmProposal && confirm?.packageId === preview?.packageId && currentWork(confirmProposal, preview?.work)))
       && (!confirmProposal?.cigar_scope_id || confirmProposal.cigar_scope_id === confirmProject.network_context_workspace_id);
   }, [confirmProposal, confirmProject, confirmingWork, confirm, preview]);
@@ -76,7 +82,7 @@ export function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired
   useEffect(() => {
     if (!preview && !confirm) return;
     function checkReview() {
-      if (preview && (!isReviewable(previewProposal) || preview.digest !== previewProposal?.verified_source?.ciphertext_digest
+      if (preview && (!isReviewable(previewProposal) || !matchesSource(preview, previewProposal)
         || (previewProposal?.package.disclosure_class === "work-request-v1" && !currentWork(previewProposal, preview.work)))) {
         previewRequest.current?.abort();
         setPreview(null);
@@ -203,7 +209,8 @@ export function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired
           setError("This work request changed or expired. Refresh the Network to check it again.");
           return;
         }
-        setPreview({ networkId, epoch, packageId, digest: result.ciphertext_digest, documents: result.documents, work: result.work });
+        setPreview({ networkId, epoch, packageId, sender: proposal.verified_source.sender_key_id,
+          digest: result.ciphertext_digest, documents: result.documents, work: result.work });
       }
     } catch {
       if (!controller.signal.aborted) setError("This package is no longer available to preview.");
@@ -245,16 +252,14 @@ export function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired
       const canAdmit = projectStatus === "ready" && destination !== "" && scopes.some((scope) => scope.scope_id === destination);
       const expired = Date.parse(proposal.package.expires_at) <= Date.now();
       const digest = proposal.verified_source?.ciphertext_digest;
-      const shown = preview?.networkId === networkId && preview.packageId === id && preview.digest === digest && !expired
+      const sender = proposal.verified_source?.sender_key_id;
+      const shown = preview?.networkId === networkId && preview.packageId === id && matchesSource(preview, proposal) && !expired
         && proposal.state === "quarantined";
       const isWork = proposal.package.disclosure_class === "work-request-v1";
       const work = isWork && shown && currentWork(proposal, preview.work) ? preview.work : null;
-      let sender = proposal.package.disclosure_class + " · revision " + proposal.package.revision;
       let previewLabel = "Preview evidence";
       let admissionLabel = "Admit to CIGAR";
       if (isWork) {
-        sender = id;
-        if (proposal.verified_source) sender = "From " + proposal.verified_source.sender_key_id;
         previewLabel = "Review request";
         admissionLabel = "Add to Work for review";
       }
@@ -266,10 +271,13 @@ export function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired
       return <div key={digest ?? id} className="rounded-xl border border-slate-200 p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="break-all font-medium text-brand-dark">{isWork ? "Work request" : id}</p>
-            <p className="mt-1 break-all text-sm text-slate-600">{sender}</p>
+            <p className="font-medium text-brand-dark">{isWork ? "Work request" : "Context note"}</p>
+            {sender && <p className="mt-1 break-all text-sm font-medium text-brand-dark">From <bdi>{sender}</bdi></p>}
+            {!isWork && <p className="mt-1 break-all text-sm text-slate-600">
+              <bdi>{proposal.package.disclosure_class}</bdi> · revision {proposal.package.revision} · Package <bdi>{id}</bdi>
+            </p>}
             {isWork && proposal.state === "admitted" && <p className="mt-1 text-sm">Open Work to check the request. Execution needs separate approval.</p>}
-            {!proposal.verified_source && <p className="mt-1 text-sm text-slate-600">Locally staged · Sender unverified</p>}
+            {!sender && <p className="mt-1 text-sm text-slate-600">Locally staged · Sender unverified</p>}
             {restoredScope && proposal.state === "quarantined" && <p className="mt-1 text-sm text-slate-600">Bound project · {restoredScope.workspace}</p>}
           </div>
           <Badge tone={tone}>
@@ -281,9 +289,9 @@ export function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired
             onClick={() => { if (shown) setPreview(null); else void showPreview(id); }}>
             {previewLabel}
           </ActionButton>}
-          {digest && <ActionButton disabled={busy !== null || !canAdmit || expired || (isWork && !work)}
+          {digest && sender && <ActionButton disabled={busy !== null || !canAdmit || expired || (isWork && !work)}
             onClick={() => {
-              if (gate?.enabled) setConfirm({ packageId: id, scopeId: destination, digest });
+              if (gate?.enabled) setConfirm({ packageId: id, scopeId: destination, digest, sender });
               else void admit(id, destination, digest);
             }}>{admissionLabel}</ActionButton>}
           <ActionButton variant="quiet" disabled={busy !== null} onClick={() => void dismiss(id, digest, "reject")}>
@@ -306,7 +314,7 @@ export function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired
       </div>;
     })}
     <SettingsSaveProofModal open={confirm !== null} mode="verify-save" gate={gate} title="Confirm context admission"
-      detail={confirmProject ? `Import evidence into ${confirmProject.workspace}. Agents with project access can use it while the sender remains in the Network and the package is current.` : "Review the destination project before admitting evidence."}
+      detail={confirmProject && confirm ? `Import evidence from ${confirm.sender} into ${confirmProject.workspace}. Agents with project access can use it while the sender remains in the Network and the package is current.` : "Review the destination project before admitting evidence."}
       confirmLabel={confirmingWork ? "Add to Work for review" : "Admit to CIGAR"} pending={busy !== null || projectStatus !== "ready"} error={error}
       onCancel={() => { if (!busy) setConfirm(null); }}
       onConfirm={(proof) => {

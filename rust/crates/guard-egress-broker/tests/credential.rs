@@ -373,6 +373,34 @@ fn a_request_a_saved_answer_releases_goes_on_with_its_body() {
 }
 
 #[test]
+fn a_download_batch_with_nothing_lent_pays_the_web_read_budget() {
+    let open = remote(false);
+    let send = |objects: usize| {
+        let batch = format!(
+            r#"{{"operation":"download","objects":[{}]}}"#,
+            vec![r#"{"oid":"0","size":1}"#; objects].join(",")
+        );
+        open.send(
+            GIT,
+            format!(
+                "POST /example-org/private.git/info/lfs/objects/batch HTTP/1.1\r\nHost: {GIT}\r\nContent-Length: {}\r\n\r\n{batch}",
+                batch.len()
+            )
+            .as_bytes(),
+        )
+    };
+    assert_eq!(send(1).0, 200);
+    let spent = open.session.budget().spent();
+    assert!(spent > 0);
+    // A batch past what the session has left is refused before it leaves.
+    let hits = open.hits.load(Ordering::SeqCst);
+    let (status, refusal, _) = send(400);
+    assert_eq!((status, refusal.as_str()), (403, "broker_web_read_budget"));
+    assert_eq!(open.hits.load(Ordering::SeqCst), hits);
+    assert_eq!(open.session.budget().spent(), spent);
+}
+
+#[test]
 fn a_lent_value_in_any_request_is_refused_before_it_leaves() {
     let lending = lending();
     let encoded = base64::engine::general_purpose::STANDARD.encode(format!("x:{SECRET}"));
