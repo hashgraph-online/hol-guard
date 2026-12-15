@@ -180,6 +180,7 @@ pub mod pretool_git_check_ignore_globs;
 pub mod pretool_git_context_boundaries;
 pub mod pretool_git_context_stops;
 pub mod pretool_git_developer_checkout;
+pub mod pretool_git_diff_revision_filters;
 pub mod pretool_git_editor_config_environment;
 pub mod pretool_git_execution_environment;
 pub mod pretool_git_fast_forward_refs;
