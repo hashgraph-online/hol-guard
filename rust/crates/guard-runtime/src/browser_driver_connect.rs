@@ -184,9 +184,10 @@ impl Plan {
 
     /// An entry already starts the version this plan pins, but Guard has
     /// not recorded that version: confirming records it and writes nothing.
+    /// Another entry that names no exact version does not stand in the way;
+    /// starting that one is still reviewed.
     pub(crate) fn records_only(&self, guard_home: &Path) -> bool {
         self.server.action == "already_connected"
-            && self.floating.is_empty()
             && starts_at(&self.started, self.driver, &self.pin.version)
             && !crate::browser_driver_record::is_recorded(guard_home, self.driver, &self.pin)
     }

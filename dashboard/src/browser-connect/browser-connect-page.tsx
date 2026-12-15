@@ -240,24 +240,7 @@ export function BrowserConnectPage(props: { target: BrowserConnectTarget; onNavi
           <button type="button" className={`${PRIMARY} mt-6`} onClick={() => { void load(); }}>Try again</button>
         </>
       ) : null}
-      {page.kind === "connected" ? (
-        <>
-          <Notice tone="safe" role="status">
-            <p className="font-semibold">{page.preview.driverLabel} is connected to {page.preview.harnessLabel}.</p>
-            <p>{page.preview.restartNote}</p>
-          </Notice>
-          <p className="mt-4 text-sm leading-6 text-brand-dark/75">
-            Guard reviews the agent's browser actions like any other action.{" "}
-            {page.preview.recordsOnly ? "The settings file was not changed." : "A copy of the previous settings file is kept in Guard's backups."}
-          </p>
-          {page.driverRecorded ? null : (
-            <Notice tone="attention" role="status">
-              <p className="font-semibold">Guard could not record this version yet.</p>
-              <p>Until it does, Guard asks each time {page.preview.harnessLabel} starts {page.preview.driverLabel}. Open this link again to record it.</p>
-            </Notice>
-          )}
-        </>
-      ) : null}
+      {page.kind === "connected" ? <ConnectedBody preview={page.preview} driverRecorded={page.driverRecorded} /> : null}
       {page.kind === "cancelled" ? (
         <Notice tone="safe" role="status">
           <p className="font-semibold">Cancelled. Nothing was written.</p>
@@ -268,6 +251,30 @@ export function BrowserConnectPage(props: { target: BrowserConnectTarget; onNavi
         <ReadyBody preview={page.preview} busy={busy} error={error} confirmFailed={confirmFailed} onConfirm={confirm} onReload={load} onCancel={cancel} />
       ) : null}
     </section>
+  );
+}
+
+/** The result of a confirmation, with the entries it did not change. */
+export function ConnectedBody(props: { preview: BrowserConnectPreview; driverRecorded: boolean }) {
+  const { preview } = props;
+  return (
+    <>
+      <Notice tone="safe" role="status">
+        <p className="font-semibold">{preview.driverLabel} is connected to {preview.harnessLabel}.</p>
+        <p>{preview.restartNote}</p>
+      </Notice>
+      <p className="mt-4 text-sm leading-6 text-brand-dark/75">
+        Guard reviews the agent's browser actions like any other action.{" "}
+        {preview.recordsOnly ? "The settings file was not changed." : "A copy of the previous settings file is kept in Guard's backups."}
+      </p>
+      {props.driverRecorded ? null : (
+        <Notice tone="attention" role="status">
+          <p className="font-semibold">Guard could not record this version yet.</p>
+          <p>Until it does, Guard asks each time {preview.harnessLabel} starts {preview.driverLabel}. Open this link again to record it.</p>
+        </Notice>
+      )}
+      <OtherEntries preview={preview} />
+    </>
   );
 }
 
@@ -294,7 +301,7 @@ export function ReadyBody(props: {
   onCancel: () => void;
 }) {
   const { preview } = props;
-  if (preview.action === "already_connected" && preview.floatingEntries.length > 0) {
+  if (preview.action === "already_connected" && !preview.recordsOnly && preview.floatingEntries.length > 0) {
     return (
       <Notice tone="attention" role="status">
         <p className="font-semibold">Connected as {preview.floatingEntries.join(", ")}, but not on the version Guard connects.</p>
@@ -313,6 +320,7 @@ export function ReadyBody(props: {
         </Notice>
         {preview.pin ? <dl className="mt-6 border-y border-brand-dark/10"><Fact label="Version"><PinFact pin={preview.pin} /></Fact></dl> : null}
         <PinWarnings preview={preview} />
+        <OtherEntries preview={preview} />
         {props.error ? <Notice tone="attention" role="alert">{props.error}</Notice> : null}
         <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row">
           <button type="button" className={SECONDARY} disabled={props.busy} onClick={props.onCancel}>Cancel</button>

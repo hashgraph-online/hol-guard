@@ -56,3 +56,26 @@ fn recording_a_hand_pinned_version_names_that_version() {
     let text = render(&held, Some(LINK), None);
     assert!(text.contains("has not recorded version 99.0.0"), "{text}");
 }
+
+#[test]
+fn recording_beside_a_floating_entry_keeps_the_link_and_the_warning() {
+    let home = tempfile::tempdir().unwrap();
+    let environment = Environment {
+        home: home.path().to_path_buf(),
+        variables: std::collections::HashMap::new(),
+    };
+    fs::write(
+        home.path().join(".claude.json"),
+        r#"{"mcpServers": {
+            "pw": {"command": "npx", "args": ["@playwright/mcp@99.0.0"]},
+            "other": {"command": "npx", "args": ["@playwright/mcp@latest"]}
+        }}"#,
+    )
+    .unwrap();
+    let held = plan_pinned("playwright", "claude-code", &environment, Some(hand_pin())).unwrap();
+    assert!(held.records_only(home.path()));
+    let text = render(&held, Some(LINK), None);
+    assert!(text.contains("has not recorded version 99.0.0"), "{text}");
+    assert!(text.contains(LINK), "{text}");
+    assert!(text.contains("Guard does not change other"), "{text}");
+}

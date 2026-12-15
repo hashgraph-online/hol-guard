@@ -96,6 +96,40 @@ fn a_pinned_entry_beside_another_version_is_still_recorded() {
 }
 
 #[test]
+fn a_pinned_entry_beside_a_floating_one_is_still_recorded() {
+    let mut rig = Rig::new();
+    with_store(&rig);
+    rig.registry = Some(registry_with_newer("maintainer"));
+    for order in [["a", "b"], ["b", "a"]] {
+        write(
+            &rig,
+            &json!({
+                order[0]: npx("@playwright/mcp@99.0.0"),
+                order[1]: npx("@playwright/mcp@latest"),
+            }),
+        );
+        let (status, preview) = rig.call(CONNECT_PREVIEW, &target(Some("99.0.0")));
+        assert_eq!(status, 200, "{preview}");
+        assert_eq!(preview["action"], "already_connected", "{preview}");
+        assert_eq!(preview["records_only"], true, "{preview}");
+        assert!(preview["challenge"].is_string(), "{preview}");
+        assert_eq!(preview["floating_entries"], json!([order[1]]), "{preview}");
+    }
+    let before = fs::read(rig.home.path().join(".claude.json")).unwrap();
+    confirmed(&mut rig, &target(Some("99.0.0")));
+    assert_eq!(
+        fs::read(rig.home.path().join(".claude.json")).unwrap(),
+        before
+    );
+    let (_, again) = rig.call(CONNECT_PREVIEW, &target(Some("99.0.0")));
+    assert_eq!(again["records_only"], false, "{again}");
+    // A floating entry alone starts no version a person could be recording.
+    write(&rig, &json!({"pw": npx("@playwright/mcp@latest")}));
+    let (_, alone) = rig.call(CONNECT_PREVIEW, &target(None));
+    assert_eq!(alone["records_only"], false, "{alone}");
+}
+
+#[test]
 fn an_older_package_name_is_not_the_pinned_package() {
     let mut rig = Rig::new();
     with_store(&rig);

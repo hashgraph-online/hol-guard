@@ -12,7 +12,7 @@ import {
   parseBrowserConnectPath,
 } from "./browser-connect-api";
 import { DriverUpdateCards, offeredUpdates } from "../browser-area/browser-area-updates";
-import { BrowserConnectPage, connectFailureMessage, ReadyBody } from "./browser-connect-page";
+import { BrowserConnectPage, ConnectedBody, connectFailureMessage, ReadyBody } from "./browser-connect-page";
 import { dashboardSessionScope, sessionScopeCanDecide } from "../dashboard-session-scope";
 
 // The page address names one driver and one AI tool, and nothing else.
@@ -150,6 +150,30 @@ const record = render(recordPreview);
 assert.match(record, /has not recorded this version yet/);
 assert.match(record, /Record this version/);
 assert.doesNotMatch(record, /Already connected/);
+assert.doesNotMatch(record, /leaves your other entries/);
+// Entries beside the one being recorded are named before and after the confirmation.
+const recordBeside = normalizePreview({
+  ...answer,
+  action: "already_connected",
+  connected_as: ["web", "other"],
+  records_only: true,
+  floating_entries: ["other"],
+  pin_note: "Pin it.",
+  unrecorded_version: "0.0.40",
+  unrecorded_note: "An entry starts Playwright MCP 0.0.40, which Guard has not recorded.",
+});
+for (const html of [
+  render(recordBeside),
+  renderToStaticMarkup(createElement(ConnectedBody, { preview: recordBeside, driverRecorded: true })),
+]) {
+  assert.match(html, /leaves your other entries for this driver as they are/);
+  assert.match(html, /other: Pin it\./);
+  assert.match(html, /Playwright MCP 0\.0\.40, which Guard has not recorded/);
+}
+assert.match(render(recordBeside), /Record this version/);
+const doneAlone = renderToStaticMarkup(createElement(ConnectedBody, { preview: recordPreview, driverRecorded: true }));
+assert.match(doneAlone, /is connected to/);
+assert.doesNotMatch(doneAlone, /leaves your other entries/);
 const conflict = render({ action: "conflict", problem: "The file has a different entry named playwright.", challenge: null });
 assert.match(conflict, /different entry named playwright/);
 assert.doesNotMatch(conflict, /Connect Playwright MCP/);

@@ -123,12 +123,6 @@ pub(crate) fn render(plan: &Plan, link: Option<&str>, reason: Option<&str>) -> S
     let harness = connect::harness_label(plan.harness).unwrap_or(plan.harness);
     let restart = connect::restart_note(plan.harness);
     match plan.server.action {
-        "already_connected" if !plan.floating.is_empty() => format!(
-            "{driver} is already connected to {harness} as {}.\n{}\nSettings file: {}\n{restart}\n",
-            plan.server.connected_as.join(", "),
-            connect::pin_note(plan.driver),
-            plan.path.display(),
-        ),
         // A link or a link failure here means the pinned version is not
         // recorded yet, so the AI tool's launch of it is still reviewed.
         "already_connected" if link.is_some() || reason.is_some() => {
@@ -144,11 +138,18 @@ pub(crate) fn render(plan: &Plan, link: Option<&str>, reason: Option<&str>) -> S
             };
             format!(
                 "{driver} is already connected to {harness} as {}, but Guard has not recorded \
-                 version {}, so starting it is still reviewed.\n{confirm}\n{restart}\n",
+                 version {}, so starting it is still reviewed.\n\n{}{confirm}\n{restart}\n",
                 plan.server.connected_as.join(", "),
                 plan.pin.version,
+                floating_note(plan),
             )
         }
+        "already_connected" if !plan.floating.is_empty() => format!(
+            "{driver} is already connected to {harness} as {}.\n{}\nSettings file: {}\n{restart}\n",
+            plan.server.connected_as.join(", "),
+            connect::pin_note(plan.driver),
+            plan.path.display(),
+        ),
         "already_connected" => format!(
             "{driver} is already connected to {harness} as {}.\n{restart}\n",
             plan.server.connected_as.join(", ")
@@ -194,7 +195,7 @@ pub(crate) fn render(plan: &Plan, link: Option<&str>, reason: Option<&str>) -> S
     }
 }
 
-/// The entries a re-pin leaves starting the driver without an exact version.
+/// The entries left starting the driver without an exact version.
 fn floating_note(plan: &Plan) -> String {
     if plan.floating.is_empty() {
         return String::new();

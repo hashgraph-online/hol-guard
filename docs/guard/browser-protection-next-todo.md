@@ -145,7 +145,7 @@ Phase 1 (PR 4 to 8) and phase 2 (PR 9 to 14) can run side by side. The first use
 ### PR 5: Driver update card and cool-down
 
 - [x] **BPN-T021** An update check that never moves the pin. A newer version older than the cool-down shows "Update available" in the Browser area with one-click re-pin and re-record. Evidence: tests for younger-than-cool-down (not offered) and for a publisher change (strict).
-  Landed: `GET /v1/browser/drivers/updates` reads the public registry document and never writes; `browser_driver_update_tests.rs` covers the 7-day boundary and a publisher change. The Browser area card opens a version-bound connect page; the re-pin rewrites only Guard's own entry and records the new integrity (`an_offered_update_re_pins_only_after_the_person_confirms`).
+  Landed: `GET /v1/browser/drivers/updates` reads the public registry document under the machine's managed network policy and never writes. Where that policy cannot be read, which today includes every Windows machine, the check offers nothing and `--pin` answers `registry_unavailable`; `browser_driver_update_tests.rs` covers the 7-day boundary and a publisher change. The Browser area card opens a version-bound connect page; the re-pin rewrites only Guard's own entry and records the new integrity (`an_offered_update_re_pins_only_after_the_person_confirms`).
 - [x] **BPN-T022** A person can pin any version by hand, with a card. Evidence: CLI test.
   Landed: `hol-guard browser connect <driver> --harness <tool> --pin 1.2.3` reads that version's integrity and publisher, shows the card with its warnings, and binds the version into the signed connect link (`connect_pins_a_version_by_hand_with_its_card`, `a_connect_link_pins_only_the_version_it_named`).
 
