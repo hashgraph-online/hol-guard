@@ -18,7 +18,7 @@ from codex_plugin_scanner.guard import codex_harness_client as codex_adapter
 from codex_plugin_scanner.guard import codex_hook_runtime_trust, frozen_codex_runtime, native_caller
 from codex_plugin_scanner.guard import native_daemon_manage as daemon_api
 from codex_plugin_scanner.guard.frozen_runtime_commands import (
-    frozen_daemon_recovery_command,
+    FROZEN_DAEMON_RECOVER_ARG,
     frozen_daemon_serve_command,
     frozen_windows_extension_control_commands,
 )
@@ -117,7 +117,18 @@ def test_frozen_windows_extension_control_commands_stay_absent_for_source_runtim
     assert frozen_windows_extension_control_commands(Path("/guard-home")) is None
 
 
+@pytest.mark.parametrize(
+    ("kind", "expected"),
+    [
+        ("overload", "overload"),
+        ("authenticated-control-plane-failure", "authenticated-control-plane-failure"),
+        ("transport-failure", "transport-failure"),
+        ("unknown", "transport-failure"),
+    ],
+)
 def test_frozen_recovery_command_schedules_one_detached_worker(
+    kind: str,
+    expected: str,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -137,11 +148,11 @@ def test_frozen_recovery_command_schedules_one_detached_worker(
         scheduled.append((requested_guard_home, home_dir, failure_kind, executable))
 
     monkeypatch.setattr(daemon_api, "schedule_guard_daemon_recovery", schedule)
-    monkeypatch.setenv("HOL_GUARD_HOOK_FAILURE_KIND", "transport-failure")
-    command = frozen_daemon_recovery_command(
-        guard_home,
-        home_dir,
-        executable=sys.executable,
+    monkeypatch.setenv("HOL_GUARD_HOOK_FAILURE_KIND", kind)
+    command = (
+        sys.executable,
+        FROZEN_DAEMON_RECOVER_ARG,
+        json.dumps({"guard_home": str(guard_home), "home_dir": str(home_dir)}),
     )
 
     assert frozen_codex_runtime.run_frozen_internal_command(command) == 0
@@ -149,10 +160,22 @@ def test_frozen_recovery_command_schedules_one_detached_worker(
         (
             guard_home,
             home_dir,
-            "transport-failure",
+            expected,
             Path(sys.executable).expanduser().resolve(strict=True),
         )
     ]
+
+
+def test_frozen_recovery_requires_native_validation(monkeypatch: pytest.MonkeyPatch) -> None:
+    from codex_plugin_scanner.guard import codex_hook_launch_runtime
+
+    monkeypatch.setattr(daemon_api, "schedule_guard_daemon_recovery", lambda *a, **kw: pytest.fail("scheduled"))
+    command = (sys.executable, FROZEN_DAEMON_RECOVER_ARG, "{}")
+    with pytest.raises(ValueError, match="could not validate"):
+        frozen_codex_runtime.run_frozen_internal_command(command)
+    monkeypatch.setattr(codex_hook_launch_runtime, "native_launcher_call", lambda _: None)
+    with pytest.raises(ValueError, match="could not validate"):
+        frozen_codex_runtime.run_frozen_internal_command(command)
 
 
 @pytest.mark.parametrize("gate_input", [b"", b"0"])
