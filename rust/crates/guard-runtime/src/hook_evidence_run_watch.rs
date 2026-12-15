@@ -45,7 +45,6 @@ pub(super) fn ensure_watching(home: &Path) {
             while look(&thread_home, spool::runs_due, spool::drain_runs_now) {
                 std::thread::sleep(WATCH_INTERVAL);
             }
-            forget(&thread_home);
         });
     if spawned.is_err() {
         forget(&home);
@@ -56,12 +55,15 @@ fn forget(home: &Path) {
     watched()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .remove(home);
+        .remove(&canonical_home(home));
 }
 
 /// One look at `home`: drain its runs when `due` says one is ready. `false`
 /// once the home has no live writer. A slot busy with another request counts
 /// as live, and the run waits for the next look.
+///
+/// The watch is forgotten while the slot is still held. A writer started
+/// after that takes the slot first and finds no watch, so it starts its own.
 fn look(
     home: &Path,
     due: impl Fn(&Path) -> bool,
@@ -75,6 +77,7 @@ fn look(
         Err(TryLockError::WouldBlock) => return true,
     };
     let Some(resident) = held.as_ref().filter(|resident| live(resident)) else {
+        forget(home);
         return false;
     };
     if ready {

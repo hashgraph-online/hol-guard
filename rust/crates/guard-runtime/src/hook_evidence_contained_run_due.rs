@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use super::{checked_directory, spooled_names, Spooled, DRAIN_PAGE};
+use super::{checked_directory, spooled_names, Spooled, MAX_SPOOLED};
 
 /// Whether a contained run saved for `guard_home` is ready to be recorded.
 /// Reads the saved files only and takes no writer slot, so a watcher can ask
@@ -13,7 +13,7 @@ pub(crate) fn runs_due(guard_home: &Path) -> bool {
     };
     spooled_names(&directory)
         .into_iter()
-        .take(DRAIN_PAGE)
+        .take(MAX_SPOOLED)
         .any(|name| {
             let Ok(Some(bytes)) = crate::managed_resident::private_file::read_private_bytes(
                 &directory.join(&name),

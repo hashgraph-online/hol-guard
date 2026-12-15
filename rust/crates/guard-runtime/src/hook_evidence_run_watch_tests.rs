@@ -36,10 +36,25 @@ fn a_live_writer_drains_only_when_a_run_is_due() {
         |_, _| drained.set(drained.get() + 1)
     ));
     assert_eq!(drained.get(), 0);
-    assert!(look(
-        home.path(),
-        |_| true,
-        |_, _| drained.set(drained.get() + 1)
-    ));
+    // The writer's own watcher may hold the slot for a moment; a busy slot
+    // defers the drain to a later look.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while drained.get() == 0 && std::time::Instant::now() < deadline {
+        assert!(look(
+            home.path(),
+            |_| true,
+            |_, _| drained.set(drained.get() + 1)
+        ));
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
     assert_eq!(drained.get(), 1);
+}
+
+#[test]
+fn a_home_left_without_a_writer_can_be_watched_again() {
+    let home = tempfile::tempdir().unwrap();
+    let path = canonical_home(home.path());
+    watched().lock().unwrap().insert(path.clone());
+    assert!(!look(home.path(), |_| false, |_, _| ()));
+    assert!(!watched().lock().unwrap().contains(&path));
 }
