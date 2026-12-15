@@ -315,6 +315,36 @@ def test_launcher_drops_relative_pythonpath_when_current_directory_is_unavailabl
     assert merge_guard_launcher_env() == {"PYTHONPATH": str(absolute_entry)}
 
 
+@pytest.mark.parametrize("instruction", ["AGENTS.md", "CLAUDE.md"])
+def test_grok_hook_check_does_not_bind_global_hooks_to_instructions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, instruction: str
+) -> None:
+    monkeypatch.delenv("GROK_HOME", raising=False)
+    home = tmp_path / "home"
+    (home / ".grok").mkdir(parents=True)
+    (home / ".grok/config.toml").touch()
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / instruction).touch()
+    monkeypatch.chdir(project)
+    args = argparse.Namespace(guard_command="apps", apps_command="test", harness="grok", workspace=None)
+
+    def resolve() -> Path | None:
+        return _resolve_guard_workspace(
+            args, guard_home=tmp_path / "guard-home", home_dir=home, home_override_explicit=True
+        )
+
+    assert resolve() is None
+    args.workspace = str(project)
+    assert resolve() == project.resolve()
+    args.workspace = None
+    (project / ".grok").mkdir()
+    (project / ".grok/config.toml").touch()
+    assert resolve() == project.resolve()
+    monkeypatch.chdir(home)
+    assert resolve() is None
+
+
 def test_resolve_guard_workspace_explicit_flag_wins(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     repo = tmp_path / "repo"
     other = tmp_path / "other"

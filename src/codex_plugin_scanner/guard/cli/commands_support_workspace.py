@@ -422,21 +422,29 @@ def _workspace_from_harness_detection(
         resolve_harness(harness)
     except ValueError:
         return None
+    home = (home_dir or Path.home()).resolve()
     detection = harness_detect(
         harness,
         HarnessContext(
-            home_dir=(home_dir or Path.home()).resolve(),
+            home_dir=home,
             workspace_dir=cwd,
             guard_home=guard_home,
             home_override_explicit=home_override_explicit,
         )
     )
+    # Grok inventories project instructions too. Only its project settings
+    # should bind a global hook check to this directory.
+    root = cwd
+    if detection.harness == "grok":
+        if cwd == home:
+            return None
+        root = cwd / ".grok"
     for config_path in detection.config_paths:
         try:
             resolved_path = Path(config_path).expanduser().resolve()
         except OSError:
             continue
-        if resolved_path.is_relative_to(cwd):
+        if resolved_path.is_relative_to(root):
             return cwd
     return None
 
