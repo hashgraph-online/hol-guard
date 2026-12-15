@@ -1,6 +1,6 @@
 //! Replays OpenCode pretool plugin vectors recorded from the original Python
 //! renderer (see `testdata/opencode/record_plugin_render_vectors.py`). Every
-//! expected source comes from Python, never from Rust output.
+//! expected source comes from Python with the retired bootstrap replaced.
 
 use serde_json::{json, Value};
 
@@ -12,7 +12,28 @@ const VECTORS: &str = include_str!("../../testdata/opencode/plugin_render_vector
 fn cases() -> Vec<Value> {
     let vectors: Value = serde_json::from_str(VECTORS).unwrap();
     assert_eq!(vectors["schema"], "guard-opencode-plugin-render-vectors.v1");
-    vectors["cases"].as_array().unwrap().clone()
+    let mut cases = vectors["cases"].as_array().unwrap().clone();
+    // Preserve every byte outside the two changed launcher fragments,
+    // including any copy inserted by historical placeholder expansion.
+    for case in &mut cases {
+        let source = case["source"].as_str().unwrap();
+        let start = source
+            .find("from codex_plugin_scanner.guard.bounded_cli_hook_bridge import main_from_argv;")
+            .unwrap();
+        let end = "raise SystemExit(main_from_argv([json.dumps(config)]))";
+        let old = &source[start..start + source[start..].find(end).unwrap() + end.len()];
+        let new = concat!(
+            "from codex_plugin_scanner.guard.bounded_cli_hook_bridge import forward_native;",
+            "root=Path(codex_plugin_scanner.__file__).resolve().parent.parent;",
+            "sys.exit(forward_native([sys.executable,str(root)],'bounded-hook-bridge-opencode-forward-v1','--opencode-forward',25))"
+        );
+        case["source"] = Value::String(
+            source
+                .replace("import json,os,sys;trusted=", "import os,sys;trusted=")
+                .replace(old, new),
+        );
+    }
+    cases
 }
 
 #[test]
