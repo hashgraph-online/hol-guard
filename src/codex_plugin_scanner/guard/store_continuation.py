@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import sqlite3
 from typing import Any, cast
-from uuid import uuid4
 
 from .native_continuation_authority import continuation_authority
 from .review_event_wake import review_event_wake_signal_for_key
@@ -56,6 +55,5 @@ class StoreContinuationMixin:
             action=action,
             now=now,
             lease_seconds=lease_seconds,
-            new_claim_id=f"claim-{uuid4().hex}",
         )
         return cast(str | None, result["claim_id"])

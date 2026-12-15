@@ -1125,7 +1125,8 @@ async function managedAgents(signal) {
     const ref = enrollmentRef(a);
     if (!ref) return [];
     const provider = ["openclaw", "grok", "dot", "muse", "api"].includes(a.harness) ? a.harness : "other";
-    const label2 = a.label + " · " + a.harness;
+    const tool = snapshot.adapters.find((adapter) => adapter.id === a.harness)?.label || a.harness;
+    const label2 = a.label && a.label !== tool ? a.label + " · " + tool : tool;
     labels2.set(label2, (labels2.get(label2) ?? 0) + 1);
     return [{ ref, provider, label: label2, id: a.id }];
   });
@@ -1254,22 +1255,34 @@ function useRegistrationName() {
   const [loading, setLoading] = reactExports.useState(false);
   const [consent, setConsent] = reactExports.useState(false);
   const generation = reactExports.useRef(0);
-  const setName = reactExports.useCallback((value) => {
+  const away = reactExports.useRef(false);
+  const clearLookup = reactExports.useCallback(() => {
     generation.current++;
-    setManual(value);
-    setConsent(false);
     setPage(void 0);
     setMessage("");
     setLoading(false);
     select("");
   }, []);
+  const setName = reactExports.useCallback((value) => {
+    clearLookup();
+    setConsent(false);
+    setManual(value);
+  }, [clearLookup]);
   reactExports.useEffect(() => {
-    const clear = () => {
-      if (page || loading) setName("");
+    const blur = () => {
+      away.current = true;
+      clearLookup();
     };
-    window.addEventListener("blur", clear);
-    return () => window.removeEventListener("blur", clear);
-  }, [page, loading, setName]);
+    const focus = () => {
+      away.current = false;
+    };
+    window.addEventListener("blur", blur);
+    window.addEventListener("focus", focus);
+    return () => {
+      window.removeEventListener("blur", blur);
+      window.removeEventListener("focus", focus);
+    };
+  }, [clearLookup]);
   reactExports.useEffect(() => () => {
     generation.current++;
   }, []);
@@ -1307,7 +1320,12 @@ function useRegistrationName() {
     ] }),
     consent && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Allow Networks in Guard Cloud to use your work name, or type a name below." }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(ConnectGuardCloudButton, { networkEnrollment: true, label: "Continue with Guard Cloud", onConnected: () => void lookup() }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ConnectGuardCloudButton, { networkEnrollment: true, label: "Continue with Guard Cloud", onConnected: () => {
+        if (away.current || document.hidden || !document.hasFocus()) {
+          setConsent(false);
+          setMessage("Connected. Choose Use my work name to load your profiles.");
+        } else void lookup();
+      } }),
       manual && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", onClick: () => setName(manual), children: "Keep my typed name" })
     ] }),
     !page && !consent && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", disabled: loading, onClick: () => void lookup(), children: loading ? "Checking profiles…" : "Use my work name" }),
@@ -1318,6 +1336,7 @@ function useRegistrationName() {
     setName,
     picker,
     loading,
+    clearLookup,
     profileScope: page?.scope
   };
 }
@@ -1424,7 +1443,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }) {
   const [agents, setAgents] = reactExports.useState([]);
   const [agent, setAgent] = reactExports.useState(initialAgent ?? "");
   const [network, setNetwork] = reactExports.useState(scope ?? (networks.length === 1 ? networks[0].network_id : ""));
-  const { name, setName, picker: workName, loading, profileScope } = useRegistrationName();
+  const { name, setName, picker: workName, loading, profileScope, clearLookup } = useRegistrationName();
   const [quote, setQuote] = reactExports.useState();
   const [saved, setSaved] = reactExports.useState();
   const previewEpoch = reactExports.useRef(0);
@@ -1566,7 +1585,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }) {
     return () => window.removeEventListener("focus", recheck);
   }, [saved, connected]);
   function reload() {
-    if (profileScope || loading) setName("");
+    clearLookup();
     setChecking(true);
     setConnected(false);
     setNeedsConsent(false);
@@ -1762,7 +1781,10 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }) {
         children: [
           !saved && !locked && !connected && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
             agents.length ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Choose a running agent and where you want to use it. You’ll review everything before joining." }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2", children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "You can set up this device now in Networks under “This device”. To register an agent, start it in Swarm and choose “Add to Network”." }),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", children: [
+                scope ? "To set up this device, open “All Networks” and look for “This device”." : "You can set up this device now under “This device”.",
+                " To register an agent, start it in Swarm and choose “Add to Network”."
+              ] }),
               openSwarm && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", onClick: openSwarm, children: "Open Swarm" })
             ] }),
             !networks.length && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Create or join a Network to continue." }),
@@ -1805,6 +1827,10 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }) {
               invalidName && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { id: id + "-error", children: "Use up to 120 characters and remove any control characters." })
             ] }),
             quote && selected && destination && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: "status", className: "space-y-1 break-words rounded-lg bg-slate-50 p-3", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "break-all", children: [
+                "Local session: ",
+                /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { children: selected.label })
+              ] }),
               /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
                 /* @__PURE__ */ jsxRuntimeExports.jsxs("strong", { children: [
                   link ? "" : "Bill ",

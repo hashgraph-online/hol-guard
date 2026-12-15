@@ -231,7 +231,9 @@ def _spawn_scanner_process(
         stderr=subprocess.PIPE,
         close_fds=True,
         start_new_session=True,
-        preexec_fn=(lambda: _apply_resource_limits(timeout_seconds)) if os.name == "posix" else None,
+        preexec_fn=(lambda: _apply_resource_limits(timeout_seconds, required=deny_network))
+        if os.name == "posix"
+        else None,
     )
 
 
@@ -452,26 +454,36 @@ def _linux_write_flag_denials(machine: str, seccomp_errno: int) -> list[_SockFil
     return instructions
 
 
-def _apply_resource_limits(timeout_seconds: float) -> None:
+def _apply_resource_limits(timeout_seconds: float, *, required: bool = False) -> None:
     if _resource is None:
+        if required:
+            raise RuntimeError("Resource limits unavailable")
         return
     # Keep the CPU ceiling beyond the wall deadline so the parent consistently
     # classifies deadline exhaustion as a timeout instead of a generic signal exit.
     cpu_seconds = max(1, math.ceil(timeout_seconds) + 1)
-    _set_limit(_resource.RLIMIT_CPU, cpu_seconds)
-    _set_limit(_resource.RLIMIT_FSIZE, MAX_SCANNER_OUTPUT_BYTES)
-    _set_limit(_resource.RLIMIT_NOFILE, 256)
-    if hasattr(_resource, "RLIMIT_AS"):
+    limits = [
+        (_resource.RLIMIT_CPU, cpu_seconds),
+        (_resource.RLIMIT_FSIZE, MAX_SCANNER_OUTPUT_BYTES),
+        (_resource.RLIMIT_NOFILE, 256),
+    ]
+    # Darwin exposes RLIMIT_AS but can reject even a valid address space cap.
+    if sys.platform.startswith("linux"):
+        limits.append((_resource.RLIMIT_AS, _MAX_SCANNER_MEMORY_BYTES))
+    elif hasattr(_resource, "RLIMIT_AS"):
         _set_limit(_resource.RLIMIT_AS, _MAX_SCANNER_MEMORY_BYTES)
+    for resource_name, requested in limits:
+        if not _set_limit(resource_name, requested) and required:
+            raise RuntimeError("Required scanner resource limit unavailable")
 
 
-def _set_limit(resource_name: int, requested: int) -> None:
+def _set_limit(resource_name: int, requested: int) -> bool:
     if _resource is None:
-        return
+        return False
     try:
-        _soft, hard = _resource.getrlimit(resource_name)
-        effective = requested if hard == _resource.RLIM_INFINITY else min(requested, hard)
+        soft, hard = _resource.getrlimit(resource_name)
+        effective = min(value for value in (requested, soft, hard) if value != _resource.RLIM_INFINITY)
         _resource.setrlimit(resource_name, (effective, effective))
+        return _resource.getrlimit(resource_name) == (effective, effective)
     except (OSError, ValueError):
-        # Some kernels expose a limit constant but reject setting it for a child.
-        return
+        return False

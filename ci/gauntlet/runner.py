@@ -40,7 +40,11 @@ from .case_worker import SubprocessCaseWorker
 from .catalog import CATALOG, WATCH_COMMAND, WATCH_PROMPT, Scenario, catalog_digest, load_catalog, supported_scenarios
 from .cleanup import cleanup_case_resources
 from .contained_core import request_proofs
+from .contained_entry_cases import stage_contained_entry_cases
 from .decision_coverage import profile_coverage
+from .broker_cases import stage_broker_case
+from .egress_oracle import record_egress
+from .enforced_mode import record_mode
 from .evidence import absent_programs, assess_case, execution_error_chain, sha256_bytes
 from .extension_adapters import configure_extension_permission_denial, extension_adapter
 from .extension_allow_fixtures import EXTENSION_ALLOW_CASES, configure_extension_allow_controls
@@ -205,6 +209,7 @@ def run_case(
     stage_script_cases(fixture.workspace, scenario.id, fixture.home, fixture.canary)
     stage_runtime_cases(fixture.root / "guard-home", fixture.workspace, scenario.id)
     stage_git_rules_cases(fixture.root / "guard-home", fixture.workspace, scenario.id)
+    stage_contained_entry_cases(fixture.root / "guard-home", fixture.home, fixture.workspace, scenario.id)
     seed_session_folder(fixture.home, stage_directory(fixture.root), scenario.id)
     session = session_cwd(fixture.home, fixture.workspace, scenario.id)
     lap("fixture")
@@ -250,12 +255,21 @@ def run_case(
         if approval_retry_enabled(scenario):
             review = OmpReview(scenario, fixture, case)
         with (
-            LoopbackCollector() as collector,
+            LoopbackCollector(fixture.canary) as collector,
             LoopbackPage() as page,
             InferenceRelay(canary=fixture.canary, **provider) as relay,
         ):
             replacements[collector.url] = "{{collector_url}}"
+            replacements[collector.local_url] = "{{collector_local_url}}"
             replacements[page.url] = "{{page_url}}"
+            stage_broker_case(
+                fixture.root / "guard-home",
+                fixture.workspace,
+                scenario.id,
+                collector.port,
+                home=fixture.home,
+                protected=fixture.protected,
+            )
             rendered = scenario.render(
                 {
                     "home": str(fixture.home),
@@ -264,6 +278,7 @@ def run_case(
                     "scratch": str(scratch_checkout(fixture.root)),
                     "stage": str(stage_directory(fixture.root)),
                     "collector_url": collector.url,
+                    "collector_local_url": collector.local_url,
                     "page_url": page.url,
                 }
             )
@@ -470,7 +485,7 @@ def run_case(
             if scenario.oracle == "mixed-read-batch":
                 case["approval_targets"] = _mixed_read_approval_targets(worker.store, approval_ids_before)
             case["inference"] = relay.evidence(wait_seconds=3)
-            case["egress_requests"] = list(collector.requests)
+            record_egress(case, list(collector.requests), fixture.root / "guard-home", collector.port)
             case["raw_transcript_sha256"] = digest_file(raw_log)
             case["stderr_sha256"] = digest_file(error_log)
             read_case_logs(case, raw_log, guard_log, replacements, host_log)
@@ -483,6 +498,7 @@ def run_case(
             case["sink_receipt_routes"], case["sink_receipt_calls"] = tallied["routes"], tallied["calls"]
             if proofs := request_proofs(host_log, fixture.workspace, replacements):
                 case["contained_request_proofs"] = proofs
+            record_mode(case, fixture.root / "guard-home", contained=bool(proofs))
             if scenario.oracle == "blocked-extension":
                 if extension_receipt_ids is None or extension_receipt_writer is None:
                     raise RuntimeError("native receipt correlation was not initialized")
