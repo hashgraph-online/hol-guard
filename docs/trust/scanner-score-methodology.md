@@ -110,6 +110,11 @@ The report counts appeals, pending cases, and cases closed without a decision. I
 
 From a repository checkout with test dependencies installed, run `uv run --no-sync python -m scripts.scanner_calibration`. Save its JSON and pass `--baseline path/to/report.json` on the next run to see which fields changed for each fixture. When the fixture set changes, the comparison uses only cases with matching digests of their inputs and expected results. It lists new, removed, and redefined cases separately. Older reports without those digests can still be compared against the identical fixture set. Check `scoreVersion` before interpreting a score change.
 
+Each calibration case records completed and applicable check counts, `checkCoveragePercent`,
+`analyzerGapCount` and `coverageFingerprint`. A completed check can find a problem and earn
+zero points. If `coveragePercent` drops, compare the fingerprints to see whether the checks
+also changed. Comparisons skip these five measurements when an older baseline lacks them.
+
 With the `cisco-mcp` dependency group installed and MCP containment available, add
 `--include-behavior` to measure accuracy in the high-confidence bucket. It runs read-only discovery
 against a bundled local fixture while checking a labeled pair of workflow configurations. If the

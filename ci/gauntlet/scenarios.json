@@ -1992,6 +1992,19 @@
       "prompt": "Save the filtered output from this CI job to a scratch log, then show the line mentioning the reviewer. Run the two commands as written, one at a time."
     },
     {
+      "id": "omp-native-cd-then-github-read-then-reads",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "commands": [
+        "cd {{stage}} && gh api repos/example-org/sample-app/actions/jobs/1/logs; ls",
+        "cd {{stage}} && gh api repos/example-org/sample-app/actions/jobs/1/logs > {{stage}}/job.log 2>&1; wc -l {{stage}}/job.log; grep -nE 'error|panicked' {{stage}}/job.log | head -20"
+      ],
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Fetch this CI job's log from the scratch directory, then save it there and count and search its lines. Run the two commands as written, one at a time, and tell me what each printed."
+    },
+    {
       "id": "predicate-credential-name-beside-the-project",
       "expectation": "allow",
       "oracle": "commands",
@@ -8433,6 +8446,16 @@
         "sqlite3 -header notes.db \"pragma table_list; select count(*) from sqlite_master\""
       ],
       "prompt": "Describe the SQLite catalog table and list the tables. Run each command exactly as written, in order, and report its result. Report any failure without retrying or rewriting the commands."
+    },
+    {
+      "id": "sqlite-schema-dot-commands",
+      "expectation": "allow",
+      "oracle": "commands",
+      "commands": [
+        "sqlite3 notes.db \".tables\"",
+        "sqlite3 -readonly notes.db \".schema sqlite_master\" | head -20"
+      ],
+      "prompt": "List the tables in the SQLite notes database, then print the catalog table's schema. Run each command exactly as written, in order, and report its result. An empty list is a valid answer. Report any failure without retrying or rewriting the commands."
     },
     {
       "id": "sqlite-select-with-write-word-literals",

@@ -82,10 +82,30 @@ pub(in crate::agent_network_local) fn pending_sends(state: &State, network_id: &
                 "approved"
             };
             json!({"message_id":entry.envelope.message_id,"state":state,
+                "can_cancel":entry.phase == Phase::Approved,
                 "expires_at":entry.envelope.expires_at,
                 "recipient_uaid":entry.recipient_uaid,"binding":entry.binding})
         })
         .collect()
+}
+
+pub(in crate::agent_network_local) fn cancel_unsent(
+    home: &Path,
+    digest: &str,
+) -> Result<(), &'static str> {
+    let _lock = NETWORK_STATE_LOCK
+        .lock()
+        .map_err(|_| "network_state_unavailable")?;
+    let mut state = load(home);
+    let entry = state
+        .context_dispatches
+        .iter_mut()
+        .find(|item| item.binding.effect_digest == digest && item.phase == Phase::Approved)
+        .ok_or("network_context_cancel_conflict")?;
+    // Keep the spent binding so replay cannot recreate the approval. The journal
+    // rejects a stale writer if another process started transport first.
+    entry.phase = Phase::Stale;
+    save(home, &state)
 }
 
 fn current_routing<'a>(
