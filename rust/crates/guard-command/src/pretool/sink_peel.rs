@@ -362,7 +362,11 @@ pub(super) fn peel(
                     .chars()
                     .any(|character| CORE_ARGUMENT_REJECT.contains(character)))
     });
-    if !exact || tokens.is_empty() || rejected {
+    if !exact
+        || tokens.is_empty()
+        || rejected
+        || quoted_leading_assignment(tokens.iter().map(|(value, _)| value.as_str()))
+    {
         return Err("unsupported wrapper shape");
     }
     Ok(Some(ContainedWrapperCore {
@@ -449,6 +453,15 @@ pub(in crate::pretool) fn lex_globbed(
     command: &str,
 ) -> Result<(Vec<Token>, bool, bool), &'static str> {
     lexer::lex_marked(command).map(|lexed| (lexed.tokens, lexed.exact, !lexed.inexact_beyond_globs))
+}
+
+/// Whether a leading `NAME=value` word would need quotes to be given back.
+/// The lexer drops quotes, so `CI='a b'` (an assignment) and `'CI=a b'` (a
+/// command name) arrive as one word, and no quoting rebuilds both.
+fn quoted_leading_assignment<'a>(words: impl Iterator<Item = &'a str>) -> bool {
+    words
+        .take_while(|word| crate::parser_executables::assignment_name(word).is_some())
+        .any(|word| shell_quote(word) != word)
 }
 
 /// A word as the shell would have to be given it back.
@@ -739,8 +752,8 @@ fn filter_stage(tokens: &[Token]) -> Option<String> {
 }
 
 /// One command's words, quoted back into text, or `None` when a word is an
-/// operator or carries one inside quotes. A `;`, `|`, `<`, `>` or `&` that the
-/// sandbox's shell would read again cannot be rejoined as the word it was.
+/// operator or carries one inside quotes ([`CORE_ARGUMENT_REJECT`]): a `|`
+/// left in a word was quoted, and `shell_quote` single-quotes it back.
 fn plain_words(tokens: &[Token]) -> Option<String> {
     if tokens.is_empty()
         || tokens.iter().any(|token| {
@@ -748,8 +761,9 @@ fn plain_words(tokens: &[Token]) -> Option<String> {
                 || token
                     .0
                     .chars()
-                    .any(|character| ARGUMENT_REJECT.contains(character))
+                    .any(|character| CORE_ARGUMENT_REJECT.contains(character))
         })
+        || quoted_leading_assignment(tokens.iter().map(|token| token.0.as_str()))
     {
         return None;
     }
@@ -994,3 +1008,7 @@ mod heredoc_tests;
 #[cfg(test)]
 #[path = "sink_peel_trailing_newline_tests.rs"]
 mod trailing_newline_tests;
+
+#[cfg(test)]
+#[path = "sink_peel_quote_tests.rs"]
+mod quote_tests;
