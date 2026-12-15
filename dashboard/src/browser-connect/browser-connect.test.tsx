@@ -158,4 +158,35 @@ for (const path of ["/v1/browser/drivers/connect/apply", "/v1/browser/drivers/co
   await assert.rejects(fetchBrowserProtectionApi(path), /Invalid browser protection API path/, path);
 }
 
+// A confirmation answers whether Guard recorded the driver version, and a
+// record-only confirmation that could not record says so.
+{
+  const storage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
+  const hadWindow = "window" in globalThis;
+  const previousWindow = (globalThis as { window?: unknown }).window;
+  Object.defineProperty(globalThis, "window", { configurable: true, value: {
+    location: { origin: "http://localhost:4174", pathname: "/", search: "", hash: "" },
+    sessionStorage: storage, localStorage: storage,
+  } });
+  const previousFetch = globalThis.fetch;
+  try {
+    for (const recorded of [true, false]) {
+      globalThis.fetch = async () => new Response(JSON.stringify({ connected: true, driver_recorded: recorded }), { status: 200 });
+      assert.deepEqual(await confirmBrowserConnect(preview), { driverRecorded: recorded });
+    }
+    globalThis.fetch = async () => new Response(
+      JSON.stringify({ error: "driver_not_recorded", message: "Guard could not record the driver version. Try again in a moment." }),
+      { status: 503 },
+    );
+    const refused = await confirmBrowserConnect(preview).then(() => null, (error: unknown) => error);
+    assert.ok(refused instanceof BrowserConnectError);
+    assert.equal(refused.code, "driver_not_recorded");
+    assert.equal(connectFailureMessage(refused), "Guard could not record the driver version. Try again in a moment.");
+  } finally {
+    globalThis.fetch = previousFetch;
+    if (hadWindow) Object.defineProperty(globalThis, "window", { configurable: true, value: previousWindow });
+    else delete (globalThis as { window?: unknown }).window;
+  }
+}
+
 console.log("browser-connect tests passed");

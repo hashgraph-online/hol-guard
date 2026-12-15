@@ -203,10 +203,10 @@ fn write(
     )
     .map(ok)
     .map_err(|failure| {
-        let status = if failure.code == "settings_changed" {
-            409
-        } else {
-            400
+        let status = match failure.code {
+            "settings_changed" => 409,
+            "driver_not_recorded" => 503,
+            _ => 400,
         };
         refusal(status, &failure)
     })

@@ -17,7 +17,7 @@ type PageState =
   | { kind: "loading" }
   | { kind: "failed"; message: string }
   | { kind: "ready"; preview: BrowserConnectPreview }
-  | { kind: "connected"; preview: BrowserConnectPreview }
+  | { kind: "connected"; preview: BrowserConnectPreview; driverRecorded: boolean }
   | { kind: "cancelled" };
 
 /**
@@ -174,8 +174,8 @@ export function BrowserConnectPage(props: { target: BrowserConnectTarget; onNavi
     setBusy(true);
     setError(null);
     try {
-      await confirmBrowserConnect(preview);
-      setPage({ kind: "connected", preview });
+      const { driverRecorded } = await confirmBrowserConnect(preview);
+      setPage({ kind: "connected", preview, driverRecorded });
     } catch (caught) {
       setError(connectFailureMessage(caught));
       setConfirmFailed(true);
@@ -211,6 +211,12 @@ export function BrowserConnectPage(props: { target: BrowserConnectTarget; onNavi
             Guard reviews the agent's browser actions like any other action.{" "}
             {page.preview.recordsOnly ? "The settings file was not changed." : "A copy of the previous settings file is kept in Guard's backups."}
           </p>
+          {page.driverRecorded ? null : (
+            <Notice tone="attention" role="status">
+              <p className="font-semibold">Guard could not record this version yet.</p>
+              <p>Until it does, Guard asks each time {page.preview.harnessLabel} starts {page.preview.driverLabel}. Open this link again to record it.</p>
+            </Notice>
+          )}
         </>
       ) : null}
       {page.kind === "cancelled" ? (

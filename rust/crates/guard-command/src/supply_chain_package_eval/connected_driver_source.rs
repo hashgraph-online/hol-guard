@@ -7,9 +7,11 @@
 //! cover, so it keeps its review. npm reads its registry from the command
 //! line, from `npm_config_*` environment variables, and from every `.npmrc`
 //! between the launch directory and the file system root plus the one in the
-//! home folder. A setting Guard cannot read, an unknown launch directory, or a
-//! redirect to another config file counts as another registry. npm's global
-//! config file is not read: where it lives depends on npm's install prefix.
+//! home folder, and from the global `etc/npmrc` under the install prefix of
+//! the `node` that runs `npx`. A setting Guard cannot read, an unknown launch
+//! directory or prefix, an assignment on the command line that changes npm's
+//! environment, or a redirect to another config file counts as another
+//! registry.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -18,8 +20,17 @@ use crate::command_launcher_floors::shlex_split;
 use crate::package_intent_parser::runner_packages;
 use crate::pretool::regular_file::open_regular;
 
+use crate::package_intent_common::LAUNCH_KEEPS_NPM_ENVIRONMENT_KEY;
+
 use super::contracts::optional_string;
 use super::GuardArtifact;
+
+/// The program that runs `npx`, whose install prefix holds npm's global
+/// config file.
+#[cfg(windows)]
+pub(crate) const NODE_PROGRAM: &str = "node.exe";
+#[cfg(not(windows))]
+pub(crate) const NODE_PROGRAM: &str = "node";
 
 /// The registry npm uses when nothing configures another one.
 const PUBLIC_REGISTRY: &str = "https://registry.npmjs.org";
@@ -33,6 +44,11 @@ pub(crate) struct LaunchSource {
     pub(crate) cwd: Option<PathBuf>,
     /// The home folder whose `.npmrc` npm reads.
     pub(crate) home: Option<PathBuf>,
+    /// The environment the launch inherits.
+    pub(crate) environment: Vec<(String, String)>,
+    /// npm's global config files, or `None` when the install prefix is
+    /// unknown.
+    pub(crate) global_config: Option<Vec<PathBuf>>,
 }
 
 impl LaunchSource {
@@ -43,8 +59,52 @@ impl LaunchSource {
             .map(PathBuf::from)
             .or_else(|| workspace_dir.map(Path::to_path_buf));
         let home = std::env::var_os("HOME").map(PathBuf::from);
-        Self { cwd, home }
+        let environment: Vec<(String, String)> = std::env::vars_os()
+            .map(|(name, value)| {
+                (
+                    name.to_string_lossy().into_owned(),
+                    value.to_string_lossy().into_owned(),
+                )
+            })
+            .collect();
+        let global_config = global_config_paths(&environment);
+        Self {
+            cwd,
+            home,
+            environment,
+            global_config,
+        }
     }
+}
+
+/// Where npm looks for its global config: `etc/npmrc` under the prefix of
+/// the first `node` on the launch `PATH`. npm takes the prefix from node's
+/// resolved location, so both the folder `PATH` names and the resolved one
+/// are listed. `None` when no `node` is found.
+pub(crate) fn global_config_paths(environment: &[(String, String)]) -> Option<Vec<PathBuf>> {
+    let path = environment
+        .iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case("PATH"))
+        .map(|(_, value)| value.as_str())?;
+    let node = std::env::split_paths(path)
+        .filter(|folder| folder.is_absolute())
+        .map(|folder| folder.join(NODE_PROGRAM))
+        .find(|candidate| candidate.is_file())?;
+    let mut programs = vec![node.clone()];
+    if let Ok(resolved) = std::fs::canonicalize(&node) {
+        programs.push(resolved);
+    }
+    let mut paths = Vec::new();
+    for program in programs {
+        let Some(bin) = program.parent() else {
+            continue;
+        };
+        paths.push(bin.join("etc").join("npmrc"));
+        if let Some(prefix) = bin.parent() {
+            paths.push(prefix.join("etc").join("npmrc"));
+        }
+    }
+    Some(paths)
 }
 
 /// Why a launch of the connected version is not covered by the record.
@@ -69,11 +129,23 @@ pub(crate) fn source_gap(artifact: &GuardArtifact, source: &LaunchSource) -> Opt
     if runner_packages(&tokens[start..]).len() != 1 {
         return Some(SourceGap::AnotherPackage);
     }
-    let configured = tokens[..start].iter().any(|token| sets_npm_config(token))
+    let configured = !launch_keeps_npm_environment(artifact)
+        || tokens[..start].iter().any(|token| sets_npm_config(token))
         || runner_options(&tokens[start + 1..]).any(names_registry_option)
-        || environment_names_registry()
-        || !npmrc_chain_is_public(source);
+        || environment_names_registry(&source.environment)
+        || !npmrc_chain_is_public(source)
+        || !global_config_is_public(source);
     configured.then_some(SourceGap::OtherRegistry)
+}
+
+/// Whether the parser saw the launch leave npm's environment as inherited.
+/// The redacted command drops most assignments, so it cannot say this.
+fn launch_keeps_npm_environment(artifact: &GuardArtifact) -> bool {
+    artifact
+        .runtime_private_metadata
+        .get(LAUNCH_KEEPS_NPM_ENVIRONMENT_KEY)
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false)
 }
 
 fn launch_name(token: &str) -> &str {
@@ -97,13 +169,44 @@ fn sets_npm_config(token: &str) -> bool {
 /// a URL, so `--registry=https://…` reaches this module as the marker alone.
 const REDACTED_URL_TOKEN: &str = "[REDACTED_URL]";
 
-/// The runner's own options: every token before the executable. A redacted
-/// URL token there was an option whose name redaction removed.
+/// Runner options that take no value, so the token after one is not its
+/// value.
+const RUNNER_SWITCHES: [&str; 9] = [
+    "-y",
+    "--yes",
+    "--no",
+    "-q",
+    "--quiet",
+    "-s",
+    "--silent",
+    "--no-install",
+    "--ignore-existing",
+];
+
+/// The runner's own options: every option before the executable, up to `--`.
+/// A bare token after an option that may take a value, such as `-p`'s
+/// package, is skipped as that value. A redacted URL token there was an
+/// option whose name redaction removed.
 fn runner_options(tokens: &[String]) -> impl Iterator<Item = &str> {
-    tokens
-        .iter()
-        .take_while(|token| token.starts_with('-') || *token == REDACTED_URL_TOKEN)
-        .map(String::as_str)
+    let mut options = Vec::new();
+    let mut previous_takes_value = false;
+    for token in tokens {
+        if token == "--" {
+            break;
+        }
+        if token.starts_with('-') || token == REDACTED_URL_TOKEN {
+            options.push(token.as_str());
+            previous_takes_value = token.starts_with('-')
+                && !token.contains('=')
+                && !RUNNER_SWITCHES.contains(&token.as_str());
+            continue;
+        }
+        if !previous_takes_value {
+            break;
+        }
+        previous_takes_value = false;
+    }
+    options.into_iter()
 }
 
 /// An option that picks the registry or loads another config file. A
@@ -124,16 +227,34 @@ fn names_registry_setting(name: &str) -> bool {
         || name.ends_with(":registry")
         || name == "userconfig"
         || name == "globalconfig"
+        || name == "prefix"
 }
 
-fn environment_names_registry() -> bool {
-    std::env::vars_os().any(|(name, value)| {
-        let name = name.to_string_lossy().to_ascii_lowercase();
+/// Whether the launch environment points npm elsewhere. `PREFIX` moves the
+/// global config file the way `npm_config_prefix` does.
+fn environment_names_registry(environment: &[(String, String)]) -> bool {
+    environment.iter().any(|(name, value)| {
+        let name = name.to_ascii_lowercase();
+        if value.is_empty() {
+            return false;
+        }
+        if name == "prefix" {
+            return true;
+        }
         let Some(setting) = name.strip_prefix("npm_config_") else {
             return false;
         };
-        !value.is_empty() && names_registry_setting(&setting.replace('_', "-"))
+        names_registry_setting(&setting.replace('_', "-"))
     })
+}
+
+/// Whether npm's global config files leave the registry public. An unknown
+/// prefix does not.
+fn global_config_is_public(source: &LaunchSource) -> bool {
+    source
+        .global_config
+        .as_ref()
+        .is_some_and(|paths| paths.iter().all(|path| npmrc_is_public(path)))
 }
 
 /// Whether every `.npmrc` the launch reads leaves the registry public.
@@ -166,7 +287,7 @@ fn npmrc_is_public(path: &Path) -> bool {
     let mut bytes = Vec::new();
     let read =
         open_regular(path).and_then(|file| file.take(NPMRC_READ_LIMIT + 1).read_to_end(&mut bytes));
-    if read.is_err() {
+    if read.is_err() || bytes.len() as u64 > NPMRC_READ_LIMIT {
         return false;
     }
     String::from_utf8_lossy(&bytes)

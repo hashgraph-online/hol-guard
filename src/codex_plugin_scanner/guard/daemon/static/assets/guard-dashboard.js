@@ -45418,12 +45418,13 @@ async function previewBrowserConnect(target2) {
 }
 async function confirmBrowserConnect(preview) {
   if (preview.challenge === null) throw new BrowserConnectError("browser_nothing_to_change", 400);
-  await post("/v1/browser/drivers/connect", {
+  const answer = await post("/v1/browser/drivers/connect", {
     driver: preview.driverId,
     harness: preview.harness,
     before_sha256: preview.beforeSha256,
     proof: preview.challenge
   });
+  return { driverRecorded: answer.driver_recorded === true };
 }
 const SERVICE_RECOVERY_PROTOCOL = "hol-guard-recovery.v1";
 const SERVICE_RECOVERY_BRIDGE_SCHEMA = "hol-guard-dashboard-recovery.v1";
@@ -45780,7 +45781,7 @@ const ReleasesWorkspace = lazyWorkspace(
 );
 const BrowserConnectPage = lazyWorkspace(
   "browser-connect-page",
-  () => __vitePreload(() => import("./chunks/browser-connect-page-B9TlsCOX.js"), true ? [] : void 0).then((m) => ({ default: m.BrowserConnectPage }))
+  () => __vitePreload(() => import("./chunks/browser-connect-page-CuEBLCw5.js"), true ? [] : void 0).then((m) => ({ default: m.BrowserConnectPage }))
 );
 const ProtectionRepairPage = lazyWorkspace(
   "protection-repair-page",

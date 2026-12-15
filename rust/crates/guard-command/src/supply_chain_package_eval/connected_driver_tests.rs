@@ -1,6 +1,7 @@
 use super::*;
 use crate::package_intent_common::build_package_request_artifact;
 use crate::package_intent_parser::parse_package_intent;
+use super::super::connected_driver_source::{global_config_paths, NODE_PROGRAM};
 
 const PLAYWRIGHT: &str = "@playwright/mcp";
 const CONNECTED: &str = "0.0.86";
@@ -28,6 +29,8 @@ fn public() -> LaunchSource {
     LaunchSource {
         cwd: Some(root.join("launch")),
         home: Some(root.join("home")),
+        environment: Vec::new(),
+        global_config: Some(Vec::new()),
     }
 }
 
@@ -212,6 +215,12 @@ fn a_launch_from_another_registry_keeps_its_review() {
         "npx -y --@playwright:registry=https://registry.example.test @playwright/mcp@0.0.86",
         "npx -y --userconfig ./other.npmrc @playwright/mcp@0.0.86 --isolated",
         "npm_config_registry=https://registry.example.test npx -y @playwright/mcp@0.0.86",
+        "npx -p @playwright/mcp@0.0.86 --registry=https://registry.example.test mcp-server-playwright",
+        "npx --prefix=/tmp/other -y @playwright/mcp@0.0.86",
+        "npx --prefix /tmp/other -y @playwright/mcp@0.0.86",
+        "npm_config_userconfig=/tmp/other.npmrc npx -y @playwright/mcp@0.0.86",
+        "HOME=/tmp/other npx -y @playwright/mcp@0.0.86",
+        "env npm_config_userconfig=/tmp/other.npmrc npx -y @playwright/mcp@0.0.86",
     ] {
         let (decision, result) = settle(command, &drivers());
         assert_eq!(decision, None, "{command}");
@@ -384,4 +393,68 @@ fn the_recorded_payload_is_read_strictly() {
     assert_eq!(connected_drivers(Some(&payload)), drivers());
     assert!(connected_drivers(None).is_empty());
     assert!(connected_drivers(Some(&json!(["@playwright/mcp"]))).is_empty());
+}
+
+#[test]
+fn a_launch_environment_that_names_another_registry_keeps_the_review() {
+    let artifact = launch("npx -y @playwright/mcp@0.0.86 --isolated");
+    for (name, value) in [
+        ("npm_config_registry", "https://registry.example.test"),
+        ("NPM_CONFIG_USERCONFIG", "/tmp/other.npmrc"),
+        ("npm_config_prefix", "/tmp/other"),
+        ("PREFIX", "/tmp/other"),
+    ] {
+        let source = LaunchSource {
+            environment: vec![(name.to_owned(), value.to_owned())],
+            ..public()
+        };
+        let mut result = held(&artifact);
+        assert_eq!(
+            settle_connected_drivers(&drivers(), &artifact, &source, &mut result),
+            None,
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn the_global_npm_config_is_read_too() {
+    let artifact = launch("npx -y @playwright/mcp@0.0.86 --isolated");
+    let folder = tempfile::tempdir().expect("global folder");
+    let global = folder.path().join("npmrc");
+    std::fs::write(&global, "registry=https://registry.example.test/\n").expect("write npmrc");
+    for global_config in [None, Some(vec![global.clone()])] {
+        let source = LaunchSource {
+            global_config,
+            ..public()
+        };
+        let mut result = held(&artifact);
+        assert_eq!(
+            settle_connected_drivers(&drivers(), &artifact, &source, &mut result),
+            None
+        );
+    }
+    std::fs::write(&global, "fund=false\n").expect("write npmrc");
+    let source = LaunchSource {
+        global_config: Some(vec![global]),
+        ..public()
+    };
+    let mut result = held(&artifact);
+    assert_eq!(
+        settle_connected_drivers(&drivers(), &artifact, &source, &mut result).as_deref(),
+        Some("allow")
+    );
+}
+
+#[test]
+fn the_global_config_is_found_under_the_prefix_of_node_on_the_launch_path() {
+    let prefix = tempfile::tempdir().expect("prefix");
+    let bin = prefix.path().join("bin");
+    std::fs::create_dir(&bin).expect("bin");
+    std::fs::write(bin.join(NODE_PROGRAM), "").expect("node");
+    let path = std::env::join_paths([bin.clone()]).expect("path");
+    let environment = vec![("PATH".to_owned(), path.to_string_lossy().into_owned())];
+    let found = global_config_paths(&environment).expect("node on the path");
+    assert!(found.contains(&prefix.path().join("etc").join("npmrc")));
+    assert_eq!(global_config_paths(&[]), None);
 }

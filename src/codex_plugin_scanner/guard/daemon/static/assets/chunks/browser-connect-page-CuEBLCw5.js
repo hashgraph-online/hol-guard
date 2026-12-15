@@ -118,8 +118,8 @@ function BrowserConnectPage(props) {
     setBusy(true);
     setError(null);
     try {
-      await confirmBrowserConnect(preview2);
-      setPage({ kind: "connected", preview: preview2 });
+      const { driverRecorded } = await confirmBrowserConnect(preview2);
+      setPage({ kind: "connected", preview: preview2, driverRecorded });
     } catch (caught) {
       setError(connectFailureMessage(caught));
       setConfirmFailed(true);
@@ -156,6 +156,16 @@ function BrowserConnectPage(props) {
         "Guard reviews the agent's browser actions like any other action.",
         " ",
         page.preview.recordsOnly ? "The settings file was not changed." : "A copy of the previous settings file is kept in Guard's backups."
+      ] }),
+      page.driverRecorded ? null : /* @__PURE__ */ jsxRuntimeExports.jsxs(Notice, { tone: "attention", role: "status", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "font-semibold", children: "Guard could not record this version yet." }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
+          "Until it does, Guard asks each time ",
+          page.preview.harnessLabel,
+          " starts ",
+          page.preview.driverLabel,
+          ". Open this link again to record it."
+        ] })
       ] })
     ] }) : null,
     page.kind === "cancelled" ? /* @__PURE__ */ jsxRuntimeExports.jsxs(Notice, { tone: "safe", role: "status", children: [

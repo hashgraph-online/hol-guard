@@ -70,6 +70,7 @@ pub(super) fn build(
         // runner is already bound to local project state. Claiming it
         // would suppress the review artifact on unread evidence.
         routine_local_runner: false,
+        launch_keeps_npm_environment: false,
     };
     let mut artifact =
         build_package_request_artifact(harness, &intent, "captured-script-dependencies", "project");

@@ -147,6 +147,12 @@ impl Driver {
         self.launch_of(entry).is_some()
     }
 
+    /// Whether an entry starts the exact pinned package through a package
+    /// runner. An installed program has no version Guard could vouch for.
+    pub(crate) fn pins(&self, entry: &Map<String, Value>) -> bool {
+        matches!(self.launch_of(entry), Some(Launch::Package(spec)) if spec == self.pinned)
+    }
+
     /// Whether an entry that runs this driver lets the version float: it
     /// hands the package runner a spec other than the exact pin, such as
     /// `@playwright/mcp@latest` or a bare `@playwright/mcp`. Each launch of
@@ -287,6 +293,8 @@ pub(crate) struct Plan {
     pub(crate) before: Option<Vec<u8>>,
     /// Entries that run this driver at a floating version, by server name.
     pub(crate) floating: Vec<String>,
+    /// Whether an active entry starts the exact pinned package.
+    pub(crate) pinned_launch: bool,
 }
 
 impl Plan {
@@ -304,6 +312,7 @@ impl Plan {
     pub(crate) fn records_only(&self, guard_home: &Path) -> bool {
         self.server.action == "already_connected"
             && self.floating.is_empty()
+            && self.pinned_launch
             && !crate::browser_driver_record::is_recorded(guard_home, self.driver)
     }
 
@@ -386,6 +395,7 @@ pub(crate) fn plan(
         None => None,
     };
     let floating = std::cell::RefCell::new(Vec::<String>::new());
+    let pinned_launch = std::cell::Cell::new(false);
     let server = plan_server_text(
         harness,
         text,
@@ -394,6 +404,9 @@ pub(crate) fn plan(
         &driver.args(),
         &|name, entry| {
             let floats = driver.floats(entry) && !entry_turned_off(entry);
+            if driver.pins(entry) && !entry_turned_off(entry) {
+                pinned_launch.set(true);
+            }
             let mut floating = floating.borrow_mut();
             if floats && !floating.iter().any(|known| known == name) {
                 floating.push(name.to_owned());
@@ -409,6 +422,7 @@ pub(crate) fn plan(
         server,
         before,
         floating: floating.into_inner(),
+        pinned_launch: pinned_launch.get(),
     })
 }
 
@@ -423,6 +437,7 @@ pub(crate) fn connect(
     before_sha256: Option<&str>,
 ) -> Result<Value, Failure> {
     let plan = plan(driver_name, harness, environment)?;
+    let records_only = plan.records_only(guard_home);
     if plan.before_sha256().as_deref() != before_sha256 {
         return Err(Failure::new(
             "settings_changed",
@@ -447,11 +462,22 @@ pub(crate) fn connect(
     }
     // The entry is in place; record the driver version in the package
     // policy's store so the harness launching it is not asked about again.
-    // A store that is missing or busy leaves the launch reviewed as before,
-    // which the answer reports rather than failing the connect.
+    // After a write, a store that is missing or busy leaves the launch
+    // reviewed as before, which the answer reports rather than failing the
+    // connect. A confirmation that only records fails when it cannot. An
+    // entry Guard did not write and does not pin is not recorded.
     let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Micros, true);
-    let recorded =
-        crate::browser_driver_record::record(guard_home, plan.driver, &now).unwrap_or(false);
+    let recorded = if plan.writes() || records_only {
+        crate::browser_driver_record::record(guard_home, plan.driver, &now).unwrap_or(false)
+    } else {
+        crate::browser_driver_record::is_recorded(guard_home, plan.driver)
+    };
+    if records_only && !recorded {
+        return Err(Failure::new(
+            "driver_not_recorded",
+            "Guard could not record the driver version. Try again in a moment.",
+        ));
+    }
     let mut answer = plan.to_json();
     answer["connected"] = json!(true);
     answer["written"] = json!(plan.writes());
