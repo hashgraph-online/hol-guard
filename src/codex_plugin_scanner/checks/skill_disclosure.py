@@ -49,8 +49,12 @@ class _HtmlProse(HTMLParser):
 
     def __init__(self, hidden: list[str]) -> None:
         super().__init__()
-        self.hidden = hidden
+        self.hidden: list[str] = []
         self.parts: list[str] = []
+        # Restore raw-text parsing without retaining buffered input from earlier blocks.
+        if hidden and hidden[-1] in {"script", "style"}:
+            self.feed(f"<{hidden[-1]}>")
+        self.hidden = hidden
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag in self._BOUNDARIES:
@@ -88,7 +92,7 @@ def check_chat_disclosure(content: str) -> tuple[bool, bool]:
     quote_depth = 0
     # Markdown splits raw HTML at blank lines. Carry open containers across
     # blocks without carrying incomplete HTML tokens into the next paragraph.
-    hidden: list[str] = []
+    scopes: list[list[str]] = [[]]
     found = False
     complete = True
     for block in _MARKDOWN.parse(body):
@@ -98,8 +102,12 @@ def check_chat_disclosure(content: str) -> tuple[bool, bool]:
             quote_depth += 1
         elif block.type == "blockquote_close":
             quote_depth -= 1
-        elif block.type in {"html_block", "inline"} and not quote_depth:
-            prose = _HtmlProse(hidden)
+        elif block.type == "list_item_open":
+            scopes.append([])
+        elif block.type == "list_item_close":
+            scopes.pop()
+        elif block.type in {"html_block", "inline"} and not quote_depth and not any(scopes[:-1]):
+            prose = _HtmlProse(scopes[-1])
             try:
                 if block.type == "html_block":
                     prose.feed(block.content)
@@ -117,4 +125,4 @@ def check_chat_disclosure(content: str) -> tuple[bool, bool]:
                 continue
             if any(_requests_secret(line) for line in "".join(prose.parts).splitlines()):
                 found = True
-    return found, complete and not hidden
+    return found, complete and not any(scopes)
