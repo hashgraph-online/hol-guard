@@ -765,6 +765,10 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
 function currentWork(proposal, work) {
   return !!work && work.network_id === proposal.verified_source?.network_id && work.sender_key_id === proposal.verified_source.sender_key_id && work.source_digest === proposal.package.source_digest && (work.mode === "plan" || work.mode === "run") && Number.isSafeInteger(work.budget_units) && work.budget_units > 0 && /^[a-f0-9]{64}$/.test(work.capability_pack_digest) && Date.parse(work.deadline_at) > Date.now() && Date.parse(work.deadline_at) <= Date.parse(proposal.package.expires_at);
 }
+function matchesSource(review, proposal) {
+  const source = proposal?.verified_source;
+  return !!source && review.digest === source.ciphertext_digest && review.sender === source.sender_key_id;
+}
 function isReviewable(proposal) {
   return proposal?.state === "quarantined" && !!proposal.verified_source && Date.parse(proposal.package.expires_at) > Date.now();
 }
@@ -796,13 +800,13 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
   const confirmProject = scopes.find((scope) => scope.scope_id === confirm?.scopeId);
   const confirmingWork = confirmProposal?.package.disclosure_class === "work-request-v1";
   const confirmationCurrent = reactExports.useCallback(() => {
-    return isReviewable(confirmProposal) && !!confirmProject && confirm?.digest === confirmProposal?.verified_source?.ciphertext_digest && (!confirmingWork || !!confirmProposal && confirm?.packageId === preview?.packageId && currentWork(confirmProposal, preview?.work)) && (!confirmProposal?.cigar_scope_id || confirmProposal.cigar_scope_id === confirmProject.network_context_workspace_id);
+    return isReviewable(confirmProposal) && !!confirmProject && !!confirm && matchesSource(confirm, confirmProposal) && (!confirmingWork || !!confirmProposal && confirm?.packageId === preview?.packageId && currentWork(confirmProposal, preview?.work)) && (!confirmProposal?.cigar_scope_id || confirmProposal.cigar_scope_id === confirmProject.network_context_workspace_id);
   }, [confirmProposal, confirmProject, confirmingWork, confirm, preview]);
   reactExports.useEffect(() => () => previewRequest.current?.abort(), [networkId]);
   reactExports.useEffect(() => {
     if (!preview && !confirm) return;
     function checkReview() {
-      if (preview && (!isReviewable(previewProposal) || preview.digest !== previewProposal?.verified_source?.ciphertext_digest || previewProposal?.package.disclosure_class === "work-request-v1" && !currentWork(previewProposal, preview.work))) {
+      if (preview && (!isReviewable(previewProposal) || !matchesSource(preview, previewProposal) || previewProposal?.package.disclosure_class === "work-request-v1" && !currentWork(previewProposal, preview.work))) {
         previewRequest.current?.abort();
         setPreview(null);
       }
@@ -921,7 +925,15 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
           setError("This work request changed or expired. Refresh the Network to check it again.");
           return;
         }
-        setPreview({ networkId, epoch, packageId, digest: result.ciphertext_digest, documents: result.documents, work: result.work });
+        setPreview({
+          networkId,
+          epoch,
+          packageId,
+          sender: proposal.verified_source.sender_key_id,
+          digest: result.ciphertext_digest,
+          documents: result.documents,
+          work: result.work
+        });
       }
     } catch {
       if (!controller.signal.aborted) setError("This package is no longer available to preview.");
@@ -983,15 +995,13 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
       const canAdmit = projectStatus === "ready" && destination !== "" && scopes.some((scope) => scope.scope_id === destination);
       const expired = Date.parse(proposal.package.expires_at) <= Date.now();
       const digest = proposal.verified_source?.ciphertext_digest;
-      const shown = preview?.networkId === networkId && preview.packageId === id && preview.digest === digest && !expired && proposal.state === "quarantined";
+      const sender = proposal.verified_source?.sender_key_id;
+      const shown = preview?.networkId === networkId && preview.packageId === id && matchesSource(preview, proposal) && !expired && proposal.state === "quarantined";
       const isWork = proposal.package.disclosure_class === "work-request-v1";
       const work = isWork && shown && currentWork(proposal, preview.work) ? preview.work : null;
-      let sender = proposal.package.disclosure_class + " · revision " + proposal.package.revision;
       let previewLabel = "Preview evidence";
       let admissionLabel = "Admit to CIGAR";
       if (isWork) {
-        sender = id;
-        if (proposal.verified_source) sender = "From " + proposal.verified_source.sender_key_id;
         previewLabel = "Review request";
         admissionLabel = "Add to Work for review";
       }
@@ -1003,10 +1013,20 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
       return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-xl border border-slate-200 p-4", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-start justify-between gap-3", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0", children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "break-all font-medium text-brand-dark", children: isWork ? "Work request" : id }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 break-all text-sm text-slate-600", children: sender }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "font-medium text-brand-dark", children: isWork ? "Work request" : "Context note" }),
+            sender && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-1 break-all text-sm font-medium text-brand-dark", children: [
+              "From ",
+              /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { children: sender })
+            ] }),
+            !isWork && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-1 break-all text-sm text-slate-600", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { children: proposal.package.disclosure_class }),
+              " · revision ",
+              proposal.package.revision,
+              " · Package ",
+              /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { children: id })
+            ] }),
             isWork && proposal.state === "admitted" && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-sm", children: "Open Work to check the request. Execution needs separate approval." }),
-            !proposal.verified_source && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-sm text-slate-600", children: "Locally staged · Sender unverified" }),
+            !sender && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-sm text-slate-600", children: "Locally staged · Sender unverified" }),
             restoredScope && proposal.state === "quarantined" && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-1 text-sm text-slate-600", children: [
               "Bound project · ",
               restoredScope.workspace
@@ -1027,12 +1047,12 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
               children: previewLabel
             }
           ),
-          digest && /* @__PURE__ */ jsxRuntimeExports.jsx(
+          digest && sender && /* @__PURE__ */ jsxRuntimeExports.jsx(
             ActionButton,
             {
               disabled: busy !== null || !canAdmit || expired || isWork && !work,
               onClick: () => {
-                if (gate?.enabled) setConfirm({ packageId: id, scopeId: destination, digest });
+                if (gate?.enabled) setConfirm({ packageId: id, scopeId: destination, digest, sender });
                 else void admit(id, destination, digest);
               },
               children: admissionLabel
@@ -1072,7 +1092,7 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
         mode: "verify-save",
         gate,
         title: "Confirm context admission",
-        detail: confirmProject ? `Import evidence into ${confirmProject.workspace}. Agents with project access can use it while the sender remains in the Network and the package is current.` : "Review the destination project before admitting evidence.",
+        detail: confirmProject && confirm ? `Import evidence from ${confirm.sender} into ${confirmProject.workspace}. Agents with project access can use it while the sender remains in the Network and the package is current.` : "Review the destination project before admitting evidence.",
         confirmLabel: confirmingWork ? "Add to Work for review" : "Admit to CIGAR",
         pending: busy !== null || projectStatus !== "ready",
         error,
