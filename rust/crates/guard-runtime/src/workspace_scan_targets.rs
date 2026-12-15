@@ -15,19 +15,19 @@ pub(crate) fn target_for_spec(ecosystem: &str, spec: &str) -> PackageIntentTarge
 /// One target per inventory item, from the shared inventory-item derivation.
 /// Items that do not carry a string ecosystem and name are rejected.
 pub(crate) fn scan_targets(inventory: &[Value]) -> Result<Vec<Value>, String> {
-    inventory
-        .iter()
-        .map(|entry| {
-            let item = entry
-                .as_object()
-                .filter(|item| {
-                    item.get("ecosystem").is_some_and(Value::is_string)
-                        && item.get("name").is_some_and(Value::is_string)
-                })
-                .ok_or_else(|| "native_workspace_inventory_invalid".to_owned())?;
-            Ok(target_from_inventory_item(item).to_execution_dict())
+    inventory.iter().map(scan_target).collect()
+}
+
+/// Derive just one target for a bounded audit page.
+pub(crate) fn scan_target(entry: &Value) -> Result<Value, String> {
+    let item = entry
+        .as_object()
+        .filter(|item| {
+            item.get("ecosystem").is_some_and(Value::is_string)
+                && item.get("name").is_some_and(Value::is_string)
         })
-        .collect()
+        .ok_or_else(|| "native_workspace_inventory_invalid".to_owned())?;
+    Ok(target_from_inventory_item(item).to_execution_dict())
 }
 
 #[cfg(test)]

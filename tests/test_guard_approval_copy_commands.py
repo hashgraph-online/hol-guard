@@ -10,7 +10,6 @@ from typing import cast
 import pytest
 
 from codex_plugin_scanner.cli import main
-from codex_plugin_scanner.guard import approval_hook_copy as approval_hook_copy_module
 from codex_plugin_scanner.guard.approval_handoff_link import handoff_code_is_valid
 from codex_plugin_scanner.guard.approvals import (
     approval_center_hint,
@@ -29,7 +28,7 @@ from codex_plugin_scanner.guard.store import GuardStore
 _KNOWN_HARNESSES = ["codex", "claude-code", "opencode", "copilot", "gemini"]
 
 
-def _make_queue_item(harness: str, request_id: str) -> dict:
+def _make_queue_item(harness: str, request_id: str) -> dict[str, object]:
     return {
         "request_id": request_id,
         "harness": harness,
@@ -364,6 +363,7 @@ def test_build_approval_browser_url_adds_scoped_guard_token_fragment() -> None:
         auth_token="secret-token",
     )
 
+    assert browser_url is not None
     parsed = urllib.parse.urlparse(browser_url)
     fragment = urllib.parse.parse_qs(parsed.fragment)
 
@@ -587,6 +587,13 @@ class TestApprovalsOpenCommand:
 _QUEUE_REQUEST_ID = "2c79d707370b453886adf5b2e7e622ec"
 
 
+def _write_daemon_key(home: Path) -> None:
+    home.chmod(0o700)
+    path = home / "daemon-auth-token"
+    path.write_text("daemon-secret", encoding="utf-8")
+    path.chmod(0o600)
+
+
 def _write_desktop_marker(home_dir: Path, *, app_path: Path) -> None:
     home_dir.chmod(0o700)
     marker = home_dir / "desktop-deep-link.json"
@@ -675,7 +682,7 @@ class TestApprovalsOpenLaunch:
     def test_no_open_gives_an_agent_the_short_signed_link(self, tmp_path: Path, monkeypatch, capsys) -> None:
         home_dir = tmp_path / "guard-home"
         GuardStore(home_dir).add_approval_request(_make_request(request_id=_QUEUE_REQUEST_ID), "2026-01-01T00:00:00Z")
-        monkeypatch.setattr(approval_hook_copy_module, "load_guard_daemon_auth_token", lambda _home: "daemon-secret")
+        _write_daemon_key(home_dir)
         monkeypatch.setattr(approval_commands_module, "open_browser_url", lambda url: pytest.fail(url))
         monkeypatch.setattr(approval_commands_module, "open_app_url", lambda url: pytest.fail(url))
 
@@ -693,7 +700,7 @@ class TestApprovalsOpenLaunch:
     def test_no_open_text_output_leads_with_the_signed_link(self, tmp_path: Path, monkeypatch, capsys) -> None:
         home_dir = tmp_path / "guard-home"
         GuardStore(home_dir).add_approval_request(_make_request(request_id=_QUEUE_REQUEST_ID), "2026-01-01T00:00:00Z")
-        monkeypatch.setattr(approval_hook_copy_module, "load_guard_daemon_auth_token", lambda _home: "daemon-secret")
+        _write_daemon_key(home_dir)
 
         rc = main(["guard", "approvals", "open", _QUEUE_REQUEST_ID, "--home", str(home_dir), "--no-open"])
         text = capsys.readouterr().out

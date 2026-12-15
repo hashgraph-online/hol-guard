@@ -11,14 +11,21 @@ differ, the generated page is current.
 
 ## Hook verdict exit codes
 
-`guard/cli/native_hook_exit_code.py::native_hook_verdict_exit_code` is the
-authority for verdict exit codes, including `--json` responses. Emitters pass
-the canonical harness, resolved policy action, and normalized hook event;
-they do not maintain independent exit-code tables.
+The Rust runtime resolves verdict exit codes in `hook_decision_directive::exit_code`.
+Claude Code reads printed CLI documents only on exit zero, including denials.
+
+When rendering fails, the CLI consults `hook-fail-closed-envelopes.v1.json`.
+Harnesses without a `cli_bridge_outage` entry use `cli_document_pause_status`
+for events that pause and exit `0` for passive events. The `render_failure`
+and `block_document` modes request a native failure document. The
+`block_stderr` mode requests a refusal on stderr. If that native request
+also fails, all three modes exit `2` for tool, permission and prompt decisions
+and stay silent with exit `0` for observations.
 
 | Harness | Blocking verdict | Nonblocking verdict |
 | --- | --- | --- |
-| Codex, Claude Code, Copilot, Pi, OMP, Muse, Qoder | `0` for `PreToolUse`, `UserPromptSubmit`, and `PermissionRequest`; the JSON envelope carries the denial. `1` for other events, including `PostToolUse`. | `0` |
+| Claude Code | Printed CLI documents always exit `0`. The underlying verdict status is `0` for `PreToolUse`, `UserPromptSubmit`, and `PermissionRequest`, and `1` for other events. | `0` |
+| Codex, Copilot, Pi, OMP, Muse, Qoder | `0` for `PreToolUse`, `UserPromptSubmit`, and `PermissionRequest`; the JSON envelope carries the denial. `1` for other events, including `PostToolUse`. | `0` |
 | Cursor, Devin, Kimi, Hermes | `2` | `0` |
 | OpenCode, Superagent | `1` | `0` |
 | Grok, ZCode | Adapter-defined event/recording-mode behavior, through the shared authority. | Adapter-defined |

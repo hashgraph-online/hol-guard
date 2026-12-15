@@ -359,6 +359,47 @@ fn a_quoted_sql_password_holding_the_other_quote_is_a_secret() {
 }
 
 #[test]
+fn author_identifiers_do_not_exempt_auth_fields() {
+    let id = joined(&["0000ab12-0000", "-4abc-8def", "-0abc00000000"]);
+    assert!(!holds_literal_secret(&format!("'book_author_index:{id}'")));
+    for field in ["auth", "author_token", "apiKey-author", "authorAuth"] {
+        assert!(holds_literal_secret(&format!("{field}: '{id}'")), "{field}");
+    }
+    assert!(holds_literal_secret(&format!("author: '{id}AZ7'")));
+}
+
+#[test]
+fn numbered_event_labels_require_both_the_field_and_the_complete_shape() {
+    for text in [
+        "eventKey: 'batch-42-v2'",
+        r#"printf '%s\n' "eventKey: 'batch-42-v2'""#,
+        r#"printf '%s\n' "source_event_key: 'ab_12_r3_end'""#,
+        r"printf '%s\n' 'book_author_index:0000ab12-0000-4abc-8def-0abc00000000'",
+        "source_event_key = 'ab_12_r3_end'",
+        r#"{"externalEventKey": "route-17-p4"}"#,
+    ] {
+        assert!(!holds_literal_secret(text), "{text}");
+    }
+    for text in [
+        "apiKey: 'batch-42-v2'",
+        r#"printf '%s\n' "eventKey: 'batch-42-v2'"suffix"#,
+        "authEventKey: 'batch-42-v2'",
+        "eventKey='batch-42-v2'suffix command",
+        "eventKey='batch-42-v2'\"suffix\"",
+        r#"{"eventKey":"batch-42-v2"suffix}"#,
+        "'eventKey: batch-42-v2'suffix",
+        "eventKey: 'batch-421799-v2'",
+        "eventKey: 'batch-42-v2-Z7q6Mm9x'",
+        &format!(
+            "eventKey: 'batch-42-v2', token: '{}'",
+            joined(&["k7m2q9", "x4vb3n"])
+        ),
+    ] {
+        assert!(holds_literal_secret(text), "{text}");
+    }
+}
+
+#[test]
 fn a_metric_name_carrying_a_window_is_not_a_secret() {
     for text in [
         "      metricKey: 'downloads_30d',",

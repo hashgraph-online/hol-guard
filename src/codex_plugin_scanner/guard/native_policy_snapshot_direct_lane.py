@@ -45,9 +45,9 @@ from .native_policy_snapshot_direct_lane_windows import WindowsAckPublication, p
 DIRECT_LANE_ACK_DIRECTORY = "direct-lane"
 DIRECT_LANE_ACK_FILE_NAME = "ack.json"
 DIRECT_LANE_ACK_SCHEMA = "guard-direct-lane-ack.v1"
-DIRECT_LANE_ACK_LEASE_MS = 15_000
-# Renew once a third of the lease has elapsed so one slow poll cannot lapse it.
-DIRECT_LANE_ACK_RENEW_REMAINING_MS = 10_000
+DIRECT_LANE_ACK_LEASE_MS = 45_000
+# Renew once a third of the lease has elapsed so slow polls under load cannot lapse it.
+DIRECT_LANE_ACK_RENEW_REMAINING_MS = 30_000
 
 # Mirrors the resident limits in guard-policy-snapshot's direct_lane module.
 _MAX_WORKSPACES = 512
@@ -409,7 +409,7 @@ class NativePolicySnapshotDirectLaneAck:
                 and written is not None
                 and written == self._direct_lane_ack_target
                 and written[:2] == target
-                and (len(written) == 2 or written[2] == lease.publication)
+                and (os.name == "nt" or len(written) == 2 or written[2] == lease.publication)
                 and self._direct_lane_lease_expires_at_ms > _now_ms()
             ):
                 return lease.publication

@@ -38,7 +38,12 @@ PROFILE = "isolated-account"
 HERE = Path(__file__).resolve().parent
 CATALOG = HERE / "isolated_account.json"
 PUSH_CASE = "omp-native-git-push-github-cli-login-helper"
-CASES = frozenset({PUSH_CASE})
+# `cargo test` on a git dependency Cargo has already fetched. A contained run
+# links the fetched sources from the passwd home's `~/.cargo/git`, never from
+# `HOME`, so the fixture's fetch is only reachable when that home is the
+# fixture home.
+CARGO_GIT_DEPENDENCY_CASE = "omp-native-cargo-test-git-dependency-with-key-named-module"
+CASES = frozenset({PUSH_CASE, CARGO_GIT_DEPENDENCY_CASE})
 PUSH_HOST = "github.com"
 PUSH_REPOSITORY = "acme/app.git"
 PUSH_ORIGIN = f"https://{PUSH_HOST}/{PUSH_REPOSITORY}"

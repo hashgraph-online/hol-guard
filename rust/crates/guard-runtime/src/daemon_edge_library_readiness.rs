@@ -1,4 +1,4 @@
-//! Bind a successful workspace prepare to the exact library child that answered.
+//! Bind an acknowledged publication to the exact library child that answered.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -8,23 +8,30 @@ use serde_json::Value;
 use super::{residents, ReadConfig, Resident};
 use crate::hook_direct_readiness::{self, Proof};
 
-const MAX_WORKSPACE_PROOFS: usize = 64;
 const PROBE_WAIT: Duration = Duration::from_millis(100);
 pub(in crate::daemon_edge) const PROOF_VERSION: u64 = 1;
 
+pub(super) struct PublicationProof {
+    observed_workspace: String,
+    proof: Proof,
+}
+
 pub(super) fn record(resident: &Resident, workspace: &str, result: Option<&Value>) {
     let proof = result.and_then(proof_from_reply);
-    let Ok(mut workspaces) = resident.workspace_readiness.try_lock() else {
+    let Ok(mut publication) = resident.workspace_publication.try_lock() else {
         return;
     };
-    let Some(proof) = proof else {
-        workspaces.remove(workspace);
-        return;
-    };
-    if workspaces.len() >= MAX_WORKSPACE_PROOFS {
-        workspaces.clear();
+    if let Some(proof) = proof {
+        *publication = Some(PublicationProof {
+            observed_workspace: workspace.to_owned(),
+            proof,
+        });
+    } else if publication
+        .as_ref()
+        .is_some_and(|current| current.observed_workspace == workspace)
+    {
+        *publication = None;
     }
-    workspaces.insert(workspace.to_owned(), proof);
 }
 
 fn proof_from_reply(reply: &Value) -> Option<Proof> {
@@ -40,17 +47,17 @@ pub(in crate::daemon_edge) fn workspace_ready(
     workspace: &str,
     deadline: Instant,
 ) -> bool {
-    check_workspace(config, workspace, |proof| {
-        let probe_deadline = deadline.min(Instant::now() + PROBE_WAIT);
-        hook_direct_readiness::probe(config.guard_home(), workspace, proof, probe_deadline)
-            && Instant::now() < probe_deadline
-    })
+    let probe_deadline = deadline.min(Instant::now() + PROBE_WAIT);
+    check_workspace(config, workspace, |workspace, proof| {
+        Instant::now() < probe_deadline
+            && hook_direct_readiness::probe(config.guard_home(), workspace, proof, probe_deadline)
+    }) && Instant::now() < probe_deadline
 }
 
 fn check_workspace(
     config: &ReadConfig,
     workspace: &str,
-    probe: impl FnOnce(&Proof) -> bool,
+    probe: impl FnOnce(&str, &Proof) -> bool,
 ) -> bool {
     let Some((_, guard_home, _)) = config.cli() else {
         return false;
@@ -58,16 +65,18 @@ fn check_workspace(
     let Some(resident) = current_resident(guard_home) else {
         return false;
     };
-    let Some(proof) = current_proof(&resident, workspace) else {
+    let Some(proof) = current_proof(&resident) else {
         return false;
     };
-    if !live_child(&resident) || !probe(&proof) {
+    // The worker proves which publication it accepted. The native policy
+    // resident separately checks exact membership of the requested workspace.
+    if !live_child(&resident) || !probe(workspace, &proof) {
         return false;
     }
     residents().try_lock().is_ok_and(|residents| {
         residents.get(guard_home).is_some_and(|current| {
             Arc::ptr_eq(&resident, current)
-                && current_proof(current, workspace).as_ref() == Some(&proof)
+                && current_proof(current).as_ref() == Some(&proof)
                 && live_child(current)
         })
     })
@@ -77,13 +86,13 @@ fn current_resident(guard_home: &str) -> Option<Arc<Resident>> {
     residents().try_lock().ok()?.get(guard_home).cloned()
 }
 
-fn current_proof(resident: &Resident, workspace: &str) -> Option<Proof> {
+fn current_proof(resident: &Resident) -> Option<Proof> {
     resident
-        .workspace_readiness
+        .workspace_publication
         .try_lock()
         .ok()?
-        .get(workspace)
-        .cloned()
+        .as_ref()
+        .map(|publication| publication.proof.clone())
 }
 
 fn live_child(resident: &Resident) -> bool {

@@ -9,6 +9,7 @@ import pytest
 
 from codex_plugin_scanner.guard import review_contracts
 from codex_plugin_scanner.guard.native_approval_scope import ApprovalScopeUnavailableError
+from codex_plugin_scanner.guard.native_runner_authority import NativeRunnerAuthorityError
 from codex_plugin_scanner.guard.review_contracts import (
     GuardReviewContractError,
     build_local_review_request_claim,
@@ -21,10 +22,43 @@ from codex_plugin_scanner.guard.review_native_claim_bindings import (
     native_review_claim_bindings,
 )
 from codex_plugin_scanner.guard.runtime import exact_cloud_review_apply
+from codex_plugin_scanner.guard.runtime.cloud_review_event_projection import build_cloud_review_event
 from codex_plugin_scanner.guard.runtime.exact_cloud_review import ExactCloudReviewError, _oauth_metadata
 from codex_plugin_scanner.guard.runtime.exact_cloud_review_apply import apply_exact_cloud_review
 from tests.guard_exact_cloud_review_support import remote_approval as _remote_approval
 from tests.test_guard_exact_cloud_review_transport import _exact_job
+
+
+def test_correlation_outage_preserves_projection_retry_and_exact_availability(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, _ = _exact_job(tmp_path)
+    request = store.get_approval_request("exact-transport")
+    assert isinstance(request, dict)
+    approval = _remote_approval(store, "exact-transport", receipt_id="correlation-outage")
+    snapshot = store.get_raw_approval_request_snapshot("exact-transport")
+    assert isinstance(snapshot, dict)
+    monkeypatch.setattr(store, "list_review_event_snapshots", lambda _request_id: [snapshot])
+    correlate = review_contracts.canonical_continuation_correlation_id
+    reconstructed = False
+
+    def unavailable(**kwargs: Any) -> str:
+        nonlocal reconstructed
+        if kwargs["request_row"] is snapshot:
+            correlation = correlate(**kwargs)
+            reconstructed = True
+            return correlation
+        raise NativeRunnerAuthorityError("native_runner_authority_unavailable")
+
+    monkeypatch.setattr(review_contracts, "canonical_continuation_correlation_id", unavailable)
+    with pytest.raises(NativeRunnerAuthorityError, match="native_runner_authority_unavailable"):
+        build_cloud_review_event(
+            request, oauth=_oauth_metadata(store), redaction_level="standard", store=store, event_sequence=1
+        )
+    with pytest.raises(ExactCloudReviewError, match="native_exact_cloud_review_unavailable"):
+        apply_exact_cloud_review(store, remote_approval=approval)
+    assert reconstructed
+    assert store.get_approval_request("exact-transport") == request
 
 
 def test_native_policy_binding_covers_resident_policy_fields(tmp_path: Path) -> None:

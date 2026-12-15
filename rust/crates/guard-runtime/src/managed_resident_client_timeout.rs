@@ -91,11 +91,11 @@ pub(crate) fn client_timeout(payload: &[u8]) -> Duration {
         .unwrap_or(750)
         .clamp(1, ceiling);
     let settles_rule = value.as_ref().is_some_and(|value| {
-        value.get("schema").and_then(|schema| schema.as_str())
-            == Some(guard_contracts::GUARD_HOOK_ENVELOPE_V2_SCHEMA)
-            && value
-                .get("local_cli_rules")
-                .is_some_and(|rules| !rules.is_null())
+        crate::resident_hook_edge_envelope::is_hook_envelope(
+            value.get("schema").and_then(|schema| schema.as_str()),
+        ) && value
+            .get("local_cli_rules")
+            .is_some_and(|rules| !rules.is_null())
     });
     let timeout = Duration::from_millis(
         budget
@@ -114,7 +114,10 @@ pub(crate) fn client_timeout(payload: &[u8]) -> Duration {
 /// The absolute hook deadline includes time already spent reaching the client.
 /// Older envelopes carry only the ordinary relative timeout.
 pub(super) fn hook_adapter_time_left(value: &serde_json::Value) -> Option<Duration> {
-    if value["operation"] != "hook_adapter" {
+    if !matches!(
+        value["operation"].as_str(),
+        Some("hook_adapter" | "codex_live_input")
+    ) {
         return None;
     }
     let deadline = Duration::from_micros(value["deadline_at_unix_micros"].as_u64()?);

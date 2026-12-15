@@ -1,6 +1,7 @@
 import {
   CloudRequestTimeoutError,
   parseGuardCloudConnectHttp,
+  safeCloudConnectUrl,
   startOrRecoverCloudConnect,
   waitForAuthorizeUrl,
 } from "./guard-cloud-connect-flow";
@@ -9,6 +10,12 @@ function assert(condition: unknown, message: string): asserts condition {
   if (!condition) {
     throw new Error(message);
   }
+}
+
+const authorize = "https://hol.org/api/guard/oauth/authorize";
+assert(safeCloudConnectUrl(authorize + "?code_challenge=abc&network_enrollment=on"), "PKCE requests are allowed");
+for (const suffix of ["?code=abc", "?%61ccess_token=abc", "?REFRESH_TOKEN=abc", "#id_token=abc", "?code_verifier=abc"]) {
+  assert(safeCloudConnectUrl(authorize + suffix) === null, "never link to an OAuth credential");
 }
 
 const alreadyConnected = parseGuardCloudConnectHttp(409, {

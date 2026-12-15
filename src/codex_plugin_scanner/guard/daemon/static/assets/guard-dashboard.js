@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-QOPgXK97.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm-workspace.css","assets/chunks/network-workspace-UA7TYu4A.js","assets/chunks/index-BP7Ohe_Y.js","assets/chunks/home-dashboard-Ch18gi-U.js","assets/chunks/home-protection-module-D8Qkqz-0.js","assets/chunks/supply-chain-protection-stats-CYV-VaDs.js","assets/chunks/workspace-model-BxcThTvD.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/app-catalog-B4VNRSTz.js","assets/chunks/fleet-workspace-CLgetync.js","assets/chunks/harness-version-label-Dx3_GN1H.js","assets/chunks/connect-guard-cloud-button-7h5WNhXb.js","assets/chunks/guard-repair-control-L2ofGMKS.js","assets/chunks/settings-workspace-C-Mk0ZuT.js","assets/chunks/integrations-workspace-BARwADXd.js","assets/chunks/vault-workspace-CgORjvJE.js","assets/chunks/extensions-workspace-DAFk52WW.js","assets/chunks/app-detail-workspace-BGsHNHzv.js","assets/chunks/harness-action-errors-DMXrBYp4.js","assets/chunks/supply-chain-hub-workspace-BIfBYf4T.js","assets/chunks/policy-workspace-page-BAUBKzZm.js","assets/chunks/about-workspace-D5XHwV2X.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-CVu4B2A7.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/api-DYtp0r05.js","assets/chunks/network-workspace-DZRwHl7o.js","assets/chunks/index-so4A_ymv.js","assets/chunks/connect-guard-cloud-button-B_McoW2A.js","assets/chunks/home-dashboard-waEGxHaK.js","assets/chunks/home-protection-module-CFKMAXiK.js","assets/chunks/supply-chain-protection-stats-DvZSU0VC.js","assets/chunks/workspace-model-BxcThTvD.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/app-catalog-B4VNRSTz.js","assets/chunks/fleet-workspace-DfQkMNGt.js","assets/chunks/harness-version-label-6m-J00up.js","assets/chunks/guard-repair-control-CZInuMtw.js","assets/chunks/settings-workspace-BBgCBpOO.js","assets/chunks/integrations-workspace-CfK7U-lG.js","assets/chunks/vault-workspace-6cTfRs6B.js","assets/chunks/extensions-workspace-BZ14t1zs.js","assets/chunks/app-detail-workspace-B0VnSW6w.js","assets/chunks/harness-action-errors--dH7xfUv.js","assets/chunks/supply-chain-hub-workspace-tF4tELBJ.js","assets/chunks/policy-workspace-page-DU8wax3f.js","assets/chunks/about-workspace-yePxd49i.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
 (function polyfill() {
   const relList = document.createElement("link").relList;
   if (relList && relList.supports && relList.supports("modulepreload")) return;
@@ -2998,34 +2998,34 @@ function requireReactDomClient_production() {
     var fiber = workInProgress2.child;
     null !== fiber && (fiber.return = workInProgress2);
     for (; null !== fiber; ) {
-      var list = fiber.dependencies;
-      if (null !== list) {
+      var list2 = fiber.dependencies;
+      if (null !== list2) {
         var nextFiber = fiber.child;
-        list = list.firstContext;
-        a: for (; null !== list; ) {
-          var dependency = list;
-          list = fiber;
+        list2 = list2.firstContext;
+        a: for (; null !== list2; ) {
+          var dependency = list2;
+          list2 = fiber;
           for (var i = 0; i < contexts.length; i++)
             if (dependency.context === contexts[i]) {
-              list.lanes |= renderLanes2;
-              dependency = list.alternate;
+              list2.lanes |= renderLanes2;
+              dependency = list2.alternate;
               null !== dependency && (dependency.lanes |= renderLanes2);
               scheduleContextWorkOnParentPath(
-                list.return,
+                list2.return,
                 renderLanes2,
                 workInProgress2
               );
               forcePropagateEntireTree || (nextFiber = null);
               break a;
             }
-          list = dependency.next;
+          list2 = dependency.next;
         }
       } else if (18 === fiber.tag) {
         nextFiber = fiber.return;
         if (null === nextFiber) throw Error(formatProdErrorMessage(341));
         nextFiber.lanes |= renderLanes2;
-        list = nextFiber.alternate;
-        null !== list && (list.lanes |= renderLanes2);
+        list2 = nextFiber.alternate;
+        null !== list2 && (list2.lanes |= renderLanes2);
         scheduleContextWorkOnParentPath(nextFiber, renderLanes2, workInProgress2);
         nextFiber = null;
       } else nextFiber = fiber.child;
@@ -12906,6 +12906,9 @@ function HiMiniExclamationCircle(props) {
 function HiMiniEllipsisHorizontal(props) {
   return GenIcon({ "attr": { "viewBox": "0 0 20 20", "fill": "currentColor", "aria-hidden": "true" }, "child": [{ "tag": "path", "attr": { "d": "M3 10a1.5 1.5 0 1 1 3 0 1.5 1.5 0 0 1-3 0ZM8.5 10a1.5 1.5 0 1 1 3 0 1.5 1.5 0 0 1-3 0ZM15.5 8.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Z" }, "child": [] }] })(props);
 }
+function HiMiniDocument(props) {
+  return GenIcon({ "attr": { "viewBox": "0 0 20 20", "fill": "currentColor", "aria-hidden": "true" }, "child": [{ "tag": "path", "attr": { "d": "M3 3.5A1.5 1.5 0 0 1 4.5 2h6.879a1.5 1.5 0 0 1 1.06.44l4.122 4.12A1.5 1.5 0 0 1 17 7.622V16.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 16.5v-13Z" }, "child": [] }] })(props);
+}
 function HiMiniDocumentText(props) {
   return GenIcon({ "attr": { "viewBox": "0 0 20 20", "fill": "currentColor", "aria-hidden": "true" }, "child": [{ "tag": "path", "attr": { "fillRule": "evenodd", "d": "M4.5 2A1.5 1.5 0 0 0 3 3.5v13A1.5 1.5 0 0 0 4.5 18h11a1.5 1.5 0 0 0 1.5-1.5V7.621a1.5 1.5 0 0 0-.44-1.06l-4.12-4.122A1.5 1.5 0 0 0 11.378 2H4.5Zm2.25 8.5a.75.75 0 0 0 0 1.5h6.5a.75.75 0 0 0 0-1.5h-6.5Zm0 3a.75.75 0 0 0 0 1.5h6.5a.75.75 0 0 0 0-1.5h-6.5Z", "clipRule": "evenodd" }, "child": [] }] })(props);
 }
@@ -13526,7 +13529,7 @@ const STATES = ["not_connected", "connected", "key_invalid", "disabled"];
 const EFFECTS = ["observe", "tighten", "enforce"];
 const PROVIDER_ID$1 = /^provider\.[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
 const REASON_CODE = /^[a-z][a-z0-9_]{0,63}$/;
-function isRecord$g(value) {
+function isRecord$h(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function strings(value) {
@@ -13559,7 +13562,7 @@ function isReasonCode(value) {
   return REASON_CODE.test(value);
 }
 function normalizeProviderSummary(value) {
-  if (!isRecord$g(value)) throw new Error("Invalid provider summary");
+  if (!isRecord$h(value)) throw new Error("Invalid provider summary");
   const id2 = text$6(value.id);
   if (!isProviderId(id2)) throw new Error("Invalid provider id");
   const state = text$6(value.state);
@@ -13579,33 +13582,33 @@ function normalizeProviderSummary(value) {
   };
 }
 function normalizeProviderList(value) {
-  if (!isRecord$g(value) || !Array.isArray(value.providers)) throw new Error("Invalid provider list");
+  if (!isRecord$h(value) || !Array.isArray(value.providers)) throw new Error("Invalid provider list");
   return value.providers.map(normalizeProviderSummary);
 }
 function normalizeSetting(value) {
-  if (!isRecord$g(value)) throw new Error("Invalid provider setting");
+  if (!isRecord$h(value)) throw new Error("Invalid provider setting");
   const effect = text$6(value.effect);
   if (!EFFECTS.includes(effect)) throw new Error("Invalid provider effect");
   if (typeof value.require_fresh_check !== "boolean") throw new Error("Invalid fresh-check setting");
   return { capability: text$6(value.capability), effect, requireFreshCheck: value.require_fresh_check };
 }
-function count$3(value) {
+function count$4(value) {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : 0;
 }
 function normalizeProviderNoise(value) {
-  const noise = isRecord$g(value) ? value : {};
-  const codes = isRecord$g(noise.quieted_reason_codes) ? noise.quieted_reason_codes : {};
+  const noise = isRecord$h(value) ? value : {};
+  const codes = isRecord$h(noise.quieted_reason_codes) ? noise.quieted_reason_codes : {};
   return {
-    windowDays: count$3(noise.window_days) || 7,
-    reviews: count$3(noise.reviews),
-    allowedThrough: count$3(noise.allowed_through),
-    blocks: count$3(noise.blocks),
-    wouldHaveReviewed: count$3(noise.would_have_reviewed),
-    quietedReasonCodes: Object.entries(codes).map(([code, value2]) => ({ code, count: count$3(value2) })).filter((entry) => entry.count > 0).sort((left, right) => right.count - left.count || left.code.localeCompare(right.code))
+    windowDays: count$4(noise.window_days) || 7,
+    reviews: count$4(noise.reviews),
+    allowedThrough: count$4(noise.allowed_through),
+    blocks: count$4(noise.blocks),
+    wouldHaveReviewed: count$4(noise.would_have_reviewed),
+    quietedReasonCodes: Object.entries(codes).map(([code, value2]) => ({ code, count: count$4(value2) })).filter((entry) => entry.count > 0).sort((left, right) => right.count - left.count || left.code.localeCompare(right.code))
   };
 }
 function normalizeProviderDetail(value) {
-  if (!isRecord$g(value)) throw new Error("Invalid provider detail");
+  if (!isRecord$h(value)) throw new Error("Invalid provider detail");
   if (!Array.isArray(value.settings)) throw new Error("Invalid provider settings");
   const verifiedAt = value.last_verified_at_ms;
   return {
@@ -13628,7 +13631,7 @@ function normalizeProviderDetail(value) {
 function quietedReasons(settings) {
   const codes = /* @__PURE__ */ new Set();
   for (const setting of settings) {
-    const listed = isRecord$g(setting) && Array.isArray(setting.quieted_reason_codes) ? setting.quieted_reason_codes : [];
+    const listed = isRecord$h(setting) && Array.isArray(setting.quieted_reason_codes) ? setting.quieted_reason_codes : [];
     for (const code of listed) {
       if (typeof code === "string" && isReasonCode(code)) codes.add(code);
     }
@@ -13638,7 +13641,7 @@ function quietedReasons(settings) {
 async function readProviderJson(response) {
   const payload = await response.json().catch(() => null);
   if (!response.ok) {
-    const code = isRecord$g(payload) && typeof payload.error === "string" ? payload.error : "provider_request_failed";
+    const code = isRecord$h(payload) && typeof payload.error === "string" ? payload.error : "provider_request_failed";
     throw new ProviderIntegrationApiError(code, response.status);
   }
   return payload;
@@ -13652,7 +13655,7 @@ async function fetchProviderDetail(providerId) {
   return normalizeProviderDetail(await readProviderJson(response));
 }
 function normalizeConnectPreview(value) {
-  if (!isRecord$g(value)) throw new Error("Invalid connect preview");
+  if (!isRecord$h(value)) throw new Error("Invalid connect preview");
   const challenge = text$6(value.challenge);
   const expiresAtMs = value.expires_at_ms;
   if (!challenge || typeof expiresAtMs !== "number" || !Number.isFinite(expiresAtMs)) {
@@ -13693,17 +13696,17 @@ async function quietProviderReason(providerId, reasonCode) {
   if (!isReasonCode(reasonCode)) throw new ProviderIntegrationApiError("invalid_request", 400);
   const base = `/v1/integrations/providers/${providerId}/quiet`;
   const preview = await readProviderJson(await postJson(`${base}/preview`, { reason_code: reasonCode }));
-  const challenge = isRecord$g(preview) ? text$6(preview.challenge) : "";
+  const challenge = isRecord$h(preview) ? text$6(preview.challenge) : "";
   if (!challenge) throw new ProviderIntegrationApiError("provider_request_failed", 502);
   const payload = await readProviderJson(await postJson(base, { reason_code: reasonCode, proof: challenge }));
-  return isRecord$g(payload) && payload.quieted === true;
+  return isRecord$h(payload) && payload.quieted === true;
 }
 async function undoProviderQuiet(providerId, reasonCode) {
   if (!isProviderId(providerId)) throw new ProviderIntegrationApiError("provider_not_found", 404);
   if (!isReasonCode(reasonCode)) throw new ProviderIntegrationApiError("invalid_request", 400);
   const response = await postJson(`/v1/integrations/providers/${providerId}/quiet/undo`, { reason_code: reasonCode });
   const payload = await readProviderJson(response);
-  return isRecord$g(payload) && payload.undone === true;
+  return isRecord$h(payload) && payload.undone === true;
 }
 const PROVIDER_ID = /^provider\.[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
 const MAX_REASON_LABELS = 3;
@@ -13728,7 +13731,7 @@ const CAPABILITY_TEXT = {
   "browser.download-reputation": "Download reputation",
   "browser.site-policy": "Site policy"
 };
-function isRecord$f(value) {
+function isRecord$g(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function plainText(value) {
@@ -13738,7 +13741,7 @@ function plainText(value) {
   return text2;
 }
 function parseRow(value) {
-  if (!isRecord$f(value)) return null;
+  if (!isRecord$g(value)) return null;
   const id2 = value.provider_id;
   const name = plainText(value.provider_name);
   const capability = value.capability;
@@ -13768,7 +13771,7 @@ function parseQuietOffers(value) {
   if (!Array.isArray(value)) return [];
   const offers = [];
   for (const item of value) {
-    if (!isRecord$f(item)) continue;
+    if (!isRecord$g(item)) continue;
     const code = item.reason_code;
     const label = plainText(item.reason_label);
     if (typeof code !== "string" || !isReasonCode(code) || label === null) continue;
@@ -14349,8 +14352,8 @@ function unique(values) {
 function joinList(values, limit = 3) {
   const shown = values.slice(0, limit);
   const rest = values.length - shown.length;
-  const list = shown.length <= 2 ? shown.join(" and ") : `${shown.slice(0, -1).join(", ")} and ${shown[shown.length - 1]}`;
-  return rest > 0 ? `${shown.join(", ")} and ${rest} more` : list;
+  const list2 = shown.length <= 2 ? shown.join(" and ") : `${shown.slice(0, -1).join(", ")} and ${shown[shown.length - 1]}`;
+  return rest > 0 ? `${shown.join(", ")} and ${rest} more` : list2;
 }
 const LINE_BREAKS = /\r\n?|[\u2028\u2029]/g;
 function codeOf(value) {
@@ -14965,6 +14968,256 @@ function maskScriptSecrets(code) {
   }
   return shown + maskWords(code.slice(last));
 }
+const FILE_KEYS = ["paths", "filePath", "filePaths", "filename", "files", "path"];
+const SHOWN$1 = 5;
+const MAX_SHOWN_PART = 240;
+const CLINE_SERVER_KEYS = ["server", "serverName", "server_name", "mcpServer"];
+const CLINE_TOOL_KEYS = ["tool", "toolName", "tool_name", "resource"];
+const SENSITIVE_FOLDER = /(^|[\\/])(\.ssh|\.aws|\.gnupg|\.kube|\.docker|\.azure|\.config[\\/]gcloud|\.password-store|Keychains)([\\/]|$)/i;
+const SENSITIVE_NAME = /^(id_(rsa|dsa|ecdsa|ed25519)(_sk)?|\.env(\.(?!example$|sample$|template$)[\w.-]+)?|\.netrc|\.npmrc|\.pypirc|\.pgpass|\.vault-token|\.git-credentials|credentials(\.json)?|kubeconfig|Cookies|Login Data( For Account)?|cookies\.sqlite|logins\.json|key[34]\.db|wallet\.dat|\.(bash|zsh)_history|.*\.(pem|key|p12|pfx|jks|keystore|kdbx|keychain(-db)?|ovpn))$/i;
+function tail(text2) {
+  return text2.length > MAX_SHOWN_PART ? `…${text2.slice(text2.length - MAX_SHOWN_PART + 1)}` : text2;
+}
+function mayBeCut(path) {
+  return path.endsWith("…") && Array.from(path).length >= CORE_STRING_LIMIT;
+}
+function split(path) {
+  const trimmed = path.replace(/[\\/]+$/, "");
+  const cut = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
+  const name = cut >= 0 ? trimmed.slice(cut + 1) : trimmed;
+  const folder = cut > 0 ? trimmed.slice(0, cut) : cut === 0 ? trimmed.slice(0, 1) : null;
+  return {
+    name: tail(name || trimmed),
+    folder: folder === null ? null : tail(folder),
+    looksSensitive: SENSITIVE_NAME.test(name) || SENSITIVE_FOLDER.test(trimmed),
+    cut: mayBeCut(path)
+  };
+}
+function pathsOf(value) {
+  const list2 = Array.isArray(value) ? value : [value];
+  return list2.filter((entry) => typeof entry === "string" && entry.trim().length > 0);
+}
+function driverArguments(input, harness, mcpServer = null) {
+  if (harness?.trim().toLowerCase() !== "cline") return input;
+  const inner = recordOf(input?.arguments);
+  const named = (keys2) => keys2.some((key) => typeof input?.[key] === "string" && input[key] !== "");
+  const identified = (mcpServer ?? "").trim() !== "" || named(CLINE_SERVER_KEYS) && named(CLINE_TOOL_KEYS);
+  return inner !== null && identified ? inner : input;
+}
+function browserFiles(item, card) {
+  if (card.verb !== "upload" && card.verb !== "download" || card.detail.input_masked) return null;
+  const input = driverArguments(
+    selectToolInput(recordOf(item.action_envelope_json?.raw_payload_redacted)).record,
+    item.harness,
+    item.action_envelope_json?.mcp_server
+  );
+  if (input === null) return null;
+  const paths = FILE_KEYS.flatMap((key) => pathsOf(input[key]));
+  if (paths.length === 0) return null;
+  const all = paths.map(split);
+  return {
+    direction: card.verb === "upload" ? "sends" : "saves",
+    files: all.slice(0, SHOWN$1),
+    more: Math.max(0, all.length - SHOWN$1),
+    moreSensitive: all.slice(SHOWN$1).filter((file) => file.looksSensitive).length,
+    moreCut: all.slice(SHOWN$1).filter((file) => file.cut).length
+  };
+}
+const COOKIE_VERBS = /* @__PURE__ */ new Set(["cookie_read", "cookie_write"]);
+const COOKIE_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]{1,64}$/;
+const HOST = /^[a-z0-9-]+(?:\.[a-z0-9-]+)*$/;
+const SHOWN = 3;
+const WIDE_SUFFIX = " and its subdomains";
+const NO_COOKIE_SITE = "None named, so it may cover every site";
+const UNREAD_COOKIE_SITE = "Guard could not read which sites, so treat it as every site";
+const UNUSUAL_COOKIE_NAME = "a cookie with an unusual name";
+function isRecord$f(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function list(value) {
+  if (Array.isArray(value)) return value;
+  return value === void 0 || value === null ? [] : [value];
+}
+function cookieName(value) {
+  return typeof value === "string" && value.length > 0 ? value : null;
+}
+function nameText(names) {
+  const unique2 = [...new Set(names)];
+  if (unique2.length === 0) return null;
+  const plain = unique2.filter((name) => COOKIE_NAME.test(name));
+  const unusual = unique2.length - plain.length;
+  const odd = unusual === 1 ? UNUSUAL_COOKIE_NAME : `${unusual} cookies with unusual names`;
+  if (plain.length === 0) return { text: odd, count: unique2.length };
+  if (plain.length > SHOWN) {
+    return { text: `${plain.slice(0, SHOWN).join(", ")} and ${unique2.length - SHOWN} more`, count: unique2.length };
+  }
+  const shown = plain.join(", ");
+  return { text: unusual > 0 ? `${shown} and ${odd}` : shown, count: unique2.length };
+}
+function domainSite(value) {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim().toLowerCase();
+  const wide = trimmed.startsWith(".");
+  const host = wide ? trimmed.slice(1) : trimmed;
+  if (host.length === 0 || host.length > 253 || !HOST.test(host)) return null;
+  return wide ? `${host}${WIDE_SUFFIX}` : host;
+}
+function urlSite(value) {
+  if (typeof value !== "string") return null;
+  try {
+    const host = new URL(value).hostname.toLowerCase();
+    return host.length > 0 && host.length <= 253 ? host : null;
+  } catch {
+    return null;
+  }
+}
+function joined(values) {
+  const unique2 = [...new Set(values)];
+  const more = unique2.length - SHOWN;
+  const shown = unique2.slice(0, SHOWN).join(", ");
+  return more > 0 ? `${shown} and ${more} more` : shown;
+}
+function pageHost(origin) {
+  return origin === null ? null : urlSite(origin);
+}
+function cookieInput(input, harness, mcpServer) {
+  const inner = driverArguments(input, harness, mcpServer) ?? input;
+  return typeof inner.method === "string" && isRecord$f(inner.params) ? inner.params : inner;
+}
+function cookieFacts(verb, record2, origin, unread = false, harness = null, mcpServer = null) {
+  if (!COOKIE_VERBS.has(verb)) return [];
+  if (unread || record2 === null) return [{ label: "Cookie site", value: UNREAD_COOKIE_SITE, key: "browser_cookie_sites" }];
+  const input = cookieInput(record2, harness, mcpServer);
+  const entries = [input, ...list(input.cookies).filter(isRecord$f)];
+  const names = [];
+  const sites = [];
+  for (const entry of entries) {
+    for (const name of [...list(entry.name), ...list(entry.names)]) {
+      const shown = cookieName(name);
+      if (shown !== null) names.push(shown);
+    }
+    for (const domain of list(entry.domain)) {
+      const site = domainSite(domain);
+      if (site !== null) sites.push(site);
+    }
+    for (const url of [...list(entry.url), ...list(entry.urls)]) {
+      const site = urlSite(url);
+      if (site !== null) sites.push(site);
+    }
+  }
+  const facts = [];
+  const named = nameText(names);
+  if (named !== null) {
+    facts.push({ label: named.count > 1 ? "Cookies" : "Cookie", value: named.text, key: "browser_cookie_names" });
+  }
+  facts.push({ label: "Cookie site", value: siteText(sites, pageHost(origin)), key: "browser_cookie_sites" });
+  return facts;
+}
+function covers(site, page) {
+  const host = site.split(" ")[0];
+  return host === page || site.endsWith(WIDE_SUFFIX) && page.endsWith(`.${host}`);
+}
+function siteText(sites, page) {
+  if (sites.length === 0) return NO_COOKIE_SITE;
+  const text2 = joined(sites);
+  const elsewhere = page !== null && sites.some((site) => !covers(site, page));
+  return elsewhere ? `${text2}, not the open page's site` : text2;
+}
+const URL_KEYS = ["targetUrl", "url", "uri", "href", "link"];
+const SHOWN_MAX = 160;
+const HOST_MAX = 48;
+const SCHEME = /^([a-z][a-z0-9+.-]*):/i;
+function directUrl(input) {
+  const values = /* @__PURE__ */ new Set();
+  let raw = null;
+  for (const key of URL_KEYS) {
+    const value = input?.[key];
+    if (typeof value !== "string") continue;
+    values.add(value.trim());
+    raw ??= value;
+  }
+  if (values.size !== 1) return null;
+  const [only] = values;
+  return only.length > 0 ? raw : null;
+}
+const CDP_DESTINATION = /* @__PURE__ */ new Set(["Page.navigate", "Target.createTarget"]);
+function urlOf(input, harness, mcpServer) {
+  const args = driverArguments(input, harness, mcpServer);
+  if (typeof args?.method === "string") {
+    const params = recordOf(args.params);
+    return CDP_DESTINATION.has(args.method) && params !== null ? directUrl({ url: params.url }) : null;
+  }
+  return directUrl(args);
+}
+function browserText(raw) {
+  let text2 = raw.replace(/[\t\n\r]/g, "").replace(/^[\u0000- ]+|[\u0000- ]+$/g, "");
+  while (/^view-source:/i.test(text2)) text2 = text2.slice("view-source:".length);
+  return text2;
+}
+function decoded(text2) {
+  return text2.replace(/(?:%[0-9a-f]{2})+/gi, (run) => {
+    let out = "";
+    let at = 0;
+    while (at < run.length) {
+      let took = 0;
+      for (let bytes = 4; bytes >= 1 && took === 0; bytes--) {
+        const size = 3 * bytes;
+        if (at + size > run.length) continue;
+        try {
+          out += decodeURIComponent(run.slice(at, at + size));
+          took = size;
+        } catch {
+        }
+      }
+      if (took === 0) {
+        out += run.slice(at, at + 3);
+        took = 3;
+      }
+      at += took;
+    }
+    return out;
+  });
+}
+function clipped(text2, max = SHOWN_MAX) {
+  if (text2.length <= max) return text2;
+  const half = Math.floor((max - 1) / 2);
+  return `${text2.slice(0, half)}…${text2.slice(text2.length - half)}`;
+}
+function localFile(url) {
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "file:") return null;
+    const path = decoded(parsed.pathname) || "/";
+    const host = parsed.hostname.toLowerCase();
+    if (host === "" || host === "localhost") return clipped(path);
+    return `${clipped(path, SHOWN_MAX - HOST_MAX - 4)} on ${clipped(host, HOST_MAX)}`;
+  } catch {
+    return null;
+  }
+}
+function localTargetFacts(verb, input, origin, harness = null, mcpServer = null) {
+  if (verb !== "navigate" || origin !== null) return [];
+  const raw = urlOf(input, harness, mcpServer);
+  if (raw === null) return [];
+  const url = browserText(raw);
+  const scheme = SCHEME.exec(url)?.[1]?.toLowerCase();
+  if (scheme === "file") {
+    const path = localFile(url);
+    return path === null ? [] : [{ label: "Local file", value: path, key: "browser_local_file", kind: "text" }];
+  }
+  if (scheme === "javascript") {
+    const code = decoded(url.slice(scheme.length + 1)).trim();
+    return [{ label: "Runs code", value: clipped(code.length > 0 ? code : "(empty)"), key: "browser_local_code", kind: "text" }];
+  }
+  if (scheme === "data") {
+    return [{ label: "Browser page", value: "A page written into the address (data: URL)", key: "browser_local_page", kind: "text" }];
+  }
+  if (scheme === void 0) return [];
+  if (scheme === "http" || scheme === "https") {
+    return [{ label: "Unconfirmed address", value: clipped(url), key: "browser_local_page", kind: "text" }];
+  }
+  return [{ label: "Browser page", value: clipped(url), key: "browser_local_page", kind: "text" }];
+}
 const VERBS = {
   navigate: { title: "Open a web page", effect: "act-as-you" },
   read: { title: "Read the page", effect: "read" },
@@ -15091,9 +15344,40 @@ function scriptText(input) {
 ${text2}`).join("\n\n");
 }
 const ACT_AS_YOU = "Where you are signed in, it can do what you can, like buy, post or change settings.";
-function browserConsequence(verb, site, hasCode = true, inputShown = true) {
+function browserSecretUploadConsequence(site) {
+  return {
+    tone: "danger",
+    text: `Sends what looks like a key or sign-in file to ${site ?? "the page"}. Whoever receives it may be able to sign in as you, and it cannot be taken back once sent.`
+  };
+}
+const PASSWORD_DOUBT_WHERE = {
+  "left-granted-site": "outside the site you allowed",
+  "first-visit": "a site this task only just reached"
+};
+function browserPasswordEntryConsequence(site, doubt) {
+  const on = site ?? "this page";
+  if (doubt) {
+    return {
+      tone: "danger",
+      text: `Types into a password field on ${on}, ${PASSWORD_DOUBT_WHERE[doubt]}. If this is not the site you meant, whoever runs it gets what is typed and can sign in as you.`
+    };
+  }
+  return { tone: "care", text: `Types into a password field on ${on}. What is typed goes to that site.` };
+}
+function browserConsequence(verb, site, hasCode = true, inputShown = true, runsCode = false) {
   const on = site ?? "the page";
   switch (verb) {
+    case "navigate":
+      if (runsCode) {
+        return {
+          tone: "danger",
+          text: `Runs code from the address in ${on}. Page code can read what you see there and act as you. ${ACT_AS_YOU}`
+        };
+      }
+      return {
+        tone: "care",
+        text: `Opens ${site ?? "a page"} in the browser. Where you are signed in, the site sees the visit as you.`
+      };
     case "read":
     case "screenshot":
       return { tone: "calm", text: `Lets the agent see ${on}, including anything private shown there.` };
@@ -15142,9 +15426,13 @@ function browserSiteLabel(origin) {
 function explainBrowserCard(card, context) {
   const { title, effect } = VERBS[card.verb];
   const { input } = context;
+  const harness = context.harness ?? null;
+  const mcpServer = context.mcpServer ?? null;
   const facts = [
     ...fact$1("Web page", card.site.origin, "browser_site", "url"),
+    ...localTargetFacts(card.verb, input, card.site.origin, harness, mcpServer),
     ...fact$1("On", card.detail.element_preview, "browser_element"),
+    ...cookieFacts(card.verb, input, card.site.origin, context.inputUnread === true, harness, mcpServer),
     ...fact$1(INPUT_FACT_LABELS[card.detail.input_kind ?? "text"], browserInputSummary(card), "browser_input"),
     ...fact$1("Browser", PROFILES[card.profile_line], "browser_profile"),
     ...fact$1("Touches", card.risk_chips.map((chip) => SURFACES[chip]).join(", "), "browser_surfaces")
@@ -15160,7 +15448,13 @@ function explainBrowserCard(card, context) {
     aside: null,
     effect,
     effectBasis: BASIS,
-    consequence: browserConsequence(card.verb, site, code !== null, !card.detail.input_masked),
+    consequence: browserConsequence(
+      card.verb,
+      site,
+      code !== null,
+      !card.detail.input_masked,
+      card.risk_chips.includes("script_eval")
+    ),
     facts,
     steps: [],
     quotes: thought !== null ? { caption: THOUGHT_CAPTION, items: [thought] } : null,
@@ -15306,7 +15600,13 @@ function explainMcpCall(item) {
   const harness = host?.requester ?? harnessDisplayName(item.harness);
   const connector = host?.app ?? (ref.server.length > 0 ? serviceDisplayName(ref.server) : UNKNOWN_SERVER);
   const browserCard = parseBrowserCard(item.browser_card);
-  const body = (browserCard !== null ? explainBrowserCard(browserCard, { connector, input }) : null) ?? (host !== null ? explainHostAppTool(host, input) : null) ?? (ref.server.toLowerCase() === "composio" ? explainComposioTool(shortTool, { harness, input }) : null) ?? explainGenericTool({ harness, connector, shortTool, input });
+  const body = (browserCard !== null ? explainBrowserCard(browserCard, {
+    connector,
+    input,
+    inputUnread: input === null && selected.text !== null,
+    harness: item.harness,
+    mcpServer: item.action_envelope_json?.mcp_server ?? null
+  }) : null) ?? (host !== null ? explainHostAppTool(host, input) : null) ?? (ref.server.toLowerCase() === "composio" ? explainComposioTool(shortTool, { harness, input }) : null) ?? explainGenericTool({ harness, connector, shortTool, input });
   return {
     ...body,
     consequence: body.consequence ?? consequenceFor(body.effect, whereItActs(body, connector)),
@@ -19291,13 +19591,13 @@ function dashboardSessionScope(token) {
   if (parts.length !== 3) {
     return null;
   }
-  const decoded = decodeBase64Url(parts[1] ?? "");
-  if (decoded === null) {
+  const decoded2 = decodeBase64Url(parts[1] ?? "");
+  if (decoded2 === null) {
     return null;
   }
   let claims;
   try {
-    claims = JSON.parse(decoded);
+    claims = JSON.parse(decoded2);
   } catch {
     return null;
   }
@@ -20327,6 +20627,9 @@ function updateReconnectSucceeded(status, options) {
   if (status.current_version !== options.expectedPreviousVersion) {
     return true;
   }
+  if (options.scheduledStartedAt && status.update_attempt_started_at === options.scheduledStartedAt && status.update_attempt_message?.trim()) {
+    return true;
+  }
   return options.sawUpdateInProgress === true;
 }
 function isHexDigest(value) {
@@ -20779,6 +21082,9 @@ async function fetchWithGuardAuthOnce(input, init) {
   if (response.status !== 401 || !guardToken || input instanceof Request) {
     return response;
   }
+  if (typeof input === "string" && input.startsWith("/v1/agent-network/broker/") && (await response.clone().json().catch(() => null))?.error === "network_consent_required") {
+    return response;
+  }
   const refreshedGuardToken = await refreshGuardDashboardSession(guardToken, init?.signal);
   if (!refreshedGuardToken || refreshedGuardToken === guardToken) {
     return response;
@@ -20792,6 +21098,12 @@ async function fetchCommandActivityApi(input, init) {
   );
   if (!approvedPath) {
     throw new Error("Invalid command activity API path");
+  }
+  return fetchWithGuardAuth(input, init);
+}
+async function fetchFrictionMetricsApi(input, init) {
+  if (typeof input !== "string" || !/^\/v1\/metrics\/friction\?days=(?:7|30|90)$/.test(input)) {
+    throw new Error("Invalid friction metrics API path");
   }
   return fetchWithGuardAuth(input, init);
 }
@@ -21881,7 +22193,7 @@ function prepareAgentNetworkContext(input) {
       context_documents: {
         recipient_key_id: input.recipientKeyId,
         package_id: input.packageId,
-        disclosure_class: "summary",
+        disclosure_class: input.disclosure ?? "summary",
         expires_at: input.expiresAt,
         documents: [{ id: "context-note", text: input.text, start_line: 1 }]
       }
@@ -21894,11 +22206,11 @@ function previewAgentNetworkContext(packageId, signal) {
     { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}", signal, cache: "no-store" }
   );
 }
-async function updateAgentNetworkContextProposal(packageId, action, reason) {
+async function updateAgentNetworkContextProposal(packageId, action, ciphertext_digest, reason) {
   return readJson$1(`/v1/agent-network/context/proposals/${encodeURIComponent(packageId)}/${action}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({})
+    body: JSON.stringify({ ciphertext_digest, reason })
   });
 }
 class AgentNetworkContextApprovalStaleError extends Error {
@@ -21918,13 +22230,16 @@ async function submitAgentNetworkHookEffect(effect) {
   return response.json();
 }
 async function fetchAgentNetworkWork() {
-  return readJson$1("/v1/agent-network/work");
+  return readJson$1("/v1/agent-network/work", {
+    signal: AbortSignal.timeout(2e4)
+  });
 }
-async function updateAgentNetworkWork(workId, action, body = {}) {
+async function updateAgentNetworkWork(workId, action) {
   return readJson$1(`/v1/agent-network/work/${encodeURIComponent(workId)}/${action}`, {
     method: "POST",
+    signal: AbortSignal.timeout(2e4),
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body)
+    body: JSON.stringify({})
   });
 }
 async function fetchAgentNetworkAgents() {
@@ -21933,6 +22248,7 @@ async function fetchAgentNetworkAgents() {
 async function registerAgentNetworkAgent(input) {
   return readJson$1("/v1/agent-network/agents", {
     method: "POST",
+    signal: AbortSignal.timeout(2e4),
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input)
   });
@@ -21945,7 +22261,11 @@ async function updateAgentNetworkAgent(agentId, action, body = {}) {
   });
 }
 async function fetchAgentNetworkAudit() {
-  return readJson$1("/v1/agent-network/audit");
+  const audit = await readJson$1("/v1/agent-network/audit");
+  if (!Array.isArray(audit?.items) || !audit.items.every(
+    (event) => event && [event.event_id, event.action, event.target_digest, event.outcome, event.at].every((field) => typeof field === "string")
+  )) throw new Error("Invalid Network audit response");
+  return audit;
 }
 async function fetchAgentNetworkRecovery() {
   return readJson$1("/v1/agent-network/recovery");
@@ -22759,6 +23079,7 @@ function normalizeGuardUpdateStatus(raw, fallbackReleaseChannel = null) {
     update_suppressed: value.update_suppressed === true ? true : void 0,
     retry_command: typeof value.retry_command === "string" ? value.retry_command : void 0,
     update_attempt_message: typeof value.update_attempt_message === "string" ? value.update_attempt_message : void 0,
+    update_attempt_started_at: stringValue$1(value.update_attempt_started_at) ?? void 0,
     release_channel: isGuardUpdateChannel(value.release_channel) ? value.release_channel : fallbackReleaseChannel ?? "stable",
     update_mode: value.update_mode === "ask" || value.update_mode === "off" ? value.update_mode : "automatic"
   };
@@ -22809,6 +23130,7 @@ async function scheduleGuardUpdate(options) {
   }
   return {
     scheduled: booleanValue$1(payload.scheduled),
+    started_at: stringValue$1(payload.started_at) ?? void 0,
     message: stringValue$1(payload.message) ?? void 0,
     error: stringValue$1(payload.error) ?? void 0
   };
@@ -23882,7 +24204,10 @@ function safeCloudConnectUrl(value) {
   if (!value) return null;
   try {
     const url = new URL(value);
-    if (!url.hostname || url.username || url.password) return null;
+    if (!url.hostname || url.username || url.password || url.hash) return null;
+    for (const key of url.searchParams.keys()) {
+      if (/^(?:code|token|access_token|refresh_token|id_token|api_key|relay_bearer|client_secret|code_verifier)$/i.test(key)) return null;
+    }
     const host = url.hostname.toLowerCase();
     const approvedHttps = url.protocol === "https:" && (host === "hol.org" || host.endsWith(".hol.org"));
     const localHttp = url.protocol === "http:" && LOOPBACK_HOSTS.has(host);
@@ -23940,13 +24265,13 @@ function parseGuardCloudConnectHttp(status, payload) {
     dashboard_url: dashboardUrl
   };
 }
-async function readCloudConnect(method, signal) {
+async function readCloudConnect(method, signal, enrollment = false) {
   const response = await fetchGuardApi("/v1/cloud/connect", {
     method,
     signal,
     ...method === "POST" ? {
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({})
+      body: JSON.stringify(enrollment ? { network_enrollment: true } : {})
     } : {}
   });
   let payload = null;
@@ -23955,7 +24280,11 @@ async function readCloudConnect(method, signal) {
   } catch {
     payload = null;
   }
-  return parseGuardCloudConnectHttp(response.status, payload);
+  const status = parseGuardCloudConnectHttp(response.status, payload);
+  if (enrollment && (!status.connect_required || !isRecord$4(payload) || !isRecord$4(payload.connect_flow) || payload.connect_flow.purpose !== "network_enrollment")) {
+    throw new Error("Guard could not verify the Networks sign-in. Try again.");
+  }
+  return status;
 }
 async function withCloudRequestTimeout(request2, parentSignal) {
   if (parentSignal?.aborted) {
@@ -23980,6 +24309,9 @@ async function withCloudRequestTimeout(request2, parentSignal) {
     globalThis.clearTimeout(timeout);
     parentSignal?.removeEventListener("abort", abort);
   }
+}
+function startNetworkConsent(signal) {
+  return startOrRecoverCloudConnect(signal, (method, next) => readCloudConnect(method, next, true));
 }
 async function startOrRecoverCloudConnect(signal, readConnect = readCloudConnect) {
   try {
@@ -24450,6 +24782,19 @@ function ProofStrip(props) {
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: `text-2xl font-semibold tracking-tight ${toneColor}`, children: item.value })
     ] }, item.label);
   }) });
+}
+function SegmentedControl(props) {
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5", children: props.options.map((opt) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+    "button",
+    {
+      type: "button",
+      "aria-pressed": props.value === opt.value,
+      onClick: () => props.onChange(opt.value),
+      className: `rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${props.value === opt.value ? "bg-white text-brand-dark shadow-sm" : "text-slate-500 hover:text-brand-dark"}`,
+      children: opt.label
+    },
+    opt.value
+  )) });
 }
 function TabBar(props) {
   return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "tablist", className: "flex flex-wrap gap-1 rounded-lg border border-slate-200 bg-slate-50 p-0.5", children: props.tabs.map((tab) => /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -25005,6 +25350,9 @@ function updateHelpCopy(status, phase, errorMessage, embeddedInDesktop = false) 
     }
     return "Automatic update already ran but this install is still behind the latest release.";
   }
+  if (status?.update_attempt_message) {
+    return status.update_attempt_message;
+  }
   if (status?.update_available) {
     if (embeddedInDesktop) {
       return "Updates run through the HOL Guard app. Use Check for Updates in the HOL Guard menu-bar icon, and the app installs this version with its own progress screen.";
@@ -25316,7 +25664,7 @@ function useGuardUpdate(options) {
     };
   }, [enabled, refreshUpdateStatus]);
   const waitForReconnect = reactExports.useCallback(
-    async (expectedPreviousVersion, expectedLatestVersion, authorization) => {
+    async (expectedPreviousVersion, expectedLatestVersion, authorization, scheduledStartedAt) => {
       reconnectStartedAt.current = Date.now();
       let sawUpdateInProgress = false;
       while (Date.now() - (reconnectStartedAt.current ?? Date.now()) < RECONNECT_TIMEOUT_MS) {
@@ -25325,7 +25673,8 @@ function useGuardUpdate(options) {
             expectedPreviousVersion,
             expectedLatestVersion,
             sawUpdateInProgress,
-            authorization
+            authorization,
+            scheduledStartedAt
           });
           if (!reconnectResult) {
             throw new Error("Guard daemon not found");
@@ -25383,7 +25732,8 @@ function useGuardUpdate(options) {
         const redirected = await waitForReconnect(
           params.expectedPreviousVersion,
           params.expectedLatestVersion,
-          reconnectAuthorization
+          reconnectAuthorization,
+          scheduleResult.started_at
         );
         if (!redirected) {
           window.location.reload();
@@ -25703,7 +26053,7 @@ const SHELL_NAV_ITEMS = [
     href: "/networks",
     label: "Networks",
     shortLabel: "Networks",
-    description: "Endpoint-encrypted agent collaboration",
+    description: "Manage local Swarm agents and encrypted Networks",
     view: "networks",
     group: "primary",
     icon: HiMiniGlobeAlt,
@@ -25811,8 +26161,13 @@ function navigationItemForView(view) {
 function isNavigationItemActive(item, view) {
   return item.view === canonicalNavigationView(view);
 }
-function mobilePrimaryNavigationItems() {
-  return SHELL_NAV_ITEMS.filter((item) => MOBILE_PRIMARY_VIEWS.has(item.view));
+const standaloneItems = SHELL_NAV_ITEMS.filter((item) => item.view !== "networks");
+const nestedItems = SHELL_NAV_ITEMS.filter((item) => item.view !== "swarm").map((item) => item.view === "networks" ? { ...item, href: "/swarm" } : item);
+function visibleNavigationItems(networkAvailable = false) {
+  return networkAvailable ? nestedItems : standaloneItems;
+}
+function mobilePrimaryNavigationItems(networkAvailable = false) {
+  return visibleNavigationItems(networkAvailable).filter((item) => MOBILE_PRIMARY_VIEWS.has(item.view));
 }
 function isMobilePrimaryView(view) {
   return MOBILE_PRIMARY_VIEWS.has(canonicalNavigationView(view));
@@ -25924,7 +26279,9 @@ function useNavigationDrawerFocus(open, dialogRef, closeButtonRef, onClose) {
       document.querySelectorAll('[data-navigation-surface="persistent"], .guard-shell-content')
     );
     persistentSurfaces.forEach((surface) => surface.setAttribute("inert", ""));
-    const focusFrame = window.requestAnimationFrame(() => closeButtonRef.current?.focus());
+    const focusFrame = window.requestAnimationFrame(() => {
+      if (!dialogRef.current?.contains(document.activeElement)) closeButtonRef.current?.focus();
+    });
     const handleKeyDown = (event) => {
       if (event.key === "Escape") {
         if (Number(document.documentElement.dataset.guardModalOpen ?? 0) > 0) {
@@ -26023,7 +26380,7 @@ function NavigationDrawer(props) {
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "guard-navigation-drawer__body", children: [
             NAVIGATION_GROUPS.map((group) => /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "aria-labelledby": `guard-navigation-group-${group.id}`, children: [
               /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { id: `guard-navigation-group-${group.id}`, children: group.label }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("nav", { "aria-label": `${group.label} sections`, children: SHELL_NAV_ITEMS.filter((item) => item.group === group.id && (item.view !== "networks" || props.networkAvailable === true)).map((item) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+              /* @__PURE__ */ jsxRuntimeExports.jsx("nav", { "aria-label": `${group.label} sections`, children: visibleNavigationItems(props.networkAvailable).filter((item) => item.group === group.id).map((item) => /* @__PURE__ */ jsxRuntimeExports.jsx(
                 NavigationLink,
                 {
                   item,
@@ -26235,7 +26592,7 @@ function PersistentSidebar(props) {
               "data-navigation-group": group.id,
               children: [
                 /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "guard-shell-sidebar__group-label guard-shell-sidebar__expanded-only", children: group.label }),
-                SHELL_NAV_ITEMS.filter((item) => item.group === group.id && (item.view !== "networks" || props.networkAvailable === true)).map((item) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+                visibleNavigationItems(props.networkAvailable).filter((item) => item.group === group.id).map((item) => /* @__PURE__ */ jsxRuntimeExports.jsx(
                   NavigationLink,
                   {
                     item,
@@ -26329,7 +26686,7 @@ function MobileBottomNavigation(props) {
       "data-testid": "mobile-bottom-navigation",
       "data-navigation-surface": "persistent",
       children: [
-        mobilePrimaryNavigationItems().filter((item) => item.view !== "networks" || props.networkAvailable === true).map((item) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+        mobilePrimaryNavigationItems(props.networkAvailable).map((item) => /* @__PURE__ */ jsxRuntimeExports.jsx(
           NavigationLink,
           {
             item,
@@ -26364,13 +26721,14 @@ function MobileBottomNavigation(props) {
     }
   );
 }
-function ShellNavigation(props) {
+function ShellNavigation(input) {
+  const props = input.networkAvailable && input.view === "swarm" ? { ...input, view: "networks" } : input;
   const [drawerOpen, setDrawerOpen] = reactExports.useState(false);
   const openDrawer = reactExports.useCallback(() => setDrawerOpen(true), []);
   const closeDrawer = reactExports.useCallback(() => setDrawerOpen(false), []);
   reactExports.useEffect(() => {
     setDrawerOpen(false);
-  }, [props.view]);
+  }, [input.view, input.networkAvailable]);
   reactExports.useEffect(() => {
     const persistentQuery = window.matchMedia("(min-width: 48rem)");
     const expandedQuery = window.matchMedia("(min-width: 80rem)");
@@ -27470,7 +27828,7 @@ function SelectMenu(props) {
   const listId = id2 + "-listbox";
   const optionId = (index) => id2 + "-option-" + index;
   const button2 = reactExports.useRef(null);
-  const list = reactExports.useRef(null);
+  const list2 = reactExports.useRef(null);
   const typed = reactExports.useRef({ text: "", at: 0 });
   const [open, setOpen] = reactExports.useState(false);
   const [active, setActive] = reactExports.useState(-1);
@@ -27509,7 +27867,7 @@ function SelectMenu(props) {
     if (!open) return;
     const close = (event) => {
       const target2 = event.target;
-      if (!button2.current?.contains(target2) && !list.current?.contains(target2)) hide();
+      if (!button2.current?.contains(target2) && !list2.current?.contains(target2)) hide();
     };
     document.addEventListener("pointerdown", close);
     return () => document.removeEventListener("pointerdown", close);
@@ -27605,7 +27963,7 @@ function SelectMenu(props) {
     /* @__PURE__ */ jsxRuntimeExports.jsx(
       "ul",
       {
-        ref: list,
+        ref: list2,
         id: listId,
         role: "listbox",
         tabIndex: -1,
@@ -27698,7 +28056,7 @@ function shouldResumeTurnOn(requestedAt, now2, status, plan, approvalRequired) {
   if (!status || status.effective_enabled || plan?.kind !== "run") return false;
   return !(approvalRequired && plan.approval);
 }
-const record$6 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+const record$7 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const digest$7 = (value) => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 const timestamp = (value) => value === null || typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 const keys = /* @__PURE__ */ new Set([
@@ -27720,7 +28078,7 @@ const keys = /* @__PURE__ */ new Set([
   "send_boundary_atomicity"
 ]);
 function isContextExecutionObservation(value) {
-  if (!record$6(value) || Object.keys(value).length !== keys.size || Object.keys(value).some((key) => !keys.has(key))) return false;
+  if (!record$7(value) || Object.keys(value).length !== keys.size || Object.keys(value).some((key) => !keys.has(key))) return false;
   return value.schema === "guard-cigar-native-execution-observation.v1" && value.data_role === true && typeof value.effect_id === "string" && /^execution:[a-f0-9]{64}$/.test(value.effect_id) && digest$7(value.snapshot_id) && typeof value.scope_id === "string" && /^scope:[a-f0-9]{64}$/.test(value.scope_id) && (value.execution_reference === null || digest$7(value.execution_reference)) && ["prepared", "not_dispatched", "dispatch_acknowledged", "completed", "outcome_unknown"].includes(String(value.phase)) && value.source_qualification === "captured_native_facts_only" && timestamp(value.SDK_checked_at_ms) && timestamp(value.native_barrier_checked_at_ms) && typeof value.context_eligible_at_last_check === "boolean" && typeof value.association_applied === "boolean" && typeof value.native_dispatch_acknowledged === "boolean" && (value.reason === null || ["captured_native_binding_changed", "context_revoked_expired_or_unavailable", "native_operation_already_recorded"].includes(String(value.reason))) && value.approval_grant === false && value.send_boundary_atomicity === false && (!value.association_applied || value.native_dispatch_acknowledged && value.context_eligible_at_last_check && value.native_barrier_checked_at_ms !== null) && (value.phase !== "not_dispatched" || !value.native_dispatch_acknowledged) && (value.phase !== "dispatch_acknowledged" || value.native_dispatch_acknowledged);
 }
 const PEP440_VERSION = /^(?:[0-9]+!)?[0-9]+(?:\.[0-9]+)*(?:(?:a|b|rc)[0-9]+)?(?:\.post[0-9]+)?(?:\.dev[0-9]+)?(?:\+[a-z0-9]+(?:[._-][a-z0-9]+)*)?$/i;
@@ -27737,13 +28095,13 @@ function isCigarReleaseBinding(value) {
   if (!object$3(value) || !isCigarBuildIdentity(value.identity)) return false;
   return identifier(value.profile_id) && identifier(value.adapter_id) && Number.isSafeInteger(value.adapter_revision) && Number(value.adapter_revision) >= 1 && Number(value.adapter_revision) <= 65535 && digest$6(value.profile_sha256) && typeof value.platform === "string" && ["darwin-arm64", "darwin-x64", "linux-x64-gnu", "linux-arm64-gnu", "linux-x64-musl", "linux-arm64-musl", "win32-x64"].includes(value.platform);
 }
-const record$5 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+const record$6 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const text$4 = (value, max = 256) => typeof value === "string" && value.length <= max;
 const digest$5 = (value) => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 const revision = (value) => typeof value === "string" && /^[1-9][0-9]{0,19}$/.test(value);
 const version$1 = (value) => Array.isArray(value) && value.length === 3 && value.every((part) => Number.isSafeInteger(part) && part >= 0 && part <= 65535);
 function config(value) {
-  if (!record$5(value) || value.schema_version !== 1 || typeof value.enabled !== "boolean" || !text$4(value.runtime_id, 128) || !["low_memory", "balanced", "custom"].includes(String(value.resource_profile)) || !record$5(value.features) || !record$5(value.sources) || !record$5(value.storage) || !record$5(value.limits)) return false;
+  if (!record$6(value) || value.schema_version !== 1 || typeof value.enabled !== "boolean" || !text$4(value.runtime_id, 128) || !["low_memory", "balanced", "custom"].includes(String(value.resource_profile)) || !record$6(value.features) || !record$6(value.sources) || !record$6(value.storage) || !record$6(value.limits)) return false;
   const { features, sources, storage: storage2, limits } = value;
   return ["review_briefs", "agent_context", "shared_agents"].every((key) => typeof features[key] === "boolean") && (features.execution_context === void 0 || typeof features.execution_context === "boolean") && ["native_policy_facts", "sanitized_receipt_facts", "workspace_documents"].every((key) => typeof sources[key] === "boolean") && text$4(sources.source_set_id, 128) && (storage2.mode === "memory" || storage2.mode === "sqlite") && Number.isSafeInteger(storage2.retention_hours) && ["context_tokens", "reserve_tokens", "max_active_workspaces", "idle_shutdown_seconds"].every((key) => Number.isSafeInteger(limits[key]));
 }
@@ -27751,13 +28109,13 @@ function engineLabel(facts) {
   return facts.schema === "guard-cigar-builtin.v1" ? "Built into Guard" : "Python " + facts.version.join(".");
 }
 function runtime(value) {
-  if (!record$5(value) || value.schema !== "guard-cigar-runtime-status.v1" || !record$5(value.interpreter)) return false;
+  if (!record$6(value) || value.schema !== "guard-cigar-runtime-status.v1" || !record$6(value.interpreter)) return false;
   const facts = value.interpreter;
   const builtinFacts = facts.schema === "guard-cigar-builtin.v1" && facts.implementation === "guard-builtin" && facts.abi === "none" && value.adapter_id === "guard-cigar-builtin-v1";
   return (facts.schema === "guard-cigar-interpreter.v1" || builtinFacts) && version$1(facts.version) && ["implementation", "release_level", "abi", "platform"].every((key) => text$4(facts[key])) && typeof facts.free_threaded === "boolean" && typeof facts.debug_build === "boolean" && isCigarProducerVersion(value.package_version) && text$4(value.protocol) && (value.core_version === void 0 || isCigarCoreLabel(value.core_version)) && (value.release === void 0 || isCigarReleaseBinding(value.release) && value.package_version === value.release.identity.sdk_version && value.core_version === value.release.identity.core_version && value.adapter_id === value.release.adapter_id && value.adapter_revision === value.release.adapter_revision) && digest$5(value.package_fingerprint) && digest$5(value.worker_fingerprint) && Array.isArray(value.features) && value.features.length <= 64 && value.features.every((item) => text$4(item, 64)) && typeof value.compile_verified === "boolean" && typeof value.active === "boolean" && (value.shared_compile_verified === void 0 || typeof value.shared_compile_verified === "boolean") && (value.persistence_compile_verified === void 0 || typeof value.persistence_compile_verified === "boolean") && (value.execution_handoff_verified === void 0 || typeof value.execution_handoff_verified === "boolean");
 }
 function installation(value) {
-  if (!record$5(value) || !text$4(value.runtime_id, 128) || !["local_candidate", "guard_qualified", "guard_builtin"].includes(String(value.qualification)) || !text$4(value.platform) || !digest$5(value.worker_fingerprint)) return false;
+  if (!record$6(value) || !text$4(value.runtime_id, 128) || !["local_candidate", "guard_qualified", "guard_builtin"].includes(String(value.qualification)) || !text$4(value.platform) || !digest$5(value.worker_fingerprint)) return false;
   if (value.qualification === "guard_builtin") {
     return value.runtime_id === "builtin" && value.builtin === true && value.python_version === null && value.managed === false && value.build_id === null && isCigarProducerVersion(value.sdk_version) && isCigarCoreLabel(value.core_version) && text$4(value.adapter_id, 128) && value.adapter_revision === 1;
   }
@@ -27768,16 +28126,16 @@ function installation(value) {
   return value.qualification === "guard_qualified" ? value.managed && typeof value.build_id === "string" && value.build_id === value.build_id.trim() && /^[a-z0-9_:-]{1,128}$/i.test(value.build_id) : !value.managed && value.build_id === null;
 }
 function parseContextAssistanceStatus(value) {
-  if (!record$5(value) || value.schema !== "guard-context-assistance-status.v2" || !["off", "unavailable", "checking", "ready"].includes(String(value.availability)) || typeof value.requested_enabled !== "boolean" || typeof value.effective_enabled !== "boolean" || !config(value.preferences) || !config(value.effective_preferences) || !revision(value.generation) || !(value.restriction === null || text$4(value.restriction)) || typeof value.verification_permitted !== "boolean" || !(value.diagnostic === null || text$4(value.diagnostic)) || !(value.runtime === null || runtime(value.runtime)) || !(value.last_check === null || runtime(value.last_check)) || !(value.qualification === null || ["local_candidate", "guard_qualified"].includes(String(value.qualification))) || !(value.capabilities === void 0 || record$5(value.capabilities) && typeof value.capabilities.shared_agents === "boolean" && typeof value.capabilities.private_persistence === "boolean" && (value.capabilities.execution_context === void 0 || typeof value.capabilities.execution_context === "boolean")) || !(value.execution_ready === void 0 || typeof value.execution_ready === "boolean") || !(value.execution_observations === void 0 || value.execution_observations === null || Array.isArray(value.execution_observations) && value.execution_observations.length <= 32 && value.execution_observations.every(isContextExecutionObservation)) || !(value.installation_options === null || Array.isArray(value.installation_options) && value.installation_options.length <= 9 && value.installation_options.every(installation)) || !(value.job === null || record$5(value.job) && revision(value.job.id) && (value.job.operation === "activate" || value.job.operation === "recheck") && (value.job.phase === "verifying" || value.job.phase === "cancelling"))) {
+  if (!record$6(value) || value.schema !== "guard-context-assistance-status.v2" || !["off", "unavailable", "checking", "ready"].includes(String(value.availability)) || typeof value.requested_enabled !== "boolean" || typeof value.effective_enabled !== "boolean" || !config(value.preferences) || !config(value.effective_preferences) || !revision(value.generation) || !(value.restriction === null || text$4(value.restriction)) || typeof value.verification_permitted !== "boolean" || !(value.diagnostic === null || text$4(value.diagnostic)) || !(value.runtime === null || runtime(value.runtime)) || !(value.last_check === null || runtime(value.last_check)) || !(value.qualification === null || ["local_candidate", "guard_qualified"].includes(String(value.qualification))) || !(value.capabilities === void 0 || record$6(value.capabilities) && typeof value.capabilities.shared_agents === "boolean" && typeof value.capabilities.private_persistence === "boolean" && (value.capabilities.execution_context === void 0 || typeof value.capabilities.execution_context === "boolean")) || !(value.execution_ready === void 0 || typeof value.execution_ready === "boolean") || !(value.execution_observations === void 0 || value.execution_observations === null || Array.isArray(value.execution_observations) && value.execution_observations.length <= 32 && value.execution_observations.every(isContextExecutionObservation)) || !(value.installation_options === null || Array.isArray(value.installation_options) && value.installation_options.length <= 9 && value.installation_options.every(installation)) || !(value.job === null || record$6(value.job) && revision(value.job.id) && (value.job.operation === "activate" || value.job.operation === "recheck") && (value.job.phase === "verifying" || value.job.phase === "cancelling"))) {
     throw new Error("Context assistance returned an incompatible status. Update Guard and check again.");
   }
   if (value.qualification === "guard_qualified") {
     const checked = value.runtime ?? value.last_check;
-    if (!record$5(checked) || !isCigarReleaseBinding(checked.release)) {
+    if (!record$6(checked) || !isCigarReleaseBinding(checked.release)) {
       throw new Error("Context assistance did not provide a qualified release identity. Check again.");
     }
   }
-  if (value.requested_enabled !== value.preferences.enabled || value.effective_enabled && (value.availability !== "ready" || !value.requested_enabled || !value.effective_preferences.enabled || !value.verification_permitted || !record$5(value.runtime) || value.runtime.active !== true || value.runtime.compile_verified !== true || value.effective_preferences.features.shared_agents && value.runtime.shared_compile_verified !== true || value.effective_preferences.storage.mode === "sqlite" && (value.runtime.persistence_compile_verified !== true || !record$5(value.capabilities) || value.capabilities.private_persistence !== true)) || value.availability === "ready" && !value.effective_enabled || value.execution_ready === true && (!value.effective_enabled || value.effective_preferences.features.execution_context !== true || !value.effective_preferences.sources.native_policy_facts || !record$5(value.capabilities) || value.capabilities.execution_context !== true || !record$5(value.runtime) || value.runtime.execution_handoff_verified !== true)) {
+  if (value.requested_enabled !== value.preferences.enabled || value.effective_enabled && (value.availability !== "ready" || !value.requested_enabled || !value.effective_preferences.enabled || !value.verification_permitted || !record$6(value.runtime) || value.runtime.active !== true || value.runtime.compile_verified !== true || value.effective_preferences.features.shared_agents && value.runtime.shared_compile_verified !== true || value.effective_preferences.storage.mode === "sqlite" && (value.runtime.persistence_compile_verified !== true || !record$6(value.capabilities) || value.capabilities.private_persistence !== true)) || value.availability === "ready" && !value.effective_enabled || value.execution_ready === true && (!value.effective_enabled || value.effective_preferences.features.execution_context !== true || !value.effective_preferences.sources.native_policy_facts || !record$6(value.capabilities) || value.capabilities.execution_context !== true || !record$6(value.runtime) || value.runtime.execution_handoff_verified !== true)) {
     throw new Error("Context assistance did not provide a current readiness proof. Check again.");
   }
   return value;
@@ -27890,10 +28248,10 @@ function ContextBriefView({ brief, scope }) {
     ] })
   ] });
 }
-const count$2 = (value, max) => Number.isSafeInteger(value) && Number(value) >= 0 && Number(value) <= max;
+const count$3 = (value, max) => Number.isSafeInteger(value) && Number(value) >= 0 && Number(value) <= max;
 function parseSavedEvidence(value) {
   const v = value;
-  if (!v || typeof v !== "object" || Array.isArray(v) || v.schema !== "guard-cigar-saved-evidence.v1" || !["empty", "saved", "busy", "repair_required", "unavailable", "unsupported"].includes(String(v.status)) || v.max_slots !== 8 || v.max_bytes !== 553648128 || v.authority_restored !== false || v.storage !== "private_posix_files" || !(v.diagnostic === null || typeof v.diagnostic === "string" && /^[a-z0-9_]{1,160}$/.test(v.diagnostic)) || !["slots", "active_slots", "unresolved_writes", "invalid_records", "expired_slots"].every((k) => v[k] === null || count$2(v[k], 8)) || !(v.bytes === null || count$2(v.bytes, 553648128)) || v.slots !== null && ["active_slots", "unresolved_writes", "invalid_records", "expired_slots"].some((k) => v[k] !== null && Number(v[k]) > Number(v.slots)) || ["empty", "saved"].includes(String(v.status)) && (v.diagnostic !== null || v.slots === null || v.bytes === null || Number(v.invalid_records) !== 0 || Number(v.unresolved_writes) !== 0 || ["active_slots", "unresolved_writes", "invalid_records", "expired_slots"].some((k) => v[k] === null) || (v.status === "empty" ? v.slots !== 0 || v.bytes !== 0 : Number(v.slots) === 0)) || !["empty", "saved"].includes(String(v.status)) && v.diagnostic === null) {
+  if (!v || typeof v !== "object" || Array.isArray(v) || v.schema !== "guard-cigar-saved-evidence.v1" || !["empty", "saved", "busy", "repair_required", "unavailable", "unsupported"].includes(String(v.status)) || v.max_slots !== 8 || v.max_bytes !== 553648128 || v.authority_restored !== false || v.storage !== "private_posix_files" || !(v.diagnostic === null || typeof v.diagnostic === "string" && /^[a-z0-9_]{1,160}$/.test(v.diagnostic)) || !["slots", "active_slots", "unresolved_writes", "invalid_records", "expired_slots"].every((k) => v[k] === null || count$3(v[k], 8)) || !(v.bytes === null || count$3(v.bytes, 553648128)) || v.slots !== null && ["active_slots", "unresolved_writes", "invalid_records", "expired_slots"].some((k) => v[k] !== null && Number(v[k]) > Number(v.slots)) || ["empty", "saved"].includes(String(v.status)) && (v.diagnostic !== null || v.slots === null || v.bytes === null || Number(v.invalid_records) !== 0 || Number(v.unresolved_writes) !== 0 || ["active_slots", "unresolved_writes", "invalid_records", "expired_slots"].some((k) => v[k] === null) || (v.status === "empty" ? v.slots !== 0 || v.bytes !== 0 : Number(v.slots) === 0)) || !["empty", "saved"].includes(String(v.status)) && v.diagnostic === null) {
     throw new ContextAssistanceApiError("saved_evidence_payload_invalid", "Guard returned incompatible saved-data status. Refresh or update Guard.");
   }
   return value;
@@ -27909,7 +28267,7 @@ function savedEvidenceCopy(value) {
 const object$2 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const text$3 = (value) => typeof value === "string";
 const digest$4 = (value) => text$3(value) && /^[a-f0-9]{64}$/.test(value);
-const count$1 = (value) => Number.isSafeInteger(value) && value >= 0;
+const count$2 = (value) => Number.isSafeInteger(value) && value >= 0;
 function invalid$3() {
   throw new ContextAssistanceApiError("workspace_payload_invalid", "CIGAR sent back something this page does not understand. Refresh and try again.");
 }
@@ -27917,19 +28275,20 @@ function validContextBrokerRevision(value) {
   return object$2(value) && digest$4(value.epoch) && text$3(value.version) && /^(0|[1-9][0-9]{0,19})$/.test(value.version) && (value.version.length < 20 || value.version <= "18446744073709551615");
 }
 function parseContextScope(value) {
-  if (!object$2(value) || !text$3(value.scope_id) || !text$3(value.workspace) || !text$3(value.app) || !digest$4(value.policy_revision) || !count$1(value.retained_contexts) || typeof value.revoked !== "boolean" || !Array.isArray(value.sources) || value.sources.length > 32 || !value.sources.every((source) => object$2(source) && text$3(source.source_id) && text$3(source.path) && digest$4(source.sha256) && count$1(source.documents))) invalid$3();
+  if (!object$2(value) || !text$3(value.scope_id) || !text$3(value.workspace) || !text$3(value.app) || !digest$4(value.policy_revision) || !count$2(value.retained_contexts) || typeof value.revoked !== "boolean" || !Array.isArray(value.sources) || value.sources.length > 32 || !value.sources.every((source) => object$2(source) && text$3(source.source_id) && text$3(source.path) && digest$4(source.sha256) && count$2(source.documents))) invalid$3();
   if (value.native_policy_facts !== void 0 && typeof value.native_policy_facts !== "boolean") invalid$3();
   if (value.network_context_admission !== void 0 && typeof value.network_context_admission !== "boolean") invalid$3();
+  if (value.network_execution_verified !== void 0 && typeof value.network_execution_verified !== "boolean") invalid$3();
   if (value.network_context_workspace_id != null && typeof value.network_context_workspace_id !== "string") invalid$3();
   if (value.sharing !== void 0) {
     const sharing = value.sharing;
-    if (!object$2(sharing) || !["private_graph", "private_broker", "shared_broker"].includes(String(sharing.mode)) || !object$2(sharing.notes) || typeof sharing.notes.read !== "boolean" || typeof sharing.notes.propose !== "boolean" || sharing.notes.propose && !sharing.notes.read || !count$1(sharing.notes.documents) || sharing.notes.documents > 32 || !(sharing.notes.revision === null || validContextBrokerRevision(sharing.notes.revision)) || (sharing.mode === "shared_broker" ? sharing.client_lease_seconds !== 300 : sharing.client_lease_seconds !== null || sharing.notes.read || sharing.notes.propose)) invalid$3();
+    if (!object$2(sharing) || !["private_graph", "private_broker", "shared_broker"].includes(String(sharing.mode)) || !object$2(sharing.notes) || typeof sharing.notes.read !== "boolean" || typeof sharing.notes.propose !== "boolean" || sharing.notes.propose && !sharing.notes.read || !count$2(sharing.notes.documents) || sharing.notes.documents > 32 || !(sharing.notes.revision === null || validContextBrokerRevision(sharing.notes.revision)) || (sharing.mode === "shared_broker" ? sharing.client_lease_seconds !== 300 : sharing.client_lease_seconds !== null || sharing.notes.read || sharing.notes.propose)) invalid$3();
   }
-  if (value.receipt_window !== void 0 && (!object$2(value.receipt_window) || typeof value.receipt_window.enabled !== "boolean" || !count$1(value.receipt_window.retained) || value.receipt_window.retained > 16 || !text$3(value.receipt_window.dropped) || !/^(0|[1-9][0-9]{0,19})$/.test(value.receipt_window.dropped) || value.receipt_window.coverage !== "bounded_recent_native_receipts")) invalid$3();
+  if (value.receipt_window !== void 0 && (!object$2(value.receipt_window) || typeof value.receipt_window.enabled !== "boolean" || !count$2(value.receipt_window.retained) || value.receipt_window.retained > 16 || !text$3(value.receipt_window.dropped) || !/^(0|[1-9][0-9]{0,19})$/.test(value.receipt_window.dropped) || value.receipt_window.coverage !== "bounded_recent_native_receipts")) invalid$3();
   return value;
 }
 function parseContextBrief(value) {
-  if (!object$2(value) || value.schema !== "guard-cigar-context-brief.v1" || value.data_role !== true || !digest$4(value.snapshot_id) || !text$3(value.policy_revision) || !count$1(value.graph_revision) || !text$3(value.rendered) || value.rendered.length > 262144 || !count$1(value.rendered_tokens) || !Array.isArray(value.excerpts) || value.excerpts.length > 16 || !value.excerpts.every((excerpt) => object$2(excerpt) && text$3(excerpt.text) && Array.isArray(excerpt.citations)) || !Array.isArray(value.citations) || value.citations.length > 1024 || !value.citations.every((citation) => object$2(citation) && text$3(citation.source) && text$3(citation.node_id) && count$1(citation.start_line) && citation.start_line > 0 && count$1(citation.end_line) && citation.end_line >= citation.start_line && digest$4(citation.document_digest))) invalid$3();
+  if (!object$2(value) || value.schema !== "guard-cigar-context-brief.v1" || value.data_role !== true || !digest$4(value.snapshot_id) || !text$3(value.policy_revision) || !count$2(value.graph_revision) || !text$3(value.rendered) || value.rendered.length > 262144 || !count$2(value.rendered_tokens) || !Array.isArray(value.excerpts) || value.excerpts.length > 16 || !value.excerpts.every((excerpt) => object$2(excerpt) && text$3(excerpt.text) && Array.isArray(excerpt.citations)) || !Array.isArray(value.citations) || value.citations.length > 1024 || !value.citations.every((citation) => object$2(citation) && text$3(citation.source) && text$3(citation.node_id) && count$2(citation.start_line) && citation.start_line > 0 && count$2(citation.end_line) && citation.end_line >= citation.start_line && digest$4(citation.document_digest))) invalid$3();
   return value;
 }
 function refusal(code, action, status, maxActiveWorkspaces) {
@@ -27997,7 +28356,7 @@ async function grantContextWorkspace(workspace, sources, proof, signal, app = "d
 }
 async function listContextAgentSessions(signal) {
   const result = await ask("workspace", { action: "list_agents" }, void 0, signal);
-  if (!Array.isArray(result.agent_sessions) || result.agent_sessions.length > 8 || !result.agent_sessions.every((item) => object$2(item) && text$3(item.session_id) && (item.scope_id === null || text$3(item.scope_id)) && ["pending", "authorized"].includes(String(item.phase)) && count$1(item.expires_in_seconds) && item.expires_in_seconds <= 3600)) invalid$3();
+  if (!Array.isArray(result.agent_sessions) || result.agent_sessions.length > 8 || !result.agent_sessions.every((item) => object$2(item) && text$3(item.session_id) && (item.scope_id === null || text$3(item.scope_id)) && ["pending", "authorized"].includes(String(item.phase)) && count$2(item.expires_in_seconds) && item.expires_in_seconds <= 3600)) invalid$3();
   return result.agent_sessions;
 }
 async function authorizeContextAgentSession(sessionId, scopeId, proof, signal) {
@@ -28048,12 +28407,12 @@ async function prepareNativeDecisionContext(scope, decisionId, harness, signal, 
 const object = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const text$2 = (value) => typeof value === "string";
 const digest$2 = (value) => text$2(value) && /^[a-f0-9]{64}$/.test(value);
-const count = (value, max) => Number.isSafeInteger(value) && Number(value) >= 0 && Number(value) <= max;
+const count$1 = (value, max) => Number.isSafeInteger(value) && Number(value) >= 0 && Number(value) <= max;
 function invalid$1() {
   throw new ContextAssistanceApiError("history_payload_invalid", "Guard returned incompatible context history. Refresh its status.");
 }
 function parseContextDataSummary(value) {
-  if (!object(value) || !["guard-cigar-data-summary.v1", "guard-cigar-data-summary.v2"].includes(String(value.schema)) || value.storage !== "memory" || value.data_role !== true || !count(value.active_scopes, 8) || !count(value.selected_files, 256) || !count(value.current_contexts, 64) || !count(value.history_entries, 64) || !count(value.history_encoded_bytes, 4194304) || !count(value.agent_sessions, 8) || value.max_history_entries_per_scope !== 8 || value.max_history_encoded_bytes_per_scope !== 524288 || value.saved_context !== "unavailable" || typeof value.cleared_history !== "boolean") invalid$1();
+  if (!object(value) || !["guard-cigar-data-summary.v1", "guard-cigar-data-summary.v2"].includes(String(value.schema)) || value.storage !== "memory" || value.data_role !== true || !count$1(value.active_scopes, 8) || !count$1(value.selected_files, 256) || !count$1(value.current_contexts, 64) || !count$1(value.history_entries, 64) || !count$1(value.history_encoded_bytes, 4194304) || !count$1(value.agent_sessions, 8) || value.max_history_entries_per_scope !== 8 || value.max_history_encoded_bytes_per_scope !== 524288 || value.saved_context !== "unavailable" || typeof value.cleared_history !== "boolean") invalid$1();
   if (value.schema === "guard-cigar-data-summary.v2") {
     if (value.history_storage !== "memory" || typeof value.cleared_saved !== "boolean") invalid$1();
     parseSavedEvidence(value.saved_evidence);
@@ -28061,7 +28420,7 @@ function parseContextDataSummary(value) {
   return value;
 }
 function parseContextHistoryEntry(value) {
-  if (!object(value) || !text$2(value.history_id) || !/^history:[1-9][0-9]{0,19}$/.test(value.history_id) || !text$2(value.prepared_at_ms) || !/^(0|[1-9][0-9]{0,19})$/.test(value.prepared_at_ms) || !digest$2(value.snapshot_id) || !digest$2(value.policy_revision) || !count(value.graph_revision, Number.MAX_SAFE_INTEGER) || !count(value.rendered_tokens, 32768) || !isCigarProducerVersion(value.sdk_version) || !digest$2(value.worker_fingerprint) || value.historical !== true || value.text_retained !== true || value.observation !== "prepared_not_delivery_or_execution" || !Array.isArray(value.sources) || value.sources.length > 32 || !value.sources.every((source) => object(source) && text$2(source.source_id) && text$2(source.path) && source.path.length <= 1024 && digest$2(source.sha256))) invalid$1();
+  if (!object(value) || !text$2(value.history_id) || !/^history:[1-9][0-9]{0,19}$/.test(value.history_id) || !text$2(value.prepared_at_ms) || !/^(0|[1-9][0-9]{0,19})$/.test(value.prepared_at_ms) || !digest$2(value.snapshot_id) || !digest$2(value.policy_revision) || !count$1(value.graph_revision, Number.MAX_SAFE_INTEGER) || !count$1(value.rendered_tokens, 32768) || !isCigarProducerVersion(value.sdk_version) || !digest$2(value.worker_fingerprint) || value.historical !== true || value.text_retained !== true || value.observation !== "prepared_not_delivery_or_execution" || !Array.isArray(value.sources) || value.sources.length > 32 || !value.sources.every((source) => object(source) && text$2(source.source_id) && text$2(source.path) && source.path.length <= 1024 && digest$2(source.sha256))) invalid$1();
   parseContextBrief({ ...value, schema: "guard-cigar-context-brief.v1", data_role: true, rendered: "", excerpts: [] });
   const association = value.association === null ? null : parseNativeDecisionAssociation(value.association);
   return { ...value, association };
@@ -28080,7 +28439,7 @@ function parseContextHistory(value, expected, decisionId) {
   if (!Array.isArray(value.entries) || value.entries.length > 8) invalid$1();
   const entries = value.entries.map(parseContextHistoryEntry);
   const summary = value.summary;
-  if (!object(summary) || !count(summary.entries, 8) || !count(summary.encoded_bytes, 524288) || !text$2(summary.dropped) || !/^(0|[1-9][0-9]{0,19})$/.test(summary.dropped) || summary.max_entries !== 8 || summary.max_encoded_bytes !== 524288 || summary.storage !== "memory") invalid$1();
+  if (!object(summary) || !count$1(summary.entries, 8) || !count$1(summary.encoded_bytes, 524288) || !text$2(summary.dropped) || !/^(0|[1-9][0-9]{0,19})$/.test(summary.dropped) || summary.max_entries !== 8 || summary.max_encoded_bytes !== 524288 || summary.storage !== "memory") invalid$1();
   if (new Set(entries.map((entry) => entry.history_id)).size !== entries.length || entries.some((entry) => decisionId && entry.association?.decision_id !== decisionId)) invalid$1();
   return { scope, entries, summary };
 }
@@ -32581,7 +32940,7 @@ function CommandActivityHealthNotice(props) {
     ] })
   ] });
 }
-function Metric(props) {
+function Metric$1(props) {
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "border-l-2 border-slate-200 pl-3", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs font-medium text-slate-500", children: props.label }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-xl font-semibold text-brand-dark", children: typeof props.value === "number" ? props.value.toLocaleString() : props.value }),
@@ -32639,9 +32998,9 @@ function CommandActivitySummary(props) {
     healthCopy ? /* @__PURE__ */ jsxRuntimeExports.jsx(CommandActivityHealthNotice, { copy: healthCopy, onRepaired: props.onHealthRepaired }) : null,
     props.state.kind === "error" ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900", role: "status", children: "Refresh failed. Showing the last loaded command activity summary." }) : null,
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "grid gap-4 sm:grid-cols-2 xl:grid-cols-4", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Metric, { label: "Commands checked", value: metrics.commandsChecked, detail: "One per recorded activity" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(Metric$1, { label: "Commands checked", value: metrics.commandsChecked, detail: "One per recorded activity" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(
-        Metric,
+        Metric$1,
         {
           label: "Review prompts",
           value: globalOnly ? "Global only" : metrics.prompted,
@@ -32649,7 +33008,7 @@ function CommandActivitySummary(props) {
         }
       ),
       /* @__PURE__ */ jsxRuntimeExports.jsx(
-        Metric,
+        Metric$1,
         {
           label: "Run results recorded",
           value: globalOnly ? "Global only" : metrics.postProof,
@@ -32657,7 +33016,7 @@ function CommandActivitySummary(props) {
         }
       ),
       /* @__PURE__ */ jsxRuntimeExports.jsx(
-        Metric,
+        Metric$1,
         {
           label: "Allowed; result not recorded",
           value: globalOnly ? "Global only" : metrics.unconfirmed,
@@ -32796,7 +33155,7 @@ const FORBIDDEN_KEYS = /* @__PURE__ */ new Set([
 function invalid(kind) {
   throw new Error(`Invalid ${kind} payload`);
 }
-function record$4(value, kind) {
+function record$5(value, kind) {
   if (value === null || typeof value !== "object" || Array.isArray(value)) invalid(kind);
   return value;
 }
@@ -32848,7 +33207,7 @@ function objectArray(value, kind, limit = 100) {
   return value;
 }
 function normalizeMatch(value) {
-  const item = record$4(value, "command activity");
+  const item = record$5(value, "command activity");
   return {
     ordinal: integer$3(item.ordinal, "command activity"),
     extension_id: stringValue(item.extension_id, "command activity"),
@@ -32864,7 +33223,7 @@ function normalizeMatch(value) {
   };
 }
 function normalizeActivity(value) {
-  const item = record$4(value, "command activity");
+  const item = record$5(value, "command activity");
   const matches = objectArray(item.matches, "command activity").map(normalizeMatch);
   const matchCount = integer$3(item.match_count, "command activity");
   if (matches.length !== matchCount) invalid("command activity");
@@ -32903,7 +33262,7 @@ function normalizeActivity(value) {
 }
 function normalizeCommandActivityPage(value) {
   rejectForbidden(value, "command activity");
-  const payload = record$4(value, "command activity");
+  const payload = record$5(value, "command activity");
   if (payload.schema_version !== COMMAND_ACTIVITY_API_SCHEMA_VERSION) invalid("command activity");
   return {
     schema_version: COMMAND_ACTIVITY_API_SCHEMA_VERSION,
@@ -32913,17 +33272,17 @@ function normalizeCommandActivityPage(value) {
 }
 function countBuckets(value, kind) {
   return objectArray(value, kind, 50).map((raw) => {
-    const item = record$4(raw, kind);
+    const item = record$5(raw, kind);
     return { value: stringValue(item.value, kind), count: integer$3(item.count, kind) };
   });
 }
 function normalizeCommandActivityAnalytics(value) {
   rejectForbidden(value, "command activity analytics");
-  const payload = record$4(value, "command activity analytics");
-  const window2 = record$4(payload.window, "command activity analytics");
-  const scope = record$4(payload.scope, "command activity analytics");
-  const dimensions = record$4(payload.dimensions, "command activity analytics");
-  const health = record$4(payload.health, "command activity analytics");
+  const payload = record$5(value, "command activity analytics");
+  const window2 = record$5(payload.window, "command activity analytics");
+  const scope = record$5(payload.scope, "command activity analytics");
+  const dimensions = record$5(payload.dimensions, "command activity analytics");
+  const health = record$5(payload.health, "command activity analytics");
   if (payload.schema_version !== COMMAND_ACTIVITY_API_SCHEMA_VERSION) invalid("command activity analytics");
   const normalizedDimensions = Object.fromEntries(
     ANALYTICS_DIMENSIONS.map((name) => [name, countBuckets(dimensions[name], "command activity analytics")])
@@ -32941,13 +33300,13 @@ function normalizeCommandActivityAnalytics(value) {
     },
     commands_checked: integer$3(payload.commands_checked, "command activity analytics"),
     trend: objectArray(payload.trend, "command activity analytics", 397).map((raw) => {
-      const item = record$4(raw, "command activity analytics");
+      const item = record$5(raw, "command activity analytics");
       return { day: stringValue(item.day, "command activity analytics"), count: integer$3(item.count, "command activity analytics") };
     }),
     dimensions: normalizedDimensions,
     dimension_breakdowns_scope: enumValue$2(payload.dimension_breakdowns_scope, ["global"], "command activity analytics"),
     feedback: objectArray(payload.feedback, "command activity analytics", 2).map((raw) => {
-      const item = record$4(raw, "command activity analytics");
+      const item = record$5(raw, "command activity analytics");
       return {
         label: enumValue$2(item.label, FEEDBACK_LABELS, "command activity analytics"),
         count: integer$3(item.count, "command activity analytics")
@@ -32964,7 +33323,7 @@ function normalizeCommandActivityAnalytics(value) {
 }
 function normalizeCommandExtensionsPage(value) {
   rejectForbidden(value, "command extensions");
-  const payload = record$4(value, "command extensions");
+  const payload = record$5(value, "command extensions");
   if (payload.schema_version !== COMMAND_EXTENSION_SCHEMA_VERSION || payload.source !== "built-in") {
     invalid("command extensions");
   }
@@ -32972,9 +33331,9 @@ function normalizeCommandExtensionsPage(value) {
     schema_version: COMMAND_EXTENSION_SCHEMA_VERSION,
     source: "built-in",
     items: objectArray(payload.items, "command extensions").map((raw) => {
-      const item = record$4(raw, "command extensions");
+      const item = record$5(raw, "command extensions");
       const rules = objectArray(item.rules, "command extensions").map((ruleRaw) => {
-        const rule2 = record$4(ruleRaw, "command extensions");
+        const rule2 = record$5(ruleRaw, "command extensions");
         return {
           rule_id: stringValue(rule2.rule_id, "command extensions"),
           title: stringValue(rule2.title, "command extensions", 512),
@@ -33011,7 +33370,7 @@ function normalizeCommandExtensionsPage(value) {
 }
 function normalizeCommandFeedbackResult(value) {
   rejectForbidden(value, "command feedback");
-  const payload = record$4(value, "command feedback");
+  const payload = record$5(value, "command feedback");
   if (payload.schema_version !== COMMAND_ACTIVITY_API_SCHEMA_VERSION) invalid("command feedback");
   return {
     schema_version: COMMAND_ACTIVITY_API_SCHEMA_VERSION,
@@ -33023,14 +33382,14 @@ function normalizeCommandFeedbackResult(value) {
   };
 }
 function normalizedCounts(value, keys2, kind) {
-  const payload = record$4(value, kind);
+  const payload = record$5(value, kind);
   return Object.fromEntries(keys2.map((key) => [key, integer$3(payload[key], kind)]));
 }
 function normalizeCommandActivityDiagnostics(value) {
   rejectForbidden(value, "command activity diagnostics");
-  const payload = record$4(value, "command activity diagnostics");
-  const schemas = record$4(payload.schemas, "command activity diagnostics");
-  const stableIds = record$4(payload.stable_ids, "command activity diagnostics");
+  const payload = record$5(value, "command activity diagnostics");
+  const schemas = record$5(payload.schemas, "command activity diagnostics");
+  const stableIds = record$5(payload.stable_ids, "command activity diagnostics");
   if (payload.schema_version !== COMMAND_ACTIVITY_DIAGNOSTICS_SCHEMA_VERSION) invalid("command activity diagnostics");
   return {
     schema_version: COMMAND_ACTIVITY_DIAGNOSTICS_SCHEMA_VERSION,
@@ -33046,7 +33405,7 @@ function normalizeCommandActivityDiagnostics(value) {
       "command activity diagnostics"
     ),
     proof_coverage: objectArray(payload.proof_coverage, "command activity diagnostics", 3).map((raw) => {
-      const item = record$4(raw, "command activity diagnostics");
+      const item = record$5(raw, "command activity diagnostics");
       return {
         proof_level: enumValue$2(item.proof_level, PROOF_LEVELS, "command activity diagnostics"),
         count: integer$3(item.count, "command activity diagnostics")
@@ -33058,7 +33417,7 @@ function normalizeCommandActivityDiagnostics(value) {
       rules: stringArray(stableIds.rules, "command activity diagnostics", 1e3)
     },
     error_classes: objectArray(payload.error_classes, "command activity diagnostics", 4).map((raw) => {
-      const item = record$4(raw, "command activity diagnostics");
+      const item = record$5(raw, "command activity diagnostics");
       return {
         error_class: stringValue(item.error_class, "command activity diagnostics"),
         count: integer$3(item.count, "command activity diagnostics")
@@ -33068,7 +33427,7 @@ function normalizeCommandActivityDiagnostics(value) {
 }
 function normalizeCommandActivityDeletion(value) {
   rejectForbidden(value, "command activity deletion");
-  const payload = record$4(value, "command activity deletion");
+  const payload = record$5(value, "command activity deletion");
   if (payload.schema_version !== COMMAND_ACTIVITY_DIAGNOSTICS_SCHEMA_VERSION) invalid("command activity deletion");
   return {
     schema_version: COMMAND_ACTIVITY_DIAGNOSTICS_SCHEMA_VERSION,
@@ -33078,7 +33437,7 @@ function normalizeCommandActivityDeletion(value) {
 function normalizeCommandActivityInvalidation(sequence, value) {
   rejectForbidden(value, "command activity invalidation");
   const id2 = integer$3(sequence, "command activity invalidation");
-  const payload = record$4(value, "command activity invalidation");
+  const payload = record$5(value, "command activity invalidation");
   if (payload.event === "command_activity_invalidated") {
     return {
       sequence: id2,
@@ -33336,6 +33695,198 @@ function createCommandActivityClient(transport) {
     streamInvalidations: (cursor, signal) => streamCommandActivityInvalidations(cursor, signal, transport)
   };
 }
+const MAX_HARNESS_ROWS = 50;
+const HARNESS_NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+function record$4(value, label) {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error(`Invalid friction metrics ${label}`);
+  }
+  return value;
+}
+function count(value, label) {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
+    throw new Error(`Invalid friction metrics ${label}`);
+  }
+  return value;
+}
+function rate(value, label) {
+  if (value === null || value === void 0) return null;
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+    throw new Error(`Invalid friction metrics ${label}`);
+  }
+  return value;
+}
+function harnessRow(value) {
+  const row = record$4(value, "harness row");
+  if (row.excludedFromSummary === true) return null;
+  if (typeof row.harness !== "string" || !HARNESS_NAME.test(row.harness)) return null;
+  return {
+    harness: row.harness,
+    toolCalls: count(row.toolCalls, "tool calls"),
+    asks: count(row.asks, "asks"),
+    asksPerThousandToolCalls: rate(row.asksPerThousandToolCalls, "ask rate"),
+    reissueRoundTrips: count(row.reissueRoundTrips ?? 0, "re-issues")
+  };
+}
+function normalizeFrictionMetrics(value) {
+  const body = record$4(value, "payload");
+  if (body.schema !== "guard-friction-metrics.v1" || body.status !== "ok") {
+    throw new Error("Invalid friction metrics payload");
+  }
+  const window2 = record$4(body.window, "window");
+  const retention = record$4(body.retention, "retention");
+  const inWindow = record$4(body.inWindow, "window counts");
+  const summary = record$4(inWindow.summary, "summary");
+  const contained = record$4(inWindow.containedRuns, "contained runs");
+  const duration = record$4(contained.durationMs, "duration");
+  const denials = record$4(contained.denials, "denials");
+  const rows = Array.isArray(inWindow.harnesses) ? inWindow.harnesses : [];
+  return {
+    days: count(window2.days, "days"),
+    windowFullyRetained: retention.windowFullyRetained === true,
+    asks: count(summary.asks, "asks"),
+    toolCalls: count(summary.toolCalls, "tool calls"),
+    asksPerThousandToolCalls: rate(summary.asksPerThousandToolCalls, "ask rate"),
+    reissueRoundTrips: count(summary.reissueRoundTrips ?? 0, "re-issues"),
+    harnesses: rows.slice(0, MAX_HARNESS_ROWS).map(harnessRow).filter((row) => row !== null),
+    containedRuns: {
+      finished: count(contained.finished, "finished runs"),
+      p50Ms: rate(duration.p50, "p50"),
+      p95Ms: rate(duration.p95, "p95"),
+      capturedRuns: count(denials.capturedRuns, "captured runs"),
+      boxInducedFailures: count(denials.boxInducedFailures, "box-induced failures"),
+      boxInducedFailureRate: rate(denials.boxInducedFailureRate, "box-induced failure rate")
+    }
+  };
+}
+const FRICTION_WINDOW_DAYS = [7, 30, 90];
+async function fetchFrictionMetrics(days, signal, transport) {
+  if (!FRICTION_WINDOW_DAYS.includes(days)) throw new Error("Invalid friction metrics window");
+  return normalizeFrictionMetrics(await requestJson(`/v1/metrics/friction?days=${days}`, { signal }, transport));
+}
+function formatRunDuration(ms) {
+  if (ms === null) return "–";
+  if (ms >= 1e3) return `${(ms / 1e3).toFixed(1)} s`;
+  return `${Math.round(ms)} ms`;
+}
+function formatShare(share) {
+  if (share === null) return "n/a";
+  return `${(share * 100).toFixed(1).replace(/\.0$/, "")}%`;
+}
+const WINDOW_OPTIONS = FRICTION_WINDOW_DAYS.map((days) => ({ value: String(days), label: `${days} days` }));
+function Metric(props) {
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "border-l-2 border-slate-200 pl-3", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs font-medium text-slate-500", children: props.label }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-xl font-semibold tabular-nums text-brand-dark", children: props.value }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-0.5 text-xs text-slate-500", children: props.detail })
+  ] });
+}
+function windowText(days) {
+  return days === 1 ? "the last day" : `the last ${days} days`;
+}
+function rateText(rate2) {
+  return rate2 === null ? "n/a" : rate2.toLocaleString(void 0, { maximumFractionDigits: 1 });
+}
+function HarnessTable(props) {
+  const rows = props.metrics.harnesses.filter((row) => props.harness === null || row.harness === props.harness);
+  if (rows.length === 0) return null;
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "overflow-x-auto", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("table", { className: "w-full min-w-[20rem] text-left text-sm", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("caption", { className: "sr-only", children: "Interruptions by harness" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("thead", { children: /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { className: "border-b border-slate-100 text-xs text-slate-500", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("th", { scope: "col", className: "py-2 pr-3 font-medium", children: "Harness" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("th", { scope: "col", className: "py-2 pr-3 text-right font-medium", children: "Tool calls" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("th", { scope: "col", className: "py-2 pr-3 text-right font-medium", children: "Asks per 1,000" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("th", { scope: "col", className: "py-2 text-right font-medium", children: "Re-issued calls" })
+    ] }) }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("tbody", { children: rows.map((row) => /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { className: "border-b border-slate-50 last:border-0", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("th", { scope: "row", className: "py-2 pr-3 font-medium text-brand-dark", children: row.harness }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-2 pr-3 text-right tabular-nums text-slate-600", children: row.toolCalls.toLocaleString() }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-2 pr-3 text-right tabular-nums text-slate-600", children: rateText(row.asksPerThousandToolCalls) }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-2 text-right tabular-nums text-slate-600", children: row.reissueRoundTrips.toLocaleString() })
+    ] }, row.harness)) })
+  ] }) });
+}
+function FrictionMetricsPanel(props) {
+  const [days, setDays] = reactExports.useState(7);
+  const [state, setState] = reactExports.useState({ kind: "loading", previous: null });
+  reactExports.useEffect(() => {
+    const controller = new AbortController();
+    setState((current) => ({ kind: "loading", previous: current.kind === "ready" ? current.data : current.previous }));
+    fetchFrictionMetrics(days, controller.signal, fetchFrictionMetricsApi).then(
+      (data) => setState({ kind: "ready", data }),
+      () => {
+        if (controller.signal.aborted) return;
+        setState((current) => ({ kind: "error", previous: current.kind === "ready" ? current.data : current.previous }));
+      }
+    );
+    return () => controller.abort();
+  }, [days]);
+  const metrics = state.kind === "ready" ? state.data : state.previous;
+  const runs = metrics?.containedRuns;
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "min-w-0 space-y-4 rounded-lg border border-slate-200 bg-white p-4", "aria-labelledby": "friction-metrics-title", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center justify-between gap-3", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { id: "friction-metrics-title", className: "font-mono text-[11px] font-semibold uppercase tracking-[0.22em] text-brand-blue", children: "Interruptions" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-xs text-slate-500", children: props.harness ? "Totals cover every harness. The table shows this harness." : "How often Guard stopped the agent, and how sandboxed runs went." })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(
+        SegmentedControl,
+        {
+          options: WINDOW_OPTIONS,
+          value: String(days),
+          onChange: (value) => setDays(Number(value))
+        }
+      )
+    ] }),
+    metrics === null && state.kind === "loading" ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "guard-skeleton h-28 w-full", "aria-label": "Loading interruption metrics" }) : null,
+    state.kind === "error" ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900", role: "status", children: metrics ? `Refresh failed. Showing the last loaded metrics, for ${windowText(metrics.days)}.` : "Interruption metrics are unavailable." }) : null,
+    state.kind === "loading" && metrics && metrics.days !== days ? /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-xs text-slate-500", role: "status", children: [
+      "Loading ",
+      windowText(days),
+      ". Showing ",
+      windowText(metrics.days),
+      " until it arrives."
+    ] }) : null,
+    metrics && runs ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+      !metrics.windowFullyRetained ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700", role: "status", children: "Guard has pruned older records, so this window may count fewer events than happened." }) : null,
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "grid gap-4 sm:grid-cols-2 xl:grid-cols-4", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          Metric,
+          {
+            label: "Asks per 1,000 tool calls",
+            value: rateText(metrics.asksPerThousandToolCalls),
+            detail: `${metrics.asks.toLocaleString()} asks over ${metrics.toolCalls.toLocaleString()} tool calls`
+          }
+        ),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          Metric,
+          {
+            label: "Re-issued calls",
+            value: metrics.reissueRoundTrips.toLocaleString(),
+            detail: "Calls the agent sent again to run them in the sandbox"
+          }
+        ),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          Metric,
+          {
+            label: "Contained runs",
+            value: runs.finished.toLocaleString(),
+            detail: `Median ${formatRunDuration(runs.p50Ms)}, p95 ${formatRunDuration(runs.p95Ms)}`
+          }
+        ),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          Metric,
+          {
+            label: "Broken by the sandbox",
+            value: formatShare(runs.boxInducedFailureRate),
+            detail: runs.capturedRuns === 0 ? "No run recorded its sandbox denials" : `${runs.boxInducedFailures.toLocaleString()} of ${runs.capturedRuns.toLocaleString()} runs failed after a denial`
+          }
+        )
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(HarnessTable, { metrics, harness: props.harness ?? null })
+    ] }) : null
+  ] });
+}
 const client = createCommandActivityClient(fetchCommandActivityApi);
 const COMMAND_SELECTED_PARAM = "command_selected";
 function initialFilters(harness) {
@@ -33565,6 +34116,7 @@ function CommandActivityWorkspace(props) {
         onHealthRepaired: activity.retry
       }
     ),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(FrictionMetricsPanel, { harness: props.harness ?? null }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600", children: commandExecutionEvidenceCopy(props.harness ?? null, hasPostProof) }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(CommandActivityFiltersPanel, { filters: activity.filters, extensions, analytics, lockedHarness: props.harness ?? null, resultCount: activity.pageData?.items.length ?? null, onChange: activity.updateFilters }),
     loadingWithoutData ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "guard-skeleton h-64 w-full", "aria-label": "Loading command activity" }) : null,
@@ -34567,6 +35119,9 @@ function bulkBlockFailureMessage(outcome) {
   }
   return `${outcome.blocked} blocked, ${outcome.failed} failed. Open the failed requests to block them one at a time.${reason}`;
 }
+function shouldShowBulkGatePrompt(input) {
+  return input.hasBulkHandler && !input.gateReady && input.eligibleActionCount >= 2;
+}
 const BULK_LOW_TIER_THRESHOLD = 5;
 const BULK_HIGH_TIER_THRESHOLD = 10;
 function resolveBulkRiskTier(stats) {
@@ -35023,11 +35578,15 @@ function useQueueBulkApprove(props) {
   );
   const canApprove = showBulkApprove && selectedGroupCount > 0;
   const stickyBarVisible = (canApprove || selectedBlockGroups.length > 0) && drawerStep !== "completed";
-  const gatePromptVisible = hasBulkHandler && hasEligibleGroups && !bulkGateReady;
   const eligibleActionCount = reactExports.useMemo(
     () => bulkApproveActionCount(bulkEligibleGroups),
     [bulkEligibleGroups]
   );
+  const gatePromptVisible = shouldShowBulkGatePrompt({
+    hasBulkHandler,
+    eligibleActionCount,
+    gateReady: bulkGateReady
+  });
   return {
     groups,
     showBulkApprove,
@@ -36518,6 +37077,49 @@ function BrowserBurstSteps({ requestId }) {
     }
   );
 }
+function CardRow(props) {
+  const Icon = props.icon;
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "grid grid-cols-[auto_minmax(4.5rem,auto)_minmax(0,1fr)] items-start gap-x-2.5 py-1.5 text-sm", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { className: "mt-0.5 h-4 w-4 shrink-0 text-brand-dark/50", "aria-hidden": "true" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "pt-px text-brand-dark/60", children: props.label }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "flex min-w-0 flex-col items-start", children: props.children })
+  ] });
+}
+const FLAG_TONES = {
+  note: "border-slate-200 bg-slate-50 text-brand-dark/80",
+  attention: "border-brand-attention/30 bg-brand-attention/[0.08] text-brand-dark",
+  /** For the one fact that should stop a reader: a key or sign-in file leaving this computer. */
+  danger: "border-red-300 bg-red-50 font-semibold text-red-900"
+};
+function Flag({ tone, children }) {
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: `inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${FLAG_TONES[tone]}`, children });
+}
+const FACT_ICONS = {
+  browser_local_file: HiMiniDocument,
+  browser_local_code: HiMiniCodeBracket,
+  browser_local_page: HiMiniGlobeAlt,
+  browser_cookie_names: HiMiniCircleStack,
+  browser_cookie_sites: HiMiniCircleStack
+};
+function visibleControls(text2) {
+  return text2.replace(
+    /\r\n|[\u0000-\u001f\u007f-\u009f]/g,
+    (ch) => ch === "\n" || ch === "\r" || ch === "\r\n" ? "↵\n" : `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`
+  );
+}
+function BrowserCookieRows({ facts }) {
+  const rows = facts.filter((fact2) => fact2.key !== void 0 && Object.hasOwn(FACT_ICONS, fact2.key));
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(jsxRuntimeExports.Fragment, { children: rows.map((fact2) => {
+    const local = fact2.key?.startsWith("browser_local_") === true;
+    return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { "data-browser-fact": fact2.key, children: /* @__PURE__ */ jsxRuntimeExports.jsx(CardRow, { icon: FACT_ICONS[fact2.key], label: fact2.label, children: /* @__PURE__ */ jsxRuntimeExports.jsx(
+      "span",
+      {
+        className: local ? "whitespace-pre-wrap break-all font-mono text-[13px] text-brand-dark" : "break-words text-brand-dark",
+        children: local ? visibleControls(escapeBidi(fact2.value)) : escapeBidi(fact2.value)
+      }
+    ) }) }, `${fact2.key}:${fact2.label}`);
+  }) });
+}
 function approvalSetupHref() {
   const href = "/settings?section=approval";
   return typeof window === "undefined" ? href : guardAwareHref(href);
@@ -36553,70 +37155,6 @@ function BrowserGatePrompt() {
     }
   );
 }
-const FILE_KEYS = ["paths", "filePath", "filePaths", "filename", "files", "path"];
-const SHOWN = 5;
-const MAX_SHOWN_PART = 240;
-const CLINE_SERVER_KEYS = ["server", "serverName", "server_name", "mcpServer"];
-const CLINE_TOOL_KEYS = ["tool", "toolName", "tool_name", "resource"];
-const SENSITIVE_FOLDER = /(^|[\\/])(\.ssh|\.aws|\.gnupg|\.kube|\.docker|\.azure|\.config[\\/]gcloud)([\\/]|$)/i;
-const SENSITIVE_NAME = /^(id_(rsa|dsa|ecdsa|ed25519)(_sk)?|\.env(\.(?!example$|sample$|template$)[\w.-]+)?|\.netrc|\.npmrc|\.pypirc|\.git-credentials|credentials(\.json)?|.*\.(pem|key|p12|pfx|kdbx|keychain(-db)?|ovpn))$/i;
-function tail(text2) {
-  return text2.length > MAX_SHOWN_PART ? `…${text2.slice(text2.length - MAX_SHOWN_PART + 1)}` : text2;
-}
-function mayBeCut(path) {
-  return path.endsWith("…") && Array.from(path).length >= CORE_STRING_LIMIT;
-}
-function split(path) {
-  const trimmed = path.replace(/[\\/]+$/, "");
-  const cut = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
-  const name = cut >= 0 ? trimmed.slice(cut + 1) : trimmed;
-  const folder = cut > 0 ? trimmed.slice(0, cut) : cut === 0 ? trimmed.slice(0, 1) : null;
-  return {
-    name: tail(name || trimmed),
-    folder: folder === null ? null : tail(folder),
-    looksSensitive: SENSITIVE_NAME.test(name) || SENSITIVE_FOLDER.test(trimmed),
-    cut: mayBeCut(path)
-  };
-}
-function pathsOf(value) {
-  const list = Array.isArray(value) ? value : [value];
-  return list.filter((entry) => typeof entry === "string" && entry.trim().length > 0);
-}
-function driverArguments(input) {
-  const inner = recordOf(input?.arguments);
-  const named = (keys2) => keys2.some((key) => typeof input?.[key] === "string" && input[key] !== "");
-  return inner !== null && named(CLINE_SERVER_KEYS) && named(CLINE_TOOL_KEYS) ? inner : input;
-}
-function browserFiles(item, card) {
-  if (card.verb !== "upload" && card.verb !== "download" || card.detail.input_masked) return null;
-  const input = driverArguments(selectToolInput(recordOf(item.action_envelope_json?.raw_payload_redacted)).record);
-  if (input === null) return null;
-  const paths = FILE_KEYS.flatMap((key) => pathsOf(input[key]));
-  if (paths.length === 0) return null;
-  const all = paths.map(split);
-  return {
-    direction: card.verb === "upload" ? "sends" : "saves",
-    files: all.slice(0, SHOWN),
-    more: Math.max(0, all.length - SHOWN),
-    moreSensitive: all.slice(SHOWN).filter((file) => file.looksSensitive).length,
-    moreCut: all.slice(SHOWN).filter((file) => file.cut).length
-  };
-}
-function CardRow(props) {
-  const Icon = props.icon;
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "grid grid-cols-[auto_minmax(4.5rem,auto)_minmax(0,1fr)] items-start gap-x-2.5 py-1.5 text-sm", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { className: "mt-0.5 h-4 w-4 shrink-0 text-brand-dark/50", "aria-hidden": "true" }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "pt-px text-brand-dark/60", children: props.label }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "flex min-w-0 flex-col items-start", children: props.children })
-  ] });
-}
-const FLAG_TONES = {
-  note: "border-slate-200 bg-slate-50 text-brand-dark/80",
-  attention: "border-brand-attention/30 bg-brand-attention/[0.08] text-brand-dark"
-};
-function Flag({ tone, children }) {
-  return /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: `inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${FLAG_TONES[tone]}`, children });
-}
 const INPUT_LABELS = { text: "Types", key: "Presses", file: "Sends", script: "Runs" };
 const FILE_LABELS = { sends: "Sends", saves: "Saves to" };
 function BrowserInputPreview({ card, files = null }) {
@@ -36642,14 +37180,14 @@ function BrowserFileRow({ files }) {
         escapeBidi(file.folder)
       ] }),
       file.cut && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 block", "data-browser-file-cut": "", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: "Path may be cut short. The real name may differ." }) }),
-      file.looksSensitive && files.direction === "sends" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 block", "data-browser-file-sensitive": "", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: "Looks like a key or sign-in file" }) })
+      file.looksSensitive && files.direction === "sends" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 block", "data-browser-file-sensitive": "", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "danger", children: "Looks like a key or sign-in file" }) })
     ] }, `${index}:${file.name}`)),
     files.more > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "text-xs text-brand-dark/60", children: [
       "and ",
       files.more,
       " more ",
       files.more === 1 ? "file" : "files",
-      files.moreSensitive > 0 && files.direction === "sends" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 block", "data-browser-more-sensitive": "", children: /* @__PURE__ */ jsxRuntimeExports.jsxs(Flag, { tone: "attention", children: [
+      files.moreSensitive > 0 && files.direction === "sends" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 block", "data-browser-more-sensitive": "", children: /* @__PURE__ */ jsxRuntimeExports.jsxs(Flag, { tone: "danger", children: [
         files.moreSensitive === 1 ? "One of them looks" : `${files.moreSensitive} of them look`,
         " like a key or sign-in file"
       ] }) }),
@@ -36861,7 +37399,7 @@ function useProviderPlacements(placements) {
     if (!wanted) return;
     let live = true;
     fetchProviderList().then(
-      (list) => live && setProviders(list),
+      (list2) => live && setProviders(list2),
       () => live && setProviders([])
     );
     return () => {
@@ -36997,15 +37535,15 @@ function ProviderQuietOffer(props) {
       "” from ",
       props.providerName
     ] }),
-    state === "failed" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { role: "alert", className: "text-xs text-brand-danger", children: "Could not change this. Try again." })
+    state === "failed" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { role: "alert", className: "text-xs text-red-700", children: "Could not change this. Try again." })
   ] });
 }
-const CHIP = "inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium text-brand-dark";
+const CHIP = "inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium";
 const VERDICT_TONE = {
-  danger: "border-brand-danger/30 bg-brand-danger/[0.08]",
-  caution: "border-brand-attention/30 bg-brand-attention/[0.08]",
-  ok: "border-brand-green/30 bg-brand-green/[0.08]",
-  unknown: "border-slate-200 bg-slate-50"
+  danger: "border-red-300 bg-red-50 font-semibold text-red-900",
+  caution: "border-brand-attention/30 bg-brand-attention/[0.08] text-brand-dark",
+  ok: "border-brand-green/30 bg-brand-green/[0.08] text-brand-dark",
+  unknown: "border-slate-200 bg-slate-50 text-brand-dark"
 };
 function VerdictChip({ row }) {
   if (row.state !== "fresh") {
@@ -37112,14 +37650,27 @@ function SiteName({ label, domain }) {
     )
   ] });
 }
+function isLoopbackOrigin(origin) {
+  let host;
+  try {
+    host = new URL(origin).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  if (host.endsWith(".")) host = host.slice(0, -1);
+  return host === "localhost" || host.endsWith(".localhost") || /^127(?:\.\d{1,3}){3}$/.test(host) || host === "0.0.0.0" || host === "[::1]" || host === "[::]" || // An IPv4-mapped 127/8 address parses to `[::ffff:7fXX:XXXX]`; a mapped public address keeps its warning.
+  /^\[::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}\]$/.test(host);
+}
 function BrowserSiteLine({ site }) {
   const label = browserSiteLabel(site.origin);
   const addressFlags = site.address_flags ?? [];
-  const showFlags = site.first_visit_in_task || site.left_granted_site || addressFlags.length > 0;
+  const plaintext = site.origin !== null && /^http:\/\//i.test(site.origin) && !addressFlags.includes("local_network") && !isLoopbackOrigin(site.origin);
+  const showFlags = plaintext || site.first_visit_in_task || site.left_granted_site || addressFlags.length > 0;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(CardRow, { icon: HiMiniGlobeAlt, label: "Site", children: [
     label !== null ? /* @__PURE__ */ jsxRuntimeExports.jsx(SiteName, { label, domain: site.registrable_domain ?? null }) : /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-brand-dark/80", children: "Guard could not tell which site" }),
     showFlags && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "mt-1.5 flex flex-wrap gap-1.5", children: [
       addressFlags.map((flag) => /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: flag === "ip_address" ? "note" : "attention", children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-browser-address-flag": flag, children: browserAddressFlagLabel(flag) }) }, flag)),
+      plaintext && /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-browser-plaintext": "", children: "Not encrypted (http). Others on the network can see it" }) }),
       site.first_visit_in_task && /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "note", children: "First visit in this task" }),
       site.left_granted_site && /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: "Outside the site you allowed" })
     ] })
@@ -37137,11 +37688,32 @@ function listedChip(files) {
   if (files.direction === "sends") return "upload";
   return "download";
 }
+function sendsSecret(files) {
+  return files?.direction === "sends" && (files.moreSensitive > 0 || files.files.some((file) => file.looksSensitive));
+}
+function typesPassword(card) {
+  return card.verb === "type" && card.risk_chips.includes("password_field");
+}
+function passwordSiteDoubt(card) {
+  if (card.site.left_granted_site) return "left-granted-site";
+  if (card.site.first_visit_in_task) return "first-visit";
+  return null;
+}
+function leadNote(card, files, explanation) {
+  const site = browserSiteLabel(card.site.origin);
+  if (sendsSecret(files)) return { ...explanation, consequence: browserSecretUploadConsequence(site) };
+  if (typesPassword(card)) {
+    const receiver = card.site.registrable_domain ?? site;
+    return { ...explanation, consequence: browserPasswordEntryConsequence(receiver, passwordSiteDoubt(card)) };
+  }
+  return explanation;
+}
 function BrowserCallCard(props) {
   const { item, card, explanation } = props;
   const files = browserFiles(item, card);
   const listed = listedChip(files);
   const chips = card.risk_chips.filter((chip) => chip !== listed);
+  const note = leadNote(card, files, explanation);
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(
     "section",
     {
@@ -37158,9 +37730,10 @@ function BrowserCallCard(props) {
           /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "col-start-2 row-start-2 sm:col-start-3 sm:row-start-1", children: /* @__PURE__ */ jsxRuntimeExports.jsx(EffectPill, { effect: explanation.effect }) })
         ] }),
         isWatchOnlyObservation(item) && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mx-4 mb-3 text-sm font-medium text-brand-dark sm:mx-5", children: "Watch let this call through. Guard would have stopped it." }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(ConsequenceNote, { explanation }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(ConsequenceNote, { explanation: note }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "border-t border-slate-100 px-4 py-2.5 sm:px-5", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserSiteLine, { site: card.site }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserCookieRows, { facts: explanation.facts }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserProfileLine, { profile: card.profile_line }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserInputPreview, { card, files }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserRiskChips, { chips })
@@ -41634,7 +42207,7 @@ function normalizeMcpClassification(value) {
   if (!isRecord$2(value) || value.schema_version !== "guard.mcp-classification.v1" || value.advisory_only !== true || !["reviewed-mapping", "limited"].includes(String(value.confidence))) return void 0;
   const labels = [value.effect, value.data, value.destination, value.reversibility];
   if (!labels.every((label) => typeof label === "string" && /^[a-z-]{1,40}$/.test(label))) return void 0;
-  const codes = (list) => Array.isArray(list) && list.length <= 16 && list.every((code) => typeof code === "string" && /^[a-z0-9:-]{1,80}$/.test(code));
+  const codes = (list2) => Array.isArray(list2) && list2.length <= 16 && list2.every((code) => typeof code === "string" && /^[a-z0-9:-]{1,80}$/.test(code));
   if (!codes(value.evidence) || !codes(value.warnings)) return void 0;
   return {
     effect: value.effect,
@@ -42189,10 +42762,10 @@ function parseExtensionRoute(pathname) {
   const encoded = pathname.slice("/extensions/".length);
   if (!encoded || encoded.includes("/")) return { kind: "invalid" };
   try {
-    const decoded = decodeURIComponent(encoded).trim().toLowerCase();
-    if (decoded === "command.dns") return { kind: "overview" };
-    if (!EXTENSION_ID_PATTERN.test(decoded)) return { kind: "invalid" };
-    return { kind: "detail", extensionId: decoded };
+    const decoded2 = decodeURIComponent(encoded).trim().toLowerCase();
+    if (decoded2 === "command.dns") return { kind: "overview" };
+    if (!EXTENSION_ID_PATTERN.test(decoded2)) return { kind: "invalid" };
+    return { kind: "detail", extensionId: decoded2 };
   } catch {
     return { kind: "invalid" };
   }
@@ -42592,8 +43165,8 @@ function useConnectorSetupClis(identityKey) {
     let cancelled = false;
     let timer = null;
     const load = (attempt) => {
-      fetchLocalCliList().then((list) => {
-        if (!cancelled) setItems([...list.items, ...list.seeded_items]);
+      fetchLocalCliList().then((list2) => {
+        if (!cancelled) setItems([...list2.items, ...list2.seeded_items]);
       }).catch(() => {
         if (cancelled || attempt >= CLI_LIST_RETRY_DELAYS_MS.length) return;
         timer = setTimeout(() => load(attempt + 1), CLI_LIST_RETRY_DELAYS_MS[attempt]);
@@ -43718,15 +44291,15 @@ function SettingsSaveProofModal(props) {
         "form",
         {
           ref: dialogRef,
-          className: "w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl",
+          className: "max-h-full w-full max-w-md overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl",
           onSubmit: handleConfirm,
           children: [
             /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-3", children: [
               /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "inline-flex h-10 w-10 items-center justify-center rounded-full bg-brand-blue/10", children: /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniKey, { className: "h-5 w-5 text-brand-blue", "aria-hidden": "true" }) }),
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0", children: [
                 /* @__PURE__ */ jsxRuntimeExports.jsx(SectionLabel, { children: "Approval required" }),
                 /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { id: "settings-save-proof-title", className: "text-lg font-semibold tracking-tight text-brand-dark", children: props.title }),
-                /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-brand-dark/70", children: props.detail })
+                /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "whitespace-pre-wrap break-words text-sm text-brand-dark/70", children: props.detail })
               ] })
             ] }),
             /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-5 space-y-3", children: [
@@ -44318,7 +44891,7 @@ function WatchProtectionBanner(props) {
 }
 const McpPolicyRequestPanel = lazyWorkspace(
   "mcp-policy-request-panel",
-  () => __vitePreload(() => import("./chunks/mcp-policy-request-panel-D9xFfxPv.js"), true ? [] : void 0).then((m) => ({ default: m.McpPolicyRequestPanel }))
+  () => __vitePreload(() => import("./chunks/mcp-policy-request-panel-mM2gDc3Z.js"), true ? [] : void 0).then((m) => ({ default: m.McpPolicyRequestPanel }))
 );
 function InboxWatchBanner(props) {
   const { snapshot, onRestored } = props;
@@ -44400,6 +44973,19 @@ function renderInboxContent(props) {
       onBulkBlock: props.onBulkBlock
     }
   );
+}
+function NetworkScope(props) {
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("nav", { "aria-label": "Swarm scope", className: "mb-5 flex gap-4 border-b border-slate-200", children: [["swarm", "This device"], ["networks", "Browse Networks"]].map(([view, label]) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+    "a",
+    {
+      href: shellHref("/" + view),
+      "aria-current": view === props.view ? "location" : void 0,
+      className: `inline-flex min-h-11 items-center border-b-2 px-1 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-brand-blue ${view === props.view ? "border-brand-blue text-brand-blue" : "border-transparent text-slate-600 hover:text-brand-dark"}`,
+      onClick: (event) => navigateFromAnchor(event, "/" + view, props),
+      children: label
+    },
+    view
+  )) });
 }
 function renderViewContent(props) {
   if (props.view === "swarm") return props.swarmContent ?? null;
@@ -44548,6 +45134,7 @@ function ApprovalCenterLayout(props) {
                 onOpenSettings: handleOpenSettings
               }
             ) }) : null,
+            props.networkAvailable && (props.view === "swarm" || props.view === "networks") && /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkScope, { view: props.view, onNavigate: props.onNavigate }),
             /* @__PURE__ */ jsxRuntimeExports.jsx(ErrorBoundary, { onReset: props.onGoHome, children: renderViewContent(props) }, props.view)
           ] }) }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(ShellFooter, {})
@@ -44626,6 +45213,15 @@ function clearLabelForScope(scope) {
     case "global":
       return "Clear global decision";
   }
+}
+function localAppStatus(snapshot) {
+  const active = new Set(snapshot.managed_installs?.filter((item) => item.active).map((item) => normalizeHarnessSlug(item.harness)).filter(isConnectableAppHarness));
+  const health = new Map(protectionHealthFor(snapshot).apps.map((item) => [item.harness, item]));
+  return [...active].map((harness) => ({
+    harness,
+    name: harnessDisplayName(harness),
+    protectedApp: health.get(harness)?.state === "protected"
+  }));
 }
 class ProtectionRepairFlowError extends Error {
   failedHarnesses;
@@ -45148,42 +45744,55 @@ function PulseApprovalOverlay() {
     detail.requestId
   )) });
 }
+function NetworkUnavailable({ alphaEligible, onNavigate }) {
+  if (alphaEligible === void 0) return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Checking Network access…" });
+  if (alphaEligible === null) return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Could not check Network access. Reload to retry." });
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(
+    EmptyState,
+    {
+      title: alphaEligible ? "Enable Agent Networks in Settings" : "Networks are unavailable in this build",
+      body: alphaEligible ? "Open Settings → Experimental features to opt in. Guard keeps the feature idle until you enable it." : "Networks are available only in an eligible Guard alpha release. Stable builds cannot discover or enable this feature.",
+      tone: "teach",
+      action: alphaEligible ? /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { onClick: () => onNavigate("/settings?section=experimental"), children: "Open Experimental features" }) : void 0
+    }
+  );
+}
 const HOME_QUEUE_PREVIEW_LIMIT = 50;
-const SwarmWorkspace = lazyWorkspace("swarm-workspace", () => __vitePreload(() => import("./chunks/swarm-workspace-QOPgXK97.js").then((n) => n.b), true ? __vite__mapDeps([0,1,2]) : void 0).then((m) => ({ default: m.SwarmWorkspace })));
-const NetworkWorkspace = lazyWorkspace("network-workspace", () => __vitePreload(() => import("./chunks/network-workspace-UA7TYu4A.js"), true ? __vite__mapDeps([3,4]) : void 0).then((m) => ({ default: m.NetworkWorkspace })));
-const HomeWorkspace = lazyWorkspace("home-dashboard", () => __vitePreload(() => import("./chunks/home-dashboard-Ch18gi-U.js"), true ? __vite__mapDeps([5,6,7,8,9,10,11]) : void 0).then((m) => ({ default: m.HomeWorkspace })));
-const FleetWorkspace = lazyWorkspace("fleet-workspace", () => __vitePreload(() => import("./chunks/fleet-workspace-CLgetync.js"), true ? __vite__mapDeps([12,13,14,11,15]) : void 0).then((m) => ({ default: m.FleetWorkspace })));
-const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-C-Mk0ZuT.js"), true ? __vite__mapDeps([16,15,11,17,4,14,1,8]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));
-const VaultWorkspace = lazyWorkspace("vault-workspace", () => __vitePreload(() => import("./chunks/vault-workspace-CgORjvJE.js"), true ? __vite__mapDeps([18,9]) : void 0).then((m) => ({ default: m.VaultWorkspace })));
+const SwarmWorkspace = lazyWorkspace("swarm-workspace", () => __vitePreload(() => import("./chunks/swarm-workspace-CVu4B2A7.js"), true ? __vite__mapDeps([0,1,2,3,4]) : void 0).then((m) => ({ default: m.SwarmWorkspace })));
+const NetworkWorkspace = lazyWorkspace("network-workspace", () => __vitePreload(() => import("./chunks/network-workspace-DZRwHl7o.js"), true ? __vite__mapDeps([5,6,7,4]) : void 0).then((m) => ({ default: m.NetworkWorkspace })));
+const HomeWorkspace = lazyWorkspace("home-dashboard", () => __vitePreload(() => import("./chunks/home-dashboard-waEGxHaK.js"), true ? __vite__mapDeps([8,9,10,11,12,13,14]) : void 0).then((m) => ({ default: m.HomeWorkspace })));
+const FleetWorkspace = lazyWorkspace("fleet-workspace", () => __vitePreload(() => import("./chunks/fleet-workspace-DfQkMNGt.js"), true ? __vite__mapDeps([15,16,7,14,17]) : void 0).then((m) => ({ default: m.FleetWorkspace })));
+const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-BBgCBpOO.js"), true ? __vite__mapDeps([18,17,14,19,6,7,2,11]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));
+const VaultWorkspace = lazyWorkspace("vault-workspace", () => __vitePreload(() => import("./chunks/vault-workspace-6cTfRs6B.js"), true ? __vite__mapDeps([20,12]) : void 0).then((m) => ({ default: m.VaultWorkspace })));
 const ExtensionsWorkspace = lazyWorkspace(
   "extensions-workspace",
-  () => __vitePreload(() => import("./chunks/extensions-workspace-DAFk52WW.js"), true ? __vite__mapDeps([19,17,9]) : void 0).then((module) => ({ default: module.ExtensionsWorkspace }))
+  () => __vitePreload(() => import("./chunks/extensions-workspace-BZ14t1zs.js"), true ? __vite__mapDeps([21,19,12]) : void 0).then((module) => ({ default: module.ExtensionsWorkspace }))
 );
-const AppDetailWorkspace = lazyWorkspace("app-detail-workspace", () => __vitePreload(() => import("./chunks/app-detail-workspace-BGsHNHzv.js"), true ? __vite__mapDeps([20,21,13]) : void 0).then((m) => ({ default: m.AppDetailWorkspace })));
-const HelpModal = lazyWorkspace("help-modal", () => __vitePreload(() => import("./chunks/help-modal-lVyL9zJ4.js"), true ? [] : void 0).then((m) => ({ default: m.HelpModal })));
+const AppDetailWorkspace = lazyWorkspace("app-detail-workspace", () => __vitePreload(() => import("./chunks/app-detail-workspace-B0VnSW6w.js"), true ? __vite__mapDeps([22,23,16]) : void 0).then((m) => ({ default: m.AppDetailWorkspace })));
+const HelpModal = lazyWorkspace("help-modal", () => __vitePreload(() => import("./chunks/help-modal-BM0qcBjs.js"), true ? [] : void 0).then((m) => ({ default: m.HelpModal })));
 const SupplyChainHubWorkspace = lazyWorkspace(
   "supply-chain-hub-workspace",
-  () => __vitePreload(() => import("./chunks/supply-chain-hub-workspace-BIfBYf4T.js").then((n) => n.d), true ? __vite__mapDeps([22,21]) : void 0).then((m) => ({ default: m.SupplyChainHubWorkspace }))
+  () => __vitePreload(() => import("./chunks/supply-chain-hub-workspace-tF4tELBJ.js").then((n) => n.d), true ? __vite__mapDeps([24,23]) : void 0).then((m) => ({ default: m.SupplyChainHubWorkspace }))
 );
 const PolicyWorkspacePage = lazyWorkspace(
   "policy-workspace-page",
-  () => __vitePreload(() => import("./chunks/policy-workspace-page-BAUBKzZm.js"), true ? __vite__mapDeps([23,14]) : void 0).then((m) => ({ default: m.PolicyWorkspacePage }))
+  () => __vitePreload(() => import("./chunks/policy-workspace-page-DU8wax3f.js"), true ? __vite__mapDeps([25,7]) : void 0).then((m) => ({ default: m.PolicyWorkspacePage }))
 );
 const AboutWorkspace = lazyWorkspace(
   "about-workspace",
-  () => __vitePreload(() => import("./chunks/about-workspace-D5XHwV2X.js"), true ? __vite__mapDeps([24,9,10,25]) : void 0).then((m) => ({ default: m.AboutWorkspace }))
+  () => __vitePreload(() => import("./chunks/about-workspace-yePxd49i.js"), true ? __vite__mapDeps([26,12,13,27]) : void 0).then((m) => ({ default: m.AboutWorkspace }))
 );
 const ReleasesWorkspace = lazyWorkspace(
   "releases-workspace",
-  () => __vitePreload(() => import("./chunks/releases-workspace-CxpwxfFQ.js"), true ? [] : void 0).then((m) => ({ default: m.ReleasesWorkspace }))
+  () => __vitePreload(() => import("./chunks/releases-workspace-DLMbPVXY.js"), true ? [] : void 0).then((m) => ({ default: m.ReleasesWorkspace }))
 );
 const BrowserConnectPage = lazyWorkspace(
   "browser-connect-page",
-  () => __vitePreload(() => import("./chunks/browser-connect-page-C9PPFrD9.js"), true ? [] : void 0).then((m) => ({ default: m.BrowserConnectPage }))
+  () => __vitePreload(() => import("./chunks/browser-connect-page-5FRYfh4v.js"), true ? [] : void 0).then((m) => ({ default: m.BrowserConnectPage }))
 );
 const ProtectionRepairPage = lazyWorkspace(
   "protection-repair-page",
-  () => __vitePreload(() => import("./chunks/protection-repair-page-Cn9DhtV-.js"), true ? [] : void 0).then((m) => ({ default: m.ProtectionRepairPage }))
+  () => __vitePreload(() => import("./chunks/protection-repair-page-DR6mrWge.js"), true ? [] : void 0).then((m) => ({ default: m.ProtectionRepairPage }))
 );
 function LazyFallback() {
   return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex min-h-[200px] items-center justify-center", children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "guard-skeleton h-8 w-48" }) });
@@ -45359,7 +45968,54 @@ function App() {
   const [helpOpen, setHelpOpen] = reactExports.useState(false);
   const [clearConfirm, setClearConfirm] = reactExports.useState(null);
   const [approvalGate, setApprovalGate] = reactExports.useState(null);
-  const [networkAccess, setNetworkAccess] = reactExports.useState({ alphaEligible: false, enabled: false });
+  const [networkAccess, setNetworkAccess] = reactExports.useState();
+  const networkAvailable = !!networkAccess?.alphaEligible && networkAccess.enabled;
+  const [enrollmentAgent, setEnrollmentAgent] = reactExports.useState();
+  reactExports.useEffect(() => {
+    if (!networkAvailable || pathname !== "/networks") setEnrollmentAgent(void 0);
+  }, [networkAvailable, pathname]);
+  const wasAvailable = reactExports.useRef(false);
+  const [returnedToDevice, setReturnedToDevice] = reactExports.useState(false);
+  reactExports.useEffect(() => {
+    if (wasAvailable.current && !networkAvailable && view === "networks") {
+      setReturnedToDevice(true);
+      navigate("/swarm");
+    } else if (networkAvailable || view !== "swarm") {
+      setReturnedToDevice(false);
+    }
+    wasAvailable.current = networkAvailable;
+  }, [networkAvailable, view]);
+  const networkSettings = reactExports.useRef({ version: 0, pendingWrites: 0, reconcile: false });
+  const updateNetworkAccess = reactExports.useCallback((settings) => {
+    setNetworkAccess({
+      alphaEligible: settings.network_alpha_eligible === true,
+      enabled: settings.experimental_agent_networks_enabled === true
+    });
+  }, []);
+  const performSettingsWrite = reactExports.useCallback(async (write) => {
+    const state = networkSettings.current;
+    const version2 = ++state.version;
+    state.pendingWrites += 1;
+    if (state.pendingWrites > 1) state.reconcile = true;
+    try {
+      const payload = await write();
+      if (version2 === state.version) updateNetworkAccess(payload.settings);
+      return payload;
+    } catch (error) {
+      state.reconcile = true;
+      throw error;
+    } finally {
+      state.pendingWrites -= 1;
+      if (state.pendingWrites === 0 && state.reconcile) {
+        state.reconcile = false;
+        const readVersion = ++state.version;
+        void fetchSettings().then(({ settings }) => {
+          if (readVersion === state.version) updateNetworkAccess(settings);
+        }).catch(() => {
+        });
+      }
+    }
+  }, [updateNetworkAccess]);
   const [guardVersion, setGuardVersion] = reactExports.useState(null);
   const resolutionInFlight = reactExports.useRef(false);
   const refreshSequence = reactExports.useRef(0);
@@ -45512,13 +46168,23 @@ function App() {
   }, [view]);
   reactExports.useEffect(() => {
     let cancelled = false;
-    fetchSettings().then((payload) => {
-      if (!cancelled) {
-        if (payload.settings.approval_gate !== void 0) setApprovalGate(payload.settings.approval_gate);
-        setNetworkAccess({ alphaEligible: payload.settings.network_alpha_eligible === true, enabled: payload.settings.experimental_agent_networks_enabled === true });
-      }
-    }).catch(() => {
-    });
+    let latest = 0;
+    function refreshSettings() {
+      const { version: version2, pendingWrites } = networkSettings.current;
+      const request2 = ++latest;
+      void fetchSettings().then(({ settings }) => {
+        if (cancelled || request2 !== latest) return;
+        if (settings.approval_gate !== void 0) setApprovalGate(settings.approval_gate);
+        if (pendingWrites === 0 && version2 === networkSettings.current.version) updateNetworkAccess(settings);
+      }).catch(() => {
+        if (!cancelled && request2 === latest && version2 === networkSettings.current.version) {
+          setNetworkAccess((current) => current ?? null);
+        }
+      });
+    }
+    refreshSettings();
+    const checkScope = view === "networks" || view === "swarm";
+    if (checkScope) window.addEventListener("focus", refreshSettings);
     if (view === "about" || view === "releases") {
       fetchGuardUpdateStatus().then((status) => {
         if (!cancelled && status.current_version) {
@@ -45529,8 +46195,9 @@ function App() {
     }
     return () => {
       cancelled = true;
+      if (checkScope) window.removeEventListener("focus", refreshSettings);
     };
-  }, [view]);
+  }, [view, updateNetworkAccess]);
   reactExports.useEffect(() => {
     const needsReceipts = view === "home" || view === "evidence" || view === "app-detail" || view === "supply-chain" || view === "audit" || view === "feed-health";
     const needsPolicies = view === "home" || view === "fleet" || view === "app-detail" || view === "supply-chain" || view === "audit" || view === "feed-health" || view === "policy";
@@ -46008,7 +46675,13 @@ function App() {
         codexResume,
         approvalGate,
         onRetryResume: handleRetryResume,
-        swarmContent: /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx(LazyFallback, {}), children: /* @__PURE__ */ jsxRuntimeExports.jsx(SwarmWorkspace, { onNavigate: navigate, onOpenRequest: handleOpenRequest, reviews: requests.kind === "ready" ? requests.items : null }) }),
+        swarmContent: /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+          returnedToDevice && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Networks is off. Local Swarm agents are still available." }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx(LazyFallback, {}), children: /* @__PURE__ */ jsxRuntimeExports.jsx(SwarmWorkspace, { onEnroll: networkAvailable ? (ref) => {
+            setEnrollmentAgent(ref);
+            navigate("/networks");
+          } : void 0, onNavigate: navigate, onOpenRequest: handleOpenRequest, reviews: requests.kind === "ready" ? requests.items : null }) })
+        ] }),
         homeContent: /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx(LazyFallback, {}), children: /* @__PURE__ */ jsxRuntimeExports.jsx(
           HomeWorkspace,
           {
@@ -46074,12 +46747,25 @@ function App() {
           {
             contextOnly: view === "cigar",
             onNavigate: navigate,
-            onApprovalGateChange: setApprovalGate
+            onApprovalGateChange: setApprovalGate,
+            performSettingsWrite
           },
           view === "cigar" ? "cigar" : "settings"
         ) }),
-        networkContent: /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx(LazyFallback, {}), children: /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkWorkspace, { route: pathname, alphaEligible: networkAccess.alphaEligible, enabled: networkAccess.enabled, onNavigate: navigate }) }),
-        networkAvailable: networkAccess.alphaEligible && networkAccess.enabled,
+        networkContent: networkAvailable ? /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx(LazyFallback, {}), children: /* @__PURE__ */ jsxRuntimeExports.jsx(
+          NetworkWorkspace,
+          {
+            enrollmentAgent,
+            route: pathname,
+            alphaEligible: true,
+            enabled: true,
+            onNavigate: navigate,
+            localApps: view === "networks" && runtime2.kind === "ready" ? localAppStatus(runtime2.snapshot) : void 0,
+            onCheckApp: handleTestHarness,
+            cloudProfile: runtime2.kind === "ready" ? runtime2.snapshot.cloud_user_profile ?? (runtime2.snapshot.cloud_state === "local_only" ? null : void 0) : void 0
+          }
+        ) }) : /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkUnavailable, { alphaEligible: networkAccess && networkAccess.alphaEligible, onNavigate: navigate }),
+        networkAvailable,
         vaultContent: /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx(LazyFallback, {}), children: /* @__PURE__ */ jsxRuntimeExports.jsx(VaultWorkspace, { onNavigate: navigate }) }),
         supplyChainHubContent: /* @__PURE__ */ jsxRuntimeExports.jsx(
           RuntimeGate,
@@ -46139,33 +46825,33 @@ export {
   HiMiniChevronRight as $,
   ActionButton as A,
   Badge as B,
-  listAgentNetworkMembershipUpdates as C,
-  applyAgentNetworkMembershipUpdate as D,
-  connectAgentNetworkRelay as E,
-  fetchAgentNetworkStatus as F,
-  fetchAgentNetworkContextProposals as G,
+  joinAgentNetwork as C,
+  prepareAgentNetworkInvite as D,
+  refreshAgentNetworkKeys as E,
+  listAgentNetworkMembershipUpdates as F,
+  applyAgentNetworkMembershipUpdate as G,
   HiMiniPlus as H,
-  fetchAgentNetworkAgents as I,
-  fetchAgentNetworkAudit as J,
-  fetchAgentNetworkRecovery as K,
-  fetchAgentNetworkWork as L,
-  EmptyState as M,
-  HiMiniBeaker as N,
-  HiMiniLockClosed as O,
-  HiMiniShieldCheck as P,
+  connectAgentNetworkRelay as I,
+  fetchAgentNetworkStatus as J,
+  fetchAgentNetworkContextProposals as K,
+  fetchAgentNetworkAgents as L,
+  fetchAgentNetworkAudit as M,
+  fetchAgentNetworkRecovery as N,
+  NetworkUnavailable as O,
+  HiMiniBeaker as P,
   SectionLabel as Q,
-  updateAgentNetworkWork as R,
+  acknowledgeAgentNetworkRecovery as R,
   SettingsSaveProofModal as S,
-  registerAgentNetworkAgent as T,
-  updateAgentNetworkAgent as U,
-  acknowledgeAgentNetworkRecovery as V,
+  Tag as T,
+  createAgentNetwork as U,
+  registerAgentNetworkAgent as V,
   WorkspacePageHeader as W,
-  createAgentNetwork as X,
+  updateAgentNetworkAgent as X,
   controlContextAssistance as Y,
   contextStatusCopy as Z,
   __vitePreload as _,
-  fetchContextAssistance as a,
-  hasRepairableProtectionGap as a$,
+  HiMiniCommandLine as a,
+  HiMiniExclamationCircle as a$,
   formatRelativeTime as a0,
   harnessDisplayName as a1,
   formatNumber as a2,
@@ -46176,14 +46862,14 @@ export {
   HiMiniNoSymbol as a7,
   HiMiniHandRaised as a8,
   HiMiniArrowUpTray as a9,
-  protectionHealthFor as aA,
-  unavailableProtectionHealth as aB,
-  buildHomeRuntimeErrorCopy as aC,
-  RuntimeErrorState as aD,
-  watchBannerModel as aE,
-  WatchProtectionBanner as aF,
-  EvidenceInsightsShareModal as aG,
-  OperatorHealthCard as aH,
+  unavailableProtectionHealth as aA,
+  buildHomeRuntimeErrorCopy as aB,
+  RuntimeErrorState as aC,
+  watchBannerModel as aD,
+  WatchProtectionBanner as aE,
+  EvidenceInsightsShareModal as aF,
+  OperatorHealthCard as aG,
+  HiMiniShieldCheck as aH,
   DeviceProofCard as aI,
   guardActionDisposition as aJ,
   approvalLeftActionStopped as aK,
@@ -46191,424 +46877,426 @@ export {
   approvalProofRequiresPassword as aM,
   HiMiniSparkles as aN,
   HiMiniXMark as aO,
-  resolveCloudIntelCopy as aP,
-  HiMiniCloud as aQ,
-  HiMiniQuestionMarkCircle as aR,
-  useFocusTrap as aS,
-  HiMiniExclamationTriangle as aT,
-  HiMiniBolt as aU,
-  HiMiniMinusCircle as aV,
-  buildDaemonErrorCopy as aW,
-  isUnsupportedPlatformCheck as aX,
-  RECHECK_UNAVAILABLE_SIGNATURE as aY,
-  protectionReasonText as aZ,
-  HiMiniExclamationCircle as a_,
+  EmptyState as aP,
+  resolveCloudIntelCopy as aQ,
+  HiMiniCloud as aR,
+  HiMiniQuestionMarkCircle as aS,
+  useFocusTrap as aT,
+  HiMiniExclamationTriangle as aU,
+  HiMiniBolt as aV,
+  HiMiniMinusCircle as aW,
+  buildDaemonErrorCopy as aX,
+  isUnsupportedPlatformCheck as aY,
+  RECHECK_UNAVAILABLE_SIGNATURE as aZ,
+  protectionReasonText as a_,
   HiMiniCube as aa,
   HiMiniPencilSquare as ab,
   HiMiniDocumentText as ac,
   HiMiniCheckCircle as ad,
-  Tag as ae,
-  HiMiniArrowRight as af,
-  isConnectableAppHarness as ag,
-  getHeatmapLevel as ah,
-  EvidenceInsightsShareButton as ai,
-  GuardStatMetric as aj,
-  HomeInsightsMetrics as ak,
-  EvidenceActivityHeatmapMini as al,
-  homeCommandActivityModel as am,
-  createCommandActivityClient as an,
-  fetchCommandActivityApi as ao,
-  getRecoveryCapabilities as ap,
-  recoveryRunsInDesktopWindow as aq,
-  resolveDesktopWindowRecoveryInstructions as ar,
-  resolveRecoveryInstructions as as,
-  HiMiniShieldExclamation as at,
-  DESKTOP_WINDOW_RECOVERY_MESSAGE as au,
-  HiMiniClipboardDocument as av,
-  openRecoveryView as aw,
-  useReceiptAnalytics as ax,
-  approvalProofUsesPulse as ay,
-  useProtectionPresentationState as az,
-  HiMiniCommandLine as b,
-  revokeContextAgentSession as b$,
-  remainingProtectionRepairParts as b0,
-  protectionGapSignature as b1,
-  repairOutcomeIsStalled as b2,
-  ProtectionRepairFlowError as b3,
-  nextProtectionRepairOutcome as b4,
-  waitForAuthorizeUrl as b5,
-  startOrRecoverCloudConnect as b6,
-  safeCloudConnectUrl as b7,
-  openPackageFirewallAuthorizeFallback as b8,
-  waitForCloudConnection as b9,
-  harnessPostureOptions as bA,
-  canRestartHarnessWatch as bB,
-  PULSE_FACE_SCAN_OPTIONS as bC,
-  authorizeApprovalGatePulseSetup as bD,
-  confirmApprovalGatePulseEnrollment as bE,
-  waitForPulseApproval as bF,
-  beginApprovalGatePulseEnrollment as bG,
-  GuardModalLayer as bH,
-  SelectMenu as bI,
-  disableApprovalGatePulse as bJ,
-  setApprovalGatePulseShowCommand as bK,
-  recoverApprovalGatePulse as bL,
-  HiMiniBellAlert as bM,
-  HiMiniAdjustmentsHorizontal as bN,
-  HiMiniGlobeAlt as bO,
-  TabBar as bP,
-  fetchCloudReviewSettings as bQ,
-  ApprovalProofFieldInputs as bR,
-  isApprovalProofSubmitDisabled as bS,
-  buildApprovalProofCredentials as bT,
-  changeCloudReviewSettings as bU,
-  isRecord$6 as bV,
-  HiMiniArrowTopRightOnSquare as bW,
-  engineLabel as bX,
-  HiMiniPauseCircle as bY,
-  listContextAgentSessions as bZ,
-  HiMiniLink as b_,
-  activeFailedHarnesses as ba,
-  resetRepairOutcomeTracker as bb,
-  HiMiniWrenchScrewdriver as bc,
-  useFleetAppPosture as bd,
-  harnessRowTone as be,
-  appModesNote as bf,
-  harnessRowStatus as bg,
-  HiMiniEye as bh,
-  HiMiniXCircle as bi,
-  GuardHero as bj,
-  ProofStrip as bk,
-  HiMiniClipboardDocumentCheck as bl,
-  HiMiniClipboard as bm,
-  fetchResolvedApprovalGate as bn,
-  ApprovalProofModal as bo,
-  PROTECTION_POSTURE_COPY as bp,
-  POSTURE_OUTCOME_COLUMNS as bq,
-  harnessPostureRows as br,
-  overrideRows as bs,
-  harnessPostureSummary as bt,
-  joinNames as bu,
-  sortHarnessRows as bv,
-  globalPosture as bw,
-  selectHarnessPosture as bx,
-  restartHarnessWatch as by,
-  harnessWatchPrompt as bz,
-  HiMiniFolder as c,
-  resolveSettingsSaveProofModalCopy as c$,
-  grantContextWorkspace as c0,
-  authorizeContextAgentSession as c1,
-  ContextAssistanceApiError as c2,
-  parseContextScope as c3,
-  validContextBrokerRevision as c4,
-  isGuardDemoMode as c5,
-  commitDashboardLocation as c6,
-  HiMiniArrowUturnLeft as c7,
-  HiMiniCodeBracketSquare as c8,
-  HiMiniHome as c9,
-  savedEvidenceCopy as cA,
-  guardAwareHref as cB,
-  fetchContextData as cC,
-  forgetContextHistory as cD,
-  forgetSavedEvidence as cE,
-  resolveProtectionLevelCopy as cF,
-  fetchRuntimeSnapshot as cG,
-  clearHarnessWatchOverrides as cH,
-  withHarnessPosturePatch as cI,
-  updateSettings as cJ,
-  clearPolicy as cK,
-  clearReviewQueue as cL,
-  revokeApprovalGateCooldown as cM,
-  disableApprovalGateTotp as cN,
-  importSettings as cO,
-  resetSettings as cP,
-  resolveSettingsSaveProofKind as cQ,
-  requiresSettingsSaveProof as cR,
-  enrollApprovalGateTotp as cS,
-  verifyApprovalGateTotp as cT,
-  clearEvidence as cU,
-  exportDiagnostics as cV,
-  repairApprovalCenter as cW,
-  exportSettings as cX,
-  setupDesktopNotifications as cY,
-  settingsWatchBannerModel as cZ,
-  navigateFromAnchor as c_,
-  HiMiniFolderPlus as ca,
-  HiMiniClock as cb,
-  HiMiniFolderOpen as cc,
-  refusal as cd,
-  manageContextWorkspace as ce,
-  compileWorkspaceContext as cf,
-  HiMiniChatBubbleLeftEllipsis as cg,
-  HiMiniDocumentMagnifyingGlass as ch,
-  HiMiniPower as ci,
-  HiMiniEyeSlash as cj,
-  HiMiniCpuChip as ck,
-  HiMiniAcademicCap as cl,
-  HiMiniArrowLeft as cm,
-  subscribeDashboardLocation as cn,
-  HiMiniChatBubbleLeftRight as co,
-  parseContextAssistanceStatus as cp,
-  fetchContextInstallations as cq,
-  turnOnJob as cr,
-  shouldResumeTurnOn as cs,
-  turnOnRequestedAt as ct,
-  forgetTurnOn as cu,
-  rememberTurnOn as cv,
-  forgetTurnOnClick as cw,
-  rememberTurnOnJob as cx,
-  HiMiniArrowDownTray as cy,
-  downloadBlob as cz,
-  HiMiniCircleStack as d,
-  keepsPackageScriptCatalog as d$,
-  humanizeList as d0,
-  isProtectionPosture as d1,
-  deriveProtectionPosture as d2,
-  normalizeHarnessPostures as d3,
-  approvalGateCooldownLabel as d4,
-  getDefaultExportFromCjs as d5,
-  React as d6,
-  HiMiniArrowUp as d7,
-  HiMiniTrash as d8,
-  HiMiniKey as d9,
-  HiMiniInformationCircle as dA,
-  LocalCliApiError as dB,
-  hasSuggestedRules as dC,
-  approvalProofRecentlySatisfied as dD,
-  StyledSelect as dE,
-  bulkCommandState as dF,
-  fetchLocalCliApi as dG,
-  ExtensionBrandMark as dH,
-  fetchMcpProviderActions as dI,
-  connectorSetupReady as dJ,
-  shortIdentity as dK,
-  customExtensionDisplayName as dL,
-  previewLocalCliMutation as dM,
-  applyLocalCliMutation as dN,
-  LOCAL_CLI_CAPABILITIES as dO,
-  loadLocalCliCommands as dP,
-  DiscoveryFailure as dQ,
-  readJson as dR,
-  enrollablePackageScriptCommands as dS,
-  seenSuggestionMeta as dT,
-  looksLikeProjectRelocatePaste as dU,
-  packageScriptFilterNeedle as dV,
-  initialAddCommand as dW,
-  suggestedPackageScriptExtensions as dX,
-  filterExtensionSuggestions as dY,
-  suggestedHarnessExtensions as dZ,
-  suggestedSeenExtensions as d_,
-  fetchExtensionCatalog as da,
-  ExtensionControlApiError as db,
-  normalizeExtensionCatalogSummary as dc,
-  normalizeExtensionPermission as dd,
-  ExtensionControlProtocolError as de,
-  normalizeExtensionCatalogItem as df,
-  guardApiCacheScope as dg,
-  fetchExtensionCatalogV2Api as dh,
-  localPermissionDraftState as di,
-  setLocalPermissionDraftState as dj,
-  extensionPolicyAuthorityUnchanged as dk,
-  newExtensionPolicyDraftIdentity as dl,
-  extensionPolicyDraftIsDirty as dm,
-  setLocalPermissionDraftStates as dn,
-  buildExtensionPolicyDraftMutation as dp,
-  fetchEffectiveExtensionControls as dq,
-  previewExtensionMutation as dr,
-  isCurrentExtensionPolicyDraft as ds,
-  applyExtensionMutation as dt,
-  fetchExtensionControlHistory as du,
-  managedPermissionState as dv,
-  controlProvenance as dw,
-  treatmentLabel as dx,
-  useResolvedApprovalGate as dy,
-  groupPermissionsByFamily as dz,
-  HiMiniSquares2X2 as e,
-  browserConnectPath as e$,
-  prefillSuggestedStates as e0,
-  recognizeLocalCli as e1,
-  preferredPackageScriptExtension as e2,
-  looksLikePackageScriptPaste as e3,
-  enrollmentCommandStates as e4,
-  isBulkApproveGateReady as e5,
-  fetchLocalCliList as e6,
-  normalizeLocalCliList as e7,
-  unreviewedToolChangeCount as e8,
-  connectorSetupMatch as e9,
-  customExtensionBadge as eA,
-  extensionDisplayName as eB,
-  catalogRowSecondLine as eC,
-  extensionStateLabel as eD,
-  HiMiniFunnel as eE,
-  discoveryFailureMessage as eF,
-  orderCatalogRows as eG,
-  MIN_ORGANIC_ROWS_BEFORE_IN_FEED as eH,
-  inFeedSlotIndexes as eI,
-  fetchDiscoveryPlacements as eJ,
-  refreshCodexHostInventory as eK,
-  CODEX_HOST_FALLBACK as eL,
-  CONFIGURED_CONNECTIONS_FALLBACK as eM,
-  readExtensionDetailUrlState as eN,
-  parseProtectionRoute as eO,
-  canonicalExtensionId as eP,
-  extensionDetailHref as eQ,
-  DEFAULT_EXTENSION_DETAIL_URL_STATE as eR,
-  addCustomExtensionPrefillHref as eS,
-  acknowledgeDegradedExtensionControlAuthority as eT,
-  recoverExtensionControlAuthority as eU,
-  connectorSetupLinkFromSearch as eV,
-  addCustomExtensionHref as eW,
-  HiMiniCog6Tooth as eX,
-  HiMiniWindow as eY,
-  HiMiniSignal as eZ,
-  HiMiniUserCircle as e_,
-  refreshMcpInventory as ea,
-  connectorGroupOutcome as eb,
-  allowedEarlierVersion as ec,
-  startGuardCloudConnect as ed,
-  extensionEffectiveState as ee,
-  permissionEffectiveState as ef,
-  fetchExtensionControlApi as eg,
-  permissionForRule as eh,
-  refreshEffectiveExtensionControls as ei,
-  discoveryFamily as ej,
-  fetchExtensionDiscoveryApi as ek,
-  discoveryMeasurementPath as el,
-  featuredWindowLabel as em,
-  sponsoredCardLabel as en,
-  useProviderPlacements as eo,
-  shelfCells as ep,
-  advertiseUrl as eq,
-  startCancelableDiscoveryJob as er,
-  waitForMcpDiscoveryJob as es,
-  isLocalCliId as et,
-  localCliHref as eu,
-  fetchPluginUpdatesApi as ev,
-  filterCodexHostApps as ew,
-  connectorWorkspaceItems as ex,
-  customExtensionNeedsReview as ey,
-  profileSetupCommand as ez,
-  fetchWithGuardAuth as f,
-  chooseSupplyChainAuditFolder as f$,
-  fetchBrowserProtectionApi as f0,
-  loadCurrentDashboardBuild as f1,
-  isProviderId as f2,
-  DASHBOARD_LOCATION_EVENT as f3,
-  parseDiscoveryProjection as f4,
-  joinDiscoveryPlacements as f5,
-  ProviderIntegrationApiError as f6,
-  safeHttpsUrl as f7,
-  previewProviderConnect as f8,
-  connectProvider as f9,
-  clearLabelForScope as fA,
-  HiMiniChartBar as fB,
-  isSupplyChainAuditIncomplete as fC,
-  isSupplyChainAuditEvidence as fD,
-  readString$1 as fE,
-  IconActionButton as fF,
-  HiMiniBugAnt as fG,
-  ActivationSummary as fH,
-  ActionResultPanel as fI,
-  fetchSupplyChainBundle as fJ,
-  closeOnEscape as fK,
-  ConnectFlowCard as fL,
-  ApprovalProofInline as fM,
-  HiMiniCloudArrowDown as fN,
-  SUPPLY_CHAIN_SYNC_TIMEOUT_MS as fO,
-  fetchPackageFirewallStatus as fP,
-  runPackageAudit as fQ,
-  resolveSupplyChainAuditFailure as fR,
-  runPackageSync as fS,
-  GuardOperationTimeoutError as fT,
-  startPackageFirewallConnect as fU,
-  PACKAGE_FIREWALL_CONNECT_POPUP_BLOCKED_MESSAGE as fV,
-  repairSupplyChainProtection as fW,
-  runPackageFirewallAction as fX,
-  parseInterceptProofSnapshot as fY,
-  activatePackageFirewallRuntime as fZ,
-  EntitlementNotice as f_,
-  undoProviderQuiet as fa,
-  sponsoredProviderIds as fb,
-  joinProviderPlacements as fc,
-  fetchProviderDetail as fd,
-  fetchProviderList as fe,
-  HiMiniCheckBadge as ff,
-  runHarnessAction as fg,
-  GuardHarnessActionError as fh,
-  HiMiniRocketLaunch as fi,
-  fetchGuardApi as fj,
-  formatHarnessCommand as fk,
-  appModes as fl,
-  fetchApprovalPage as fm,
-  fetchPolicy as fn,
-  appSetupTarget as fo,
-  guardActionPresentation as fp,
-  DEFAULT_FILTER_STATE as fq,
-  filterEvidence as fr,
-  sortEvidence as fs,
-  computeMetrics as ft,
-  CommandActivityWorkspace as fu,
-  EvidenceFilterBar as fv,
-  EvidenceInsightStrip as fw,
-  EvidenceActionList as fx,
-  EvidenceActionDetail as fy,
-  policyIdentityKey as fz,
-  HiMiniComputerDesktop as g,
-  fetchReceipts as g0,
-  lazyWorkspace as g1,
-  scopeLabel as g2,
-  HiMiniCloudArrowUp as g3,
-  HiMiniCodeBracket as g4,
-  HiMiniUsers as g5,
-  HiMiniIdentification as g6,
-  policyActionLabel as g7,
-  createCloudExceptionRequest as g8,
-  HiMiniPuzzlePiece as g9,
-  isBlockedGuardAction as gA,
-  isSupplyChainScannerEvidence as gB,
-  fetchCloudExceptions as ga,
-  fetchCloudExceptionRequests as gb,
-  PaginationControls as gc,
-  PolicyStatField as gd,
-  HiMiniInbox as ge,
-  HiMiniQueueList as gf,
-  Surface as gg,
-  HiMiniEllipsisHorizontal as gh,
-  HiMiniMinus as gi,
-  HiMiniWrench as gj,
-  HiMiniArrowLongRight as gk,
-  HiMiniArrowUpCircle as gl,
-  fetchReleaseFeedApi as gm,
-  previewBrowserConnect as gn,
-  confirmBrowserConnect as go,
-  BrowserConnectError as gp,
-  dashboardSessionScope as gq,
-  readGuardToken as gr,
-  CONNECT_HARNESSES as gs,
-  fetchMcpPolicyRequest as gt,
-  resolveMcpPolicyRequest as gu,
-  HiMiniDocumentPlus as gv,
-  HiMiniArrowUpRight as gw,
-  HiMiniChevronLeft as gx,
-  HiMiniArrowDown as gy,
-  runAuditRemediation as gz,
-  HiMiniMagnifyingGlass as h,
-  HiMiniListBullet as i,
+  HiMiniArrowRight as ae,
+  isConnectableAppHarness as af,
+  getHeatmapLevel as ag,
+  EvidenceInsightsShareButton as ah,
+  GuardStatMetric as ai,
+  HomeInsightsMetrics as aj,
+  EvidenceActivityHeatmapMini as ak,
+  homeCommandActivityModel as al,
+  createCommandActivityClient as am,
+  fetchCommandActivityApi as an,
+  getRecoveryCapabilities as ao,
+  recoveryRunsInDesktopWindow as ap,
+  resolveDesktopWindowRecoveryInstructions as aq,
+  resolveRecoveryInstructions as ar,
+  HiMiniShieldExclamation as as,
+  DESKTOP_WINDOW_RECOVERY_MESSAGE as at,
+  HiMiniClipboardDocument as au,
+  openRecoveryView as av,
+  useReceiptAnalytics as aw,
+  approvalProofUsesPulse as ax,
+  useProtectionPresentationState as ay,
+  protectionHealthFor as az,
+  HiMiniFolder as b,
+  HiMiniLink as b$,
+  hasRepairableProtectionGap as b0,
+  remainingProtectionRepairParts as b1,
+  protectionGapSignature as b2,
+  repairOutcomeIsStalled as b3,
+  ProtectionRepairFlowError as b4,
+  nextProtectionRepairOutcome as b5,
+  waitForAuthorizeUrl as b6,
+  startOrRecoverCloudConnect as b7,
+  safeCloudConnectUrl as b8,
+  openPackageFirewallAuthorizeFallback as b9,
+  harnessWatchPrompt as bA,
+  harnessPostureOptions as bB,
+  canRestartHarnessWatch as bC,
+  PULSE_FACE_SCAN_OPTIONS as bD,
+  authorizeApprovalGatePulseSetup as bE,
+  confirmApprovalGatePulseEnrollment as bF,
+  waitForPulseApproval as bG,
+  beginApprovalGatePulseEnrollment as bH,
+  GuardModalLayer as bI,
+  SelectMenu as bJ,
+  disableApprovalGatePulse as bK,
+  setApprovalGatePulseShowCommand as bL,
+  recoverApprovalGatePulse as bM,
+  HiMiniBellAlert as bN,
+  HiMiniAdjustmentsHorizontal as bO,
+  HiMiniGlobeAlt as bP,
+  TabBar as bQ,
+  fetchCloudReviewSettings as bR,
+  ApprovalProofFieldInputs as bS,
+  isApprovalProofSubmitDisabled as bT,
+  buildApprovalProofCredentials as bU,
+  changeCloudReviewSettings as bV,
+  isRecord$6 as bW,
+  HiMiniArrowTopRightOnSquare as bX,
+  engineLabel as bY,
+  HiMiniPauseCircle as bZ,
+  listContextAgentSessions as b_,
+  waitForCloudConnection as ba,
+  activeFailedHarnesses as bb,
+  resetRepairOutcomeTracker as bc,
+  HiMiniWrenchScrewdriver as bd,
+  useFleetAppPosture as be,
+  harnessRowTone as bf,
+  appModesNote as bg,
+  harnessRowStatus as bh,
+  HiMiniEye as bi,
+  HiMiniXCircle as bj,
+  GuardHero as bk,
+  ProofStrip as bl,
+  HiMiniClipboardDocumentCheck as bm,
+  HiMiniClipboard as bn,
+  fetchResolvedApprovalGate as bo,
+  ApprovalProofModal as bp,
+  PROTECTION_POSTURE_COPY as bq,
+  POSTURE_OUTCOME_COLUMNS as br,
+  harnessPostureRows as bs,
+  overrideRows as bt,
+  harnessPostureSummary as bu,
+  joinNames as bv,
+  sortHarnessRows as bw,
+  globalPosture as bx,
+  selectHarnessPosture as by,
+  restartHarnessWatch as bz,
+  HiMiniCircleStack as c,
+  navigateFromAnchor as c$,
+  revokeContextAgentSession as c0,
+  grantContextWorkspace as c1,
+  authorizeContextAgentSession as c2,
+  ContextAssistanceApiError as c3,
+  parseContextScope as c4,
+  validContextBrokerRevision as c5,
+  isGuardDemoMode as c6,
+  commitDashboardLocation as c7,
+  HiMiniArrowUturnLeft as c8,
+  HiMiniCodeBracketSquare as c9,
+  downloadBlob as cA,
+  savedEvidenceCopy as cB,
+  guardAwareHref as cC,
+  fetchContextData as cD,
+  forgetContextHistory as cE,
+  forgetSavedEvidence as cF,
+  resolveProtectionLevelCopy as cG,
+  fetchRuntimeSnapshot as cH,
+  clearHarnessWatchOverrides as cI,
+  withHarnessPosturePatch as cJ,
+  updateSettings as cK,
+  clearPolicy as cL,
+  clearReviewQueue as cM,
+  revokeApprovalGateCooldown as cN,
+  disableApprovalGateTotp as cO,
+  importSettings as cP,
+  resetSettings as cQ,
+  resolveSettingsSaveProofKind as cR,
+  requiresSettingsSaveProof as cS,
+  enrollApprovalGateTotp as cT,
+  verifyApprovalGateTotp as cU,
+  clearEvidence as cV,
+  exportDiagnostics as cW,
+  repairApprovalCenter as cX,
+  exportSettings as cY,
+  setupDesktopNotifications as cZ,
+  settingsWatchBannerModel as c_,
+  HiMiniHome as ca,
+  HiMiniFolderPlus as cb,
+  HiMiniClock as cc,
+  HiMiniFolderOpen as cd,
+  refusal as ce,
+  manageContextWorkspace as cf,
+  compileWorkspaceContext as cg,
+  HiMiniChatBubbleLeftEllipsis as ch,
+  HiMiniDocumentMagnifyingGlass as ci,
+  HiMiniPower as cj,
+  HiMiniEyeSlash as ck,
+  HiMiniCpuChip as cl,
+  HiMiniAcademicCap as cm,
+  HiMiniArrowLeft as cn,
+  subscribeDashboardLocation as co,
+  HiMiniChatBubbleLeftRight as cp,
+  parseContextAssistanceStatus as cq,
+  fetchContextInstallations as cr,
+  turnOnJob as cs,
+  shouldResumeTurnOn as ct,
+  turnOnRequestedAt as cu,
+  forgetTurnOn as cv,
+  rememberTurnOn as cw,
+  forgetTurnOnClick as cx,
+  rememberTurnOnJob as cy,
+  HiMiniArrowDownTray as cz,
+  HiMiniSquares2X2 as d,
+  suggestedSeenExtensions as d$,
+  resolveSettingsSaveProofModalCopy as d0,
+  humanizeList as d1,
+  isProtectionPosture as d2,
+  deriveProtectionPosture as d3,
+  normalizeHarnessPostures as d4,
+  approvalGateCooldownLabel as d5,
+  getDefaultExportFromCjs as d6,
+  React as d7,
+  HiMiniArrowUp as d8,
+  HiMiniTrash as d9,
+  groupPermissionsByFamily as dA,
+  HiMiniInformationCircle as dB,
+  LocalCliApiError as dC,
+  hasSuggestedRules as dD,
+  approvalProofRecentlySatisfied as dE,
+  StyledSelect as dF,
+  bulkCommandState as dG,
+  fetchLocalCliApi as dH,
+  ExtensionBrandMark as dI,
+  fetchMcpProviderActions as dJ,
+  connectorSetupReady as dK,
+  shortIdentity as dL,
+  customExtensionDisplayName as dM,
+  previewLocalCliMutation as dN,
+  applyLocalCliMutation as dO,
+  LOCAL_CLI_CAPABILITIES as dP,
+  loadLocalCliCommands as dQ,
+  DiscoveryFailure as dR,
+  readJson as dS,
+  enrollablePackageScriptCommands as dT,
+  seenSuggestionMeta as dU,
+  looksLikeProjectRelocatePaste as dV,
+  packageScriptFilterNeedle as dW,
+  initialAddCommand as dX,
+  suggestedPackageScriptExtensions as dY,
+  filterExtensionSuggestions as dZ,
+  suggestedHarnessExtensions as d_,
+  HiMiniKey as da,
+  fetchExtensionCatalog as db,
+  ExtensionControlApiError as dc,
+  normalizeExtensionCatalogSummary as dd,
+  normalizeExtensionPermission as de,
+  ExtensionControlProtocolError as df,
+  normalizeExtensionCatalogItem as dg,
+  guardApiCacheScope as dh,
+  fetchExtensionCatalogV2Api as di,
+  localPermissionDraftState as dj,
+  setLocalPermissionDraftState as dk,
+  extensionPolicyAuthorityUnchanged as dl,
+  newExtensionPolicyDraftIdentity as dm,
+  extensionPolicyDraftIsDirty as dn,
+  setLocalPermissionDraftStates as dp,
+  buildExtensionPolicyDraftMutation as dq,
+  fetchEffectiveExtensionControls as dr,
+  previewExtensionMutation as ds,
+  isCurrentExtensionPolicyDraft as dt,
+  applyExtensionMutation as du,
+  fetchExtensionControlHistory as dv,
+  managedPermissionState as dw,
+  controlProvenance as dx,
+  treatmentLabel as dy,
+  useResolvedApprovalGate as dz,
+  HiMiniComputerDesktop as e,
+  HiMiniUserCircle as e$,
+  keepsPackageScriptCatalog as e0,
+  prefillSuggestedStates as e1,
+  recognizeLocalCli as e2,
+  preferredPackageScriptExtension as e3,
+  looksLikePackageScriptPaste as e4,
+  enrollmentCommandStates as e5,
+  isBulkApproveGateReady as e6,
+  fetchLocalCliList as e7,
+  normalizeLocalCliList as e8,
+  unreviewedToolChangeCount as e9,
+  profileSetupCommand as eA,
+  customExtensionBadge as eB,
+  extensionDisplayName as eC,
+  catalogRowSecondLine as eD,
+  extensionStateLabel as eE,
+  HiMiniFunnel as eF,
+  discoveryFailureMessage as eG,
+  orderCatalogRows as eH,
+  MIN_ORGANIC_ROWS_BEFORE_IN_FEED as eI,
+  inFeedSlotIndexes as eJ,
+  fetchDiscoveryPlacements as eK,
+  refreshCodexHostInventory as eL,
+  CODEX_HOST_FALLBACK as eM,
+  CONFIGURED_CONNECTIONS_FALLBACK as eN,
+  readExtensionDetailUrlState as eO,
+  parseProtectionRoute as eP,
+  canonicalExtensionId as eQ,
+  extensionDetailHref as eR,
+  DEFAULT_EXTENSION_DETAIL_URL_STATE as eS,
+  addCustomExtensionPrefillHref as eT,
+  acknowledgeDegradedExtensionControlAuthority as eU,
+  recoverExtensionControlAuthority as eV,
+  connectorSetupLinkFromSearch as eW,
+  addCustomExtensionHref as eX,
+  HiMiniCog6Tooth as eY,
+  HiMiniWindow as eZ,
+  HiMiniSignal as e_,
+  connectorSetupMatch as ea,
+  refreshMcpInventory as eb,
+  connectorGroupOutcome as ec,
+  allowedEarlierVersion as ed,
+  startGuardCloudConnect as ee,
+  extensionEffectiveState as ef,
+  permissionEffectiveState as eg,
+  fetchExtensionControlApi as eh,
+  permissionForRule as ei,
+  refreshEffectiveExtensionControls as ej,
+  discoveryFamily as ek,
+  fetchExtensionDiscoveryApi as el,
+  discoveryMeasurementPath as em,
+  featuredWindowLabel as en,
+  sponsoredCardLabel as eo,
+  useProviderPlacements as ep,
+  shelfCells as eq,
+  advertiseUrl as er,
+  startCancelableDiscoveryJob as es,
+  waitForMcpDiscoveryJob as et,
+  isLocalCliId as eu,
+  localCliHref as ev,
+  fetchPluginUpdatesApi as ew,
+  filterCodexHostApps as ex,
+  connectorWorkspaceItems as ey,
+  customExtensionNeedsReview as ez,
+  fetchContextAssistance as f,
+  EntitlementNotice as f$,
+  browserConnectPath as f0,
+  fetchBrowserProtectionApi as f1,
+  loadCurrentDashboardBuild as f2,
+  isProviderId as f3,
+  DASHBOARD_LOCATION_EVENT as f4,
+  parseDiscoveryProjection as f5,
+  joinDiscoveryPlacements as f6,
+  ProviderIntegrationApiError as f7,
+  safeHttpsUrl as f8,
+  previewProviderConnect as f9,
+  policyIdentityKey as fA,
+  clearLabelForScope as fB,
+  HiMiniChartBar as fC,
+  isSupplyChainAuditIncomplete as fD,
+  isSupplyChainAuditEvidence as fE,
+  readString$1 as fF,
+  IconActionButton as fG,
+  HiMiniBugAnt as fH,
+  ActivationSummary as fI,
+  ActionResultPanel as fJ,
+  fetchSupplyChainBundle as fK,
+  closeOnEscape as fL,
+  ConnectFlowCard as fM,
+  ApprovalProofInline as fN,
+  HiMiniCloudArrowDown as fO,
+  SUPPLY_CHAIN_SYNC_TIMEOUT_MS as fP,
+  fetchPackageFirewallStatus as fQ,
+  runPackageAudit as fR,
+  resolveSupplyChainAuditFailure as fS,
+  runPackageSync as fT,
+  GuardOperationTimeoutError as fU,
+  startPackageFirewallConnect as fV,
+  PACKAGE_FIREWALL_CONNECT_POPUP_BLOCKED_MESSAGE as fW,
+  repairSupplyChainProtection as fX,
+  runPackageFirewallAction as fY,
+  parseInterceptProofSnapshot as fZ,
+  activatePackageFirewallRuntime as f_,
+  connectProvider as fa,
+  undoProviderQuiet as fb,
+  sponsoredProviderIds as fc,
+  joinProviderPlacements as fd,
+  fetchProviderDetail as fe,
+  fetchProviderList as ff,
+  HiMiniCheckBadge as fg,
+  runHarnessAction as fh,
+  GuardHarnessActionError as fi,
+  HiMiniRocketLaunch as fj,
+  fetchGuardApi as fk,
+  formatHarnessCommand as fl,
+  appModes as fm,
+  fetchApprovalPage as fn,
+  fetchPolicy as fo,
+  appSetupTarget as fp,
+  guardActionPresentation as fq,
+  DEFAULT_FILTER_STATE as fr,
+  filterEvidence as fs,
+  sortEvidence as ft,
+  computeMetrics as fu,
+  CommandActivityWorkspace as fv,
+  EvidenceFilterBar as fw,
+  EvidenceInsightStrip as fx,
+  EvidenceActionList as fy,
+  EvidenceActionDetail as fz,
+  HiMiniMagnifyingGlass as g,
+  chooseSupplyChainAuditFolder as g0,
+  fetchReceipts as g1,
+  lazyWorkspace as g2,
+  scopeLabel as g3,
+  HiMiniCloudArrowUp as g4,
+  HiMiniCodeBracket as g5,
+  HiMiniUsers as g6,
+  HiMiniIdentification as g7,
+  policyActionLabel as g8,
+  createCloudExceptionRequest as g9,
+  HiMiniArrowDown as gA,
+  runAuditRemediation as gB,
+  isBlockedGuardAction as gC,
+  isSupplyChainScannerEvidence as gD,
+  HiMiniPuzzlePiece as ga,
+  fetchCloudExceptions as gb,
+  fetchCloudExceptionRequests as gc,
+  PaginationControls as gd,
+  PolicyStatField as ge,
+  HiMiniInbox as gf,
+  HiMiniQueueList as gg,
+  startNetworkConsent as gh,
+  Surface as gi,
+  HiMiniEllipsisHorizontal as gj,
+  HiMiniMinus as gk,
+  HiMiniWrench as gl,
+  HiMiniArrowLongRight as gm,
+  HiMiniArrowUpCircle as gn,
+  fetchReleaseFeedApi as go,
+  previewBrowserConnect as gp,
+  confirmBrowserConnect as gq,
+  BrowserConnectError as gr,
+  dashboardSessionScope as gs,
+  readGuardToken as gt,
+  CONNECT_HARNESSES as gu,
+  fetchMcpPolicyRequest as gv,
+  resolveMcpPolicyRequest as gw,
+  HiMiniDocumentPlus as gx,
+  HiMiniArrowUpRight as gy,
+  HiMiniChevronLeft as gz,
+  HiMiniListBullet as h,
+  HiMiniArrowPath as i,
   jsxRuntimeExports as j,
-  HiMiniArrowPath as k,
+  loadWorkspaceModule as k,
   listContextWorkspaces as l,
-  loadWorkspaceModule as m,
-  browserSessionStorage as n,
-  ask as o,
+  browserSessionStorage as m,
+  HiMiniLockClosed as n,
+  fetchAgentNetworkWork as o,
   prepareAgentNetworkContext as p,
-  AgentNetworkContextApprovalStaleError as q,
+  ask as q,
   reactExports as r,
   submitAgentNetworkHookEffect as s,
-  fetchSettings as t,
-  previewAgentNetworkContext as u,
-  updateAgentNetworkContextProposal as v,
-  createAgentNetworkJoinRequest as w,
-  joinAgentNetwork as x,
-  prepareAgentNetworkInvite as y,
-  refreshAgentNetworkKeys as z
+  AgentNetworkContextApprovalStaleError as t,
+  updateAgentNetworkWork as u,
+  fetchSettings as v,
+  previewAgentNetworkContext as w,
+  updateAgentNetworkContextProposal as x,
+  fetchWithGuardAuth as y,
+  createAgentNetworkJoinRequest as z
 };

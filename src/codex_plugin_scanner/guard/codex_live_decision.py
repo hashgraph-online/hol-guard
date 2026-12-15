@@ -13,6 +13,9 @@ def complete_codex_live_decision(
     request_id: str,
     now: str,
     fresh_allow_authorized: bool = False,
+    fresh_review: Mapping[str, object] | None = None,
+    review_admission: Mapping[str, object] | None = None,
+    original_review_input: Mapping[str, object] | None = None,
 ) -> dict[str, object]:
     """Consume exact authority and persist terminal continuation evidence."""
 
@@ -20,6 +23,9 @@ def complete_codex_live_decision(
         request_id,
         now=now,
         fresh_allow_authorized=fresh_allow_authorized,
+        fresh_review=fresh_review,
+        review_admission=review_admission,
+        original_review_input=original_review_input,
     )
 
 

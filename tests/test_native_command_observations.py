@@ -11,11 +11,7 @@ import hashlib
 import json
 from typing import Any
 
-from codex_plugin_scanner.guard.native_decision_receipt import (
-    receipt_matches_edge,
-    validate_native_decision_receipt,
-)
-from tests.native_pretool_edge_fixtures import canonical_receipt_bytes
+from tests.native_pretool_edge_fixtures import canonical_receipt_bytes, native_receipt_is_valid
 
 
 def _evidence() -> dict[str, object]:
@@ -130,9 +126,9 @@ def _edge(extensions: dict[str, Any]) -> dict[str, Any]:
 def test_observations_bind_exact_redacted_evidence_to_receipt() -> None:
     observations = _observations()
     receipt = _receipt(observations)
-    assert validate_native_decision_receipt(receipt) == receipt
-    assert receipt_matches_edge(_edge(observations), receipt)
-    assert not receipt_matches_edge(_edge(observations), _receipt(None))
+    assert native_receipt_is_valid(receipt)
+    assert native_receipt_is_valid(receipt, edge=_edge(observations))
+    assert not native_receipt_is_valid(_receipt(None), edge=_edge(observations))
     for field in (
         "program_digest",
         "catalog_digest",
@@ -142,14 +138,14 @@ def test_observations_bind_exact_redacted_evidence_to_receipt() -> None:
     ):
         changed = copy.deepcopy(receipt)
         changed["command_extensions"][field] = "e" * 64
-        assert validate_native_decision_receipt(changed) is None
+        assert not native_receipt_is_valid(changed)
     for field in ("control_revision", "managed_control_revision"):
         changed = copy.deepcopy(receipt)
         changed["command_extensions"][field] += 1
-        assert validate_native_decision_receipt(changed) is None
+        assert not native_receipt_is_valid(changed)
         changed_result = copy.deepcopy(observations)
         changed_result["binding"][field] += 1
-        assert not receipt_matches_edge(_edge(changed_result), receipt)
+        assert not native_receipt_is_valid(receipt, edge=_edge(changed_result))
 
 
 def test_prompt_extension_binding_cannot_be_detached_from_its_native_receipt() -> None:
@@ -159,9 +155,9 @@ def test_prompt_extension_binding_cannot_be_detached_from_its_native_receipt() -
     edge = _edge(observations)
     edge["event_name"] = "UserPromptSubmit"
     edge["result"]["action"] = {"event": "UserPromptSubmit", "action_type": "prompt"}
-    assert validate_native_decision_receipt(receipt) == receipt
-    assert receipt_matches_edge(edge, receipt)
+    assert native_receipt_is_valid(receipt)
+    assert native_receipt_is_valid(receipt, edge=edge)
 
     changed = copy.deepcopy(edge)
     changed["result"]["command_extensions"]["binding"]["program_digest"] = "e" * 64
-    assert not receipt_matches_edge(changed, receipt)
+    assert not native_receipt_is_valid(receipt, edge=changed)

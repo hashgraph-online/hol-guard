@@ -25,6 +25,8 @@ use serde_json::{json, Map, Value};
 
 use crate::daemon_policy_authority::load_authenticated_daemon_identity;
 
+#[path = "daemon_manage_claude_session_start.rs"]
+pub(crate) mod claude_session_start;
 #[path = "daemon_manage_ensure.rs"]
 pub(crate) mod ensure;
 #[cfg(all(test, unix))]
@@ -71,6 +73,8 @@ mod serve_stderr;
 mod start_progress;
 #[path = "daemon_manage_state.rs"]
 mod state;
+#[path = "daemon_manage_status_report.rs"]
+pub(crate) mod status_report;
 #[path = "daemon_manage_stop.rs"]
 pub(crate) mod stop;
 #[cfg(all(test, unix))]
@@ -184,6 +188,7 @@ fn answer(request: &Request, raw: &Map<String, Value>) -> Result<Value, String> 
             .map(|budget| Instant::now() + Duration::from_millis(budget)),
     );
     match request.op.as_str() {
+        claude_session_start::OP => Ok(claude_session_start::answer(request, &caller, deadline)),
         "stop" => Ok(stop::stop(&caller, deadline)),
         "retire" => Ok(
             json!({"retired": retire::retire_all(&caller, request.keep_port, "requested_retire", deadline)}),

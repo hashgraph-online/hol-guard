@@ -13,14 +13,12 @@ import zipfile
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
-from typing import cast
 
 import pytest
 
 import scripts.build_native_hol_guard_wheel as wheel_builder
 import scripts.native_slo_session as native_slo_session
 from ci.guard_daemon_harness import GuardDaemonServer
-from ci.native_daemon_harness import NativeGuardDaemon
 from scripts.build_native_hol_guard_wheel import NativeWheelError, build_native_wheel
 from scripts.native_slo_session import AdapterSession
 
@@ -35,38 +33,26 @@ _NATIVE_PROGRAM_PATH = "codex_plugin_scanner/guard/contracts/data/extensions/nat
 class _DaemonStub(GuardDaemonServer):
     """Typed daemon shell for lifecycle tests without starting a server."""
 
-    def __init__(
-        self,
-        server: SimpleNamespace,
-        on_stop: Callable[[], None] | None = None,
-        *,
-        process_exited: bool = True,
-        hosts_retired: bool = True,
-    ) -> None:
+    def __init__(self, server: SimpleNamespace, on_stop: Callable[[], None] | None = None) -> None:
         self._server = server
         self._on_stop = on_stop
-        self._process_exited = process_exited
-        self._retire_hosts = hosts_retired
-        self._daemon = cast(NativeGuardDaemon, SimpleNamespace(_process=object()))
-        self._hosts_retired = False
 
     def stop(self) -> None:
         if self._on_stop is not None:
             self._on_stop()
-        if self._process_exited:
-            self._daemon._process = None
-        self._hosts_retired = self._retire_hosts
+
+    def _finish_service(self) -> bool:
+        return False
 
 
 class _TemporaryDirectoryStub:
-    """Record whether cleanup removes or preserves the private fixture state."""
+    """Record detachment when the daemon has no containment evidence."""
 
-    def __init__(self, events: list[str]) -> None:
-        self._events = events
-        self._finalizer = SimpleNamespace(detach=lambda: events.append("detach"))
+    def __init__(self, on_detach: Callable[[], None]) -> None:
+        self._finalizer = SimpleNamespace(detach=on_detach)
 
     def cleanup(self) -> None:
-        self._events.append("cleanup")
+        raise AssertionError("cleanup requires verified daemon containment")
 
 
 @pytest.fixture(autouse=True)
@@ -216,16 +202,9 @@ def test_stop_native_resident_retries_one_transient_unavailable_result(
     assert result.diagnostic["status"] == "contained"
 
 
-@pytest.mark.parametrize(
-    ("process_exited", "hosts_retired", "expected"),
-    [(True, True, "cleanup"), (False, True, "detach"), (True, False, "detach")],
-)
 def test_adapter_session_close_quiesces_daemon_before_resident_stop(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    process_exited: bool,
-    hosts_retired: bool,
-    expected: str,
 ) -> None:
     events: list[str] = []
     daemon = SimpleNamespace(
@@ -233,12 +212,10 @@ def test_adapter_session_close_quiesces_daemon_before_resident_stop(
     )
     session = object.__new__(AdapterSession)
     session._connection = None
-    session.daemon = _DaemonStub(
-        daemon, lambda: events.append("daemon-stop"), process_exited=process_exited, hosts_retired=hosts_retired
-    )
+    session.daemon = _DaemonStub(daemon, lambda: events.append("daemon-stop"))
     session.runtime = tmp_path / "runtime"
     session.guard_home = tmp_path / "home"
-    session.temporary = _TemporaryDirectoryStub(events)
+    session.temporary = _TemporaryDirectoryStub(lambda: events.append("detach"))
 
     monkeypatch.setattr(AdapterSession, "stop_resident", lambda _session: events.append("resident-stop") or True)
     monkeypatch.setattr(
@@ -250,8 +227,7 @@ def test_adapter_session_close_quiesces_daemon_before_resident_stop(
     )
 
     session.close()
-    assert session.daemon_stop_contained is (process_exited and hosts_retired)
-    assert events == ["daemon-stop", "resident-stop", "stale-stop", expected]
+    assert events == ["daemon-stop", "resident-stop", "stale-stop", "detach"]
 
 
 def test_adapter_session_close_preserves_failed_stop_diagnostic(
@@ -267,7 +243,7 @@ def test_adapter_session_close_preserves_failed_stop_diagnostic(
     session.daemon = _DaemonStub(daemon, lambda: events.append("daemon-stop"))
     session.runtime = tmp_path / "runtime"
     session.guard_home = tmp_path / "home"
-    session.temporary = _TemporaryDirectoryStub(events)
+    session.temporary = _TemporaryDirectoryStub(lambda: events.append("detach"))
 
     def failed_stop(current: AdapterSession) -> bool:
         current.last_stop_diagnostic = {"status": "failed", "error": "native_resident_owner_busy"}
@@ -283,7 +259,7 @@ def test_adapter_session_close_preserves_failed_stop_diagnostic(
 
     session.close()
     assert session.last_stop_diagnostic["status"] == "failed"
-    assert events == ["daemon-stop", "resident-stop", "cleanup"]
+    assert events == ["daemon-stop", "resident-stop", "detach"]
 
 
 def test_adapter_session_close_prefers_final_failed_stop_diagnostic(
@@ -299,7 +275,7 @@ def test_adapter_session_close_prefers_final_failed_stop_diagnostic(
     )
     session.runtime = tmp_path / "runtime"
     session.guard_home = tmp_path / "home"
-    session.temporary = _TemporaryDirectoryStub(events)
+    session.temporary = _TemporaryDirectoryStub(lambda: events.append("detach"))
 
     def contained_stop(current: AdapterSession) -> bool:
         current.last_stop_diagnostic = {"status": "contained"}
@@ -314,12 +290,6 @@ def test_adapter_session_close_prefers_final_failed_stop_diagnostic(
             False,
             {"status": "failed", "error": "native_resident_marker_busy"},
         ),
-    )
-
-    monkeypatch.setattr(
-        native_slo_session,
-        "recover_failed_stop",
-        lambda _home: {"attempted": True, "contained": False},
     )
 
     session.close()

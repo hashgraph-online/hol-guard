@@ -17,7 +17,9 @@ def _curl_findings(tmp_path: Path, command: str):
     skill = tmp_path / "skills" / "example" / "SKILL.md"
     skill.parent.mkdir(parents=True)
     skill.write_text(f"# Example\n\n```bash\n{command}\n```\n")
-    return _local_skill_instruction_findings(tmp_path, tmp_path / "skills")
+    findings, completed = _local_skill_instruction_findings(tmp_path, tmp_path / "skills")
+    assert completed
+    return findings
 
 
 @pytest.mark.parametrize(

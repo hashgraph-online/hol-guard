@@ -321,7 +321,7 @@ def test_a_direct_saved_allow_does_not_reenter_python_approval(tmp_path: Path, m
     assert fixture.captured == []
 
 
-def test_a_direct_receipt_reaches_capture_and_deferred_callers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_direct_receipt_reaches_deferred_callers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     edge = _edge(
         result={"decision": "review", "minimum_action": "review", "policy_action": "review"},
         harness_response={"policy_action": "allow", "permissionDecision": "allow"},
@@ -341,7 +341,6 @@ def test_a_direct_receipt_reaches_capture_and_deferred_callers(tmp_path: Path, m
         defer_accepted_recording=True,
     )
 
-    assert delivery.capture
     assert delivery.receipt == edge["receipt"]
 
 

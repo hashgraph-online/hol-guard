@@ -2,6 +2,7 @@
 
 import json
 import os
+import subprocess
 import sys
 import time
 
@@ -123,6 +124,48 @@ def test_scanner_process_timeout_terminates_and_bounds_output() -> None:
     assert len(result.stdout.encode()) <= MAX_SCANNER_OUTPUT_BYTES
 
 
+@pytest.mark.skipif(os.name != "posix", reason="interactive scanner transport is POSIX-only")
+def test_scanner_exchange_reaps_child_when_callback_raises(monkeypatch) -> None:
+    spawn = scanner_subprocess_module._spawn_scanner_process
+    children: list[subprocess.Popen[bytes]] = []
+
+    def capture_child(*args, **kwargs) -> subprocess.Popen[bytes]:
+        child = spawn(*args, **kwargs)
+        children.append(child)
+        return child
+
+    def fail_exchange(captured: bytes) -> tuple[bytes, bool]:
+        assert captured == b"ready\n"
+        raise RuntimeError("exchange callback failed")
+
+    monkeypatch.setattr(scanner_subprocess_module, "_spawn_scanner_process", capture_child)
+
+    with pytest.raises(RuntimeError, match="exchange callback failed"):
+        run_bounded_scanner_process(
+            [sys.executable, "-c", "import sys,time; sys.stdin.readline(); print('ready', flush=True); time.sleep(10)"],
+            env=scrubbed_scanner_env(),
+            timeout_seconds=5,
+            input_text="start\n",
+            stdin_exchange=fail_exchange,
+        )
+
+    assert children[0].returncode is not None
+
+
+@pytest.mark.skipif(os.name != "posix", reason="interactive scanner transport is POSIX-only")
+def test_scanner_exchange_times_out_waiting_for_reply() -> None:
+    result = run_bounded_scanner_process(
+        [sys.executable, "-c", "import sys; sys.stdin.read()"],
+        env=scrubbed_scanner_env(),
+        timeout_seconds=0.5,
+        input_text="start\n",
+        stdin_exchange=lambda _captured: (b"", False),
+    )
+
+    assert result.timed_out
+    assert result.stdout == ""
+
+
 def test_scanner_process_discards_output_beyond_the_capture_budget() -> None:
     result = run_bounded_scanner_process(
         [sys.executable, "-c", f"import sys; sys.stdout.write('x' * {MAX_SCANNER_OUTPUT_BYTES + 1024})"],
@@ -216,6 +259,27 @@ def test_linux_arm_mcp_lockdown_denies_network_syscalls() -> None:
     assert not ({8, 9, 10} & denied_syscalls)
     assert 199 not in denied_syscalls
     assert 220 not in denied_syscalls
+
+
+@pytest.mark.skipif(os.name != "posix", reason="Requires POSIX resource APIs")
+def test_required_probe_limits_check_kernel_readback(monkeypatch) -> None:
+    import resource
+
+    monkeypatch.setattr(sys, "platform", "linux")
+    applied = {}
+
+    def limits(resource_id):
+        if resource_id == resource.RLIMIT_AS:
+            return (resource.RLIM_INFINITY, resource.RLIM_INFINITY)
+        return applied.get(resource_id, (4, resource.RLIM_INFINITY))
+
+    monkeypatch.setattr(resource, "getrlimit", limits)
+    monkeypatch.setattr(resource, "setrlimit", applied.__setitem__)
+    with pytest.raises(RuntimeError, match="resource limit"):
+        scanner_subprocess_module._apply_resource_limits(5.0, required=True)
+    assert applied[resource.RLIMIT_CPU] == (4, 4)
+    assert applied[resource.RLIMIT_AS] == (4 * 1024**3, 4 * 1024**3)
+    scanner_subprocess_module._apply_resource_limits(5.0)
 
 
 def test_cpu_limit_stays_beyond_parent_wall_deadline(monkeypatch) -> None:

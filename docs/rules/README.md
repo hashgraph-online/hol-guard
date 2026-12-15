@@ -11,8 +11,8 @@ The project has no README describing the integration. Add setup, permissions, an
 maintainers and users.
 
 ### plugin-json-missing
-The portable plugin manifest is missing. Add a valid root manifest that names the integration and its supported
-surfaces.
+The host could not find the plugin manifest. Check the expected manifest path in the packaged release.
+For a Codex plugin, include `.codex-plugin/plugin.json`.
 
 ### plugin-json-invalid
 The portable plugin manifest cannot be parsed or does not satisfy the expected shape. Correct the manifest and rerun
@@ -45,8 +45,8 @@ The project does not explain its security reporting path. Add a SECURITY.md with
 The project has no discoverable license. Add the intended license before distributing the integration.
 
 ### hardcoded-secret
-Secret-like material was found in source. Remove it, rotate it, and load credentials through an approved runtime
-secret mechanism.
+Secret-like material was found in source. Revoke and rotate the exposed credential, remove the literal from the
+reported file, and load the replacement through an approved runtime secret store.
 
 ### runtime-credential-access
 The integration reads a runtime credential. Confirm the access is required, scoped, and documented.
@@ -60,7 +60,8 @@ An MCP command can execute a risky operation. Make the command read-only or requ
 
 ### mcp-credential-path-access
 An MCP server's arguments, working directory or environment name a credential file or directory, such as
-`~/.aws/credentials` or `~/.ssh`. Grant a narrower directory, or pass a scoped token through a secret manager.
+`~/.aws/credentials` or `~/.ssh`. Remove the path from the server configuration and give the server a
+dedicated credential scoped to the service it needs.
 
 ### mcp-config-invalid-json
 The MCP configuration is not valid JSON. Correct it and rerun protocol discovery.
@@ -83,16 +84,17 @@ The marketplace entry has no stable name. Add the name used by maintainers and c
 The marketplace entry does not identify its plugins. List each packaged integration explicitly.
 
 ### marketplace-source-missing
-The marketplace entry has no source identity. Add the public repository and exact release or revision.
+Give each bundled plugin a source object such as `{"source": "local", "path": "./plugins/digest"}`.
 
 ### marketplace-policy-missing
-The marketplace entry has no policy declaration. State how security review and updates are handled.
+Give each plugin its own policy object describing installation and authentication.
 
 ### marketplace-policy-fields-missing
-The marketplace policy is incomplete. Fill every required policy field before publishing.
+Set `policy.installation` and `policy.authentication` on each plugin. Place `category` beside `policy`.
 
 ### marketplace-unsafe-source
-The marketplace source is not safely pinned or reachable. Use an immutable, verified source reference.
+Use a source object such as `"source": {"source": "local", "path": "./plugins/digest"}`.
+Verify that `source.path` starts with `./` and resolves inside the repository.
 
 ## Code quality
 
@@ -105,7 +107,9 @@ Untrusted data reaches a shell command. Use argument arrays and validate values 
 ## Operational security
 
 ### github-action-unpinned
-An action is referenced by a mutable tag. Pin it to a reviewed commit SHA.
+An action is referenced by a mutable tag or branch. Keep the repository and any action subdirectory in the
+reported `uses` field. Replace only the tag or branch after `@` with the full 40-character SHA of a reviewed
+commit from that repository.
 
 ### github-actions-write-all
 The workflow grants broad write permissions. Grant only the permissions required by each job.
@@ -122,7 +126,35 @@ GitHub Action dependency updates are absent. Enable update coverage for workflow
 ### dependency-lockfile-missing
 The package has no lockfile. Commit the ecosystem lockfile so releases are reproducible.
 
+## Package checks
+
+### manifest-fields
+Open the manifest from the release archive. Check the field named in the report against the host's
+expected type, spelling and format. For a portable package, run
+`hol-guard plugin check --spec agent-plugins-1.0` from the package directory.
+
+### package-contents
+Compare declared paths with the files in the release. Verify that each local reference resolves inside
+the package and that the scanner could read it. For a skipped archive, review the contents separately
+and record the digest of the archive you inspected. A skipped file leaves a gap in scan coverage.
+
+### host-configuration
+Check how the target host loads the reported command, hook or skill. Review the permissions and data
+it needs before enabling it. Confirm the installed package uses the same declarations you reviewed.
+
+### server-configuration
+Check each MCP server entry against its selected transport. Review the executable and arguments for
+local servers and the destination and authorization method for remote servers. Keep credentials out of
+distributed settings. If an analyzer failed, rerun it and confirm it inspected the intended server.
+
 ## Skills and external analyzers
+
+### analyzer-findings
+Skill and MCP analyzer results are leads for review. Inspect the named file at the scanned revision.
+Check whether the reported behavior is reachable and necessary. Compare the specific example in the
+report with your implementation, then rerun the same analyzer and check that it covered the file.
+For a suspected false positive, share the rule ID and a minimal synthetic reproduction. Keep original
+instructions, configuration values and analyzer logs private.
 
 ### external-rule
 This finding came from an analyzer that does not yet have a dedicated scanner rule page. Use the finding's evidence
@@ -132,4 +164,9 @@ location and remediation, then report missing guidance to the scanner maintainer
 The project has no ignore policy for local scanner artifacts. Add one when local files must stay out of reports.
 
 ### cisco-scanner-unavailable
-The optional external analyzer did not run. Treat the result as lower coverage and review the remaining evidence.
+The required skill scan did not finish. If the analyzer is missing, install the
+`hol-guard[cisco]` extra for your current Guard version in the environment that runs
+`plugin-scanner`. Check that a local file is not shadowing the installed `skill_scanner` package.
+For a timeout, check the runner's available resources. For a failed scan, check that the skill
+files are readable and investigate the analyzer error locally. Rerun the original command with
+`--cisco-skill-scan on` and confirm the report covers every expected skill.

@@ -156,3 +156,37 @@ fn bad_requests_are_refused() {
     assert!(dispatch(&json!({"op": "contract", "harness": 1})).is_err());
     assert!(dispatch(&json!(["contracts"])).is_err());
 }
+
+#[test]
+fn install_summaries_project_only_declared_labels() {
+    for (harness, mode, want) in [
+        (
+            "claude",
+            Value::Null,
+            json!({"native_hooks": true, "browser_fallback": true, "primary_integration": "native_hooks"}),
+        ),
+        (
+            "paseo",
+            json!("native-provider-hooks"),
+            json!({"native_hooks": false, "browser_fallback": false, "primary_integration": "native-provider-hooks", "coverage_status": "limited"}),
+        ),
+        ("unknown-example", Value::Null, json!({})),
+    ] {
+        let answer = dispatch(&json!({
+            "op": "managed_install_summary", "harness": harness, "manifest_mode": mode,
+        }))
+        .expect("install summary");
+        assert_eq!(answer, json!({"summary": want}));
+    }
+}
+
+#[test]
+fn install_summary_does_not_accept_install_details() {
+    for request in [
+        json!({"op": "managed_install_summary", "harness": "codex"}),
+        json!({"op": "managed_install_summary", "harness": "codex", "manifest_mode": {"mode": "native-provider-hooks"}}),
+        json!({"op": "managed_install_summary", "harness": "codex", "manifest_mode": null, "config_path": "example/config.json"}),
+    ] {
+        assert!(dispatch(&request).is_err());
+    }
+}

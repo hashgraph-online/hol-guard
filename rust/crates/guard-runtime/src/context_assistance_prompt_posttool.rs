@@ -1,15 +1,17 @@
-//! CIGAR's pointers after a tool call. When Claude Code searches the project
-//! for a name, CIGAR says where that name is defined; when a pytest run
-//! fails, it says where each failing test is and which project code it
-//! calls. The pointer is a line or two of `path:start-end`, never code, and
+//! CIGAR's pointers after a tool call. When Claude Code or Codex searches
+//! the project for a name, CIGAR says where that name is defined; when a
+//! pytest run fails, it says where each failing test is and which project
+//! code it calls. The pointer is a line or two of `path:start-end`, never code, and
 //! each one is given once per session.
+#[path = "context_assistance_prompt_covering.rs"]
+mod covering;
 use super::sections::{opening, sections, written_name, Section};
 use super::seen::{self, Session, Span};
 use crate::context_assistance_engine::screened_texts;
 use crate::context_assistance_prompt_files::walk_exact;
 use crate::context_assistance_prompt_words::test_file;
 use serde_json::Value;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
@@ -115,7 +117,7 @@ pub(super) fn note(
     session: Option<&Session>,
     until: Instant,
 ) -> Option<String> {
-    let tool = payload.get("tool_name").and_then(Value::as_str)?;
+    let tool = shell_as_bash(payload.get("tool_name").and_then(Value::as_str)?);
     let input = payload.get("tool_input")?;
     let earlier = session.map(seen::earlier).unwrap_or_default();
     // Each line with the pointer it gives; a heading gives none.
@@ -133,11 +135,20 @@ pub(super) fn note(
         }
     }
     if tool == "Bash" && command(input).contains("pytest") {
-        for (span, line) in failing(place, output(payload), until) {
+        let workdir = ran_in(place, input);
+        let here = Place {
+            cwd: &workdir,
+            ..*place
+        };
+        for (span, line) in failing(&here, output(payload), until) {
             if !earlier.contains(&span) {
                 lines.push((Some(span), line));
             }
         }
+    }
+    let shown_before = |span: &Span| earlier.contains(span);
+    if let Some((span, line)) = covering::covering(tool, input, place.root, until, shown_before) {
+        lines.push((Some(span), line));
     }
     let kept = fit(&lines);
     // Only the pointers the note carries count as shown, so one cut for
@@ -157,6 +168,12 @@ pub(super) fn note(
         .map(|(_, line)| line.as_str())
         .collect();
     Some(text.join("\n"))
+}
+
+/// Whether the app shows a `PostToolUse` hook's `additionalContext` to the
+/// model: Claude Code and Codex do.
+pub(super) fn shows_pointers(harness: &str) -> bool {
+    matches!(harness, "claude-code" | "codex")
 }
 
 /// The names a search call looks for: a Grep pattern's identifiers, or
@@ -492,14 +509,40 @@ fn test_path(place: &Place<'_>, reported: &str) -> Option<String> {
     None
 }
 
-fn command(input: &Value) -> &str {
-    input.get("command").and_then(Value::as_str).unwrap_or("")
+/// The directory a shell call ran in: Codex's `workdir` when it names a
+/// folder inside the project (resolved against the hook's working folder
+/// when relative), otherwise that working folder.
+fn ran_in(place: &Place<'_>, input: &Value) -> PathBuf {
+    let named = input.get("workdir").and_then(Value::as_str).map(Path::new);
+    named
+        .filter(|dir| !dir.components().any(|part| part == Component::ParentDir))
+        .map(|dir| place.cwd.join(dir))
+        .filter(|dir| dir.starts_with(place.root))
+        .unwrap_or_else(|| place.cwd.to_path_buf())
 }
 
+/// Codex names its shell tool `exec_command` (or `functions.exec_command`);
+/// it is read the same way as Claude Code's `Bash`.
+fn shell_as_bash(tool: &str) -> &str {
+    match tool {
+        "bash" | "exec_command" | "functions.exec_command" => "Bash",
+        other => other,
+    }
+}
+
+/// A shell call's command: `command` (Claude Code) or `cmd` (Codex).
+fn command(input: &Value) -> &str {
+    (input.get("command").and_then(Value::as_str))
+        .or_else(|| input.get("cmd").and_then(Value::as_str))
+        .unwrap_or("")
+}
+
+/// A shell call's output: Claude Code sends `stdout`, Codex `output` or the
+/// text itself.
 fn output(payload: &Value) -> &str {
     let response = payload.get("tool_response");
     response
-        .and_then(|value| value.get("stdout"))
+        .and_then(|value| value.get("stdout").or_else(|| value.get("output")))
         .or(response)
         .and_then(Value::as_str)
         .unwrap_or("")

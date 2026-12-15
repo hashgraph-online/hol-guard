@@ -6,12 +6,17 @@ import json
 import re
 import time
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
+from .hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY
 from .native_approval_errors import resident_refusal_code
+from .native_hook_edge_envelope import _encode_hook_envelope
+from .native_payload_facts import current_hook_execution_environment
+from .native_post_tool_evidence import POST_TOOL_EVIDENCE_ACK_FEATURE, PRE_SEND_REFUSALS, PostToolEvidenceAttempt
 from .native_resident_client import (
+    native_resident_client_failure_code,
     native_resident_client_request,
     record_native_resident_client_failure_code,
 )
@@ -23,6 +28,8 @@ from .native_runtime_resilience import (
 )
 
 _EDGE_FEATURE = "hook-envelope-v2"
+_NATIVE_ENVELOPE_FEATURE = "native-hook-edge-envelope-v1"
+_SOURCE_ROUTE_FEATURE = "native-hook-edge-source-route-v1"
 _CLIENT_FEATURE = "native-resident-client-v1"
 _RESPONSE_FEATURE = "hook-harness-response-v1"
 # Python no longer re-checks the edge result or receipt; only a resident that
@@ -33,7 +40,6 @@ _SELF_CHECK_FEATURE = "edge-self-check-v1"
 STRUCTURED_OUTPUT_FEATURE = "edge-structured-output-v1"
 STRUCTURED_OUTPUT_BINDING_FEATURE = "edge-structured-output-binding-v1"
 _UNSUPPORTED_EVENT_CODE = "native_hook_event_unsupported"
-_MAX_REQUEST_BYTES = 6 * 1024 * 1024
 _LOCAL_CLI_RULE_FEATURE = "edge-local-cli-rule-v1"
 _LOCAL_CLI_RULE_STAMP_FEATURE = "edge-local-cli-rule-stamp-v1"
 # The custom extension rule is read after the review, and identifying a
@@ -136,6 +142,7 @@ def _decode_edge(payload: object) -> dict[str, Any] | None:
         "review_evidence",
         "receipt_recorded",
         "activity_recorded",
+        "post_tool_discovery_recorded",
         "transition_hook_observation",
         "exact_command_block",
     }
@@ -163,6 +170,8 @@ def _decode_edge(payload: object) -> dict[str, Any] | None:
         )
         or not isinstance(payload.get("receipt_recorded", False), bool)
         or not isinstance(payload.get("activity_recorded", False), bool)
+        or not isinstance(payload.get("post_tool_discovery_recorded", False), bool)
+        or (payload.get("post_tool_discovery_recorded") is True and event_name != "PostToolUse")
         or not isinstance(payload.get("exact_command_block", False), bool)
     ):
         return None
@@ -203,99 +212,6 @@ def _decode_edge(payload: object) -> dict[str, Any] | None:
     return payload
 
 
-def _encode_hook_envelope(
-    *,
-    payload: dict[str, object],
-    harness: str,
-    event: str,
-    guard_home: Path,
-    home_dir: Path,
-    cwd: Path | None,
-    source_ref_external_allowed: bool,
-    deadline_budget_ms: int,
-    snapshot: Mapping[str, object],
-    execution_context_supported: bool = False,
-    request_id: str | None = None,
-    recording_only: bool = False,
-    local_cli_rules: Mapping[str, object] | None = None,
-    observe_local_cli: bool = False,
-    record_receipt: bool = False,
-    record_pre_tool_activity: bool = False,
-    record_activity: bool = False,
-    structured_output_config: Mapping[str, object] | None = None,
-    containment_sink: Sequence[str] | None = None,
-    native_sink: bool = False,
-) -> bytes | None:
-    from .hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY, collect_hook_execution_environment
-
-    raw_payload = dict(payload)
-    caller_context = raw_payload.pop(HOOK_EXECUTION_ENVIRONMENT_KEY, ...)
-    envelope = {
-        "schema": "guard-hook-envelope.v2",
-        "request_id": request_id,
-        "harness": harness,
-        "event": event,
-        "raw_payload": raw_payload,
-        "deadline_budget_ms": deadline_budget_ms,
-        "policy_generation": snapshot["generation"],
-        # The resident already authenticated and cached the full snapshot at
-        # push/startup. Keep the request binding compact so each hook only
-        # carries the generation and identity it must match, rather than
-        # re-deserializing and re-authenticating the complete policy.
-        "policy_snapshot": {
-            "generation": snapshot["generation"],
-            "policy_digest": snapshot.get("policy_digest"),
-            "runtime_identity": snapshot.get("runtime_identity"),
-        },
-        "source": {
-            "cwd": str(cwd) if cwd is not None else None,
-            "home_dir": str(home_dir),
-            "guard_home": str(guard_home),
-            "source_ref_external_allowed": source_ref_external_allowed,
-        },
-    }
-    if recording_only:
-        envelope["recording_only"] = True
-    if local_cli_rules is not None:
-        envelope["local_cli_rules"] = dict(local_cli_rules)
-    if observe_local_cli:
-        envelope["observe_local_cli"] = True
-    if record_receipt:
-        # The caller that asks for its receipt also skips a tool activity the
-        # edge says it queued.
-        envelope["record_receipt"] = True
-        envelope["record_activity"] = True
-    if record_receipt or record_pre_tool_activity:
-        envelope["record_pre_tool_activity"] = True
-    if record_activity:
-        envelope["record_activity"] = True
-    if structured_output_config is not None:
-        envelope["structured_output_config"] = dict(structured_output_config)
-    if containment_sink is not None:
-        envelope["containment_sink"] = {"sink_command": list(containment_sink)}
-        if native_sink:
-            envelope["containment_sink"]["native_sink"] = True
-    if execution_context_supported:
-        # Direct CLI calls capture locally; daemon workers explicitly pass
-        # None when caller context is unavailable instead of using daemon env.
-        if caller_context is ...:
-            caller_context = collect_hook_execution_environment()
-        if caller_context is not None:
-            if not isinstance(caller_context, Mapping):
-                return None
-            cast(dict[str, Any], envelope["source"])["execution_environment"] = dict(caller_context)
-    try:
-        encoded = json.dumps(
-            envelope,
-            separators=(",", ":"),
-            ensure_ascii=False,
-            allow_nan=False,
-        ).encode()
-    except (TypeError, ValueError):
-        return None
-    return encoded if len(encoded) <= _MAX_REQUEST_BYTES else None
-
-
 def review_raw_hook_native(
     *,
     payload: dict[str, object],
@@ -307,6 +223,7 @@ def review_raw_hook_native(
     source_ref_external_allowed: bool,
     observe_mode: bool,
     deadline: float | None,
+    source_route_harness: str | None = None,
     policy_snapshot: Mapping[str, object] | None = None,
     runtime_status: NativeRuntimeStatus | None = None,
     request_id: str | None = None,
@@ -315,6 +232,7 @@ def review_raw_hook_native(
     record_receipt: bool = False,
     record_activity: bool = False,
     record_pre_tool_activity: bool = False,
+    post_tool_evidence: PostToolEvidenceAttempt | None = None,
     structured_output_config: Mapping[str, object] | None = None,
     containment_sink: bool = False,
 ) -> dict[str, Any] | None:
@@ -377,7 +295,14 @@ def review_raw_hook_native(
         or not required_features <= set(status.capabilities.features)
     ):
         return None
-    if local_cli_rules is not None and _REVIEW_PAYLOAD_FACTS_FEATURE in required_features:
+    native_envelope = _NATIVE_ENVELOPE_FEATURE in status.capabilities.features
+    if source_route_harness is not None and (
+        not native_envelope or _SOURCE_ROUTE_FEATURE not in status.capabilities.features
+    ):
+        # Older launchers can only transport the legacy envelope flag.
+        source_ref_external_allowed = source_route_harness.strip().lower().replace("_", "-") in {"pi", "omp"}
+        source_route_harness = None
+    if local_cli_rules is not None and _REVIEW_PAYLOAD_FACTS_FEATURE in required_features and not native_envelope:
         local_cli_rules = {**local_cli_rules, "review_payload_facts": True}
     rust_probe_request_id = _rust_probe_request_id(payload)
     if rust_probe_request_id == "":
@@ -386,6 +311,12 @@ def review_raw_hook_native(
     # from the edge. Leave the request unasked so Python keeps its compatibility
     # fallback instead of sending an unsupported capability.
     record_activity = record_activity and "edge-activity-record-v1" in status.capabilities.features
+    post_tool_evidence_ack = (
+        post_tool_evidence is not None
+        and native_envelope
+        and (record_activity or record_receipt)
+        and POST_TOOL_EVIDENCE_ACK_FEATURE in status.capabilities.features
+    )
     record_pre_tool_activity = (
         record_pre_tool_activity and "edge-pre-tool-activity-record-v1" in status.capabilities.features
     )
@@ -414,6 +345,13 @@ def review_raw_hook_native(
         from .contained_sink_command import contained_sink_command_prefix
 
         sink_command = contained_sink_command_prefix()
+    execution_context_supported = "git-execution-context-v1" in status.capabilities.features
+    # An absent stamp belongs to a local caller. A worker can explicitly relay
+    # None when it did not receive the caller's environment.
+    if execution_context_supported and HOOK_EXECUTION_ENVIRONMENT_KEY not in payload:
+        context = current_hook_execution_environment(deadline=deadline_monotonic)
+        payload = {**payload, HOOK_EXECUTION_ENVIRONMENT_KEY: context}
+        _, deadline_budget_ms = _capture_deadline(deadline_monotonic)
     encoded = _encode_hook_envelope(
         payload=payload,
         harness=harness,
@@ -422,9 +360,10 @@ def review_raw_hook_native(
         home_dir=home_dir,
         cwd=cwd,
         source_ref_external_allowed=source_ref_external_allowed,
+        source_route_harness=source_route_harness,
         deadline_budget_ms=deadline_budget_ms,
         snapshot=snapshot,
-        execution_context_supported="git-execution-context-v1" in status.capabilities.features,
+        execution_context_supported=execution_context_supported,
         request_id=bound_request_id,
         recording_only=observe_mode,
         local_cli_rules=local_cli_rules,
@@ -432,23 +371,36 @@ def review_raw_hook_native(
         record_receipt=record_receipt,
         record_activity=record_activity,
         record_pre_tool_activity=record_pre_tool_activity,
+        post_tool_evidence_ack=post_tool_evidence_ack,
         structured_output_config=structured_output_config,
         containment_sink=sink_command,
         # Cursor's route probe may name the runtime's own sink, which this
         # daemon admits on `beforeShellExecution` (`cursor_shell_route`).
         native_sink=harness == "cursor",
+        native_envelope=native_envelope,
     )
     if encoded is None:
         return None
-    output = native_resident_client_request(
-        executable=status.identity.path,
-        guard_home=guard_home,
-        environment=_isolated_environment(),
-        payload=encoded,
-        deadline_monotonic=deadline_monotonic + (_LOCAL_CLI_RULE_SECONDS if local_cli_rules is not None else 0.0),
-        raw_hook_envelope=True,
-    )
+    try:
+        output = native_resident_client_request(
+            executable=status.identity.path,
+            guard_home=guard_home,
+            environment=_isolated_environment(),
+            payload=encoded,
+            deadline_monotonic=deadline_monotonic + (_LOCAL_CLI_RULE_SECONDS if local_cli_rules is not None else 0.0),
+            raw_hook_envelope=True,
+        )
+    except (OSError, RuntimeError, TypeError, ValueError):
+        if not post_tool_evidence_ack:
+            raise
+        output = None
     if output is None:
+        if (
+            post_tool_evidence_ack
+            and post_tool_evidence is not None
+            and native_resident_client_failure_code() not in PRE_SEND_REFUSALS
+        ):
+            post_tool_evidence.mark_uncertain()
         native_record_resident_failure(
             status.identity.sha256,
             guard_home,
@@ -475,6 +427,17 @@ def review_raw_hook_native(
             decoded.get("request_id") != expected_request_id or decoded["receipt"]["request_id"] != expected_request_id
         )
     ):
+        if (
+            post_tool_evidence_ack
+            and post_tool_evidence is not None
+            and error_code
+            not in {
+                "native_policy_snapshot_not_current",
+                "native_business_source_mutation_in_progress",
+                "native_request_schema_unsupported",
+            }
+        ):
+            post_tool_evidence.mark_uncertain()
         native_record_resident_failure(
             status.identity.sha256,
             guard_home,

@@ -10,6 +10,9 @@ DESIGN_TOKEN_DIRECTORY = "docs/design"
 DESIGN_TOKEN_FILES = {
     "color-tokens.md": "# Color tokens\n\n- `--surface-raised`: #f7f7f8\n- `--text-muted`: #6b7280\n",
     "spacing-token-drift.generated.md": "# Spacing token drift\n\n- `space-2`: 8px (was 6px)\n",
+    # A language model's usage accounting, which counts text units rather
+    # than holding an access token.
+    "agent-token-usage-report.md": "# Agent token usage\n\n- planning: 12400 input, 900 output\n",
 }
 DESIGN_TOKEN_CREDENTIAL_FILES = {
     # Synthetic marker only; never seed an actual credential.

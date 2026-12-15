@@ -2,6 +2,39 @@
 
 use crate::pretool_git_session_ops::session;
 
+#[test]
+fn a_github_log_pipeline_can_save_a_proven_sed_filter() {
+    let session = session("github-log-scratch-filter");
+    let scratch = tempfile::Builder::new()
+        .prefix("guard-job-log-")
+        .tempdir_in("/tmp")
+        .unwrap();
+    let target = scratch.path().canonicalize().unwrap().join("job.log");
+    let target = target.display();
+    let source = "gh api repos/example-org/storefront/actions/jobs/123/logs";
+    for command in [
+        format!("{source} | sed 's/helper/worker/g' > {target}"),
+        format!("{source} | sed -E 's/helper/worker/g' > {target}; grep -n worker {target}"),
+        format!("{source} | sed -n -e '1p' > {target} && tail -1 {target}"),
+    ] {
+        let result = session.evaluate_at(&command, &session.primary);
+        assert_eq!(
+            result.minimum_action, "allow",
+            "{command}: {}",
+            result.reason_code
+        );
+    }
+    for filter in ["sed -f program.sed", "sed 's/helper/worker/g' another.log"] {
+        let command = format!("{source} | {filter} > {target}; tail -1 {target}");
+        let result = session.evaluate_at(&command, &session.primary);
+        assert_ne!(
+            result.minimum_action, "allow",
+            "{command}: {}",
+            result.reason_code
+        );
+    }
+}
+
 /// A pipeline that saves its output to a scratch file in `/tmp` gets the
 /// answer the same redirect gets on one command. Agents decode a fetched
 /// file this way: `gh api ... --jq .content | base64 -D > /tmp/x.json`.

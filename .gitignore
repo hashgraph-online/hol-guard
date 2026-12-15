@@ -95,3 +95,15 @@ dashboard/.impeccable/hook.cache.json
 
 # Scratch pull-request description written by the stacked-PR tooling.
 /pr-body.md
+
+# Keep local planning documents out of the published documentation.
+/docs/guard/agent-networks-prd.md
+/docs/guard/agent-networks-todo.md
+/docs/guard/agent-networks-takeaway-prompt.md
+
+# Keep evaluator prompts separate from development inputs.
+/evaluation/gauntlet/held-out-*/cases.json
+/evaluation/gauntlet/**/runs/
+/evaluation/gauntlet/**/summary.json
+/evaluation/gauntlet/**/paired-efficacy.json
+/evaluation/gauntlet/**/assignments.json

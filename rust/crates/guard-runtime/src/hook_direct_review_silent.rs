@@ -63,7 +63,24 @@ pub(super) fn silent(
         }
         None => unlinked,
     };
-    let reason = setup_reason.unwrap_or(safe_reason);
+    let mut reason = setup_reason.unwrap_or(safe_reason);
+    let links = connector::links(
+        setup.as_ref(),
+        ask,
+        retry_reuses_approval,
+        exact_action_allowable,
+    );
+    let redirected = retry_reuses_approval
+        && links
+        && crate::blocked_request_mode::suggest_next_step(
+            context.harness,
+            ask,
+            setup.is_some(),
+            reason_code,
+            context.guard_home,
+            context.home_dir,
+            &mut reason,
+        );
     // Approving a row that is neither bound to the retry nor eligible for an
     // exact-action Always cannot let the agent run the action, so the reason
     // does not send the user to approve it; nor does an MCP setup reason in
@@ -71,14 +88,7 @@ pub(super) fn silent(
     let approval_url = request
         .get("approval_url")
         .and_then(Value::as_str)
-        .filter(|_| {
-            connector::links(
-                setup.as_ref(),
-                ask,
-                retry_reuses_approval,
-                exact_action_allowable,
-            )
-        })
+        .filter(|_| links)
         .map(str::to_owned);
     let request = queued_request(context, result, request, setup.as_ref());
     // A block that links its approval holds the Codex bridge's wait, so the
@@ -94,7 +104,7 @@ pub(super) fn silent(
     let notice = setup
         .as_ref()
         .map(|setup| setup.stored(context, oauth_source, &stored_id));
-    let hint = if retry_reuses_approval {
+    let hint = if retry_reuses_approval && !redirected {
         crate::blocked_request_mode::approval_wait_hint_for_home(
             &stored_id,
             context.guard_home,
@@ -138,6 +148,7 @@ pub(super) fn silent(
             Path::new(context.guard_home),
             &url,
         );
+        let reason = crate::native_review_link::redirect_relay(reason, redirected);
         silent_block(context.harness, result, &reason)
     });
     let mut blocked = linked.unwrap_or(unlinked);

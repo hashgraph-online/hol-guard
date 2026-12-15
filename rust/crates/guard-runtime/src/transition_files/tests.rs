@@ -124,7 +124,7 @@ fn publish_writes_every_file_and_reports_each_in_order() {
 }
 
 #[test]
-fn publish_restores_what_it_wrote_when_a_later_file_changed() {
+fn publish_reports_a_changed_generation_before_any_write() {
     let fixture = Fixture::new();
     let first = fixture.path("one.json");
     let second = fixture.path("two.json");
@@ -136,10 +136,39 @@ fn publish_restores_what_it_wrote_when_a_later_file_changed() {
         change(&first, Some(b"a"), Some(b"b"), false),
         change(&second, Some(b"x"), Some(b"y"), false),
     ]);
-    let answer = ask(&json!({"op": "publish", "files": files, "rollback": true}));
+    let request = json!({"op": "publish", "files": files, "rollback": true});
+    let publication = super::publish_request(request.as_object().unwrap()).unwrap();
     // The opening compare sees the second file changed before anything is written.
-    assert_eq!(answer["error"], json!({"transition": "generation_changed"}));
+    assert!(publication.pre_write_refusal);
+    assert_eq!(
+        publication.answer["error"],
+        json!({"transition": "generation_changed"})
+    );
+    assert_eq!(ask(&request), publication.answer);
     assert_eq!(fs::read(&first).unwrap(), b"a");
+    assert_eq!(fs::read(&second).unwrap(), b"changed");
+}
+
+#[test]
+fn publish_can_report_the_same_generation_error_after_a_write() {
+    let fixture = Fixture::new();
+    let target = fixture.path("config.json");
+    fs::write(&target, b"a").unwrap();
+    set_mode(&target, 0o600);
+    // Both changes pass preflight. The second sees the first change's bytes
+    // when the publisher rechecks it, so the first change is rolled back.
+    let request = json!({"op": "publish", "rollback": true, "files": [
+        change(&target, Some(b"a"), Some(b"b"), false),
+        change(&target, Some(b"a"), Some(b"c"), false),
+    ]});
+    let publication = super::publish_request(request.as_object().unwrap()).unwrap();
+    assert!(!publication.pre_write_refusal);
+    assert_eq!(
+        publication.answer["error"],
+        json!({"transition": "generation_changed"})
+    );
+    assert!(publication.answer.get("restore_error").is_none());
+    assert_eq!(fs::read(target).unwrap(), b"a");
 }
 
 #[test]

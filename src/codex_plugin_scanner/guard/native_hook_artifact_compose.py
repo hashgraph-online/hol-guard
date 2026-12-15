@@ -306,6 +306,19 @@ def native_hook_compose(kind: str, fields: Mapping[str, object], *, guard_home: 
     return payload
 
 
+def legacy_live_allow_authorized(fresh_review: Mapping[str, object], guard_home: Path | None) -> bool:
+    """Settle a fresh review on a resident that cannot complete it in one call."""
+    try:
+        settled = native_hook_compose(
+            "codex_live_allow_settle",
+            {"fresh_review": dict(fresh_review)},
+            guard_home=guard_home,
+        )
+    except NativeHookComposeError:
+        return False
+    return settled.get("fresh_allow_authorized") is True
+
+
 __all__ = [
     "HOOK_ARTIFACT_COMPOSE_CODEX_LIVE_ALLOW_FEATURE",
     "HOOK_ARTIFACT_COMPOSE_FEATURE",
@@ -317,5 +330,6 @@ __all__ = [
     "HOOK_ARTIFACT_COMPOSE_SIGNAL_COMPOSITION_FEATURE",
     "NativeHookComposeError",
     "NativeHookComposeValidationError",
+    "legacy_live_allow_authorized",
     "native_hook_compose",
 ]

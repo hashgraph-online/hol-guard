@@ -72,18 +72,22 @@ pub(crate) fn kick_membership_relay(home: &Path) {
         return;
     };
     let state = load(home);
-    if state.recovery.required || state.networks.is_empty() || state.membership_runtimes.is_empty()
-    {
+    if state.recovery.required {
         return;
     }
-    let start = NEXT_RUNTIME.fetch_add(1, Ordering::Relaxed) % state.membership_runtimes.len();
+    let sync = crate::agent_network_local::work::needs_sync(&state);
+    let start =
+        NEXT_RUNTIME.fetch_add(1, Ordering::Relaxed) % state.membership_runtimes.len().max(1);
     let body = (0..state.membership_runtimes.len())
+        .filter(|_| !state.networks.is_empty())
         .map(|offset| {
             &state.membership_runtimes[(start + offset) % state.membership_runtimes.len()]
         })
         .map(|id| json!({"runtime_id":id}))
         .find(|body| load_grant(home, body).is_ok());
-    let Some(body) = body else { return };
+    if !sync && body.is_none() {
+        return;
+    }
     if IN_FLIGHT
         .compare_exchange(false, true, Ordering::AcqRel, Ordering::Relaxed)
         .is_err()
@@ -97,6 +101,11 @@ pub(crate) fn kick_membership_relay(home: &Path) {
         .name("agent-network-relay".to_owned())
         .spawn(move || {
             let _busy = busy;
+            if sync {
+                use crate::agent_network_local::resident_read::{lookup, Lookup};
+                let _ = lookup(&home, Lookup::SyncNetworkWork {});
+            }
+            let Some(body) = body else { return };
             let _ = broker_membership_poll(&home, &body);
             let _ = broker_membership_flush(&home, &body);
             let _ = poll(&home, &body, InboxLane::Context);

@@ -1,9 +1,14 @@
 //! Remove one harness within its own resident request budget.
 
+use std::time::{Duration, Instant};
+
 use serde_json::{json, Map, Value};
 
 use super::{describe, managed_install, managed_install_target::stopped, route, Ctx, Spec};
-use crate::hook_removal_sweep::{remove_target, HarnessScope};
+use crate::hook_removal_sweep::{
+    progress::{receipt, valid_stamp, Progress},
+    remove_target, HarnessScope,
+};
 use crate::runner_authority_op::{KindResult, ERR_INVALID};
 
 pub(super) fn run(ctx: &Ctx, fields: &Map<String, Value>) -> KindResult {
@@ -44,14 +49,57 @@ pub(super) fn run(ctx: &Ctx, fields: &Map<String, Value>) -> KindResult {
     }))
 }
 
-fn valid_stamp(stamp: &str) -> bool {
-    stamp.split_once('T').is_some_and(|(date, clock)| {
-        (5..=8).contains(&date.len())
-            && date.bytes().all(|byte| byte.is_ascii_digit())
-            && clock.strip_suffix('Z').is_some_and(|time| {
-                time.len() == 6 && time.bytes().all(|byte| byte.is_ascii_digit())
-            })
-    })
+/// Advance one harness under the original per-target deadline.
+pub(super) fn workflow(ctx: &Ctx, fields: &Map<String, Value>) -> KindResult {
+    let state = Progress::decode(fields.get("workflow").cloned().ok_or(ERR_INVALID)?)
+        .map_err(|_| ERR_INVALID)?;
+    let harness = state.next_harness().ok_or(ERR_INVALID)?;
+    if fields.get("harness").and_then(Value::as_str) != Some(harness) {
+        return Err(ERR_INVALID);
+    }
+    let mut target = fields.clone();
+    target.remove("workflow");
+    let receipt_id = target.remove("workflow_receipt_id");
+    target.insert("stamp".to_owned(), json!(state.stamp));
+    target.insert("now".to_owned(), json!(state.now));
+    target.insert("source".to_owned(), json!(state.source));
+    target.insert("skip".to_owned(), json!(state.skip()));
+    let claim_started = Instant::now();
+    let claim = receipt_id
+        .as_ref()
+        .map(|id| {
+            receipt::claim(
+                id.as_str().ok_or(ERR_INVALID)?,
+                &state,
+                &ctx.absolute(&ctx.guard_home),
+                &ctx.absolute(&ctx.home),
+                ctx.workspace
+                    .as_ref()
+                    .map(|workspace| ctx.absolute(workspace))
+                    .as_deref(),
+            )
+        })
+        .transpose()?;
+    if let Some(wait) = target
+        .get("deadline_ms")
+        .and_then(Value::as_u64)
+        .filter(|_| claim.is_some())
+    {
+        let remaining = Duration::from_millis(wait)
+            .checked_sub(claim_started.elapsed())
+            .filter(|duration| !duration.is_zero())
+            .ok_or(receipt::UNAVAILABLE)?;
+        let millis = u64::try_from(remaining.as_millis()).map_err(|_| ERR_INVALID)?;
+        target.insert("deadline_ms".to_owned(), json!(millis));
+    }
+    let answer = run(ctx, &target)?;
+    if let Some(claim) = claim {
+        let advanced = state.advance(answer.clone()).map_err(|_| ERR_INVALID)?;
+        claim.complete(answer)?;
+        Ok(advanced)
+    } else {
+        state.advance(answer).map_err(|_| ERR_INVALID)
+    }
 }
 
 fn uninstall(ctx: &Ctx, fields: &Map<String, Value>, spec: &Spec) -> Value {

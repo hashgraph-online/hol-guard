@@ -68,6 +68,8 @@ mod home;
 mod kubernetes;
 #[path = "native_command_link_makers.rs"]
 mod link_makers;
+#[path = "native_command_unmodeled_literal_redirects.rs"]
+mod literal_redirects;
 #[path = "native_command_unmodeled_operands.rs"]
 mod operands;
 #[path = "native_command_unmodeled_quoted_angles.rs"]
@@ -95,6 +97,7 @@ use fd_exec::{fd_exec_programs, text_outside_fd_exec_arguments};
 use find_exec::{find_exec_programs, text_outside_exec_arguments, EXEC_ACTIONS};
 use link_makers::link_precedes_a_write;
 pub(crate) use link_makers::may_leave_a_link;
+use literal_redirects::{bare_literal_redirects_only, literal_redirects_only};
 use operands::text_in_command_positions;
 pub(crate) use prefix::{launcher_body, prefix_reads_a_program_file, Handover};
 use redirections::without_redirections;
@@ -314,8 +317,9 @@ impl CompiledNativeCommandControls {
         // of a file read beside one that could not be, and this floor starts
         // at `review` and only rises.
         let sourced_bounded = sources_files && sourced.is_some();
-        if shell.contains("$'")
-            || shell.contains("$\"")
+        // A `$` inside single quotes, as in `grep -l 'x$'`, opens no quote
+        // (see `opens_dollar_quote`).
+        if crate::shell_plain_ansi_c::opens_dollar_quote(shell)
             // Reading `$((...))` as arithmetic rather than a program holds
             // only while every name it reads is bound to a number: a name
             // bound by `read`, `for` or another name may hold a subscript
@@ -951,7 +955,7 @@ fn reviewable_structure(
             let literal = unquoted_literal(&expansion::as_bare_parameters(normalized));
             expansion::expansions_are_inert(normalized)
                 && !expansion_builds_a_word(normalized)
-                && (!moves_data(&literal) || literal_redirects_only(normalized))
+                && (!moves_data(&literal) || bare_literal_redirects_only(normalized))
         }
         // A lookup in a substitution is the only one that does not run a
         // program, so a command whose substitutions are all lookups reads
@@ -1032,30 +1036,6 @@ fn sourcing_names_its_files(
 /// literal paths.
 fn plain_after_heredocs(shell: &str) -> bool {
     !moves_data(&unquoted_literal(shell)) || literal_redirects_only(shell)
-}
-
-/// Every redirect names a literal path or is a quoted heredoc fed to `cat`,
-/// or to `python3 -` as a builtin-only program, and
-/// the rest substitutes nothing and, when a redirect names a file other than
-/// `/dev/null`, makes no link that redirect could follow. A plain home target
-/// such as `~/pr.json` names the literal path the shell expands it to (see
-/// `home`).
-fn literal_redirects_only(text: &str) -> bool {
-    let homed = home::with_plain_home_targets(text);
-    let text = homed.as_deref().unwrap_or(text);
-    workspace_redirects::project_naming_files(text).is_some_and(|(projected, names_files)| {
-        // `2>&1>log` keeps the descriptor copy in the projected text. That
-        // copy is not a file write, so it does not by itself move data.
-        let projected = projected.replace("2>&1", " ").replace("2>/dev/null", " ");
-        // The projection removed every redirect the shell would act on, or it
-        // reported nothing to project. An angle bracket still standing in it is
-        // quoted or escaped text the shell passes through as an argument: the
-        // `<address>` of a commit trailer, an HTML tag, a comparison. Reading
-        // those as data movement blocked an ordinary heredoc file write
-        // outright, with no approval left to give it.
-        let literal = unquoted_literal(&projected).replace(['<', '>'], " ");
-        !(moves_data(&literal) || (names_files && link_precedes_a_write(text, &literal)))
-    })
 }
 
 /// A backgrounded pipeline stays out of the review floor. The pipe check
@@ -2048,6 +2028,14 @@ mod heredoc_substitution_tests;
 #[cfg(test)]
 #[path = "native_command_unmodeled_home_program_tests.rs"]
 mod home_program_tests;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_derived_binding_tests.rs"]
+mod derived_binding_tests;
+
+#[cfg(test)]
+#[path = "native_command_unmodeled_quoted_dollar_tests.rs"]
+mod quoted_dollar_tests;
 
 /// `command` with each escape-free ANSI-C word written single-quoted, and
 /// each `${NAME:-$(...)}` written as the substitution it holds (see

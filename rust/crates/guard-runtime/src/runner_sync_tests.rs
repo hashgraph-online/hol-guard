@@ -74,3 +74,41 @@ fn cloud_exceptions_read_a_bundle_wider_than_the_transport_allows() {
         .is_err());
     }
 }
+
+#[test]
+fn supply_chain_exception_routes_share_the_sync_origin() {
+    let route = |route: &str, url: &str| {
+        crate::runner_sync_url::sync_url(&serde_json::json!({"route": route, "url": url})).unwrap()
+            ["url"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    for (sync, api) in [
+        (
+            "https://hol.org/api/guard/receipts/sync",
+            "https://hol.org/api/guard/supply-chain/exceptions",
+        ),
+        (
+            "https://hol.org/guard/receipts/sync/",
+            "https://hol.org/guard/supply-chain/exceptions",
+        ),
+        (
+            "https://hol.org/registry/api/v1/guard/receipts/sync",
+            "https://hol.org/registry/api/v1/guard/supply-chain/exceptions",
+        ),
+    ] {
+        assert_eq!(route("supply_chain_exceptions", sync), api);
+        assert_eq!(
+            route("supply_chain_exceptions_review", sync),
+            "https://hol.org/guard/ai-firewall/packages"
+        );
+    }
+    assert_eq!(
+        route(
+            "supply_chain_exceptions_review",
+            "http://127.0.0.1:3017/api/guard/receipts/sync?x=1#y"
+        ),
+        "http://127.0.0.1:3017/guard/ai-firewall/packages"
+    );
+}

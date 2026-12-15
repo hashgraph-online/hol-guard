@@ -81,16 +81,55 @@ fn full_inventory_requested(connection: &Connection) -> StoreResult<bool> {
 /// whether a full inventory was requested, and the last accepted snapshot.
 ///
 /// The opt-out holds only for a settings object whose `enabled` is `false`.
-/// `last_sent` is the stored object, possibly empty, or `null`.
-pub(crate) fn state_method(connection: &Connection, _args: &Args<'_>) -> StoreResult<Value> {
+/// `last_sent` is the stored object, possibly empty, or `null`. The passive
+/// CLI asks for `status_projection` to avoid reading separate snapshots or
+/// returning inventory items it doesn't display.
+pub(crate) fn state_method(connection: &Connection, args: &Args<'_>) -> StoreResult<Value> {
     let opted_out = object_row(connection, SETTINGS_KEY)?
         .is_some_and(|row| row.get("enabled") == Some(&Value::Bool(false)));
-    let last_sent = object_row(connection, LAST_SENT_KEY)?.map_or(Value::Null, Value::Object);
-    Ok(json!({
-        "opted_out": opted_out,
-        "full_inventory_requested": full_inventory_requested(connection)?,
-        "last_sent": last_sent,
-    }))
+    let last_sent = object_row(connection, LAST_SENT_KEY)?;
+    let mut state = Map::new();
+    state.insert("opted_out".into(), json!(opted_out));
+    state.insert(
+        "full_inventory_requested".into(),
+        json!(full_inventory_requested(connection)?),
+    );
+    if args.raw("status_projection") == Some(&Value::Bool(true)) {
+        state.insert(
+            "last_sent_status".into(),
+            last_sent_status(last_sent.as_ref()),
+        );
+    } else {
+        state.insert(
+            "last_sent".into(),
+            last_sent.map_or(Value::Null, Value::Object),
+        );
+    }
+    Ok(Value::Object(state))
+}
+
+fn last_sent_status(last_sent: Option<&Map<String, Value>>) -> Value {
+    let Some(row) = last_sent.filter(|row| !row.is_empty()) else {
+        return Value::Null;
+    };
+    let summary = row.get("summary").and_then(Value::as_object);
+    let client = summary
+        .and_then(|value| value.get("client"))
+        .and_then(Value::as_object);
+    let policy = summary
+        .and_then(|value| value.get("policy"))
+        .and_then(Value::as_object);
+    json!({
+        "sent_at": row.get("sentAt"),
+        "inventory_mode": row.get("mode"),
+        "inventory_digest": row.get("inventoryDigest"),
+        "inventory_items_tracked": row.get("inventoryItemsTracked"),
+        "payload_bytes": row.get("payloadBytes"),
+        "client_version": client.and_then(|value| value.get("version")),
+        "tools": row.get("tools").and_then(Value::as_object).cloned().unwrap_or_default(),
+        "policy_status": policy.and_then(|value| value.get("status")),
+        "policy_bundle_version": policy.and_then(|value| value.get("appliedBundleVersion")),
+    })
 }
 
 /// `set_fleet_posture_reporting`: store the opt-out choice and return the

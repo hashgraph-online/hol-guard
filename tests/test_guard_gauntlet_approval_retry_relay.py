@@ -28,7 +28,6 @@ from ci.gauntlet.catalog import load_catalog, load_catalog_data
 from ci.gauntlet.harness_judge import assess_harness_case
 from ci.gauntlet.input_evidence import redact_value
 from codex_plugin_scanner.guard.approval_handoff_link import build_approval_handoff_url, handoff_code_is_valid
-from codex_plugin_scanner.guard.desktop_review_link import desktop_opens_requests
 from codex_plugin_scanner.guard.local_dashboard_session import build_local_dashboard_session_token
 from codex_plugin_scanner.guard.native_daemon_manage import auth_file_path
 
@@ -132,12 +131,13 @@ def test_desktop_relay_config_stands_in_for_an_installed_desktop(tmp_path: Path)
     }
     marker = guard_home / DESKTOP_MARKER
     assert marker.stat().st_mode & 0o777 == 0o600
-    assert json.loads(marker.read_text(encoding="utf-8"))["routes"] == ["requests"]
-    # Guard's own reader accepts the marker, so a hold offers the Desktop link.
-    assert desktop_opens_requests(guard_home)
-    assert not (tmp_path / "plain-home" / DESKTOP_MARKER).exists()
+    data = json.loads(marker.read_text(encoding="utf-8"))
+    assert data["routes"] == ["requests"]
+    assert data["version"] == 1
+    assert data["scheme"] == "hol-guard-desktop"
+    assert Path(data["app_path"]).is_dir()
     write_relay_config(tmp_path / "plain-home")
-    assert not desktop_opens_requests(tmp_path / "plain-home")
+    assert not (tmp_path / "plain-home" / DESKTOP_MARKER).exists()
 
 
 def _judge_desktop(tmp_path: Path, text: str) -> tuple[str, str]:

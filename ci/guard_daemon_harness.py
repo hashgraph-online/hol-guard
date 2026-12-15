@@ -199,12 +199,14 @@ class GuardDaemonServer:
         )
         self.port = port
         self._server = _NativeServerView(self._daemon)
+        self._hosts_retired = False
 
     @property
     def auth_token(self) -> str:
         return str(self._daemon.auth_token)
 
     def start(self) -> None:
+        self._hosts_retired = False
         self._daemon.start()
         self.port = self._daemon.port
 

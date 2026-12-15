@@ -120,11 +120,15 @@ def _assignments_applied(assignments: Mapping[str, str]) -> Iterator[None]:
     Each restricted profile still filters that environment, exactly as it
     filters a variable the agent's shell exported.
     """
+    from .restricted_pytest_sandbox import COMMAND_SETTING_NAMES
+
     previous = {name: os.environ.get(name) for name in assignments}
     os.environ.update(assignments)
+    names = COMMAND_SETTING_NAMES.set(COMMAND_SETTING_NAMES.get() | frozenset(assignments))
     try:
         yield
     finally:
+        COMMAND_SETTING_NAMES.reset(names)
         for name, value in previous.items():
             if value is None:
                 os.environ.pop(name, None)

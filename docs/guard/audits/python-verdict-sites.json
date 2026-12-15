@@ -110,55 +110,14 @@
       "note": "Picks the sentence that describes a verdict already rendered; the default is only the text for an unreadable payload."
     },
     {
-      "file": "src/codex_plugin_scanner/guard/continuation_runtime.py",
-      "func": "_continuation_action",
-      "root": "shim-launch",
-      "reading": "fails-closed",
-      "actions": [
-        "block"
-      ],
-      "note": "Blocks a continuation it cannot settle."
-    },
-    {
-      "file": "src/codex_plugin_scanner/guard/hook_review/hook_native_review_approval.py",
-      "func": "_policy_binding_failed",
-      "root": "hook",
-      "reading": "fails-closed",
-      "actions": [
-        "block"
-      ],
-      "note": "Renders a block when a review cannot be bound to its native policy."
-    },
-    {
-      "file": "src/codex_plugin_scanner/guard/hook_review/hook_native_review_approval.py",
-      "func": "_policy_binding_failed",
-      "root": "hook",
-      "reading": "fails-closed",
-      "actions": [
-        "block"
-      ],
-      "note": "Renders a block when a review cannot be bound to its native policy."
-    },
-    {
-      "file": "src/codex_plugin_scanner/guard/hook_review/hook_native_review_approval.py",
-      "func": "_policy_binding_failed",
-      "root": "hook",
-      "reading": "fails-closed",
-      "actions": [
-        "block"
-      ],
-      "note": "Blocks when a native review cannot be bound to its native policy."
-    },
-    {
       "file": "src/codex_plugin_scanner/guard/hook_review/hook_native_review_approval.py",
       "func": "pause_native_pre_tool_for_approval",
       "root": "hook",
       "reading": "fails-closed",
       "actions": [
-        "block",
         "review"
       ],
-      "note": "Uses the fixed deny envelope when the resident cannot render a settled retry. A contained sink's receipt-only ask keeps the review the native verdict named on a denied answer, so the sink can re-ask the wrapped call."
+      "note": "Rust renders queue-write failures, with a fixed deny envelope if rendering is unavailable. A contained sink's receipt-only ask keeps the review the native verdict named on a denied answer, so the sink can re-ask the wrapped call."
     },
     {
       "file": "src/codex_plugin_scanner/guard/local_clis/local_cli_connector_group.py",

@@ -293,7 +293,7 @@ def _resolve_existing_digest_home(guard_home: Path | None) -> Path:
     return _resolve_digest_home(None)
 
 
-def ensure_resident_prerequisite(guard_home: Path, *, store: Any | None = None) -> bool:
+def ensure_resident_prerequisite(guard_home: Path, *, store: Any | None = None, provision: bool = True) -> bool:
     """Establish the resident's on-disk prerequisite for ``guard_home``.
 
     The resident refuses every request until the owner-private verifier key
@@ -324,7 +324,7 @@ def ensure_resident_prerequisite(guard_home: Path, *, store: Any | None = None) 
     except OSError:
         key = str(guard_home)
     with _RESIDENT_PREREQUISITE_LOCK:
-        if key in _RESIDENT_PREREQUISITE_HOMES:
+        if provision and key in _RESIDENT_PREREQUISITE_HOMES:
             return True
     from .native_policy_snapshot_constants import (
         NATIVE_POLICY_VERIFIER_KEY_NAME,
@@ -335,6 +335,9 @@ def ensure_resident_prerequisite(guard_home: Path, *, store: Any | None = None) 
         with _RESIDENT_PREREQUISITE_LOCK:
             _RESIDENT_PREREQUISITE_HOMES.add(key)
         return True
+    # Spawned workers can require the parent to have prepared this home.
+    if not provision:
+        return False
     phase = "open_store"
     try:
         from .native_policy_snapshot_publisher import provision_native_verifier_key_for_store

@@ -7,6 +7,7 @@ import { commandSummaryIsOutsideTableFilters } from "./command-activity-state";
 import { commandExecutionEvidenceCopy } from "./command-activity-presenters";
 import { CommandActivitySummary } from "./command-activity-summary";
 import { CommandActivityTable } from "./command-activity-table";
+import { FrictionMetricsPanel } from "./friction-metrics-panel";
 import { useCommandActivity } from "./use-command-activity";
 
 function availableData<T>(state: { kind: string; data?: T; previous?: T | null }): T | null {
@@ -49,6 +50,7 @@ export function CommandActivityWorkspace(props: { harness?: string | null }) {
         outsideTableFilters={commandSummaryIsOutsideTableFilters(activity.filters)}
         onHealthRepaired={activity.retry}
       />
+      <FrictionMetricsPanel harness={props.harness ?? null} />
       <p className="rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600">
         {commandExecutionEvidenceCopy(props.harness ?? null, hasPostProof)}
       </p>

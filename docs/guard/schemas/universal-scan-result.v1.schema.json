@@ -5,6 +5,9 @@
   "description": "The universal object in Plugin Scanner JSON output. Consumers also check that evidence belongs to the expected source and has not expired.",
   "type": "object",
   "required": ["schemaVersion", "artifact", "evidence", "decision", "coverage", "drift", "resultHash"],
+  "if": {"properties": {"artifact": {"required": ["surfaceDigest"]}}},
+  "then": {"properties": {"evidence": {"items": {"required": ["surfaceDigest"]}}}},
+  "else": {"properties": {"evidence": {"items": {"not": {"required": ["surfaceDigest"]}}}}},
   "properties": {
     "schemaVersion": {"const": "universal-scan-result.v1"},
     "artifact": {"$ref": "#/$defs/artifact"},
@@ -18,6 +21,10 @@
   },
   "$defs": {
     "sha256": {"type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[0-9a-f]{64}$"},
+    "surfaceDigest": {
+      "$ref": "#/$defs/sha256",
+      "description": "SHA-256 of compact ASCII-escaped JSON [\"scanner-surfaces.v1\", sorted unique ecosystem labels]. All evidence entries must match the artifact and the recomputed digest. Absent on older reports or when no surfaces were detected."
+    },
     "nullableString": {"type": ["string", "null"]},
     "stringList": {"type": "array", "items": {"type": "string"}},
     "nonNegativeInteger": {"type": "integer", "minimum": 0},
@@ -39,7 +46,8 @@
             "required": ["id", "kind"],
             "properties": {
               "id": {"type": "string", "minLength": 1},
-              "kind": {"enum": ["artifact", "package", "surface", "capability"]},
+              "kind": {"enum": ["artifact", "package", "surface", "capability", "dependency"]},
+              "dependencyEcosystem": {"enum": ["npm", "pypi"]},
               "artifactKind": {"enum": ["plugin", "repository"]},
               "ecosystem": {"type": "string", "minLength": 1},
               "packageKind": {"type": "string", "minLength": 1},
@@ -47,9 +55,17 @@
               "surfaceType": {"type": "string", "minLength": 1},
               "value": {"type": "string", "minLength": 1},
               "name": {"type": "string", "minLength": 1},
+              "marketplaceEntryName": {"type": "string", "minLength": 1},
               "version": {"type": "string", "minLength": 1},
               "declaredCapabilities": {"type": "array", "items": {"type": "string", "minLength": 1}}
-            }
+            },
+            "if": {"properties": {"kind": {"const": "dependency"}}},
+            "then": {
+              "required": ["dependencyEcosystem"],
+              "maxProperties": 3,
+              "properties": {"id": {"pattern": "^dependency-[a-f0-9]{64}$"}}
+            },
+            "else": {"properties": {"dependencyEcosystem": false}}
           }
         },
         "edges": {
@@ -62,8 +78,18 @@
             "properties": {
               "from": {"type": "string", "minLength": 1},
               "to": {"type": "string", "minLength": 1},
-              "type": {"enum": ["contains", "exposes", "declares"]}
-            }
+              "type": {"enum": ["contains", "exposes", "declares", "declaresDependency"]},
+              "scope": {"enum": ["runtime", "development", "optional", "peer"]}
+            },
+            "if": {"properties": {"type": {"const": "declaresDependency"}}},
+            "then": {
+              "required": ["scope"],
+              "properties": {
+                "from": {"pattern": "^package-[a-f0-9]{64}$"},
+                "to": {"pattern": "^dependency-[a-f0-9]{64}$"}
+              }
+            },
+            "else": {"properties": {"scope": false}}
           }
         }
       }
@@ -76,6 +102,7 @@
         "sourceRevision": {"$ref": "#/$defs/nullableString"},
         "releaseVersion": {"$ref": "#/$defs/nullableString"},
         "packageDigest": {"$ref": "#/$defs/nullableString"},
+        "surfaceDigest": {"$ref": "#/$defs/surfaceDigest"},
         "surfaces": {"$ref": "#/$defs/stringList"}
       }
     },
@@ -93,6 +120,8 @@
         "pointsCovered": {"$ref": "#/$defs/nonNegativeInteger"},
         "pointsAvailable": {"$ref": "#/$defs/nonNegativeInteger"},
         "coveragePercent": {"$ref": "#/$defs/percent"},
+        "checkCoveragePercent": {"$ref": "#/$defs/percent"},
+        "coverageFingerprint": {"$ref": "#/$defs/sha256"},
         "analyzerGapCount": {"$ref": "#/$defs/nonNegativeInteger"},
         "analyzerGaps": {
           "type": "array",
@@ -124,6 +153,7 @@
         "rulesetVersion": {"type": "string", "minLength": 1},
         "sourceRevision": {"$ref": "#/$defs/nullableString"},
         "packageDigest": {"$ref": "#/$defs/nullableString"},
+        "surfaceDigest": {"$ref": "#/$defs/surfaceDigest"},
         "collectedAt": {"type": "string", "format": "date-time"},
         "expiresAt": {"type": ["string", "null"], "format": "date-time"},
         "redactionState": {"const": "redacted"},
@@ -145,6 +175,8 @@
         "evidenceHash": {"$ref": "#/$defs/sha256"},
         "redacted": {"const": true},
         "timedOut": {"type": "boolean"},
+        "discoveryComplete": {"type": "boolean", "description": "Whether required stdio discovery lists were fully inspected."},
+        "toolInventorySha256": {"$ref": "#/$defs/sha256", "description": "Server-bound fingerprint of the complete stdio tool inventory."},
         "statusCode": {"type": "integer", "minimum": 100, "maximum": 599},
         "rateLimit": {
           "description": "An HTTP rate limit at the remote endpoint or during OAuth metadata discovery.",
@@ -209,6 +241,7 @@
       "properties": {
         "declared": {"$ref": "#/$defs/stringList"},
         "observed": {"$ref": "#/$defs/stringList"},
+        "stdioDiscoveryVerified": {"const": true},
         "digest": {"$ref": "#/$defs/sha256"}
       }
     },

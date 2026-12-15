@@ -558,6 +558,9 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["schemaVersion", "artifact", "evidence", "decision", "drift", "coverage", "resultHash"],
+      "if": {"properties": {"artifact": {"required": ["surfaceDigest"]}}},
+      "then": {"properties": {"evidence": {"items": {"required": ["surfaceDigest"]}}}},
+      "else": {"properties": {"evidence": {"items": {"not": {"required": ["surfaceDigest"]}}}}},
       "properties": {
         "schemaVersion": {"const": "universal-scan-result.v1"},
         "artifact": {"$ref": "#/$defs/universalArtifact"},
@@ -576,12 +579,18 @@
       "required": ["schemaVersion", "status", "comparable", "current", "baseline", "scoreChange", "findings", "capabilities"],
       "properties": {
         "schemaVersion": {"const": "release-diff.v1"},
+        "mcpToolInventory": {"enum": ["changed", "unchanged", "unknown"]},
         "status": {"enum": ["changed", "unchanged", "unknown"]},
         "reason": {"type": "string"},
         "comparable": {"type": "boolean"},
         "current": {"$ref": "#/$defs/releaseDiffArtifact"},
         "baseline": {"$ref": "#/$defs/releaseDiffArtifact"},
-        "scoreChange": {"type": ["integer", "null"], "minimum": -100, "maximum": 100},
+        "scoreChange": {
+          "description": "Current minus baseline security score when artifact kind, score version, and coverage basis match. For older reports without fingerprints, both recorded coverage percentages must match.",
+          "type": ["integer", "null"],
+          "minimum": -100,
+          "maximum": 100
+        },
         "findings": {"$ref": "#/$defs/releaseDiffFindings"},
         "capabilities": {"$ref": "#/$defs/releaseDiffCapabilities"}
       }
@@ -653,6 +662,7 @@
         "sourceRevision": {"type": ["string", "null"]},
         "releaseVersion": {"type": ["string", "null"]},
         "packageDigest": {"type": ["string", "null"]},
+        "surfaceDigest": {"type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$"},
         "surfaces": {"type": "array", "items": {"type": "string"}}
       }
     },
@@ -667,6 +677,7 @@
         "rulesetVersion": {"type": "string", "minLength": 1},
         "sourceRevision": {"type": ["string", "null"]},
         "packageDigest": {"type": ["string", "null"]},
+        "surfaceDigest": {"type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$"},
         "collectedAt": {"type": "string", "minLength": 1},
         "expiresAt": {"type": ["string", "null"]},
         "redactionState": {"const": "redacted"},
@@ -687,6 +698,8 @@
               "evidenceHash": {"type": ["string", "null"]},
               "redacted": {"type": "boolean"},
               "timedOut": {"type": "boolean"},
+              "discoveryComplete": {"type": "boolean"},
+              "toolInventorySha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
               "statusCode": {"type": ["integer", "null"], "minimum": 100, "maximum": 599},
               "rateLimit": {
                 "description": "An HTTP rate limit at the remote endpoint or during OAuth metadata discovery.",
@@ -761,6 +774,7 @@
       "properties": {
         "declared": {"type": "array", "items": {"type": "string"}},
         "observed": {"type": "array", "items": {"type": "string"}},
+        "stdioDiscoveryVerified": {"const": true},
         "digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
       }
     },
@@ -781,7 +795,8 @@
             "required": ["id", "kind"],
             "properties": {
               "id": {"type": "string", "minLength": 1},
-              "kind": {"enum": ["artifact", "package", "surface", "capability"]},
+              "kind": {"enum": ["artifact", "package", "surface", "capability", "dependency"]},
+              "dependencyEcosystem": {"enum": ["npm", "pypi"]},
               "artifactKind": {"enum": ["plugin", "repository"]},
               "ecosystem": {"type": "string", "minLength": 1},
               "packageKind": {"type": "string", "minLength": 1},
@@ -789,9 +804,17 @@
               "surfaceType": {"type": "string", "minLength": 1},
               "value": {"type": "string", "minLength": 1},
               "name": {"type": "string", "minLength": 1},
+              "marketplaceEntryName": {"type": "string", "minLength": 1},
               "version": {"type": "string", "minLength": 1},
               "declaredCapabilities": {"type": "array", "items": {"type": "string", "minLength": 1}}
-            }
+            },
+            "if": {"properties": {"kind": {"const": "dependency"}}},
+            "then": {
+              "required": ["dependencyEcosystem"],
+              "maxProperties": 3,
+              "properties": {"id": {"pattern": "^dependency-[a-f0-9]{64}$"}}
+            },
+            "else": {"properties": {"dependencyEcosystem": false}}
           }
         },
         "edges": {
@@ -804,8 +827,18 @@
             "properties": {
               "from": {"type": "string", "minLength": 1},
               "to": {"type": "string", "minLength": 1},
-              "type": {"enum": ["contains", "exposes", "declares"]}
-            }
+              "type": {"enum": ["contains", "exposes", "declares", "declaresDependency"]},
+              "scope": {"enum": ["runtime", "development", "optional", "peer"]}
+            },
+            "if": {"properties": {"type": {"const": "declaresDependency"}}},
+            "then": {
+              "required": ["scope"],
+              "properties": {
+                "from": {"pattern": "^package-[a-f0-9]{64}$"},
+                "to": {"pattern": "^dependency-[a-f0-9]{64}$"}
+              }
+            },
+            "else": {"properties": {"scope": false}}
           }
         }
       }
@@ -822,6 +855,8 @@
         "pointsCovered": {"type": "integer", "minimum": 0},
         "pointsAvailable": {"type": "integer", "minimum": 0},
         "coveragePercent": {"type": "integer", "minimum": 0, "maximum": 100},
+        "checkCoveragePercent": {"type": "integer", "minimum": 0, "maximum": 100},
+        "coverageFingerprint": {"type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[0-9a-f]{64}$"},
         "analyzerGapCount": {"type": "integer", "minimum": 0},
         "analyzerGaps": {
           "type": "array",

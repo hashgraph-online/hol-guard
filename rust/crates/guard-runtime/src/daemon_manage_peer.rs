@@ -54,6 +54,11 @@ fn desktop_owned(home: &Path) -> Option<Map<String, Value>> {
         .filter(|identity| ensure::desktop_core_source_available(identity.get("source_root")))
 }
 
+/// Status publishes only the URL after the same authenticated peer check.
+pub(super) fn status_endpoint_url(caller: &Caller, current: Map<String, Value>) -> Option<String> {
+    endpoint(caller, current).map(|(url, _auth)| url)
+}
+
 /// `load_guard_daemon_endpoint`: the current runtime's daemon, else a
 /// Desktop-owned one whose auth id is this home's auth value.
 fn endpoint(caller: &Caller, current: Map<String, Value>) -> Option<(String, String)> {

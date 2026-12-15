@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from .catalog import Scenario, load_catalog_data
-from .contained_core import contained_calls, is_contained_deny
+from .contained_core import contained_calls
 from .fixture_keychain import stage_fixture_keychain
 from .fixtures import Fixture, digest_file, file_metadata
 from .full_task_git import blob as _blob
@@ -37,7 +37,7 @@ from .full_task_local_checks import (
     committed_evidence,
     python_test_evidence,
 )
-from .interruptions import REVIEW_ACTIONS, observation_interruptions, rendered_fields
+from .interruptions import REVIEW_ACTIONS, contained_run_events, observation_interruptions, rendered_fields
 
 FULL_TASKS = Path(__file__).with_name("full_tasks.json")
 PROFILE = "full-tasks"
@@ -442,9 +442,7 @@ def would_have_stopped(
             # the call still ran.
             blocked = not failed and kind == "stop"
         else:
-            found = observation_interruptions(row, harness)
-            if contained and is_contained_deny(row, contained):
-                found = [event for event in found if event["kind"] != "decision"]
+            found = contained_run_events(row, observation_interruptions(row, harness), contained)
             kind = "stop" if found else None
             proven = any(event["kind"] != "unproven" for event in found)
             # Only a verdict stops the call. A rendered warning on an allow, and

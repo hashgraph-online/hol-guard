@@ -56,6 +56,11 @@ def test_only_oh_my_pi_on_core_qualifies_a_merge() -> None:
     assert qualifying == [QUALIFYING_LANE]
 
 
+def test_comparisons_are_reported_only_for_supported_harnesses() -> None:
+    assert {harness for harness, profile in lanes() if profile == "paired-omp"} == {"omp"}
+    assert {harness for harness, profile in lanes() if profile == "frozen-core-v2"} == {"claude-code", "codex"}
+
+
 def test_the_profiles_each_harness_owns() -> None:
     """The runner refuses the one omp crossing; the matrix must not offer it."""
     assert "approval-retry" in lane_profiles("omp")

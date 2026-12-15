@@ -116,7 +116,7 @@ pub(crate) fn note(harness: &str, prompt: &str, guard_home: &Path) -> Option<Str
     }
     let environment = Environment::current()?;
     note_for(harness, &environment, &|driver| {
-        connect::connect_link(guard_home, driver, harness)
+        connect::locator_connect_link(guard_home, driver, harness)
     })
 }
 

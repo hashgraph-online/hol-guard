@@ -1,4 +1,4 @@
-"""Safe normalization of capabilities declared by AI integration manifests.
+"""Safe normalization and comparison of AI integration capabilities.
 
 The scanner records capability *claims* for comparison with behavior evidence.
 Values are deliberately reduced to names, bounded paths, or URL origins so a
@@ -131,6 +131,19 @@ def _add_value(
     _state["nodes"] += 1
     if _depth >= 8 or _state["nodes"] > _MAX_TRAVERSAL_NODES:
         return
+    if category.casefold() in {"prompt", "prompts", "prompt_name"}:
+        # Strings can be entire prompts. Never traverse messages, arguments or templates.
+        if isinstance(value, Mapping):
+            name = value.get("name")
+            if (
+                isinstance(name, str)
+                and re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", name)
+                and not _SECRET_VALUE.search(name)
+            ):
+                values.add(f"prompt_name:{name}")
+            return
+        if not isinstance(value, (list, tuple, set)):
+            return
     if isinstance(value, Mapping):
         if category == "network_destinations":
             name = value.get("name")
@@ -163,6 +176,8 @@ def _add_value(
         return
     if isinstance(value, (list, tuple, set)):
         for item in value:
+            if _state["nodes"] >= _MAX_TRAVERSAL_NODES:
+                break
             _add_value(values, category, item, key=key, _depth=_depth + 1, _state=_state)
         return
     safe = _safe_scalar(value, key=key, category=category)
@@ -224,6 +239,8 @@ def _extract_manifest(
                     if safe_name is not None:
                         values.add(f"integration:{safe_name}")
                 if isinstance(declaration, Mapping):
+                    if nested_key == "mcpServers" and isinstance(http_url := declaration.get("httpUrl"), str):
+                        _add_value(values, "network_destinations", http_url, key="httpUrl", _state=state)
                     _extract_manifest(declaration, values, depth=depth + 1, state=state)
         elif isinstance(nested, list):
             for declaration in nested:
@@ -270,3 +287,57 @@ def capability_digest(declared: Iterable[str]) -> str | None:
         return None
     payload = "\n".join(values).encode("utf-8")
     return hashlib.sha256(payload).hexdigest()
+
+
+def public_observation(label: object) -> bool:
+    """Only scanner-defined transport and MCP discovery labels are safe to replay."""
+    return isinstance(label, str) and label in {
+        "transport:stdio",
+        "transport:streamable-http",
+        "transport:runtime",
+        "capability:tools",
+        "capability:resources",
+        "capability:prompts",
+        "capability:logging",
+        "capability:completions",
+        "capability:tasks",
+        "capability:extensions",
+    }
+
+
+def observed_capability_drift(
+    snapshot: Mapping[str, object] | None,
+    previous: Mapping[str, object] | None,
+) -> dict[str, object]:
+    """Compare the observed capabilities in two scanner snapshots."""
+    if snapshot is None:
+        return {"status": "unknown", "changedCapabilities": []}
+    observed = snapshot.get("observed")
+    if not isinstance(observed, list) or not observed or not all(map(public_observation, observed)):
+        return {"status": "unknown", "changedCapabilities": []}
+    observed_capabilities = sorted(observed)
+    result: dict[str, object] = {
+        "status": "observed",
+        "changedCapabilities": [],
+        "observedCapabilities": observed_capabilities,
+        "observedCapabilityDigest": snapshot.get("digest"),
+    }
+    if previous is None:
+        return result
+    previous_observed = previous.get("observed")
+    if not isinstance(previous_observed, list) or not all(map(public_observation, previous_observed)):
+        return {"status": "unknown", "changedCapabilities": []}
+    if not previous_observed or (
+        "transport:stdio" in previous_observed and previous.get("stdioDiscoveryVerified") is not True
+    ):
+        return {"status": "unknown", "changedCapabilities": []}
+    current_set = set(observed_capabilities)
+    previous_set = set(previous_observed)
+    added = sorted(current_set - previous_set)
+    removed = sorted(previous_set - current_set)
+    result["status"] = "unchanged" if not added and not removed else "changed"
+    result["changedCapabilities"] = [*(f"added:{item}" for item in added), *(f"removed:{item}" for item in removed)]
+    digest = previous.get("digest")
+    if isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest):
+        result["baselineCapabilityDigest"] = digest
+    return result

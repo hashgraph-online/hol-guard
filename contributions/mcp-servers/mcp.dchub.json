@@ -153,7 +153,7 @@
     "https://dchub.cloud",
     "https://dchub.cloud/llms.txt",
     "https://dchub.cloud/.well-known/mcp/server-card.json",
-    "https://github.com/azmartone67/dchub-mcp-server"
+    "https://gitlab.com/azmartone671/dchub-mcp-server"
   ],
   "saferAlternatives": [
     "Start keyless with the read tools search, rank_markets and analyze_site; they only read DC Hub data. execute_plan stays on Review because it runs a multi-step plan of other DC Hub tools server-side in one call, so Guard cannot gate each step.",

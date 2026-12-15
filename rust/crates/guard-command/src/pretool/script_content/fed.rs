@@ -39,18 +39,21 @@ pub(in crate::pretool) fn python_alone(
         })
 }
 
-/// Whether a program the POSIX shell text `command` launches needs the
-/// network or names a credential store, counting the local modules it
-/// imports, or is Python fed on standard input that reaches past the
-/// workspace (`host_reach`), itself or through a local module. The sandbox
-/// withholds the first two and does not take the third away, so a program
-/// that does any of them keeps the review of the text as sent.
+/// Whether a program the POSIX shell text `command` launches names a network
+/// client or a credential store, counting the local modules it imports, or is
+/// Python fed on standard input that reaches past the workspace
+/// (`host_reach`), itself or through a local module. The sandbox withholds
+/// the first two and does not take the third away, so a program that does
+/// any of them keeps the review of the text as sent. Only a client the
+/// program names counts (`names_network`), as for inline source
+/// ([`super::keeps_network_review`]): one it could reach only through a
+/// computed lookup gets no network in the sandbox either.
 pub(in crate::pretool) fn text_needs_withheld(
     command: &str,
     context: crate::pretool::PathContext<'_>,
 ) -> bool {
     assessed(command, context, |found| {
-        found.network || found.credential_store || found.host_reach
+        found.names_network || found.credential_store || found.host_reach
     })
 }
 
@@ -62,7 +65,9 @@ pub(in crate::pretool) fn text_needs_withheld_past_loopback(
     context: crate::pretool::PathContext<'_>,
 ) -> bool {
     assessed(command, context, |found| {
-        (found.network && found.loopback.is_none()) || found.credential_store || found.host_reach
+        (found.names_network && found.loopback.is_none())
+            || found.credential_store
+            || found.host_reach
     })
 }
 

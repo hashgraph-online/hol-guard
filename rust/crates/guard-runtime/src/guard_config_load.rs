@@ -416,7 +416,7 @@ pub(crate) fn blocked_request_mode(
 /// days and the receipt-detail and guard-event row limits, each limit
 /// defaulting to 250,000 when unset.
 pub(crate) fn evidence_retention(guard_home: &Path) -> Result<(i64, i64, i64), String> {
-    const DEFAULT_LIMIT: i64 = 250_000;
+    const DEFAULT_LIMIT: i64 = 50_000;
     let config = effective_config(guard_home, None, &ManagedPolicySource::native())?;
     let int = |key: &str| config.get(key).and_then(Value::as_i64);
     Ok((

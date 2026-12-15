@@ -15,7 +15,7 @@ import os
 import threading
 import time
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast, get_args
@@ -95,6 +95,7 @@ def _resident_request(
     status: NativeRuntimeStatus | None = None,
     diagnostic: bool = False,
     deadline_monotonic: float | None = None,
+    on_send: Callable[[], None] | None = None,
 ) -> dict[str, object] | None:
     """Envelope + transport shared by all contained-execution ops.
 
@@ -123,7 +124,9 @@ def _resident_request(
         "deadline_budget_ms": max(1, int(timeout_seconds * 1000)),
     }
     restart_deadline = (
-        deadline_monotonic if operation == "hook_adapter" and "hook-adapter-restart-wait-v1" in features else None
+        deadline_monotonic
+        if operation in {"hook_adapter", "codex_live_input"} and "hook-adapter-restart-wait-v1" in features
+        else None
     )
     if restart_deadline is not None:
         now_micros = time.time_ns() // 1_000
@@ -139,6 +142,8 @@ def _resident_request(
     send = native_resident_client_request
     if restart_deadline is not None:
         send = partial(send, deadline_monotonic=restart_deadline, native_restart_wait=True)
+    if on_send is not None:
+        on_send()
     response = send(
         executable=status.identity.path,
         guard_home=guard_home,
@@ -161,7 +166,7 @@ def _resident_request(
         if record_resilience and not record_success:
             native_record_resident_failure(status.identity.sha256, guard_home, reason=f"native_{operation}_malformed")
         return None
-    if "schema" not in decoded:
+    if "schema" not in decoded and not diagnostic:
         record_native_resident_error_frame(decoded)
     if response_schema is not None and decoded.get("schema") != response_schema:
         if record_resilience:
@@ -235,11 +240,15 @@ def _resident_request(
             "connector_setup_context",
             "guard_store",
             "hook_evidence_writer",
+            "hook_post_tool_single_evidence",
+            "hook_post_tool_evidence",
+            "hook_post_tool_resume",
             "local_mcp_grant_decide",
             "contributed_mcp_decide",
             "approval_proof_decide",
             "hook_decide",
             "hook_adapter",
+            "codex_live_input",
             "request_context_build",
             "claim_approval_reuse_decisions",
             "approval_reuse_diagnostic",

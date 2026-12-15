@@ -23,6 +23,27 @@ pub(super) fn administrative_overlap(root: &Path) -> bool {
     })
 }
 
+/// Whether the `.git` file or link at `pointer`, met below `root` by a walk
+/// that skips hidden entries, names an administrative folder the walk would
+/// list under visible names: one around `root`, or one inside it that no
+/// hidden folder hides, as a submodule's `.git/modules/<name>` is hidden. A
+/// pointer that cannot be read or resolved counts as an overlap.
+pub(super) fn pointer_overlaps(pointer: &Path, root: &Path) -> bool {
+    let (Some(repository), Ok(root)) = (pointer.parent(), std::fs::canonicalize(root)) else {
+        return true;
+    };
+    administrative_folders(repository, pointer).is_none_or(|folders| {
+        folders.iter().any(|admin| {
+            root.starts_with(admin)
+                || admin.strip_prefix(&root).is_ok_and(|inside| {
+                    !inside
+                        .components()
+                        .any(|part| part.as_os_str().to_string_lossy().starts_with('.'))
+                })
+        })
+    })
+}
+
 /// The administrative folder a `.git` entry names, plus the common folder its
 /// `commondir` file names. A link is followed first, since it may name either
 /// a folder or a pointer file.

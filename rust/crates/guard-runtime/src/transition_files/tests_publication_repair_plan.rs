@@ -167,6 +167,69 @@ pub(super) fn dependency(path: &Path) -> Value {
 
 pub(super) const OPERATION: &str = "1b4e28ba-2fa1-41d2-883f-0016d3cca427";
 
+#[cfg(unix)]
+#[test]
+fn the_launcher_binds_an_exact_repair_verifier_without_publishing() {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+
+    let home = Home::new();
+    let runtime = home.0.join("native-verifier");
+    let bytes = b"#!/bin/sh\nexit 99\n";
+    fs::write(&runtime, bytes).unwrap();
+    fs::set_permissions(&runtime, fs::Permissions::from_mode(0o700)).unwrap();
+    let meta = fs::metadata(&runtime).unwrap();
+    let manifest_files = home.live_files();
+    let request = json!({
+        "schema": "codex-hook-authority-record.v1",
+        "op": "bind_repair_verification",
+        "payload": {
+            "plan": {
+                "home": home.guard(),
+                "config": home.config(),
+                "operation_id": OPERATION,
+                "change": manifest_files[0],
+                "files": manifest_files,
+            },
+            "native_runtime": {
+                "path": runtime,
+                "size": meta.len(),
+                "mtime_ns": meta.mtime() * 1_000_000_000 + meta.mtime_nsec(),
+                "sha256": sha256_hex(bytes),
+            },
+            "verification_workspace": home.0,
+            "now": 100.0,
+            "deadline": 105.0,
+        },
+    });
+    let ask = |request| crate::codex_hook_authority_record::ask(request).unwrap();
+    let answer = ask(request.clone());
+    let bound = &answer["payload"];
+    assert_eq!(
+        bound["native_runtime"],
+        request["payload"]["native_runtime"]
+    );
+    assert_eq!(bound["verification_workspace"], json!(home.0));
+    let pins = bound["files"].as_array().unwrap();
+    assert_eq!(pins.len(), manifest_files.len() + 1);
+    let manifest = manifest_files[0]["path"].as_str().unwrap();
+    assert!(!Path::new(manifest).exists());
+    assert_eq!(fs::read(&runtime).unwrap(), bytes);
+
+    let mut shared = request.clone();
+    shared["payload"]["plan"]["files"] = bound["files"].clone();
+    assert_eq!(ask(shared)["payload"], *bound);
+
+    let mut wrong = request.clone();
+    wrong["payload"]["native_runtime"]["sha256"] = json!("0".repeat(64));
+    assert_eq!(
+        ask(wrong)["artifact_error"]["transition"],
+        "native_runtime_generation_changed"
+    );
+    write_private(&home.config(), b"changed fixture config", &mut Vec::new()).unwrap();
+    assert!(ask(request)["artifact_error"].is_object());
+    assert!(!Path::new(manifest).exists());
+}
+
 #[test]
 fn a_restore_of_the_missing_manifest_answers_its_subject() {
     let home = Home::new();

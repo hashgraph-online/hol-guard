@@ -124,9 +124,26 @@ pub(crate) fn resume(connection: &Connection, request_id: &str) -> StoreResult<O
     Ok(row.map(resume_payload))
 }
 
-/// `get_request_resume`: the stored resume of one request, or `Null`.
+/// `get_request_resume`: a stored resume or the replay plan selected from it.
 pub(crate) fn get(connection: &Connection, args: &Args<'_>) -> StoreResult<Value> {
-    Ok(resume(connection, args.str("request_id")?)?.unwrap_or(Value::Null))
+    let prior = resume(connection, args.str("request_id")?)?.unwrap_or(Value::Null);
+    let (replay, snapshot_field) =
+        if let Some(replay) = args.opt_object("continuation_replay_source")? {
+            (replay, "snapshot_source")
+        } else if let Some(replay) = args.opt_object("continuation_replay")? {
+            (replay, "snapshot")
+        } else {
+            return Ok(prior);
+        };
+    let replay = Args(replay);
+    let plan = crate::continuation_authority_op::replay_plan(&json!({
+        "prior": prior,
+        "offer": replay.object("offer")?,
+        "action": replay.str("action")?,
+        (snapshot_field): replay.raw(snapshot_field),
+    }))
+    .map_err(StoreError::Invalid)?;
+    Ok(json!({ "replay_plan": plan }))
 }
 
 /// `get_latest_request_resume`: the most recently attempted resume, of one

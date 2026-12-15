@@ -86,6 +86,25 @@ fn preview_then_confirm_writes_the_entry_once() {
 }
 
 #[test]
+fn a_preview_the_person_does_not_confirm_writes_nothing() {
+    let mut rig = Rig::new();
+    let target = json!({"driver": "playwright", "harness": "codex"});
+    let (status, preview) = rig.call(CONNECT_PREVIEW, &target);
+    assert_eq!(status, 200, "{preview}");
+    assert!(preview["challenge"].is_string());
+    let config = rig.home.path().join(".codex/config.toml");
+    assert!(!config.exists());
+    // Declining sends nothing back, and a confirm without the page's
+    // challenge is refused.
+    let mut forged = target.clone();
+    forged["proof"] = json!("not-the-page-challenge");
+    forged["before_sha256"] = Value::Null;
+    let (status, _) = rig.call(CONNECT, &forged);
+    assert_eq!(status, 403);
+    assert!(!config.exists());
+}
+
+#[test]
 fn a_challenge_for_one_harness_does_not_connect_another() {
     let mut rig = Rig::new();
     let (_, preview) = rig.call(

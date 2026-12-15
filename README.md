@@ -198,7 +198,13 @@ Runtimes: `claude-code`, `codex`, `gemini-cli`, `cursor`, `vscode`, `opencode`, 
 
 ### GitHub Actions
 
-Add the scanner to a repository that ships an MCP server, plugin, or Agent Skill. The workflow uses read-only permissions and writes the results to the job summary. It fails on high or critical findings. Set `min_score` if your team also wants a numeric score threshold.
+From your repository root, run `plugin-scanner init-ci` and commit `.github/workflows/plugin-scanner.yml`.
+The starter reports findings in the job summary on pull requests and supports manual runs. It uses read-only
+permissions. Run `plugin-scanner init-ci --stdout` to preview it. To fail the job on high or critical findings,
+set `fail_on_severity: high`.
+
+The example below also runs on push and fails on high or critical findings. Set `min_score` if your team
+also wants a numeric score threshold.
 
 ```yaml
 name: Plugin security
@@ -312,6 +318,8 @@ plugin-scanner doctor ./my-plugin --component mcp --bundle dist/doctor.zip
 
 For a repository marketplace, `scan`, `lint`, `verify`, and `doctor` can target the root. `submit` targets one plugin package.
 
+Submission artifacts include verification outcomes and redacted receipts. Use `plugin-scanner verify` locally for the full diagnostics.
+
 Use the [universal scan result schema](docs/guard/schemas/universal-scan-result.v1.schema.json) to validate the
 `universal` object in `plugin-scanner scan --format json` output.
 
@@ -326,7 +334,7 @@ The scanner recognizes Codex plugin manifests, interface metadata, declared asse
   The report summarizes HTTPS endpoints, supported bearer methods, and published scope counts.
   On HTTP 429, verification reports the rate limit and any valid `Retry-After` delay. It stops probing that origin for the rest of the run.
   See [MCP authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization).
-- `verify` skips stdio server execution by default. Run `verify --behavior` to opt in to bounded stdio discovery.
+- `verify` skips stdio execution by default. Opt in with `--behavior` or [verify one MCP skill](docs/trust/mcp-skill-verification.md).
 
 See the [Codex plugin documentation](https://developers.openai.com/codex/plugins) and [Model Context Protocol specification](https://modelcontextprotocol.io) for upstream formats.
 

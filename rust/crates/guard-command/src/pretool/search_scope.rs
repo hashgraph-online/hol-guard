@@ -361,6 +361,7 @@ pub(super) fn omp_grep_scope_proven(
 fn listing_root(target: &str, home_dir: Option<&str>, cwd: Option<&str>) -> Option<PathBuf> {
     unfiltered_directory_root(target, home_dir, cwd)
         .or_else(|| verified_directory_root(target, home_dir, cwd))
+        .or_else(|| super::search::committed_hidden_search_root(target, home_dir, cwd))
 }
 
 fn unfiltered_directory_root(
@@ -375,7 +376,7 @@ fn unfiltered_directory_root(
         return None;
     }
     let candidate = if Path::new(target).is_absolute() {
-        PathBuf::from(target)
+        super::directory_targets::tmp_alias::unaliased_root(target)
     } else if let Some(stripped) = target.strip_prefix("~/") {
         Path::new(home_dir?).join(stripped)
     } else if target == "~" {
@@ -383,7 +384,7 @@ fn unfiltered_directory_root(
     } else {
         Path::new(cwd?).join(target)
     };
-    if guard_secure_fs::contains_symlink_component(&candidate) {
+    if super::search::unadmitted_link(&candidate, home_dir) {
         return None;
     }
     std::fs::canonicalize(candidate)
@@ -479,14 +480,14 @@ fn verified_directory_root(
         return None;
     }
     let candidate = if Path::new(target).is_absolute() {
-        PathBuf::from(target)
+        super::directory_targets::tmp_alias::unaliased_root(target)
     } else {
         // The shell already resolved its working directory, so a link in the
         // spelling the harness reports, such as macOS's `/tmp`, redirects
         // nothing. Only the target's own components can.
         std::fs::canonicalize(cwd?).ok()?.join(target)
     };
-    if guard_secure_fs::contains_symlink_component(&candidate) {
+    if super::search::unadmitted_link(&candidate, home_dir) {
         return None;
     }
     let canonical = std::fs::canonicalize(candidate).ok()?;

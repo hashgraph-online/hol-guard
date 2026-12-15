@@ -4,7 +4,7 @@ from pathlib import Path
 from codex_plugin_scanner.capabilities import extract_declared_capabilities
 from codex_plugin_scanner.ecosystems.types import Ecosystem, NormalizedPackage
 from codex_plugin_scanner.models import ScanOptions
-from codex_plugin_scanner.reporting import build_json_payload
+from codex_plugin_scanner.reporting import build_json_payload, format_markdown, format_sarif
 from codex_plugin_scanner.scanner import scan_plugin
 
 
@@ -55,6 +55,53 @@ def test_extracts_capability_flags_and_is_deterministic() -> None:
     assert "capability:tools" in first
     assert "capability:prompts" in first
     assert "commands:node" in first
+
+
+def test_prompt_declarations_keep_only_explicit_names() -> None:
+    package = _package(
+        {
+            "prompt": "Summarize the sample-canary file",
+            "prompts": [
+                "sample-canary",
+                {"name": "weekly-brief", "messages": [{"name": "sample-canary"}]},
+                {"name": "summarize sample-canary"},
+                {"name": "sk-sample-canary"},
+            ],
+            "capabilities": {"prompts": [{"name": "digest", "arguments": [{"name": "sample-canary"}]}]},
+        }
+    )
+
+    claims = extract_declared_capabilities((package,))
+
+    assert {item for item in claims if item.startswith("prompt_name:")} == {
+        "prompt_name:weekly-brief",
+        "prompt_name:digest",
+    }
+    assert "capability:prompts" in claims
+    assert all("sample-canary" not in item for item in claims)
+
+
+def test_public_reports_omit_prompt_bodies_and_local_capability_paths(tmp_path: Path) -> None:
+    server = tmp_path / "server.json"
+    windows_command = r"Z:\Users\example\path-canary\helper.exe"
+    config = {
+        "command": "/example/path-canary/bin",
+        "commands": [windows_command, windows_command.replace("\\", "/")],
+        "paths": [r"Z:\example\path-canary"],
+        "prompt": "Review prompt-canary",
+        "tools": ["forecast"],
+    }
+    server.write_text(json.dumps({"mcpServers": {"demo": config}}), encoding="utf-8")
+    result = scan_plugin(tmp_path, ScanOptions(cisco_mcp_scan="off", cisco_skill_scan="off"))
+
+    assert "commands:/example/path-canary/bin" in result.declared_capabilities
+    assert r"commands:<user>\path-canary\helper.exe" in result.declared_capabilities
+    assert "commands:<user>/path-canary/helper.exe" in result.declared_capabilities
+    payload = build_json_payload(result)
+    assert "tools:forecast" in payload["universal"]["capabilitySnapshot"]["declared"]
+    for report in (json.dumps(payload), format_markdown(result), format_sarif(result)):
+        assert "prompt-canary" not in report
+        assert "path-canary" not in report
 
 
 def test_scanner_carries_declared_mcp_capabilities_into_result(tmp_path: Path) -> None:
@@ -200,6 +247,32 @@ def test_codex_plugin_includes_host_owned_mcp_and_skill_declarations(tmp_path: P
 
     assert "commands:node" in result.declared_capabilities
     assert "tools:search" in result.declared_capabilities
+
+
+def test_snapshot_keeps_package_relative_components_only(tmp_path: Path) -> None:
+    manifest = tmp_path / ("." + "codex-plugin") / "plugin.json"
+    manifest.parent.mkdir()
+    for path in (
+        "./",
+        ".//outside",
+        "././outside",
+        "./skills/",
+        "skills/task-brief/SKILL.md",
+        "private/outside",
+        "skills/Private/outside",
+        "skills/prefix_sk-outside-canary.md",
+        "skills/prefix_gho_outsidecanary.md",
+        "../outside",
+        "skills/../outside",
+        "Z:/outside",
+        "/outside",
+    ):
+        manifest.write_text(json.dumps({"name": "demo", "skills": path}), encoding="utf-8")
+        result = scan_plugin(tmp_path, ScanOptions(cisco_mcp_scan="off", cisco_skill_scan="off"))
+        universal = build_json_payload(result)["universal"]
+        labels = universal.get("capabilitySnapshot", {}).get("declared", [])
+        assert (f"component:skills:{path}" in labels) == ("outside" not in path)
+        assert f"component:skills:{path}" not in str(universal.get("artifactGraph"))
 
 
 def test_cyclic_manifest_values_are_bounded() -> None:

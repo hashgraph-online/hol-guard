@@ -43,6 +43,7 @@ use crate::policy_store::PolicySnapshotStore;
 pub(crate) const EDGE_RECEIPT_RECORD_FEATURE: &str = "edge-receipt-record-v1";
 /// The resident queues an edge `PostToolUse` answer's activity when asked.
 pub(crate) const EDGE_ACTIVITY_RECORD_FEATURE: &str = "edge-activity-record-v1";
+pub(crate) const POST_TOOL_EVIDENCE_ACK_FEATURE: &str = "post-tool-evidence-ack-v1";
 /// The resident queues an edge `PreToolUse` answer's activity when asked.
 pub(crate) const EDGE_PRE_TOOL_ACTIVITY_RECORD_FEATURE: &str = "edge-pre-tool-activity-record-v1";
 /// The field of a direct answer's evidence record that says the resident
@@ -97,14 +98,20 @@ fn encode_inner(
         edge.receipt_recorded = true;
         edge.activity_recorded = activity.is_some();
         let mut activity_queued = true;
+        let mut discovery_queued = false;
         let recorded = writer_op::record_edge_receipt(
             Path::new(&envelope.source.guard_home),
             &edge.receipt,
             || crate::encode_response(&edge),
             |writer| match activity {
                 Some(EdgeActivity::PostTool(payload)) => {
-                    activity_queued =
-                        queue_post_tool_activity(writer, &edge.harness, &edge.event_name, payload);
+                    (discovery_queued, activity_queued) = queue_post_tool_evidence(
+                        writer,
+                        &edge.harness,
+                        &edge.event_name,
+                        payload,
+                        true,
+                    );
                 }
                 Some(EdgeActivity::PreTool(payload, activity)) => {
                     let receipt_id = Some(edge.receipt.decision_id.as_str());
@@ -120,6 +127,7 @@ fn encode_inner(
             // The writer took the receipt but refused the activity, so the
             // daemon submits the activity itself.
             edge.activity_recorded = false;
+            edge.post_tool_discovery_recorded = envelope.post_tool_evidence_ack && discovery_queued;
             return crate::encode_response(&edge);
         }
         edge.receipt_recorded = false;
@@ -135,15 +143,22 @@ fn encode_inner(
             let harness = edge.harness.clone();
             let event = edge.event_name.clone();
             edge.activity_recorded = true;
+            let mut discovery_queued = false;
             let encoded = writer_op::record_edge_activity(
                 Path::new(&envelope.source.guard_home),
                 || crate::encode_response(&edge),
-                |writer| queue_post_tool_activity(writer, &harness, &event, &activity),
+                |writer| {
+                    let (discovery, activity) =
+                        queue_post_tool_evidence(writer, &harness, &event, &activity, true);
+                    discovery_queued = discovery;
+                    activity
+                },
             );
             if let Some(encoded) = encoded {
                 return encoded;
             }
             edge.activity_recorded = false;
+            edge.post_tool_discovery_recorded = envelope.post_tool_evidence_ack && discovery_queued;
         }
     }
     if resident
@@ -372,12 +387,24 @@ pub(crate) fn queue_post_tool_activity(
     event: &str,
     payload: &Map<String, Value>,
 ) -> bool {
+    queue_post_tool_evidence(writer, harness, event, payload, true).1
+}
+
+pub(crate) fn queue_post_tool_evidence(
+    writer: &RuntimeHookEvidenceWriter,
+    harness: &str,
+    event: &str,
+    payload: &Map<String, Value>,
+    record_discovery: bool,
+) -> (bool, bool) {
     let succeeded = !event.to_lowercase().contains("failure") && post_succeeded(payload);
-    let tool_name = payload.get("tool_name").and_then(Value::as_str);
-    if let Some(tool_name) = tool_name.filter(|_| succeeded) {
-        writer.submit_composio_discovery(harness, tool_name, payload);
-    }
-    writer.submit_command_activity(
+    let discovery = record_discovery
+        && succeeded
+        && payload
+            .get("tool_name")
+            .and_then(Value::as_str)
+            .is_some_and(|name| writer.submit_composio_discovery(harness, name, payload));
+    let activity = writer.submit_command_activity(
         harness,
         "PostToolUse",
         payload,
@@ -386,7 +413,8 @@ pub(crate) fn queue_post_tool_activity(
         None,
         false,
         "not-applicable",
-    )
+    );
+    (discovery, activity)
 }
 
 /// Only bounded failure signals count. Their absence means the call succeeded.

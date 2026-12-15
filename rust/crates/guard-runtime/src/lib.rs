@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 #![recursion_limit = "512"]
 
+mod abom_export;
 mod access_graph_snapshot;
 mod active_pack_security;
 #[path = "adapters/adapter_inventory.rs"]
@@ -21,6 +22,7 @@ mod agent_safety_guidance;
 mod aibom_artifact;
 mod aibom_discovery;
 mod aibom_extend;
+mod aibom_instruction_trust;
 mod aibom_marketplace;
 mod aibom_mcp_metadata;
 mod aibom_op;
@@ -29,6 +31,9 @@ mod aibom_primary_content;
 mod aibom_report_summaries_op;
 mod aibom_skill_rules;
 mod aibom_skills;
+mod aibom_stored_export_batch;
+mod aibom_stored_export_wire;
+mod aibom_stored_skill_path;
 mod aibom_symlink;
 mod aibom_trust_claims;
 #[cfg(all(test, unix))]
@@ -112,6 +117,7 @@ mod bounded_hook_bridge_render;
 mod browser_cli;
 mod browser_connect_cli;
 mod browser_connect_guidance;
+mod browser_connect_link;
 mod browser_debug_ports;
 mod browser_driver_builder_command;
 mod browser_driver_connect;
@@ -266,6 +272,7 @@ mod codex_hook_manifest_build;
 mod codex_hook_manifest_iso_time;
 mod codex_hook_manifest_refusal;
 mod codex_hook_manifest_verify_op;
+mod codex_hook_observation_identity;
 mod codex_hook_paths_op;
 #[cfg(unix)]
 mod codex_hook_private_group;
@@ -297,6 +304,7 @@ mod codex_request_resume_capabilities;
 mod codex_request_resume_live;
 mod codex_request_resume_op;
 mod codex_request_resume_store;
+mod codex_request_resume_worker;
 mod codex_sandbox_check;
 mod codex_sources;
 mod codex_thread_continue_op;
@@ -349,13 +357,25 @@ mod consumer_mode_contract;
 mod consumer_outcome;
 mod consumer_result;
 mod consumer_url;
+mod contained_denial_collector;
+#[cfg(target_os = "macos")]
+mod contained_denial_collector_relay;
 mod contained_denial_note;
+#[cfg(unix)]
+mod contained_egress_forward;
+#[cfg(unix)]
+mod contained_egress_self_check;
+mod contained_entry_cli;
 #[cfg(unix)]
 mod contained_op;
 mod contained_output_match;
 #[cfg(windows)]
 mod contained_output_match_windows;
+#[cfg(unix)]
+mod contained_prompt_grants;
 mod contained_quiet_pytest;
+#[cfg(unix)]
+mod contained_root_grant;
 mod contained_test_request;
 #[cfg(unix)]
 mod contained_workspace_grant_plan;
@@ -391,13 +411,16 @@ mod context_digest_result_check;
 mod context_mcp;
 mod context_usage_meter;
 mod continuation_authority_op;
+mod continuation_claim_wait;
 mod continuation_grants;
 mod continuation_lineage;
 mod continuation_metadata;
+mod continuation_resolution_copy;
 mod continuation_store;
 #[cfg(test)]
 mod contributed_mcp_catalog_test_support;
 mod contributed_mcp_decision_op;
+mod contributor_review_projection;
 #[path = "adapters/detection/copilot_detect.rs"]
 mod copilot_detect;
 mod copilot_hook_commands;
@@ -436,6 +459,7 @@ mod cursor_hook_config;
 #[cfg(test)]
 #[path = "adapters/cursor_hook_config_tests.rs"]
 mod cursor_hook_config_tests;
+mod cursor_hook_descriptor;
 #[path = "adapters/cursor_hook_rebind.rs"]
 mod cursor_hook_rebind;
 #[cfg(test)]
@@ -540,6 +564,7 @@ mod extension_control_terminal_op;
 mod extension_coverage_hint;
 mod extension_hint_shape;
 mod fleet_posture_inventory;
+mod friction_metrics_cli;
 /// Parser entry points for `rust/fuzz`; see `fuzz_entry.rs`.
 #[cfg(any(test, feature = "fuzzing"))]
 pub mod fuzz_entry;
@@ -651,9 +676,13 @@ mod guard_store_connect_effective;
 #[cfg(test)]
 mod guard_store_connect_vectors_tests;
 mod guard_store_connector_context;
+#[cfg(unix)]
+mod guard_store_contained_root;
 mod guard_store_continuity_write;
 mod guard_store_db;
 mod guard_store_devices;
+mod guard_store_egress_credentials;
+mod guard_store_egress_session;
 mod guard_store_evidence;
 mod guard_store_exact_cloud_apply;
 mod guard_store_exact_cloud_package;
@@ -804,6 +833,7 @@ mod harness_mcp_discovery;
 #[path = "adapters/harness_mcp_discovery_tests.rs"]
 mod harness_mcp_discovery_tests;
 mod harness_protection_contract;
+mod harness_scanner_coverage;
 #[path = "adapters/harness_settings_file.rs"]
 mod harness_settings_file;
 mod harness_setup_contract;
@@ -858,6 +888,7 @@ mod hook_cli_claude_text;
 mod hook_cli_emit;
 mod hook_cli_emit_redaction;
 mod hook_cli_emit_redaction_text;
+mod hook_cli_input;
 #[cfg(test)]
 mod hook_decision_apply_patch_gate_tests;
 mod hook_decision_artifact_directive;
@@ -884,7 +915,7 @@ mod hook_decision_settle;
 mod hook_direct;
 mod hook_direct_counters;
 mod hook_direct_evidence;
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 mod hook_direct_readiness;
 mod hook_env_stamp;
 mod hook_exit_code_op;
@@ -893,6 +924,7 @@ mod hook_failure_op;
 mod hook_launch_scan;
 #[path = "adapters/hook_python_identity.rs"]
 mod hook_python_identity;
+mod hook_removal_presence;
 mod hook_removal_prune;
 mod hook_removal_sweep;
 mod hook_watch_posture;
@@ -906,6 +938,7 @@ mod pack_preparation;
 mod provider_conformance_command;
 mod provider_draft_command;
 mod pyyaml_dump;
+mod restricted_backend;
 mod runtime_output;
 mod runtime_output_directory;
 #[allow(dead_code)]
@@ -956,6 +989,7 @@ mod cloud_receipt_upload_rows;
 mod cloud_runtime_session_sync;
 mod codex_hook_identity_op;
 mod command_pack_record_op;
+mod dependency_declarations;
 mod hook_connector_facts_op;
 #[allow(dead_code)]
 mod hook_evidence_activity;
@@ -972,6 +1006,7 @@ mod hook_evidence_store_timeout;
 #[allow(dead_code)]
 mod hook_evidence_store_wire;
 mod hook_evidence_writer_op;
+mod hook_launch_approval;
 mod hook_launch_cli;
 mod hook_package_review_settlement;
 mod hook_path_rules;
@@ -985,6 +1020,8 @@ mod hook_render_posture;
 mod hook_review_binding_op;
 mod hook_review_pause_effect_op;
 mod hook_review_pause_op;
+mod hook_review_reuse_completion;
+mod hook_worker_route;
 mod insights_share_payload;
 mod installation_continuity;
 mod integrations_providers_cli;
@@ -1227,6 +1264,13 @@ mod pi_hook_bridge;
 mod pi_vectors_tests;
 mod relay_approved_call;
 mod relay_session_handoff;
+mod scanner_action_report;
+mod scanner_artifact_graph;
+mod scanner_integration_summary;
+mod scanner_pr_comment_projection;
+mod scanner_release_diff;
+mod scanner_sarif_projection;
+mod update_release_candidate_plan;
 #[cfg(test)]
 use guard_policy_bundle::delivery as policy_bundle_delivery;
 use guard_policy_bundle::{
@@ -1234,6 +1278,8 @@ use guard_policy_bundle::{
     python as policy_bundle_py, time as policy_bundle_time,
 };
 mod background_loop_gate;
+mod plugin_stats_report;
+mod plugin_stats_report_request;
 mod plugin_telemetry_host;
 mod plugin_telemetry_weekly;
 mod policy_bundle_cloud_exceptions;
@@ -1243,10 +1289,12 @@ mod policy_bundle_store_identities;
 #[cfg(test)]
 mod policy_bundle_transport_tests;
 mod policy_decision_lookup_op;
+mod policy_delivery_status;
 mod policy_document_decide_op;
 mod policy_document_op;
 mod policy_effective;
 mod policy_enforcement;
+mod policy_examples_op;
 mod policy_file_io;
 mod policy_integrity_generation;
 mod policy_integrity_resolver;
@@ -1255,6 +1303,7 @@ mod policy_lookup_groups;
 mod policy_lookup_local_tool_grant;
 mod policy_lookup_portable;
 mod policy_lookup_reuse;
+mod policy_receipt_explain;
 mod policy_runtime_saved;
 mod policy_runtime_saved_reuse;
 mod policy_shadow_source;
@@ -1297,6 +1346,8 @@ mod provider_noise_session;
 pub mod provider_script_set;
 mod proxy_credentials;
 mod publication_inverse_claims;
+mod scanner_ci_report;
+mod submit_quality_verification;
 mod supply_chain_bundle_cache_op;
 use guard_runtime_pyjson as pyjson;
 #[path = "adapters/detection/qoder_detect.rs"]
@@ -1312,6 +1363,7 @@ mod registry_vectors_tests;
 mod release_feed_op;
 mod release_manifest_verify;
 mod release_manifest_verify_command;
+mod release_sbom_admission;
 mod remote_mcp_origins;
 mod removal_evidence;
 mod request_context_op;
@@ -1321,6 +1373,7 @@ mod resident_diagnostics;
 mod resident_endpoint;
 mod resident_health_counters;
 mod resident_health_op;
+mod resident_hook_edge_envelope;
 mod resident_inspection_host;
 mod resident_inspection_services;
 mod resident_op_features;
@@ -1374,6 +1427,9 @@ mod runtime_known_vulnerable;
 mod runtime_known_vulnerable_source;
 mod runtime_transition_record;
 mod runtime_upgrade_advice;
+mod scanner_analyzer_availability;
+mod scanner_manifest_validation;
+mod scanner_score_dimensions;
 mod secrets_cli;
 mod secrets_reference_cli;
 mod sensitive_request_op;
@@ -1459,6 +1515,7 @@ mod windows_workspace_python;
 #[cfg(any(windows, test))]
 mod windows_workspace_read;
 mod workspace_assessment_sync;
+mod workspace_audit_batch_metadata;
 mod workspace_audit_sync;
 mod workspace_findings_carry;
 mod workspace_fix;
@@ -1595,6 +1652,12 @@ fn write_bytes_response(response: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether the egress broker gate under `guard_home` lists `harness`.
+#[cfg(unix)]
+fn network_broker_serves(guard_home: &std::path::Path, harness: &str) -> bool {
+    guard_egress_broker::gate::enabled(guard_home, harness).is_some()
+}
+
 fn run() -> Result<(), String> {
     runtime_cli::run()
 }
@@ -1611,6 +1674,10 @@ pub fn launch() {
     guard_command::keychain_interaction::register_search_list_unlocked_probe(
         guard_seatbelt::search_list_unlocked,
     );
+    // A network script runs contained, not reviewed, only where the user has
+    // turned the egress broker on for its harness.
+    #[cfg(unix)]
+    guard_command::pretool::register_network_broker_probe(network_broker_serves);
     #[cfg(windows)]
     if windows_readonly::is_command(&arguments) {
         std::process::exit(windows_readonly::main(&arguments));
@@ -1622,6 +1689,17 @@ pub fn launch() {
     // local context needs no Python and no second binary.
     if guard_cigar_native::is_command(&arguments) {
         std::process::exit(guard_cigar_native::main(&arguments));
+    }
+    // A Linux box's relay to the egress broker runs as a private mode of this
+    // executable, bound read-only into the box.
+    #[cfg(unix)]
+    if contained_egress_forward::is_command(&arguments) {
+        std::process::exit(contained_egress_forward::main(&arguments));
+    }
+    // The box self-check's probe runs the same way, inside the box it checks.
+    #[cfg(unix)]
+    if contained_egress_self_check::is_command(&arguments) {
+        std::process::exit(contained_egress_self_check::main(&arguments));
     }
     // Neither the hook nor the error path may panic on a closed stderr: a
     // panic inside the panic hook aborts the process and loses the code.

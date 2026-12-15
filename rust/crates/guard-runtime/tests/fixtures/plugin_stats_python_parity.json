@@ -1,0 +1,32 @@
+[
+  {
+    "case": 0,
+    "input": "{\"apiVersion\": \"v1\", \"plugin\": \"sample/tool\", \"listing\": {\"window\": {\"days\": 0}, \"measured\": false}}",
+    "json": "{\n  \"apiVersion\": \"v1\",\n  \"listing\": {\n    \"measured\": false,\n    \"window\": {\n      \"days\": 0\n    }\n  },\n  \"plugin\": \"sample/tool\"\n}\n",
+    "text": "sample/tool\n\nListing, last 0 days ( to  UTC)\n  not measured yet\n\nAttested installs: none reported yet\n"
+  },
+  {
+    "case": 1,
+    "input": "{\"apiVersion\": \"v1\", \"plugin\": \"sample/étoile\", \"listing\": {\"window\": {\"from\": \"étoile café ☀ long\", \"to\": 0, \"days\": null}, \"measured\": \"active\", \"views\": -9999999999, \"uniqueVisitors\": 1.0, \"installClicks\": 0}, \"attestedInstalls\": {\"week\": \"2030-W12\", \"minMachines\": 5, \"machines\": null, \"byRuntime\": [false, {\"runtime\": \"例\", \"machines\": 23}, {\"runtime\": null}]}}",
+    "json": "{\n  \"apiVersion\": \"v1\",\n  \"attestedInstalls\": {\n    \"byRuntime\": [\n      false,\n      {\n        \"machines\": 23,\n        \"runtime\": \"\\u4f8b\"\n      },\n      {\n        \"runtime\": null\n      }\n    ],\n    \"machines\": null,\n    \"minMachines\": 5,\n    \"week\": \"2030-W12\"\n  },\n  \"listing\": {\n    \"installClicks\": 0,\n    \"measured\": \"active\",\n    \"uniqueVisitors\": 1.0,\n    \"views\": -9999999999,\n    \"window\": {\n      \"days\": null,\n      \"from\": \"\\u00e9toile caf\\u00e9 \\u2600 long\",\n      \"to\": 0\n    }\n  },\n  \"plugin\": \"sample/\\u00e9toile\"\n}\n",
+    "text": "sample/étoile\n\nListing, last None days (étoile caf to  UTC)\n  views            -9,999,999,999\n  unique visitors  not measured\n  install clicks   0\n\nAttested installs, week 2030-W12 (counts under 5 machines are withheld)\n  machines         under 5\n  例                23\n  None             under 5\n"
+  },
+  {
+    "case": 2,
+    "input": "{\"apiVersion\": \"v1\", \"listing\": [], \"attestedInstalls\": {\"viaGuard\": true, \"byRuntime\": true}}",
+    "json": "{\n  \"apiVersion\": \"v1\",\n  \"attestedInstalls\": {\n    \"byRuntime\": true,\n    \"viaGuard\": true\n  },\n  \"listing\": []\n}\n",
+    "text": "None\n\nListing, last 28 days ( to  UTC)\n  not measured yet\n\nAttested installs, week None (counts under None machines are withheld)\n  machines         under None\n  via hol-guard    under None\n"
+  },
+  {
+    "case": 3,
+    "input": "{\"apiVersion\": \"v1\", \"plugin\": [2, true, {\"label\": \"sample\"}], \"listing\": {\"window\": {\"from\": [3, null], \"to\": true, \"days\": 1e-07}, \"measured\": [0]}, \"attestedInstalls\": null}",
+    "json": "{\n  \"apiVersion\": \"v1\",\n  \"attestedInstalls\": null,\n  \"listing\": {\n    \"measured\": [\n      0\n    ],\n    \"window\": {\n      \"days\": 1e-07,\n      \"from\": [\n        3,\n        null\n      ],\n      \"to\": true\n    }\n  },\n  \"plugin\": [\n    2,\n    true,\n    {\n      \"label\": \"sample\"\n    }\n  ]\n}\n",
+    "text": "[2, True, {'label': 'sample'}]\n\nListing, last 1e-07 days ([3, None] to True UTC)\n  views            not measured\n  unique visitors  not measured\n  install clicks   not measured\n\nAttested installs: none reported yet\n"
+  },
+  {
+    "case": 4,
+    "input": "{\"apiVersion\": \"v1\", \"plugin\": \"sample/tool\", \"unmodeled\": {\"large\": 1234567890123456789012, \"empty\": [[], {}], \"é\": \"☀\", \"negativeZero\": -0.0}}",
+    "json": "{\n  \"apiVersion\": \"v1\",\n  \"plugin\": \"sample/tool\",\n  \"unmodeled\": {\n    \"empty\": [\n      [],\n      {}\n    ],\n    \"large\": 1234567890123456789012,\n    \"negativeZero\": -0.0,\n    \"\\u00e9\": \"\\u2600\"\n  }\n}\n",
+    "text": "sample/tool\n\nListing, last 28 days ( to  UTC)\n  not measured yet\n\nAttested installs: none reported yet\n"
+  }
+]

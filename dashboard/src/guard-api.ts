@@ -622,6 +622,13 @@ export function updateReconnectSucceeded(
   if (status.current_version !== options.expectedPreviousVersion) {
     return true;
   }
+  if (
+    options.scheduledStartedAt &&
+    status.update_attempt_started_at === options.scheduledStartedAt &&
+    status.update_attempt_message?.trim()
+  ) {
+    return true;
+  }
   return options.sawUpdateInProgress === true;
 }
 
@@ -1195,6 +1202,10 @@ async function fetchWithGuardAuthOnce(input: RequestInfo, init?: RequestInit): P
   if (response.status !== 401 || !guardToken || input instanceof Request) {
     return response;
   }
+  if (typeof input === "string" && input.startsWith("/v1/agent-network/broker/")
+    && (await response.clone().json().catch(() => null))?.error === "network_consent_required") {
+    return response;
+  }
   const refreshedGuardToken = await refreshGuardDashboardSession(guardToken, init?.signal);
   if (!refreshedGuardToken || refreshedGuardToken === guardToken) {
     return response;
@@ -1211,6 +1222,14 @@ export async function fetchCommandActivityApi(input: RequestInfo, init?: Request
     );
   if (!approvedPath) {
     throw new Error("Invalid command activity API path");
+  }
+  return fetchWithGuardAuth(input, init);
+}
+
+/** The friction report read: one window length from the panel's fixed choices. */
+export async function fetchFrictionMetricsApi(input: RequestInfo, init?: RequestInit): Promise<Response> {
+  if (typeof input !== "string" || !/^\/v1\/metrics\/friction\?days=(?:7|30|90)$/.test(input)) {
+    throw new Error("Invalid friction metrics API path");
   }
   return fetchWithGuardAuth(input, init);
 }
@@ -2517,12 +2536,14 @@ export type AgentNetworkContextRecipient = { key_id: string; uaid: string };
 export type AgentNetworkContextApproval = Record<string, unknown> & { effect_digest: string };
 export type AgentNetworkPendingContextSend = {
   message_id: string;
+  expires_at?: string;
   state: "approved" | "accepted";
   recipient_uaid: string;
   binding: AgentNetworkContextApproval;
 };
 
 export type AgentNetworkLocalStatus = {
+  enrollment_auth?: "cloud_dpop_v1";
   schema_version: string;
   alpha_eligible: boolean;
   enabled: boolean;
@@ -2691,7 +2712,7 @@ export type AgentNetworkContextProposal = {
     expires_at: string;
   };
   state: "quarantined" | "admitted" | "rejected" | "reported";
-  verified_source?: { network_id: string; sender_key_id: string };
+  verified_source?: { network_id: string; sender_key_id: string; ciphertext_digest: string };
   cigar_scope_id?: string | null;
   contains_local_evidence?: boolean;
 };
@@ -2703,6 +2724,7 @@ export async function fetchAgentNetworkContextProposals(): Promise<{ items: Agen
 }
 
 export function prepareAgentNetworkContext(input: {
+  disclosure?: "work-request-v1";
   networkId: string;
   recipientKeyId: string;
   packageId: string;
@@ -2716,15 +2738,25 @@ export function prepareAgentNetworkContext(input: {
       network_id: input.networkId,
       context_documents: {
         recipient_key_id: input.recipientKeyId, package_id: input.packageId,
-        disclosure_class: "summary", expires_at: input.expiresAt,
+        disclosure_class: input.disclosure ?? "summary", expires_at: input.expiresAt,
         documents: [{ id: "context-note", text: input.text, start_line: 1 }],
       },
     }),
   });
 }
 
+export type NetworkWorkPreview = {
+  mode: "plan" | "run";
+  budget_units: number;
+  deadline_at: string;
+  capability_pack_digest: string;
+  network_id: string;
+  sender_key_id: string;
+  source_digest: string;
+};
+
 export function previewAgentNetworkContext(packageId: string, signal: AbortSignal) {
-  return readJson<{ package_id: string; documents: { id: string; text: string }[] }>(
+  return readJson<{ package_id: string; ciphertext_digest: string; documents: { id: string; text: string }[]; work?: NetworkWorkPreview }>(
     `/v1/agent-network/context/proposals/${encodeURIComponent(packageId)}/preview`,
     { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}", signal, cache: "no-store" },
   );
@@ -2733,12 +2765,13 @@ export function previewAgentNetworkContext(packageId: string, signal: AbortSigna
 export async function updateAgentNetworkContextProposal(
   packageId: string,
   action: "admit" | "reject" | "report",
+  ciphertext_digest?: string,
   reason?: string,
 ): Promise<{ package_id: string; state: string }> {
   return readJson(`/v1/agent-network/context/proposals/${encodeURIComponent(packageId)}/${action}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(reason ? { reason } : {}),
+    body: JSON.stringify({ ciphertext_digest, reason }),
   });
 }
 
@@ -2749,9 +2782,11 @@ export class AgentNetworkContextApprovalStaleError extends Error {
   }
 }
 
+export type AgentNetworkDeliveryState = "accepted" | "acknowledged" | "peer_verified" | "expired";
+
 export async function submitAgentNetworkHookEffect(effect: Record<string, unknown>): Promise<{
   review: { decision: string; reason_code: string };
-  dispatch?: { message_id: string; state: "accepted" | "acknowledged" | "expired" };
+  dispatch?: { message_id: string; state: AgentNetworkDeliveryState };
 }> {
   const response = await fetchWithGuardAuth("/v1/agent-network/hooks/effect", {
     method: "POST",
@@ -2765,8 +2800,11 @@ export async function submitAgentNetworkHookEffect(effect: Record<string, unknow
 
 export type AgentNetworkWorkItem = {
   work_id: string;
+  origin?: { network_id: string; sender_key_id: string; epoch: number; package_id: string; scope_id?: string } | null;
+  capability_pack_digest?: string;
+  pending_control?: { action: "pause" | "stop" | "cancel" | "expire"; requested_at: string } | null;
   mode: "plan" | "run";
-  state: "awaiting_approval" | "running" | "paused" | "stopped" | "canceled" | "expired" | "completed";
+  state: "awaiting_approval" | "approved" | "dispatching" | "running" | "paused" | "stopped" | "canceled" | "expired" | "completed" | "failed";
   budget_units: number;
   deadline_at: string;
   result_digest: string | null;
@@ -2775,7 +2813,9 @@ export type AgentNetworkWorkItem = {
 };
 
 export async function fetchAgentNetworkWork(): Promise<{ items: AgentNetworkWorkItem[] }> {
-  return readJson<{ items: AgentNetworkWorkItem[] }>("/v1/agent-network/work");
+  return readJson<{ items: AgentNetworkWorkItem[] }>("/v1/agent-network/work", {
+    signal: AbortSignal.timeout(20_000),
+  });
 }
 
 export async function requestAgentNetworkWork(request: {
@@ -2796,13 +2836,13 @@ export async function requestAgentNetworkWork(request: {
 
 export async function updateAgentNetworkWork(
   workId: string,
-  action: "start" | "pause" | "stop" | "cancel" | "expire" | "result",
-  body: Record<string, unknown> = {},
+  action: "pause" | "stop" | "cancel" | "expire",
 ): Promise<{ work_id: string; state: string; result_digest: string | null }> {
   return readJson(`/v1/agent-network/work/${encodeURIComponent(workId)}/${action}`, {
     method: "POST",
+    signal: AbortSignal.timeout(20_000),
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
+    body: JSON.stringify({}),
   });
 }
 
@@ -2833,6 +2873,7 @@ export async function registerAgentNetworkAgent(input: {
 }): Promise<{ agent_id: string; network_id: string; state: string; deduplicated: boolean }> {
   return readJson("/v1/agent-network/agents", {
     method: "POST",
+    signal: AbortSignal.timeout(20_000),
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
@@ -2859,7 +2900,11 @@ export type AgentNetworkAuditRecord = {
 };
 
 export async function fetchAgentNetworkAudit(): Promise<{ items: AgentNetworkAuditRecord[]; recovery_required: boolean }> {
-  return readJson<{ items: AgentNetworkAuditRecord[]; recovery_required: boolean }>("/v1/agent-network/audit");
+  const audit = await readJson<{ items: AgentNetworkAuditRecord[]; recovery_required: boolean }>("/v1/agent-network/audit");
+  if (!Array.isArray(audit?.items) || !audit.items.every(event =>
+    event && [event.event_id, event.action, event.target_digest, event.outcome, event.at].every(field => typeof field === "string")
+  )) throw new Error("Invalid Network audit response");
+  return audit;
 }
 
 export type AgentNetworkRecovery = {
@@ -4042,6 +4087,7 @@ export function normalizeGuardUpdateStatus(
     retry_command: typeof value.retry_command === "string" ? value.retry_command : undefined,
     update_attempt_message:
       typeof value.update_attempt_message === "string" ? value.update_attempt_message : undefined,
+    update_attempt_started_at: stringValue(value.update_attempt_started_at) ?? undefined,
     release_channel: isGuardUpdateChannel(value.release_channel)
       ? value.release_channel
       : (fallbackReleaseChannel ?? "stable"),
@@ -4108,6 +4154,7 @@ export async function scheduleGuardUpdate(
   }
   return {
     scheduled: booleanValue(payload.scheduled),
+    started_at: stringValue(payload.started_at) ?? undefined,
     message: stringValue(payload.message) ?? undefined,
     error: stringValue(payload.error) ?? undefined,
   };

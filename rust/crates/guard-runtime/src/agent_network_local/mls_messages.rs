@@ -18,19 +18,20 @@ enum EncryptionInput {
 fn encryption_input(body: &Value) -> Result<EncryptionInput, (u16, Value)> {
     let invalid = || (400, json!({"error":"validation_failed"}));
     if let Some(input) = body.get("context_documents") {
-        if !body.as_object().is_some_and(|fields| fields.len() == 2) {
+        if body.as_object().is_none_or(|fields| fields.len() != 2) {
             return Err(invalid());
         }
         let draft = serde_json::from_value(input.clone()).map_err(|_| invalid())?;
         return Ok(EncryptionInput::ContextDocuments(draft));
     }
     if let Some(input) = body.get("context") {
-        if !body.as_object().is_some_and(|fields| fields.len() == 2) {
+        if body.as_object().is_none_or(|fields| fields.len() != 2) {
             return Err(invalid());
         }
         let delivery: guard_contracts::AgentNetworkContextDeliveryV1 =
             serde_json::from_value(input.clone()).map_err(|_| invalid())?;
         if delivery.content_key.is_some()
+            || delivery.package.disclosure_class == "work-request-v1"
             || delivery.package.validate().is_err()
             || !super::super::context::context_is_current(&delivery.package, chrono::Utc::now())
         {
@@ -69,6 +70,16 @@ pub(super) fn encrypt_enabled(home: &Path, body: &Value) -> (u16, Value) {
             409,
             json!({"error":"network_mls_epoch_update_required","mls_epoch":epoch}),
         );
+    };
+    let expiry = match &input {
+        EncryptionInput::Payload(_) => None,
+        EncryptionInput::OpaqueContext(delivery) => Some(delivery.package.expires_at.clone()),
+        EncryptionInput::ContextDocuments(draft) => {
+            let Some(expiry) = draft.relay_expiry(epoch) else {
+                return (400, json!({"error":"network_context_package_invalid"}));
+            };
+            Some(expiry.to_owned())
+        }
     };
     let recipient = match &input {
         EncryptionInput::Payload(_) => None,
@@ -123,6 +134,7 @@ pub(super) fn encrypt_enabled(home: &Path, body: &Value) -> (u16, Value) {
             recipient,
             &group,
             &ciphertext,
+            expiry.as_deref(),
         ) {
             Ok(envelope) => envelope,
             Err(answer) => return answer,
@@ -147,6 +159,10 @@ pub(crate) fn decrypt_message(home: &Path, body: &Value) -> (u16, Value) {
     if let Err(answer) = gate(home) {
         return answer;
     }
+    decrypt_enabled(home, body)
+}
+
+pub(super) fn decrypt_enabled(home: &Path, body: &Value) -> (u16, Value) {
     let _state_lock = NETWORK_STATE_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -164,6 +180,15 @@ pub(crate) fn decrypt_message(home: &Path, body: &Value) -> (u16, Value) {
     let Ok(plaintext) = decrypt(&mut group, &ciphertext) else {
         return (403, json!({"error":"network_mls_decrypt_failed"}));
     };
+    let plaintext = Zeroizing::new(plaintext);
+    // Context deliveries belong to quarantine. Never return their content key
+    // or persist a receive snapshot that would prevent subsequent review.
+    if let Ok(mut delivery) =
+        serde_json::from_slice::<guard_contracts::AgentNetworkContextDeliveryV1>(&plaintext)
+    {
+        delivery.content_key.zeroize();
+        return (403, json!({"error":"network_mls_decrypt_failed"}));
+    }
     let mls_epoch = group.current_epoch();
     let Ok(snapshot) = group.snapshot() else {
         return (500, json!({"error":"network_mls_snapshot_failed"}));

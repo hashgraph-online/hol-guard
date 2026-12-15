@@ -144,9 +144,9 @@ pub(crate) fn capabilities() -> RuntimeCapabilitiesV1 {
     if cfg!(windows) {
         features.push("authenticated-loopback-resident-v1".into());
     }
-    // The MCP stdio session child runs in a process group on unix and in a
-    // kill-on-close JobObject on Windows.
+    // MCP stdio uses Unix process groups and Windows kill-on-close JobObjects.
     if cfg!(any(unix, windows)) {
+        features.push(crate::restricted_backend::FEATURE.into());
         features.push(guard_contracts::MCP_STDIO_SESSION_FEATURE.into());
     }
     if cfg!(unix) {
@@ -165,14 +165,14 @@ pub(crate) fn capabilities() -> RuntimeCapabilitiesV1 {
     features.push("native-desktop-core-onedir-v1".into());
     features.push(crate::mcp_relay::RELAY_FEATURE.into());
     features.extend(crate::resident_op_features::HOOK_EVIDENCE_FEATURES.map(str::to_owned));
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     features.push(crate::hook_direct_readiness::FEATURE.into());
     features.push(crate::claude_session_start::SESSION_START_FEATURE.into());
     features.push(crate::claude_hook_bridge::BRIDGE_FEATURE.into());
     features.push(crate::codex_hook_bridge::BRIDGE_FEATURE.into());
     features.push(crate::bounded_hook_bridge::BRIDGE_FEATURE.into());
     features.push(crate::bounded_hook_bridge::MUSE_BRIDGE_FEATURE.into());
-    features.push(crate::cursor_hook_bridge::BRIDGE_FEATURE.into());
+    features.extend(crate::resident_op_features::CURSOR_BRIDGE_FEATURES.map(str::to_owned));
     features.push(crate::pi_hook_bridge::BRIDGE_FEATURE.into());
     features.push(crate::cline_hook_worker::WORKER_FEATURE.into());
     features.push(crate::daemon_edge::standalone::SERVE_FEATURE.into());
@@ -204,7 +204,7 @@ pub(crate) enum ResidentOperationV1 {
     PreToolUse(crate::oneshot::PreToolRequestV1),
     PolicySnapshotPush(Value),
     HookDirect(crate::hook_direct::HookDirectRequestV1),
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     HookDirectReadiness(crate::hook_direct_readiness::Request),
     HookDirectEvidenceDrain(crate::hook_direct_evidence::HookDirectEvidenceDrainRequestV1),
     HookDirectEvidenceCommit(crate::hook_direct_evidence::HookDirectEvidenceCommitRequestV1),
@@ -318,6 +318,7 @@ pub(crate) enum ResidentOperationV1 {
     PackagePosture(PackagePostureRequestV1),
     PackageAuditProjection(PackageAuditProjectionRequestV1),
     WorkspaceInventory(WorkspaceInventoryRequestV1),
+    WorkspaceAuditTargetChunk(WorkspaceInventoryRequestV1),
     PolicyDecisionLookup(Box<PolicyDecisionLookupRequestV1>),
     PolicyDocumentDecide(guard_contracts::PolicyDocumentDecisionRequestV1),
     CommandPolicyDecide(guard_contracts::CommandPolicyDecisionRequestV1),
@@ -352,6 +353,7 @@ pub(crate) enum ResidentOperationV1 {
     DaemonRoute(DaemonRouteRequestV1),
     DaemonHandler(DaemonHandlerRequestV1),
     HookAdapter(HookAdapterRequestV1),
+    CodexLiveInput(crate::hook_adapter_op::codex_live_input::Request),
     HookArtifactCompose(HookArtifactComposeRequestV1),
     HookArtifactFacts(guard_contracts::HookArtifactFactsRequestV1),
     InventoryItemClassification(guard_contracts::InventoryItemClassificationRequestV1),
@@ -443,7 +445,6 @@ pub(crate) enum ResidentRequestV1 {
     Edge(Box<GuardHookEnvelopeV2>),
     Hook(NativeHookRequestV1),
 }
-
 pub(crate) fn strict_json_value(bytes: &[u8]) -> Result<Value, String> {
     crate::strict_json::parse(bytes)
 }
@@ -467,9 +468,8 @@ pub(crate) fn error_response(code: &'static str, retryable: bool) -> Vec<u8> {
 /// refused a request as retryable, such as `native_overloaded`.
 pub(crate) const REFUSAL_RETRY_PAUSE: std::time::Duration = std::time::Duration::from_millis(25);
 
-/// Whether a reply is an [`error_response`] the resident marked retryable.
-/// A recovery caller retries such a refusal instead of treating it as no
-/// answer, since a burst can briefly fill the queue a small frame lands in.
+/// Whether the resident marked this refusal retryable. A burst can briefly fill
+/// the queue, so a recovery caller retries instead of treating it as no answer.
 pub(crate) fn is_retryable_refusal(reply: &[u8]) -> bool {
     serde_json::from_slice::<serde_json::Value>(reply).is_ok_and(|value| {
         value.get("error").is_some_and(serde_json::Value::is_string)

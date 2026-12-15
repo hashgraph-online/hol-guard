@@ -31,6 +31,8 @@ mod claude;
 mod claude_argv;
 mod claude_install_target;
 mod claude_install_target_text;
+mod claude_live_refresh;
+pub(crate) mod claude_session_start_owned;
 mod claude_settings;
 mod cline;
 mod cline_apply;
@@ -147,6 +149,7 @@ mod proxy_launch;
 mod qoder;
 mod settings_hooks;
 mod setup_detection;
+mod shim_launcher_env;
 mod shim_profile;
 mod shim_remove;
 mod shims_apply;
@@ -161,6 +164,7 @@ mod zcode;
 mod zcode_desktop_keys;
 mod zcode_presence;
 
+pub(crate) use claude_live_refresh::{LiveRefresh, RefreshResult};
 pub(crate) use codex_repair_verify::{verify_captured, Verdict};
 
 #[cfg(test)]

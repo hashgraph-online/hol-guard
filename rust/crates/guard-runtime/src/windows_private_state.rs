@@ -29,9 +29,16 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::policy_store::policy_store_direct_lane::{
-    windows_ack_owner, DIRECT_LANE_ACK_DIRECTORY, DIRECT_LANE_ACK_FILE_NAME,
-    DIRECT_LANE_ACK_MAX_BYTES,
+    DIRECT_LANE_ACK_DIRECTORY, DIRECT_LANE_ACK_FILE_NAME,
 };
+
+#[path = "windows_private_state_ack.rs"]
+mod ack;
+
+#[cfg(windows)]
+pub(crate) use ack::prune_stopped_ack_for_home;
+pub(crate) use ack::windows_owner_is_gone;
+use ack::{prune_direct_lane_ack, wait_for_windows_owner_exit};
 
 const SCHEMA: &str = "windows-private-state.v1";
 pub(crate) const COMPARE_DELETE_FEATURE: &str = "native-windows-private-state-compare-delete-v1";
@@ -269,89 +276,6 @@ fn answer<S: PrivateStore>(request: &Request, store: &S) -> Result<Value, String
         _ => return Err(invalid()),
     };
     Ok(outcome.unwrap_or_else(|code| json!({ "error": code })))
-}
-
-fn prune_direct_lane_ack(
-    store: &impl PrivateStore,
-    directory: &str,
-    private_root: &str,
-    owner_is_gone: impl FnOnce(u32, &str) -> bool,
-) -> Result<bool, String> {
-    let Some(bytes) = store.read(
-        directory,
-        DIRECT_LANE_ACK_FILE_NAME,
-        DIRECT_LANE_ACK_MAX_BYTES,
-        None,
-    )?
-    else {
-        return Ok(false);
-    };
-    let Some((pid, token)) = windows_ack_owner(&bytes) else {
-        return Ok(false);
-    };
-    if !owner_is_gone(pid, &token) {
-        return Ok(false);
-    }
-    // A peer may have published since the read. Delete only those exact bytes.
-    store.delete(
-        directory,
-        DIRECT_LANE_ACK_FILE_NAME,
-        private_root,
-        Some(&bytes),
-    )
-}
-
-#[cfg(windows)]
-pub(crate) fn windows_owner_is_gone(pid: u32, token: &str) -> bool {
-    token
-        .strip_prefix("windows:")
-        .and_then(|creation_time| creation_time.parse::<u64>().ok())
-        .is_some_and(|creation_time| {
-            guard_runtime_windows_process::process_is_gone_or_replaced(pid, creation_time)
-                .unwrap_or(false)
-        })
-}
-
-#[cfg(windows)]
-fn wait_for_windows_owner_exit(pid: u32, token: &str) -> bool {
-    wait_for_windows_owner_exit_within(pid, token, std::time::Duration::from_secs(8))
-}
-
-#[cfg(windows)]
-fn wait_for_windows_owner_exit_within(pid: u32, token: &str, wait: std::time::Duration) -> bool {
-    token
-        .strip_prefix("windows:")
-        .and_then(|creation_time| creation_time.parse::<u64>().ok())
-        .is_some_and(|creation_time| {
-            guard_runtime_windows_process::wait_for_process_exit_or_replacement(
-                pid,
-                creation_time,
-                wait,
-            )
-            .unwrap_or(false)
-        })
-}
-
-#[cfg(windows)]
-pub(crate) fn prune_stopped_ack_for_home(home: &std::path::Path, time_left: std::time::Duration) {
-    let directory = home.join("native-runtime").join(DIRECT_LANE_ACK_DIRECTORY);
-    let (Some(directory), Some(home)) = (directory.to_str(), home.to_str()) else {
-        return;
-    };
-    let wait = time_left.min(std::time::Duration::from_secs(8));
-    let _ = prune_direct_lane_ack(&SystemStore, directory, home, |pid, token| {
-        wait_for_windows_owner_exit_within(pid, token, wait)
-    });
-}
-
-#[cfg(not(windows))]
-fn windows_owner_is_gone(_pid: u32, _token: &str) -> bool {
-    false
-}
-
-#[cfg(not(windows))]
-fn wait_for_windows_owner_exit(_pid: u32, _token: &str) -> bool {
-    false
 }
 
 fn is_separator(character: char) -> bool {

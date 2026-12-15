@@ -66,6 +66,61 @@ fn a_single_select_against_a_local_database_is_read_only() {
 }
 
 #[test]
+fn schema_describing_pragmas_are_read_only() {
+    let root = fixture("pragmas");
+    let results: Vec<bool> = [
+        &["inventory.db", "pragma table_info(items)"][..],
+        &["-header", "inventory.db", "PRAGMA table_xinfo('items');"],
+        &["inventory.db", "pragma main.index_list(items)"],
+        &["inventory.db", "pragma index_info(items_by_name)"],
+        &["inventory.db", "pragma foreign_key_list(items)"],
+        &["-json", "inventory.db", "pragma table_list"],
+        &["inventory.db", "pragma table_info('owner''s_items')"],
+        &[
+            "inventory.db",
+            "pragma table_info(items); select count(*) from items",
+        ],
+    ]
+    .iter()
+    .map(|arguments| safe(&root, arguments))
+    .collect();
+    let _ = std::fs::remove_dir_all(&root);
+    for (index, result) in results.iter().enumerate() {
+        assert!(result, "case {index}");
+    }
+}
+
+#[test]
+fn setting_and_unlisted_pragmas_stay_reviewed() {
+    let root = fixture("pragma-writes");
+    let results: Vec<bool> = [
+        &["inventory.db", "pragma journal_mode"][..],
+        &["inventory.db", "pragma user_version = 7"],
+        &["inventory.db", "pragma table_info = items"],
+        &["inventory.db", "pragma writable_schema(1)"],
+        &["inventory.db", "pragma table_info(items) x"],
+        &["inventory.db", "pragma table_info(items, other)"],
+        &[
+            "inventory.db",
+            "pragma table_info(items); delete from items",
+        ],
+        &["inventory.db", "pragma \"table_info\"(items)"],
+        &["inventory.db", "pragma table_info(items)/**/"],
+        &["inventory.db", "pragmatable_info(items)"],
+        &["inventory.db", "pragma 'x'.table_info(items)"],
+        &["inventory.db", "pragma table_info('items' 'other')"],
+        &["inventory.db", "pragma table_info('a', 'b')"],
+    ]
+    .iter()
+    .map(|arguments| safe(&root, arguments))
+    .collect();
+    let _ = std::fs::remove_dir_all(&root);
+    for (index, result) in results.iter().enumerate() {
+        assert!(!result, "case {index}");
+    }
+}
+
+#[test]
 fn writes_dot_commands_and_second_statements_stay_reviewed() {
     let root = fixture("writes");
     let results: Vec<bool> = [

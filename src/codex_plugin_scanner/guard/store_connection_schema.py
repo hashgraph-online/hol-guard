@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 import threading
-from contextlib import suppress
+from contextlib import ExitStack, suppress
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, ClassVar, cast
@@ -31,7 +31,6 @@ from .sqlite_profile import (
     sqlite_error_is_busy_locked,
 )
 from .sqlite_quarantine_forensics import (
-    quarantine_file_stats,
     update_quarantine_forensics_outcome,
     write_quarantine_forensics,
 )
@@ -329,7 +328,6 @@ class StoreConnectionSchemaMixin:
                     quarantined_at=quarantined_at,
                     error=error,
                     probe=probe_detail,
-                    files=quarantine_file_stats(self.path),
                     store_path=self.path,
                 )
             except Exception as forensics_error:
@@ -1313,10 +1311,15 @@ class StoreConnectionSchemaMixin:
                 create=False
             )
             self._startup_prefetched_policy_integrity_repair_failed = False
-            self._prepare_startup_prefetched_policy_integrity_state()
             try:
-                with self._connect() as connection:
-                    self._refresh_policy_integrity_state(connection, now=_now(), create_key=False)
+                with ExitStack() as startup:
+                    try:
+                        startup.enter_context(self.hold_policy_integrity_generation_lock(timeout_seconds=0))
+                    except OSError:
+                        return
+                    self._prepare_startup_prefetched_policy_integrity_state()
+                    with self._connect() as connection:
+                        self._refresh_policy_integrity_state(connection, now=_now(), create_key=False)
             finally:
                 self._startup_prefetched_policy_integrity_secret_material = _POLICY_INTEGRITY_LOOKUP_UNSET
                 self._startup_prefetched_policy_integrity_trusted_state = _POLICY_INTEGRITY_LOOKUP_UNSET

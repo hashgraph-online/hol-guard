@@ -94,6 +94,7 @@ pub(super) fn safe_file_predicate_arguments(
 fn metadata_only_target(target: &str, context: super::PathContext<'_>) -> bool {
     super::tool_bin_listing::credential_file_metadata_operand(target, context)
         || super::listing_reads::absent_listing_operand(target, context)
+        || super::tool_bin_listing::venv_interpreter_operand(target, context)
 }
 
 pub(super) fn safe_listing_arguments(
@@ -122,6 +123,7 @@ pub(super) fn safe_listing_arguments(
             || super::tool_bin_listing::tool_bin_listing_operand(argument, context)
             || super::git_bash_programs::git_bash_program_listing_operand(argument)
             || super::tool_bin_listing::node_bin_listing_operand(argument, context)
+            || super::tool_bin_listing::venv_interpreter_operand(argument, context)
             || super::tool_bin_listing::credential_file_metadata_operand(argument, context)
             || super::tool_bin_listing::special_file_metadata_operand(argument, context)
             || super::tool_bin_listing::global_package_listing_operand(argument, context)

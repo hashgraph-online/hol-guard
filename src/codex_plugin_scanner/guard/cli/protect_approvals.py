@@ -8,11 +8,12 @@ import os
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from ..action_lattice import is_guard_action
-from ..approval_hook_copy import authenticated_approval_review_url
 from ..approvals import approval_center_hint, attach_primary_approval_link, queue_blocked_approvals
 from ..config import load_guard_config
+from ..desktop_review_link import authenticated_approval_review_url
 from ..harness_context import HarnessContext
 from ..models import GuardAction, GuardArtifact, HarnessDetection
 from ..package_execution_context import (
@@ -39,10 +40,13 @@ def _queue_local_protect_approvals(
     ensure_approval_daemon: Callable[[Path], str],
     approval_delivery_payload: Callable[[str], dict[str, object]],
     localize_pending_approval_copy: Callable[[dict[str, object], str], None],
+    requested_dry_run: bool = False,
 ) -> None:
     if not _should_queue_local_protect_approval():
         return
     plan = _protect_approval_plan(response_payload, guard_home=guard_home)
+    if plan is not None:
+        _file_cloud_policy_exception_requests(response_payload, plan, store=store, requested_dry_run=requested_dry_run)
     if plan is None or plan.get("queue") is not True:
         return
     from ..blocked_request_mode import approval_wait_hint, asks_for_approval, safe_alternative_reason
@@ -169,6 +173,65 @@ def _queue_local_protect_approvals(
     response_payload["approval_delivery"] = approval_delivery_payload(display_harness)
     localize_pending_approval_copy(response_payload, display_harness)
     _bind_protect_receipt_approval(response_payload, store=store)
+
+
+def _file_cloud_policy_exception_requests(
+    response_payload: dict[str, object],
+    plan: dict[str, Any],
+    *,
+    store: GuardStore,
+    requested_dry_run: bool,
+) -> None:
+    """File the Guard Cloud exception requests a Cloud policy block needs.
+
+    No local approval can lift a Cloud policy rule, so the block reaches an
+    admin as a Cloud request and the agent shows the user its link. Filing is
+    best effort: the install stays blocked whether or not it succeeds. Only
+    the user's own ``--dry-run`` suppresses filing; the payload's ``dry_run``
+    is also set when a cached advisory blocks a real install.
+    """
+    requests = [item for item in plan.get("exception_requests") or [] if isinstance(item, dict)]
+    if not requests or requested_dry_run:
+        return
+    from ..cloud_exception_requests import file_supply_chain_exception_requests
+
+    try:
+        filed = file_supply_chain_exception_requests(store, requests)
+    except Exception as error:  # the block stands whether or not filing works
+        _LOGGER.debug("cloud exception request not filed: %s", error)
+        return
+    response_payload["cloud_exception_requests"] = filed
+    filed_requests = filed.get("requests")
+    if not isinstance(filed_requests, list) or not filed_requests:
+        return
+    packages = ", ".join(
+        " ".join(str(part) for part in (item.get("package"), item.get("version")) if part)
+        for item in filed_requests
+        if isinstance(item, dict)
+    )
+    review_url = filed.get("review_url")
+    message = f"Guard asked a workspace admin to allow {packages}."
+    if isinstance(review_url, str) and review_url:
+        message = f"{message} Approve it here: {review_url}"
+    next_step = "Retry this install after an admin approves the request."
+    evaluation = response_payload.get("supply_chain_evaluation")
+    if isinstance(evaluation, dict):
+        user_copy = evaluation.get("user_copy")
+        if not isinstance(user_copy, dict):
+            user_copy = {}
+            evaluation["user_copy"] = user_copy
+        user_copy["harness_message"] = message
+        user_copy["next_step"] = next_step
+        # A loopback dashboard URL would be rewritten as a signed local
+        # approval link; the message already carries the Cloud link.
+        if isinstance(review_url, str) and review_url and not _is_loopback_url(review_url):
+            user_copy["dashboard_url"] = review_url
+    response_payload["review_hint"] = f"{message} {next_step}"
+
+
+def _is_loopback_url(url: str) -> bool:
+    host = (urlsplit(url).hostname or "").lower()
+    return host in {"localhost", "::1"} or host.startswith("127.")
 
 
 def _should_queue_local_protect_approval() -> bool:

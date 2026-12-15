@@ -11,6 +11,7 @@ from markdown_it.parser_inline import ParserInline
 from markdown_it.rules_inline.state_inline import StateInline
 from markdown_it.token import Token
 
+from ..ecosystems.agent_plugins import portable_skill_files
 from ..models import CheckResult, Finding, IntegrationResult, Severity
 from ..path_support import read_text_file_within_root
 from ..skill_frontmatter import skill_frontmatter_end
@@ -98,7 +99,9 @@ def _reference_issue(skill_root: Path, target: str) -> str | None:
     return None
 
 
-def check_skill_file_references(skill_root: Path, analyzer_name: str) -> tuple[CheckResult, IntegrationResult | None]:
+def check_skill_file_references(
+    skill_root: Path, analyzer_name: str, *, file_path: str = "SKILL.md"
+) -> tuple[CheckResult, IntegrationResult | None]:
     """Check bounded local references without reading targets or fetching URLs."""
     try:
         skill_root = skill_root.resolve(strict=True)
@@ -106,7 +109,7 @@ def check_skill_file_references(skill_root: Path, analyzer_name: str) -> tuple[C
     except (OSError, RuntimeError, UnicodeError):
         message = "Local file references were not checked because SKILL.md could not be read within the scan limit."
         return (
-            CheckResult(name=_CHECK_NAME, passed=False, points=0, max_points=0, message=message),
+            CheckResult(name=_CHECK_NAME, passed=False, points=0, max_points=0, message=message, completed=False),
             IntegrationResult(name=analyzer_name, status="unavailable", message=message),
         )
 
@@ -119,7 +122,7 @@ def check_skill_file_references(skill_root: Path, analyzer_name: str) -> tuple[C
     if len(body.encode("utf-8")) > _MAX_MARKDOWN_BYTES:
         message = "Local file references could not be checked within the Markdown input limit."
         return (
-            CheckResult(name=_CHECK_NAME, passed=False, points=0, max_points=0, message=message),
+            CheckResult(name=_CHECK_NAME, passed=False, points=0, max_points=0, message=message, completed=False),
             IntegrationResult(name=analyzer_name, status="partial", message=message),
         )
 
@@ -152,7 +155,7 @@ def check_skill_file_references(skill_root: Path, analyzer_name: str) -> tuple[C
                     title="Local skill reference is unavailable",
                     description=issue,
                     remediation="Bundle the intended item in the skill and link to it with a relative path.",
-                    file_path="SKILL.md",
+                    file_path=file_path,
                     line_number=line,
                 )
             )
@@ -164,6 +167,28 @@ def check_skill_file_references(skill_root: Path, analyzer_name: str) -> tuple[C
             max_points=0,
             message=gap.message if gap else f"Checked {len(seen)} local Markdown reference(s).",
             findings=tuple(findings),
+            completed=gap is None,
         ),
         gap,
     )
+
+
+def check_bundled_skill_references(
+    package_root: Path, scan_root: Path, package_index: int, standalone_skill_roots: set[Path]
+) -> tuple[tuple[CheckResult, ...], tuple[IntegrationResult, ...]]:
+    """Scan the portable plugin's fixed-location skills once per report."""
+    manifests, _ = portable_skill_files(package_root)
+    checks: list[CheckResult] = []
+    gaps: list[IntegrationResult] = []
+    for index, manifest in enumerate(manifests, start=1):
+        if standalone_skill_roots and manifest.parent.resolve() in standalone_skill_roots:
+            continue
+        check, gap = check_skill_file_references(
+            manifest.parent,
+            f"skill-file-references:{package_index}:{index}",
+            file_path=manifest.relative_to(scan_root).as_posix(),
+        )
+        checks.append(check)
+        if gap is not None:
+            gaps.append(gap)
+    return tuple(checks), tuple(gaps)

@@ -15,6 +15,7 @@ import os
 import urllib.parse
 import urllib.request
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -27,8 +28,28 @@ from codex_plugin_scanner.guard.store import GuardStore
 from tests.test_guard_observe_mode_liveness import _review_request
 
 
+@pytest.mark.parametrize(("event", "route"), [(None, None), ("copilotPermissionRequest", "permission_passthrough")])
+def test_hook_review_passes_the_daemons_projected_event_and_route_to_the_worker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, event: str | None, route: str | None
+) -> None:
+    store = GuardStore(tmp_path / "guard-home")
+
+    def review(**kwargs: object) -> dict[str, object]:
+        return {"event": kwargs["event_name"], "route": kwargs["worker_route"]}
+
+    worker = SimpleNamespace(review_http_payload=review)
+    server = SimpleNamespace(hook_worker=worker, home_dir=tmp_path)
+    monkeypatch.setattr(hook_calls, "_server", lambda _store, _args: server)
+    args: dict[str, object] = {"harness": "copilot", "payload": {"event": "PreToolUse"}}
+    if event is not None:
+        args["event_name"] = event
+        args["worker_route"] = route
+
+    assert hook_calls.hook_review(store, args) == {"answer": {"event": event, "route": route}}
+
+
 @pytest.mark.usefixtures("native_hook_force")
-@pytest.mark.skipif(os.name != "posix", reason="publication liveness uses POSIX file locks")
+@pytest.mark.skipif(os.name not in {"posix", "nt"}, reason="publication liveness requires native file locks")
 def test_workspace_readiness_uses_the_live_publication_then_falls_back_after_revocation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -64,9 +85,24 @@ def test_workspace_readiness_uses_the_live_publication_then_falls_back_after_rev
     monkeypatch.setattr(HookWorker, "workspace_readiness_facts", tapped_facts)
 
     def tapped_step(
-        worker: HookWorker, workspace: Path, step: object, *, deadline: float, include_proof: bool
+        worker: HookWorker,
+        workspace: Path,
+        step: object,
+        *,
+        deadline: float,
+        include_proof: bool,
+        registration_probe: object = None,
+        registration: object = None,
     ) -> dict[str, object]:
-        answer = original_step(worker, workspace, step, deadline=deadline, include_proof=include_proof)
+        answer = original_step(
+            worker,
+            workspace,
+            step,
+            deadline=deadline,
+            include_proof=include_proof,
+            registration_probe=registration_probe,
+            registration=registration,
+        )
         prepared.append((worker, answer))
         return answer
 
@@ -105,7 +141,16 @@ def test_workspace_readiness_uses_the_live_publication_then_falls_back_after_rev
             pytest.fail("warm readiness never skipped the workspace preparation call")
 
         worker, _ = prepared[-1]
-        worker.policy_snapshot_publisher._close_direct_lane_ack()
+        publisher = worker.policy_snapshot_publisher
+        if os.name == "nt":
+            # Withdrawing the ACK can fail after the publisher revokes its lease.
+            # Even an unchanged private ACK and a live owner cannot replace that lock.
+            acknowledgement = publisher._direct_lane_ack_path()
+            original_ack = acknowledgement.read_bytes()
+            publisher._release_workspace_readiness_lease()
+            assert acknowledgement.read_bytes() == original_ack
+        else:
+            publisher._close_direct_lane_ack()
         assert request() == first
         assert len(prepared) > prepare_count
     finally:
@@ -133,6 +178,34 @@ def test_the_view_reads_the_worker_that_reviewed_the_daemons_hooks(
         assert daemon._server.request_capacity is seeded
         reviewed: list[dict[str, Any]] = []
         original = worker.review_http_payload
+        preparations: list[tuple[HookWorker, Path | None]] = []
+        preparation_step = hook_worker_readiness.workspace_readiness_step
+
+        def observe_preparation(
+            owner: HookWorker,
+            workspace: Path | None,
+            step: object,
+            *,
+            deadline: float,
+            include_proof: bool,
+            allow_late_ready: bool = False,
+            registration_probe: object = None,
+            registration: object = None,
+        ) -> dict[str, object]:
+            if allow_late_ready and step == {"action": "begin"}:
+                preparations.append((owner, workspace))
+            return preparation_step(
+                owner,
+                workspace,
+                step,
+                deadline=deadline,
+                include_proof=include_proof,
+                allow_late_ready=allow_late_ready,
+                registration_probe=registration_probe,
+                registration=registration,
+            )
+
+        monkeypatch.setattr(hook_worker_readiness, "workspace_readiness_step", observe_preparation)
 
         def tapped(**kwargs: Any) -> Any:
             reviewed.append(kwargs)
@@ -140,10 +213,10 @@ def test_the_view_reads_the_worker_that_reviewed_the_daemons_hooks(
 
         monkeypatch.setattr(worker, "review_http_payload", tapped)
 
-        def unexpected_query_parse(*_args: object) -> Any:
+        def unexpected_query_projection(*_args: object, **_kwargs: object) -> Any:
             pytest.fail("the current daemon already resolved runtime-harness")
 
-        monkeypatch.setattr(hook_calls, "parse_qs", unexpected_query_parse)
+        monkeypatch.setattr(hook_calls, "native_runtime_harness_query", unexpected_query_projection)
         for query, runtime_harness in (
             ("", None),
             ("&runtime-harness=omp&runtime%2Dharness=+Oh-My-Pi%20&runtime-harness=", "Oh-My-Pi"),
@@ -155,8 +228,12 @@ def test_the_view_reads_the_worker_that_reviewed_the_daemons_hooks(
             assert payload.get("decision") in {"allow", "deny"}
             assert reviewed[-1]["default_harness"] == "omp"
             assert reviewed[-1]["runtime_harness"] == runtime_harness
+            assert reviewed[-1]["workspace_policy_observed"] is True
             assert "params" not in reviewed[-1]
         assert len(reviewed) == 3
+        # The cold hook prepares the workspace. Later hooks can reuse its proof.
+        assert 1 <= len(preparations) <= len(reviewed)
+        assert all(owner is worker and prepared == workspace.resolve() for owner, prepared in preparations)
         assert worker.metrics.snapshot()["routes"].get("native_resident", 0) >= 3
         assert daemon._server.hook_worker is worker
     finally:

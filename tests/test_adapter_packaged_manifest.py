@@ -8,9 +8,9 @@ import pytest
 
 from codex_plugin_scanner.guard import codex_harness_client as codex
 from codex_plugin_scanner.guard.codex_hook_file_integrity import _native
-from codex_plugin_scanner.guard.codex_hook_integrity import load_authenticated_hook_manifest_path
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from tests import harness_ops_support as harness_support
+from tests.codex_hook_integrity_fixtures import load_authenticated_hook_manifest_path
 from tests.codex_hook_paths_support import hook_manifest_path
 from tests.native_runtime_stamp import stamp_native_runtime
 
