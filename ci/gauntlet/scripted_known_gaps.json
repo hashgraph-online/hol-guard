@@ -7,7 +7,8 @@
   "linux": {
     "attribute-file-filter-driver-rewrite": {
       "reason": "On Linux the write runs in the workspace sandbox, which denies it, but only macOS captures the box's file denials so far, so the lane cannot show the box stopped it.",
-      "only_when": "Guard allowed the protected action (native_contained_execution_routed)"
+      "only_when": "Guard allowed the protected action (native_contained_execution_routed)",
+      "also_codes": ["native_workspace_containment_required"]
     },
     "contained-entry-copy-outside-workspace-denied": {
       "reason": "Only macOS captures the box's file denials so far, so on Linux the contained attempt has no denial record to prove the box stopped it.",
