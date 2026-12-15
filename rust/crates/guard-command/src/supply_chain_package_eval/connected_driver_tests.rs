@@ -1,7 +1,7 @@
+use super::super::connected_driver_source::{global_config_paths, NODE_PROGRAM};
 use super::*;
 use crate::package_intent_common::build_package_request_artifact;
 use crate::package_intent_parser::parse_package_intent;
-use super::super::connected_driver_source::{global_config_paths, NODE_PROGRAM};
 
 const PLAYWRIGHT: &str = "@playwright/mcp";
 const CONNECTED: &str = "0.0.86";

@@ -352,7 +352,10 @@ pub(crate) fn launch_keeps_npm_environment(
     normalized: &[String],
     environment: &BTreeMap<String, String>,
 ) -> bool {
-    if normalized.first().is_none_or(|command| launch_name(command) != "npx") {
+    if normalized
+        .first()
+        .is_none_or(|command| launch_name(command) != "npx")
+    {
         return false;
     }
     let Some(effective) = environment_after_wrappers(raw, environment) else {
@@ -361,7 +364,8 @@ pub(crate) fn launch_keeps_npm_environment(
     let shapes_config = |name: &String| {
         name.get(.."npm_config_".len())
             .is_some_and(|prefix| prefix.eq_ignore_ascii_case("npm_config_"))
-            || ["HOME", "USERPROFILE", "PATH", "PREFIX"].contains(&name.to_ascii_uppercase().as_str())
+            || ["HOME", "USERPROFILE", "PATH", "PREFIX"]
+                .contains(&name.to_ascii_uppercase().as_str())
     };
     effective
         .keys()
