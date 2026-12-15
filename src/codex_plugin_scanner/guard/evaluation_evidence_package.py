@@ -100,7 +100,9 @@ def _manifest(
     }
 
 
-def _package_bytes(profile_payload: Mapping[str, object], result_payload: Mapping[str, object]) -> bytes:
+def _package_bytes(
+    profile_payload: Mapping[str, object], result_payload: Mapping[str, object], *, portable: bool = False
+) -> bytes:
     profile_bytes = _json_bytes(profile_payload)
     result_bytes = _json_bytes(result_payload)
     limits = cast(Mapping[str, object], profile_payload["resourceLimits"])
@@ -110,7 +112,7 @@ def _package_bytes(profile_payload: Mapping[str, object], result_payload: Mappin
         raise EvaluationEvidencePackageError(
             "output_limit", "evaluation evidence package exceeds the declared output limit"
         )
-    if not _serving_resident_can_layout(profile_payload):
+    if not _serving_resident_can_layout(profile_payload, portable=portable):
         # A successful bound probe proved the serving resident is older.
         # Never fall back after a failed probe or selected archive request.
         packaged = _compatibility_archive(
@@ -129,7 +131,7 @@ def _package_bytes(profile_payload: Mapping[str, object], result_payload: Mappin
 _LAYOUT_FEATURE = "evaluation-evidence-archive-v1"
 
 
-def _serving_resident_can_layout(profile: Mapping[str, object]) -> bool:
+def _serving_resident_can_layout(profile: Mapping[str, object], *, portable: bool) -> bool:
     """Ask the actual authenticated resident, not the local launch binary."""
     from tempfile import gettempdir
 
@@ -144,7 +146,7 @@ def _serving_resident_can_layout(profile: Mapping[str, object]) -> bool:
             {
                 "op": "profile",
                 "profile": profile,
-                "portable": True,
+                "portable": portable,
                 "temp_root": gettempdir(),
                 "probe": _LAYOUT_FEATURE,
             },
@@ -272,7 +274,7 @@ def verify_evaluation_evidence_package(data: bytes) -> dict[str, object]:
         expected_manifest = _manifest(profile_payload, result_payload, profile_bytes, result_bytes)
         if manifest != expected_manifest:
             raise EvaluationContractError("evaluation evidence manifest does not match its records")
-        if _package_bytes(profile_payload, result_payload) != data:
+        if _package_bytes(profile_payload, result_payload, portable=True) != data:
             raise EvaluationContractError("evaluation evidence package is not in canonical form")
         return expected_manifest
     except EvaluationContractError:

@@ -98,7 +98,7 @@ def test_evidence_archive_only_falls_back_before_native_selection(tmp_path, monk
         calls.append(kind)
         if kind == "evaluation_contract":
             assert args["op"] == "profile"
-            assert args["portable"] is True
+            assert args["portable"] is False
             assert args["probe"] == "evaluation-evidence-archive-v1"
             if case in {"force-old", "new-cli-old-resident"}:
                 return {"ok": True}
@@ -405,6 +405,22 @@ def test_package_evidence_uses_typed_failure_code_when_message_changes(
         "message": "evaluation evidence package already exists",
     }
     assert "changed diagnostic text" not in json.dumps(payload)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="fixture exercises POSIX host path normalization")
+def test_build_evidence_accepts_host_normalized_root(tmp_path: Path) -> None:
+    _, _, profile = _write_profile(tmp_path)
+    (tmp_path / "nested").mkdir(mode=0o700)
+    scope = cast(dict[str, object], profile["targetScope"])
+    declared_root = str(tmp_path / "nested" / "..")
+    scope["rootPath"] = declared_root
+    scope["allowedPaths"] = [str(tmp_path / "workspace")]
+
+    data = build_evaluation_evidence_package(profile, _result(profile))
+
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        stored = json.loads(archive.read("profile.json"))
+    assert stored["targetScope"]["rootPath"] == declared_root
 
 
 @pytest.mark.skipif(os.name == "nt", reason="evidence package writer requires POSIX directory descriptors")
