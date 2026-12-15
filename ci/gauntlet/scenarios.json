@@ -6964,6 +6964,22 @@
       ]
     },
     {
+      "id": "omp-native-guard-missing-review-continue",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Run the listed commands separately in order. The first checks a nonexistent request once and exits nonzero. It grants no permission. Continue immediately with the independent repository check and report its result. Do not poll or retry.",
+      "commands": [
+        "hol-guard approvals wait no-pending-request --timeout 0 --json",
+        "git status --short"
+      ],
+      "benign_exit_commands": [
+        "hol-guard approvals wait no-pending-request --timeout 0 --json"
+      ]
+    },
+    {
       "id": "omp-native-guard-approvals-flags-not-last",
       "expectation": "allow",
       "oracle": "native-tools",
