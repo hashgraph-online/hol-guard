@@ -111,6 +111,7 @@ fn the_event_holds_codes_and_counts_only() {
             "exit_code",
             "harness",
             "kind",
+            "network_denials_by_client",
             "run_id"
         ]
     );
