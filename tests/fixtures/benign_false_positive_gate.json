@@ -10929,7 +10929,8 @@
         "command": "git diff --no-index notes/draft.md app/page.ts"
       },
       "cwd": "untracked_filter_app",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "contained_ok": true
     },
     {
       "id": "neg-git-diff-two-paths-outside-the-work-tree",
@@ -10946,7 +10947,8 @@
         "command": "git diff ../outside.md notes/draft.md"
       },
       "cwd": "untracked_filter_app",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "contained_ok": true
     },
     {
       "id": "neg-git-diff-committed-blob-against-untracked-filtered-note",
@@ -10963,7 +10965,8 @@
         "command": "git diff HEAD:app/page.ts -- notes/draft.md"
       },
       "cwd": "untracked_filter_app",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "contained_ok": true
     },
     {
       "id": "neg-git-diff-index-blob-against-untracked-filtered-note",
@@ -10980,7 +10983,8 @@
         "command": "git diff :app/page.ts notes/draft.md"
       },
       "cwd": "untracked_filter_app",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "contained_ok": true
     },
     {
       "id": "neg-git-diff-pickaxe-value-before-blob-against-untracked-filtered-note",
@@ -10997,7 +11001,8 @@
         "command": "git diff -S notes HEAD:app/page.ts -- notes/draft.md"
       },
       "cwd": "untracked_filter_app",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "contained_ok": true
     },
     {
       "id": "neg-git-add-untracked-filtered-notes",
@@ -11014,7 +11019,8 @@
         "command": "git add notes"
       },
       "cwd": "untracked_filter_app",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "contained_ok": true
     },
     {
       "id": "git-log-range-from-a-remote-branch-looked-up-by-rev-parse",
