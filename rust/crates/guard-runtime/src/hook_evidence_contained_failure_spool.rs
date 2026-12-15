@@ -284,18 +284,58 @@ pub(crate) fn drain_due(guard_home: &Path, writer: &RuntimeHookEvidenceWriter) {
     // The process that drains finished runs is the one that counts their
     // denials, so its collector starts with the first drain.
     crate::contained_denial_collector::ensure_started();
-    drain_due_of::<SpooledFailure>(guard_home, writer);
-    drain_due_of::<super::run::ContainedRun>(guard_home, writer);
+    drain_due_of::<SpooledFailure>(guard_home, writer, false);
+    drain_due_of::<super::run::ContainedRun>(guard_home, writer, false);
 }
 
-fn drain_due_of<T: Spooled>(guard_home: &Path, writer: &RuntimeHookEvidenceWriter) {
+/// Record the contained runs saved for `guard_home` now, without waiting out
+/// the interval. The resident's run watcher calls this once [`runs_due`]
+/// finds a run ready: the sink never reaches the resident after its run
+/// ends, so on a harness whose calls the daemon answers no later submission
+/// would drain it.
+pub(crate) fn drain_runs_now(guard_home: &Path, writer: &RuntimeHookEvidenceWriter) {
+    crate::contained_denial_collector::ensure_started();
+    drain_due_of::<super::run::ContainedRun>(guard_home, writer, true);
+}
+
+/// Whether a contained run saved for `guard_home` is ready to be recorded.
+/// Reads the saved files only and takes no writer slot, so a watcher can ask
+/// often without holding up the writer's other callers.
+pub(crate) fn runs_due(guard_home: &Path) -> bool {
+    let Some(directory) = checked_directory::<super::run::ContainedRun>(guard_home) else {
+        return false;
+    };
+    spooled_names(&directory)
+        .into_iter()
+        .take(DRAIN_PAGE)
+        .any(|name| {
+            let Ok(Some(bytes)) = crate::managed_resident::private_file::read_private_bytes(
+                &directory.join(&name),
+                guard_home,
+                "contained_failure_spool",
+            ) else {
+                return false;
+            };
+            serde_json::from_slice::<super::run::ContainedRun>(&bytes)
+                .ok()
+                .filter(Spooled::is_valid)
+                .is_some_and(|run| run.due_now())
+        })
+}
+
+fn drain_due_of<T: Spooled>(
+    guard_home: &Path,
+    writer: &RuntimeHookEvidenceWriter,
+    now_anyway: bool,
+) {
     let now = Instant::now();
     let key = directory_of::<T>(guard_home);
     {
         let mut last = last_drains().lock().unwrap_or_else(|e| e.into_inner());
-        if last
-            .get(&key)
-            .is_some_and(|checked| now.duration_since(*checked) < DRAIN_INTERVAL)
+        if !now_anyway
+            && last
+                .get(&key)
+                .is_some_and(|checked| now.duration_since(*checked) < DRAIN_INTERVAL)
         {
             return;
         }
