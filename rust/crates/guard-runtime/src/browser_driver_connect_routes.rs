@@ -18,6 +18,10 @@
 //! not recorded, gets a challenge too: confirming it records the version and
 //! writes nothing (`records_only`).
 //!
+//! An entry that already starts the pinned version, whose version Guard has
+//! not recorded, gets a challenge too: confirming it records the version and
+//! writes nothing (`records_only`).
+//!
 //! A challenge is bound to the driver, the AI tool and the settings file as
 //! the preview read it, so a file that changed since, or a different driver,
 //! spends the challenge without writing. Agent shells cannot reach these

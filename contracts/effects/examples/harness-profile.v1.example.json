@@ -48,5 +48,15 @@
         ]
       }
     }
+  ],
+  "hostUiTools": [
+    {
+      "server": "example_ui",
+      "source": "sdk",
+      "tools": [
+        "show_panel",
+        "set_title"
+      ]
+    }
   ]
 }

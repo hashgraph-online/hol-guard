@@ -132,7 +132,7 @@ pub(crate) fn source_gap(artifact: &GuardArtifact, source: &LaunchSource) -> Opt
     }
     let configured = !launch_keeps_npm_environment(artifact)
         || tokens[..start].iter().any(|token| sets_npm_config(token))
-        || runner_options(&tokens[start + 1..]).any(names_registry_option)
+        || runner_options(&tokens[start + 1..]).any(|option| !RUNNER_SWITCHES.contains(&option))
         || environment_names_registry(&source.environment)
         || !npmrc_chain_is_public(source)
         || !global_config_is_public(source);
@@ -171,7 +171,10 @@ fn sets_npm_config(token: &str) -> bool {
 const REDACTED_URL_TOKEN: &str = "[REDACTED_URL]";
 
 /// Runner options that take no value, so the token after one is not its
-/// value.
+/// value. They are also the only runner options a connected launch may
+/// carry: npm accepts any unambiguous prefix of a long option (`--pack=` for
+/// `--package`, `--userconf` for `--userconfig`), so a list of option names
+/// to refuse can never be complete.
 const RUNNER_SWITCHES: [&str; 9] = [
     "-y",
     "--yes",
@@ -208,21 +211,6 @@ fn runner_options(tokens: &[String]) -> impl Iterator<Item = &str> {
         previous_takes_value = false;
     }
     options.into_iter()
-}
-
-/// An option that picks the registry or loads another config file. A
-/// redacted URL among the runner's options may have named a registry, so it
-/// counts as one.
-fn names_registry_option(option: &str) -> bool {
-    if option == REDACTED_URL_TOKEN {
-        return true;
-    }
-    let name = option.split_once('=').map_or(option, |(name, _)| name);
-    let name = name.trim_start_matches('-').to_ascii_lowercase();
-    // npm reads `--no-<setting>` as `--<setting>=false`, so `--no-strict-ssl` turns off
-    // certificate checks the way `--strict-ssl=false` does.
-    let name = name.strip_prefix("no-").unwrap_or(&name);
-    names_registry_setting(name) || names_download_setting(name) || names_execution_setting(name)
 }
 
 /// A setting that picks the registry or loads another config file.

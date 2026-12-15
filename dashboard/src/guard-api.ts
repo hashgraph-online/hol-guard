@@ -2544,6 +2544,7 @@ export type AgentNetworkPendingContextSend = {
 };
 
 export type AgentNetworkLocalStatus = {
+  desktop_apps?: ("muse" | "grok_bot")[];
   enrollment_auth?: "cloud_dpop_v1";
   schema_version: string;
   alpha_eligible: boolean;
@@ -2887,6 +2888,7 @@ export async function updateAgentNetworkAgent(
 ): Promise<{ agent_id: string; state: string }> {
   return readJson(`/v1/agent-network/agents/${encodeURIComponent(agentId)}/${action}`, {
     method: "POST",
+    signal: AbortSignal.timeout(20_000),
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });

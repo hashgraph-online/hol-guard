@@ -12,8 +12,92 @@ import pytest
 from codex_plugin_scanner.integrations.scanner_subprocess import ScannerProcessResult
 from codex_plugin_scanner.mcp_stdio_protocol import _complete_list_result, _tool_inventory
 from codex_plugin_scanner.mcp_stdio_verification import probe_mcp_stdio_server
+from codex_plugin_scanner.mcp_tool_schema import valid_tool_schemas
 from codex_plugin_scanner.verification import _prefixed_traces
 from codex_plugin_scanner.verification_case import RuntimeTrace
+
+
+@pytest.mark.parametrize(
+    ("schema", "valid"),
+    [
+        ({"$schema": "http://json-schema.org/draft-07/schema#", "items": [{"type": "integer"}]}, True),
+        ({"items": [{"type": "integer"}]}, False),
+        ({"$schema": "urn:example:unsupported"}, False),
+        ({"$schema": []}, False),
+        ({"properties": {"value": False}}, True),
+        ({"$ref": "urn:example:external"}, True),
+        ({"$ref": "#/examples/0", "examples": [{"type": "invalid"}]}, False),
+        ({"$ref": "#/missing"}, False),
+        ({"$ref": "#/examples/-1", "examples": [True]}, False),
+        ({"$ref": "#/examples/00", "examples": [True]}, False),
+        ({"$ref": "#%2Fexamples%2F0", "examples": [False]}, True),
+        ({"$ref": "#/examples/x~2", "examples": {"x~2": True}}, False),
+        ({"$defs": {"child": {"$id": "urn:child", "$ref": "#/examples/0", "examples": [True]}}}, True),
+        ({"$ref": "#/examples/0", "examples": [{"$ref": "#/examples/0"}]}, True),
+        ({"$ref": "#/examples/0", "examples": [{"$ref": "#/examples/1"}, {"required": 1}]}, False),
+        ({"properties": {"key": {"$ref": "invalid reference"}}}, False),
+        ({"$defs": {"value": {"$id": "urn:example:child", "$schema": "urn:example:unknown"}}}, False),
+        ({"properties": {"x": {"$schema": "http://json-schema.org/draft-07/schema#"}}}, False),
+        ({"examples": [{"$schema": "urn:example:unknown"}]}, True),
+        ({"enum": [{"n": n} for n in range(257)]}, False),
+        ({"examples": [{"properties": [], "type": "sample"}]}, True),
+    ],
+)
+def test_discovery_uses_only_bundled_schema_dialects(schema, valid):
+    assert valid_tool_schemas([{"inputSchema": {"type": "object", **schema}}]) is valid
+
+
+@pytest.mark.parametrize("valid", [True, False])
+@pytest.mark.parametrize("declared", [True, False])
+def test_pointer_uses_nearest_declared_resource(valid, declared):
+    good, bad = {"type": "integer"}, {"type": "invalid"}
+    child = {
+        "$id": "urn:child",
+        "examples": [{"$ref": "#/examples/1"}, good if valid else bad],
+    }
+    schema = {
+        "type": "object",
+        "$ref": "#/$defs/child/examples/0" if declared else "#/default/examples/0",
+        "examples": [True, bad if valid else good],
+        "$defs": {"child": child} if declared else {},
+        "default": child.copy(),
+    }
+    assert valid_tool_schemas([{"inputSchema": schema}]) is (valid if declared else not valid)
+
+
+@pytest.mark.parametrize("valid", [True, False])
+@pytest.mark.parametrize("reverse", [True, False])
+def test_local_pointer_scope_is_independent_of_other_references(valid, reverse):
+    good, bad = {"type": "integer"}, {"type": "invalid"}
+    child = {
+        "$id": "urn:child",
+        "examples": [{"$ref": "#/examples/1"}, bad if valid else good],
+    }
+    pointers = ["#/p/$defs/child/examples/0", "#/p"]
+    if reverse:
+        pointers.reverse()
+    schema = {
+        "type": "object",
+        "$ref": pointers[0],
+        "$defs": {"other": {"$ref": pointers[1]}},
+        "p": {"$defs": {"child": child}},
+        "examples": [True, good if valid else bad],
+    }
+    assert valid_tool_schemas([{"inputSchema": schema}]) is valid
+
+
+@pytest.mark.parametrize("keyword", ["$defs", "definitions"])
+@pytest.mark.parametrize(
+    "target, valid", [({"type": "invalid"}, False), ({"$schema": "urn:unknown"}, False), ({"type": "integer"}, True)]
+)
+def test_local_schema_targets_in_older_drafts(keyword, target, valid):
+    schema = {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "$ref": f"#/{keyword}/x~1y",
+        keyword: {"x/y": target},
+    }
+    assert valid_tool_schemas([{"inputSchema": schema}]) is valid
 
 
 def test_stdio_receipt_counts_captured_bytes_before_diagnostic_escaping(tmp_path, monkeypatch):
@@ -35,6 +119,44 @@ def test_stdio_receipt_counts_captured_bytes_before_diagnostic_escaping(tmp_path
 
     assert capture(b"\xff") != capture(b"\\xff")
     assert capture(b"")
+
+
+@pytest.mark.parametrize("framed", [False, True])
+@pytest.mark.parametrize(
+    "fields",
+    [
+        '"tools":[{"name":"private-marker"}],"tools":[]',
+        r'"tools":[],"\u0074ools":[]',
+        '"tools":[{"name":"sample","inputSchema":{"type":"object"},"annotations":'
+        '{"readOnlyHint":false,"readOnlyHint":true}}]',
+        '"tools":[],"private-marker":NaN',
+        '"tools":[],"private-marker":Infinity',
+        '"tools":[],"private-marker":-Infinity',
+        '"tools":[],"private-marker":1e500',
+    ],
+)
+def test_ambiguous_discovery_cannot_issue_a_receipt(tmp_path, monkeypatch, framed, fields):
+    hello = (
+        b'{"jsonrpc":"2.0","id":1,"result":{"supportedVersions":["2026-07-28"],'
+        b'"resultType":"complete","capabilities":{"tools":{}}}}\n'
+    )
+    reply = ('{"jsonrpc":"2.0","id":2,"result":{"resultType":"complete",' + fields + "}}").encode()
+    if framed:
+        reply = f"Content-Length: {len(reply)}\r\n\r\n".encode() + reply
+    output = hello + reply
+
+    def exchange(*args, stdin_exchange, **kwargs):
+        assert stdin_exchange(hello)[0]
+        assert stdin_exchange(hello + reply[:8]) == (b"", False)
+        assert stdin_exchange(output) == (b"", True)
+        return ScannerProcessResult(0, output.decode(), "", stdout_bytes=output)
+
+    monkeypatch.setattr("codex_plugin_scanner.mcp_stdio_verification.run_bounded_scanner_process", exchange)
+
+    cases, trace = probe_mcp_stdio_server(tmp_path, "sample", {"command": sys.executable})
+    assert trace is None
+    assert len(cases) == 1 and not cases[0].passed and cases[0].classification == "protocol"
+    assert "private-marker" not in cases[0].message
 
 
 def test_repository_detects_tool_swaps_even_with_duplicate_display_names():
@@ -119,6 +241,11 @@ def test_tool_list_schema_shapes(protocol, fields, modern_pass, legacy_pass):
     [
         ("complete", 2),
         ("invalid-schema", 2),
+        ("bad-required", 2),
+        ("bad-output", 2),
+        ("bad-property", 2),
+        ("bad-type", 2),
+        ("valid-reference", 2),
         ("repeat", 2),
         ("overflow", 4),
         ("1024", 2),
@@ -160,10 +287,23 @@ def test_stdio_follows_bounded_pages_in_the_same_process(tmp_path: Path, protoco
                     "inputSchema": {"type": schema_type},
                     "outputSchema": {"type": output_type},
                 }]
+                tool = result["tools"][0]
+                if page == 2:
+                    if mode == "bad-required":
+                        tool["inputSchema"]["required"] = ["key", "key"]
+                    elif mode == "bad-output":
+                        tool["outputSchema"]["properties"] = []
+                    elif mode == "bad-property":
+                        tool["inputSchema"]["properties"] = {"key": {"anyOf": [None]}}
+                    elif mode == "bad-type":
+                        tool["outputSchema"]["type"] = "invalid"
+                    elif mode == "valid-reference":
+                        tool["inputSchema"]["properties"] = {"key": {"$ref": "#/$defs/key"}}
+                        tool["inputSchema"]["$defs"] = {"key": {"type": ["string", "null"]}}
                 if mode.isdigit() and page == 1:
                     previous_cursor = "x" * int(mode)
                     result["nextCursor"] = previous_cursor
-                elif mode in ("repeat", "overflow") or (mode in ("complete", "invalid-schema") and page == 1):
+                elif mode in ("repeat", "overflow") or (not mode.isdigit() and page == 1):
                     previous_cursor = f"private-fixture-{page}" if mode == "overflow" else ""
                     result["nextCursor"] = previous_cursor
             elif method in ("resources/list", "prompts/list"):
@@ -178,7 +318,10 @@ def test_stdio_follows_bounded_pages_in_the_same_process(tmp_path: Path, protoco
     )
 
     discovery = next(case for case in cases if case.name == "stdio discovery:sample")
-    assert discovery.passed is (mode in ("complete", "1024"))
+    assert discovery.passed is (mode in ("complete", "1024", "valid-reference"))
+    if mode.startswith("bad-"):
+        assert "tool schema" in discovery.message
+        assert "additional pages" not in discovery.message
     assert trace is not None and trace.protocol_version == protocol and not trace.timed_out
     assert trace.discovery_complete is discovery.passed
     assert trace.capabilities == (("prompts", "resources", "tools") if discovery.passed else ())
