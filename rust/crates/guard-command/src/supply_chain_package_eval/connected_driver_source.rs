@@ -93,15 +93,26 @@ fn sets_npm_config(token: &str) -> bool {
     })
 }
 
-/// The runner's own options: every token before the executable.
+/// The marker the package parser leaves in place of a whole token that held
+/// a URL, so `--registry=https://…` reaches this module as the marker alone.
+const REDACTED_URL_TOKEN: &str = "[REDACTED_URL]";
+
+/// The runner's own options: every token before the executable. A redacted
+/// URL token there was an option whose name redaction removed.
 fn runner_options(tokens: &[String]) -> impl Iterator<Item = &str> {
     tokens
         .iter()
-        .take_while(|token| token.starts_with('-'))
+        .take_while(|token| token.starts_with('-') || *token == REDACTED_URL_TOKEN)
         .map(String::as_str)
 }
 
+/// An option that picks the registry or loads another config file. A
+/// redacted URL among the runner's options may have named a registry, so it
+/// counts as one.
 fn names_registry_option(option: &str) -> bool {
+    if option == REDACTED_URL_TOKEN {
+        return true;
+    }
     let name = option.split_once('=').map_or(option, |(name, _)| name);
     let name = name.trim_start_matches('-').to_ascii_lowercase();
     names_registry_setting(&name)
