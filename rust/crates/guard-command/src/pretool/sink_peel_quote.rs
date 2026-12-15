@@ -3,7 +3,9 @@
 /// Whether a leading `NAME=value` word would need quotes to be given back.
 /// The lexer drops quotes, so `CI='a b'` (an assignment) and `'CI=a b'` (a
 /// command name) arrive as one word, and no quoting rebuilds both.
-pub(super) fn quoted_leading_assignment<'a>(words: impl Iterator<Item = &'a str>) -> bool {
+pub(in crate::pretool) fn quoted_leading_assignment<'a>(
+    words: impl Iterator<Item = &'a str>,
+) -> bool {
     words
         .take_while(|word| crate::parser_executables::assignment_name(word).is_some())
         .any(|word| shell_quote(word) != word)

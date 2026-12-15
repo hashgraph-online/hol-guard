@@ -984,7 +984,8 @@ mod trailing_newline_tests;
 
 #[path = "sink_peel_quote.rs"]
 mod quote;
-use quote::{quoted_leading_assignment, shlex_join};
+pub(in crate::pretool) use quote::quoted_leading_assignment;
+use quote::shlex_join;
 
 #[cfg(test)]
 #[path = "sink_peel_quote_tests.rs"]

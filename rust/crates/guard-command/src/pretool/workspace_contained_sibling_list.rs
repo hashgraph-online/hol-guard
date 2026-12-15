@@ -7,7 +7,7 @@
 //! the repository for either, so the grammar here is the one `sibling_list`
 //! already reads.
 use super::{joined_filters, PathContext};
-use crate::pretool::sink_peel::CORE_ARGUMENT_REJECT;
+use crate::pretool::sink_peel::{quoted_leading_assignment, CORE_ARGUMENT_REJECT};
 use crate::{CanonicalCommandV1, CommandSegmentV1};
 
 /// The commands after `cd <dir below a sibling root> &&`, when two or more
@@ -54,14 +54,18 @@ pub(super) fn joined_core(
 /// itself survive that screen, and they are stripped before the check. A `|`
 /// inside a word was quoted, since the parse splits a segment at every pipe
 /// the shell acts on, and the sink quotes it back whole, so the screen is the
-/// peeled core's ([`CORE_ARGUMENT_REJECT`]).
+/// peeled core's ([`CORE_ARGUMENT_REJECT`]). A leading `NAME=value` word that
+/// needs quotes is refused too, as the sink refuses it: the lexer drops the
+/// quotes, so no rejoin tells the assignment from a quoted command name.
 fn rejoinable_words(model: &CanonicalCommandV1) -> bool {
     model.segments.iter().all(|segment| {
-        words_without_stderr(segment).iter().all(|token| {
-            !token
-                .chars()
-                .any(|part| CORE_ARGUMENT_REJECT.contains(part))
-        })
+        let words = words_without_stderr(segment);
+        !quoted_leading_assignment(words.iter().map(String::as_str))
+            && words.iter().all(|token| {
+                !token
+                    .chars()
+                    .any(|part| CORE_ARGUMENT_REJECT.contains(part))
+            })
     })
 }
 

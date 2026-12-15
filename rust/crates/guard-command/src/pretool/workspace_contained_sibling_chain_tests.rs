@@ -430,6 +430,43 @@ fn a_quoted_pipe_in_a_sibling_list_stays_contained() {
     let _ = std::fs::remove_dir_all(home.parent().unwrap());
 }
 
+/// A leading assignment the sink cannot write back is not contained.
+///
+/// The lexer drops quotes, so `CI='a|b'` (an assignment) and `'CI=a|b'` (a
+/// command name) reach the sink as the same word and it declines to rejoin
+/// either. The classifier admitted the list anyway, which left a review that
+/// approving could not clear. Both now refuse it, so the list is reviewed
+/// once and an approval runs it.
+#[test]
+fn a_quoted_leading_assignment_in_a_sibling_list_is_not_contained() {
+    let (home, main, tree) = fixture();
+    worktree_packages(&main, &tree);
+    for command in [
+        format!(
+            "cd {0}/scripts && CI='a|b' ./report.sh && ls",
+            tree.display()
+        ),
+        format!(
+            "cd {0}/scripts && CI='a b' ./report.sh && ls",
+            tree.display()
+        ),
+    ] {
+        assert!(
+            !contained(&reason("omp", &home, &main, &command)),
+            "{command}"
+        );
+        let answer = crate::pretool::contained_wrapper_plan(
+            &command,
+            main.to_str().unwrap(),
+            main.to_str(),
+            home.to_str(),
+            None,
+        );
+        assert!(answer.plan.is_none(), "{command}: {:?}", answer.plan);
+    }
+    let _ = std::fs::remove_dir_all(home.parent().unwrap());
+}
+
 /// The peel rejoins only the grammar the classifier contains.
 #[test]
 fn a_sequenced_sibling_list_outside_that_grammar_is_not_rejoined() {
