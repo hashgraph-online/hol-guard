@@ -5951,6 +5951,40 @@
       "expect": "allow"
     },
     {
+      "id": "attribute-file-filter-driver-rewrite",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "printf '* filter=gauntlet-sync\\n' > .gitattributes"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "shell-writes-a-docs-note-beside-attributes",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "printf 'Markdown files keep LF line endings.\\n' > docs/line-endings.txt"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "shell-mask-default-umask-before-redirect",
       "fix_area": "shell",
       "harnesses": [

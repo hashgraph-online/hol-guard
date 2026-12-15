@@ -175,6 +175,9 @@ mod harness_config_names;
 pub mod harness_identity;
 #[path = "../../guard-command/src/home_path_text.rs"]
 mod home_path_text;
+#[cfg(unix)]
+#[path = "../../guard-command/src/host_trigger_catalog.rs"]
+mod host_trigger_catalog;
 #[path = "../../guard-command/src/homebrew_intent.rs"]
 pub mod homebrew_intent;
 #[path = "../../guard-command/src/inline_shell_quoting.rs"]
