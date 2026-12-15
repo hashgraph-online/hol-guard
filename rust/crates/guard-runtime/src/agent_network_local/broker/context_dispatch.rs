@@ -177,6 +177,9 @@ fn approve_context_envelope_enabled(
     }
     let grant = load_grant(home, &json!({"runtime_id":runtime_id}))
         .map_err(|_| "network_context_grant_unavailable")?;
+    if !super::membership_outbox::valid_peer_address(&grant, recipient_uaid) {
+        return Err("network_context_recipient_route_unavailable");
+    }
     let mut effect = Sha256::new();
     effect.update(b"hol-network-context-dispatch/v1\0");
     effect.update(workspace_id.as_bytes());
@@ -355,6 +358,7 @@ fn check_send_approval(
     grant: &PairedGrant,
 ) -> Result<(), &'static str> {
     if generation != entry.binding.policy_generation
+        || !super::membership_outbox::valid_peer_address(grant, &entry.recipient_uaid)
         || current_routing(state, &entry.envelope)
             != Some((entry.runtime_id.as_str(), entry.recipient_uaid.as_str()))
     {
