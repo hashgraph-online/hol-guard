@@ -25,18 +25,18 @@ _SEVERITIES = frozenset(severity.value for severity in Severity)
 
 def report_findings(
     results: object, cross_skill_findings: object
-) -> tuple[list[tuple[dict[str, object], dict[str, object]]], int, bool]:
+) -> tuple[list[tuple[dict[str, object] | None, dict[str, object]]], int, bool]:
     """Retain readable findings even if the report cannot prove complete coverage."""
-    rows: list[tuple[dict[str, object], dict[str, object]]] = []
+    rows: list[tuple[dict[str, object] | None, dict[str, object]]] = []
     valid = isinstance(results, list)
     scanned = 0
 
-    def collect(result: dict[str, object], entries: object) -> None:
+    def collect(result: dict[str, object] | None, entries: object) -> None:
         nonlocal valid
         if not isinstance(entries, list):
             valid = False
             return
-        count = result.get("findings_count", len(entries))
+        count = result.get("findings_count", len(entries)) if result is not None else len(entries)
         if type(count) is not int or count != len(entries):
             valid = False
         for entry in entries:
@@ -60,7 +60,7 @@ def report_findings(
             continue
         collect(result, result.get("findings"))
     # Directory-wide findings contribute to the total without adding a scanned skill.
-    collect({}, cross_skill_findings)
+    collect(None, cross_skill_findings)
     return rows, scanned, valid
 
 

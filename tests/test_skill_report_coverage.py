@@ -2,15 +2,20 @@
 
 import pytest
 
+from codex_plugin_scanner.integrations.cisco_skill_scanner import run_cisco_skill_scan
 from codex_plugin_scanner.models import ScanOptions, Severity
 from codex_plugin_scanner.scanner import scan_plugin
 
 
-def scan_report(tmp_path, monkeypatch, payload):
-    (tmp_path / "SKILL.md").write_text("---\nname: demo\ndescription: Example\n---\nGuide", encoding="utf-8")
+def install_report(monkeypatch, payload):
     integration = "codex_plugin_scanner.integrations.cisco_skill_scanner"
     monkeypatch.setattr(f"{integration}._validate_skill_scanner_import", lambda: None)
     monkeypatch.setattr(f"{integration}._scan_directory_with_timeout", lambda *_args: payload)
+
+
+def scan_report(tmp_path, monkeypatch, payload):
+    (tmp_path / "SKILL.md").write_text("---\nname: demo\ndescription: Example\n---\nGuide", encoding="utf-8")
+    install_report(monkeypatch, payload)
     result = scan_plugin(tmp_path, ScanOptions(cisco_skill_scan="on", cisco_mcp_scan="off"))
     checks = next(category.checks for category in result.categories if category.name == "Skill Security")
     check = next(check for check in checks if check.name == "No elevated Cisco skill findings")
@@ -79,6 +84,23 @@ def test_malformed_sibling_does_not_hide_high_finding(tmp_path, monkeypatch, sou
     assert [item.severity for item in check.findings] == [Severity.HIGH]
     assert integration.findings_count == 1
     assert integration.metadata["analyzer_gaps"] == "invalid-report-counts"
+
+
+def test_directory_finding_locations_stay_within_scan_root(tmp_path, monkeypatch):
+    root = tmp_path / "skills"
+    child = root / "alpha"
+    child.mkdir(parents=True)
+    (child / "SKILL.md").touch()
+    (tmp_path / "private-marker").touch()
+    paths = ["alpha/SKILL.md", "../private-marker", "missing", None]
+    payload = {
+        "summary": {"total_skills_scanned": 1, "total_findings": len(paths)},
+        "results": [{"findings": []}],
+        "cross_skill_findings": [{"severity": "HIGH", "file_path": path} for path in paths],
+    }
+    install_report(monkeypatch, payload)
+    report = run_cisco_skill_scan(root, mode="on", report_root=tmp_path)
+    assert [item.file_path for item in report.findings] == ["skills/alpha/SKILL.md", None, None, None]
 
 
 def test_directory_report_from_installed_scanner(tmp_path, monkeypatch):

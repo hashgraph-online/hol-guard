@@ -317,17 +317,19 @@ def _finding_location(root: Path, value: object) -> Path | None:
 
 def _to_local_finding(
     plugin_dir: Path,
-    skill_result: dict[str, object],
+    skill_result: dict[str, object] | None,
     finding: dict[str, object],
     *,
     scan_root: Path | None = None,
 ) -> Finding:
     root = scan_root or plugin_dir
-    skill_path = _finding_location(root, skill_result.get("skill_path"))
     finding_path = finding.get("file_path")
-    location = skill_path
-    if skill_path is not None and finding_path:
-        location = _finding_location(skill_path, finding_path)
+    if skill_result is None:
+        location = _finding_location(root, finding_path)
+    else:
+        location = _finding_location(root, skill_result.get("skill_path"))
+        if location is not None and finding_path:
+            location = _finding_location(location, finding_path)
     relative_location = None
     if location is not None and location.is_relative_to(plugin_dir):
         relative_location = location.relative_to(plugin_dir).as_posix()
