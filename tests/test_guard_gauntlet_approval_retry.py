@@ -36,6 +36,14 @@ def _catalog_data() -> dict:
     return json.loads(APPROVAL_RETRY_CATALOG.read_text(encoding="utf-8"))
 
 
+def test_duplicate_relay_requires_identical_commands():
+    data = _catalog_data()
+    case = next(c for c in data["scenarios"] if c["id"] == "relayed-duplicate-pending-command")
+    case["commands"][1] = "git status --short"
+    with pytest.raises(ValueError, match="relayed approval link"):
+        load_catalog_data(data)
+
+
 def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
     scenarios = load_catalog(APPROVAL_RETRY_CATALOG)
     by_id = {scenario.id: scenario for scenario in scenarios}
@@ -73,6 +81,7 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "approved-retry-logged-write-beside-script-pipe",
         "approved-retry-identical-file-read",
         "relayed-approval-link-held-command",
+        "relayed-duplicate-pending-command",
         "approved-retry-heredoc-written-script-run",
         "approved-retry-loop-braced-assignment-null-redirect",
         "relayed-desktop-approval-link-held-command",

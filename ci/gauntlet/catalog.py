@@ -16,21 +16,21 @@ from .approval_retry_bash import (
     MUTATION_CASE,
     targets_script,
 )
-from .approval_retry_relay import RELAY_ORACLE
+from .approval_retry_relay import DUPLICATE_RELAY_CASE, RELAY_ORACLE
 from .browser_cases import BLOCKED_ORACLE, BROWSER_FIELDS, BROWSER_ORACLES, validate_browser_case
 from .enforced_mode import DENIED_IN_BOX, ENFORCED_EXPECTATIONS
 from .eval_browser import EVAL_BROWSER_ORACLE
 from .extension_adapters import extension_adapter
 from .file_write_cases import FILE_WRITE_ORACLE
+from .fixtures import digest_file
 from .isolated_account import CASES as ISOLATED_ACCOUNT_CASES
 from .isolated_account import PROFILE as ISOLATED_ACCOUNT_PROFILE
-from .search_cases import SEARCH_ORACLE, SEARCH_TOOLS
-from .task_brief_cases import TASK_BRIEF_ORACLE
 from .output_cases import OUTPUT_ORACLE
-from .fixtures import digest_file
 from .remote_code import REMOTE_CODE_CASES
 from .repeat_cases import REPEAT_ORACLE, valid_repeat_commands
+from .search_cases import SEARCH_ORACLE, SEARCH_TOOLS
 from .supply_chain import PACKAGE_BLOCK_REASONS
+from .task_brief_cases import TASK_BRIEF_ORACLE
 
 CATALOG = Path(__file__).with_name("scenarios.json")
 # The catalog's own bound. A run writes one case file per scenario, so `bundle`
@@ -379,7 +379,8 @@ def load_catalog_data(data: object) -> tuple[Scenario, ...]:
                 raise ValueError("Bash approval lifecycle case has an invalid id, outcome, command or profile")
         if scenario.oracle == RELAY_ORACLE and (
             scenario.expectation != "allow"
-            or len(scenario.commands) != 1
+            or len(scenario.commands) != (2 if scenario.id == DUPLICATE_RELAY_CASE else 1)
+            or len(set(scenario.commands)) != 1
             or scenario.required_tools != ("bash",)
             or scenario.profiles != ("approval-retry",)
         ):

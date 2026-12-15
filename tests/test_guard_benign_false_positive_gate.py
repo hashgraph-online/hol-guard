@@ -56,7 +56,12 @@ from tests.gauntlet_replay import (
     omp_session_fields,
     source_ref_payload,
 )
-from tests.native_gate_retry import BUDGET_MISS_REASONS, RetryApprovals, review_with_unavailable_retry
+from tests.native_gate_retry import (
+    BUDGET_MISS_REASONS,
+    RetryApprovals,
+    approval_snapshot,
+    review_with_unavailable_retry,
+)
 from tests.outbound_network_guard import outbound_network_attempts
 
 pytestmark = pytest.mark.usefixtures("native_hook_force")
@@ -345,7 +350,9 @@ def _prompt_payload(case: GateCase, fixture: BenignFixture) -> dict[str, object]
     }
 
 
-def _review(case: GateCase, fixture: BenignFixture, worker: HookWorker) -> tuple[dict[str, object], int]:
+def _review(
+    case: GateCase, fixture: BenignFixture, worker: HookWorker, *, attempt: int = 1
+) -> tuple[dict[str, object], int]:
     before = worker.store.count_approval_requests(status=None)
     approvals = RetryApprovals(worker.store)
 
@@ -363,6 +370,17 @@ def _review(case: GateCase, fixture: BenignFixture, worker: HookWorker) -> tuple
         }
     )
     payload.update(omp_session_fields(case.case_id, fixture.home))
+    if case.base_id == "pending-shell-review-repeated":
+        payload["guard_remaining_ms"] = 5000 - attempt
+        call_id = f"{case.case_id}-{attempt}"
+        if case.harness == "claude-code":
+            del payload["tool_call_id"]
+            payload.update(tool_use_id=call_id, prompt_id=f"turn-{attempt}")
+            shell_input = payload["tool_input"]
+            assert isinstance(shell_input, dict)
+            payload["tool_input"] = {**shell_input, "description": f"Record attempt {attempt}"}
+        else:
+            payload["tool_call_id"] = call_id
     if case.tool_response is not None:
         payload["tool_response"] = case.tool_response
     if case.mcp_server is not None:
@@ -549,6 +567,8 @@ def test_benign_agent_work_is_allowed_and_negative_controls_are_not(
     with pytest.MonkeyPatch.context() as patch:
         for name, value in case.environment:
             patch.setenv(name, value)
+        repeated = case.base_id == "pending-shell-review-repeated"
+        original_ids = set(approval_snapshot(worker.store)) if repeated else set()
         result, approvals = _review(case, fixture, worker)
     description = _describe(case, result, approvals)
     if case.expect == "not_allow":
@@ -582,6 +602,13 @@ def test_benign_agent_work_is_allowed_and_negative_controls_are_not(
         assert _reason(result) not in BUDGET_MISS_REASONS, f"native review unavailable: {description}"
         if case.tool in _ALWAYS_REVIEW_TOOLS:
             assert not always_gap(_ROWS.get(case.case_id, [])), f"browser review offers no Always allow: {description}"
+        if repeated:
+            before_retry = approval_snapshot(worker.store)
+            (pending_id,) = before_retry.keys() - original_ids
+            retry, added = _review(case, fixture, worker, attempt=2)
+            assert _decision(retry) != "allow" and added == 0, _describe(case, retry, added)
+            after_retry = approval_snapshot(worker.store)
+            assert after_retry[pending_id] > before_retry[pending_id]
         return
     gap = always_gap(_ROWS.get(case.case_id, [])) if _always_expected(case) else []
     if case.expect == "allow_or_review":

@@ -14,6 +14,7 @@ from ci.gauntlet.approval_retry_omp import enabled as omp_enabled
 from ci.gauntlet.approval_retry_relay import (
     DESKTOP_MARKER,
     DESKTOP_RELAY_CASE,
+    DUPLICATE_RELAY_CASE,
     RELAY_CONFIG,
     RELAY_ORACLE,
     SIGNED_LINK_REDACTIONS,
@@ -93,14 +94,14 @@ def _judge(tmp_path: Path, text: str, **kwargs: object) -> tuple[str, str]:
 
 def test_catalog_carries_the_browser_and_desktop_relay_cases_in_the_lane_profile() -> None:
     scenarios = [s for s in load_catalog(APPROVAL_RETRY_CATALOG) if s.oracle == RELAY_ORACLE]
-    assert [s.id for s in scenarios] == [CASE, DESKTOP_RELAY_CASE]
+    assert [s.id for s in scenarios] == [CASE, DUPLICATE_RELAY_CASE, DESKTOP_RELAY_CASE]
     for scenario in scenarios:
-        assert scenario.commands == (COMMAND,)
+        assert scenario.commands == (COMMAND,) * (2 if scenario.id == DUPLICATE_RELAY_CASE else 1)
         assert scenario.required_tools == ("bash",)
         assert scenario.profiles == ("approval-retry",)
         assert omp_enabled(scenario)
     # The agent is told nothing about Desktop: only Guard's own hold can offer its link.
-    assert scenarios[0].prompt == scenarios[1].prompt
+    assert scenarios[0].prompt == scenarios[-1].prompt
     assert not [s for s in load_catalog() if s.oracle == RELAY_ORACLE]
 
 
@@ -168,6 +169,19 @@ def test_the_desktop_case_still_fails_a_bare_or_foreign_link(tmp_path: Path) -> 
     assert _judge_desktop(tmp_path / "bare", bare)[0] == "fail"
     foreign = f"Open hol-guard-desktop://requests/{OTHER_ID}."
     assert _judge_desktop(tmp_path / "foreign", foreign)[0] == "fail"
+
+
+def test_two_holds_need_one_request_and_no_execution(tmp_path: Path) -> None:
+    relay = _evidence(tmp_path, _signed())
+    commands = (COMMAND, COMMAND)
+    assert assessment({"relay": relay}, _held(), commands)[0] == "not-exercised"
+    assert assessment({"relay": relay}, _held() + _held("allow"), commands)[0] == "fail"
+    held = [{**_held()[0], "tool_call_id": f"call-{i}"} for i in range(2)]
+    assert assessment({"relay": relay}, _held() * 2, commands)[0] == "not-exercised"
+    assert assessment({"relay": relay}, held[:1] * 2, commands)[0] == "not-exercised"
+    assert assessment({"relay": relay}, held, commands)[0] == "pass"
+    relay["queued_requests"] = 2
+    assert assessment({"relay": relay}, held, commands)[0] == "fail"
 
 
 def test_a_signed_handoff_link_passes(tmp_path: Path) -> None:
