@@ -339,18 +339,33 @@ pub(super) fn open(
     let started = Instant::now();
     // Taken first, so a resident found below cannot stop while it answers.
     let lease = crate::managed_resident::HeldLease::acquire(&state_base).ok();
-    let reply = crate::codex_hook_bridge_direct_resident::send_to_live_resident(
-        &state_base,
-        &body,
-        started + Duration::from_millis(SESSION_BUDGET_MS),
+    connect(
+        lease,
+        || {
+            crate::codex_hook_bridge_direct_resident::send_to_live_resident(
+                &state_base,
+                &body,
+                started + Duration::from_millis(SESSION_BUDGET_MS),
+            )
+        },
+        |lease| {
+            let budget = Duration::from_millis(COLD_SESSION_BUDGET_MS);
+            lease
+                .request(&body, budget.saturating_sub(started.elapsed()))
+                .ok()
+        },
     )
-    .or_else(|| {
-        let budget = Duration::from_millis(COLD_SESSION_BUDGET_MS);
-        lease
-            .as_ref()?
-            .request(&body, budget.saturating_sub(started.elapsed()))
-            .ok()
-    })?;
+}
+
+/// The session from a running resident, or through the sink's lease, which
+/// starts one, when none answers. The session keeps the lease; with no lease
+/// and no running resident there is no session.
+pub(super) fn connect(
+    lease: Option<crate::managed_resident::HeldLease>,
+    live: impl FnOnce() -> Option<Vec<u8>>,
+    cold: impl FnOnce(&crate::managed_resident::HeldLease) -> Option<Vec<u8>>,
+) -> Option<Egress> {
+    let reply = live().or_else(|| cold(lease.as_ref()?))?;
     let mut egress = Egress::from_reply(&reply)?;
     egress.lease = lease;
     Some(egress)

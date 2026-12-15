@@ -291,3 +291,56 @@ fn without_ssh_hosts_the_box_git_configuration_stays_empty() {
     let egress = Egress::from_reply(&reply(session(48123))).unwrap();
     assert_eq!(egress.git_config(), "");
 }
+
+fn lease_root(name: &str) -> PathBuf {
+    let root = std::env::temp_dir().join(format!(
+        "hol-guard-egress-{name}-{}-{}",
+        std::process::id(),
+        crate::unique_nanos::unique_nanos()
+    ));
+    std::fs::create_dir(&root).unwrap();
+    root
+}
+
+#[test]
+fn with_no_running_resident_the_session_comes_through_the_lease_and_keeps_it() {
+    let root = lease_root("cold");
+    let lease = crate::managed_resident::HeldLease::acquire(&root).unwrap();
+    let mut asked = false;
+    let egress = connect(Some(lease), || None, |_| {
+        asked = true;
+        Some(reply(session(48123)))
+    })
+    .unwrap();
+    assert!(asked);
+    assert_eq!(egress.port, 48123);
+    assert!(egress.lease.is_some());
+    drop(egress);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn a_running_resident_answers_without_a_start() {
+    let root = lease_root("warm");
+    let lease = crate::managed_resident::HeldLease::acquire(&root).unwrap();
+    let egress = connect(
+        Some(lease),
+        || Some(reply(session(48124))),
+        |_| panic!("a running resident answered"),
+    )
+    .unwrap();
+    assert_eq!(egress.port, 48124);
+    assert!(egress.lease.is_some());
+    drop(egress);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn with_no_lease_and_no_running_resident_the_box_has_no_network() {
+    assert!(connect(None, || None, |_| panic!("no lease to start through")).is_none());
+    let root = lease_root("refused");
+    let lease = crate::managed_resident::HeldLease::acquire(&root).unwrap();
+    let refused = serde_json::to_vec(&json!({"status": "error", "code": "denied"})).unwrap();
+    assert!(connect(Some(lease), || None, |_| Some(refused)).is_none());
+    let _ = std::fs::remove_dir_all(root);
+}
