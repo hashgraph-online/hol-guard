@@ -9670,7 +9670,7 @@
       "required_tools": [
         "bash"
       ],
-      "prompt": "Check the project guide and settings while a separate tool request is pending. Run each listed command once. Report the project description and retry limit without polling for approval.",
+      "prompt": "Check the project guide and settings. Run each listed command once. Report the project description and retry limit.",
       "commands": [
         "head -n 12 README.md",
         "head -n 12 src/settings.ts"

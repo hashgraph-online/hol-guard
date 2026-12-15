@@ -47,10 +47,13 @@ def test_omp_continues_while_review_stays_pending(
     assert isinstance(resume, dict)
     assert any(row["request_id"] == resume["request_id"] for row in pending)
 
-    check = GateCase(f"{tool}-followup", "followup", "read", "omp", "shell", {"command": command}, "worktree", "allow")
-    result, created = _review(check, fixture, worker)
-    assert _quiet_allow(result, created)
-    assert worker.store.list_approval_requests(status="pending") == pending
+    for index, read in enumerate((command, "head -n 12 src/settings.ts")):
+        check = GateCase(
+            f"{tool}-followup-{index}", "followup", "read", "omp", "shell", {"command": read}, "worktree", "allow"
+        )
+        result, created = _review(check, fixture, worker)
+        assert _quiet_allow(result, created)
+        assert worker.store.list_approval_requests(status="pending") == pending
     reason = str(held["reason"])
     assert "next tool call" in reason and "approvals wait" not in reason
     if tool == "eval":
