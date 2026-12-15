@@ -10,6 +10,11 @@ for (const count of [0, 1, 8, 100]) {
     let reads = 0;
     let removed = false;
     let pending = false;
+    function pairingState(index: number) {
+      if (removed && index === count - 1) return "revoked";
+      if (index % 2) return "paused";
+      return pending ? "pending_pairing" : "paired";
+    }
     await page.route("**/v1/agent-network/agents", route => {
       reads++;
       return route.fulfill({ json: {
@@ -17,7 +22,7 @@ for (const count of [0, 1, 8, 100]) {
           network_id: "team", agent_id: "member-" + i,
           display_name: i === 7 ? "W".repeat(120) : "Planner",
           provider: "api", fingerprint_prefix: "key-" + i,
-          state: removed && i === count - 1 ? "revoked" : i % 2 ? "paused" : pending ? "pending_pairing" : "paired",
+          state: pairingState(i),
           capability_state: pending ? "pending" : "verified",
         })),
       } });

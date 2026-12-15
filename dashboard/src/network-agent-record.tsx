@@ -10,6 +10,9 @@ export function NetworkAgentRecord({ agent, change }: {
   const [busy, setBusy] = useState(false);
   const paused = agent.state === "paused";
   const review = paused || agent.state === "pending_pairing";
+  let label: string = agent.state;
+  if (agent.state === "paired") label = "Key paired";
+  if (agent.state === "pending_pairing") label = "Check key";
   const key = fingerprint.trim().toLowerCase();
   const valid = /^[a-f0-9]{64}$/.test(key) && key.startsWith(agent.fingerprint_prefix);
   async function update(action: "approve" | "pause" | "revoke") {
@@ -29,7 +32,7 @@ export function NetworkAgentRecord({ agent, change }: {
     <legend className="px-1 font-semibold break-all"><bdi>{agent.display_name}</bdi> · <bdi>{agent.provider}</bdi></legend>
     <p className="break-all">{agent.network_id} · {agent.agent_id} · Key {agent.fingerprint_prefix}…</p>
     <Badge tone={agent.state === "paired" ? "success" : "info"}>
-      {agent.state === "paired" ? "Key paired" : agent.state === "pending_pairing" ? "Check key" : agent.state}
+      {label}
     </Badge>
     {review && <>
       <p>Get the fingerprint from the agent through a trusted channel. Pairing lets Guard accept messages signed by this key. It doesn’t verify who owns the agent or grant access to your tools.</p>

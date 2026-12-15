@@ -56,6 +56,9 @@ function NetworkAgentRecord({ agent, change }) {
   const [busy, setBusy] = reactExports.useState(false);
   const paused = agent.state === "paused";
   const review = paused || agent.state === "pending_pairing";
+  let label2 = agent.state;
+  if (agent.state === "paired") label2 = "Key paired";
+  if (agent.state === "pending_pairing") label2 = "Check key";
   const key = fingerprint.trim().toLowerCase();
   const valid = /^[a-f0-9]{64}$/.test(key) && key.startsWith(agent.fingerprint_prefix);
   async function update(action) {
@@ -87,7 +90,7 @@ function NetworkAgentRecord({ agent, change }) {
       agent.fingerprint_prefix,
       "…"
     ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone: agent.state === "paired" ? "success" : "info", children: agent.state === "paired" ? "Key paired" : agent.state === "pending_pairing" ? "Check key" : agent.state }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone: agent.state === "paired" ? "success" : "info", children: label2 }),
     review && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Get the fingerprint from the agent through a trusted channel. Pairing lets Guard accept messages signed by this key. It doesn’t verify who owns the agent or grant access to your tools." }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "grid gap-1 font-medium", children: [
