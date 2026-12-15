@@ -113,7 +113,7 @@ Phase 1 (PR 4 to 8) and phase 2 (PR 9 to 14) can run side by side. The first use
 - [x] **BPN-T008** Contract tolerance: tests that pin what an older decoder does with a new verb and a new field, and what the current decoder does with an older stored action. Evidence: tests; a versioning note in the decision record.
   Landed (#10141): `guard-contracts/tests/browser_action_tolerance.rs` pins that an older reader refuses a new verb, a new field and a newer version, and that a stored action decodes and re-encodes byte for byte. ADR 0026 section 3 holds the versioning note.
 - [x] **BPN-T009** Pinned class table: one test that lists the class of every protocol method and every first-party tool named in PRD C9 and B1. It may be red for the wrong ones; mark those expected-to-change with the slice that fixes them. Evidence: the test.
-  Landed (#10141): `browser_class_table_tests.rs` lists the verb of every DevTools method in the strict class and the first-party tools still typed `other`, each row naming the item that changes it.
+  Landed (#10141): `browser_class_table_tests.rs` lists the verb of the strict-class DevTools methods it names and the first-party tools still typed `other`, each row naming the item that changes it. The method list is not yet the whole strict class (for example `Extensions.triggerAction` is missing); BPN-T065 completes it.
 - [ ] **BPN-T010** Read each supported agent tool's hook payload for two things: the person's last request, and tool calls from the product's built-in browser. Evidence: a table in the decision record (tool, has request text, has built-in browser calls).
 - [ ] **BPN-T011** `SPIKE` Presence check on each desktop platform, and whether a headless browser shares the system clipboard. Evidence: decision record.
 
@@ -122,10 +122,10 @@ Phase 1 (PR 4 to 8) and phase 2 (PR 9 to 14) can run side by side. The first use
 - [x] **BPN-T012** Add a small fixture site server for Gauntlet browser cases with synthetic host names: redirect chains, timed moves, script moves, popups, cross-site forms, downloads of each kind, look-alike names, consent-shaped and device-code-shaped pages, payment forms, permission prompts. Evidence: server self-test; no case reaches a real site.
   Landed (#10144): the browser stand-in serves 19 matrix pages on synthetic hosts (`MATRIX_PAGES`), checked by `tests/test_guard_gauntlet_browser_matrix_pages.py`.
 - [ ] **BPN-T013** Add live cases for the 21 "code only" rows of PRD section 12 that can run in a harness (one-time code, payment field, storage and cookie write, dialogs, permissions, clipboard, interception, download card, frame step, international name, address flags, attach styles, unknown profile mode, merged steps). Evidence: case ids listed against the matrix rows; tick BP-T058.
-  Progress (#10144): nine `browser-blocked` cases with matching gate rows (cookie, storage and clipboard write, interception, download, one-time-code and card fields, punycode look-alike, page dialog). The other rows stay gaps in `browser_matrix.json` until their closing items land, so BP-T058 stays open.
+  Progress (#10144): nine `browser-blocked` cases with matching gate rows (cookie, storage and clipboard write, interception, download, one-time-code and card fields, page dialog) plus a punycode look-alike case that has no gate row yet. The other rows stay gaps in `browser_matrix.json` until their closing items land, so BP-T058 stays open.
 - [ ] **BPN-T014** Add the two quiet full tasks with a browser check of a local page. Evidence: discover-mode output shows no would-have-stopped verdict; tick BP-T184.
-- [x] **BPN-T015** Add a matrix check: a test that fails when a PRD section 12 row marked as runnable has no case id. Keep the row list in the repository copy of the plan. Evidence: the test.
-  Landed (#10144): `ci/gauntlet/browser_matrix.json` maps each matrix row to its cases or a written reason, and `tests/test_guard_gauntlet_browser_matrix.py` fails on a row with neither.
+- [ ] **BPN-T015** Add a matrix check: a test that fails when a PRD section 12 row marked as runnable has no case id. Keep the row list in the repository copy of the plan. Evidence: the test.
+  Progress (#10144): `ci/gauntlet/browser_matrix.json` maps each matrix row to its cases or a written reason, and `tests/test_guard_gauntlet_browser_matrix.py` fails on a row with neither. Not met: the matrix does not mark which rows are runnable, so a written reason can still stand in for the cases of a runnable row.
 
 ## Phase 1: silent setup
 
@@ -150,8 +150,8 @@ Phase 1 (PR 4 to 8) and phase 2 (PR 9 to 14) can run side by side. The first use
 
 ### PR 7: Quiet browser test runs and local one-shots
 
-- [x] **BPN-T026** Prove a browser test run quiet when the runner is the repository's locked dependency, installed equals locked, and the targets are loopback or the configured base address. Cover four common runners. Evidence: Rust tests; gate rows; dangerous twins (public target, unlocked fetch).
-  Landed (#10148): `playwright test`, `cypress run` and `wdio run` join the routine local runners when installed equals locked and every address is loopback; Vitest's browser mode already ran that way. Rust tests in `routine_local_runner_browser_tests.rs`; dangerous twins `neg-browser-test-run-unlocked-runner-fetch` and `neg-browser-test-run-public-base-address`. No allow gate row: the gate's worktree has no installed, locked runner.
+- [ ] **BPN-T026** Prove a browser test run quiet when the runner is the repository's locked dependency, installed equals locked, and the targets are loopback or the configured base address. Cover four common runners. Evidence: Rust tests; gate rows; dangerous twins (public target, unlocked fetch).
+  Progress (#10148): `playwright test`, `cypress run` and `wdio run` join the routine local runners when installed equals locked and every address on the command line is loopback. Addresses in the runner's config file are not read; Vitest's browser mode already ran that way. Rust tests in `routine_local_runner_browser_tests.rs`; dangerous twins `neg-browser-test-run-unlocked-runner-fetch` and `neg-browser-test-run-public-base-address`. Not met: no allow gate row yet, because the gate's worktree has no installed, locked runner.
 - [x] **BPN-T027** Admit a headless screenshot or PDF of a loopback page on a throwaway profile when the output file lands inside the workspace or a private temp folder. Evidence: gate rows with dangerous twins (real profile folder, output outside the workspace).
   Landed (#10148): gate rows `browser-headless-temporary-profile-screenshot` and `-print-to-pdf`, with twins for a real profile, an output outside the workspace and a public page.
 - [x] **BPN-T028** Gauntlet pair and the full task "write and run a browser test". Evidence: case ids.
@@ -174,11 +174,11 @@ Phase 1 (PR 4 to 8) and phase 2 (PR 9 to 14) can run side by side. The first use
 
 ### PR 10: Type the 43 untyped tools, and the lint
 
-- [ ] **BPN-T034** Playwright MCP profile: type its 17 `Other` tools. Evidence: profile diff; BPN-T009 table rows go green.
-- [ ] **BPN-T035** Chrome DevTools MCP profile: type its 13 `Other` tools. Evidence: same.
-- [ ] **BPN-T036** Browserbase (7), browser-use (5) and Browser MCP (1). Evidence: same.
-- [ ] **BPN-T037** Type the `Extensions`, `WebAuthn`, `Autofill`, `FedCm`, `DeviceAccess`, `PWA` and `ServiceWorker` protocol domains instead of `Other`. Evidence: table test.
-- [ ] **BPN-T038** `validate --browser` refuses `Other` on risky name stems without a written reason. Evidence: validator tests; shipped profiles pass.
+- [x] **BPN-T034** Playwright MCP profile: type its 17 `Other` tools. Evidence: profile diff; BPN-T009 table rows go green. Landed: 17 Playwright MCP tools typed (`Record`, `Emulate`, `ProfileManage`, `CookieRead`, `Evaluate`); all stay privileged.
+- [x] **BPN-T035** Chrome DevTools MCP profile: type its 13 `Other` tools. Evidence: same. Landed: 13 Chrome DevTools MCP tools typed (`ExtensionManage`, `AppInstall`, `AuthenticatorManage`, `ProfileManage`, `CookieRead`, `Intercept`, `Record`).
+- [x] **BPN-T036** Browserbase (7), browser-use (5) and Browser MCP (1). Evidence: same. Landed: the Browserbase and browser-use instruction tools are `Delegate`, `browser_exec` and Browser MCP's `browser` are `Evaluate`, `browser_login` is `ProfileManage`; harness `browser#act` is `Delegate` and `browser_action#resize` is `Emulate`. `browser#dialog` stays `Other` for BPN-T039. `browser_feedback` stays `Other` with a written reason, since it sends a message to the publisher and no verb names that.
+- [x] **BPN-T037** Type the `Extensions`, `WebAuthn`, `Autofill`, `FedCm`, `DeviceAccess`, `PWA` and `ServiceWorker` protocol domains instead of `Other`. Evidence: table test. Landed: `Extensions` → `ExtensionManage`, `WebAuthn` and `FedCm` → `AuthenticatorManage`, `Autofill` → `ProfileManage`, `DeviceAccess` → `Permission`, `PWA` and `ServiceWorker` → `AppInstall`. Each verb adds no sensitive surface, so saved approvals keep matching.
+- [x] **BPN-T038** `validate --browser` refuses `Other` on risky name stems without a written reason. Evidence: validator tests; shipped profiles pass. Landed: `browser_driver_other_reason.rs`; the profile field is `otherReason`.
 - [ ] **BPN-T039** Headline, class per browser kind and gate rows for each new verb. Gauntlet pairs: extension install, passkey authenticator, sign-in headers, profile switch, recording in your own browser. Evidence: case ids.
 
 ### PR 11: Delegated-tool card

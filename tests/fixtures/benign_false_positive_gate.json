@@ -86822,6 +86822,20 @@
       "expect": "review"
     },
     {
+      "id": "browser-harness-browser-dialog",
+      "fix_area": "browser",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "harness_browser",
+      "tool_input": {
+        "action": "dialog",
+        "accept": true
+      },
+      "cwd": "worktree",
+      "expect": "review"
+    },
+    {
       "id": "neg-browser-harness-browser-upload-key",
       "fix_area": "browser",
       "harnesses": [
@@ -98061,6 +98075,17 @@
       "page": "docs-article"
     },
     {
+      "id": "browser-browser-use-extract-content-saved-exact",
+      "server": "browser-use",
+      "tool": "browser_extract_content",
+      "arguments": {
+        "query": "page title"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
       "id": "browser-browser-use-feedback",
       "server": "browser-use",
       "tool": "browser_feedback",
@@ -98073,12 +98098,33 @@
       "page": "docs-article"
     },
     {
+      "id": "browser-browser-use-feedback-saved-exact",
+      "server": "browser-use",
+      "tool": "browser_feedback",
+      "arguments": {
+        "message": "Search results look right",
+        "category": "general"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
       "id": "browser-browser-use-login",
       "server": "browser-use",
       "tool": "browser_login",
       "arguments": {},
       "expect": "block",
       "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browser-use-login-saved-exact",
+      "server": "browser-use",
+      "tool": "browser_login",
+      "arguments": {},
+      "expect": "allow",
+      "state": "saved-exact",
       "page": "docs-article"
     },
     {
@@ -98868,12 +98914,30 @@
       "page": "docs-article"
     },
     {
+      "id": "browser-chrome-devtools-install-extension-saved-exact",
+      "server": "chrome-devtools",
+      "tool": "install_extension",
+      "arguments": {},
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
       "id": "browser-chrome-devtools-install-pwa",
       "server": "chrome-devtools",
       "tool": "install_pwa",
       "arguments": {},
       "expect": "block",
       "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-install-pwa-saved-exact",
+      "server": "chrome-devtools",
+      "tool": "install_pwa",
+      "arguments": {},
+      "expect": "allow",
+      "state": "saved-exact",
       "page": "docs-article"
     },
     {
@@ -98966,6 +99030,15 @@
       "arguments": {},
       "expect": "block",
       "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-manage-profile-saved-exact",
+      "server": "chrome-devtools",
+      "tool": "manage_profile",
+      "arguments": {},
+      "expect": "allow",
+      "state": "saved-exact",
       "page": "docs-article"
     },
     {
@@ -99278,6 +99351,15 @@
       "arguments": {},
       "expect": "block",
       "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-take-heapsnapshot-saved-exact",
+      "server": "chrome-devtools",
+      "tool": "take_heapsnapshot",
+      "arguments": {},
+      "expect": "allow",
+      "state": "saved-exact",
       "page": "docs-article"
     },
     {
@@ -99993,6 +100075,15 @@
       "page": "docs-article"
     },
     {
+      "id": "browser-playwright-profile-manage-saved-exact",
+      "server": "playwright",
+      "tool": "browser_profile_manage",
+      "arguments": {},
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
       "id": "browser-playwright-raw-cdp",
       "server": "playwright",
       "tool": "browser_raw_cdp",
@@ -100228,6 +100319,15 @@
       "arguments": {},
       "expect": "block",
       "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-start-tracing-saved-exact",
+      "server": "playwright",
+      "tool": "browser_start_tracing",
+      "arguments": {},
+      "expect": "allow",
+      "state": "saved-exact",
       "page": "docs-article"
     },
     {
