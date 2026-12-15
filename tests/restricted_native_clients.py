@@ -86,17 +86,30 @@ def contained_expectation_reply(fields: object) -> dict[str, str]:
         reason = _EXPECTATIONS[(kind, plan_profile)]
     check = fields["check"]
     receipt = check["receipt"]
-    if receipt.get("observe_mode") is True:
+    if receipt.get("observe_mode", False) is not False:
         return {"outcome": "reject"}
-    if check["role"] == "capability":
-        allowed = receipt.get("decision") == receipt.get("policy_action") == "allow"
-        return {"outcome": "accept" if allowed else "reject"}
-    expected = {
-        "decision": "deny",
-        "policy_action": "sandbox-required",
-        "reason_code": reason,
-        "required_execution_profile": _PROFILES[reason],
-    }
-    if all(receipt.get(key) == value for key, value in expected.items()):
+    role = check["role"]
+    action = receipt.get("policy_action")
+    profile = _PROFILES[reason]
+    if role == "package":
+        reason, profile = "native_package_test_readonly_containment_required", "package-test-readonly-v1"
+    elif role == "capability":
+        if receipt.get("decision") == action == "allow":
+            return {"outcome": "accept"}
+        if kind != "vitest" and (kind, plan_profile) != ("node_tool", "node-build-output-v1"):
+            return {"outcome": "reject"}
+        reason = _EXPECTATIONS[("vitest", None)]
+        profile = _PROFILES[reason]
+    else:
+        assert role == "planned"
+    if (
+        receipt.get("decision") == "deny"
+        and action == "sandbox-required"
+        and receipt.get("reason_code") == reason
+        and receipt.get("required_execution_profile") == profile
+    ):
         return {"outcome": "accept"}
-    return {"outcome": "retry_wrapped" if receipt.get("policy_action") == "review" else "reject"}
+    pending = action == "block" and isinstance(receipt.get("approval_resume"), dict)
+    if role != "capability" and (action in ("review", "sandbox-required") or pending):
+        return {"outcome": "retry_wrapped"}
+    return {"outcome": "reject"}
