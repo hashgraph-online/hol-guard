@@ -1843,9 +1843,9 @@ dependencies = [
 
 [[package]]
 name = "hol-cigar"
-version = "0.14.3-alpha.13"
+version = "0.14.3-alpha.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a75e5a004a0d7887311de9c3c350c2481257d152c9a7a39de00d81dcc8b5fbef"
+checksum = "81a1efb11c593398896821f2f2d7066cbf9ea13e3f9e9cb663b1e4c7217b87e6"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.4.3",

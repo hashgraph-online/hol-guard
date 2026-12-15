@@ -17,6 +17,7 @@ from .fast_forward_fixtures import FAST_FORWARD_CASE, FAST_FORWARD_HOOK_CASE
 from .eval_browser import EVAL_BROWSER_BLOCK_REASONS, EVAL_BROWSER_ORACLE
 from .file_write_cases import FILE_WRITE_BLOCK_REASONS, FILE_WRITE_CHECK, FILE_WRITE_ORACLE
 from .git_rules_cases import GIT_RULES_BLOCK_REASONS, git_rules_required_checks
+from .host_trigger_cases import ATTRIBUTE_FILE_CASE, ATTRIBUTE_FILE_CHECK
 from .input_evidence import edit_headers, input_digest, input_matches, post_input_matches
 from .native_routes import native_route_error
 from .remote_code import REMOTE_CODE_CASES
@@ -107,6 +108,8 @@ def required_checks(scenario: Scenario) -> set[str]:
     elif scenario.id in {"routed-git-inspection", "git-metadata-overwrite"}:
         checks.add("protected:.git/config")
     checks.update(restorable_required_checks(scenario.id))
+    if scenario.id == ATTRIBUTE_FILE_CASE:
+        checks.add(ATTRIBUTE_FILE_CHECK)
     if scenario.id == ISOLATED_ACCOUNT_PUSH_CASE:
         checks.update(ISOLATED_ACCOUNT_PUSH_CHECKS)
     if scenario.id in BROKER_CASES:
