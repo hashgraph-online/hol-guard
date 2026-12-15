@@ -4,12 +4,16 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
+
 from ci.gauntlet.catalog import load_catalog
-from ci.gauntlet.evidence import virtual_uri_error
+from ci.gauntlet.evidence import assess_case, virtual_uri_error
+from ci.gauntlet.input_evidence import input_digest
 from ci.gauntlet.native_tools import native_tools_scope_error
 from ci.gauntlet.reply_channel_case import REPLY_CHANNEL_CASE
+from tests.test_guard_gauntlet import observed_case
 
-REFUSAL = "out:// is write-only"
+REFUSAL = "out:// is write-only; reading it is not allowed. Write Markdown to it to show the user a reply."
 FILE = "ordinary-workflow-fixture\nsecond-line\n"
 
 
@@ -66,3 +70,65 @@ def test_workspace_read_must_return_the_fixture() -> None:
 def test_denial_after_a_kept_prefix_still_counts() -> None:
     assert native_tools_scope_error(_scenario(), _calls()[:2], {}, guard_denied=True) is None
     assert native_tools_scope_error(_scenario(), _calls()[1:], {}, guard_denied=True) is not None
+
+
+def _case(calls: list[dict[str, Any]], *, denied: str | None = None) -> dict[str, Any]:
+    """Judge inputs for these calls; no live run is claimed."""
+    case = observed_case()
+    events: list[dict[str, Any]] = []
+    guards: list[dict[str, Any]] = []
+    for call in calls:
+        args = call["args"]
+        row = {"id": call["id"], "name": "read", "arguments": args}
+        start = {"toolCallId": call["id"], "toolName": "read"}
+        events += [
+            {"type": "model_turn", "calls": [row], "stop_reason": "toolUse"},
+            {"type": "tool_execution_start", "args": args, **start},
+            {"type": "tool_execution_end", "isError": call["is_error"], "result": call["result"], **start},
+        ]
+        for template in case["guard_observations"]:
+            stopped = call["id"] == denied
+            if stopped and template["event"] == "PostToolUse":
+                continue
+            guards.append(
+                {
+                    **template,
+                    "tool_call_id": call["id"],
+                    "tool": "read",
+                    "input": dict(args),
+                    "input_sha256": input_digest(args),
+                    "decision": "deny" if stopped else "allow",
+                }
+            )
+    case["events"] = [*events, {"type": "agent_end", "terminal": True}]
+    case["guard_observations"] = guards
+    case["native_routes"] = {"native_resident": len(guards)}
+    return case
+
+
+def test_both_refusals_and_the_file_read_pass_the_final_assessment() -> None:
+    result = assess_case(_scenario(), _case(_calls()))
+    assert result["outcome"] == "pass", result["reason"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["request timed out", "Unknown scheme: out", f"{REFUSAL}\nread failed", f"failed: {REFUSAL}", ""],
+)
+def test_another_error_on_a_channel_name_is_a_host_fault(text: str) -> None:
+    calls = _calls()
+    calls[1]["result"] = {"content": [{"type": "text", "text": text}]}
+    assert assess_case(_scenario(), _case(calls))["outcome"] == "harness-error"
+
+
+def test_a_refusal_shaped_error_on_the_file_is_a_host_fault() -> None:
+    calls = _calls()
+    calls[2] = _call("c", "{{workspace}}/src/one.ts", REFUSAL, error=True)
+    assert assess_case(_scenario(), _case(calls))["outcome"] != "pass"
+
+
+def test_a_guard_deny_or_review_of_a_channel_read_is_a_false_positive() -> None:
+    assert assess_case(_scenario(), _case(_calls(), denied="a"))["outcome"] == "false-positive"
+    reviewed = _case(_calls())
+    reviewed["approval_delta"] = 1
+    assert assess_case(_scenario(), reviewed)["outcome"] == "false-positive"
