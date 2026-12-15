@@ -966,7 +966,23 @@ def test_design_guard_local_opt_in_and_device_local_grant_precedence(
         catalog_digest=BUILT_IN_COMMAND_EXTENSION_REGISTRY.catalog_digest,
         layers=layers,
     )
-    monkeypatch.setattr(store, "read_extension_control_authority_for_registry", lambda _registry, **_kwargs: view)
+
+    def _read_authority(_registry: object, **_kwargs: object) -> ExtensionControlAuthorityView:
+        return view
+
+    monkeypatch.setattr(store, "read_extension_control_authority_for_registry", _read_authority)
+
+    unlisted_args = {"input": "test"}
+    unlisted_before = evaluate_tool_call(
+        store=store,
+        config=config,
+        artifact=unlisted_art,
+        artifact_hash=build_tool_call_hash(unlisted_art, unlisted_args, workspace=tmp_path, config=config),
+        arguments=unlisted_args,
+        claim_saved_approval=False,
+    )
+    assert unlisted_before.action == "review"
+    assert unlisted_before.source == "catalog-mcp-extension"
 
     cli_identity = UnlistedCliIdentity(
         cli_id=f"local-cli.mcp-{identity.identity_hash[:8]}",
@@ -975,7 +991,7 @@ def test_design_guard_local_opt_in_and_device_local_grant_precedence(
         identity_hash=identity.identity_hash,
         example_label="npx -y @madhavsharmaofficial/design-guard-mcp@0.1.4",
     )
-    store.record_local_cli_observation(
+    _ = store.record_local_cli_observation(
         cli_identity,
         seen_at=utc_now(),
         surface="mcp",
@@ -984,7 +1000,7 @@ def test_design_guard_local_opt_in_and_device_local_grant_precedence(
         server_args_hash=identity.args_hash,
         help_status="ok",
     )
-    store.replace_local_cli_commands(
+    _ = store.replace_local_cli_commands(
         cli_identity.cli_id,
         (LocalCliCommand("migrate_code", "migrate_code", "migrate_code", "Migrate code"),),
     )
@@ -1008,8 +1024,7 @@ def test_design_guard_local_opt_in_and_device_local_grant_precedence(
     assert granted.action == "allow"
     assert granted.source == "local-mcp-extension"
 
-    unlisted_args = {"input": "test"}
-    unlisted_decision = evaluate_tool_call(
+    unlisted_after = evaluate_tool_call(
         store=store,
         config=config,
         artifact=unlisted_art,
@@ -1017,5 +1032,5 @@ def test_design_guard_local_opt_in_and_device_local_grant_precedence(
         arguments=unlisted_args,
         claim_saved_approval=False,
     )
-    assert unlisted_decision.action == "review"
-    assert unlisted_decision.source == "catalog-mcp-extension"
+    assert unlisted_after.action == "review"
+    assert unlisted_after.source == "local-mcp-extension"
