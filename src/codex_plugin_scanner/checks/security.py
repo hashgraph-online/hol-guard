@@ -35,6 +35,7 @@ from .security_secret_patterns import (
     _is_symbolic_reference_literal,
     _python_symbolic_reference_spans,
     _screen_route_map_spans,
+    _token_union_spans,
 )
 from .security_shell_reads import ShellCredentialRead, _runtime_credential_findings, _shell_credential_reads
 
@@ -569,7 +570,11 @@ def _first_hardcoded_secret_line(
     reads = _shell_credential_reads(relative_path, content) if shell_reads is None else shell_reads
     shell_read_spans = tuple(read.span for read in reads)
     field_name_spans = tuple(
-        sorted(_field_name_map_spans(relative_path, content) + _screen_route_map_spans(relative_path, content))
+        sorted(
+            _field_name_map_spans(relative_path, content)
+            + _screen_route_map_spans(relative_path, content)
+            + _token_union_spans(relative_path, content)
+        )
     )
     first_line = _first_private_key_line(relative_path, content, lines=lines, offsets=offsets)
     first_offset: int | None = None
