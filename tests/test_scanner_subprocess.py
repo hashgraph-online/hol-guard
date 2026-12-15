@@ -1,5 +1,6 @@
 """Containment contracts for optional third-party scanner processes."""
 
+import errno
 import json
 import os
 import subprocess
@@ -259,6 +260,41 @@ def test_linux_arm_mcp_lockdown_denies_network_syscalls() -> None:
     assert not ({8, 9, 10} & checked_syscalls)
     assert 199 not in checked_syscalls
     assert {220, 435}.issubset(checked_syscalls)
+
+
+@pytest.mark.parametrize(
+    ("machine", "arch", "clone"),
+    [("x86_64", 0xC000003E, 56), ("aarch64", 0xC00000B7, 220)],
+)
+def test_mcp_process_filter_decisions(machine: str, arch: int, clone: int) -> None:
+    program = scanner_subprocess_module._linux_process_group_lockdown_instructions(machine, deny_network=True)
+
+    def decision(syscall: int, flags: int = 0) -> int:
+        # Follow the emitted branches even for ABIs or libc paths the test host never exercises.
+        words = {0: syscall, 4: arch, 16: flags, 32: 0}
+        index = value = 0
+        while index < len(program):
+            op = program[index]
+            index += 1
+            if op.code == 0x20:
+                value = words[op.k]
+            elif op.code == 0x15:
+                index += op.jt if value == op.k else op.jf
+            elif op.code == 0x45:
+                index += op.jt if value & op.k else op.jf
+            elif op.code == 0x06:
+                return op.k
+            else:
+                pytest.fail(f"Unsupported filter instruction {op.code}")
+        pytest.fail("Missing filter decision")
+
+    denied = 0x00050001  # Linux EPERM
+    assert decision(435) == (0x00050000 | errno.ENOSYS)  # clone3 must trigger libc fallback
+    assert decision(clone, 0x100) == denied  # shared memory alone is insufficient
+    assert decision(clone, 0x10900) == 0x7FFF0000  # thread with shared memory and signal handlers
+    if machine == "x86_64":
+        assert decision(57) == decision(58) == denied
+    assert decision(257 if machine == "x86_64" else 56) == 0x7FFF0000  # read-only openat
 
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Requires Linux seccomp")
