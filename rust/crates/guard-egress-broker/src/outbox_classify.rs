@@ -206,15 +206,31 @@ impl Scan<'_, '_> {
             "tree" => {
                 self.named_credential |=
                     tree_names(object.body, self.hash_len).any(credential_file);
-            }
-            "blob" if !self.literal => {
-                // Read lossily: one invalid byte must not take a blob past
-                // the screen.
-                if let Some(screen) = self.facts.screen {
-                    self.literal = screen(&String::from_utf8_lossy(object.body));
+                // Entry names reach the remote too, so they get the same
+                // literal screen as file contents.
+                if !self.literal {
+                    let mut names = Vec::new();
+                    for name in tree_names(object.body, self.hash_len) {
+                        names.extend_from_slice(name);
+                        names.push(b'\n');
+                    }
+                    self.screen_literal(&names);
                 }
             }
+            // A commit or tag message reaches the remote like a file does.
+            "blob" | "commit" | "tag" => self.screen_literal(object.body),
             _ => {}
+        }
+    }
+
+    fn screen_literal(&mut self, text: &[u8]) {
+        if self.literal {
+            return;
+        }
+        // Read lossily: one invalid byte must not take an object past the
+        // screen.
+        if let Some(screen) = self.facts.screen {
+            self.literal = screen(&String::from_utf8_lossy(text));
         }
     }
 }
