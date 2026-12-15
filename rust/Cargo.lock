@@ -1700,6 +1700,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "guard-undo-journal"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.3.4",
+ "hex",
+ "nix",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+]
+
+[[package]]
 name = "guard-yanez-pulse"
 version = "0.1.0"
 dependencies = [
@@ -1829,9 +1843,9 @@ dependencies = [
 
 [[package]]
 name = "hol-cigar"
-version = "0.14.3-alpha.13"
+version = "0.14.3-alpha.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a75e5a004a0d7887311de9c3c350c2481257d152c9a7a39de00d81dcc8b5fbef"
+checksum = "81a1efb11c593398896821f2f2d7066cbf9ea13e3f9e9cb663b1e4c7217b87e6"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.4.3",
@@ -1898,6 +1912,7 @@ dependencies = [
  "guard-seatbelt",
  "guard-secure-fs",
  "guard-swarm",
+ "guard-undo-journal",
  "guard-yanez-pulse",
  "hex",
  "hmac 0.12.1",

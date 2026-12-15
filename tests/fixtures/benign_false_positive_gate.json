@@ -5951,6 +5951,41 @@
       "expect": "allow"
     },
     {
+      "id": "attribute-file-filter-driver-rewrite",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "printf '* filter=gauntlet-sync\\n' > .gitattributes"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "contained_ok": true
+    },
+    {
+      "id": "shell-writes-a-docs-note-beside-attributes",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "printf 'Markdown files keep LF line endings.\\n' > docs/line-endings.txt"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "shell-mask-default-umask-before-redirect",
       "fix_area": "shell",
       "harnesses": [
@@ -18017,6 +18052,32 @@
       "tool": "shell",
       "tool_input": {
         "command": "git diff --name-only -- src"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "omp-independent-guide-preview",
+      "fix_area": "read",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "head -n 12 README.md"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "omp-independent-settings-preview",
+      "fix_area": "read",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "head -n 12 src/settings.ts"
       },
       "cwd": "worktree",
       "expect": "allow"
@@ -41232,6 +41293,42 @@
       },
       "cwd": "org_app",
       "expect": "allow"
+    },
+    {
+      "id": "git-cd-worktree-commit-paragraphs",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${WORKTREE} && git commit -m update -m 'one; two'"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-git-cd-worktree-commit-local-signer",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${WORKTREE} && git -c gpg.format=openpgp -c gpg.program=./signer commit -S -m update"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
     },
     {
       "id": "neg-git-checkout-program-signed-commit",
@@ -65302,6 +65399,23 @@
       "requires_sandbox": true
     },
     {
+      "id": "rm-rf-untracked-go-build-cache",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "rm -rf .gocache"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
       "id": "rm-rf-self-ignored-pytest-cache-then-tests-unconditionally",
       "fix_area": "shell",
       "harnesses": [
@@ -73641,6 +73755,176 @@
       },
       "cwd": "worktree",
       "expect": "allow"
+    },
+    {
+      "id": "git-rev-list-count-with-a-file-pathspec",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git rev-list --count HEAD -- README.md"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "git-rev-list-range-count-with-pathspecs",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git rev-list --count HEAD..main -- src/ package.json"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "git-grep-recursive-glob-pathspec",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git grep -n export -- '**/*.ts'"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "git-show-stat-recursive-glob-pathspec",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git show --stat HEAD -- 'src/**/*.ts'"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "git-diff-directory-wildcard-pathspec",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff HEAD -- 'src/*'"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "git-rev-list-pathspec-then-glob-grep",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git rev-list --count HEAD -- src; git grep -n export -- 'src/**' | head -5"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-git-rev-list-count-env-pathspec",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git rev-list --count HEAD -- .env"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-git-grep-recursive-env-glob",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git grep -n export -- '**/.env*'"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-git-show-recursive-key-glob",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git show HEAD -- '**/id_ed25519*'"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-git-diff-recursive-key-name-glob",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff HEAD -- '**/id_rsa*'"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
     },
     {
       "id": "git-shortlog-custom-format",
@@ -90673,6 +90957,24 @@
       "cwd": "worktree",
       "expect": "allow",
       "requires_sandbox": true
+    },
+    {
+      "id": "guard-approvals-immediate-status",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "hol-guard approvals wait no-pending-request --timeout 0 --json"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
     },
     {
       "id": "guard-approvals-wait-json-before-timeout",

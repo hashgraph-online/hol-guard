@@ -555,7 +555,7 @@ Status on 2026-12-14. **Live**: a case in `ci/gauntlet/browser.json` exercises i
 | 86 | Firefox or WebKit: no protocol layer | Gap | not stated to the person | D7 |
 | 87 | Emulating a device, viewport, media type or network speed | Live | `browser-quiet-emulate-under-grant`; row added with B1 | B1 |
 
-Totals: 87 cases. 25 live, 21 code only, 41 gaps.
+Totals: 87 cases. 25 live, 22 code only, 40 gaps.
 ## 13. Architecture and overlap
 
 ### 13.1 One action shape, three ways in

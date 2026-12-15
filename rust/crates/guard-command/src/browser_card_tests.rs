@@ -403,7 +403,9 @@ fn a_sign_in_header_read_names_the_headers_not_cookies() {
         .push(BrowserSensitiveSurfaceV1::AuthHeaders);
     let headers = browser_card(&request).expect("card");
     assert!(
-        headers.headline.contains("wants to read sign-in headers"),
+        headers
+            .headline
+            .contains("wants to read cookies or sign-in headers"),
         "{}",
         headers.headline
     );
@@ -418,7 +420,7 @@ fn a_recording_headline_names_the_page() {
     request.action.intent = BrowserIntentV1::Privileged;
     let card = browser_card(&request).expect("card");
     assert!(
-        card.headline.contains("wants to record the page"),
+        card.headline.contains("wants to record the browser"),
         "{}",
         card.headline
     );

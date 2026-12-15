@@ -557,7 +557,7 @@ def _check_skills(plugin_dir: Path) -> list[VerificationCase]:
                 "skills",
                 "skills directory",
                 False,
-                f'Skills path "{skills_root}" must stay within the plugin and start with "./"',
+                'Skills path must stay within the plugin and start with "./"',
                 "schema",
             )
         ]
@@ -569,7 +569,7 @@ def _check_skills(plugin_dir: Path) -> list[VerificationCase]:
                 "skills",
                 "skills directory",
                 False,
-                f'Skills directory "{skills_root}" not found',
+                "Declared skills directory not found",
                 "missing-skill",
             )
         ]
@@ -580,31 +580,29 @@ def _check_skills(plugin_dir: Path) -> list[VerificationCase]:
 
     frontmatter_issues: list[str] = []
     reference_issues: list[str] = []
-    for skill_file in skill_files:
+    for index, skill_file in enumerate(skill_files, 1):
+        label = f"manifest {index}"
         try:
             content = read_text_file_within_root(plugin_dir, skill_file)
-        except (OSError, UnicodeError) as exc:
-            frontmatter_issues.append(f"{skill_file.relative_to(plugin_dir)} unreadable: {exc}")
+        except (OSError, UnicodeError):
+            frontmatter_issues.append(f"{label} unreadable")
             continue
         parts = content.split("---", 2)
-        if len(parts) < 3:
-            frontmatter_issues.append(str(skill_file.relative_to(plugin_dir)))
-        else:
-            frontmatter = parts[1]
-            if "name:" not in frontmatter or "description:" not in frontmatter:
-                frontmatter_issues.append(str(skill_file.relative_to(plugin_dir)))
-        for match in MARKDOWN_LINK_RE.finditer(content):
+        if len(parts) < 3 or "name:" not in parts[1] or "description:" not in parts[1]:
+            frontmatter_issues.append(f"{label} missing required frontmatter")
+        for link, match in enumerate(MARKDOWN_LINK_RE.finditer(content), 1):
             target = match.group(1).strip()
             if not target or target.startswith(("#", "http://", "https://", "mailto:")):
                 continue
-            candidate = (skill_file.parent / target).resolve()
             try:
+                candidate = (skill_file.parent / target).resolve()
                 candidate.relative_to(plugin_dir.resolve())
-            except ValueError:
-                reference_issues.append(f"{skill_file.relative_to(plugin_dir)} -> {target}")
+                if candidate.exists():
+                    continue
+            except (OSError, RuntimeError, ValueError):
+                reference_issues.append(f"{label}, link {link} is invalid or outside the plugin")
                 continue
-            if not candidate.exists():
-                reference_issues.append(f"{skill_file.relative_to(plugin_dir)} -> {target}")
+            reference_issues.append(f"{label}, link {link} is missing")
 
     return [
         VerificationCase(

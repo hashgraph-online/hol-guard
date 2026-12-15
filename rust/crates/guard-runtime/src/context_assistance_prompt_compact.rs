@@ -40,7 +40,8 @@ const BANNER_PREFIXES: [&str; 3] = ["platform ", "cachedir: ", "plugins: "];
 /// Whether a stream prints banner-shaped text outside the session header, such
 /// as a test's own `plugins: ...` message under `Captured stdout`. The library
 /// would drop that line too, so the output is left exactly as printed. The
-/// header runs from the `=== test session starts ===` rule to the first blank or `collect` line.
+/// header runs from the first `=== test session starts ===` rule to the first
+/// blank or `collect` line; banner text after any later marker counts as printed.
 fn prints_banner_text_later(payload: &Value) -> bool {
     let Some(result) = payload.get("tool_response") else {
         return false;
@@ -49,10 +50,13 @@ fn prints_banner_text_later(payload: &Value) -> bool {
         .iter()
         .filter_map(|stream| result.get(stream).and_then(Value::as_str))
         .any(|text| {
-            let mut in_header = false;
+            let (mut in_header, mut header_seen) = (false, false);
             text.lines().any(|line| {
                 if line.starts_with("===") && line.contains(" test session starts ") {
-                    in_header = true;
+                    // Only the first marker opens the real header; a later one
+                    // was printed by a test, and so are the lines after it.
+                    in_header = !header_seen;
+                    header_seen = true;
                     return false;
                 }
                 if line.trim().is_empty() || line.starts_with("collect") {

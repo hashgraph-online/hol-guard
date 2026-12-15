@@ -15,8 +15,6 @@ use super::profiles::workspace_profile::{
 use super::workspace_linked::LinkedGit;
 use super::*;
 use regex::Regex;
-use serde::Deserialize;
-use serde_json::{json, Value};
 use std::fs::{FileTimes, OpenOptions};
 use std::os::unix::fs::{DirBuilderExt, FileTypeExt, OpenOptionsExt, PermissionsExt};
 
@@ -24,23 +22,7 @@ pub(crate) const WRITE_DENIED_REASON_CODE: &str = "workspace_contained_write_den
 /// Entries checked across the upper layer and every removed directory.
 const MAX_ENTRIES: usize = 500_000;
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Input {
-    workspace: PathBuf,
-    upper: PathBuf,
-    write_denials: Vec<PathBuf>,
-    /// A linked worktree's shared Git directory and its overlay upper layer.
-    #[serde(default)]
-    linked_git: Option<LinkedGit>,
-    #[serde(default)]
-    shared_upper: Option<PathBuf>,
-    /// Added to every request by the Python bridge; unused here.
-    #[serde(default, rename = "search_path")]
-    _search_path: String,
-}
-
-fn invalid() -> RestrictedPytestError {
+pub(super) fn invalid() -> RestrictedPytestError {
     RestrictedPytestError::new(
         PYTEST_INVALID_COMMAND_REASON_CODE,
         "Invalid workspace sandbox request.",
@@ -62,7 +44,7 @@ fn failed() -> RestrictedPytestError {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Kind {
+pub(super) enum Kind {
     Whiteout,
     /// A directory whose lower contents are hidden or that has no lower.
     NewDirectory,
@@ -72,9 +54,9 @@ enum Kind {
     Symlink,
 }
 
-struct Change {
-    relative: PathBuf,
-    kind: Kind,
+pub(super) struct Change {
+    pub(super) relative: PathBuf,
+    pub(super) kind: Kind,
 }
 
 struct Denials {
@@ -166,7 +148,10 @@ fn overlay_attribute(_path: &Path, _name: &str) -> Option<Vec<u8>> {
 /// Every entry in the upper layer, parents before children. Fails on an
 /// entry this overlay should never produce: a device, socket or FIFO, a
 /// redirect, metacopy or attribute whiteout, or an unknown opaque value.
-fn changes(upper: &Path, workspace: &Path) -> Result<Vec<Change>, RestrictedPytestError> {
+pub(super) fn changes(
+    upper: &Path,
+    workspace: &Path,
+) -> Result<Vec<Change>, RestrictedPytestError> {
     let mut result = Vec::new();
     // Below a new or opaque directory the kernel never reads the lower
     // layer, so a lower directory at the same path says nothing.
@@ -394,11 +379,23 @@ pub(crate) fn apply(
 
 /// [`apply`], and for a linked worktree also `shared`'s upper layer to its
 /// shared Git directory. Both layers are checked before either is applied.
+#[cfg(test)]
 pub(crate) fn apply_linked(
     upper: &Path,
     workspace: &Path,
     write_denials: &[PathBuf],
     shared: Option<(&LinkedGit, &Path)>,
+) -> Result<usize, RestrictedPytestError> {
+    check_linked(upper, workspace, write_denials, shared, true)
+}
+
+/// [`apply_linked`]'s checks; the layers are applied only when `write` is set.
+pub(super) fn check_linked(
+    upper: &Path,
+    workspace: &Path,
+    write_denials: &[PathBuf],
+    shared: Option<(&LinkedGit, &Path)>,
+    write: bool,
 ) -> Result<usize, RestrictedPytestError> {
     let mut layers = vec![(upper, workspace, Denials::new(workspace, write_denials)?)];
     if let Some((linked, shared_upper)) = shared {
@@ -409,6 +406,9 @@ pub(crate) fn apply_linked(
         let changes = changes(upper, root)?;
         validate(&changes, root, denials)?;
         checked.push(changes);
+    }
+    if !write {
+        return Ok(checked.iter().map(Vec::len).sum());
     }
     let mut count = 0;
     for ((upper, root, _), changes) in layers.iter().zip(&checked) {
@@ -459,35 +459,8 @@ pub(crate) fn probe_changes(upper: &Path) -> Option<bool> {
     )
 }
 
-pub(super) fn evaluate(operation: &str, input: &Value) -> Option<Value> {
-    if operation != "apply_workspace_overlay" {
-        return None;
-    }
-    let result = serde_json::from_value::<Input>(input.clone())
-        .map_err(|_| invalid())
-        .and_then(|input| {
-            if !input.workspace.is_absolute()
-                || !input.upper.is_absolute()
-                || input.upper.starts_with(&input.workspace)
-                || input.workspace.starts_with(&input.upper)
-            {
-                return Err(invalid());
-            }
-            let shared = match (&input.linked_git, &input.shared_upper) {
-                (None, None) => None,
-                (Some(linked), Some(upper)) => Some((
-                    linked.with_layers(&input.workspace, &[upper], &[&input.upper])?,
-                    upper.as_path(),
-                )),
-                _ => return Err(invalid()),
-            };
-            apply_linked(&input.upper, &input.workspace, &input.write_denials, shared)
-        });
-    Some(match result {
-        Ok(count) => json!({"value": {"applied": count}}),
-        Err(error) => crate::restricted_command::error_reply(error),
-    })
-}
+#[cfg(test)]
+use super::workspace_overlay_op::evaluate;
 
 #[cfg(test)]
 #[path = "workspace_overlay_tests.rs"]

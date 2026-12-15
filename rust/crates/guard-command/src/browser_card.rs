@@ -121,7 +121,7 @@ fn verb_phrase(verb: BrowserVerbV1) -> &'static str {
         ProfileManage => "change browser profiles",
         AuthenticatorManage => "use a passkey or security key",
         AppInstall => "install an app",
-        Record => "record the page",
+        Record => "record the browser",
         Emulate => "pretend to be another device or place",
         Delegate => "hand browser work to another agent",
         DelegateRead => "ask another agent to read the page",
@@ -130,13 +130,14 @@ fn verb_phrase(verb: BrowserVerbV1) -> &'static str {
 }
 
 /// The phrase for one action. A sign-in header tool is typed `CookieRead` and carries the
-/// auth-headers surface, so the card names the headers instead of cookies (PRD B1).
+/// auth-headers surface (PRD B1). That surface can also come from a schema property name alone,
+/// so the card names both and never drops the cookie warning.
 fn action_phrase(action: &BrowserActionV2) -> &'static str {
     let headers = action
         .sensitive_surface_flags
         .contains(&BrowserSensitiveSurfaceV1::AuthHeaders);
     if action.verb == BrowserVerbV1::CookieRead && headers {
-        return "read sign-in headers";
+        return "read cookies or sign-in headers";
     }
     verb_phrase(action.verb)
 }

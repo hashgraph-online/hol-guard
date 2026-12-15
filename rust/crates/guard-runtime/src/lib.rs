@@ -125,6 +125,7 @@ mod browser_driver_connect_routes;
 mod browser_driver_gate_rows;
 pub mod browser_driver_ledger;
 mod browser_driver_other_reason;
+mod browser_driver_record;
 mod browser_drivers_route;
 mod browser_explain_command;
 mod browser_grant_eligibility;
@@ -555,6 +556,7 @@ mod edge_structured;
 mod encrypted_secret_store;
 mod evaluation_contract;
 mod evaluation_contract_scope;
+mod evaluation_evidence_archive;
 mod exact_cloud_review;
 mod extension_allow_hint_op;
 mod extension_control_authority_op;
@@ -969,6 +971,8 @@ mod secret_reference;
 mod secret_store_platform;
 mod swarm_op;
 mod sync_state_ledger;
+mod undo_journal_cli;
+mod undo_journal_routes;
 mod vault_egress_broker;
 mod vault_env_parse;
 mod vault_native_picker;
@@ -1278,6 +1282,7 @@ mod scanner_pr_comment_projection;
 mod scanner_release_diff;
 mod scanner_sarif_projection;
 mod update_release_candidate_plan;
+mod upgrade_nudge_state;
 #[cfg(test)]
 use guard_policy_bundle::delivery as policy_bundle_delivery;
 use guard_policy_bundle::{
@@ -1695,7 +1700,10 @@ pub fn launch() {
     // CIGAR's bridges and worker run as private modes of this executable, so
     // local context needs no Python and no second binary.
     if guard_cigar_native::is_command(&arguments) {
-        std::process::exit(guard_cigar_native::main(&arguments));
+        std::process::exit(guard_cigar_native::main(
+            &arguments,
+            guard_config_load::network_alpha_eligible(),
+        ));
     }
     // A Linux box's relay to the egress broker runs as a private mode of this
     // executable, bound read-only into the box.

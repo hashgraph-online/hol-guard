@@ -285,7 +285,6 @@
    "class": "python_transport",
    "paths": [
     "src/codex_plugin_scanner/guard/bounded_cli_hook_bridge.py",
-    "src/codex_plugin_scanner/guard/bounded_cli_hook_native.py",
     "src/codex_plugin_scanner/guard/hook_failure_bridge.py",
     "src/codex_plugin_scanner/guard/native_hook_bridge.py",
     "src/codex_plugin_scanner/guard/codex_hook_launch_runtime.py",
@@ -347,6 +346,7 @@
     "src/codex_plugin_scanner/guard/native_command_capability.py",
     "src/codex_plugin_scanner/guard/native_command_envelope.py",
     "src/codex_plugin_scanner/guard/native_auto_update_state.py",
+    "src/codex_plugin_scanner/guard/native_upgrade_nudge_state.py",
     "src/codex_plugin_scanner/guard/native_command_state.py",
     "src/codex_plugin_scanner/guard/native_command_result.py",
     "src/codex_plugin_scanner/guard/native_command_job_plan.py",
@@ -720,9 +720,10 @@
     "rust/crates/guard-yanez-pulse/**",
     "rust/crates/guard-provider-integrations/**",
     "rust/crates/guard-browser-relay/**",
-    "rust/crates/guard-egress-broker/**"
+    "rust/crates/guard-egress-broker/**",
+    "rust/crates/guard-undo-journal/**"
    ],
-   "current": "PostToolUse output extraction, source validation, secure reads, identity, hashing, equivalence, scanning, OS-bound containment primitives, and bounded fixed-endpoint HTTPS Google signing-key retrieval and registered code exchange with native identity verification and private credential retention, and fixed-endpoint HTTPS Yanez Pulse receipt retrieval with native verification of the Yanez and approver signatures",
+   "current": "PostToolUse output extraction, source validation, secure reads, identity, hashing, equivalence, scanning, OS-bound containment primitives, contained-run undo journal capture and restore, and bounded fixed-endpoint HTTPS Google signing-key retrieval and registered code exchange with native identity verification and private credential retention, and fixed-endpoint HTTPS Yanez Pulse receipt retrieval with native verification of the Yanez and approver signatures",
    "target": "all decision-critical hook content and source I/O"
   }
  ],

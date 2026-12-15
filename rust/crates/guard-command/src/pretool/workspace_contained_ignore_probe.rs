@@ -6,6 +6,9 @@ use super::super::PathContext;
 use guard_contracts::GuardExecutionEnvironmentV1;
 use std::path::Path;
 
+#[path = "workspace_contained_go_cache.rs"]
+mod go_cache;
+
 /// Git's answer to whether a path is ignored. The repository is asked only
 /// when a path exists, and only after its configuration proves inert.
 pub(super) struct IgnoreProbe<'a> {
@@ -15,6 +18,10 @@ pub(super) struct IgnoreProbe<'a> {
     /// One probe for each repository a `find` walk reaches inside the
     /// workspace, routed there with `-C`.
     nested: Vec<(std::path::PathBuf, Option<Probe>)>,
+    /// Go build caches already walked for this command, when the command is a
+    /// removal. A copy keeps the review: an earlier copy in the same command
+    /// can plant a link inside the cache that a later one follows.
+    go_caches: Option<go_cache::GoCaches>,
 }
 
 impl<'a> IgnoreProbe<'a> {
@@ -27,6 +34,19 @@ impl<'a> IgnoreProbe<'a> {
             execution_environment,
             probe: None,
             nested: Vec::new(),
+            go_caches: None,
+        }
+    }
+
+    /// A probe for removals, which also count a Go build cache as holding
+    /// no work.
+    pub(super) fn for_removal(
+        context: PathContext<'a>,
+        execution_environment: Option<&'a GuardExecutionEnvironmentV1>,
+    ) -> Self {
+        Self {
+            go_caches: Some(go_cache::GoCaches::default()),
+            ..Self::new(context, execution_environment)
         }
     }
 
@@ -63,17 +83,30 @@ impl<'a> IgnoreProbe<'a> {
     /// holds nothing Git would keep, so it counts when Git lists no untracked
     /// file beneath it that its ignore rules leave visible.
     ///
+    /// For a removal, Go's build cache, which agents place in the project
+    /// when `$HOME` is read-only, is recognized by the layout Go writes (see
+    /// `go_cache`).
+    ///
     /// Git also lists nothing for paths it never looks into: `.git`, and
     /// anything inside a nested repository or submodule. So the listing is
     /// trusted only beneath such a self-ignoring directory, with no
     /// repository boundary between the workspace and the operand.
     pub(super) fn ignores(&mut self, operand: &str) -> bool {
         let cwd = self.context.cwd.map(Path::new);
-        let Some(probe) = self.probe() else {
+        let (context, environment) = (self.context, self.execution_environment);
+        let Some(probe) = self
+            .probe
+            .get_or_insert_with(|| inert_probe(&[], context, environment))
+            .as_ref()
+        else {
             return false;
         };
+        let go_caches = &mut self.go_caches;
         let literal = format!(":(literal){operand}");
         let ignored = probe.text(&["check-ignore", "--", operand]).is_some()
+            || cwd
+                .zip(go_caches.as_mut())
+                .is_some_and(|(cwd, caches)| caches.contain(cwd, operand))
             || (cwd.is_some_and(|cwd| inside_a_self_ignoring_directory(cwd, operand))
                 && probe
                     .output(&[

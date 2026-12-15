@@ -13,7 +13,6 @@
  ],
  "scope_globs": [
   "src/codex_plugin_scanner/guard/bounded_cli_hook_bridge.py",
-  "src/codex_plugin_scanner/guard/bounded_cli_hook_native.py",
   "src/codex_plugin_scanner/guard/hook_failure_bridge.py",
   "src/codex_plugin_scanner/guard/native_hook_bridge.py",
   "src/codex_plugin_scanner/guard/cli/commands_hook*.py",
@@ -35,7 +34,6 @@
    "class": "required_control_plane",
    "patterns": [
     "src/codex_plugin_scanner/guard/bounded_cli_hook_bridge.py",
-    "src/codex_plugin_scanner/guard/bounded_cli_hook_native.py",
     "src/codex_plugin_scanner/guard/hook_failure_bridge.py",
     "src/codex_plugin_scanner/guard/native_hook_bridge.py",
     "src/codex_plugin_scanner/guard/cli/commands_hook.py",
