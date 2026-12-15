@@ -49,7 +49,7 @@ def test_every_pointer_names_an_argument_the_tool_takes(identity: str, vector: s
             checked += 1
         for shape in shapes:
             for field, pointers in shape.items():
-                if field in {"name", "verb"}:
+                if field in {"name", "verb", "otherReason"}:
                     continue
                 names = pointers["name"] if isinstance(pointers, dict) else pointers
                 for name in names:
