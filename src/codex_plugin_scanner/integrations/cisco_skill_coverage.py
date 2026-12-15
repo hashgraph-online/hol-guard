@@ -1,5 +1,7 @@
 """Public-safe coverage metadata from Cisco Skill Scanner reports."""
 
+from ..models import Severity
+
 # Names assigned by the built-in analyzers in the pinned Skill Scanner package.
 _ANALYZER_NAMES = frozenset(
     {
@@ -17,6 +19,51 @@ _ANALYZER_NAMES = frozenset(
 )
 
 
+_INCOMPLETE = {"failed", "error", "timed_out", "timeout"}
+_SEVERITIES = frozenset(severity.value for severity in Severity)
+
+
+def report_findings(
+    results: object, cross_skill_findings: object
+) -> tuple[list[tuple[dict[str, object] | None, dict[str, object]]], int, bool]:
+    """Retain readable findings even if the report cannot prove complete coverage."""
+    rows: list[tuple[dict[str, object] | None, dict[str, object]]] = []
+    valid = isinstance(results, list)
+    scanned = 0
+
+    def collect(result: dict[str, object] | None, entries: object) -> None:
+        nonlocal valid
+        if not isinstance(entries, list):
+            valid = False
+            return
+        count = result.get("findings_count", len(entries)) if result is not None else len(entries)
+        if type(count) is not int or count != len(entries):
+            valid = False
+        for entry in entries:
+            if not isinstance(entry, dict):
+                valid = False
+                continue
+            if str(entry.get("severity")).strip().lower() not in _SEVERITIES:
+                valid = False
+            rows.append((result, entry))
+
+    for result in results if isinstance(results, list) else []:
+        if not isinstance(result, dict):
+            valid = False
+            continue
+        status = str(result.get("status") or "").strip().lower()
+        if status == "skipped" or result.get("skipped") is True:
+            valid = False
+        elif status not in _INCOMPLETE:
+            scanned += 1
+        elif "findings" not in result:
+            continue
+        collect(result, result.get("findings"))
+    # Directory-wide findings contribute to the total without adding a scanned skill.
+    collect(None, cross_skill_findings)
+    return rows, scanned, valid
+
+
 def extract_analyzers_used(results: list[object]) -> tuple[str, ...]:
     analyzers: list[str] = []
     for result in results:
@@ -31,17 +78,16 @@ def extract_analyzers_used(results: list[object]) -> tuple[str, ...]:
 def extract_analyzer_gaps(summary: dict[str, object], results: list[object]) -> tuple[str, ...]:
     """Preserve a reported failure even when its analyzer name is unavailable."""
     failed: list[object] = []
-    for key in ("failed_analyzers", "analyzers_failed", "analyzer_errors"):
-        entries = summary.get(key)
-        if isinstance(entries, dict | list | tuple):
-            failed.extend(entries)
-    for result in results:
-        if isinstance(result, dict) and str(result.get("status") or "").strip().lower() in {
-            "failed",
-            "error",
-            "timed_out",
-            "timeout",
-        }:
+    for result in (summary, *results):
+        if not isinstance(result, dict):
+            continue
+        for key in ("failed_analyzers", "analyzers_failed", "analyzer_errors"):
+            entries = result.get(key)
+            if isinstance(entries, dict | list | tuple):
+                failed.extend(entries)
+            elif entries:
+                failed.append(None)
+        if str(result.get("status") or "").strip().lower() in _INCOMPLETE:
             failed.append(result)
 
     names: list[str] = []

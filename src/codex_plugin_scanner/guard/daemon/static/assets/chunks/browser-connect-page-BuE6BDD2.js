@@ -169,37 +169,42 @@ function BrowserConnectPage(props) {
         void load();
       }, children: "Try again" })
     ] }) : null,
-    page.kind === "connected" ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs(Notice, { tone: "safe", role: "status", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "font-semibold", children: [
-          page.preview.driverLabel,
-          " is connected to ",
-          page.preview.harnessLabel,
-          "."
-        ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: page.preview.restartNote })
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-4 text-sm leading-6 text-brand-dark/75", children: [
-        "Guard reviews the agent's browser actions like any other action.",
-        " ",
-        page.preview.recordsOnly ? "The settings file was not changed." : "A copy of the previous settings file is kept in Guard's backups."
-      ] }),
-      page.driverRecorded ? null : /* @__PURE__ */ jsxRuntimeExports.jsxs(Notice, { tone: "attention", role: "status", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "font-semibold", children: "Guard could not record this version yet." }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
-          "Until it does, Guard asks each time ",
-          page.preview.harnessLabel,
-          " starts ",
-          page.preview.driverLabel,
-          ". Open this link again to record it."
-        ] })
-      ] })
-    ] }) : null,
+    page.kind === "connected" ? /* @__PURE__ */ jsxRuntimeExports.jsx(ConnectedBody, { preview: page.preview, driverRecorded: page.driverRecorded }) : null,
     page.kind === "cancelled" ? /* @__PURE__ */ jsxRuntimeExports.jsxs(Notice, { tone: "safe", role: "status", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "font-semibold", children: "Cancelled. Nothing was written." }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "You can close this tab. To connect later, ask the agent for a new link." })
     ] }) : null,
     page.kind === "ready" ? /* @__PURE__ */ jsxRuntimeExports.jsx(ReadyBody, { preview: page.preview, busy, error, confirmFailed, onConfirm: confirm, onReload: load, onCancel: cancel }) : null
+  ] });
+}
+function ConnectedBody(props) {
+  const { preview } = props;
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs(Notice, { tone: "safe", role: "status", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "font-semibold", children: [
+        preview.driverLabel,
+        " is connected to ",
+        preview.harnessLabel,
+        "."
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: preview.restartNote })
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-4 text-sm leading-6 text-brand-dark/75", children: [
+      "Guard reviews the agent's browser actions like any other action.",
+      " ",
+      preview.recordsOnly ? "The settings file was not changed." : "A copy of the previous settings file is kept in Guard's backups."
+    ] }),
+    props.driverRecorded ? null : /* @__PURE__ */ jsxRuntimeExports.jsxs(Notice, { tone: "attention", role: "status", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "font-semibold", children: "Guard could not record this version yet." }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
+        "Until it does, Guard asks each time ",
+        preview.harnessLabel,
+        " starts ",
+        preview.driverLabel,
+        ". Open this link again to record it."
+      ] })
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(OtherEntries, { preview })
   ] });
 }
 function OtherEntries(props) {
@@ -217,7 +222,7 @@ function OtherEntries(props) {
 }
 function ReadyBody(props) {
   const { preview } = props;
-  if (preview.action === "already_connected" && preview.floatingEntries.length > 0) {
+  if (preview.action === "already_connected" && !preview.recordsOnly && preview.floatingEntries.length > 0) {
     return /* @__PURE__ */ jsxRuntimeExports.jsxs(Notice, { tone: "attention", role: "status", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "font-semibold", children: [
         "Connected as ",
@@ -250,6 +255,7 @@ function ReadyBody(props) {
       ] }),
       preview.pin ? /* @__PURE__ */ jsxRuntimeExports.jsx("dl", { className: "mt-6 border-y border-brand-dark/10", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Fact, { label: "Version", children: /* @__PURE__ */ jsxRuntimeExports.jsx(PinFact, { pin: preview.pin }) }) }) : null,
       /* @__PURE__ */ jsxRuntimeExports.jsx(PinWarnings, { preview }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(OtherEntries, { preview }),
       props.error ? /* @__PURE__ */ jsxRuntimeExports.jsx(Notice, { tone: "attention", role: "alert", children: props.error }) : null,
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-6 flex flex-col-reverse gap-3 sm:flex-row", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: SECONDARY, disabled: props.busy, onClick: props.onCancel, children: "Cancel" }),
@@ -321,6 +327,7 @@ function ReadyBody(props) {
 }
 export {
   BrowserConnectPage,
+  ConnectedBody,
   ReadyBody,
   connectFailureMessage,
   connectLinkBound
