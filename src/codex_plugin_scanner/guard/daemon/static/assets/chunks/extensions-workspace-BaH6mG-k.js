@@ -10505,13 +10505,43 @@ function BrowserChangePanel(props) {
     ] })
   ] });
 }
+const OFFERED_STATES = ["available", "publisher_changed", "publisher_unknown"];
 function offeredUpdates(updates) {
   return updates.filter(
-    (update) => (update.state === "available" || update.state === "publisher_changed") && update.version !== null && update.pinnedVersion !== null && update.harnesses.length > 0
+    (update) => OFFERED_STATES.includes(update.state) && update.version !== null && update.pinnedVersion !== null && update.harnesses.length + update.manualHarnesses.length > 0
   );
 }
 function harnessLabel(id) {
   return CONNECT_HARNESSES.find((harness) => harness.id === id)?.label ?? id;
+}
+function publisherLabel(state) {
+  if (state === "available") return "same publisher";
+  if (state === "publisher_changed") return "from a different publisher";
+  return "publisher unknown";
+}
+function updateNote(update) {
+  if (update.state === "available") {
+    return "Guard keeps the current version until you choose. Updating re-pins and records the new version.";
+  }
+  const reason = update.state === "publisher_changed" ? "The account that published this version is not the one that published the version you run." : "The registry does not name the publisher of both versions, so Guard cannot compare them.";
+  return `${reason} Guard offers no update button for it. Check the release, then pin it by hand with hol-guard browser connect ${update.driver} --harness <AI tool> --pin ${update.version}.`;
+}
+function ManualUpdate(props) {
+  const { update } = props;
+  if (update.manualHarnesses.length === 0) return null;
+  const labels = update.manualHarnesses.map(harnessLabel).join(", ");
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-2", children: [
+    labels,
+    ": Guard does not change this entry because you wrote or edited it. Set its package version to ",
+    update.version,
+    ", then run hol-guard browser connect ",
+    update.driver,
+    " --harness ",
+    update.manualHarnesses.length === 1 ? update.manualHarnesses[0] : "<AI tool>",
+    " --pin ",
+    update.version,
+    " to record it."
+  ] });
 }
 function DriverUpdateCards(props) {
   const offered = offeredUpdates(props.updates);
@@ -10535,11 +10565,12 @@ function DriverUpdateCards(props) {
               update.version,
               ",",
               " ",
-              samePublisher ? "same publisher" : "from a different publisher"
+              publisherLabel(update.state)
             ] })
           ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1", children: samePublisher ? "Guard keeps the current version until you choose. Updating re-pins and records the new version." : `The account that published this version is not the one that published the version you run. Guard offers no update button for it. Check the release, then pin it by hand with hol-guard browser connect ${update.driver} --harness <AI tool> --pin ${update.version}.` }),
-          samePublisher ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-3 flex flex-wrap gap-2", children: update.harnesses.map((harness) => {
+          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1", children: updateNote(update) }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(ManualUpdate, { update }),
+          samePublisher && update.harnesses.length > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-3 flex flex-wrap gap-2", children: update.harnesses.map((harness) => {
             const path = browserConnectPath({ driver: update.driver, harness, version: update.version ?? void 0 });
             return /* @__PURE__ */ jsxRuntimeExports.jsxs(
               "a",

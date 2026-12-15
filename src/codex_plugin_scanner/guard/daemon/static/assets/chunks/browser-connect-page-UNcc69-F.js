@@ -202,6 +202,19 @@ function BrowserConnectPage(props) {
     page.kind === "ready" ? /* @__PURE__ */ jsxRuntimeExports.jsx(ReadyBody, { preview: page.preview, busy, error, confirmFailed, onConfirm: confirm, onReload: load, onCancel: cancel }) : null
   ] });
 }
+function OtherEntries(props) {
+  const { floatingEntries, pinNote, unrecordedNote } = props.preview;
+  if (floatingEntries.length === 0 && !unrecordedNote) return null;
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(Notice, { tone: "attention", role: "status", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "font-semibold", children: "Guard leaves your other entries for this driver as they are." }),
+    floatingEntries.length > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
+      floatingEntries.join(", "),
+      ": ",
+      pinNote
+    ] }) : null,
+    unrecordedNote ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: unrecordedNote }) : null
+  ] });
+}
 function ReadyBody(props) {
   const { preview } = props;
   if (preview.action === "already_connected" && preview.floatingEntries.length > 0) {
@@ -248,6 +261,18 @@ function ReadyBody(props) {
       ] })
     ] });
   }
+  if (preview.action === "already_connected" && preview.unrecordedNote) {
+    return /* @__PURE__ */ jsxRuntimeExports.jsxs(Notice, { tone: "attention", role: "status", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "font-semibold", children: [
+        "Connected",
+        preview.connectedAs.length ? ` as ${preview.connectedAs.join(", ")}` : "",
+        ", but Guard has not recorded version ",
+        preview.unrecordedVersion,
+        "."
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: preview.unrecordedNote })
+    ] });
+  }
   if (preview.action === "already_connected") {
     return /* @__PURE__ */ jsxRuntimeExports.jsxs(Notice, { tone: "safe", role: "status", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "font-semibold", children: [
@@ -280,6 +305,7 @@ function ReadyBody(props) {
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(ChangeFacts, { preview }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(PinWarnings, { preview }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(OtherEntries, { preview }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(EntryPreview, { preview, caption: repin ? "Entry after the change" : "Entry to add" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-6 text-sm leading-6 text-brand-dark/75", children: preview.restartNote }),
     props.error ? /* @__PURE__ */ jsxRuntimeExports.jsx(Notice, { tone: "attention", role: "alert", children: props.error }) : null,

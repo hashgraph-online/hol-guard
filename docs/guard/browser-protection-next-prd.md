@@ -62,7 +62,7 @@ Recorded open notes in the shipped TODO that this plan picks up:
 | Part of the goal | Status |
 | --- | --- |
 | The person can tell what they are approving, with low effort | Partly. The card is good for typed verbs. It is vague for 43 `Other` tools and for natural-language tools. No real-session check has been done. |
-| Most security edge cases are covered | Partly. Section 12 lists 86 edge cases: 24 have a live Gauntlet case, 21 have code but no live case, 41 have no code we could find or are known gaps. |
+| Most security edge cases are covered | Partly. Section 12 lists 87 edge cases: 25 have a live Gauntlet case, 21 have code but no live case, 41 have no code we could find or are known gaps. |
 | Best-in-class developer experience | No. Setup trips the package review. There is no single "why did Guard ask" command. The contributor flow exists and is documented. |
 | Low false positives | Unknown. Zero browser cards were raised on the measured machine, so there is no real-use rate. Step-zero holds are high. |
 | High security | Good at the tool-call layer. Weak at the commit point of a navigation and for the untyped tools. |
@@ -293,7 +293,7 @@ Seven groups. Each requirement has an id that the TODO uses. "Quiet" means no ca
 
 | Id | Requirement | Done when |
 | --- | --- | --- |
-| B1 | **Type the untyped tools.** Add verbs: `ExtensionManage`, `ProfileManage`, `AuthenticatorManage`, `AppInstall`, `Record`, `Emulate`, `Delegate`. Map sign-in header tools to the existing auth-headers surface with a "read sign-in headers" headline. Each new verb has a plain headline, a class per profile mode and a gate row. `Emulate` (resize, media, network conditions) is quiet. `Record` (video, trace, heap snapshot) is a card on a shared browser because the file holds page data. | No tool in a first-party profile is `Other` unless it has a written reason and cannot change state, move a secret or change the browser. The count of `Other` drops from 43 to a listed, justified few. |
+| B1 | **Type the untyped tools.** Add verbs: `ExtensionManage`, `ProfileManage`, `AuthenticatorManage`, `AppInstall`, `Record`, `Emulate`, `Delegate`. Map sign-in header tools to the existing auth-headers surface with a "read sign-in headers" headline. Each new verb has a plain headline, a class per profile mode and a gate row. `Emulate` (resize, media, network conditions) is an interaction: quiet under a site grant, a card on a shared browser, and a sign-in headers card when it sends extra request headers. `Record` (video, trace, heap snapshot) is a card on every browser because the file holds page data the agent keeps. | No tool in a first-party profile is `Other` unless it has a written reason and cannot change state, move a secret or change the browser. The count of `Other` drops from 43 to a listed, justified few. |
 | B2 | **Delegated tools.** For natural-language tools the card shows the instruction the agent passed (masked and shortened), the site, and the line "Guard cannot see each step this tool will take." Read-only delegated tools on an isolated browser and an allowed site are quiet. Acting ones ask once per site per task. On a shared browser each call asks unless the relay is on, in which case the relay decides each step and the call itself is quiet. | Gauntlet pair per driver that has such tools. |
 | B3 | **High-stakes step kinds.** Pay, Delete, Send or publish, Sign in, Grant access, Change security setting, Install. Detected from facts: field kinds on the page, the element name the driver passes, well-known consent and device-code address shapes, and the submit of a form that holds payment fields. Detection only tightens. Where the fact comes from the agent, the card says so: "The agent describes this button as 'Delete project'". Always allow is bound to the step kind and the site. | A site grant no longer covers these steps. Each kind has a benign and a dangerous Gauntlet case. A plain click on a granted site stays quiet. |
 | B4 | **Secret-moving cards and site-bound fill.** Cards for passwords, one-time codes and payment details name the receiving site and say "First time on this site" when true. New: `hol-guard browser secret add <name> --site <site>` keeps a secret in the system keychain. The agent types a placeholder. Guard swaps in the real value at the driver boundary only when the page's site equals the bound site, and removes it from anything returned to the agent. | The agent's transcript never holds the value. A fill on any other site is refused with a clear message. UNVERIFIED: the swap point for each driver; spike first. |
@@ -553,8 +553,9 @@ Status on 2026-12-14. **Live**: a case in `ci/gauntlet/browser.json` exercises i
 | 84 | Cloud browser: the card does not say where it runs | Gap |  | D4 |
 | 85 | Upstream driver adds or renames tools | Gap |  | D5 |
 | 86 | Firefox or WebKit: no protocol layer | Gap | not stated to the person | D7 |
+| 87 | Emulating a device, viewport, media type or network speed | Live | `browser-quiet-emulate-under-grant`; row added with B1 | B1 |
 
-Totals: 86 cases. 24 live, 21 code only, 41 gaps.
+Totals: 87 cases. 25 live, 21 code only, 41 gaps.
 ## 13. Architecture and overlap
 
 ### 13.1 One action shape, three ways in

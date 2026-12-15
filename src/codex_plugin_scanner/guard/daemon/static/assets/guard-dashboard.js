@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-TB-eaq17.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/api-DMCoAkJ6.js","assets/chunks/network-workspace-CME_Vrs-.js","assets/chunks/index-CvgQ7WCf.js","assets/chunks/connect-guard-cloud-button-C9-MNuhe.js","assets/chunks/home-dashboard-pKAeV6Sq.js","assets/chunks/home-protection-module-DCKBnZbD.js","assets/chunks/supply-chain-protection-stats-Dipps--M.js","assets/chunks/workspace-model-BxcThTvD.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/app-catalog-B4VNRSTz.js","assets/chunks/fleet-workspace-BQIOjrFa.js","assets/chunks/harness-version-label-DYy_BvhS.js","assets/chunks/guard-repair-control-DFXg6e_i.js","assets/chunks/settings-workspace-BeAHz_nj.js","assets/chunks/integrations-workspace-VKMB9G9d.js","assets/chunks/vault-workspace-DkgJ_Lj4.js","assets/chunks/extensions-workspace-BoDoUeVf.js","assets/chunks/app-detail-workspace-CtOBC69R.js","assets/chunks/harness-action-errors-EoKarro9.js","assets/chunks/supply-chain-hub-workspace-DG86h2R1.js","assets/chunks/policy-workspace-page-68RE2ndP.js","assets/chunks/about-workspace-DTYvZVbN.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-TB-eaq17.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/api-DMCoAkJ6.js","assets/chunks/network-workspace-CME_Vrs-.js","assets/chunks/index-CvgQ7WCf.js","assets/chunks/connect-guard-cloud-button-C9-MNuhe.js","assets/chunks/home-dashboard-pKAeV6Sq.js","assets/chunks/home-protection-module-DCKBnZbD.js","assets/chunks/supply-chain-protection-stats-Dipps--M.js","assets/chunks/workspace-model-BxcThTvD.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/app-catalog-B4VNRSTz.js","assets/chunks/fleet-workspace-BQIOjrFa.js","assets/chunks/harness-version-label-DYy_BvhS.js","assets/chunks/guard-repair-control-DFXg6e_i.js","assets/chunks/settings-workspace-BeAHz_nj.js","assets/chunks/integrations-workspace-VKMB9G9d.js","assets/chunks/vault-workspace-DkgJ_Lj4.js","assets/chunks/extensions-workspace-BaH6mG-k.js","assets/chunks/app-detail-workspace-CtOBC69R.js","assets/chunks/harness-action-errors-EoKarro9.js","assets/chunks/supply-chain-hub-workspace-DG86h2R1.js","assets/chunks/policy-workspace-page-68RE2ndP.js","assets/chunks/about-workspace-DTYvZVbN.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
 (function polyfill() {
   const relList = document.createElement("link").relList;
   if (relList && relList.supports && relList.supports("modulepreload")) return;
@@ -15371,7 +15371,7 @@ function browserPasswordEntryConsequence(site, doubt) {
   }
   return { tone: "care", text: `Types into a password field on ${on}. What is typed goes to that site.` };
 }
-function browserConsequence(verb, site, hasCode = true, inputShown = true, runsCode = false) {
+function browserConsequence(verb, site, hasCode = true, inputShown = true, runsCode = false, signInHeaders = false) {
   const on = site ?? "the page";
   switch (verb) {
     case "navigate":
@@ -15389,6 +15389,12 @@ function browserConsequence(verb, site, hasCode = true, inputShown = true, runsC
     case "screenshot":
       return { tone: "calm", text: `Lets the agent see ${on}, including anything private shown there.` };
     case "cookie_read":
+      if (signInHeaders) {
+        return {
+          tone: "danger",
+          text: `Reads the cookies or the sign-in headers the browser sends to ${site ?? "the site"}. Either can hold your sign-in, so the agent could act as you there.`
+        };
+      }
       return {
         tone: "danger",
         text: `Reads the cookies for ${site ?? "the site"}. Cookies can hold your sign-in, so the agent could act as you there.`
@@ -15425,7 +15431,10 @@ function browserConsequence(verb, site, hasCode = true, inputShown = true, runsC
     case "app_install":
       return { tone: "danger", text: `Installs an app from ${on} onto the computer the browser runs on.` };
     case "record":
-      return { tone: "care", text: `Records the browser, and maybe the whole screen, starting on ${on}. Anything private on screen can end up in the recording.` };
+      return {
+        tone: "care",
+        text: `Records the browser, starting on ${on}, as video, a trace or a memory snapshot. A recording can cover every page open in this browser, so anything private on any of them can end up in that file.`
+      };
     case "emulate":
       return { tone: "care", text: `Makes the browser pretend to be another device or place, so ${site ?? "the site"} may treat you differently.` };
     case "delegate":
@@ -15445,7 +15454,9 @@ function browserSiteLabel(origin) {
   return host.length > 0 ? host : null;
 }
 function explainBrowserCard(card, context) {
-  const { title, effect } = VERBS[card.verb];
+  const signInHeaders = card.verb === "cookie_read" && card.risk_chips.includes("auth_headers");
+  const { effect } = VERBS[card.verb];
+  const title = signInHeaders ? "Read the site's cookies or sign-in headers" : VERBS[card.verb].title;
   const { input } = context;
   const harness = context.harness ?? null;
   const mcpServer = context.mcpServer ?? null;
@@ -15474,7 +15485,8 @@ function explainBrowserCard(card, context) {
       site,
       code !== null,
       !card.detail.input_masked,
-      card.risk_chips.includes("script_eval")
+      card.risk_chips.includes("script_eval"),
+      signInHeaders
     ),
     facts,
     steps: [],
@@ -45763,6 +45775,8 @@ function normalizePreview(payload) {
     restartNote: text(payload.restart_note) ?? "Restart the AI tool to load the browser tools.",
     floatingEntries: texts(payload.floating_entries),
     pinNote: text(payload.pin_note),
+    unrecordedVersion: text(payload.unrecorded_version),
+    unrecordedNote: text(payload.unrecorded_note),
     recordsOnly: payload.records_only === true,
     pin: normalizePin(payload.pin),
     challenge: text(payload.challenge)
@@ -45797,7 +45811,7 @@ async function confirmBrowserConnect(preview, version2) {
   });
   return { driverRecorded: answer2.driver_recorded === true };
 }
-const UPDATE_STATES = ["current", "waiting", "available", "publisher_changed", "unknown"];
+const UPDATE_STATES = ["current", "waiting", "available", "publisher_changed", "publisher_unknown", "unknown"];
 function normalizeUpdates(payload) {
   if (!isRecord$1(payload) || !Array.isArray(payload.updates)) return [];
   return payload.updates.flatMap((row) => {
@@ -45811,6 +45825,7 @@ function normalizeUpdates(payload) {
       label: text(row.label) ?? driver,
       pinnedVersion: text(row.pinned_version),
       harnesses: texts(row.harnesses),
+      manualHarnesses: texts(row.manual_harnesses),
       state,
       version: text(update.version),
       offeredAfter: text(update.offered_after)
@@ -46155,7 +46170,7 @@ const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreloa
 const VaultWorkspace = lazyWorkspace("vault-workspace", () => __vitePreload(() => import("./chunks/vault-workspace-DkgJ_Lj4.js"), true ? __vite__mapDeps([20,12]) : void 0).then((m) => ({ default: m.VaultWorkspace })));
 const ExtensionsWorkspace = lazyWorkspace(
   "extensions-workspace",
-  () => __vitePreload(() => import("./chunks/extensions-workspace-BoDoUeVf.js"), true ? __vite__mapDeps([21,19,12]) : void 0).then((module) => ({ default: module.ExtensionsWorkspace }))
+  () => __vitePreload(() => import("./chunks/extensions-workspace-BaH6mG-k.js"), true ? __vite__mapDeps([21,19,12]) : void 0).then((module) => ({ default: module.ExtensionsWorkspace }))
 );
 const AppDetailWorkspace = lazyWorkspace("app-detail-workspace", () => __vitePreload(() => import("./chunks/app-detail-workspace-CtOBC69R.js"), true ? __vite__mapDeps([22,23,16]) : void 0).then((m) => ({ default: m.AppDetailWorkspace })));
 const HelpModal = lazyWorkspace("help-modal", () => __vitePreload(() => import("./chunks/help-modal-BM0qcBjs.js"), true ? [] : void 0).then((m) => ({ default: m.HelpModal })));
@@ -46177,7 +46192,7 @@ const ReleasesWorkspace = lazyWorkspace(
 );
 const BrowserConnectPage = lazyWorkspace(
   "browser-connect-page",
-  () => __vitePreload(() => import("./chunks/browser-connect-page-BYCq10es.js"), true ? [] : void 0).then((m) => ({ default: m.BrowserConnectPage }))
+  () => __vitePreload(() => import("./chunks/browser-connect-page-UNcc69-F.js"), true ? [] : void 0).then((m) => ({ default: m.BrowserConnectPage }))
 );
 const ProtectionRepairPage = lazyWorkspace(
   "protection-repair-page",
