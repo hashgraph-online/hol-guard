@@ -566,6 +566,8 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
     }
   }
   const recoverable = pendingSends.filter((send2) => !finished.has(send2.binding.effect_digest));
+  const pending = recoverable.find((send2) => send2.binding.effect_digest === binding?.effect_digest);
+  const unavailable = binding && !envelope && !pending && (state === null || state === "accepted");
   if (recipients.length === 0 && !binding && recoverable.length === 0 && !error && !canceled) return null;
   function cancelButton(send2) {
     return send2?.can_cancel === true && send2.state === "approved" && /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -580,9 +582,11 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
   }
   let message = binding ? "Waiting for relay confirmation" : null;
   let returnLabel = work ? "Start another request" : "Write another note";
-  if (!envelope && (text || work)) returnLabel = "Back to draft";
-  else if (!envelope && (state === null || recoverable.length)) returnLabel = "Back to pending sends";
+  if (!envelope && recipients.length && (text || work)) returnLabel = "Back to draft";
+  else if (!envelope && recoverable.length > 0) returnLabel = "Back to pending sends";
+  else if (!recipients.length) returnLabel = "Dismiss delivery details";
   if (state) message = deliveryLabels[state];
+  if (unavailable) message = "This send is no longer pending. Delivery couldn’t be confirmed.";
   let sendLabel = "Approve and send";
   if (busy) sendLabel = "Sending…";
   else if (envelope) sendLabel = "Retry approval";
@@ -689,14 +693,14 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
       ] })
     ] }),
     canceled && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Send canceled before delivery started." }),
-    error && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "text-sm text-amber-800", children: error }),
+    error && !unavailable && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "text-sm text-amber-800", children: error }),
     message && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: "status", "aria-atomic": "true", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mb-2 break-all text-sm", children: [
         "To ",
         /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { children: receipt?.recipient_uaid })
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone: state === "peer_verified" ? "success" : "info", children: message }),
-      state && state !== "expired" && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+      !unavailable && state && state !== "expired" && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("ol", { "aria-label": "Delivery progress", className: "my-3 flex items-start gap-2 text-xs font-medium text-slate-700", children: ["Encrypted", "Relayed", "Received on device"].map((label2, index) => {
           const confirmed = index < 2 || state === "peer_verified";
           return /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "min-w-0 flex-1 [overflow-wrap:anywhere]", children: [
@@ -714,7 +718,7 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
           "Saving context and running work require separate approval."
         ] })
       ] }),
-      (state === null || state === "accepted") && /* @__PURE__ */ jsxRuntimeExports.jsx(DeliveryDeadline, { value: expiresAt })
+      !unavailable && (state === null || state === "accepted") && /* @__PURE__ */ jsxRuntimeExports.jsx(DeliveryDeadline, { value: expiresAt })
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-3", children: [
       !binding && rekeyRequired && !envelope && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Update Network keys before preparing another send." }),
@@ -726,8 +730,8 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
         resetSend();
         setError(null);
       }, children: "Start over" }),
-      binding && (state === null || state === "accepted") && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => void checkDelivery(binding, envelope !== null), children: state === "accepted" ? "Check delivery" : "Resume delivery" }),
-      binding && state === null && cancelButton(recoverable.find((send2) => send2.binding.effect_digest === binding.effect_digest)),
+      binding && !unavailable && (state === null || state === "accepted") && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => void checkDelivery(binding, envelope !== null), children: state === "accepted" ? "Check delivery" : "Resume delivery" }),
+      binding && state === null && cancelButton(pending),
       binding && (state !== null || !envelope) && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => {
         if (envelope) {
           setText("");

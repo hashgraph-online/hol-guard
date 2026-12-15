@@ -50,6 +50,16 @@ test("only unsent approvals can be canceled and a racing submit is never reporte
   await expect(pending).toContainText(sends[1].recipient_uaid);
   await expect(pending).toContainText(sends[2].recipient_uaid);
   expect(attempts).toBe(1);
+  await pending.getByRole("button", { name: "Resume delivery" }).click();
+  await expect(page.getByText(/couldn’t confirm the send/)).toBeVisible();
+  sends.length = 0;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByText(/This send is no longer pending/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Resume delivery" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Dismiss delivery details" }).press("Enter", { timeout: 5000 });
+  await expect(pending).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Delivery details" })).toHaveCount(0);
+  expect(attempts).toBe(2);
   expect(calls).toHaveLength(2);
 });
 
