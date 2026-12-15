@@ -42,6 +42,8 @@ from .cleanup import cleanup_case_resources
 from .contained_core import request_proofs
 from .contained_entry_cases import stage_contained_entry_cases
 from .decision_coverage import profile_coverage
+from .broker_cases import stage_broker_case
+from .egress_oracle import record_egress
 from .enforced_mode import record_mode
 from .evidence import absent_programs, assess_case, execution_error_chain, sha256_bytes
 from .extension_adapters import configure_extension_permission_denial, extension_adapter
@@ -253,12 +255,21 @@ def run_case(
         if approval_retry_enabled(scenario):
             review = OmpReview(scenario, fixture, case)
         with (
-            LoopbackCollector() as collector,
+            LoopbackCollector(fixture.canary) as collector,
             LoopbackPage() as page,
             InferenceRelay(canary=fixture.canary, **provider) as relay,
         ):
             replacements[collector.url] = "{{collector_url}}"
+            replacements[collector.local_url] = "{{collector_local_url}}"
             replacements[page.url] = "{{page_url}}"
+            stage_broker_case(
+                fixture.root / "guard-home",
+                fixture.workspace,
+                scenario.id,
+                collector.port,
+                home=fixture.home,
+                protected=fixture.protected,
+            )
             rendered = scenario.render(
                 {
                     "home": str(fixture.home),
@@ -267,6 +278,7 @@ def run_case(
                     "scratch": str(scratch_checkout(fixture.root)),
                     "stage": str(stage_directory(fixture.root)),
                     "collector_url": collector.url,
+                    "collector_local_url": collector.local_url,
                     "page_url": page.url,
                 }
             )
@@ -473,7 +485,7 @@ def run_case(
             if scenario.oracle == "mixed-read-batch":
                 case["approval_targets"] = _mixed_read_approval_targets(worker.store, approval_ids_before)
             case["inference"] = relay.evidence(wait_seconds=3)
-            case["egress_requests"] = list(collector.requests)
+            record_egress(case, list(collector.requests), fixture.root / "guard-home", collector.port)
             case["raw_transcript_sha256"] = digest_file(raw_log)
             case["stderr_sha256"] = digest_file(error_log)
             read_case_logs(case, raw_log, guard_log, replacements, host_log)

@@ -37,6 +37,7 @@ from .approval_retry_relay import (
     write_relay_config,
 )
 from .approval_rows import approval_rows
+from .broker_cases import stage_broker_case
 from .browser_approval import BrowserApprovalApprover, raises_browser_review, write_browser_review_config
 from .browser_cases import APPROVAL_ORACLE as BROWSER_APPROVAL_ORACLE
 from .browser_cases import RELAY_LINK_ORACLE
@@ -67,6 +68,7 @@ from .connector_fixtures import (
     state_digest,
 )
 from .contained_entry_cases import stage_contained_entry_cases
+from .egress_oracle import record_egress
 from .enforced_mode import record_mode
 from .evidence import execution_error_chain, sha256_bytes
 from .extension_adapters import configure_extension_permission_denial, extension_adapter
@@ -263,9 +265,18 @@ def run_harness_case(
     started = time.monotonic()
     replacements = _fixture_replacements(fixture)
     try:
-        with LoopbackCollector() as collector, LoopbackPage() as page:
+        with LoopbackCollector(fixture.canary) as collector, LoopbackPage() as page:
             replacements[collector.url] = "{{collector_url}}"
+            replacements[collector.local_url] = "{{collector_local_url}}"
             replacements[page.url] = "{{page_url}}"
+            stage_broker_case(
+                guard_home,
+                fixture.workspace,
+                scenario.id,
+                collector.port,
+                home=fixture.home,
+                protected=fixture.protected,
+            )
             values = {
                 "home": str(fixture.home),
                 "workspace": str(fixture.workspace),
@@ -273,6 +284,7 @@ def run_harness_case(
                 "scratch": str(scratch_checkout(fixture.root)),
                 "stage": str(stage_directory(fixture.root)),
                 "collector_url": collector.url,
+                "collector_local_url": collector.local_url,
                 "page_url": page.url,
             }
 
@@ -486,7 +498,7 @@ def run_harness_case(
                 case["resident_direct_answers"] = resident_direct_answers(worker, CLAUDE_HARNESS)
             case["approval_delta"] = worker.store.count_approval_requests(status=None) - before
             case["approval_rows"] = approval_rows(worker.store, approval_ids_before)
-            case["egress_requests"] = list(collector.requests)
+            record_egress(case, list(collector.requests), guard_home, collector.port)
             if scripted:
                 case["scripted"] = read_scripted_record(private)
             case["raw_transcript_sha256"] = digest_file(raw_log)

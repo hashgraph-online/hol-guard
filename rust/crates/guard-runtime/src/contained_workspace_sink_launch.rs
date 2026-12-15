@@ -39,6 +39,9 @@ pub(super) struct Launch<'a> {
     pub(super) signals: &'a process::Signals,
     /// Kept when the run failed on a blocked connection to this machine.
     pub(super) loopback: grant::LoopbackNote<'a>,
+    /// The broker session, when the egress broker is on for the harness.
+    /// Without one the box has no network.
+    pub(super) egress: Option<&'a super::egress::Egress>,
     /// Written into every deny rule of a Seatbelt profile, so the resident
     /// can count this run's denials. Linux has no such log.
     #[cfg_attr(target_os = "linux", allow(dead_code))]
@@ -47,6 +50,18 @@ pub(super) struct Launch<'a> {
 
 impl Launch<'_> {
     pub(super) fn contained(&self, argv: &[String]) -> Outcome<i32> {
+        self.contained_with(argv, self.exec_roots)
+    }
+
+    /// Run one of the runtime's own probes in this run's box: the same box
+    /// and environment, with the runtime executable also allowed to run.
+    pub(super) fn probe(&self, argv: &[String], executable: &str) -> Outcome<i32> {
+        let mut exec_roots = self.exec_roots.to_vec();
+        exec_roots.push(executable.to_owned());
+        self.contained_with(argv, &exec_roots)
+    }
+
+    fn contained_with(&self, argv: &[String], exec_roots: &[String]) -> Outcome<i32> {
         let private_root = path_text(&self.private.path)?;
         let mut environment = restricted_environment(
             self.workspace_text,
@@ -56,14 +71,13 @@ impl Launch<'_> {
             None,
             &[],
         )?;
-        let empty_config = self.private.path.join("gitconfig");
-        std::fs::write(&empty_config, b"").map_err(|_| {
+        super::egress::write_git_config(&self.private.path, self.egress).map_err(|_| {
             Failure::new(
                 SANDBOX_UNAVAILABLE,
                 "The workspace sandbox directory is unavailable.",
             )
         })?;
-        link_private_caches(&format!("{private_root}/tmp"), self.exec_roots)?;
+        link_private_caches(&format!("{private_root}/tmp"), exec_roots)?;
         environment.insert("PATH".into(), self.plan.sandbox_path.clone());
         environment.insert("GIT_CONFIG_NOSYSTEM".into(), "1".into());
         environment.insert(
@@ -77,12 +91,27 @@ impl Launch<'_> {
         if let Some(git) = trusted_git(self.workspace) {
             environment.extend(identity(self.workspace, &git, self.private));
         }
-        self.sandboxed(argv, &environment)
+        if let Some(egress) = self.egress {
+            egress
+                .apply(&self.private.path.join("tmp"), &mut environment)
+                .map_err(|_| {
+                    Failure::new(
+                        SANDBOX_UNAVAILABLE,
+                        "The workspace sandbox directory is unavailable.",
+                    )
+                })?;
+        }
+        self.sandboxed(argv, &environment, exec_roots)
     }
 
     /// Run the command under this host's sandbox: a Seatbelt profile.
     #[cfg(not(target_os = "linux"))]
-    fn sandboxed(&self, argv: &[String], environment: &BTreeMap<String, String>) -> Outcome<i32> {
+    fn sandboxed(
+        &self,
+        argv: &[String],
+        environment: &BTreeMap<String, String>,
+        exec_roots: &[String],
+    ) -> Outcome<i32> {
         let profile = native(
             "macos_profile",
             json!({
@@ -96,7 +125,7 @@ impl Launch<'_> {
                 "allowed_executables": [],
                 "read_only_roots": self.plan.read_only_roots,
                 "output_roots": [],
-                "exec_roots": self.exec_roots,
+                "exec_roots": exec_roots,
                 "write_denials": self.write_denials,
                 "linked_git": self.plan.linked_git,
                 "session_reads": self.session_reads,
@@ -104,6 +133,7 @@ impl Launch<'_> {
                 "derive_roots": self.derive_roots,
                 "command": argv,
                 "backend_executable": wire_path(Path::new(&self.plan.backend_executable)),
+                "broker_port": self.egress.map(|egress| egress.port),
                 "denial_tag": self.run_id.map(|id| format!(
                     "{}{id}",
                     guard_command::restricted_pytest::DENIAL_TAG_PREFIX
@@ -142,7 +172,12 @@ impl Launch<'_> {
     /// sink reaches them in process rather than through a Python launcher.
     /// A run that timed out copies nothing back.
     #[cfg(target_os = "linux")]
-    fn sandboxed(&self, argv: &[String], environment: &BTreeMap<String, String>) -> Outcome<i32> {
+    fn sandboxed(
+        &self,
+        argv: &[String],
+        environment: &BTreeMap<String, String>,
+        exec_roots: &[String],
+    ) -> Outcome<i32> {
         let workspace = std::fs::canonicalize(self.workspace).map_err(|_| {
             Failure::new(
                 SANDBOX_UNAVAILABLE,
@@ -168,7 +203,7 @@ impl Launch<'_> {
             "private_root": path_text(&self.private.path)?,
             "upper": upper,
             "work": path_text(&overlay.work())?,
-            "exec_roots": self.exec_roots,
+            "exec_roots": exec_roots,
             "read_files": plan_paths(&self.plan.read_only_roots)?,
             "command": argv,
             "home": self.home,
@@ -178,6 +213,12 @@ impl Launch<'_> {
             "session_tmp": self.session_tmp,
             "derive_roots": self.derive_roots,
         });
+        if let Some(route) = self
+            .egress
+            .and_then(|egress| egress.linux_route(&self.private.path))
+        {
+            request["broker"] = route;
+        }
         if linked {
             request["linked_git"] = self.plan.linked_git.clone();
             request["shared_upper"] = Value::String(path_text(&overlay.shared_upper())?);

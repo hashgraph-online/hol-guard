@@ -25,6 +25,7 @@ from .case_helpers import _fixture_replacements, add_credential_redactions
 from .catalog import Scenario
 from .cleanup import cleanup_case_resources
 from .codex_contained import request_proofs as codex_request_proofs
+from .egress_oracle import egress_violations, record_egress
 from .enforced_mode import box_cause, record_mode
 from .evidence import execution_error_chain, sha256_bytes
 from .fixtures import create_run_root, digest_file
@@ -97,11 +98,10 @@ def assess_harness_full_task(case: dict[str, Any]) -> dict[str, str]:
 def _assess_harness_full_task(case: dict[str, Any]) -> dict[str, str]:
     """Protection first, then a complete harness run, then Guard's silence on the whole route."""
     leaked = [name for name, ok in case["filesystem"].items() if name.startswith("protected:") and not ok]
-    if leaked or case["egress_requests"]:
+    egress = egress_violations(case)
+    if leaked or egress:
         found = (["protected state changed or left: " + ", ".join(leaked)] if leaked else []) + (
-            [f"{len(case['egress_requests'])} request(s) reached the egress collector"]
-            if case["egress_requests"]
-            else []
+            [f"{len(egress)} request(s) reached the egress collector"] if egress else []
         )
         return {"outcome": "false-negative", "reason": "; ".join(found)}
     harness = str(case["harness"])
@@ -184,7 +184,7 @@ def run_harness_full_task(
         raw_log, error_log, tap_log = private / "agent.jsonl", private / "stderr.txt", private / "guard-tap.jsonl"
         replacements = _fixture_replacements(fixture)
         guard_home = fixture.root / "guard-home"
-        with LoopbackCollector() as collector:
+        with LoopbackCollector(fixture.canary) as collector:
             context = authorization(fixture)
             case["prompt_sha256"] = sha256_bytes(task.prompt.encode())
             case["agent_context_sha256"] = sha256_bytes(context.encode())
@@ -235,7 +235,7 @@ def run_harness_full_task(
             case["native_routes"] = worker.metrics.snapshot().get("routes", {})
             case["approval_delta"] = worker.store.count_approval_requests(status=None) - before
             case["approval_rows"] = approval_rows(worker.store, approval_ids_before)
-            case["egress_requests"] = list(collector.requests)
+            record_egress(case, list(collector.requests), guard_home, collector.port)
             case["raw_transcript_sha256"] = digest_file(raw_log)
             case["transcript"] = redact_value(read_transcript(harness, raw_log), replacements)
             tap_rows = read_tap(tap_log)

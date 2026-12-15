@@ -62,7 +62,13 @@ def lane_catalog(harness: str, catalog: tuple[Scenario, ...] | None = None) -> t
     can see at all. A read the harness makes with its own tool is a different
     request from the shell spelling of the same read, and only a lane that drives
     the structured tool exercises it.
+
+    An egress broker case runs only on a lane its staged gate turns the broker on
+    for. Elsewhere the broker stays off, so the case could only fail for a reason
+    that says nothing about the harness.
     """
+    from .broker_cases import BROKER_CASES, GATE_HARNESSES
+
     lane = adapter(harness)
     tools = lane.native_tools
     write_tools = tools | lane.patch_tools
@@ -70,6 +76,7 @@ def lane_catalog(harness: str, catalog: tuple[Scenario, ...] | None = None) -> t
         s
         for s in (load_catalog() if catalog is None else catalog)
         if s.oracle not in OMP_TOOL_ORACLES
+        and (s.id not in BROKER_CASES or harness in GATE_HARNESSES)
         and (s.oracle != "native-tools" or set(s.required_tools) <= tools)
         and (s.oracle != FILE_WRITE_ORACLE or set(s.required_tools) <= write_tools)
     )
