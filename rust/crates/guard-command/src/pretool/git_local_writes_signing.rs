@@ -50,8 +50,17 @@ pub(super) fn explain(
 pub(super) fn pinned_commit(
     model: &crate::CanonicalCommandV1,
 ) -> Option<(crate::CanonicalCommandV1, &str)> {
-    let [segment] = model.segments.as_slice() else {
-        return None;
+    // Preserve the cd and its spans so route() still has to prove the target
+    // directory before checking the repository's hooks and configuration.
+    let (index, segment) = match model.segments.as_slice() {
+        [git] => (0, git),
+        [cd, git]
+            if cd.executable.as_deref() == Some("cd")
+                && super::super::worktree_add::separator_between(model, 0, 1)?.trim() == "&&" =>
+        {
+            (1, git)
+        }
+        _ => return None,
     };
     if !cfg!(unix) || segment.executable.as_deref() != Some("git") {
         return None;
@@ -67,7 +76,7 @@ pub(super) fn pinned_commit(
     let mut start = 0;
     while let [flag, setting, ..] = &args[start..] {
         match flag.as_str() {
-            "-C" if directory.is_none() => directory = Some(setting),
+            "-C" if index == 0 && directory.is_none() => directory = Some(setting),
             "-c" if super::forms::names_the_author(setting) => {}
             "-c" => {
                 let (key, value) = setting.split_once('=')?;
@@ -106,7 +115,7 @@ pub(super) fn pinned_commit(
         return None;
     }
     let mut projected = model.clone();
-    let step = &mut projected.segments[0];
+    let step = &mut projected.segments[index];
     let route = directory
         .into_iter()
         .flat_map(|dir| ["-C".to_owned(), dir.clone()]);

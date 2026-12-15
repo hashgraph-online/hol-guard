@@ -25,7 +25,17 @@ pub(super) fn successor_route(
     deadline: Instant,
 ) -> Option<Route> {
     let successor = hook_bridge_successor::successor(&config.guard_home.join(STATE_DIRECTORY))?;
-    handed_off(&successor, prepared, python_argv, raw, deadline)
+    // A successor starts its own clock. Charge the time spent reading stdin
+    // and looking for a resident before it starts work on a config-only launch.
+    let mut argv = python_argv.to_vec();
+    if python_argv.len() == 1 || matches!(python_argv, [_, hash, _] if hash == "#") {
+        argv[0] = super::forward::config_with_budget(
+            super::config_argument(python_argv)?,
+            std::time::Duration::ZERO,
+            deadline.saturating_duration_since(Instant::now()),
+        )?;
+    }
+    handed_off(&successor, prepared, &argv, raw, deadline)
 }
 
 /// Run `successor`'s bridge on the hook with this bridge's own command.
