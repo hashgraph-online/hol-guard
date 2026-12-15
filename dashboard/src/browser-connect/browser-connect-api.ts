@@ -171,7 +171,7 @@ export async function previewBrowserConnect(target: BrowserConnectTarget): Promi
  * a confirmation that only records answers `driver_not_recorded` (503) when
  * the store cannot be written.
  */
-export async function confirmBrowserConnect(preview: BrowserConnectPreview): Promise<{ driverRecorded: boolean }> {
+export async function confirmBrowserConnect(preview: BrowserConnectPreview): Promise<{ driverRecorded: boolean; wrote: string[] }> {
   if (preview.challenge === null) throw new BrowserConnectError("browser_nothing_to_change", 400);
   const answer = await post("/v1/browser/drivers/connect", {
     driver: preview.driverId,
@@ -180,7 +180,8 @@ export async function confirmBrowserConnect(preview: BrowserConnectPreview): Pro
     proof: preview.challenge,
     ...(preview.pin && !preview.pin.shipped ? { version: preview.pin.version } : {}),
   });
-  return { driverRecorded: answer.driver_recorded === true };
+  const wrote = isRecord(answer.wrote) ? texts(answer.wrote.lines) : [];
+  return { driverRecorded: answer.driver_recorded === true, wrote };
 }
 
 /** Where a connected driver stands against newer published versions. */
@@ -223,4 +224,39 @@ export async function fetchBrowserDriverUpdates(): Promise<BrowserDriverUpdate[]
   const response = await fetchBrowserProtectionApi("/v1/browser/drivers/updates");
   if (!response.ok) return [];
   return normalizeUpdates(await response.json().catch(() => null));
+}
+
+/** An AI tool that still runs the browser server it had before connect. */
+export type BrowserDriverRestart = {
+  driver: string;
+  harness: string;
+  harnessLabel: string;
+  /** "Restart <tool> to finish connecting." */
+  message: string;
+  detail: string;
+};
+
+export function normalizeRestarts(payload: unknown): BrowserDriverRestart[] {
+  if (!isRecord(payload) || !Array.isArray(payload.connections)) return [];
+  return payload.connections.flatMap((row) => {
+    if (!isRecord(row) || !isRecord(row.restart) || row.restart.restart_required !== true) return [];
+    const driver = text(row.driver);
+    const harness = text(row.harness);
+    const message = text(row.restart.message);
+    if (driver === null || harness === null || message === null) return [];
+    return [{
+      driver,
+      harness,
+      harnessLabel: text(row.harness_label) ?? harness,
+      message,
+      detail: text(row.restart.detail) ?? message,
+    }];
+  });
+}
+
+/** Reads which AI tools still run a browser server from before connect. */
+export async function fetchBrowserDriverRestarts(): Promise<BrowserDriverRestart[]> {
+  const response = await fetchBrowserProtectionApi("/v1/browser/drivers/connections");
+  if (!response.ok) return [];
+  return normalizeRestarts(await response.json().catch(() => null));
 }

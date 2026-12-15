@@ -68,10 +68,63 @@ impl Driver {
         matches!(self.launch_of(entry), Some(Launch::Package(spec)) if exact_version(&spec).is_none())
     }
 
+    /// Whether an entry passes every option Guard writes after the package,
+    /// such as `--isolated` for a temporary browser profile.
+    pub(crate) fn passes_options(&self, entry: &Map<String, Value>) -> bool {
+        let args: Vec<&str> = entry
+            .get("args")
+            .and_then(Value::as_array)
+            .map(|args| args.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
+        self.options.iter().all(|option| args.contains(option))
+    }
+
     /// Whether an entry hands this driver's package to a package runner, at
     /// any version: the shape Guard writes, so a re-pin may replace it.
     pub(crate) fn runs_package(&self, entry: &Map<String, Value>) -> bool {
         matches!(self.launch_of(entry), Some(Launch::Package(_)))
+    }
+
+    /// The package spec a running process starts of this driver through a
+    /// package runner, read from its command line: `npx -y name@1.2.3`, the
+    /// same launch behind `node npx-cli.js`, or the one-word `npm exec
+    /// name@1.2.3` title npm gives the process. `None` for any other
+    /// process, including the driver's own program, which names no version.
+    pub(crate) fn started_by(&self, argv: &[String]) -> Option<String> {
+        // A title overwrites the command line in place, leaving empty words behind it.
+        let given: Vec<&str> = argv
+            .iter()
+            .map(String::as_str)
+            .filter(|word| !word.is_empty())
+            .collect();
+        let words: Vec<&str> = match given.as_slice() {
+            [title] => title.split_whitespace().collect(),
+            _ => given,
+        };
+        let (first, mut rest) = words.split_first()?;
+        let mut program = program_name(first);
+        // `node path/to/npx-cli.js ...` runs the package runner its script names.
+        if let (true, Some((script, after))) = (
+            matches!(program.as_str(), "node" | "bun"),
+            rest.split_first(),
+        ) {
+            let script = program_name(script);
+            let runner = match script.strip_suffix(".js").unwrap_or(&script) {
+                "npx" | "npx-cli" => Some("npx"),
+                "npm" | "npm-cli" => Some("npm"),
+                "pnpm" | "pnpm.cjs" => Some("pnpm"),
+                "pnpx" => Some("pnpx"),
+                _ => None,
+            };
+            if let Some(runner) = runner {
+                program = runner.to_owned();
+                rest = after;
+            }
+        }
+        match self.runs(&program, rest)? {
+            Launch::Package(spec) => Some(spec),
+            Launch::Program => None,
+        }
     }
 
     fn launch_of(&self, entry: &Map<String, Value>) -> Option<Launch> {

@@ -8,11 +8,13 @@ import {
   BrowserConnectError,
   confirmBrowserConnect,
   normalizePreview,
+  normalizeRestarts,
   normalizeUpdates,
   parseBrowserConnectPath,
 } from "./browser-connect-api";
 import { DriverUpdateCards, offeredUpdates } from "../browser-area/browser-area-updates";
-import { BrowserConnectPage, connectFailureMessage, ReadyBody } from "./browser-connect-page";
+import { DriverRestartCards } from "../browser-area/browser-area-restarts";
+import { BrowserConnectPage, connectFailureMessage, ReadyBody, WroteList } from "./browser-connect-page";
 import { dashboardSessionScope, sessionScopeCanDecide } from "../dashboard-session-scope";
 
 // The page address names one driver and one AI tool, and nothing else.
@@ -188,8 +190,15 @@ for (const path of ["/v1/browser/drivers/connect/apply", "/v1/browser/drivers/co
   try {
     for (const recorded of [true, false]) {
       globalThis.fetch = async () => new Response(JSON.stringify({ connected: true, driver_recorded: recorded }), { status: 200 });
-      assert.deepEqual(await confirmBrowserConnect(preview), { driverRecorded: recorded });
+      assert.deepEqual(await confirmBrowserConnect(preview), { driverRecorded: recorded, wrote: [] });
     }
+    // The answer lists what the connect wrote and where.
+    const wroteLines = ["Added the web server in a settings file: npx -y @playwright/mcp@0.0.86 --isolated"];
+    globalThis.fetch = async () => new Response(
+      JSON.stringify({ connected: true, driver_recorded: true, wrote: { lines: wroteLines, changes: [] } }),
+      { status: 200 },
+    );
+    assert.deepEqual(await confirmBrowserConnect(preview), { driverRecorded: true, wrote: wroteLines });
     globalThis.fetch = async () => new Response(
       JSON.stringify({ error: "driver_not_recorded", message: "Guard could not record the driver version. Try again in a moment." }),
       { status: 503 },
@@ -288,6 +297,39 @@ for (const path of ["/v1/browser/drivers/connect/apply", "/v1/browser/drivers/co
     if (hadWindow) Object.defineProperty(globalThis, "window", { configurable: true, value: previousWindow });
     else delete (globalThis as { window?: unknown }).window;
   }
+}
+
+// BP-T023: a connected AI tool still running the server it had before connect gets a restart card.
+{
+  const restarts = normalizeRestarts({
+    connections: [
+      { driver: "browser.playwright-mcp", harness: "claude-code", harness_label: "Claude Code", connected: true,
+        restart: { restart_required: true, message: "Restart Claude Code to finish connecting.", detail: "It is still running an older version." } },
+      { driver: "browser.playwright-mcp", harness: "codex", harness_label: "Codex", connected: true, restart: null },
+      { driver: "browser.chrome-devtools-mcp", harness: "cursor", connected: false },
+      "not a row",
+    ],
+  });
+  assert.deepEqual(restarts, [{
+    driver: "browser.playwright-mcp",
+    harness: "claude-code",
+    harnessLabel: "Claude Code",
+    message: "Restart Claude Code to finish connecting.",
+    detail: "It is still running an older version.",
+  }]);
+  assert.deepEqual(normalizeRestarts(null), []);
+  const card = renderToStaticMarkup(createElement(DriverRestartCards, { restarts }));
+  assert.match(card, /Restart Claude Code to finish connecting\./);
+  assert.match(card, /role="status"/);
+  assert.equal(renderToStaticMarkup(createElement(DriverRestartCards, { restarts: [] })), "");
+}
+
+// BP-T025: the connected page lists what Guard changed.
+{
+  const list = renderToStaticMarkup(createElement(WroteList, { lines: ["Created a settings file with the web server: npx -y web@1.0.0"] }));
+  assert.match(list, /What Guard changed/);
+  assert.match(list, /Created a settings file with the web server/);
+  assert.equal(renderToStaticMarkup(createElement(WroteList, { lines: [] })), "");
 }
 
 console.log("browser-connect tests passed");

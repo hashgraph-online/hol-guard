@@ -351,8 +351,8 @@ pub(crate) fn apply_pre_tool_policy_with_inspection(
                     cwd,
                     home_dir,
                 )
+                && browser::lift_unless_stale(&mut result)
             {
-                browser::lift(&mut result);
                 operator_allowed_mcp_tool = true;
                 if facts.publisher.is_none()
                     && snapshot.effective_policy.unknown_publisher_action == "review"

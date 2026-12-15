@@ -1,0 +1,236 @@
+//! BP-T023: an AI tool that still runs the browser server it had before connect.
+//!
+//! An AI tool reads its MCP servers when a session starts, so after connect a session that was
+//! already running keeps the server it started earlier, unpinned or at another version. The
+//! settings file then declares the pinned entry while the process that answers browser calls is
+//! the old one. This module reads the account's processes and finds, for each connected driver,
+//! a package-runner launch of that driver under the AI tool whose version is not the one the
+//! connected entry pins. Such a tool needs a restart to finish connecting.
+//!
+//! Only a launch through a package runner names a version, so a server started as the driver's
+//! own installed program is not reported. The scan cannot tell which session of an AI tool a
+//! call comes from: while any session of the tool still runs the old server, every session of
+//! that tool is told to restart.
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use serde_json::{json, Value};
+use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+
+use crate::browser_driver_connect::{self as connect, Driver, Environment, DRIVERS, HARNESSES};
+
+/// How long one process scan answers the hook before the next scan.
+const SCAN_TTL: Duration = Duration::from_secs(5);
+
+/// How many parents up the scan looks for the AI tool that started a server.
+const MAX_DEPTH: usize = 64;
+
+/// One process of this account: its id, its parent's id and its command line.
+#[derive(Debug, Clone)]
+pub(crate) struct Proc {
+    pub(crate) pid: u32,
+    pub(crate) parent: Option<u32>,
+    pub(crate) argv: Vec<String>,
+}
+
+/// A connected driver an AI tool still runs at the version it had before connect.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Stale {
+    pub(crate) driver: &'static str,
+    pub(crate) harness: &'static str,
+    /// The package spec the running server was started with.
+    pub(crate) running: String,
+    /// The exact version the connected entry pins.
+    pub(crate) pinned: String,
+}
+
+impl Stale {
+    /// The first line the Browser area and the agent show.
+    pub(crate) fn headline(&self) -> String {
+        format!("Restart {} to finish connecting.", label(self.harness))
+    }
+
+    /// The headline with what is running and what loads after the restart.
+    pub(crate) fn text(&self) -> String {
+        let driver = connect::driver(self.driver).map_or(self.driver, |driver| driver.label);
+        format!(
+            "{} It is still running {driver} {} from before the connect. The connected entry pins \
+             version {}, which loads when {} starts a new session.",
+            self.headline(),
+            self.running,
+            self.pinned,
+            label(self.harness),
+        )
+    }
+
+    pub(crate) fn to_json(&self) -> Value {
+        json!({
+            "restart_required": true,
+            "running": self.running,
+            "pinned": self.pinned,
+            "message": self.headline(),
+            "detail": self.text(),
+        })
+    }
+}
+
+fn label(harness: &str) -> &str {
+    connect::harness_label(harness).unwrap_or(harness)
+}
+
+/// The AI tool a process is, by its command line: the `claude`, `codex` or Cursor program, or
+/// Node running the Claude Code or Codex package.
+pub(crate) fn harness_of(argv: &[String]) -> Option<&'static str> {
+    let first = argv.first()?;
+    let normalized = first.replace('\\', "/");
+    if normalized.contains("/claude/versions/") {
+        return Some("claude-code");
+    }
+    match base_name(first).as_str() {
+        "claude" => return Some("claude-code"),
+        "codex" => return Some("codex"),
+        name if name == "cursor" || name.starts_with("cursor helper") => return Some("cursor"),
+        "node" | "bun" => {}
+        _ => return None,
+    }
+    let script = argv.get(1)?.replace('\\', "/");
+    if script.contains("/@anthropic-ai/claude-code/") {
+        Some("claude-code")
+    } else if script.contains("/@openai/codex/") {
+        Some("codex")
+    } else {
+        None
+    }
+}
+
+/// `/usr/bin/Codex.exe` reads as `codex`.
+fn base_name(word: &str) -> String {
+    let file = word.rsplit(['/', '\\']).next().unwrap_or(word);
+    let lower = file.to_ascii_lowercase();
+    lower.strip_suffix(".exe").unwrap_or(&lower).to_owned()
+}
+
+/// The spec of `driver` a server under `harness` still runs although the connected entry pins
+/// `pinned`; `None` when every such server runs `pinned`.
+pub(crate) fn stale_spec(
+    procs: &[Proc],
+    harness: &str,
+    driver: &Driver,
+    pinned: &str,
+) -> Option<String> {
+    let parents: HashMap<u32, &Proc> = procs.iter().map(|proc| (proc.pid, proc)).collect();
+    procs.iter().find_map(|proc| {
+        let spec = driver.started_by(&proc.argv)?;
+        if connect::exact_version(&spec) == Some(pinned) {
+            return None;
+        }
+        under(&parents, proc, harness).then_some(spec)
+    })
+}
+
+/// Whether `harness` started `proc`, directly or through other processes.
+fn under(parents: &HashMap<u32, &Proc>, proc: &Proc, harness: &str) -> bool {
+    let mut next = proc.parent;
+    for _ in 0..MAX_DEPTH {
+        let Some(parent) = next.and_then(|pid| parents.get(&pid)) else {
+            return false;
+        };
+        if harness_of(&parent.argv) == Some(harness) {
+            return true;
+        }
+        next = parent.parent.filter(|pid| *pid != parent.pid);
+    }
+    false
+}
+
+/// Every connected driver an AI tool still runs at another version, reading what is connected
+/// from the AI tools' settings in `environment`.
+pub(crate) fn stale(environment: &Environment, procs: &[Proc]) -> Vec<Stale> {
+    DRIVERS
+        .iter()
+        .flat_map(|driver| {
+            HARNESSES.iter().filter_map(move |(harness, _)| {
+                let plan = connect::plan(driver.id, harness, environment).ok()?;
+                if plan.server.action != "already_connected" {
+                    return None;
+                }
+                let pinned = plan.pinned_launch?;
+                let running = stale_spec(procs, harness, driver, &pinned)?;
+                Some(Stale {
+                    driver: driver.id,
+                    harness,
+                    running,
+                    pinned,
+                })
+            })
+        })
+        .collect()
+}
+
+/// This account's processes; empty when the owner cannot be read.
+pub(crate) fn processes() -> Vec<Proc> {
+    let mut system = System::new();
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::All,
+        true,
+        ProcessRefreshKind::nothing()
+            .with_cmd(UpdateKind::Always)
+            .with_user(UpdateKind::Always),
+    );
+    let owner = sysinfo::get_current_pid()
+        .ok()
+        .and_then(|pid| system.process(pid))
+        .and_then(|process| process.user_id())
+        .cloned();
+    let Some(owner) = owner else {
+        return Vec::new();
+    };
+    system
+        .processes()
+        .iter()
+        .filter(|(_, process)| process.user_id() == Some(&owner))
+        .map(|(pid, process)| Proc {
+            pid: pid.as_u32(),
+            parent: process.parent().map(|parent| parent.as_u32()),
+            argv: process
+                .cmd()
+                .iter()
+                .map(|word| word.to_string_lossy().into_owned())
+                .collect(),
+        })
+        .collect()
+}
+
+/// The stale servers of this account now, from a scan at most [`SCAN_TTL`] old, so a burst of
+/// browser calls scans the processes once.
+pub(crate) fn current() -> Vec<Stale> {
+    static LAST: Mutex<Option<(Instant, Vec<Stale>)>> = Mutex::new(None);
+    let mut last = LAST
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some((at, found)) = last.as_ref() {
+        if at.elapsed() < SCAN_TTL {
+            return found.clone();
+        }
+    }
+    let found = Environment::current()
+        .map(|environment| stale(&environment, &processes()))
+        .unwrap_or_default();
+    *last = Some((Instant::now(), found.clone()));
+    found
+}
+
+/// The restart text for a browser call from `harness`, when that tool still runs a server it
+/// had before connect.
+pub(crate) fn restart_for(harness: &str) -> Option<String> {
+    current()
+        .into_iter()
+        .find(|stale| stale.harness == harness)
+        .map(|stale| stale.text())
+}
+
+#[cfg(test)]
+#[path = "browser_driver_running_tests.rs"]
+mod tests;

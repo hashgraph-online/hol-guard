@@ -1,4 +1,4 @@
-//! The arguments of `hol-guard browser explain|report-prompt|why|connect`: the subcommand first,
+//! The arguments of `hol-guard browser explain|report-prompt|why|connect|doctor`: the subcommand first,
 //! then its options in any order. `--guard-home` and `-h/--help` go anywhere.
 
 #[derive(Debug, PartialEq)]
@@ -35,19 +35,24 @@ pub(super) enum Action {
         /// An exact version to pin instead of the one Guard ships with.
         pin: Option<String>,
     },
+    Doctor {
+        /// Check only this AI tool; every tool with a driver entry when `None`.
+        harness: Option<String>,
+    },
 }
 
 const USAGE: &str =
-    "usage: hol-guard browser {explain,report-prompt,why,connect,status,sites,grants,relay} ...";
+    "usage: hol-guard browser {explain,report-prompt,why,connect,doctor,status,sites,grants,relay} ...";
 const EXPLAIN_USAGE: &str =
     "usage: hol-guard browser explain --driver DRIVER --tool TOOL [--args TOOL_ARGUMENTS] [--json]";
 const REPORT_USAGE: &str = "usage: hol-guard browser report-prompt REQUEST_ID [--json]";
 const WHY_USAGE: &str = "usage: hol-guard browser why {REQUEST_ID,last} [--json]";
 const CONNECT_USAGE: &str =
     "usage: hol-guard browser connect DRIVER --harness HARNESS [--pin VERSION] [--json]";
+const DOCTOR_USAGE: &str = "usage: hol-guard browser doctor [--harness HARNESS] [--json]";
 
 const HELP: &str =
-    "usage: hol-guard browser {explain,report-prompt,why,connect,status,sites,grants,relay} ...
+    "usage: hol-guard browser {explain,report-prompt,why,connect,doctor,status,sites,grants,relay} ...
 
 Inspect browser tool calls, sessions, remembered sites and grants.
 
@@ -56,6 +61,7 @@ commands:
   report-prompt  Print an anonymized case skeleton for a browser review that should not have asked
   why            Explain why Guard asked about a browser call, and what would have kept it quiet
   connect        Preview connecting a browser driver to an AI tool and print the link to confirm it
+  doctor         Check each connected browser driver and print the fix for each problem
   status         Show live browser sessions and how many grants are live
   sites          List, block or forget what Guard remembers for a site
   grants         List or revoke live browser grants
@@ -125,6 +131,19 @@ options:
   --json             Print the preview and link as JSON
 ";
 
+const DOCTOR_HELP: &str = "usage: hol-guard browser doctor [--harness HARNESS] [--json]
+
+Check each AI tool that has a browser driver entry: the entry is there, it pins an exact version,
+it keeps the driver's temporary browser profile, Guard's hooks are installed, the tool was
+restarted after connect, and Guard's approval center is running. Each failed check prints its fix.
+Exits 1 when a check fails. Nothing is written.
+
+options:
+  -h, --help         show this help message and exit
+  --harness HARNESS  check only claude-code, codex or cursor
+  --json             Print the checks as JSON
+";
+
 /// The words of one command line, with `--name=value` split into two.
 struct Words<'a> {
     items: std::slice::Iter<'a, String>,
@@ -163,7 +182,8 @@ fn allowed(command: &str, option: &str) -> bool {
     match option {
         "--json" | "--guard-home" => true,
         "--driver" | "--tool" | "--args" => command == "explain",
-        "--harness" | "--pin" => command == "connect",
+        "--harness" => command == "connect" || command == "doctor",
+        "--pin" => command == "connect",
         _ => false,
     }
 }
@@ -218,6 +238,7 @@ pub(super) fn parse(argv: &[String]) -> Result<Parsed, (&'static str, String)> {
             Some("report-prompt") => REPORT_HELP,
             Some("why") => WHY_HELP,
             Some("connect") => CONNECT_HELP,
+            Some("doctor") => DOCTOR_HELP,
             _ => HELP,
         };
         return Ok(Parsed::Help(text.to_owned()));
@@ -231,6 +252,7 @@ pub(super) fn parse(argv: &[String]) -> Result<Parsed, (&'static str, String)> {
         Some("report-prompt") => report(seen),
         Some("why") => why(seen),
         Some("connect") => connect(seen),
+        Some("doctor") => doctor(seen),
         Some(other) => Err((
             USAGE,
             format!("argument command: invalid choice: '{other}'"),
@@ -244,6 +266,7 @@ fn usage(command: &str) -> &'static str {
         "report-prompt" => REPORT_USAGE,
         "why" => WHY_USAGE,
         "connect" => CONNECT_USAGE,
+        "doctor" => DOCTOR_USAGE,
         _ => USAGE,
     }
 }
@@ -327,6 +350,20 @@ fn connect(mut seen: Seen) -> Result<Parsed, (&'static str, String)> {
             driver,
             harness,
             pin: seen.pin,
+        },
+    }))
+}
+
+fn doctor(seen: Seen) -> Result<Parsed, (&'static str, String)> {
+    if !seen.positionals.is_empty() {
+        let extra = seen.positionals.join(" ");
+        return Err((DOCTOR_USAGE, format!("unrecognized arguments: {extra}")));
+    }
+    Ok(Parsed::Run(Command {
+        guard_home: seen.guard_home,
+        json: seen.json,
+        action: Action::Doctor {
+            harness: seen.harness,
         },
     }))
 }

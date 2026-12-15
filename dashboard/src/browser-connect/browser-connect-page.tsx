@@ -17,7 +17,7 @@ type PageState =
   | { kind: "loading" }
   | { kind: "failed"; message: string }
   | { kind: "ready"; preview: BrowserConnectPreview }
-  | { kind: "connected"; preview: BrowserConnectPreview; driverRecorded: boolean }
+  | { kind: "connected"; preview: BrowserConnectPreview; driverRecorded: boolean; wrote: string[] }
   | { kind: "cancelled" };
 
 /**
@@ -206,8 +206,8 @@ export function BrowserConnectPage(props: { target: BrowserConnectTarget; onNavi
     setBusy(true);
     setError(null);
     try {
-      const { driverRecorded } = await confirmBrowserConnect(preview);
-      setPage({ kind: "connected", preview, driverRecorded });
+      const { driverRecorded, wrote } = await confirmBrowserConnect(preview);
+      setPage({ kind: "connected", preview, driverRecorded, wrote });
     } catch (caught) {
       setError(connectFailureMessage(caught));
       setConfirmFailed(true);
@@ -243,6 +243,7 @@ export function BrowserConnectPage(props: { target: BrowserConnectTarget; onNavi
             Guard reviews the agent's browser actions like any other action.{" "}
             {page.preview.recordsOnly ? "The settings file was not changed." : "A copy of the previous settings file is kept in Guard's backups."}
           </p>
+          <WroteList lines={page.wrote} />
           {page.driverRecorded ? null : (
             <Notice tone="attention" role="status">
               <p className="font-semibold">Guard could not record this version yet.</p>
@@ -350,5 +351,18 @@ export function ReadyBody(props: {
         )}
       </div>
     </>
+  );
+}
+
+/** What the confirmed connect changed, file by file, as Guard reported it. */
+export function WroteList(props: { lines: string[] }) {
+  if (props.lines.length === 0) return null;
+  return (
+    <div className="mt-4">
+      <h2 className="text-sm font-semibold text-brand-dark">What Guard changed</h2>
+      <ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-6 text-brand-dark/80">
+        {props.lines.map((line) => <li key={line} className="break-words">{line}</li>)}
+      </ul>
+    </div>
   );
 }

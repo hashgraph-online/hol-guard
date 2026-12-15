@@ -31,7 +31,8 @@ mod write;
 #[path = "browser_driver_launch.rs"]
 mod launch;
 
-pub(crate) use self::write::Failure;
+pub(crate) use self::launch::exact_version;
+pub(crate) use self::write::{backups_dir, Failure};
 
 /// One driver Guard can connect.
 #[derive(Debug, PartialEq, Eq)]
@@ -165,6 +166,9 @@ pub(crate) struct Plan {
     pub(crate) floating: Vec<String>,
     /// The exact version an active entry starts, when one does.
     pub(crate) pinned_launch: Option<String>,
+    /// Whether every active entry that runs the driver passes the driver's
+    /// profile options, such as `--isolated`; `None` when none runs it.
+    pub(crate) isolated_launch: Option<bool>,
     /// The version this plan pins: the shipped one unless the person chose
     /// another.
     pub(crate) pin: Pin,
@@ -286,6 +290,7 @@ pub(crate) fn plan_pinned(
     let args = driver.args_for(&pin.version);
     let floating = std::cell::RefCell::new(Vec::<String>::new());
     let pinned_launch = std::cell::RefCell::new(None::<String>);
+    let isolated_launch = std::cell::RefCell::new(None::<bool>);
     let repin = text.filter(|_| chosen).and_then(|text| {
         plan_server_replace(
             harness,
@@ -310,6 +315,11 @@ pub(crate) fn plan_pinned(
                         if let Some(version) = driver.pins(entry) {
                             pinned_launch.replace(Some(version));
                         }
+                        if driver.launches(entry) {
+                            let isolated = driver.passes_options(entry);
+                            let mut seen = isolated_launch.borrow_mut();
+                            *seen = Some(seen.unwrap_or(true) && isolated);
+                        }
                     }
                     let mut floating = floating.borrow_mut();
                     if floats && !floating.iter().any(|known| known == name) {
@@ -330,6 +340,7 @@ pub(crate) fn plan_pinned(
         before,
         floating: floating.into_inner(),
         pinned_launch,
+        isolated_launch: isolated_launch.into_inner(),
         pin,
     })
 }
@@ -420,6 +431,13 @@ pub(crate) fn connect(
     answer["connected"] = json!(true);
     answer["written"] = json!(plan.writes());
     answer["driver_recorded"] = json!(recorded);
+    let recorded_now = recorded && (plan.writes() || records_only);
+    answer["wrote"] = crate::browser_driver_connect_receipt::receipt(
+        &plan,
+        guard_home,
+        plan.writes(),
+        recorded_now,
+    );
     Ok(answer)
 }
 
