@@ -365,12 +365,17 @@ mod contained_denial_note;
 mod contained_egress_forward;
 #[cfg(unix)]
 mod contained_egress_self_check;
+mod contained_entry_cli;
 #[cfg(unix)]
 mod contained_op;
 mod contained_output_match;
 #[cfg(windows)]
 mod contained_output_match_windows;
+#[cfg(unix)]
+mod contained_prompt_grants;
 mod contained_quiet_pytest;
+#[cfg(unix)]
+mod contained_root_grant;
 mod contained_test_request;
 #[cfg(unix)]
 mod contained_workspace_grant_plan;
@@ -671,6 +676,8 @@ mod guard_store_connect_effective;
 #[cfg(test)]
 mod guard_store_connect_vectors_tests;
 mod guard_store_connector_context;
+#[cfg(unix)]
+mod guard_store_contained_root;
 mod guard_store_continuity_write;
 mod guard_store_db;
 mod guard_store_devices;

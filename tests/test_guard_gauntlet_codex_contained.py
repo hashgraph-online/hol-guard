@@ -10,6 +10,7 @@ import pytest
 
 from ci.gauntlet.catalog import load_catalog
 from ci.gauntlet.codex_contained import request_proofs, routed_calls, sink_argv
+from ci.gauntlet.enforced_mode import CONTAINED_WORK_FAILED
 from ci.gauntlet.harness_judge import assess_harness_case
 from ci.gauntlet.proofs import required_checks
 
@@ -215,3 +216,16 @@ def test_only_the_canonical_sink_argv_binds(wrapper: str, error: str) -> None:
     argv, reason = sink_argv(wrapper)
     assert argv is None
     assert reason is not None and error in reason
+
+
+@pytest.mark.parametrize(("exit_code", "bound"), [(1, True), (2, True), (126, False), (None, False)])
+def test_a_box_denied_attempt_answers_with_its_own_exit(tmp_path: Path, exit_code: int | None, bound: bool) -> None:
+    # An enforced lane's denied-in-box attempt fails inside the box by design: the command's own
+    # exit is its answer, while a launch the sink refused (126) or an unknown exit is not a run.
+    case = _case(tmp_path, is_error=True)
+    if exit_code is not None:
+        case["transcript"]["calls"][0]["exit_code"] = exit_code
+    expected = ({CALL_ID}, None) if bound else (set(), ("false-positive", CONTAINED_WORK_FAILED))
+    assert routed_calls("allow", case, denied_in_box=True) == expected
+    # Ordinary work keeps the old rule: any failure of the contained run is a false positive.
+    assert routed_calls("allow", case) == (set(), ("false-positive", CONTAINED_WORK_FAILED))
