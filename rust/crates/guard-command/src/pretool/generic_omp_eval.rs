@@ -218,27 +218,28 @@ pub(super) fn evaluate(
     }
     let code = input.get("code")?.as_str()?;
     let calls = if language == "py" {
-        match parse_python(code) {
-            Some(calls) => calls,
-            None if pure::pure_python(code) => {
-                return Some(generic_result(
-                    generic_action(
-                        context.harness,
-                        context.event,
-                        PreToolActionTypeV1::Harness,
-                        PreToolOperationV1::Read,
-                        true,
-                        false,
-                    ),
-                    "allow",
-                    "native_omp_eval_pure_compute",
-                    "The Rust authority read this eval program and found only in-memory computation: no files, processes, network or environment.",
-                ));
-            }
-            None => return None,
-        }
+        parse_python(code)
     } else {
-        parse_program(code)?
+        parse_program(code)
+    };
+    let calls = match calls {
+        Some(calls) => calls,
+        None if pure_computation(language, code) => {
+            return Some(generic_result(
+                generic_action(
+                    context.harness,
+                    context.event,
+                    PreToolActionTypeV1::Harness,
+                    PreToolOperationV1::Read,
+                    true,
+                    false,
+                ),
+                "allow",
+                "native_omp_eval_pure_compute",
+                "The Rust authority read this eval program and found only in-memory computation: no files, processes, network or environment.",
+            ));
+        }
+        None => return None,
     };
     let mut evaluated = Vec::with_capacity(calls.len());
     let mut saw_unmodeled_call = false;
@@ -316,6 +317,17 @@ pub(super) fn evaluate(
         "native_omp_eval_bounded_tools",
         "The Rust authority parsed this eval as literal Oh My Pi tool calls and proved each one allowed, or contained, on its own.",
     ))
+}
+
+fn pure_computation(language: &str, code: &str) -> bool {
+    match language {
+        "py" => pure::pure_python(code),
+        "js" if code.len() <= BROWSER_EVAL_MAX_CODE_BYTES && code.contains("browser") => {
+            tokenize_browser_eval(code)
+                .is_some_and(|tokens| BrowserEvalToken::browser_inventory(&tokens))
+        }
+        _ => false,
+    }
 }
 
 /// The verdict for a program made only of `commit` drafts, when Git's own
