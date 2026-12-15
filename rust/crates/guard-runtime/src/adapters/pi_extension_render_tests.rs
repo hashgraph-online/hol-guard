@@ -47,6 +47,25 @@ fn only_omp_reserves_separate_setup_time_before_tool_review() {
 }
 
 #[test]
+fn tool_setup_retries_transport_only_before_review() {
+    for name in ["active_pi_posix", "active_omp_posix", "active_omp_windows"] {
+        let rendered = source(&case_args(name));
+        let setup = rendered
+            .split("async function toolWorkspaceReadiness(")
+            .nth(1)
+            .unwrap();
+        let retry = setup
+            .find("ensureGuardWorkspaceReady(cwd, true, true, deadlineAt)")
+            .unwrap();
+        let guard = &setup[..retry];
+        assert!(guard.contains("!== 'daemon_readiness_transport_failure'"));
+        assert!(guard.contains("entry.transportRetry"));
+        assert!(guard.contains("entry.daemonStateId"));
+        assert!(!guard.contains("runGuard("));
+    }
+}
+
+#[test]
 fn active_watchers_stop_at_expiry_without_resuming() {
     for name in ["active_pi_posix", "active_omp_posix", "active_omp_windows"] {
         let rendered = source(&case_args(name));
