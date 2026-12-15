@@ -68,6 +68,34 @@ fn protected_paths_are_denied_for_writes() {
 }
 
 #[test]
+fn attribute_files_are_host_triggers_at_any_depth() {
+    let patterns = workspace_profile::protected_patterns(Path::new("/w/proj")).unwrap();
+    let denied = |path: &str| {
+        patterns
+            .iter()
+            .any(|p| Regex::new(p).unwrap().is_match(path))
+    };
+    for path in [
+        "/w/proj/.gitattributes",
+        "/w/proj/pkg/.GitAttributes",
+        "/w/proj/a/b/.gitattributes",
+        "/w/proj/.vscode/tasks.json",
+        "/w/proj/.devcontainer/devcontainer.json",
+        "/w/proj/sub/.hg/hgrc",
+    ] {
+        assert!(denied(path), "{path}");
+    }
+    for path in [
+        "/w/proj/.gitattributes.bak",
+        "/w/proj/docs/gitattributes.md",
+        "/w/proj/.gitignore",
+        "/w/other/.gitattributes",
+    ] {
+        assert!(!denied(path), "{path}");
+    }
+}
+
+#[test]
 fn harness_configuration_is_denied_for_writes_at_any_depth() {
     let patterns = workspace_profile::protected_patterns(Path::new("/w/proj")).unwrap();
     let denied = |path: &str| {
