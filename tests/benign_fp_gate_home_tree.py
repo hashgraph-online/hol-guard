@@ -31,6 +31,7 @@ from tests.benign_fp_gate_projects import (
     workspace_base_monorepo,
 )
 from tests.benign_fp_gate_stale_lockfile import stale_lockfile_app, stale_lockfile_app_path
+from tests.benign_fp_gate_untracked_filter import untracked_filter_app_path, write_untracked_filter_app
 
 
 def write_home_tree(home: Path) -> None:
@@ -178,6 +179,7 @@ def write_home_tree(home: Path) -> None:
     _write(stale_app / ".gitignore", "node_modules/\n")
     _git(stale_app, "add", "-A", home=home)
     _git(stale_app, "commit", "--quiet", "-m", "dashboard base", home=home)
+    write_untracked_filter_app(untracked_filter_app_path(home), home)
     write_plain_project(home / "acme-plain")
     _write(home / "kubeconfig.yaml", KUBECONFIG)
     # Connectors Guard has no decision for: a local CLI with its state directory, and harness MCP servers.

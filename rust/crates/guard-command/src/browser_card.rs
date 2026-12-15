@@ -117,6 +117,13 @@ fn verb_phrase(verb: BrowserVerbV1) -> &'static str {
         Permission => "change site permissions",
         TabControl => "manage browser tabs",
         Attach => "attach to a browser",
+        ExtensionManage => "change browser extensions",
+        ProfileManage => "change browser profiles",
+        AuthenticatorManage => "use a passkey or security key",
+        AppInstall => "install an app",
+        Record => "record the screen",
+        Emulate => "pretend to be another device or place",
+        Delegate => "hand browser work to another agent",
         Other => "control the browser",
     }
 }

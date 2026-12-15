@@ -339,3 +339,21 @@ pub(crate) fn fit_to_broker(request: &UploadRequest, mut plan: Plan) -> Result<P
     plan.projected = projected;
     Ok(plan)
 }
+
+/// The caller's sync context plus the browser contract revision this runtime reads. The cloud
+/// sends its policy bundle in the answer to this request, and must not send a rule naming a
+/// browser verb this runtime cannot decode (ADR 0026 section 3). A runtime that sends no revision
+/// predates the field and reads revision 1.
+pub(crate) fn sync_context_with_revisions<'de, D>(
+    deserializer: D,
+) -> Result<Map<String, Value>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let mut context = <Map<String, Value> as serde::Deserialize>::deserialize(deserializer)?;
+    context.insert(
+        "browserContractRevision".to_owned(),
+        Value::from(guard_contracts::BROWSER_CONTRACT_REVISION),
+    );
+    Ok(context)
+}
