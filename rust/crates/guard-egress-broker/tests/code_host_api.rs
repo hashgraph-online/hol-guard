@@ -79,7 +79,9 @@ fn api_server(public: &Authority, hits: Arc<AtomicUsize>) -> SocketAddr {
                     seen.extend_from_slice(&body);
                     // The broker stops a response that carries a lent value, so
                     // the upstream names what it received instead of echoing it.
-                    let seen = String::from_utf8_lossy(&seen).replace(SECRET, RECEIVED).into_bytes();
+                    let seen = String::from_utf8_lossy(&seen)
+                        .replace(SECRET, RECEIVED)
+                        .into_bytes();
                     let _ = write!(
                         tls,
                         "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
