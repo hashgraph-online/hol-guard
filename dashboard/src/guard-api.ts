@@ -2536,6 +2536,7 @@ export type AgentNetworkContextRecipient = { key_id: string; uaid: string };
 export type AgentNetworkContextApproval = Record<string, unknown> & { effect_digest: string };
 export type AgentNetworkPendingContextSend = {
   message_id: string;
+  expires_at?: string;
   state: "approved" | "accepted";
   recipient_uaid: string;
   binding: AgentNetworkContextApproval;
