@@ -245,6 +245,13 @@ mod tests {
             "reports/token-usage.session",
             "reports/password-tokens-usage/summary.md",
             "notes/authorization-token-budget.md",
+            // Any other sensitive name, compound or dotted, keeps it too.
+            "reports/token-usage.kubeconfig",
+            "reports/tokens-usage-kubeconfig/summary.json",
+            "reports/token-usage.id_rsa",
+            "reports/tokens-usage-id_rsa/summary.json",
+            "reports/token-usage-private-key.md",
+            "reports/token-usage.netrc",
             // Usage must follow the marker directly.
             "notes/burn-token.txt",
         ] {
