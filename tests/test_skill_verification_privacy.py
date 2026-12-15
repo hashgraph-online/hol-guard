@@ -42,6 +42,40 @@ def test_skill_errors_do_not_repeat_paths_links_or_read_errors(tmp_path: Path) -
     assert "manifest 1, link 2" in failures["reference"]
 
 
+@pytest.mark.parametrize(
+    "content",
+    [
+        "Example\n---\nname: demo\ndescription: example\n---",
+        "---\n# name: demo\n# description: example\n---",
+        "---\nmetadata:\n  name: demo\n  description: example\n---",
+        "---\nname: demo\ndescription: '  '\n---",
+        "---\nname: demo\ndescription: [example]\n---",
+        "---\nname: demo\ndescription: [broken\n---",
+        "---\nname: demo\n'name': other\ndescription: example\n---",
+        "---\nname: demo\ndescription: first\ndescription: second\n---",
+        "---\nname: demo\ndescription: " + "a" * 32768 + "\n---",
+    ],
+)
+def test_invalid_skill_metadata_is_rejected_privately(tmp_path: Path, content: str) -> None:
+    write_manifest(tmp_path, "./skills")
+    folder = tmp_path / "skills"
+    folder.mkdir()
+    (folder / "SKILL.md").write_text(content.replace("demo", "private-marker"), encoding="utf-8")
+    result = verify_plugin(tmp_path)
+    assert not result.verify_pass
+    assert any(case.classification == "frontmatter" and not case.passed for case in result.cases)
+    assert "private-marker" not in repr(result.cases)
+
+
+@pytest.mark.parametrize("fields", ["{name: demo, description: example}", "name: demo\ndescription: |\n  ---\n  text"])
+def test_valid_skill_yaml_is_recognized(tmp_path: Path, fields: str) -> None:
+    write_manifest(tmp_path, "./skills")
+    folder = tmp_path / "skills"
+    folder.mkdir()
+    (folder / "SKILL.md").write_text(f"---\n{fields}\n---\nBody", encoding="utf-8")
+    assert any(case.name == "skill frontmatter" and case.passed for case in verify_plugin(tmp_path).cases)
+
+
 def test_invalid_link_is_reported_without_losing_valid_links(tmp_path: Path) -> None:
     write_manifest(tmp_path, "./skills")
     folder = tmp_path / "skills"
