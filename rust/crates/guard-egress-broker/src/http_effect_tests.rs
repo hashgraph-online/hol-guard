@@ -89,6 +89,7 @@ fn request<'a>(
         method,
         target,
         body,
+        credential: true,
     }
 }
 
@@ -460,4 +461,17 @@ fn every_class_this_module_names_is_in_the_registry() {
             "{class:?}"
         );
     }
+}
+
+#[test]
+fn an_unknown_request_to_a_remote_with_nothing_lent_is_denied() {
+    let packs = PackCatalog::empty();
+    let git = CredentialFamilyV1::GitHttps;
+    let target = "/o/r.git/info/lfs/objects/batch";
+    let mut send = request(git, Use::Pass, "code.example.test", "POST", target, b"{");
+    assert_eq!(credential(&packs, &send).tier, EffectTier::HeldCrossing);
+    send.credential = false;
+    let classified = credential(&packs, &send);
+    assert_eq!(classified.id, UNKNOWN);
+    assert_eq!(classified.tier, EffectTier::Denied);
 }

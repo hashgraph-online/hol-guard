@@ -201,3 +201,64 @@ fn a_local_program_that_starts_another_is_per_request() {
         assert_eq!(classes(&report), Vec::<String>::new(), "{command}");
     }
 }
+
+#[test]
+fn an_unmodeled_spelling_leaves_the_program_per_request() {
+    for command in [
+        // A project file named like a known program is not that program.
+        "./cat notes.md",
+        "tools/grep needle",
+        // A wrapper option that is not modeled.
+        "env -S 'cat notes.md'",
+        // A manager option before the verb may take the next word.
+        "npm --prefix app publish",
+        "npm --prefix app run deploy",
+        // Script files and attached or clustered launch options.
+        "awk -f deploy.awk notes.md",
+        "awk -fdeploy.awk notes.md",
+        "tar -I/opt/compress -xf bundle.tar",
+        "tar -cI/opt/compress -f bundle.tar src",
+        "tar cIf ./compress bundle.tar src",
+        "sed -e'e printf MARKER' notes.md",
+        "sed -fscript.sed notes.md",
+        "sed -nf script.sed notes.md",
+        // Git verbs that run repository hooks, and the joined config form.
+        "git --config-env=core.hooksPath=HOOKS commit -m note",
+        "git commit -m note",
+        "git checkout -b topic",
+        "git merge topic",
+        "git reset --hard HEAD~1",
+    ] {
+        assert_eq!(reach(command)["per_request"], true, "{command}");
+    }
+    for command in [
+        "/usr/bin/cat notes.md",
+        "env -i PATH=/usr/bin cat notes.md",
+        "env -u HOME cat notes.md",
+        "nice -n 5 cat notes.md",
+        "exec -a label cat notes.md",
+        "sed -n -e 's/a/b/p' notes.md",
+        "sed -i.bak 's/a/b/' notes.md",
+        "tar -czf bundle.tar src",
+        "git status --short",
+        "git -C sub diff --stat",
+    ] {
+        let report = reach(command);
+        assert_eq!(report["per_request"], false, "{command}");
+        assert_eq!(classes(&report), Vec::<String>::new(), "{command}");
+    }
+    let report = reach("npm publish --tag next");
+    assert_eq!(report["per_request"], false);
+    // A wrapper option's value is not the program.
+    for command in [
+        "env -u cat curl https://example.test",
+        "env --unset=cat curl https://example.test",
+        "exec -a cat curl https://example.test",
+    ] {
+        let found = classes(&reach(command));
+        assert!(
+            found.iter().any(|class| class.starts_with("web.read")),
+            "{command}"
+        );
+    }
+}
