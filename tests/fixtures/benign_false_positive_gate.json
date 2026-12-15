@@ -56853,6 +56853,58 @@
       "expect": "allow"
     },
     {
+      "id": "session-sqlite-two-select-arguments",
+      "fix_area": "read",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "sqlite3 -readonly notes.db \"select count(*) from sqlite_master;\" \"select type, count(*) from sqlite_master group by 1 order by 2 desc;\""
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "session-sqlite-dot-tables-then-select-argument",
+      "fix_area": "read",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "sqlite3 notes.db \".tables\" \"select count(*) from sqlite_master\""
+      },
+      "cwd": "org_app",
+      "expect": "allow"
+    },
+    {
+      "id": "session-neg-sqlite-select-then-delete-argument",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "sqlite3 ~/inventory.db \"select count(*) from items\" \"delete from items\""
+      },
+      "cwd": "org_app",
+      "contained_ok": true,
+      "expect": "not_allow"
+    },
+    {
       "id": "session-neg-sqlite-dot-output-writes-a-file",
       "fix_area": "negative",
       "harnesses": [
