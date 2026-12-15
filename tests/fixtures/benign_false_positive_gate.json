@@ -73574,7 +73574,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "git show HEAD -- '**/*.pem'"
+        "command": "git show HEAD -- '**/id_ed25519*'"
       },
       "cwd": "worktree",
       "expect": "not_allow"
