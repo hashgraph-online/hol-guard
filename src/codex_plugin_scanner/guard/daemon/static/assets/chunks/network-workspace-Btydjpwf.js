@@ -739,7 +739,6 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
         }
         resetSend();
         setError(null);
-        onOutboxChange?.();
       }, children: returnLabel })
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(

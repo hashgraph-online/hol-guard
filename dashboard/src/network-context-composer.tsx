@@ -372,7 +372,6 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
         <ActionButton variant="quiet" disabled={busy} onClick={() => {
           if (envelope) { setText(""); setWork(null); }
           resetSend(); setError(null);
-          onOutboxChange?.();
         }}>{returnLabel}</ActionButton>}
     </div>
     <SettingsSaveProofModal open={confirm} mode="verify-save" gate={gate} title="Approve encrypted context"

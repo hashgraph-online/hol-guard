@@ -228,10 +228,16 @@ for (const unavailable of [false, true]) test(`an earlier delivery stays separat
   const receipt = page.getByRole("status").filter({ hasText: unavailable ? "Waiting for relay confirmation" : "Delivery verified" });
   await expect(receipt).toContainText(earlier);
   await expect(receipt).not.toContainText("uaid:aid:peer");
+  let refreshes = 0;
+  if (unavailable) await page.route("**/v1/agent-network/status", route => {
+    refreshes++;
+    return route.fulfill({ status: 503, json: {} });
+  });
   await page.getByRole("button", { name: "Back to draft" }).click();
   if (unavailable) await expect(page.getByRole("list", { name: "Pending context sends" })).toContainText(earlier);
   await expect(note).toHaveValue("Edited check");
   await expect(page.getByRole("combobox", { name: "Recipient" })).toHaveValue("peer");
+  expect(refreshes).toBe(0);
   expect(calls).toEqual([]);
 });
 
