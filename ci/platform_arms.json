@@ -3403,6 +3403,14 @@
    "body": "b4b73a423dff"
   },
   {
+   "verdict": "windows-unsupported",
+   "note": "The undo journal is kept only by the Unix box, so Windows has nothing to list or restore. `hol-guard undo` and the `/v1/undo` routes answer `undo_unsupported_platform` with a nonzero exit and never touch the workspace.",
+   "file": "rust/crates/guard-runtime/src/undo_journal_cli.rs",
+   "item": "pub(crate) mod journal",
+   "cfg": "not(unix)",
+   "body": "044a86c43221"
+  },
+  {
    "verdict": "windows-equivalent",
    "note": "The Python lookup it replaces returned nothing on Windows (`os.name == \"nt\"`) too: Windows resolves commands through PATH and PATHEXT alone, so availability checks keep their PATH answer. The Windows arm answers `null` for every request.",
    "file": "rust/crates/guard-runtime/src/user_command_lookup.rs",
