@@ -284,18 +284,37 @@ pub(crate) fn drain_due(guard_home: &Path, writer: &RuntimeHookEvidenceWriter) {
     // The process that drains finished runs is the one that counts their
     // denials, so its collector starts with the first drain.
     crate::contained_denial_collector::ensure_started();
-    drain_due_of::<SpooledFailure>(guard_home, writer);
-    drain_due_of::<super::run::ContainedRun>(guard_home, writer);
+    drain_due_of::<SpooledFailure>(guard_home, writer, false);
+    drain_due_of::<super::run::ContainedRun>(guard_home, writer, false);
 }
 
-fn drain_due_of<T: Spooled>(guard_home: &Path, writer: &RuntimeHookEvidenceWriter) {
+#[path = "hook_evidence_contained_run_due.rs"]
+mod run_due;
+pub(crate) use run_due::runs_due;
+
+/// Record the contained runs saved for `guard_home` now, without waiting out
+/// the interval. The resident's run watcher calls this once [`runs_due`]
+/// finds a run ready: the sink never reaches the resident after its run
+/// ends, so on a harness whose calls the daemon answers no later submission
+/// would drain it.
+pub(crate) fn drain_runs_now(guard_home: &Path, writer: &RuntimeHookEvidenceWriter) {
+    crate::contained_denial_collector::ensure_started();
+    drain_due_of::<super::run::ContainedRun>(guard_home, writer, true);
+}
+
+fn drain_due_of<T: Spooled>(
+    guard_home: &Path,
+    writer: &RuntimeHookEvidenceWriter,
+    now_anyway: bool,
+) {
     let now = Instant::now();
     let key = directory_of::<T>(guard_home);
     {
         let mut last = last_drains().lock().unwrap_or_else(|e| e.into_inner());
-        if last
-            .get(&key)
-            .is_some_and(|checked| now.duration_since(*checked) < DRAIN_INTERVAL)
+        if !now_anyway
+            && last
+                .get(&key)
+                .is_some_and(|checked| now.duration_since(*checked) < DRAIN_INTERVAL)
         {
             return;
         }

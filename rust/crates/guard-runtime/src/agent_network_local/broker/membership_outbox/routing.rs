@@ -37,8 +37,7 @@ pub(in crate::agent_network_local) fn attach_invited_peer(
             runtime_id: grant.runtime_id.clone(),
             recipients: Vec::new(),
         });
-    if !valid_recipient_uaid(uaid)
-        || grant.relay_uaid.as_deref() == Some(uaid)
+    if !valid_peer_address(&grant, uaid)
         || route.recipients.len() >= PEER_ROUTE_LIMIT
         || route
             .recipients
@@ -87,7 +86,7 @@ pub(in crate::agent_network_local::broker) fn configure_enabled(
     let mut uaids = std::collections::HashSet::new();
     for recipient in &recipients {
         if !group.contains_peer(recipient.recipient_key_id.as_bytes())
-            || !valid_recipient_uaid(&recipient.recipient_uaid)
+            || !valid_peer_address(grant, &recipient.recipient_uaid)
             || !devices.insert(&recipient.recipient_key_id)
             || !uaids.insert(&recipient.recipient_uaid)
         {

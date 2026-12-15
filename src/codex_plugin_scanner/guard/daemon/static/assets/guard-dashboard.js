@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-De5JcAd-.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/api-DMCoAkJ6.js","assets/chunks/network-workspace-BJH_oWQq.js","assets/chunks/index-CvgQ7WCf.js","assets/chunks/connect-guard-cloud-button-CdozxRZM.js","assets/chunks/home-dashboard-CTT58MGF.js","assets/chunks/home-protection-module-DOXq8RCL.js","assets/chunks/supply-chain-protection-stats-DMwRb30W.js","assets/chunks/workspace-model-BxcThTvD.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/app-catalog-B4VNRSTz.js","assets/chunks/fleet-workspace-CobZVo2X.js","assets/chunks/harness-version-label-BwflVII4.js","assets/chunks/guard-repair-control-DFXg6e_i.js","assets/chunks/settings-workspace-nI1yD0wM.js","assets/chunks/integrations-workspace-B_MQLXq9.js","assets/chunks/vault-workspace-DkgJ_Lj4.js","assets/chunks/extensions-workspace-BCDxwUJf.js","assets/chunks/app-detail-workspace-BXnYHiQ0.js","assets/chunks/harness-action-errors-CpKHaGUH.js","assets/chunks/supply-chain-hub-workspace-CO1EbMuM.js","assets/chunks/policy-workspace-page-ph8Kaf_U.js","assets/chunks/about-workspace-DAmmuW6W.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-De5JcAd-.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/api-DMCoAkJ6.js","assets/chunks/network-workspace-b2TcktNY.js","assets/chunks/index-CvgQ7WCf.js","assets/chunks/connect-guard-cloud-button-CdozxRZM.js","assets/chunks/home-dashboard-CTT58MGF.js","assets/chunks/home-protection-module-DOXq8RCL.js","assets/chunks/supply-chain-protection-stats-DMwRb30W.js","assets/chunks/workspace-model-BxcThTvD.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/app-catalog-B4VNRSTz.js","assets/chunks/fleet-workspace-CobZVo2X.js","assets/chunks/harness-version-label-BwflVII4.js","assets/chunks/guard-repair-control-DFXg6e_i.js","assets/chunks/settings-workspace-nI1yD0wM.js","assets/chunks/integrations-workspace-B_MQLXq9.js","assets/chunks/vault-workspace-DkgJ_Lj4.js","assets/chunks/extensions-workspace-BCDxwUJf.js","assets/chunks/app-detail-workspace-BXnYHiQ0.js","assets/chunks/harness-action-errors-CpKHaGUH.js","assets/chunks/supply-chain-hub-workspace-CO1EbMuM.js","assets/chunks/policy-workspace-page-ph8Kaf_U.js","assets/chunks/about-workspace-DAmmuW6W.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
 (function polyfill() {
   const relList = document.createElement("link").relList;
   if (relList && relList.supports && relList.supports("modulepreload")) return;
@@ -15239,6 +15239,13 @@ const VERBS = {
   permission: { title: "Change site permissions", effect: "act-as-you" },
   tab_control: { title: "Manage browser tabs", effect: "act-as-you" },
   attach: { title: "Attach to a browser", effect: "act-as-you" },
+  extension_manage: { title: "Change browser extensions", effect: "run-code" },
+  profile_manage: { title: "Change browser profiles", effect: "act-as-you" },
+  authenticator_manage: { title: "Use a passkey or security key", effect: "act-as-you" },
+  app_install: { title: "Install an app", effect: "run-code" },
+  record: { title: "Record the screen", effect: "read" },
+  emulate: { title: "Pretend to be another device or place", effect: "act-as-you" },
+  delegate: { title: "Hand browser work to another agent", effect: "unknown" },
   other: { title: "Control the browser", effect: "unknown" }
 };
 const PROFILES = {
@@ -15409,6 +15416,20 @@ function browserConsequence(verb, site, hasCode = true, inputShown = true, runsC
       return { tone: "care", text: `Changes what ${site ?? "the site"} may use, such as camera, location or notifications.` };
     case "attach":
       return { tone: "care", text: `Takes control of a running browser. ${ACT_AS_YOU}` };
+    case "extension_manage":
+      return { tone: "danger", text: `Adds, removes or changes a browser extension. Extensions can read every site you visit. ${ACT_AS_YOU}` };
+    case "profile_manage":
+      return { tone: "care", text: "Changes a browser profile, which holds your sign-ins, saved data and settings." };
+    case "authenticator_manage":
+      return { tone: "danger", text: `Uses or changes a passkey or security key, which can sign you in to ${site ?? "the site"}.` };
+    case "app_install":
+      return { tone: "danger", text: `Installs an app from ${on} onto the computer the browser runs on.` };
+    case "record":
+      return { tone: "care", text: `Records the browser, and maybe the whole screen, starting on ${on}. Anything private on screen can end up in the recording.` };
+    case "emulate":
+      return { tone: "care", text: `Makes the browser pretend to be another device or place, so ${site ?? "the site"} may treat you differently.` };
+    case "delegate":
+      return { tone: "care", text: "Hands browser work to another agent. Guard cannot see what that agent will do next." };
     case "other":
       return { tone: "care", text: "Guard knows this step controls the browser but not exactly how. Check the details below." };
     default:
@@ -45530,11 +45551,13 @@ function clearLabelForScope(scope) {
 function localAppStatus(snapshot) {
   const active = new Set(snapshot.managed_installs?.filter((item) => item.active).map((item) => normalizeHarnessSlug(item.harness)).filter(isConnectableAppHarness));
   const health = new Map(protectionHealthFor(snapshot).apps.map((item) => [item.harness, item]));
-  return [...active].map((harness) => ({
-    harness,
-    name: harnessDisplayName(harness),
-    protectedApp: health.get(harness)?.state === "protected"
-  }));
+  function setupStatus(harness) {
+    if (health.get(harness)?.state !== "protected") return "Check setup";
+    const posture = snapshot.harness_postures?.[harness] ?? snapshot.protection_posture;
+    const watch = snapshot.harnesses_in_watch?.includes(harness) ?? posture === "watch";
+    return watch ? "Watch · records only" : "Protected";
+  }
+  return [...active].map((harness) => ({ harness, name: harnessDisplayName(harness), status: setupStatus(harness) }));
 }
 class ProtectionRepairFlowError extends Error {
   failedHarnesses;
@@ -46072,7 +46095,7 @@ function NetworkUnavailable({ alphaEligible, onNavigate }) {
 }
 const HOME_QUEUE_PREVIEW_LIMIT = 50;
 const SwarmWorkspace = lazyWorkspace("swarm-workspace", () => __vitePreload(() => import("./chunks/swarm-workspace-De5JcAd-.js"), true ? __vite__mapDeps([0,1,2,3,4]) : void 0).then((m) => ({ default: m.SwarmWorkspace })));
-const NetworkWorkspace = lazyWorkspace("network-workspace", () => __vitePreload(() => import("./chunks/network-workspace-BJH_oWQq.js"), true ? __vite__mapDeps([5,6,7,4]) : void 0).then((m) => ({ default: m.NetworkWorkspace })));
+const NetworkWorkspace = lazyWorkspace("network-workspace", () => __vitePreload(() => import("./chunks/network-workspace-b2TcktNY.js"), true ? __vite__mapDeps([5,6,7,4]) : void 0).then((m) => ({ default: m.NetworkWorkspace })));
 const HomeWorkspace = lazyWorkspace("home-dashboard", () => __vitePreload(() => import("./chunks/home-dashboard-CTT58MGF.js"), true ? __vite__mapDeps([8,9,10,11,12,13,14]) : void 0).then((m) => ({ default: m.HomeWorkspace })));
 const FleetWorkspace = lazyWorkspace("fleet-workspace", () => __vitePreload(() => import("./chunks/fleet-workspace-CobZVo2X.js"), true ? __vite__mapDeps([15,16,7,14,17]) : void 0).then((m) => ({ default: m.FleetWorkspace })));
 const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-nI1yD0wM.js"), true ? __vite__mapDeps([18,17,14,6,19,7,2,11]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));

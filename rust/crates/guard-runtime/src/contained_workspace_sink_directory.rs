@@ -13,6 +13,9 @@
 //! harness folder takes the `cd` form, which keeps the workspace root.
 
 use super::*;
+#[cfg(test)]
+use crate::contained_run_directory::directory_request;
+use crate::contained_run_directory::{changed_command, requested};
 
 /// Input spellings other hosts use. A call carrying one is not an Oh My Pi
 /// call, so its `cwd` argument is not read.
@@ -92,65 +95,6 @@ fn split(
     Some((directory, rest))
 }
 
-/// The canonical directory `value` names: `Some(None)` for the session
-/// directory, `None` for a value the sink refuses.
-///
-/// An empty value or a root of only slashes keeps the session directory, as
-/// on the host. `~` and `~/x` expand to home and any other text is joined to
-/// the session directory. Forms the host rewrites before resolving (`@` and
-/// `:` prefixes, `file:` and other URLs, non-ASCII text, backslashes) are
-/// refused, as native authority sends them to review.
-fn requested(value: &Value, workspace: &Path, home: Option<&Path>) -> Option<Option<PathBuf>> {
-    let value = value.as_str()?;
-    if value.chars().all(|character| character == '/') {
-        return Some(None);
-    }
-    if !value.is_ascii()
-        || value
-            .chars()
-            .any(|character| character < ' ' || matches!(character, '\x7f' | '\\'))
-        || value.starts_with(['@', ':'])
-        || value.starts_with("file:")
-        || value.contains("://")
-    {
-        return None;
-    }
-    let path = if let Some(rest) = value.strip_prefix('~') {
-        if !rest.is_empty() && !rest.starts_with('/') {
-            return None;
-        }
-        home?.join(rest.trim_start_matches('/'))
-    } else {
-        workspace.join(value)
-    };
-    let directory = std::fs::canonicalize(path).ok()?;
-    let root = std::fs::canonicalize(workspace).ok()?;
-    if !directory.is_dir() {
-        return None;
-    }
-    Some((directory != root).then_some(directory))
-}
-
-/// Resolve the hook's directory argument without drawing a receipt or
-/// deciding where its sandbox may be rooted.
-pub(crate) fn directory_request(input: &Value) -> Value {
-    let answer = (|| {
-        let workspace = Path::new(input.get("workspace")?.as_str()?);
-        let home = input.get("home").and_then(Value::as_str).map(Path::new);
-        let directory = requested(input.get("cwd")?, workspace, home)?;
-        Some(match directory {
-            Some(path) => json!({ "value": [path.to_str()?] }),
-            None => json!({ "value": [] }),
-        })
-    })();
-    answer.unwrap_or_else(|| {
-        json!({
-            "reason_code": "contained_run_authorization_failed",
-            "message": "Guard could not resolve the directory this command runs in.",
-        })
-    })
-}
-
 /// Whether the sandbox may be rooted at `root`: the workspace itself, or
 /// the root of a sibling repository. A directory below the workspace is
 /// never a root, so its `.git` and harness folders stay protected, and a
@@ -184,8 +128,7 @@ fn with_directory(
     mut rest: Map<String, Value>,
 ) -> Option<Map<String, Value>> {
     if let (Some(directory), Some(Value::String(command))) = (directory, rest.get_mut("command")) {
-        let quoted = crate::mcp_proxy_shlex::quote(directory.to_str()?);
-        *command = format!("cd {quoted} && {command}");
+        *command = changed_command(Some(directory), command)?;
     }
     Some(rest)
 }
