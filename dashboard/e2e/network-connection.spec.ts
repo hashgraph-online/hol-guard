@@ -70,12 +70,14 @@ async function checkDelivery(page: Page, outcome: "acknowledged" | "peer_verifie
   await expect(page.getByText("private-approval-canary")).toHaveCount(0);
   await page.getByRole("button", { name: "Retry approval" }).click();
   await expect(page.getByText(/couldn’t confirm the send/)).toBeVisible();
+  await expect(page.getByText(/Delivery deadline/)).toBeVisible();
   await expect(page.getByText("private-relay-canary")).toHaveCount(0);
   const another = page.getByRole("button", { name: "Write another note" });
   await expect(another).toHaveCount(0);
   const check = page.getByRole("button", { name: "Check delivery" });
   await check.click();
   await expect(page.getByText(/waiting for relay confirmation/)).toBeVisible();
+  await expect(page.getByText(/Delivery deadline/)).toBeVisible();
   await expect(send).toHaveCount(0);
   await check.click();
   await expect(page.getByText("Accepted by the relay")).toBeVisible();

@@ -637,9 +637,9 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
           state !== "accepted" && " Guard cannot tell whether the app opened this message.",
           " ",
           "Saving context and running work require separate approval."
-        ] }),
-        state === "accepted" && /* @__PURE__ */ jsxRuntimeExports.jsx(DeliveryDeadline, { value: expiresAt })
-      ] })
+        ] })
+      ] }),
+      (state === null || state === "accepted") && /* @__PURE__ */ jsxRuntimeExports.jsx(DeliveryDeadline, { value: expiresAt })
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-3", children: [
       !binding && rekeyRequired && !envelope && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Update Network keys before preparing another send." }),

@@ -278,8 +278,8 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
           {state !== "accepted" && " Guard cannot tell whether the app opened this message."}
           {" "}Saving context and running work require separate approval.
         </p>
-        {state === "accepted" && <DeliveryDeadline value={expiresAt} />}
       </>}
+      {(state === null || state === "accepted") && <DeliveryDeadline value={expiresAt} />}
     </div>}
     <div className="flex flex-wrap items-center gap-3">
       {!binding && rekeyRequired && !envelope && <p role="status">Update Network keys before preparing another send.</p>}
