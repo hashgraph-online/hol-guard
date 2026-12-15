@@ -13,8 +13,15 @@ export type AskAgainState = {
    * once Core reports the card as asked again (it expired again), the row shows that instead.
    */
   asked: ReadonlySet<string>;
-  askAgain: (requestId: string) => Promise<void>;
+  /** What the last successful ask did, for the page's polite status region. Empty until then. */
+  announcement: string;
+  askAgain: (ask: BrowserExpiredAsk) => Promise<void>;
 };
+
+/** The card in words, such as "Open a page on https://shop.example.test". */
+function askName(ask: BrowserExpiredAsk): string {
+  return ask.site === null ? intentLabel(ask.intent) : `${intentLabel(ask.intent)} on ${ask.site}`;
+}
 
 /**
  * The row's action: a card already put back reads as back in the queue, one
@@ -30,8 +37,8 @@ function AskAction(props: { ask: BrowserExpiredAsk; state: AskAgainState; asked:
       type="button"
       className={ACTION}
       disabled={busy !== null}
-      onClick={() => void props.state.askAgain(ask.requestId)}
-      aria-label={`Ask again: ${intentLabel(ask.intent)}${ask.site === null ? "" : ` on ${ask.site}`}`}
+      onClick={() => void props.state.askAgain(ask)}
+      aria-label={`Ask again: ${askName(ask)}`}
     >
       <HiMiniArrowPath className="size-4" aria-hidden="true" />
       {busy === ask.requestId ? "Asking…" : "Ask again"}
@@ -44,13 +51,17 @@ export function useAskAgain(reload: () => void): AskAgainState {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [asked, setAsked] = useState<ReadonlySet<string>>(() => new Set());
+  const [announcement, setAnnouncement] = useState("");
   const run = useCallback(
-    async (requestId: string) => {
+    async (ask: BrowserExpiredAsk) => {
+      const { requestId } = ask;
       setBusy(requestId);
       setError(null);
+      setAnnouncement("");
       try {
         await askAgain(requestId);
         setAsked((previous) => new Set(previous).add(requestId));
+        setAnnouncement(`${askName(ask)} is back in your approval queue.`);
         reload();
       } catch (failure: unknown) {
         setError(failure instanceof BrowserProtectionApiError ? failure.code : "browser_request_failed");
@@ -60,7 +71,19 @@ export function useAskAgain(reload: () => void): AskAgainState {
     },
     [reload],
   );
-  return { busy, error, asked, askAgain: run };
+  return { busy, error, asked, announcement, askAgain: run };
+}
+
+/**
+ * Says that a card went back in the queue. The page keeps this mounted outside the list, because
+ * the reload that follows can remove the row, and the whole section, before a reader gets to it.
+ */
+export function AskAgainStatus(props: { announcement: string }) {
+  return (
+    <p role="status" aria-live="polite" className="sr-only">
+      {props.announcement}
+    </p>
+  );
 }
 
 /**

@@ -10505,6 +10505,9 @@ function BrowserChangePanel(props) {
     ] })
   ] });
 }
+function askName(ask) {
+  return ask.site === null ? intentLabel(ask.intent) : `${intentLabel(ask.intent)} on ${ask.site}`;
+}
 function AskAction(props) {
   const { ask, busy } = props;
   if (!ask.canAskAgain) return /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-sm text-brand-dark/70", children: "Already asked again" });
@@ -10515,8 +10518,8 @@ function AskAction(props) {
       type: "button",
       className: ACTION,
       disabled: busy !== null,
-      onClick: () => void props.state.askAgain(ask.requestId),
-      "aria-label": `Ask again: ${intentLabel(ask.intent)}${ask.site === null ? "" : ` on ${ask.site}`}`,
+      onClick: () => void props.state.askAgain(ask),
+      "aria-label": `Ask again: ${askName(ask)}`,
       children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniArrowPath, { className: "size-4", "aria-hidden": "true" }),
         busy === ask.requestId ? "Asking…" : "Ask again"
@@ -10528,13 +10531,17 @@ function useAskAgain(reload) {
   const [busy, setBusy] = reactExports.useState(null);
   const [error, setError] = reactExports.useState(null);
   const [asked, setAsked] = reactExports.useState(() => /* @__PURE__ */ new Set());
+  const [announcement, setAnnouncement] = reactExports.useState("");
   const run = reactExports.useCallback(
-    async (requestId) => {
+    async (ask) => {
+      const { requestId } = ask;
       setBusy(requestId);
       setError(null);
+      setAnnouncement("");
       try {
         await askAgain(requestId);
         setAsked((previous) => new Set(previous).add(requestId));
+        setAnnouncement(`${askName(ask)} is back in your approval queue.`);
         reload();
       } catch (failure) {
         setError(failure instanceof BrowserProtectionApiError ? failure.code : "browser_request_failed");
@@ -10544,7 +10551,10 @@ function useAskAgain(reload) {
     },
     [reload]
   );
-  return { busy, error, asked, askAgain: run };
+  return { busy, error, asked, announcement, askAgain: run };
+}
+function AskAgainStatus(props) {
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", "aria-live": "polite", className: "sr-only", children: props.announcement });
 }
 function ExpiredAsksSection(props) {
   const loadError = props.loadError ?? null;
@@ -10851,6 +10861,7 @@ function BrowserAreaWorkspace() {
       }
     ),
     /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserChangePanel, { change }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(AskAgainStatus, { announcement: asks.announcement }),
     load.kind === "loading" ? /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionsLoadingState, { label: "Loading browser protection" }) : load.kind === "error" ? /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionsLoadError, { title: "Guard could not load browser protection", detail: browserErrorMessage(load.code), reference: load.code, onRetry: reload }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserHero, { summary: browserHeroSummary(load.data) }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex justify-end", children: /* @__PURE__ */ jsxRuntimeExports.jsx(DensityControl, { density, onSelect: setDensity }) }),

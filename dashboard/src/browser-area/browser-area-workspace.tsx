@@ -11,7 +11,7 @@ import { BrowserProtectionApiError, fetchBrowserArea, type BrowserAreaData } fro
 import { BrowserHero, BrowserSettingsAction, DensityControl } from "./browser-area-chrome";
 import { BrowserChangePanel, useBrowserChange, type ChangeRequest } from "./browser-area-change";
 import { browserErrorMessage, browserHeroSummary, siteSections, type BrowserAreaDensity } from "./browser-area-model";
-import { ExpiredAsksSection, useAskAgain } from "./browser-area-asks";
+import { AskAgainStatus, ExpiredAsksSection, useAskAgain } from "./browser-area-asks";
 import { GrantsSection, SessionsSection } from "./browser-area-live-sections";
 import { SitesSection } from "./browser-area-site-sections";
 
@@ -63,6 +63,7 @@ export function BrowserAreaWorkspace() {
         }
       />
       <BrowserChangePanel change={change} />
+      <AskAgainStatus announcement={asks.announcement} />
       {load.kind === "loading" ? (
         <ExtensionsLoadingState label="Loading browser protection" />
       ) : load.kind === "error" ? (

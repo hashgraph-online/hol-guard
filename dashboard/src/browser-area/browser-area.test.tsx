@@ -13,7 +13,7 @@ import {
   normalizeSessions,
   normalizeSites,
 } from "./browser-area-api";
-import { ExpiredAsksSection, type AskAgainState } from "./browser-area-asks";
+import { AskAgainStatus, ExpiredAsksSection, type AskAgainState } from "./browser-area-asks";
 import { BrowserHero, DensityControl } from "./browser-area-chrome";
 import { GrantsSection, SessionsSection } from "./browser-area-live-sections";
 import {
@@ -223,7 +223,7 @@ const expiredAsks = normalizeExpiredAsks({
   ],
 });
 assert.equal(expiredAsks.length, 2, "a row with no request id is dropped");
-const idleAsks: AskAgainState = { busy: null, error: null, asked: new Set(), askAgain: async () => undefined };
+const idleAsks: AskAgainState = { busy: null, error: null, asked: new Set(), announcement: "", askAgain: async () => undefined };
 assert.equal(renderToStaticMarkup(createElement(ExpiredAsksSection, { asks: [], density: "simple", state: idleAsks })), "");
 const asksMarkup = renderToStaticMarkup(createElement(ExpiredAsksSection, { asks: expiredAsks, density: "simple", state: idleAsks }));
 assert.match(asksMarkup, /Expired asks/);
@@ -251,6 +251,15 @@ const reExpiredMarkup = renderToStaticMarkup(
 );
 assert.equal((reExpiredMarkup.match(/Back in your approval queue/g) ?? []).length, 1, "a card the reload reports as asked again is not shown as back in the queue");
 assert.match(reExpiredMarkup, /Already asked again/, "a card that expired again after asking again shows as already asked");
+assert.match(
+  renderToStaticMarkup(createElement(AskAgainStatus, { announcement: "" })),
+  /role="status" aria-live="polite"[^>]*><\/p>/,
+  "the status region is mounted before there is anything to announce",
+);
+assert.match(
+  renderToStaticMarkup(createElement(AskAgainStatus, { announcement: "Open a page is back in your approval queue." })),
+  />Open a page is back in your approval queue\.<\/p>/,
+);
 const loadFailedMarkup = renderToStaticMarkup(
   createElement(ExpiredAsksSection, { asks: [], density: "simple", state: idleAsks, loadError: "browser_store_unavailable", onRetry: noop }),
 );
