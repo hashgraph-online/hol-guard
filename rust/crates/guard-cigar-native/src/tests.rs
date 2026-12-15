@@ -153,6 +153,15 @@ fn secrets_and_epochs_are_lowercase_64_hex() {
 }
 
 #[test]
+fn broker_requires_both_context_support_and_an_eligible_build() {
+    assert_eq!(crate::broker_mode(false), "--broker-no-network-context");
+    #[cfg(feature = "agent_network_context")]
+    assert_eq!(crate::broker_mode(true), "--broker");
+    #[cfg(not(feature = "agent_network_context"))]
+    assert_eq!(crate::broker_mode(true), "--broker-no-network-context");
+}
+
+#[test]
 fn modes_are_recognised_only_by_their_exact_first_argument() {
     let args = |items: &[&str]| {
         items

@@ -37,6 +37,7 @@ def verify_worker(runtime: Path, *, expected_alpha: bool) -> None:
     frames = [
         {"id": 1, "command": {"op": "init", "domain": "release-check"}},
         {"id": 2, "command": {"op": "network_context_status", "package_id": "example"}},
+        {"id": 3, "command": {"op": "source_revision", "source": "local"}},
     ]
     result = subprocess.run(
         [str(runtime.resolve(strict=True)), "__guard-cigar-worker", "--broker"],
@@ -46,7 +47,9 @@ def verify_worker(runtime: Path, *, expected_alpha: bool) -> None:
         timeout=30,
         check=True,
     )
-    hello, query = (json.loads(line)["outcome"] for line in result.stdout.splitlines())
+    hello, query, local = (json.loads(line)["outcome"] for line in result.stdout.splitlines())
+    if local["status"] != "ok" or local["result"]["version"] != "0":
+        raise ValueError("local context unavailable after Network context denial")
     features = {key for key in hello["result"]["capabilities"] if key.startswith("network_context_")}
     expected = {"network_context_quarantine.v1", "network_context_source_admission.v1"}
     if features != (expected if expected_alpha else set()):

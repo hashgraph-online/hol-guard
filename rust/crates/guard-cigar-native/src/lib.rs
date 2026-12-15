@@ -53,21 +53,26 @@ pub fn is_command(args: &[String]) -> bool {
     )
 }
 
+fn broker_mode(network_alpha: bool) -> &'static str {
+    if cfg!(feature = "agent_network_context") && network_alpha {
+        "--broker"
+    } else {
+        "--broker-no-network-context"
+    }
+}
+
 /// Run the selected mode and return the process exit code.
 pub fn main(args: &[String], network_alpha: bool) -> i32 {
     let rest = args.get(1..).unwrap_or_default();
     match args.first().map(String::as_str) {
         Some(WORKER_COMMAND) => {
             // Gate direct worker invocations too, before the broker advertises capabilities.
-            let local = ["--broker-no-network-context".to_owned()];
-            let mode = if rest == ["--broker"]
-                && !(cfg!(feature = "agent_network_context") && network_alpha)
-            {
-                &local[..]
+            let result = if rest == ["--broker"] {
+                cigar_context::worker::main(&[broker_mode(network_alpha).to_owned()])
             } else {
-                rest
+                cigar_context::worker::main(rest)
             };
-            i32::from(cigar_context::worker::main(mode).is_err())
+            i32::from(result.is_err())
         }
         Some(BRIDGE_COMMAND) if rest.is_empty() => bridge::run(),
         Some(CLIENT_COMMAND) if rest.is_empty() => client::run(),
