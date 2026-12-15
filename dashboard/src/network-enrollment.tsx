@@ -151,8 +151,11 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }: Enroll
   }, [saved]);
 
   useEffect(() => {
-    if (!saved || connected) return;
+    if (connected) return;
     const recheck = () => {
+      // A session can stop while the owner is in another app. Preserve drafts
+      // and never reset an in-flight confirmation or a recovery warning.
+      if (!saved && (submitting.current || checking || locked || needsConsent)) return;
       if (pairing.current !== "idle") {
         pairing.current = "recheck";
         setChecking(true);
@@ -165,7 +168,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }: Enroll
     };
     window.addEventListener("focus", recheck);
     return () => window.removeEventListener("focus", recheck);
-  }, [saved, connected]);
+  }, [saved, connected, checking, locked, needsConsent]);
   function reload() {
     clearLookup();
     setChecking(true);

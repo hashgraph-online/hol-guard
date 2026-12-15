@@ -1625,8 +1625,9 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }) {
     return () => window.removeEventListener("blur", invalidate);
   }, [saved]);
   reactExports.useEffect(() => {
-    if (!saved || connected) return;
+    if (connected) return;
     const recheck = () => {
+      if (!saved && (submitting.current || checking || locked || needsConsent)) return;
       if (pairing.current !== "idle") {
         pairing.current = "recheck";
         setChecking(true);
@@ -1639,7 +1640,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }) {
     };
     window.addEventListener("focus", recheck);
     return () => window.removeEventListener("focus", recheck);
-  }, [saved, connected]);
+  }, [saved, connected, checking, locked, needsConsent]);
   function reload() {
     clearLookup();
     setChecking(true);

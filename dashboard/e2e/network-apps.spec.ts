@@ -55,6 +55,26 @@ for (const save of [true, false]) test(`device ${save ? "setup" : "draft"} befor
   expect(calls).toEqual([]);
 });
 
+test("returning to Guard drops a stopped session without losing the registration draft", async ({ page }) => {
+  const { calls, openTab } = await openNetwork(page);
+  await openTab("Agents");
+  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  const picker = panel.getByLabel("Managed agent");
+  await expect(picker).toBeVisible();
+  await panel.getByLabel("Agent name", { exact: true }).fill("River");
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await page.route("**/v1/swarm", route => route.fulfill({ json: {
+    schema: "guard-swarm-snapshot.v1", epoch: "two", observed_at_ms: 2, adapters: [], agents: [],
+    discovery: { state: "ready", limited: false, detail: "" },
+  } }), { times: 1 });
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(panel.getByText(/No local agent is ready to link/i)).toBeVisible();
+  await expect(picker).toHaveCount(0);
+  await panel.getByRole("button", { name: "Refresh agents" }).click();
+  await expect(panel.getByLabel("Agent name", { exact: true })).toHaveValue("River");
+  expect(calls).toEqual([]);
+});
+
 test("same-name sessions show the selected local tool before any purchase", async ({ page }) => {
   const { calls, openTab } = await openNetwork(page, "manual", "claude-code");
   await openTab("Agents");
