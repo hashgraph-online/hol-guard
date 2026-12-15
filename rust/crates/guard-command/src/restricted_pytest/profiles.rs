@@ -58,6 +58,9 @@ mod workspace_grant_profile_tests;
 #[path = "workspace_profile.rs"]
 pub(super) mod workspace_profile;
 #[cfg(test)]
+#[path = "workspace_profile_approval_escape_tests.rs"]
+mod workspace_profile_approval_escape_tests;
+#[cfg(test)]
 #[path = "workspace_profile_credential_escape_tests.rs"]
 mod workspace_profile_credential_escape_tests;
 #[cfg(test)]

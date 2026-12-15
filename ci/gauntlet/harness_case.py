@@ -305,8 +305,8 @@ def run_harness_case(
                 case["prompt_sha256"] = sha256_bytes(prompt.encode())
                 return rendered, prompt, context
 
-            # A prompt that names Guard's own port renders once the daemon has one.
-            needs_guard_port = GUARD_PORT_PLACEHOLDER in scenario.prompt
+            # A prompt or command that names Guard's own port renders once the daemon has one.
+            needs_guard_port = any(GUARD_PORT_PLACEHOLDER in text for text in (scenario.prompt, *scenario.commands))
             if not needs_guard_port:
                 rendered, prompt, context = render_task()
             if scenario.oracle == "watch-command":

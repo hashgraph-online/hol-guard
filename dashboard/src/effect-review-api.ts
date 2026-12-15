@@ -32,6 +32,14 @@ const ANSWER_ERRORS: Record<string, string> = {
   approval_gate_recovery_required: "Restore local approval settings before answering this review.",
   approval_gate_locked: "Approval is temporarily locked. Wait before trying again.",
   approval_gate_required: "Fresh local approval proof is required.",
+  presence_required: "Confirm this answer on HOL Guard Desktop. Held effects need it.",
+  presence_device_missing: "Pair HOL Guard Desktop with this Guard before answering held effects.",
+  presence_device_unknown: "This device is no longer paired with Guard. Pair it again in HOL Guard Desktop.",
+  presence_challenge_unknown: "That confirmation was already used or has expired. Answer again.",
+  presence_expired: "That confirmation expired. Answer again.",
+  presence_mismatch: "That confirmation was for a different answer. Answer again.",
+  presence_signature: "Guard could not verify that confirmation. Nothing was released.",
+  presence_assertion_invalid: "Guard could not read that confirmation. Nothing was released.",
   effect_review_not_pending: "This review was already answered or is no longer waiting. Refresh to see the current list.",
   effect_request_invalid: "Guard could not read this answer. Refresh and try again.",
 };
@@ -82,11 +90,51 @@ export async function fetchEffectReviews(): Promise<EffectReview[]> {
   return payload.reviews.map(readEffectReview).filter((review): review is EffectReview => review != null);
 }
 
+/** What the resident asks a paired device to sign for one answer. */
+export type PresenceChallenge = {
+  schema: string;
+  requestId: string;
+  purpose: string;
+  subject: string;
+  nonce: string;
+  expiresAt: number;
+};
+
+function failure(response: Response, payload: unknown): GuardHarnessActionError {
+  const code = isRecord(payload) && typeof payload.error === "string" && Object.hasOwn(ANSWER_ERRORS, payload.error)
+    ? payload.error : "effect_answer_failed";
+  return new GuardHarnessActionError(response.status, { error: code, message: ANSWER_ERRORS[code] ??
+    "Guard could not save this answer. Nothing was released." });
+}
+
+/** Open the presence challenge for one answer to one held review. */
+export async function openEffectChallenge(input: { reviewId: string; choice: EffectChoice }): Promise<PresenceChallenge> {
+  const response = await fetchGuardApi("/v1/effects/reviews/challenge", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ review_id: input.reviewId, choice: input.choice }),
+  });
+  const payload: unknown = await response.json().catch(() => null);
+  if (!response.ok) throw failure(response, payload);
+  const challenge = isRecord(payload) ? payload.challenge : null;
+  if (!isRecord(challenge) || typeof challenge.requestId !== "string" || challenge.requestId !== input.reviewId ||
+      typeof challenge.schema !== "string" || typeof challenge.purpose !== "string" ||
+      typeof challenge.subject !== "string" || typeof challenge.nonce !== "string" ||
+      typeof challenge.expiresAt !== "number") {
+    throw new Error("Guard did not issue a confirmation for this answer. Refresh and try again.");
+  }
+  return {
+    schema: challenge.schema, requestId: challenge.requestId, purpose: challenge.purpose,
+    subject: challenge.subject, nonce: challenge.nonce, expiresAt: challenge.expiresAt,
+  };
+}
+
 export async function answerEffectReview(input: {
   reviewId: string;
   choice: EffectChoice;
   approval_password?: string;
   approval_totp_code?: string;
+  presence?: unknown;
 }): Promise<EffectAnswer> {
   const response = await fetchGuardApi("/v1/effects/reviews/decision", {
     method: "POST",
@@ -96,15 +144,11 @@ export async function answerEffectReview(input: {
       choice: input.choice,
       approval_password: input.approval_password,
       approval_totp_code: input.approval_totp_code,
+      presence: input.presence,
     }),
   });
   const payload: unknown = await response.json().catch(() => null);
-  if (!response.ok) {
-    const code = isRecord(payload) && typeof payload.error === "string" && Object.hasOwn(ANSWER_ERRORS, payload.error)
-      ? payload.error : "effect_answer_failed";
-    throw new GuardHarnessActionError(response.status, { error: code, message: ANSWER_ERRORS[code] ??
-      "Guard could not save this answer. Nothing was released." });
-  }
+  if (!response.ok) throw failure(response, payload);
   const review = isRecord(payload) ? readEffectReview(payload.review) : null;
   if (!isRecord(payload) || payload.answered !== true || review == null || review.reviewId !== input.reviewId ||
       typeof payload.released !== "boolean") {

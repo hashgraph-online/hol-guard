@@ -247,3 +247,37 @@ fn a_box_whose_broker_stopped_has_no_network() {
     }
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn a_port_guards_daemon_may_answer_on_is_never_granted() {
+    use crate::browser_guard_origin::tests::{guard_home, with_guard_home};
+    let home = guard_home("profile-daemon-port", Some(51_263));
+    let server = "node -e \"const http=require('node:http');http.createServer((q,r)=>r.end('ok')).listen(51263,'127.0.0.1')\"";
+    let fetch =
+        "node --input-type=module -e 'await fetch(\"http://127.0.0.1:51263/v1/effects/reviews\")'";
+    with_guard_home(&home.0, || {
+        assert!(network_lines(server).is_empty());
+        assert!(network_lines(fetch).is_empty());
+    });
+}
+
+#[test]
+fn the_guard_home_is_closed_to_the_box_whatever_root_holds_it() {
+    use crate::browser_guard_origin::tests::{guard_home, with_guard_home};
+    let home = guard_home("profile-guard-home", Some(51_264));
+    let resolved = home.0.canonicalize().unwrap();
+    let profile = with_guard_home(&home.0, || {
+        workspace_profile::compose(&input("make"), &[], &[]).unwrap()
+    });
+    let rule = profile
+        .lines()
+        .find(|line| line.starts_with("(deny file-read* file-write* (subpath"))
+        .expect("a Guard home rule");
+    assert!(rule.contains(resolved.to_str().unwrap()), "{rule}");
+    // It comes after every allow but the credential denials that close it.
+    let at = profile.lines().position(|line| line == rule).unwrap();
+    assert!(profile
+        .lines()
+        .skip(at + 1)
+        .all(|line| line.starts_with("(deny ")));
+}

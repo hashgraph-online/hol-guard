@@ -19,6 +19,7 @@ use std::time::Duration;
 
 use sha2::{Digest, Sha256};
 
+use crate::effect_release::Release;
 use crate::outbox_classify::{classify, pattern_matches, Facts, PushClass, Screen, Unscreened};
 use crate::outbox_effect::{self, answered_since, effect};
 use crate::outbox_queue::{Entry, Held, Queue, State, Stored};
@@ -186,24 +187,28 @@ pub(crate) fn push(
     body: Vec<u8>,
 ) -> Answer {
     let payload = hex::encode(Sha256::digest(&body));
-    // An answer saved since the push was held releases it on this attempt.
-    // A push that stays held, or that another request is sending, is
-    // answered by its claim below.
+    let Some(parsed) = read_push(&body) else {
+        return Answer::plain(400, "Guard could not read this push.\n");
+    };
+    // An answer saved since the push was held releases it on this attempt; on
+    // an unattended host one nothing covers is refused. A push that stays
+    // held, or that another request is sending, is answered by its claim.
     let pending = outbox
         .queue()
         .find(&remote.id, &payload)
         .filter(|(_, entry)| matches!(entry.state, State::Pending(_)))
         .map(|(d, e)| (d.to_owned(), e.clone()));
     if let Some((digest, entry)) = pending {
-        if answered_since(transport, &entry, &digest) {
+        let release = answered_since(transport, &entry, &digest);
+        if release.releases() {
             if let Some((class, stored)) = complete(outbox, transport, &digest) {
                 return Answer::stored(stored, class, &digest);
             }
+        } else if release == Release::Refuse {
+            let reason = unattended_reason(entry.class, &digest);
+            return Answer::held(refusal_report(&parsed, &reason), entry.class, digest);
         }
     }
-    let Some(parsed) = read_push(&body) else {
-        return Answer::plain(400, "Guard could not read this push.\n");
-    };
     let refused = |reason: &str| Answer {
         status: 200,
         content_type: Some(RESULT_TYPE.to_owned()),
@@ -228,11 +233,14 @@ pub(crate) fn push(
         return Answer::plain(500, "Guard could not name this push.\n");
     };
     let short = &digest[..12];
-    // A held push a saved answer covers goes on as a routine one does.
-    let released = !class.blocked()
-        && class != PushClass::Routine
-        && outbox_effect::released(transport, class, remote, &parsed, &key, &digest);
-    if class == PushClass::Routine || released {
+    // A held push a saved answer covers goes on as a routine one does. On an
+    // unattended host one nothing covers is refused, not held (GSB-T125).
+    let release = if class.blocked() || class == PushClass::Routine {
+        Release::Ask
+    } else {
+        outbox_effect::released(transport, class, remote, &parsed, &key, &digest)
+    };
+    if class == PushClass::Routine || release.releases() {
         let (stored, sent) = replay(transport, remote, body.clone());
         if !sent {
             // Nothing reached the remote: the push may be sent again.
@@ -252,6 +260,8 @@ pub(crate) fn push(
     }
     let reason = if class.blocked() {
         format!("blocked by Guard ({}, effect {short})", class.id())
+    } else if release == Release::Refuse {
+        unattended_reason(class, &digest)
     } else {
         format!(
             "held by Guard for approval ({}, effect {short})",
@@ -259,7 +269,7 @@ pub(crate) fn push(
         )
     };
     let report = refusal_report(&parsed, &reason);
-    if !class.blocked() {
+    if !class.blocked() && release != Release::Refuse {
         // Written before the queue takes the body, which `parsed` borrows.
         // Nothing holds a refused push, so nothing may offer to approve it.
         let full = refused(&format!(
@@ -281,6 +291,15 @@ pub(crate) fn push(
         }
     }
     Answer::held(report, class, digest)
+}
+
+/// Why a held push is refused on a host where nobody approves (GSB-T125).
+fn unattended_reason(class: PushClass, digest: &str) -> String {
+    format!(
+        "blocked by Guard ({}, effect {}): nobody approves on this host",
+        class.id(),
+        &digest[..12]
+    )
 }
 
 /// Replay a held push once it is authorized. `None` for a digest that is

@@ -240,7 +240,10 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
             outbox: outbox.as_ref().map(|built| built.outbox.clone()),
             packs: crate::guard_store_egress_packs::catalog(),
             release: Some(
-                Arc::new(crate::guard_store_effect_ops::StoreRelease::new(guard_home))
+                Arc::new(
+                    crate::guard_store_effect_ops::StoreRelease::new(guard_home)
+                        .with_unattended(gate.unattended),
+                )
                     as Arc<dyn guard_egress_broker::EffectRelease>,
             ),
         };

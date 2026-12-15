@@ -76,6 +76,19 @@ fn a_releaser_whose_store_cannot_open_holds_the_effect() {
 }
 
 #[test]
+fn a_releaser_is_attended_unless_the_gate_marks_the_host_unattended() {
+    // GSB-T125: the broker refuses instead of asking only when told to.
+    let home = home("unattended");
+    assert!(!StoreRelease::new(&home).unattended());
+    assert!(!StoreRelease::new(&home).with_unattended(false).unattended());
+    let releaser = StoreRelease::new(&home).with_unattended(true);
+    assert!(releaser.unattended());
+    // Being unattended does not change what the store itself releases.
+    assert_eq!(releaser.release(&held()), Release::Ask);
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
 fn an_unknown_choice_is_refused() {
     let home = home("choice");
     let connection = Connection::open(home.join("guard.db")).unwrap();

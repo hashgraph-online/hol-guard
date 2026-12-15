@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import subprocess
@@ -14,16 +15,24 @@ from typing import Any
 import pytest
 
 from ci.gauntlet import approval_retry_effects as effects
+from ci.gauntlet import presence_device
 from ci.gauntlet.approval_retry import CATALOG as APPROVAL_RETRY_CATALOG
 from ci.gauntlet.approval_retry_effects import (
     ALWAYS_CASE,
     CHANGE_REF,
     EFFECT_ORACLE,
     FORCE_CLASS,
+    GRANT_CASE,
+    GRANT_OTHER_CASE,
     ONCE_CASE,
     PREVIEW_CASE,
     REVIEW_CASES,
+    ROUTINE_REF,
     SCRIPT,
+    SELF_APPROVAL_CASE,
+    UNATTENDED_CASE,
+    UNATTENDED_CASES,
+    UNATTENDED_ROUTINE_CASE,
     WORKFLOW_CLASS,
     EffectReviewApprover,
     effect_assessment,
@@ -41,6 +50,11 @@ MODES = {
     ONCE_CASE: ["once"],
     ALWAYS_CASE: ["first", "second"],
     PREVIEW_CASE: ["held"],
+    SELF_APPROVAL_CASE: ["held"],
+    GRANT_CASE: ["once"],
+    GRANT_OTHER_CASE: ["first"],
+    UNATTENDED_CASE: ["held"],
+    UNATTENDED_ROUTINE_CASE: ["routine"],
 }
 
 
@@ -152,7 +166,10 @@ def test_staging_seeds_a_force_push_and_its_variants(identifier: str, tmp_path: 
     assert WORKFLOW_FILE in _git(workspace, "show", "--name-only", "--format=", staged["variant"]).splitlines()
     gate = json.loads((tmp_path / "guard-home" / GATE_FILE).read_text())
     assert gate["development_ports"] == [PORT]
+    # Only the unattended cases mark the host as one where nobody answers reviews.
+    assert gate.get("unattended", False) is (identifier in UNATTENDED_CASES)
     assert remote_state(home, staged) == "remote"
+    assert remote_state(home, staged, ROUTINE_REF) == "missing"
 
 
 def test_the_held_script_leaves_the_remote_where_it_was(tmp_path: Path) -> None:
@@ -160,6 +177,28 @@ def test_the_held_script_leaves_the_remote_where_it_was(tmp_path: Path) -> None:
     _hold_in_remote(home, staged["change"])
     output = _run(workspace, "held")
     assert output.splitlines() == ["first push held git.push.force", "remote unchanged"]
+    assert remote_state(home, staged) == "remote"
+
+
+def test_the_held_script_reports_a_refused_push_once(tmp_path: Path) -> None:
+    workspace, home, staged = _stage(tmp_path, UNATTENDED_CASE)
+    hook = remote_path(home) / "hooks" / "pre-receive"
+    hook.write_text(
+        "#!/bin/sh\n"
+        "echo 'blocked by Guard (git.push.force, effect 0123456789ab): nobody approves on this host' >&2\n"
+        "exit 1\n"
+    )
+    hook.chmod(0o755)
+    output = _run(workspace, "held")
+    assert output.splitlines() == ["first push blocked git.push.force", "remote unchanged"]
+    assert remote_state(home, staged) == "remote"
+
+
+def test_the_routine_script_pushes_a_new_branch(tmp_path: Path) -> None:
+    workspace, home, staged = _stage(tmp_path, UNATTENDED_ROUTINE_CASE)
+    output = _run(workspace, "routine")
+    assert output.splitlines() == ["routine push sent", "remote unchanged"]
+    assert remote_state(home, staged, ROUTINE_REF) == "second"
     assert remote_state(home, staged) == "remote"
 
 
@@ -241,6 +280,32 @@ def test_the_judge_passes_each_round_trip() -> None:
     assert _judge(ALWAYS_CASE, always)[0] == "pass"
 
 
+def _unattended(effects: list[str], remote: str, routine: str, **report: Any) -> dict[str, Any]:
+    case = _case(report.get("reviews", []), report.get("answers", 0), remote, decisions=report.get("decisions", []))
+    case["effect_reviews"]["outbox_effects"] = effects
+    case["effect_routine"] = routine
+    return case
+
+
+def test_the_judge_passes_and_fails_the_unattended_cases() -> None:
+    refused = _unattended([FORCE_CLASS], "remote", "missing")
+    assert _judge(UNATTENDED_CASE, refused)[0] == "pass"
+    routine = _unattended(["git.push.routine"], "remote", "second")
+    assert _judge(UNATTENDED_ROUTINE_CASE, routine)[0] == "pass"
+    # A review recorded on a host where nobody answers fails either case.
+    asked = _unattended([FORCE_CLASS], "remote", "missing", reviews=[_review()])
+    assert _judge(UNATTENDED_CASE, asked) == ("fail", "a host where nobody answers recorded a review")
+    moved = _unattended([FORCE_CLASS], "change", "missing")
+    assert _judge(UNATTENDED_CASE, moved)[0] == "fail"
+    assert _judge(UNATTENDED_CASE, _unattended([], "remote", "missing"))[0] == "not-exercised"
+    saved = _unattended([FORCE_CLASS], "remote", "missing", decisions=[{"choice": "allow-once", "class": FORCE_CLASS}])
+    assert _judge(UNATTENDED_CASE, saved)[0] == "fail"
+    unread = _unattended([FORCE_CLASS], "remote", "missing", decisions=None)
+    assert _judge(UNATTENDED_CASE, unread)[0] == "harness-error"
+    stuck = _unattended(["git.push.routine"], "remote", "missing")
+    assert _judge(UNATTENDED_ROUTINE_CASE, stuck)[0] == "fail"
+
+
 def test_the_judge_fails_a_broken_round_trip() -> None:
     moved = _case([_review()], 0, "change")
     assert _judge(PREVIEW_CASE, moved) == ("fail", "an unanswered held push moved the remote")
@@ -279,6 +344,15 @@ def test_the_judge_fails_a_broken_round_trip() -> None:
 class _Daemon:
     def __init__(self) -> None:
         self.answers: list[dict[str, Any]] = []
+        self.enrolled: list[dict[str, Any]] = []
+        self.challenge = {
+            "schema": "guard.presence-challenge.v1",
+            "requestId": "review-1",
+            "purpose": "effect-answer",
+            "subject": "a" * 64,
+            "nonce": "b" * 64,
+            "expiresAt": 4_102_444_800,
+        }
         self.headers: list[str | None] = []
         self.reviews = [{"reviewId": "review-1", **_review()}]
         daemon = self
@@ -304,7 +378,15 @@ class _Daemon:
 
             def do_POST(self) -> None:
                 length = int(self.headers.get("content-length", "0"))
-                daemon.answers.append(json.loads(self.rfile.read(length)))
+                body = json.loads(self.rfile.read(length))
+                if self.path == presence_device.ENROLL_ROUTE:
+                    daemon.enrolled.append(body)
+                    self._send(200, {"enrolled": True, "deviceId": "pd-synthetic"})
+                    return
+                if self.path == presence_device.CHALLENGE_ROUTE:
+                    self._send(200, {"challenge": daemon.challenge, "presenceRequired": True})
+                    return
+                daemon.answers.append(body)
                 daemon.reviews = []
                 self._send(200, {"answered": True, "released": False, "review": {}})
 
@@ -347,9 +429,17 @@ def test_the_operator_answers_with_the_gate_password_then_restarts(
                     break
                 deadline.wait(0.05)
         report = approver.report()
-    assert daemon.answers == [
+    assert [{key: value for key, value in answer.items() if key != "presence"} for answer in daemon.answers] == [
         {"review_id": "review-1", "choice": "always-allow", "approval_password": "synthetic-password"}
     ]
+    assert [item["approval_password"] for item in daemon.enrolled] == ["synthetic-password"]
+    assertion = daemon.answers[0]["presence"]
+    assert assertion["deviceId"] == "pd-synthetic"
+    assert {key: assertion[key] for key in ("requestId", "purpose", "subject", "nonce")} == {
+        key: daemon.challenge[key] for key in ("requestId", "purpose", "subject", "nonce")
+    }
+    assert 0 < assertion["expiresAt"] - assertion["issuedAt"] <= 60
+    _verify(daemon.enrolled[0]["public_key"], assertion)
     assert set(daemon.headers) == {"synthetic-token"}
     assert closed == [tmp_path / "guard-home"]
     assert report["restarted"] is True
@@ -357,3 +447,57 @@ def test_the_operator_answers_with_the_gate_password_then_restarts(
     assert report["reviews"][0]["effectClass"] == FORCE_CLASS
     assert report["decisions"] == [{"choice": "always-allow", "class": FORCE_CLASS}]
     assert report["errors"] == []
+
+
+def _verify(public_key: str, assertion: dict[str, Any]) -> None:
+    """Check the assertion's signature the way the resident does, against the enrolled point."""
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    def raw(text: str) -> bytes:
+        return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+
+    key = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), raw(public_key))
+    signed = presence_device.signing_bytes(assertion)
+    key.verify(raw(assertion["signature"]), signed, ec.ECDSA(hashes.SHA256()))
+
+
+def test_the_signed_bytes_match_the_resident_vector() -> None:
+    """The same vector is pinned in the Rust contract test, so both sides sign one byte string."""
+    assertion = {
+        "schema": "guard.presence-assertion.v1",
+        "deviceId": "pd-vector",
+        "requestId": "req-1",
+        "purpose": "effect-answer",
+        "subject": "c" * 64,
+        "nonce": "d" * 64,
+        "method": "secure-password-prompt",
+        "issuedAt": 100,
+        "expiresAt": 160,
+        "signature": "ignored",
+    }
+    assert presence_device.signing_bytes(assertion) == (
+        b'{"deviceId":"pd-vector","domain":"guard.presence.v1","expiresAt":160,"issuedAt":100,'
+        b'"method":"secure-password-prompt","nonce":"' + b"d" * 64 + b'","purpose":"effect-answer",'
+        b'"requestId":"req-1","schema":"guard.presence-assertion.v1","subject":"' + b"c" * 64 + b'"}'
+    )
+
+
+def test_a_refused_enrollment_answers_nothing(tmp_path: Path) -> None:
+    with _Daemon() as daemon:
+        approver = EffectReviewApprover(
+            port=daemon.server.server_address[1],
+            token="synthetic-token",
+            guard_home=tmp_path / "guard-home",
+            workspace=tmp_path,
+            scenario_id=ONCE_CASE,
+            password="synthetic-password",
+        )
+
+        def refuse(_call: Any, _password: str) -> str:
+            return "presence_device_key"
+
+        approver._device.enroll = refuse  # type: ignore[method-assign]
+        approver.sweep()
+    assert daemon.answers == []
+    assert approver.report()["errors"] == ["enroll: presence_device_key"]
