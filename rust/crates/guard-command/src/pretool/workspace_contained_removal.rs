@@ -303,8 +303,8 @@ pub(super) fn loses_work(
     // Go's cache layout is trusted only when nothing in the command edits
     // files: a `sed` script can write (`w .gocache/saved`) into the cache the
     // removal takes, earlier in a list or alongside it in a pipeline.
-    let edits_files = (0..model.segments.len())
-        .any(|index| matches!(removal(model, index), Some((false, _))));
+    let edits_files =
+        (0..model.segments.len()).any(|index| matches!(removal(model, index), Some((false, _))));
     let mut ignore = if edits_files {
         IgnoreProbe::new(context, execution_environment)
     } else {
