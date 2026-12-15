@@ -248,6 +248,7 @@ pub mod pretool_github_temporary_body_files;
 pub mod pretool_glob_file_predicates;
 pub mod pretool_glob_reads_unusual_names;
 pub mod pretool_glob_word_listings;
+pub mod pretool_go_cache_removal;
 pub mod pretool_go_toolchain_appdata_default;
 pub mod pretool_go_toolchain_xdg_default;
 pub mod pretool_grep_committed_hidden_folder;

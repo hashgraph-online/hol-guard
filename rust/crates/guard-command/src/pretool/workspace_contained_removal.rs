@@ -300,7 +300,18 @@ pub(super) fn loses_work(
     else {
         return true;
     };
-    let mut ignore = IgnoreProbe::for_removal(context, execution_environment);
+    // Go's cache layout is trusted only when nothing earlier in the command
+    // edits files: a `sed` script can write (`w .gocache/saved`) into the
+    // cache the removal then takes.
+    let edits_first = (0..model.segments.len()).any(|index| {
+        matches!(removal(model, index), Some((false, _)))
+            && removals.iter().any(|(removal, _)| index < *removal)
+    });
+    let mut ignore = if edits_first {
+        IgnoreProbe::new(context, execution_environment)
+    } else {
+        IgnoreProbe::for_removal(context, execution_environment)
+    };
     removals.iter().any(|(index, operands)| {
         let Some(directories) = locations.get(*index).filter(|found| !found.is_empty()) else {
             return true;
