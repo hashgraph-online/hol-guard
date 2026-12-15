@@ -35,7 +35,7 @@ const answer = {
   harness: { id: "codex", label: "Codex" },
   settings_path: "~/.codex/config.toml",
   server_name: "playwright",
-  entry: { command: "npx", args: ["-y", "@playwright/mcp@latest", "--isolated"] },
+  entry: { command: "npx", args: ["-y", "@playwright/mcp@0.0.86", "--isolated"] },
   action: "add",
   connected_as: [],
   problem: null,
@@ -69,7 +69,7 @@ const render = (overrides: Partial<typeof preview>, error: string | null = null,
 // A writable preview shows the file, the entry, the isolated profile, the restart and one confirm button.
 const ready = render({});
 assert.match(ready, /~\/\.codex\/config\.toml/);
-assert.match(ready, /@playwright\/mcp@latest/);
+assert.match(ready, /@playwright\/mcp@0\.0\.86/);
 assert.match(ready, /--isolated/);
 assert.match(ready, /Isolated\./);
 assert.match(ready, /Restart Codex/);
@@ -92,6 +92,32 @@ assert.match(connectFailureMessage(new BrowserConnectError("unauthorized", 401))
 const connected = render({ action: "already_connected", connectedAs: ["web"], challenge: null });
 assert.match(connected, /Already connected as web/);
 assert.doesNotMatch(connected, /<button/);
+assert.deepEqual(preview.floatingEntries, []);
+assert.equal(preview.pinNote, null);
+// A connected entry that lets the version float says how to pin it.
+const floatingPreview = normalizePreview({
+  ...answer,
+  action: "already_connected",
+  connected_as: ["web"],
+  floating_entries: ["web", 7, ""],
+  pin_note: "Pin it by changing the package to `@playwright/mcp@0.0.86` in the entry's arguments.",
+  challenge: null,
+});
+assert.deepEqual(floatingPreview.floatingEntries, ["web"]);
+const floating = render(floatingPreview);
+assert.match(floating, /not on the version Guard connects/);
+assert.match(floating, /@playwright\/mcp@0\.0\.86/);
+assert.match(floating, /~\/\.codex\/config\.toml/);
+assert.doesNotMatch(floating, /Nothing needs to change/);
+assert.doesNotMatch(floating, /<button/);
+// An entry pinned by hand that Guard has not recorded offers one confirmation that only records it.
+const recordPreview = normalizePreview({ ...answer, action: "already_connected", connected_as: ["web"], records_only: true });
+assert.equal(recordPreview.recordsOnly, true);
+assert.equal(preview.recordsOnly, false);
+const record = render(recordPreview);
+assert.match(record, /has not recorded this version yet/);
+assert.match(record, /Record this version/);
+assert.doesNotMatch(record, /Already connected/);
 const conflict = render({ action: "conflict", problem: "The file has a different entry named playwright.", challenge: null });
 assert.match(conflict, /different entry named playwright/);
 assert.doesNotMatch(conflict, /Connect Playwright MCP/);
@@ -130,6 +156,37 @@ await assert.rejects(confirmBrowserConnect({ ...preview, challenge: null }), (er
 // The fetch allowlist takes the connect routes and still refuses neighbours.
 for (const path of ["/v1/browser/drivers/connect/apply", "/v1/browser/drivers/connections/x", "/v1/browser/drivers/connect?x=1"]) {
   await assert.rejects(fetchBrowserProtectionApi(path), /Invalid browser protection API path/, path);
+}
+
+// A confirmation answers whether Guard recorded the driver version, and a
+// record-only confirmation that could not record says so.
+{
+  const storage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
+  const hadWindow = "window" in globalThis;
+  const previousWindow = (globalThis as { window?: unknown }).window;
+  Object.defineProperty(globalThis, "window", { configurable: true, value: {
+    location: { origin: "http://localhost:4174", pathname: "/", search: "", hash: "" },
+    sessionStorage: storage, localStorage: storage,
+  } });
+  const previousFetch = globalThis.fetch;
+  try {
+    for (const recorded of [true, false]) {
+      globalThis.fetch = async () => new Response(JSON.stringify({ connected: true, driver_recorded: recorded }), { status: 200 });
+      assert.deepEqual(await confirmBrowserConnect(preview), { driverRecorded: recorded });
+    }
+    globalThis.fetch = async () => new Response(
+      JSON.stringify({ error: "driver_not_recorded", message: "Guard could not record the driver version. Try again in a moment." }),
+      { status: 503 },
+    );
+    const refused = await confirmBrowserConnect(preview).then(() => null, (error: unknown) => error);
+    assert.ok(refused instanceof BrowserConnectError);
+    assert.equal(refused.code, "driver_not_recorded");
+    assert.equal(connectFailureMessage(refused), "Guard could not record the driver version. Try again in a moment.");
+  } finally {
+    globalThis.fetch = previousFetch;
+    if (hadWindow) Object.defineProperty(globalThis, "window", { configurable: true, value: previousWindow });
+    else delete (globalThis as { window?: unknown }).window;
+  }
 }
 
 console.log("browser-connect tests passed");
