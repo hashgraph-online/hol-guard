@@ -361,11 +361,11 @@ mod contained_denial_collector;
 #[cfg(target_os = "macos")]
 mod contained_denial_collector_relay;
 mod contained_denial_note;
-mod contained_entry_cli;
 #[cfg(unix)]
 mod contained_egress_forward;
 #[cfg(unix)]
 mod contained_egress_self_check;
+mod contained_entry_cli;
 #[cfg(unix)]
 mod contained_op;
 mod contained_output_match;
