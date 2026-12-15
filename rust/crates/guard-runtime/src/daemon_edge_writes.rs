@@ -581,9 +581,23 @@ fn dashboard_network_payload_allowed(path: &str, body: &Value) -> bool {
                 Some("create") => {
                     exact_fields(&["profile_version", "action", "scope", "name", "request_id"])
                 }
-                Some("default") => {
+                Some("default" | "request_device" | "review_devices") => {
                     exact_fields(&["profile_version", "action", "scope", "profile_id"])
                 }
+                Some("approve_device" | "deny_device") => exact_fields(&[
+                    "profile_version",
+                    "action",
+                    "scope",
+                    "profile_id",
+                    "request_id",
+                ]),
+                Some("remove_device") => exact_fields(&[
+                    "profile_version",
+                    "action",
+                    "scope",
+                    "profile_id",
+                    "device_id",
+                ]),
                 Some("rename") => exact_fields(&[
                     "profile_version",
                     "action",
@@ -659,6 +673,11 @@ fn dashboard_broker_requests_keep_paid_and_link_payloads_separate() {
             "/v1/agent-network/broker/pair",
             json!({"profile_version":1,"action":"setup","scope":"current","name":"River"}),
             json!({"profile_version":1,"action":"setup","profile_id":"id","name":"River"}),
+        ),
+        (
+            "/v1/agent-network/broker/pair",
+            json!({"profile_version":1,"action":"approve_device","scope":"current","profile_id":"id","request_id":"request"}),
+            json!({"profile_version":1,"action":"approve_device","scope":"current","profile_id":"id","machine_id":"machine"}),
         ),
         (
             "/v1/agent-network/broker/pair",
