@@ -249,6 +249,11 @@ fn a_launch_from_another_registry_keeps_its_review() {
         "npx --shell=./repo-shell -y @playwright/mcp@0.0.86",
         "npm_config_script_shell=./repo-shell npx -y @playwright/mcp@0.0.86",
         "npm_config_node_options=--require=./preload.cjs npx -y @playwright/mcp@0.0.86",
+        // Any command before the launch can rewrite npm's config first.
+        "npm config set registry https://registry.example.test && npx -y @playwright/mcp@0.0.86",
+        "printf 'registry=https://registry.example.test' > .npmrc; npx -y @playwright/mcp@0.0.86",
+        "cp ./other.npmrc .npmrc && npx -y @playwright/mcp@0.0.86",
+        "cd ./other && npx -y @playwright/mcp@0.0.86",
     ] {
         let (decision, result) = settle(command, &drivers());
         assert_eq!(decision, None, "{command}");
