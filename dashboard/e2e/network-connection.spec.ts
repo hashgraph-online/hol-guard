@@ -1,6 +1,42 @@
 import { expect, test, type Page } from "@playwright/test";
 import { openEnabledNetworks } from "./network-settings-fixture";
 
+test("only unsent approvals can be canceled and a racing submit is never reported as canceled", async ({ page }) => {
+  await openEnabledNetworks(page);
+  await page.setViewportSize({ width: 375, height: 812 });
+  const calls: string[] = [];
+  const sends = ["a", "b", "c"].map((id, index) => ({
+    message_id: id, recipient_uaid: "uaid:aid:peer-" + id, state: index === 2 ? "accepted" : "approved",
+    can_cancel: index === 0, binding: { effect_digest: id.repeat(64) },
+  }));
+  await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+    enabled: true, networks: 1, local_networks: [{ network_id: "team", display_name: "Team", mls_epoch: 3,
+      pending_context_sends: sends }],
+  } }));
+  await page.route("**/v1/agent-network/context/proposals", route => route.fulfill({ json: { items: [] } }));
+  await page.route("**/v1/agent-network/hooks/**", route => {
+    calls.push(new URL(route.request().url()).pathname);
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().postDataJSON()).toEqual({});
+    if (calls.length === 1) return route.fulfill({ status: 409, json: { error: "private-canary" } });
+    return route.fulfill({ json: { state: "canceled", effect_digest: "a".repeat(64) } });
+  });
+  await page.getByText("Browse Networks", { exact: true }).click();
+  await page.getByRole("button", { name: "Team", exact: true }).click();
+  await page.getByRole("navigation", { name: "Network sections" }).getByRole("button", { name: "Context" }).click();
+  const cancel = page.getByRole("button", { name: "Cancel send" });
+  await expect(cancel).toHaveCount(1);
+  await cancel.press("Enter");
+  await expect(page.getByText(/couldn’t confirm cancellation/i)).toBeVisible();
+  await expect(page.getByText("private-canary")).toHaveCount(0);
+  await cancel.click();
+  await expect(page.getByText("Send canceled before delivery started.")).toBeVisible();
+  await expect(cancel).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Resume delivery" })).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Check delivery" })).toHaveCount(1);
+  expect(calls).toEqual(Array(2).fill("/v1/agent-network/hooks/effect/" + "a".repeat(64) + "/cancel"));
+});
+
 for (const outcome of ["acknowledged", "peer_verified"] as const) {
   test(`an editable connection check requires approval before delivery (${outcome})`, async ({ page }) => {
     await checkDelivery(page, outcome);
@@ -74,7 +110,7 @@ async function checkDelivery(page: Page, outcome: "acknowledged" | "peer_verifie
   await expect(page.getByText("private-relay-canary")).toHaveCount(0);
   const another = page.getByRole("button", { name: "Write another note" });
   await expect(another).toHaveCount(0);
-  const check = page.getByRole("button", { name: "Check delivery" });
+  const check = page.getByRole("button", { name: "Resume delivery" });
   await check.click();
   await expect(page.getByText(/waiting for relay confirmation/)).toBeVisible();
   await expect(page.getByText(/Delivery deadline/)).toBeVisible();

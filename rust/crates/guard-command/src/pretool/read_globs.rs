@@ -110,7 +110,9 @@ fn glob_words(value: &str, context: super::super::PathContext<'_>) -> Option<Vec
     }
     // A pattern below a directory that is not there matches nothing, as
     // `cat docs/NOTE* 2>/dev/null` in a checkout with no `docs`.
-    if !super::bounded_read_target(directory, context.home_dir, context.cwd, true) {
+    if !super::bounded_read_target(directory, context.home_dir, context.cwd, true)
+        && !skill_folder(directory, context)
+    {
         return absent_directory(directory, context).then(Vec::new);
     }
     let base = directory_path(directory, context)?;
@@ -141,6 +143,23 @@ fn glob_words(value: &str, context: super::super::PathContext<'_>) -> Option<Vec
         matches.push(word);
     }
     Some(matches)
+}
+
+/// A folder in a user skill tree, such as `~/.agents/skills/<skill>/scripts`.
+/// The folder sits below a hidden home directory, so the read rule refuses it
+/// as a directory, while a names-only listing of it is admitted and each
+/// document or script in it clears the read rule on its own. Expanding the
+/// pattern prints nothing the listing does not, and every match still has to
+/// clear that per-file rule below. The folder is judged where it resolves,
+/// so a link to a key store is never mistaken for a skill.
+fn skill_folder(directory: &str, context: super::super::PathContext<'_>) -> bool {
+    let Some(canonical) =
+        directory_path(directory, context).and_then(|base| std::fs::canonicalize(base).ok())
+    else {
+        return false;
+    };
+    super::super::read_paths::agent_skill_listing_directory(&canonical, context.home_dir)
+        && canonical.is_dir()
 }
 
 /// The literal read of a missing name is admitted on the listing rule, so a

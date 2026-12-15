@@ -215,7 +215,15 @@ fn post_tool_policy(
             && response.reason_code == "output_scan_allow"
             && request.payload.get("tool_response_summary").is_none());
     let task_metadata = task_payload
-        && guard_command::pretool::bounded_task_metadata_output(&request.payload, &request.harness);
+        && guard_command::pretool::generic::bounded_task_metadata_output_with_environment(
+            &request.payload,
+            &request.harness,
+            if payload_kind == GuardHookPayloadKindV2::EncryptedPayloadRef {
+                execution_environment
+            } else {
+                None
+            },
+        );
     let omp_output_action = (payload_kind == GuardHookPayloadKindV2::Inline)
         .then(|| {
             eval_output::bounded_output_action_in(
