@@ -12,10 +12,7 @@ use super::Failure;
 
 const UNFINISHED_MESSAGE: &str = "Guard could not finish checking this command against the command rules before it started, so it did not run. Run the same command again in a moment.";
 
-fn unfinished(receipt: &Map<String, Value>) -> bool {
-    receipt.get("reason").and_then(Value::as_str)
-        == Some(guard_command::contained_entry::UNFINISHED_ENTRY_REASON)
-}
+use guard_command::contained_expectation::unfinished;
 
 /// A launch needs a check that finished: the first may have run out of time,
 /// and the sandbox runs nothing the user's command rules were not checked on.
@@ -24,14 +21,6 @@ pub(super) fn finished(receipt: &Map<String, Value>) -> Result<(), Failure> {
         return Err(Failure::invalid(UNFINISHED_MESSAGE));
     }
     Ok(())
-}
-
-/// Whether the command evidence changed between the first receipt and the
-/// finished second one. A first receipt whose check ran out of time pinned
-/// no finished evidence, so only a finished first receipt is compared.
-pub(super) fn evidence_changed(first: &Map<String, Value>, second: &Map<String, Value>) -> bool {
-    !unfinished(first)
-        && second.get("command_binding_digest") != first.get("command_binding_digest")
 }
 
 #[cfg(test)]

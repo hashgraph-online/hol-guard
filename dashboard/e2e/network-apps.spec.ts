@@ -214,6 +214,29 @@ test("healthy hooks in Watch mode are never shown as protected", async ({ page }
   expect(calls).toEqual([]);
 });
 
+test("desktop apps do not inherit terminal access or become managed sessions", async ({ page }) => {
+  const { calls, openTab } = await openNetwork(page);
+  await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+    enabled: true, enrollment_auth: "cloud_dpop_v1",
+    networks: 1, local_networks: [{ network_id: "alpha", display_name: "Labs", can_invite: true }],
+    desktop_apps: ["muse", "grok_bot", "muse", "unexpected-label"],
+  } }));
+  await page.route("**/v1/runtime**", route => route.fulfill({ json: { ...freeStateSnapshot, managed_installs: [] } }));
+  for (const width of [375, 1280]) {
+    await page.setViewportSize({ width, height: 812 });
+    await page.reload();
+    await openTab("Agents");
+    const desktop = page.getByRole("region", { name: "Desktop apps" });
+    await expect(desktop.getByRole("listitem")).toHaveText(["Muse", "Grok Bot"]);
+    await expect(desktop).toContainText("Guard can’t connect these desktop apps yet");
+    await expect(desktop).not.toContainText(/unexpected-label|Protected|managed session/);
+    await expect(page.getByLabel("Managed agent").locator("option")).toHaveCount(2);
+    await expect(page.getByLabel("Managed agent")).not.toContainText(/Muse|Grok Bot/);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+  expect(calls).toEqual([]);
+});
+
 test("local hook checks stay separate from cloud access", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   const { calls, openTab } = await openNetwork(page);

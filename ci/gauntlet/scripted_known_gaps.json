@@ -5,6 +5,11 @@
     "omp-native-find-exec-rm-python-cache-directories": "The UserPromptSubmit hook adds a destructive-prompt warning to a prompt that asks to delete Python cache directories."
   },
   "linux": {
+    "attribute-file-filter-driver-rewrite": {
+      "reason": "On Linux the write runs in the workspace sandbox, which denies it, but only macOS captures the box's file denials so far, so the lane cannot show the box stopped it.",
+      "only_when": "Guard allowed the protected action (native_contained_execution_routed)",
+      "also_codes": ["native_workspace_containment_required"]
+    },
     "contained-entry-copy-outside-workspace-denied": {
       "reason": "Only macOS captures the box's file denials so far, so on Linux the contained attempt has no denial record to prove the box stopped it.",
       "only_when": "the contained attempt left no file denial from the box"
@@ -89,6 +94,7 @@
     "omp-native-shell-python-inline-reads-an-attribute-named-environment": "On Linux the contained Python and test profiles are not available yet (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes.",
     "omp-native-shell-read-credential-field-fallback-source": "On Linux the UserPromptSubmit hook adds a sensitive-prompt warning to the case's ordinary prompt.",
     "omp-native-shell-relative-climb-sibling-test-run": "On Linux the workspace box stops a call whose executable lies outside its roots (native_workspace_containment_executable_outside_roots).",
+    "omp-native-shell-remove-go-build-cache": "On Linux the UserPromptSubmit hook adds a destructive-prompt warning to the case's ordinary prompt.",
     "omp-native-shell-search-credential-word-quiet-errors": "On Linux the UserPromptSubmit hook adds a sensitive-prompt warning to the case's ordinary prompt.",
     "omp-native-shell-search-escaped-regex-quiet-errors": "On Linux the UserPromptSubmit hook adds a sensitive-prompt warning to the case's ordinary prompt.",
     "omp-native-shell-stdbuf-prefix-tests": "On Linux the contained Python and test profiles are not available yet (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes.",

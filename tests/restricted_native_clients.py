@@ -6,7 +6,9 @@ clients keep the tests driving the resident's per-kind answers directly.
 
 from __future__ import annotations
 
+import hashlib
 import os
+import re
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -64,6 +66,21 @@ _PROFILES = {
 }
 
 
+def chain_reason(module: str) -> str:
+    path = Path(__file__).resolve().parents[1] / f"rust/crates/guard-command/src/pretool/{module}.rs"
+    body = path.read_text(encoding="utf-8").split("const REASON_TEXT: &str = concat!(", 1)[1].split("\n);", 1)[0]
+    return "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', body))
+
+
+def _chain(receipt: dict[str, object]) -> str:
+    if contained_expectation_reply({"route": receipt})["route"] != "workspace":
+        return "reject"
+    for module, kind in (("contained_publish", "publish"), ("contained_worktree_add", "worktree")):
+        if receipt.get("reason_sha256") == hashlib.sha256(chain_reason(module).encode()).hexdigest():
+            return kind
+    return "sandbox"
+
+
 def contained_expectation_reply(fields: object) -> dict[str, str]:
     """A stand-in resident's `contained_expectation` answer, for tests that fake every other reading.
 
@@ -73,6 +90,28 @@ def contained_expectation_reply(fields: object) -> dict[str, str]:
     """
 
     assert isinstance(fields, dict)
+    if "evidence" in fields:
+        request = fields["evidence"]
+        role, current = request["role"], request["current"]
+        if role == "chain":
+            return {"evidence": _chain(current)}
+        if role == "recheck":
+            first = request["first"]
+            if _chain(current) == "reject":
+                return {"evidence": "reject"}
+            same = (
+                _chain(current) == _chain(first)
+                and current["command_binding_digest"] == first["command_binding_digest"]
+            )
+            return {"evidence": "same" if same else "changed"}
+        assert role in ("host", "windows_reader")
+        actions = ("allow", "warn") if role == "windows_reader" else ("allow",)
+        allowed = (
+            current.get("decision") == "allow"
+            and current.get("policy_action") in actions
+            and current.get("observe_mode", False) is False
+        )
+        return {"evidence": "allow" if allowed else "reject"}
     if "route" in fields:
         receipt = fields["route"]
         if receipt.get("observe_mode", False) is not False:
@@ -149,7 +188,7 @@ def stub_receipt_routes(monkeypatch: pytest.MonkeyPatch, *, base_plan: bool = Fa
     original = native_restricted_pytest.restricted_native
 
     def native(operation: str, fields: dict[str, object], expected: type) -> object:
-        if operation == "contained_expectation" and "route" in fields:
+        if operation == "contained_expectation" and ("route" in fields or "evidence" in fields):
             return contained_expectation_reply(fields)
         if base_plan and operation == "workspace_grant_script_roots":
             plan = fields["plan"]
