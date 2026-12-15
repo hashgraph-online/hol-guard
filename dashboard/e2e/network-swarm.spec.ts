@@ -47,13 +47,18 @@ for (const count of [0, 1, 8, 100]) {
       }
       const view = swarm.getByRole("combobox", { name: "View" });
       await view.selectOption("list");
-      await expect(swarm.getByRole("button", { pressed: true })).toContainText(id);
+      const selected = swarm.getByRole("button", { pressed: true });
+      await expect(selected).toContainText(count === 8 ? "W".repeat(120) : "Planner");
+      if (count === 1 || count === 8) await expect(selected).not.toContainText(id);
+      else await expect(selected).toContainText(id);
       const search = swarm.getByRole("searchbox");
       await search.fill("no results");
       await expect(swarm.getByText(`0 of ${count} shown`)).toBeVisible();
       await search.fill(id.toUpperCase());
       await expect(swarm.getByRole("listitem")).toHaveCount(1);
+      if (count === 100) await expect(selected).toContainText(id);
       await swarm.getByText(/Pairing details for/).click();
+      await expect(swarm.getByText(id, { exact: true })).toBeVisible();
       await expect(swarm.getByText("Key prefix")).toBeVisible();
       await view.press("ArrowUp");
       await expect(view).toBeFocused();
@@ -78,3 +83,30 @@ for (const count of [0, 1, 8, 100]) {
     expect(writes).toEqual([]);
   });
 }
+
+test("same names keep distinct sources and a changed pairing closes its details", async ({ page }) => {
+  await openEnabledNetworks(page);
+  await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+    enabled: true, networks: 1, local_networks: [{ network_id: "team", display_name: "Team", mls_epoch: 2 }],
+  } }));
+  let key = "pair-one";
+  await page.route("**/v1/agent-network/agents", route => route.fulfill({ json: {
+    items: ["muse", "grok", "grok"].map((provider, i) => ({
+      network_id: "team", agent_id: "record-" + i, display_name: i === 2 ? "RIVER" : "River",
+      provider, fingerprint_prefix: i === 0 ? key : "other-" + i, state: "paired", capability_state: "verified",
+    })),
+  } }));
+  await page.getByText("Browse Networks", { exact: true }).click();
+  await page.getByRole("button", { name: "Team", exact: true }).click();
+  const swarm = page.getByRole("region", { name: "Network Swarm" });
+  const picker = swarm.getByLabel("Inspect agent");
+  await expect(picker.locator("option")).toHaveText(["River · Muse", "River · Grok · record-1", "RIVER · Grok · record-2"]);
+  await expect(swarm.getByText("pair-one")).toBeHidden();
+  await swarm.getByText(/Pairing details for/).click();
+  await expect(swarm.getByText("pair-one")).toBeVisible();
+  key = "pair-two";
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(swarm.getByText("pair-two")).toHaveCount(1);
+  await expect(swarm.getByText("pair-two")).toBeHidden();
+  await expect(swarm.getByText("pair-one")).toHaveCount(0);
+});
