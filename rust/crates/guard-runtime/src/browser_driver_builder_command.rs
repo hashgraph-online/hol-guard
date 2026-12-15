@@ -22,6 +22,7 @@ use guard_command::browser_driver_compile::{
 use guard_command::browser_first_party_drivers::first_party_browser_drivers;
 
 use crate::browser_driver_gate_rows::{check_gate_rows, draft_gate_rows};
+use crate::browser_driver_other_reason::unexplained_other_tools;
 
 pub(crate) const COMMAND: &str = "browser-driver";
 
@@ -406,6 +407,19 @@ fn validate(request: &Map<String, Value>) -> Value {
                     "browser_driver_id_duplicate",
                     "A shipped first-party profile already uses this id.",
                 );
+            }
+            let unexplained = serde_json::from_str::<Value>(profile)
+                .map(|raw| unexplained_other_tools(&raw))
+                .unwrap_or_default();
+            if !unexplained.is_empty() {
+                return json!({
+                    "ok": false,
+                    "error": {
+                        "code": "browser_other_unexplained",
+                        "message": "A tool named for an install, sign-in, script, file or credential action is typed Other. Give it a verb, or say why none fits in otherReason.",
+                        "tools": unexplained,
+                    },
+                });
             }
             let Some(gate_rows) = request.get("gateRows").and_then(Value::as_str) else {
                 return refusal(
