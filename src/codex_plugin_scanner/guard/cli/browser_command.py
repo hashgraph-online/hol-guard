@@ -1,6 +1,6 @@
 """``hol-guard browser``: the native runtime's ``browser`` command.
 
-``explain``, ``report-prompt``, ``status``, ``sites`` and ``grants`` all run in the native runtime,
+``explain``, ``report-prompt``, ``why``, ``status``, ``sites`` and ``grants`` all run in the native runtime,
 which reads the arguments, prints its own help, asks before a change and writes the answer. This
 module only finds the runtime and the Guard home and hands every word over with the terminal
 attached.
