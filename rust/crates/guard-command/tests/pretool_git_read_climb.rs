@@ -179,7 +179,7 @@ fn a_git_route_named_after_the_cd_is_probed_where_it_runs() {
             );
         }
         let absolute = format!(
-            "cd {} && git -C api log --oneline -1; git -C api log --oneline -2",
+            "cd '{}' && git -C api log --oneline -1; git -C api log --oneline -2",
             org.display()
         );
         assert_eq!(
