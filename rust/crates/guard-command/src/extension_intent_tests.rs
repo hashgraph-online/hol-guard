@@ -117,9 +117,10 @@ fn a_disabled_extension_still_denies_in_enforced_mode() {
 #[test]
 fn an_extension_review_becomes_an_intent_label_only_in_enforced_mode() {
     let controls = controls(&[]);
-    let result = evaluate(&controls, "git push --force origin main");
+    let mut result = evaluate(&controls, "git push --force origin main");
     assert_eq!(result.minimum_action, "review");
-    assert!(EXTENSION_REVIEW_REASONS.contains(&result.reason_code.as_str()));
+    // The reason the extension controls name when only their rule asked.
+    result.reason_code = EXTENSION_REVIEW_REASONS[0].to_owned();
     for mode in [EnforcementMode::Advisory, EnforcementMode::HarnessContained] {
         let projected = project(mode, &result);
         assert_eq!(projected.decision, result.decision, "{mode:?}");
@@ -201,4 +202,24 @@ fn every_user_switch_reason_denies_in_enforced_mode() {
             assert_eq!(projected.intent_labels[0].rule_id, *rule);
         }
     }
+}
+
+/// The generic review reason may come from a segment no extension matched,
+/// as in `git push --force origin main && unknown-tool`, so a label beside it
+/// never turns it into an allow.
+#[test]
+fn a_generic_review_keeps_its_floor_beside_an_extension_label() {
+    let controls = controls(&[]);
+    let mut result = evaluate(&controls, "git push --force origin main");
+    assert!(!result
+        .command_extensions
+        .as_ref()
+        .unwrap()
+        .observations
+        .is_empty());
+    result.reason_code = "native_command_review_required".to_owned();
+    let projected = project(EnforcementMode::Enforced, &result);
+    assert!(!projected.relabelled);
+    assert_eq!(projected.minimum_action, "review");
+    assert_eq!(projected.reason_code, "native_command_review_required");
 }

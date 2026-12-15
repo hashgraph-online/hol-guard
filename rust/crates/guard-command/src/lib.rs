@@ -247,6 +247,8 @@ mod home_path_text;
 mod home_path_text_parity_tests;
 pub mod homebrew_intent;
 pub mod hook_config_risk;
+#[cfg(unix)]
+mod host_trigger_catalog;
 mod inline_shell_quoting;
 pub mod jsonc;
 #[cfg(unix)]
