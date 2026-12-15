@@ -1084,7 +1084,8 @@ async function managedAgents(signal) {
     const ref = enrollmentRef(a);
     if (!ref) return [];
     const provider = ["openclaw", "grok", "dot", "muse", "api"].includes(a.harness) ? a.harness : "other";
-    const label2 = a.label + " · " + a.harness;
+    const tool = snapshot.adapters.find((adapter) => adapter.id === a.harness)?.label || a.harness;
+    const label2 = a.label && a.label !== tool ? a.label + " · " + tool : tool;
     labels2.set(label2, (labels2.get(label2) ?? 0) + 1);
     return [{ ref, provider, label: label2, id: a.id }];
   });
@@ -1738,13 +1739,12 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }) {
         },
         children: [
           !saved && !locked && !connected && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Choose a running agent and where you want to use it. You’ll review everything before joining." }),
-            !agents.length && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2", children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Start an agent in Swarm, then choose Add to Network. Only agents started through Guard can connect here." }),
+            agents.length ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Choose a running agent and where you want to use it. You’ll review everything before joining." }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "You can set up this device now in Networks under “This device”. To register an agent, start it in Swarm and choose “Add to Network”." }),
               openSwarm && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", onClick: openSwarm, children: "Open Swarm" })
             ] }),
             !networks.length && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Create or join a Network to continue." }),
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { disabled: busy || loading || !!quote || needsConsent, className: "grid min-w-0 gap-3 sm:grid-cols-2", children: [
+            agents.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { disabled: busy || loading || !!quote || needsConsent, className: "grid min-w-0 gap-3 sm:grid-cols-2", children: [
               agent && !agents.some((a) => a.ref === agent) && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "That run is no longer available. Choose another managed agent." }),
               /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: label, children: [
                 "Managed agent",
@@ -1783,6 +1783,10 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }) {
               invalidName && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { id: id + "-error", children: "Use up to 120 characters and remove any control characters." })
             ] }),
             quote && selected && destination && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: "status", className: "space-y-1 break-words rounded-lg bg-slate-50 p-3", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "break-all", children: [
+                "Local session: ",
+                /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { children: selected.label })
+              ] }),
               /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
                 /* @__PURE__ */ jsxRuntimeExports.jsxs("strong", { children: [
                   link ? "" : "Bill ",
@@ -1866,7 +1870,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }) {
           }, children: "Check earlier receipt" }),
           error && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "text-amber-900", children: error }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap gap-3", children: [
-            primaryAction(),
+            (agents.length > 0 || saved || needsConsent || connected || failed) && primaryAction(),
             needsConsent && !locked && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", onClick: reload, children: "Back to agent selection" }),
             !connected && !needsConsent && !failed && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", disabled: busy, onClick: () => quote ? setQuote(void 0) : reload(), children: secondaryLabel() })
           ] })
@@ -2960,6 +2964,35 @@ function NetworkProfiles({ cloudProfile }) {
     ] })
   ] });
 }
+function localName(harness, label2) {
+  if (harness === "muse") return "Muse Code";
+  if (harness === "grok") return "Grok CLI";
+  return label2;
+}
+function NetworkAppChecks({ apps, onCheck }) {
+  if (!apps?.length) return null;
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "aria-label": "Local app checks", className: "mb-4 space-y-2 rounded-2xl border border-slate-200 bg-white p-5 text-sm", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { className: "font-semibold text-brand-dark", children: "Apps on this device" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Protection checks cover local tools. They don’t start a session or share messages." }),
+    apps.some((app) => app.harness === "muse" || app.harness === "grok") && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Muse and Grok Bot need separate connections from their terminal tools." }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "divide-y divide-slate-100", children: apps.map(({ harness, name: label2, protectedApp }) => {
+      const name = localName(harness, label2);
+      return /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "flex flex-wrap items-center gap-2 py-2", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "flex-1 font-medium", children: name }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone: protectedApp ? "success" : "warning", children: protectedApp ? "Protected" : "Check setup" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          ActionButton,
+          {
+            variant: "quiet",
+            "aria-label": `Check ${name} setup`,
+            onClick: () => onCheck(harness),
+            children: "View setup"
+          }
+        )
+      ] }, harness);
+    }) })
+  ] });
+}
 function focusNetworkName(input) {
   if (!input) return;
   window.setTimeout(() => {
@@ -3408,7 +3441,10 @@ function NetworkWorkspace(props) {
       activeTab === "context" && selectedNetwork && /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkContextPanel, { epoch: sendEpoch, rekeyRequired: selectedNetwork.mls_epoch_update_required, proposals, networkId: selectedNetwork.network_id, recipients: selectedNetwork.context_recipients ?? [], pendingSends: selectedNetwork.pending_context_sends, onOutboxChange: refreshNetworkStatus, onRefresh: refreshAfterContextReview, onUpdate: confirmContextReview }, selectedNetwork.network_id),
       /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkWorkPanel, { networkId: routeNetworkId, onNavigate: props.onNavigate, active: activeTab === "work" && (!routeNetworkId || !!selectedNetwork) }, routeNetworkId ?? "")
     ] }),
-    activeTab === "agents" && status?.enabled && !status.recovery_required && (!routeNetworkId || savedNetwork) ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { hidden: statusUnavailable, inert: statusUnavailable, children: /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkEnrollmentPanel, { initialAgent: props.enrollmentAgent, scope: routeNetworkId ?? void 0, status, openSwarm: () => props.onNavigate("/swarm") }) }) : null,
+    activeTab === "agents" && status?.enabled && !status.recovery_required && (!routeNetworkId || savedNetwork) ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { hidden: statusUnavailable, inert: statusUnavailable, children: [
+      status.enrollment_auth === "cloud_dpop_v1" && props.onCheckApp && /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkAppChecks, { apps: props.localApps, onCheck: props.onCheckApp }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkEnrollmentPanel, { initialAgent: props.enrollmentAgent, scope: routeNetworkId ?? void 0, status, openSwarm: () => props.onNavigate("/swarm") })
+    ] }) : null,
     activeTab === "agents" && rosterState === "failed" && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Guard could not read the live agent roster." }),
     activeTab === "agents" && (!routeNetworkId || selectedNetwork) ? /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "rounded-2xl border border-brand-dark/10 bg-white p-6", "aria-live": "polite", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-xl border border-dashed border-slate-300 p-4", children: [
