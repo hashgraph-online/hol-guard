@@ -195,6 +195,11 @@ fn facts(intent: &Map<String, Value>) -> Vec<Value> {
         else {
             continue;
         };
+        let value = if name == "site" {
+            without_userinfo(value)
+        } else {
+            value
+        };
         let source = format!("{INTENT_SOURCE}.{field}");
         facts.push(json!({"name": name, "value": value, "source": source}));
     }
@@ -237,6 +242,22 @@ fn shown(text: Option<&str>) -> Value {
         Value::Null
     } else {
         Value::String(cleaned.to_owned())
+    }
+}
+
+/// A site with any user part before `@` in its authority removed, so a stored origin that
+/// carried sign-in details never shows them.
+fn without_userinfo(value: Value) -> Value {
+    let Value::String(text) = value else {
+        return value;
+    };
+    let start = text.find("://").map_or(0, |at| at + 3);
+    let end = text[start..]
+        .find(['/', '?', '#'])
+        .map_or(text.len(), |at| start + at);
+    match text[start..end].rfind('@') {
+        Some(at) => Value::String(format!("{}{}", &text[..start], &text[start + at + 1..])),
+        None => Value::String(text),
     }
 }
 

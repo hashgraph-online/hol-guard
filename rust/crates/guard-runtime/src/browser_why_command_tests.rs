@@ -179,3 +179,22 @@ fn a_site_taken_from_the_reported_page_is_shown_from_its_origin() {
         "approval_requests.browser_intent_json.target_origin"
     );
 }
+
+#[test]
+fn a_site_never_shows_the_user_part_of_its_origin() {
+    let home = tempfile::tempdir().unwrap();
+    let connection = store(home.path());
+    let mut intent = interaction_intent();
+    let object = intent.as_object_mut().unwrap();
+    object.remove("target_domain");
+    object.insert(
+        "target_origin".to_owned(),
+        json!("https://someone:hunter2@shop.example.test:8443/cart?x=1"),
+    );
+    insert(&connection, "req-1", "2026-12-01T10:00:00Z", Some(intent));
+    let reply = why(home.path(), "req-1");
+    let facts = reply["facts"].as_array().unwrap();
+    let site = facts.iter().find(|fact| fact["name"] == "site").unwrap();
+    assert_eq!(site["value"], "https://shop.example.test:8443/cart?x=1");
+    assert!(!reply.to_string().contains("hunter2"));
+}
