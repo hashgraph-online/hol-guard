@@ -14,6 +14,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Sequence
+from pathlib import Path
 
 from .hook_failure_bridge import RUNTIME_MISSING
 
@@ -44,17 +45,29 @@ def main_from_argv(argv: Sequence[str]) -> int:
     started = time.monotonic_ns()
     from .native_hook_bridge import native_hook_bridge_executable
 
-    # The parent only needs the watchdog deadline. Forward the original
-    # config and elapsed time so Rust can bind the launch and any handoff.
+    # The parent needs a watchdog deadline and the frozen runtime location.
+    # Rust receives the original config and charges time spent finding it.
     try:
+        for argument in argv:
+            argument.encode("utf-8")
         config = json.loads(argv[0])
-        timeout = config.get("timeout_seconds") if isinstance(config, dict) else None
+        if not isinstance(config, dict):
+            return _refuse("unknown")
+        timeout = config.get("timeout_seconds")
         if isinstance(timeout, bool) or not isinstance(timeout, (int, float)):
             return _refuse("unknown")
         if not math.isfinite(timeout) or timeout <= 0:
             return _refuse("unknown")
+        home = config.get("guard_home")
+        guard_home = Path(home) if isinstance(home, str) and home else None
+        if getattr(sys, "frozen", False):
+            # Never publish a durable copy for a malformed launcher.
+            if guard_home is None or not guard_home.is_absolute() or "\0" in str(guard_home):
+                return _refuse("unknown")
+            if len(argv) != 1 and tuple(argv[1:]) != ("#", "HOL_GUARD_MANAGED_ZCODE"):
+                return _refuse("unknown")
         native = native_hook_bridge_executable(
-            _FORWARD_FEATURE, synchronous=True, deadline_monotonic=started / 1e9 + timeout
+            _FORWARD_FEATURE, guard_home=guard_home, deadline_monotonic=started / 1e9 + timeout
         )
         sys.stdout.flush()
         elapsed = time.monotonic_ns() - started

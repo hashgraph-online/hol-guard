@@ -71,6 +71,22 @@ def test_a_malformed_config_is_blocked(
     assert "hol-guard repair" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("suffix", [["#", "invalid"], ["\udcff"], []])
+def test_invalid_frozen_launch_never_publishes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, suffix: list[str]
+) -> None:
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+
+    def unexpected(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("invalid launch attempted to publish the runtime")
+
+    monkeypatch.setattr(native_hook_bridge, "native_hook_bridge_executable", unexpected)
+    config = _config(tmp_path, harness="zcode")
+    if not suffix:
+        config["guard_home"] = "relative"
+    assert _main([json.dumps(config), *suffix]) == (2, "")
+
+
 def test_a_runtime_that_cannot_start_is_blocked(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:

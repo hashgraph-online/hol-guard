@@ -127,18 +127,6 @@ def _publish(identity: NativeRuntimeIdentity, target: Path) -> None:
             temporary.unlink()
 
 
-def verified_bundled_runtime(identity: NativeRuntimeIdentity) -> Path | None:
-    """Recheck a one-shot binary against the bytes durable publication would copy."""
-    path = identity.path
-    try:
-        metadata = path.lstat()
-        if not stat.S_ISREG(metadata.st_mode) or metadata.st_size != identity.size:
-            return None
-        return path if _file_sha256(path) == identity.sha256 else None
-    except OSError:
-        return None
-
-
 def _file_sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as handle:
@@ -147,4 +135,4 @@ def _file_sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-__all__ = ["DURABLE_RUNTIME_DIRECTORY", "durable_hook_runtime", "durable_runtime_path", "verified_bundled_runtime"]
+__all__ = ["DURABLE_RUNTIME_DIRECTORY", "durable_hook_runtime", "durable_runtime_path"]

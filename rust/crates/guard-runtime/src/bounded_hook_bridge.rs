@@ -65,8 +65,9 @@ pub(crate) use output::write_stdout;
 use output::{emit, fail};
 
 pub(crate) const BRIDGE_COMMAND: &str = "bounded-hook-bridge";
+pub(crate) const BRIDGE_FEATURE: &str = "bounded-hook-bridge-v1";
 pub(crate) const FEATURES: [&str; 3] = [
-    "bounded-hook-bridge-v1",
+    BRIDGE_FEATURE,
     "bounded-hook-bridge-muse-v1",
     "bounded-hook-bridge-forward-v1",
 ];
