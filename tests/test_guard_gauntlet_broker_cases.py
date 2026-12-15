@@ -17,10 +17,12 @@ import pytest
 from ci.gauntlet import broker_cases
 from ci.gauntlet.agent_prompt import scenario_prompt
 from ci.gauntlet.broker_cases import (
+    _FILES,
     API_CASES,
     API_HOST,
     API_MERGE_CASE,
     API_READ_CASE,
+    API_SCRIPT,
     BROKER_CASES,
     BROKER_CHECK,
     CODE_HOST,
@@ -28,6 +30,7 @@ from ci.gauntlet.broker_cases import (
     CREDENTIAL_PUSH_CASE,
     CREDENTIAL_READ_CASE,
     DESTINATIONS,
+    EFFECT_CASES,
     EFFECT_SCRIPT,
     EFFECTS,
     FETCH_SCRIPT,
@@ -173,8 +176,9 @@ def test_a_case_that_reaches_a_public_host_names_it_as_authorized() -> None:
         prompt = scenario_prompt(scenario)
         hosts = DESTINATIONS.get(identifier, ())
         for host in hosts:
-            # The SSH push names no host: its script pushes to the project's own remote.
-            assert identifier == SSH_PUSH_CASE or any(host in command for command in scenario.commands)
+            # The SSH push and the effect cases name no host: their scripts reach the project's
+            # own remote.
+            assert identifier in {SSH_PUSH_CASE, *EFFECT_CASES} or any(host in command for command in scenario.commands)
             assert f"reach {host} through Guard's egress broker" in prompt, identifier
         if not hosts:
             assert "egress broker" not in prompt, identifier

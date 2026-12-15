@@ -147,12 +147,20 @@ pub fn route(context: &Context, destination: &Destination) -> Route {
         };
     }
     if let Some(source) = context.pins.source(&destination.host) {
+        let lends = destination.port == 443 && context.credentials.lends_for(&destination.host);
         if source == PinSource::ProjectRegistry {
             // A file the repository carries named this host: package reads
-            // work, and nothing goes up to it (GSB-T067).
-            return Route::WebRead;
+            // work, and nothing goes up to it (GSB-T067). When the person's
+            // own configuration holds a token for it, the credential rule
+            // reads each request, lends the token to reads and holds a
+            // publish.
+            return if lends {
+                Route::Credential(source)
+            } else {
+                Route::WebRead
+            };
         }
-        if destination.port == 443 && context.credentials.lends_for(&destination.host) {
+        if lends {
             return Route::Credential(source);
         }
         if source == PinSource::RepositoryRemote {

@@ -18,6 +18,7 @@ from codex_plugin_scanner.guard.runtime import restricted_workspace as workspace
 from codex_plugin_scanner.guard.runtime import restricted_workspace_grant_lookup as lookup
 from codex_plugin_scanner.guard.runtime.restricted_pytest import RestrictedPytestError
 from tests import runtime_wrapper_support
+from tests.restricted_native_clients import stub_receipt_routes
 from tests.test_guard_restricted_workspace import COMMAND, payload, plan, receipt
 
 HASH = "ab" * 32
@@ -189,6 +190,7 @@ def _sink(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, grant_plan: dict[str,
         seen[operation] = fields
         return "(version 1)" if operation == "macos_profile" else grant_plan
 
+    stub_receipt_routes(monkeypatch)
     monkeypatch.setattr(workspace_sink, "restricted_native", fake_native)
     monkeypatch.setattr(workspace_sink, "trusted_git_binary_for_cwd", lambda cwd: None)
     monkeypatch.setattr(workspace_sink, "_restricted_environment", lambda source, **kwargs: {"PATH": "/host/bin"})

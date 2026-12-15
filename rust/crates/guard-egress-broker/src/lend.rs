@@ -175,6 +175,16 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
             return deny(box_tls, 403, refusal);
         }
     }
+    // A large-file download batch with nothing lent is a POST the web-read
+    // rule would refuse, so it pays the web-read budget for what it sends
+    // and keeps the web-read response bound.
+    let batch = early == Some(Use::Pass) && effect.id == "git.fetch.pinned";
+    if batch {
+        let sent = (head.size + body.len() + request.name.len()) as u64;
+        if let Err(refusal) = session.budget().charge(sent) {
+            return deny(box_tls, 403, refusal);
+        }
+    }
     // A git fetch of a repository the workspace's remotes do not name goes
     // on with no credential, as a public read.
     let authorization = lent
@@ -229,7 +239,7 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
         }
     } else {
         // A web read keeps the web-read bound; a family's own pass does not.
-        let limit = if web {
+        let limit = if web || batch {
             request.shared.config.max_web_read_response
         } else {
             u64::MAX

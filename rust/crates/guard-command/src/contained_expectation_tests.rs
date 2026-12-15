@@ -226,3 +226,45 @@ fn a_receipt_is_bound_to_the_role_and_the_actual_planner() {
     input["check"]["role"] = json!("unknown");
     assert!(refused(input));
 }
+
+#[test]
+fn route_distinguishes_wrapper_workspace_and_plain_answers() {
+    let workspace = json!({
+        "decision":"deny", "policy_action":"sandbox-required",
+        "reason_code":"native_workspace_containment_required",
+        "required_execution_profile":"workspace-contained-v1",
+        "command_binding_digest":"a".repeat(64)
+    });
+    let check = |receipt: &Value, expected: &str| {
+        assert_eq!(
+            expectation(&json!({"route":receipt,"search_path":""})).unwrap(),
+            json!({"route":expected})
+        );
+    };
+    check(&workspace, "workspace");
+    for (field, value, expected) in [
+        ("command_binding_digest", json!(""), "contained"),
+        ("command_binding_digest", Value::Null, "contained"),
+        ("reason_code", json!("different"), "contained"),
+        ("required_execution_profile", Value::Null, "other"),
+        ("observe_mode", json!(true), "other"),
+        ("observe_mode", json!(0), "other"),
+        ("policy_action", json!("review"), "other"),
+    ] {
+        let mut changed = workspace.clone();
+        changed[field] = value;
+        check(&changed, expected);
+    }
+    check(&json!({"decision":"allow"}), "plain");
+    check(
+        &json!({"decision":"allow","policy_action":"allow"}),
+        "plain",
+    );
+    check(
+        &json!({"decision":"allow","policy_action":"review"}),
+        "other",
+    );
+    check(&json!({"decision":"allow","observe_mode":true}), "other");
+    assert!(refused(json!({"route":workspace,"check":{}})));
+    assert!(refused(json!({"route":false})));
+}
