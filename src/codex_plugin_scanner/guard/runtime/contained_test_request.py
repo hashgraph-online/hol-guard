@@ -118,14 +118,36 @@ def check_receipt(
     return outcome
 
 
-def _contained_receipt(receipt: object) -> bool:
-    return (
-        isinstance(receipt, Mapping)
-        and receipt.get("decision") == "deny"
-        and receipt.get("policy_action") == "sandbox-required"
-        and isinstance(receipt.get("required_execution_profile"), str)
-        and receipt.get("observe_mode") is not True
+def receipt_route(response: object) -> str:
+    """Read the native route without sending command text or approval details."""
+    from ..native_restricted_pytest import restricted_native
+
+    if not isinstance(response, Mapping) or authority_unavailable(response):
+        return "other"
+    keys = (
+        "decision",
+        "policy_action",
+        "reason_code",
+        "required_execution_profile",
+        "observe_mode",
+        "command_binding_digest",
     )
+    fields = {key: response[key] for key in keys if key in response}
+    try:
+        answer = restricted_native("contained_expectation", {"route": fields}, dict)
+    except RestrictedPytestError as error:
+        raise _reject(response) from error
+    if isinstance(answer, dict) and set(answer) == {"route"}:
+        route = answer["route"]
+        if isinstance(route, str) and route in ("workspace", "contained", "plain", "other"):
+            return route
+    raise _reject(response)
+
+
+def carried_receipt(response: object, issued: Mapping[str, object] | None) -> object:
+    if issued is not None and receipt_route(response) == "plain":
+        return issued
+    return response
 
 
 def directory_plan(

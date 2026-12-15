@@ -70,6 +70,28 @@ def contained_expectation_reply(fields: object) -> dict[str, str]:
     """
 
     assert isinstance(fields, dict)
+    if "route" in fields:
+        receipt = fields["route"]
+        if receipt.get("observe_mode", False) is not False:
+            return {"route": "other"}
+        if receipt.get("decision") == "allow" and receipt.get("policy_action", "allow") == "allow":
+            return {"route": "plain"}
+        profile = receipt.get("required_execution_profile")
+        if (
+            receipt.get("decision") != "deny"
+            or receipt.get("policy_action") != "sandbox-required"
+            or not isinstance(profile, str)
+        ):
+            return {"route": "other"}
+        digest = receipt.get("command_binding_digest")
+        if (
+            profile == "workspace-contained-v1"
+            and receipt.get("reason_code") == "native_workspace_containment_required"
+            and isinstance(digest, str)
+            and digest
+        ):
+            return {"route": "workspace"}
+        return {"route": "contained"}
     kind, plan_profile, command = fields["kind"], fields["plan_profile"], fields["command"]
     if kind == "inline_eval" and plan_profile == "node-eval-readonly-v1":
         # `contained_argv::program_name`: the platform's own file name, and an

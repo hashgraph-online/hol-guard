@@ -9,7 +9,7 @@ from pathlib import Path
 
 from ..native_restricted_pytest import contained_target
 from . import restricted_git, restricted_node_test, restricted_node_tool, restricted_vitest
-from .contained_authority import carried_receipt, settled_authority
+from .contained_authority import settled_authority
 from .contained_command_prefix import (
     _assignments_applied,
     _peel_for_receipt,
@@ -20,12 +20,13 @@ from .contained_command_prefix import (
 )
 from .contained_command_prefix import _split_command_prefix as _split_command_prefix
 from .contained_test_request import (
-    _contained_receipt,
     _names_pytest,
     _reject,
     anchored_argv,
+    carried_receipt,
     check_receipt,
     directory_plan,
+    receipt_route,
 )
 from .contained_test_request import read_contained_test_request as read_contained_test_request
 from .contained_wrapper import (
@@ -101,10 +102,10 @@ def run_authorized_contained_test(
                 return stepped
     if "cwd" in tool_input:
         receipt = settled_authority(authorize, payload)
-        if not _contained_receipt(receipt):
+        if (route := receipt_route(receipt)) not in ("workspace", "contained"):
             raise _reject(receipt)
         root, bounded, rooted, changed = directory_plan(payload, workspace=workspace, home=home_dir)
-        if receipt_matches(receipt):
+        if route == "workspace":
             # Reauthorize the rooted call before falling back to the explicit directory change.
             first = settled_authority(authorize, rooted) if bounded else None
             if receipt_matches(first) and isinstance(first, Mapping):
@@ -152,7 +153,7 @@ def run_authorized_contained_test(
         # receipt; the projected command is then re-authorized on its own and
         # planned from the text the answer named.
         receipt = settled_authority(authorize, payload)
-        if not _contained_receipt(receipt):
+        if receipt_route(receipt) not in ("workspace", "contained"):
             raise _reject(receipt)
         return run_authorized_contained_test(
             {**payload, "tool_input": {**tool_input, "command": projected}},
@@ -193,7 +194,7 @@ def run_authorized_contained_test(
         # The wrapped original must carry the receipt; the core is then
         # re-authorized in its resolved directory by the recursive call.
         receipt = settled_authority(authorize, payload)
-        if not _contained_receipt(receipt):
+        if (route := receipt_route(receipt)) not in ("workspace", "contained"):
             raise _reject(receipt)
         core, directory, output = peeled
         # A call with no `cwd` of its own is asked from the workspace, so
@@ -204,7 +205,7 @@ def run_authorized_contained_test(
             if sibling is None:
                 raise _reject()
             workspace = sibling
-        if directory != workspace.resolve(strict=True) and receipt_matches(receipt) and isinstance(receipt, Mapping):
+        if directory != workspace.resolve(strict=True) and route == "workspace" and isinstance(receipt, Mapping):
             # The workspace sandbox starts only at its root, where Rust
             # classified the whole text, so the `cd` runs inside it as issued.
             return run_workspace_contained(
@@ -283,7 +284,7 @@ def run_authorized_contained_test(
         exit_code = run_workspace(receipt)
         if exit_code is not None:
             return exit_code
-        if not core or not _contained_receipt(receipt):
+        if not core or receipt_route(receipt) != "contained":
             raise _reject(receipt if core else None)
         with _assignments_applied(assignments):
             return run_authorized_contained_test(
