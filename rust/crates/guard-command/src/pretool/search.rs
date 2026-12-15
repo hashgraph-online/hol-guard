@@ -31,6 +31,7 @@ mod tree;
 mod walk_memo;
 pub(super) use agent_root::{
     agent_root_listing, skill_link_resolves_over_home, skill_listing_root, skill_tree_search_root,
+    unadmitted_link,
 };
 pub(super) use git_metadata::safe_git_entry;
 use options::unsafe_search_value;
