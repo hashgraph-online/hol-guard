@@ -173,7 +173,8 @@ Phase 1 (PR 4 to 8) and phase 2 (PR 9 to 14) can run side by side. The first use
 
 ### PR 11: Delegated-tool card
 
-- [ ] **BPN-T040** Card variant for natural-language tools: the instruction (masked, shortened), the site, and "Guard cannot see each step this tool will take". Policy per PRD B2. Evidence: Rust and dashboard tests.
+- [x] **BPN-T040** Card variant for natural-language tools: the instruction (masked, shortened), the site, and "Guard cannot see each step this tool will take". Policy per PRD B2. Evidence: Rust and dashboard tests.
+  - Landed: a delegated tool's instruction is now its own input kind (`instruction`), set in `browser_action_project.rs` (`a_delegated_instruction_is_its_own_input_kind`, `agent_framework_instruction_tools_are_privileged_and_carry_only_a_digest`). The card shows the instruction with key-shaped values hidden before it is cut to 240 characters, names the site, and says Guard cannot see each step; a masked instruction shows only its length (`dashboard/src/browser-call/browser-delegate-card.test.tsx`). Policy is still stricter than B2: every delegated call asks. The quiet read-only rule and the once-per-site rule land with BPN-T041, whose Gauntlet pairs depend on them.
 - [ ] **BPN-T041** Gauntlet pair for each driver that has such tools. Evidence: case ids.
 
 ### PR 12: High-stakes step kinds

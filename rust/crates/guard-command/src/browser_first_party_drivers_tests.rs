@@ -588,11 +588,13 @@ fn agent_framework_instruction_tools_are_privileged_and_carry_only_a_digest() {
         };
         assert_eq!(projected.intent, BrowserIntentV1::Privileged, "{tool}");
         let input = projected.input.expect("instruction input");
-        assert_eq!(
-            input.kind,
-            guard_contracts::BrowserInputKindV1::Script,
-            "{tool}"
-        );
+        // Code a tool runs stays code; a plain-language instruction is its own kind.
+        let expected = if tool == "browser_exec" {
+            guard_contracts::BrowserInputKindV1::Script
+        } else {
+            guard_contracts::BrowserInputKindV1::Instruction
+        };
+        assert_eq!(input.kind, expected, "{tool}");
         assert!(input.digest.is_some(), "{tool}");
     }
 }

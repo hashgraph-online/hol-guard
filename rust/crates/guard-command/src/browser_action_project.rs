@@ -358,7 +358,13 @@ fn input(
 ) -> Option<BrowserInputV1> {
     let pointers = &operation.pointers;
     let (kind, text) = if let Some(script) = first_string(arguments, &pointers.script) {
-        (BrowserInputKindV1::Script, script)
+        // A delegated tool's script field is the instruction it hands to its own agent.
+        let kind = if verb == BrowserVerbV1::Delegate {
+            BrowserInputKindV1::Instruction
+        } else {
+            BrowserInputKindV1::Script
+        };
+        (kind, script)
     } else if let Some(file) = first_string(arguments, &pointers.file) {
         (BrowserInputKindV1::File, file)
     } else if let Some(text) = first_string(arguments, &pointers.text) {

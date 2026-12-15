@@ -89,8 +89,17 @@ export function browserAddressFlagLabel(flag: GuardBrowserSiteAddressFlagV1): st
   return ADDRESS_FLAGS[flag];
 }
 
-const INPUT_NOUNS = { text: "text", key: "keys", file: "file path", script: "code" } as const;
-const INPUT_FACT_LABELS = { text: "What it types", key: "What it types", file: "File", script: "Code" } as const;
+const INPUT_NOUNS = { text: "text", key: "keys", file: "file path", script: "code", instruction: "instruction" } as const;
+const INPUT_FACT_LABELS = {
+  text: "What it types",
+  key: "What it types",
+  file: "File",
+  script: "Code",
+  instruction: "Instruction",
+} as const;
+/** Argument names the shipped driver profiles read a delegated instruction from. */
+export const INSTRUCTION_KEYS = ["action", "task", "prompt", "instruction", "query"] as const;
+const INSTRUCTION_CHARS = 240;
 const CODE_KEYS = ["function", "script", "expression", "code", "text"];
 const BASIS = "Read from Guard's browser driver profile for this tool.";
 
@@ -163,6 +172,20 @@ export function browserInputSummary(card: GuardBrowserCardV1): string | null {
   if (masked && kind === "script") return size === null ? "Code · secret values hidden" : `${size} of code · secret values hidden`;
   if (masked) return size === null ? "Hidden" : `Hidden · ${size}`;
   return size === null ? INPUT_NOUNS[kind] : `${size} of ${INPUT_NOUNS[kind]}`;
+}
+
+/**
+ * The plain-language instruction a delegated tool hands to its own agent.
+ * Key-shaped values are hidden before the text is shortened, so a cut never
+ * leaves part of a key on the card.
+ */
+function instructionText(input: Record<string, unknown> | null): string | null {
+  if (input === null) return null;
+  for (const key of INSTRUCTION_KEYS) {
+    const value = input[key];
+    if (typeof value === "string" && value.trim().length > 0) return textOf(maskScriptSecrets(value), INSTRUCTION_CHARS);
+  }
+  return null;
 }
 
 /**
@@ -304,7 +327,10 @@ export function browserConsequence(
     case "emulate":
       return { tone: "care", text: `Makes the browser pretend to be another device or place, so ${site ?? "the site"} may treat you differently.` };
     case "delegate":
-      return { tone: "care", text: "Hands browser work to another agent. Guard cannot see what that agent will do next." };
+      return {
+        tone: "care",
+        text: `Hands browser work to another agent${site === null ? "" : ` on ${site}`}. Guard cannot see each step this tool will take.`,
+      };
     case "other":
       return { tone: "care", text: "Guard knows this step controls the browser but not exactly how. Check the details below." };
     default:
@@ -331,12 +357,15 @@ export function explainBrowserCard(
   const { input } = context;
   const harness = context.harness ?? null;
   const mcpServer = context.mcpServer ?? null;
+  const instruction = card.verb === "delegate" && !card.detail.input_masked ? instructionText(input) : null;
   const facts = [
     ...fact("Web page", card.site.origin, "browser_site", "url"),
     ...localTargetFacts(card.verb, input, card.site.origin, harness, mcpServer),
     ...fact("On", card.detail.element_preview, "browser_element"),
     ...cookieFacts(card.verb, input, card.site.origin, context.inputUnread === true, harness, mcpServer),
-    ...fact(INPUT_FACT_LABELS[card.detail.input_kind ?? "text"], browserInputSummary(card), "browser_input"),
+    ...(instruction !== null
+      ? fact(INPUT_FACT_LABELS.instruction, instruction, "browser_instruction")
+      : fact(INPUT_FACT_LABELS[card.detail.input_kind ?? "text"], browserInputSummary(card), "browser_input")),
     ...fact("Browser", PROFILES[card.profile_line], "browser_profile"),
     ...fact("Touches", card.risk_chips.map((chip) => SURFACES[chip]).join(", "), "browser_surfaces"),
   ];

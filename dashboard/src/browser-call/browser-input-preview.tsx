@@ -5,7 +5,7 @@ import { escapeBidi } from "../mcp-call/mcp-input";
 import { CardRow, Flag } from "./browser-call-parts";
 import type { BrowserFiles } from "./browser-files";
 
-const INPUT_LABELS = { text: "Types", key: "Presses", file: "Sends", script: "Runs" } as const;
+const INPUT_LABELS = { text: "Types", key: "Presses", file: "Sends", script: "Runs", instruction: "Instruction" } as const;
 const FILE_LABELS = { sends: "Sends", saves: "Saves to" } as const;
 
 /**
@@ -13,9 +13,18 @@ const FILE_LABELS = { sends: "Sends", saves: "Saves to" } as const;
  * carries typed text, so this shows the kind and length of the input only.
  * An upload or download names its files, read from the live request.
  */
-export function BrowserInputPreview({ card, files = null }: { card: GuardBrowserCardV1; files?: BrowserFiles | null }) {
+export function BrowserInputPreview({
+  card,
+  files = null,
+  instruction = null,
+}: {
+  card: GuardBrowserCardV1;
+  files?: BrowserFiles | null;
+  instruction?: string | null;
+}) {
   const { element_preview: element, input_kind: kind, input_masked: masked } = card.detail;
-  const summary = files === null ? browserInputSummary(card) : null;
+  const shown = masked ? null : instruction;
+  const summary = files === null ? (shown ?? browserInputSummary(card)) : null;
   if (element === null && summary === null && files === null) return null;
   return (
     <>
@@ -27,10 +36,14 @@ export function BrowserInputPreview({ card, files = null }: { card: GuardBrowser
       {files !== null && <BrowserFileRow files={files} />}
       {kind !== null && summary !== null && (
         <CardRow icon={masked ? HiMiniLockClosed : HiMiniPencilSquare} label={INPUT_LABELS[kind]}>
-          <span className="text-brand-dark">{summary}</span>
+          <span className={shown === null ? "text-brand-dark" : "break-words text-brand-dark"}>{summary}</span>
           {masked && (
             <span className="mt-0.5 text-xs text-muted-foreground">
-              {kind === "script" ? "Values that look like keys are hidden in the code below." : "Guard does not show what it types here."}
+              {kind === "script"
+                ? "Values that look like keys are hidden in the code below."
+                : kind === "instruction"
+                  ? "Guard does not show this instruction."
+                  : "Guard does not show what it types here."}
             </span>
           )}
         </CardRow>

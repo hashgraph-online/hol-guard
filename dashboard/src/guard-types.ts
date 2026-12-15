@@ -1431,7 +1431,7 @@ export type GuardBrowserCardV1 = {
   profile_line: GuardBrowserProfileLineV1;
   detail: {
     element_preview: string | null;
-    input_kind: "text" | "key" | "file" | "script" | null;
+    input_kind: "text" | "key" | "file" | "script" | "instruction" | null;
     input_length: number | null;
     input_masked: boolean;
   };

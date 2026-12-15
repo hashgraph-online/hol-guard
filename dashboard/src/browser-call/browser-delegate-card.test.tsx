@@ -1,0 +1,70 @@
+import { browserConsequence } from "../mcp-call/browser-card";
+import { assert, card, item, render } from "./browser-call-fixtures";
+
+// A natural-language browser tool hands a whole instruction to another agent (PRD B2).
+const SITE = { origin: "https://travel.example.test", first_visit_in_task: false, left_granted_site: false };
+const STEPS = "Guard cannot see each step this tool will take.";
+
+function delegate(input: Record<string, unknown>, overrides: Parameters<typeof card>[0] = {}): string {
+  const text = Object.values(input).find((value): value is string => typeof value === "string") ?? "";
+  return render(
+    item(
+      "act",
+      input,
+      card({
+        headline: "Claude Code wants to hand browser work to another agent on travel.example.test",
+        verb: "delegate",
+        site: SITE,
+        detail: { element_preview: null, input_kind: "instruction", input_length: text.length, input_masked: false },
+        ...overrides,
+      }),
+    ),
+  );
+}
+
+{
+  const markup = delegate({ action: "Find the cheapest return flight and stop before paying" });
+  const visible = markup.split("See the exact input")[0] ?? "";
+  assert(markup.includes('data-browser-card="delegate"'), "T-BDC-1: a delegated step renders the browser layout");
+  assert(visible.includes("Find the cheapest return flight and stop before paying"), "T-BDC-2: the card shows the instruction");
+  assert(visible.includes(">Instruction<"), "T-BDC-3: the instruction row is labelled");
+  assert(visible.includes(STEPS), "T-BDC-4: the card says Guard cannot see each step");
+  assert(visible.includes(">travel.example.test<"), "T-BDC-5: the card names the site");
+  assert(!visible.includes("characters of"), "T-BDC-6: a shown instruction is not reduced to its length");
+}
+
+// Every argument name a shipped profile reads the instruction from is shown.
+for (const key of ["action", "task", "prompt", "instruction", "query"]) {
+  const markup = delegate({ [key]: `Sample instruction under ${key}` });
+  assert(markup.includes(`Sample instruction under ${key}`), `T-BDC-7 ${key}: the instruction is read from this argument`);
+}
+
+// A key inside the instruction is hidden, and a long instruction is shortened.
+{
+  const key = ["ghp", "A".repeat(36)].join("_");
+  const markup = delegate({ task: `Sign in with ${key} and download the invoice` });
+  const visible = markup.split("See the exact input")[0] ?? "";
+  assert(!visible.includes(key), "T-BDC-8: a key-shaped value in the instruction stays hidden");
+  assert(visible.includes("download the invoice"), "T-BDC-9: the rest of the instruction stays");
+  const long = `Compare ${"every listed fare ".repeat(40)}and report back`;
+  const shortened = delegate({ task: long }).split("See the exact input")[0] ?? "";
+  assert(!shortened.includes("and report back"), "T-BDC-10: a long instruction is shortened");
+  assert(shortened.includes("…"), "T-BDC-11: a shortened instruction says it was cut");
+}
+
+// An instruction Core marked as secret-looking shows only its length.
+{
+  const markup = delegate(
+    { task: "Sample hidden instruction" },
+    { detail: { element_preview: null, input_kind: "instruction", input_length: 25, input_masked: true } },
+  );
+  const visible = markup.split("See the exact input")[0] ?? "";
+  assert(!visible.includes("Sample hidden instruction"), "T-BDC-12: a masked instruction is not shown");
+  assert(visible.includes("Hidden · 25 characters"), "T-BDC-13: a masked instruction shows its length");
+  assert(visible.includes(STEPS), "T-BDC-14: the step line stays on a masked card");
+}
+
+// The consequence names the site and the limit, with or without a site.
+assert(browserConsequence("delegate", "travel.example.test").text.includes(STEPS), "T-BDC-15: the note carries the step line");
+assert(browserConsequence("delegate", "travel.example.test").text.includes("travel.example.test"), "T-BDC-16: the note names the site");
+assert(!browserConsequence("delegate", null).text.includes("null"), "T-BDC-17: the note reads without a site");

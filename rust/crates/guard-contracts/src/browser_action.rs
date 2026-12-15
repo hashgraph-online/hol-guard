@@ -180,6 +180,8 @@ pub enum BrowserInputKindV1 {
     Key,
     File,
     Script,
+    /// A plain-language instruction handed to a tool that drives the browser on its own.
+    Instruction,
 }
 
 /// How the card may preview input. Typed text is never stored; the card reads the live request.
