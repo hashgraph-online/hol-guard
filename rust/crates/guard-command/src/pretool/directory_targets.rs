@@ -340,13 +340,13 @@ fn shell_keeps_tilde_literal(text: &str) -> bool {
             word_start = false;
             continue;
         }
-        // `~"/project"` keeps the tilde literal: the slash is quoted, so the
-        // shell does not expand it to home. The quote-stripped argument is
-        // still `~/project`, which must not be proved as that home path.
+        // `~"/project"` and `''~/project` keep the tilde literal, yet strip to
+        // `~/project`, which must not be proved as that home path.
         if quote.is_none()
             && word_start
             && character == '~'
-            && mixed_tilde_prefix(&chars[index + 1..])
+            && (mixed_tilde_prefix(&chars[index + 1..])
+                || index > 0 && matches!(chars[index - 1], '\'' | '"'))
         {
             return true;
         }
@@ -361,7 +361,7 @@ fn shell_keeps_tilde_literal(text: &str) -> bool {
             }
             _ => {}
         }
-        if quote.is_none() {
+        if quote.is_none() && !(word_start && matches!(character, '\'' | '"')) {
             word_start = false;
         }
     }
