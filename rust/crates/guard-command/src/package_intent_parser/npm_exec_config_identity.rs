@@ -399,7 +399,10 @@ fn environment_after_wrappers(
         }
         let Some(word) = rest.get(index) else { break };
         match launch_name(word) {
-            "sudo" => index = skip_sudo(&rest, index + 1)?,
+            "sudo" => {
+                index =
+                    crate::package_intent_parser::launch_environment::skip_sudo(&rest, index + 1)?
+            }
             "command" | "time" => {
                 index += 1;
                 while index < rest.len() && rest[index].starts_with('-') {
@@ -408,7 +411,13 @@ fn environment_after_wrappers(
             }
             "env" => {
                 let parsed = parse_env_wrapper(&rest[index + 1..], Some(&env), None);
-                if !parsed.complete || parsed.error.is_some() {
+                // `-C` reads another folder's `.npmrc`; `-P` can find another `npx`.
+                let effects = &parsed.option_effects;
+                if !parsed.complete
+                    || parsed.error.is_some()
+                    || effects.chdir.is_some()
+                    || effects.search_path.is_some()
+                {
                     return None;
                 }
                 if let Some(pairs) = parsed.effective_environment {
@@ -457,28 +466,6 @@ fn env_assignment_token(token: &str) -> bool {
         _ => return false,
     }
     chars.all(|character| character.is_ascii_alphanumeric() || character == '_')
-}
-
-fn skip_sudo(tokens: &[String], mut index: usize) -> Option<usize> {
-    const VALUE_OPTIONS: [&str; 7] = ["-u", "-g", "-h", "-p", "-r", "-t", "-C"];
-    while index < tokens.len() && tokens[index].starts_with('-') {
-        let token = &tokens[index];
-        if VALUE_OPTIONS.contains(&token.as_str()) {
-            if index + 1 >= tokens.len() {
-                return None;
-            }
-            index += 2;
-            continue;
-        }
-        if token.starts_with("--")
-            && !token.contains('=')
-            && !matches!(token.as_str(), "--" | "--preserve-env" | "--login")
-        {
-            return None;
-        }
-        index += 1;
-    }
-    Some(index)
 }
 
 fn launch_name(token: &str) -> &str {

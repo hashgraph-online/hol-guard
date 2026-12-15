@@ -59,3 +59,30 @@ pub(super) fn launch_runs_as_another_user(raw: &[String]) -> bool {
         .take_while(|name| *name != "npx")
         .any(|name| name == "sudo")
 }
+
+/// The index after `sudo`'s options, or `None` when an option moves or hides the launch.
+pub(crate) fn skip_sudo(tokens: &[String], mut index: usize) -> Option<usize> {
+    const VALUE_OPTIONS: [&str; 7] = ["-u", "-g", "-h", "-p", "-r", "-t", "-C"];
+    while index < tokens.len() && tokens[index].starts_with('-') {
+        let token = &tokens[index];
+        if VALUE_OPTIONS.contains(&token.as_str()) {
+            if index + 1 >= tokens.len() {
+                return None;
+            }
+            index += 2;
+            continue;
+        }
+        // `-D`/`-R` move the launch to another folder or root.
+        if matches!(token.as_str(), "-D" | "-R")
+            || token.starts_with("--chdir")
+            || token.starts_with("--chroot")
+            || token.starts_with("--")
+                && !token.contains('=')
+                && !matches!(token.as_str(), "--" | "--preserve-env" | "--login")
+        {
+            return None;
+        }
+        index += 1;
+    }
+    Some(index)
+}

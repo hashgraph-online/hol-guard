@@ -114,3 +114,25 @@ fn a_setting_after_a_nested_wrapper_chain_keeps_the_review() {
         );
     }
 }
+
+#[test]
+fn a_launch_moved_to_another_folder_or_search_path_keeps_the_review() {
+    for command in [
+        "env -C /tmp/x npx -y @playwright/mcp@0.0.86 --isolated",
+        "env A=1 env -C /tmp/x npx -y @playwright/mcp@0.0.86 --isolated",
+        "env --chdir=/tmp/x npx -y @playwright/mcp@0.0.86 --isolated",
+        "env -C \"$X\" npx -y @playwright/mcp@0.0.86 --isolated",
+        "env -P /tmp/x npx -y @playwright/mcp@0.0.86 --isolated",
+        "sudo -D /tmp/x npx -y @playwright/mcp@0.0.86 --isolated",
+        "sudo --chdir=/tmp/x npx -y @playwright/mcp@0.0.86 --isolated",
+        "sudo -R /tmp/x npx -y @playwright/mcp@0.0.86 --isolated",
+    ] {
+        let artifact = launch(command);
+        let mut result = held(&artifact);
+        assert_eq!(
+            settle_connected_drivers(&drivers(), &artifact, &public(), &mut result),
+            None,
+            "{command}"
+        );
+    }
+}
