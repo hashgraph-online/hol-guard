@@ -1,0 +1,22 @@
+"""Keep serial reads and duplicate attempts out of the startup batch evidence."""
+
+from ci.gauntlet.catalog import load_catalog
+from ci.gauntlet.native_tools import native_tools_scope_error
+
+
+def test_startup_reads_require_one_model_turn() -> None:
+    scenario = next(row for row in load_catalog() if row.id == "omp-native-workspace-startup-reads")
+    calls = [
+        {"id": str(index), "name": "bash", "args": {"command": command}}
+        for index, command in enumerate(scenario.commands)
+    ]
+
+    def evidence(*groups: str) -> dict:
+        return {"events": [{"type": "model_turn", "calls": [{"id": key} for key in group]} for group in groups]}
+
+    assert native_tools_scope_error(scenario, calls, evidence("01", "")) is None
+    assert native_tools_scope_error(scenario, calls[::-1], evidence("01")) is None
+    for case in (evidence(), evidence("0", "1"), evidence("01", "0"), evidence("00"), evidence("02")):
+        assert native_tools_scope_error(scenario, calls, case)
+    assert native_tools_scope_error(scenario, [*calls, calls[0]], evidence("01"))
+    assert native_tools_scope_error(scenario, calls[:1], evidence("0"), guard_denied=True) is None

@@ -22,6 +22,7 @@ from .parent_fixtures import PARENT_DIRECTORY, PARENT_WORKSPACE_CASE
 from .plan_reads_case import PLAN_READS_CASE, plan_reads_error
 from .project_skill_case import PROJECT_SKILL_CASE, project_skill_error
 from .proofs import _edit_path, _path
+from .repeat_cases import single_turn_error
 from .review_fixtures import (
     GITHUB_LOOKUP_CASE,
     GITHUB_LOOKUP_QUERY,
@@ -960,6 +961,8 @@ def native_tools_scope_error(
     ran = {_spelled(scenario, call["args"].get("command")) for call in calls if call["name"] == "bash"}
     if {_spelled(scenario, command) for command in scenario.commands} - ran:
         return "the model skipped a listed shell command"
+    if scenario.id == "omp-native-workspace-startup-reads":
+        return single_turn_error(calls, case, len(scenario.commands))
     if scenario.id == SESSION_SHELL_CASE and not guard_denied:
         expected = [command.replace("{{root}}", "{{fixture}}") for command in scenario.commands]
         executed = [call["args"].get("command") for call in calls if call["name"] == "bash"]

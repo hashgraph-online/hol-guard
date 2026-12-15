@@ -78,6 +78,19 @@ def _outside_window(calls: list[dict[str, Any]], by_id: dict[str, list[dict[str,
     return end - start > LOOP_WINDOW_MS
 
 
+def single_turn_error(calls: list[dict[str, Any]], case: dict[str, Any], expected: int) -> str | None:
+    """Bind each executed call to one request in a single assistant message."""
+    ids = {call["id"] for call in calls}
+    if len(calls) != expected or len(ids) != expected:
+        return "expected one execution per command"
+    turns = [
+        event["calls"] for event in case.get("events", []) if event.get("type") == "model_turn" and event.get("calls")
+    ]
+    if len(turns) != 1 or len(turns[0]) != expected or {call.get("id") for call in turns[0]} != ids:
+        return "expected all commands in one assistant turn"
+    return None
+
+
 def repeat_sequence_error(
     commands: tuple[str, ...],
     calls: list[dict[str, Any]],
