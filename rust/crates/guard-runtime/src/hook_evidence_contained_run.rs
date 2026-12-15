@@ -167,6 +167,11 @@ impl ContainedRun {
         }
     }
 
+    /// Whether a drain now would record this copy.
+    pub(crate) fn due_now(&self) -> bool {
+        self.handling_at(collector::now_ms(), process_alive) == Handling::Submit
+    }
+
     /// The event for this run with what the collector saw of its denials.
     pub(crate) fn event_with(&self, capture: &Capture) -> Map<String, Value> {
         let mut event = Map::new();

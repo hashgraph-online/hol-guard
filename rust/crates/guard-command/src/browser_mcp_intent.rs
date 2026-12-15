@@ -14,6 +14,7 @@ use serde::de::{MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
 
+use crate::browser_action_target::browser_target;
 use crate::browser_first_party_drivers::{
     first_party_operation_intent, first_party_profile_mode, first_party_server_driver,
     BROWSERMCP_DRIVER_ID, CHROME_DEVTOOLS_DRIVER_ID, PLAYWRIGHT_DRIVER_ID, PUPPETEER_DRIVER_ID,
@@ -728,6 +729,7 @@ fn intent_for(
             &artifact.metadata,
         ),
         volatile_fields_dropped: arguments.volatile.clone(),
+        site_group: target.and_then(|target| browser_target(target, &[]).site_group),
     }
 }
 

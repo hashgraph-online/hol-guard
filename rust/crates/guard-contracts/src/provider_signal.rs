@@ -114,6 +114,9 @@ pub const BROWSER_ACTION_FIELD_SHARING: &[(&str, Option<ProviderShareableFactV1>
     ("/session/harness", None),
     ("/session/session_ref_digest", None),
     ("/session/profile_mode", None),
+    ("/session/place", None),
+    ("/session/read_sites", None),
+    ("/session/act_sites", None),
     ("/intent", Some(ProviderShareableFactV1::ActionIntent)),
     ("/operation", None),
     ("/verb", Some(ProviderShareableFactV1::ActionVerb)),
@@ -147,6 +150,7 @@ pub const BROWSER_ACTION_FIELD_SHARING: &[(&str, Option<ProviderShareableFactV1>
     ("/cdp/method", None),
     ("/cdp/classified", None),
     ("/volatile_fields_dropped", None),
+    ("/step_kind", None),
 ];
 
 /// The fact a `BrowserActionV2` field may be shared as, or `None` when it never leaves the device
