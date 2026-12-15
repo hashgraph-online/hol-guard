@@ -2844,8 +2844,8 @@ function NetworkProfiles({ cloudProfile }) {
     } catch (reason) {
       if (ticket !== generation.current) return;
       setPage(void 0);
+      if ((reason instanceof NetworkConsentRequired || reason instanceof NetworkAuthorizationUnavailable) && "name" in input) resume.current = input;
       if (reason instanceof NetworkConsentRequired) {
-        if (input.action !== "list") resume.current = input;
         setConsent(true);
         return;
       }

@@ -118,8 +118,9 @@ export function NetworkProfiles({ cloudProfile }: { cloudProfile?: GuardCloudUse
     } catch (reason) {
       if (ticket !== generation.current) return;
       setPage(undefined);
+      if ((reason instanceof NetworkConsentRequired || reason instanceof NetworkAuthorizationUnavailable)
+        && "name" in input) resume.current = input;
       if (reason instanceof NetworkConsentRequired) {
-        if (input.action !== "list") resume.current = input;
         setConsent(true);
         return;
       }
