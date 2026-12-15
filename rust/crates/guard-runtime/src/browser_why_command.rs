@@ -14,26 +14,28 @@ use serde_json::{json, Map, Value};
 
 use crate::browser_why_text::why_text;
 use crate::local_store_read::{open_read_only, table_exists, STORE_FILE_NAME};
+use crate::policy_store::workspace_review_request::valid_request_id;
 
 pub(crate) const COMMAND: &str = "browser-why";
 
 /// The word that asks for the newest stored browser approval.
 pub(crate) const LAST: &str = "last";
 
-const REQUEST_ID_MAX_BYTES: usize = 128;
 const FACT_MAX_CHARS: usize = 256;
 const MAX_LIST_ITEMS: usize = 16;
 const INTENT_SOURCE: &str = "approval_requests.browser_intent_json";
 
-/// The stored intent fields shown as facts, with the name each is shown under.
-const FACT_FIELDS: [(&str, &str); 7] = [
-    ("driver", "mcp_server_name"),
-    ("tool", "mcp_tool_name"),
-    ("intent", "intent"),
-    ("operation", "operation"),
-    ("site", "target_domain"),
-    ("profile_mode", "profile_mode"),
-    ("sensitive_surfaces", "sensitive_surface_flags"),
+/// The stored intent fields shown as facts, with the name each is shown under. A fact with
+/// more than one field shows the first one stored: a call that names no domain keeps the site
+/// it was checked against, such as the driver's reported page, in `target_origin`.
+const FACT_FIELDS: [(&str, &[&str]); 7] = [
+    ("driver", &["mcp_server_name"]),
+    ("tool", &["mcp_tool_name"]),
+    ("intent", &["intent"]),
+    ("operation", &["operation"]),
+    ("site", &["target_domain", "target_origin"]),
+    ("profile_mode", &["profile_mode"]),
+    ("sensitive_surfaces", &["sensitive_surface_flags"]),
 ];
 
 const COLUMNS: &str = "request_id, harness, policy_action, status, resolution_action, \
@@ -78,14 +80,6 @@ pub(crate) fn run_command(bytes: &[u8]) -> Value {
     explain(&row)
 }
 
-fn valid_request_id(request_id: &str) -> bool {
-    !request_id.is_empty()
-        && request_id.len() <= REQUEST_ID_MAX_BYTES
-        && request_id
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b':'))
-}
-
 fn read_row(guard_home: &Path, request_id: &str) -> Result<Option<StoredRow>, ()> {
     let Some(connection) = open_read_only(&guard_home.join(STORE_FILE_NAME)).map_err(|_| ())?
     else {
@@ -121,7 +115,13 @@ fn read_row(guard_home: &Path, request_id: &str) -> Result<Option<StoredRow>, ()
 fn stored_row(row: &Row<'_>) -> rusqlite::Result<StoredRow> {
     Ok(StoredRow {
         request_id: row.get(0)?,
-        cells: [row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?],
+        cells: [
+            row.get(1)?,
+            row.get(2)?,
+            row.get(3)?,
+            row.get(4)?,
+            row.get(5)?,
+        ],
         intent: row.get(6)?,
     })
 }
@@ -175,7 +175,9 @@ fn reason_codes(intent: &Map<String, Value>) -> Vec<String> {
     let stored = intent.get("risk_categories").and_then(Value::as_array);
     for code in stored.into_iter().flatten().filter_map(Value::as_str) {
         let plain = (1..=64).contains(&code.len())
-            && code.bytes().all(|byte| byte.is_ascii_lowercase() || byte == b'_');
+            && code
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte == b'_');
         if plain && !codes.iter().any(|seen| seen == code) {
             codes.push(code.to_owned());
         }
@@ -185,31 +187,40 @@ fn reason_codes(intent: &Map<String, Value>) -> Vec<String> {
 
 fn facts(intent: &Map<String, Value>) -> Vec<Value> {
     let mut facts = Vec::new();
-    for (name, field) in FACT_FIELDS {
-        let value = match intent.get(field) {
-            Some(Value::String(text)) => shown(Some(text)),
-            Some(Value::Array(items)) => {
-                let items: Vec<Value> = items
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .take(MAX_LIST_ITEMS)
-                    .map(|text| shown(Some(text)))
-                    .filter(|item| !item.is_null())
-                    .collect();
-                if items.is_empty() {
-                    Value::Null
-                } else {
-                    Value::Array(items)
-                }
-            }
-            _ => Value::Null,
+    for (name, fields) in FACT_FIELDS {
+        let Some((field, value)) = fields
+            .iter()
+            .map(|field| (*field, fact_value(intent.get(*field))))
+            .find(|(_, value)| !value.is_null())
+        else {
+            continue;
         };
-        if !value.is_null() {
-            let source = format!("{INTENT_SOURCE}.{field}");
-            facts.push(json!({"name": name, "value": value, "source": source}));
-        }
+        let source = format!("{INTENT_SOURCE}.{field}");
+        facts.push(json!({"name": name, "value": value, "source": source}));
     }
     facts
+}
+
+/// One stored intent field as shown, or `null` when it holds nothing to show.
+fn fact_value(stored: Option<&Value>) -> Value {
+    match stored {
+        Some(Value::String(text)) => shown(Some(text)),
+        Some(Value::Array(items)) => {
+            let items: Vec<Value> = items
+                .iter()
+                .filter_map(Value::as_str)
+                .take(MAX_LIST_ITEMS)
+                .map(|text| shown(Some(text)))
+                .filter(|item| !item.is_null())
+                .collect();
+            if items.is_empty() {
+                Value::Null
+            } else {
+                Value::Array(items)
+            }
+        }
+        _ => Value::Null,
+    }
 }
 
 /// A stored text as shown: trimmed, without control characters and cut to a bounded length.

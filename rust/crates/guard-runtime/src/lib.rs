@@ -140,14 +140,14 @@ mod browser_relay_decider;
 mod browser_report_prompt_command;
 mod browser_routes;
 mod browser_session_schema;
-mod browser_why_command;
-mod browser_why_text;
 pub mod browser_session_store;
 mod browser_site_block_routes;
 mod browser_site_deny;
 mod browser_site_grant;
 mod browser_sites_routes;
 mod browser_state_cli;
+mod browser_why_command;
+mod browser_why_text;
 #[cfg(test)]
 mod bundle_parse_reuse_tests;
 mod business_document_compile;

@@ -177,7 +177,11 @@ fn why(guard_home: Option<&str>, request_id: &str) -> Result<Map<String, Value>,
     };
     let request = json!({"guard_home": guard_home, "request_id": request_id.trim()});
     let reply = browser_why_command::run_command(request.to_string().as_bytes());
-    answer(reply, "browser_why", "The browser review could not be explained.")
+    answer(
+        reply,
+        "browser_why",
+        "The browser review could not be explained.",
+    )
 }
 
 /// The native answer without its `ok` field, or its refusal. A refusal that lists the shipped

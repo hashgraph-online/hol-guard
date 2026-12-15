@@ -232,7 +232,10 @@ fn why_reads_a_request_id_or_last_and_has_its_own_help() {
     assert_eq!(code, 2);
     assert!(err.contains("required: request_id"), "{err}");
     let (_, out, _) = run(&["--help"]);
-    assert!(out.contains("why            Explain why Guard asked"), "{out}");
+    assert!(
+        out.contains("why            Explain why Guard asked"),
+        "{out}"
+    );
     let (_, out, _) = run(&["why", "--help"]);
     assert!(out.starts_with("usage: hol-guard browser why {REQUEST_ID,last}"));
     let home = tempfile::tempdir().expect("temp home");
@@ -257,11 +260,17 @@ fn the_why_text_names_the_rule_each_fact_source_and_the_quiet_path() {
         "other_codes": ["secret_access"],
     }));
     let text = render::why(&answer);
-    assert!(text.starts_with("Browser review req-1 (codex, pending)\n"), "{text}");
+    assert!(
+        text.starts_with("Browser review req-1 (codex, pending)\n"),
+        "{text}"
+    );
     assert!(text.contains("Rule: review (from approval_requests.policy_action)\n"));
     assert!(text.contains("  site: shop.example.test (from intent.target_domain)\n"));
     assert!(text.contains("\nbrowser_interaction\n  Why: Clicks.\n  Quieter: Grant it.\n"));
-    assert!(text.contains("not browser specific: secret_access."), "{text}");
+    assert!(
+        text.contains("not browser specific: secret_access."),
+        "{text}"
+    );
 }
 
 #[test]

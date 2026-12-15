@@ -12,8 +12,9 @@ pub(crate) struct WhyText {
     pub(crate) quieter: &'static str,
 }
 
-const ROUTINE_QUIETER: &str = "Nothing to change for this part: on its own it does not ask. \
-     When the call asked, another reason listed here caused it.";
+const ROUTINE_QUIETER: &str = "Nothing to change for this part: under the default policy it does \
+     not ask on its own. When the call asked, another reason listed here caused it, or a browser \
+     tool policy you set to review did.";
 
 const TEXTS: [(&str, WhyText); 9] = [
     (
@@ -34,9 +35,9 @@ const TEXTS: [(&str, WhyText); 9] = [
         "browser_interaction",
         WhyText {
             why: "The call clicks, types or otherwise changes a page.",
-            quieter: "Grant the site from the approval card or the Browser area. A site grant \
-                 covers routine clicks and typing on that one site, never a password or payment \
-                 field.",
+            quieter: "Choose Allow on this site on the next approval card for this site. The \
+                 Browser area lists the sites you granted and can revoke them. A site grant \
+                 never covers typing into a sensitive field.",
         },
     ),
     (
@@ -66,8 +67,9 @@ const TEXTS: [(&str, WhyText); 9] = [
         WhyText {
             why: "The driver runs in a shared or remote-debugging browser profile, where your \
                  own sign-ins are live.",
-            quieter: "Connect the driver with an isolated profile (`hol-guard browser connect`), \
-                 or grant the site for this session from the approval card.",
+            quieter: "Change the driver's own launch settings so it starts an isolated profile \
+                 instead of attaching to your browser, or grant the site for this session from \
+                 the approval card.",
         },
     ),
     (
@@ -111,7 +113,11 @@ mod tests {
             assert!(!text.why.is_empty() && !text.quieter.is_empty(), "{code}");
             count += 1;
         }
-        assert_eq!(count, TEXTS.len(), "the table explains a code the evaluator never returns");
+        assert_eq!(
+            count,
+            TEXTS.len(),
+            "the table explains a code the evaluator never returns"
+        );
     }
 
     #[test]

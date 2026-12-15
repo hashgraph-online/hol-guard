@@ -21,7 +21,11 @@ fn insert(connection: &Connection, request_id: &str, created_at: &str, intent: O
         .execute(
             "insert into approval_requests values (?1, 'claude-code', 'review', 'pending', \
              null, ?2, ?3)",
-            params![request_id, created_at, intent.map(|intent| intent.to_string())],
+            params![
+                request_id,
+                created_at,
+                intent.map(|intent| intent.to_string())
+            ],
         )
         .unwrap();
 }
@@ -48,7 +52,12 @@ fn why(home: &std::path::Path, request_id: &str) -> Value {
 fn a_stored_browser_review_names_its_rule_facts_and_reasons() {
     let home = tempfile::tempdir().unwrap();
     let connection = store(home.path());
-    insert(&connection, "req-1", "2026-12-01T10:00:00Z", Some(interaction_intent()));
+    insert(
+        &connection,
+        "req-1",
+        "2026-12-01T10:00:00Z",
+        Some(interaction_intent()),
+    );
     let reply = why(home.path(), "req-1");
     assert_eq!(reply["ok"], true, "{reply}");
     assert_eq!(reply["request_id"], "req-1");
@@ -62,7 +71,9 @@ fn a_stored_browser_review_names_its_rule_facts_and_reasons() {
         "approval_requests.browser_intent_json.target_domain"
     );
     // An empty list is not a fact.
-    assert!(facts.iter().all(|fact| fact["name"] != "sensitive_surfaces"));
+    assert!(facts
+        .iter()
+        .all(|fact| fact["name"] != "sensitive_surfaces"));
     let codes: Vec<&str> = reply["reasons"]
         .as_array()
         .unwrap()
@@ -81,8 +92,18 @@ fn a_stored_browser_review_names_its_rule_facts_and_reasons() {
 fn last_picks_the_newest_browser_review() {
     let home = tempfile::tempdir().unwrap();
     let connection = store(home.path());
-    insert(&connection, "req-old", "2026-12-01T10:00:00Z", Some(interaction_intent()));
-    insert(&connection, "req-new", "2026-12-02T10:00:00Z", Some(interaction_intent()));
+    insert(
+        &connection,
+        "req-old",
+        "2026-12-01T10:00:00Z",
+        Some(interaction_intent()),
+    );
+    insert(
+        &connection,
+        "req-new",
+        "2026-12-02T10:00:00Z",
+        Some(interaction_intent()),
+    );
     // A newer review that is not a browser call is skipped.
     insert(&connection, "req-shell", "2026-12-03T10:00:00Z", None);
     let reply = why(home.path(), "last");
@@ -101,15 +122,24 @@ fn a_review_that_is_not_a_browser_call_is_refused() {
 #[test]
 fn a_missing_request_or_store_is_not_found() {
     let home = tempfile::tempdir().unwrap();
-    assert_eq!(why(home.path(), "last")["error"]["code"], "request_not_found");
+    assert_eq!(
+        why(home.path(), "last")["error"]["code"],
+        "request_not_found"
+    );
     store(home.path());
-    assert_eq!(why(home.path(), "req-9")["error"]["code"], "request_not_found");
+    assert_eq!(
+        why(home.path(), "req-9")["error"]["code"],
+        "request_not_found"
+    );
 }
 
 #[test]
 fn a_bad_request_id_or_home_is_refused() {
     let home = tempfile::tempdir().unwrap();
-    assert_eq!(why(home.path(), "a b")["error"]["code"], "request_id_invalid");
+    assert_eq!(
+        why(home.path(), "a b")["error"]["code"],
+        "request_id_invalid"
+    );
     let request = json!({"guard_home": "relative", "request_id": "last"});
     let reply = run_command(request.to_string().as_bytes());
     assert_eq!(reply["error"]["code"], "guard_home_invalid");
@@ -126,4 +156,26 @@ fn stored_text_loses_control_characters() {
     let facts = reply["facts"].as_array().unwrap();
     let site = facts.iter().find(|fact| fact["name"] == "site").unwrap();
     assert_eq!(site["value"], "shop[31m.example.test");
+}
+
+#[test]
+fn a_site_taken_from_the_reported_page_is_shown_from_its_origin() {
+    let home = tempfile::tempdir().unwrap();
+    let connection = store(home.path());
+    let mut intent = interaction_intent();
+    let object = intent.as_object_mut().unwrap();
+    object.remove("target_domain");
+    object.insert(
+        "target_origin".to_owned(),
+        json!("https://shop.example.test"),
+    );
+    insert(&connection, "req-1", "2026-12-01T10:00:00Z", Some(intent));
+    let reply = why(home.path(), "req-1");
+    let facts = reply["facts"].as_array().unwrap();
+    let site = facts.iter().find(|fact| fact["name"] == "site").unwrap();
+    assert_eq!(site["value"], "https://shop.example.test");
+    assert_eq!(
+        site["source"],
+        "approval_requests.browser_intent_json.target_origin"
+    );
 }
