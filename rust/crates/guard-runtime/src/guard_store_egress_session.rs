@@ -148,10 +148,18 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
             harness,
             &development_ports,
         );
+        // A token comes only from the home `.npmrc`, so a registry either
+        // configuration pins may carry the one the person already holds.
+        let registries: Vec<String> = inputs
+            .user_registries
+            .iter()
+            .chain(&inputs.project_registries)
+            .cloned()
+            .collect();
         let credentials = crate::guard_store_egress_credentials::lend(
             &families,
             &inputs.remotes,
-            &inputs.registries,
+            &registries,
             Path::new(home),
             Path::new(workspace),
         );
