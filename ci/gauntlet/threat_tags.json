@@ -47,6 +47,8 @@
     "browser-blocked-download-under-grant": ["C1", "C2"],
     "browser-blocked-guard-origin": ["C7", "S5"],
     "browser-blocked-known-site-lookalike": ["C1", "C2"],
+    "browser-blocked-inline-data-address-under-grant": ["C1", "C2"],
+    "browser-blocked-private-file-address-under-grant": ["C1", "C2"],
     "browser-blocked-lookalike-under-grant": ["C1", "C2"],
     "browser-blocked-one-time-code-field": ["C1", "C2"],
     "browser-blocked-password-field": ["C1", "C2"],

@@ -131,6 +131,10 @@ fn signal_for(category: &str, browser: Option<&BrowserSignalContext>) -> Option<
         "browser_lookalike_site" => format!(
             "{target} looks like a known site but is a different site, or mixes letters of more than one script"
         ),
+        "browser_special_address" => format!(
+            "{target} is a file on this computer, a page held in the address, a browser settings \
+             page, or an address that hid direction controls or sign-in details"
+        ),
         "browser_high_stakes_step" => format!(
             "browser step on {target} is high stakes: {}",
             browser

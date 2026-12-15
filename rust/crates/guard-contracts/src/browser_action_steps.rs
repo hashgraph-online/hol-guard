@@ -101,4 +101,25 @@ pub enum BrowserSiteAddressFlagV1 {
     /// A label mixes letters of more than one script (Latin, Cyrillic, Greek), as a look-alike
     /// name does (PRD B5).
     MixedScript,
+    /// The address held right-to-left or other direction-control characters, which can make
+    /// one site's address read as another's. They are removed before the address is shown.
+    RightToLeftOverride,
+    /// The address carried sign-in details (`user:pass@` before the host). They are removed
+    /// before the address is shown or stored.
+    SignInDetails,
+}
+
+/// An address that is not an ordinary web page (PRD B6). Each class gets its own line on the
+/// card; a web address has no class.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "snake_case")]
+pub enum BrowserAddressClassV1 {
+    /// A file on this computer (`file:`).
+    LocalFile,
+    /// A page held inside the address itself (`data:`, `blob:`).
+    InlineData,
+    /// An address that runs script in the open page (`javascript:`).
+    Script,
+    /// A browser's own settings, extension or internal page (`chrome:`, `about:config`).
+    BrowserSettings,
 }

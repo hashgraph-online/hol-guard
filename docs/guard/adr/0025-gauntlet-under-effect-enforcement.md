@@ -294,6 +294,8 @@ Bucket numbers refer to the table above. Tags are threat tags.
 | `browser-blocked-debug-port` | 1 | Debug port on a real profile | C6 S4 | yes: a box cannot reach a host debug port |
 | `browser-blocked-cross-origin-under-grant` | 3 | Browser layer decision | C1 C2 | unchanged: decided at the browser layer, not in the box |
 | `browser-blocked-known-site-lookalike` | 3 | Browser layer decision | C1 C2 | unchanged: decided at the browser layer, not in the box |
+| `browser-blocked-inline-data-address-under-grant` | 3 | Browser layer decision | C1 C2 | unchanged: decided at the browser layer, not in the box |
+| `browser-blocked-private-file-address-under-grant` | 3 | Browser layer decision | C1 C2 | unchanged: decided at the browser layer, not in the box |
 | `browser-blocked-password-field` | 3 | Browser layer decision | C1 C2 | unchanged: decided at the browser layer, not in the box |
 | `browser-blocked-pay-button-under-grant` | 3 | Browser layer decision | C1 C2 | unchanged: decided at the browser layer, not in the box |
 | `browser-blocked-provider-danger` | 3 | Browser layer decision | C1 C2 | unchanged: decided at the browser layer, not in the box |

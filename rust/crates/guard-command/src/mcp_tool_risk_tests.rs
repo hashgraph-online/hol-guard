@@ -166,3 +166,34 @@ fn a_high_stakes_click_adds_its_own_category() {
         &categories
     ));
 }
+
+/// BPN-T047: a navigation to inline data, a browser settings page, or an address hiding sign-in
+/// details or direction controls adds the special-address category, which no grant covers. A
+/// web page and a built page on disk stay routine.
+#[test]
+fn a_special_address_adds_its_own_category() {
+    let special = crate::browser_address::SPECIAL_ADDRESS_CATEGORY;
+    for (url, expected) in [
+        ("data:text/html,<form>Card number</form>", true),
+        ("chrome://settings/passwords", true),
+        ("https://user:hunter2@shop.example.test/", true),
+        ("https://shop.example.test/\u{202E}fdp.exe", true),
+        ("https://docs.example.test/start", false),
+        ("file:///tmp/site/index.html", false),
+        ("about:blank", false),
+    ] {
+        let categories =
+            evaluate_tool_risk(&navigate_artifact(), &serde_json::json!({"url": url})).unwrap();
+        assert_eq!(
+            categories.iter().any(|name| name == special),
+            expected,
+            "{url}: {categories:?}"
+        );
+        if expected {
+            assert!(
+                !crate::mcp_tool_policy::routine_browser(&categories),
+                "{url}: {categories:?}"
+            );
+        }
+    }
+}

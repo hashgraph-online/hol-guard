@@ -30,6 +30,7 @@ pub mod bash_approval;
 pub mod benign_request_api;
 pub mod browser_action_project;
 pub(crate) mod browser_action_target;
+pub mod browser_address;
 pub mod browser_card;
 pub mod browser_card_provider;
 mod browser_card_site;

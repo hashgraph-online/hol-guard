@@ -15300,8 +15300,19 @@ const ADDRESS_FLAGS = {
   international: "Uses international letters. Check the spelling",
   mixed_script: "Mixes letters from different alphabets, as fake sites do",
   ip_address: "A bare IP address, not a site name",
-  local_network: "On a private network, not the public web"
+  local_network: "On a private network, not the public web",
+  right_to_left_override: "Hid characters that reverse text direction. Guard removed them",
+  sign_in_details: "Carried sign-in details. Guard removed them"
 };
+const ADDRESS_CLASSES = {
+  local_file: "A file on this computer",
+  inline_data: "A page held inside the address itself",
+  script: "Code that runs in the open page",
+  browser_settings: "The browser's own settings or internal page"
+};
+function browserAddressClassLabel(addressClass) {
+  return ADDRESS_CLASSES[addressClass];
+}
 function hostOrNull(value) {
   return typeof value === "string" && /^[a-z0-9.-]{1,253}$/i.test(value) ? value.toLowerCase() : null;
 }
@@ -15340,6 +15351,7 @@ function parseBrowserCard(value) {
       left_granted_site: site.left_granted_site === true,
       registrable_domain: hostOrNull(site.registrable_domain),
       looks_like: hostOrNull(site.looks_like),
+      address_class: typeof site.address_class === "string" && Object.hasOwn(ADDRESS_CLASSES, site.address_class) ? site.address_class : null,
       address_flags: Array.isArray(site.address_flags) ? [...new Set(site.address_flags.filter((flag) => typeof flag === "string" && Object.hasOwn(ADDRESS_FLAGS, flag)))] : []
     },
     profile_line: profile,
@@ -37722,7 +37734,7 @@ function BrowserSiteLine({ site }) {
   const looksLike = site.looks_like ?? null;
   const showFlags = looksLike !== null || plaintext || site.first_visit_in_task || site.left_granted_site || addressFlags.length > 0;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(CardRow, { icon: HiMiniGlobeAlt, label: "Site", children: [
-    label !== null ? /* @__PURE__ */ jsxRuntimeExports.jsx(SiteName, { label, domain: site.registrable_domain ?? null }) : /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-brand-dark/80", children: "Guard could not tell which site" }),
+    label !== null ? /* @__PURE__ */ jsxRuntimeExports.jsx(SiteName, { label, domain: site.registrable_domain ?? null }) : site.address_class ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-semibold text-brand-dark", "data-browser-address-class": site.address_class, children: browserAddressClassLabel(site.address_class) }) : /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-brand-dark/80", children: "Guard could not tell which site" }),
     showFlags && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "mt-1.5 flex flex-wrap gap-1.5", children: [
       looksLike !== null && /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { "data-browser-looks-like": "", children: [
         "Looks like ",

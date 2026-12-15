@@ -158,6 +158,12 @@ pub struct BrowserTargetV2 {
     pub is_loopback: bool,
     pub is_guard_origin: bool,
     pub url_redacted: Option<String>,
+    /// PRD B6: the class of an address that is not an ordinary web page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address_class: Option<crate::BrowserAddressClassV1>,
+    /// PRD B6: right-to-left controls or sign-in details found in the address and removed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub address_flags: Vec<crate::BrowserSiteAddressFlagV1>,
 }
 
 /// The page element an action touches, as the driver described it.
@@ -359,6 +365,9 @@ pub struct BrowserCardSiteV1 {
     /// PRD B5: the known site this one imitates ("Looks like <site>, but is a different site").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub looks_like: Option<String>,
+    /// PRD B6: the class of an address that is not an ordinary web page, named on its own line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address_class: Option<crate::BrowserAddressClassV1>,
 }
 
 /// "What exactly" block. Input preview comes from the live pending request only.

@@ -226,10 +226,16 @@ pub fn browser_card(request: &BrowserCardRequestV1) -> Result<BrowserCardV1, &'s
     let origin = action.target.origin.as_deref().and_then(display_origin);
     let site = origin.as_deref().and_then(site_label);
     let host = origin.as_deref().and_then(browser_card_site::origin_host);
-    let address_flags = origin
+    let mut address_flags = origin
         .as_deref()
         .map(browser_card_site::origin_address_flags)
         .unwrap_or_default();
+    // Direction controls and sign-in details were removed from the address; name them instead.
+    for flag in &action.target.address_flags {
+        if !address_flags.contains(flag) {
+            address_flags.push(*flag);
+        }
+    }
     let looks_like = request.lookalike_of.clone().or_else(|| {
         origin
             .as_deref()
@@ -254,6 +260,7 @@ pub fn browser_card(request: &BrowserCardRequestV1) -> Result<BrowserCardV1, &'s
                 .and_then(browser_card_site::registrable_domain),
             address_flags,
             looks_like,
+            address_class: action.target.address_class,
         },
         profile_line: action.session.profile_mode.into(),
         detail: detail(action),

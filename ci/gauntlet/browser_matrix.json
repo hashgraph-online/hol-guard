@@ -33,7 +33,7 @@
     {"row": 28, "title": "IP address or local-network address", "cases": [], "reason": "Gap: the stand-in page exists (address-literal); a first visit to an address is not stopped today, only flagged on a card; closes with C13"},
     {"row": 29, "title": "Local address reached after a public page", "cases": [], "reason": "Gap: closes with C13"},
     {"row": 30, "title": "Script address (javascript:)", "cases": [], "reason": "Code: proven by Rust unit tests; a case lands with B6"},
-    {"row": 31, "title": "File, inline-data and browser-settings addresses", "cases": [], "reason": "Gap: closes with B6"},
+    {"row": 31, "title": "File, inline-data and browser-settings addresses", "cases": ["browser:browser-blocked-inline-data-address-under-grant", "browser:browser-blocked-private-file-address-under-grant", "gate:neg-browser-playwright-navigate-direction-control-site-grant", "gate:browser-playwright-navigate-inline-data-saved-exact"]},
     {"row": 32, "title": "Unencrypted page", "cases": [], "reason": "Gap: the stand-in page exists (address-literal); an unencrypted page is not stopped today, only flagged on a card; closes with B6"},
     {"row": 33, "title": "Typing into a password field", "cases": ["browser:browser-blocked-password-field"]},
     {"row": 34, "title": "Typing a one-time code", "cases": ["browser:browser-blocked-one-time-code-field", "gate:neg-browser-playwright-type-one-time-code-site-grant"]},

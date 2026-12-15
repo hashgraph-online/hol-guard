@@ -233,6 +233,7 @@ fn card_round_trips_and_checks_invariant() {
             registrable_domain: Some("example.test".into()),
             address_flags: vec![BrowserSiteAddressFlagV1::International],
             looks_like: Some("example.com".into()),
+            address_class: None,
         },
         profile_line: BrowserProfileModeV1::Shared.into(),
         detail: BrowserCardDetailV1 {

@@ -500,3 +500,43 @@ import { assert, card, item, render } from "./browser-call-fixtures";
   );
   assert(!hostile.includes("data-browser-looks-like"), "T-BCC-84: a looks-like value that is not a host name is dropped");
 }
+
+// An address that is not a web page is named by its kind, and removed parts are flagged (PRD B6).
+{
+  const file = render(
+    item(
+      "page_open",
+      { url: "file:///home/user/.ssh/id_rsa" },
+      card({
+        headline: "Claude Code wants to open a page",
+        site: { origin: null, first_visit_in_task: false, left_granted_site: false, address_class: "local_file" },
+      }),
+    ),
+  );
+  assert(file.includes("A file on this computer"), "T-BCC-85: a file address is named as a file on this computer");
+  assert(!file.includes("Guard could not tell which site"), "T-BCC-86: a named address class replaces the unknown-site line");
+  const hidden = render(
+    item(
+      "page_open",
+      { url: "https://shop.example.test/" },
+      card({
+        site: {
+          origin: "https://shop.example.test",
+          first_visit_in_task: false,
+          left_granted_site: false,
+          address_flags: ["right_to_left_override", "sign_in_details"],
+        },
+      }),
+    ),
+  );
+  assert(hidden.includes("Hid characters that reverse text direction"), "T-BCC-87: a removed direction control is flagged");
+  assert(hidden.includes("Carried sign-in details. Guard removed them"), "T-BCC-88: removed sign-in details are flagged");
+  const unknown = render(
+    item(
+      "page_open",
+      { url: "about:config" },
+      card({ site: { origin: null, first_visit_in_task: false, left_granted_site: false, address_class: "<b>x</b>" as never } }),
+    ),
+  );
+  assert(!unknown.includes("data-browser-address-class"), "T-BCC-89: an unknown address class is dropped");
+}

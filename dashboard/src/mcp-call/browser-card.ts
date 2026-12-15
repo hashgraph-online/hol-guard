@@ -1,4 +1,5 @@
 import type {
+  GuardBrowserAddressClassV1,
   GuardBrowserCardV1,
   GuardBrowserProfileLineV1,
   GuardBrowserSiteAddressFlagV1,
@@ -80,7 +81,20 @@ const ADDRESS_FLAGS: Record<GuardBrowserSiteAddressFlagV1, string> = {
   mixed_script: "Mixes letters from different alphabets, as fake sites do",
   ip_address: "A bare IP address, not a site name",
   local_network: "On a private network, not the public web",
+  right_to_left_override: "Hid characters that reverse text direction. Guard removed them",
+  sign_in_details: "Carried sign-in details. Guard removed them",
 };
+
+const ADDRESS_CLASSES: Record<GuardBrowserAddressClassV1, string> = {
+  local_file: "A file on this computer",
+  inline_data: "A page held inside the address itself",
+  script: "Code that runs in the open page",
+  browser_settings: "The browser's own settings or internal page",
+};
+
+export function browserAddressClassLabel(addressClass: GuardBrowserAddressClassV1): string {
+  return ADDRESS_CLASSES[addressClass];
+}
 
 /** A plain host name (letters, digits, dots, hyphens), or null. */
 function hostOrNull(value: unknown): string | null {
@@ -130,6 +144,10 @@ export function parseBrowserCard(value: unknown): GuardBrowserCardV1 | null {
       left_granted_site: site.left_granted_site === true,
       registrable_domain: hostOrNull(site.registrable_domain),
       looks_like: hostOrNull(site.looks_like),
+      address_class:
+        typeof site.address_class === "string" && Object.hasOwn(ADDRESS_CLASSES, site.address_class)
+          ? (site.address_class as GuardBrowserAddressClassV1)
+          : null,
       address_flags: Array.isArray(site.address_flags)
         ? [...new Set(site.address_flags.filter((flag): flag is GuardBrowserSiteAddressFlagV1 =>
             typeof flag === "string" && Object.hasOwn(ADDRESS_FLAGS, flag)))]

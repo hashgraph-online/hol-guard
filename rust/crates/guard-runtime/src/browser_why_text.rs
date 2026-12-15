@@ -16,7 +16,7 @@ const ROUTINE_QUIETER: &str = "Nothing to change for this part: under the defaul
      not ask on its own. When the call asked, another reason listed here caused it, or a browser \
      tool policy you set to review did.";
 
-const TEXTS: [(&str, WhyText); 11] = [
+const TEXTS: [(&str, WhyText); 12] = [
     (
         "browser_navigation",
         WhyText {
@@ -101,6 +101,15 @@ const TEXTS: [(&str, WhyText); 11] = [
         },
     ),
     (
+        "browser_special_address",
+        WhyText {
+            why: "The address is not an ordinary web page: a private file on this computer, a \
+                 page held inside the address itself, or the browser's own settings, or it hid \
+                 direction controls or sign-in details that Guard removed before showing it.",
+            quieter: "None. No grant covers this address. Check it yourself and answer the card.",
+        },
+    ),
+    (
         "browser_guard_origin",
         WhyText {
             why: "The call reaches Guard's own approval center, which only the person at this \
@@ -128,6 +137,7 @@ mod tests {
         let by_name = [
             guard_command::browser_step_kind::HIGH_STAKES_STEP_CATEGORY,
             guard_command::browser_lookalike::LOOKALIKE_CATEGORY,
+            guard_command::browser_address::SPECIAL_ADDRESS_CATEGORY,
         ];
         let browser = guard_command::mcp_tool_risk::risk_category_names()
             .iter()

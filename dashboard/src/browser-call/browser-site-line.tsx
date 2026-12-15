@@ -1,6 +1,6 @@
 import { HiMiniGlobeAlt } from "react-icons/hi2";
 import type { GuardBrowserCardV1 } from "../guard-types";
-import { browserAddressFlagLabel, browserSiteLabel } from "../mcp-call/browser-card";
+import { browserAddressClassLabel, browserAddressFlagLabel, browserSiteLabel } from "../mcp-call/browser-card";
 import { CardRow, Flag } from "./browser-call-parts";
 
 /** The host in ASCII (`xn--`) form, as core names its owner. */
@@ -91,6 +91,10 @@ export function BrowserSiteLine({ site }: { site: GuardBrowserCardV1["site"] }) 
     <CardRow icon={HiMiniGlobeAlt} label="Site">
       {label !== null ? (
         <SiteName label={label} domain={site.registrable_domain ?? null} />
+      ) : site.address_class ? (
+        <span className="font-semibold text-brand-dark" data-browser-address-class={site.address_class}>
+          {browserAddressClassLabel(site.address_class)}
+        </span>
       ) : (
         <span className="text-brand-dark/80">Guard could not tell which site</span>
       )}
