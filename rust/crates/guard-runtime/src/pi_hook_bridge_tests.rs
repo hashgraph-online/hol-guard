@@ -481,19 +481,6 @@ fn a_daemon_requirement_is_marked_for_the_runtime_sink_when_the_broker_serves_th
 }
 
 #[test]
-fn contained_entry_leaves_daemon_answers_to_the_runtimes_sink() {
-    // The Python launcher refuses a call Guard sends to the sandbox unproven,
-    // so with contained entry on only the runtime's sink can run it.
-    let guard_home = tempfile::tempdir().unwrap();
-    assert!(!sink_only(guard_home.path(), "omp"));
-    let gate = guard_command::contained_entry::Gate::new(["omp".to_owned()].into()).unwrap();
-    guard_command::contained_entry::write(guard_home.path(), &gate).unwrap();
-    assert!(sink_only(guard_home.path(), "omp"));
-    // Entry on for one harness says nothing about another.
-    assert!(!sink_only(guard_home.path(), "pi"));
-}
-
-#[test]
 fn an_oh_my_pi_directory_argument_is_judged_as_its_cd_form() {
     let root = tempfile::Builder::new().tempdir_in("/tmp").unwrap();
     let workspace = std::fs::canonicalize(root.path()).unwrap();

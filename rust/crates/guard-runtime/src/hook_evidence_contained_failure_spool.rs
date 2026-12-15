@@ -288,6 +288,10 @@ pub(crate) fn drain_due(guard_home: &Path, writer: &RuntimeHookEvidenceWriter) {
     drain_due_of::<super::run::ContainedRun>(guard_home, writer, false);
 }
 
+#[path = "hook_evidence_contained_run_due.rs"]
+mod run_due;
+pub(crate) use run_due::runs_due;
+
 /// Record the contained runs saved for `guard_home` now, without waiting out
 /// the interval. The resident's run watcher calls this once [`runs_due`]
 /// finds a run ready: the sink never reaches the resident after its run
@@ -296,31 +300,6 @@ pub(crate) fn drain_due(guard_home: &Path, writer: &RuntimeHookEvidenceWriter) {
 pub(crate) fn drain_runs_now(guard_home: &Path, writer: &RuntimeHookEvidenceWriter) {
     crate::contained_denial_collector::ensure_started();
     drain_due_of::<super::run::ContainedRun>(guard_home, writer, true);
-}
-
-/// Whether a contained run saved for `guard_home` is ready to be recorded.
-/// Reads the saved files only and takes no writer slot, so a watcher can ask
-/// often without holding up the writer's other callers.
-pub(crate) fn runs_due(guard_home: &Path) -> bool {
-    let Some(directory) = checked_directory::<super::run::ContainedRun>(guard_home) else {
-        return false;
-    };
-    spooled_names(&directory)
-        .into_iter()
-        .take(DRAIN_PAGE)
-        .any(|name| {
-            let Ok(Some(bytes)) = crate::managed_resident::private_file::read_private_bytes(
-                &directory.join(&name),
-                guard_home,
-                "contained_failure_spool",
-            ) else {
-                return false;
-            };
-            serde_json::from_slice::<super::run::ContainedRun>(&bytes)
-                .ok()
-                .filter(Spooled::is_valid)
-                .is_some_and(|run| run.due_now())
-        })
 }
 
 fn drain_due_of<T: Spooled>(

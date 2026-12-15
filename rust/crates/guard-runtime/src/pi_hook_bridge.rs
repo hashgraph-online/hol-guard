@@ -386,3 +386,7 @@ pub(crate) fn run(config_text: &str) -> i32 {
 #[cfg(all(test, unix))]
 #[path = "pi_hook_bridge_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "pi_hook_bridge_entry_tests.rs"]
+mod entry_tests;
