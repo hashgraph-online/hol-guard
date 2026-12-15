@@ -316,16 +316,19 @@ pub(super) fn prepare_attempt(
     Ok(Some(entry))
 }
 
-pub(super) fn submit_retained_ciphertext(
+pub(super) fn membership_acknowledged(
     home: &Path,
     grant: &PairedGrant,
     recipient_uaid: &str,
     envelope: &AgentNetworkCiphertextEnvelopeV1,
-) -> Result<String, (u16, Value)> {
-    match retained_ciphertext_receipt(home, grant, envelope)? {
-        Some(receipt) => Ok(receipt.state),
+    receipt: Option<DeliveryReceipt>,
+) -> Result<bool, (u16, Value)> {
+    match receipt {
+        Some(receipt) => Ok(receipt.state == "acknowledged"),
+        // Keep a legacy self-route pending without interrupting other peers.
+        None if !valid_peer_address(grant, recipient_uaid) => Ok(false),
         None => send_retained_ciphertext(home, grant, recipient_uaid, envelope)
-            .map(|receipt| receipt.unwrap_or_else(|| "expired".into())),
+            .map(|state| state.as_deref() == Some("acknowledged")),
     }
 }
 
@@ -385,9 +388,14 @@ fn flush(home: &Path, body: &Value) -> Reply {
             continue;
         };
         let message_id = &entry.envelope.message_id;
-        let state =
-            submit_retained_ciphertext(home, &grant, &entry.recipient_uaid, &entry.envelope)?;
-        if state == "acknowledged" {
+        let receipt = retained_ciphertext_receipt(home, &grant, &entry.envelope)?;
+        if membership_acknowledged(
+            home,
+            &grant,
+            &entry.recipient_uaid,
+            &entry.envelope,
+            receipt,
+        )? {
             let _lock = NETWORK_STATE_LOCK
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);

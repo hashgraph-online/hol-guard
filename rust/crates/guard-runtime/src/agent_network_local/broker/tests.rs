@@ -137,6 +137,25 @@ fn confirmed_invite_routes_the_next_commit_to_existing_members_only() {
             .unwrap_err();
     assert_eq!(refused.1["error"], "network_membership_route_invalid");
 
+    // A legacy self-route without a receipt must not interrupt the next peer.
+    let acknowledged = || {
+        let raw = json!({"messageId":envelope.message_id,"state":"acknowledged","ciphertext":true});
+        membership_outbox::read_receipt(raw.to_string().as_bytes(), &envelope.message_id).unwrap()
+    };
+    let batch = [
+        ("uaid:aid:owner", None),
+        ("uaid:aid:alice", Some(acknowledged())),
+        ("uaid:aid:owner", Some(acknowledged())),
+    ];
+    let results = batch
+        .into_iter()
+        .map(|(address, receipt)| {
+            membership_outbox::membership_acknowledged(home, &grant, address, &envelope, receipt)
+        })
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    assert_eq!(results, [false, true, true]);
+
     state
         .membership_outbox
         .resize(512, state.membership_outbox[0].clone());
