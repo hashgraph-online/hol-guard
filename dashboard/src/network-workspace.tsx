@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import QRCode from "react-qr-code";
 import type { GuardCloudUserProfile } from "./guard-types";
 import { HiMiniBeaker } from "react-icons/hi2";
@@ -63,6 +63,8 @@ const emptyAgentForm = { agent_id: "", display_name: "", provider: "api", finger
 
 export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (harness: string) => void; cloudWorkspace?: string | null; cloudProfile?: GuardCloudUserProfile | null; enrollmentAgent?: string; alphaEligible: boolean; enabled: boolean; route?: string; onNavigate: (path: string) => void }) {
   const enrollmentScope = useEnrollmentScope(props.cloudProfile, props.cloudWorkspace);
+  const currentScope = useRef(enrollmentScope);
+  useLayoutEffect(() => { currentScope.current = enrollmentScope; }, [enrollmentScope]);
   const [status, setStatus] = useState<AgentNetworkLocalStatus | null>(null);
   const [name, setName] = useState("");
   const [creating, setCreating] = useState(false);
@@ -337,7 +339,9 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
       </p>}
       {!uncertain && route === "/networks/join" && status?.enabled && !status.recovery_required && (
         <div hidden={statusUnavailable} inert={statusUnavailable}>
-          <NetworkJoinPanel key={enrollmentScope} onJoined={openNetwork} onUnconfirmed={checkUnconfirmedSetup}
+          <NetworkJoinPanel key={enrollmentScope}
+            onJoined={id => currentScope.current === enrollmentScope ? openNetwork(id) : refreshNetworkStatus()}
+            onUnconfirmed={() => currentScope.current === enrollmentScope ? checkUnconfirmedSetup() : refreshNetworkStatus()}
             profiles={status.enrollment_auth === "cloud_dpop_v1"
               ? { cloudProfile: props.cloudProfile } : undefined} />
         </div>
@@ -424,8 +428,10 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
   </section>;
   if (setup) return <div ref={workspace} className="py-4 pb-12">{membership}</div>;
   const showMembershipFirst = !firstUse && !routeNetworkId && activeTab === 'activity';
-  const profiles = !statusUnavailable && status?.enabled && !status.recovery_required &&
-    status.enrollment_auth === "cloud_dpop_v1" && <NetworkProfiles key={enrollmentScope} cloudProfile={props.cloudProfile} />;
+  const profiles = status?.enabled && !status.recovery_required && status.enrollment_auth === "cloud_dpop_v1" &&
+    <div hidden={statusUnavailable} inert={statusUnavailable}>
+      <NetworkProfiles key={enrollmentScope} cloudProfile={props.cloudProfile} />
+    </div>;
   return <div ref={workspace} className="space-y-8 pb-12">
     {firstUse ? <>
       <NetworkStart navigate={props.onNavigate} />
@@ -436,7 +442,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
     {!routeNetworkId && profiles}
     <nav className="flex flex-wrap gap-1 sm:gap-2 border-b border-slate-200" aria-label="Network sections">{tabs.map(([value, label]) => <button key={value} type="button" onClick={() => { setSection({ route, tab: value }); if (value === 'context') refreshNetworkStatus(); }} className={`min-h-11 grow ${routeNetworkId ? "basis-[23%]" : "basis-[30%]"} sm:flex-none whitespace-nowrap border-b-2 px-1 sm:px-3 text-sm font-medium ${activeTab === value ? 'border-brand-blue text-blue-700' : 'border-transparent text-slate-600'}`} aria-current={activeTab === value ? 'page' : undefined}>{label}</button>)}</nav>
     {showMembershipFirst && membership}
-    {selectedNetwork && activeTab === "agents" && profiles}
+    {savedNetwork && activeTab === "agents" && profiles}
     {routeNetworkId && !selectedNetwork && !statusUnavailable && !status?.recovery_required && <p role="status">
       {status ? "This Network is no longer on this device." : "Checking membership…"}
     </p>}

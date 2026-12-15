@@ -204,8 +204,8 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
           onChange={text => { setInviteText(text); setConfirmed(false); setError(""); }} />
         {inviteText && !invite ? <p className="mt-2 text-sm text-brand-dark/80" role="status">Paste the complete invite from the owner.</p> : null}
         {invite && expired ? <p className="mt-2 text-sm text-brand-dark/80" role="status">This invite has expired. Ask the owner for a fresh one.</p> : null}
-        {invite && !expired && profiles && !pending && <div className="mt-4">
-          <NetworkProfiles cloudProfile={profiles.cloudProfile} onInviteSetup={() => setConfirmed(false)} />
+        {invite && profiles && !pending && <div className="mt-4">
+          <NetworkProfiles cloudProfile={profiles.cloudProfile} inviteExpired={expired} onInviteSetup={() => setConfirmed(false)} />
         </div>}
         {invite && !expired ? (
           <div className="my-3 rounded-lg bg-surface-2 p-3">
