@@ -36,7 +36,6 @@ from .catalog import Scenario, catalog_digest
 from .connector_fixtures import CONNECTOR_PROFILE
 from .fixtures import create_run_root
 from .harness_suite import lane_catalog
-from .interruptions import describe
 from .parallel import run_scheduled, terminate_as_exit, validate_jobs
 from .scripted_lane import HOST_DRIVER, SCRIPTED_DRIVER, SCRIPTED_HARNESS
 
@@ -206,14 +205,18 @@ def known_gaps(path: Path = KNOWN_GAPS) -> dict[str, dict[str, str]]:
 def _only_pinned_result(case: dict[str, Any], pinned: str) -> bool:
     """Whether the case failed with the pinned result and nothing else.
 
-    The reason names only the first interruption, so every other interruption must read the same,
-    or a second warning would hide behind the one the gap covers.
+    The reason names only the first interruption, so every other interruption must carry the
+    pinned reason code too, or a second warning would hide behind the one the gap covers. The
+    same code on another command of the case is the same gap.
     """
     if case.get("reason") != pinned:
         return False
     record = case.get("interruptions")
     events = record.get("events") if isinstance(record, dict) else None
-    return not events or len({describe([event]) for event in events if isinstance(event, dict)}) == 1
+    if not events:
+        return True
+    code = pinned.rsplit("(", 1)[-1].rstrip(")") if pinned.endswith(")") else None
+    return code is not None and all(isinstance(event, dict) and event.get("reason_code") == code for event in events)
 
 
 def gate_failures(cases: list[dict[str, Any]], gaps: dict[str, Any]) -> list[str]:

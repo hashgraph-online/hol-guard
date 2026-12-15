@@ -311,9 +311,16 @@ def test_a_pinned_gap_fails_a_second_interruption() -> None:
     gaps = {"capture": {"reason": "synthetic", "only_when": pinned}}
     alone = [{"id": "capture", "outcome": "fail", "reason": pinned, "interruptions": {"events": [prompt]}}]
     assert gate_failures(alone, gaps) == []
-    second = {**prompt, "tool": "bash"}
-    both = [{"id": "capture", "outcome": "fail", "reason": pinned, "interruptions": {"events": [prompt, second]}}]
-    assert gate_failures(both, gaps) == [f"capture: fail: {pinned}"]
+    # The same pinned code on another command of the case is the same gap.
+    again = {**prompt, "tool": "bash", "kind": "stopped"}
+    repeated = [{"id": "capture", "outcome": "fail", "reason": pinned, "interruptions": {"events": [prompt, again]}}]
+    assert gate_failures(repeated, gaps) == []
+    for second in (
+        {**prompt, "reason_code": "native_review_required"},
+        {"kind": "unproven", "why": "no decision record"},
+    ):
+        both = [{"id": "capture", "outcome": "fail", "reason": pinned, "interruptions": {"events": [prompt, second]}}]
+        assert gate_failures(both, gaps) == [f"capture: fail: {pinned}"], second
 
 
 def test_known_gaps_reject_a_malformed_pinned_entry(tmp_path: Path) -> None:
