@@ -76,10 +76,10 @@ pub(crate) fn unexplained_other_tools(profile: &Value) -> Vec<String> {
 fn unexplained(operation: &Value, names: &[&str]) -> bool {
     operation.get("verb").and_then(Value::as_str) == Some("Other")
         && names.iter().any(|name| has_risky_word(name))
-        && !operation
+        && operation
             .get("otherReason")
             .and_then(Value::as_str)
-            .is_some_and(|reason| !reason.trim().is_empty())
+            .is_none_or(|reason| reason.trim().is_empty())
 }
 
 fn has_risky_word(name: &str) -> bool {
