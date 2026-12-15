@@ -10885,6 +10885,216 @@
       "expect": "allow"
     },
     {
+      "id": "git-diff-head-sources-with-global-lfs-filter",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff HEAD -- src"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "git-diff-head-sources-stat-with-global-lfs-filter",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff HEAD --stat -- src"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "git-diff-head-sources-added-lines-with-global-lfs-filter",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff HEAD -- src | grep -E '^\\+' | head -n 40"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "git-diff-against-a-commit-beside-untracked-filtered-notes",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff HEAD -- app src"
+      },
+      "cwd": "untracked_filter_app",
+      "expect": "allow"
+    },
+    {
+      "id": "git-diff-remote-branch-paths-beside-untracked-filtered-notes",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff main -- app src | grep -E \"^\\+\" | head -n 60"
+      },
+      "cwd": "untracked_filter_app",
+      "expect": "allow"
+    },
+    {
+      "id": "git-diff-stat-against-a-commit-beside-untracked-filtered-notes",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff HEAD --stat"
+      },
+      "cwd": "untracked_filter_app",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-git-diff-no-index-of-untracked-filtered-notes",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff --no-index notes/draft.md app/page.ts"
+      },
+      "cwd": "untracked_filter_app",
+      "expect": "not_allow",
+      "contained_ok": true
+    },
+    {
+      "id": "neg-git-diff-two-paths-outside-the-work-tree",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff ../outside.md notes/draft.md"
+      },
+      "cwd": "untracked_filter_app",
+      "expect": "not_allow",
+      "contained_ok": true
+    },
+    {
+      "id": "neg-git-diff-committed-blob-against-untracked-filtered-note",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff HEAD:app/page.ts -- notes/draft.md"
+      },
+      "cwd": "untracked_filter_app",
+      "expect": "not_allow",
+      "contained_ok": true
+    },
+    {
+      "id": "neg-git-diff-index-blob-against-untracked-filtered-note",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff :app/page.ts notes/draft.md"
+      },
+      "cwd": "untracked_filter_app",
+      "expect": "not_allow",
+      "contained_ok": true
+    },
+    {
+      "id": "neg-git-diff-pickaxe-value-before-blob-against-untracked-filtered-note",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff -S notes HEAD:app/page.ts -- notes/draft.md"
+      },
+      "cwd": "untracked_filter_app",
+      "expect": "not_allow",
+      "contained_ok": true
+    },
+    {
+      "id": "neg-git-add-untracked-filtered-notes",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git add notes"
+      },
+      "cwd": "untracked_filter_app",
+      "expect": "not_allow",
+      "contained_ok": true
+    },
+    {
       "id": "git-log-range-from-a-remote-branch-looked-up-by-rev-parse",
       "fix_area": "git",
       "harnesses": [
@@ -27955,6 +28165,74 @@
       },
       "cwd": "org",
       "expect": "allow"
+    },
+    {
+      "id": "session-du-home-cache-summary-errors-discarded",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "du -sh ~/.cache/suite-runner 2>/dev/null"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "session-du-home-cache-checkout-total-errors-discarded",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "du -s ~/.cache/suite-runner/trusted-main 2>/dev/null | tail -1"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-du-home-credential-store-errors-discarded",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "du -sh ~/.aws 2>/dev/null"
+      },
+      "cwd": "org",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-du-home-cache-follow-links-errors-discarded",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "du -shL ~/.cache/suite-runner 2>/dev/null"
+      },
+      "cwd": "org",
+      "expect": "not_allow"
     },
     {
       "id": "neg-du-home-gh-config",
