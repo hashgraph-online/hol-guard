@@ -56671,10 +56671,9 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "sqlite3 inventory.db \"select count(*) from items\" \"delete from items\""
+        "command": "sqlite3 ~/inventory.db \"select count(*) from items\" \"delete from items\""
       },
       "cwd": "org_app",
-      "sandbox_does_not_protect": true,
       "expect": "not_allow"
     },
     {
