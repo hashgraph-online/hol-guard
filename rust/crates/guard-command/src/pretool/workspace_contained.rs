@@ -47,6 +47,8 @@ mod compiled;
 mod credential_names;
 #[path = "workspace_contained_cwd.rs"]
 mod cwd;
+#[path = "workspace_contained_entry.rs"]
+pub(crate) mod entry;
 #[path = "workspace_contained_environment_reads.rs"]
 pub(crate) mod environment_reads;
 #[path = "workspace_contained_find_delete.rs"]
@@ -780,8 +782,11 @@ pub(super) fn convert(
     {
         return;
     }
-    // Last, so a check above that keeps the review keeps its own reason.
-    if super::script_content::keeps_network_review(result, issued, sent_text, launch_context) {
+    // Last, so a check above that keeps the review keeps its own reason. A
+    // run the egress broker serves reaches the network only through it.
+    if !super::script_content::carries_network(issued, sent_text, harness, launch_context)
+        && super::script_content::keeps_network_review(result, issued, sent_text, launch_context)
+    {
         return;
     }
     if super::script_content::keeps_system_file_review(result, issued, sent_text, launch_context) {

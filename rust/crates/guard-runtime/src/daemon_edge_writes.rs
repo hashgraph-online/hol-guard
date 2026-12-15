@@ -581,9 +581,23 @@ fn dashboard_network_payload_allowed(path: &str, body: &Value) -> bool {
                 Some("create") => {
                     exact_fields(&["profile_version", "action", "scope", "name", "request_id"])
                 }
-                Some("default") => {
+                Some("default" | "request_device" | "review_devices") => {
                     exact_fields(&["profile_version", "action", "scope", "profile_id"])
                 }
+                Some("approve_device" | "deny_device") => exact_fields(&[
+                    "profile_version",
+                    "action",
+                    "scope",
+                    "profile_id",
+                    "request_id",
+                ]),
+                Some("remove_device") => exact_fields(&[
+                    "profile_version",
+                    "action",
+                    "scope",
+                    "profile_id",
+                    "device_id",
+                ]),
                 Some("rename") => exact_fields(&[
                     "profile_version",
                     "action",
@@ -608,6 +622,9 @@ fn dashboard_network_payload_allowed(path: &str, body: &Value) -> bool {
                     .pointer("/binding/content_class")
                     .and_then(Value::as_str)
                     == Some("encrypted_context")
+        }
+        _ if path.starts_with("/v1/agent-network/hooks/effect/") => {
+            path.ends_with("/cancel") && exact_fields(&[])
         }
         _ if path.starts_with("/v1/agent-network/work/") => {
             matches!(
@@ -662,6 +679,11 @@ fn dashboard_broker_requests_keep_paid_and_link_payloads_separate() {
         ),
         (
             "/v1/agent-network/broker/pair",
+            json!({"profile_version":1,"action":"approve_device","scope":"current","profile_id":"id","request_id":"request"}),
+            json!({"profile_version":1,"action":"approve_device","scope":"current","profile_id":"id","machine_id":"machine"}),
+        ),
+        (
+            "/v1/agent-network/broker/pair",
             json!({"profile_version":1,"action":"rename","scope":"current","profile_id":"id","expected_name":"River","name":"Studio"}),
             json!({"profile_version":1,"action":"rename","scope":"current","profile_id":"id","name":"Studio"}),
         ),
@@ -689,6 +711,16 @@ fn dashboard_broker_requests_keep_paid_and_link_payloads_separate() {
 #[cfg(test)]
 #[test]
 fn agent_network_dashboard_cannot_use_general_encryption_or_hook_effects() {
+    let cancel = format!("/v1/agent-network/hooks/effect/{}/cancel", "a".repeat(64));
+    assert!(dashboard_network_payload_allowed(&cancel, &json!({})));
+    assert!(!dashboard_network_payload_allowed(
+        &cancel,
+        &json!({"force":true})
+    ));
+    assert!(!dashboard_network_payload_allowed(
+        &cancel.replace("cancel", "submit"),
+        &json!({})
+    ));
     let encrypt = "/v1/agent-network/encrypt";
     let hook = "/v1/agent-network/hooks/effect";
     let intent = "/v1/agent-network/broker/intent";

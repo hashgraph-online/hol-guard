@@ -82,9 +82,30 @@ pub(in crate::agent_network_local) fn pending_sends(state: &State, network_id: &
                 "approved"
             };
             json!({"message_id":entry.envelope.message_id,"state":state,
+                "can_cancel":entry.phase == Phase::Approved,
+                "expires_at":entry.envelope.expires_at,
                 "recipient_uaid":entry.recipient_uaid,"binding":entry.binding})
         })
         .collect()
+}
+
+pub(in crate::agent_network_local) fn cancel_unsent(
+    home: &Path,
+    digest: &str,
+) -> Result<(), &'static str> {
+    let _lock = NETWORK_STATE_LOCK
+        .lock()
+        .map_err(|_| "network_state_unavailable")?;
+    let mut state = load(home);
+    let entry = state
+        .context_dispatches
+        .iter_mut()
+        .find(|item| item.binding.effect_digest == digest && item.phase == Phase::Approved)
+        .ok_or("network_context_cancel_conflict")?;
+    // Keep the spent binding so replay cannot recreate the approval. The journal
+    // rejects a stale writer if another process started transport first.
+    entry.phase = Phase::Stale;
+    save(home, &state)
 }
 
 fn current_routing<'a>(
@@ -104,16 +125,24 @@ pub(crate) fn approve_context_envelope(
     home: &Path,
     workspace_id: &str,
     policy_generation: u64,
+    reviewed_recipient: &str,
     envelope: AgentNetworkCiphertextEnvelopeV1,
 ) -> Result<Value, &'static str> {
     gate(home).map_err(|_| "network_disabled")?;
-    approve_context_envelope_enabled(home, workspace_id, policy_generation, envelope)
+    approve_context_envelope_enabled(
+        home,
+        workspace_id,
+        policy_generation,
+        reviewed_recipient,
+        envelope,
+    )
 }
 
 fn approve_context_envelope_enabled(
     home: &Path,
     workspace_id: &str,
     policy_generation: u64,
+    reviewed_recipient: &str,
     envelope: AgentNetworkCiphertextEnvelopeV1,
 ) -> Result<Value, &'static str> {
     if envelope.validate().is_err()
@@ -142,6 +171,10 @@ fn approve_context_envelope_enabled(
     }
     let (runtime_id, recipient_uaid) =
         current_routing(&state, &envelope).ok_or("network_context_recipient_route_unavailable")?;
+    // A route can change without rotating the MLS key or advancing the epoch.
+    if reviewed_recipient != recipient_uaid {
+        return Err("network_context_approval_stale");
+    }
     let grant = load_grant(home, &json!({"runtime_id":runtime_id}))
         .map_err(|_| "network_context_grant_unavailable")?;
     let mut effect = Sha256::new();

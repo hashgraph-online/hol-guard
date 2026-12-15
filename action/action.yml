@@ -346,7 +346,17 @@ runs:
           if [ -n "$GUARD_WHEEL_PATH" ]; then
             case "$MODE" in
               scan|lint|submit)
-                if ! python3 -I -m codex_plugin_scanner.action_native_bootstrap "$GUARD_WHEEL_PATH" "$SCANNER_VERSION"; then
+                # Earlier releases ship without the optional setup module.
+                BOOTSTRAP_MODULE=codex_plugin_scanner.action_native_bootstrap
+                HAS_BOOTSTRAP="$(python3 -I - "$GUARD_WHEEL_PATH" "$BOOTSTRAP_MODULE" <<'PY'
+        import sys, zipfile
+        with zipfile.ZipFile(sys.argv[1]) as wheel:
+            print(int(sys.argv[2].replace(".", "/") + ".py" in wheel.namelist()))
+        PY
+                )"
+                if [ "$HAS_BOOTSTRAP" = 0 ]; then
+                  echo "This release has no native setup module. Using the installed scanner."
+                elif ! python3 -I -m "$BOOTSTRAP_MODULE" "$GUARD_WHEEL_PATH" "$SCANNER_VERSION"; then
                   echo "Native scanner setup was unavailable; the scanner will continue." >&2
                 fi
                 ;;

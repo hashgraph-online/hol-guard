@@ -40,6 +40,25 @@ fn request(body: &Value, scope: &str) -> Reply {
             }
             payload["name"] = body["name"].clone();
         }
+        "request_device" | "review_devices" | "approve_device" | "deny_device"
+        | "remove_device" => {
+            let mut fields = vec!["profile_version", "action", "scope", "profile_id"];
+            let uuid = |key: &str| {
+                body[key]
+                    .as_str()
+                    .filter(|id| is_uuid(id))
+                    .ok_or_else(invalid)
+            };
+            payload["profileId"] = json!(uuid("profile_id")?);
+            if action == "remove_device" {
+                fields.push("device_id");
+                payload["deviceId"] = json!(uuid("device_id")?);
+            } else if matches!(action, "approve_device" | "deny_device") {
+                fields.push("request_id");
+                payload["requestId"] = json!(uuid("request_id")?);
+            }
+            exact(body, &fields)?;
+        }
         "default" | "rename" => {
             if action == "rename" {
                 exact(
@@ -94,21 +113,73 @@ fn checked(raw: &[u8]) -> Option<Value> {
     Some(value)
 }
 
-pub(super) fn manage(home: &Path, body: &Value) -> Reply {
-    let owner = Owner::resolve(home)?;
-    // Pin edits to the pairing shown in the preview. Never forward the local scope.
-    let scope = format!(
+fn device_response(action: &str, raw: &[u8]) -> Option<Value> {
+    let value: Value = serde_json::from_slice(raw).ok()?;
+    let mut ids = std::collections::HashSet::new();
+    let mut remember = |v: &Value| {
+        let id = v.as_str()?;
+        (is_uuid(id) && ids.insert(id.to_ascii_lowercase())).then_some(())
+    };
+    let pending = |item: &Value| {
+        exact(item, &["requestId", "expiresAt"]).ok()?;
+        chrono::DateTime::parse_from_rfc3339(item["expiresAt"].as_str()?).ok()?;
+        Some(())
+    };
+    match action {
+        "request_device" => {
+            pending(&value)?;
+            remember(&value["requestId"])?;
+        }
+        "review_devices" => {
+            exact(&value, &["devices", "pending"]).ok()?;
+            let devices = value["devices"].as_array()?;
+            let queue = value["pending"].as_array()?;
+            if devices.len() > 16
+                || queue.len() > 8
+                || devices.iter().filter(|d| d["current"] == true).count() != 1
+            {
+                return None;
+            }
+            for d in devices {
+                exact(d, &["id", "current"]).ok()?;
+                remember(&d["id"])?;
+                d["current"].as_bool()?;
+            }
+            for item in queue {
+                pending(item)?;
+                remember(&item["requestId"])?;
+            }
+        }
+        "approve_device" | "deny_device" | "remove_device" if value == json!({"updated":true}) => {}
+        _ => return None,
+    }
+    Some(value)
+}
+
+// Pin edits and name previews to the same pairing. This value stays local.
+pub(super) fn scope(owner: &Owner) -> String {
+    format!(
         "{:x}",
         Sha256::new()
             .chain_update(b"network-profile-v1")
             .chain_update(owner.binding())
             .finalize()
-    );
+    )
+}
+
+pub(super) fn manage(home: &Path, body: &Value) -> Reply {
+    let owner = Owner::resolve(home)?;
+    let scope = scope(&owner);
     let payload = request(body, &scope)?;
     let raw = owner.request(home, Action::Pair, &payload)?;
     owner.verify(home)?;
-    let mut page =
-        checked(&raw).ok_or_else(|| (503, json!({"error":"invalid_profile_response"})))?;
+    let action = payload["action"].as_str().unwrap_or_default();
+    let mut page = if action.ends_with("_device") || action == "review_devices" {
+        device_response(action, &raw)
+    } else {
+        checked(&raw)
+    }
+    .ok_or_else(|| (503, json!({"error":"invalid_profile_response"})))?;
     page["scope"] = json!(scope);
     page["account"] = owner.billing_preview();
     Ok(page)
@@ -117,6 +188,40 @@ pub(super) fn manage(home: &Path, body: &Value) -> Reply {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn device_review_filters_secrets_and_ambiguous_devices() {
+        let device = json!({"id":"c0818314-058f-42bc-a327-dc2341debffe","current":true});
+        let mut review = json!({"devices":[device],"pending":[]});
+        let valid =
+            |v: &Value| device_response("review_devices", v.to_string().as_bytes()).is_some();
+        assert!(valid(&review));
+        review["devices"] = json!([device, device]);
+        assert!(!valid(&review));
+        review["devices"] = json!([device]);
+        review["devices"][0]["proof"] = json!("secret");
+        assert!(!valid(&review));
+        assert!(device_response("approve_device", br#"{"updated":false}"#).is_none());
+    }
+
+    #[test]
+    fn device_approval_is_bound_to_preview_and_request() {
+        let profile = "27b0c14e-b7bc-44a4-8071-0f43e373aad9";
+        let id = "c0818314-058f-42bc-a327-dc2341debffe";
+        let mut body = json!({"profile_version":1,"scope":"one","action":"approve_device",
+            "profile_id":profile,"request_id":id});
+        assert_eq!(
+            request(&body, "one").unwrap(),
+            json!({"profileVersion":1,
+            "action":"approve_device","profileId":profile,"requestId":id})
+        );
+        assert_eq!(request(&body, "two").unwrap_err().0, 409);
+        body["machine_id"] = json!("supplied");
+        assert!(request(&body, "one").is_err());
+        body.as_object_mut().unwrap().remove("machine_id");
+        body["action"] = json!("remove_device");
+        assert!(request(&body, "one").is_err());
+    }
 
     #[test]
     fn setup_needs_a_current_owner_but_no_run_or_network() {
