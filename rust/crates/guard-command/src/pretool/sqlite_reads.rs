@@ -345,6 +345,7 @@ fn read_only_select(text: &str) -> bool {
             return words.get(index + 1).map(|next| next.name) != Some("into");
         }
         !(WRITE_WORDS.contains(&word.name)
+            || super::sqlite_dot_reads::TABLE_FUNCTIONS.contains(&word.name)
             || (word.called && super::sqlite_dot_reads::UNSAFE_FUNCTIONS.contains(&word.name)))
     })
 }

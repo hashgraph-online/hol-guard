@@ -103,6 +103,11 @@ pub(super) const UNSAFE_FUNCTIONS: &[&str] = &[
     "zipfile",
 ];
 
+/// Eponymous virtual tables that read files or raw pages. `FROM fsdir WHERE
+/// path = ...` reads a file with no call at all, so these names are refused
+/// wherever they appear, even as a column name.
+pub(super) const TABLE_FUNCTIONS: &[&str] = &["fsdir", "sqlite_dbpage", "zipfile"];
+
 /// Suffixes the CLI reads a command-line argument by as a script to run.
 const SCRIPT_SUFFIXES: &[&str] = &[".clitest", ".sql", ".txt"];
 
