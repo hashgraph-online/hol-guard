@@ -96,9 +96,15 @@ def test_route_projection_and_incompatible_answers(monkeypatch: pytest.MonkeyPat
     asked = _answer(monkeypatch, {"route": "other"})
     assert receipt_route({"decision": "deny", "approval_resume": {"id": "private"}, "reason": "private"}) == "other"
     assert asked == [("contained_expectation", {"route": {"decision": "deny"}})]
-    for reply in ({"outcome": "accept"}, {"route": True}, {"route": "workspace", "extra": 1}, {"route": "allow"}):
+    for reply in (
+        {"outcome": "accept"},
+        {"route": True},
+        {"route": "workspace", "extra": 1},
+        {"route": "allow"},
+        RestrictedPytestError("native_restricted_unavailable", "no resident"),
+    ):
         _answer(monkeypatch, reply)
-        with pytest.raises(RestrictedPytestError):
+        with pytest.raises(RestrictedPytestError, match="could not verify the contained execution receipt"):
             receipt_route({"decision": "deny"})
 
 

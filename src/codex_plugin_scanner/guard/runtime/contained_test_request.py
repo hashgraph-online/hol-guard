@@ -76,6 +76,15 @@ def read_contained_test_request(path: Path, expected_sha256: str, *, workspace: 
         raise _reject() from error
 
 
+def _verification_failure(response: object) -> RestrictedPytestError:
+    if authority_unavailable(response):
+        return _reject(response)
+    return RestrictedPytestError(
+        _FAILURE,
+        "Guard could not verify the contained execution receipt. Retry the command or run `hol-guard repair`.",
+    )
+
+
 def check_receipt(
     kind: str, plan_profile: str | None, command: list[str], response: object, *, role: str = "planned"
 ) -> str:
@@ -89,14 +98,6 @@ def check_receipt(
     if isinstance(response.get("approval_resume"), Mapping):
         receipt["approval_resume"] = {}
 
-    def unavailable() -> RestrictedPytestError:
-        if authority_unavailable(response):
-            return _reject(response)
-        return RestrictedPytestError(
-            _FAILURE,
-            "Guard could not verify the contained execution receipt. Retry the command or run `hol-guard repair`.",
-        )
-
     try:
         answer = restricted_native(
             "contained_expectation",
@@ -109,12 +110,12 @@ def check_receipt(
             dict,
         )
     except RestrictedPytestError as error:
-        raise unavailable() from error
+        raise _verification_failure(response) from error
     if not isinstance(answer, dict) or set(answer) != {"outcome"}:
-        raise unavailable()
+        raise _verification_failure(response)
     outcome = answer["outcome"]
     if not isinstance(outcome, str) or outcome not in ("accept", "reject", "retry_wrapped"):
-        raise unavailable()
+        raise _verification_failure(response)
     return outcome
 
 
@@ -136,12 +137,12 @@ def receipt_route(response: object) -> str:
     try:
         answer = restricted_native("contained_expectation", {"route": fields}, dict)
     except RestrictedPytestError as error:
-        raise _reject(response) from error
+        raise _verification_failure(response) from error
     if isinstance(answer, dict) and set(answer) == {"route"}:
         route = answer["route"]
         if isinstance(route, str) and route in ("workspace", "contained", "plain", "other"):
             return route
-    raise _reject(response)
+    raise _verification_failure(response)
 
 
 def carried_receipt(response: object, issued: Mapping[str, object] | None) -> object:

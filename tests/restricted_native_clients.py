@@ -10,6 +10,9 @@ import os
 from collections.abc import Sequence
 from pathlib import Path
 
+import pytest
+
+from codex_plugin_scanner.guard import native_restricted_pytest
 from codex_plugin_scanner.guard.native_restricted_pytest import restricted_native
 from codex_plugin_scanner.guard.runtime.restricted_package_test import KIND_NAMES
 from codex_plugin_scanner.guard.runtime.restricted_pytest_model import RestrictedPytestError
@@ -135,3 +138,25 @@ def contained_expectation_reply(fields: object) -> dict[str, str]:
     if role != "capability" and (action in ("review", "sandbox-required") or pending):
         return {"outcome": "retry_wrapped"}
     return {"outcome": "reject"}
+
+
+def stub_receipt_routes(monkeypatch: pytest.MonkeyPatch, *, base_plan: bool = False) -> None:
+    """Keep mocked workspace launches independent of a running resident."""
+    if base_plan:
+        from codex_plugin_scanner.guard.runtime import restricted_workspace
+
+        monkeypatch.setattr(restricted_workspace, "link_private_caches", lambda *_: None)
+    original = native_restricted_pytest.restricted_native
+
+    def native(operation: str, fields: dict[str, object], expected: type) -> object:
+        if operation == "contained_expectation" and "route" in fields:
+            return contained_expectation_reply(fields)
+        if base_plan and operation == "workspace_grant_script_roots":
+            plan = fields["plan"]
+            assert fields["expected"] is None and isinstance(plan, dict)
+            assert plan["grant_identity_hash"] is None and plan["capabilities"] == []
+            assert plan["read_only_roots"] == []
+            return []
+        return original(operation, fields, expected)
+
+    monkeypatch.setattr(native_restricted_pytest, "restricted_native", native)

@@ -165,9 +165,10 @@ def run_authorized_contained_test(
             merge_stderr=merge_stderr,
         )
 
-    def run_workspace(receipt: object) -> int | None:
+    def run_workspace(receipt: object, route: str | None = None) -> int | None:
         """Run in the workspace sandbox when Rust issued that profile, else None."""
-        if not receipt_matches(receipt) or not isinstance(receipt, Mapping):
+        matches = receipt_matches(receipt) if route is None else route == "workspace"
+        if not matches or not isinstance(receipt, Mapping):
             return None
         return run_workspace_contained(
             payload,
@@ -281,10 +282,11 @@ def run_authorized_contained_test(
         # authorized again and runs with the assignments exported (a dropped
         # data setting too). A workspace receipt runs the original as issued.
         receipt = settled_authority(authorize, payload)
-        exit_code = run_workspace(receipt)
+        route = receipt_route(receipt)
+        exit_code = run_workspace(receipt, route)
         if exit_code is not None:
             return exit_code
-        if not core or receipt_route(receipt) != "contained":
+        if not core or route != "contained":
             raise _reject(receipt if core else None)
         with _assignments_applied(assignments):
             return run_authorized_contained_test(
