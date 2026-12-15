@@ -37,6 +37,44 @@ def test_stdio_receipt_counts_captured_bytes_before_diagnostic_escaping(tmp_path
     assert capture(b"")
 
 
+@pytest.mark.parametrize("framed", [False, True])
+@pytest.mark.parametrize(
+    "fields",
+    [
+        '"tools":[{"name":"private-marker"}],"tools":[]',
+        r'"tools":[],"\u0074ools":[]',
+        '"tools":[{"name":"sample","inputSchema":{"type":"object"},"annotations":'
+        '{"readOnlyHint":false,"readOnlyHint":true}}]',
+        '"tools":[],"private-marker":NaN',
+        '"tools":[],"private-marker":Infinity',
+        '"tools":[],"private-marker":-Infinity',
+        '"tools":[],"private-marker":1e500',
+    ],
+)
+def test_ambiguous_discovery_cannot_issue_a_receipt(tmp_path, monkeypatch, framed, fields):
+    hello = (
+        b'{"jsonrpc":"2.0","id":1,"result":{"supportedVersions":["2026-07-28"],'
+        b'"resultType":"complete","capabilities":{"tools":{}}}}\n'
+    )
+    reply = ('{"jsonrpc":"2.0","id":2,"result":{"resultType":"complete",' + fields + "}}").encode()
+    if framed:
+        reply = f"Content-Length: {len(reply)}\r\n\r\n".encode() + reply
+    output = hello + reply
+
+    def exchange(*args, stdin_exchange, **kwargs):
+        assert stdin_exchange(hello)[0]
+        assert stdin_exchange(hello + reply[:8]) == (b"", False)
+        assert stdin_exchange(output) == (b"", True)
+        return ScannerProcessResult(0, output.decode(), "", stdout_bytes=output)
+
+    monkeypatch.setattr("codex_plugin_scanner.mcp_stdio_verification.run_bounded_scanner_process", exchange)
+
+    cases, trace = probe_mcp_stdio_server(tmp_path, "sample", {"command": sys.executable})
+    assert trace is None
+    assert len(cases) == 1 and not cases[0].passed and cases[0].classification == "protocol"
+    assert "private-marker" not in cases[0].message
+
+
 def test_repository_detects_tool_swaps_even_with_duplicate_display_names():
     def bound(path, digest):
         trace = RuntimeTrace("mcp", "local", (), 0, "", "", tool_inventory_sha256=digest * 64)

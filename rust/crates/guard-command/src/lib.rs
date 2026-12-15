@@ -598,7 +598,7 @@ pub mod contained_argv;
 pub mod contained_entry;
 #[cfg(unix)]
 pub mod contained_execution;
-mod contained_expectation;
+pub mod contained_expectation;
 mod contained_git;
 mod contained_inline_target;
 
