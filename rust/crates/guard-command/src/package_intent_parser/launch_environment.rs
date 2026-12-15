@@ -4,34 +4,6 @@
 
 use super::*;
 
-/// Variables, upper-cased, that change what an `npx` launch fetches or runs besides
-/// `npm_config_*`: where npm reads its config, code Node or the loader preloads, and the
-/// proxy and certificates a download goes through.
-const LAUNCH_SHAPING_VARIABLES: [&str; 16] = [
-    "HOME",
-    "USERPROFILE",
-    "PATH",
-    "PREFIX",
-    "NODE_OPTIONS",
-    "NODE_PATH",
-    "NODE_TLS_REJECT_UNAUTHORIZED",
-    "NODE_EXTRA_CA_CERTS",
-    "NODE_USE_ENV_PROXY",
-    "SSL_CERT_FILE",
-    "SSL_CERT_DIR",
-    "HTTPS_PROXY",
-    "HTTP_PROXY",
-    "ALL_PROXY",
-    "NO_PROXY",
-    "BASH_ENV",
-];
-
-/// Whether an upper-cased variable name shapes an `npx` launch. Every `LD_*` and `DYLD_*`
-/// name counts, since the loader reads several of them to preload code.
-pub(super) fn launch_shaping_variable(name: &str) -> bool {
-    LAUNCH_SHAPING_VARIABLES.contains(&name) || name.starts_with("LD_") || name.starts_with("DYLD_")
-}
-
 /// Whether a command runs before the launch at `index` in the same line. Any
 /// earlier command may change what the launch inherits or reads: an
 /// assignment or `export`, and also a command that writes npm's config

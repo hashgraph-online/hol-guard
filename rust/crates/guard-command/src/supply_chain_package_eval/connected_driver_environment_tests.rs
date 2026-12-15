@@ -136,3 +136,39 @@ fn a_launch_moved_to_another_folder_or_search_path_keeps_the_review() {
         );
     }
 }
+
+#[test]
+fn any_variable_the_launch_sets_keeps_the_review() {
+    for command in [
+        "OPENSSL_CONF=/tmp/x.cnf npx -y @playwright/mcp@0.0.86 --isolated",
+        "env OPENSSL_MODULES=/tmp/x npx -y @playwright/mcp@0.0.86 --isolated",
+        "ENV=/tmp/x.sh npx -y @playwright/mcp@0.0.86 --isolated",
+        "env A=1 npx -y @playwright/mcp@0.0.86 --isolated",
+    ] {
+        let artifact = launch(command);
+        let mut result = held(&artifact);
+        assert_eq!(
+            settle_connected_drivers(&drivers(), &artifact, &public(), &mut result),
+            None,
+            "{command}"
+        );
+    }
+}
+
+#[test]
+fn a_launch_that_runs_another_command_keeps_the_review() {
+    for command in [
+        "npx -y -p @playwright/mcp@0.0.86 -c 'node ./unreviewed.cjs'",
+        "npx -y --call 'node ./unreviewed.cjs' @playwright/mcp@0.0.86",
+        "npx -y --package @playwright/mcp@0.0.86 node ./unreviewed.cjs",
+        "npx -y --package=@playwright/mcp@0.0.86 mcp-server-playwright",
+    ] {
+        let artifact = launch(command);
+        let mut result = held(&artifact);
+        assert_eq!(
+            settle_connected_drivers(&drivers(), &artifact, &public(), &mut result),
+            None,
+            "{command}"
+        );
+    }
+}

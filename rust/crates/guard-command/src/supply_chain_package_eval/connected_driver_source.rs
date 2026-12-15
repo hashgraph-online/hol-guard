@@ -255,12 +255,21 @@ fn names_download_setting(name: &str) -> bool {
 }
 
 /// A setting that runs other code when npm starts the driver: the shell it runs scripts
-/// with, options handed to every Node process, or a build tool it calls. The driver's
-/// approval covers the driver, not code these name.
+/// with, options handed to every Node process, or a build tool it calls. `-c`/`--call`
+/// and `-p`/`--package` make npx run a command other than the driver's own bin. The
+/// driver's approval covers the driver, not code these name.
 fn names_execution_setting(name: &str) -> bool {
     matches!(
         name,
-        "script-shell" | "shell" | "node-options" | "node-gyp" | "onload-script"
+        "script-shell"
+            | "shell"
+            | "node-options"
+            | "node-gyp"
+            | "onload-script"
+            | "c"
+            | "call"
+            | "p"
+            | "package"
     )
 }
 

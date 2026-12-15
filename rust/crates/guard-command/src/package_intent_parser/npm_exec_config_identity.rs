@@ -344,7 +344,8 @@ fn environment_settings(environment: &BTreeMap<String, String>) -> BTreeMap<Stri
     settings
 }
 
-/// Whether a bare `npx` keeps npm's environment. A path-named npx or a changed config says no.
+/// Whether a bare `npx` keeps the inherited environment. A path-named npx or any
+/// variable its wrappers set or drop says no.
 pub(crate) fn launch_keeps_npm_environment(
     raw: &[String],
     normalized: &[String],
@@ -362,18 +363,9 @@ pub(crate) fn launch_keeps_npm_environment(
     let Some(effective) = environment_after_wrappers(raw, environment) else {
         return false;
     };
-    let shapes_config = |name: &String| {
-        name.get(.."npm_config_".len())
-            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("npm_config_"))
-            || crate::package_intent_parser::launch_environment::launch_shaping_variable(
-                &name.to_ascii_uppercase(),
-            )
-    };
-    effective
-        .keys()
-        .chain(environment.keys())
-        .filter(|name| shapes_config(name))
-        .all(|name| effective.get(name) == environment.get(name))
+    // Any variable the wrappers set or drop keeps the review: a name list
+    // would miss loader, TLS or shell-startup settings that reach the launch.
+    effective == *environment
 }
 
 fn environment_after_wrappers(
