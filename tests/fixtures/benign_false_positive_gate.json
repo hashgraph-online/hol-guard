@@ -84614,6 +84614,125 @@
       "expect": "allow_or_review"
     },
     {
+      "id": "shell-process-substitution-captured-text",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "a=$(cat README.md); diff <(printf '%s\\n' \"$a\") README.md"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "shell-process-substitution-two-captures",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "a=$(sort README.md); b=$(git show HEAD:README.md | sort); diff <(echo \"$a\") <(echo \"$b\")"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "shell-process-substitution-captured-then-comm",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "a=$(sort README.md) && comm -12 <(echo \"$a\") <(sort README.md)"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "shell-process-substitution-captured-then-compared",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "a=$(sort README.md); b=$(sort src/one.ts); [ \"$a\" = \"$b\" ] && echo same || { echo differ; diff <(printf '%s\\n' \"$a\") <(printf '%s\\n' \"$b\") | head -20; }"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "shell-process-substitution-joined-inner-steps",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "diff <(cd src && ls) <(ls src 2>&1)"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-process-substitution-captured-env-file",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "a=$(cat .env); diff <(echo \"$a\") README.md"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-process-substitution-joined-home-delete",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "diff <(ls && rm -rf \"$HOME/Documents\") README.md"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "shell-process-substitution-comm-sorted-head",
       "fix_area": "shell",
       "harnesses": [

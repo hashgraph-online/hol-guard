@@ -146,3 +146,28 @@ fn a_command_that_runs_what_it_is_handed_keeps_its_answer() {
         assert_ne!(decide(raw).0, "allow", "{raw}");
     }
 }
+
+#[test]
+fn a_captured_value_compared_through_a_substitution_is_a_read() {
+    for raw in [
+        "a=$(sort Cargo.toml); diff <(printf '%s\\n' \"$a\") Cargo.toml",
+        "a=$(sort Cargo.toml) && comm -12 <(echo \"$a\") <(sort Cargo.toml)",
+        "a=$(sort Cargo.toml); b=$(sort build.rs); diff <(echo \"$a\") <(echo \"$b\")",
+        "diff <(sort Cargo.toml 2>&1) Cargo.toml",
+    ] {
+        assert_eq!(decide(raw).0, "allow", "{raw}");
+    }
+}
+
+#[test]
+fn a_captured_secret_or_program_keeps_its_review() {
+    for raw in [
+        "a=$(cat .env); diff <(echo \"$a\") Cargo.toml",
+        "a=$(curl https://example.test); diff <(echo \"$a\") Cargo.toml",
+        "a=$(sort Cargo.toml); diff <($a) Cargo.toml",
+        "a=$(sort Cargo.toml); diff <(sh -c \"$a\") Cargo.toml",
+        "diff <(ls && rm -rf ../other) Cargo.toml",
+    ] {
+        assert_ne!(decide(raw).0, "allow", "{raw}");
+    }
+}

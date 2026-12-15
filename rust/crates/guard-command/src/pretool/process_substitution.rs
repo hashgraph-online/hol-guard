@@ -25,11 +25,15 @@
 //! the pipe itself, so each of those keeps the fail-closed path.
 
 use guard_contracts::PreToolResultV1;
+use serde_json::Value;
+
+#[path = "process_substitution_captures.rs"]
+mod captures;
 
 /// The projected command and the commands its substitutions run.
-pub(super) struct Substitutions {
-    pub(super) command: String,
-    pub(super) inner: Vec<String>,
+struct Substitutions {
+    command: String,
+    inner: Vec<String>,
 }
 
 /// Longest command the walk reads, in bytes.
@@ -41,9 +45,36 @@ const MAX_SUBSTITUTIONS: usize = 3;
 /// The word each substitution leaves behind, numbered from zero.
 const PLACEHOLDER: &str = "guard_process_substitution_";
 
+/// The answer for `command` when every command its substitutions run, and the
+/// command around them, settles to a read on its own.
+///
+/// An inner command carries the captures it expands in front of it, so it is
+/// judged the way such a list is when it is the whole call: with each captured
+/// value read as the text it prints.
+pub(super) fn proven(
+    command: &str,
+    payload: &Value,
+    context: super::super::PathContext<'_>,
+    evaluate: impl Fn(&Value) -> PreToolResultV1,
+) -> Option<PreToolResultV1> {
+    let substitution = project(command)?;
+    let judge = |text: &str| {
+        let payload = super::payload_with_command(payload, command, text);
+        super::chain_literals::rejudge(evaluate(&payload), &payload, context, &evaluate)
+    };
+    if !substitution
+        .inner
+        .iter()
+        .all(|inner| reads_only(&judge(inner)))
+    {
+        return None;
+    }
+    Some(judge(&substitution.command)).filter(reads_only)
+}
+
 /// Replace every `<(...)` in `raw` with a plain operand, or `None` when any of
 /// them is a form this text cannot stand in for.
-pub(super) fn project(raw: &str) -> Option<Substitutions> {
+fn project(raw: &str) -> Option<Substitutions> {
     if raw.len() > MAX_COMMAND_BYTES
         || !raw.contains("<(")
         || raw.contains('`')
@@ -61,6 +92,7 @@ pub(super) fn project(raw: &str) -> Option<Substitutions> {
     // command position is told apart from one that is an operand.
     let mut words = 0usize;
     let mut open_word = false;
+    let mut captures = captures::Captures::default();
     let mut index = 0usize;
     while let Some(&current) = chars.get(index) {
         if single {
@@ -83,6 +115,9 @@ pub(super) fn project(raw: &str) -> Option<Substitutions> {
             }
             index += 1;
             continue;
+        }
+        if words == 0 && !open_word && !current.is_whitespace() {
+            captures.command_at(&chars, index);
         }
         match current {
             '\\' => {
@@ -116,7 +151,7 @@ pub(super) fn project(raw: &str) -> Option<Substitutions> {
                 }
                 out.push_str(PLACEHOLDER);
                 out.push_str(&inner.len().to_string());
-                inner.push(body);
+                inner.push(captures.scoped(&chars, &body));
                 words += 1;
                 index = close + 1;
                 continue;
@@ -154,7 +189,7 @@ pub(super) fn project(raw: &str) -> Option<Substitutions> {
 /// Whether the result settles on its own, with nothing shown and nothing to
 /// approve. A contained verdict is not one: the sandbox runs the text the call
 /// carries, which still holds the operator this projection read past.
-pub(super) fn reads_only(result: &PreToolResultV1) -> bool {
+fn reads_only(result: &PreToolResultV1) -> bool {
     result.decision == "allow"
         && matches!(result.minimum_action.as_str(), "allow" | "warn")
         && !result.action.sensitive_target
@@ -171,7 +206,15 @@ fn readable_body(body: &str) -> bool {
         && !body.contains(">(")
         && !body.contains("$(")
         && !body.contains('`')
-        && !body.contains('&')
+        && !runs_a_job(body)
+}
+
+/// Whether an `&` in `body` starts a background job. `&&` joins two steps the
+/// proof reads in turn, and `2>&1` names a descriptor.
+fn runs_a_job(body: &str) -> bool {
+    let rest = body.replace("&&", "");
+    rest.match_indices('&')
+        .any(|(at, _)| !rest[..at].ends_with('>'))
 }
 
 /// Whether the `#` at `at` begins a word, where the shell starts a comment
