@@ -1068,9 +1068,9 @@ function NetworkAppChecks({ apps, onCheck, sessions }) {
   if (!apps?.length) return null;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "aria-label": "Local app checks", className: "mb-4 space-y-2 rounded-2xl border border-slate-200 bg-white p-5 text-sm", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { className: "font-semibold text-brand-dark", children: "Apps on this device" }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Protection covers local tools. Sessions listed by Swarm still need permission to share messages." }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "These checks cover local tools. Sessions listed by Swarm still need permission to share messages." }),
     apps.some((app) => app.harness === "muse" || app.harness === "grok") && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Muse and Grok Bot need separate connections from their terminal tools." }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "divide-y divide-slate-100", children: apps.map(({ harness, name: label2, protectedApp }) => {
+    /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "divide-y divide-slate-100", children: apps.map(({ harness, name: label2, status }) => {
       const name = localName(harness, label2);
       const count = sessions?.filter((session) => session.harness === harness).length;
       return /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "flex flex-wrap items-center gap-2 py-2", children: [
@@ -1078,7 +1078,7 @@ function NetworkAppChecks({ apps, onCheck, sessions }) {
           name,
           count !== void 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "block text-xs font-normal text-slate-600", children: sessionCount(count) })
         ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone: protectedApp ? "success" : "warning", children: protectedApp ? "Protected" : "Check setup" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone: status === "Protected" ? "success" : "warning", children: status }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(
           ActionButton,
           {

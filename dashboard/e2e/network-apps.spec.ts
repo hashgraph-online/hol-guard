@@ -112,6 +112,32 @@ test("restoring a paid receipt also refreshes local session counts", async ({ pa
   expect(calls.filter(c => c.action === "register")).toHaveLength(1);
 });
 
+test("healthy hooks in Watch mode are never shown as protected", async ({ page }) => {
+  const { calls, openTab } = await openNetwork(page);
+  const checks = PROTECTION_CHECK_IDS.map(check_id => ({ check_id, status: "pass", reason_code: check_id + "_verified" }));
+  const apps = ["muse", "grok"].map(harness => ({ harness, checks }));
+  for (const posture of [
+    { harnesses_in_watch: ["muse"] },
+    { harness_postures: { muse: "watch" } },
+    { protection_posture: "watch", harness_postures: { grok: "protected" } },
+  ]) {
+    await page.route("**/v1/runtime**", route => route.fulfill({ json: {
+      ...freeStateSnapshot, ...posture,
+      managed_installs: apps.map(({ harness }) => ({ harness, active: true })),
+      protection_health: { schema_version: "guard.protection-health.v1", checks, apps },
+    } }));
+    await page.reload();
+    await openTab("Agents");
+    const rows = page.getByRole("region", { name: "Local app checks" }).getByRole("listitem");
+    const watched = rows.filter({ hasText: "Muse Code" });
+    await expect(watched).toContainText("Watch · records only");
+    await expect(watched).not.toContainText("Protected");
+    await expect(rows.filter({ hasText: "Grok CLI" })).toContainText("Protected");
+    await page.unroute("**/v1/runtime**");
+  }
+  expect(calls).toEqual([]);
+});
+
 test("local hook checks stay separate from cloud access", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   const { calls, openTab } = await openNetwork(page);

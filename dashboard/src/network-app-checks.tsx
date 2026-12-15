@@ -20,10 +20,10 @@ export function NetworkAppChecks({ apps, onCheck, sessions }: AppChecks & { sess
   if (!apps?.length) return null;
   return <section aria-label="Local app checks" className="mb-4 space-y-2 rounded-2xl border border-slate-200 bg-white p-5 text-sm">
     <h3 className="font-semibold text-brand-dark">Apps on this device</h3>
-    <p>Protection covers local tools. Sessions listed by Swarm still need permission to share messages.</p>
+    <p>These checks cover local tools. Sessions listed by Swarm still need permission to share messages.</p>
     {apps.some(app => app.harness === "muse" || app.harness === "grok") && <p>Muse and Grok Bot need separate connections from their terminal tools.</p>}
     <ul className="divide-y divide-slate-100">
-      {apps.map(({ harness, name: label, protectedApp }) => {
+      {apps.map(({ harness, name: label, status }) => {
         const name = localName(harness, label);
         const count = sessions?.filter(session => session.harness === harness).length;
         return <li key={harness} className="flex flex-wrap items-center gap-2 py-2">
@@ -32,7 +32,7 @@ export function NetworkAppChecks({ apps, onCheck, sessions }: AppChecks & { sess
               {sessionCount(count)}
             </span>}
           </span>
-          <Badge tone={protectedApp ? "success" : "warning"}>{protectedApp ? "Protected" : "Check setup"}</Badge>
+          <Badge tone={status === "Protected" ? "success" : "warning"}>{status}</Badge>
           <ActionButton variant="quiet" aria-label={`Check ${name} setup`}
             onClick={() => onCheck(harness)}>View setup</ActionButton>
         </li>;
