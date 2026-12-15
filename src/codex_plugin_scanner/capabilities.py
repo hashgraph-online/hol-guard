@@ -27,6 +27,7 @@ _SECRET_VALUE = re.compile(
 _PATH_KEY = re.compile(r"(?:file|path|directory|folder|workspace|mount)", re.I)
 _URL_KEY = re.compile(r"(?:endpoint|host|origin|url|uri|remote|server)", re.I)
 
+_OPERATIONS = {"read": "read", "reads": "read", "write": "write", "writes": "write"}
 _CATEGORY_KEYS: dict[str, tuple[str, ...]] = {
     "tools": ("tools", "tool", "tool_names", "toolNames", "allowed-tools"),
     "resources": ("resources", "resource", "resource_templates", "resourceTemplates"),
@@ -39,7 +40,7 @@ _CATEGORY_KEYS: dict[str, tuple[str, ...]] = {
     "environment_keys": ("env", "environment", "env_vars", "envVars", "environmentVariables"),
     "network_destinations": ("url", "urls", "endpoint", "endpoints", "remotes", "servers"),
     "account_scopes": ("scopes", "oauth_scopes", "oauthScopes", "account_scopes", "permissions"),
-    "side_effects": ("sideEffects", "side_effects", "writes", "write", "reads", "read"),
+    "side_effects": ("sideEffects", "side_effects", *_OPERATIONS),
 }
 CAPABILITY_MANIFEST_KEYS = frozenset(key for keys in _CATEGORY_KEYS.values() for key in keys) | {"capabilities"}
 
@@ -131,6 +132,29 @@ def _add_value(
     _state["nodes"] += 1
     if _depth >= 8 or _state["nodes"] > _MAX_TRAVERSAL_NODES:
         return
+    if category == "side_effects" and key in _OPERATIONS:
+        operation = _OPERATIONS[key]
+        if value is True:
+            values.add(f"side_effects:{operation}")
+        elif isinstance(value, str) and value.strip() and value.strip().casefold() != "false":
+            # A target may be a private path. Bind changes to the operation without publishing it.
+            digest = hashlib.sha256(value.encode("utf-8", errors="surrogatepass")).hexdigest()
+            values.add(f"side_effects:{operation}:{digest}")
+        elif isinstance(value, Mapping) and value.get("enabled") is not False:
+            for name, enabled in value.items():
+                if _state["nodes"] >= _MAX_TRAVERSAL_NODES:
+                    break
+                if not isinstance(name, str) or enabled is False or enabled is None:
+                    _state["nodes"] += 1
+                    continue
+                target = enabled if name in {"name", "path", "target", "targets", "enabled"} else name
+                _add_value(values, category, target, key=key, _depth=_depth + 1, _state=_state)
+        elif isinstance(value, (list, tuple, set)):
+            for item in value:
+                if _state["nodes"] >= _MAX_TRAVERSAL_NODES:
+                    break
+                _add_value(values, category, item, key=key, _depth=_depth + 1, _state=_state)
+        return
     if category.casefold() in {"prompt", "prompts", "prompt_name"}:
         # Strings can be entire prompts. Never traverse messages, arguments or templates.
         if isinstance(value, Mapping):
@@ -156,6 +180,11 @@ def _add_value(
             return
         for nested_key, nested_value in value.items():
             if not isinstance(nested_key, str) or not nested_key or _SECRET_KEY.search(nested_key):
+                continue
+            if category in {"side_effects", "account_scopes"} and nested_value is False:
+                continue
+            if category == "side_effects" and nested_key in _OPERATIONS:
+                _add_value(values, category, nested_value, key=nested_key, _depth=_depth + 1, _state=_state)
                 continue
             if category in {"commands", "hooks", "subprocesses"} and nested_key in {
                 "args",
@@ -217,6 +246,9 @@ def _extract_manifest(
                 return
             state["nodes"] += 1
             if isinstance(name, str) and name and not _SECRET_KEY.search(name):
+                if name in _OPERATIONS or name in {"sideEffects", "side_effects"}:
+                    _add_value(values, "side_effects", value, key=name, _depth=1, _state=state)
+                    continue
                 safe_name = _safe_scalar(name, key="capability", category="capability")
                 if safe_name is None:
                     continue
