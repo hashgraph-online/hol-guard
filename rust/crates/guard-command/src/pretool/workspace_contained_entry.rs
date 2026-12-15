@@ -190,10 +190,14 @@ fn unfinished(result: &PreToolResultV1) -> bool {
 /// Programs whose removal, overwrite or in-place edit the screens below find
 /// only through the check's own findings. A check that did not finish found
 /// none, so a command that names one keeps its review.
-const MUTATING_PROGRAMS: [&str; 21] = [
-    "cp", "dd", "ed", "find", "git", "install", "ln", "mv", "patch", "perl", "rm", "rmdir",
-    "rsync", "sed", "shred", "srm", "tee", "truncate", "unlink", "wipe", "xargs",
+const MUTATING_PROGRAMS: [&str; 25] = [
+    "cp", "dd", "ed", "ex", "find", "git", "install", "ln", "mv", "nvim", "patch", "perl", "rm",
+    "rmdir", "rsync", "sed", "shred", "srm", "tee", "truncate", "unlink", "vi", "vim", "wipe",
+    "xargs",
 ];
+/// Programs that only write a file when given an output option, so their
+/// ordinary use stays admitted and only `-o`/`--output` keeps the review.
+const OUTPUT_OPTION_PROGRAMS: [&str; 2] = ["shuf", "sort"];
 /// Redirections that write nothing a user could lose.
 const DISCARDING_REDIRECTIONS: [&str; 6] = [
     ">/dev/null",
@@ -220,8 +224,28 @@ fn visibly_mutates(model: &CanonicalCommandV1) -> bool {
                 || segment.tokens.iter().any(|token| {
                     token.contains('>') && !DISCARDING_REDIRECTIONS.contains(&token.as_str())
                 })
+                || writes_through_output_option(segment)
         })
         || model.normalized_text.contains(">>")
+}
+
+/// Whether a `sort` or `shuf` segment names an output file. A short-option
+/// cluster holding `o` counts, so `-ro FILE` and `-oFILE` are caught; a
+/// cluster that only looks like one keeps a review it may not need.
+fn writes_through_output_option(segment: &crate::CommandSegmentV1) -> bool {
+    let program = segment
+        .executable
+        .as_deref()
+        .or(segment.tokens.first().map(String::as_str))
+        .map(super::super::executable_basename);
+    if !program.is_some_and(|name| OUTPUT_OPTION_PROGRAMS.contains(&name)) {
+        return false;
+    }
+    segment.arguments.iter().any(|token| {
+        token == "--output"
+            || token.starts_with("--output=")
+            || (token.starts_with('-') && !token.starts_with("--") && token.contains('o'))
+    })
 }
 
 /// The deadline the entry screens run under. A review that stands because

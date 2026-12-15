@@ -231,6 +231,12 @@ fn a_check_that_ran_out_of_time_keeps_what_the_sandbox_cannot_answer_for() {
         "sudo make install",
         "patch -p0 < change.patch",
         "ed -s notes/plan.md < edits.ed",
+        "ex -s notes/plan.md < edits.ex",
+        "vim -es notes/plan.md < edits.vim",
+        "sort -o notes/plan.md replacement.txt",
+        "sort -ronotes/plan.md replacement.txt",
+        "sort --output=notes/plan.md replacement.txt",
+        "shuf --output notes/plan.md replacement.txt",
     ] {
         let before = decide_late("omp", command, &ws, &off);
         let after = decide_late("omp", command, &ws, &on);
