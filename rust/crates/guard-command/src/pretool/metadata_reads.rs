@@ -40,6 +40,10 @@
 //! chain-local temporary file proof, so a credential path stays reviewed.
 use super::{safe_reads, search};
 
+#[path = "du_flags.rs"]
+mod du_flags;
+use du_flags::digits;
+
 const MAX_OPERANDS: usize = 16;
 
 pub(super) fn safe_du_arguments(arguments: &[String], context: super::PathContext<'_>) -> bool {
@@ -80,21 +84,21 @@ pub(super) fn safe_du_arguments(arguments: &[String], context: super::PathContex
             match long.split_once('=') {
                 Some(("max-depth", level)) if digits(level) && limit(level) => {}
                 Some(("exclude", pattern)) if !pattern.is_empty() => {}
+                Some((name, size)) if du_flags::sized_long(name, size) => {}
                 None if long == "all" => all = true,
                 None if long == "summarize" => summarize = true,
-                None if matches!(
-                    long,
-                    "human-readable"
-                        | "total"
-                        | "apparent-sizes"
-                        | "si"
-                        | "one-file-system"
-                        | "bytes"
-                ) => {}
+                None if du_flags::inert_long(long) => {}
                 _ => return false,
             }
+        } else if let Some(next) = du_flags::sized_short(option) {
+            if next && !values.next().is_some_and(|size| du_flags::size(size)) {
+                return false;
+            }
         } else if let Some(flags) = option.strip_prefix('-').filter(|flags| !flags.is_empty()) {
-            if !flags.bytes().all(|flag| b"abchkmsxAHP".contains(&flag)) {
+            if !flags
+                .bytes()
+                .all(|flag| du_flags::INERT_SHORT.contains(&flag))
+            {
                 return false;
             }
             summarize |= flags.contains('s');
@@ -528,10 +532,6 @@ pub(super) fn safe_file_arguments(arguments: &[String], context: super::PathCont
                     || super::home_program_metadata::home_program_metadata(operand, context)
                     || super::listing_reads::absent_listing_operand(operand, context))
         })
-}
-
-fn digits(value: &str) -> bool {
-    !value.is_empty() && value.len() <= 6 && value.bytes().all(|byte| byte.is_ascii_digit())
 }
 
 /// `df` reads no file content, so an operand only has to be a literal path.

@@ -23,7 +23,6 @@ from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
     from .native_daemon_manage import GuardDaemonHookFailureKind
-    from .native_daemon_peer import DaemonArtifactBinding
 
 from .frozen_runtime_commands import (
     FROZEN_CODEX_BRIDGE_ARG,
@@ -51,23 +50,9 @@ def install_frozen_codex_runtime(*, force: bool = False) -> bool:
     if not force and not is_frozen_guard_runtime():
         return False
 
-    from . import codex_harness_client as codex
-    from . import codex_hook_runtime_trust as runtime_trust
-    from . import native_caller
+    from .native_caller import install_frozen_contract
 
-    if bool(getattr(codex, "_HOL_GUARD_FROZEN_CODEX_RUNTIME", False)):
-        return True
-
-    # The native runtime derives the frozen interpreter, fallback, daemon
-    # recovery, bridge commands and every authenticated role's file from the
-    # caller stamp that `install_frozen_contract` below marks frozen: each is
-    # the resolved executable's immutable bytes. A mutable Desktop launcher can
-    # select a different generation between publication and execution and
-    # cannot satisfy that contract. Retention of this generation belongs to
-    # the artifact lifecycle.
-    runtime_trust.validate_codex_hook_launch = _validate_frozen_codex_hook_launch
-    codex.__dict__["_HOL_GUARD_FROZEN_CODEX_RUNTIME"] = True
-    native_caller.install_frozen_contract()
+    install_frozen_contract()
     return True
 
 
@@ -146,45 +131,3 @@ def _schedule_frozen_daemon_recovery(raw_payload: str) -> int:
         executable=Path(sys.executable).expanduser().resolve(strict=True),
     )
     return 0
-
-
-def _validate_frozen_codex_hook_launch(
-    *,
-    manifest_path: str | Path,
-    state_path: str | Path,
-    fallback_command: Sequence[str],
-    start_command: Sequence[str],
-    config_json: str,
-    expected_artifact: DaemonArtifactBinding | None = None,
-):
-    """Authenticate the frozen bridge and its child launch contracts.
-
-    The ordinary bridge binds to this process. A transition observer may use
-    its separately verified artifact filter to inspect the retained executable.
-    This filter grants no lifecycle or hook authority: the private signed
-    manifest, exact executable bytes, package version and launch contracts
-    still have to agree. It never changes the process identity or environment.
-    """
-
-    from .codex_hook_runtime_trust import authenticate_codex_hook_launch
-
-    artifact = None
-    if expected_artifact is not None:
-        artifact = {
-            "executable": str(expected_artifact.executable),
-            "sha256": expected_artifact.executable_sha256,
-            "package_version": expected_artifact.package_version,
-        }
-    executable = (
-        str(expected_artifact.executable)
-        if expected_artifact is not None
-        else str(Path(sys.executable).expanduser().resolve(strict=True))
-    )
-    return authenticate_codex_hook_launch(
-        manifest_path=manifest_path,
-        state_path=state_path,
-        fallback_command=fallback_command,
-        start_command=start_command,
-        config_json=config_json,
-        frozen={"executable": executable, "artifact": artifact},
-    )

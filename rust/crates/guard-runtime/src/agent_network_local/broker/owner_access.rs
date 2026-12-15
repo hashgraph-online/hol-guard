@@ -98,6 +98,9 @@ impl Pairing {
             home,
         );
         let context = brokered(|| resolve_auth(&store, false, None)).map_err(|e| match e {
+            SyncError::AuthExpired(reason) if reason == "credentials_secret_unavailable" => {
+                unavailable()
+            }
             SyncError::NotConfigured(_) | SyncError::AuthExpired(_) => reconnect(),
             _ => unavailable(),
         })?;
