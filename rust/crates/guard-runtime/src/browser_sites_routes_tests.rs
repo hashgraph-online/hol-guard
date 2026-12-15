@@ -416,7 +416,8 @@ fn the_list_counts_prompts_for_named_sites_and_suggests_the_uncovered_grant() {
     let body = &listed.body;
     assert_eq!(
         body["prompt_counts"],
-        json!([{"site": ORIGIN, "raised": 3, "allowed": 3, "denied": 0, "suggest_site_grant": true}])
+        json!([{"site": ORIGIN, "raised": 3, "allowed": 3, "denied": 0, "expired": 0,
+            "suggest_site_grant": true}])
     );
     assert!(
         !body.to_string().contains(OTHER),

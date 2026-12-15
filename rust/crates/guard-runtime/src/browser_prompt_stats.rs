@@ -9,7 +9,8 @@
 //! the release miner (BP-T187); they never change a decision.
 //!
 //! A row is counted when an approval row with a browser intent is first
-//! inserted, and again when a pending one is answered. A failure here never
+//! inserted, again when a pending one is answered, and as `expired` when
+//! storage maintenance retires one nobody answered (BPN-T031). A failure here never
 //! fails the approval write that called it.
 
 use rusqlite::{params, Connection, OptionalExtension};
@@ -24,6 +25,7 @@ const CREATE: &str = "create table if not exists browser_prompt_stats (
         raised integer not null default 0,
         allowed integer not null default 0,
         denied integer not null default 0,
+        expired integer not null default 0,
         primary key (site_digest, driver_digest, intent)
     )";
 
@@ -90,8 +92,22 @@ pub(crate) fn key(intent: &Map<String, Value>) -> PromptKey {
     }
 }
 
+/// Add the `expired` count to a table created before it existed.
+pub(crate) fn ensure_expired_column(connection: &Connection) -> rusqlite::Result<()> {
+    let present = connection
+        .prepare("select 1 from pragma_table_info('browser_prompt_stats') where name = 'expired'")?
+        .exists([])?;
+    if !present {
+        connection.execute_batch(
+            "alter table browser_prompt_stats add column expired integer not null default 0",
+        )?;
+    }
+    Ok(())
+}
+
 fn bump(connection: &Connection, key: &PromptKey, column: &str) -> rusqlite::Result<()> {
     connection.execute_batch(CREATE)?;
+    ensure_expired_column(connection)?;
     connection.execute(
         &format!(
             "insert into browser_prompt_stats (site_digest, driver_digest, intent, {column}) \
@@ -109,6 +125,19 @@ fn bump(connection: &Connection, key: &PromptKey, column: &str) -> rusqlite::Res
 pub(crate) fn record_raised(connection: &Connection, intent: Option<&Map<String, Value>>) {
     if let Some(intent) = intent {
         let _ = bump(connection, &key(intent), "raised");
+    }
+}
+
+/// Count each browser review nobody answered, from the `browser_intent_json`
+/// its expired row filed. A row without an intent object counts nothing.
+pub(crate) fn record_expired_rows(connection: &Connection, rows: &[Map<String, Value>]) {
+    for text in rows
+        .iter()
+        .filter_map(|row| row.get("browser_intent_json").and_then(Value::as_str))
+    {
+        if let Ok(Value::Object(intent)) = serde_json::from_str::<Value>(text) {
+            let _ = bump(connection, &key(&intent), "expired");
+        }
     }
 }
 
