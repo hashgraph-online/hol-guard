@@ -1,6 +1,6 @@
-import { a as resolveFeedStaleness } from "./feed-health-workspace-xWylL5Yj.js";
-import { r as resolveHomeProtectionStatus } from "./home-protection-module-CFKMAXiK.js";
-import { b as buildSupplyChainStats, r as resolveManagerCoverageManagers, a as resolveManagerCoverageStatus, c as resolveSupplyChainCloudDegradedState } from "./supply-chain-protection-stats-DvZSU0VC.js";
+import { a as resolveFeedStaleness } from "./feed-health-workspace-CnDl-obC.js";
+import { r as resolveHomeProtectionStatus } from "./home-protection-module-BtNtvvbp.js";
+import { b as buildSupplyChainStats, r as resolveManagerCoverageManagers, a as resolveManagerCoverageStatus, c as resolveSupplyChainCloudDegradedState } from "./supply-chain-protection-stats-B5CTI9dy.js";
 function resolveSupplyChainIssues(snapshot) {
   const issues = [];
   const protection = snapshot.supply_chain?.package_manager_protection;

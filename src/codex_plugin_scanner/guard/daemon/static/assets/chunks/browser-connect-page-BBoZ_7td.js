@@ -1,4 +1,4 @@
-import { r as reactExports, gp as previewBrowserConnect, gq as confirmBrowserConnect, j as jsxRuntimeExports, gr as BrowserConnectError, gs as dashboardSessionScope, gt as readGuardToken, gu as CONNECT_HARNESSES, f0 as browserConnectPath, ad as HiMiniCheckCircle, aU as HiMiniExclamationTriangle, aH as HiMiniShieldCheck } from "../guard-dashboard.js";
+import { r as reactExports, gr as previewBrowserConnect, gs as confirmBrowserConnect, j as jsxRuntimeExports, gt as BrowserConnectError, gu as dashboardSessionScope, gv as readGuardToken, f0 as CONNECT_HARNESSES, e$ as browserConnectPath, ad as HiMiniCheckCircle, aU as HiMiniExclamationTriangle, aH as HiMiniShieldCheck } from "../guard-dashboard.js";
 function connectLinkBound() {
   return dashboardSessionScope(readGuardToken())?.kind === "connect";
 }
@@ -70,10 +70,32 @@ function ChangeFacts(props) {
       preview.action === "create_file" ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "ml-2 text-brand-dark/70", children: "(new file)" }) : null
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(Fact, { label: "Server name", children: /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "font-mono text-[0.8125rem]", children: preview.serverName }) }),
+    preview.pin ? /* @__PURE__ */ jsxRuntimeExports.jsx(Fact, { label: "Version", children: /* @__PURE__ */ jsxRuntimeExports.jsx(PinFact, { pin: preview.pin }) }) : null,
     /* @__PURE__ */ jsxRuntimeExports.jsx(Fact, { label: "Browser profile", children: preview.isolatedProfile ? /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "inline-flex items-start gap-1.5", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniShieldCheck, { "aria-hidden": true, className: "mt-0.5 size-4 shrink-0 text-brand-green-text" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Isolated. Each session starts a fresh browser, so the agent never reaches your signed-in profile." })
     ] }) : "Uses the driver's default profile." })
+  ] });
+}
+function PinFact(props) {
+  const { pin } = props;
+  const published = pin.publishedAt ? new Date(pin.publishedAt) : null;
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "font-mono text-[0.8125rem]", children: pin.version }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "ml-2 text-brand-dark/70", children: pin.shipped ? "(the version this Guard release ships)" : "(chosen by hand)" }),
+    published && !Number.isNaN(published.getTime()) ? /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "block text-brand-dark/70", children: [
+      "Published ",
+      published.toISOString().slice(0, 10)
+    ] }) : null,
+    pin.samePublisher === true && !pin.shipped ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "block text-brand-dark/70", children: "Same publisher as the version Guard ships." }) : null
+  ] });
+}
+function PinWarnings(props) {
+  const warnings = props.preview.pin?.warnings ?? [];
+  if (warnings.length === 0) return null;
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(Notice, { tone: "attention", role: "status", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "font-semibold", children: "Check this version before you connect it." }),
+    warnings.map((warning) => /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: warning }, warning))
   ] });
 }
 function EntryPreview(props) {
@@ -93,7 +115,7 @@ function Notice(props) {
 function BrowserConnectPage(props) {
   const { target, onNavigate } = props;
   const [bound] = reactExports.useState(() => props.bound ?? connectLinkBound());
-  const { driver, harness } = target;
+  const { driver, harness, version } = target;
   const [page, setPage] = reactExports.useState({ kind: "loading" });
   const [busy, setBusy] = reactExports.useState(false);
   const [error, setError] = reactExports.useState(null);
@@ -105,12 +127,12 @@ function BrowserConnectPage(props) {
     setError(null);
     setConfirmFailed(false);
     try {
-      const preview2 = await previewBrowserConnect({ driver, harness });
+      const preview2 = await previewBrowserConnect({ driver, harness, version });
       if (request === latest.current) setPage({ kind: "ready", preview: preview2 });
     } catch (caught) {
       if (request === latest.current) setPage({ kind: "failed", message: connectFailureMessage(caught) });
     }
-  }, [driver, harness]);
+  }, [driver, harness, version]);
   reactExports.useEffect(() => {
     void load();
   }, [load]);
@@ -242,14 +264,16 @@ function ReadyBody(props) {
       /* @__PURE__ */ jsxRuntimeExports.jsx(EntryPreview, { preview, caption: "The entry Guard would have added" })
     ] });
   }
+  const repin = preview.action === "repin";
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-6 max-w-prose text-base leading-7 text-brand-dark/80", children: [
-      "Guard adds one MCP server entry to ",
-      preview.harnessLabel,
-      "'s settings. Other settings stay as they are, and Guard keeps a copy of the old file."
+      repin ? `Guard changes the version its ${preview.driverLabel} entry starts in ${preview.harnessLabel}'s settings, and records the new version.` : `Guard adds one MCP server entry to ${preview.harnessLabel}'s settings.`,
+      " ",
+      "Other settings stay as they are, and Guard keeps a copy of the old file."
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(ChangeFacts, { preview }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(EntryPreview, { preview, caption: "Entry to add" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(PinWarnings, { preview }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(EntryPreview, { preview, caption: repin ? "Entry after the change" : "Entry to add" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-6 text-sm leading-6 text-brand-dark/75", children: preview.restartNote }),
     props.error ? /* @__PURE__ */ jsxRuntimeExports.jsx(Notice, { tone: "attention", role: "alert", children: props.error }) : null,
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-6 flex flex-col-reverse gap-3 sm:flex-row", children: [
@@ -258,7 +282,7 @@ function ReadyBody(props) {
         void props.onReload();
       }, children: "Review again" }) : /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: PRIMARY, disabled: props.busy || preview.challenge === null, onClick: () => {
         void props.onConfirm(preview);
-      }, children: props.busy ? "Connecting…" : `Connect ${preview.driverLabel}` })
+      }, children: props.busy ? repin ? "Pinning…" : "Connecting…" : repin ? `Pin version ${preview.pin?.version ?? ""}`.trim() : `Connect ${preview.driverLabel}` })
     ] })
   ] });
 }
