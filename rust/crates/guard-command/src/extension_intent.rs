@@ -74,6 +74,9 @@ pub fn project(mode: EnforcementMode, result: &PreToolResultV1) -> ModeProjectio
     let labels = intent_labels(result);
     let relabel = mode == EnforcementMode::Enforced
         && EXTENSION_REVIEW_REASONS.contains(&result.reason_code.as_str())
+        // A required critical rule blocks under the same reason; only a
+        // review floor becomes a label.
+        && result.minimum_action == "review"
         && !labels.is_empty()
         && extension_evaluated(result);
     if relabel {
