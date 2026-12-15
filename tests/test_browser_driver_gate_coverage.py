@@ -53,7 +53,7 @@ _BASELINE = _ROOT / "tests" / "fixtures" / "browser_driver_gate_baseline.json"
 GRANT_STATES = frozenset({"site-grant", "session-site-grant", "saved-verb-site"})
 # Verbs a site grant may cover (``ROUTINE_VERBS`` in ``browser_driver_gate_rows.rs``). Any other verb
 # is only ever allowed by an exact saved approval, so that preset is its grant row.
-ROUTINE_VERBS = frozenset({"Navigate", "Read", "Screenshot", "Scroll", "Click", "Type", "Key", "Select"})
+ROUTINE_VERBS = frozenset({"Navigate", "Read", "Screenshot", "Scroll", "Click", "Type", "Key", "Select", "Emulate"})
 SAVED_EXACT = "saved-exact"
 # Hook rows of a harness built-in tool: the hook decides it with no grant to lean on.
 HARNESS_DEFAULT = "harness-default"

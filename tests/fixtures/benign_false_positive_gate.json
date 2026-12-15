@@ -100796,6 +100796,129 @@
         "query": "status"
       },
       "expect": "review"
+    },
+    {
+      "id": "browser-playwright-resize-site-grant",
+      "server": "playwright",
+      "tool": "browser_resize",
+      "arguments": {
+        "width": 1280,
+        "height": 800
+      },
+      "expect": "allow",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-emulate-media-site-grant",
+      "server": "playwright",
+      "tool": "browser_emulate_media",
+      "arguments": {
+        "colorScheme": "dark"
+      },
+      "expect": "allow",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-network-state-set-site-grant",
+      "server": "playwright",
+      "tool": "browser_network_state_set",
+      "arguments": {},
+      "expect": "allow",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-emulate-site-grant",
+      "server": "chrome-devtools",
+      "tool": "emulate",
+      "arguments": {
+        "colorScheme": "dark"
+      },
+      "expect": "allow",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-resize-page-site-grant",
+      "server": "chrome-devtools",
+      "tool": "resize_page",
+      "arguments": {
+        "pageId": 1,
+        "width": 1280,
+        "height": 800
+      },
+      "expect": "allow",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "neg-browser-chrome-devtools-emulate-headers-site-grant",
+      "server": "chrome-devtools",
+      "tool": "emulate",
+      "arguments": {
+        "extraHTTPHeaders": {
+          "Accept-Language": "en"
+        }
+      },
+      "expect": "block",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-auth-headers-site-grant",
+      "server": "playwright",
+      "tool": "browser_auth_headers",
+      "arguments": {"origin": "https://docs.example.test"},
+      "expect": "block",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-get-auth-headers-site-grant",
+      "server": "chrome-devtools",
+      "tool": "get_auth_headers",
+      "arguments": {"pageId": 1},
+      "expect": "block",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-install-extension-site-grant",
+      "server": "chrome-devtools",
+      "tool": "install_extension",
+      "arguments": {"path": "./sample-extension"},
+      "expect": "block",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-configure-webauthn-site-grant",
+      "server": "chrome-devtools",
+      "tool": "configure_webauthn",
+      "arguments": {"enabled": true},
+      "expect": "block",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-profile-manage-site-grant",
+      "server": "playwright",
+      "tool": "browser_profile_manage",
+      "arguments": {"action": "list"},
+      "expect": "block",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-start-video-site-grant",
+      "server": "playwright",
+      "tool": "browser_start_video",
+      "arguments": {"filename": "sample.webm"},
+      "expect": "block",
+      "state": "site-grant",
+      "page": "docs-article"
     }
   ],
   "pending_pr": {},

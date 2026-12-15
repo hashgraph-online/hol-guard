@@ -13,8 +13,8 @@
 use guard_contracts::{
     provider_id_is_valid, BrowserActionV2, BrowserCardChoiceV1, BrowserCardDetailV1,
     BrowserCardProviderFindingV1, BrowserCardRequestV1, BrowserCardSiteV1, BrowserCardV1,
-    BrowserInputPreviewClassV1, BrowserVerbV1, ProviderVerdictV1, BROWSER_CARD_MAX_REASON_LABELS,
-    PROVIDER_CARD_MAX_ROWS,
+    BrowserInputPreviewClassV1, BrowserSensitiveSurfaceV1, BrowserVerbV1, ProviderVerdictV1,
+    BROWSER_CARD_MAX_REASON_LABELS, PROVIDER_CARD_MAX_ROWS,
 };
 
 use crate::browser_card_site;
@@ -121,19 +121,31 @@ fn verb_phrase(verb: BrowserVerbV1) -> &'static str {
         ProfileManage => "change browser profiles",
         AuthenticatorManage => "use a passkey or security key",
         AppInstall => "install an app",
-        Record => "record the screen",
+        Record => "record the page",
         Emulate => "pretend to be another device or place",
         Delegate => "hand browser work to another agent",
         Other => "control the browser",
     }
 }
 
-fn headline(agent: &str, verb: BrowserVerbV1, site: Option<&str>) -> String {
-    match (verb, site) {
+/// The phrase for one action. A sign-in header tool is typed `CookieRead` and carries the
+/// auth-headers surface, so the card names the headers instead of cookies (PRD B1).
+fn action_phrase(action: &BrowserActionV2) -> &'static str {
+    let headers = action
+        .sensitive_surface_flags
+        .contains(&BrowserSensitiveSurfaceV1::AuthHeaders);
+    if action.verb == BrowserVerbV1::CookieRead && headers {
+        return "read sign-in headers";
+    }
+    verb_phrase(action.verb)
+}
+
+fn headline(agent: &str, action: &BrowserActionV2, site: Option<&str>) -> String {
+    match (action.verb, site) {
         (BrowserVerbV1::Navigate, Some(site)) => format!("{agent} wants to open {site}"),
         (BrowserVerbV1::Navigate, None) => format!("{agent} wants to open a page"),
-        (_, Some(site)) => format!("{agent} wants to {} on {site}", verb_phrase(verb)),
-        (_, None) => format!("{agent} wants to {} in the browser", verb_phrase(verb)),
+        (_, Some(site)) => format!("{agent} wants to {} on {site}", action_phrase(action)),
+        (_, None) => format!("{agent} wants to {} in the browser", action_phrase(action)),
     }
 }
 
@@ -226,7 +238,7 @@ pub fn browser_card(request: &BrowserCardRequestV1) -> Result<BrowserCardV1, &'s
     }
     let (provider_findings, more_provider_findings) = ordered_findings(&request.provider_findings);
     let card = BrowserCardV1 {
-        headline: headline(&agent, action.verb, site.as_deref()),
+        headline: headline(&agent, action, site.as_deref()),
         verb: action.verb,
         site: BrowserCardSiteV1 {
             origin,

@@ -15371,7 +15371,7 @@ function browserPasswordEntryConsequence(site, doubt) {
   }
   return { tone: "care", text: `Types into a password field on ${on}. What is typed goes to that site.` };
 }
-function browserConsequence(verb, site, hasCode = true, inputShown = true, runsCode = false) {
+function browserConsequence(verb, site, hasCode = true, inputShown = true, runsCode = false, signInHeaders = false) {
   const on = site ?? "the page";
   switch (verb) {
     case "navigate":
@@ -15389,6 +15389,12 @@ function browserConsequence(verb, site, hasCode = true, inputShown = true, runsC
     case "screenshot":
       return { tone: "calm", text: `Lets the agent see ${on}, including anything private shown there.` };
     case "cookie_read":
+      if (signInHeaders) {
+        return {
+          tone: "danger",
+          text: `Reads the sign-in headers the browser sends to ${site ?? "the site"}. With them the agent could act as you there.`
+        };
+      }
       return {
         tone: "danger",
         text: `Reads the cookies for ${site ?? "the site"}. Cookies can hold your sign-in, so the agent could act as you there.`
@@ -15425,7 +15431,7 @@ function browserConsequence(verb, site, hasCode = true, inputShown = true, runsC
     case "app_install":
       return { tone: "danger", text: `Installs an app from ${on} onto the computer the browser runs on.` };
     case "record":
-      return { tone: "care", text: `Records the browser, and maybe the whole screen, starting on ${on}. Anything private on screen can end up in the recording.` };
+      return { tone: "care", text: `Records ${on} as video, a trace or a memory snapshot. Anything private on the page can end up in that file.` };
     case "emulate":
       return { tone: "care", text: `Makes the browser pretend to be another device or place, so ${site ?? "the site"} may treat you differently.` };
     case "delegate":
@@ -15474,7 +15480,8 @@ function explainBrowserCard(card, context) {
       site,
       code !== null,
       !card.detail.input_masked,
-      card.risk_chips.includes("script_eval")
+      card.risk_chips.includes("script_eval"),
+      card.risk_chips.includes("auth_headers")
     ),
     facts,
     steps: [],

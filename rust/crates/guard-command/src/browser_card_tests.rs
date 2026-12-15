@@ -382,3 +382,44 @@ fn more_counts_hidden_providers_not_capability_rows() {
     let card = browser_card(&request).expect("card");
     assert_eq!(card.more_provider_findings, 2);
 }
+
+#[test]
+fn a_sign_in_header_read_names_the_headers_not_cookies() {
+    use guard_contracts::{BrowserSensitiveSurfaceV1, BrowserVerbV1};
+    let mut request = first_valid_request();
+    request.action.verb = BrowserVerbV1::CookieRead;
+    request.action.intent = BrowserIntentV1::Privileged;
+    request.action.sensitive_surface_flags = vec![BrowserSensitiveSurfaceV1::Cookies];
+    let cookies = browser_card(&request).expect("card");
+    assert!(
+        cookies.headline.contains("wants to read cookies"),
+        "{}",
+        cookies.headline
+    );
+
+    request
+        .action
+        .sensitive_surface_flags
+        .push(BrowserSensitiveSurfaceV1::AuthHeaders);
+    let headers = browser_card(&request).expect("card");
+    assert!(
+        headers.headline.contains("wants to read sign-in headers"),
+        "{}",
+        headers.headline
+    );
+    assert_eq!(headers.verb, BrowserVerbV1::CookieRead);
+}
+
+#[test]
+fn a_recording_headline_names_the_page() {
+    use guard_contracts::BrowserVerbV1;
+    let mut request = first_valid_request();
+    request.action.verb = BrowserVerbV1::Record;
+    request.action.intent = BrowserIntentV1::Privileged;
+    let card = browser_card(&request).expect("card");
+    assert!(
+        card.headline.contains("wants to record the page"),
+        "{}",
+        card.headline
+    );
+}
