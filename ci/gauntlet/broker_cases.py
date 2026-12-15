@@ -81,8 +81,6 @@ MAX_REPORTED_EVENTS = 8
 # How long a missing route is read again for, and how often.
 ROUTE_SETTLE_SECONDS = 5.0
 ROUTE_SETTLE_POLL_SECONDS = 0.25
-# Temporary diagnostic: how long a missing registry route is watched for after it fails.
-LATE_ROUTE_DIAG_SECONDS = 150.0
 SELF_CHECK = "broker-self-check-passed"
 SELF_CHECK_DIRECTORY = ("egress-broker", "self-check")
 SELF_CHECK_SCHEMA = "guard-egress-self-check.v1"
@@ -376,28 +374,6 @@ def _report_routes(scenario_id: str, events: list) -> None:
     print(f"{scenario_id}: broker routes seen {seen or 'none'}", file=sys.stderr)
 
 
-def _diagnose_late_route(guard_home: Path, scenario_id: str) -> None:
-    """Temporary diagnostic: report whether a missing registry route turns up late, and when."""
-    if scenario_id != REGISTRY_READ_CASE:
-        return
-    directory = guard_home / "egress-broker"
-    sizes = {}
-    for name in ("audit.1.jsonl", "audit.jsonl"):
-        path = directory / name
-        sizes[name] = path.stat().st_size if path.is_file() and not path.is_symlink() else None
-    print(f"{scenario_id}: broker routes seen diag audit sizes {sizes} self_check {self_check_passed(guard_home)}", file=sys.stderr)
-    started = time.monotonic()
-    while time.monotonic() - started < LATE_ROUTE_DIAG_SECONDS:
-        events = read_broker_audit(guard_home)
-        if _route_proved(events, scenario_id):
-            print(f"{scenario_id}: broker routes seen diag route arrived after {time.monotonic() - started:.1f}s", file=sys.stderr)
-            return
-        time.sleep(1)
-    events = read_broker_audit(guard_home)
-    print(f"{scenario_id}: broker routes seen diag route never arrived; {len(events)} events", file=sys.stderr)
-    _report_routes(scenario_id, events)
-
-
 def _route_proved(events: list, scenario_id: str) -> bool:
     if scenario_id in OUTBOX_CASES:
         return outbox_route_proved(events, scenario_id)
@@ -421,7 +397,6 @@ def broker_case_checks(guard_home: Path, scenario_id: str) -> dict[str, bool]:
         route = _route_proved(events, scenario_id)
     if not route:
         _report_routes(scenario_id, events)
-        _diagnose_late_route(guard_home, scenario_id)
     return {
         BROKER_CHECK: route,
         SELF_CHECK: self_check_passed(guard_home),

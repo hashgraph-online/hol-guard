@@ -101,7 +101,6 @@ for _outbox_case in OUTBOX_CASES:
 def _no_route_settle(monkeypatch: pytest.MonkeyPatch) -> None:
     """A missing route fails at once here; the settle test turns the wait back on."""
     monkeypatch.setattr(broker_cases, "ROUTE_SETTLE_SECONDS", 0.0)
-    monkeypatch.setattr(broker_cases, "LATE_ROUTE_DIAG_SECONDS", 0.0)
 
 
 def _write_audit(guard_home: Path, events: list[dict[str, object]]) -> None:
