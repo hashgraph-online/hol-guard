@@ -13,16 +13,8 @@ use std::process::{Command, Stdio};
 
 use super::*;
 
-/// The reason a chain carries whose trailing Git steps run after the
-/// contained checks. It must match the command crate's text exactly.
-pub(crate) const PUBLISH_REASON: &str = concat!(
-    "HOL Guard runs the checks in this command in a protected workspace sandbox ",
-    "(no network, no home access, no PTY or Docker socket), then runs the Git ",
-    "steps that follow directly, outside the sandbox, once it proves them again. ",
-    "Every program the checks start, including children of an interpreter, runs ",
-    "contained and can write only the workspace, $TMPDIR and a private ",
-    "scratch $HOME.",
-);
+#[cfg(test)]
+pub(crate) use guard_command::pretool::CONTAINED_PUBLISH_REASON as PUBLISH_REASON;
 const STEPS_UNPROVEN: &str =
     "Guard could not prove the Git steps again after the checks ran; they did not run.";
 /// Reason codes that say the runtime never reached a decision, rather than
@@ -49,17 +41,6 @@ const GIT_LOCATION: [&str; 7] = [
     "GIT_OBJECT_DIRECTORY",
     "GIT_WORK_TREE",
 ];
-
-/// Whether a receipt's `reason` names a `git worktree add` chain.
-pub(super) fn host_split(reason: Option<&Value>) -> bool {
-    reason.and_then(Value::as_str) == Some(guard_command::pretool::CONTAINED_WORKTREE_ADD_REASON)
-}
-
-/// Whether a receipt's `reason` names a chain whose Git steps follow the
-/// contained checks.
-pub(super) fn publishes(reason: Option<&Value>) -> bool {
-    reason.and_then(Value::as_str) == Some(PUBLISH_REASON)
-}
 
 /// The checks `command` runs before `&& suffix`, as the command crate split
 /// it.
