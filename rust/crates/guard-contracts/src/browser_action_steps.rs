@@ -1,0 +1,73 @@
+//! Additions to the browser action contract for high-stakes steps and session site lists
+//! (BPN-T032, PRD B1 and B3).
+//!
+//! Every field here is optional and left out when empty, so an action stored before these
+//! fields existed still decodes. A reader older than these fields refuses an action that
+//! carries one, which is the fail-closed direction the contract tolerance decision chose.
+
+use serde::{Deserialize, Serialize};
+
+/// The browser contract revision a runtime reports with each cloud sync, so the cloud never
+/// sends a policy rule naming a verb the runtime cannot read (ADR 0026 section 3). Revision 1 is
+/// the verb set before BPN-T032 and is what a runtime that reports nothing reads. Revision 2 adds
+/// `extension_manage`, `profile_manage`, `authenticator_manage`, `app_install`, `record`,
+/// `emulate` and `delegate`. Raise it with every new verb.
+pub const BROWSER_CONTRACT_REVISION: u32 = 2;
+
+/// Most sites one session list may hold.
+pub const BROWSER_SESSION_SITE_LIST_MAX: usize = 64;
+/// Longest site a session list may name, in bytes: a DNS name's limit.
+pub const BROWSER_SESSION_SITE_MAX_BYTES: usize = 253;
+
+/// A high-stakes step. A site grant covers routine steps on a site, never these; each gets its
+/// own card, and its Always allow is bound to the step kind on that site (PRD P4).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[serde(rename_all = "snake_case")]
+pub enum BrowserStepKindV1 {
+    /// Paying for something or submitting payment details.
+    Pay,
+    /// Deleting something the person cannot get back from the page.
+    Delete,
+    /// Sending or publishing something others will see.
+    Send,
+    /// Signing in to a site.
+    SignIn,
+    /// Granting another app access to an account, such as a consent or device-code screen.
+    GrantAccess,
+    /// Changing a security setting, such as a password, second factor or recovery address.
+    SecuritySetting,
+    /// Installing an extension, app or other software.
+    Install,
+}
+
+/// Where the browser runs.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum BrowserPlaceV1 {
+    /// A browser on this computer.
+    ThisComputer,
+    /// A browser a provider runs elsewhere.
+    Provider,
+}
+
+/// True for a session site entry: a lowercase host name or site group, with no scheme, path,
+/// port or user part.
+pub fn browser_session_site_is_valid(site: &str) -> bool {
+    !site.is_empty()
+        && site.len() <= BROWSER_SESSION_SITE_MAX_BYTES
+        && !site.starts_with(['.', '-'])
+        && !site.ends_with(['.', '-'])
+        && site
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || b".-".contains(&byte))
+}
+
+/// True when a session site list is bounded, holds only valid entries and names each once.
+pub fn browser_session_sites_are_valid(sites: &[String]) -> bool {
+    sites.len() <= BROWSER_SESSION_SITE_LIST_MAX
+        && sites.iter().all(|site| browser_session_site_is_valid(site))
+        && sites
+            .iter()
+            .enumerate()
+            .all(|(index, site)| !sites[..index].contains(site))
+}
