@@ -10,9 +10,8 @@ fn the_shim_is_known_by_its_installed_path_only() {
     assert_eq!(layout.guard_home, Path::new("/home/dev/.hol-guard"));
     assert_eq!(layout.harness, "omp");
     assert_eq!(layout.shell, "/bin/bash");
-    let zsh = Layout::from_executable(Path::new("/g/shell/claude-code/zsh")).unwrap();
-    assert_eq!(zsh.shell, "/bin/zsh");
     for path in [
+        "/g/shell/claude-code/zsh",
         "/g/bin/hol-guard-runtime",
         "/g/shell/omp/sh",
         "/g/shell/omp/fish",

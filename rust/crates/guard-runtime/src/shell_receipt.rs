@@ -57,19 +57,21 @@ pub(crate) fn issue(
 ) -> Option<()> {
     let directory = private_directory(guard_home)?;
     prune(&directory, now);
-    let path = directory.join(key(harness, cwd, text)?);
-    let mut file = OpenOptions::new()
+    let name = key(harness, cwd, text)?;
+    let path = directory.join(&name);
+    // The receipt is written under a staging name and then linked into
+    // place, so a concurrent prune or take never sees it half written.
+    let staging = directory.join(format!(".{name}.{}.{now}", std::process::id()));
+    let written = OpenOptions::new()
         .write(true)
         .create_new(true)
         .mode(0o600)
         .custom_flags(libc::O_NOFOLLOW)
-        .open(&path)
-        .ok()?;
-    if file.write_all(now.to_string().as_bytes()).is_err() {
-        let _ = std::fs::remove_file(&path);
-        return None;
-    }
-    Some(())
+        .open(&staging)
+        .and_then(|mut file| file.write_all(now.to_string().as_bytes()))
+        .and_then(|()| std::fs::hard_link(&staging, &path));
+    let _ = std::fs::remove_file(&staging);
+    written.ok()
 }
 
 /// A shell call the hook let run on the host: its text and the directory it
@@ -98,6 +100,12 @@ pub(crate) fn allowed_call(
 pub(crate) fn approved_call(
     payload: &serde_json::Map<String, serde_json::Value>,
 ) -> Option<AllowedCall> {
+    // Only a shell tool's command is shell text; another tool that carries a
+    // `command` field was not reviewed as one.
+    let tool = payload.get("tool_name").and_then(serde_json::Value::as_str);
+    if !guard_command::hook_adapter_envelope::is_shell_tool(tool) {
+        return None;
+    }
     Some(AllowedCall {
         text: payload
             .get("tool_input")?
@@ -126,6 +134,43 @@ pub(crate) fn issue_for_shim(
         return None;
     }
     issue(guard_home, harness, Path::new(&call.cwd), &call.text, now)
+}
+
+thread_local! {
+    /// Receipts for admissions recorded in the store write now awaiting its
+    /// commit, published by [`settle`].
+    static STAGED: std::cell::RefCell<Vec<(PathBuf, String, AllowedCall, u64)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Hold a receipt for `call` until the store write that recorded its
+/// admission commits: a rolled-back admission must leave no host receipt.
+pub(crate) fn stage_for_shim(guard_home: &Path, harness: &str, call: AllowedCall, now: u64) {
+    STAGED.with(|staged| {
+        staged
+            .borrow_mut()
+            .push((guard_home.to_path_buf(), harness.to_owned(), call, now));
+    });
+}
+
+/// How many receipts are staged, for [`discard_since`] after a savepoint.
+pub(crate) fn staged_mark() -> usize {
+    STAGED.with(|staged| staged.borrow().len())
+}
+
+/// Drop the receipts staged after `mark`, whose savepoint rolled back.
+pub(crate) fn discard_since(mark: usize) {
+    STAGED.with(|staged| staged.borrow_mut().truncate(mark));
+}
+
+/// Publish the staged receipts when their write `committed`, else drop them.
+pub(crate) fn settle(committed: bool) {
+    let staged = STAGED.with(|staged| std::mem::take(&mut *staged.borrow_mut()));
+    if committed {
+        for (guard_home, harness, call, now) in staged {
+            let _ = issue_for_shim(&guard_home, &harness, &call, now);
+        }
+    }
 }
 
 /// Take the receipt for `text` run by `harness` in `cwd`, if a live one
@@ -197,6 +242,18 @@ fn prune(directory: &Path, now: u64) {
     };
     for entry in entries.flatten().take(MAX_PRUNED_ENTRIES) {
         let path = entry.path();
+        if entry.file_name().as_encoded_bytes().starts_with(b".") {
+            // A staging name another issue may still be writing: removed
+            // only once it is older than any receipt could live.
+            let stale = std::fs::symlink_metadata(&path).is_ok_and(|metadata| {
+                u64::try_from(metadata.mtime())
+                    .is_ok_and(|written| now.saturating_sub(written) > LIFETIME_SECONDS)
+            });
+            if stale {
+                let _ = std::fs::remove_file(&path);
+            }
+            continue;
+        }
         let expired =
             read_issued(&path).is_none_or(|issued| issued > now || now - issued > LIFETIME_SECONDS);
         if expired {

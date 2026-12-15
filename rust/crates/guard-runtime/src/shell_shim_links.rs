@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use crate::shell_shim::{canonical_harness_name, SHIM_DIRECTORY};
 
 /// The shells a harness may be pointed at; the shim knows them by name.
-pub(crate) const SHELLS: [&str; 2] = ["bash", "zsh"];
+pub(crate) const SHELLS: [&str; 1] = ["bash"];
 
 /// The harness's shim folder, or `None` for a name that is not canonical.
 pub(crate) fn folder(guard_home: &Path, harness: &str) -> Option<PathBuf> {

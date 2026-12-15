@@ -58,6 +58,10 @@ fn call_as(
     if let Some(status) = approval_reuse_status {
         args.insert("approval_reuse_status".to_owned(), status);
     }
+    call_with(home, method, args)
+}
+
+fn call_with(home: &std::path::Path, method: &str, args: Map<String, Value>) -> Value {
     let request = GuardStoreRequestV1 {
         schema: GUARD_STORE_REQUEST_SCHEMA.to_owned(),
         request_id: "admitted-call".to_owned(),
@@ -302,4 +306,39 @@ fn an_approved_shell_call_leaves_the_shim_one_host_receipt() {
         !take(),
         "a repeated admission of the same call issues no second receipt"
     );
+}
+
+#[test]
+fn a_saved_approval_issues_its_receipt_from_the_relayed_call() {
+    // The saved-approval producer sends only the call's identity as the
+    // witness and the full call beside the relay launch.
+    let home = seeded_home("admitted-relayed-receipt");
+    std::fs::create_dir_all(home.join("shell/omp")).unwrap();
+    let cwd = home.to_str().unwrap().to_owned();
+    let admit = |witness_id: &str, relayed_id: &str| {
+        let mut full = payload(relayed_id, "make check");
+        full.insert("cwd".to_owned(), json!(cwd));
+        let args = json!({
+            "harness": "omp",
+            "payload": {"tool_name": "bash", "tool_call_id": witness_id},
+            "now": AT,
+            "approval_reuse_status": "accepted",
+            "relay_call": {"workspace": cwd, "home_dir": cwd, "payload": full},
+        });
+        call_with(&home, REVIEW_METHOD, args.as_object().unwrap().clone())
+    };
+    let take = || {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        crate::shell_receipt::take(&home, "omp", &home, "make check", now)
+    };
+    assert_eq!(admit("call-other", "call-relayed"), json!(true));
+    assert!(
+        !take(),
+        "a relayed call that is not the witness issues nothing"
+    );
+    assert_eq!(admit("call-relayed", "call-relayed"), json!(true));
+    assert!(take());
 }

@@ -56,16 +56,9 @@ pub(super) fn settings_env(
     match (wanted, runtime, env.as_mut()) {
         (true, Some(runtime), Some(env)) => {
             let folder = link(ctx, harness, runtime)?;
-            let shell = if ctx
-                .env
-                .get("SHELL")
-                .is_some_and(|shell| shell.ends_with("/zsh"))
-            {
-                "zsh"
-            } else {
-                "bash"
-            };
-            env.set(name, PyVal::Str(path_text(&folder.join(shell))));
+            // Bash whatever the login shell: the box runs calls as POSIX
+            // shell text (`shell_shim.rs`).
+            env.set(name, PyVal::Str(path_text(&folder.join("bash"))));
             let value = PyVal::Dict(std::mem::take(&mut env.0));
             payload.set("env", value);
             Ok(true)

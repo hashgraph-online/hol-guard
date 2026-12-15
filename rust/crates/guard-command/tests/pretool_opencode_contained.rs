@@ -48,3 +48,17 @@ fn only_a_plugin_marked_opencode_call_becomes_a_box_requirement() {
     let spoofed = call(json!({"guard_applies_updated_input": "true"}));
     assert_ne!(spoofed.minimum_action, "sandbox-required");
 }
+
+#[test]
+fn a_marked_opencode_call_for_another_shell_tool_keeps_its_review() {
+    // The plugin marks every tool it intercepts, but only `bash` has a
+    // contained command the edge can deliver.
+    for tool in ["shell", "sh", "zsh", "terminal"] {
+        let result = opencode(json!({
+            "tool_name": tool,
+            "tool_input": {"command": "pytest -q"},
+            "guard_applies_updated_input": true,
+        }));
+        assert_ne!(result.minimum_action, "sandbox-required", "{tool}");
+    }
+}

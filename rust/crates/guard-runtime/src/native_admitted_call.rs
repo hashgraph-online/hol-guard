@@ -181,16 +181,32 @@ pub(crate) fn record_method(
     Ok(recorded)
 }
 
-/// Leaves the shell shim a host receipt for an accepted call's shell command.
-/// Best effort: a call left without one runs in the box.
+/// Stages a host receipt for an accepted call's shell command, published once
+/// the store write commits. Best effort: a call left without one runs in the box.
 #[cfg(unix)]
 fn issue_shell_receipt(guard_home: &str, args: &Args) {
-    let call = args
+    let Ok(harness) = args.str("harness") else {
+        return;
+    };
+    let witness = args.0.get("payload").and_then(Value::as_object);
+    // A saved approval's producer sends only the call's identity as the
+    // witness and the full call in `relay_call`; that call counts only when
+    // it is the same call.
+    let relayed = args
         .0
-        .get("payload")
+        .get("relay_call")
+        .and_then(|relay| relay.get("payload"))
         .and_then(Value::as_object)
-        .and_then(crate::shell_receipt::approved_call);
-    let (Some(call), Ok(harness)) = (call, args.str("harness")) else {
+        .filter(|full| {
+            witness.is_some_and(|witness| {
+                call_key(harness, full).is_some()
+                    && call_key(harness, full) == call_key(harness, witness)
+            })
+        });
+    let Some(call) = relayed
+        .or(witness)
+        .and_then(crate::shell_receipt::approved_call)
+    else {
         return;
     };
     if !accepted(args.0.get("approval_reuse_status"))
@@ -201,7 +217,7 @@ fn issue_shell_receipt(guard_home: &str, args: &Args) {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_secs());
-    let _ = crate::shell_receipt::issue_for_shim(Path::new(guard_home), harness, &call, now);
+    crate::shell_receipt::stage_for_shim(Path::new(guard_home), harness, call, now);
 }
 
 /// Deletes up to `PRUNE_BATCH` of the oldest witnesses that have left the

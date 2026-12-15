@@ -21,7 +21,6 @@ fn links_point_at_the_runtime_and_unlink_leaves_nothing() {
 fn unlink_keeps_a_file_guard_did_not_link() {
     let home = tempfile::tempdir().unwrap();
     let folder = link(home.path(), "omp", &home.path().join("runtime")).unwrap();
-    std::fs::remove_file(folder.join("zsh")).unwrap();
     std::fs::write(folder.join("zsh"), b"").unwrap();
     unlink(home.path(), "omp").unwrap();
     assert!(folder.join("zsh").is_file());

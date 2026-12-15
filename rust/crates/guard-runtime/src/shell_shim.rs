@@ -1,7 +1,9 @@
 //! Guard's shell shim (GSB-T046, ADR 0027 decision 2).
 //!
 //! Where a harness lets Guard choose its shell, install points it at a link
-//! to this runtime laid out as `<guard home>/shell/<harness>/<bash|zsh>`.
+//! to this runtime laid out as `<guard home>/shell/<harness>/bash`.
+//! Only bash is linked: the box runs a call as POSIX shell text, the way
+//! Guard reads it, so a zsh call would run under a shell it was not written for.
 //! The shim is recognized from the executable's own path, never from the
 //! name its caller passes, and the real shell is the system one at a fixed
 //! absolute path, never a `PATH` lookup.
@@ -54,7 +56,6 @@ impl Layout {
     pub(crate) fn from_executable(executable: &Path) -> Option<Self> {
         let shell = match executable.file_name()?.to_str()? {
             "bash" => "/bin/bash",
-            "zsh" => "/bin/zsh",
             _ => return None,
         };
         let harness_directory = executable.parent()?;

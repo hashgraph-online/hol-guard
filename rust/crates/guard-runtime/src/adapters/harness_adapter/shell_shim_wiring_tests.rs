@@ -52,7 +52,7 @@ fn a_selected_harness_gets_the_shim_and_uninstall_takes_only_guards_value_back()
     let mut payload = settings(r#"{"env": {"OTHER": "1"}}"#);
     let changed = settings_env(&ctx, "claude-code", &mut payload, chosen, Some(&runtime));
     assert!(changed.unwrap());
-    let shim = home.path().join(".hol-guard/shell/claude-code/zsh");
+    let shim = home.path().join(".hol-guard/shell/claude-code/bash");
     assert_eq!(env_value(&payload).as_deref(), shim.to_str());
     assert_eq!(std::fs::read_link(&shim).unwrap(), runtime);
 

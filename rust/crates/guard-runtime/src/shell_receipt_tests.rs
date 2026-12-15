@@ -153,3 +153,70 @@ fn an_allow_leaves_a_receipt_only_where_the_shim_is_installed() {
     assert!(!take(&guard_home, "pi", &work, CALL, NOW));
     assert!(take(&guard_home, "omp", &work, CALL, NOW + 1));
 }
+
+#[test]
+fn a_command_field_on_another_tool_names_no_host_call() {
+    let (_root, _guard_home, work) = homes();
+    let allow = serde_json::json!({"decision": "allow"});
+    for tool in ["Read", "Write", "view", "mcp__shell__run"] {
+        let mut payload = shell_call(&work);
+        payload.insert("tool_name".to_owned(), serde_json::json!(tool));
+        assert!(allowed_call(&payload, Some(&allow)).is_none(), "{tool}");
+        assert!(approved_call(&payload).is_none(), "{tool}");
+    }
+    let mut payload = shell_call(&work);
+    payload.remove("tool_name");
+    assert!(approved_call(&payload).is_none());
+    for tool in ["Bash", "shell", "zsh"] {
+        payload.insert("tool_name".to_owned(), serde_json::json!(tool));
+        assert!(approved_call(&payload).is_some(), "{tool}");
+    }
+}
+
+#[test]
+fn a_staged_receipt_is_published_only_when_its_write_commits() {
+    let (_root, guard_home, work) = homes();
+    std::fs::create_dir_all(guard_home.join("shell/omp")).unwrap();
+    let call = || approved_call(&shell_call(&work)).unwrap();
+    stage_for_shim(&guard_home, "omp", call(), NOW);
+    settle(false);
+    assert!(
+        !take(&guard_home, "omp", &work, CALL, NOW + 1),
+        "rolled back"
+    );
+    stage_for_shim(&guard_home, "omp", call(), NOW);
+    let mark = staged_mark();
+    stage_for_shim(&guard_home, "pi", call(), NOW);
+    discard_since(mark);
+    settle(true);
+    assert!(take(&guard_home, "omp", &work, CALL, NOW + 1), "committed");
+    assert!(!take(&guard_home, "pi", &work, CALL, NOW + 1), "savepoint");
+    assert_eq!(staged_mark(), 0);
+}
+
+#[test]
+fn a_receipt_being_written_is_not_pruned() {
+    let (_root, guard_home, work) = homes();
+    issue(&guard_home, "omp", &work, "first", NOW).unwrap();
+    let staging = guard_home.join(DIRECTORY).join(".in-flight");
+    std::fs::write(&staging, b"").unwrap();
+    let written = std::fs::metadata(&staging).unwrap().mtime();
+    let now = u64::try_from(written).unwrap();
+    issue(&guard_home, "omp", &work, CALL, now).unwrap();
+    assert!(staging.exists(), "a fresh staging name is left alone");
+    issue(
+        &guard_home,
+        "omp",
+        &work,
+        "later",
+        now + LIFETIME_SECONDS + 1,
+    )
+    .unwrap();
+    assert!(!staging.exists(), "a stale one is removed");
+    let names: Vec<_> = std::fs::read_dir(guard_home.join(DIRECTORY))
+        .unwrap()
+        .flatten()
+        .filter(|entry| entry.file_name().as_encoded_bytes().starts_with(b"."))
+        .collect();
+    assert!(names.is_empty(), "issue leaves no staging name behind");
+}

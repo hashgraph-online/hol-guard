@@ -70,21 +70,29 @@ under ADR 0023 until a workspace-write box ships.
    As built, the shim is the runtime itself, linked at `<guard home>/shell/<harness>/<bash|zsh>`,
    and knows it is a shim from that path alone. The host receipt is bound to the harness, the
    canonical working directory and the exact call text, lives two minutes and is removed by the
-   first call that takes it; the hook does not pass a session id to the shell, so the session
-   binding is that harness and directory. The hook issues one only for a plain allow it answers
-   itself, and only while the harness's shim folder exists. An approval, saved or answered by the
-   daemon after the hook defers, issues one where the store records the call's admission, once
-   per call id; a harness with no call id shared by both hook events records no admission, so no
-   install enables a shim for it until it does (the approval invariant). A call with no receipt goes through the contained sink in the
-   same process, so the sink's own authority check and box self-check run before it, and
-   a passed-through rewrite must be the hook's exact quoting of this runtime's sink, run with no
-   shell. Harness setup forms other than `-c` (a probe with positional arguments, a script file)
-   are refused until a profile names them.
+   first call that takes it. The hook does not pass a session id to the shell, so the receipt is not
+   yet scoped to the session as the contract requires: a second session of the same harness in the
+   same directory could take a receipt the first session's hook issued for the same text. The
+   session open check below closes this before any harness is listed. A receipt is published only
+   for a shell tool's call, by linking a fully written file into place, and an admission's receipt
+   only after the store write that recorded it commits. The hook issues one only for a plain allow
+   it answers itself, and only while the harness's shim folder exists. An approval, saved or
+   answered by the daemon after the hook defers, issues one where the store records the call's
+   admission, once per call id; a harness with no call id shared by both hook events records no
+   admission, so no install enables a shim for it until it does (the approval invariant). A call
+   with no receipt goes through the contained sink in the same process, so the sink's own authority
+   check runs before it. The sink runs the box self-check only when the call has egress, and a
+   failed check removes network access rather than failing the call; the self-check open check below
+   closes that gap before any harness is listed. Only `bash` is linked: the box runs a call as POSIX
+   shell text, the way Guard reads it, so a zsh call would run under a shell it was not written for.
+   A passed-through rewrite must be the hook's exact quoting of this runtime's sink, run with no
+   shell. Harness setup forms other than `-c` (a probe with positional arguments, a script file) are
+   refused until a profile names them.
    Install wiring (GSB-T047) reads `harness_delivery` in `guard-command`: `SHELL_SELECTION` names
    each harness's shell switch from the table above, and `SHIM_CHECKS_PASSED` names the harnesses
    whose open checks below have passed. It is empty, so no install links a shim yet. For a listed
    harness whose switch is a settings `env` variable (Claude Code), install and the post-update
-   refresh link `<guard home>/shell/<harness>/<bash|zsh>` to the runtime that answers them and set
+   refresh link `<guard home>/shell/<harness>/bash` to the runtime that answers them and set
    the variable; uninstall, and an install for a harness that is not listed, remove a value Guard
    set and the links. A shell the person chose is never replaced, and with one in place the shim is
    not wired. On Linux the runtime reads the link it was started through from `argv[0]`, since the
@@ -108,6 +116,10 @@ Each is a local check against an installed harness, recorded in the harness prof
 - Oh My Pi and Grok: the argument form each passes its shell, so the shim recovers the call the hook
   saw.
 - OpenCode: whether `SHELL` alone selects the bash tool's shell. The hook rewrite does not need it.
+- Every shim harness, session: a host receipt names the session that issued it, and the shim checks
+  it, so another session of the same harness in the same directory cannot take it.
+- Every shim harness, self-check: a call with no receipt fails closed with a tool error when the box
+  self-check fails, with or without egress, instead of running with network removed.
 - Gemini CLI: whether a before-tool hook can replace the tool input.
 - The harnesses listed as open in the table: shell selection and hook rewrite support.
 
