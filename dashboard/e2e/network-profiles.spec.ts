@@ -273,6 +273,12 @@ for (const change of [false, true]) test(`a private invite survives first sign-i
   } }));
   await refreshRuntime(page);
   await expect(workName).toHaveValue("River");
+  const preview = page.getByRole("group", { name: "Profile preview" });
+  await expect(preview.getByText("River", { exact: true })).toBeVisible();
+  await expect(workName).toHaveAccessibleDescription(/Nothing is published/);
+  await workName.fill("  " + "海".repeat(80) + "  ");
+  await expect(preview.getByText("海".repeat(80), { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
   await expect(input).toHaveValue(JSON.stringify(invite));
   if (change) {
     workspace = "second";
@@ -280,6 +286,7 @@ for (const change of [false, true]) test(`a private invite survives first sign-i
     await expect(button("I already have an invite")).toBeVisible();
     await expect(input).toHaveCount(0);
     await expect(workName).toHaveCount(0);
+    await expect(preview).toHaveCount(0);
     expect(joins).toEqual([]);
     expect(calls).toEqual([]);
     return;
@@ -291,6 +298,7 @@ for (const change of [false, true]) test(`a private invite survives first sign-i
   await expect(button("Set up this device")).toBeDisabled();
   await workName.fill("Ri\u202ever");
   await expect(workName).toHaveAccessibleDescription(/formatting/);
+  await expect(preview).not.toContainText("\u202e");
   await workName.press("Enter");
   await expect(button("Set up this device")).toBeDisabled();
   await workName.fill("River");

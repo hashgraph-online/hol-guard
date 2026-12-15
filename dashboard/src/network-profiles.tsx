@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { GuardCloudUserProfile } from "./guard-types";
 import { HiMiniComputerDesktop } from "react-icons/hi2";
 import { ActionButton } from "./approval-center-primitives";
@@ -43,6 +43,7 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup }: {
   const generation = useRef(0);
   const active = useRef(false);
   const editor = useRef<HTMLFormElement>(null);
+  const hint = useId();
   const current = page?.profiles[0];
   const suggestion = cloudProfile?.display_name?.trim() ?? "";
   const target = edit && "rename" in edit ? page?.profiles.find(p => p.id === edit.rename) : undefined;
@@ -161,7 +162,7 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup }: {
         <h2 className="font-semibold">This device</h2>
         <p className="text-slate-600">{onInviteSetup
           ? "Optional. Set up your work profile here. Your invite stays on this device and your work name stays out of the join request."
-          : "Use one work profile across your local apps. You can set it up before opening them."}</p>
+          : "Set up one work profile with your apps closed. To reply, an app needs an active session and your permission."}</p>
       </div>
       <ActionButton variant="quiet" aria-expanded={open} onClick={() => {
         if (open) return close();
@@ -214,11 +215,17 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup }: {
           <label className="block font-medium">Work name
             <input className="mt-1 block min-h-11 w-full rounded-lg border border-slate-300 px-3 text-base" value={name}
               placeholder="Your name or work username" aria-invalid={!!problem}
-              aria-describedby={problem ? "work-name-error" : undefined}
+              aria-describedby={problem ? `${hint}-error` : hint}
               onChange={event => setName(event.target.value)} required disabled={pending} />
           </label>
-          {problem && <p id="work-name-error" role="alert">{problem}</p>}
-          <p>Guard Cloud saves your name and device connection privately. Setup is free. You choose when to join a Network.</p>
+          {problem && <p id={`${hint}-error`} role="alert">{problem}</p>}
+          <div role="group" aria-label="Profile preview" className="rounded-xl bg-slate-50 p-3">
+            <p className="text-xs text-slate-600">Private profile · Guard Cloud</p>
+            <bdi className="block break-all font-semibold">{!problem && name.trim() || "Your work name"}</bdi>
+            <p id={hint} className="mt-1 text-slate-700">{target
+              ? "Only your private name changes. Nothing is published."
+              : "Setup is free. Guard Cloud saves your name and device connection. Nothing is published or shared with teammates."}</p>
+          </div>
           <ActionButton type="submit" disabled={!canSave}>{target ? "Save name" : edit ? "Save profile" : "Set up this device"}</ActionButton>
           {edit && <ActionButton type="button" variant="quiet" disabled={pending}
             onClick={() => { setName(undefined); setEdit(undefined); }}>Cancel</ActionButton>}

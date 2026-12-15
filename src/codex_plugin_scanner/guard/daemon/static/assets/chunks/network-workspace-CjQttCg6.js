@@ -2169,6 +2169,7 @@ function NetworkProfiles({ cloudProfile, onInviteSetup }) {
   const generation = reactExports.useRef(0);
   const active = reactExports.useRef(false);
   const editor = reactExports.useRef(null);
+  const hint = reactExports.useId();
   const current = page?.profiles[0];
   const suggestion = cloudProfile?.display_name?.trim() ?? "";
   const target = edit && "rename" in edit ? page?.profiles.find((p) => p.id === edit.rename) : void 0;
@@ -2270,7 +2271,7 @@ function NetworkProfiles({ cloudProfile, onInviteSetup }) {
       /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniComputerDesktop, { "aria-hidden": "true", className: "size-6" }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0 flex-1 basis-48", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "font-semibold", children: "This device" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-slate-600", children: onInviteSetup ? "Optional. Set up your work profile here. Your invite stays on this device and your work name stays out of the join request." : "Use one work profile across your local apps. You can set it up before opening them." })
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-slate-600", children: onInviteSetup ? "Optional. Set up your work profile here. Your invite stays on this device and your work name stays out of the join request." : "Set up one work profile with your apps closed. To reply, an app needs an active session and your permission." })
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", "aria-expanded": open, onClick: () => {
         if (open) return close();
@@ -2372,15 +2373,19 @@ function NetworkProfiles({ cloudProfile, onInviteSetup }) {
                 value: name,
                 placeholder: "Your name or work username",
                 "aria-invalid": !!problem,
-                "aria-describedby": problem ? "work-name-error" : void 0,
+                "aria-describedby": problem ? `${hint}-error` : hint,
                 onChange: (event) => setName(event.target.value),
                 required: true,
                 disabled: pending
               }
             )
           ] }),
-          problem && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { id: "work-name-error", role: "alert", children: problem }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Guard Cloud saves your name and device connection privately. Setup is free. You choose when to join a Network." }),
+          problem && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { id: `${hint}-error`, role: "alert", children: problem }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: "group", "aria-label": "Profile preview", className: "rounded-xl bg-slate-50 p-3", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs text-slate-600", children: "Private profile · Guard Cloud" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { className: "block break-all font-semibold", children: !problem && name.trim() || "Your work name" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("p", { id: hint, className: "mt-1 text-slate-700", children: target ? "Only your private name changes. Nothing is published." : "Setup is free. Guard Cloud saves your name and device connection. Nothing is published or shared with teammates." })
+          ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "submit", disabled: !canSave, children: target ? "Save name" : edit ? "Save profile" : "Set up this device" }),
           edit && /* @__PURE__ */ jsxRuntimeExports.jsx(
             ActionButton,
