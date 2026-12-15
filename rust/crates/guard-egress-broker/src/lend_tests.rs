@@ -2,6 +2,8 @@ use std::io::Write;
 
 use super::*;
 use crate::request::parse_head;
+use crate::response_screen::checked_heads;
+use crate::response_screen::MAX_RESPONSE_HEADS;
 
 const SECRET: &[u8] = b"synthetic-lent-secret-value";
 
@@ -22,7 +24,16 @@ fn a_lent_head_drops_the_box_credentials_and_framing() {
          Authorization: Basic Ym94OmJveA==\r\nCookie: a=b\r\nTransfer-Encoding: chunked\r\n\
          Expect: 100-continue\r\nGit-Protocol: version=2\r\nProxy-Connection: keep-alive\r\n\r\n",
     );
-    let out = lent_head(&head, "code.example.test", Some("Basic bGVudA=="), Some(12));
+    let out = lent_head(
+        &head,
+        &Outgoing {
+            host: "code.example.test",
+            authorization: Some("Basic bGVudA=="),
+            length: Some(12),
+            strip_credentials: true,
+            identity: false,
+        },
+    );
     let text = String::from_utf8(out.to_vec()).unwrap();
     assert!(text.starts_with(
         "POST /example-org/app.git/git-upload-pack HTTP/1.1\r\nHost: code.example.test\r\n"
@@ -47,8 +58,20 @@ fn a_lent_head_drops_the_box_credentials_and_framing() {
 #[test]
 fn a_passed_head_keeps_what_the_box_sent() {
     let head = head("GET /example-org/app HTTP/1.1\r\nHost: code.example.test\r\nAuthorization: Bearer box-own\r\n\r\n");
-    let text =
-        String::from_utf8(lent_head(&head, "code.example.test", None, None).to_vec()).unwrap();
+    let text = String::from_utf8(
+        lent_head(
+            &head,
+            &Outgoing {
+                host: "code.example.test",
+                authorization: None,
+                length: None,
+                strip_credentials: false,
+                identity: false,
+            },
+        )
+        .to_vec(),
+    )
+    .unwrap();
     assert!(text.contains("Authorization: Bearer box-own\r\n"));
     assert!(!text.contains("Content-Length"));
 }
