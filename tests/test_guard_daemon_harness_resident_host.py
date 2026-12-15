@@ -20,7 +20,7 @@ from typing import Any
 
 import pytest
 
-from ci.guard_daemon_harness import GuardDaemonServer
+from ci.guard_daemon_harness import GuardDaemonServer, _NativeServerView
 from codex_plugin_scanner.guard.hook_review import hook_worker_readiness
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.routes import hook_calls
@@ -311,3 +311,54 @@ def test_a_host_that_does_not_stop_fails_cleanup(tmp_path: Path, monkeypatch: py
     daemon = _daemon_with_host(tmp_path, monkeypatch, _Host(_Worker(closes=False)))
     daemon.stop()
     assert daemon._finish_service() is False
+
+
+
+@pytest.mark.parametrize("closes", [False, True])
+def test_stop_retires_unregistered_request_host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, closes: bool) -> None:
+    from codex_plugin_scanner.guard.routes import hook_calls
+
+    host = _Host(_Worker(closes=closes))
+    daemon = _daemon_with_host(tmp_path, monkeypatch, host)
+    hook_calls._SERVERS.pop(str(daemon.store.guard_home))
+    view = _NativeServerView(SimpleNamespace(store=daemon.store))
+    object.__setattr__(view, "_host", host)
+    daemon._server = view
+
+    daemon.stop()
+
+    assert host.hook_worker.deadline is not None
+    assert host.runtime_resident_evidence_dispatch.stopped
+    assert host.runtime_hook_evidence_writer.stopped
+    assert host.closed
+    assert daemon._finish_service() is closes
+    assert daemon._pending_host_retirement == ([] if closes else [host])
+    if not closes:
+        daemon.stop()
+        assert daemon._finish_service() is False
+
+
+def test_stop_keeps_a_request_host_that_raises_until_cleanup_is_verified(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail_once(*, deadline_monotonic: float | None = None) -> bool:
+        assert deadline_monotonic is not None
+        raise RuntimeError("synthetic close failure")
+
+    worker = _Worker(closes=True)
+    host = _Host(worker)
+    daemon = _daemon_with_host(tmp_path, monkeypatch, host)
+    view = _NativeServerView(SimpleNamespace(store=daemon.store))
+    object.__setattr__(view, "_host", host)
+    daemon._server = view
+    hook_calls._SERVERS.pop(str(daemon.store.guard_home))
+    with monkeypatch.context() as temporary:
+        temporary.setattr(worker, "close", fail_once)
+        daemon.stop()
+        assert daemon._finish_service() is False
+        assert daemon._pending_host_retirement == [host]
+
+    daemon.stop()
+
+    assert daemon._finish_service() is True
+    assert daemon._pending_host_retirement == []
