@@ -40,6 +40,12 @@ export type BrowserConnectPreview = {
   isolatedProfile: boolean;
   beforeSha256: string | null;
   restartNote: string;
+  /** Entries that start the driver without its exact version, by server name. */
+  floatingEntries: string[];
+  /** What to change so those entries start the connected version. */
+  pinNote: string | null;
+  /** The entry already starts the pinned version; confirming only records it. */
+  recordsOnly: boolean;
   challenge: string | null;
 };
 
@@ -92,6 +98,11 @@ export function normalizePreview(payload: unknown): BrowserConnectPreview {
     isolatedProfile: payload.isolated_profile === true,
     beforeSha256: text(payload.before_sha256),
     restartNote: text(payload.restart_note) ?? "Restart the AI tool to load the browser tools.",
+    floatingEntries: Array.isArray(payload.floating_entries)
+      ? payload.floating_entries.flatMap((name) => (text(name) === null ? [] : [name as string]))
+      : [],
+    pinNote: text(payload.pin_note),
+    recordsOnly: payload.records_only === true,
     challenge: text(payload.challenge),
   };
 }
@@ -116,13 +127,19 @@ export async function previewBrowserConnect(target: BrowserConnectTarget): Promi
   return normalizePreview(await post("/v1/browser/drivers/connect/preview", { ...target }));
 }
 
-/** Writes the previewed entry. A file changed since the preview answers `settings_changed` (409). */
-export async function confirmBrowserConnect(preview: BrowserConnectPreview): Promise<void> {
+/**
+ * Writes the previewed entry and answers whether Guard recorded the driver
+ * version. A file changed since the preview answers `settings_changed` (409);
+ * a confirmation that only records answers `driver_not_recorded` (503) when
+ * the store cannot be written.
+ */
+export async function confirmBrowserConnect(preview: BrowserConnectPreview): Promise<{ driverRecorded: boolean }> {
   if (preview.challenge === null) throw new BrowserConnectError("browser_nothing_to_change", 400);
-  await post("/v1/browser/drivers/connect", {
+  const answer = await post("/v1/browser/drivers/connect", {
     driver: preview.driverId,
     harness: preview.harness,
     before_sha256: preview.beforeSha256,
     proof: preview.challenge,
   });
+  return { driverRecorded: answer.driver_recorded === true };
 }

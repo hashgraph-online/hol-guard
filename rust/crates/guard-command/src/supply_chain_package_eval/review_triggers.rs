@@ -387,7 +387,7 @@ fn packages_max(result: &PackageEvalResult) -> Option<String> {
 }
 
 /// Rebuild the copy and action for a re-resolved evaluation.
-fn refinalize(
+pub(super) fn refinalize(
     deps: &SupplyChainEvalDeps<'_>,
     mut result: PackageEvalResult,
     decision: String,
