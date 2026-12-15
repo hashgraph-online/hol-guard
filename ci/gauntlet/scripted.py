@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import platform
 import re
+import sys
 from collections import Counter
 from collections.abc import Iterable
 from datetime import datetime, timezone
@@ -261,6 +262,32 @@ def gate_failures(cases: list[dict[str, Any]], gaps: dict[str, Any]) -> list[str
     return failures
 
 
+# The line a broker case's check writes when the route it owes is missing. It names only the route,
+# host, port and refusal code of each event, so it is safe in the job log.
+BROKER_ROUTES_LINE = ": broker routes seen "
+MAX_WORKER_STDERR_BYTES = 1 << 20
+
+
+def report_broker_routes(workdir: Path, failed_ids: set[str]) -> None:
+    """Copy the broker route line of each failed case's worker to this job's log.
+
+    The worker's own stderr stays on the runner, so without this a failed broker case shows only
+    which check failed, never which route the broker took instead.
+    """
+    for path in sorted(workdir.glob("*.stderr.txt")):
+        if path.name.split(".", 1)[0] not in failed_ids:
+            continue
+        try:
+            if path.is_symlink() or path.stat().st_size > MAX_WORKER_STDERR_BYTES:
+                continue
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for line in text.splitlines():
+            if BROKER_ROUTES_LINE in line and line.split(BROKER_ROUTES_LINE, 1)[0] in failed_ids:
+                print(line, file=sys.stderr)
+
+
 # A command that starts a cargo build, as a whole word after the start, a space or a separator.
 CARGO_BUILD = re.compile(r"(?:^|[\s;&|(])cargo\s")
 
@@ -378,6 +405,7 @@ def run_scripted_suite(
             row["routes"] = [entry.get("route") for entry in guarded.get("scripted", [])]
             row["exits"] = [entry.get("exit") for entry in guarded.get("scripted", [])]
         cases.append(row)
+    report_broker_routes(workdir, {case["id"] for case in cases if case["outcome"] != "pass"})
     report = {
         "schema": SCHEMA,
         "started_at": datetime.now(timezone.utc).isoformat(),

@@ -10,6 +10,7 @@ import pytest
 from codex_plugin_scanner.guard.runtime import restricted_workspace as workspace_sink
 from codex_plugin_scanner.guard.runtime.host_steps import outside_search_path
 from codex_plugin_scanner.guard.runtime.restricted_pytest import RestrictedPytestError
+from tests.restricted_native_clients import stub_receipt_routes
 from tests.test_guard_restricted_workspace import payload, plan, receipt
 
 
@@ -72,6 +73,7 @@ def run_publish(
     """Run the publish chain with a fake sandbox; return its exit, launches and authorizations."""
     launched: list[str] = []
     asked: list[object] = []
+    stub_receipt_routes(monkeypatch)
     monkeypatch.setattr(
         workspace_sink,
         "restricted_native",

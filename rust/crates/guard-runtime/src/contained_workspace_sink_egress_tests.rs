@@ -94,6 +94,54 @@ fn the_box_environment_points_every_client_at_the_broker() {
     ] {
         assert!(Path::new(path).starts_with(directory.path()));
     }
+    for name in CODE_HOST_TOKEN_VARIABLES {
+        assert!(!environment.contains_key(*name), "{name}");
+    }
+}
+
+#[test]
+fn a_lent_code_host_token_gives_the_box_only_a_placeholder() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut lending = session(48123);
+    lending["code_host_token"] = json!(true);
+    let egress = Egress::from_reply(&reply(lending)).unwrap();
+    let mut environment = BTreeMap::new();
+    egress.apply(directory.path(), &mut environment).unwrap();
+    for name in CODE_HOST_TOKEN_VARIABLES {
+        assert_eq!(environment[*name], CODE_HOST_PLACEHOLDER, "{name}");
+    }
+}
+
+#[test]
+fn a_lent_registry_token_gives_npm_only_a_placeholder_under_its_key() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut lending = session(48123);
+    lending["registry_tokens"] = json!([
+        "//registry.packages.example.test/npm/private/",
+        "//root.example.test/",
+        "//bad host.example.test/",
+        "//equals.example.test/a=b/",
+        "//noslash.example.test/path",
+        "registry.packages.example.test/",
+        7
+    ]);
+    let egress = Egress::from_reply(&reply(lending)).unwrap();
+    let mut environment = BTreeMap::new();
+    egress.apply(directory.path(), &mut environment).unwrap();
+    let keys: Vec<&String> = environment
+        .keys()
+        .filter(|name| name.starts_with("npm_config_//"))
+        .collect();
+    assert_eq!(
+        keys,
+        [
+            "npm_config_//registry.packages.example.test/npm/private/:_authToken",
+            "npm_config_//root.example.test/:_authToken",
+        ]
+    );
+    for key in keys {
+        assert_eq!(environment[key], CODE_HOST_PLACEHOLDER);
+    }
 }
 
 #[test]
@@ -290,6 +338,54 @@ fn ssh_remotes_of_pinned_code_hosts_fetch_over_https_in_the_box() {
 fn without_ssh_hosts_the_box_git_configuration_stays_empty() {
     let egress = Egress::from_reply(&reply(session(48123))).unwrap();
     assert_eq!(egress.git_config(), "");
+}
+
+#[test]
+fn local_remotes_reach_the_outbox_by_its_name_in_the_box() {
+    let id = "0123456789abcdef0123456789abcdef";
+    let mut payload = session(48123);
+    payload["outbox_remotes"] = json!([
+        {"id": id, "url": "/srv/example/remote.git"},
+        {"id": id, "url": "file:///srv/example/other.git"},
+        {"id": id, "url": "relative/remote.git"},
+        {"id": id, "url": "/srv/a\"]\n[core]"},
+        {"id": "NOT-AN-ID", "url": "/srv/example/remote.git"},
+        {"id": id},
+    ]);
+    let egress = Egress::from_reply(&reply(payload)).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let config = directory.path().join("gitconfig");
+    std::fs::write(&config, egress.git_config()).unwrap();
+    let repository = directory.path().join("repository");
+    let git = |args: &[&str]| {
+        let output = std::process::Command::new("git")
+            .args(args)
+            .current_dir(&repository)
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", &config)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{args:?}");
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    };
+    std::fs::create_dir(&repository).unwrap();
+    git(&["init", "-q"]);
+    git(&["remote", "add", "plain", "/srv/example/remote.git"]);
+    git(&["remote", "add", "file", "file:///srv/example/other.git"]);
+    git(&["remote", "add", "other", "/srv/example/elsewhere.git"]);
+    let outbox = format!("https://{}/{id}.git", guard_egress_broker::OUTBOX_HOST);
+    assert_eq!(git(&["remote", "get-url", "plain"]), outbox);
+    assert_eq!(git(&["remote", "get-url", "file"]), outbox);
+    assert_eq!(
+        git(&["remote", "get-url", "other"]),
+        "/srv/example/elsewhere.git"
+    );
+    // Nothing the reply names opens a section of its own.
+    let written = std::fs::read_to_string(&config).unwrap();
+    assert!(!written.contains("[core]"));
+    assert_eq!(written.matches("insteadOf").count(), 2);
 }
 
 fn lease_root(name: &str) -> PathBuf {
