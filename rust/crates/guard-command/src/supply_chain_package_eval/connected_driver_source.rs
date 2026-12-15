@@ -219,7 +219,10 @@ fn names_registry_option(option: &str) -> bool {
     }
     let name = option.split_once('=').map_or(option, |(name, _)| name);
     let name = name.trim_start_matches('-').to_ascii_lowercase();
-    names_registry_setting(&name) || names_download_setting(&name)
+    // npm reads `--no-<setting>` as `--<setting>=false`, so `--no-strict-ssl` turns off
+    // certificate checks the way `--strict-ssl=false` does.
+    let name = name.strip_prefix("no-").unwrap_or(&name);
+    names_registry_setting(name) || names_download_setting(name)
 }
 
 /// A setting that picks the registry or loads another config file.

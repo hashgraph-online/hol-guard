@@ -229,6 +229,20 @@ fn a_launch_from_another_registry_keeps_its_review() {
         "source ./registry.env && npx -y @playwright/mcp@0.0.86",
         "alias npx='npx --registry=https://registry.example.test'; npx -y @playwright/mcp@0.0.86",
         "sudo -u builder npx -y @playwright/mcp@0.0.86",
+        "command export npm_config_registry=https://registry.example.test; npx -y @playwright/mcp@0.0.86",
+        "builtin export npm_config_registry=https://registry.example.test; npx -y @playwright/mcp@0.0.86",
+        "command -p export HOME=/tmp/other; npx -y @playwright/mcp@0.0.86",
+        "npx --no-strict-ssl -y @playwright/mcp@0.0.86",
+        "npx --strict-ssl=false -y @playwright/mcp@0.0.86",
+        "NODE_OPTIONS='--require ./preload.js' npx -y @playwright/mcp@0.0.86",
+        "NODE_TLS_REJECT_UNAUTHORIZED=0 npx -y @playwright/mcp@0.0.86",
+        "NODE_EXTRA_CA_CERTS=./extra.pem npx -y @playwright/mcp@0.0.86",
+        "HTTPS_PROXY=http://proxy.example.test:8080 npx -y @playwright/mcp@0.0.86",
+        "https_proxy=http://proxy.example.test:8080 npx -y @playwright/mcp@0.0.86",
+        "LD_PRELOAD=./hook.so npx -y @playwright/mcp@0.0.86",
+        "DYLD_INSERT_LIBRARIES=./hook.dylib npx -y @playwright/mcp@0.0.86",
+        "env NODE_OPTIONS=--import=./preload.mjs npx -y @playwright/mcp@0.0.86",
+        "export NODE_OPTIONS=--require=./preload.js; npx -y @playwright/mcp@0.0.86",
     ] {
         let (decision, result) = settle(command, &drivers());
         assert_eq!(decision, None, "{command}");

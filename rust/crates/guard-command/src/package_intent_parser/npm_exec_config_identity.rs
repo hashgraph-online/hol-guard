@@ -344,9 +344,8 @@ fn environment_settings(environment: &BTreeMap<String, String>) -> BTreeMap<Stri
     settings
 }
 
-/// Whether an `npx` segment's own assignments leave npm's configuration
-/// environment as inherited. A changed `npm_config_*` value, `HOME`,
-/// `USERPROFILE`, `PATH` or `PREFIX`, or wrappers that cannot be read, say no.
+/// Whether an `npx` segment's own assignments leave npm's environment as inherited. A changed
+/// `npm_config_*` value or launch-shaping variable, or unreadable wrappers, say no.
 pub(crate) fn launch_keeps_npm_environment(
     raw: &[String],
     normalized: &[String],
@@ -364,8 +363,9 @@ pub(crate) fn launch_keeps_npm_environment(
     let shapes_config = |name: &String| {
         name.get(.."npm_config_".len())
             .is_some_and(|prefix| prefix.eq_ignore_ascii_case("npm_config_"))
-            || ["HOME", "USERPROFILE", "PATH", "PREFIX"]
-                .contains(&name.to_ascii_uppercase().as_str())
+            || crate::package_intent_parser::launch_environment::launch_shaping_variable(
+                &name.to_ascii_uppercase(),
+            )
     };
     effective
         .keys()
