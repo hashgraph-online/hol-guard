@@ -192,6 +192,9 @@ pub fn project_browser_action(
             profile_mode: context
                 .profile_mode
                 .unwrap_or(matched.driver.profile_mode_default),
+            place: None,
+            read_sites: Vec::new(),
+            act_sites: Vec::new(),
         },
         intent,
         operation,
@@ -208,6 +211,7 @@ pub fn project_browser_action(
             .filter(|field| arguments.contains_key(field.as_str()))
             .cloned()
             .collect(),
+        step_kind: None,
     }))
 }
 

@@ -79,6 +79,13 @@ pub fn browser_verb_intent(verb: BrowserVerbV1) -> BrowserIntentV1 {
         | BrowserVerbV1::Permission
         | BrowserVerbV1::TabControl
         | BrowserVerbV1::Attach
+        | BrowserVerbV1::ExtensionManage
+        | BrowserVerbV1::ProfileManage
+        | BrowserVerbV1::AuthenticatorManage
+        | BrowserVerbV1::AppInstall
+        | BrowserVerbV1::Record
+        | BrowserVerbV1::Emulate
+        | BrowserVerbV1::Delegate
         | BrowserVerbV1::Other => BrowserIntentV1::Privileged,
     }
 }

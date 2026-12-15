@@ -81,7 +81,7 @@ function guardReviewUrl(payload: Record<string, unknown>): string | null {
   return center || null;
 }
 
-export function guardBlockMessage(stdout: string, stderr: string): string {
+function guardBlockMessage(stdout: string, stderr: string): string {
   const payload = parseGuardPayload(stdout);
   if (payload === null) {
     return stderr.trim() || "HOL Guard blocked this OpenCode action.";
@@ -119,7 +119,7 @@ export function guardBlockMessage(stdout: string, stderr: string): string {
  * approval to the command text alone, while another intercepted tool's whole
  * input binds its approval, so a reworded description would ask again.
  */
-export function hookToolInput(
+function hookToolInput(
   tool: string,
   args: Record<string, unknown> | undefined,
   command: string,

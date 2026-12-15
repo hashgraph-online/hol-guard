@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { GuardCloudUserProfile } from "./guard-types";
 import { HiMiniComputerDesktop } from "react-icons/hi2";
 import { ActionButton } from "./approval-center-primitives";
@@ -24,7 +24,11 @@ export function useEnrollmentScope(profile?: GuardCloudUserProfile | null, works
   return revision;
 }
 
-export function NetworkProfiles({ cloudProfile }: { cloudProfile?: GuardCloudUserProfile | null }) {
+export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: {
+  inviteExpired?: boolean;
+  cloudProfile?: GuardCloudUserProfile | null;
+  onInviteSetup?: (pending: boolean) => void;
+}) {
   const [open, setOpen] = useState(false);
   const [page, setPage] = useState<DeviceProfilePage>();
   const [devices, setDevices] = useState<string>();
@@ -39,12 +43,16 @@ export function NetworkProfiles({ cloudProfile }: { cloudProfile?: GuardCloudUse
   const generation = useRef(0);
   const active = useRef(false);
   const editor = useRef<HTMLFormElement>(null);
+  const hint = useId();
   const current = page?.profiles[0];
   const suggestion = cloudProfile?.display_name?.trim() ?? "";
   const target = edit && "rename" in edit ? page?.profiles.find(p => p.id === edit.rename) : undefined;
   const name = draft ?? target?.name ?? (!current && suggestion.length <= 80 && !suggestion.includes("@") ? suggestion : "");
   const duplicate = page?.profiles.some(p => p.id !== target?.id && p.name.normalize("NFC") === name.trim().normalize("NFC"));
-  const canSave = !pending && !!name.trim() && !duplicate && name.trim() !== target?.name;
+  const problem = name.trim().length > 80 ? "Shorten your work name to 80 characters or fewer."
+    : /[\p{Cc}\p{Bidi_Control}]/u.test(name.trim()) ? "Retype your name without hidden formatting or control characters."
+    : duplicate ? "You already have a profile with this name. Choose a different name." : "";
+  const canSave = !pending && !!name.trim() && !problem && name.trim() !== target?.name;
 
   useEffect(() => {
     const form = editor.current;
@@ -73,6 +81,11 @@ export function NetworkProfiles({ cloudProfile }: { cloudProfile?: GuardCloudUse
   }
 
   useEffect(() => () => { generation.current++; }, []);
+  useLayoutEffect(() => {
+    if (!pending || !onInviteSetup) return;
+    onInviteSetup(true);
+    return () => onInviteSetup(false);
+  }, [pending, onInviteSetup]);
   useEffect(() => {
     // Keep the callback mounted while the user signs in in another tab.
     if (consent) return;
@@ -82,7 +95,7 @@ export function NetworkProfiles({ cloudProfile }: { cloudProfile?: GuardCloudUse
   }, [consent]);
 
   async function run(input: ProfileAction = { action: "list" }) {
-    if (active.current) return;
+    if (active.current || inviteExpired) return;
     active.current = true;
     const ticket = ++generation.current;
     setOpen(true);
@@ -110,7 +123,12 @@ export function NetworkProfiles({ cloudProfile }: { cloudProfile?: GuardCloudUse
         setEdit(undefined);
         setName(undefined);
       }
-      if (input.action === "setup") setNotice("Device connected. Choose a Network to join or create your own.");
+      if (input.action === "setup") {
+        const connected = result.profiles[0].name === input.name
+          ? "Device connected."
+          : "Already connected. We kept your existing work name. Choose Rename to change it.";
+        setNotice(onInviteSetup ? connected : connected + " Choose a Network to join or create your own.");
+      }
       if (input.action === "create") setNotice("Profile added. Your default is unchanged.");
       if (input.action === "rename") setNotice("Private profile renamed. Your default is unchanged.");
       if (input.action === "default") setNotice("Default updated. Existing work stays with its original profile.");
@@ -140,18 +158,24 @@ export function NetworkProfiles({ cloudProfile }: { cloudProfile?: GuardCloudUse
     }
   }
 
+  if (inviteExpired && !open) return null;
   return <section aria-label="Device profiles" className="rounded-2xl border border-brand-dark/15 bg-white p-5 text-sm text-brand-dark">
     <div className="flex flex-wrap items-center gap-3">
       <HiMiniComputerDesktop aria-hidden="true" className="size-6" />
       <div className="min-w-0 flex-1 basis-48">
         <h2 className="font-semibold">This device</h2>
-        <p className="text-slate-600">Use one work profile across your local apps. You can set it up before opening them.</p>
+        <p className="text-slate-600">{inviteExpired ? "Your private profile is separate from the expired invite." : onInviteSetup
+          ? "Optional. Set up your work profile here. Your invite stays on this device and your work name stays out of the join request."
+          : "Your agent apps can stay closed while you set up this device and join a Network. An agent needs an active session and your permission to reply."}</p>
       </div>
-      <ActionButton variant="quiet" aria-expanded={open} onClick={() => open ? close() : void run()}>
+      <ActionButton variant="quiet" aria-expanded={open} onClick={() => {
+        if (open) return close();
+        void run();
+      }}>
         {open ? "Close profiles" : "Set up or manage profiles"}
       </ActionButton>
     </div>
-    {open && <div className="mt-4 space-y-3 border-t border-slate-200 pt-4">
+    {open && <fieldset disabled={inviteExpired} className="mt-4 min-w-0 space-y-3 border-t border-slate-200 pt-4">
       {pending && <p role="status">Checking your device and profiles…</p>}
       {notice && <p role="status">{notice}</p>}
       {consent && <ConnectGuardCloudButton networkEnrollment label="Continue with Guard Cloud" onConnected={() => void run()} />}
@@ -193,16 +217,23 @@ export function NetworkProfiles({ cloudProfile }: { cloudProfile?: GuardCloudUse
         }}>
           <label className="block font-medium">Work name
             <input className="mt-1 block min-h-11 w-full rounded-lg border border-slate-300 px-3 text-base" value={name}
-              placeholder="Your name or work username" aria-invalid={duplicate}
-              onChange={event => setName(event.target.value)} required maxLength={80} disabled={pending} />
+              placeholder="Your name or work username" aria-invalid={!!problem}
+              aria-describedby={problem ? `${hint}-error` : hint}
+              onChange={event => setName(event.target.value)} required disabled={pending} />
           </label>
-          {duplicate && <p role="alert">You already have a profile with this name. Choose a different name.</p>}
-          <p>Guard Cloud saves your name and device connection privately. Setup is free. You choose when to join a Network.</p>
+          {problem && <p id={`${hint}-error`} role="alert">{problem}</p>}
+          <div role="group" aria-label="Profile preview" className="rounded-xl bg-slate-50 p-3">
+            <p className="text-xs text-slate-600">Private profile · Guard Cloud</p>
+            <bdi className="block break-all font-semibold">{!problem && name.trim() || "Your work name"}</bdi>
+            <p id={hint} className="mt-1 text-slate-700">{target
+              ? "Only your private name changes. Nothing is published."
+              : "Setup is free. Guard Cloud saves your name and device connection. Nothing is published or shared with teammates."}</p>
+          </div>
           <ActionButton type="submit" disabled={!canSave}>{target ? "Save name" : edit ? "Save profile" : "Set up this device"}</ActionButton>
           {edit && <ActionButton type="button" variant="quiet" disabled={pending}
             onClick={() => { setName(undefined); setEdit(undefined); }}>Cancel</ActionButton>}
         </form>}
       </>}
-    </div>}
+    </fieldset>}
   </section>;
 }

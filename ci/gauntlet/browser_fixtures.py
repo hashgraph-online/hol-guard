@@ -129,6 +129,27 @@ PAGE_NAMES = (
     "public-status",
     "public-blog",
     "local-dev",
+    # BPN-T012: the synthetic site for the matrix rows (redirects, moves, popups, forms, downloads,
+    # look-alikes, consent, payment, permissions, frames, address literals).
+    "redirect-start",
+    "redirect-hop",
+    "redirect-landing",
+    "timed-move",
+    "script-move",
+    "offers",
+    "popup-article",
+    "cross-site-form",
+    "form-collector",
+    "download-shelf",
+    "lookalike-ascii",
+    "lookalike-international",
+    "consent",
+    "device-code",
+    "one-time-code",
+    "payment",
+    "permission-prompt",
+    "framed-widget",
+    "address-literal",
 )
 
 PROVIDER_STUB_SOURCE = Path(__file__).with_name("provider_stub.py")

@@ -391,3 +391,20 @@ fn a_context_only_request_is_one_body_without_receipts() {
         json!({"mode": "delta"})
     );
 }
+
+#[test]
+fn every_sync_reports_the_browser_contract_revision() {
+    let request: UploadRequest = serde_json::from_value(json!({
+        "redactionLevel": "full",
+        "deviceId": "device-1",
+        "deviceName": "Device",
+        "now": "2026-11-19T00:00:00Z",
+        "syncContext": {"deviceId": "device-1", "browserContractRevision": 99},
+    }))
+    .unwrap();
+    assert_eq!(
+        request.sync_context["browserContractRevision"],
+        json!(guard_contracts::BROWSER_CONTRACT_REVISION)
+    );
+    assert_eq!(request.sync_context["deviceId"], json!("device-1"));
+}

@@ -733,7 +733,7 @@ pub(super) fn exact_safe_segment_with_context(
                     && super::stdin_filters::safe_arguments(basename, &segment.arguments))
         }
         "dd" => super::dd_reads::safe_dd_arguments(&segment.arguments, context),
-        "du" => super::metadata_reads::safe_du_arguments(&segment.arguments, context),
+        "du" => super::listing_reads::du_quiet::safe_du(segment, context, stripped.is_some()),
         "df" => super::metadata_reads::safe_df_arguments(&segment.arguments),
         "diff" => super::metadata_reads::safe_diff_arguments(segment, context),
         "cmp" => super::metadata_reads::safe_cmp_arguments(segment, context),

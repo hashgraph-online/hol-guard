@@ -23,7 +23,7 @@ pub(super) fn unused(
     deadline: Instant,
     named: &[&str],
     repository_optional: bool,
-    tracked_only: bool,
+    tracked_only: Option<&[String]>,
 ) -> Option<bool> {
     let inspect = || {
         inspect_unused(
@@ -66,7 +66,7 @@ fn memo_key(
     environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
     named: &[&str],
     repository_optional: bool,
-    tracked_only: bool,
+    tracked_only: Option<&[String]>,
 ) -> Option<super::super::git_probe::MemoKey> {
     let configuration = match environment {
         Some(value) => format!(
@@ -89,7 +89,7 @@ fn memo_key(
     arguments.extend(named.iter().map(|path| (*path).to_owned()));
     Some((
         format!(
-            "{}\0filters-unused\0{repository_optional}\0{tracked_only}\0{configuration}",
+            "{}\0filters-unused\0{repository_optional}\0{tracked_only:?}\0{configuration}",
             binary.to_str()?
         ),
         arguments,
@@ -109,7 +109,7 @@ fn inspect_unused(
     deadline: Instant,
     named: &[&str],
     repository_optional: bool,
-    tracked_only: bool,
+    tracked_only: Option<&[String]>,
 ) -> Option<bool> {
     let query = |arguments: &[&str], input: Option<Vec<u8>>, root: Option<&Path>| {
         let mut command = Command::new(binary);
@@ -148,7 +148,11 @@ fn inspect_unused(
         command.args(arguments);
         bounded_output(command, input, deadline)
     };
-    if named.is_empty() && tracked_only && sources::none_named(&query, deadline) {
+    if named.is_empty()
+        && tracked_only
+            .is_some_and(|words| super::diff_tracked::no_blob_named(&query, words, deadline))
+        && sources::none_named(&query, deadline)
+    {
         return Some(true);
     }
     if !named.is_empty() {
@@ -260,7 +264,8 @@ fn populated_gitlink(candidates: &[std::path::PathBuf], deadline: Instant) -> Op
 const ATTRIBUTE_BATCH_BYTES: usize = (super::super::git_probe::LISTING_LIMIT / 2) as usize;
 
 /// A git invocation with optional standard input and working directory.
-type GitQuery<'a> = dyn Fn(&[&str], Option<Vec<u8>>, Option<&Path>) -> Option<Vec<u8>> + Sync + 'a;
+pub(super) type GitQuery<'a> =
+    dyn Fn(&[&str], Option<Vec<u8>>, Option<&Path>) -> Option<Vec<u8>> + Sync + 'a;
 
 /// Whether no path in the NUL-separated `paths` has a filter attribute.
 fn filters_unset_in(

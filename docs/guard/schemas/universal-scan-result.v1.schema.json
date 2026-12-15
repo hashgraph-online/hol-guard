@@ -13,6 +13,7 @@
     "artifact": {"$ref": "#/$defs/artifact"},
     "evidence": {"type": "array", "items": {"$ref": "#/$defs/evidence"}},
     "decision": {"$ref": "#/$defs/decision"},
+    "dimensionEvidence": {"$ref": "#/$defs/dimensionEvidence"},
     "coverage": {"$ref": "#/$defs/coverage"},
     "drift": {"$ref": "#/$defs/drift"},
     "capabilitySnapshot": {"$ref": "#/$defs/capabilitySnapshot"},
@@ -20,6 +21,46 @@
     "resultHash": {"$ref": "#/$defs/sha256"}
   },
   "$defs": {
+    "dimensionEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["securityBehavior", "packageProtocolConformance", "sourceDependencyProvenance", "runtimeBehavior", "maintenanceReliability", "transparency"],
+      "properties": {
+        "securityBehavior": {"$ref": "#/$defs/dimensionSupport"},
+        "packageProtocolConformance": {"$ref": "#/$defs/dimensionSupport"},
+        "sourceDependencyProvenance": {"$ref": "#/$defs/dimensionSupport"},
+        "runtimeBehavior": {"$ref": "#/$defs/dimensionSupport"},
+        "maintenanceReliability": {"$ref": "#/$defs/dimensionSupport"},
+        "transparency": {"$ref": "#/$defs/dimensionSupport"}
+      }
+    },
+    "dimensionSupport": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["coverage", "confidence", "evidenceHash", "collectedAt", "expiresAt"],
+      "properties": {
+        "coverage": {"enum": ["complete", "partial", "missing"]},
+        "confidence": {"enum": ["high", "medium", "low", "unknown"]},
+        "evidenceHash": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$", "maxLength": 64},
+        "collectedAt": {"type": ["string", "null"], "format": "date-time"},
+        "expiresAt": {"type": ["string", "null"], "format": "date-time"}
+      },
+      "if": {"properties": {"coverage": {"const": "missing"}}},
+      "then": {
+        "properties": {
+          "confidence": {"const": "unknown"},
+          "evidenceHash": {"type": "null"},
+          "collectedAt": {"type": "null"},
+          "expiresAt": {"type": "null"}
+        }
+      },
+      "else": {
+        "properties": {"evidenceHash": {"type": "string"}, "collectedAt": {"type": "string"}},
+        "if": {"properties": {"coverage": {"const": "partial"}}},
+        "then": {"properties": {"confidence": {"const": "low"}}},
+        "else": {"properties": {"confidence": {"enum": ["high", "medium", "low"]}}}
+      }
+    },
     "sha256": {"type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[0-9a-f]{64}$"},
     "surfaceDigest": {
       "$ref": "#/$defs/sha256",
@@ -175,6 +216,8 @@
         "evidenceHash": {"$ref": "#/$defs/sha256"},
         "redacted": {"const": true},
         "timedOut": {"type": "boolean"},
+        "capturedStdoutBytes": {"type": "integer", "minimum": 0, "maximum": 262144, "description": "Bytes captured from the reported stdio attempt before summarization."},
+        "capturedStderrBytes": {"type": "integer", "minimum": 0, "maximum": 8388608, "description": "Diagnostic bytes retained before redaction. At the limit, more bytes may have been discarded."},
         "discoveryComplete": {"type": "boolean", "description": "Whether required stdio discovery lists were fully inspected."},
         "toolInventorySha256": {"$ref": "#/$defs/sha256", "description": "Server-bound fingerprint of the complete stdio tool inventory."},
         "statusCode": {"type": "integer", "minimum": 100, "maximum": 599},

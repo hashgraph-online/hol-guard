@@ -13,7 +13,7 @@ import pytest
 from codex_plugin_scanner.guard.bounded_cli_hook_native import NATIVE_BOUNDED_HOOK_FEATURE
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from tests.native_runtime_stamp import stamp_native_runtime
-from tests.opencode_test_support import pretool_plugin_source
+from tests.opencode_test_support import pretool_plugin_test_module
 
 pytestmark = pytest.mark.skipif(os.name != "posix", reason="the native bounded bridge is POSIX-only")
 
@@ -60,7 +60,7 @@ def _run_plugin(tmp_path: Path, source: str, body: str) -> subprocess.CompletedP
 def test_plugin_runs_the_native_bridge_with_the_workspace_argv(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     runtime = _fake_runtime(tmp_path)
     _offer_native(monkeypatch, runtime)
-    source = pretool_plugin_source(_context(tmp_path))
+    source = pretool_plugin_test_module(_context(tmp_path))
     workspace = tmp_path / "workspace"
     workspace.mkdir()
 
@@ -93,7 +93,7 @@ def test_plugin_runs_the_native_bridge_with_the_workspace_argv(tmp_path: Path, m
 def test_plugin_keeps_the_python_launcher_without_the_runtime(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     runtime = _fake_runtime(tmp_path)
     _offer_native(monkeypatch, runtime)
-    source = pretool_plugin_source(_context(tmp_path))
+    source = pretool_plugin_test_module(_context(tmp_path))
     runtime.unlink()
 
     completed = _run_plugin(
@@ -110,7 +110,7 @@ def test_non_executable_runtime_keeps_the_python_launcher(tmp_path: Path, monkey
     runtime = _fake_runtime(tmp_path)
     runtime.chmod(0o644)
     _offer_native(monkeypatch, runtime)
-    source = pretool_plugin_source(_context(tmp_path))
+    source = pretool_plugin_test_module(_context(tmp_path))
 
     completed = _run_plugin(
         tmp_path,
@@ -129,7 +129,7 @@ def test_unrunnable_native_runtime_falls_back_to_python(tmp_path: Path, monkeypa
     runtime.write_text("#!/no/such/hol-guard-interpreter\n", encoding="utf-8")
     runtime.chmod(0o755)
     _offer_native(monkeypatch, runtime)
-    source = pretool_plugin_source(_context(tmp_path))
+    source = pretool_plugin_test_module(_context(tmp_path))
     resolved = _run_plugin(
         tmp_path,
         source,
