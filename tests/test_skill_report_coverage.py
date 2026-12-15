@@ -66,6 +66,21 @@ def test_inconsistent_reports_are_incomplete(tmp_path, monkeypatch, overrides):
     assert integration.metadata["analyzer_gaps"]
 
 
+@pytest.mark.parametrize("source", ["skill", "directory"])
+def test_malformed_sibling_does_not_hide_high_finding(tmp_path, monkeypatch, source):
+    findings = [None, {"severity": "HIGH", "description": "private-marker"}]
+    payload = {
+        "summary": {"total_skills_scanned": 1, "total_findings": 2},
+        "results": [{"findings": findings if source == "skill" else []}],
+        "cross_skill_findings": findings if source == "directory" else [],
+    }
+    check, integration = scan_report(tmp_path, monkeypatch, payload)
+    assert not check.completed and not check.passed
+    assert [item.severity for item in check.findings] == [Severity.HIGH]
+    assert integration.findings_count == 1
+    assert integration.metadata["analyzer_gaps"] == "invalid-report-counts"
+
+
 def test_directory_report_from_installed_scanner(tmp_path, monkeypatch):
     vendor = pytest.importorskip("skill_scanner.core.models")
     report = vendor.Report()
