@@ -1,0 +1,103 @@
+# ADR 0027: Delivery per harness
+
+Status: accepted as the GSB-T045 spike result. Part of the
+[silent sandbox program](../silent-sandbox-prd.md). It fills the delivery column of the harness
+profile table ([ADR 0023](0023-enforcement-modes.md), rule 3) and fixes the shell shim contract the
+rest of PR 4 builds. No pair changes mode with this record.
+
+## Context
+
+A contained call should run as issued, in one call, with no round trip (developer-experience
+invariant D4). Guard reaches the box by one of four routes, in order of preference: a session
+envelope, shell interposition, a hook rewrite, and receipt and re-issue. Only the first three count
+as direct delivery (`HarnessProfileV1::has_direct_delivery`).
+
+The question for each supported harness is how its shell is chosen, whether Guard can choose it,
+and what Guard already does today.
+
+## Method
+
+Three sources, each named in the table:
+
+- **Code.** What Guard ships today: the routed and bridged harnesses in
+  `hook_decision_containment_route.rs`, and the Pi and Oh My Pi extension in
+  `adapters/pi_extension_render.v1.json`, which rewrites a routed call into the contained sink.
+- **Release.** A setting or environment variable that selects or prefixes the shell, found by name in
+  the harness's installed release. A name in a release is evidence the switch exists, not evidence
+  of how it behaves.
+- **Open.** Not settled. Each open item names the check that settles it.
+
+Releases read: Claude Code 2.1.347, Codex 0.177.4, Oh My Pi 19.4.9, Grok 1.0.112, OpenCode
+1.18.31, Gemini CLI 0.42.0, Cursor Agent 2026.11.22, Qoder 1.1.103.
+
+## Result
+
+| Harness | Delivery today | Shell selection | Delivery to build |
+| --- | --- | --- | --- |
+| Claude Code | `hook-rewrite` (code; Windows too) | `CLAUDE_CODE_SHELL` selects the shell and `CLAUDE_CODE_SHELL_PREFIX` prefixes each command (release); both can be set through the settings file's `env` block | `shell-interposition` |
+| Codex | `hook-rewrite` through the hook bridge (code; Windows too) | The user's login shell; an experimental zsh fork exists (release). No supported switch found | `hook-rewrite` |
+| Oh My Pi | `hook-rewrite` in the extension (code) | `shellPath` setting and `PI_SHELL_PREFIX` (release) | `shell-interposition` |
+| Pi | `hook-rewrite` in the extension (code) | Shares the extension; the switch is open | `hook-rewrite` |
+| Grok | `hook-rewrite` (code) | `GROK_SHELL` (release) | `shell-interposition` |
+| Qoder | `hook-rewrite` (code) | No switch found (release) | `hook-rewrite` |
+| ZCode | `hook-rewrite` (code) | Open | `hook-rewrite` |
+| Cursor | `hook-rewrite` through the hook bridge and its shell-execution probe (code) | No switch found; the release carries a managed egress mode of its own (release) | `hook-rewrite` |
+| OpenCode | `receipt-reissue` | The bash tool reads `SHELL` (release); a plugin's `tool.execute.before` can change the call's arguments (open) | `shell-interposition`, else `hook-rewrite` |
+| Gemini CLI | `receipt-reissue` | No switch found (release) | `hook-rewrite` if its before-tool hook can replace the input (open) |
+| GitHub Copilot CLI, Cline, Hermes, Kimi Code, OpenClaw, Antigravity, Devin | `receipt-reissue` | Open | Open; stays `receipt-reissue` until settled |
+
+On Windows only Claude Code and Codex reach the contained sink today, and Windows stays advisory
+under ADR 0023 until a workspace-write box ships.
+
+## Decision
+
+1. **Profile data.** The delivery column above is the starting `delivery` list of each harness
+   profile, preferred route first. A route marked open is not listed until its check passes.
+2. **Shell shim contract (GSB-T046).** Where a harness lets Guard choose its shell, the shim is a
+   fixed executable Guard installs, not a script and not a `PATH` lookup. It:
+   - starts the real shell by absolute path with the arguments it was given, unchanged;
+   - runs the box self-check before its first call in a session and fails closed on a failed check,
+     with a tool error and an outage record, never a host run;
+   - runs a call on the host only on a host receipt that Guard's hook issued for that exact call,
+     bound by digest, scoped to the session and used once, or when the invocation is one of the
+     harness's own setup forms the profile names (an environment probe, the snapshot setup);
+   - runs every other call in the box. A receipt that fails to match therefore costs a box run, never
+     a host run, so a matching bug cannot widen what runs on the host;
+   - while the hook still rewrites contained calls for the harness, finds the rewritten sink command
+     and passes it through, so the shim and the rewrite never box a call twice;
+   - writes no command text, path or value to its own records.
+3. **Hook rewrite stays** for harnesses with no shell switch (GSB-T048), and becomes the fallback
+   wherever the shim is not installed.
+4. **Receipt and re-issue** is labeled a fallback wherever it remains (GSB-T049), and a pair whose
+   only route is receipt and re-issue cannot be reported enforced.
+
+## Open checks
+
+Each is a local check against an installed harness, recorded in the harness profile when done.
+
+- Claude Code: whether a shell command the person types into the session (not the agent) reaches the
+  same shell without a PreToolUse event. If it does, the shim would box the person's own command,
+  so the shim is not installed for Claude Code until the profile names a way to tell the two apart.
+- Oh My Pi and Grok: the argument form each passes its shell, so the shim recovers the call the hook
+  saw.
+- OpenCode: whether `SHELL` alone selects the bash tool's shell, and whether a plugin can replace a
+  call's arguments.
+- Gemini CLI: whether a before-tool hook can replace the tool input.
+- The harnesses listed as open in the table: shell selection and hook rewrite support.
+
+## Settled during the spike
+
+- Claude Code (checked with a one-call print-mode session and a logging shell). The release uses
+  `CLAUDE_CODE_SHELL` only when the file's name is `zsh` or `bash`; a logging shell under another
+  name was ignored without a message. The selected shell carries the harness's own work as well as
+  tool calls: an environment probe (`-c env`), the login-shell snapshot setup (`-c -l`, which writes
+  under the harness's state folder), and each Bash call as `-c` with the snapshot sourced ahead of the
+  call. So the shim must pass a call without a receipt through to the real shell unchanged, and must
+  find the call the hook saw inside the `-c` text rather than expect it alone.
+
+## Consequences
+
+- Claude Code, Oh My Pi and Grok can drop the rewrite once the shim is installed for them, which
+  removes the rewritten sink command from the transcript.
+- Codex, Cursor, Qoder, ZCode and Pi keep the rewrite. It is already direct delivery.
+- OpenCode and Gemini CLI move off receipt and re-issue only after their open checks pass.

@@ -96,7 +96,7 @@ The authority-isolation items GSB-T120 and GSB-T121 close an exposure that exist
 
 ### PR 4: Delivery as issued
 
-- [ ] **GSB-T045** `SPIKE`: for each supported harness, command-line and desktop, how the shell is chosen and whether launch can be controlled. Output: the delivery column of the harness profile table.
+- [x] **GSB-T045** `SPIKE`: for each supported harness, command-line and desktop, how the shell is chosen and whether launch can be controlled. Output: the delivery column of the harness profile table. Result: [ADR 0027](adr/0027-delivery-per-harness.md).
 - [ ] **GSB-T046** Guard shell shim: enters the box and executes the real shell with unchanged arguments. Fixed identity, no `PATH` discovery, self-check before the first call.
 - [ ] **GSB-T047** Install, repair and uninstall wiring that selects the shim per harness from profile data.
 - [ ] **GSB-T048** Hook-rewrite delivery for harnesses with no shell selection, extending the existing containment rewrite beyond the hosts it serves today.
