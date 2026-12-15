@@ -176,7 +176,8 @@ pub(super) fn receipt(
         && matches!(extensions.get("evaluation_error"), Some(Value::String(_)));
     let clean = binding_uncertainty(
         extensions.get("binding"),
-        accepted_uncertainty(reason_code, observations),
+        // A check that did not finish counts its error as one uncertainty.
+        accepted_uncertainty(reason_code, observations) + usize::from(unfinished),
     ) && (unfinished
         || matches!(extensions.get("evaluation_error"), None | Some(Value::Null)))
         && observations_ok(reason_code, observations)

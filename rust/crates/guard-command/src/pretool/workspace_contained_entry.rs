@@ -181,7 +181,9 @@ fn unfinished(result: &PreToolResultV1) -> bool {
                 extensions.evaluation_error.is_some()
                     && extensions.observations.is_empty()
                     && extensions.permission_observations.is_empty()
-                    && extensions.binding.uncertainty_count == 0
+                    // The error is the only uncertainty the producer counts
+                    // when both observation lists are empty.
+                    && extensions.binding.uncertainty_count == 1
             })
 }
 

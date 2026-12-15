@@ -365,7 +365,7 @@ fn an_unfinished_entry_renders_a_workspace_receipt() {
             "reason_code": "native_workspace_containment_required",
             "reason": reason,
             "command_extensions": {
-                "binding": {"uncertainty_count": 0, "observations_digest": "sha256:partial"},
+                "binding": {"uncertainty_count": 1, "observations_digest": "sha256:partial"},
                 "evaluation_error": "native_command_evaluation_failed",
                 "observations": [],
                 "permission_observations": [],
