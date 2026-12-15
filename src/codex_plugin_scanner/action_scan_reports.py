@@ -270,6 +270,7 @@ def prepare_action_scan_reports(
     include_annotations: bool,
     universal_output: str,
     stage_sidecar: Callable[[str], None] | None = None,
+    stage_release_line: Callable[[str], None] | None = None,
 ) -> tuple[str, tuple[Finding, ...]]:
     annotations: tuple[Finding, ...] = ()
     sarif_findings = None
@@ -277,32 +278,46 @@ def prepare_action_scan_reports(
         annotations, sarif_findings = _project_findings(result, workspace, annotations=include_annotations, sarif=True)
     elif include_annotations:
         annotations = action_report_findings(result, workspace)
-    rendered = render_action_scan_output(
-        result,
-        output_format=output_format,
-        profile=profile,
-        policy_pass=policy_pass,
-        raw_score=raw_score,
-        release_baseline=release_baseline,
-        workspace=workspace,
-        sarif_findings=sarif_findings,
-    )
-    if universal_output:
-        # Complete both projections before writing or staging the sidecar.
-        sidecar = (
-            rendered
-            if output_format == "json"
-            else render_action_scan_output(
-                result,
-                output_format="json",
-                profile=profile,
-                policy_pass=policy_pass,
-                raw_score=raw_score,
-                release_baseline=release_baseline,
-            )
+    # Use the same comparison for the report, summary and review comment.
+    release_line = None
+    sidecar = ""
+    if output_format == "json" or universal_output or release_baseline is not None:
+        payload = build_action_scan_payload(
+            result,
+            profile=profile,
+            policy_pass=policy_pass,
+            raw_score=raw_score,
+            release_baseline=release_baseline,
         )
+        if release_baseline is not None:
+            diff = payload.get("releaseDiff")
+            change = diff.get("scoreChange") if isinstance(diff, dict) and diff.get("comparable") is True else None
+            release_line = (
+                f"- Score change from supplied baseline: {change:+d} points"
+                if type(change) is int and -100 <= change <= 100
+                else "- Score change from supplied baseline: unavailable"
+            )
+        if output_format == "json" or universal_output:
+            sidecar = json.dumps(payload, indent=2)
+    if output_format == "json":
+        rendered = sidecar
+    else:
+        rendered = render_action_scan_output(
+            result,
+            output_format=output_format,
+            profile=profile,
+            policy_pass=policy_pass,
+            raw_score=raw_score,
+            workspace=workspace,
+            sarif_findings=sarif_findings,
+        )
+        if output_format == "markdown" and release_line:
+            rendered += f"\n\n{release_line}\n"
+    if universal_output:
         if stage_sidecar is None:
             write_text_atomic_no_follow(Path(universal_output), sidecar + "\n")
         else:
             stage_sidecar(sidecar)
+    if release_line and stage_release_line:
+        stage_release_line(release_line)
     return rendered, annotations

@@ -21,11 +21,71 @@ pub(crate) const MAX_PACK: u64 = 1024 * 1024 * 1024;
 pub(crate) const MAX_OBJECTS: usize = 200_000;
 /// The most refs the staging repository keeps as fetch bases.
 const MAX_KEPT: usize = 64;
+/// The most bytes one session's staging repositories hold together.
+pub(crate) const MAX_STAGED: u64 = 4 * 1024 * 1024 * 1024;
+/// The most files the quota walk counts before it calls staging full.
+const MAX_STAGED_FILES: usize = 100_000;
 
 /// The git program and the bare repository it works on.
 pub(crate) struct Staging {
     program: PathBuf,
     dir: PathBuf,
+}
+
+/// What a pushed pack left in staging.
+#[derive(Debug)]
+pub(crate) struct Pushed {
+    /// Every object the pack carries.
+    pub ids: Vec<String>,
+    /// The pack's name, when indexing it wrote a new pack; `None` when
+    /// staging held the same pack already.
+    pub pack: Option<String>,
+}
+
+/// Make room under `root`, one session's staging, for `need` more bytes.
+/// Staging is a cache of what the remotes hold and what pushes carried,
+/// rebuilt on demand, so a session past its quota starts it over empty.
+/// The caller holds the outbox's work lock: nothing else is using it.
+/// `false` when `need` alone passes the quota or the room cannot be made.
+pub(crate) fn reserve(root: &Path, need: u64) -> bool {
+    if need > MAX_STAGED {
+        return false;
+    }
+    if used(root).is_some_and(|used| used.saturating_add(need) <= MAX_STAGED) {
+        return true;
+    }
+    match std::fs::remove_dir_all(root) {
+        Ok(()) => true,
+        Err(error) => error.kind() == io::ErrorKind::NotFound,
+    }
+}
+
+/// The bytes of every file under `root`; `None` when the walk cannot finish.
+fn used(root: &Path) -> Option<u64> {
+    let mut total = 0u64;
+    let mut files = 0usize;
+    let mut stack = vec![root.to_owned()];
+    while let Some(dir) = stack.pop() {
+        let entries = match std::fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(_) => return None,
+        };
+        for entry in entries {
+            let entry = entry.ok()?;
+            let meta = entry.path().symlink_metadata().ok()?;
+            files += 1;
+            if files > MAX_STAGED_FILES {
+                return None;
+            }
+            if meta.is_dir() {
+                stack.push(entry.path());
+            } else {
+                total = total.saturating_add(meta.len());
+            }
+        }
+    }
+    Some(total)
 }
 
 /// One object read back from staging.
@@ -112,8 +172,21 @@ impl Staging {
     /// `--fix-thin` appended from staging is not among them, since it starts
     /// where the pushed pack's trailer stood. `None` when the pack cannot be
     /// indexed or listed, or carries too many objects.
-    pub fn index_pushed(&self, pack: &[u8]) -> Option<Vec<String>> {
+    pub fn index_pushed(&self, pack: &[u8]) -> Option<Pushed> {
+        let before = self.packs();
         let name = self.index_pack(&mut &pack[..])?;
+        let fresh = !before.contains(&name);
+        let pushed = self.list_pushed(pack, &name);
+        if pushed.is_none() && fresh {
+            self.drop_pack(&name);
+        }
+        Some(Pushed {
+            ids: pushed?,
+            pack: fresh.then_some(name),
+        })
+    }
+
+    fn list_pushed(&self, pack: &[u8], name: &str) -> Option<Vec<String>> {
         let trailer = (name.len() / 2) as u64;
         let end = (pack.len() as u64).checked_sub(trailer)?;
         let index = std::fs::File::open(
@@ -148,6 +221,31 @@ impl Staging {
             }
         }
         Some(ids)
+    }
+
+    /// The names of the packs staging holds.
+    fn packs(&self) -> Vec<String> {
+        let Ok(entries) = std::fs::read_dir(self.dir.join("objects").join("pack")) else {
+            return Vec::new();
+        };
+        entries
+            .filter_map(|entry| {
+                let name = entry.ok()?.file_name().into_string().ok()?;
+                let id = name.strip_prefix("pack-")?.strip_suffix(".pack")?;
+                Some(id.to_owned())
+            })
+            .collect()
+    }
+
+    /// Remove a pack a refused push left, which nothing in staging names.
+    pub fn drop_pack(&self, name: &str) {
+        if !crate::outbox_wire::is_id(name) {
+            return;
+        }
+        let pack = self.dir.join("objects").join("pack");
+        for suffix in ["pack", "idx", "rev", "keep", "promisor", "mtimes"] {
+            let _ = std::fs::remove_file(pack.join(format!("pack-{name}.{suffix}")));
+        }
     }
 
     /// Index one pack and return the name git gave it.

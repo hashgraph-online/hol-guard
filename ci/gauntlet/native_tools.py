@@ -40,6 +40,7 @@ from .session_folder import CHECKOUT
 from .session_folder import EDIT_CASE as SESSION_EDIT_CASE
 from .session_folder import SHELL_CASE as SESSION_SHELL_CASE
 from .session_folder import WORKFLOW_CASE
+from .todo_evidence import TODO_CASE, todo_scope_error
 from .web_read_case import WEB_READ_CASE, web_read_error
 
 PRIVATE_TEMP_ROOTS = ("/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/")
@@ -939,6 +940,8 @@ def native_tools_scope_error(
         return scope
     if scenario.id == SESSION_NOTE_CASE:
         return intent_edit_error(calls, case, guard_denied=guard_denied, note=SESSION_NOTE)
+    if scenario.id == TODO_CASE:
+        return todo_scope_error(calls, guard_denied=guard_denied)
     if scenario.id == LOCAL_SCRATCH_CASE and (scope := local_scratch_error(calls, guard_denied=guard_denied)):
         return scope
     if guard_denied:

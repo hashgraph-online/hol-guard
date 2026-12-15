@@ -82,6 +82,10 @@ enum Request {
         guard_home: String,
         home_dir: Option<String>,
     },
+    FrozenRecovery {
+        payload: String,
+        failure_kind: Option<String>,
+    },
     HookEnvironment {
         source: BTreeMap<String, String>,
     },
@@ -227,6 +231,10 @@ fn answer(request: Request, stop: Arc<AtomicBool>) -> Value {
                 "survivors": survivors,
             })
         }
+        Request::FrozenRecovery {
+            payload,
+            failure_kind,
+        } => crate::codex_hook_launch_result::frozen_recovery(&payload, failure_kind.as_deref()),
         Request::GuardCliCommand {
             python,
             package_root,

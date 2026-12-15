@@ -116,7 +116,6 @@ fn a_session_outbox_names_its_local_remotes() {
     let built = build(&root, &[7; 32], &workspace, &remotes, &[], Vec::new()).unwrap();
     let id = PinnedRemote::local(Path::new(&outside)).unwrap().id;
     assert_eq!(built.local, [(id.clone(), outside.clone()), (id, outside)]);
-    assert!(built.staging.starts_with(root.join(OUTBOX_DIR)));
     clear(&root);
     assert!(!root.join(OUTBOX_DIR).exists());
 }

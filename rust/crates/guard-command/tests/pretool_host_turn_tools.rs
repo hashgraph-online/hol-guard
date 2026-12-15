@@ -210,8 +210,22 @@ fn evaluate_from_server(
 
 #[test]
 fn the_apps_own_turn_server_record_is_host_context() {
-    // The desktop app names the in-process server it runs these tools on.
+    // The desktop app names the in-process server it runs these tools on;
+    // newer builds also mark it `built_in`.
     let app = json!({"name":"ccd_turn", "source":"sdk"});
+    let flagged = json!({"built_in":true, "name":"ccd_turn", "source":"sdk"});
+    for (server, tool, input) in [
+        (&flagged, WRAP_UP, json!({"recap":"Done"})),
+        (&flagged, PLAN, json!({"advance":true})),
+    ] {
+        let result = evaluate_from_server(tool, server.clone(), input.clone());
+        assert_eq!(
+            (result.minimum_action.as_str(), result.reason_code.as_str()),
+            ("allow", "native_agent_task_metadata"),
+            "{tool} {input}: {}",
+            result.reason
+        );
+    }
     for (tool, input) in [
         (
             PLAN,
@@ -234,6 +248,8 @@ fn the_apps_own_turn_server_record_is_host_context() {
         json!({"name":"ccd_turn", "source":"user"}),
         json!({"name":"ccd_session", "source":"sdk"}),
         json!({"name":"ccd_turn", "source":"sdk", "command":"node server.js"}),
+        json!({"built_in":true, "name":"ccd_turn", "source":"stdio"}),
+        json!({"built_in":false, "name":"ccd_turn", "source":"sdk"}),
         json!("ccd_turn"),
     ] {
         let result = evaluate_from_server(WRAP_UP, server.clone(), json!({"recap":"Done"}));

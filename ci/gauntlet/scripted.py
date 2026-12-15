@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import platform
 import re
+import sys
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
@@ -188,29 +189,62 @@ def known_gaps(path: Path = KNOWN_GAPS) -> dict[str, dict[str, str]]:
         section = data[key]
         if not isinstance(section, dict):
             raise ValueError(f"{key} known gaps are not an object")
-        for case_id, reason in section.items():
+        for case_id, entry in section.items():
             if case_id not in scripted:
                 raise ValueError(f"{key} known gap {case_id} is not a scripted case")
+            # A gap may pin the one result it covers, so any other failure of the case still fails.
+            reason, only = (entry.get("reason"), entry.get("only_when")) if isinstance(entry, dict) else (entry, None)
+            pinned = isinstance(entry, dict)
+            if pinned and (set(entry) != {"reason", "only_when"} or not isinstance(only, str) or not only):
+                raise ValueError(f"{key} known gap {case_id} must name only its reason and the result it covers")
             if not isinstance(reason, str) or not reason.strip():
                 raise ValueError(f"{key} known gap {case_id} has no reason")
         gaps[key] = dict(section)
     return gaps
 
 
-def gate_failures(cases: list[dict[str, Any]], gaps: dict[str, str]) -> list[str]:
+def gate_failures(cases: list[dict[str, Any]], gaps: dict[str, Any]) -> list[str]:
     """Why the run fails the gate: a case that did not pass, or a known gap that now passes.
 
     A known gap must not pass, so the list only shrinks: a fixed case fails the gate until its
-    entry is removed.
+    entry is removed. A gap that pins one result covers only that result.
     """
     failures = []
     for case in cases:
         gap = gaps.get(case["id"])
+        if isinstance(gap, dict) and case["outcome"] != "pass" and case.get("reason") != gap["only_when"]:
+            gap = None
         if gap is None and case["outcome"] != "pass":
             failures.append(f"{case['id']}: {case['outcome']}: {case.get('reason', '')}")
         elif gap is not None and case["outcome"] == "pass":
             failures.append(f"{case['id']}: passes now, remove its known gap")
     return failures
+
+
+# The line a broker case's check writes when the route it owes is missing. It names only the route,
+# host, port and refusal code of each event, so it is safe in the job log.
+BROKER_ROUTES_LINE = ": broker routes seen "
+MAX_WORKER_STDERR_BYTES = 1 << 20
+
+
+def report_broker_routes(workdir: Path, failed_ids: set[str]) -> None:
+    """Copy the broker route line of each failed case's worker to this job's log.
+
+    The worker's own stderr stays on the runner, so without this a failed broker case shows only
+    which check failed, never which route the broker took instead.
+    """
+    for path in sorted(workdir.glob("*.stderr.txt")):
+        if path.name.split(".", 1)[0] not in failed_ids:
+            continue
+        try:
+            if path.is_symlink() or path.stat().st_size > MAX_WORKER_STDERR_BYTES:
+                continue
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for line in text.splitlines():
+            if BROKER_ROUTES_LINE in line and line.split(BROKER_ROUTES_LINE, 1)[0] in failed_ids:
+                print(line, file=sys.stderr)
 
 
 # A command that starts a cargo build, as a whole word after the start, a space or a separator.
@@ -329,6 +363,7 @@ def run_scripted_suite(
         else:
             row["routes"] = [entry.get("route") for entry in guarded.get("scripted", [])]
         cases.append(row)
+    report_broker_routes(workdir, {case["id"] for case in cases if case["outcome"] != "pass"})
     report = {
         "schema": SCHEMA,
         "started_at": datetime.now(timezone.utc).isoformat(),

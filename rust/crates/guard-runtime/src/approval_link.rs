@@ -16,6 +16,8 @@ use serde_json::{json, Map, Value};
 
 #[path = "approval_link_browser.rs"]
 mod browser;
+#[path = "approval_link_prompt.rs"]
+mod prompt;
 
 use crate::daemon_lifecycle_text::py_strip;
 use crate::runner_authority_op::{KindResult, ERR_INVALID};
@@ -40,6 +42,8 @@ pub(crate) fn dispatch(args: &Value) -> KindResult {
     let harness = text("harness");
     let center = text("approval_center_url");
     match text("mode") {
+        Some("prompt") => prompt::plan(args),
+        Some("hint") => prompt::hint(args, queued.ok_or(ERR_INVALID)?),
         Some("primary") => {
             let queued = queued.unwrap_or_default();
             let binding = Binding {

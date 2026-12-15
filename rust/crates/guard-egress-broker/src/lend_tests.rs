@@ -2,6 +2,8 @@ use std::io::Write;
 
 use super::*;
 use crate::request::parse_head;
+use crate::response_screen::checked_heads;
+use crate::response_screen::MAX_RESPONSE_HEADS;
 
 const SECRET: &[u8] = b"synthetic-lent-secret-value";
 

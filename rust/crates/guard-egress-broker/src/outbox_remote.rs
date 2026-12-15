@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Command, Stdio};
 
 use crate::host::{Destination, Host};
+use crate::known_secret::KnownSecrets;
 pub(crate) use crate::outbox_http::read_response;
 use crate::policy::{self, Refusal, Route};
 use crate::server::Shared;
@@ -82,22 +83,23 @@ fn remote_id(text: &str) -> String {
     hex::encode(&Sha256::digest(text.as_bytes())[..16])
 }
 
-/// A repository path as the outbox compares it: lower-case, with no
-/// trailing slash or `.git`, and no `.`, `..` or empty segment.
+/// A repository path as the outbox compares it: with no trailing slash or
+/// `.git`, and no `.`, `..` or empty segment. Its case is kept: a host may
+/// tell `/Org/App` from `/org/app`, and the outbox reaches the repository
+/// the remote names, never one that only differs in case.
 pub(crate) fn https_path(path: &str) -> Option<String> {
     let trimmed = path.trim_end_matches('/');
     let trimmed = trimmed.strip_suffix(".git").unwrap_or(trimmed);
-    let lower = trimmed.to_ascii_lowercase();
-    let plain = lower.starts_with('/')
-        && lower.len() > 1
-        && lower.len() <= 512
-        && lower[1..]
+    let plain = trimmed.starts_with('/')
+        && trimmed.len() > 1
+        && trimmed.len() <= 512
+        && trimmed[1..]
             .split('/')
             .all(|part| !part.is_empty() && part != "." && part != "..")
-        && lower
+        && trimmed
             .bytes()
             .all(|b| b.is_ascii_graphic() && !b"?#%\\".contains(&b));
-    plain.then_some(lower)
+    plain.then(|| trimmed.to_owned())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -129,7 +131,21 @@ pub(crate) struct Response {
     pub body: Box<dyn Read>,
 }
 
+/// Why a call failed: before the remote could have read any of the
+/// request, or after it may have.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Failed {
+    Unsent,
+    Sent,
+}
+
 impl Response {
+    /// The body, up to `max` bytes, unless it carries a value the session
+    /// lends: a remote's answer reaches the box only screened.
+    pub(crate) fn read_screened(self, max: u64, known: &KnownSecrets) -> Option<Vec<u8>> {
+        self.read_all(max).filter(|body| !known.found_in(body))
+    }
+
     /// The body, up to `max` bytes; `None` past it or on a read error.
     pub(crate) fn read_all(mut self, max: u64) -> Option<Vec<u8>> {
         let mut out = Vec::new();
@@ -155,11 +171,14 @@ impl Transport<'_> {
     pub(crate) fn advertise(&self, remote: &Remote, service: Service) -> Result<Response, Refusal> {
         match remote {
             Remote::Https { host, path } => {
+                self.covered(host, path)?;
                 let target = format!("{path}.git/info/refs?service={}", service.name());
                 let accept = format!("application/x-{}-advertisement", service.name());
                 self.https(host, "GET", &target, &accept, None, &[])
             }
-            Remote::Local { path } => local(self.program, path, service, true, Vec::new()),
+            Remote::Local { path } => {
+                local(self.program, path, service, true, Vec::new()).map_err(|_| Refusal::Upstream)
+            }
         }
     }
 
@@ -170,15 +189,42 @@ impl Transport<'_> {
         service: Service,
         body: Vec<u8>,
     ) -> Result<Response, Refusal> {
+        self.rpc(remote, service, body)
+            .map_err(|_| Refusal::Upstream)
+    }
+
+    /// Send a push to the remote. A failure says whether the remote may
+    /// have read it, which decides whether the push may be sent again.
+    pub(crate) fn push(&self, remote: &Remote, body: Vec<u8>) -> Result<Response, Failed> {
+        self.rpc(remote, Service::ReceivePack, body)
+    }
+
+    fn rpc(&self, remote: &Remote, service: Service, body: Vec<u8>) -> Result<Response, Failed> {
         match remote {
             Remote::Https { host, path } => {
+                // A push the outbox sends is routine to a pinned remote or
+                // authorized by a person; a read needs the repository lent.
+                if service == Service::UploadPack {
+                    self.covered(host, path).map_err(|_| Failed::Unsent)?;
+                }
                 let target = format!("{path}.git/{}", service.name());
                 let accept = format!("application/x-{}-result", service.name());
                 let kind = format!("application/x-{}-request", service.name());
-                self.https(host, "POST", &target, &accept, Some(&kind), &body)
+                self.exchange(host, "POST", &target, &accept, Some(&kind), &body)
             }
             Remote::Local { path } => local(self.program, path, service, false, body),
         }
+    }
+
+    /// Refused unless the session lends its git credential for this
+    /// repository, not only for its host: the outbox reads only the
+    /// repositories the workspace's remotes name.
+    fn covered(&self, host: &str, path: &str) -> Result<(), Refusal> {
+        let host = Host::Name(host.to_owned());
+        let lent = self.session.context.credentials.lent(&host);
+        lent.filter(|lent| lent.covers_repository(path))
+            .map(|_| ())
+            .ok_or(Refusal::Upstream)
     }
 
     /// One request to a host the session lends a credential for, with that
@@ -192,20 +238,33 @@ impl Transport<'_> {
         content_type: Option<&str>,
         body: &[u8],
     ) -> Result<Response, Refusal> {
+        self.exchange(host, method, target, accept, content_type, body)
+            .map_err(|_| Refusal::Upstream)
+    }
+
+    fn exchange(
+        &self,
+        host: &str,
+        method: &str,
+        target: &str,
+        accept: &str,
+        content_type: Option<&str>,
+        body: &[u8],
+    ) -> Result<Response, Failed> {
         let destination = Destination {
             host: Host::Name(host.to_owned()),
             port: 443,
         };
         let route = policy::route(&self.session.context, &destination);
         if !matches!(route, Route::Credential(_)) {
-            return Err(Refusal::Upstream);
+            return Err(Failed::Unsent);
         }
         let lent = self
             .session
             .context
             .credentials
             .lent(&destination.host)
-            .ok_or(Refusal::Upstream)?;
+            .ok_or(Failed::Unsent)?;
         let authorization = lent.authorization();
         let mut head = zeroize::Zeroizing::new(format!(
             "{method} {target} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: git/hol-guard-outbox\r\nAccept: {accept}\r\nAuthorization: {}\r\nConnection: close\r\n",
@@ -222,15 +281,17 @@ impl Transport<'_> {
         }
         head.push_str("\r\n");
         let mut upstream =
-            terminate::connect_upstream(self.shared, self.session, &destination, host, &route)?;
+            terminate::connect_upstream(self.shared, self.session, &destination, host, &route)
+                .map_err(|_| Failed::Unsent)?;
+        // From the first byte written, the remote may have read the request.
         upstream
             .tls
             .write_all(head.as_bytes())
             .and_then(|()| upstream.tls.write_all(body))
             .and_then(|()| upstream.tls.flush())
-            .map_err(|_| Refusal::Upstream)?;
+            .map_err(|_| Failed::Sent)?;
         drop(head);
-        read_response(Box::new(upstream.tls))
+        read_response(Box::new(upstream.tls)).map_err(|_| Failed::Sent)
     }
 
     /// Whether `branch` is protected on a code-host remote, read from the
@@ -315,7 +376,7 @@ fn local(
     service: Service,
     advertise: bool,
     body: Vec<u8>,
-) -> Result<Response, Refusal> {
+) -> Result<Response, Failed> {
     let mut command = Command::new(program);
     command
         .env_clear()
@@ -346,16 +407,16 @@ fn local(
         })
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
-    let mut child = command.spawn().map_err(|_| Refusal::Upstream)?;
+    let mut child = command.spawn().map_err(|_| Failed::Unsent)?;
     if let Some(mut stdin) = child.stdin.take() {
         std::thread::Builder::new()
             .name("guard-outbox-input".to_owned())
             .spawn(move || {
                 let _ = stdin.write_all(&body);
             })
-            .map_err(|_| Refusal::Upstream)?;
+            .map_err(|_| Failed::Sent)?;
     }
-    let stdout = child.stdout.take().ok_or(Refusal::Upstream)?;
+    let stdout = child.stdout.take().ok_or(Failed::Sent)?;
     let content_type = if advertise {
         format!("application/x-{}-advertisement", service.name())
     } else {

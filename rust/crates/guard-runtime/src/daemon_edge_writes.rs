@@ -645,6 +645,9 @@ fn dashboard_network_payload_allowed(path: &str, body: &Value) -> bool {
                     .and_then(Value::as_str)
                     == Some("encrypted_context")
         }
+        _ if path.starts_with("/v1/agent-network/hooks/effect/") => {
+            path.ends_with("/cancel") && exact_fields(&[])
+        }
         _ if path.starts_with("/v1/agent-network/work/") => {
             matches!(
                 path.rsplit('/').next(),
@@ -730,6 +733,16 @@ fn dashboard_broker_requests_keep_paid_and_link_payloads_separate() {
 #[cfg(test)]
 #[test]
 fn agent_network_dashboard_cannot_use_general_encryption_or_hook_effects() {
+    let cancel = format!("/v1/agent-network/hooks/effect/{}/cancel", "a".repeat(64));
+    assert!(dashboard_network_payload_allowed(&cancel, &json!({})));
+    assert!(!dashboard_network_payload_allowed(
+        &cancel,
+        &json!({"force":true})
+    ));
+    assert!(!dashboard_network_payload_allowed(
+        &cancel.replace("cancel", "submit"),
+        &json!({})
+    ));
     let encrypt = "/v1/agent-network/encrypt";
     let hook = "/v1/agent-network/hooks/effect";
     let intent = "/v1/agent-network/broker/intent";

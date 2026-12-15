@@ -91,6 +91,24 @@ fn schema_describing_pragmas_are_read_only() {
 }
 
 #[test]
+fn schema_describing_dot_commands_are_read_only() {
+    let root = fixture("dot-reads");
+    let results: Vec<bool> = [
+        &["inventory.db", ".tables"][..],
+        &["-readonly", "inventory.db", ".schema items"],
+        &["inventory.db", ".indexes items"],
+        &["-readonly", "inventory.db", ".fullschema --indent"],
+    ]
+    .iter()
+    .map(|arguments| safe(&root, arguments))
+    .collect();
+    let _ = std::fs::remove_dir_all(&root);
+    for (index, result) in results.iter().enumerate() {
+        assert!(result, "case {index}");
+    }
+}
+
+#[test]
 fn setting_and_unlisted_pragmas_stay_reviewed() {
     let root = fixture("pragma-writes");
     let results: Vec<bool> = [
@@ -129,7 +147,9 @@ fn writes_dot_commands_and_second_statements_stay_reviewed() {
         &["inventory.db", "delete from items"],
         &["inventory.db", "select 1; drop table items"],
         &["inventory.db", ".dump"],
-        &["inventory.db", ".tables"],
+        &["inventory.db", ".output notes.txt"],
+        &["inventory.db", ".schema items\n.shell id"],
+        &["inventory.db", ".tables", "select 1"],
         &["inventory.db", "pragma journal_mode=wal"],
         &[
             "inventory.db",

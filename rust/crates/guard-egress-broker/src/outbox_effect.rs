@@ -30,12 +30,14 @@ pub(crate) fn released(
 }
 
 /// Whether a saved answer now covers a push that is already held. Its review
-/// was recorded when it was held, so nothing is recorded again.
-pub(crate) fn answered_since(transport: &Transport<'_>, entry: &Entry, digest: &str) -> bool {
+/// was recorded when it was held, so nothing is recorded again. On an
+/// unattended host one nothing covers is [`Release::Refuse`]: nobody will
+/// answer the review it already has (GSB-T125).
+pub(crate) fn answered_since(transport: &Transport<'_>, entry: &Entry, digest: &str) -> Release {
     let Some(releaser) = transport.session.context.release.as_deref() else {
-        return false;
+        return Release::Ask;
     };
-    read_push(&entry.body)
+    let release = read_push(&entry.body)
         .and_then(|push| {
             held_effect(
                 transport,
@@ -46,7 +48,11 @@ pub(crate) fn answered_since(transport: &Transport<'_>, entry: &Entry, digest: &
                 digest,
             )
         })
-        .is_some_and(|effect| releaser.release(&effect).releases())
+        .map_or(Release::Ask, |effect| releaser.release(&effect));
+    if release == Release::Ask && releaser.unattended() {
+        return Release::Refuse;
+    }
+    release
 }
 
 /// The held push as the session's releaser sees it: its binding, and a

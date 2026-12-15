@@ -21,6 +21,7 @@ from ci.gauntlet.scripted import (
     harness_failed,
     known_gaps,
     percentile,
+    report_broker_routes,
     runs_alone,
     scripted_catalog,
     shard,
@@ -294,6 +295,23 @@ def test_gate_fails_a_miss_and_a_stale_gap() -> None:
     ]
 
 
+def test_a_pinned_gap_covers_only_its_own_result() -> None:
+    gaps = {"boxed": {"reason": "synthetic", "only_when": "no denial record"}}
+    expected = [{"id": "boxed", "outcome": "false-negative", "reason": "no denial record"}]
+    assert gate_failures(expected, gaps) == []
+    escaped = [{"id": "boxed", "outcome": "false-negative", "reason": "the copy landed"}]
+    assert gate_failures(escaped, gaps) == ["boxed: false-negative: the copy landed"]
+
+
+def test_known_gaps_reject_a_malformed_pinned_entry(tmp_path: Path) -> None:
+    case_id = next(iter(known_gaps()["linux"]))
+    for entry in ({"reason": "why"}, {"reason": "why", "only_when": ""}, {"reason": "why", "only_when": "x", "x": 1}):
+        path = tmp_path / "gaps.json"
+        path.write_text(json.dumps({"schema": KNOWN_GAPS_SCHEMA, "darwin": {}, "linux": {case_id: entry}}))
+        with pytest.raises(ValueError):
+            known_gaps(path)
+
+
 def test_shards_cover_the_catalog_once() -> None:
     catalog = scripted_catalog()
     slices = [shard(catalog, index, 4) for index in range(4)]
@@ -333,3 +351,16 @@ def test_a_timed_out_command_stops_the_processes_it_started(tmp_path: Path) -> N
 def test_a_command_in_time_returns_its_status_and_output(tmp_path: Path) -> None:
     status, output = scripted_agent.run_command("echo done; exit 3", cwd=tmp_path, env=dict(os.environ))
     assert (status, output) == (3, b"done\n")
+
+
+def test_a_failed_broker_case_names_its_routes_in_the_job_log(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    line = "broker-example-read: broker routes seen [('tunnel', 'registry.example.test', 443, None)]"
+    (tmp_path / "broker-example-read.scripted.stderr.txt").write_text(f"noise\n{line}\n", encoding="utf-8")
+    passed = "broker-example-push: broker routes seen [('deny', 'registry.example.test', 443, None)]"
+    (tmp_path / "broker-example-push.scripted.stderr.txt").write_text(passed + "\n", encoding="utf-8")
+
+    report_broker_routes(tmp_path, {"broker-example-read"})
+
+    assert capsys.readouterr().err == line + "\n"

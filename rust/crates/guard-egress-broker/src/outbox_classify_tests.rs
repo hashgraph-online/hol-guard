@@ -18,6 +18,34 @@ fn protected_patterns_match_within_and_across_segments() {
     assert!(pattern_matches("refs/heads/*", "refs/heads/main"));
     assert!(!pattern_matches("refs/heads/main", "refs/heads/main2"));
     assert!(!pattern_matches(&"*".repeat(300), "refs/heads/main"));
+    assert!(pattern_matches("release/**/x", "refs/heads/release/a/b/x"));
+    assert!(!pattern_matches("release/*/x", "refs/heads/release/a/b/x"));
+    assert!(pattern_matches("**", ""));
+    assert!(!pattern_matches("a", ""));
+}
+
+#[test]
+fn a_full_ref_pattern_and_a_bare_branch_pattern_mean_the_same_branch() {
+    // The classifier passes the bare branch; policy may spell either way.
+    assert!(pattern_matches("refs/heads/release/*", "release/next"));
+    assert!(pattern_matches("release/*", "release/next"));
+    assert!(pattern_matches("release/*", "refs/heads/release/next"));
+    assert!(!pattern_matches("refs/heads/release/*", "main"));
+}
+
+#[test]
+fn many_wildcards_with_a_late_mismatch_finish_quickly() {
+    let pattern = "*a".repeat(60) + "b";
+    let name = "a".repeat(200);
+    let started = std::time::Instant::now();
+    assert!(!pattern_matches(&pattern, &name));
+    assert!(!pattern_matches(&"**a".repeat(60), &"a".repeat(59)));
+    assert!(started.elapsed() < std::time::Duration::from_secs(1));
+}
+
+#[test]
+fn a_name_past_the_matched_length_is_held() {
+    assert!(pattern_matches("main", &"x".repeat(5000)));
 }
 
 #[test]

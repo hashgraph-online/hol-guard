@@ -14,6 +14,7 @@
 //! refused the way it was before the broker had one.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use guard_egress_broker::{Outbox, OutboxConfig, PinnedRemote, Remote};
@@ -22,14 +23,15 @@ use guard_egress_broker::{Outbox, OutboxConfig, PinnedRemote, Remote};
 const OUTBOX_DIR: &str = "egress-outbox";
 /// The most remotes one session pins in its outbox.
 const MAX_REMOTES: usize = 32;
+/// Numbers each outbox this resident builds, so a session's replacement
+/// never shares a staging directory with the outbox it replaces.
+static GENERATION: AtomicU64 = AtomicU64::new(0);
 /// The longest remote the box's Git configuration rewrites.
 pub(crate) const MAX_LOCAL_REMOTE_BYTES: usize = 1024;
 
 /// An outbox for one session.
 pub(crate) struct Built {
     pub outbox: Arc<Outbox>,
-    /// The session's staging directory, removed when the session closes.
-    pub staging: PathBuf,
     /// Each local remote's outbox id and the text the workspace names it
     /// by, for the box's `insteadOf` lines.
     pub local: Vec<(String, String)>,
@@ -72,10 +74,12 @@ pub(crate) fn build(
         }
     }
     local.retain(|(id, _)| pinned.iter().any(|pin| &pin.id == id));
-    let staging = root(guard_home).join(key.iter().map(|b| format!("{b:02x}")).collect::<String>());
+    let generation = GENERATION.fetch_add(1, Ordering::Relaxed);
+    let key: String = key.iter().map(|b| format!("{b:02x}")).collect();
+    let staging = root(guard_home).join(format!("{key}-{generation}"));
     let outbox = Outbox::new(
         OutboxConfig {
-            staging: staging.clone(),
+            staging,
             git,
             remotes: pinned,
             protected,
@@ -86,7 +90,6 @@ pub(crate) fn build(
     );
     Some(Built {
         outbox: Arc::new(outbox),
-        staging,
         local,
     })
 }
