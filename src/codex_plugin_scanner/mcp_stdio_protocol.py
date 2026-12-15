@@ -64,6 +64,10 @@ def _mcp_probe_input(protocol_version: str) -> str:
     )
 
 
+class _DiscoveryValueError(ValueError):
+    """A complete value violates the discovery contract."""
+
+
 def _finite_number(token: str) -> float:
     value = float(token)
     if not math.isfinite(value):
@@ -131,6 +135,8 @@ def _parse_mcp_messages(stdout: str | bytes) -> list[dict[str, object]]:
                 value, next_cursor = decoder.raw_decode(suffix.lstrip())
             except json.JSONDecodeError:
                 raise ValueError("MCP stdio output contains a non-JSON message") from None
+            except ValueError as exc:
+                raise _DiscoveryValueError("Invalid MCP stdio JSON field or number") from exc
             consumed_text = suffix[: leading + next_cursor]
             cursor += len(consumed_text.encode("utf-8"))
             if isinstance(value, dict) and value.get("jsonrpc") == "2.0":
@@ -141,6 +147,8 @@ def _parse_mcp_messages(stdout: str | bytes) -> list[dict[str, object]]:
             value = decoder.decode(candidate)
         except json.JSONDecodeError:
             raise ValueError("MCP stdio Content-Length frame is not valid JSON") from None
+        except ValueError as exc:
+            raise _DiscoveryValueError("Invalid MCP stdio JSON field or number") from exc
         if isinstance(value, dict) and value.get("jsonrpc") == "2.0":
             messages.append(value)
             continue
@@ -412,6 +420,8 @@ class _McpDiscoveryPages:
             return b"", True
         try:
             messages = _parse_mcp_messages(stdout)
+        except _DiscoveryValueError:
+            return b"", True
         except (ValueError, RecursionError):
             # A read can end in the middle of a frame.
             return b"", False
