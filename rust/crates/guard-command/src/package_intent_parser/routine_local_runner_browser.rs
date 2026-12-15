@@ -6,10 +6,11 @@
 //! install` fetches the Cypress binary, and `wdio config` installs packages.
 //! So a browser runner counts as routine only for its run subcommand, and
 //! only while every address named on the command line is loopback. Any
-//! other subcommand, or a public `--baseUrl`, leaves the package review in
-//! place. `--browser` must name a browser, not a path: Cypress starts any
-//! executable that option points at. Vitest's browser mode needs nothing
-//! here: `vitest --browser` is the `vitest` runner already on the list.
+//! other subcommand, a public `--baseUrl`, or a `--hostname` that is not
+//! loopback leaves the package review in place. `--browser` must name a
+//! browser, not a path: Cypress starts any executable that option points at.
+//! Vitest's browser mode needs nothing here: `vitest --browser` is the
+//! `vitest` runner already on the list.
 //!
 //! The addresses a runner's own config file names are not read here. The
 //! config is the project's checked-in file, so it is the project's choice,
@@ -39,48 +40,85 @@ pub(super) fn browser_runner_arguments(package_name: &str, tokens: &[String]) ->
     let rest = &tokens[position + 2..];
     rest.first().is_some_and(|word| word == subcommand)
         && rest.iter().all(|word| loopback_only(word))
-        && browser_names(rest)
+        && option_values_hold(rest)
 }
 
-/// Whether every `--browser` or `-b` value is a plain browser name.
-fn browser_names(words: &[String]) -> bool {
-    let mut value_next = false;
+/// Options whose value is checked: a browser must be named, not a path, and
+/// a host must be loopback.
+const VALUE_OPTIONS: [(&str, char, fn(&str) -> bool); 2] = [
+    ("--browser", 'b', plain_browser_name),
+    ("--hostname", 'h', loopback_host),
+];
+
+/// Whether every checked option value holds, in the separate (`-b chrome`),
+/// equals (`--browser=chrome`) and attached (`-bchrome`, `-qbchrome`) forms.
+/// A short-option cluster is read the way the runners' option parsers read
+/// it: the first checked letter takes the rest of the word as its value.
+fn option_values_hold(words: &[String]) -> bool {
+    let mut pending: Option<fn(&str) -> bool> = None;
     for word in words {
-        let value = if value_next {
-            value_next = false;
-            Some(word.as_str())
-        } else if word == "--browser" || word == "-b" {
-            value_next = true;
-            None
-        } else {
-            word.strip_prefix("--browser=")
-                .or_else(|| word.strip_prefix("-b="))
+        if let Some(check) = pending.take() {
+            if !check(word) {
+                return false;
+            }
+            continue;
+        }
+        let Some((value, check)) = option_value(word) else {
+            continue;
         };
-        if value.is_some_and(|name| !plain_browser_name(name)) {
-            return false;
+        match value {
+            Some(value) if !check(value) => return false,
+            Some(_) => {}
+            None => pending = Some(check),
         }
     }
-    !value_next
+    pending.is_none()
 }
 
-/// `chromium`, `chrome:beta`, `msedge-dev`, `all`: never a path.
+/// The checked option one word sets, with its attached value when the word
+/// carries one.
+fn option_value(word: &str) -> Option<(Option<&str>, fn(&str) -> bool)> {
+    for (long, _, check) in VALUE_OPTIONS {
+        if word == long {
+            return Some((None, check));
+        }
+        if let Some(value) = word.strip_prefix(long).and_then(|v| v.strip_prefix('=')) {
+            return Some((Some(value), check));
+        }
+    }
+    let cluster = word.strip_prefix('-').filter(|c| !c.starts_with('-'))?;
+    let (index, check) = cluster.char_indices().find_map(|(index, letter)| {
+        VALUE_OPTIONS
+            .iter()
+            .find(|(_, short, _)| *short == letter)
+            .map(|(_, _, check)| (index, *check))
+    })?;
+    let attached = &cluster[index + 1..];
+    let attached = attached.strip_prefix('=').unwrap_or(attached);
+    Some(((!attached.is_empty()).then_some(attached), check))
+}
+
+/// `chromium`, `chrome:beta`, `msedge-dev`, `all`: never a path. A drive
+/// prefix such as `C:` reads as a path on Windows, so it is refused.
 fn plain_browser_name(name: &str) -> bool {
+    let bytes = name.as_bytes();
     !name.is_empty()
         && name.len() <= 32
-        && name
-            .bytes()
+        && !(bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':')
+        && bytes
+            .iter()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b':' | b'_'))
 }
 
 /// Whether every address in one word is loopback. A word with no `://`
-/// names no address.
+/// names no address. The authority runs to the next `/`, `?` or `#`, and any
+/// character a loopback authority cannot hold (a quote, a comma, `@` for a
+/// user) refuses the word rather than ending the authority early.
 fn loopback_only(word: &str) -> bool {
     let mut remaining = word;
     while let Some(at) = remaining.find("://") {
         let after = &remaining[at + 3..];
-        let end = after
-            .find(|c: char| matches!(c, '/' | '?' | '#' | ',' | ' ' | '"' | '\''))
-            .unwrap_or(after.len());
+        let end = after.find(['/', '?', '#']).unwrap_or(after.len());
         if !loopback_authority(&after[..end]) {
             return false;
         }
@@ -110,6 +148,11 @@ fn loopback_authority(authority: &str) -> bool {
         && (host.eq_ignore_ascii_case("localhost")
             || host == "127.0.0.1"
             || (authority.starts_with('[') && host == "::1"))
+}
+
+/// A host option's value: `localhost`, `127.0.0.1`, `::1` or `[::1]`.
+fn loopback_host(host: &str) -> bool {
+    host.eq_ignore_ascii_case("localhost") || matches!(host, "127.0.0.1" | "::1" | "[::1]")
 }
 
 #[cfg(test)]

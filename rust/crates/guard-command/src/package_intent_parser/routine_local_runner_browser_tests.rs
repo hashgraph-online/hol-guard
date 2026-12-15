@@ -69,6 +69,26 @@ fn browser_paths_keep_the_review() {
     assert!(!passes("cypress", "npx cypress run --browser=/tmp/chrome"));
     assert!(!passes("cypress", "npx cypress run -b ../chrome"));
     assert!(!passes("cypress", "npx cypress run --browser"));
+    assert!(!passes("cypress", "npx cypress run -b/tmp/custom-browser"));
+    assert!(!passes("cypress", "npx cypress run -qb/tmp/custom-browser"));
+    assert!(!passes("cypress", "npx cypress run -b=C:evil"));
+    assert!(passes("cypress", "npx cypress run -bchrome"));
+    assert!(passes("cypress", "npx cypress run -q -b firefox"));
+}
+
+#[test]
+fn host_options_must_be_loopback() {
+    for command in [
+        "npx wdio run wdio.conf.ts --hostname example.com",
+        "npx wdio run wdio.conf.ts --hostname=example.com",
+        "npx wdio run wdio.conf.ts -h example.com",
+        "npx wdio run wdio.conf.ts -hexample.com",
+        "npx wdio run wdio.conf.ts --hostname",
+    ] {
+        assert!(!passes("wdio", command), "{command}");
+    }
+    assert!(passes("wdio", "npx wdio run wdio.conf.ts --hostname localhost"));
+    assert!(passes("wdio", "npx wdio run wdio.conf.ts -h 127.0.0.1"));
 }
 
 #[test]
@@ -79,6 +99,8 @@ fn browser_names_are_plain() {
     assert!(!plain_browser_name(""));
     assert!(!plain_browser_name("chrome.exe"));
     assert!(!plain_browser_name("bin/chrome"));
+    assert!(!plain_browser_name("C:evil"));
+    assert!(!plain_browser_name("c:chrome"));
 }
 
 #[test]
@@ -93,6 +115,10 @@ fn loopback_words() {
     assert!(!loopback_only("http://[::2]:80"));
     assert!(!loopback_only("http://127.0.0.2"));
     assert!(!loopback_only("http://localhost:3000,https://example.com"));
+    assert!(!loopback_only("http://localhost'@example.com/"));
+    assert!(!loopback_only("http://localhost,@example.com/"));
+    assert!(!loopback_only("http://user@localhost:3000/"));
+    assert!(!loopback_only("'http://localhost\"@example.com'"));
 }
 
 /// The whole verdict over an installed, locked `@playwright/test`, the

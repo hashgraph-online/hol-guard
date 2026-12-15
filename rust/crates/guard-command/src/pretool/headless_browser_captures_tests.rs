@@ -1,4 +1,5 @@
-use super::{named_like, IMAGE_EXTENSIONS};
+use super::{named_like, output_target, IMAGE_EXTENSIONS};
+use crate::pretool::PathContext;
 
 #[test]
 fn an_image_or_pdf_name_is_read_in_any_letter_case() {
@@ -23,4 +24,20 @@ fn a_bare_extension_or_another_kind_of_file_is_refused() {
     }
     assert!(!named_like("report.pdf.py", &[".pdf"]));
     assert!(!named_like("report.png", &[".pdf"]));
+}
+
+#[test]
+fn a_capture_path_the_browser_would_not_expand_is_refused() {
+    let home = tempfile::tempdir().unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    let cwd = workspace.path().to_str().unwrap();
+    let context = PathContext {
+        home_dir: home.path().to_str(),
+        cwd: Some(cwd),
+        ..PathContext::default()
+    };
+    assert!(output_target("shots/home.png", context));
+    for path in ["~/shots/home.png", "~/report.pdf", "~"] {
+        assert!(!output_target(path, context), "{path}");
+    }
 }

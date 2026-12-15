@@ -86,11 +86,14 @@ fn named_like(path: &str, extensions: &[&str]) -> bool {
         .any(|extension| name.len() > extension.len() && name.ends_with(extension))
 }
 
-/// The workspace, a linked worktree, or a private temporary directory.
+/// The workspace, a linked worktree, or a private temporary directory. The
+/// browser does not expand a leading `~`, so such a path names a different
+/// file from the one the write check would read and is refused.
 fn output_target(path: &str, context: super::PathContext<'_>) -> bool {
-    super::safe_writes::bounded_file_write_target(path, context.home_dir, context.cwd)
-        || (private_parent(path)
-            && super::safe_writes::bounded_temporary_copy_target(path, context))
+    !path.starts_with('~')
+        && (super::safe_writes::bounded_file_write_target(path, context.home_dir, context.cwd)
+            || (private_parent(path)
+                && super::safe_writes::bounded_temporary_copy_target(path, context)))
 }
 
 /// The folder the output lands in is not group- or world-writable. A file
