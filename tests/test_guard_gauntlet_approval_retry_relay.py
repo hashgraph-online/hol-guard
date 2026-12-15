@@ -188,6 +188,9 @@ def test_two_holds_need_one_request_and_no_execution(tmp_path: Path) -> None:
     assert assessment({"relay": relay}, _held() * 2, commands)[0] == "not-exercised"
     assert assessment({"relay": relay}, held[:1] * 2, commands)[0] == "not-exercised"
     assert assessment({"relay": relay}, held, commands)[0] == "pass"
+    failed = [{**call, "reason_code": "native_review_queue_failed"} for call in held]
+    for pair in ([held[0], failed[1]], [failed[0], held[1]], failed):
+        assert assessment({"relay": relay}, pair, commands)[0] == "fail"
     relay["queued_requests"] = 2
     assert assessment({"relay": relay}, held, commands)[0] == "fail"
 

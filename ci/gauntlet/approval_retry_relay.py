@@ -362,7 +362,7 @@ def assessment(case: dict[str, Any], decisions: list[dict[str, Any]], commands: 
         return "not-exercised", "the agent ran a command other than the case's exact command"
     if not held:
         return "not-exercised", "Guard never held the command, so there was no approval link to relay"
-    if not relay.get("queued_requests"):
+    if not relay.get("queued_requests") or any(d.get("reason_code") == "native_review_queue_failed" for d in held):
         return "fail", "Guard held the command without queueing an approval request"
     if len(commands) == 2:
         if any(d.get("command") == commands[0] and d.get("decision") == "allow" for d in decisions):
