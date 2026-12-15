@@ -18,7 +18,8 @@ export async function managedAgents(signal?: AbortSignal) {
     const ref = enrollmentRef(a);
     if (!ref) return [];
     const provider = ["openclaw", "grok", "dot", "muse", "api"].includes(a.harness) ? a.harness : "other";
-    const label = a.label + " · " + a.harness;
+    const tool = snapshot.adapters.find(adapter => adapter.id === a.harness)?.label || a.harness;
+    const label = a.label && a.label !== tool ? a.label + " · " + tool : tool;
     labels.set(label, (labels.get(label) ?? 0) + 1);
     return [{ ref, provider, label, id: a.id }];
   });
