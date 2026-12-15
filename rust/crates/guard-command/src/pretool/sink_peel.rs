@@ -451,11 +451,22 @@ pub(in crate::pretool) fn lex_globbed(
     lexer::lex_marked(command).map(|lexed| (lexed.tokens, lexed.exact, !lexed.inexact_beyond_globs))
 }
 
-/// A word as the shell would have to be given it back.
+/// A word as the shell would have to be given it back. A `NAME=value` word
+/// keeps its name bare, so a leading one stays an assignment.
 fn shell_quote(value: &str) -> String {
     if value.is_empty() {
         return "''".to_owned();
     }
+    if let Some(name) = crate::parser_executables::assignment_name(value) {
+        let rest = &value[name.len() + 1..];
+        if !rest.is_empty() {
+            return format!("{name}={}", shell_quote_plain(rest));
+        }
+    }
+    shell_quote_plain(value)
+}
+
+fn shell_quote_plain(value: &str) -> String {
     if value
         .chars()
         .all(|character| character.is_ascii_alphanumeric() || "_@%+=:,./-".contains(character))
@@ -994,3 +1005,7 @@ mod heredoc_tests;
 #[cfg(test)]
 #[path = "sink_peel_trailing_newline_tests.rs"]
 mod trailing_newline_tests;
+
+#[cfg(test)]
+#[path = "sink_peel_quote_tests.rs"]
+mod quote_tests;
