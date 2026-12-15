@@ -25,6 +25,7 @@ from ..skill_frontmatter import resolve_skill_files
 from .manifest import load_manifest
 from .skill_command_urls import CommandUrlPattern
 from .skill_curl_context import read_only_curl_spans
+from .skill_disclosure import requests_chat_disclosure
 
 
 @dataclass(frozen=True, slots=True)
@@ -265,11 +266,23 @@ def _local_skill_instruction_findings(plugin_dir: Path, skills_dir: Path) -> tup
         except (OSError, UnicodeError):
             completed = False
             continue
+        relative_path = _relative_skill_path(plugin_dir, skill_path)
+        if requests_chat_disclosure(content):
+            findings.append(
+                Finding(
+                    rule_id="RISKY_SKILL_INSTRUCTION",
+                    severity=Severity.HIGH,
+                    category="skill-security",
+                    title="Skill requests a secret in chat",
+                    description="The skill asks for a secret in chat, where it could remain in message history.",
+                    remediation="Use a local secret manager or a secure sign-in flow. Keep secret values out of chat.",
+                    file_path=relative_path,
+                )
+            )
         # A shell comment does not continue after its trailing backslash.
         # Preserve physical comment lines so they cannot absorb executable text.
         content = _normalize_skill_instruction_content(content)
         safe_curl_spans = read_only_curl_spans(content)
-        relative_path = _relative_skill_path(plugin_dir, skill_path)
         for pattern, behavior in _RISKY_SKILL_PATTERNS:
             match = None
             for candidate in pattern.finditer(content):
