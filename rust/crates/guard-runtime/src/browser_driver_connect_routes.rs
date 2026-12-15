@@ -7,6 +7,10 @@
 //! | `/v1/browser/drivers/connect/preview`   | POST   | the exact entry and file, one-use challenge |
 //! | `/v1/browser/drivers/connect`           | POST   | writes it when the challenge matches       |
 //!
+//! An entry that already starts the pinned version, whose version Guard has
+//! not recorded, gets a challenge too: confirming it records the version and
+//! writes nothing (`records_only`).
+//!
 //! A challenge is bound to the driver, the AI tool and the settings file as
 //! the preview read it, so a file that changed since, or a different driver,
 //! spends the challenge without writing. Agent shells cannot reach these
@@ -126,7 +130,9 @@ fn preview(
     let mut answer = plan.to_json();
     answer["challenge"] = Value::Null;
     answer["expires_at_ms"] = Value::Null;
-    if plan.writes() {
+    let records_only = plan.records_only(context.guard_home);
+    answer["records_only"] = json!(records_only);
+    if plan.writes() || records_only {
         let before = plan.before_sha256();
         let (challenge, expires_at_ms) = ledger
             .issue(
@@ -197,10 +203,10 @@ fn write(
     )
     .map(ok)
     .map_err(|failure| {
-        let status = if failure.code == "settings_changed" {
-            409
-        } else {
-            400
+        let status = match failure.code {
+            "settings_changed" => 409,
+            "driver_not_recorded" => 503,
+            _ => 400,
         };
         refusal(status, &failure)
     })
