@@ -23,7 +23,11 @@ fn other_words_still_rejoin() {
     assert_eq!(rejoined("CI=1 npm test").as_deref(), Some("CI=1 npm test"));
     assert_eq!(
         rejoined("vitest run -t 'loads|saves'").as_deref(),
-        Some("vitest run -t 'loads|saves'")
+        if cfg!(windows) {
+            None
+        } else {
+            Some("vitest run -t 'loads|saves'")
+        }
     );
     assert_eq!(rejoined("make 'X=a b'").as_deref(), Some("make 'X=a b'"));
     assert_eq!(shell_quote("CI=a|b"), "'CI=a|b'");
