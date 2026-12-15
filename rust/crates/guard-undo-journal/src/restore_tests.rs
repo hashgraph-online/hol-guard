@@ -23,7 +23,7 @@ fn workspace() -> tempfile::TempDir {
 
 fn run(journal: &Journal, session: &str, root: &std::path::Path, change: impl FnOnce()) -> String {
     let writer = journal.begin(session, root, Origin::Run).unwrap();
-    let snapshot = Snapshot::take(writer, root, Budget::default()).unwrap();
+    let snapshot = Snapshot::take(writer, Budget::default()).unwrap();
     change();
     snapshot.settle().unwrap().unwrap()
 }
@@ -240,4 +240,102 @@ fn undoing_a_restore_puts_every_root_back() {
             text
         );
     }
+}
+
+#[test]
+fn restoring_a_session_removes_what_a_later_call_put_in_a_recreated_directory() {
+    let home = tempfile::tempdir().unwrap();
+    let root = workspace();
+    let journal = Journal::open(home.path()).unwrap();
+    let base = root.path().to_path_buf();
+    run(&journal, "s", root.path(), || {
+        fs::remove_dir_all(base.join("src")).unwrap();
+    });
+    run(&journal, "s", root.path(), || {
+        fs::create_dir(base.join("src")).unwrap();
+        fs::write(base.join("src/generated.rs"), "// new\n").unwrap();
+    });
+    let digest = Journal::session_digest("s");
+    restore(&journal, &Selection::Session(digest), Budget::default()).unwrap();
+    assert_eq!(
+        fs::read_to_string(base.join("src/lib.rs")).unwrap(),
+        "fn a() {}\n"
+    );
+    assert!(!base.join("src/generated.rs").exists());
+}
+
+#[test]
+fn a_file_comes_back_into_an_unchanged_read_only_directory() {
+    let home = tempfile::tempdir().unwrap();
+    let root = workspace();
+    let journal = Journal::open(home.path()).unwrap();
+    let base = root.path().to_path_buf();
+    let locked = base.join("locked");
+    fs::create_dir(&locked).unwrap();
+    fs::write(locked.join("kept.txt"), "kept\n").unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o555)).unwrap();
+    let call = run(&journal, "s", root.path(), || {
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::remove_file(locked.join("kept.txt")).unwrap();
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o555)).unwrap();
+    });
+    let restored = restore(&journal, &Selection::Call(call), Budget::default()).unwrap();
+    assert_eq!(restored.skipped, 0);
+    assert_eq!(
+        fs::read_to_string(locked.join("kept.txt")).unwrap(),
+        "kept\n"
+    );
+    let mode = fs::metadata(&locked).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o555);
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[test]
+fn the_undo_record_keeps_a_path_a_catalog_rule_now_covers() {
+    let home = tempfile::tempdir().unwrap();
+    let root = workspace();
+    let journal = Journal::open(home.path()).unwrap();
+    let base = root.path().to_path_buf();
+    fs::create_dir(base.join("target")).unwrap();
+    fs::write(base.join("target/notes.txt"), "before\n").unwrap();
+    let call = run(&journal, "s", root.path(), || {
+        fs::write(base.join("target/notes.txt"), "after\n").unwrap();
+    });
+    // A manifest appears later, so `target` now reads as build output.
+    fs::write(base.join("Cargo.toml"), "[package]\n").unwrap();
+    let restored = restore(&journal, &Selection::Call(call), Budget::default()).unwrap();
+    assert_eq!(
+        fs::read_to_string(base.join("target/notes.txt")).unwrap(),
+        "before\n"
+    );
+    let undo = restored.undo.expect("an undo record");
+    restore(&journal, &Selection::Call(undo), Budget::default()).unwrap();
+    assert_eq!(
+        fs::read_to_string(base.join("target/notes.txt")).unwrap(),
+        "after\n"
+    );
+}
+
+#[test]
+fn restore_refuses_a_root_reached_through_a_link_above_it() {
+    let home = tempfile::tempdir().unwrap();
+    let outer = tempfile::tempdir().unwrap();
+    let base = outer.path().canonicalize().unwrap();
+    fs::create_dir_all(base.join("tree/project")).unwrap();
+    fs::write(base.join("tree/project/notes.txt"), "kept\n").unwrap();
+    let journal = Journal::open(home.path()).unwrap();
+    let project = base.join("tree/project");
+    let call = run(&journal, "s", &project, || {
+        fs::write(project.join("notes.txt"), "changed\n").unwrap();
+    });
+    // The recorded root's parent becomes a link to another tree.
+    fs::create_dir_all(base.join("elsewhere/project")).unwrap();
+    fs::write(base.join("elsewhere/project/notes.txt"), "other\n").unwrap();
+    fs::rename(base.join("tree"), base.join("moved")).unwrap();
+    std::os::unix::fs::symlink(base.join("elsewhere"), base.join("tree")).unwrap();
+    assert!(restore(&journal, &Selection::Call(call), Budget::default()).is_err());
+    assert_eq!(
+        fs::read_to_string(base.join("elsewhere/project/notes.txt")).unwrap(),
+        "other\n"
+    );
 }

@@ -3,7 +3,9 @@
 //!
 //! A rule names a directory. It matches by name alone, or only when one of
 //! its `beside` files sits next to the directory, or one of its `inside`
-//! files sits in it. The files are looked up without following links, so a
+//! files sits in it. A rule with a `parent` matches only inside a directory
+//! of that name, so `.yarn/cache` is rebuildable while `.yarn/patches`, which
+//! holds installation inputs, is kept. The files are looked up without following links, so a
 //! link cannot make a kept directory look rebuildable.
 
 use std::ffi::OsStr;
@@ -28,6 +30,8 @@ struct Document {
 #[serde(deny_unknown_fields)]
 struct Rule {
     name: String,
+    #[serde(default)]
+    parent: Option<String>,
     #[serde(default)]
     beside: Vec<String>,
     #[serde(default)]
@@ -55,6 +59,7 @@ impl Catalog {
         }
         let names_ok = document.directories.iter().all(|rule| {
             plain_name(&rule.name)
+                && rule.parent.as_deref().is_none_or(plain_name)
                 && rule.beside.iter().all(|name| plain_name(name))
                 && rule.inside.iter().all(|name| plain_name(name))
         });
@@ -68,8 +73,13 @@ impl Catalog {
         let Some(name) = name.to_str() else {
             return false;
         };
+        let parent_name = parent.file_name().and_then(OsStr::to_str);
         self.rules.iter().any(|rule| {
             rule.name == name
+                && rule
+                    .parent
+                    .as_deref()
+                    .is_none_or(|wanted| parent_name == Some(wanted))
                 && (rule.beside.is_empty() && rule.inside.is_empty()
                     || rule.beside.iter().any(|file| present(&parent.join(file)))
                     || rule

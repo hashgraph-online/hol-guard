@@ -72,7 +72,7 @@ mod journal_backed {
             path: b"notes-synthetic.txt".to_vec(),
             depth: Depth::Tree,
         }];
-        keep_named(&mut writer, &root, &named, Budget::default()).unwrap();
+        keep_named(&mut writer, &named, Budget::default()).unwrap();
         let call = writer.commit().unwrap().unwrap();
         fs::remove_file(root.join("notes-synthetic.txt")).unwrap();
 

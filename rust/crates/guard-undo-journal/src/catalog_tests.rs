@@ -53,3 +53,37 @@ fn a_link_does_not_stand_in_for_the_marker_file() {
     .unwrap();
     assert!(!Catalog::shipped().rebuildable(root.path(), OsStr::new("target")));
 }
+
+#[test]
+fn only_the_yarn_caches_are_rebuildable_not_its_installation_inputs() {
+    let root = tempfile::tempdir().unwrap();
+    let yarn = root.path().join(".yarn");
+    fs::create_dir(&yarn).unwrap();
+    fs::write(yarn.join("install-state.gz"), "").unwrap();
+    assert!(!Catalog::shipped().rebuildable(root.path(), OsStr::new(".yarn")));
+    for kept in ["patches", "releases", "plugins"] {
+        assert!(
+            !Catalog::shipped().rebuildable(&yarn, OsStr::new(kept)),
+            "{kept}"
+        );
+    }
+    assert!(Catalog::shipped().rebuildable(&yarn, OsStr::new("cache")));
+    assert!(Catalog::shipped().rebuildable(&yarn, OsStr::new("unplugged")));
+    // The same name outside `.yarn` is an ordinary directory.
+    fs::write(root.path().join("install-state.gz"), "").unwrap();
+    assert!(!Catalog::shipped().rebuildable(root.path(), OsStr::new("cache")));
+}
+
+#[test]
+fn terraform_keeps_its_local_configuration_and_drops_downloads() {
+    let root = tempfile::tempdir().unwrap();
+    let terraform = root.path().join(".terraform");
+    fs::create_dir_all(terraform.join("providers")).unwrap();
+    fs::create_dir_all(terraform.join("modules")).unwrap();
+    assert!(!Catalog::shipped().rebuildable(root.path(), OsStr::new(".terraform")));
+    assert!(Catalog::shipped().rebuildable(&terraform, OsStr::new("providers")));
+    assert!(!Catalog::shipped().rebuildable(&terraform, OsStr::new("modules")));
+    fs::write(terraform.join("modules/modules.json"), "{}").unwrap();
+    assert!(Catalog::shipped().rebuildable(&terraform, OsStr::new("modules")));
+    assert!(!Catalog::shipped().rebuildable(root.path(), OsStr::new("providers")));
+}

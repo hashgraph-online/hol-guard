@@ -158,7 +158,7 @@ impl Launch<'_> {
             "--".to_owned(),
         ];
         backend.extend(argv.iter().cloned());
-        super::journal::around(journal, self.workspace, || {
+        super::journal::around(journal, self.workspace, &self.plan.linked_git, || {
             process::run_backend(
                 &backend,
                 environment,

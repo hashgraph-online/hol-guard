@@ -23,12 +23,14 @@ the local dashboard.
 ## What is kept
 
 - Every file, link and directory a sandboxed command creates, changes or deletes in the workspace.
-  On Linux this includes the shared Git directory of a linked worktree. Earlier content is kept as
+  In a linked worktree this includes the refs, reflogs, objects and worktree entry in the shared
+  Git directory, under the same call as the workspace. Earlier content is kept as
   a copy-on-write clone where the filesystem supports it, and as a bounded copy otherwise.
 - Repository metadata: refs, reflogs, stashes and the objects they reach, so a deleted branch or a
   cleared stash comes back with its history.
 - Ignored files are kept too, unless they are on the rebuildable list (dependency and build
-  directories such as `node_modules/` and `target/`), which a build can recreate.
+  directories such as `node_modules/`, `target/` and `.yarn/cache/`), which a build can recreate.
+  Installation inputs beside them, such as `.yarn/patches/` or Terraform's local state, are kept.
 
 Records are kept for 14 days and within a size budget; the oldest go first.
 

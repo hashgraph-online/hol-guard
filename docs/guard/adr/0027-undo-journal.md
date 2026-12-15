@@ -29,7 +29,10 @@ The two box backends write differently:
   be undone without undoing the calls before it.
 - Paths matching the **rebuildable catalog**
   (`rust/crates/guard-undo-journal/data/rebuildable-paths.v1.json`, schema in `contracts/journal/`)
-  are not kept: dependency and build output that a package manager or a build recreates. Everything else
+  are not kept: dependency and build output that a package manager or a build recreates. A rule can
+  name a parent directory, so only the download caches inside a tool's folder are dropped
+  (`.yarn/cache`, `.terraform/providers`) while the inputs and local settings beside them
+  (`.yarn/patches`, `.terraform/terraform.tfstate`) are kept. Everything else
   is kept, including files version control ignores, because local environment files and local
   databases are ignored and are exactly what must survive.
 - **Repository metadata** (GSB-T131): the run's `.git` refs, `packed-refs`, reflogs and stash are

@@ -62,7 +62,7 @@ fn destroyed_history_is_restored() {
 
     let journal = Journal::open(home.path()).unwrap();
     let writer = journal.begin("history", path, Origin::Run).unwrap();
-    let snapshot = Snapshot::take(writer, path, Budget::default()).unwrap();
+    let snapshot = Snapshot::take(writer, Budget::default()).unwrap();
     git(path, &["branch", "-D", "-q", "topic"]);
     git(path, &["stash", "clear"]);
     git(path, &["reflog", "expire", "--expire=now", "--all"]);

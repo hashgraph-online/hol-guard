@@ -6,7 +6,7 @@ use crate::store::Journal;
 
 fn call(journal: &Journal, session: &str) -> String {
     let mut writer = journal
-        .begin(session, std::path::Path::new("/work/example"), Origin::Run)
+        .begin(session, &std::env::temp_dir(), Origin::Run)
         .unwrap();
     writer.keep(b"notes.txt", Prior::Absent);
     writer.commit().unwrap().unwrap()
@@ -45,8 +45,7 @@ fn over_the_size_limit_the_oldest_session_goes_first() {
             path: b"big".to_vec(),
             depth: crate::capture::Depth::Entry,
         }];
-        crate::capture::keep_named(&mut writer, root.path(), &named, crate::Budget::default())
-            .unwrap();
+        crate::capture::keep_named(&mut writer, &named, crate::Budget::default()).unwrap();
         writer.commit().unwrap();
     }
     let retention = Retention {

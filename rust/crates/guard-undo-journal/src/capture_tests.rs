@@ -47,7 +47,7 @@ fn each_named_path_keeps_its_current_state() {
         named("docs", Depth::Entry),
         named("new.txt", Depth::Entry),
     ];
-    keep_named(&mut writer, root.path(), &paths, Budget::default()).unwrap();
+    keep_named(&mut writer, &paths, Budget::default()).unwrap();
     let call = writer.commit().unwrap().unwrap();
     let kept = priors(&journal, &call);
     assert!(
@@ -73,13 +73,7 @@ fn a_tree_keeps_everything_under_a_directory_but_not_rebuildable_output() {
     fs::write(root.path().join("app/node_modules/left-pad/index.js"), "x").unwrap();
     let journal = Journal::open(home.path()).unwrap();
     let mut writer = journal.begin("s", root.path(), Origin::Run).unwrap();
-    keep_named(
-        &mut writer,
-        root.path(),
-        &[named("app", Depth::Tree)],
-        Budget::default(),
-    )
-    .unwrap();
+    keep_named(&mut writer, &[named("app", Depth::Tree)], Budget::default()).unwrap();
     let call = writer.commit().unwrap().unwrap();
     let paths: Vec<String> = priors(&journal, &call)
         .into_iter()
@@ -101,7 +95,6 @@ fn a_path_under_a_linked_directory_is_not_read_through_the_link() {
     let mut writer = journal.begin("s", root.path(), Origin::Run).unwrap();
     keep_named(
         &mut writer,
-        root.path(),
         &[named("out/secret.txt", Depth::Entry)],
         Budget::default(),
     )
@@ -117,7 +110,6 @@ fn a_path_that_could_leave_the_root_is_refused() {
     let mut writer = journal.begin("s", root.path(), Origin::Run).unwrap();
     let error = keep_named(
         &mut writer,
-        root.path(),
         &[named("../x", Depth::Entry)],
         Budget::default(),
     )
@@ -141,7 +133,7 @@ fn a_capture_over_the_entry_budget_is_refused() {
         entries: 3,
         ..Budget::default()
     };
-    let error = keep_named(&mut writer, root.path(), &paths, budget).unwrap_err();
+    let error = keep_named(&mut writer, &paths, budget).unwrap_err();
     assert!(matches!(error, JournalError::OverBudget(Limit::Entries)));
 }
 
@@ -157,12 +149,6 @@ fn a_capture_over_the_byte_budget_is_refused() {
         bytes: 32,
         ..Budget::default()
     };
-    let error = keep_named(
-        &mut writer,
-        root.path(),
-        &[named("big", Depth::Entry)],
-        budget,
-    )
-    .unwrap_err();
+    let error = keep_named(&mut writer, &[named("big", Depth::Entry)], budget).unwrap_err();
     assert!(matches!(error, JournalError::OverBudget(Limit::Bytes)));
 }

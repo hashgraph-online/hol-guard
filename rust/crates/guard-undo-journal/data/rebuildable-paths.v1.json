@@ -1,10 +1,11 @@
 {
   "schema": "guard-rebuildable-paths.v1",
-  "description": "Directories a package manager or a build recreates. The undo journal does not keep what is inside them. A directory matches by its name alone, or only when a named file sits beside it or inside it.",
+  "description": "Directories a package manager or a build recreates. The undo journal does not keep what is inside them. A directory matches by its name alone, or only when a named file sits beside it or inside it. A rule with a parent matches only inside a directory of that name.",
   "directories": [
     { "name": "node_modules" },
     { "name": ".pnpm-store" },
-    { "name": ".yarn", "inside": ["install-state.gz"] },
+    { "name": "cache", "parent": ".yarn", "beside": ["install-state.gz"] },
+    { "name": "unplugged", "parent": ".yarn", "beside": ["install-state.gz"] },
     { "name": ".next", "beside": ["package.json"] },
     { "name": ".nuxt", "beside": ["package.json"] },
     { "name": ".svelte-kit", "beside": ["package.json"] },
@@ -24,7 +25,8 @@
     { "name": "Pods", "beside": ["Podfile"] },
     { "name": "DerivedData" },
     { "name": ".build", "beside": ["Package.swift"] },
-    { "name": ".terraform", "inside": ["providers"] },
+    { "name": "providers", "parent": ".terraform" },
+    { "name": "modules", "parent": ".terraform", "inside": ["modules.json"] },
     { "name": "elm-stuff", "beside": ["elm.json"] }
   ]
 }

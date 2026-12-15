@@ -38,22 +38,42 @@ pub struct Named {
     pub depth: Depth,
 }
 
-/// Keeps the current state of each named path under `root`. Paths inside a
-/// rebuildable directory are skipped. A path under an ancestor that is not a
-/// directory is skipped too: that ancestor's own record restores it.
-pub fn keep_named(
+/// Keeps the current state of each named path under the writer's root.
+/// Paths inside a rebuildable directory are skipped. A path under an
+/// ancestor that is not a directory is skipped too: that ancestor's own
+/// record restores it.
+pub fn keep_named(writer: &mut CallWriter, named: &[Named], budget: Budget) -> Result<()> {
+    keep_each(writer, named, budget, false)
+}
+
+/// Keeps every path a restore is about to overwrite or remove, even one
+/// under a rebuildable directory: the restore writes it, so its undo record
+/// must hold it. Rebuildable directories found below a named tree are still
+/// left out, as everywhere. A backup over budget fails before the restore
+/// writes anything.
+pub(crate) fn keep_for_restore(
     writer: &mut CallWriter,
-    root: &Path,
     named: &[Named],
     budget: Budget,
 ) -> Result<()> {
-    let root_fd = at::open_root(root).map_err(unavailable("cannot open a writable root"))?;
-    let mut capture = Capture::new(writer, root, budget)?;
+    keep_each(writer, named, budget, true)
+}
+
+fn keep_each(
+    writer: &mut CallWriter,
+    named: &[Named],
+    budget: Budget,
+    every_named: bool,
+) -> Result<()> {
+    let root = writer.root().to_path_buf();
+    let root_fd = at::open_root(&root).map_err(unavailable("cannot open a writable root"))?;
+    let mut capture = Capture::new(writer, &root, budget)?;
     let mut seen = HashSet::new();
     for item in named {
         let parts = components(&item.path)
             .ok_or(JournalError::Unavailable("a named path is not relative"))?;
-        if !seen.insert(item.path.clone()) || capture.rebuildable_ancestor(&parts) {
+        if !seen.insert(item.path.clone()) || (!every_named && capture.rebuildable_ancestor(&parts))
+        {
             continue;
         }
         let Some(parent) = at::open_parent(root_fd.as_fd(), &parts)

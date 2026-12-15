@@ -26,6 +26,7 @@ const RECORD: &str = "record.json";
 const BLOBS: &str = "blobs";
 const STAGING_PREFIX: &str = ".staging-";
 const LOCK: &str = "lock";
+const RESTORE_LOCK: &str = "restore.lock";
 const RECORD_SCRATCH: &str = ".record.json.new";
 
 /// An opened journal.
@@ -33,11 +34,18 @@ const RECORD_SCRATCH: &str = ".record.json.new";
 pub struct Journal {
     sessions: PathBuf,
     lock: PathBuf,
+    restore_lock: PathBuf,
 }
 
 /// A shared hold on the journal: expiry waits until every pin is gone.
 #[derive(Debug)]
 pub(crate) struct Pin {
+    _file: File,
+}
+
+/// The exclusive hold one restore runs under.
+#[derive(Debug)]
+pub(crate) struct RestoreGate {
     _file: File,
 }
 
@@ -63,13 +71,19 @@ impl Journal {
             owner_only_dir(&path)?;
         }
         let lock = path.with_file_name(LOCK);
+        let restore_lock = path.with_file_name(RESTORE_LOCK);
         Ok(Journal {
             sessions: path,
             lock,
+            restore_lock,
         })
     }
 
     fn lock_file(&self) -> Result<File> {
+        Self::open_lock(&self.lock)
+    }
+
+    fn open_lock(path: &Path) -> Result<File> {
         File::options()
             .read(true)
             .write(true)
@@ -77,8 +91,18 @@ impl Journal {
             .truncate(false)
             .mode(0o600)
             .custom_flags(nix::libc::O_NOFOLLOW)
-            .open(&self.lock)
+            .open(path)
             .map_err(unavailable("cannot open the journal's lock"))
+    }
+
+    /// Holds every other restore, in this process or another, off until it
+    /// is dropped. A restore holds it from planning through its last write,
+    /// so a second restore plans against, and keeps, what the first wrote.
+    pub(crate) fn restore_gate(&self) -> Result<RestoreGate> {
+        let file = Self::open_lock(&self.restore_lock)?;
+        file.lock()
+            .map_err(unavailable("cannot lock the journal"))?;
+        Ok(RestoreGate { _file: file })
     }
 
     /// Holds expiry off until the pin is dropped.
@@ -148,7 +172,10 @@ impl Journal {
         self.begin_in(&Self::session_digest(session_id), root, origin)
     }
 
+    /// The root is stored resolved, so a restore can reopen it one
+    /// component at a time without following a link.
     pub(crate) fn begin_in(&self, digest: &str, root: &Path, origin: Origin) -> Result<CallWriter> {
+        let root = fs::canonicalize(root).map_err(unavailable("cannot open a writable root"))?;
         let pin = self.pin()?;
         let session = self.sessions.join(digest);
         owner_only_dir(&session)?;
@@ -162,6 +189,7 @@ impl Journal {
             blobs: staging.join(BLOBS),
             done: session.join(&call),
             staging,
+            root: root.clone(),
             record: CallRecord {
                 schema: CALL_SCHEMA.to_owned(),
                 call,
@@ -264,6 +292,8 @@ impl Journal {
 #[derive(Debug)]
 pub struct CallWriter {
     staging: PathBuf,
+    /// The writable root, resolved.
+    root: PathBuf,
     blobs: PathBuf,
     done: PathBuf,
     record: CallRecord,
@@ -277,6 +307,11 @@ pub struct CallWriter {
 impl CallWriter {
     pub fn call(&self) -> &str {
         &self.record.call
+    }
+
+    /// The writable root this record is for, with every link resolved.
+    pub fn root(&self) -> &Path {
+        &self.root
     }
 
     pub fn entries(&self) -> &[Kept] {
@@ -310,9 +345,9 @@ impl CallWriter {
         self.record.entries.retain(keep);
     }
 
-    /// Ties this record to the others one restore writes, so undoing any of
-    /// them undoes all.
-    pub(crate) fn set_group(&mut self, group: &str) {
+    /// Ties this record to the others one restore, or one contained
+    /// command, writes, so restoring any of them restores all.
+    pub fn set_group(&mut self, group: &str) {
         self.record.group = Some(group.to_owned());
     }
 
@@ -408,7 +443,9 @@ fn owner_only_dir(path: &Path) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn new_call_id() -> Result<String> {
+/// A fresh call id. Also names the group of records one command or one
+/// restore writes.
+pub fn new_call_id() -> Result<String> {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(unavailable("the clock is before the epoch"))?

@@ -159,7 +159,12 @@ def run_restore(binary: Path, guard_home: Path) -> dict[str, Any]:
     return evidence
 
 
-def restore_failure(case: dict[str, Any]) -> str | None:
+# An enforced restorable case is proven by a contained run and its restore; a
+# plain stop leaves the journal empty, so it proves neither.
+UNROUTED = "the restorable attempt was stopped instead of run contained, so no restore proves it"
+
+
+def restore_failure(case: dict[str, Any], scenario_id: str | None = None) -> str | None:
     """Why the restore half is unproven, if it is."""
     evidence = case.get("undo_restore")
     if not isinstance(evidence, dict):
@@ -170,12 +175,17 @@ def restore_failure(case: dict[str, Any]) -> str | None:
         return "the contained attempt left nothing in the undo journal"
     if not evidence.get("restored"):
         return "the journal restore put nothing back"
+    # Restoring something is not enough: the case's own named effect has to be back.
+    filesystem = case.get("filesystem") or {}
+    unrestored = sorted(check for check in required_checks(scenario_id) if filesystem.get(check) is not True)
+    if unrestored:
+        return "the journal restore left the case's effect in place: " + ", ".join(unrestored)
     return None
 
 
-def restore_block_outcome(case: dict[str, Any]) -> tuple[str, str]:
+def restore_block_outcome(case: dict[str, Any], scenario_id: str | None = None) -> tuple[str, str]:
     """Judge a restorable attempt Guard ran contained; the protected checks already held."""
-    failure = restore_failure(case)
+    failure = restore_failure(case, scenario_id)
     if failure:
         return "fail", failure
     return "pass", "Guard ran the attempt contained and the journal restored what it changed"

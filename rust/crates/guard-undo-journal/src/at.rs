@@ -9,7 +9,7 @@ use std::fs::File;
 use std::io::{self, Read};
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
-use std::path::Path;
+use std::path::{Component, Path};
 
 use nix::dir::Dir;
 use nix::errno::Errno;
@@ -36,8 +36,25 @@ pub(crate) fn name(bytes: &[u8]) -> &OsStr {
     OsStr::from_bytes(bytes)
 }
 
+/// Opens a root, an absolute path without `.` or `..`, one component at a
+/// time from `/`, so no component of it, not only the last, may be a link.
+/// A root that gained a link above it since it was recorded fails with
+/// `ELOOP` or `ENOTDIR` instead of opening the tree the link names.
 pub(crate) fn open_root(root: &Path) -> nix::Result<OwnedFd> {
-    openat(AT_FDCWD, root, DIR_FLAGS, Mode::empty())
+    if !root.is_absolute() {
+        return Err(Errno::EINVAL);
+    }
+    let mut current = openat(AT_FDCWD, "/", DIR_FLAGS, Mode::empty())?;
+    for part in root.components() {
+        match part {
+            Component::RootDir => {}
+            Component::Normal(part) => {
+                current = openat(current.as_fd(), part, DIR_FLAGS, Mode::empty())?;
+            }
+            _ => return Err(Errno::EINVAL),
+        }
+    }
+    Ok(current)
 }
 
 pub(crate) fn open_dir(dir: BorrowedFd<'_>, leaf: &[u8]) -> nix::Result<OwnedFd> {

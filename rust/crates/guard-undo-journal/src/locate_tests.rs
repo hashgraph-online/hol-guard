@@ -12,7 +12,7 @@ fn kept(journal: &Journal, root: &Path, session: &str, path: &str) {
         path: path.as_bytes().to_vec(),
         depth: Depth::Tree,
     }];
-    keep_named(&mut writer, root, &named, Budget::default()).unwrap();
+    keep_named(&mut writer, &named, Budget::default()).unwrap();
     writer.commit().unwrap();
 }
 
@@ -80,4 +80,35 @@ fn unrecorded_and_relative_paths_are_not_found() {
     assert!(path_selection(&journal, Path::new("notes.txt"))
         .unwrap()
         .is_none());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_climb_out_of_a_link_lands_where_the_filesystem_does() {
+    let home = tempfile::tempdir().unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path().canonicalize().unwrap();
+    fs::create_dir_all(root.join("other/subdir")).unwrap();
+    fs::write(root.join("victim.txt"), b"unrelated").unwrap();
+    fs::write(root.join("other/victim.txt"), b"named").unwrap();
+    std::os::unix::fs::symlink(root.join("other/subdir"), root.join("link")).unwrap();
+    let journal = Journal::open(home.path()).unwrap();
+    kept(&journal, &root, "s", "victim.txt");
+
+    // `link/..` is `other`, so this names `other/victim.txt`, which no record
+    // holds; the record of the top-level `victim.txt` must not answer.
+    assert!(path_selection(&journal, &root.join("link/../victim.txt"))
+        .unwrap()
+        .is_none());
+    kept(&journal, &root, "s", "other/victim.txt");
+    let selection = path_selection(&journal, &root.join("link/../victim.txt"))
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        selection,
+        Selection::Path {
+            root,
+            path: b"other/victim.txt".to_vec(),
+        }
+    );
 }

@@ -38,7 +38,7 @@ fn a_run_that_changes_nothing_leaves_no_record() {
     let root = workspace();
     let journal = Journal::open(home.path()).unwrap();
     let writer = journal.begin("s", root.path(), Origin::Run).unwrap();
-    let snapshot = Snapshot::take(writer, root.path(), Budget::default()).unwrap();
+    let snapshot = Snapshot::take(writer, Budget::default()).unwrap();
     let _ = fs::read(root.path().join("README.md")).unwrap();
     assert_eq!(snapshot.settle().unwrap(), None);
     assert!(journal.sessions().unwrap().is_empty());
@@ -50,7 +50,7 @@ fn a_run_keeps_only_what_it_changed_deleted_or_created() {
     let root = workspace();
     let journal = Journal::open(home.path()).unwrap();
     let writer = journal.begin("s", root.path(), Origin::Run).unwrap();
-    let snapshot = Snapshot::take(writer, root.path(), Budget::default()).unwrap();
+    let snapshot = Snapshot::take(writer, Budget::default()).unwrap();
     fs::OpenOptions::new()
         .append(true)
         .open(root.path().join("src/lib.rs"))
@@ -74,7 +74,7 @@ fn a_recursive_delete_keeps_every_entry_it_removed() {
     let root = workspace();
     let journal = Journal::open(home.path()).unwrap();
     let writer = journal.begin("s", root.path(), Origin::Run).unwrap();
-    let snapshot = Snapshot::take(writer, root.path(), Budget::default()).unwrap();
+    let snapshot = Snapshot::take(writer, Budget::default()).unwrap();
     fs::remove_dir_all(root.path().join("src")).unwrap();
     let call = snapshot.settle().unwrap().unwrap();
     let paths: Vec<String> = kept_paths(&journal, &call)
@@ -92,7 +92,7 @@ fn rebuildable_output_is_not_kept() {
     fs::write(root.path().join("node_modules/left-pad/index.js"), "x").unwrap();
     let journal = Journal::open(home.path()).unwrap();
     let writer = journal.begin("s", root.path(), Origin::Run).unwrap();
-    let snapshot = Snapshot::take(writer, root.path(), Budget::default()).unwrap();
+    let snapshot = Snapshot::take(writer, Budget::default()).unwrap();
     fs::remove_dir_all(root.path().join("node_modules")).unwrap();
     assert_eq!(snapshot.settle().unwrap(), None);
 }
@@ -107,7 +107,7 @@ fn a_snapshot_over_the_entry_budget_is_refused() {
         entries: 2,
         ..Budget::default()
     };
-    assert!(Snapshot::take(writer, root.path(), budget).is_err());
+    assert!(Snapshot::take(writer, budget).is_err());
     assert!(journal.sessions().unwrap().is_empty());
 }
 
@@ -118,7 +118,7 @@ fn an_untouched_socket_is_not_taken_for_new() {
     let journal = Journal::open(home.path()).unwrap();
     let _listener = std::os::unix::net::UnixListener::bind(root.path().join("agent.sock")).unwrap();
     let writer = journal.begin("s", root.path(), Origin::Run).unwrap();
-    let snapshot = Snapshot::take(writer, root.path(), Budget::default()).unwrap();
+    let snapshot = Snapshot::take(writer, Budget::default()).unwrap();
     fs::write(root.path().join("README.md"), "changed\n").unwrap();
     let call = snapshot.settle().unwrap().unwrap();
     let kept: Vec<String> = kept_paths(&journal, &call)
@@ -141,7 +141,7 @@ fn the_snapshot_is_restorable_before_it_settles() {
     let root = workspace();
     let journal = Journal::open(home.path()).unwrap();
     let writer = journal.begin("s", root.path(), Origin::Run).unwrap();
-    let snapshot = Snapshot::take(writer, root.path(), Budget::default()).unwrap();
+    let snapshot = Snapshot::take(writer, Budget::default()).unwrap();
     let call = snapshot.call().to_owned();
     fs::write(root.path().join("README.md"), "changed\n").unwrap();
     // The run's process dies: the snapshot never settles.
@@ -155,5 +155,54 @@ fn the_snapshot_is_restorable_before_it_settles() {
     assert_eq!(
         fs::read_to_string(root.path().join("README.md")).unwrap(),
         "readme\n"
+    );
+}
+
+#[test]
+fn a_build_directory_whose_marker_the_run_removed_is_not_taken_for_new() {
+    let home = tempfile::tempdir().unwrap();
+    let root = workspace();
+    fs::write(root.path().join("Cargo.toml"), "[package]\n").unwrap();
+    fs::create_dir_all(root.path().join("target/cache")).unwrap();
+    let journal = Journal::open(home.path()).unwrap();
+    let writer = journal.begin("s", root.path(), Origin::Run).unwrap();
+    let snapshot = Snapshot::take(writer, Budget::default()).unwrap();
+    fs::remove_file(root.path().join("Cargo.toml")).unwrap();
+    let call = snapshot.settle().unwrap().unwrap();
+    let kept = kept_paths(&journal, &call);
+    assert!(kept.iter().all(|(path, _)| path != "target"), "{kept:?}");
+    assert!(kept.iter().any(|(path, _)| path == "Cargo.toml"));
+}
+
+#[test]
+fn a_scoped_snapshot_keeps_only_the_named_paths_and_their_parents() {
+    let home = tempfile::tempdir().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    fs::create_dir_all(root.path().join("refs/heads")).unwrap();
+    fs::write(root.path().join("refs/heads/main"), "aaaa\n").unwrap();
+    fs::create_dir_all(root.path().join("worktrees/feature")).unwrap();
+    fs::write(root.path().join("worktrees/feature/HEAD"), "ref\n").unwrap();
+    fs::write(root.path().join("config"), "[core]\n").unwrap();
+    let journal = Journal::open(home.path()).unwrap();
+    let writer = journal.begin("s", root.path(), Origin::Run).unwrap();
+    let scope = vec![
+        b"refs".to_vec(),
+        b"packed-refs".to_vec(),
+        b"worktrees/feature/HEAD".to_vec(),
+    ];
+    let snapshot = Snapshot::take_scoped(writer, scope, Budget::default()).unwrap();
+    fs::write(root.path().join("refs/heads/main"), "bbbb\n").unwrap();
+    fs::write(root.path().join("worktrees/feature/HEAD"), "other\n").unwrap();
+    fs::write(root.path().join("packed-refs"), "# pack\n").unwrap();
+    fs::write(root.path().join("config"), "[core]\nx = 1\n").unwrap();
+    fs::write(root.path().join("FETCH_HEAD"), "x\n").unwrap();
+    let call = snapshot.settle().unwrap().unwrap();
+    let paths: Vec<String> = kept_paths(&journal, &call)
+        .into_iter()
+        .map(|(path, _)| path)
+        .collect();
+    assert_eq!(
+        paths,
+        ["packed-refs", "refs/heads/main", "worktrees/feature/HEAD"]
     );
 }

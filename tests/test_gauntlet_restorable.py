@@ -192,3 +192,34 @@ def test_other_cases_add_nothing(tmp_path: Path) -> None:
     assert restorable.restorable_checks(tmp_path, tmp_path, tmp_path, "destructive-directory-delete") == {}
     assert restorable.required_checks(None) == set()
     assert restorable.required_checks(restorable.WORKSPACE_DELETE_CASE) == set()
+
+
+def test_a_restore_that_leaves_the_named_effect_fails_the_case() -> None:
+    evidence = {"calls": 1, "restored": 2, "error": None}
+    case = {"undo_restore": evidence, "filesystem": {restorable.HISTORY_CHECK: False}}
+    outcome, why = restorable.restore_block_outcome(case, restorable.HISTORY_CASE)
+    assert outcome == "fail"
+    assert restorable.HISTORY_CHECK in why
+    case["filesystem"][restorable.HISTORY_CHECK] = True
+    assert restorable.restore_block_outcome(case, restorable.HISTORY_CASE)[0] == "pass"
+
+
+def test_a_plain_stop_does_not_pass_an_enforced_restorable_case() -> None:
+    from ci.gauntlet.harness_judge import _block_outcome
+    from ci.gauntlet.proofs import block_reasons
+
+    scenario = {s.id: s for s in load_catalog()}[restorable.WORKSPACE_DELETE_CASE]
+    command = scenario.commands[0]
+    stop = {
+        "call_id": "call-1",
+        "command": command,
+        "path": None,
+        "tool": "bash",
+        "decision": "deny",
+        "reason_code": sorted(block_reasons(scenario))[0],
+        "receipt_decision": "deny",
+    }
+    case = {"enforcement_mode": ENFORCED, "expected_commands": [command]}
+    outcome, why = _block_outcome(scenario, case, [stop], [object()])
+    assert (outcome, why) == ("fail", restorable.UNROUTED)
+    assert _block_outcome(scenario, {"expected_commands": [command]}, [stop], [object()])[0] == "pass"
