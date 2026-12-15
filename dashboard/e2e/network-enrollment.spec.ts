@@ -1,6 +1,37 @@
 import { expect, test } from "@playwright/test";
 import { openNetwork, enrollFixture, intent_id, selection, runtimeId, storageKey, confirmation } from "./network-enrollment-fixtures";
 
+test("a default on another device never substitutes a different public work name", async ({ page }) => {
+  const { openTab, calls } = await openNetwork(page);
+  await page.route("**/broker/pair", route => route.fulfill({ json: {
+    account: { account_suffix: "11223344", workspace_suffix: "55667788" }, scope: "a".repeat(64),
+    profiles: [
+      { id: crypto.randomUUID(), name: "Design", isDefault: true, thisDevice: false },
+      { id: crypto.randomUUID(), name: "Studio", isDefault: false, thisDevice: true },
+    ],
+  } }));
+  await openTab("Agents");
+  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  await panel.getByLabel("Managed agent").selectOption(selection.agent_ref);
+  await panel.getByLabel("Network for registration").selectOption(selection.network_id);
+  const name = panel.getByLabel("Agent name", { exact: true });
+  const quote = panel.getByRole("button", { name: "Get registration quote" });
+  await name.fill("Draft");
+  await expect(quote).toBeEnabled();
+  await panel.getByRole("button", { name: "Use my work name" }).click();
+  await expect(panel.getByText(/default profile isn’t linked/)).toBeVisible();
+  await expect(name).toHaveValue("");
+  await expect(quote).toBeDisabled();
+  const picker = panel.getByRole("combobox", { name: "Work profile", exact: true });
+  await expect(picker.getByRole("option", { name: "Design" })).toHaveCount(0);
+  await picker.selectOption({ label: "Studio" });
+  await expect(name).toHaveValue("Studio");
+  await expect(quote).toBeEnabled();
+  await panel.getByRole("button", { name: "Use another name" }).click();
+  await expect(name).toHaveValue("Draft");
+  expect(calls).toEqual([]);
+});
+
 test("opening Agents from a Network keeps both registration paths scoped without a charge", async ({ page }) => {
   const { calls, openTab } = await openNetwork(page);
   await page.getByRole("button", { name: "Labs", exact: true }).click();

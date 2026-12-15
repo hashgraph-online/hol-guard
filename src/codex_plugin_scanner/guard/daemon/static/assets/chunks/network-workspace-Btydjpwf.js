@@ -388,7 +388,8 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
   const [work, setWork] = reactExports.useState(null);
   const [envelope, setEnvelope] = reactExports.useState(null);
   const [expiresAt, setExpiresAt] = reactExports.useState("");
-  const [binding, setBinding] = reactExports.useState(null);
+  const [receipt, setReceipt] = reactExports.useState();
+  const binding = receipt?.binding;
   const [finished, setFinished] = reactExports.useState(() => /* @__PURE__ */ new Set());
   const [canceled, setCanceled] = reactExports.useState(false);
   const [state, setState] = reactExports.useState(null);
@@ -425,7 +426,7 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
   function resetSend() {
     setEnvelope(null);
     setExpiresAt("");
-    setBinding(null);
+    setReceipt(void 0);
     setState(null);
   }
   async function deliver(approved, clearDraft) {
@@ -518,7 +519,7 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
         onOutboxChange?.();
         throw new DraftError("This request expired during approval. Review the deadline before sending again.");
       }
-      setBinding(exact);
+      setReceipt({ binding: exact, recipient_uaid: chosen.uaid });
       setConfirm(false);
       onOutboxChange?.();
       await deliver(exact, true);
@@ -565,6 +566,8 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
     }
   }
   const recoverable = pendingSends.filter((send2) => !finished.has(send2.binding.effect_digest));
+  const pending = recoverable.find((send2) => send2.binding.effect_digest === binding?.effect_digest);
+  const unavailable = binding && !envelope && !pending && (state === null || state === "accepted");
   if (recipients.length === 0 && !binding && recoverable.length === 0 && !error && !canceled) return null;
   function cancelButton(send2) {
     return send2?.can_cancel === true && send2.state === "approved" && /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -578,18 +581,26 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
     );
   }
   let message = binding ? "Waiting for relay confirmation" : null;
+  let returnLabel = work ? "Start another request" : "Write another note";
+  if (!envelope && recipients.length && (text || work)) returnLabel = "Back to draft";
+  else if (!envelope && recoverable.length > 0) returnLabel = "Back to pending sends";
+  else if (!recipients.length) returnLabel = "Dismiss delivery details";
   if (state) message = deliveryLabels[state];
+  if (unavailable) message = "This send is no longer pending. Delivery couldn’t be confirmed.";
   let sendLabel = "Approve and send";
   if (busy) sendLabel = "Sending…";
   else if (envelope) sendLabel = "Retry approval";
+  let heading = "Share a context note";
+  if (receipt) heading = "Delivery details";
+  else if (work) heading = "Request work";
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { ref: composer, className: "mt-5 space-y-3 rounded-xl border border-slate-200 p-4", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { className: "font-medium text-brand-dark", children: work ? "Request work" : "Share a context note" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { className: "font-medium text-brand-dark", children: heading }),
     !binding && recoverable.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { "aria-label": "Pending context sends", className: "space-y-2", children: recoverable.map((send2) => /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "flex flex-wrap items-center gap-2 text-sm", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "break-all", children: send2.recipient_uaid }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone: "info", children: send2.state === "accepted" ? deliveryLabels.accepted : "Awaiting relay confirmation" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(DeliveryDeadline, { value: send2.expires_at }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy || confirm || envelope !== null, onClick: () => {
-        setBinding(send2.binding);
+        setReceipt({ binding: send2.binding, recipient_uaid: send2.recipient_uaid });
         setExpiresAt(send2.expires_at ?? "");
         setState(send2.state === "accepted" ? "accepted" : null);
         void checkDelivery(send2.binding, false);
@@ -682,10 +693,14 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
       ] })
     ] }),
     canceled && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Send canceled before delivery started." }),
-    error && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "text-sm text-amber-800", children: error }),
+    error && !unavailable && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "text-sm text-amber-800", children: error }),
     message && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: "status", "aria-atomic": "true", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mb-2 break-all text-sm", children: [
+        "To ",
+        /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { children: receipt?.recipient_uaid })
+      ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone: state === "peer_verified" ? "success" : "info", children: message }),
-      state && state !== "expired" && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+      !unavailable && state && state !== "expired" && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("ol", { "aria-label": "Delivery progress", className: "my-3 flex items-start gap-2 text-xs font-medium text-slate-700", children: ["Encrypted", "Relayed", "Received on device"].map((label2, index) => {
           const confirmed = index < 2 || state === "peer_verified";
           return /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "min-w-0 flex-1 [overflow-wrap:anywhere]", children: [
@@ -703,7 +718,7 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
           "Saving context and running work require separate approval."
         ] })
       ] }),
-      (state === null || state === "accepted") && /* @__PURE__ */ jsxRuntimeExports.jsx(DeliveryDeadline, { value: expiresAt })
+      !unavailable && (state === null || state === "accepted") && /* @__PURE__ */ jsxRuntimeExports.jsx(DeliveryDeadline, { value: expiresAt })
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-3", children: [
       !binding && rekeyRequired && !envelope && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Update Network keys before preparing another send." }),
@@ -715,17 +730,16 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
         resetSend();
         setError(null);
       }, children: "Start over" }),
-      binding && (state === null || state === "accepted") && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => void checkDelivery(binding, envelope !== null), children: state === "accepted" ? "Check delivery" : "Resume delivery" }),
-      binding && state === null && cancelButton(recoverable.find((send2) => send2.binding.effect_digest === binding.effect_digest)),
-      binding && state !== null && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => {
+      binding && !unavailable && (state === null || state === "accepted") && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => void checkDelivery(binding, envelope !== null), children: state === "accepted" ? "Check delivery" : "Resume delivery" }),
+      binding && state === null && cancelButton(pending),
+      binding && (state !== null || !envelope) && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => {
         if (envelope) {
           setText("");
           setWork(null);
         }
         resetSend();
         setError(null);
-        onOutboxChange?.();
-      }, children: work ? "Start another request" : "Write another note" })
+      }, children: returnLabel })
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(
       SettingsSaveProofModal,
@@ -1327,7 +1341,7 @@ function useRegistrationName() {
         return;
       }
       setPage({ ...result, profiles });
-      select((profiles.find((p) => p.isDefault) ?? profiles[0]).id);
+      select(profiles.find((p) => p.isDefault)?.id ?? "");
     } catch (error) {
       if (current !== generation.current) return;
       if (error instanceof NetworkConsentRequired) setConsent(true);
@@ -1338,11 +1352,15 @@ function useRegistrationName() {
   }
   const picker = /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0 space-y-2 sm:col-span-2", children: [
     page && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-      page.profiles.length > 1 && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: label, children: [
+      !selected && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Your default profile isn’t linked to this computer. Choose a profile to use for registration." }),
+      (page.profiles.length > 1 || !page.profiles[0].isDefault) && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: label, children: [
         "Work profile",
-        /* @__PURE__ */ jsxRuntimeExports.jsx("select", { className: field, value: selected, onChange: (e) => select(e.target.value), children: page.profiles.map((p) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: p.id, children: p.name }, p.id)) })
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("select", { className: field, value: selected, onChange: (e) => select(e.target.value), children: [
+          !selected && /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "", disabled: true, children: "Choose a profile" }),
+          page.profiles.map((p) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: p.id, children: p.name }, p.id))
+        ] })
       ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "This name will be public if you confirm registration. Changing your profile later won’t rename the public agent." }),
+      selected && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "This name will be public if you confirm registration. Changing your profile later won’t rename the public agent." }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", onClick: () => setName(manual), children: "Use another name" })
     ] }),
     consent && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
@@ -1358,8 +1376,9 @@ function useRegistrationName() {
     !page && !consent && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", disabled: loading, onClick: () => void lookup(), children: loading ? "Checking profiles…" : "Use my work name" }),
     message && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: message })
   ] });
+  const name = page ? page.profiles.find((p) => p.id === selected)?.name ?? "" : manual;
   return {
-    name: consent ? "" : page?.profiles.find((p) => p.id === selected)?.name ?? manual,
+    name: consent ? "" : name,
     setName,
     picker,
     loading,
