@@ -307,10 +307,14 @@ fn with_no_running_resident_the_session_comes_through_the_lease_and_keeps_it() {
     let root = lease_root("cold");
     let lease = crate::managed_resident::HeldLease::acquire(&root).unwrap();
     let mut asked = false;
-    let egress = connect(Some(lease), || None, |_| {
-        asked = true;
-        Some(reply(session(48123)))
-    })
+    let egress = connect(
+        Some(lease),
+        || None,
+        |_| {
+            asked = true;
+            Some(reply(session(48123)))
+        },
+    )
     .unwrap();
     assert!(asked);
     assert_eq!(egress.port, 48123);

@@ -393,9 +393,14 @@ fn a_daemon_requirement_for_a_scratch_log_call_is_marked_for_the_runtime_sink() 
          > /tmp/hg-typecheck-scratch.log 2>&1 && echo TYPES_CLEAN || echo TYPES_FAILED",
     );
     let runs: NativeSink = |_, _, _, _| Some("/opt/hol guard/runtime".to_owned());
-    let answer: Value =
-        serde_json::from_str(&daemon_marked(&query, &logged, required.clone(), runs, false))
-            .unwrap();
+    let answer: Value = serde_json::from_str(&daemon_marked(
+        &query,
+        &logged,
+        required.clone(),
+        runs,
+        false,
+    ))
+    .unwrap();
     assert_eq!(answer[NATIVE_SINK_FIELD], json!(true));
     assert_eq!(answer["policy_action"], json!("sandbox-required"));
     // A call with no scratch log keeps the daemon's answer as sent, as does a
@@ -416,7 +421,13 @@ fn a_daemon_requirement_for_a_scratch_log_call_is_marked_for_the_runtime_sink() 
         allow
     );
     assert_eq!(
-        daemon_marked("guard-home=%2Ftmp%2Fg", &logged, required.clone(), runs, false),
+        daemon_marked(
+            "guard-home=%2Ftmp%2Fg",
+            &logged,
+            required.clone(),
+            runs,
+            false
+        ),
         required
     );
 }
@@ -448,8 +459,7 @@ fn a_daemon_requirement_is_marked_for_the_runtime_sink_when_the_broker_serves_th
     .to_string();
     let runs: NativeSink = |_, _, _, _| Some("/opt/hol guard/runtime".to_owned());
     let answer: Value =
-        serde_json::from_str(&daemon_marked(&query, &fetch, required.clone(), runs, true))
-            .unwrap();
+        serde_json::from_str(&daemon_marked(&query, &fetch, required.clone(), runs, true)).unwrap();
     assert_eq!(answer[NATIVE_SINK_FIELD], json!(true));
     assert_eq!(answer["policy_action"], json!("sandbox-required"));
     // With the broker off the same answer is relayed as sent, and with it on
@@ -464,7 +474,10 @@ fn a_daemon_requirement_is_marked_for_the_runtime_sink_when_the_broker_serves_th
         required
     );
     let allow = json!({ "decision": "allow", "policy_action": "allow" }).to_string();
-    assert_eq!(daemon_marked(&query, &fetch, allow.clone(), runs, true), allow);
+    assert_eq!(
+        daemon_marked(&query, &fetch, allow.clone(), runs, true),
+        allow
+    );
 }
 
 #[test]
