@@ -137,9 +137,11 @@ def _add_value(
         if value is True:
             values.add(f"side_effects:{operation}")
         elif isinstance(value, str) and value.strip() and value.strip().casefold() != "false":
-            # A target may be a private path. Bind changes to the operation without publishing it.
-            digest = hashlib.sha256(value.encode("utf-8", errors="surrogatepass")).hexdigest()
-            values.add(f"side_effects:{operation}:{digest}")
+            values.add(f"side_effects:{operation}")
+            # Even a hash can confirm a guessed path. Both public projections exclude file_paths.
+            if not _SECRET_VALUE.search(value) and not _SECRET_KEY.search(value):
+                digest = hashlib.sha256(value.encode("utf-8", errors="surrogatepass")).hexdigest()
+                values.add(f"file_paths:{operation}:{digest}")
         elif isinstance(value, Mapping) and value.get("enabled") is not False:
             for name, enabled in value.items():
                 if _state["nodes"] >= _MAX_TRAVERSAL_NODES:
@@ -147,13 +149,16 @@ def _add_value(
                 if not isinstance(name, str) or enabled is False or enabled is None:
                     _state["nodes"] += 1
                     continue
-                target = enabled if name in {"name", "path", "target", "targets", "enabled"} else name
+                target = name if enabled is True and name != "enabled" else enabled
                 _add_value(values, category, target, key=key, _depth=_depth + 1, _state=_state)
         elif isinstance(value, (list, tuple, set)):
             for item in value:
                 if _state["nodes"] >= _MAX_TRAVERSAL_NODES:
                     break
                 _add_value(values, category, item, key=key, _depth=_depth + 1, _state=_state)
+        return
+    if category == "side_effects" and isinstance(value, str) and value in _OPERATIONS:
+        values.add(f"side_effects:{_OPERATIONS[value]}")
         return
     if category.casefold() in {"prompt", "prompts", "prompt_name"}:
         # Strings can be entire prompts. Never traverse messages, arguments or templates.
@@ -309,7 +314,12 @@ def extract_declared_capabilities(packages: Iterable[NormalizedPackage]) -> tupl
 
 def limit_capabilities(values: Iterable[str]) -> tuple[str, ...]:
     """Apply the public snapshot size bound after aggregating packages."""
-    return tuple(sorted({item for item in values if isinstance(item, str) and item})[:_MAX_CAPABILITIES])
+    unique = {item for item in values if isinstance(item, str) and item}
+    if len(unique) > _MAX_CAPABILITIES:
+        # Local target fingerprints must not crowd their public operations out of the snapshot.
+        prioritized = sorted(unique, key=lambda item: (item.startswith("file_paths:"), item))
+        return tuple(sorted(prioritized[:_MAX_CAPABILITIES]))
+    return tuple(sorted(unique))
 
 
 def capability_digest(declared: Iterable[str]) -> str | None:

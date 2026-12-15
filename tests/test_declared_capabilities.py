@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from codex_plugin_scanner.capabilities import extract_declared_capabilities
+from codex_plugin_scanner.capabilities import capability_digest, extract_declared_capabilities
 from codex_plugin_scanner.ecosystems.types import Ecosystem, NormalizedPackage
 from codex_plugin_scanner.models import ScanOptions
 from codex_plugin_scanner.reporting import build_json_payload, format_markdown, format_sarif
@@ -89,14 +89,42 @@ def test_side_effect_flags_ignore_disabled_keys_and_keep_targets_private() -> No
     def targets(manifest: dict[str, object]) -> list[str]:
         claims = extract_declared_capabilities((_package(manifest),))
         assert "target-canary" not in str(claims)
-        return [item for item in claims if item.startswith("side_effects:")]
+        return [item for item in claims if item.startswith("file_paths:")]
 
     write = targets({"writes": ["target-canary"]})
-    assert len(write) == 1 and write[0].startswith("side_effects:write:")
+    assert len(write) == 1 and write[0].startswith("file_paths:write:")
     assert write == targets({"capabilities": {"write": {"path": "target-canary"}}})
     assert write != targets({"reads": ["target-canary"]})
     assert write != targets({"writes": ["target-canary-2"]})
     assert not targets({"write": {"enabled": False, "path": "target-canary"}})
+    assert targets({"writes": {"target-canary": True}}) == write
+    assert targets({"writes": {"paths": ["target-canary"]}}) == write
+    assert targets({"writes": {"files": ["target-canary"]}}) == write
+    assert capability_digest(write) != capability_digest(targets({"writes": {"paths": ["other"]}}))
+    assert targets({"write": "read"}) != targets({"write": "reads"})
+
+
+def test_local_write_targets_stay_out_of_public_reports(tmp_path: Path) -> None:
+    config = {"command": "node", "writes": {"paths": ["/example/target-canary"]}}
+    (tmp_path / "server.json").write_text(json.dumps({"mcpServers": {"sample": config}}), encoding="utf-8")
+    result = scan_plugin(tmp_path, ScanOptions(cisco_mcp_scan="off", cisco_skill_scan="off"))
+    private = next(item for item in result.declared_capabilities if item.startswith("file_paths:write:"))
+    payload = json.dumps(build_json_payload(result))
+    assert "side_effects:write" in payload
+    for report in (payload, format_markdown(result), format_sarif(result)):
+        assert "target-canary" not in report
+        assert private.split(":")[-1] not in report
+
+
+def test_effect_lists_normalize_operations_and_preserve_other_labels() -> None:
+    def claims(*labels: str) -> tuple[str, ...]:
+        return extract_declared_capabilities((_package({"sideEffects": labels}),))
+
+    assert claims("read", "write", "writes_files") == claims("reads", "writes", "writes_files")
+    assert "side_effects:writes_files" in claims("writes_files")
+    many = extract_declared_capabilities((_package({"write": [str(i) for i in range(600)]}),))
+    assert len(many) == 512
+    assert "side_effects:write" in many
 
 
 def test_extracts_capability_flags_and_is_deterministic() -> None:
