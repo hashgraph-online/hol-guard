@@ -246,6 +246,11 @@ const askedMarkup = renderToStaticMarkup(
 );
 assert.match(askedMarkup, /Back in your approval queue/, "a card asked again shows as done while the list reloads");
 assert.equal((askedMarkup.match(/<button[^>]*>/g) ?? []).length, 0, "a card asked again offers no second click");
+const reExpiredMarkup = renderToStaticMarkup(
+  createElement(ExpiredAsksSection, { asks: expiredAsks, density: "simple", state: { ...idleAsks, asked: new Set(["req-1", "req-2"]) } }),
+);
+assert.equal((reExpiredMarkup.match(/Back in your approval queue/g) ?? []).length, 1, "a card the reload reports as asked again is not shown as back in the queue");
+assert.match(reExpiredMarkup, /Already asked again/, "a card that expired again after asking again shows as already asked");
 const loadFailedMarkup = renderToStaticMarkup(
   createElement(ExpiredAsksSection, { asks: [], density: "simple", state: idleAsks, loadError: "browser_store_unavailable", onRetry: noop }),
 );

@@ -10556,7 +10556,7 @@ function ExpiredAsksSection(props) {
           {
             icon: HiMiniClock,
             tone: "attention",
-            action: asked.has(ask.requestId) ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-sm text-brand-dark/70", children: "Back in your approval queue" }) : ask.canAskAgain ? /* @__PURE__ */ jsxRuntimeExports.jsxs(
+            action: asked.has(ask.requestId) && ask.canAskAgain ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-sm text-brand-dark/70", children: "Back in your approval queue" }) : ask.canAskAgain ? /* @__PURE__ */ jsxRuntimeExports.jsxs(
               "button",
               {
                 type: "button",

@@ -8,7 +8,10 @@ import { ACTION, Details, Identifier, Row, RowList, Section } from "./browser-ar
 export type AskAgainState = {
   busy: string | null;
   error: string | null;
-  /** Cards already put back in the queue, shown as done until the reloaded list drops them. */
+  /**
+   * Cards already put back in the queue. The marker covers the stale row until the reload lands;
+   * once Core reports the card as asked again (it expired again), the row shows that instead.
+   */
   asked: ReadonlySet<string>;
   askAgain: (requestId: string) => Promise<void>;
 };
@@ -82,7 +85,7 @@ export function ExpiredAsksSection(props: {
             icon={HiMiniClock}
             tone="attention"
             action={
-              asked.has(ask.requestId) ? (
+              asked.has(ask.requestId) && ask.canAskAgain ? (
                 <span className="text-sm text-brand-dark/70">Back in your approval queue</span>
               ) : ask.canAskAgain ? (
                 <button
