@@ -1,4 +1,5 @@
-use super::{lex, plain_words, quoted_leading_assignment, shell_quote};
+use super::quote::{quoted_leading_assignment, shell_quote};
+use super::{lex, plain_words};
 
 fn rejoined(command: &str) -> Option<String> {
     plain_words(&lex(command).unwrap().0)

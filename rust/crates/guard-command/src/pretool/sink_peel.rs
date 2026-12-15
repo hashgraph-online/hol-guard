@@ -455,33 +455,6 @@ pub(in crate::pretool) fn lex_globbed(
     lexer::lex_marked(command).map(|lexed| (lexed.tokens, lexed.exact, !lexed.inexact_beyond_globs))
 }
 
-/// Whether a leading `NAME=value` word would need quotes to be given back.
-/// The lexer drops quotes, so `CI='a b'` (an assignment) and `'CI=a b'` (a
-/// command name) arrive as one word, and no quoting rebuilds both.
-fn quoted_leading_assignment<'a>(words: impl Iterator<Item = &'a str>) -> bool {
-    words
-        .take_while(|word| crate::parser_executables::assignment_name(word).is_some())
-        .any(|word| shell_quote(word) != word)
-}
-
-/// A word as the shell would have to be given it back.
-fn shell_quote(value: &str) -> String {
-    if value.is_empty() {
-        return "''".to_owned();
-    }
-    if value
-        .chars()
-        .all(|character| character.is_ascii_alphanumeric() || "_@%+=:,./-".contains(character))
-    {
-        return value.to_owned();
-    }
-    format!("'{}'", value.replace('\'', "'\"'\"'"))
-}
-
-fn shlex_join<'a>(values: impl Iterator<Item = &'a str>) -> String {
-    values.map(shell_quote).collect::<Vec<_>>().join(" ")
-}
-
 /// The stages after a core's first `|`, or a refusal for any other shape.
 pub(in crate::pretool) fn filter_chain(tokens: &[Token]) -> Result<Vec<Vec<String>>, &'static str> {
     let mut stages: Vec<Vec<String>> = vec![Vec::new()];
@@ -1008,6 +981,10 @@ mod heredoc_tests;
 #[cfg(test)]
 #[path = "sink_peel_trailing_newline_tests.rs"]
 mod trailing_newline_tests;
+
+#[path = "sink_peel_quote.rs"]
+mod quote;
+use quote::{quoted_leading_assignment, shlex_join};
 
 #[cfg(test)]
 #[path = "sink_peel_quote_tests.rs"]
