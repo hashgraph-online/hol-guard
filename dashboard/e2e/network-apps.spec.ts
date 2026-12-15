@@ -55,6 +55,16 @@ for (const save of [true, false]) test(`device ${save ? "setup" : "draft"} befor
   expect(calls).toEqual([]);
 });
 
+test("similar local names keep distinct session choices", async ({ page }) => {
+  const { calls, openTab } = await openNetwork(page, "manual", "codex");
+  await openTab("Agents");
+  const picker = page.getByLabel("Managed agent");
+  await expect(picker.locator("option")).toHaveText(["Choose an agent", "Local · codex · managed", "LOCAL · codex · second"]);
+  await picker.selectOption({ index: 2 });
+  await expect(picker).toHaveValue("sha256:" + "c".repeat(64));
+  expect(calls).toEqual([]);
+});
+
 test("same-name sessions show the selected local tool before any purchase", async ({ page }) => {
   const { calls, openTab } = await openNetwork(page, "manual", "claude-code");
   await openTab("Agents");

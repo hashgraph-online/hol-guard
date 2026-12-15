@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { HiMiniCommandLine, HiMiniComputerDesktop } from "react-icons/hi2";
 import type { AgentNetworkAgent } from "./guard-api";
+import { ambiguousLabels } from "./network-choice-labels";
 
 const providerLabels = new Map([
   ["api", "API"], ["muse", "Muse"], ["grok", "Grok"], ["openclaw", "OpenClaw"], ["dot", "Dot"],
@@ -8,17 +9,15 @@ const providerLabels = new Map([
 
 function rosterLabels(members: AgentNetworkAgent[]) {
   const labels = new Map<string, string>();
-  const counts = new Map<string, number>();
-  const key = (label: string) => label.toLowerCase().replace(/\s+/g, " ").trim();
   for (const agent of members) {
     const provider = providerLabels.get(agent.provider) ?? agent.provider;
     const label = agent.display_name + " · " + provider;
     labels.set(agent.agent_id, label);
-    counts.set(key(label), (counts.get(key(label)) ?? 0) + 1);
   }
   // Keep lookalikes distinct even when a search hides one of them.
+  const ambiguous = ambiguousLabels(labels.values());
   for (const [id, label] of labels) {
-    if (counts.get(key(label)) !== 1) labels.set(id, label + " · " + id);
+    if (ambiguous(label)) labels.set(id, label + " · " + id);
   }
   return labels;
 }

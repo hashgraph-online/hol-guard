@@ -1226,27 +1226,35 @@ function checkEarlierEnrollment(legacy_runtime_id) {
 function connectAgentNetworkEnrollment(intent_id, runtime_id, agent_ref) {
   return enrollmentRequest("pair", { intent_id, runtime_id, agent_ref });
 }
+function ambiguousLabels(labels2) {
+  const key = (label2) => label2.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
+  const counts = /* @__PURE__ */ new Map();
+  for (const label2 of labels2) {
+    const value = key(label2);
+    counts.set(value, (counts.get(value) ?? 0) + 1);
+  }
+  return (label2) => (counts.get(key(label2)) ?? 0) > 1;
+}
 const field = "mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm";
 const label = "block text-sm font-medium text-brand-dark";
 const registryPageSize = 20;
 const lookupError = "We couldn’t load your registered agents. Nothing was linked or charged. Try again.";
 async function managedAgents(signal) {
   const snapshot = await readSwarm(signal);
-  const labels2 = /* @__PURE__ */ new Map();
   const agents = snapshot.agents.flatMap((a) => {
     const ref = enrollmentRef(a);
     if (!ref) return [];
     const provider = ["openclaw", "grok", "dot", "muse", "api"].includes(a.harness) ? a.harness : "other";
     const tool = snapshot.adapters.find((adapter) => adapter.id === a.harness)?.label || a.harness;
     const label2 = a.label && a.label !== tool ? a.label + " · " + tool : tool;
-    labels2.set(label2, (labels2.get(label2) ?? 0) + 1);
     return [{ ref, provider, label: label2, id: a.id, harness: a.harness }];
   });
+  const ambiguous = ambiguousLabels(agents.map((a) => a.label));
   return agents.map(({ ref, provider, label: label2, id, harness }) => ({
     ref,
     provider,
     harness,
-    label: labels2.get(label2) === 1 ? label2 : label2 + " · " + id
+    label: ambiguous(label2) ? label2 + " · " + id : label2
   }));
 }
 function useAgentPicker(active, refresh, setName, setError, failure) {
@@ -1298,6 +1306,8 @@ function useAgentPicker(active, refresh, setName, setError, failure) {
       window.removeEventListener("focus", resume);
     };
   }, [active, owned, setName]);
+  const registeredName = (name) => name?.trim() || "Registered agent";
+  const ambiguous = ambiguousLabels(page?.agents.map((a) => registeredName(a.name)) ?? []);
   const picker = /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { className: "grid min-w-0 gap-2 sm:col-span-2 sm:grid-cols-2", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("legend", { className: "mb-1 font-medium", children: "Is this agent already registered?" }),
@@ -1335,8 +1345,8 @@ function useAgentPicker(active, refresh, setName, setError, failure) {
         }, children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "", children: "Choose from your account" }),
           page.agents.map(({ name, uaid }, index) => /* @__PURE__ */ jsxRuntimeExports.jsxs("option", { value: uaid, children: [
-            name || "Registered agent",
-            (!name || page.agents.some((item) => item.name === name && item.uaid !== uaid)) && " · " + (offset + index + 1) + " · …" + uaid.slice(-8)
+            registeredName(name),
+            (!name?.trim() || ambiguous(registeredName(name))) && " · " + (offset + index + 1) + " · …" + uaid.slice(-8)
           ] }, uaid))
         ] })
       ] }),
@@ -3028,16 +3038,14 @@ const providerLabels = /* @__PURE__ */ new Map([
 ]);
 function rosterLabels(members) {
   const labels2 = /* @__PURE__ */ new Map();
-  const counts = /* @__PURE__ */ new Map();
-  const key = (label2) => label2.toLowerCase().replace(/\s+/g, " ").trim();
   for (const agent of members) {
     const provider = providerLabels.get(agent.provider) ?? agent.provider;
     const label2 = agent.display_name + " · " + provider;
     labels2.set(agent.agent_id, label2);
-    counts.set(key(label2), (counts.get(key(label2)) ?? 0) + 1);
   }
+  const ambiguous = ambiguousLabels(labels2.values());
   for (const [id, label2] of labels2) {
-    if (counts.get(key(label2)) !== 1) labels2.set(id, label2 + " · " + id);
+    if (ambiguous(label2)) labels2.set(id, label2 + " · " + id);
   }
   return labels2;
 }
