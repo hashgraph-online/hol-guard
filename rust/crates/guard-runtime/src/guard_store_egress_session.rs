@@ -98,7 +98,9 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
     let harness = args.str("harness")?;
     let session_id = args.str("session")?;
     let (workspace, home) = (args.str("workspace")?, args.str("home")?);
+    // An empty session would be one every unnamed run shares.
     if !gate::harness_key(harness)
+        || session_id.trim().is_empty()
         || session_id.len() > MAX_SESSION_ID_BYTES
         || !Path::new(workspace).is_absolute()
         || !Path::new(home).is_absolute()
@@ -117,46 +119,60 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
     let pinned_local = !development_ports.is_empty();
     let key = session_key(harness, session_id, workspace);
     let cell = HUB.get_or_init(|| Mutex::new(None));
-    let mut slot = cell.lock().map_err(|_| UNAVAILABLE)?;
-    if slot.is_none() {
-        *slot = Some(start(guard_home).ok_or(UNAVAILABLE)?);
-    }
-    let hub = slot.as_mut().ok_or(UNAVAILABLE)?;
-    let now = Instant::now();
-    hub.expire(now);
-    let reusable = hub.sessions.get(&key).is_some_and(|entry| {
+    let fits = |entry: &Entry, now: Instant| {
         entry.profile == profile
             && entry.development_ports == development_ports
             && entry.families == families
             && (families.is_empty() || now.duration_since(entry.opened) < LENDING_TTL)
-    });
-    if !reusable {
+    };
+    {
+        let mut slot = cell.lock().map_err(|_| UNAVAILABLE)?;
+        if slot.is_none() {
+            *slot = Some(start(guard_home).ok_or(UNAVAILABLE)?);
+        }
+        let hub = slot.as_mut().ok_or(UNAVAILABLE)?;
+        let now = Instant::now();
+        hub.expire(now);
+        if hub.sessions.get(&key).is_some_and(|entry| fits(entry, now)) {
+            return answer(hub, &key, profile, pinned_local);
+        }
+    }
+    // Discovery reads the workspace and lending runs the person's Git
+    // credential helpers, each under its own deadline. Both run with the hub
+    // unlocked, so a slow helper holds up no other run's session.
+    let inputs = discover::pin_inputs(
+        Path::new(workspace),
+        Path::new(home),
+        harness,
+        &development_ports,
+    );
+    let credentials = crate::guard_store_egress_credentials::lend(
+        &families,
+        &inputs.remotes,
+        Path::new(home),
+        Path::new(workspace),
+    );
+    let git_ssh_hosts = if families.contains(&CredentialFamilyV1::GitHttps) {
+        crate::guard_store_egress_credentials::ssh_spellings(&inputs.remotes)
+    } else {
+        Vec::new()
+    };
+    let reserved = reserved_ports(guard_home);
+    let mut slot = cell.lock().map_err(|_| UNAVAILABLE)?;
+    let hub = slot.as_mut().ok_or(UNAVAILABLE)?;
+    let now = Instant::now();
+    hub.expire(now);
+    // Another run of the same session may have opened it meanwhile.
+    if !hub.sessions.get(&key).is_some_and(|entry| fits(entry, now)) {
         if let Some(stale) = hub.sessions.remove(&key) {
             hub.broker.close(&stale.session);
         }
         hub.make_room();
-        let inputs = discover::pin_inputs(
-            Path::new(workspace),
-            Path::new(home),
-            harness,
-            &development_ports,
-        );
-        let credentials = crate::guard_store_egress_credentials::lend(
-            &families,
-            &inputs.remotes,
-            Path::new(home),
-            Path::new(workspace),
-        );
-        let git_ssh_hosts = if families.contains(&CredentialFamilyV1::GitHttps) {
-            crate::guard_store_egress_credentials::ssh_spellings(&inputs.remotes)
-        } else {
-            Vec::new()
-        };
         let context = Context {
             profile,
             pins: Pins::derive(&inputs),
             credentials,
-            reserved_ports: reserved_ports(guard_home),
+            reserved_ports: reserved,
         };
         let session = Session::new(context, WEB_READ_BUDGET).map_err(|_| UNAVAILABLE)?;
         let session = hub.broker.open(session);
@@ -166,13 +182,18 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
                 session,
                 opened: now,
                 profile,
-                development_ports,
-                families,
+                development_ports: development_ports.clone(),
+                families: families.clone(),
                 git_ssh_hosts,
             },
         );
     }
-    let entry = hub.sessions.get(&key).ok_or(UNAVAILABLE)?;
+    answer(hub, &key, profile, pinned_local)
+}
+
+/// The sink's reply for the open session `key` names.
+fn answer(hub: &Hub, key: &[u8; 32], profile: Profile, pinned_local: bool) -> StoreResult<Value> {
+    let entry = hub.sessions.get(key).ok_or(UNAVAILABLE)?;
     let port = hub.broker.port();
     Ok(json!({
         "enabled": true,

@@ -31,7 +31,9 @@ fn a_quiet_direction_does_not_end_a_tunnel_the_other_still_uses() {
     reader.read_to_end(&mut received).unwrap();
     assert_eq!(received.len(), 640);
     drop(writer.join().unwrap());
-    box_client.shutdown(Shutdown::Both).unwrap();
+    // macOS answers `NotConnected` once the tunnel has already closed its
+    // side; either way the tunnel ends.
+    let _ = box_client.shutdown(Shutdown::Both);
     let (_, upstream_to_box) = tunnel.join().unwrap();
     assert_eq!(upstream_to_box, 640);
 }

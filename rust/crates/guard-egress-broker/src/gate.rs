@@ -19,7 +19,7 @@
 //! never widens what a box can reach.
 
 use std::collections::BTreeSet;
-use std::io::{Read, Write};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use guard_contracts::CredentialFamilyV1;
@@ -107,7 +107,12 @@ pub fn gate_path(guard_home: &Path) -> PathBuf {
 /// The gate as stored, or `None` when it is absent or fails any check.
 pub fn read(guard_home: &Path) -> Option<Gate> {
     let text = read_private(&gate_path(guard_home), MAX_GATE_BYTES)?;
-    let gate: Gate = serde_json::from_str(&text).ok()?;
+    checked(serde_json::from_str(&text).ok()?)
+}
+
+/// `gate` when it passes every check `read` applies: the schema, each harness
+/// key and the development ports.
+fn checked(gate: Gate) -> Option<Gate> {
     (gate.schema == GATE_SCHEMA).then_some(())?;
     Gate::new(gate.harnesses, gate.profile, gate.development_ports)
         .map(|checked| checked.with_credentials(gate.credentials))
@@ -121,10 +126,17 @@ pub fn enabled(guard_home: &Path, harness: &str) -> Option<(Profile, Vec<u16>)> 
 
 /// Store `gate` under `guard_home`, readable and writable by the owner only.
 /// The write goes to a new file beside the gate and is renamed over it, so a
-/// reader sees the old gate or the new one, never a partial file. A gate too
-/// large for `read` to accept is refused and the stored gate kept, since a
-/// stored gate `read` rejects would turn the broker off for every harness.
+/// reader sees the old gate or the new one, never a partial file. A gate
+/// `read` would reject, malformed or too large, is refused and the stored gate
+/// kept, since a stored gate `read` rejects would turn the broker off for
+/// every harness.
 pub fn write(guard_home: &Path, gate: &Gate) -> std::io::Result<()> {
+    if checked(gate.clone()).as_ref() != Some(gate) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "the egress gate does not pass its own checks",
+        ));
+    }
     let mut text = serde_json::to_vec(gate).map_err(std::io::Error::other)?;
     text.push(b'\n');
     if text.len() as u64 > MAX_GATE_BYTES {
@@ -133,20 +145,7 @@ pub fn write(guard_home: &Path, gate: &Gate) -> std::io::Result<()> {
             "the egress gate is too large to store",
         ));
     }
-    let target = gate_path(guard_home);
-    let staged = guard_home.join(format!(".{GATE_FILE}.{}", std::process::id()));
-    let _ = std::fs::remove_file(&staged);
-    let written = crate::custody::create_private(&staged).and_then(|mut file| {
-        file.write_all(&text)?;
-        file.sync_all()
-    });
-    match written.and_then(|()| std::fs::rename(&staged, &target)) {
-        Ok(()) => Ok(()),
-        Err(error) => {
-            let _ = std::fs::remove_file(&staged);
-            Err(error)
-        }
-    }
+    crate::custody::replace(&gate_path(guard_home), &text)
 }
 
 /// Remove the gate. Removing a gate that is not there succeeds.

@@ -254,13 +254,20 @@ pub fn authorization(session: &Session) -> String {
     )
 }
 
+/// Read one response to its end. The status is `0` unless the response is
+/// whole: a head through its blank line and, when it names a length, exactly
+/// that many body bytes. A cut response never reads as a success.
 pub fn read_response(stream: &mut impl Read) -> (u16, String, String) {
-    let mut text = Vec::new();
-    let _ = stream.read_to_end(&mut text);
-    let text = String::from_utf8_lossy(&text).into_owned();
+    let mut bytes = Vec::new();
+    // A TLS peer that closes without a close notice ends in an error; what
+    // arrived before it is judged by its framing below.
+    let _ = stream.read_to_end(&mut bytes);
+    let whole = framed(&bytes);
+    let text = String::from_utf8_lossy(&bytes).into_owned();
     let status = text
         .get(9..12)
         .and_then(|code| code.parse().ok())
+        .filter(|_| whole)
         .unwrap_or(0);
     let refusal = text
         .lines()
@@ -268,6 +275,22 @@ pub fn read_response(stream: &mut impl Read) -> (u16, String, String) {
         .unwrap_or_default()
         .to_owned();
     (status, refusal, text)
+}
+
+/// Whether `bytes` hold a whole head and, when the head names a length,
+/// exactly that many body bytes after it.
+fn framed(bytes: &[u8]) -> bool {
+    let Some(end) = bytes.windows(4).position(|w| w == b"\r\n\r\n") else {
+        return false;
+    };
+    let head = String::from_utf8_lossy(&bytes[..end]);
+    let length = head.lines().find_map(|line| {
+        let (name, value) = line.split_once(':')?;
+        name.trim()
+            .eq_ignore_ascii_case("content-length")
+            .then(|| value.trim().parse::<usize>().ok())?
+    });
+    length.is_none_or(|length| bytes.len() - (end + 4) == length)
 }
 
 /// Send a `CONNECT` and return the status line's code and the socket.
@@ -287,8 +310,14 @@ pub fn connect_to(rig: &Rig, session: &Session, authority: &str) -> (u16, String
             _ => break,
         }
     }
+    // A head cut before its blank line is no answer.
+    let whole = head.ends_with(b"\r\n\r\n");
     let head = String::from_utf8_lossy(&head).into_owned();
-    let status = head.get(9..12).and_then(|c| c.parse().ok()).unwrap_or(0);
+    let status = head
+        .get(9..12)
+        .and_then(|c| c.parse().ok())
+        .filter(|_| whole)
+        .unwrap_or(0);
     let refusal = head
         .lines()
         .find_map(|line| line.strip_prefix("X-Guard-Refusal: "))

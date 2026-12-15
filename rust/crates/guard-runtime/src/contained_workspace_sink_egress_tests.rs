@@ -162,6 +162,15 @@ fn the_request_names_this_run_session() {
             "home": "/w/home",
         })
     );
+    // A run that names no session asks for none: it would otherwise share
+    // the broker session of every other unnamed run.
+    for payload in [
+        json!({}),
+        json!({"session_id": ""}),
+        json!({"session_id": "  "}),
+    ] {
+        assert!(request(&arguments, payload.as_object().unwrap(), "/w/project").is_none());
+    }
 }
 
 #[test]

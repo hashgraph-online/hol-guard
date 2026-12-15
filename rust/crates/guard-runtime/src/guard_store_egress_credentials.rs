@@ -141,7 +141,10 @@ fn eligible(remote: &str) -> Option<Eligible> {
         let (authority, path) = remote.split_once(':')?;
         let spelling = authority.strip_prefix("git@")?;
         let host = spelling.to_ascii_lowercase();
-        if path.starts_with("//") || !ssh_host(&host) {
+        // An absolute path (`git@host:/srv/app.git`) names a place on the
+        // SSH host, not a repository the code host serves over HTTPS, and
+        // the box's rewrite of `git@host:` would not reach it as written.
+        if path.starts_with('/') || !ssh_host(&host) {
             return None;
         }
         let path = format!("/{}", path.trim_start_matches('/'));
@@ -175,7 +178,12 @@ fn eligible(remote: &str) -> Option<Eligible> {
         {
             let spelling = url.host_str()?;
             let host = spelling.to_ascii_lowercase();
-            ssh_host(&host).then(|| Eligible {
+            // The box rewrites only `scheme://git@spelling/` and the same with
+            // `:22`, so a remote written any other way (`:022`, a trailing
+            // dot) would keep its SSH transport: it gets no lent credential.
+            let written = |port: &str| format!("{}://git@{spelling}{port}/", url.scheme());
+            let rewritten = remote.starts_with(&written("")) || remote.starts_with(&written(":22"));
+            (rewritten && ssh_host(&host)).then(|| Eligible {
                 host,
                 spelling: spelling.to_owned(),
                 username: None,
@@ -386,33 +394,45 @@ fn fill_within(
     let output = child.stdout.take()?;
     let (sender, receiver) = std::sync::mpsc::sync_channel(1);
     std::thread::spawn(move || {
+        // One byte past the cap tells a whole answer at the cap from a cut
+        // one. A failed or oversized read is no answer.
         let mut text = Zeroizing::new(Vec::new());
-        let _ = output.take(MAX_OUTPUT).read_to_end(&mut text);
-        let _ = sender.send(text);
+        let read = output.take(MAX_OUTPUT + 1).read_to_end(&mut text);
+        let whole = read.is_ok() && text.len() as u64 <= MAX_OUTPUT;
+        let _ = sender.send(whole.then_some(text));
     });
     let deadline = Instant::now() + limit;
+    // The output first, with Git left unreaped: until it is reaped its id,
+    // and so its process group's, cannot be reused, so a stop at the
+    // deadline reaches only Git and the helpers it started, including one
+    // that outlived Git and still holds the output open.
+    let text = loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        match receiver.recv_timeout(remaining.min(Duration::from_millis(20))) {
+            Ok(text) => break text,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) if !remaining.is_zero() => {}
+            Err(_) => {
+                stop(&mut child);
+                return None;
+            }
+        }
+    };
     let status = loop {
         match child.try_wait() {
-            Ok(Some(status)) => break Some(status),
+            Ok(Some(status)) => break status,
             Ok(None) if Instant::now() < deadline => {
                 std::thread::sleep(Duration::from_millis(20));
             }
             _ => {
                 stop(&mut child);
-                break None;
+                return None;
             }
         }
     };
-    // A helper that outlived Git may still hold the pipe open: the reader
-    // gets what is left of the deadline and is then left to finish alone.
-    status.as_ref()?;
-    let text = receiver
-        .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-        .ok()?;
-    if !written || !status?.success() {
+    if !written || !status.success() {
         return None;
     }
-    parse_fill(&text, host)
+    parse_fill(&text?, host)
 }
 
 /// Stop Git and, on Unix, everything in its process group. The group goes

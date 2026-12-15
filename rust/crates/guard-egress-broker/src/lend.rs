@@ -122,7 +122,9 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
     // credential to the box. The copy stops before a lent value passes. The
     // screen reads raw bytes, so a response in a coding it cannot read is
     // refused before any of it reaches the box.
-    let received = if authorization.is_some() {
+    // A screen that stops the copy has already sent the box part of the
+    // response, so no second status is written; the audit records the stop.
+    let (received, stopped) = if authorization.is_some() {
         let mut reader = BufReader::new(&mut upstream.tls);
         let heads = match checked_heads(&mut reader) {
             Ok(heads) => heads,
@@ -131,13 +133,15 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
         credentials
             .known()
             .screened_copy(&mut io::Cursor::new(heads).chain(reader), box_tls)
-            .0
     } else {
-        copy_bounded(&mut upstream.tls, box_tls, u64::MAX).0
+        (copy_bounded(&mut upstream.tls, box_tls, u64::MAX).0, false)
     };
     Event {
         sent: (head.size + body.len()) as u64,
         received,
+        refusal: stopped
+            .then(|| Refusal::KnownSecret.code())
+            .or(upstream.through.refusal),
         ..upstream.through
     }
 }

@@ -9,8 +9,12 @@
 use std::fmt;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
-/// The longest DNS name the broker accepts (RFC 1035).
+/// The longest DNS name the broker accepts (RFC 1035), in its ASCII form.
 pub const MAX_NAME: usize = 253;
+/// The longest spelling the broker converts. A Unicode name takes more bytes
+/// than its ASCII form, so the DNS limit is checked after conversion; this
+/// bound only caps the work conversion may do.
+const MAX_SPELLING: usize = 4 * MAX_NAME + 2;
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Host {
@@ -27,9 +31,9 @@ pub struct Destination {
 impl Host {
     /// Parse one host spelling. Returns `None` for anything that is not a
     /// plain DNS name or IP literal: user info, paths, wildcards, empty labels
-    /// and names longer than DNS allows.
+    /// and names longer than DNS allows once converted to ASCII.
     pub fn parse(text: &str) -> Option<Self> {
-        if text.is_empty() || text.len() > MAX_NAME + 2 {
+        if text.is_empty() || text.len() > MAX_SPELLING {
             return None;
         }
         if let Some(inner) = text.strip_prefix('[').and_then(|t| t.strip_suffix(']')) {

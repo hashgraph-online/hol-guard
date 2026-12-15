@@ -342,10 +342,13 @@ pub(super) fn request(
     getrandom::fill(&mut id).ok()?;
     let guard_home = arguments.guard_home.to_str()?;
     let store_path = Path::new(guard_home).join(STORE_FILE_NAME);
+    // A run with no session of its own gets no network: an empty name
+    // would put it in the broker session every unnamed run shares.
     let session = payload
         .get("session_id")
         .and_then(Value::as_str)
-        .unwrap_or_default();
+        .map(str::trim)
+        .filter(|session| !session.is_empty())?;
     serde_json::to_vec(&json!({
         "operation": "guard_store",
         "deadline_budget_ms": SESSION_BUDGET_MS,

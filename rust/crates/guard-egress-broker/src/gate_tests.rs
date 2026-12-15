@@ -13,6 +13,56 @@ fn a_missing_gate_is_off() {
 }
 
 #[test]
+fn a_gate_read_would_reject_is_refused_and_the_stored_gate_kept() {
+    let home = tempfile::tempdir().unwrap();
+    let good = Gate::new(harnesses(&["codex"]), Profile::Standard, BTreeSet::new()).unwrap();
+    write(home.path(), &good).unwrap();
+    let mut port_zero = good.clone();
+    port_zero.development_ports.insert(0);
+    let mut bad_key = good.clone();
+    bad_key.harnesses.insert("not a key".to_owned());
+    let mut other_schema = good.clone();
+    other_schema.schema = "guard.egress-broker.v0".to_owned();
+    for bad in [port_zero, bad_key, other_schema] {
+        let error = write(home.path(), &bad).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+        assert_eq!(read(home.path()), Some(good.clone()));
+    }
+}
+
+#[test]
+fn concurrent_writers_each_publish_a_whole_gate_and_leave_no_staging() {
+    let home = tempfile::tempdir().unwrap();
+    let gates: Vec<Gate> = (0..8)
+        .map(|i| {
+            Gate::new(
+                harnesses(&[&format!("h{i}")]),
+                Profile::Standard,
+                BTreeSet::new(),
+            )
+            .unwrap()
+        })
+        .collect();
+    std::thread::scope(|scope| {
+        for gate in &gates {
+            let path = home.path();
+            scope.spawn(move || {
+                for _ in 0..16 {
+                    write(path, gate).unwrap();
+                }
+            });
+        }
+    });
+    let stored = read(home.path()).expect("a whole gate");
+    assert!(gates.contains(&stored));
+    let names: Vec<_> = std::fs::read_dir(home.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(names, vec![std::ffi::OsString::from(GATE_FILE)]);
+}
+
+#[test]
 fn a_gate_too_large_to_read_back_is_refused_and_the_stored_gate_kept() {
     let home = tempfile::tempdir().unwrap();
     let small = Gate::new(harnesses(&["codex"]), Profile::Standard, BTreeSet::new()).unwrap();

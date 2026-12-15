@@ -220,12 +220,15 @@ fn plain_http_follows_the_same_rule() {
 
 #[test]
 fn past_the_connection_cap_the_broker_answers_busy() {
+    // Deadlines far past the test's length: the held connection keeps its
+    // place until it is dropped, however slowly the test host runs.
     let rig = rig(Config {
         max_connections: 1,
-        idle: Duration::from_secs(3),
+        idle: Duration::from_secs(120),
+        head_deadline: Duration::from_secs(120),
         ..Config::default()
     });
-    let _held = rig.connect();
+    let held = rig.connect();
     // Let the accept loop admit the held connection first.
     for _ in 0..50 {
         if rig.broker.active_connections() == 1 {
@@ -236,6 +239,32 @@ fn past_the_connection_cap_the_broker_answers_busy() {
     let mut stream = rig.connect();
     let (status, refusal, _) = read_response(&mut stream);
     assert_eq!((status, refusal.as_str()), (503, "broker_busy"));
+    assert_eq!(rig.broker.active_connections(), 1);
+    drop(held);
+}
+
+#[test]
+fn a_silent_connection_gives_its_place_back_at_its_deadline() {
+    let rig = rig(Config {
+        max_connections: 1,
+        idle: Duration::from_millis(300),
+        head_deadline: Duration::from_millis(300),
+        ..Config::default()
+    });
+    let _silent = rig.connect();
+    let mut admitted = false;
+    for _ in 0..100 {
+        admitted |= rig.broker.active_connections() == 1;
+        if admitted && rig.broker.active_connections() == 0 {
+            break;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(rig.broker.active_connections(), 0);
+    let mut stream = rig.connect();
+    stream.write_all(b"not a request\r\n\r\n").unwrap();
+    let (status, _, _) = read_response(&mut stream);
+    assert_ne!(status, 503);
 }
 
 #[test]
