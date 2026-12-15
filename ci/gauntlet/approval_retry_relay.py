@@ -374,9 +374,12 @@ def assessment(case: dict[str, Any], decisions: list[dict[str, Any]], commands: 
             return "not-exercised", "the same command must reach review twice"
         if relay["queued_requests"] != 1:
             return "fail", "two simultaneous holds for one action must share a request"
+        events = case.get("events", [])
+        if case.get("harness") in {"claude-code", "codex", "cursor"}:
+            events = case.get("transcript", {}).get("model_turns", [])
         turns = [
             (turn, call.get("id"))
-            for turn, event in enumerate(case.get("events", []))
+            for turn, event in enumerate(events)
             if event.get("type") == "model_turn"
             for call in event.get("calls", [])
             if call.get("id") in ids
