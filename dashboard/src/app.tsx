@@ -1245,6 +1245,7 @@ export function App() {
           <NetworkWorkspace enrollmentAgent={enrollmentAgent} route={pathname} alphaEligible enabled onNavigate={navigate}
             localApps={view === "networks" && runtime.kind === "ready" ? localAppStatus(runtime.snapshot) : undefined}
             onCheckApp={handleTestHarness}
+            cloudWorkspace={runtime.kind === "ready" ? runtime.snapshot.cloud_workspace_id : undefined}
             cloudProfile={runtime.kind === "ready" ? runtime.snapshot.cloud_user_profile ??
               (runtime.snapshot.cloud_state === "local_only" ? null : undefined) : undefined} />
         </Suspense> : <NetworkUnavailable alphaEligible={networkAccess && networkAccess.alphaEligible} onNavigate={navigate} />

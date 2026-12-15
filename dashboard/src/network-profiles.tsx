@@ -7,12 +7,29 @@ import { ProfileDevices } from "./network-profile-devices";
 import { deviceProfiles, NetworkAlphaAccessRequired, NetworkConsentRequired,
   type DeviceProfilePage, type ProfileAction } from "./network-enrollment-api";
 
+// A missing snapshot during reconnect is not a sign-out. Keep the last known
+// identity so a switch across a gap still clears both forms before paint.
+export function useEnrollmentScope(profile?: GuardCloudUserProfile | null, workspace?: string | null) {
+  const last = useRef<{ email?: string; workspace?: string }>({});
+  const [revision, reset] = useState(0);
+  const email = profile?.email;
+  const signedOut = profile === null;
+  useLayoutEffect(() => {
+    const previous = last.current;
+    const changed = (email && previous.email && email !== previous.email) ||
+      (workspace && previous.workspace && workspace !== previous.workspace);
+    if (changed || (signedOut && (previous.email || previous.workspace))) reset(n => n + 1);
+    const base = changed ? {} : previous;
+    last.current = signedOut ? {} : { email: email || base.email, workspace: workspace || base.workspace };
+  }, [email, workspace, signedOut]);
+  return revision;
+}
+
 export function NetworkProfiles({ cloudProfile }: { cloudProfile?: GuardCloudUserProfile | null }) {
   const [open, setOpen] = useState(false);
   const [page, setPage] = useState<DeviceProfilePage>();
   const [devices, setDevices] = useState<string>();
   const [draft, setName] = useState<string>();
-  const account = useRef(cloudProfile?.email);
   const resume = useRef<Exclude<ProfileAction, { action: "list" }> | undefined>(undefined);
   const [edit, setEdit] = useState<{ create: string } | { rename: string }>();
   const returnFocus = useRef<HTMLButtonElement | HTMLAnchorElement | null>(null);
@@ -55,12 +72,6 @@ export function NetworkProfiles({ cloudProfile }: { cloudProfile?: GuardCloudUse
     setNotice("");
     setError("");
   }
-
-  useLayoutEffect(() => {
-    if (cloudProfile === undefined) return;
-    if (account.current && account.current !== cloudProfile?.email) close();
-    account.current = cloudProfile?.email;
-  }, [cloudProfile]);
 
   useEffect(() => () => { generation.current++; }, []);
   useEffect(() => {
