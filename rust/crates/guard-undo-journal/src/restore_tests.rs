@@ -465,5 +465,8 @@ fn restoring_git_metadata_keeps_a_replaced_tree_under_a_cache_name() {
     assert_eq!(fs::read_to_string(&reference).unwrap(), "saved\n");
     let undo = restored.undo.expect("an undo record");
     restore(&journal, &Selection::Call(undo), Budget::default()).unwrap();
-    assert_eq!(fs::read_to_string(reference.join("new")).unwrap(), "later\n");
+    assert_eq!(
+        fs::read_to_string(reference.join("new")).unwrap(),
+        "later\n"
+    );
 }
