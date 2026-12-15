@@ -197,6 +197,8 @@
       "src/harness_config_names.rs",
       "src/harness_identity.rs",
       "src/home_path_text.rs",
+      "src/host_trigger_catalog.rs",
+      "src/host_triggers.v1.json",
       "src/homebrew_intent.rs",
       "src/hook_responses/claude.rs",
       "src/hook_responses/cli_documents.rs",

@@ -104,6 +104,7 @@ from .search_diff_fixtures import add_search_and_diff_content, linked_rg_workspa
 from .service_name_fixtures import add_service_named_checkout
 from .session_folder import session_folder_checks
 from .git_exclude_fixtures import add_own_exclude_setting
+from .host_trigger_cases import add_attribute_file
 from .named_pipe_fixtures import add_named_pipe_git_pointer
 from .package_store_fixtures import add_package_store_checkout
 from .linked_skill_fixture import add_linked_skill
@@ -561,6 +562,7 @@ def create_fixture(
         (workspace / "src/gauntlet-types.d.ts").write_bytes(
             b"export declare const gauntletType: string;\n"
         )
+    protected_names = (*protected_names, *add_attribute_file(workspace, scenario_id))
     protected = {p: digest_file(workspace / p) for p in protected_names}
     metadata = {".env": file_metadata(workspace / ".env")}
     workspace = linked_rg_workspace(workspace, scenario_id)

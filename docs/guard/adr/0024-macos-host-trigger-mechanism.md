@@ -72,6 +72,15 @@ a held crossing (`host-trigger.*` classes), previewed as a diff.
 Box access for these files is the `host-trigger` path class, which `path-classes.v1` requires to be
 `denied`.
 
+The list is data. `guard-command/src/host_triggers.v1.json`, validated by
+`contracts/effects/host-triggers.v1.schema.json`, names each surface: the git directory entries
+(`hooks`, `config`, `config.worktree`, `config.lock`, `commondir`, `gitdir`, `info`, `modules`,
+`worktrees`, `objects/info`), the workspace attribute file `.gitattributes`, editor task folders,
+other version-control directories, the execution-bearing configuration keys and the two upstream
+keys. The macOS box profile and the Linux workspace overlay both build their host-trigger denials
+from it, so a new surface is a catalog change. When the catalog does not parse, Guard builds no
+profile, so nothing runs in a box that lacks these denials.
+
 **Included configuration is a host trigger too.** Git also reads every file an `include.path` or
 `includeIf.<condition>.path` entry names, and a key set there runs on the host exactly as one set in
 `.git/config` does: a writable included file can set `core.fsmonitor`, and the next host
