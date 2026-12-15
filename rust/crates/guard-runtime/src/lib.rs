@@ -556,6 +556,7 @@ mod edge_structured;
 mod encrypted_secret_store;
 mod evaluation_contract;
 mod evaluation_contract_scope;
+mod evaluation_evidence_archive;
 mod exact_cloud_review;
 mod extension_allow_hint_op;
 mod extension_control_authority_op;
