@@ -39,13 +39,17 @@ struct PlanRow<'a> {
 pub(super) fn answer(request: &PlanRequest, preflight: Option<bool>) -> Result<Value, String> {
     Ok(match preflight {
         Some(dry_run) => preflight::answer(request, dry_run)?,
-        None => json!({ "plans": plans(request)? }),
+        None => {
+            let (rows, incomplete) = scan_plans(request)?;
+            let clean = !request.harnesses.is_empty() && !incomplete && rows.is_empty();
+            json!({ "plans": rows, "clean": clean })
+        }
     })
 }
 
 impl PlanRequest {
     pub(crate) fn affected_harnesses(&self) -> Result<String, String> {
-        let rows = plans(self)?;
+        let (rows, _) = scan_plans(self)?;
         Ok(rows
             .iter()
             .map(|row| row.harness)
@@ -54,14 +58,7 @@ impl PlanRequest {
     }
 }
 
-fn plans(request: &PlanRequest) -> Result<Vec<PlanRow<'_>>, String> {
-    scan_plans(request, false).map(|(rows, _)| rows)
-}
-
-fn scan_plans(
-    request: &PlanRequest,
-    include_scan_errors: bool,
-) -> Result<(Vec<PlanRow<'_>>, bool), String> {
+fn scan_plans(request: &PlanRequest) -> Result<(Vec<PlanRow<'_>>, bool), String> {
     validate_roots(
         &request.home,
         request.workspace.as_deref(),
@@ -101,7 +98,7 @@ fn scan_plans(
         if hook_count > 0 {
             reasons.push("hooks_in_config");
         }
-        if failed && include_scan_errors {
+        if failed {
             reasons.push("hook_scan_unavailable");
         }
         incomplete |= failed;
@@ -398,6 +395,7 @@ mod tests {
         .to_string();
         let bytes = run_command(request.as_bytes()).unwrap();
         let result: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(result["clean"], false);
         assert_eq!(
             result["plans"],
             json!([

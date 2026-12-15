@@ -17,6 +17,8 @@ from .hook_removal_sweep import (
     backup_entries,
     removal_plan_request,
     removal_plans,
+    removal_preflight,
+    removal_scan,
 )
 from .native_harness_ops import list_harnesses
 
@@ -44,10 +46,27 @@ class HarnessPlan:
         }
 
 
-def plan_hook_removal(context: HarnessContext, store: GuardStore) -> list[HarnessPlan]:
-    """List the harnesses removal would touch, without changing anything."""
-
-    return _plan_hook_removal(context, *_plan_inputs(store))
+def removal_post_state(context: HarnessContext, store: GuardStore) -> dict[str, object]:
+    """Require a fresh native verdict, including scan failures in the remaining scope."""
+    harnesses, active = _plan_inputs(store)
+    try:
+        rows, clean = removal_scan(context, harnesses, active)
+        if clean is None:
+            # Older plan replies omit failed scans. Only their native preflight
+            # can attest to an empty scope.
+            preview = removal_preflight(context, harnesses, active, dry_run=True).get("report")
+            if not isinstance(preview, dict) or preview.get("dry_run") is not True:
+                raise SweepUnavailableError("native hook removal preview unavailable")
+            remaining = preview.get("harnesses")
+            if not isinstance(remaining, list) or preview.get("status") != (
+                "planned" if remaining else "nothing_to_remove"
+            ):
+                raise SweepUnavailableError("native hook removal preview malformed")
+            rows, clean = remaining, bool(harnesses) and preview["status"] == "nothing_to_remove"
+        plans = [_decode_plan(row, harnesses) for row in rows]
+    except SweepUnavailableError:
+        plans, clean = _unavailable_plans(harnesses, active), False
+    return {"remaining_harnesses": [plan.to_dict() for plan in plans], "clean": clean}
 
 
 def confirm_hook_removal(context: HarnessContext, store: GuardStore) -> None:
@@ -223,6 +242,6 @@ __all__ = [
     "HarnessPlan",
     "confirm_hook_removal",
     "format_removal_summary",
-    "plan_hook_removal",
+    "removal_post_state",
     "remove_all_guard_hooks",
 ]

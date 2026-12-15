@@ -23,7 +23,6 @@ from .mdm.runtime_request import runtime_answer, runtime_offers
 
 _PLAN_FEATURE = "native-hook-removal-plan-v1"
 _PREFLIGHT_FEATURE = "native-hook-removal-preflight-v1"
-_REPORT_FEATURE = "native-hook-removal-report-v1"
 _WORKFLOW_FEATURE = "native-hook-removal-workflow-v1"
 _ABANDONED_REPORT_FEATURE = "native-hook-removal-abandoned-report-v1"
 _PROGRESS_RECEIPT_FEATURE = "native-hook-removal-progress-receipt-v1"
@@ -53,13 +52,6 @@ def _runtime(
     return answer
 
 
-def _answer(request: Mapping[str, object], key: str, *, feature: str) -> object:
-    answer = _runtime(request, feature=feature)
-    if key not in answer:
-        raise SweepUnavailableError("native hook sweep unavailable")
-    return answer[key]
-
-
 def removal_summary(report: Mapping[str, object]) -> str:
     answer = _runtime(
         {"op": "render-summary", "summary": report},
@@ -85,11 +77,21 @@ def removal_plan_request(context: HarnessContext, harnesses: tuple[str, ...], ac
 
 
 def removal_plans(context: HarnessContext, harnesses: tuple[str, ...], active: set[str]) -> list[object]:
+    return removal_scan(context, harnesses, active)[0]
+
+
+def removal_scan(
+    context: HarnessContext, harnesses: tuple[str, ...], active: set[str]
+) -> tuple[list[object], bool | None]:
     plan = removal_plan_request(context, harnesses, active)
-    rows = _answer({"op": "plan", "plan": plan}, "plans", feature=_PLAN_FEATURE)
+    answer = _runtime({"op": "plan", "plan": plan}, feature=_PLAN_FEATURE)
+    rows = answer.get("plans")
     if not isinstance(rows, list):
         raise SweepUnavailableError("native hook removal plan malformed")
-    return rows
+    clean = answer.get("clean")
+    if "clean" in answer and (not isinstance(clean, bool) or (clean and (rows or not harnesses))):
+        raise SweepUnavailableError("native hook removal verification malformed")
+    return rows, clean if isinstance(clean, bool) else None
 
 
 def supports_removal_preflight() -> bool:
@@ -103,25 +105,6 @@ def removal_preflight(
         {"op": "preflight", "plan": removal_plan_request(context, harnesses, active), "dry_run": dry_run},
         feature=_PREFLIGHT_FEATURE,
     )
-
-
-def removal_report(context: HarnessContext, outcomes: list[dict[str, object]]) -> dict[str, object]:
-    """Read the runtime's post-removal verification and counts."""
-    answer = _runtime(
-        {"op": "report", "report": {**_roots(context), "outcomes": outcomes}},
-        feature=_REPORT_FEATURE,
-    )
-    if (
-        set(answer) != {"status", "remaining", "removed_hook_count", "affected_harness_count"}
-        or answer.get("status") not in ("removed", "partial")
-        or not isinstance(answer.get("remaining"), list)
-        or any(
-            not isinstance(count, int) or isinstance(count, bool) or count < 0
-            for count in (answer.get("removed_hook_count"), answer.get("affected_harness_count"))
-        )
-    ):
-        raise SweepUnavailableError("native hook removal report malformed")
-    return answer
 
 
 def next_removal_target(
