@@ -71,7 +71,10 @@ fn host_name_token(part: &str) -> bool {
 }
 
 /// Reason code for host-held reference selectors, `None` for real paths.
-pub(in crate::pretool) fn host_reference_reason(value: &str) -> Option<&'static str> {
+pub(in crate::pretool) fn host_reference_reason(
+    value: &str,
+    cwd: Option<&str>,
+) -> Option<&'static str> {
     if artifact_reference(value) {
         Some("native_omp_artifact_read")
     } else if skill_reference(value) {
@@ -86,7 +89,7 @@ pub(in crate::pretool) fn host_reference_reason(value: &str) -> Option<&'static 
         Some("native_omp_local_read")
     } else if device_docs_reference(value) || help_docs_reference(value) {
         Some("native_omp_device_docs_read")
-    } else if reply_reference(value) {
+    } else if reply_reference(value) && no_reply_named_folder(cwd) {
         Some("native_omp_reply_read")
     } else {
         None
@@ -95,15 +98,28 @@ pub(in crate::pretool) fn host_reference_reason(value: &str) -> Option<&'static 
 
 /// `out://` and `out://<name>` are Oh My Pi's reply channel: a write there
 /// shows the user Markdown, and the host refuses every read with "out:// is
-/// write-only". Hosts from before the scheme have no handler for it and
-/// refuse the read the same way, so a read opens no file on any version and
-/// waiting on a review for it blocks nothing. The name is held to bounded
-/// tokens all the same, so `..`, hidden, `~` and absolute spellings stay
-/// reviewed.
+/// write-only". A host from before the scheme has no handler for it and
+/// reads the spelling as the relative path `<cwd>/out:/<name>` instead, which
+/// [`no_reply_named_folder`] rules out before the read passes. The name is
+/// held to bounded tokens all the same, so `..`, hidden, `~` and absolute
+/// spellings stay reviewed.
 fn reply_reference(value: &str) -> bool {
     value
         .strip_prefix("out://")
         .is_some_and(named_entry_or_root)
+}
+
+/// True when the working folder is known and holds no `out:` entry, so a host
+/// that reads `out://<name>` as a relative path finds nothing to open. An
+/// entry of that name, or one Guard cannot look for, keeps the read reviewed:
+/// it could be a link to a folder outside the workspace.
+fn no_reply_named_folder(cwd: Option<&str>) -> bool {
+    cwd.map(std::path::Path::new)
+        .filter(|cwd| cwd.is_absolute())
+        .is_some_and(|cwd| {
+            std::fs::symlink_metadata(cwd.join("out:"))
+                .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+        })
 }
 
 /// `local://` lists the session's scratch root and `local://<name>` reads one

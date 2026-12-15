@@ -63,6 +63,7 @@ from .proofs import (
     task_tools_match,
 )
 from .repeat_cases import REPEAT_ORACLE, assess_repeat, repeat_sequence_error
+from .reply_channel_case import reply_channel_read
 from .search_cases import SEARCH_ORACLE, search_target_error
 from .search_diff_fixtures import LINKED_RG_CASE, linked_rg_omp_proven
 from .task_arguments import task_arguments_match
@@ -388,7 +389,7 @@ def virtual_uri_error(scenario: Scenario, calls: list[dict[str, Any]]) -> str | 
             continue
         if scenario.id == EVAL_HELP_CASE and call["name"] == "read" and EVAL_HELP_PATH.fullmatch(target):
             continue
-        if is_named_web_read(scenario.id, call):
+        if is_named_web_read(scenario.id, call) or reply_channel_read(scenario.id, call):
             continue
         # The agent-output case reads a subtask's output back; the native-tool
         # check then holds each read to the id the task result named.

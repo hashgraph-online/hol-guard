@@ -1,7 +1,8 @@
 //! Oh My Pi `out://` is the agent's reply channel. A write there shows the
-//! user Markdown; the host refuses every read of it as write-only, and hosts
-//! from before the scheme have no handler for it, so a read opens no file
-//! and needs no review. Names that leave the bounded token form still do.
+//! user Markdown and the host refuses every read of it as write-only. A host
+//! from before the scheme reads the spelling as the relative path
+//! `<cwd>/out:/<name>`, so the read passes only while the working folder has
+//! no `out:` entry. Names that leave the bounded token form stay reviewed.
 #![cfg(unix)]
 
 use guard_command::pretool::evaluate_pre_tool_envelope_with_context;
@@ -86,6 +87,29 @@ fn reply_names_outside_the_token_form_stay_reviewed() {
     // One slash is a project path whose first directory is `out:`; the
     // file-read proof answers for it, not the reply channel.
     let result = f.run("omp", "read", json!({"path": "out:/summary.md"}));
+    assert_ne!(result.reason_code, "native_omp_reply_read");
+}
+
+#[test]
+fn an_out_colon_entry_in_the_working_folder_keeps_the_read_reviewed() {
+    // An older host resolves `out://notes/progress.md` to
+    // `<cwd>/out:/notes/progress.md`, so an `out:` link there could reach a
+    // folder outside the workspace.
+    let f = Fixture::new();
+    let outside = f.root.join("outside/notes");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(outside.join("progress.md"), "kept elsewhere\n").unwrap();
+    let entry = f.root.join("home/project/out:");
+    std::os::unix::fs::symlink(f.root.join("outside"), &entry).unwrap();
+    for path in ["out://notes/progress.md", "out://", "out://summary.md:raw"] {
+        let result = f.run("omp", "read", json!({"path": path}));
+        assert_ne!(result.reason_code, "native_omp_reply_read", "{path}");
+        assert_ne!(result.minimum_action, "allow", "{path}");
+    }
+    // A plain folder of that name is just as much a real path.
+    std::fs::remove_file(&entry).unwrap();
+    std::fs::create_dir(&entry).unwrap();
+    let result = f.run("omp", "read", json!({"path": "out://summary.md"}));
     assert_ne!(result.reason_code, "native_omp_reply_read");
 }
 
