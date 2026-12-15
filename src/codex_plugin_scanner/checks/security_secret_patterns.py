@@ -91,30 +91,22 @@ _STEP_ROW = re.compile(r"\{([^{}]{1,512})\}")
 _STEP_FIELD = re.compile(r"""\s*(id|docsLabel|protocolToken)\s*:\s*(['"])([`a-zA-Z_ -]{1,82})\2\s*""")
 
 
-def _is_step_label(identifier: str, docs: str, label: str) -> bool:
-    words = identifier.split("_")
-    if not re.fullmatch(r"[a-z_]{1,80}", identifier) or "" in words:
-        return False
-    if not (docs.startswith("`") and docs.endswith("`") and re.split(r"[_ -]", docs[1:-1]) == words):
-        return False
-    parts = re.split(r"[_ -]", label.lower())
-    if "" in parts or not (label.islower() or label.isupper()):
-        return False
-    remaining = label.lower()
-    for word in words:
-        if not remaining.startswith(word):
-            break
-        remaining = remaining[len(word) :].lstrip("_ -")
-    else:
-        if not remaining:
-            return True
-    return (
-        label.isupper()
-        and len(parts) >= 3
-        and parts[-1] in {"step", "rule"}
-        and len(set(parts[:-1])) == len(parts) - 1
-        and set(parts[:-1]).issubset(words)
-    )
+# Public QA pipeline vocabulary verified against source blob 132a5a1fee8fc905f9559ebcb55d2b58f11b6cdc.
+# Repository metadata must never be able to add trusted words to this set.
+_PUBLIC_STEP_LABELS = {
+    "syntax_check": "syntax_check",
+    "placeholder_scan": "placeholder_scan",
+    "build_check": "build_check",
+    "pre_check_batch": "pre_check_batch",
+    "reviewer": "reviewer",
+    "security_reviewer": "security-reviewer",
+    "test_engineer_verification": "testengineer-verification",
+    "regression_sweep": "regression-sweep",
+    "test_drift": "test-drift",
+    "test_engineer_adversarial": "ADVERSARIAL TEST STEP",
+    "coverage_check": "COVERAGE CHECK",
+    "pre_commit_checklist": "PRE-COMMIT RULE",
+}
 
 
 def _documented_step_spans(relative_path: Path, content: str) -> tuple[tuple[int, int], ...]:
@@ -142,7 +134,9 @@ def _documented_step_spans(relative_path: Path, content: str) -> tuple[tuple[int
         if len(values) != 3:
             return ()
         token = values["protocolToken"]
-        if _is_step_label(values["id"][3], values["docsLabel"][3], token[3]):
+        identifier = values["id"][3]
+        docs = values["docsLabel"][3].replace(" ", "_").replace("-", "_")
+        if docs == f"`{identifier}`" and _PUBLIC_STEP_LABELS.get(identifier) == token[3]:
             spans.append(token.span())
     return tuple(spans) if content[cursor : table.end("rows")].strip() in {"", ","} else ()
 

@@ -35,7 +35,7 @@ def step_table(row: str) -> str:
     [
         ("syntax_check", "syntax_check", "syntax_check"),
         ("reviewer", "reviewer", "reviewer"),
-        ("code_review_summary", "code_review summary", "codereview-summary"),
+        ("test_engineer_verification", "test_engineer verification", "testengineer-verification"),
         ("coverage_check", "coverage check", "COVERAGE CHECK"),
         ("pre_commit_checklist", "pre-commit checklist", "PRE-COMMIT RULE"),
         ("test_engineer_adversarial", "test_engineer adversarial", "ADVERSARIAL TEST STEP"),
@@ -71,6 +71,12 @@ def test_protocol_labels_require_static_table():
         assert _first_hardcoded_secret_line(path, source) is not None
     reordered = "{ protocolToken: 'syntax_check', docsLabel: '`syntax_check`', id: 'syntax_check' }"
     assert _first_hardcoded_secret_line(path, step_table(reordered)) is None
+
+
+@pytest.mark.parametrize("value", ["privatephrase", "gh" + "p_" + "a" * 36])
+def test_repository_labels_cannot_define_new_public_tokens(value):
+    row = f"{{ id: '{value}', docsLabel: '`{value}`', protocolToken: '{value}' }}"
+    assert _first_hardcoded_secret_line(Path("pipeline.ts"), step_table(row)) == 2
 
 
 def test_protocol_labels_require_corroboration():
