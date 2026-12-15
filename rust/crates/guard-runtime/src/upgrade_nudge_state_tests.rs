@@ -239,8 +239,23 @@ fn concurrent_ops_never_lose_a_dismissal() {
         let thread_home = home_path.clone();
         handles.push(std::thread::spawn(move || {
             let day = format!("2026-12-{:02}T12:00:00+00:00", 15 + index);
-            let op = if index == 4 { "dismiss" } else { "scan_result" };
-            call(&thread_home, op, &day, 0, 1).ok()
+            if index == 4 {
+                // The race tests lost updates, not lock patience: a contended
+                // dismissal retries inside a test deadline until it lands, so
+                // the final assertion only ever examines completed writes.
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+                loop {
+                    match call(&thread_home, "dismiss", &day, 0, 1) {
+                        Ok(_) => break,
+                        Err(_) if std::time::Instant::now() < deadline => {
+                            std::thread::sleep(std::time::Duration::from_millis(20));
+                        }
+                        Err(error) => panic!("dismissal never landed: {error}"),
+                    }
+                }
+            } else {
+                call(&thread_home, "scan_result", &day, 0, 1).ok();
+            }
         }));
     }
     for handle in handles {

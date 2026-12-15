@@ -347,6 +347,7 @@
     "src/codex_plugin_scanner/guard/native_command_capability.py",
     "src/codex_plugin_scanner/guard/native_command_envelope.py",
     "src/codex_plugin_scanner/guard/native_auto_update_state.py",
+    "src/codex_plugin_scanner/guard/native_upgrade_nudge_state.py",
     "src/codex_plugin_scanner/guard/native_command_state.py",
     "src/codex_plugin_scanner/guard/native_command_result.py",
     "src/codex_plugin_scanner/guard/native_command_job_plan.py",
