@@ -107,6 +107,10 @@ pub(in crate::agent_network_local) use routing::{
 };
 use routing::{configure, pending_removal};
 
+fn valid_peer_address(grant: &PairedGrant, uaid: &str) -> bool {
+    valid_recipient_uaid(uaid) && grant.relay_uaid.as_deref() != Some(uaid)
+}
+
 fn queue(home: &Path, body: &Value) -> Reply {
     gate(home)?;
     let grant = load_grant(home, body)?;
@@ -118,7 +122,7 @@ fn queue(home: &Path, body: &Value) -> Reply {
     ) else {
         return Err(failure(400, "network_membership_route_invalid"));
     };
-    if !valid_recipient_uaid(&uaid) {
+    if !valid_peer_address(&grant, &uaid) {
         return Err(failure(400, "network_membership_route_invalid"));
     }
     let _lock = NETWORK_STATE_LOCK
@@ -354,6 +358,10 @@ pub(super) fn send_retained_ciphertext(
 ) -> Result<Option<String>, (u16, Value)> {
     if !not_expired(&envelope.expires_at) {
         return Ok(None);
+    }
+    // Older queues can predate the check at route configuration.
+    if !valid_peer_address(grant, recipient_uaid) {
+        return Err(failure(409, "network_membership_route_invalid"));
     }
     gate(home)?;
     let raw = exchange(

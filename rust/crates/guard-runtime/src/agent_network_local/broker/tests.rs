@@ -110,6 +110,15 @@ fn confirmed_invite_routes_the_next_commit_to_existing_members_only() {
     let bob = invite("bob-device", "uaid:aid:bob");
     let (status, second) = mls_lifecycle::add_member_enabled(home, &bob);
     assert_eq!(status, 201, "{second}");
+    // A replacement route must not redirect a peer's queued update to the sender.
+    let redirect = json!({
+        "network_id":network_id,
+        "recipients":[{"recipient_key_id":"alice-device","recipient_uaid":"uaid:aid:owner"}]
+    });
+    let refusal = membership_outbox::routing::configure_enabled(home, &redirect, &grant)
+        .expect_err("sender address cannot stand in for a peer");
+    assert_eq!(refusal.0, 400);
+    assert_eq!(refusal.1["error"], "network_membership_route_invalid");
     let duplicated_address = invite("different-device", "uaid:aid:alice");
     assert_eq!(
         mls_lifecycle::add_member_enabled(home, &duplicated_address).0,
@@ -122,6 +131,11 @@ fn confirmed_invite_routes_the_next_commit_to_existing_members_only() {
     assert_eq!(queued["recipient_uaid"], "uaid:aid:alice");
     assert_eq!(queued["envelope"]["recipient_key_id"], "alice-device");
     assert_eq!(queued["envelope"]["ciphertext"], second["commit"]);
+    let envelope = serde_json::from_value(queued["envelope"].clone()).unwrap();
+    let refused =
+        membership_outbox::send_retained_ciphertext(home, &grant, "uaid:aid:owner", &envelope)
+            .unwrap_err();
+    assert_eq!(refused.1["error"], "network_membership_route_invalid");
 
     state
         .membership_outbox
