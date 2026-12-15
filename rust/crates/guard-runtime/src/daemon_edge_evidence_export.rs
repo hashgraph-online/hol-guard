@@ -71,18 +71,12 @@ fn now() -> Option<String> {
     })
 }
 
-/// A scalar as Python's `json.dumps` writes it. Every text value reaching
-/// here is plain ASCII, which both write alike. A float Python would write
-/// in exponent form is left to the daemon.
+/// A scalar as Python's `json.dumps` writes it, including signed exponents.
 fn scalar(value: &Value) -> Option<String> {
-    match value {
-        Value::Number(number) => {
-            let text = number.to_string();
-            (!text.contains(['e', 'E'])).then_some(text)
-        }
-        Value::String(_) | Value::Null | Value::Bool(_) => serde_json::to_string(value).ok(),
-        Value::Array(_) | Value::Object(_) => None,
+    if value.is_array() || value.is_object() {
+        return None;
     }
+    crate::guard_store_json::dumps_default(value)
 }
 
 /// `json.dumps(export_evidence_payload(...), indent=2)`.

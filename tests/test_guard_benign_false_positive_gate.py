@@ -20,7 +20,7 @@ import json
 import os
 import shutil
 import sys
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
@@ -32,6 +32,7 @@ from ci.gauntlet.input_evidence import redact_value
 from codex_plugin_scanner.guard.hook_execution_environment import collect_hook_execution_environment
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.benign_fp_gate_claude_outputs import GATE_SESSION
 from tests.benign_fp_gate_connectors import allow_ready_cli, assert_connector_setup, connector_groups
 from tests.benign_fp_gate_fixture import BenignFixture, build_fixture, route_codex
 from tests.benign_fp_gate_mcp import (
@@ -50,6 +51,7 @@ from tests.gauntlet_replay import (
     cursor_hook_fields,
     cursor_route_probe,
     omp_routes_profile,
+    omp_session_fields,
     source_ref_payload,
 )
 from tests.native_gate_retry import BUDGET_MISS_REASONS, RetryApprovals, review_with_unavailable_retry
@@ -86,6 +88,8 @@ _FIXED_TOOLS = {
     "todo": "todo",
     "todo_write": "todo_write",
     "ls": "ls",
+    # Oh My Pi's names-only `find`: an absolute `pattern` replaces `path` in the host's lookup.
+    "find": "find",
     # Claude Code's built-in question prompt reaches Guard only after the user answers.
     "ask_user_question": "AskUserQuestion",
     # Claude Code's session notification inbox: no arguments, host-queued results only.
@@ -106,6 +110,8 @@ _FIXED_TOOLS = {
     "claude_run_in_terminal": "mcp__terminal__run_in_terminal",
     # A web fetch reaches Guard as its own tool; only the URL decides it.
     "web_fetch": "WebFetch",
+    # Oh My Pi's search tool: a `query` sent to the user's search provider.
+    "web_search": "web_search",
     # Claude Code starts a subagent with a written brief; the brief is prompt text.
     "agent": "Agent",
     # Claude Code's and Qoder's task board: display text, task ids and a status.
@@ -319,19 +325,39 @@ def gate_environment(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple
             shutil.rmtree(root, ignore_errors=True)
 
 
+def _prompt_payload(case: GateCase, fixture: BenignFixture) -> dict[str, object]:
+    """A submitted prompt: the text the user typed, with no tool around it.
+
+    A prompt the scan stops leaves no approval row, so the user has nothing to
+    approve; an ``allow`` prompt case must reach the agent quietly.
+    """
+    return {
+        "hook_event_name": "UserPromptSubmit",
+        "prompt": case.tool_input["prompt"],
+        "session_id": GATE_SESSION,
+        "cwd": str(fixture.cwd(case.cwd)),
+        "guard_execution_environment": collect_hook_execution_environment(),
+    }
+
+
 def _review(case: GateCase, fixture: BenignFixture, worker: HookWorker) -> tuple[dict[str, object], int]:
     before = worker.store.count_approval_requests(status=None)
     approvals = RetryApprovals(worker.store)
 
-    payload: dict[str, object] = {
-        "hook_event_name": case.event,
-        "tool_name": _tool_name(case),
-        "tool_input": _tool_input(case, fixture),
-        "session_id": "benign-fp-gate",
-        "tool_call_id": case.case_id,
-        "cwd": str(fixture.cwd(case.cwd)),
-        "guard_execution_environment": collect_hook_execution_environment(),
-    }
+    payload: dict[str, object] = (
+        _prompt_payload(case, fixture)
+        if case.tool == "prompt"
+        else {
+            "hook_event_name": case.event,
+            "tool_name": _tool_name(case),
+            "tool_input": _tool_input(case, fixture),
+            "session_id": GATE_SESSION,
+            "tool_call_id": case.case_id,
+            "cwd": str(fixture.cwd(case.cwd)),
+            "guard_execution_environment": collect_hook_execution_environment(),
+        }
+    )
+    payload.update(omp_session_fields(case.case_id, fixture.home))
     if case.tool_response is not None:
         payload["tool_response"] = case.tool_response
     if case.mcp_server is not None:
@@ -355,26 +381,35 @@ def _review(case: GateCase, fixture: BenignFixture, worker: HookWorker) -> tuple
     # The baseline stays from before the first attempt, so an added row is never hidden. A
     # retried case then drops the rows the interrupted attempt queued, which say nothing about
     # the answer being judged.
-    # Hooks answer from local state: a review that reaches for a remote host fails the case.
-    with outbound_network_attempts() as attempts:
-        result = review_with_unavailable_retry(
-            case.case_id,
-            lambda deadline: worker.review_http_payload(
-                payload=payload,
-                params={},
-                default_harness=case.harness,
-                home_dir=fixture.home,
-                guard_home=fixture.guard_home,
-                workspace=fixture.cwd(case.cwd),
-                deadline=deadline,
-            ),
-            on_retry=approvals.mark_retry,
+    # Claude's PostToolUse output carries no reason code for a silent warning.
+    # Capture the native receipt from the final attempt to check that warning.
+    receipt: Mapping[str, object] | None = None
+    handle_receipt = worker._record_native_decision_receipt
+
+    def capture_receipt(value: object) -> Mapping[str, object] | None:
+        nonlocal receipt
+        receipt = handle_receipt(value)
+        return receipt
+
+    def review_attempt(deadline: float | None) -> dict[str, object]:
+        nonlocal receipt
+        receipt = None
+        return worker.review_http_payload(
+            payload=payload,
+            params={},
+            default_harness=case.harness,
+            home_dir=fixture.home,
+            guard_home=fixture.guard_home,
+            workspace=fixture.cwd(case.cwd),
+            deadline=deadline,
         )
+
+    # Hooks answer from local state: a review that reaches for a remote host fails the case.
+    with outbound_network_attempts() as attempts, pytest.MonkeyPatch.context() as patch:
+        patch.setattr(worker, "_record_native_decision_receipt", capture_receipt)
+        result = review_with_unavailable_retry(case.case_id, review_attempt, on_retry=approvals.mark_retry)
     assert not attempts, f"{case.case_id}: hook review used the network: {attempts}"
-    # Claude's PostToolUse output carries no reason code, so a silent policy
-    # warning is visible only in the native receipt the review just wrote.
-    receipt = worker._last_native_decision_receipt
-    if "reason_code" not in result and isinstance(receipt, dict) and isinstance(receipt.get("reason_code"), str):
+    if "reason_code" not in result and receipt is not None and isinstance(receipt.get("reason_code"), str):
         result = {**result, "reason_code": receipt["reason_code"]}
     _ROWS[case.case_id] = approvals.rows()
     routed = _harness_route(case, result, payload, fixture)
@@ -524,7 +559,12 @@ def test_benign_agent_work_is_allowed_and_negative_controls_are_not(
         assert case.case_id not in _PENDING_FIX, "setup cases cannot be pending_fix"
         assert _decision(result) != "allow", f"connector was allowed without setup: {description}"
         assert_connector_setup(
-            _ROWS.get(case.case_id, []), result, description, home=fixture.home, guard_home=fixture.guard_home
+            _ROWS.get(case.case_id, []),
+            result,
+            description,
+            harness=case.harness,
+            home=fixture.home,
+            guard_home=fixture.guard_home,
         )
         return
     if case.expect == "review":

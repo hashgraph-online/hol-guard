@@ -174,6 +174,34 @@ def test_versioned_operation_replies_validate_schema_before_status(
         transport.failed.assert_called_once()
 
 
+def test_post_tool_resume_writer_refusal_is_not_a_resident_outage(transport, tmp_path):
+    feature = "hook-post-tool-discovery-handoff-v1"
+    transport.status.capabilities.features = ("resident-protocol-v2", feature)
+    schema = "guard-hook-evidence-writer-result.v1"
+    reply = {
+        "schema": schema,
+        "status": "error",
+        "code": "writer_unavailable",
+        "request_id": "post-tool-resume",
+        "request_sha256": "sha256:" + "ab" * 32,
+    }
+    transport.client.return_value = json.dumps(reply).encode()
+
+    actual = bridge._resident_request(
+        operation="hook_post_tool_resume",
+        request={"request_id": "post-tool-resume"},
+        guard_home=tmp_path,
+        timeout_seconds=1.0,
+        required_feature=feature,
+        response_schema=schema,
+        record_success=False,
+    )
+
+    assert actual == reply
+    transport.succeeded.assert_not_called()
+    transport.failed.assert_not_called()
+
+
 def test_hook_render_bound_error_is_not_a_resident_outage(transport, tmp_path):
     transport.status.capabilities.features = ("resident-protocol-v2", "hook-render-v2")
     reply = {

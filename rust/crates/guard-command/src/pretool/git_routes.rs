@@ -6,6 +6,7 @@ mod temporary;
 pub(crate) use discovery::{git_route_without_repository, reads_without_repository};
 
 use temporary::owned_below;
+pub(in crate::pretool) use temporary::owned_file_in_shared_root;
 pub(in crate::pretool) use temporary::owned_temporary_directory;
 pub(in crate::pretool) use temporary::owned_temporary_roots;
 #[cfg(unix)]

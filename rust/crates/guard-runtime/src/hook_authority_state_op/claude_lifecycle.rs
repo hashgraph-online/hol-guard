@@ -18,11 +18,71 @@ use crate::hook_direct::claude_permission_text::{
     permission_request_response, PERMISSION_PROMPT_EVENT,
 };
 use crate::hook_direct::lifecycle::constant_response;
+use crate::policy_integrity_resolver::PolicyIntegrityMaterial;
 
 const TURN_STOP_EVENT: &str = "claude/turn_stop";
 /// The harness and event `claude_turn_stop` answers.
 const CLAUDE_CODE: &str = "claude-code";
 const STOP: &str = "Stop";
+
+/// Answer a lifecycle request with the active vault key or under proof that
+/// the session has no signed state. A row signed by another key stays intact
+/// so the shared store can resolve it using the correct backend.
+pub(crate) fn evaluate_local_claude_lifecycle(
+    request: &HookAuthorityStateRequestV1,
+    material: Option<PolicyIntegrityMaterial>,
+    wait: Duration,
+    clock: impl FnOnce() -> Option<String>,
+) -> Option<Value> {
+    if request.schema != HOOK_AUTHORITY_STATE_REQUEST_SCHEMA
+        || request.integrity_key_b64.is_some()
+        || request.integrity_key_id.is_some()
+    {
+        return None;
+    }
+    type StateProbe = fn(&Connection, &str) -> Result<bool, DirectNoticeDefer>;
+    let has_state: Option<StateProbe> = match request.op.as_str() {
+        "claude_permission_request" | "claude_permission_prompt" => Some(unkeyed_notice_present),
+        "claude_turn_stop" => Some(unkeyed_index_present),
+        "claude_question_settle" | "claude_question_consume" if material.is_some() => None,
+        _ => return None,
+    };
+    let (key, key_id) = match material {
+        Some(material) => (
+            Some(zeroize::Zeroizing::new(material.raw_key)),
+            Some(material.key_id),
+        ),
+        None => (None, None),
+    };
+    transaction::write(request, wait, |env| {
+        if let (None, Some(has_state), Some(session_id)) =
+            (&key, has_state, request.session_id.as_deref())
+        {
+            // Check on the write transaction's connection. A notice or index
+            // must not appear between the probe and the lifecycle operation.
+            if !matches!(has_state(env.connection, session_id), Ok(false)) {
+                return Err(ERROR_STORE);
+            }
+        }
+        let foreign_key = std::cell::Cell::new(false);
+        // A notice can arrive while the caller resolves the key or waits for
+        // the write transaction. Judge freshness from inside that transaction.
+        let now = clock().ok_or(ERROR_STORE)?;
+        let env = Env {
+            key,
+            key_id: key_id.as_deref(),
+            now: &now,
+            foreign_key: Some(&foreign_key),
+            ..*env
+        };
+        let reply = env.dispatch(request);
+        if foreign_key.get() {
+            return Err(ERROR_STORE);
+        }
+        reply
+    })
+    .ok()
+}
 
 impl Env<'_> {
     /// Selects and answers one Claude lifecycle hook in the same transaction

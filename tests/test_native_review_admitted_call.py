@@ -184,3 +184,52 @@ def test_the_daemon_review_route_hands_its_launch_to_the_relay(
     finally:
         worker.close()
     assert [call["relay_launch"] for call in seen] == [{"workspace": str(tmp_path), "home_dir": str(tmp_path / "home")}]
+
+
+def test_a_saved_allow_admits_the_call_with_its_launch_the_first_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, package_intent_native: Path, native_context_digest: Path
+) -> None:
+    # The pause records the call's witness first. Without the launch on that first admission, the
+    # route's later admission is a duplicate witness and the relay never receives the handoff.
+    from tests.test_native_review_exact_action_always import _hook_worker, _verdict
+
+    worker, store = _hook_worker(tmp_path, monkeypatch, *_verdict())
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.hook_review.hook_native_review_approval.native_saved_decision_response",
+        lambda *_args, **_kwargs: {"approval_reuse_status": "accepted"},
+    )
+    paused: list[dict[str, object]] = []
+
+    def admit(_store: object, **kwargs: object) -> object:
+        paused.append(kwargs)
+        return kwargs["response"]
+
+    monkeypatch.setattr("codex_plugin_scanner.guard.hook_review.hook_native_review_approval.admit_accepted_call", admit)
+    try:
+        worker.review_http_payload(
+            payload={
+                "hook_event_name": "PreToolUse",
+                "tool_use_id": "accepted",
+                "tool_name": "Bash",
+                "tool_input": {"command": "cat package.json"},
+            },
+            params={},
+            default_harness="claude-code",
+            home_dir=tmp_path / "home",
+            guard_home=store.guard_home,
+            workspace=tmp_path,
+        )
+    finally:
+        worker.close()
+    launch = {"workspace": str(tmp_path), "home_dir": str(tmp_path / "home")}
+    assert [call["relay_launch"] for call in paused] == [launch]
+
+
+def test_a_pause_that_may_not_claim_hands_the_relay_no_launch(tmp_path: Path) -> None:
+    # Unclaimed, the worker can still reject the accepted response, so the relay gets no handoff.
+    from codex_plugin_scanner.guard.native_hook_review_binding import relay_launch
+
+    home = tmp_path / "home"
+    assert relay_launch(tmp_path, home, final=False) is None
+    assert relay_launch(tmp_path, None, final=True) is None
+    assert relay_launch(tmp_path, home, final=True) == {"workspace": str(tmp_path), "home_dir": str(home)}

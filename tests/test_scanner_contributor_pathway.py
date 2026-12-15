@@ -5,7 +5,11 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.checks.security import _first_hardcoded_secret_line
-from codex_plugin_scanner.checks.skill_curl_context import _parse_fence_boundary, is_read_only_curl, read_only_curl_spans
+from codex_plugin_scanner.checks.skill_curl_context import (
+    _parse_fence_boundary,
+    is_read_only_curl,
+    read_only_curl_spans,
+)
 from codex_plugin_scanner.checks.skill_security import _local_skill_instruction_findings
 from codex_plugin_scanner.models import ScanResult, build_severity_counts
 from codex_plugin_scanner.reporting import should_fail_for_severity
@@ -86,7 +90,9 @@ def _findings(tmp_path: Path, command: str):
     skill = tmp_path / "skills" / "example" / "SKILL.md"
     skill.parent.mkdir(parents=True, exist_ok=True)
     skill.write_text(f"# Example\n\n```bash\n{command}\n```\n", encoding="utf-8")
-    return _local_skill_instruction_findings(tmp_path, tmp_path / "skills")
+    findings, completed = _local_skill_instruction_findings(tmp_path, tmp_path / "skills")
+    assert completed
+    return findings
 
 
 @pytest.mark.parametrize("separator", ["\v", "\f", "\x85", "\u2028", "\u2029"])

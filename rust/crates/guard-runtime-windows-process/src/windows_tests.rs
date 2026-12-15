@@ -405,6 +405,57 @@ mod contained_file {
     }
 
     #[test]
+    fn restricted_output_launch_skips_an_elapsed_deadline() {
+        let directory = Directory::new();
+        let (_read, write) = io::pipe().unwrap();
+        let absent = directory.0.join("absent-fixture.exe");
+        let command = CaptureCommand {
+            executable: &absent,
+            args: &[],
+            cwd: &directory.0,
+            environment: &[],
+        };
+        assert!(
+            spawn_contained_output_child(command, &write, &write, Instant::now())
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn restricted_output_launch_preserves_merged_pipe_order() {
+        let directory = Directory::new();
+        let (mut read, out) = io::pipe().unwrap();
+        let err = out.try_clone().unwrap();
+        let executable = env::current_exe().unwrap();
+        let args = ["--exact", PROBE, "--ignored", "--nocapture", "--quiet"].map(OsStr::new);
+        let environment = environment("raw", &directory.0);
+        let command = CaptureCommand {
+            executable: &executable,
+            args: &args,
+            cwd: &directory.0,
+            environment: &environment,
+        };
+        let mut child = spawn_contained_output_child(
+            command,
+            &out,
+            &err,
+            Instant::now() + Duration::from_secs(10),
+        )
+        .unwrap()
+        .unwrap();
+        drop((out, err));
+        assert_exited(child.id());
+        assert_eq!(child.try_wait().unwrap(), Some(259));
+        child
+            .terminate_and_wait(Instant::now() + Duration::from_secs(2))
+            .unwrap();
+        let mut captured = Vec::new();
+        read.read_to_end(&mut captured).unwrap();
+        assert!(captured.ends_with(&[RAW_OUT, RAW_ERR].concat()));
+    }
+
+    #[test]
     fn drop_kills_tree_including_an_ordinary_nested_job() {
         let directory = Directory::new();
         let out = File::create(directory.0.join("stdout.bin")).unwrap();

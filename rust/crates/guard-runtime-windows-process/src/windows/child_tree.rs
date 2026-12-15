@@ -26,19 +26,49 @@ pub fn spawn_contained_file_child(
     stdout: &File,
     stderr: &File,
 ) -> io::Result<ChildJobGuard> {
+    start_contained_child(command, stdout, stderr, None)?
+        .ok_or_else(|| io::Error::other("Contained child was not started"))
+}
+
+/// Launch with bounded-capture-compatible output handles and the same atomic job.
+/// A missed launch deadline returns no child; an already created child is
+/// terminated while still suspended.
+pub fn spawn_contained_output_child(
+    command: CaptureCommand<'_>,
+    stdout: &impl std::os::windows::io::AsHandle,
+    stderr: &impl std::os::windows::io::AsHandle,
+    deadline: std::time::Instant,
+) -> io::Result<Option<ChildJobGuard>> {
+    start_contained_child(command, stdout, stderr, Some(deadline))
+}
+
+fn start_contained_child(
+    command: CaptureCommand<'_>,
+    stdout: &impl std::os::windows::io::AsHandle,
+    stderr: &impl std::os::windows::io::AsHandle,
+    deadline: Option<std::time::Instant>,
+) -> io::Result<Option<ChildJobGuard>> {
+    let expired = || deadline.is_some_and(|limit| std::time::Instant::now() >= limit);
+    if expired() {
+        return Ok(None);
+    }
     let (mut child, thread) = create_contained_file_child(command, stdout, stderr)?;
+    if expired() {
+        child.terminate_and_wait(std::time::Instant::now() + std::time::Duration::from_secs(2))?;
+        return Ok(None);
+    }
     if let Err(error) = process_lifecycle::resume_thread(&thread) {
         let _ =
             child.terminate_and_wait(std::time::Instant::now() + std::time::Duration::from_secs(2));
         return Err(error);
     }
-    Ok(child)
+    Ok(Some(child))
 }
 
 fn create_contained_file_child(
     command: CaptureCommand<'_>,
-    stdout: &File,
-    stderr: &File,
+    stdout: &impl std::os::windows::io::AsHandle,
+    stderr: &impl std::os::windows::io::AsHandle,
 ) -> io::Result<(ChildJobGuard, OwnedHandle)> {
     let executable = wide_path(command.executable)?;
     let mut line = command_line(command.executable.as_os_str(), command.args)?;
@@ -51,10 +81,10 @@ fn create_contained_file_child(
         bInheritHandle: FALSE,
     };
     let stdin = create_null_handle(GENERIC_READ, &mut security)?;
-    // File clones are non-inheritable, share the file cursor (including merged
-    // stderr), and leave the caller's handles untouched by the launch window.
-    let stdout: OwnedHandle = stdout.try_clone()?.into();
-    let stderr: OwnedHandle = stderr.try_clone()?.into();
+    // Non-inheritable copies share the underlying output object (including
+    // merged stderr) and leave the caller's inheritance flags untouched.
+    let stdout = stdout.as_handle().try_clone_to_owned()?;
+    let stderr = stderr.as_handle().try_clone_to_owned()?;
     let handles = [&stdin, &stdout, &stderr];
     let inherited = handles.map(|handle| handle.as_raw_handle() as HANDLE);
     let jobs = [job.as_raw_handle() as HANDLE];

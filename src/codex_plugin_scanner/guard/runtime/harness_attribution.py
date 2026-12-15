@@ -3,8 +3,8 @@
 The native ``harness_attribution`` kind owns the runtime markers, the
 environment families, the process-name table and the bounded parent walk. This
 module only reads this process's environment and parent id, passes them in and
-returns the answer. The result is display and request identity, never an
-authorization or a policy selector.
+returns the answer. Every result except the signed parent is display and
+request identity, never an authorization or a policy selector.
 """
 
 from __future__ import annotations
@@ -39,6 +39,15 @@ def _environment(env: Mapping[str, str] | None) -> dict[str, str]:
 def resolve_parent_process_harness() -> str | None:
     """The nearest harness among this process's parents, or ``None``."""
     return _harness(_ask("parent", ppid=os.getppid()))
+
+
+def resolve_signed_parent_process_harness() -> str | None:
+    """The nearest parent harness, only when its publisher signed the running process.
+
+    Unlike the other answers here, this one may select a policy: a renamed or
+    copied executable keeps its own signer, so it cannot pass as the harness.
+    """
+    return _harness(_ask("signed_parent", pid=os.getpid(), ppid=os.getppid()))
 
 
 def resolve_environment_harness(env: Mapping[str, str] | None = None) -> str | None:
@@ -81,4 +90,5 @@ __all__ = [
     "resolve_environment_harness",
     "resolve_parent_process_harness",
     "resolve_runtime_hook_harness",
+    "resolve_signed_parent_process_harness",
 ]

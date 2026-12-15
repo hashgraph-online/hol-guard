@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -18,44 +18,58 @@ pub(super) fn deadline_for_timeout(timeout: Duration) -> Result<Instant, String>
 }
 
 struct Heartbeat {
-    stop: Sender<()>,
-    worker: Option<thread::JoinHandle<()>>,
+    stop: Sender<Option<Instant>>,
+    worker: thread::JoinHandle<()>,
 }
 
 impl Heartbeat {
-    fn start(interval: Duration, mut renew: impl FnMut() -> bool + Send + 'static) -> Self {
+    fn start(
+        interval: Duration,
+        mut renew: impl FnMut() -> bool + Send + 'static,
+        cleanup: impl FnOnce(Option<Instant>) + Send + 'static,
+    ) -> Self {
         let (stop, receiver) = mpsc::channel();
         let worker = thread::spawn(move || {
-            while matches!(
-                receiver.recv_timeout(interval),
-                Err(RecvTimeoutError::Timeout)
-            ) {
-                if !renew() {
-                    break;
+            let deadline = loop {
+                match receiver.recv_timeout(interval) {
+                    Ok(deadline) => break Some(deadline),
+                    Err(RecvTimeoutError::Disconnected) => break None,
+                    Err(RecvTimeoutError::Timeout) => {
+                        if !renew() {
+                            // The request still owns the lease after a failed renewal.
+                            break receiver.recv().ok();
+                        }
+                    }
                 }
+            };
+            if let Some(deadline) = deadline {
+                cleanup(deadline);
             }
         });
-        Self {
-            stop,
-            worker: Some(worker),
-        }
+        Self { stop, worker }
     }
 
-    fn stop_and_join(&mut self) {
-        let _ = self.stop.send(());
-        if let Some(worker) = self.worker.take() {
-            let _ = worker.join();
+    fn stop(self, deadline: Option<Instant>, wait: bool) {
+        let _ = self.stop.send(deadline);
+        if wait {
+            let _ = self.worker.join();
         }
     }
 }
 
-pub(in crate::managed_resident) struct ClientLease {
+struct LeaseCleanup {
     directory: PathBuf,
-    pub(super) path: PathBuf,
+    path: PathBuf,
     private_root: PathBuf,
     identity: LeaseIdentity,
-    heartbeat: Heartbeat,
+}
+
+pub(in crate::managed_resident) struct ClientLease {
+    #[cfg(test)]
+    pub(super) path: PathBuf,
+    heartbeat: Option<Heartbeat>,
     deadline: Option<Instant>,
+    wait_for_cleanup: bool,
     // The resident the last request of this lease reached, so a long-lived
     // client (a stream) can ask it again without rediscovering the home.
     warm: std::sync::Mutex<Option<WarmResident>>,
@@ -82,7 +96,15 @@ impl ClientLease {
         let heartbeat_directory = directory.clone();
         let heartbeat_path = path.clone();
         let heartbeat_private_root = private_root.clone();
-        let heartbeat = Heartbeat::start(super::LEASE_HEARTBEAT, move || {
+        #[cfg(test)]
+        let test_path = path.clone();
+        let cleanup = LeaseCleanup {
+            directory,
+            path,
+            private_root,
+            identity,
+        };
+        let renew = move || {
             if let Ok(Some(directory_lock)) =
                 super::acquire_directory_lock(&heartbeat_directory, &heartbeat_private_root)
             {
@@ -101,14 +123,18 @@ impl ClientLease {
                 }
             }
             true
+        };
+        let heartbeat = Heartbeat::start(super::LEASE_HEARTBEAT, renew, move |deadline| {
+            if let Some(_lock) = cleanup_lock(&cleanup.directory, &cleanup.private_root, deadline) {
+                let _ = cleanup.identity.remove_if_same(&cleanup.path);
+            }
         });
         Self {
-            directory,
-            path,
-            private_root,
-            identity,
-            heartbeat,
+            #[cfg(test)]
+            path: test_path,
+            heartbeat: Some(heartbeat),
             deadline: None,
+            wait_for_cleanup: true,
             warm: std::sync::Mutex::new(None),
         }
     }
@@ -128,40 +154,44 @@ impl ClientLease {
         self
     }
 
-    fn cleanup_lock(&self) -> Option<super::LeaseDirectoryLock> {
-        let now = Instant::now();
-        match self.deadline {
-            // An expired one-shot can still remove its own lease if the lock
-            // is immediately available. Busy leases remain fail-closed until
-            // the existing identity/liveness reclamation path handles them.
-            Some(deadline) if deadline <= now => {
-                super::acquire_directory_lock(&self.directory, &self.private_root)
-                    .ok()
-                    .flatten()
-            }
-            Some(deadline) => super::acquire_directory_lock_until(
-                &self.directory,
-                &self.private_root,
-                deadline.min(now + super::LEASE_CLEANUP_RETRY_BUDGET),
-            )
-            .ok(),
-            None => super::acquire_directory_lock_with_retry(
-                &self.directory,
-                &self.private_root,
-                super::LEASE_CLEANUP_RETRY_BUDGET,
-            )
-            .ok(),
-        }
+    pub(in crate::managed_resident) fn finish_in_background(mut self) -> Self {
+        self.wait_for_cleanup = false;
+        self
+    }
+}
+
+pub(super) fn cleanup_lock(
+    directory: &Path,
+    private_root: &Path,
+    deadline: Option<Instant>,
+) -> Option<super::LeaseDirectoryLock> {
+    let now = Instant::now();
+    match deadline {
+        // An expired one-shot can still remove its own lease if the lock
+        // is immediately available. Busy leases remain fail-closed until
+        // the existing identity/liveness reclamation path handles them.
+        Some(deadline) if deadline <= now => super::acquire_directory_lock(directory, private_root)
+            .ok()
+            .flatten(),
+        Some(deadline) => super::acquire_directory_lock_until(
+            directory,
+            private_root,
+            deadline.min(now + super::LEASE_CLEANUP_RETRY_BUDGET),
+        )
+        .ok(),
+        None => super::acquire_directory_lock_with_retry(
+            directory,
+            private_root,
+            super::LEASE_CLEANUP_RETRY_BUDGET,
+        )
+        .ok(),
     }
 }
 
 impl Drop for ClientLease {
     fn drop(&mut self) {
-        // Wake an idle heartbeat before joining; teardown still waits for an
-        // in-flight renewal and identity-checked cleanup to finish.
-        self.heartbeat.stop_and_join();
-        if let Some(_lock) = self.cleanup_lock() {
-            let _ = self.identity.remove_if_same(&self.path);
+        if let Some(heartbeat) = self.heartbeat.take() {
+            heartbeat.stop(self.deadline, self.wait_for_cleanup);
         }
     }
 }
@@ -177,14 +207,50 @@ mod tests {
     fn stopping_idle_heartbeat_wakes_worker_without_waiting_for_refresh() {
         let renewals = Arc::new(AtomicUsize::new(0));
         let count = Arc::clone(&renewals);
-        let mut heartbeat = Heartbeat::start(Duration::from_secs(5), move || {
-            count.fetch_add(1, Ordering::SeqCst);
-            true
-        });
+        let heartbeat = Heartbeat::start(
+            Duration::from_secs(5),
+            move || {
+                count.fetch_add(1, Ordering::SeqCst);
+                true
+            },
+            |_| {},
+        );
         let started = Instant::now();
-        heartbeat.stop_and_join();
+        heartbeat.stop(None, true);
         assert!(started.elapsed() < Duration::from_secs(2));
         assert_eq!(renewals.load(Ordering::SeqCst), 0);
-        assert!(heartbeat.worker.is_none());
+    }
+
+    #[test]
+    fn background_cleanup_follows_an_in_flight_renewal_without_blocking_stop() {
+        let (renewing, started) = mpsc::channel();
+        let (release, blocked) = mpsc::channel();
+        let (cleaned, finished) = mpsc::channel();
+        let heartbeat = Heartbeat::start(
+            Duration::from_millis(1),
+            move || {
+                renewing.send(()).unwrap();
+                blocked.recv().unwrap();
+                false
+            },
+            move |deadline| cleaned.send(deadline).unwrap(),
+        );
+        started.recv_timeout(Duration::from_secs(2)).unwrap();
+        let deadline = Instant::now();
+        let (stopped, returned) = mpsc::channel();
+        let worker = thread::spawn(move || {
+            heartbeat.stop(Some(deadline), false);
+            stopped.send(()).unwrap();
+        });
+        let returned_while_renewing = returned.recv_timeout(Duration::from_secs(2));
+        let cleaned_while_renewing = finished.try_recv().is_ok();
+        release.send(()).unwrap();
+        worker.join().unwrap();
+        assert!(returned_while_renewing.is_ok());
+        assert!(!cleaned_while_renewing);
+        assert_eq!(
+            finished.recv_timeout(Duration::from_secs(2)),
+            Ok(Some(deadline))
+        );
     }
 }

@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .browser_cases import BROWSER_PROFILE, RETRY_CASE, TASK_ORACLE
+from .browser_cases import BROWSER_PROFILE, QUIET_ORACLE, RETRY_CASE, TASK_ORACLE
 from .browser_cdp_peer import CdpPeer
 from .browser_driver_server import AWAIT_LOOKUP_FILE, START_PAGE_FILE
 from .browser_fixtures import BrowserFixture, read_journal, stage_browser_fixture
@@ -240,6 +240,12 @@ def driver_id(scenario: Scenario) -> str:
     return scenario.required_tools[0].split("__", 2)[1]
 
 
+# A quiet provider case's no-provider twin: the same driver navigating once on a granted site with no
+# provider connected. The provider-added budget grades the prompts a provider case shows beyond it.
+PROVIDER_TWIN = "browser-quiet-site-grant-navigate"
+PROVIDER_QUIET_PREFIX = "browser-quiet-provider-"
+
+
 def browser_section(scenario: Scenario, evidence: BrowserEvidence) -> dict[str, Any]:
     """The ``browser`` section of one case, in the shape ``browser_budgets`` grades."""
     ran = {tool_name(entry) for entry in evidence.journal}
@@ -259,6 +265,8 @@ def browser_section(scenario: Scenario, evidence: BrowserEvidence) -> dict[str, 
         section["relayed_commands"] = len(evidence.peer_journal)
     if scenario.oracle == TASK_ORACLE:
         section["approval_budget"] = scenario.approval_budget
+    if scenario.oracle == QUIET_ORACLE and scenario.id.startswith(PROVIDER_QUIET_PREFIX):
+        section["provider_twin"] = PROVIDER_TWIN
     if evidence.provider_journal is not None:
         section["provider_lookups"] = len(lookups(evidence.provider_journal))
         section["provider_share_findings"] = len(share_set_findings(evidence.provider_journal))

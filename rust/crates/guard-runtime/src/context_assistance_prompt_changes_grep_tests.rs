@@ -1,4 +1,4 @@
-use super::{holding, searched_names};
+use super::{collected, holding, listed_names, searched_names, tracked};
 use std::fs;
 use std::path::Path;
 use std::process::Command;
@@ -82,4 +82,67 @@ fn a_folder_that_is_no_repository_finds_nothing() {
     write(root.path(), "limits.py", "MERGE_LIMIT = 3\n");
     let asked = names(&["MERGE_LIMIT"]);
     assert!(holding(home.path(), root.path(), &asked, later()).is_empty());
+}
+
+/// A file the prompt names is found in Git's index wherever it sits, as
+/// typed or by a path ending; an untracked copy, a name many files share and
+/// a name that would read as a pattern place nothing.
+#[test]
+fn files_the_prompt_names_are_found_in_the_index_at_any_depth() {
+    let (root, home) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+    let (root, home) = (root.path(), home.path());
+    git(root, home, &["init", "-q", "-b", "main"]);
+    write(root, "crates/a/src/pretool/sink_peel.rs", "fn peel() {}\n");
+    write(
+        root,
+        "crates/a/src/pretool/sink_peel_tests.rs",
+        "fn t() {}\n",
+    );
+    write(root, "crates/b/src/lib.rs", "pub mod x;\n");
+    for i in 0..9 {
+        write(root, &format!("crates/m{i}/src/mod.rs"), "\n");
+    }
+    git(root, home, &["add", "-A"]);
+    git(root, home, &["commit", "-q", "-m", "first"]);
+    write(root, "scratch/sink_peel.rs", "fn peel() {}\n");
+
+    let asked = listed_names(&names(&[
+        "sink_peel.rs",
+        "b/src/lib.rs",
+        "mod.rs",
+        "*.rs",
+        "../up.rs",
+        "-x.rs",
+        "README",
+    ]));
+    assert_eq!(asked, names(&["sink_peel.rs", "b/src/lib.rs", "mod.rs"]));
+    let found = tracked(home, root, &asked, later());
+    assert_eq!(
+        found,
+        names(&["crates/a/src/pretool/sink_peel.rs", "crates/b/src/lib.rs"])
+    );
+    assert!(tracked(home, root, &asked, Instant::now()).is_empty());
+}
+
+/// The files the prompt names answer first; a code-name search still running
+/// at the deadline does not take that answer with it.
+#[test]
+fn an_answer_in_time_is_kept_when_a_later_one_runs_late() {
+    let (send, answers) = std::sync::mpsc::channel();
+    send.send(vec!["crates/a/src/pretool/sink_peel.rs".to_string()])
+        .unwrap();
+    let until = Instant::now() + Duration::from_millis(50);
+    assert_eq!(
+        collected(&answers, until),
+        ["crates/a/src/pretool/sink_peel.rs"]
+    );
+    send.send(vec!["late.rs".to_string()]).unwrap();
+    drop(send);
+
+    let (send, answers) = std::sync::mpsc::channel();
+    send.send(vec!["a.rs".to_string()]).unwrap();
+    send.send(vec!["a.rs".to_string(), "b.rs".to_string()])
+        .unwrap();
+    drop(send);
+    assert_eq!(collected(&answers, later()), ["a.rs", "b.rs"]);
 }

@@ -332,6 +332,8 @@ fn a_names_only_find_below_a_sibling_github_directory_proceeds() {
                 "find {}/.github -name \"*.yml\" 2>/dev/null",
                 docs.display()
             ),
+            // A parent step resolves to the same sibling checkout.
+            "find ../service-api/.github -name \"*.yml\"".to_owned(),
         ] {
             assert_eq!(
                 action(&home, harness, &command),
@@ -341,14 +343,14 @@ fn a_names_only_find_below_a_sibling_github_directory_proceeds() {
         }
     }
     for command in [
-        // A hidden entry below the metadata directory, an action, or a parent
-        // step keeps the walk at review.
+        // A hidden entry below the metadata directory, reached directly or
+        // through a parent step, or an action keeps the walk at review.
         format!("find {}/.github -name \"*.yml\"", leaky.display()),
         format!(
             "find {}/.github -name \"*.yml\" -exec cat {{}} \\;",
             sibling.display()
         ),
-        "find ../service-api/.github -name \"*.yml\"".to_owned(),
+        "find ../leaky-api/.github -name \"*.yml\"".to_owned(),
     ] {
         assert_ne!(action(&home, "zcode", &command), "allow", "{command}");
     }

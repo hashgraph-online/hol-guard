@@ -16,6 +16,8 @@ export type VaultReferenceRecord = {
   source: VaultReferenceSource;
   created_at: string;
   updated_at: string;
+  allowed_hosts?: string[];
+  allow_direct_env?: boolean;
 };
 
 export type VaultListResponse = {

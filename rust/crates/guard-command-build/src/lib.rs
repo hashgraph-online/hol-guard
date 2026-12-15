@@ -387,6 +387,8 @@ mod tsc_project;
 pub mod typescript_launch_evidence;
 #[path = "../../guard-command/src/vite_output.rs"]
 pub mod vite_output;
+#[path = "../../guard-command/src/windows_path_spelling.rs"]
+pub mod windows_path_spelling;
 #[cfg(windows)]
 #[path = "../../guard-command/src/windows_script_ops.rs"]
 pub mod windows_script_ops;

@@ -48,6 +48,7 @@ def _native_runtime() -> dict[str, object] | None:
         "size": identity.size,
         "sha256": identity.sha256,
         "features": sorted(status.capabilities.features),
+        "bundled": status.manifest is not None,
     }
 
 
@@ -130,6 +131,7 @@ def caller_identity() -> dict[str, object]:
         "cli_executable": prune_safe_cli_executable(absolute) if frozen else absolute,
         "package_root": str(Path(__file__).resolve().parents[2]),
         "version": __version__,
+        "windows_base_prefix": sys.base_prefix if sys.platform == "win32" else None,
         "native_runtime": _native_runtime(),
         "attest_facts": None if frozen else _attest_facts(),
     }

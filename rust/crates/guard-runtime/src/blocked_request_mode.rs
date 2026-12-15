@@ -100,6 +100,29 @@ mod wait_hint_tests {
     use super::approval_wait_hint;
 
     #[test]
+    fn silent_omp_reviews_keep_the_binding_for_signer_redirects() {
+        let code = "native_command_review_required";
+        let mut reason = super::safe_alternative_reason(
+            "HOL Guard could not verify the configured Git signing helper.",
+            Some(code),
+            Some(true),
+        );
+        assert!(super::suggest_next_step(
+            "omp",
+            false,
+            false,
+            code,
+            "",
+            "",
+            &mut reason
+        ));
+        assert!(reason.contains("fresh Guard check"));
+        assert!(reason.contains("Do not retry the pending helper"));
+        assert!(!reason.contains("read-only"));
+        assert!(!reason.contains("perform it another way"));
+    }
+
+    #[test]
     fn only_a_literal_request_id_is_a_shell_wait_hint() {
         assert!(approval_wait_hint("req-1").contains("approvals wait req-1 --json"));
         for id in ["", "-x", "req;id", "$(id)", "req/1", "réq"] {
@@ -132,6 +155,87 @@ const SAFE_ALTERNATIVE_GUIDANCE: &str = "This action remains blocked. Continue w
 const APPROVAL_WAIT: &str = "It is waiting for the user's approval in the HOL Guard inbox \
      (`hol-guard approvals`). \
      Do not retry it until it is approved; continue with other work meanwhile.";
+/// In silent mode OMP can act on a narrower read while a review is open.
+/// Keep the request, signed link and resume handle. Only replace our own
+/// trailing wait instructions on retry-bound actions. Preserve the setup cause.
+pub(crate) fn suggest_next_step(
+    harness: &str,
+    ask: bool,
+    local_setup: bool,
+    code: &str,
+    guard_home: &str,
+    home_dir: &str,
+    reason: &mut String,
+) -> bool {
+    if ask || harness != "omp" || !reason.ends_with(APPROVAL_WAIT) {
+        return false;
+    }
+    let discovery = !local_setup
+        && code == "native_command_review_required"
+        && reason.starts_with(DISCOVERY_PREFIX);
+    let step = match code {
+        _ if local_setup => {
+            "Check an independent task now. For example, read a relevant project document \
+             or glob for related tests without running the pending tool."
+        }
+        _ if discovery => {
+            "Use the path-only check above as your next tool call. It does not run the program."
+        }
+        "native_command_review_required" | "native_file_read_review" => {
+            "Choose a narrower permitted read, such as a line range in one source file. \
+             For a held write, check an independent task instead."
+        }
+        "native_file_write_review" | "native_policy_reapproval_required" => {
+            "Read a related test or draft the change in memory and check an independent task."
+        }
+        // Inventory overrides require review themselves. Never point at a
+        // different store or interpolate a custom path into the suggestion.
+        "native_unsupported_omp_read_selector"
+            if !home_dir.is_empty()
+                && std::path::Path::new(home_dir).join(".hol-guard")
+                    == std::path::Path::new(guard_home) =>
+        {
+            "For MCP discovery, run `hol-guard mcp list` now for local inventory only. \
+             It does not confirm live resource access. For local files, \
+             choose a permitted file and a simple line range."
+        }
+        "native_unsupported_omp_read_selector" => {
+            "Continue with tools already listed in this session or read a permitted local file \
+             with a simple line range."
+        }
+        "native_git_execution_context_review" | "native_git_helper_context_review" => {
+            "Keep the entire Git command pending, including any writes. For commit metadata, \
+             use `git rev-parse HEAD` and `git diff --no-ext-diff --no-textconv --cached --stat` in the target checkout. \
+             Verify a published signature separately through the hosting service."
+        }
+        _ => return false,
+    };
+    reason.truncate(reason.len() - APPROVAL_WAIT.len());
+    if !local_setup && code == "native_command_review_required" && reason.starts_with(SIGNER_PREFIX)
+    {
+        reason.push_str(
+            "Check staged changes with `git diff --no-ext-diff --no-textconv --cached --stat` now. If authorized, submit \
+             the direct signing command above with the intended message for a fresh Guard check. \
+             Do not retry the pending helper, poll, or ask the user to run it.",
+        );
+        return true;
+    }
+    if !discovery {
+        reason.push_str(
+            "If safe work remains, make your next tool call before replying, even on resume. ",
+        );
+    }
+    reason.push_str(step);
+    reason.push_str(
+        " Leave this action pending in HOL Guard. Do not poll or ask the user to run it. \
+         Do not retry or perform it another way without approval.",
+    );
+    true
+}
+
+const DISCOVERY_PREFIX: &str = "Check availability now with `type -p NAME`";
+const SIGNER_PREFIX: &str = "HOL Guard could not verify the configured Git signing helper.";
+
 /// `_NOT_QUEUED`.
 const NOT_QUEUED: &str = "No approval is waiting in HOL Guard for this action. Do not retry the \
      same action or work around the block; continue with a permitted alternative or tell the user what is \
@@ -347,9 +451,15 @@ pub(crate) fn safe_alternative_reason_with_retry(
     if reason_code.is_none() && approval_queued.is_none() {
         return py_strip(&format!("{reason} {SAFE_ALTERNATIVE_GUIDANCE}")).to_owned();
     }
-    let hint = if [BUILD_REVIEW_PREFIX, READ_REVIEW_PREFIX, CHAIN_REVIEW_PREFIX]
-        .iter()
-        .any(|prefix| reason.starts_with(prefix))
+    let hint = if [
+        BUILD_REVIEW_PREFIX,
+        READ_REVIEW_PREFIX,
+        CHAIN_REVIEW_PREFIX,
+        DISCOVERY_PREFIX,
+        SIGNER_PREFIX,
+    ]
+    .iter()
+    .any(|prefix| reason.starts_with(prefix))
     {
         ""
     } else if reason.starts_with(UNPROVEN_REVIEW_PREFIX)

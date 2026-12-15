@@ -25,6 +25,12 @@ pub(crate) fn evaluate_cursor_probe(
         return Ok(None);
     }
     let lease = policy_store.command_authority_lease(snapshot)?;
-    evaluate_validated_envelope(envelope, Some(admitted.as_ref()), Some(policy_store), lease)
-        .map(Some)
+    evaluate_validated_envelope(
+        envelope,
+        Some(admitted.as_ref()),
+        Some(policy_store),
+        lease,
+        false,
+    )
+    .map(Some)
 }

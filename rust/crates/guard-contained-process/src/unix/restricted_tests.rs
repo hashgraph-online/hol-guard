@@ -14,6 +14,49 @@ fn resources() -> ResourceLimits {
 }
 
 #[test]
+fn startup_gate_requires_an_explicit_release() {
+    use std::io::Write as _;
+    for (payload, expected) in [(None, false), (Some(0), false), (Some(1), true)] {
+        let (read, write) = crate::unix::process_io::pipe().unwrap();
+        let mut write = std::fs::File::from(write);
+        if let Some(byte) = payload {
+            write.write_all(&[byte]).unwrap();
+        }
+        drop(write);
+        assert_eq!(unsafe { await_release(read.as_raw_fd()) }, expected);
+    }
+}
+
+#[test]
+fn terminal_outcomes_do_not_infer_a_target_result_from_missing_frames() {
+    let target = RestrictedOutcome::Target(ExitStatus::from_raw(126 << 8));
+    assert_eq!(RestrictedOutcome::decode(&target.frame()).unwrap(), target);
+    let deadline = RestrictedOutcome::Deadline;
+    assert_eq!(
+        RestrictedOutcome::decode(&deadline.frame()).unwrap(),
+        deadline
+    );
+    for invalid in [&[][..], &[1, 0][..], &[2, 0, 0, 0, 1][..]] {
+        assert!(RestrictedOutcome::decode(invalid).is_err());
+    }
+}
+
+#[test]
+fn ordinary_sleep_returns_an_explicit_supervisor_deadline() {
+    let mut command = Command::new("/bin/sleep");
+    command.arg("2").stdin(Stdio::null()).stdout(Stdio::null());
+    let mut child = RestrictedChild::spawn(
+        command,
+        resources(),
+        false,
+        Instant::now() + Duration::from_millis(250),
+    )
+    .unwrap();
+    assert_eq!(child.wait().unwrap(), RestrictedOutcome::Deadline);
+    assert_eq!(child.try_wait().unwrap(), Some(RestrictedOutcome::Deadline));
+}
+
+#[test]
 fn target_status_and_file_output_survive_leader_cleanup() {
     let mut output = tempfile::tempfile().unwrap();
     let mut command = Command::new("/bin/sh");
@@ -28,8 +71,9 @@ fn target_status_and_file_output_survive_leader_cleanup() {
         Instant::now() + Duration::from_secs(5),
     )
     .unwrap();
-    assert_eq!(child.wait().unwrap().code(), Some(7));
-    assert_eq!(child.try_wait().unwrap().unwrap().code(), Some(7));
+    let expected = RestrictedOutcome::Target(ExitStatus::from_raw(7 << 8));
+    assert_eq!(child.wait().unwrap(), expected);
+    assert_eq!(child.try_wait().unwrap(), Some(expected));
     use std::io::{Seek, SeekFrom};
     output.seek(SeekFrom::Start(0)).unwrap();
     let mut bytes = Vec::new();

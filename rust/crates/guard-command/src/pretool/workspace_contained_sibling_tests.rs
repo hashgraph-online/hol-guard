@@ -105,7 +105,6 @@ fn home_result(
 /// What the containment screens read besides the command itself, so a
 /// spelling that loses containment names the evidence that refused it
 /// rather than only the reason it ended with.
-#[cfg(unix)]
 fn evidence(result: &guard_contracts::PreToolResultV1) -> String {
     let Some(extensions) = result.command_extensions.as_ref() else {
         return format!("{} without extension evidence", result.reason_code);
@@ -815,6 +814,5 @@ mod cat;
 #[path = "workspace_contained_sibling_chain_tests.rs"]
 mod chain;
 
-#[cfg(unix)]
 #[path = "checkout_named_cd_tests.rs"]
 mod checkout_named_cd_tests;

@@ -35,6 +35,7 @@ from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
+from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from .native_context import (
@@ -54,6 +55,9 @@ from .native_resident_client import (
 )
 from .native_resident_revival import RESTART_BLOCKED_CODE, restart_hold_seconds_remaining
 
+if TYPE_CHECKING:
+    from .native_runtime_values import NativeRuntimeStatus
+
 HOOK_ADAPTER_FEATURE = "hook-adapter-v1"
 _REQUEST_SCHEMA = "guard-hook-adapter-request.v1"
 _RESULT_SCHEMA = "guard-hook-adapter-result.v1"
@@ -64,7 +68,7 @@ _DEADLINE = "native_hook_adapter_deadline_expired"
 _REQUEST_TOO_LARGE = "native_hook_adapter_request_too_large"
 _TIMEOUT_SECONDS = 5.0
 _RETRY_MIN_SECONDS = 1.0
-_CLIENT_TIMED_OUT = "native_client_timed_out"
+_CLIENT_TIMEOUT_CODES = frozenset({"native_client_timed_out", "native_client_deadline_exceeded"})
 _MAX_REQUEST_BYTES = 4 * 1024 * 1024
 # Transport framing around ``request`` (operation name, deadline budget).
 _ENVELOPE_OVERHEAD_BYTES = 256
@@ -199,6 +203,9 @@ def _call(
     guard_home: Path | str | None,
     deadline: float | None,
     shape: str,
+    runtime_status: NativeRuntimeStatus | None = None,
+    required_feature: str = HOOK_ADAPTER_FEATURE,
+    operation: str = "hook_adapter",
 ) -> object:
     try:
         home = _resolve_digest_home(Path(guard_home) if guard_home is not None else None)
@@ -211,14 +218,19 @@ def _call(
     memo_key: str | None = None
     if memo is not None:
         try:
-            memo_key = _canonical_request_sha256({"shape": shape, "query": query})
+            memo_request = {"shape": shape, "operation": operation, "query": query}
+            if runtime_status is not None and runtime_status.identity is not None:
+                memo_request["runtime_sha256"] = runtime_status.identity.sha256
+            memo_key = _canonical_request_sha256(memo_request)
         except (TypeError, ValueError):
             raise NativeHookAdapterError("native_hook_adapter_request_invalid") from None
         if memo_key in memo:
             return copy.deepcopy(memo[memo_key])
     if not ensure_resident_prerequisite(home):
         raise NativeHookAdapterError(_UNAVAILABLE)
-    response, digest = _send(request, home, deadline)
+    response, digest = _send(
+        request, home, deadline, status=runtime_status, required_feature=required_feature, operation=operation
+    )
     if response is None:
         # Adapter calls have no side effects: a resident that dropped one round trip (a restart,
         # a busy socket) gets one more inside the caller's budget. A second miss fails closed.
@@ -226,7 +238,9 @@ def _call(
         if delay is not None:
             if delay > 0.0:
                 time.sleep(delay)
-            response, digest = _send(request, home, deadline)
+            response, digest = _send(
+                request, home, deadline, status=runtime_status, required_feature=required_feature, operation=operation
+            )
     if deadline is not None and time.monotonic() > deadline:
         # A late answer is as unusable as none: the caller's budget is spent.
         raise NativeHookAdapterError(_DEADLINE)
@@ -256,7 +270,15 @@ def _call(
     return decoded
 
 
-def _send(request: dict[str, object], home: Path, deadline: float | None) -> tuple[dict[str, object] | None, str]:
+def _send(
+    request: dict[str, object],
+    home: Path,
+    deadline: float | None,
+    *,
+    status: NativeRuntimeStatus | None = None,
+    required_feature: str = HOOK_ADAPTER_FEATURE,
+    operation: str = "hook_adapter",
+) -> tuple[dict[str, object] | None, str]:
     request["request_id"] = f"hook-adapter-{uuid4().hex}"
     try:
         digest = "sha256:" + _canonical_request_sha256(request)
@@ -264,14 +286,18 @@ def _send(request: dict[str, object], home: Path, deadline: float | None) -> tup
         raise NativeHookAdapterError("native_hook_adapter_request_invalid") from None
     record_native_resident_client_failure_code(None)
     record_native_resident_client_failure_hold_key(None)
+    timeout = _remaining_seconds(deadline)
+    transport_deadline = time.monotonic() + timeout
     response = _resident_request(
-        operation="hook_adapter",
+        operation=operation,
         request=request,
         guard_home=home,
-        timeout_seconds=_remaining_seconds(deadline),
-        required_feature=HOOK_ADAPTER_FEATURE,
+        timeout_seconds=timeout,
+        deadline_monotonic=transport_deadline if deadline is None else min(deadline, transport_deadline),
+        required_feature=required_feature,
         response_schema=_RESULT_SCHEMA,
         max_request_bytes=_MAX_REQUEST_BYTES,
+        status=status,
     )
     return response, digest
 
@@ -279,21 +305,17 @@ def _send(request: dict[str, object], home: Path, deadline: float | None) -> tup
 def _retry_delay(deadline: float | None) -> float | None:
     """How long to wait before one more attempt, or ``None`` to fail closed.
 
-    A timeout already spent the budget, so it gets nothing. A refused respawn is
-    different from a dropped round trip: retrying inside the hold reads the same
-    refusal back, but the hold is bounded, so a caller with budget for the rest
-    of it plus an attempt waits it out instead of reporting the runtime
-    unavailable while seconds of its own budget are still unspent. That is what
-    a digest handoff looks like from here, and failing it closed costs a hook
-    its answer for no reason. The wait is measured against the hold this request
-    was refused under, which the client records with the code; another runtime's
-    pacing is none of this hook's business and must not spend its budget.
+    An older client records its local hold so this caller can wait it out
+    when there is still time. A refusal without a hold has already been
+    handled by the native restart budget.
     """
 
     code = native_resident_client_failure_code()
-    if code == _CLIENT_TIMED_OUT:
+    if code in _CLIENT_TIMEOUT_CODES:
         return None
     key = native_resident_client_failure_hold_key()
+    if code == RESTART_BLOCKED_CODE and key is None:
+        return None
     remaining = math.inf if deadline is None else deadline - time.monotonic()
     hold = restart_hold_seconds_remaining(key) if code == RESTART_BLOCKED_CODE and key is not None else 0.0
     return hold if remaining >= hold + _RETRY_MIN_SECONDS else None

@@ -21,9 +21,16 @@ mod client;
 mod frames;
 mod graph;
 
+#[cfg(feature = "agent_network_context")]
+pub use broker_host::{NETWORK_CONTEXT_CAPABILITY, NETWORK_CONTEXT_SOURCE_CAPABILITY};
+
 /// Where a file's sections (definitions, headings, rows, keys, messages)
 /// start, so documents can be cut there instead of at byte counts.
 pub use cigar_context::{sections, Section, SectionKind, Sections};
+
+/// Lossless compaction of shell tool output (pytest progress and banners,
+/// rule padding, `git diff` index lines) before an agent shows it to the model.
+pub use cigar_context::tool_output;
 
 /// Mode that serves the supervisor's graph and broker requests.
 pub const BRIDGE_COMMAND: &str = "__guard-cigar-bridge";

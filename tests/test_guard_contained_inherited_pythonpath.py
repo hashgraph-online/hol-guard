@@ -1,0 +1,55 @@
+"""A contained run tells an inherited PYTHONPATH from one the command set."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from codex_plugin_scanner.guard.runtime import restricted_pytest_sandbox as sandbox
+from codex_plugin_scanner.guard.runtime.contained_command_prefix import _assignments_applied
+
+
+def _asked(monkeypatch: pytest.MonkeyPatch, source: dict[str, str], tmp_path: Path) -> dict[str, object]:
+    asked: dict[str, object] = {}
+
+    def native(operation: str, fields: dict[str, object], expected: object) -> dict[str, str]:
+        assert operation == "environment"
+        asked.update(fields)
+        return {}
+
+    monkeypatch.setattr(sandbox, "restricted_native", native)
+    sandbox._restricted_environment(
+        source,
+        workspace=tmp_path / "workspace",
+        cwd=tmp_path / "workspace",
+        private_home=tmp_path / "home",
+        private_tmp=tmp_path / "tmp",
+        allowed_executables=(),
+    )
+    return asked
+
+
+def test_a_shell_pythonpath_is_sent_as_inherited(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    hook = "/outside/.cache/touch-hook/g4untlet0session"
+    asked = _asked(monkeypatch, {"PYTHONPATH": hook, "LANG": "C"}, tmp_path)
+
+    assert asked["inherited_pythonpath"] == hook
+    assert asked["source"] == {"LANG": "C"}
+
+
+def test_a_pythonpath_the_command_set_stays_in_the_strict_source(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    with _assignments_applied({"PYTHONPATH": "/elsewhere"}):
+        asked = _asked(monkeypatch, {"PYTHONPATH": "/elsewhere"}, tmp_path)
+
+    assert "inherited_pythonpath" not in asked
+    assert asked["source"] == {"PYTHONPATH": "/elsewhere"}
+    assert sandbox.COMMAND_SETTING_NAMES.get() == frozenset()
+
+
+def test_no_pythonpath_sends_no_inherited_value(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    asked = _asked(monkeypatch, {"LANG": "C"}, tmp_path)
+
+    assert "inherited_pythonpath" not in asked

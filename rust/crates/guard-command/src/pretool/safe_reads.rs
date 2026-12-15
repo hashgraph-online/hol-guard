@@ -30,7 +30,7 @@ pub(super) use super::safe_writes::{
 pub(crate) use command_sequences::proven_created_file_removal;
 pub(super) use command_sequences::{
     and_chained_cds, exact_safe_sequence, leading_and_cd, leading_and_cd_nested,
-    leading_semicolon_cd, leading_semicolon_cd_nested, nested_cd_proof,
+    leading_and_cd_only, leading_semicolon_cd, leading_semicolon_cd_nested, nested_cd_proof,
 };
 pub(super) use date_arguments::{date_reads_file, safe_date_arguments};
 pub(super) use head_tail::{safe_head_tail_arguments, safe_head_tail_stdin_arguments};
@@ -94,6 +94,7 @@ pub(super) fn safe_file_predicate_arguments(
 fn metadata_only_target(target: &str, context: super::PathContext<'_>) -> bool {
     super::tool_bin_listing::credential_file_metadata_operand(target, context)
         || super::listing_reads::absent_listing_operand(target, context)
+        || super::tool_bin_listing::venv_interpreter_operand(target, context)
 }
 
 pub(super) fn safe_listing_arguments(
@@ -122,6 +123,7 @@ pub(super) fn safe_listing_arguments(
             || super::tool_bin_listing::tool_bin_listing_operand(argument, context)
             || super::git_bash_programs::git_bash_program_listing_operand(argument)
             || super::tool_bin_listing::node_bin_listing_operand(argument, context)
+            || super::tool_bin_listing::venv_interpreter_operand(argument, context)
             || super::tool_bin_listing::credential_file_metadata_operand(argument, context)
             || super::tool_bin_listing::special_file_metadata_operand(argument, context)
             || super::tool_bin_listing::global_package_listing_operand(argument, context)

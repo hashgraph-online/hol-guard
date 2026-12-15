@@ -34,7 +34,7 @@
     "failed": {
       "verdict": "not_evaluated",
       "retry": false,
-      "summary": "The native runtime answered, but its answer could not be used."
+      "summary": "The native runtime did not provide a usable answer for this request."
     }
   },
   "default_state": "unavailable",
@@ -237,6 +237,8 @@
     "native_client_stream_frame_truncated": "failed",
     "native_client_stream_response_too_large": "failed",
     "native_evaluation_failed": "failed",
+    "native_evidence_submission_uncertain": "failed",
+    "native_hook_evidence_writer_invalid": "failed",
     "native_integrity_failed": "failed",
     "native_response_too_large": "failed",
     "native_runtime_panicked": "failed"

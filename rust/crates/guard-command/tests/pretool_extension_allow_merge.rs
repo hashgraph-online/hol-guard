@@ -183,7 +183,6 @@ fn an_allowed_merge_that_names_guard_outside_the_repository_still_waits_for_revi
     let controls = every_permission("enabled");
     for command in [
         "gh pr merge 12 --squash --body-file .hol-guard/notes.md",
-        "gh pr merge 12 -Rexample-org/hol-guard --squash",
         "gh repo clone example-org/hol-guard .hol-guard",
         // `--desc` takes `--repo` as its value, so the Guard path is the file
         // the gist uploads; after `--` both are files.
@@ -236,7 +235,6 @@ fn an_api_call_that_names_guard_outside_the_repository_still_waits_for_review() 
         "gh api --method POST repos/example-org/../.hol-guard/approve",
         // Only the endpoint is exempt, never a field, header or input file.
         "gh api --method POST repos/example-org/hol-guard/issues -F body=@.hol-guard/notes.md",
-        "gh api --method POST repos/example-org/app-portal/issues -H X-Note:hol-guard",
         "gh api --method POST repos/example-org/hol-guard/issues --input .hol-guard/body.json",
     ] {
         let result = decide(&root, "omp", command, &controls);

@@ -230,6 +230,8 @@ fn card_round_trips_and_checks_invariant() {
             origin: Some("https://shop.example.test".into()),
             first_visit_in_task: true,
             left_granted_site: false,
+            registrable_domain: Some("example.test".into()),
+            address_flags: vec![BrowserSiteAddressFlagV1::International],
         },
         profile_line: BrowserProfileModeV1::Shared.into(),
         detail: BrowserCardDetailV1 {

@@ -133,3 +133,52 @@ QUOTING_MODULE = (
     '        return "\'" + arg.replace("\'", "\'\\"\'\\"\'") + "\'"\n'
     "    return arg\n"
 )
+
+# A package whose docstrings hold non-ASCII text (an em dash, an arrow, an
+# accented word), imported by inline Python in a two-step chain. Guard's
+# network and credential screens used Unicode word boundaries, which send any
+# text holding a non-ASCII byte to the regex crate's slow engine; the many
+# screening passes of one hook then ran out its deadline under load and held
+# the chain for review instead of running it in the workspace sandbox.
+NON_ASCII_MODULE_CASE = "omp-native-shell-python-inline-chain-imports-a-non-ascii-package"
+NON_ASCII_MODULE_PATH = "textkit/__init__.py"
+NON_ASCII_MODULE = (
+    '"""Text helpers \u2014 na\u00efve splitting \u2192 see the docs."""\n\n\n'
+    "def words(text):\n"
+    '    """Split ``text`` on whitespace\u2026 caf\u00e9 stays one word."""\n'
+    "    return text.split()\n\n\n"
+    "VALUE = 1\n"
+)
+
+# A library that builds read-only properties with `property(method)` after
+# setting the getter's docstring, and fetches a plain attribute with
+# `attrgetter('real')` imported from `operator`. Guard counted the
+# `property(...)` call as a hook that could receive an assigned docstring and
+# `attrgetter` as a docstring read, so it screened the markup again. Neither
+# can hand a docstring back, so this library also runs in the workspace
+# sandbox.
+GETTER_MODULE_CASE = "omp-native-shell-python-heredoc-imports-a-library-with-getter-properties"
+GETTER_MODULE_PATH = "getterrecipes/__init__.py"
+GETTER_MODULE = (
+    '"""Small number helpers.\n\n'
+    ".. note:: Every helper also takes complex numbers.\n"
+    '"""\n\n'
+    "from operator import (\n"
+    "    attrgetter,\n"
+    "    itemgetter,\n"
+    ")\n\n"
+    "real = attrgetter('real')\n"
+    "first = itemgetter(0)\n\n\n"
+    "def _make_getter(method, message):\n"
+    "    method.__doc__ = message\n"
+    "    return property(method)\n\n\n"
+    "class Point:\n"
+    '    """A point on the plane.\n\n'
+    "    .. note:: Coordinates are kept as one complex number.\n"
+    '    """\n\n'
+    "    def __init__(self, z):\n"
+    "        self._z = z\n\n"
+    "    def _x(self):\n"
+    "        return real(self._z)\n\n"
+    "    x = _make_getter(_x, 'The x coordinate.')\n"
+)

@@ -6,6 +6,8 @@ mod copies;
 mod hooks_path;
 #[path = "mkdir_targets.rs"]
 mod mkdir_targets;
+#[path = "omp_session_notes.rs"]
+pub(super) mod omp_notes;
 #[path = "plan_note_writes.rs"]
 mod plan_notes;
 #[path = "write_target_screens.rs"]
@@ -171,7 +173,7 @@ fn bounded_write_target(
                 // Normalize only the trusted home-root alias. The suffix
                 // must still resolve exactly, rejecting redirected targets.
                 && home_spelling_matches_target(&target, &canonical, home_dir, home)
-                && !home_execution_control_target(&canonical, home, &workspace)
+                && !home_execution_control_target(&canonical, home, &workspace, literal_names)
         });
     // A plan note is a document, not harness configuration, so it is the one
     // thing the harness-directory and hidden-name screens let through.
@@ -187,8 +189,9 @@ fn bounded_write_target(
         return false;
     }
     let inside = canonical.starts_with(&workspace);
-    let linked =
-        !inside && super::worktree_writes::same_repository_worktree(&workspace, &canonical);
+    let linked = !inside
+        && (super::worktree_writes::same_repository_worktree(&workspace, &canonical)
+            || super::worktree_writes::session_folder_worktree(&workspace, &canonical, home_dir));
     // `git worktree add "$TMPDIR/<name>"` puts a checkout of this repository
     // in the user's private temporary directory below `/private/var`. That
     // checkout is the user's own work, not system state; every other location

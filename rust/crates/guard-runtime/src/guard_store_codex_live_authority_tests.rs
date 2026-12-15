@@ -6,6 +6,26 @@ use serde_json::{json, Map};
 
 const NOW: &str = "2026-10-30T12:00:00+00:00";
 
+#[test]
+fn projected_reply_counts_the_complete_store_envelope() {
+    let request_id = r#"fixture-"review""#;
+    let envelope = GuardStoreResultV1 {
+        schema: GUARD_STORE_RESULT_SCHEMA.to_owned(),
+        request_id: request_id.to_owned(),
+        request_sha256: format!("sha256:{}", "a".repeat(64)),
+        status: "ok".to_owned(),
+        code: "ok".to_owned(),
+        payload: Some(json!({"original_input": ""})),
+        outbox_generation: Some(i64::MIN),
+    };
+    let available = crate::MAX_NATIVE_RESPONSE_BYTES - serde_json::to_vec(&envelope).unwrap().len();
+    let payload = json!({"original_input": "x".repeat(available)});
+    assert!(limit_projected_reply(request_id, payload).is_some());
+
+    let payload = json!({"original_input": "x".repeat(available + 1)});
+    assert!(limit_projected_reply(request_id, payload).is_none());
+}
+
 fn allow() -> Value {
     json!({
         "action": "allow",
@@ -180,4 +200,151 @@ fn the_op_reports_a_missing_binding_with_a_code_the_transport_passes_on() {
     assert!(suffix
         .bytes()
         .all(|byte| byte.is_ascii_lowercase() || byte == b'_'));
+}
+
+#[test]
+fn preparation_projects_review_facts_and_requests_evidence_only_for_an_allow() {
+    use crate::guard_store_cmd_vectors_tests::{insert_rows, run_step};
+    let vectors: Value = serde_json::from_str(include_str!(
+        "../testdata/guard_store/approval_read_vectors.json"
+    ))
+    .unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let mut row = vectors["scenarios"][0]["rows"][0].clone();
+    row["workspace"] = json!(home.path());
+    let request_id = row["request_id"].as_str().unwrap();
+    let source = vectors["source"].as_str().unwrap();
+    let connection = Connection::open(home.path().join("guard.db")).unwrap();
+    for statement in vectors["schema_sql"].as_array().unwrap() {
+        connection
+            .execute_batch(statement.as_str().unwrap())
+            .unwrap();
+    }
+    insert_rows(&connection, "approval_requests", &json!([row]));
+    let resolution = |action: &str| {
+        connection
+            .execute(
+                "update approval_requests set status = 'resolved', policy_action = 'review',
+                    resolution_action = ?1 where request_id = ?2",
+                rusqlite::params![action, request_id],
+            )
+            .unwrap();
+    };
+    let prepare = |projected| {
+        run_step(
+            home.path(),
+            source,
+            &json!({
+                "method": "prepare_codex_live_decision",
+                "wire_args": {"request_id": request_id, "now": NOW, "precheck_projection": projected},
+            }),
+        )
+    };
+    resolution("block");
+    let reply = prepare(false);
+    assert_eq!(reply["status"], "ok", "{reply}");
+    let prepared = &reply["payload"];
+    assert_eq!(prepared["request"]["request_id"], request_id);
+    assert_eq!(prepared["request"]["resolution_action"], "block");
+    assert_eq!(prepared["request"].as_object().unwrap().len(), 5);
+    assert_eq!(prepared["previous"], Value::Null);
+    assert_eq!(prepared["authority_resolved"], false);
+
+    let projected = prepare(true);
+    assert_eq!(projected["status"], "ok", "{projected}");
+    assert_eq!(
+        projected["payload"],
+        json!({
+            "authority_resolved": false,
+            "precheck": {
+                "workspace": prepared["request"]["workspace"],
+                "facts": {
+                    "resolution_action": "block",
+                    "row_request_id": request_id,
+                    "request_id": request_id,
+                    "artifact_hash": prepared["request"]["artifact_hash"],
+                    "stored_envelope": prepared["request"]["action_envelope_json"],
+                    "previous_status": null,
+                    "previous_resolution_action": null,
+                    "authority_resolved": false,
+                    "hook_event_name": null,
+                    "fresh_envelope": null,
+                },
+            },
+        })
+    );
+
+    let host = json!({"tilde_home": null, "default_home": null, "cwd": null});
+    let prepare_with_input = |input: Value| {
+        run_step(
+            home.path(),
+            source,
+            &json!({
+                "method": "prepare_codex_live_decision",
+                "wire_args": {
+                    "request_id": request_id,
+                    "now": NOW,
+                    "precheck_projection": true,
+                    "live_input": input,
+                },
+            }),
+        )
+    };
+    for live_input in [
+        json!({
+            "hook_input": "[]",
+            "adapter": {
+                "harness": "codex", "event_name": "PreToolUse", "payload": ["d"],
+                "host": host,
+            },
+        }),
+        json!({"hook_input": "[]", "host": host}),
+    ] {
+        let combined = prepare_with_input(live_input);
+        assert_eq!(combined["status"], "ok", "{combined}");
+        assert_eq!(
+            combined["payload"],
+            json!({
+                "authority_resolved": false,
+                "precheck": {
+                    "workspace": prepared["request"]["workspace"],
+                    "facts": {"request_id": request_id, "authority_resolved": false},
+                },
+                "original_input": {"hook_payload": null},
+            })
+        );
+    }
+
+    resolution("allow");
+    for projected in [false, true] {
+        let reply = prepare(projected);
+        assert_eq!(reply["status"], "error", "{reply}");
+        assert_eq!(reply["payload"]["message"], NATIVE_EVIDENCE_REQUIRED);
+    }
+
+    for (fresh_review, expected) in [
+        ("{}", EVIDENCE_REQUIRED),
+        (
+            r#"{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny"}}"#,
+            "fresh_policy_revalidation_failed",
+        ),
+        ("{", "fresh_policy_revalidation_failed"),
+    ] {
+        let reply = run_step(
+            home.path(),
+            source,
+            &json!({
+                "method": "complete_codex_live_review",
+                "wire_args": {
+                    "request_id": request_id,
+                    "now": NOW,
+                    "fresh_review_json": fresh_review,
+                    "fresh_allow_authorized": true,
+                },
+            }),
+        );
+        assert_eq!(reply["status"], "ok", "{reply}");
+        assert_eq!(reply["payload"]["completed"], false, "{reply}");
+        assert_eq!(reply["payload"]["error"], expected, "{reply}");
+    }
 }

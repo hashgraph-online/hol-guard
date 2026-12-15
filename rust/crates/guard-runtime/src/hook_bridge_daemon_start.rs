@@ -19,6 +19,9 @@ use std::time::{Duration, Instant};
 
 use crate::claude_hook_bridge::home_directory;
 use crate::claude_hook_bridge_http::remaining;
+use crate::daemon_policy_authority::{
+    daemon_pid_matches_command, load_authenticated_daemon_identity,
+};
 use crate::hook_process_spawn::{isolated_hook_environment, run_isolated_hook_process};
 
 #[path = "hook_bridge_daemon_reservation.rs"]
@@ -45,6 +48,26 @@ const START_WAIT: Duration = Duration::from_secs(8);
 const FIRST_POLL: Duration = Duration::from_millis(50);
 const MAX_POLL: Duration = Duration::from_millis(250);
 
+fn published_daemon_is_alive(guard_home: Option<&Path>) -> bool {
+    let Some(home) = guard_home else {
+        return false;
+    };
+    let Some((state, _)) = load_authenticated_daemon_identity(home) else {
+        return false;
+    };
+    let Some(pid) = state
+        .get("pid")
+        .and_then(serde_json::Value::as_i64)
+        .filter(|pid| *pid > 0)
+    else {
+        return false;
+    };
+    if !crate::onefile_extraction_reclaim::pid_alive(pid) {
+        return false;
+    }
+    daemon_pid_matches_command(pid, home)
+}
+
 /// Run `command` to start the daemon, inside `deadline`. `true` when a
 /// start is under way: this hook ran the command and it exited zero in
 /// time, or another hook in `guard_home` began one moments ago and this
@@ -60,6 +83,11 @@ pub(crate) fn start_daemon(
     let left = remaining(deadline);
     if command.is_empty() || left < MINIMUM_START {
         return false;
+    }
+    // An overloaded live daemon is busy, not dead: avoid spawning a recovery
+    // subprocess that adds CPU/SQLite contention only to report `kept_running`.
+    if failure_kind == TRANSPORT_FAILURE && published_daemon_is_alive(guard_home) {
+        return true;
     }
     let Some(home) = home_directory() else {
         return false;

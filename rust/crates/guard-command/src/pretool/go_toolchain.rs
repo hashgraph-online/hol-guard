@@ -47,7 +47,9 @@
 //! - `GOENV`, `XDG_CONFIG_HOME` on the platforms that use it, and `APPDATA`
 //!   on Windows, move the file below, so a redirected one is a second place
 //!   every setting above could come from. An `XDG_CONFIG_HOME` whose value
-//!   spells out `~/.config` names a file read below, so it is not screened.
+//!   spells out `~/.config`, or an `APPDATA` the hook found naming the
+//!   profile's own `AppData\Roaming` (Windows sets it in every process),
+//!   names a file read below, so it is not screened.
 //!
 //! The same settings have a stored spelling: `go env -w` writes them to the
 //! go environment file under the user configuration directory, which the

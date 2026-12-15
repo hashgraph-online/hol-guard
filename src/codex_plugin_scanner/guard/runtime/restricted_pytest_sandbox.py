@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import sys
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from contextvars import ContextVar
 from pathlib import Path
 from typing import TextIO
 
@@ -17,6 +18,11 @@ from .restricted_pytest_model import (
     RestrictedPytestPlan,
 )
 
+# The names the command itself set in front of its program for the current
+# run. A PYTHONPATH outside that set came from the agent's shell (a harness
+# hook, for example), so the native filter drops its outside entries instead
+# of refusing the run; a PYTHONPATH the command set stays strict.
+COMMAND_SETTING_NAMES: ContextVar[frozenset[str]] = ContextVar("command_setting_names", default=frozenset())
 
 def _restricted_environment(
     source: Mapping[str, str],
@@ -28,8 +34,14 @@ def _restricted_environment(
     allowed_executables: tuple[Path, ...],
     user_site_root: Path | None = None,
 ) -> dict[str, str]:
+    source = dict(source)
+    inherited_pythonpath = None
+    if "PYTHONPATH" in source and "PYTHONPATH" not in COMMAND_SETTING_NAMES.get():
+        inherited_pythonpath = os.pathsep.join(
+            str(Path(item).expanduser()) if item else "" for item in source.pop("PYTHONPATH").split(os.pathsep)
+        )
     fields: dict[str, object] = {
-        "source": dict(source),
+        "source": source,
         "workspace": workspace,
         "cwd": cwd,
         "private_home": private_home,
@@ -38,6 +50,8 @@ def _restricted_environment(
     }
     if user_site_root is not None:
         fields["user_site_root"] = user_site_root
+    if inherited_pythonpath is not None:
+        fields["inherited_pythonpath"] = inherited_pythonpath
     result = restricted_native("environment", fields, dict)
     if not all(isinstance(value, str) for value in result.values()):
         raise ValueError("Invalid native restricted environment reply")

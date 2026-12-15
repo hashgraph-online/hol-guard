@@ -6,7 +6,71 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.checks.security import SecretPattern, _first_hardcoded_secret_line, _should_skip_secret_match
-from codex_plugin_scanner.checks.security_shell_reads import _shell_credential_read_spans
+from codex_plugin_scanner.checks.security_shell_reads import (
+    _runtime_credential_findings,
+    _shell_credential_read_spans,
+    _shell_credential_reads,
+)
+
+_WORKFLOW_PATH = Path(".github/workflows/publish.yml")
+_WORKFLOW = "name: Publish\non: workflow_dispatch\njobs:\n  publish:\n    runs-on: ubuntu-latest\n    steps:\n"
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
+        '      - run: NODE_AUTH_TOKEN="$NPM_TOKEN" npm publish\n',
+        '      - shell: sh\n        run: |\n          NODE_AUTH_TOKEN="$NPM_TOKEN" npm publish\n',
+        (
+            "      - shell: bash\r\n        run: |2-\r\n"
+            "          printf %s \\\r\n            sample\r\n"
+            '          NODE_AUTH_TOKEN="$NPM_TOKEN" npm publish\r\n'
+        ),
+    ],
+)
+def test_workflow_shell_credential_reference_retains_capability(step):
+    content = _WORKFLOW + step
+
+    assert _first_hardcoded_secret_line(_WORKFLOW_PATH, content) is None
+    reads = _shell_credential_reads(_WORKFLOW_PATH, content)
+    assert [content[start:end] for start, end in (read.span for read in reads)] == ['NODE_AUTH_TOKEN="$NPM_TOKEN"']
+    findings = _runtime_credential_findings(_WORKFLOW_PATH, content, reads)
+    assert [(finding.rule_id, finding.line_number) for finding in findings] == [
+        ("RUNTIME_CREDENTIAL_ACCESS", len(content.splitlines()))
+    ]
+
+
+@pytest.mark.parametrize(
+    ("step", "runner", "secret_line"),
+    [
+        ('      - run: NODE_AUTH_TOKEN="$NPM_TOKEN"-literal npm publish\n', "ubuntu-latest", 7),
+        ('      - run: NODE_AUTH_TOKEN="$NPM_TOKEN" npm publish\n', "windows-latest", 7),
+        ('      - shell: python\n        run: TOKEN="$NPM_TOKEN"\n', "ubuntu-latest", 8),
+        ('      - name: TOKEN="$NPM_TOKEN"\n        run: npm publish\n', "ubuntu-latest", 7),
+        ('      - run: |\n          echo "${{ vars.LABEL }}"\n          TOKEN="$NPM_TOKEN"\n', "ubuntu-latest", 9),
+        ('      - run: |\n          label="$(printf %s sample)"\n          TOKEN="$NPM_TOKEN"\n', "ubuntu-latest", 9),
+        ('      - run: |\n          printf %s <(printf sample)\n          TOKEN="$NPM_TOKEN"\n', "ubuntu-latest", 9),
+        (
+            '      - run: |\n          TOKEN="$NPM_TOKEN" npm publish\n          password="literal-965418"\n',
+            "ubuntu-latest",
+            9,
+        ),
+    ],
+)
+def test_workflow_only_exempts_proven_references(step, runner, secret_line):
+    content = _WORKFLOW.replace("ubuntu-latest", runner) + step
+
+    assert _first_hardcoded_secret_line(_WORKFLOW_PATH, content) == secret_line
+
+
+def test_workflow_job_shell_overrides_workflow_and_runner_defaults():
+    content = _WORKFLOW.replace("jobs:\n", "defaults:\n  run:\n    shell: python\njobs:\n").replace(
+        "runs-on: ubuntu-latest\n", "runs-on: windows-latest\n    defaults:\n      run:\n        shell: bash\n"
+    )
+    step = '      - run: NODE_AUTH_TOKEN="$NPM_TOKEN" npm publish\n'
+
+    assert _first_hardcoded_secret_line(_WORKFLOW_PATH, content + step) is None
+    assert _first_hardcoded_secret_line(_WORKFLOW_PATH, content + step + "        shell: cmd\n") is not None
 
 
 @pytest.mark.parametrize("path", ["scripts/start.sh", "scripts/start.bash", "skills/connect/SKILL.md"])

@@ -20,6 +20,7 @@ use std::collections::BTreeMap;
 use serde_json::{json, Map, Value};
 
 use crate::guard_config_harness::{global_effective, posture_views};
+use crate::guard_config_resolve::{watch_deadlines, WatchInput};
 
 /// The harnesses whose MCP proxy the relay replaces.
 const MCP_RELAY_HARNESSES: [&str; 6] =
@@ -54,10 +55,68 @@ const MAX_JSON_COLLECTION_ITEMS: usize = 4_096;
 const MAX_JSON_STRING_BYTES: usize = 1024 * 1024;
 
 pub(super) fn views(configs: &[Map<String, Value>]) -> Value {
-    json!({
+    let mut views = json!({
         "blocked_request_mode": uniform_blocked_request_mode(configs),
         "mcp_relay_harnesses": uniform_harness_views(configs),
-    })
+    });
+    if configs
+        .iter()
+        .any(|config| config.contains_key("publication_settings"))
+    {
+        views["publication_settings"] = json!({
+            "structured_output": uniform_structured_output_view(configs),
+            "watch_ends": merged_watch_deadlines(configs),
+        });
+    }
+    views
+}
+
+fn uniform_structured_output_view(configs: &[Map<String, Value>]) -> Option<&Value> {
+    let (first, rest) = configs.split_first()?;
+    let view = first
+        .get("publication_settings")?
+        .get("structured_output")?;
+    let fields = view.as_object()?;
+    let names = [
+        "managed_policy_status",
+        "managed_policy_hash",
+        "managed_locked_settings",
+        "managed_policy",
+    ];
+    if fields.len() != names.len()
+        || !names.iter().all(|name| fields.contains_key(*name))
+        || !stable(view)
+    {
+        return None;
+    }
+    rest.iter()
+        .all(|config| {
+            config
+                .get("publication_settings")
+                .and_then(|settings| settings.get("structured_output"))
+                == Some(view)
+        })
+        .then_some(view)
+}
+
+fn merged_watch_deadlines(configs: &[Map<String, Value>]) -> Option<Value> {
+    let mut posture: Option<i64> = None;
+    let mut harnesses: BTreeMap<String, i64> = BTreeMap::new();
+    for config in configs {
+        let input = config.get("publication_settings")?.get("watch")?;
+        let watch: WatchInput = serde_json::from_value(input.clone()).ok()?;
+        let (end, overrides) = watch_deadlines(&watch);
+        if let Some(end) = end {
+            posture = Some(posture.map_or(end, |current| current.min(end)));
+        }
+        for (harness, end) in overrides {
+            harnesses
+                .entry(harness)
+                .and_modify(|current| *current = (*current).min(end))
+                .or_insert(end);
+        }
+    }
+    Some(json!({"protection_posture": posture, "harnesses": harnesses}))
 }
 
 /// The one value every config holds for `name`, if they all agree.
@@ -206,6 +265,90 @@ fn encoded_len(value: &Value) -> usize {
         }
         Value::String(text) => string_len(text),
         other => other.to_string().len(),
+    }
+}
+
+#[cfg(test)]
+mod publication_settings_tests {
+    use super::*;
+
+    fn config(structured_output: Value, hours: i64, stamp: &str) -> Map<String, Value> {
+        json!({
+            "publication_settings": {
+                "structured_output": structured_output,
+                "watch": {
+                    "auto_revert_hours": hours,
+                    "protection_posture": "watch",
+                    "watch_entered_at": stamp,
+                    "harness_postures": {"codex":"watch","pi":"protected"},
+                    "harness_watch_entered_at": {"codex":"2024-01-01T00:00:00Z","pi":stamp},
+                },
+            },
+        })
+        .as_object()
+        .unwrap()
+        .clone()
+    }
+
+    #[test]
+    fn publication_settings_keep_the_common_view_and_each_earliest_watch_end() {
+        let structured = json!({
+            "managed_policy_status": "valid",
+            "managed_policy_hash": "example",
+            "managed_locked_settings": ["structured_output"],
+            "managed_policy": {
+                "content_hash": "example",
+                "settings": {"data_control":{"structured_output":{"version":2}}},
+            },
+        });
+        let request = json!({
+            "schema": crate::policy_effective::SCHEMA,
+            "op": "publish",
+            "guard_config": true,
+            "configs": [
+                config(structured.clone(), 2, "2024-01-01T00:00:00Z"),
+                config(structured.clone(), 1, "2024-01-01T00:30:00Z"),
+            ],
+        });
+        let command = crate::policy_effective::run_command(request.to_string().as_bytes()).unwrap();
+        let resident = crate::policy_effective::evaluate_resident(&request).unwrap();
+        assert_eq!(command, resident);
+        let values: Value = serde_json::from_slice(&command).unwrap();
+        let settings = &values["views"]["publication_settings"];
+        assert_eq!(settings["structured_output"], structured);
+        assert_eq!(
+            settings["watch_ends"],
+            json!({
+                "protection_posture": 1_704_072_600_000_000_i64,
+                "harnesses": {"codex": 1_704_070_800_000_000_i64},
+            })
+        );
+    }
+
+    #[test]
+    fn missing_or_unreadable_publication_settings_do_not_supply_authority() {
+        assert!(views(&[Map::new()]).get("publication_settings").is_none());
+        let absent = json!({
+            "managed_policy_status": null,
+            "managed_policy_hash": null,
+            "managed_locked_settings": [],
+            "managed_policy": null,
+        });
+        let first = config(absent.clone(), 0, "unreadable");
+        let absent_settings = &views(&[first.clone(), first.clone()])["publication_settings"];
+        assert_eq!(absent_settings["structured_output"], absent);
+        let mut second = first.clone();
+        second.get_mut("publication_settings").unwrap()["structured_output"]["managed_policy"] =
+            json!({"settings":{}});
+        let settings = &views(&[first.clone(), second.clone()])["publication_settings"];
+        assert!(settings["structured_output"].is_null());
+        assert_eq!(
+            settings["watch_ends"],
+            json!({"protection_posture": null, "harnesses": {}})
+        );
+        second.get_mut("publication_settings").unwrap()["watch"] = Value::Null;
+        let settings = &views(&[first, second])["publication_settings"];
+        assert!(settings["watch_ends"].is_null());
     }
 }
 

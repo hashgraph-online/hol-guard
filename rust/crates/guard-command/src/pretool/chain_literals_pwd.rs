@@ -28,7 +28,10 @@ use std::path::Path;
 #[path = "chain_literals_pwd_loop.rs"]
 mod loops;
 
-use super::lex::{items, names_variable, tokenize};
+#[path = "chain_literals_pwd_bodies.rs"]
+mod bodies;
+
+use super::lex::{items, names_variable, tokenize_ordered};
 use super::{assignment, listed, KEYWORDS, MAX_COMMAND_CHARS, PRECOMMANDS, STATE_COMMANDS};
 
 const MAX_DIRECTORY_CHARS: usize = 1024;
@@ -203,17 +206,27 @@ fn project_found(
         || !command.is_ascii()
         || command.len() > MAX_COMMAND_CHARS
         || command.bytes().any(|b| b.is_ascii_control() && !matches!(b, b'\t' | b'\n'))
-        // A changed `IFS` splits an unquoted use where the literal is whole,
-        // and any other mention of the variable might set it.
-        || names_variable(command, |named| named == "IFS" || named == name)
+        // A changed `IFS` splits an unquoted use where the literal is whole.
+        // A mention of the variable itself is judged per step below.
+        || names_variable(command, |named| named == "IFS")
     {
         return None;
     }
     let chars: Vec<char> = command.chars().collect();
     let (projected, last_use, first_step) = replace_uses(&chars, value.len(), found)?;
     let projected_chars: Vec<char> = projected.chars().collect();
-    let tokens = tokenize(&projected_chars)?;
+    // Each substitution is read on its own and then stands as one opaque word.
+    let projected_chars = bodies::outer(&projected_chars, |body| {
+        bodies::holds(body, |word, stage, leading| {
+            word == "cd" || bodies::steers(word, stage, leading, body, &changes)
+        })
+    })?;
+    // Only the order of steps matters below, so a `||` list is read as well.
+    let tokens = tokenize_ordered(&projected_chars)?;
     let list = items(&tokens)?;
+    if bodies::some_step_may_set(&list, &projected_chars, name) {
+        return None;
+    }
     if first_step {
         let stages = &list.first()?.0;
         if stages.len() != 1 || stages[0].last().is_none_or(|&(_, end)| end < last_use) {
@@ -249,25 +262,9 @@ fn project_found(
                 }
                 loops::LoopStage::Plain => leading,
             };
-            // The lexer keeps redirections as words, so one before the
-            // command word (`2>/dev/null cd /etc`) would hide that word.
-            if stage[..stage.len().min(leading + 1)]
-                .iter()
-                .any(|&(from, to)| {
-                    projected_chars[from..to]
-                        .iter()
-                        .any(|c| matches!(c, '<' | '>'))
-                })
-            {
-                return None;
-            }
-            let Some(&(from, to)) = stage.get(leading) else {
+            let Some(word) = bodies::command_word(stage, leading, &projected_chars)? else {
                 continue;
             };
-            let word: String = projected_chars[from..to]
-                .iter()
-                .filter(|&&c| !matches!(c, '\'' | '"' | '\\'))
-                .collect();
             // A lone `cd` that holds the last use expands every use before
             // it changes the directory. In a pipeline it could run beside a
             // stage that reads the directory, so only a plain step counts.
@@ -275,22 +272,7 @@ fn project_found(
             if word == "cd" && leading == 0 && stages.len() == 1 && holds_last_use && !looped {
                 continue;
             }
-            if word.contains('$')
-                || listed(STATE_COMMANDS, &word)
-                || listed(KEYWORDS, &word)
-                || listed(PRECOMMANDS, &word)
-                || listed(NAME_SETTERS, &word)
-                || changes(word.as_str())
-            {
-                return None;
-            }
-            if listed(OPTION_SETTERS, &word)
-                && sets_a_variable(
-                    stage[leading + 1..]
-                        .iter()
-                        .map(|&(from, to)| &projected_chars[from..to]),
-                )
-            {
+            if bodies::steers(&word, stage, leading, &projected_chars, &changes) {
                 return None;
             }
         }
@@ -646,8 +628,28 @@ fn replace_uses(
     let mut first_step = false;
     let mut single = false;
     let mut double = false;
+    // A `$(...)` body starts its own quoting: `"$(cat '$PWD/a')"` keeps the
+    // inner `$PWD` single-quoted although the outer double quote is open.
+    let text: String = chars.iter().collect();
+    let spans = crate::shell_structure::extract_command_substitution_spans(&text);
+    let mut saved: Vec<(bool, bool)> = Vec::new();
     let mut index = 0usize;
     while index < chars.len() {
+        for span in spans.iter().filter(|span| span.kind == "dollar") {
+            if span.body_end == index && !saved.is_empty() {
+                (single, double) = saved.pop()?;
+            }
+            if span.body_start == index {
+                // The span extractor can misread `'\' '$(...)'`: a body that
+                // opens inside single quotes is text, so the command is not
+                // projected.
+                if single {
+                    return None;
+                }
+                saved.push((single, double));
+                (single, double) = (false, false);
+            }
+        }
         let c = chars[index];
         if single {
             single = c != '\'';

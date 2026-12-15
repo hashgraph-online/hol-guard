@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import sqlite3
 from collections.abc import Mapping
 from hashlib import sha256
@@ -335,6 +336,25 @@ _EVIDENCE_REQUIRED = {"completed": False, "error": "codex_live_evidence_required
 _BASE_ARGS = {"request_id", "now", "cwd", "fresh_allow_authorized", "native_evidence"}
 
 
+@pytest.mark.parametrize("needs_evidence", [False, True])
+def test_live_completion_by_id_reads_the_row_only_to_gather_evidence(needs_evidence: bool) -> None:
+    result = {"completed": True, "action": "allow"}
+    request = {"request_id": "r1", "harness": "codex", "artifact_id": "codex:bash"}
+    store = _OneCallStore(replies=[_EVIDENCE_REQUIRED, request, result] if needs_evidence else [result])
+
+    completed = store.complete_codex_live_decision("r1", now="2026-10-30T00:00:00+00:00", fresh_allow_authorized=True)
+    assert completed == result
+    calls = [
+        step[0]
+        for step in store.steps
+        if isinstance(step, tuple) and step[0] in {"get_approval_request", "complete_codex_live_decision"}
+    ]
+    expected = ["complete_codex_live_decision"]
+    if needs_evidence:
+        expected.extend(["get_approval_request", "complete_codex_live_decision"])
+    assert calls == expected
+
+
 def _completion_calls(store: _OneCallStore) -> list[dict[str, object]]:
     return [step[1] for step in store.steps if isinstance(step, tuple) and step[0] == "complete_codex_live_decision"]
 
@@ -342,6 +362,30 @@ def _completion_calls(store: _OneCallStore) -> list[dict[str, object]]:
 def _completion_call(store: _OneCallStore) -> dict[str, object]:
     (call,) = _completion_calls(store)
     return call
+
+
+@pytest.mark.parametrize(
+    "value, attached",
+    [("ok", True), ("x" * (4 * 1024 * 1024), False), (float("nan"), False)],
+    ids=["ordinary", "large", "nonfinite"],
+)
+def test_live_completion_sends_only_a_representable_review_witness(value: object, attached: bool) -> None:
+    request = {"request_id": "r1", "harness": "codex", "artifact_id": "codex:bash"}
+    result = {"completed": True, "action": "allow"}
+    store = _OneCallStore(replies=[_EVIDENCE_REQUIRED, request, result])
+    admission = {"payload": {"tool_name": "Bash", "tool_use_id": "call-1", "comment": value}}
+
+    completed = store.complete_codex_live_decision(
+        "r1", now="2026-10-30T00:00:00+00:00", fresh_allow_authorized=True, review_admission=admission
+    )
+    assert completed == result
+    for call in _completion_calls(store):
+        encoded = call.get("review_admission_json")
+        if attached:
+            assert isinstance(encoded, str)
+            assert json.loads(encoded) == admission
+        else:
+            assert encoded is None
 
 
 def test_live_completion_of_a_fresh_allow_carries_its_authority_lookup() -> None:

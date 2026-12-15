@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from codex_plugin_scanner.guard.runtime import contained_run_directory as directory
 from codex_plugin_scanner.guard.runtime import contained_test_hook as sink
 from codex_plugin_scanner.guard.runtime.restricted_pytest import RestrictedPytestError
 
@@ -43,6 +44,25 @@ def session(tmp_path: Path) -> tuple[Path, Path, Path]:
     worktree.mkdir()
     (worktree / ".git").write_text("gitdir: /nonexistent\n")
     return home.resolve(), workspace.resolve(), worktree.resolve()
+
+
+def test_the_directory_reader_uses_the_advertised_native_resolution(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    home, workspace, worktree = session(tmp_path)
+    monkeypatch.setattr(directory, "runtime_offers", lambda _: True)
+
+    def resolve(operation: str, fields: dict[str, object], expected: type) -> list[str]:
+        assert operation == "contained_run_directory"
+        assert fields == {"cwd": "native-directory", "workspace": str(workspace), "home": str(home)}
+        assert expected is list
+        return [str(worktree)]
+
+    monkeypatch.setattr(directory, "restricted_native", resolve)
+    assert directory.requested_directory("native-directory", workspace=workspace, home=home) == worktree
+    monkeypatch.setattr(directory, "restricted_native", lambda *_: ["relative"])
+    with pytest.raises(RestrictedPytestError, match="could not resolve"):
+        directory.requested_directory("native-directory", workspace=workspace, home=home)
 
 
 def run(monkeypatch: pytest.MonkeyPatch, original: dict[str, object], workspace: Path, home: Path, response=None):

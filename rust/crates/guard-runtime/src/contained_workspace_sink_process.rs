@@ -15,6 +15,7 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -45,6 +46,7 @@ const PROCESS_LIMIT_SCRIPT: &str = concat!(
 #[derive(Default)]
 struct Running {
     child: Option<i32>,
+    restricted_reply_committed: bool,
     scratch: Vec<PathBuf>,
     overlay: Option<PathBuf>,
 }
@@ -55,15 +57,38 @@ pub(super) struct Signals {
     running: Arc<Mutex<Running>>,
     /// The redirections of the wrapper being run.
     pub(super) output: Shaping,
+    /// Whether a sandboxed command started, so a failure after it keeps the
+    /// run's record.
+    launched: AtomicBool,
+    /// Whether a sandboxed command started without the run's denial tag.
+    untagged: AtomicBool,
 }
 
 impl Signals {
     /// Block `SIGINT` and `SIGTERM` in this thread, and so in every thread it
     /// starts, then wait for them on a thread of their own.
     pub(super) fn install() -> Self {
-        Self::try_install().unwrap_or_else(|error| {
-            std::process::exit(super::report(&not_started(&error)));
-        })
+        let running = Arc::new(Mutex::new(Running::default()));
+        let mut set = SigSet::empty();
+        set.add(Signal::SIGINT);
+        set.add(Signal::SIGTERM);
+        if set.thread_block().is_ok() {
+            let shared = Arc::clone(&running);
+            let _ = std::thread::Builder::new()
+                .name("contained-sink-signals".to_owned())
+                .spawn(move || loop {
+                    let Ok(signal) = set.wait() else {
+                        return;
+                    };
+                    forward(&shared, signal);
+                });
+        }
+        Self {
+            running,
+            output: Shaping::default(),
+            launched: AtomicBool::new(false),
+            untagged: AtomicBool::new(false),
+        }
     }
 
     pub(super) fn try_install() -> std::io::Result<Self> {
@@ -92,7 +117,29 @@ impl Signals {
         Ok(Self {
             running,
             output: Shaping::default(),
+            launched: AtomicBool::new(false),
+            untagged: AtomicBool::new(false),
         })
+    }
+
+    /// Note a sandboxed command starting, with or without the run's denial
+    /// tag in its profile.
+    fn launching(&self, tagged: bool) {
+        self.launched.store(true, Ordering::SeqCst);
+        if !tagged {
+            self.untagged.store(true, Ordering::SeqCst);
+        }
+    }
+
+    /// Whether a sandboxed command started.
+    pub(super) fn launched(&self) -> bool {
+        self.launched.load(Ordering::SeqCst)
+    }
+
+    /// Whether a sandboxed command started and every one carried the run's
+    /// denial tag.
+    pub(super) fn tagged(&self) -> bool {
+        self.launched() && !self.untagged.load(Ordering::SeqCst)
     }
 
     /// Remove `scratch` should a signal end the sink between commands.
@@ -120,6 +167,8 @@ impl Signals {
         Self {
             running: Arc::new(Mutex::new(Running::default())),
             output: Shaping::default(),
+            launched: AtomicBool::new(false),
+            untagged: AtomicBool::new(false),
         }
     }
 
@@ -134,6 +183,9 @@ fn forward(running: &Mutex<Running>, signal: Signal) {
     let Ok(running) = running.lock() else {
         std::process::exit(128 + signal as i32);
     };
+    if running.restricted_reply_committed {
+        return;
+    }
     match running.child {
         Some(child) => {
             if killpg(Pid::from_raw(child), signal).is_err() {
@@ -165,6 +217,8 @@ pub(super) enum Notes<'a> {
 
 /// Run `backend` (the `sandbox-exec` argv) in its own session under the
 /// sandbox's resource limits, replay its output, and answer its exit code.
+/// `tagged` says whether its profile carries the run's denial tag.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn run_backend(
     backend: &[String],
     environment: &BTreeMap<String, String>,
@@ -173,6 +227,7 @@ pub(super) fn run_backend(
     signals: &Signals,
     timeout_seconds: u64,
     notes: Notes<'_>,
+    tagged: bool,
 ) -> Outcome<i32> {
     let ceiling = ceiling()?;
     let launcher = std::env::current_exe().map_err(|error| not_started(&error))?;
@@ -191,6 +246,7 @@ pub(super) fn run_backend(
         .stdin(Stdio::null())
         .stdout(clone(&stdout)?)
         .stderr(clone(if merge { &stdout } else { &stderr })?);
+    signals.launching(tagged);
     let (status, timed_out) = run_tracked(&mut command, signals, timeout_seconds, true)
         .map_err(|error| not_started(&error))?;
     let stdout_text = signals.output.replay_out(stdout);
@@ -198,7 +254,7 @@ pub(super) fn run_backend(
     if timed_out {
         return Err(Failure::with_exit(
             "pytest_restricted_timeout",
-            format!("Restricted pytest exceeded its {timeout_seconds}-second execution deadline."),
+            format!("The run exceeded its {timeout_seconds}-second deadline."),
             124,
         ));
     }

@@ -329,6 +329,23 @@ fn command(payload: &Map<String, Value>) -> Option<&str> {
 }
 
 /// The first of `names` the payload holds, as Python's chained `get` reads it.
+/// The session a Cursor call belongs to. Cursor names it `conversation_id`;
+/// without it a run would have no session of its own and would share the
+/// broker session of every other conversation in the workspace.
+fn session_name(payload: &Map<String, Value>) -> Value {
+    [
+        "session_id",
+        "sessionId",
+        "conversation_id",
+        "conversationId",
+    ]
+    .iter()
+    .filter_map(|name| payload.get(*name).and_then(Value::as_str))
+    .map(str::trim)
+    .find(|session| !session.is_empty())
+    .map_or(Value::Null, |session| Value::String(session.to_owned()))
+}
+
 fn first<'a>(payload: &'a Map<String, Value>, names: &[&str]) -> Option<&'a Value> {
     names.iter().find_map(|name| payload.get(*name))
 }
@@ -368,7 +385,7 @@ fn routed(parsed: &Value, payload: &Map<String, Value>, scope: &Scope) -> Option
         required_execution_profile: receipt_text("required_execution_profile"),
         observe_mode: receipt.get("observe_mode") == Some(&Value::Bool(true)),
         workspace: Some(scope.workspace.clone()),
-        session_id: payload_value(&["session_id", "sessionId"]),
+        session_id: session_name(payload),
         tool_call_id: payload_value(&["tool_call_id", "toolCallId", "tool_use_id"]),
         guard_home: scope.guard_home.clone(),
         home: scope.home_dir.clone(),

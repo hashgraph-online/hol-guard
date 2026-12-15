@@ -121,6 +121,12 @@ impl Fixture {
             ("qoder", "Glob", json!({"pattern": pattern, "path": path})),
             ("devin", "glob", json!({"pattern": pattern, "path": path})),
             ("omp", "find", json!({"pattern": pattern, "path": path})),
+            // An absolute pattern replaces `path` in the host's own lookup.
+            (
+                "omp",
+                "find",
+                json!({"pattern": format!("{path}/{pattern}"), "path": "."}),
+            ),
             (
                 "omp",
                 "grep",
@@ -188,6 +194,9 @@ fn a_secret_below_the_crate_folder_still_asks() {
             for (call, action) in fixture.listings(&path, "**/*") {
                 assert_ne!(action, "allow", "{plant}: {call}");
             }
+            // A bare absolute folder is walked like `folder/**/*`.
+            let bare = json!({"pattern": path.as_str(), "path": "."});
+            assert_ne!(fixture.run("omp", "find", bare), "allow", "{plant}: {path}");
         }
     }
 }

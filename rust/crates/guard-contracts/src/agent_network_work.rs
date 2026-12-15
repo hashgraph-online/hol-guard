@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 
 pub const AGENT_NETWORK_WORK_SCHEMA_V1: &str = "guard-agent-network-work/v1";
+// Keep budgets exact when requests are displayed or sent by JavaScript clients.
+const MAX_EXACT_JSON_INTEGER: u64 = 9_007_199_254_740_991;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -19,15 +21,28 @@ impl AgentNetworkWorkRequestV1 {
         if self.schema_version != AGENT_NETWORK_WORK_SCHEMA_V1
             || !matches!(self.mode.as_str(), "plan" | "run")
             || self.work_id.is_empty()
-            || self.capability_pack_digest.len() != 64
-            || self.cancellation_digest.len() != 64
-            || self.budget_units == 0
+            || self.work_id.len() > 256
+            || !self
+                .work_id
+                .bytes()
+                .all(|byte| byte.is_ascii() && !byte.is_ascii_control())
+            || !is_work_digest(&self.capability_pack_digest)
+            || !is_work_digest(&self.cancellation_digest)
+            || !(1..=MAX_EXACT_JSON_INTEGER).contains(&self.budget_units)
             || self.deadline_at.is_empty()
+            || self.deadline_at.len() > 64
         {
             return Err("invalid_network_work_request");
         }
         Ok(())
     }
+}
+
+fn is_work_digest(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 #[cfg(test)]
@@ -46,11 +61,29 @@ mod tests {
             cancellation_digest: "b".repeat(64),
         };
         assert!(request.validate().is_ok());
-        assert!(AgentNetworkWorkRequestV1 {
-            mode: "unbounded".into(),
-            ..request
+        for invalid in [
+            AgentNetworkWorkRequestV1 {
+                mode: "unbounded".into(),
+                ..request.clone()
+            },
+            AgentNetworkWorkRequestV1 {
+                budget_units: MAX_EXACT_JSON_INTEGER + 1,
+                ..request.clone()
+            },
+            AgentNetworkWorkRequestV1 {
+                work_id: "x".repeat(257),
+                ..request.clone()
+            },
+            AgentNetworkWorkRequestV1 {
+                capability_pack_digest: "x".repeat(64),
+                ..request.clone()
+            },
+            AgentNetworkWorkRequestV1 {
+                cancellation_digest: "x".repeat(64),
+                ..request
+            },
+        ] {
+            assert!(invalid.validate().is_err());
         }
-        .validate()
-        .is_err());
     }
 }

@@ -284,7 +284,8 @@ def _observations(record: FunctionRecord, shadowed: frozenset[str] = frozenset()
             elif name in _ARCHIVE_MODULES:
                 kind, operation = "archive", name
             if kind is not None and operation is not None:
-                yield IoObservation(path, node.lineno, operation, kind, _category(path, kind), True)
+                category = _category(path, kind)
+                yield IoObservation(path, node.lineno, operation, kind, category, True)
         elif isinstance(node, ast.Import):
             for alias in node.names:
                 module = alias.name.split(".", maxsplit=1)[0]

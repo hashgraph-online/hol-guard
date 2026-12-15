@@ -1,0 +1,49 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.sidefx",
+  "version": "1.0.0",
+  "name": "sidefx MCP Proxy",
+  "description": "Stdio MCP proxy and SQLite write-ahead journal for AI agents. Claims each mutating tools/call before dispatch, holds retries under the same action_id (--deterministic-ids or _sidefx_action_id) on timeout or crash (OUTCOME UNKNOWN), enforces .sidefx.json preflight guardrails, and writes local session receipts. sidefx defines no tools of its own; Guard sees one server for the wrapped upstream and reviews proxied calls by default. External and off until you turn it on.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "io.github.1solomonwakhungu",
+    "displayName": "Solomon Wakhungu",
+    "url": "https://github.com/1solomonwakhungu/sidefx"
+  },
+  "icon": {
+    "kind": "react-icon",
+    "name": "HiMiniCommandLine",
+    "background": "#0F172A"
+  },
+  "homepage": "https://sidefx.harlo.dev",
+  "license": "MIT",
+  "launch": {
+    "kind": "direct-command",
+    "command": "sidefx"
+  },
+  "riskClasses": [
+    "local-sqlite-write",
+    "local-file-write",
+    "external-command-execution",
+    "external-shared-state-write"
+  ],
+  "tools": [
+    {
+      "name": "other",
+      "state": "review"
+    }
+  ],
+  "referenceUrls": [
+    "https://github.com/1solomonwakhungu/sidefx",
+    "https://sidefx.harlo.dev",
+    "https://pypi.org/project/sidefx/",
+    "https://github.com/1solomonwakhungu/sidefx/blob/v0.1.2/src/sidefx/mcp_proxy.py"
+  ],
+  "saferAlternatives": [
+    "Keep proxied tools on Review and allow only read-only observed tools per connection in Guard after verifying the wrapped upstream MCP server.",
+    "Re-create any upstream Block defaults or saved this-device grants on the sidefx-wrapped connection, since Guard sees the sidefx launch identity.",
+    "Run sidefx mcp-proxy with --deterministic-ids and a .sidefx.json preflight policy so timed-out writes are held (OUTCOME UNKNOWN) instead of re-sent.",
+    "Inspect .sidefx/journal.db with sidefx status and sidefx report before retrying or manually resolving any unknown outcome."
+  ]
+}

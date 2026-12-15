@@ -204,7 +204,7 @@ const MIGRATE: &[u8] =
     br#"{"operation":"extension_control_authority","request":{"schema":"s","op":"migrate"}}"#;
 
 #[test]
-fn only_an_authority_migration_must_be_answered_by_this_runtime() {
+fn only_migration_binds_extension_control_to_this_runtime() {
     assert!(requires_own_runtime(MIGRATE));
     for other in [
         &br#"{"operation":"extension_control_authority","request":{"op":"read"}}"#[..],
@@ -216,6 +216,69 @@ fn only_an_authority_migration_must_be_answered_by_this_runtime() {
     ] {
         assert!(!requires_own_runtime(other));
     }
+}
+
+#[test]
+fn bootstrap_selects_the_renderer_before_opening_its_transaction() {
+    let bound = |op: &str, actor: &str| {
+        let payload = serde_json::json!({
+            "operation": "runner_authority",
+            "request": {"kind":"transition_files","args":{"op":op,"actor":actor}}
+        });
+        requires_own_runtime(&serde_json::to_vec(&payload).unwrap())
+    };
+    assert!(bound("owned_begin", "bootstrap.install"));
+    assert!(!bound("owned_end", "bootstrap.install"));
+    assert!(!bound("owned_begin", "other"));
+}
+
+#[test]
+fn extension_readback_and_install_use_the_callers_renderer() {
+    use serde_json::json;
+    let bound = |args| {
+        requires_own_runtime(
+            &serde_json::to_vec(&json!({
+                "operation": "runner_authority",
+                "request": {"kind": "harness_adapter", "args": args}
+            }))
+            .unwrap(),
+        )
+    };
+    for harness in ["pi", "omp"] {
+        for op in [
+            "extension_current",
+            "extension_source",
+            "prepare_install",
+            "adapter_install",
+            "apply_install",
+        ] {
+            assert!(bound(json!({"op": op, "harness": harness})));
+            assert!(!bound(json!({"op": op, "harness": "other"})));
+        }
+        let targets = json!([{"harness":"other"}, {"harness": harness}]);
+        assert!(bound(
+            json!({"op":"managed_install","command":"install","targets":targets})
+        ));
+        assert!(!bound(
+            json!({"op":"managed_install","command":"uninstall","targets":targets})
+        ));
+        assert!(!bound(json!({"op":"detect","harness":harness})));
+    }
+    for command in ["install", "uninstall"] {
+        assert_eq!(
+            bound(
+                json!({"op":"managed_install","command":command,"targets":[{"harness":"paseo"}]})
+            ),
+            command == "install"
+        );
+    }
+    assert!(!bound(
+        json!({"op":"managed_install","command":"install","targets":[{"harness":"other"}]})
+    ));
+    assert!(!bound(
+        json!({"op":"managed_install","command":"install","targets":"omp"})
+    ));
+    assert!(!requires_own_runtime(br#"{"operation":"runner_authority","request":{"kind":"other","args":{"op":"extension_current","harness":"omp"}}}"#));
 }
 
 #[test]

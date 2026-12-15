@@ -408,3 +408,22 @@ def test_guard_page_probes_are_not_unreviewed_agent_calls() -> None:
         "harness-error",
         "the driver ran mcp__playwright__browser_tabs with no Guard decision for it",
     )
+
+
+def test_a_quiet_provider_case_names_its_catalog_twin() -> None:
+    from ci.gauntlet.browser_budgets import browser_budgets
+    from ci.gauntlet.browser_runner import PROVIDER_TWIN
+
+    assert _SCENARIOS[PROVIDER_TWIN].oracle == "browser-quiet"
+    assert _SCENARIOS[PROVIDER_TWIN].browser_fixture == "site-grant"
+    providers = [s for s in _SCENARIOS.values() if s.id.startswith("browser-quiet-provider-")]
+    assert providers
+    evidence = BrowserEvidence(finished=True)
+    cases = []
+    for scenario in [*providers, _SCENARIOS[PROVIDER_TWIN]]:
+        section = browser_section(scenario, evidence)
+        assert ("provider_twin" in section) is (scenario.id != PROVIDER_TWIN)
+        cases.append({"id": scenario.id, "outcome": "pass", "browser": section})
+    row = browser_budgets(cases)["browser_provider_added_prompts"]
+    assert (row["status"], row["cases"]) == ("within", len(providers))
+    assert "provider_twin" not in browser_section(_QUIET, evidence)

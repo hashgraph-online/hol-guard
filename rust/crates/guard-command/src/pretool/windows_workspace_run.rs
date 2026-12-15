@@ -2,6 +2,7 @@
 //! its arguments as the private copy of the root reads them, and what the
 //! sink does with its output.
 use super::home_bun::{self, HOME_BUN, HOME_BUN_MARK};
+use super::scratch::scratch_target;
 use super::{plain, remove, within, Program, Run, Stderr};
 use crate::pretool::contained_wrapper_plan::ContainedOutput;
 use crate::pretool::sink_peel::{
@@ -63,14 +64,21 @@ pub(super) fn run(
         return None;
     }
     let (program, rest) = program(&words, current, root, home)?;
-    // An inline Python run is read only when `> file` takes its output; any
-    // other `python3 -c` keeps the route it had.
-    if matches!(program, Program::Python { .. }) && file.is_none() {
+    // An inline Python run is read only when `> file` takes its output or a
+    // workspace `PYTHONPATH` setting is carried in front of it, which the
+    // read-only route does not take; any other `python3 -c` keeps the route
+    // it had.
+    if matches!(&program, Program::Python { environment, .. } if environment.is_empty())
+        && file.is_none()
+    {
         return None;
     }
-    let redirect_file = match file {
-        Some(file) => Some(redirect_target(file, current, root)?),
-        None => None,
+    // `> /tmp/<name>.log` is a scratch log the sink keeps in the profile's
+    // temporary folder; any other `/tmp` word keeps its review.
+    let (redirect_file, scratch_log) = match file {
+        Some(file) if file.starts_with("/tmp/") => (Some(scratch_target(file, home)?), true),
+        Some(file) => (Some(redirect_target(file, current, root)?), false),
+        None => (None, false),
     };
     let arguments = rest
         .iter()
@@ -88,6 +96,7 @@ pub(super) fn run(
         },
         output,
         redirect: redirect_file,
+        scratch_log,
     })
 }
 
@@ -111,7 +120,7 @@ fn redirect_target(target: &str, current: &Path, root: &Path) -> Option<PathBuf>
 
 /// Whether Windows opens `segment` as a device (`NUL`, `CON.log`, `COM1`)
 /// rather than a file.
-fn device_name(segment: &str) -> bool {
+pub(super) fn device_name(segment: &str) -> bool {
     let stem = segment
         .split('.')
         .next()
@@ -194,6 +203,17 @@ fn program<'a>(
                     &[],
                 ))
             }
+            // The standard library test runner and its own arguments. No
+            // other module: `-m pip`, `-m http.server` and the rest keep the
+            // review they have.
+            [flag, module, ..] if flag == "-m" && module == "unittest" => Some((
+                Program::PythonModule {
+                    interpreter: (*first).to_owned(),
+                    runtime_arguments: runtime_arguments.clone(),
+                    module: module.clone(),
+                },
+                &rest[runtime_arguments.len() + 2..],
+            )),
             _ => None,
         };
     }
@@ -225,6 +245,12 @@ fn program<'a>(
             },
             tail,
         ));
+    }
+    if bare(first, "cargo") {
+        return super::cargo_step::program(rest, current, root);
+    }
+    if bare(first, "go") {
+        return super::go_step::program(rest, current, root);
     }
     if bare(first, "bun") {
         let (entry, tail) = rest.split_first()?;

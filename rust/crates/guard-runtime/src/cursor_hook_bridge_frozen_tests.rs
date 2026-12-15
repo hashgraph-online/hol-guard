@@ -20,7 +20,7 @@ fn a_frozen_guard_launcher_names_the_same_client() {
         ("/usr/bin/python3", "-I"),
         ("/bin/hol-guard", FROZEN_CLIENT_COMMAND),
     ] {
-        let client = client(&argv(launcher, mode), started).unwrap();
+        let client = client(&argv(launcher, mode), started, None).unwrap();
         assert_eq!(
             (client.guard_home.as_str(), client.event.as_str()),
             ("/g", "preToolUse")
@@ -28,7 +28,7 @@ fn a_frozen_guard_launcher_names_the_same_client() {
     }
     for mode in ["-c", "__guard-bounded-hook", ""] {
         assert!(
-            client(&argv("/bin/hol-guard", mode), started).is_none(),
+            client(&argv("/bin/hol-guard", mode), started, None).is_none(),
             "{mode}"
         );
     }

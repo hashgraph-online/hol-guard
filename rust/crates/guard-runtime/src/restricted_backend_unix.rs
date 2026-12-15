@@ -1,5 +1,13 @@
 use super::*;
+use guard_contained_process::RestrictedOutcome;
 use std::io::{self, BufRead, BufReader};
+
+fn outcome_result(outcome: RestrictedOutcome) -> (i32, bool) {
+    match outcome {
+        RestrictedOutcome::Target(status) => (exit_code(status), false),
+        RestrictedOutcome::Deadline => (128 + Signal::SIGKILL as i32, true),
+    }
+}
 
 pub(crate) fn supervise_backend(
     request: &crate::restricted_backend::Request,
@@ -29,17 +37,26 @@ pub(crate) fn supervise_backend(
             }
         })?;
     let deadline = std::time::Instant::now() + Duration::from_secs(request.timeout_seconds);
+    // The leader enforces the deadline. The client provides only a bounded
+    // report window and never invents a target result if the leader is lost.
+    let watchdog = deadline + Duration::from_millis(20);
     let mut child = {
         let mut running = signals
             .running
             .lock()
             .unwrap_or_else(|error| error.into_inner());
-        let child = guard_contained_process::RestrictedChild::spawn(
+        let child = match guard_contained_process::RestrictedChild::spawn(
             command,
             limits::resources(ceiling),
             request.node_virtual_address_space,
             deadline,
-        )?;
+        ) {
+            Ok(child) => child,
+            Err(error) => {
+                running.restricted_reply_committed = true;
+                return Err(error);
+            }
+        };
         running.child = i32::try_from(child.id()).ok();
         child
     };
@@ -48,24 +65,26 @@ pub(crate) fn supervise_backend(
             .running
             .lock()
             .unwrap_or_else(|error| error.into_inner());
-        let timed_out = std::time::Instant::now() >= deadline;
         match child.try_wait() {
-            Ok(Some(status)) => {
+            Ok(Some(outcome)) => {
                 running.child = None;
-                return Ok((exit_code(status), timed_out));
+                running.restricted_reply_committed = true;
+                return Ok(outcome_result(outcome));
             }
             Err(error) => {
                 let _ = child.terminate();
                 let _ = child.wait();
                 running.child = None;
+                running.restricted_reply_committed = true;
                 return Err(error);
             }
-            Ok(None) if timed_out => {
+            Ok(None) if std::time::Instant::now() >= watchdog => {
                 let terminated = child.terminate();
-                let status = child.wait();
+                let outcome = child.wait();
                 running.child = None;
+                running.restricted_reply_committed = true;
                 terminated?;
-                return Ok((exit_code(status?), true));
+                return outcome.map(outcome_result);
             }
             Ok(None) => {}
         }

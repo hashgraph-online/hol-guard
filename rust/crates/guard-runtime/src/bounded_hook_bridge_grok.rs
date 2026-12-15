@@ -46,6 +46,11 @@ const HOOK_PATH: &str = "/v1/hooks/grok";
 const READINESS_PATH: &str = "/v1/hooks/grok/readiness";
 const PROMPT_EVENT: &str = "UserPromptSubmit";
 const PRETOOL_EVENT: &str = "PreToolUse";
+/// Grok's PreToolUse hook allows 90 s (`timeout_seconds: 85`); match Claude
+/// Code's 17.5 s daemon wait so parallel tool bursts finish under load
+/// without tripping the daemon's 3 s unhinted cutoff.
+const PRETOOL_TIMEOUT_CAP_SECONDS: f64 = 17.5;
+const PROMPT_TIMEOUT_CAP_SECONDS: f64 = 10.0;
 const HOOK_DEADLINE: &str = "daemon hook deadline exhausted";
 const POLL_SECONDS: f64 = 1.0;
 const POLL_INTERVAL_SECONDS: f64 = 0.2;
@@ -389,7 +394,11 @@ impl Client {
         let Some(daemon) = self.daemon_auth() else {
             return Self::fail(prefix);
         };
-        let cap = if event == PROMPT_EVENT { 10.0 } else { 5.0 };
+        let cap = if event == PROMPT_EVENT {
+            PROMPT_TIMEOUT_CAP_SECONDS
+        } else {
+            PRETOOL_TIMEOUT_CAP_SECONDS
+        };
         let mut timeout = (self.timeout_seconds * 0.5)
             .min(cap)
             .min(seconds_left(self.deadline));
@@ -399,18 +408,18 @@ impl Client {
         if timeout <= 0.0 {
             return Self::fail(prefix);
         }
+        let rpc_deadline = capped(Instant::now(), timeout, self.deadline);
         let resident = if event == PROMPT_EVENT {
-            let deadline = capped(Instant::now(), timeout, self.deadline);
-            let resident = self.prompt_direct_answer(&payload, deadline);
+            let resident = self.prompt_direct_answer(&payload, rpc_deadline);
             if resident.is_err() {
                 if self
-                    .prepare_prompt(&daemon, &mut payload, deadline)
+                    .prepare_prompt(&daemon, &mut payload, rpc_deadline)
                     .is_none()
                 {
                     return Self::fail(prefix);
                 }
                 text = dump_object(&payload);
-                timeout = seconds_left(deadline);
+                timeout = seconds_left(rpc_deadline);
                 if timeout <= 0.0 {
                     return Self::fail(prefix);
                 }
@@ -422,9 +431,15 @@ impl Client {
         let answer = match resident {
             Ok(answer) => json_object(&answer),
             Err(miss) => {
-                timeout = timeout.min(seconds_left(self.deadline));
+                timeout = seconds_left(rpc_deadline).min(seconds_left(self.deadline));
                 if timeout <= 0.0 {
                     return Self::fail(prefix);
+                }
+                if event != PROMPT_EVENT && !is_observe_event(&event) {
+                    if stamp_remaining(&mut payload, rpc_deadline).is_none() {
+                        return Self::fail(prefix);
+                    }
+                    text = dump_object(&payload);
                 }
                 self.http_json(
                     &daemon,

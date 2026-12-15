@@ -7,7 +7,7 @@
 //! literals of scalar literals, the SDK's `await read(literal_path)` helper, or
 //! the prelude's `await sh(literal_command)` shell helper,
 //! plus `display`/`log`, `const`/`let` bindings,
-//! `Promise.all`, `JSON.stringify`, `.text` and `.length`. Every extracted call is then
+//! `Promise.all`, a literal `todo` list update, `JSON.stringify`, `.text` and `.length`. Every extracted call is then
 //! evaluated as the equivalent standalone tool, through the same entry point
 //! a direct call takes, so a bridged `bash` call's `cwd` is resolved exactly
 //! as the direct `bash` tool's; any non-allow reviews the
@@ -49,6 +49,18 @@ const COMMIT_PRELUDE_COMMAND: &str = "git add -A && git commit -m 'omp eval comm
 
 /// Map one literal call onto the equivalent standalone tool payload.
 fn standalone_payload(call: &Call, context: &OmpContext<'_>) -> Option<Value> {
+    if call.tool == "todo" {
+        // The literal list update, judged as the `todo` tool with that input.
+        let input: Map<String, Value> = call
+            .args
+            .iter()
+            .map(|(key, lit)| match lit {
+                Lit::Str(text) => (key.clone(), Value::String(text.clone())),
+                Lit::Scalar(value) => (key.clone(), value.clone()),
+            })
+            .collect();
+        return Some(json!({"tool_name": "todo", "tool_input": Value::Object(input)}));
+    }
     if call.tool == "commit" {
         // The draft's repository runs Git the way a `bash` call in that
         // directory would, so the `bash` tool's own `cwd` proof resolves it.

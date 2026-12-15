@@ -1,0 +1,148 @@
+use super::expand;
+use std::path::{Path, PathBuf};
+
+fn tree(label: &str) -> PathBuf {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/for-loop-find-words")
+        .join(format!("{label}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    for file in ["src/main.js", "src/lib/util.js", "src/notes.md"] {
+        let path = root.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "x\n").unwrap();
+    }
+    std::fs::canonicalize(root).unwrap()
+}
+
+#[test]
+fn a_find_list_is_written_out_as_its_plain_paths() {
+    let root = tree("plain");
+    let cwd = root.to_str();
+    assert_eq!(
+        expand("for f in $(find src -type f); do cat \"$f\"; done", cwd).as_deref(),
+        Some("for f in src/lib/util.js src/main.js src/notes.md; do cat \"$f\"; done")
+    );
+    assert_eq!(
+        expand(
+            "ls; for f in $(find src -name '*.js' -type f -maxdepth 1); do wc -l \"$f\"; done",
+            cwd
+        )
+        .as_deref(),
+        Some("ls; for f in src/main.js; do wc -l \"$f\"; done")
+    );
+    assert!(expand(
+        "cat README.md 2>/dev/null && echo --- | head -1; for f in $(find src -type f); do cat \"$f\"; done",
+        cwd
+    )
+    .is_some());
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn any_path_or_shape_the_list_cannot_be_written_as_stays_opaque() {
+    let root = tree("opaque");
+    let cwd = root.to_str();
+    for command in [
+        // Not a loop list, or not the whole list.
+        "echo $(find src -type f)",
+        "for f in $(find src -type f) README.md; do cat \"$f\"; done",
+        "echo \"for f in $(find src -type f); do\"",
+        // A `find` this pass does not read.
+        "for f in $(find src); do cat \"$f\"; done",
+        "for f in $(find src -type f -exec rm {} +); do :; done",
+        "for f in $(find src -type f -newer x); do cat \"$f\"; done",
+        "for f in $(find -L src -type f); do cat \"$f\"; done",
+        "for f in $(find src -type f -name *.js); do cat \"$f\"; done",
+        "for f in $(find missing -type f); do cat \"$f\"; done",
+        // A changed field separator splits the paths differently.
+        "IFS=/; for f in $(find src -type f); do cat \"$f\"; done",
+        // A directory change before the loop, or one a pass runs before the
+        // next listing, points `find` at a tree this walk did not read.
+        "cd /elsewhere && for f in $(find src -type f); do cat \"$f\"; done",
+        "pushd /elsewhere; for f in $(find src -type f); do cat \"$f\"; done",
+        "(cd /elsewhere; for f in $(find src -type f); do cat \"$f\"; done)",
+        "for d in a b; do for f in $(find src -type f); do cat \"$f\"; done; cd ..; done",
+        "source ./env.sh; for f in $(find src -type f); do cat \"$f\"; done",
+        ". ./env.sh; for f in $(find src -type f); do cat \"$f\"; done",
+        // A name the shell would not take, read without slicing inside it.
+        "for \u{e9} in $(find src -type f); do echo ok; done",
+        // A quoted or escaped directory word is the same word to the shell.
+        "\"c\"d /elsewhere; for f in $(find src -type f); do cat \"$f\"; done",
+        "c\\d /elsewhere; for f in $(find src -type f); do cat \"$f\"; done",
+        // A step before the loop that can change the tree it lists.
+        "git checkout other; for f in $(find src -type f); do cat \"$f\"; done",
+        "echo x > src/.env; for f in $(find src -type f); do cat \"$f\"; done",
+        "cp ../a/.env src/; for f in $(find src -type f); do cat \"$f\"; done",
+        "find src -delete; for f in $(find src -type f); do cat \"$f\"; done",
+        "echo $(touch src/.env); for f in $(find src -type f); do cat \"$f\"; done",
+        "sleep 1 & for f in $(find src -type f); do cat \"$f\"; done",
+        "while true; do for f in $(find src -type f); do cat \"$f\"; done; done",
+        "for f in $(find src -type f); do :; done; for g in $(find src -type f); do :; done",
+        "eval \"$X\"; for f in $(find src -type f); do cat \"$f\"; done",
+    ] {
+        assert_eq!(expand(command, cwd), None, "{command}");
+    }
+    // A path the shell would split or match as a pattern.
+    for name in ["src/a b.js", "src/x*.js", "src/x[1].js", "src/a$b.js"] {
+        std::fs::write(root.join(name), "x\n").unwrap();
+        assert_eq!(
+            expand("for f in $(find src -type f); do cat \"$f\"; done", cwd),
+            None,
+            "{name}"
+        );
+        std::fs::remove_file(root.join(name)).unwrap();
+    }
+    // A name past ASCII, which `find` and this matcher count differently.
+    std::fs::write(root.join("src/.env.\u{e9}"), "x\n").unwrap();
+    for list in ["find src -type f -name '??????'", "find src -type f"] {
+        let command = format!("for f in $({list}); do cat \"$f\"; done");
+        assert_eq!(expand(&command, cwd), None, "{command}");
+    }
+    std::fs::remove_file(root.join("src/.env.\u{e9}")).unwrap();
+    // More paths than the unroller writes out.
+    for index in 0..40 {
+        std::fs::write(root.join(format!("src/f{index}.txt")), "x\n").unwrap();
+    }
+    assert_eq!(
+        expand("for f in $(find src -type f); do cat \"$f\"; done", cwd),
+        None
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_linked_start_or_entry_is_not_followed() {
+    let root = tree("linked");
+    let cwd = root.to_str();
+    std::os::unix::fs::symlink(root.join("src"), root.join("alias")).unwrap();
+    assert_eq!(
+        expand("for f in $(find alias -type f); do cat \"$f\"; done", cwd),
+        None
+    );
+    std::os::unix::fs::symlink("/etc/hosts", root.join("src/hosts")).unwrap();
+    assert_eq!(
+        expand("for f in $(find src -type f); do cat \"$f\"; done", cwd).as_deref(),
+        Some("for f in src/lib/util.js src/main.js src/notes.md; do cat \"$f\"; done")
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn find_from_dot_still_reads_and_star_heavy_names_match_quickly() {
+    let root = tree("dot");
+    let cwd = root.to_str();
+    assert!(expand(
+        "for f in $(find . -name '*.md' -type f); do cat \"$f\"; done",
+        cwd
+    )
+    .is_some());
+    let pattern = format!("{}z", "*".repeat(64));
+    let name = "a".repeat(200);
+    assert!(!super::matches(pattern.as_bytes(), name.as_bytes()));
+    assert!(super::matches(b"*.js", b"main.js"));
+    assert!(super::matches(b"m?in*", b"main.js"));
+    assert!(!super::matches(b"*.js", b"main.ts"));
+    assert!(super::matches(b"**a*", b"xxa"));
+    let _ = std::fs::remove_dir_all(root);
+}

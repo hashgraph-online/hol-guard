@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import time
 from collections import OrderedDict
 from pathlib import Path
 from types import SimpleNamespace
@@ -17,7 +18,10 @@ from codex_plugin_scanner.guard import native_resident_client, native_runtime
 from codex_plugin_scanner.guard import native_resident_client_pool as pool_module
 from codex_plugin_scanner.guard.mdm import runtime_request
 from codex_plugin_scanner.guard.native_policy_snapshot_constants import NativePolicySnapshotError
-from codex_plugin_scanner.guard.native_policy_snapshot_direct_lane_windows import write_windows_ack
+from codex_plugin_scanner.guard.native_policy_snapshot_direct_lane_windows import (
+    WindowsAckPublication,
+    write_windows_ack,
+)
 
 EXECUTABLE = Path("/runtime/hol-guard-runtime.exe")
 _REAL_REQUEST = native_resident_client.native_resident_client_request
@@ -208,6 +212,40 @@ def test_a_resident_that_cannot_answer_falls_back_to_the_command(
     with pytest.raises(NativePolicySnapshotError, match="native_windows_private_state_unavailable"):
         write_windows_ack(home, home / "native-runtime" / "direct-lane" / "ack.json", b"{}")
     assert process_starts == ["write"]
+
+
+def test_windows_evidence_withdrawal_retries_the_previous_publication_after_a_stale_reply(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    previous, attempted = "a" * 32, "b" * 32
+    calls: list[str] = []
+
+    def withdraw(_self, _home, _path, publication, *, deadline_monotonic):
+        calls.append(publication)
+        if publication == attempted:
+            raise NativePolicySnapshotError("direct_hook_evidence_consumer_stale")
+
+    monkeypatch.setattr(WindowsAckPublication, "_withdraw_evidence", withdraw)
+    WindowsAckPublication().withdraw(
+        tmp_path, tmp_path / "ack.json", None, publication=attempted, previous_publication=previous
+    )
+
+    assert calls == [attempted, previous]
+
+
+def test_evidence_ack_mutations_never_fall_back_to_the_command(
+    worker: _Resident, process_starts: list[str], home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(native_resident_client, "native_resident_client_request", lambda **_kwargs: None)
+    ack = home / "native-runtime" / "direct-lane" / "ack.json"
+    deadline = time.monotonic() + 1
+
+    with pytest.raises(NativePolicySnapshotError, match="native_windows_private_state_unavailable"):
+        write_windows_ack(home, ack, b"{}", resident_only=True)
+    with pytest.raises(NativePolicySnapshotError, match="native_windows_private_state_unavailable"):
+        private_state.withdraw_windows_evidence_ack(home, ack, "a" * 32, b"{}", deadline_monotonic=deadline)
+
+    assert process_starts == []
 
 
 def test_paths_outside_every_resident_home_use_the_command(

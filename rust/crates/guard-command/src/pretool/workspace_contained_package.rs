@@ -260,7 +260,7 @@ const LAUNCHERS: &[&str] = &[
 const SHELL_SYNTAX: &str = "&|;<>()$`\\\"'*?[]{}!#~=";
 
 /// Whether `name` runs a manager this module decides a verb for.
-fn manager_program(name: &str) -> bool {
+pub(super) fn manager_program(name: &str) -> bool {
     NODE_MANAGERS.contains(&name)
         || PYTHON_MANAGERS.contains(&name)
         || super::vendored::VENDORED_MANAGERS.contains(&name)

@@ -2,10 +2,44 @@ use super::launch::LaunchDeadline;
 use crate::ResourceLimits;
 use std::fs::File;
 use std::io::{self, Read};
-use std::os::fd::{AsRawFd, OwnedFd};
+use std::os::fd::{AsRawFd, IntoRawFd, OwnedFd};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::process::{Child, Command, ExitStatus};
 use std::time::Instant;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RestrictedOutcome {
+    Target(ExitStatus),
+    Deadline,
+}
+
+impl RestrictedOutcome {
+    fn frame(self) -> [u8; 5] {
+        match self {
+            Self::Target(status) => {
+                let [a, b, c, d] = status.into_raw().to_ne_bytes();
+                [1, a, b, c, d]
+            }
+            Self::Deadline => [2, 0, 0, 0, 0],
+        }
+    }
+
+    fn decode(frame: &[u8]) -> io::Result<Self> {
+        match frame {
+            [1, a, b, c, d] => {
+                let status = ExitStatus::from_raw(i32::from_ne_bytes([*a, *b, *c, *d]));
+                if status.code().is_some() || status.signal().is_some() {
+                    return Ok(Self::Target(status));
+                }
+            }
+            [2, 0, 0, 0, 0] => return Ok(Self::Deadline),
+            _ => {}
+        }
+        Err(io::Error::other(
+            "missing or invalid restricted target outcome",
+        ))
+    }
+}
 
 pub struct RestrictedChild {
     child: Child,
@@ -14,7 +48,7 @@ pub struct RestrictedChild {
     failure_errno: Option<i32>,
     _liveness: OwnedFd,
     reaped: bool,
-    status: Option<ExitStatus>,
+    outcome: Option<RestrictedOutcome>,
 }
 
 impl RestrictedChild {
@@ -59,7 +93,7 @@ impl RestrictedChild {
             return Err(io::Error::last_os_error());
         }
         #[cfg(target_os = "macos")]
-        let mut descriptors = super::supervisor::DescriptorTable::prepare(4)?;
+        let mut descriptors = super::supervisor::DescriptorTable::prepare(6)?;
         let parent = unsafe { libc::getpid() };
         let mut signals: libc::sigset_t = unsafe { std::mem::zeroed() };
         let mut child_action: libc::sigaction = unsafe { std::mem::zeroed() };
@@ -82,15 +116,34 @@ impl RestrictedChild {
                 if libc::getppid() != parent || deadline.expired() {
                     return Err(io::Error::from_raw_os_error(libc::ECANCELED));
                 }
+                // The caller must not retain a writer if the leader exits
+                // before releasing the target.
+                let (release_read, release_write) = super::process_io::pipe()?;
+                let release_read = release_read.into_raw_fd();
+                let release_write = release_write.into_raw_fd();
                 let target = libc::fork();
                 if target < 0 {
-                    return Err(io::Error::last_os_error());
+                    let error = io::Error::last_os_error();
+                    libc::close(release_read);
+                    libc::close(release_write);
+                    return Err(error);
                 }
                 if target == 0 {
+                    libc::close(release_write);
                     libc::close(report_writer);
                     libc::close(liveness_reader);
                     libc::close(liveness_owner);
                     libc::close(failure_reader);
+                    let released = await_release(release_read);
+                    libc::close(release_read);
+                    if !released {
+                        // The leader publishes setup failures. Do not replace
+                        // that structured result with a target exec error.
+                        libc::_exit(126);
+                    }
+                    if deadline.expired() {
+                        report_failure(failure_owner, libc::ECANCELED);
+                    }
                     if !super::resources::apply(&limits) {
                         report_failure(failure_owner, libc::ENOTSUP);
                     }
@@ -103,17 +156,26 @@ impl RestrictedChild {
                     libc::close(failure_owner);
                     return Ok(());
                 }
+                libc::close(release_read);
                 libc::close(liveness_owner);
-                libc::close(failure_owner);
+                libc::signal(libc::SIGPIPE, libc::SIG_IGN);
+                #[cfg(any(target_os = "macos", target_os = "linux"))]
+                let keep = [report_writer, liveness_reader, failure_owner, release_write];
                 #[cfg(target_os = "macos")]
-                let closed = descriptors.close_except(&[report_writer, liveness_reader]);
+                let closed = descriptors.close_except(&keep);
                 #[cfg(target_os = "linux")]
-                let closed = close_except(&[report_writer, liveness_reader]);
+                let closed = close_except(keep);
                 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
                 let closed = false;
-                if !closed {
-                    terminate_group();
+                if !closed || deadline.expired() {
+                    let errno = if closed { libc::ECANCELED } else { libc::EIO };
+                    refuse_release(failure_owner, release_write, errno);
                 }
+                if libc::write(release_write, [1_u8].as_ptr().cast(), 1) != 1 {
+                    refuse_release(failure_owner, release_write, libc::EIO);
+                }
+                libc::close(release_write);
+                libc::close(failure_owner);
                 supervise(target, report_writer, liveness_reader, &deadline);
             });
         }
@@ -125,7 +187,7 @@ impl RestrictedChild {
             failure_errno: None,
             _liveness: liveness_writer,
             reaped: false,
-            status: None,
+            outcome: None,
         })
     }
 
@@ -133,21 +195,21 @@ impl RestrictedChild {
         self.child.id()
     }
 
-    pub fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> {
+    pub fn try_wait(&mut self) -> io::Result<Option<RestrictedOutcome>> {
         if self.reaped {
             if let Some(errno) = self.failure_errno {
                 return Err(io::Error::from_raw_os_error(errno));
             }
             return self
-                .status
+                .outcome
                 .map(Some)
-                .ok_or_else(|| io::Error::other("invalid target status"));
+                .ok_or_else(|| io::Error::other("missing or invalid restricted target outcome"));
         }
-        let Some(leader_status) = self.child.try_wait()? else {
+        if self.child.try_wait()?.is_none() {
             return Ok(None);
-        };
+        }
         self.reaped = true;
-        let mut failure_bytes = [0_u8; 4];
+        let mut failure_bytes = [0_u8; 5];
         let failure_count = loop {
             match self.failure.read(&mut failure_bytes) {
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
@@ -156,24 +218,25 @@ impl RestrictedChild {
             }
         };
         if failure_count == 4 {
-            let errno = i32::from_ne_bytes(failure_bytes);
-            self.failure_errno = Some(errno);
-            return Err(io::Error::from_raw_os_error(errno));
+            let errno = i32::from_ne_bytes(failure_bytes[..4].try_into().unwrap());
+            if errno > 0 {
+                self.failure_errno = Some(errno);
+                return Err(io::Error::from_raw_os_error(errno));
+            }
         }
-        let mut bytes = [0_u8; 5];
+        if failure_count != 0 {
+            return Err(io::Error::other("invalid restricted launch refusal"));
+        }
+        let mut bytes = [0_u8; 6];
         let count = loop {
             match self.report.read(&mut bytes) {
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
                 result => break result?,
             }
         };
-        let status = match count {
-            0 => leader_status,
-            4 => ExitStatus::from_raw(i32::from_ne_bytes(bytes[..4].try_into().unwrap())),
-            _ => return Err(io::Error::other("invalid target status")),
-        };
-        self.status = Some(status);
-        Ok(Some(status))
+        let outcome = RestrictedOutcome::decode(&bytes[..count])?;
+        self.outcome = Some(outcome);
+        Ok(Some(outcome))
     }
 
     pub fn terminate(&mut self) -> io::Result<()> {
@@ -187,10 +250,10 @@ impl RestrictedChild {
         Ok(())
     }
 
-    pub fn wait(&mut self) -> io::Result<ExitStatus> {
+    pub fn wait(&mut self) -> io::Result<RestrictedOutcome> {
         self.child.wait()?;
         self.try_wait()?
-            .ok_or_else(|| io::Error::other("missing target status"))
+            .ok_or_else(|| io::Error::other("missing restricted target outcome"))
     }
 }
 
@@ -204,18 +267,36 @@ impl Drop for RestrictedChild {
 }
 
 #[cfg(target_os = "linux")]
-unsafe fn close_except(keep: &[i32; 2]) -> bool {
-    let (low, high) = if keep[0] < keep[1] {
-        (keep[0], keep[1])
-    } else {
-        (keep[1], keep[0])
-    };
-    let close = |first: u32, last: u32| {
-        first > last || unsafe { libc::syscall(libc::SYS_close_range, first, last, 0_u32) } == 0
-    };
-    let before = low == 0 || close(0, low as u32 - 1);
-    let between = low + 1 > high - 1 || close(low as u32 + 1, high as u32 - 1);
-    before && between && close(high as u32 + 1, u32::MAX)
+unsafe fn close_except(mut keep: [i32; 4]) -> bool {
+    keep.sort_unstable();
+    let mut first = 0;
+    for fd in keep.map(|fd| fd as u32) {
+        if first < fd && unsafe { libc::syscall(libc::SYS_close_range, first, fd - 1, 0_u32) } != 0
+        {
+            return false;
+        }
+        first = fd + 1;
+    }
+    unsafe { libc::syscall(libc::SYS_close_range, first, u32::MAX, 0_u32) == 0 }
+}
+
+unsafe fn await_release(gate: i32) -> bool {
+    loop {
+        let mut release = 0_u8;
+        let read = unsafe { libc::read(gate, (&mut release as *mut u8).cast(), 1) };
+        if read >= 0 || io::Error::last_os_error().raw_os_error() != Some(libc::EINTR) {
+            return read == 1 && release == 1;
+        }
+    }
+}
+
+unsafe fn refuse_release(failure: i32, gate: i32, errno: i32) -> ! {
+    let bytes = errno.to_ne_bytes();
+    unsafe {
+        libc::write(failure, bytes.as_ptr().cast(), bytes.len());
+        libc::close(gate);
+        terminate_group();
+    }
 }
 
 unsafe fn report_failure(descriptor: i32, errno: i32) -> ! {
@@ -243,20 +324,24 @@ unsafe fn supervise(
 ) -> ! {
     unsafe { libc::signal(libc::SIGPIPE, libc::SIG_IGN) };
     loop {
-        if unsafe { deadline.expired() } {
-            unsafe { terminate_group() };
-        }
         let mut status = 0;
         let waited = unsafe { libc::waitpid(target, &mut status, libc::WNOHANG) };
-        if waited == target {
-            let bytes = status.to_ne_bytes();
+        if waited < 0 && io::Error::last_os_error().raw_os_error() != Some(libc::EINTR) {
+            unsafe { terminate_group() };
+        }
+        let outcome = if waited == target {
+            Some(RestrictedOutcome::Target(ExitStatus::from_raw(status)))
+        } else if unsafe { deadline.expired() } {
+            Some(RestrictedOutcome::Deadline)
+        } else {
+            None
+        };
+        if let Some(outcome) = outcome {
+            let bytes = outcome.frame();
             unsafe {
                 libc::write(report, bytes.as_ptr().cast(), bytes.len());
                 terminate_group();
             }
-        }
-        if waited < 0 && io::Error::last_os_error().raw_os_error() != Some(libc::EINTR) {
-            unsafe { terminate_group() };
         }
         let mut byte = 0_u8;
         let read = unsafe { libc::read(liveness, (&mut byte as *mut u8).cast(), 1) };

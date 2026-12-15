@@ -47,6 +47,8 @@ mod compiled;
 mod credential_names;
 #[path = "workspace_contained_cwd.rs"]
 mod cwd;
+#[path = "workspace_contained_environment_reads.rs"]
+pub(crate) mod environment_reads;
 #[path = "workspace_contained_find_delete.rs"]
 mod find_delete;
 #[path = "workspace_contained_git.rs"]
@@ -83,12 +85,17 @@ mod script;
 mod search_widening;
 #[path = "workspace_contained_sed.rs"]
 mod sed;
+#[path = "workspace_contained_sensitive.rs"]
+pub(crate) mod sensitive;
 #[path = "workspace_contained_settings.rs"]
 mod settings;
 #[path = "workspace_contained_sibling.rs"]
 pub(super) mod sibling;
 #[path = "workspace_contained_vendored.rs"]
 mod vendored;
+#[path = "workspace_contained_windows_chain.rs"]
+mod windows_chain_gate;
+use windows_chain_gate::windows_chain;
 #[cfg(test)]
 #[path = "workspace_contained_windows_content_tests.rs"]
 mod windows_content_tests;
@@ -280,8 +287,10 @@ pub(crate) fn command_shape(
         if !sed::segment_without_execution(name, &segment.arguments) {
             return None;
         }
-        // A scratch script outside the workspace is read as that one file.
-        let script = script::outside_script(segment, workspace);
+        // A scratch script outside the workspace is read as that one file,
+        // and so is the message file a commit reads with `-F`.
+        let script = script::outside_script(segment, workspace)
+            .or_else(|| script::outside_message_file(segment, workspace));
         // The sandbox has no network, so a network client would only fail,
         // and it reaches no directory outside the workspace.
         // `rsync -a src/ build/` is a local copy written the way build
@@ -533,6 +542,17 @@ pub(super) fn admitted_workspace(context: PathContext<'_>) -> Option<std::path::
     workspace_admissible(Path::new(context.cwd?), context.home_dir.map(Path::new))
 }
 
+/// The directory the sandbox runs a program in, whose absolute spelling a
+/// fed Python program may use for the working directory. Windows plans its
+/// own sandbox root (`windows_workspace`), which `admitted_workspace` does not
+/// see.
+pub(super) fn sandbox_directory(context: PathContext<'_>) -> Option<std::path::PathBuf> {
+    if cfg!(windows) {
+        return super::windows_workspace::admitted_root(Path::new(context.cwd?), context.home_dir);
+    }
+    admitted_workspace(context)
+}
+
 /// Convert a generic review into a workspace sandbox requirement when every
 /// condition holds. `pre_floor` is the reason and action before the Git
 /// execution-context floor ran.
@@ -549,12 +569,17 @@ pub(super) fn convert(
     payload: &Value,
     command_text: Option<&str>,
 ) {
+    let keyword_only = sensitive::keyword_only(result, model, context, payload);
     if !(host_eligible(harness, event, payload) || windows_eligible(harness, event))
         || !matches!(
             result.action.action_type,
             PreToolActionTypeV1::Command | PreToolActionTypeV1::Package
         )
-        || result.action.sensitive_target
+        // The sandbox's allowlisted environment holds no secret, so a program
+        // that only reads its own environment no longer counts as sensitive.
+        || (result.action.sensitive_target
+            && !environment_reads::only_environment_reads(command_text)
+            && !keyword_only)
         // A spelled-out key, token or password is already in the transcript,
         // and the sandbox still lets the command write it into the workspace.
         || model.is_some_and(|model| super::literal_secrets::holds_literal_secret(&model.normalized_text))
@@ -597,7 +622,19 @@ pub(super) fn convert(
     // matched rule to carry only risks the sandbox bounds.
     let reviewable =
         |reason: &str| reason == floor_reason || (!package && reason == EXTENSION_REVIEW);
-    let generic = reviewable(result.reason_code.as_str()) && result.minimum_action == "review";
+    // A sensitive-data review raised only by a protected word in the command
+    // text: the sandbox withholds every credential path and the home folder,
+    // so it can stand in for the review once the workspace walk below finds
+    // no credential-named file the sandbox would leave readable.
+    let sensitive_review = !package && keyword_only;
+    // A program whose only sensitive word is its own environment is reviewed
+    // as a sensitive read on the host; the sandbox's environment holds no
+    // secret, so that review is one the sandbox can stand in for.
+    let environment_only = result.reason_code == "native_sensitive_access_review"
+        && result.action.sensitive_target
+        && environment_reads::only_environment_reads(command_text);
+    let generic = (reviewable(result.reason_code.as_str()) || environment_only || sensitive_review)
+        && result.minimum_action == "review";
     // The Git floor existed because unsandboxed helpers could run; inside the
     // sandbox the configuration is write-denied and helpers stay contained.
     let git_floor = result.reason_code == "native_git_execution_context_review"
@@ -609,6 +646,10 @@ pub(super) fn convert(
     let (Some(model), Some(controls), Some(cwd)) = (model, controls, context.cwd) else {
         return;
     };
+    if cfg!(windows) && sensitive_review {
+        // The Windows planner has no workspace walk to bound the read.
+        return;
+    }
     if cfg!(windows) {
         // Windows runs no shell in its sandbox: only the command lists the
         // planner reads into steps are admitted, and Git steps keep their
@@ -739,8 +780,11 @@ pub(super) fn convert(
     {
         return;
     }
-    // Last, so a check above that keeps the review keeps its own reason.
-    if super::script_content::keeps_network_review(result, issued, sent_text, launch_context) {
+    // Last, so a check above that keeps the review keeps its own reason. A
+    // run the egress broker serves reaches the network only through it.
+    if !super::script_content::carries_network(issued, sent_text, harness, launch_context)
+        && super::script_content::keeps_network_review(result, issued, sent_text, launch_context)
+    {
         return;
     }
     if super::script_content::keeps_system_file_review(result, issued, sent_text, launch_context) {
@@ -752,6 +796,9 @@ pub(super) fn convert(
         sent_text,
         launch_context,
     ) {
+        return;
+    }
+    if sensitive_review && !sensitive::workspace_holds_no_readable_credential_file(&workspace) {
         return;
     }
     if launch::outside(shaped, &workspace, context, execution_environment) {
@@ -768,6 +815,11 @@ pub(super) fn convert(
         return;
     }
     mark_contained(result);
+    if sensitive_review {
+        // The sandbox, not a review, now bounds the access, so the policy
+        // layer must not raise its secret-read setting for this run.
+        result.action.sensitive_target = false;
+    }
 }
 
 /// Whether every package-manager word in this command is a local runner the
@@ -824,6 +876,46 @@ fn runs_planned_local_entry(
         })
 }
 
+/// Whether every package manager the command names is a `go build|test|vet`
+/// the Windows planner read as a run of a module the workspace holds. Go
+/// marks itself a package manager to the extensions; the sandbox runs it with
+/// no network, no module proxy and no toolchain download, and the planner
+/// admits only modules that need no other module, so the run fetches nothing.
+fn runs_planned_go(model: &CanonicalCommandV1, chain: &super::windows_workspace::Chain) -> bool {
+    let go_runs = chain
+        .steps
+        .iter()
+        .filter(|step| {
+            matches!(
+                &step.action,
+                super::windows_workspace::Action::Run(run)
+                    if matches!(run.program, super::windows_workspace::Program::Go)
+            )
+        })
+        .count();
+    let managers = model
+        .segments
+        .iter()
+        .filter(|segment| {
+            segment
+                .executable
+                .as_deref()
+                .map(super::executable_basename)
+                .is_some_and(|name| package::manager_program(&name.to_ascii_lowercase()))
+        })
+        .collect::<Vec<_>>();
+    !managers.is_empty()
+        && managers.len() <= go_runs
+        && managers.iter().all(|segment| {
+            segment.wrapper_chain.is_empty()
+                && segment
+                    .executable
+                    .as_deref()
+                    .map(super::executable_basename)
+                    .is_some_and(|name| name.eq_ignore_ascii_case("go"))
+        })
+}
+
 /// Whether Windows runs the workspace sandbox for this harness hook: the
 /// harnesses whose rewritten command reaches the sink on a Windows shell.
 pub(super) fn windows_eligible(harness: &str, event: &str) -> bool {
@@ -831,75 +923,6 @@ pub(super) fn windows_eligible(harness: &str, event: &str) -> bool {
         && event == "PreToolUse"
         && matches!(harness, "claude-code" | "codex" | "omp" | "oh-my-pi" | "pi")
         && !super::in_process_scope::active()
-}
-
-/// Admit a command list the Windows sink can step. `split` is the planner's
-/// own reading, so a list admitted here is one the runtime plans.
-#[allow(clippy::too_many_arguments)]
-fn windows_chain(
-    result: &mut PreToolResultV1,
-    model: &CanonicalCommandV1,
-    controls: &CompiledNativeCommandControls,
-    context: PathContext<'_>,
-    cwd: &str,
-    command_text: Option<&str>,
-    execution_environment: Option<&GuardExecutionEnvironmentV1>,
-    package: bool,
-) {
-    let Some(text) = command_text else {
-        return;
-    };
-    let Some(chain) = super::windows_workspace::split(text, Path::new(cwd), context.home_dir)
-    else {
-        return;
-    };
-    // A package-manager command is admitted only as steps that start a tool
-    // the workspace installed under Node, or report that a selector matched no
-    // project. The planner reads no install, one-shot execution or registry
-    // verb, so nothing here fetches a package.
-    if package
-        && !chain.steps.iter().all(|step| match &step.action {
-            super::windows_workspace::Action::Enter { .. }
-            | super::windows_workspace::Action::Print { .. }
-            | super::windows_workspace::Action::Fail { .. } => true,
-            super::windows_workspace::Action::Run(run) => matches!(
-                run.program,
-                super::windows_workspace::Program::Node { .. }
-                    | super::windows_workspace::Program::Bun { .. }
-                    | super::windows_workspace::Program::Shim { .. }
-                    | super::windows_workspace::Program::Pytest { .. }
-            ),
-            _ => false,
-        })
-    {
-        return;
-    }
-    // `bun <file>` starts a file the workspace installed, as `node <file>`
-    // does; the package extension still marks Bun as a package manager. The
-    // planner read every step, so no Bun install, registry or one-shot verb
-    // is in the list, and the sandbox has no network to fetch one.
-    let local_entry = !package && runs_planned_local_entry(model, &chain);
-    if !extensions_contain(result, controls, model, package || local_entry)
-        || credential_names::names_credential_path(model, &chain.root)
-    {
-        return;
-    }
-    // A removal keeps the review the sandbox gives it on other hosts: one that
-    // takes the workspace, or recursively takes work Git does not ignore.
-    let removes = chain
-        .steps
-        .iter()
-        .any(|step| matches!(step.action, super::windows_workspace::Action::Remove { .. }));
-    if windows_content_keeps_review(result, model, text, context)
-        || windows_python_steps_keep_review(result, model, &chain, context)
-        || windows_pytest_steps_keep_review(model, &chain)
-        || (removes
-            && (removal::destroys_workspace(result, model, &chain.root)
-                || removal::loses_work(result, model, context, execution_environment)))
-    {
-        return;
-    }
-    mark_contained(result);
 }
 
 /// Whether the Windows planner reads `command`, settings included, and none
@@ -1001,7 +1024,19 @@ fn windows_pytest_steps_keep_review(
         let super::windows_workspace::Program::Pytest { launcher, .. } = &run.program else {
             return false;
         };
-        if run.output.is_some() || run.redirect.is_some() {
+        // A bounded `| head -N` or `| tail -N` only trims what the pytest run
+        // prints; the run itself is the one the check below reads. A report
+        // label, a stage or a log file adds more than the run, and a
+        // redirect writes a file the check cannot see.
+        let bounded_output = run.output.as_ref().is_none_or(|output| {
+            matches!(output.kind, "head" | "tail")
+                && output.status_label.is_none()
+                && output.success_label.is_none()
+                && output.failure_label.is_none()
+                && output.stages.is_empty()
+                && output.file.is_none()
+        });
+        if !bounded_output || run.redirect.is_some() {
             return true;
         }
         let words: Vec<String> = std::iter::once(launcher.clone())

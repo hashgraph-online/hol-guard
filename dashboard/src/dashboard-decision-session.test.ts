@@ -298,4 +298,19 @@ const lapsedA = sessionToken({ surface: "approval-center", request_id: requestA,
   assert(!calls.slice(2).some((call) => call.session === full), "the replaced session is not sent again");
 }
 
+{
+  // A browser connect link reaches only the connect page. Opening one keeps
+  // the dashboard's own session and is never offered for a decision.
+  const connect = sessionToken(
+    { surface: "browser-connect", driver: "browser.playwright-mcp", harness: "codex", expires_at: later },
+    "connect",
+  );
+  const { tab, browser } = installWindow(connect, { browser: new Map([["guard-token", full]]) });
+  assert(readGuardToken() === connect, "the connect page uses the link's session");
+  assert(browser.getItem("guard-token") === full, "the dashboard session stays saved");
+  assert(tab.getItem("guard-token") === null, "the connect session is not saved for this tab");
+  const verdict = guardDecisionSession(requestA);
+  assert(verdict.kind === "ready" && verdict.token === full, "a decision uses the dashboard session, not the connect link");
+}
+
 console.log("dashboard-decision-session.test.ts: all tests passed");

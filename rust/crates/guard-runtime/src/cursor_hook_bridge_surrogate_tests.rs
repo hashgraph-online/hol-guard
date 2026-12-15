@@ -113,12 +113,12 @@ fn a_path_holding_a_lone_surrogate_is_never_the_workspace() {
         panic!("{raw}");
     };
     assert_eq!(
-        workspace(&payload, None, true),
+        workspace(&payload, None, true, None),
         Ok(Some(format!("{base}/cwd")))
     );
     // The same directory named by its genuine character is one.
     assert_eq!(
-        workspace(&payload, None, false),
+        workspace(&payload, None, false, None),
         Ok(Some(format!("{base}/\u{f0000}")))
     );
     std::fs::remove_dir_all(root).unwrap();

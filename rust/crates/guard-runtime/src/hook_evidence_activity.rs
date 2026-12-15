@@ -39,6 +39,21 @@ const NOT_APPLICABLE: &str = "not-applicable";
 /// string, so the two cannot share one constant.
 const RECEIPT_NOT_APPLICABLE: &str = "not_applicable";
 
+/// Maps elapsed milliseconds to the canonical `ActivityLatencyBucket` string.
+pub(crate) fn latency_bucket(elapsed_ms: Option<u64>) -> &'static str {
+    match elapsed_ms {
+        None => "not_measured",
+        Some(0..=1) => "le_1_ms",
+        Some(2) => "le_2_ms",
+        Some(3..=5) => "le_5_ms",
+        Some(6..=10) => "le_10_ms",
+        Some(11..=20) => "le_20_ms",
+        Some(21..=50) => "le_50_ms",
+        Some(51..=100) => "le_100_ms",
+        Some(_) => "gt_100_ms",
+    }
+}
+
 /// The writer's correlation seam, bound to one installation's Guard home.
 pub(crate) struct NativeCorrelation {
     guard_home: PathBuf,

@@ -1,6 +1,9 @@
 use std::collections::BTreeMap;
+#[cfg(any(not(windows), test))]
 use std::fs::File;
-use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
+use std::io::{self, BufRead, BufReader, Read};
+#[cfg(any(not(windows), test))]
+use std::io::{Seek, SeekFrom};
 use std::path::PathBuf;
 #[cfg(unix)]
 use std::process::{Command, Stdio};
@@ -85,14 +88,37 @@ fn denies_writes(streams: [&[u8]; 2]) -> bool {
     })
 }
 
-fn execute(request: &Request, input: BufReader<io::Stdin>) -> io::Result<Value> {
+type CapturedStream = (Vec<u8>, bool);
+
+struct CapturedRun {
+    code: i32,
+    timed_out: bool,
+    stdout: CapturedStream,
+    stderr: CapturedStream,
+}
+
+#[cfg(not(windows))]
+fn capture_request(request: &Request, input: BufReader<io::Stdin>) -> io::Result<CapturedRun> {
     let stdout = tempfile::tempfile()?;
     let stderr = tempfile::tempfile()?;
     let (code, timed_out) = supervise(request, &stdout, &stderr, input)?;
+    Ok(CapturedRun {
+        code,
+        timed_out,
+        stdout: captured(stdout)?,
+        stderr: captured(stderr)?,
+    })
+}
+
+fn execute(request: &Request, input: BufReader<io::Stdin>) -> io::Result<Value> {
+    let CapturedRun {
+        code,
+        timed_out,
+        stdout,
+        stderr,
+    } = capture_request(request, input)?;
     #[cfg(windows)]
     let code = u32::from_ne_bytes(code.to_ne_bytes());
-    let stdout = captured(stdout)?;
-    let stderr = captured(stderr)?;
     let write_denied = denies_writes([stdout.0.as_slice(), stderr.0.as_slice()]);
     Ok(json!({
         "schema": "guard-restricted-backend-result.v1",
@@ -121,7 +147,8 @@ pub(crate) fn configure(
     Ok(())
 }
 
-fn captured(mut file: File) -> io::Result<(Vec<u8>, bool)> {
+#[cfg(any(not(windows), test))]
+fn captured(mut file: File) -> io::Result<CapturedStream> {
     file.seek(SeekFrom::Start(0))?;
     let mut bytes = Vec::new();
     file.take((OUTPUT_LIMIT + 1) as u64)
@@ -129,6 +156,25 @@ fn captured(mut file: File) -> io::Result<(Vec<u8>, bool)> {
     let truncated = bytes.len() > OUTPUT_LIMIT;
     bytes.truncate(OUTPUT_LIMIT);
     Ok((bytes, truncated))
+}
+
+#[cfg(any(windows, test))]
+fn drain_bounded(mut stream: impl Read, limit: usize) -> io::Result<CapturedStream> {
+    let mut retained = Vec::with_capacity(limit);
+    let mut truncated = false;
+    let mut chunk = [0_u8; 8192];
+    loop {
+        let count = match stream.read(&mut chunk) {
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            other => other?,
+        };
+        if count == 0 {
+            return Ok((retained, truncated));
+        }
+        let keep = count.min(limit - retained.len());
+        retained.extend_from_slice(&chunk[..keep]);
+        truncated |= count > keep;
+    }
 }
 
 fn stream(bytes: &[u8], truncated: bool) -> Value {
@@ -164,7 +210,7 @@ use crate::contained_workspace_sink::supervise_backend as supervise;
 #[path = "restricted_backend_windows.rs"]
 mod windows;
 #[cfg(windows)]
-use windows::supervise;
+use windows::capture_request;
 
 #[cfg(not(any(unix, windows)))]
 fn supervise(_: &Request, _: &File, _: &File, _: BufReader<io::Stdin>) -> io::Result<(i32, bool)> {

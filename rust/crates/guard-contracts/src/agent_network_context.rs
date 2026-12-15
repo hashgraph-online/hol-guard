@@ -1,5 +1,8 @@
 use serde::{Deserialize, Serialize};
 
+/// Maximum serialized context delivery before MLS framing and authentication.
+pub const AGENT_NETWORK_MAX_RELAY_CONTEXT_BYTES: usize = 60 * 1024;
+
 pub const AGENT_NETWORK_CONTEXT_PACKAGE_SCHEMA_V1: &str = "guard-agent-network-context-package/v1";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -13,6 +16,27 @@ pub struct AgentNetworkContextPackageV1 {
     pub expires_at: String,
     pub ciphertext: String,
     pub provenance_signature: String,
+}
+
+/// MLS application data for sharing a context proposal with one device.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentNetworkContextDeliveryV1 {
+    pub recipient_key_id: String,
+    pub package: AgentNetworkContextPackageV1,
+    /// A per-package content key conveyed only inside authenticated MLS.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_key: Option<String>,
+}
+
+impl std::fmt::Debug for AgentNetworkContextDeliveryV1 {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("AgentNetworkContextDeliveryV1")
+            .field("recipient_key_id", &self.recipient_key_id)
+            .field("package_id", &self.package.package_id)
+            .finish_non_exhaustive()
+    }
 }
 
 impl AgentNetworkContextPackageV1 {

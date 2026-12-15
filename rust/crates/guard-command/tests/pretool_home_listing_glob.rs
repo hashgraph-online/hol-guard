@@ -163,3 +163,88 @@ fn a_glob_that_reaches_a_listing_the_typed_paths_would_not_keeps_review() {
     let other = home.join("project");
     assert_not_allowed(&home, &other, "ls ~/.nvm/versions/node/*/bin");
 }
+
+/// Entries beside the matched directories that a middle pattern component
+/// can never expand through, and a tree of many repositories where only a few
+/// hold the listed word.
+fn crowded_home() -> PathBuf {
+    let home = home();
+    write(home.join(".nvm/versions/node/.DS_Store"), "\0");
+    write(home.join(".nvm/versions/node/notes.txt"), "notes\n");
+    write(home.join(".nvm/versions/node/server.pem"), "INERT KEY\n");
+    for index in 0..40 {
+        let repository = home.join(format!("code/repo-{index:02}"));
+        write(repository.join("src/lib.rs"), "\n");
+        if index < 3 {
+            write(repository.join("rust/Cargo.toml"), "[package]\n");
+        }
+    }
+    write(home.join("code/.DS_Store"), "\0");
+    write(home.join("code/deploy-key.pem"), "INERT KEY\n");
+    write(home.join("shared/team/bin/tool"), "\n");
+    write(home.join("team/open/bin/tool"), "\n");
+    write(home.join("group/shared/bin/tool"), "\n");
+    write(home.join("open-root/projects/repo/rust/Cargo.toml"), "\n");
+    write(home.join("open-root/projects/notes.txt"), "\n");
+    std::fs::set_permissions(
+        home.join("open-root"),
+        std::os::unix::fs::PermissionsExt::from_mode(0o777),
+    )
+    .unwrap();
+    std::fs::set_permissions(
+        home.join("group/shared"),
+        std::os::unix::fs::PermissionsExt::from_mode(0o775),
+    )
+    .unwrap();
+    std::fs::set_permissions(
+        home.join("team/open"),
+        std::os::unix::fs::PermissionsExt::from_mode(0o777),
+    )
+    .unwrap();
+    std::fs::set_permissions(
+        home.join("shared"),
+        std::os::unix::fs::PermissionsExt::from_mode(0o777),
+    )
+    .unwrap();
+    home
+}
+
+#[test]
+fn a_file_beside_the_matched_directories_does_not_stop_the_listing() {
+    let home = crowded_home();
+    for command in [
+        "ls ~/.nvm/versions/node/*/bin",
+        "ls -1 ~/.nvm/versions/node/*/bin 2>&1 | head -30",
+        "ls -d ~/code/*/rust",
+        "ls ~/code/repo-*/rust",
+        "ls -d ~/code/*/rust 2>/dev/null | head -3",
+    ] {
+        assert_allowed(&home, &home, command);
+    }
+}
+
+#[test]
+fn a_crowded_glob_still_refuses_links_hidden_directories_and_shared_roots() {
+    let home = crowded_home();
+    for command in [
+        // Forty listed directories exceed the bound on what is listed.
+        "ls -d ~/code/*/src",
+        // The listed word is a file, not a directory.
+        "ls ~/code/*/rust/Cargo.toml",
+        // A pattern as the last word lists the key file itself.
+        "ls ~/code/*",
+        "ls ~/.volta/tools/image/node/*/config",
+        "ls ~/.fnm/node-versions/*/installation/bin",
+        // Another user may plant a link in a directory anyone can write.
+        "ls ~/shared/*/bin",
+        // A matched directory anyone may write, where the word below it could
+        // become a link after the check.
+        "ls ~/team/*/bin",
+        // A matched directory its group may write.
+        "ls ~/group/*/bin",
+        // A literal prefix directory anyone may write, above the pattern.
+        "ls ~/open-root/projects/*/rust",
+    ] {
+        assert_not_allowed(&home, &home, command);
+    }
+}

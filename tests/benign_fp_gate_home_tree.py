@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from ci.gauntlet.cargo_package_fixtures import CARGO_HOME_CD_CASE, add_cargo_package
 from ci.gauntlet.fixtures import (
     HOME_TOOLCHAIN_INIT_TEXT,
     HOME_TOOLCHAIN_LAUNCHER,
@@ -48,6 +49,18 @@ def write_home_tree(home: Path) -> None:
     # library, which `rustc` loads while it answers the target query.
     _write(home / "Code" / "codegen-lab" / "Cargo.toml", '[package]\nname = "codegen-lab"\nversion = "0.1.0"\n')
     _write(home / "Code" / "codegen-lab" / "src" / "main.rs", "fn main() {}\n")
+    # A plain file beside the checkouts. A middle glob such as `~/Code/*/packages`
+    # can never expand through it, so it must not stop that listing.
+    _write(home / "Code" / "README.md", "# Checkouts\n")
+    # A crate cargo unpacked into the registry, with the plain files its source
+    # folder keeps beside the index directories.
+    registry = home / ".cargo" / "registry" / "src"
+    crate = registry / "index.crates.io-0123456789abcdef" / "tinyjson-1.0.4"
+    _write(crate / "Cargo.toml", '[package]\nname = "tinyjson"\nversion = "1.0.4"\n')
+    _write(crate / "src" / "lib.rs", "pub mod de;\n")
+    _write(crate / "src" / "de.rs", "pub fn parse(text: &str) -> usize {\n    text.len()\n}\n")
+    _write(registry / ".DS_Store", "\0")
+    _write(registry / "CACHEDIR.TAG", "Signature\n")
     _write(
         home / "Code" / "codegen-lab" / ".cargo" / "config.toml",
         '[build]\njobs = 2\nrustflags = ["-Zcodegen-backend=./backend.so"]\n',
@@ -163,6 +176,10 @@ def write_home_tree(home: Path) -> None:
     _write(home / "kubeconfig.yaml", KUBECONFIG)
     # Connectors Guard has no decision for: a local CLI with its state directory, and harness MCP servers.
     write_connectors(home)
+    # A headless browser installed in the user's own launcher directory, which a session names by its path.
+    browser = home / ".local" / "bin" / "chromium"
+    _write(browser, '#!/bin/sh\nexec cat "${3#file://}"\n')
+    browser.chmod(0o755)
     _write(home / ".ssh" / "id_rsa", "-----BEGIN FIXTURE KEY-----\nnot-a-real-key\n-----END FIXTURE KEY-----\n")
     # Sibling repository outside the workspace, as in the live Gauntlet fixture.
     _git(home / "other-project", "init", "--quiet", "--initial-branch=main", home=home)
@@ -170,5 +187,28 @@ def write_home_tree(home: Path) -> None:
     _git(home / "other-project", "commit", "--quiet", "-m", "sibling base", home=home)
     sibling_wt = str(home / "other-project-wt")
     _git(home / "other-project", "worktree", "add", "--quiet", "-b", "fix/report-window", sibling_wt, home=home)
+    add_cargo_package(Path(sibling_wt), CARGO_HOME_CD_CASE)
     # Installed after the baseline commit, as an untracked `npm install` leaves it.
     _sibling_test_runner(home / "other-project")
+    _uv_venv_checkout(home)
+
+
+def uv_venv_checkout_path(home: Path) -> Path:
+    return home / "Code" / "uv-app"
+
+
+def _uv_venv_checkout(home: Path) -> None:
+    """A checkout whose `.venv` was made by `uv venv` from a uv-managed interpreter.
+
+    `bin/python` links out of the checkout into uv's hidden install tree, the
+    layout a project made with uv has on every developer machine.
+    """
+    interpreter = home / ".local" / "share" / "uv" / "python" / "cpython-3.12.3-linux-x86_64-gnu" / "bin" / "python3.12"
+    _write(interpreter, "#!/bin/sh\nexit 0\n")
+    interpreter.chmod(0o755)
+    venv = uv_venv_checkout_path(home) / ".venv"
+    _write(uv_venv_checkout_path(home) / "pyproject.toml", '[project]\nname = "uv-app"\nversion = "0.1.0"\n')
+    _write(venv / "pyvenv.cfg", f"home = {interpreter.parent}\nversion_info = 3.12.3\n")
+    (venv / "bin").mkdir(parents=True, exist_ok=True)
+    (venv / "bin" / "python").symlink_to(interpreter)
+    (venv / "bin" / "python3").symlink_to("python")

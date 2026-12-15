@@ -263,6 +263,13 @@ fn compact_after_event(event: &str) -> bool {
     AFTER_EVENTS.contains(&compact.as_str())
 }
 
+pub(crate) fn frozen_event<'a>(flag: Option<&str>, event: Option<&'a str>) -> &'a str {
+    match (flag, event) {
+        (Some(crate::cursor_hook_bridge::EVENT_FLAG), Some(name)) => py_strip(name),
+        _ => "",
+    }
+}
+
 /// `_cursor_unavailable_response` for a hook the client names `event`: its
 /// stdout and exit code.
 pub(crate) fn unavailable_output(event: &str) -> (&'static str, i32) {

@@ -304,6 +304,12 @@ def _configure_guard_cloud_parsers(
     )
     _add_guard_common_args(supply_chain_sync_parser)
     supply_chain_sync_parser.add_argument("--json", action="store_true")
+    supply_chain_repair_parser = supply_chain_subparsers.add_parser(
+        "repair",
+        help="Repair local package protection and refresh safety intelligence",
+    )
+    _add_guard_common_args(supply_chain_repair_parser, suppress_defaults=True)
+    supply_chain_repair_parser.add_argument("--json", action="store_true")
     supply_chain_explain_parser = supply_chain_subparsers.add_parser(
         "explain",
         help="Explain one package version with the current signed supply-chain bundle",

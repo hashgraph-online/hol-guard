@@ -3,24 +3,60 @@
 
 use crate::{CanonicalCommandV1, CommandSegmentV1};
 
-/// A chain of plain directory makes and headless browser steps. Each step is
-/// still proven on its own: the dump by its page and profile checks, which
-/// accept a peer `mkdir` only when it is a [`plain_directory_make`], and each
-/// `mkdir` by the workspace write proof.
+/// A chain of plain directory makes, headless browser steps and the plain
+/// peers a print-only chain may hold (`| awk` on the dump, `&& printf` of the
+/// titles it read). Each step is still proven on its own: the dump by its
+/// page and profile checks, which accept a peer `mkdir` only when it is a
+/// [`plain_directory_make`] and any other peer only when it creates nothing,
+/// each `mkdir` by the workspace write proof, and `awk` or `sed` by their own
+/// print-only or inert-edit proofs.
+///
+/// A browser named by its path (`~/.local/bin/chromium`) is a peer by its
+/// basename; the segment proof still admits that spelling only for an
+/// installed program's own launcher.
 pub(super) fn dump_beside_directory_makes(model: &CanonicalCommandV1) -> bool {
+    let browsers: Vec<&str> = model
+        .segments
+        .iter()
+        .filter_map(|segment| segment.executable.as_deref())
+        .filter(|executable| browser(executable))
+        .collect();
     let mut peers = vec!["mkdir"];
-    peers.extend_from_slice(super::headless_browser_reads::BROWSERS);
+    peers.extend(browsers.iter().copied());
+    peers.extend(super::chain_temporary::EDIT_PEERS);
     model.segments.len() > 1
+        && !browsers.is_empty()
         && super::chain_temporary::plain_chain(model, &peers)
         && model.segments.iter().all(|segment| {
             segment.executable.as_deref() != Some("mkdir") || plain_directory_make(segment)
         })
-        && model.segments.iter().any(|segment| {
-            segment
-                .executable
-                .as_deref()
-                .is_some_and(|name| super::headless_browser_reads::BROWSERS.contains(&name))
-        })
+}
+
+/// A [`dump_beside_directory_makes`] chain whose file write runs after the
+/// dump. The pipeline that ends the line, where the removed redirect
+/// writes, must hold no browser. Pipeline stages start together, so a `>` in the
+/// dump's own pipeline truncates and rewrites the page while the browser
+/// loads it: `chromium --dump-dom file://.../index.html | printf ... >
+/// public/index.html`.
+pub(super) fn write_after_dump(model: &CanonicalCommandV1) -> bool {
+    dump_beside_directory_makes(model) && write_outside_dump_pipeline(model)
+}
+
+fn write_outside_dump_pipeline(model: &CanonicalCommandV1) -> bool {
+    let start = model
+        .segments
+        .iter()
+        .rposition(|segment| segment.pipeline_index == 0)
+        .unwrap_or(0);
+    !model.segments[start..]
+        .iter()
+        .filter_map(|segment| segment.executable.as_deref())
+        .any(browser)
+}
+
+fn browser(executable: &str) -> bool {
+    let basename = executable.rsplit(['/', '\\']).next().unwrap_or(executable);
+    super::headless_browser_reads::BROWSERS.contains(&basename)
 }
 
 /// A `mkdir` of plain relative directories, `mkdir -p docs`. It makes only

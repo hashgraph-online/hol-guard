@@ -33,6 +33,7 @@ mod literal_bracket;
 #[path = "operand.rs"]
 mod operand;
 
+pub(super) use committed_hidden::{committed_hidden, screened_below};
 pub(super) use descendant::{descendant_allowed, hidden_allowed};
 pub(in crate::pretool) use descendant::{key_file_name, SECRET_EXTENSIONS};
 pub(in crate::pretool) use glob_search_cleared::{
@@ -78,7 +79,7 @@ pub(in crate::pretool) fn safe_recursive_listing_target(
             ..WalkReach::default()
         },
         None,
-    ) || super::agent_root::agent_root_listing(value, context, true)
+    ) || super::hidden_root::names_only_root_listing(value, context, lists_hidden)
 }
 
 /// Names-only recursive listing that reaches every entry, as `du` does.
@@ -368,6 +369,21 @@ pub(in crate::pretool) fn glob_matches_nothing(value: &str, context: ReadContext
         .is_some_and(|matches| matches.is_empty())
 }
 
+/// Every path a program could search for the glob root `value`, and whether
+/// a case-sensitive shell can match nothing, so that `nullglob` drops the
+/// word; `None` when the expansion stopped or refused. The strict list folds
+/// case, and so does the shell list for some scopes.
+pub(super) fn glob_root_matches(
+    value: &str,
+    context: ReadContext<'_>,
+) -> Option<(Vec<PathBuf>, bool)> {
+    let matches = glob_expand::expand_glob_matches_strict(value, context)?;
+    let shell = glob_expand::expand_glob_matches(value, context);
+    let can_vanish = shell.is_none_or(|found| found.is_empty())
+        || glob_expand::shell_list_folds_case(value, context);
+    Some((matches, can_vanish))
+}
+
 /// Content-search glob operand: every match is walked, and matches inside an
 /// Oh My Pi agent-state tree are refused as for a literal search root.
 ///
@@ -476,7 +492,7 @@ pub(super) fn walk(
 }
 
 /// [`walk`] for a lister that never descends into a hidden entry.
-fn walk_skipping_hidden(
+pub(super) fn walk_skipping_hidden(
     root: PathBuf,
     excluded_files: &[&str],
     excluded_directories: &[&str],
@@ -550,6 +566,14 @@ pub(super) fn walk_uncached(
         if depth > 0 {
             let basename = path.file_name().and_then(|name| name.to_str());
             if skip_hidden && basename.is_some_and(|name| name.starts_with('.')) {
+                // A `.git` pointer may name a visible folder of this tree as
+                // its administrative folder; its own folder stays hidden.
+                if basename == Some(".git")
+                    && !kind.is_dir()
+                    && super::git_admin::pointer_overlaps(&path, &root)
+                {
+                    return false;
+                }
                 continue;
             }
             if basename.is_some_and(|name| {

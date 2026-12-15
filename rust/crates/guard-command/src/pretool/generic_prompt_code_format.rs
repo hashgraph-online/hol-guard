@@ -12,6 +12,34 @@ use super::{PSEUDO_DEVICE, STORAGE_NOUN};
 const FILESYSTEM: &str =
     r"\b(?:ntfs|exfat|fat(?:12|16|32)?|vfat|ext[234]|apfs|hfs\+?|btrfs|xfs|zfs|f2fs)\b";
 
+/// Removable media, block devices and bare drive letters that keep a
+/// hyphen-joined `format` name the verb. A bare `media` (a media file), an
+/// `sdk2` software kit and a `fat` JAR do not count; `KEY_STORAGE` already
+/// reads `/dev/sdk2` and `fat32`.
+const REMOVABLE_MEDIA: &str = r"\b(?:removable\s+(?:media|storage|devices?)|(?:memory|micro\s*sd|cf|flash)\s*cards?|(?:thumb|flash|pen)\s*drives?|(?:usb|memory)\s*sticks?|sd[a-jl-z]\d*|x?vd[a-z]\d*|nvme\w*|mmcblk\d+(?:p\d+)?|physicaldrive\d+)\b";
+
+/// `the stick` or `the card` with nothing after it names the device itself;
+/// `the card component` names code.
+const BARE_DEVICE: &str =
+    r#"\b(?:the|this|that|my|your)\s+(?:sticks?|cards?)\s*(?:[,;:!?)]|\.+(?:[\s"')\]]|$)|$)"#;
+
+/// `as FAT`, `to FAT`, `with FAT` or `in FAT` at a phrase end, or before a
+/// filesystem word, names the filesystem; `using a fat JAR` does not.
+const FAT_TARGET: &str = r#"\b(?:as|to|into|with|in|using)\s+(?:a\s+|an\s+)?fat(?:\s*(?:[.,;:!?)"']|$)|\s+(?:file\s*system|filesystem|partition|volume|format|and|or|on|for|then|so|before|after|instead|please)\b)"#;
+
+/// Whether `value` names removable media, a block device or a bare drive.
+pub(super) fn names_removable_storage(value: &str) -> bool {
+    static STORAGE: OnceLock<Regex> = OnceLock::new();
+    STORAGE
+        .get_or_init(|| {
+            Regex::new(&format!(
+                r"(?i)(?:{REMOVABLE_MEDIA}|{BARE_DEVICE}|{FAT_TARGET}|{BARE_DRIVE})"
+            ))
+            .expect("bounded removable storage")
+        })
+        .is_match(value)
+}
+
 /// Removable media and block device names that [`STORAGE_NOUN`] leaves out:
 /// `the memory card`, `the stick`, `sdb1`, `mmcblk0`, `PhysicalDrive0`.
 /// `sdk` is a software kit, not a disk.
@@ -138,6 +166,42 @@ pub(super) fn mask_code_format(value: &str) -> String {
         return value.to_owned();
     }
     let hardware = handled.is_match(&whole_text);
+    // A status word a formatter check prints, as in `rustfmt --check -l
+    // main.rs || echo needs-format` or ``run `cargo fmt --check` and print
+    // needs formatting``, reports a code check. It counts as code formatting
+    // only when it is printed (`echo`, `print`, `say`, `report`), a formatter
+    // runs before it in the same sentence or the same shell chain, and the
+    // prompt does not handle
+    // hardware. A source path or a code word alone is not enough: `the
+    // Samsung T7 needs format before storing src/main.rs` keeps the verb.
+    static LABEL: OnceLock<Regex> = OnceLock::new();
+    static FORMATTER_RUN: OnceLock<Regex> = OnceLock::new();
+    let label = LABEL.get_or_init(|| {
+        Regex::new(concat!(
+            r"(?i)\b(?:echo|printf?|prints|say|says|report|reports|output|outputs)[ \t]+",
+            r"['\x22`]?needs?[ \t-]+(?P<verb>format(?:ting)?)\b"
+        ))
+        .expect("bounded label")
+    });
+    let formatter_run = FORMATTER_RUN.get_or_init(|| {
+        Regex::new(&format!(
+            r"(?i)(?:\b{FORMATTER}[ \t]+(?:format[ \t]+)?--?[a-z]|(?:\b(?:with|using|via|through|run)[ \t]+|`){FORMATTER})"
+        ))
+        .expect("bounded formatter run")
+    });
+    let labelled = label.replace_all(value, |captures: &Captures| {
+        let whole = captures.get(0).expect("whole match present");
+        let verb = captures.name("verb").expect("verb present");
+        let (begin, _) = sentence_bounds(value, whole.start(), whole.end());
+        if hardware
+            || !(formatter_run.is_match(&value[begin..whole.start()])
+                || shell_chain_label(value, whole.start(), formatter_run))
+        {
+            return whole.as_str().to_owned();
+        }
+        format!("{}code-layout", &value[whole.start()..verb.start()])
+    });
+    let value: &str = &labelled;
     code.replace_all(value, |captures: &Captures| {
         let whole = captures.get(0).expect("whole match present");
         let (begin, finish) = sentence_bounds(value, whole.start(), whole.end());
@@ -204,4 +268,24 @@ fn sentence_bounds(text: &str, start: usize, end: usize) -> (usize, usize) {
         .find(|&index| is_break(index))
         .unwrap_or(bytes.len());
     (begin, finish)
+}
+
+/// Whether the label at `start` is chained by `||`, `&&` or `;` straight
+/// after a formatter run on the same line, as in `black --check . || echo
+/// needs-format`. The `.` there is a path, not a full stop, but prose after a
+/// real full stop (`src/main.rs. The T7 reports needs-format`) still breaks
+/// the chain.
+fn shell_chain_label(value: &str, start: usize, formatter_run: &Regex) -> bool {
+    static PROSE_BREAK: OnceLock<Regex> = OnceLock::new();
+    let line_start = value[..start].rfind('\n').map_or(0, |index| index + 1);
+    let line = &value[line_start..start];
+    let Some(run) = formatter_run.find_iter(line).last() else {
+        return false;
+    };
+    let between = &line[run.end()..];
+    let prose_break = PROSE_BREAK
+        .get_or_init(|| Regex::new(r"[.!?][ \t]+[A-Za-z]").expect("bounded prose break"));
+    let chained = between.trim_end();
+    !prose_break.is_match(between)
+        && (chained.ends_with("||") || chained.ends_with("&&") || chained.ends_with(';'))
 }

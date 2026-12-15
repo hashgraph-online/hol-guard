@@ -156,3 +156,27 @@ fn text_answers_name_the_reference_and_state() {
         "Child exited with status 0.\ndone\n"
     );
 }
+
+#[test]
+fn run_parses_vault_flags_and_preserves_child_args() {
+    let parsed = command(&[
+        "run",
+        "--env-file",
+        ".env.guard",
+        "--allow-host",
+        "api.openai.com",
+        "--json",
+        "--",
+        "node",
+        "app.js",
+        "--json",
+    ]);
+    assert!(parsed.json);
+    let Action::Run(opts) = parsed.action else {
+        panic!("run parses");
+    };
+    assert_eq!(opts.env_file.as_deref(), Some(".env.guard"));
+    assert_eq!(opts.allow_hosts, vec!["api.openai.com"]);
+    assert_eq!(opts.program, "node");
+    assert_eq!(opts.args, words(&["app.js", "--json"]));
+}

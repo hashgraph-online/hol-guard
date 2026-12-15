@@ -20,7 +20,7 @@ from pathlib import Path
 from .models import HarnessDetection
 from .runtime_identity_assessment import RuntimeIdentityAssessment, RuntimeIdentityError, assess_runtime_identity
 from .runtime_identity_candidates import RuntimeCandidates, collect_runtime_candidates
-from .runtime_identity_probe import RuntimeProbe
+from .runtime_identity_probe import RuntimeInstanceCounts, RuntimeProbe
 
 RUNTIME_POSTURE_SCHEMA = "guard.runtime-posture.v1"
 ADVISORIES_UNAVAILABLE = "runtime_advisories_unavailable"
@@ -170,17 +170,27 @@ def _instance_summary(probe: RuntimeProbe, instance_error: str | None) -> dict[s
                 "identified": artifact.get("executable_sha256") is not None,
             }
         )
+    counts = probe.instance_counts if probe.instance_counts is not None else _legacy_instance_counts(rows)
     return {
         "enumerated": probe.instances is not None,
         "assessed": probe.instances is not None and instance_error is None,
         "assessment_error": instance_error,
-        "running": sum(row["state"] == "running" for row in rows),
-        "exited": sum(row["state"] == "exited" for row in rows),
-        "unidentified": sum(row["state"] == "running" and not row["identified"] for row in rows),
+        "running": counts.running,
+        "exited": counts.exited,
+        "unidentified": counts.unidentified,
         "unbound_processes": probe.unbound_processes,
         "limit_reached": probe.instance_limit_reached,
         "rows": rows,
     }
+
+
+def _legacy_instance_counts(rows: Sequence[Mapping[str, object]]) -> RuntimeInstanceCounts:
+    """Preserve the report when an older native probe sends only its instance rows."""
+    return RuntimeInstanceCounts(
+        running=sum(row["state"] == "running" for row in rows),
+        exited=sum(row["state"] == "exited" for row in rows),
+        unidentified=sum(row["state"] == "running" and not row["identified"] for row in rows),
+    )
 
 
 def _assess(request: dict[str, object], advisory_bundle: Mapping[str, object] | None) -> RuntimeIdentityAssessment:

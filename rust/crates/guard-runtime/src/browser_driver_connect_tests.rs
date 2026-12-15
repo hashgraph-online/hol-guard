@@ -1,0 +1,243 @@
+use std::collections::HashMap;
+use std::fs;
+
+use serde_json::Value;
+
+use super::{connect, driver, package_name, plan, Environment};
+
+fn environment(home: &std::path::Path) -> Environment {
+    Environment {
+        home: home.to_path_buf(),
+        variables: HashMap::new(),
+    }
+}
+
+#[test]
+fn drivers_are_named_by_profile_id_or_server_name() {
+    assert_eq!(
+        driver("browser.playwright-mcp").unwrap().server,
+        "playwright"
+    );
+    assert_eq!(driver(" playwright ").unwrap().id, "browser.playwright-mcp");
+    assert_eq!(
+        driver("chrome-devtools").unwrap().id,
+        "browser.chrome-devtools-mcp"
+    );
+    assert!(driver("browser.unknown").is_none());
+}
+
+#[test]
+fn package_names_drop_their_version() {
+    assert_eq!(package_name("@playwright/mcp@latest"), "@playwright/mcp");
+    assert_eq!(package_name("@playwright/mcp"), "@playwright/mcp");
+    assert_eq!(
+        package_name("chrome-devtools-mcp@0.4.0"),
+        "chrome-devtools-mcp"
+    );
+    assert_eq!(package_name("-y"), "-y");
+}
+
+#[test]
+fn every_harness_gets_an_isolated_entry_in_its_own_file() {
+    let home = tempfile::tempdir().unwrap();
+    let environment = environment(home.path());
+    let guard_home = home.path().join("guard");
+    for (harness, file) in [
+        ("claude-code", ".claude.json"),
+        ("codex", ".codex/config.toml"),
+        ("cursor", ".cursor/mcp.json"),
+    ] {
+        let preview = plan("browser.playwright-mcp", harness, &environment).unwrap();
+        assert_eq!(preview.server.action, "create_file", "{harness}");
+        assert_eq!(preview.path, home.path().join(file));
+        assert!(preview.to_json()["isolated_profile"].as_bool().unwrap());
+        let answer = connect(
+            "browser.playwright-mcp",
+            harness,
+            &environment,
+            &guard_home,
+            None,
+        )
+        .unwrap();
+        assert_eq!(answer["written"], Value::Bool(true));
+        let text = fs::read_to_string(home.path().join(file)).unwrap();
+        assert!(text.contains("@playwright/mcp@latest"), "{text}");
+        assert!(text.contains("--isolated"), "{text}");
+        let again = plan("playwright", harness, &environment).unwrap();
+        assert_eq!(again.server.action, "already_connected");
+        assert_eq!(again.server.connected_as, vec!["playwright".to_owned()]);
+    }
+}
+
+#[test]
+fn an_entry_is_connected_by_what_it_runs_not_by_its_name() {
+    let home = tempfile::tempdir().unwrap();
+    let environment = environment(home.path());
+    let settings = home.path().join(".cursor/mcp.json");
+    fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    let write =
+        |servers: &str| fs::write(&settings, format!("{{\"mcpServers\": {servers}}}")).unwrap();
+
+    write(r#"{"playwright": {"command": "node", "args": ["other-server.js"]}}"#);
+    let taken = plan("playwright", "cursor", &environment).unwrap();
+    assert_eq!(taken.server.action, "conflict");
+    assert!(!taken.writes());
+
+    write(r#"{"web": {"command": "/opt/tools/bin/mcp-server-playwright"}}"#);
+    let by_path = plan("playwright", "cursor", &environment).unwrap();
+    assert_eq!(by_path.server.action, "already_connected");
+    assert_eq!(by_path.server.connected_as, vec!["web".to_owned()]);
+
+    write(r#"{"devtools": {"command": "chrome-devtools-mcp.cmd"}}"#);
+    let windows = plan("chrome-devtools", "cursor", &environment).unwrap();
+    assert_eq!(windows.server.action, "already_connected");
+}
+
+#[test]
+fn only_the_program_that_runs_counts_as_the_driver() {
+    let home = tempfile::tempdir().unwrap();
+    let environment = environment(home.path());
+    let settings = home.path().join(".cursor/mcp.json");
+    fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    let action = |entry: &str| {
+        fs::write(
+            &settings,
+            format!("{{\"mcpServers\": {{\"web\": {entry}}}}}"),
+        )
+        .unwrap();
+        plan("playwright", "cursor", &environment)
+            .unwrap()
+            .server
+            .action
+    };
+
+    for runs in [
+        r#"{"command": "npx", "args": ["-y", "@playwright/mcp@latest"]}"#,
+        r#"{"command": "npx", "args": ["--package", "@playwright/mcp", "mcp-server-playwright"]}"#,
+        r#"{"command": "npx", "args": ["--package=@playwright/mcp@1.2", "run"]}"#,
+        r#"{"command": "pnpm", "args": ["dlx", "@playwright/mcp"]}"#,
+        r#"{"command": "cmd", "args": ["/c", "npx", "-y", "@playwright/mcp"]}"#,
+        r#"{"command": "NPX.CMD", "args": ["@playwright/mcp"]}"#,
+    ] {
+        assert_eq!(action(runs), "already_connected", "{runs}");
+    }
+    for other in [
+        r#"{"command": "node", "args": ["server.js", "--label", "@playwright/mcp"]}"#,
+        r#"{"command": "npx", "args": ["-y", "other-mcp", "@playwright/mcp"]}"#,
+        r#"{"command": "npm", "args": ["install", "@playwright/mcp"]}"#,
+        r#"{"args": ["@playwright/mcp"]}"#,
+    ] {
+        assert_eq!(action(other), "add", "{other}");
+    }
+}
+
+#[test]
+fn a_turned_off_entry_is_neither_connected_nor_overwritten() {
+    let home = tempfile::tempdir().unwrap();
+    let environment = environment(home.path());
+    let settings = home.path().join(".cursor/mcp.json");
+    fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    fs::write(
+        &settings,
+        r#"{"mcpServers": {"playwright": {"command": "npx", "args": ["@playwright/mcp"], "disabled": true}}}"#,
+    )
+    .unwrap();
+    let preview = plan("playwright", "cursor", &environment).unwrap();
+    assert_eq!(preview.server.action, "conflict");
+    assert!(preview
+        .server
+        .problem
+        .as_deref()
+        .unwrap()
+        .contains("turned off"));
+    assert!(!preview.writes());
+}
+
+#[test]
+fn claude_config_dir_moves_the_settings_file() {
+    let home = tempfile::tempdir().unwrap();
+    let mut environment = environment(home.path());
+    let elsewhere = home.path().join("profile");
+    environment.variables.insert(
+        "CLAUDE_CONFIG_DIR".to_owned(),
+        elsewhere.to_string_lossy().into_owned(),
+    );
+    let preview = plan("playwright", "claude-code", &environment).unwrap();
+    assert_eq!(preview.path, elsewhere.join(".claude.json"));
+}
+
+#[test]
+fn a_file_changed_after_the_preview_is_not_written() {
+    let home = tempfile::tempdir().unwrap();
+    let environment = environment(home.path());
+    let path = home.path().join(".cursor/mcp.json");
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, "{\"mcpServers\": {}}\n").unwrap();
+    let preview = plan("playwright", "cursor", &environment).unwrap();
+    let seen = preview.before_sha256();
+    fs::write(
+        &path,
+        "{\"mcpServers\": {\"docs\": {\"command\": \"d\"}}}\n",
+    )
+    .unwrap();
+    let refused = connect(
+        "playwright",
+        "cursor",
+        &environment,
+        &home.path().join("guard"),
+        seen.as_deref(),
+    )
+    .unwrap_err();
+    assert_eq!(refused.code, "settings_changed");
+    assert!(!fs::read_to_string(&path).unwrap().contains("playwright"));
+}
+
+#[test]
+fn the_earlier_file_is_kept_in_the_guard_home() {
+    let home = tempfile::tempdir().unwrap();
+    let environment = environment(home.path());
+    let path = home.path().join(".claude.json");
+    fs::write(&path, "{\"theme\": \"dark\"}\n").unwrap();
+    let preview = plan("chrome-devtools", "claude-code", &environment).unwrap();
+    let guard_home = home.path().join("guard");
+    connect(
+        "chrome-devtools",
+        "claude-code",
+        &environment,
+        &guard_home,
+        preview.before_sha256().as_deref(),
+    )
+    .unwrap();
+    let backups = super::write::backups_dir(&guard_home, "claude-code");
+    let kept: Vec<_> = fs::read_dir(backups).unwrap().collect();
+    assert_eq!(kept.len(), 1);
+    let written: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(written["theme"], "dark");
+    assert_eq!(written["mcpServers"]["chrome-devtools"]["type"], "stdio");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_linked_settings_file_is_refused() {
+    let home = tempfile::tempdir().unwrap();
+    let environment = environment(home.path());
+    let target = home.path().join("real.json");
+    fs::write(&target, "{}").unwrap();
+    std::os::unix::fs::symlink(&target, home.path().join(".claude.json")).unwrap();
+    let refused = plan("playwright", "claude-code", &environment).unwrap_err();
+    assert_eq!(refused.code, "settings_link");
+}
+
+#[test]
+fn unknown_drivers_and_harnesses_are_refused() {
+    let home = tempfile::tempdir().unwrap();
+    let environment = environment(home.path());
+    assert_eq!(
+        plan("selenium", "codex", &environment).unwrap_err().code,
+        "driver_unknown"
+    );
+    assert_eq!(
+        plan("playwright", "vim", &environment).unwrap_err().code,
+        "harness_unknown"
+    );
+}

@@ -13,7 +13,6 @@ from codex_plugin_scanner.guard.codex_live_decision import (
     complete_codex_live_decision,
     resolve_codex_live_allow_authority,
 )
-from codex_plugin_scanner.guard.codex_live_decision_revalidation import revalidate_codex_live_allow
 from codex_plugin_scanner.guard.config import update_guard_settings
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.live_process_identity import (
@@ -23,6 +22,7 @@ from codex_plugin_scanner.guard.live_process_identity import (
     process_start_token,
 )
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.test_codex_live_decision_revalidation import revalidate_codex_live_allow
 from tests.test_native_review_codex_live_wait import _allow_once
 
 

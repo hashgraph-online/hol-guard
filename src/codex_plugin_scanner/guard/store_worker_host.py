@@ -52,6 +52,15 @@ class StoreWorkerHostMixin:
         nonce = self._native_store_call("take_worker_refresh_request", {})
         return nonce if isinstance(nonce, str) else None
 
+    def take_worker_refresh_state(self: _NativeStore) -> tuple[str | None, int | None]:
+        """Take the pending refresh and observe the durable Review outbox generation."""
+
+        state = self._native_store_call("take_worker_refresh_request", {"include_outbox_generation": True})
+        if not isinstance(state, dict):
+            return (state if isinstance(state, str) else None), None
+        nonce, generation = state.get("nonce"), state.get("outbox_generation")
+        return (nonce if isinstance(nonce, str) else None), (generation if type(generation) is int else None)
+
     def record_worker_refresh_status(
         self: _NativeStore, *, nonce: str, running: bool, sync_running: bool, now: str
     ) -> None:

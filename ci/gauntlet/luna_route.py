@@ -53,7 +53,7 @@ def parse_backend(value: str) -> tuple[str, str]:
     return provider, model
 
 
-STARTUP_SECONDS = 60.0
+STARTUP_SECONDS = 180.0  # a loaded host can take minutes to start the adapter
 STDERR_LINES = 20
 STDERR_LINE_CHARS = 1024
 # Long opaque runs (tokens, keys, JWTs) and bearer values never reach an error message.

@@ -132,6 +132,15 @@ fn only_markup_lines_are_set_aside() {
         without_markup("See /etc/passwd ..\n"),
         "See /etc/passwd ..\n"
     );
+    // A one-colon directive loses its marker; the text after it stays.
+    assert_eq!(
+        without_markup("Cut.\n\n    .. note:\n\n        in-place.\n"),
+        "Cut.\n\n\n\n        in-place.\n"
+    );
+    assert_eq!(
+        without_markup(".. note: ../../etc/passwd\n.. ../x: y\n.. /etc/x: y"),
+        " ../../etc/passwd\n.. ../x: y\n.. /etc/x: y"
+    );
 }
 
 #[test]
@@ -216,6 +225,60 @@ fn a_read_only_property_is_not_an_assignment_hook() {
         "class C:\n    @property; x = property(get, put)\n",
     ] {
         assert!(read_any(&[hook, copy]), "{hook}");
+    }
+}
+
+#[test]
+fn a_getter_only_property_call_is_not_an_assignment_hook() {
+    let made =
+        "def make(method, message):\n    method.__doc__ = message\n    return property(method)\n";
+    assert!(!read_any(&[made]));
+    let copy = "batched.__doc__ = _batched.__doc__\n";
+    assert!(!read_any(&["class C:\n    x = property( get )\n", copy]));
+    for hook in [
+        "class C:\n    x = property(get, put)\n",
+        "class C:\n    x = property(get).setter(put)\n",
+        "class C:\n    x = property(*parts)\n",
+        "class C:\n    x = property(fset=put)\n",
+        "class C:\n    x = lib.property(get)\n",
+        "class C:\n    @property(get)\n    def x(self):\n        return 1\n",
+        "def property(f):\n    return f\nclass C:\n    x = property(get)\n",
+        "class property(object):\n    pass\n",
+        "class C:\n    x = (lib.  # continuation\n        property(get))\n",
+        "class C:\n    @(property(get))\n    def x(self):\n        return 1\n",
+        "class C:\n    x = lib. \\\n        property(get)\n",
+    ] {
+        assert!(read_any(&[hook, copy]), "{hook}");
+    }
+}
+
+#[test]
+fn a_plain_attrgetter_is_not_a_docstring_read() {
+    assert!(!read(
+        "from operator import (\n    attrgetter,\n    itemgetter,\n)\nreal = attrgetter('real')\nkey = attrgetter(\"a.b\", '_c')\n"
+    ));
+    assert!(!read("from operator import itemgetter, attrgetter\n"));
+    assert!(!read(
+        "import operator\nkey = operator.attrgetter('name')\n"
+    ));
+    for code in [
+        "print(open(operator.attrgetter(n)(f)).read())\n",
+        "from operator import attrgetter as ag\nprint(open(ag(n)(f)).read())\n",
+        "from operator import attrgetter\nag = attrgetter\n",
+        "from operator import itemgetter; ag = attrgetter\n",
+        "from operator import attrgetter \\\n    as ag\nprint(open(ag(n)(f)).read())\n",
+        "from operator import (attrgetter\n    as ag)\nprint(open(ag(n)(f)).read())\n",
+        "from operator import (attrgetter  # helper\n    as ag)\nprint(open(ag(n)(f)).read())\n",
+        "from operator import (itemgetter, attrgetter as ag,)\nprint(open(ag(n)(f)).read())\n",
+        "from operator import attrgetter\ncall(x := \"\"\"\nfrom operator import (# \"\"\",\nattrgetter)\n",
+        "from operator import attrgetter\nx = \"\"\"\nfrom operator import \"\"\", attrgetter\n",
+        "print(open(attrgetter('__doc__')(f)).read())\n",
+        "print(open(attrgetter('f.__wrapped__')(m)).read())\n",
+        "print(open(attrgetter('__d' 'oc__')(f)).read())\n",
+        "print(open(attrgetter(*names)(f)).read())\n",
+        "print(open(attrgetter('a', n)(f)).read())\n",
+    ] {
+        assert!(read(code), "{code}");
     }
 }
 

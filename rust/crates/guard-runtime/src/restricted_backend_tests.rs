@@ -82,6 +82,18 @@ fn maximum_replacement_text_fits_the_transport_response_budget() {
 }
 
 #[test]
+fn stream_draining_retains_only_its_prefix_without_stopping_the_reader() {
+    for data in [&b""[..], &b"abc"[..], &b"abcde"[..]] {
+        let mut stream = io::Cursor::new(data);
+        let retained = data.len().min(3);
+        let (bytes, truncated) = drain_bounded(&mut stream, 3).unwrap();
+        assert_eq!(bytes, data[..retained]);
+        assert_eq!(truncated, data.len() > 3);
+        assert_eq!(stream.position(), data.len() as u64);
+    }
+}
+
+#[test]
 fn output_is_bounded_per_stream_without_a_false_truncation_notice() {
     for size in [0, OUTPUT_LIMIT, OUTPUT_LIMIT + 1] {
         let mut file = tempfile::tempfile().unwrap();

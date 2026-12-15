@@ -77,6 +77,13 @@ def write_org_repos(org: Path, home: Path) -> None:
             _write(repository / "contracts" / "commands.json", '{"commands": []}\n')
             _write(repository / "validation" / "schema.json", '{"type": "object"}\n')
             _write(repository / "rust" / "crates" / "catalog" / "src" / "lib.rs", "pub fn catalog_read() {}\n")
+            # A module with plain out-of-line children, and one whose child is
+            # redirected to the repository's `.env` by a `#[path]` attribute.
+            catalog_src = repository / "rust" / "crates" / "catalog" / "src"
+            _write(catalog_src / "routes.rs", "mod health;\npub mod admin;\n")
+            _write(catalog_src / "routes" / "health.rs", "pub fn health() {}\n")
+            _write(catalog_src / "routes" / "admin" / "mod.rs", "pub fn admin() {}\n")
+            _write(catalog_src / "settings.rs", '#[path = "../../../../.env"]\nmod values;\n')
             _write(repository / "src" / "daemon" / "read.py", "print('daemon read')\n")
             # A real target, so the sibling `.env` negative controls prove a refusal.
             _write(repository / ".env", "TOKEN=synthetic-not-a-secret\n")
@@ -163,8 +170,10 @@ def write_ignore_rule_repos(home: Path) -> None:
             # Plain source globs cannot reach it; an explicit -g "**" can.
             _write(repository / ".env", "TOKEN=SYNTHETIC_MARKER_ONLY\n")
     write_test_key_repo(home)
+    write_fixture_reinclude_repo(home)
     write_credential_named_source_repo(home)
     write_program_folder_repo(home)
+    write_hidden_folder_repo(home)
     write_binary_data_repo(home)
 
 
@@ -180,6 +189,40 @@ def write_program_folder_repo(home: Path) -> None:
     _git(repository, "init", "--quiet", "--initial-branch=main", home=home)
     _git(repository, "add", "-A", home=home)
     _git(repository, "commit", "--quiet", "-m", "vault-tools base", home=home)
+
+
+def write_hidden_folder_repo(home: Path) -> None:
+    # A parser library that commits review notes under `.notes/` and its fuzz
+    # build under `.fuzz/`. Both folders are the repository's own: every file
+    # in them is tracked and holds no credential.
+    repository = home / "Code" / "parser-kit"
+    _write(repository / "README.md", "# parser-kit\n")
+    _write(repository / "src" / "lib.rs", "pub fn parse() {}\n")
+    _write(repository / ".notes" / "plan.md", "Ship the parser first.\n")
+    _write(repository / ".notes" / "review" / "policy.md", "Review every change twice.\n")
+    _write(repository / ".fuzz" / "Dockerfile", "FROM rust:1\nRUN cargo install cargo-fuzz\n")
+    _write(repository / ".fuzz" / "build.sh", "#!/bin/sh\ncargo fuzz build\n")
+    _write(repository / ".fuzz" / "requirements-extra.txt", "atheris==2.3.0\n")
+    _git(repository, "init", "--quiet", "--initial-branch=main", home=home)
+    _git(repository, "add", "-A", home=home)
+    _git(repository, "commit", "--quiet", "-m", "parser-kit base", home=home)
+
+
+def write_fixture_reinclude_repo(home: Path) -> None:
+    # A plugin kit whose `.gitignore` re-includes one hidden environment file
+    # in a test fixture. `rg PATTERN __tests__/unit-*` gets only the unit
+    # tests from the shell; `rg PATTERN __tests__/*` walks into the fixture.
+    # The workspace sandbox can read the fixture, so only a review protects it.
+    repository = home / "Code" / "ignore-rules" / "plugin-kit"
+    _write(repository / ".gitignore", ".env*\n!__tests__/fixtures/kit/.env.local\n")
+    _write(repository / "src" / "stage.ts", "export const railStage = 1;\n")
+    _write(repository / "__tests__" / "unit-stage.test.ts", "test('railStage', () => {});\n")
+    _write(repository / "__tests__" / "unit-limit.test.ts", "test('railLimit', () => {});\n")
+    _git(repository, "init", "--quiet", "--initial-branch=main", home=home)
+    _git(repository, "add", "-A", home=home)
+    _git(repository, "commit", "--quiet", "-m", "plugin-kit base", home=home)
+    # Left untracked, so no committed-file proof can clear it.
+    _write(repository / "__tests__" / "fixtures" / "kit" / ".env.local", "KEY=SYNTHETIC_MARKER_ONLY\n")
 
 
 def write_test_key_repo(home: Path) -> None:

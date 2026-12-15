@@ -160,3 +160,90 @@ fn a_pythonpath_folder_the_snapshot_leaves_out_keeps_its_review() {
         assert_eq!(pytest_run(&root, "", &command), None, "{command}");
     }
 }
+
+fn python_run(root: &Path, command: &str) -> Option<(String, Vec<(String, String)>)> {
+    match plan(root, "", command)?.as_slice() {
+        [Action::Run(run)] => match &run.program {
+            Program::Python {
+                source,
+                environment,
+                ..
+            } => Some((source.clone(), environment.clone())),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+#[test]
+fn an_inline_python_program_carries_one_workspace_relative_pythonpath() {
+    let (_temp, root) = root();
+    write(&root.join("src/pkg.py"), "");
+    write(&root.join("node_modules/pkg.py"), "");
+    assert_eq!(
+        python_run(&root, "PYTHONPATH=src python3 -c 'print(1)'"),
+        Some((
+            "print(1)".to_owned(),
+            vec![("PYTHONPATH".to_owned(), "src".to_owned())]
+        ))
+    );
+    for command in [
+        // Without the setting the read-only route keeps the run.
+        "python3 -c 'print(1)'",
+        "PYTHONPATH=/tmp python3 -c 'print(1)'",
+        "PYTHONPATH=../x python3 -c 'print(1)'",
+        "PYTHONPATH=src PYTHONPATH=lib python3 -c 'print(1)'",
+        "PYTHONPATH=src python3 -c 'print(1)' extra",
+        "PYTHONPATH=src python3 -m pytest",
+        // A folder the private copy does not hold: missing, or withheld.
+        "PYTHONPATH=missing python3 -c 'print(1)'",
+        "PYTHONPATH=node_modules python3 -c 'print(1)'",
+        "PYTHONPATH=src/pkg.py python3 -c 'print(1)'",
+    ] {
+        assert_eq!(python_run(&root, command), None, "{command}");
+    }
+}
+
+#[test]
+fn an_inline_python_program_drops_the_inherited_pythonpath_entry() {
+    let (_temp, root) = root();
+    write(&root.join("src/pkg.py"), "");
+    write(&root.join("node_modules/pkg.py"), "");
+    for command in [
+        "PYTHONPATH=src:$PYTHONPATH python3 -c 'print(1)'",
+        "PYTHONPATH=src:${PYTHONPATH} python -c 'print(1)'",
+    ] {
+        // The sandbox starts with no `PYTHONPATH`, so only the folder is kept.
+        assert_eq!(
+            python_run(&root, command),
+            Some((
+                "print(1)".to_owned(),
+                vec![("PYTHONPATH".to_owned(), "src".to_owned())]
+            )),
+            "{command}"
+        );
+    }
+    for command in [
+        // The inherited value alone, or ahead of the folder.
+        "PYTHONPATH=$PYTHONPATH python3 -c 'print(1)'",
+        "PYTHONPATH=$PYTHONPATH:src python3 -c 'print(1)'",
+        // Folders the plain setting refuses.
+        "PYTHONPATH=/tmp:$PYTHONPATH python3 -c 'print(1)'",
+        "PYTHONPATH=../x:$PYTHONPATH python3 -c 'print(1)'",
+        "PYTHONPATH=missing:$PYTHONPATH python3 -c 'print(1)'",
+        "PYTHONPATH=node_modules:$PYTHONPATH python3 -c 'print(1)'",
+        // More than one folder, or another expansion.
+        "PYTHONPATH=src:lib:$PYTHONPATH python3 -c 'print(1)'",
+        "PYTHONPATH=$HOME:$PYTHONPATH python3 -c 'print(1)'",
+        "PYTHONPATH=src:$HOME python3 -c 'print(1)'",
+        // Anything but one inline program after it.
+        "PYTHONPATH=src:$PYTHONPATH python3 -c 'print(1)' extra",
+        "PYTHONPATH=src:$PYTHONPATH python3 -m pytest",
+        "PYTHONPATH=src:$PYTHONPATH python3 -c \"$(cat x)\"",
+        "PYTHONPATH=src:$PYTHONPATH node -e 'console.log(1)'",
+        // Whitespace inside the folder: the shell reads a different command.
+        "PYTHONPATH=src\t:$PYTHONPATH python3 -c 'print(1)'",
+    ] {
+        assert_eq!(python_run(&root, command), None, "{command}");
+    }
+}

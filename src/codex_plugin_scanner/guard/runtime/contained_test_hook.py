@@ -13,11 +13,12 @@ from .contained_authority import asked_again_as_wrapped, carried_receipt, settle
 from .contained_command_prefix import (
     _assignments_applied,
     _peel_for_receipt,
-    _split_command_prefix,
     command_words,
-    peel_run_prefixes,
     planned_route_argv,
+    read_program_kind,
+    read_program_preflight,
 )
+from .contained_command_prefix import _split_command_prefix as _split_command_prefix
 from .contained_run_directory import as_directory_change, as_run_root
 from .contained_test_request import _contained_receipt, _names_pytest, _reject, contained_expectation
 from .contained_test_request import read_contained_test_request as read_contained_test_request
@@ -30,7 +31,6 @@ from .contained_wrapper import (
 )
 from .restricted_inline_eval import prepare_restricted_inline_eval, run_restricted_inline_eval
 from .restricted_package_test import (
-    KIND_NAMES,
     PACKAGE_TEST_PROFILE,
     PACKAGE_TEST_REASON,
     resolve_package_test,
@@ -358,30 +358,19 @@ def run_authorized_contained_test(
         # receipt still runs the command.
         if words is None:
             raise unreadable or _reject()
-        command, _ = _split_command_prefix(words)
         # Native authority reads a system `timeout` and each launcher it
         # knows through to the program they run, so the planners below are
         # handed that program. A clock still bounds this run: it only ever
         # shortens the deadline.
-        command, clock = peel_run_prefixes(command)
+        command, clock, classification = read_program_preflight(words)
         if clock is not None:
             timeout_seconds = min(timeout_seconds, clock)
-        from ..native_restricted_pytest import restricted_native
 
-        def _kinds(words: list[str]) -> dict[str, bool]:
-            answer = restricted_native("contained_kind", {"command": words}, dict)
-            if set(answer) != KIND_NAMES or any(type(value) is not bool for value in answer.values()):
-                raise _reject()
-            return answer
-
-        # The package-test alias travels with the other kinds, so an ordinary
-        # contained run asks native authority once. Only the alias pays for a
-        # second reading, of the words its script actually spells.
-        kinds = _kinds(command)
+        kinds = read_program_kind(command, classification)
         package_test = kinds["package_test"]
         if package_test:
             command = list(resolve_package_test(command, workspace=workspace, cwd=cwd))
-            kinds = _kinds(command)
+            kinds = read_program_kind(command)
         planned_command = command
         inline_eval, node_test, vitest, git, node_tool = (
             kinds[key] for key in ("inline_eval", "node_test", "vitest", "git", "node_tool")

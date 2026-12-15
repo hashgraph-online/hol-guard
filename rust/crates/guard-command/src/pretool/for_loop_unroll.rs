@@ -9,8 +9,14 @@
 mod arithmetic;
 #[path = "for_loop_unroll_body.rs"]
 pub(super) mod body;
+#[path = "for_loop_unroll_brace.rs"]
+mod brace;
 #[path = "for_loop_unroll_conditional.rs"]
 mod conditional;
+#[path = "for_loop_unroll_counted.rs"]
+pub(super) mod counted;
+#[path = "for_loop_unroll_home.rs"]
+mod home;
 #[path = "for_loop_unroll_seq.rs"]
 mod seq;
 
@@ -97,9 +103,7 @@ fn unrolled<'a>(
     home_dir: Option<&str>,
     place: Place,
 ) -> Option<(String, &'a str)> {
-    let home = home_dir
-        .map(|home| home.trim_end_matches('/'))
-        .filter(|home| home.starts_with('/') && home.len() > 1 && safe_value(home));
+    let home = home_dir.and_then(home::header_home);
     if command
         .chars()
         .any(|c| c.is_control() && !matches!(c, '\n' | '\t'))
@@ -113,7 +117,7 @@ fn unrolled<'a>(
         return None;
     }
     let rest = keyword(rest, "in")?;
-    let (mut words, literal_brackets, rest) = header_words(rest, home)?;
+    let (mut words, literal_brackets, rest) = header_words(rest, home.as_deref())?;
     if words.is_empty() {
         return None;
     }
@@ -144,6 +148,9 @@ fn unrolled<'a>(
             (passes.first()?.clone(), after?, Some(passes))
         }
     };
+    if body::capture::left_to_the_poll_reader(&items) {
+        return None;
+    }
     let (piped, tail, rest) = match place {
         Place::Alone => {
             // A pipe into text filters after `done` reads the whole loop's
@@ -564,10 +571,17 @@ fn header_words<'a>(text: &'a str, home: Option<&str>) -> Option<(Vec<String>, b
                 in_word = true;
             }
             // A whole unquoted word such as `{1..60}` is a sequence the shell
-            // writes out as its numbers before the loop runs.
-            '{' if !in_word => {
-                let (numbers, length) = sequence(&text[index..])?;
-                words.extend(numbers.into_iter().map(|number| (number, false, false)));
+            // writes out as its numbers before the loop runs, and an unquoted
+            // comma brace such as `src/{a,b}.ts` is the words it makes.
+            '{' if !quoted && !bare_pattern => {
+                let (expanded, length) =
+                    match (!in_word).then(|| sequence(&text[index..])).flatten() {
+                        Some(numbers) => numbers,
+                        None => brace::list_words(&current, &text[index..])?,
+                    };
+                words.extend(expanded.into_iter().map(|word| (word, false, false)));
+                current.clear();
+                in_word = false;
                 for _ in 1..length {
                     chars.next();
                 }

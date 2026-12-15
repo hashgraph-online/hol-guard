@@ -36,6 +36,8 @@ use crate::pyjson::{self, in_surrogate_plane, PyVal};
 use crate::runner_authority_detector::args_object;
 use crate::runner_authority_op::{KindResult, ERR_INVALID};
 
+#[path = "inventory_aibom_extensions.rs"]
+pub(crate) mod aibom_extensions;
 #[path = "inventory_artifact_metadata.rs"]
 mod artifact_metadata;
 #[path = "inventory_item_description.rs"]

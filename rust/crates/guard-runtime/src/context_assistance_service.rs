@@ -36,6 +36,8 @@ mod wake;
 #[path = "context_assistance_service_workspace.rs"]
 mod workspace;
 use lifecycle::configure;
+#[cfg(all(test, feature = "agent_network_mls"))]
+pub(crate) use workspace::network_workspace_result;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Check {

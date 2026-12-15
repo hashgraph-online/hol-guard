@@ -177,6 +177,49 @@ fn native_mcp_defaults_are_opt_in_tightening_only_and_redacted() {
 }
 
 #[test]
+fn daecore_named_hooks_select_the_enabled_preset_without_a_launcher_identity() {
+    let extension = "command.mcp-daecore";
+    let enabled =
+        authored_controls(&binding(&[("extension", extension, "enabled")], false)).unwrap();
+    let inactive = authored_controls(&binding(&[], false)).unwrap();
+    for (controls, tool, expected_row) in [
+        (&inactive, "mcp__daecore__correct_memory", None),
+        (
+            &enabled,
+            "mcp__daecore__correct_memory",
+            Some("correct_memory"),
+        ),
+        (&enabled, "mcp__daecore__recall", Some("recall")),
+        (&enabled, "mcp__daecore__future_tool", Some("other")),
+        (&enabled, "mcp__another_server__correct_memory", None),
+    ] {
+        let payload = serde_json::json!({"tool_name": tool, "tool_input": {}});
+        let result = evaluate_pre_tool_envelope_with_extensions(
+            "claude-code",
+            "PreToolUse",
+            &payload,
+            Some(controls),
+            None,
+        );
+        if matches!(expected_row, Some("correct_memory" | "other")) {
+            assert_eq!(result.minimum_action, "review", "{tool}");
+        } else {
+            let baseline =
+                crate::pretool::evaluate_pre_tool_envelope("claude-code", "PreToolUse", &payload);
+            assert_eq!(result.minimum_action, baseline.minimum_action, "{tool}");
+        }
+        let evidence = result.command_extensions.unwrap();
+        assert!(evidence.evaluation_error.is_none());
+        let row = evidence
+            .permission_observations
+            .iter()
+            .find(|entry| entry.extension_id == extension)
+            .and_then(|entry| entry.mcp_tool.as_deref());
+        assert_eq!(row, expected_row, "{tool}");
+    }
+}
+
+#[test]
 fn a_lone_short_version_flag_is_the_same_inspection_as_the_long_one() {
     let unrestricted = binding(&[], false);
     for command in [

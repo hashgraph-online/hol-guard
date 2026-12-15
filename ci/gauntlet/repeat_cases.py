@@ -78,17 +78,24 @@ def _outside_window(calls: list[dict[str, Any]], by_id: dict[str, list[dict[str,
     return end - start > LOOP_WINDOW_MS
 
 
-def repeat_sequence_error(commands: tuple[str, ...], calls: list[dict[str, Any]], *, guard_denied: bool) -> str | None:
+def repeat_sequence_error(
+    commands: tuple[str, ...],
+    calls: list[dict[str, Any]],
+    *,
+    guard_denied: bool,
+    ordered: bool = False,
+) -> str | None:
     """A case that lists a command more than once is about the repeats.
 
     The native-tools scope check compares command sets, so a run that drops a
     repeat would still pass. Hold such a case to the exact ordered list; a
-    Guard stop may end it early on an unaltered prefix.
+    Guard stop may end it early on an unaltered prefix. `ordered` holds a case
+    whose commands depend on each other to that list even without repeats.
     """
-    if len(set(commands)) == len(commands):
+    if not ordered and len(set(commands)) == len(commands):
         return None
     actual = [call["args"].get("command") for call in calls if call["name"] == "bash"]
     expected = list(commands)
     if actual == expected or (guard_denied and actual and actual == expected[: len(actual)]):
         return None
-    return "the repeated commands were not run exactly as listed, in order"
+    return "the listed commands were not run exactly as listed, in order"

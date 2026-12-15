@@ -94,6 +94,10 @@ fn global_options_before_api_keep_the_repository_exemption() {
         "gh --hostname github.com api repos/example-org/app/actions/runs/1 -f name=hol-guard",
         "gh api repos/example-org/app/actions/runs/1 -fname=hol-guard",
         "gh api repos/example-org/app/actions/runs/1 -f=name=hol-guard",
+        // `--hostname` takes `api` as its value, so the endpoint is a stray
+        // word. `gh` arguments are judged by where they point, and this one
+        // points at nothing Guard keeps.
+        "gh --hostname api repos/example-org/hol-guard/actions/runs/1",
     ] {
         assert!(!names_guard_outside_message(&segment(command), &Moved::default()), "{command}");
     }
@@ -101,7 +105,6 @@ fn global_options_before_api_keep_the_repository_exemption() {
         "gh --hostname github.com api repos/example-org/app/contents/.hol-guard/config",
         "gh --hostname github.com api repos/example-org/app/actions/runs/1 -f name=.hol-guard/config",
         "gh api repos/example-org/app/actions/runs/1 -fname=.hol-guard/config",
-        "gh --hostname api repos/example-org/hol-guard/actions/runs/1",
     ] {
         assert!(names_guard_outside_message(&segment(command), &Moved::default()), "{command}");
     }

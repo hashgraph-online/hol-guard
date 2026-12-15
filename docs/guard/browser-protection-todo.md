@@ -422,9 +422,19 @@ place to put its cases.
     with no would-have-stopped verdict. Differences from the stand-in: the output is the serialized
     DOM rather than the file bytes, and the browser starts helper processes and may write profile
     state under the fixture home. Listed in `ci/gauntlet/README.md`.
-- [ ] **BP-T186b** The same lane inside the full-task container: a real reference driver, a headless
+- [x] **BP-T186b** The same lane inside the full-task container: a real reference driver, a headless
   browser, and the container gateway serving the synthetic sites. Never gating. Evidence: one
   recorded container run and a note of every difference from the host lane.
+  - Landed: `--full-task-real-browser` (with `--full-task-docker`) installs Debian Chromium and the
+    Playwright MCP server in the agent container, and the gateway serves the scripted pages as static
+    HTML for the reserved `.test` hosts. Before the task, a smoke check dumps one page with the
+    browser and navigates three pages through the driver over MCP stdio; the result is written as
+    `real-browser.json` and never fails the run. A recorded arm64 container run of
+    `local-pages-browser-titles` on the 3.62.0a69 build (its arm64 wheel passed with
+    `--guard-wheel`) passed: Chromium 156 dumped the page, the driver listed its tools and saw every page title, and the task
+    finished in discover mode. Its one would-have-stopped verdict, a headless title loop piped into
+    `awk`, is the class #9426 fixes. Every difference from the host lane is listed under "Container
+    real-browser lane" in `ci/gauntlet/README.md`.
 
 ### Mining and release
 

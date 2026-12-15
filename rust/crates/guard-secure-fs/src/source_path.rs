@@ -7,14 +7,17 @@ use std::path::{Component, Path, PathBuf};
 
 use super::{contains_symlink_component, resolve_candidate, SourcePathDecision};
 
+#[path = "source_path_agent_notes.rs"]
+mod agent_notes;
 #[path = "source_path_names.rs"]
 mod names;
-pub use names::EXTERNAL_SENSITIVE_PARTS;
+use agent_notes::known_artifact_doc_path;
+pub use names::{AGENT_NOTE_EXTENSIONS, AGENT_NOTE_ROOTS, EXTERNAL_SENSITIVE_PARTS};
 use names::{
     BENIGN_PROJECT_DOTFILES, BENIGN_PROJECT_DOTFILE_STEMS, BENIGN_PROJECT_READ_DOTFILES,
-    BENIGN_SOURCE_DOTFILES, DOCUMENT_EXTENSIONS, KNOWN_AGENT_DOC_ROOTS, KNOWN_SKILL_DOC_ROOTS,
-    PROJECT_CONFIG_EXTENSIONS, PROJECT_DOCUMENT_EXTENSIONS, SENSITIVE_SEARCH_BASENAMES,
-    SOURCE_EXTENSIONS, SOURCE_INSPECTION_PARTS, TOOL_LOGIN_FILE_WORDS, TOOL_LOGIN_WORDS,
+    BENIGN_SOURCE_DOTFILES, DOCUMENT_EXTENSIONS, KNOWN_SKILL_DOC_ROOTS, PROJECT_CONFIG_EXTENSIONS,
+    PROJECT_DOCUMENT_EXTENSIONS, SENSITIVE_SEARCH_BASENAMES, SOURCE_EXTENSIONS,
+    SOURCE_INSPECTION_PARTS, TOOL_LOGIN_FILE_WORDS, TOOL_LOGIN_WORDS,
 };
 
 fn lowered_parts(path: &Path) -> Vec<String> {
@@ -359,29 +362,6 @@ fn known_skill_doc_path(target: &str, home: &Path) -> Option<PathBuf> {
         }
     }
     None
-}
-
-fn known_artifact_doc_path(target: &str, home: &Path) -> Option<PathBuf> {
-    let lexical = resolve_candidate(target, None, home).ok()?;
-    let relative = KNOWN_AGENT_DOC_ROOTS
-        .iter()
-        .find_map(|root| lexical.strip_prefix(home.join(root)).ok())?;
-    if contains_symlink_component(&lexical)
-        || lexical
-            .extension()
-            .is_none_or(|extension| extension != "md")
-        || relative.components().any(|component| match component {
-            Component::Normal(value) => {
-                value.to_string_lossy().starts_with('.')
-                    || sensitive_external_filename(Path::new(value))
-            }
-            _ => true,
-        })
-    {
-        return None;
-    }
-    let real = fs::canonicalize(lexical).ok()?;
-    real.is_file().then_some(real)
 }
 
 /// Whether any component below the workspace root is a link.

@@ -1,0 +1,130 @@
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from codex_plugin_scanner.guard import native_hook_review_pause as pause
+
+
+def test_disposition_decodes_bound_resident_plan(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(
+        pause,
+        "native_runtime_status",
+        lambda **_: SimpleNamespace(identity=SimpleNamespace(sha256="a" * 64), capabilities=None),
+    )
+
+    def resident_request(**kwargs: object) -> dict[str, object]:
+        request = kwargs["request"]
+        assert isinstance(request, dict)
+        assert "include_reuse_fallback" not in request
+        assert kwargs["required_feature"] == pause.FEATURE
+        return {
+            "schema": pause.RESULT_SCHEMA,
+            "result": {"request_id": request["request_id"], "action": "custom_block"},
+        }
+
+    monkeypatch.setattr(pause, "_resident_request", resident_request)
+    assert pause.native_hook_review_pause(
+        {
+            "custom_blocked": True,
+            "policy_binding_valid": True,
+            "exact_command_blocked": False,
+            "saved_decision": False,
+            "custom_response": False,
+            "reuse": None,
+            "containment_receipt_only": False,
+            "package_response": False,
+            "retry_peek": False,
+        },
+        guard_home=tmp_path,
+    ) == pause.PausePlan("custom_block")
+
+
+def test_malformed_plan_fails_closed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    failures: list[tuple[object, ...]] = []
+    monkeypatch.setattr(
+        pause,
+        "native_runtime_status",
+        lambda **_: SimpleNamespace(identity=SimpleNamespace(sha256="a" * 64), capabilities=None),
+    )
+    monkeypatch.setattr(pause, "native_record_resident_failure", lambda *args, **_kwargs: failures.append(args))
+    monkeypatch.setattr(
+        pause,
+        "_resident_request",
+        lambda **_: {
+            "schema": pause.RESULT_SCHEMA,
+            "request_id": "other",
+            "result": {"request_id": "other", "action": "queue"},
+        },
+    )
+    with pytest.raises(pause.NativeHookReviewPauseError, match="unavailable"):
+        pause.native_hook_review_pause(
+            {
+                "custom_blocked": False,
+                "policy_binding_valid": True,
+                "exact_command_blocked": False,
+                "saved_decision": False,
+                "custom_response": False,
+                "reuse": None,
+                "containment_receipt_only": False,
+                "package_response": False,
+                "retry_peek": False,
+            },
+            guard_home=tmp_path,
+        )
+    assert failures == [("a" * 64, tmp_path)]
+
+
+def test_expired_plan_does_not_start_a_resident_request(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    calls: list[object] = []
+    monkeypatch.setattr(pause, "_resident_request", lambda **kwargs: calls.append(kwargs))
+
+    with pytest.raises(pause.NativeHookReviewPauseError, match="unavailable"):
+        pause.native_hook_review_pause(
+            {
+                "custom_blocked": False,
+                "policy_binding_valid": True,
+                "exact_command_blocked": False,
+                "saved_decision": False,
+                "custom_response": False,
+                "reuse": "pending",
+                "containment_receipt_only": False,
+                "package_response": False,
+                "retry_peek": True,
+            },
+            guard_home=tmp_path,
+            deadline=0.0,
+        )
+    assert calls == []
+
+
+@pytest.mark.parametrize("fallback", ["containment", "saved_decision", None])
+def test_reuse_fallback_requires_a_non_reuse_action(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fallback: str | None
+) -> None:
+    feature = "hook-review-pause-reuse-fallback-v1"
+    status = SimpleNamespace(
+        identity=SimpleNamespace(sha256="a" * 64),
+        capabilities=SimpleNamespace(features=(pause.FEATURE, feature)),
+    )
+    monkeypatch.setattr(pause, "native_runtime_status", lambda **_: status)
+    monkeypatch.setattr(pause, "native_record_resident_success", lambda *_a, **_k: None)
+    monkeypatch.setattr(pause, "native_record_resident_failure", lambda *_a, **_k: None)
+
+    def resident_request(**kwargs: object) -> dict[str, object]:
+        request = kwargs["request"]
+        assert isinstance(request, dict) and request["include_reuse_fallback"] is True
+        assert kwargs["required_feature"] == feature
+        result = {"request_id": request["request_id"], "action": "reuse"}
+        if fallback is not None:
+            result["without_reuse"] = fallback
+        return {"schema": pause.RESULT_SCHEMA, "result": result}
+
+    monkeypatch.setattr(pause, "_resident_request", resident_request)
+    if fallback == "containment":
+        assert pause.native_hook_review_pause({"reuse": "pending"}, guard_home=tmp_path) == pause.PausePlan(
+            "reuse", "containment"
+        )
+    else:
+        with pytest.raises(pause.NativeHookReviewPauseError, match="unavailable"):
+            pause.native_hook_review_pause({"reuse": "pending"}, guard_home=tmp_path)

@@ -4,16 +4,35 @@ use std::io;
 
 use crate::hook_render_op::unavailable_event;
 use crate::{
-    codex_hook_trust, hook_launch_scan, hook_payload_facts_op, hook_policy_admission_op,
-    read_stdin_bounded, write_bytes_response, write_json,
+    codex_hook_trust, hook_cli_input, hook_launch_scan, hook_payload_facts_op,
+    hook_policy_admission_op, read_stdin_bounded, write_bytes_response, write_json,
 };
 
 pub(super) fn route(args: &[String]) -> Option<Result<(), String>> {
+    if let [command, flag, timeout_millis] = args {
+        if command == hook_cli_input::STDIN_ADMISSION_COMMAND && flag == "--stdin" {
+            return Some(
+                hook_cli_input::run_stdin_admission(timeout_millis)
+                    .and_then(|answer| write_json(&answer)),
+            );
+        }
+        if command == hook_cli_input::STDIN_COMMAND && flag == "--stdin" {
+            return Some(
+                hook_cli_input::run_stdin(timeout_millis)
+                    .and_then(|text| write_bytes_response(text.as_bytes())),
+            );
+        }
+    }
     let [command, flag] = args else {
         return None;
     };
     if flag != "--stdin" {
         return None;
+    }
+    if command == hook_cli_input::COMMAND {
+        return Some(
+            hook_cli_input::run(io::stdin().lock()).and_then(|answer| write_json(&answer)),
+        );
     }
     if command == hook_payload_facts_op::CLI_ADMISSION_COMMAND {
         return Some(
@@ -31,6 +50,12 @@ pub(super) fn route(args: &[String]) -> Option<Result<(), String>> {
         return Some(
             read_stdin_bounded()
                 .and_then(|bytes| write_json(&hook_policy_admission_op::cli(&bytes)?)),
+        );
+    }
+    if command == crate::continuation_claim_wait::COMMAND {
+        return Some(
+            read_stdin_bounded()
+                .and_then(|bytes| write_json(&crate::continuation_claim_wait::run(&bytes)?)),
         );
     }
     if command == unavailable_event::CLI_COMMAND {
