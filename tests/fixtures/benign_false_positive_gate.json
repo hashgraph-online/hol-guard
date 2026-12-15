@@ -10983,6 +10983,23 @@
       "expect": "not_allow"
     },
     {
+      "id": "neg-git-diff-pickaxe-value-before-blob-against-untracked-filtered-note",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff -S notes HEAD:app/page.ts -- notes/draft.md"
+      },
+      "cwd": "untracked_filter_app",
+      "expect": "not_allow"
+    },
+    {
       "id": "neg-git-add-untracked-filtered-notes",
       "fix_area": "git",
       "harnesses": [

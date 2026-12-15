@@ -57,7 +57,7 @@ fn diff_revisions(arguments: &[String]) -> Option<Vec<String>> {
 }
 
 /// Whether every object `words` name peels to a tree, so no blob is compared
-/// with a file on disk. Git's own revision parser reads the words, so an
+/// with a file on disk. Git's own revision parser reads each word, so an
 /// exclusion (`^<blob>`), a range or a `:path` spelling resolves exactly as
 /// `git diff` would read it, and a word it reads as a path names nothing.
 pub(super) fn no_blob_named(
@@ -68,21 +68,25 @@ pub(super) fn no_blob_named(
     if words.is_empty() {
         return true;
     }
-    if words.len() > 64 || words.iter().any(|word| word.contains(['\n', '\r', '\0'])) {
+    if words.len() > 16 || words.iter().any(|word| word.contains(['\n', '\r', '\0'])) {
         return false;
     }
-    let mut arguments = vec!["rev-parse", "--revs-only"];
-    arguments.extend(words.iter().map(String::as_str));
-    let Some(objects) = ask(query, &arguments, None, deadline) else {
-        return false;
-    };
     let mut batch = String::new();
-    for line in objects.lines() {
-        let object = line.strip_prefix('^').unwrap_or(line);
-        if object.is_empty() || !object.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+    // One word at a time: given several, the parser stops at the first word
+    // it reads as a path, and an option value such as the `notes` of
+    // `-S notes` would hide the blob after it. Reading a value as a
+    // revision only asks more of the proof.
+    for word in words {
+        let Some(objects) = ask(query, &["rev-parse", "--revs-only", word], None, deadline) else {
             return false;
+        };
+        for line in objects.lines() {
+            let object = line.strip_prefix('^').unwrap_or(line);
+            if object.is_empty() || !object.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+                return false;
+            }
+            batch.push_str(&format!("{object}^{{tree}}\n"));
         }
-        batch.push_str(&format!("{object}^{{tree}}\n"));
     }
     if batch.is_empty() {
         return true;

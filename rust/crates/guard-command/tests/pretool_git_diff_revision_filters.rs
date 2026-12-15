@@ -114,6 +114,9 @@ fn revision_diffs_ignore_filters_on_untracked_files() {
     let raw_blob = format!("git diff {} notes/draft.txt", blob.trim());
     let raw_blob_separated = format!("git diff {} -- notes/draft.txt", blob.trim());
     let excluded_blob = format!("git diff ^{} -- notes/draft.txt", blob.trim());
+    // An option value before the blob must not hide it from the proof.
+    let pickaxe_blob = format!("git diff -S notes {} -- notes/draft.txt", blob.trim());
+    let regex_blob = format!("git diff -G notes {} notes/draft.txt", blob.trim());
     for command in [
         "git diff ../outside.txt notes/draft.txt",
         "git diff --no-index notes src",
@@ -123,6 +126,9 @@ fn revision_diffs_ignore_filters_on_untracked_files() {
         raw_blob.as_str(),
         raw_blob_separated.as_str(),
         excluded_blob.as_str(),
+        pickaxe_blob.as_str(),
+        regex_blob.as_str(),
+        "git diff -S notes HEAD:src/app.ts -- notes/draft.txt",
         "git diff HEAD^{tree}..HEAD:src/app.ts -- notes/draft.txt",
     ] {
         let seen = decision(&home, &repository, command);
