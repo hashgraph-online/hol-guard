@@ -27,6 +27,7 @@ from .fixtures import (
     SOURCE_FILES,
 )
 from .omp_bash_notices import without_bash_notices
+from .printed_output_checks import CLEAN_THEN_BUILD_CASE as CLEAN_THEN_BUILD_CASE
 from .printed_output_checks import PRINTED_OUTPUT_CHECKS
 from .realism_fixtures import VITE_BUILD_MARKER
 from .runtime_cases import OUTPUT as RUNTIME_OUTPUT
