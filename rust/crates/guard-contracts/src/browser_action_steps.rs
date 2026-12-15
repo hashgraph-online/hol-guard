@@ -51,15 +51,20 @@ pub enum BrowserPlaceV1 {
 }
 
 /// True for a session site entry: a lowercase host name or site group, with no scheme, path,
-/// port or user part.
+/// port or user part. Each dot-separated label holds 1 to 63 bytes and neither starts nor ends
+/// with a hyphen.
 pub fn browser_session_site_is_valid(site: &str) -> bool {
     !site.is_empty()
         && site.len() <= BROWSER_SESSION_SITE_MAX_BYTES
-        && !site.starts_with(['.', '-'])
-        && !site.ends_with(['.', '-'])
-        && site
-            .bytes()
-            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || b".-".contains(&byte))
+        && site.split('.').all(|label| {
+            !label.is_empty()
+                && label.len() <= 63
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+        })
 }
 
 /// True when a session site list is bounded, holds only valid entries and names each once.

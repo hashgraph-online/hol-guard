@@ -115,6 +115,7 @@ fn the_new_verbs_have_fixed_wire_names() {
 #[test]
 fn a_session_site_list_names_plain_sites_only() {
     let long = "a".repeat(BROWSER_SESSION_SITE_MAX_BYTES + 1);
+    let long_label = format!("{}.example.test", "a".repeat(64));
     for bad in [
         "",
         "Example.test",
@@ -125,6 +126,10 @@ fn a_session_site_list_names_plain_sites_only() {
         ".example.test",
         "example.test.",
         "-example.test",
+        "shop..example.test",
+        "shop.-example.test",
+        "shop-.example.test",
+        long_label.as_str(),
         long.as_str(),
     ] {
         assert!(!browser_session_site_is_valid(bad), "{bad}");
@@ -138,6 +143,14 @@ fn a_session_site_list_names_plain_sites_only() {
                 "{list} {bad}"
             );
         }
+    }
+    let longest_label = format!("{}.example.test", "a".repeat(63));
+    for good in [
+        "example.test",
+        "shop-1.example.test",
+        longest_label.as_str(),
+    ] {
+        assert!(browser_session_site_is_valid(good), "{good}");
     }
     let repeated = vec!["example.test".to_owned(); 2];
     assert!(!browser_session_sites_are_valid(&repeated));
