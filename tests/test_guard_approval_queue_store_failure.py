@@ -437,7 +437,10 @@ def test_daemon_launch_settlement(
         assert updates == [{"operation_id": "op", "status": expected, **extra}]
 
 
-def test_failed_launch_settlement_records_refusal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("outage", [False, True])
+def test_failed_launch_settlement_records_refusal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outage: bool
+) -> None:
     from codex_plugin_scanner.guard.runtime import wrapper_run
 
     home = tmp_path / "guard"
@@ -445,6 +448,12 @@ def test_failed_launch_settlement_records_refusal(tmp_path: Path, monkeypatch: p
     monkeypatch.setattr(wrapper_run, "detect_harness", lambda *_args: _detection())
 
     def refuse(_detection, evaluation):
+        if outage:
+
+            def unavailable(*_args, **_kwargs):
+                raise payload_module.NativeRunnerAuthorityError("resident unavailable")
+
+            monkeypatch.setattr(wrapper_run, "evaluate_detection", unavailable)
         evaluation["approval_wait"] = {"resolved": False, "reason": "approval_authority_unavailable"}
         return evaluation
 
@@ -462,4 +471,8 @@ def test_failed_launch_settlement_records_refusal(tmp_path: Path, monkeypatch: p
     assert result["blocked"] is True
     assert result["launched"] is False
     assert result["approval_wait"]["reason"] == "approval_authority_unavailable"
-    assert store.list_receipts(limit=1)
+    if outage:
+        assert result["approval_receipt_error"] == "NativeRunnerAuthorityError"
+    else:
+        assert "approval_receipt_error" not in result
+        assert store.list_receipts(limit=1)

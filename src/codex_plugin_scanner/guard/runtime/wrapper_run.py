@@ -162,7 +162,6 @@ def _guard_run_bound(
         evaluation = _evaluation_with_action_envelope(evaluation, action_envelope)
 
     resolved_evaluation: dict[str, Any] | None = None
-    settlement_failed = False
     trusted_request_overrides: dict[str, str] = {}
     trusted_request_override_labels: dict[str, str] = {}
     if (
@@ -182,15 +181,28 @@ def _guard_run_bound(
         # A failed settlement ends this attempt. A newly saved rule may apply
         # on the next run, but must never replace this refusal during refresh.
         wait = resolved_evaluation.get("approval_wait")
-        settlement_failed = isinstance(wait, dict) and wait.get("reason") == "approval_authority_unavailable"
-        if settlement_failed:
-            authoritative_detector_block = "approval_authority_unavailable"
-        else:
-            trusted_request_overrides = _authority.exact_request_overrides(resolved_evaluation)
-            trusted_request_override_labels = {
-                artifact_id: "approval-center" for artifact_id in trusted_request_overrides
-            }
-    if resolved_evaluation is not None and not settlement_failed:
+        if isinstance(wait, dict) and wait.get("reason") == "approval_authority_unavailable":
+            # The resident that failed settlement may also be needed to write
+            # receipts. Neither an outage nor a new rule can reopen this run.
+            try:
+                refusal = evaluate_detection(
+                    detection,
+                    store,
+                    authority_config,
+                    default_action=default_action,
+                    persist=True,
+                    runtime_detector_context=detector_context,
+                    runtime_detector_block_reason="approval_authority_unavailable",
+                )
+                refusal = _evaluation_with_action_envelope(refusal, action_envelope)
+                refusal = _authority.with_recorded_detector_result(refusal, detector_evaluation)
+                _copy_approval_metadata(refusal, resolved_evaluation)
+            except Exception as error:
+                refusal = {**resolved_evaluation, "approval_receipt_error": type(error).__name__}
+            return {**refusal, "blocked": True, "launched": False, "launch_command": []}
+        trusted_request_overrides = _authority.exact_request_overrides(resolved_evaluation)
+        trusted_request_override_labels = {artifact_id: "approval-center" for artifact_id in trusted_request_overrides}
+    if resolved_evaluation is not None:
         # A terminal prompt or browser wait is an authority boundary even when
         # the user chose the unpersisted ``allow-once`` path. Reload policy
         # before applying that exact request override; post-claim refresh below
@@ -237,7 +249,7 @@ def _guard_run_bound(
         if evaluation["blocked"]:
             evaluation = _evaluation_with_action_envelope(evaluation, action_envelope)
         _copy_approval_metadata(evaluation, resolved_evaluation)
-    if settlement_failed or evaluation["blocked"] or dry_run:
+    if evaluation["blocked"] or dry_run:
         receipt_cursor = _receipt_rowid_cursor(store)
         persisted = evaluate_detection(
             detection,
@@ -265,8 +277,6 @@ def _guard_run_bound(
             )
         if resolved_evaluation is not None:
             _copy_approval_metadata(persisted, resolved_evaluation)
-        if settlement_failed:
-            return {**persisted, "blocked": True, "launched": False, "launch_command": []}
         evaluation = persisted
     else:
         decisions_to_claim = [decision for decision, _artifact_id, _artifact_hash in pending_approval_claims]
