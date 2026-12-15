@@ -14,6 +14,7 @@ export function useRegistrationName() {
   const [loading, setLoading] = useState(false);
   const [consent, setConsent] = useState(false);
   const generation = useRef(0);
+  const away = useRef(false);
   const setName = useCallback((value: string) => {
     generation.current++;
     setManual(value);
@@ -24,15 +25,17 @@ export function useRegistrationName() {
     select("");
   }, []);
   const clearLookup = useCallback(() => {
-    if (page) setName("");
-    else if (loading) {
-      generation.current++;
-      setLoading(false);
-    }
-  }, [page, loading, setName]);
+    if (page || loading) setName(manual);
+  }, [page, loading, manual, setName]);
   useEffect(() => {
-    window.addEventListener("blur", clearLookup);
-    return () => window.removeEventListener("blur", clearLookup);
+    const blur = () => { away.current = true; clearLookup(); };
+    const focus = () => { away.current = false; };
+    window.addEventListener("blur", blur);
+    window.addEventListener("focus", focus);
+    return () => {
+      window.removeEventListener("blur", blur);
+      window.removeEventListener("focus", focus);
+    };
   }, [clearLookup]);
   useEffect(() => () => { generation.current++; }, []);
 
@@ -72,7 +75,12 @@ export function useRegistrationName() {
     </>}
     {consent && <>
       <p>Allow Networks in Guard Cloud to use your work name, or type a name below.</p>
-      <ConnectGuardCloudButton networkEnrollment label="Continue with Guard Cloud" onConnected={() => void lookup()} />
+      <ConnectGuardCloudButton networkEnrollment label="Continue with Guard Cloud" onConnected={() => {
+        if (away.current || document.hidden || !document.hasFocus()) {
+          setConsent(false);
+          setMessage("Connected. Choose Use my work name to load your profiles.");
+        } else void lookup();
+      }} />
       {manual && <ActionButton type="button" variant="quiet" onClick={() => setName(manual)}>Keep my typed name</ActionButton>}
     </>}
     {!page && !consent && <ActionButton type="button" variant="quiet" disabled={loading} onClick={() => void lookup()}>

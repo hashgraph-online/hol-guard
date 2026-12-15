@@ -1202,6 +1202,7 @@ function useRegistrationName() {
   const [loading, setLoading] = reactExports.useState(false);
   const [consent, setConsent] = reactExports.useState(false);
   const generation = reactExports.useRef(0);
+  const away = reactExports.useRef(false);
   const setName = reactExports.useCallback((value) => {
     generation.current++;
     setManual(value);
@@ -1212,15 +1213,22 @@ function useRegistrationName() {
     select("");
   }, []);
   const clearLookup = reactExports.useCallback(() => {
-    if (page) setName("");
-    else if (loading) {
-      generation.current++;
-      setLoading(false);
-    }
-  }, [page, loading, setName]);
+    if (page || loading) setName(manual);
+  }, [page, loading, manual, setName]);
   reactExports.useEffect(() => {
-    window.addEventListener("blur", clearLookup);
-    return () => window.removeEventListener("blur", clearLookup);
+    const blur = () => {
+      away.current = true;
+      clearLookup();
+    };
+    const focus = () => {
+      away.current = false;
+    };
+    window.addEventListener("blur", blur);
+    window.addEventListener("focus", focus);
+    return () => {
+      window.removeEventListener("blur", blur);
+      window.removeEventListener("focus", focus);
+    };
   }, [clearLookup]);
   reactExports.useEffect(() => () => {
     generation.current++;
@@ -1259,7 +1267,12 @@ function useRegistrationName() {
     ] }),
     consent && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Allow Networks in Guard Cloud to use your work name, or type a name below." }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(ConnectGuardCloudButton, { networkEnrollment: true, label: "Continue with Guard Cloud", onConnected: () => void lookup() }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ConnectGuardCloudButton, { networkEnrollment: true, label: "Continue with Guard Cloud", onConnected: () => {
+        if (away.current || document.hidden || !document.hasFocus()) {
+          setConsent(false);
+          setMessage("Connected. Choose Use my work name to load your profiles.");
+        } else void lookup();
+      } }),
       manual && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", onClick: () => setName(manual), children: "Keep my typed name" })
     ] }),
     !page && !consent && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", disabled: loading, onClick: () => void lookup(), children: loading ? "Checking profiles…" : "Use my work name" }),

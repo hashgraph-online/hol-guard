@@ -24,7 +24,7 @@ test("leaving during a work name lookup keeps the typed draft and ignores late r
   expect(calls).toEqual([]);
 });
 
-test("work names resume after renewing consent without starting registration", async ({ page }) => {
+for (const away of [true, false]) test(`work names resume after consent only in the active window (away=${away})`, async ({ page }) => {
   const { openTab, calls } = await openNetwork(page);
   await mockConsent(page);
   let lookups = 0;
@@ -39,7 +39,15 @@ test("work names resume after renewing consent without starting registration", a
   await panel.getByRole("button", { name: "Use my work name" }).click();
   await expect(panel.getByLabel("Agent name", { exact: true })).toHaveValue("");
   await expect(panel.getByRole("button", { name: "Keep my typed name" })).toBeVisible();
+  if (away) await page.evaluate(() => window.dispatchEvent(new Event("blur")));
   await panel.getByRole("button", { name: "Continue with Guard Cloud" }).click();
+  if (away) {
+    await expect(panel.getByText(/Connected. Choose Use my work name/)).toBeVisible();
+    expect(lookups).toBe(1);
+    await expect(panel.getByLabel("Agent name", { exact: true })).toHaveValue("Draft");
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await panel.getByRole("button", { name: "Use my work name" }).click();
+  }
   await expect(panel.getByLabel("Agent name", { exact: true })).toHaveValue("River");
   expect(lookups).toBe(2);
   expect(calls).toEqual([]);
@@ -77,11 +85,13 @@ test("work names stay private until a matching registration preview is confirmed
   await expect(name).toHaveValue("");
   await expect(panel.getByText(/Check your Cloud workspace/)).toBeVisible();
   profileScope = scope;
+  await name.fill("Draft");
   await choose.click();
   await quote.click();
   await expect(panel.getByText(/publish “River”/)).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(new Event("blur")));
-  await expect(name).toHaveValue("");
+  await expect(name).toHaveValue("Draft");
+  await expect(panel.getByText(/publish “River”/)).toHaveCount(0);
   expect(calls).toEqual([]);
 });
 
