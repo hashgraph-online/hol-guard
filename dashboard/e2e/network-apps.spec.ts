@@ -55,6 +55,75 @@ for (const save of [true, false]) test(`device ${save ? "setup" : "draft"} befor
   expect(calls).toEqual([]);
 });
 
+test("session guidance only suggests tools Swarm can start here", async ({ page }) => {
+  const { calls, openTab } = await openNetwork(page);
+  const adapters = [
+    { id: "grok", label: "Grok CLI", installed: true, launch_supported: false, detail: "" },
+    { id: "codex", label: "Codex", installed: false, launch_supported: true, detail: "" },
+  ];
+  await page.route("**/v1/swarm", route => route.fulfill({ json: {
+    schema: "guard-swarm-snapshot.v1", epoch: "one", observed_at_ms: 1, adapters, agents: [],
+    discovery: { state: "ready", limited: false, detail: "" },
+  } }));
+  await openTab("Agents");
+  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  await expect(panel).toContainText("Swarm couldn’t find an app it can start");
+  await expect(panel).not.toContainText("start a session");
+  adapters[1].installed = true;
+  await panel.getByRole("button", { name: "Refresh agents" }).click();
+  await expect(panel).toContainText("Start a session in Swarm with Codex");
+  await expect(panel).not.toContainText("Grok CLI");
+  expect(calls).toEqual([]);
+});
+
+test("returning to Guard drops a stopped session without losing the registration draft", async ({ page }) => {
+  const { calls, openTab } = await openNetwork(page);
+  await openTab("Agents");
+  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  const picker = panel.getByLabel("Managed agent");
+  await expect(picker).toBeVisible();
+  await panel.getByLabel("Agent name", { exact: true }).fill("River");
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await page.route("**/v1/swarm", route => route.fulfill({ json: {
+    schema: "guard-swarm-snapshot.v1", epoch: "two", observed_at_ms: 2, adapters: [], agents: [],
+    discovery: { state: "ready", limited: false, detail: "" },
+  } }), { times: 1 });
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(panel.getByText(/No local agent is ready to link/i)).toBeVisible();
+  await expect(picker).toHaveCount(0);
+  await panel.getByRole("button", { name: "Refresh agents" }).click();
+  await expect(panel.getByLabel("Agent name", { exact: true })).toHaveValue("River");
+  expect(calls).toEqual([]);
+});
+
+test("similar Network names stay distinct through agent setup", async ({ page }) => {
+  const { calls, openTab } = await openNetwork(page);
+  await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+    enabled: true, enrollment_auth: "cloud_dpop_v1", networks: 2, local_networks: [
+      { network_id: "alpha", display_name: "Labs", can_invite: true },
+      { network_id: "beta", display_name: "Ｌabs", can_invite: true },
+    ],
+  } }));
+  await page.reload();
+  await page.getByRole("button", { name: "Ｌabs · beta", exact: true }).click();
+  await openTab("Agents");
+  const destination = page.getByLabel("Network for registration");
+  await expect(destination).toHaveValue("beta");
+  await expect(destination.locator("option:checked")).toHaveText("Ｌabs · beta");
+  await expect(destination).toBeDisabled();
+  expect(calls).toEqual([]);
+});
+
+test("similar local names keep distinct session choices", async ({ page }) => {
+  const { calls, openTab } = await openNetwork(page, "manual", "codex");
+  await openTab("Agents");
+  const picker = page.getByLabel("Managed agent");
+  await expect(picker.locator("option")).toHaveText(["Choose an agent", "Local · codex · managed", "LOCAL · codex · second"]);
+  await picker.selectOption({ index: 2 });
+  await expect(picker).toHaveValue("sha256:" + "c".repeat(64));
+  expect(calls).toEqual([]);
+});
+
 test("same-name sessions show the selected local tool before any purchase", async ({ page }) => {
   const { calls, openTab } = await openNetwork(page, "manual", "claude-code");
   await openTab("Agents");
@@ -105,11 +174,44 @@ test("restoring a paid receipt also refreshes local session counts", async ({ pa
   await expect(panel.getByLabel("Registration ID")).toHaveValue(runtimeId);
   const checks = page.getByRole("region", { name: "Local app checks" });
   await expect(checks).toContainText("1 managed session");
-  await page.route("**/v1/swarm", route => route.fulfill({ status: 503, json: {} }));
+  await page.route("**/v1/swarm", route => route.fulfill({ status: 503, json: {} }), { times: 1 });
   await panel.getByRole("button", { name: "Check saved registration" }).click();
   await expect(panel.getByLabel("Registration ID")).toHaveValue(runtimeId);
   await expect(checks).not.toContainText("1 managed session");
+  await expect(panel.getByRole("status").filter({ hasText: "couldn’t check Swarm sessions" })).toBeVisible();
+  const before = calls.slice();
+  await panel.getByRole("button", { name: "Refresh agents" }).click();
+  await expect(checks).toContainText("1 managed session");
+  await expect(panel.getByText(/couldn’t check Swarm sessions/)).toHaveCount(0);
+  await expect(panel.getByLabel("Registration ID")).toHaveValue(runtimeId);
+  expect(calls).toEqual(before);
   expect(calls.filter(c => c.action === "register")).toHaveLength(1);
+});
+
+test("healthy hooks in Watch mode are never shown as protected", async ({ page }) => {
+  const { calls, openTab } = await openNetwork(page);
+  const checks = PROTECTION_CHECK_IDS.map(check_id => ({ check_id, status: "pass", reason_code: check_id + "_verified" }));
+  const apps = ["muse", "grok"].map(harness => ({ harness, checks }));
+  for (const posture of [
+    { harnesses_in_watch: ["muse"] },
+    { harness_postures: { muse: "watch" } },
+    { protection_posture: "watch", harness_postures: { grok: "protected" } },
+  ]) {
+    await page.route("**/v1/runtime**", route => route.fulfill({ json: {
+      ...freeStateSnapshot, ...posture,
+      managed_installs: apps.map(({ harness }) => ({ harness, active: true })),
+      protection_health: { schema_version: "guard.protection-health.v1", checks, apps },
+    } }));
+    await page.reload();
+    await openTab("Agents");
+    const rows = page.getByRole("region", { name: "Local app checks" }).getByRole("listitem");
+    const watched = rows.filter({ hasText: "Muse Code" });
+    await expect(watched).toContainText("Watch · records only");
+    await expect(watched).not.toContainText("Protected");
+    await expect(rows.filter({ hasText: "Grok CLI" })).toContainText("Protected");
+    await page.unroute("**/v1/runtime**");
+  }
+  expect(calls).toEqual([]);
 });
 
 test("local hook checks stay separate from cloud access", async ({ page }) => {

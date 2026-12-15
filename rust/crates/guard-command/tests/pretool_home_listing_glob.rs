@@ -131,6 +131,9 @@ fn a_version_glob_lists_like_its_matches() {
         "ls -la ~/.nvm/versions/node/v2*/bin".to_owned(),
         "ls ~/.nvm/versions/node/*/bin | grep -i inert".to_owned(),
         format!("ls {root}/.nvm/versions/node/*/bin"),
+        // The listed word is a program each installed version ships.
+        "ls ~/.nvm/versions/node/*/bin/node".to_owned(),
+        "ls -l ~/.nvm/versions/node/*/bin/inert-pkg".to_owned(),
     ] {
         assert_allowed(&home, &home, &command);
     }
@@ -143,8 +146,6 @@ fn a_glob_that_reaches_a_listing_the_typed_paths_would_not_keeps_review() {
         // A version entry that is a link into the key folder.
         "ls ~/.volta/tools/image/node/*",
         "ls ~/.volta/tools/image/node/*/config",
-        // The listed word below a match is a file, not a directory.
-        "ls ~/.nvm/versions/node/*/bin/node",
         // A hidden version entry `dotglob` would hand over.
         "ls ~/.fnm/node-versions/*/installation/bin",
         // Matches a credential folder.

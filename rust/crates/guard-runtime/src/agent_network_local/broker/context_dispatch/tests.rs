@@ -56,8 +56,14 @@ fn setup() -> Fixture {
         None,
     )
     .unwrap();
-    let approved =
-        approve_context_envelope_enabled(home.path(), "workspace-1", 4, envelope.clone()).unwrap();
+    let approved = approve_context_envelope_enabled(
+        home.path(),
+        "workspace-1",
+        4,
+        "uaid:aid:peer",
+        envelope.clone(),
+    )
+    .unwrap();
     let binding: AgentNetworkApprovalBindingV1 =
         serde_json::from_value(approved["binding"].clone()).unwrap();
     Fixture {
@@ -67,6 +73,55 @@ fn setup() -> Fixture {
         group,
         receiver,
         ciphertext,
+    }
+}
+
+#[test]
+fn review_cannot_follow_a_new_address_for_the_same_key() {
+    let Fixture { home, envelope, .. } = setup();
+    let mut state = load(home.path());
+    state.context_dispatches.clear();
+    save(home.path(), &state).unwrap();
+    assert_eq!(
+        approve_context_envelope_enabled(
+            home.path(),
+            "workspace-1",
+            4,
+            "uaid:aid:original",
+            envelope
+        ),
+        Err("network_context_approval_stale")
+    );
+    assert!(load(home.path()).context_dispatches.is_empty());
+}
+
+#[test]
+fn a_retained_self_route_cannot_start_or_reset_a_send() {
+    for phase in [Phase::Approved, Phase::Submitting, Phase::Retrying] {
+        let Fixture { home, binding, .. } = setup();
+        let home = home.path();
+        let mut state = load(home);
+        let entry = &mut state.context_dispatches[0];
+        entry.phase = phase;
+        let mut grant = load_grant(home, &json!({"runtime_id":entry.runtime_id})).unwrap();
+        grant.relay_uaid = Some(entry.recipient_uaid.clone());
+        store_grant(&mut EncryptedFileSecretStore::new(home), &grant).unwrap();
+        save(home, &state).unwrap();
+        let result = dispatch_context_enabled(
+            home,
+            || Ok(4),
+            &binding,
+            |_, _| Ok(None),
+            |_, _| panic!("a local refusal must precede transport"),
+        );
+        let retained = load(home).context_dispatches[0].phase;
+        if phase == Phase::Approved {
+            assert_eq!(result, Err("network_context_approval_stale"));
+            assert!(retained == Phase::Stale);
+        } else {
+            assert_eq!(result, Err("network_context_delivery_pending"));
+            assert!(retained == phase);
+        }
     }
 }
 
@@ -93,7 +148,9 @@ fn cancellation_and_first_submission_are_mutually_exclusive() {
     );
     assert_eq!(result, Err("network_context_approval_stale"));
     assert!(pending_sends(&load(home), &binding.network_id).is_empty());
-    let replay = approve_context_envelope_enabled(home, "workspace-1", 4, envelope).unwrap();
+    let replay =
+        approve_context_envelope_enabled(home, "workspace-1", 4, "uaid:aid:peer", envelope)
+            .unwrap();
     assert_eq!(replay["status"]["state"], "stale");
     assert_eq!(
         dispatch_context_enabled(
@@ -251,8 +308,14 @@ fn context_hooks_spend_only_the_exact_current_policy_approval() {
         None,
     )
     .unwrap();
-    let stale =
-        approve_context_envelope_enabled(home.path(), "workspace-1", 4, stale_envelope).unwrap();
+    let stale = approve_context_envelope_enabled(
+        home.path(),
+        "workspace-1",
+        4,
+        "uaid:aid:peer",
+        stale_envelope,
+    )
+    .unwrap();
     let stale_binding = serde_json::from_value(stale["binding"].clone()).unwrap();
     assert_eq!(
         dispatch_context_enabled(home.path(), || Ok(5), &stale_binding, no_receipt, no_send),
@@ -269,9 +332,14 @@ fn context_hooks_spend_only_the_exact_current_policy_approval() {
         None,
     )
     .unwrap();
-    let uncertain =
-        approve_context_envelope_enabled(home.path(), "workspace-1", 4, uncertain_envelope)
-            .unwrap();
+    let uncertain = approve_context_envelope_enabled(
+        home.path(),
+        "workspace-1",
+        4,
+        "uaid:aid:peer",
+        uncertain_envelope,
+    )
+    .unwrap();
     let uncertain_binding = serde_json::from_value(uncertain["binding"].clone()).unwrap();
     assert_eq!(
         dispatch_context_enabled(
@@ -330,8 +398,14 @@ fn context_hooks_spend_only_the_exact_current_policy_approval() {
         None,
     )
     .unwrap();
-    let next =
-        approve_context_envelope_enabled(home.path(), "workspace-1", 4, next_envelope).unwrap();
+    let next = approve_context_envelope_enabled(
+        home.path(),
+        "workspace-1",
+        4,
+        "uaid:aid:peer",
+        next_envelope,
+    )
+    .unwrap();
     let next_binding = serde_json::from_value(next["binding"].clone()).unwrap();
     assert_eq!(pending_sends(&load(home.path()), network).len(), 3);
     assert_eq!(

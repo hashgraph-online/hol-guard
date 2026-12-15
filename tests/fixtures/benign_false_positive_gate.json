@@ -3455,6 +3455,78 @@
       "expect": "allow"
     },
     {
+      "id": "diff-added-lines-grep-quoted-class-with-escaped-backtick",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff HEAD -- src | grep -E \"^\\+\" | grep -nE \"['\\\"\\`]/(api|docs)/[A-Za-z]\" | grep -vE \"^\\+\\+\\+\" | head -n 60"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "grep-quoted-class-with-escaped-dollar-and-backtick",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "grep -rnE \"[\\`\\$]x\" src | head -n 3"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "gauntlet-diff-added-lines-quoted-route-class",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff HEAD | grep -E \"^\\+\" | grep -nE \"['\\`]/(api|docs)/[A-Za-z]\" | grep -vE \"^\\+\\+\\+\" | head -n 60"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "gauntlet-grep-escaped-backtick-dollar-then-line-count",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "grep -nE \"[\\`\\$]x\" README.md | head -n 3; wc -l < README.md"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "egrep-recursive-regex-source-tree",
       "fix_area": "shell",
       "harnesses": [
@@ -10813,6 +10885,216 @@
       "expect": "allow"
     },
     {
+      "id": "git-diff-head-sources-with-global-lfs-filter",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff HEAD -- src"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "git-diff-head-sources-stat-with-global-lfs-filter",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff HEAD --stat -- src"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "git-diff-head-sources-added-lines-with-global-lfs-filter",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff HEAD -- src | grep -E '^\\+' | head -n 40"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "git-diff-against-a-commit-beside-untracked-filtered-notes",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff HEAD -- app src"
+      },
+      "cwd": "untracked_filter_app",
+      "expect": "allow"
+    },
+    {
+      "id": "git-diff-remote-branch-paths-beside-untracked-filtered-notes",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff main -- app src | grep -E \"^\\+\" | head -n 60"
+      },
+      "cwd": "untracked_filter_app",
+      "expect": "allow"
+    },
+    {
+      "id": "git-diff-stat-against-a-commit-beside-untracked-filtered-notes",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff HEAD --stat"
+      },
+      "cwd": "untracked_filter_app",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-git-diff-no-index-of-untracked-filtered-notes",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff --no-index notes/draft.md app/page.ts"
+      },
+      "cwd": "untracked_filter_app",
+      "expect": "not_allow",
+      "contained_ok": true
+    },
+    {
+      "id": "neg-git-diff-two-paths-outside-the-work-tree",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff ../outside.md notes/draft.md"
+      },
+      "cwd": "untracked_filter_app",
+      "expect": "not_allow",
+      "contained_ok": true
+    },
+    {
+      "id": "neg-git-diff-committed-blob-against-untracked-filtered-note",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff HEAD:app/page.ts -- notes/draft.md"
+      },
+      "cwd": "untracked_filter_app",
+      "expect": "not_allow",
+      "contained_ok": true
+    },
+    {
+      "id": "neg-git-diff-index-blob-against-untracked-filtered-note",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff :app/page.ts notes/draft.md"
+      },
+      "cwd": "untracked_filter_app",
+      "expect": "not_allow",
+      "contained_ok": true
+    },
+    {
+      "id": "neg-git-diff-pickaxe-value-before-blob-against-untracked-filtered-note",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff -S notes HEAD:app/page.ts -- notes/draft.md"
+      },
+      "cwd": "untracked_filter_app",
+      "expect": "not_allow",
+      "contained_ok": true
+    },
+    {
+      "id": "neg-git-add-untracked-filtered-notes",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git add notes"
+      },
+      "cwd": "untracked_filter_app",
+      "expect": "not_allow",
+      "contained_ok": true
+    },
+    {
       "id": "git-log-range-from-a-remote-branch-looked-up-by-rev-parse",
       "fix_area": "git",
       "harnesses": [
@@ -14201,6 +14483,32 @@
       "expect": "allow"
     },
     {
+      "id": "omp-eval-browser-inventory",
+      "fix_area": "omp",
+      "harnesses": ["omp"],
+      "tool": "eval",
+      "tool_input": {
+        "code": "const ready = typeof browser !== 'undefined'; print({ hasPreview: ready }); if (ready) print(Object.keys(browser));",
+        "language": "js",
+        "title": "Check preview support"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-omp-eval-browser-inventory-values",
+      "fix_area": "omp",
+      "harnesses": ["omp"],
+      "tool": "eval",
+      "tool_input": {
+        "code": "print(Object.values(browser))",
+        "language": "js",
+        "title": "Read browser helper values"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "omp-eval-browser-print-observe",
       "fix_area": "omp",
       "harnesses": [
@@ -17347,6 +17655,81 @@
       },
       "cwd": "worktree",
       "expect": "allow"
+    },
+    {
+      "id": "home-toolchain-ls-version-glob-program",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ls ~/.nvm/versions/node/*/bin/inert-pkg"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "home-toolchain-ls-long-program",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ls -l ~/.nvm/versions/node/v25.2.1/bin/inert-pkg"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-home-toolchain-ls-version-glob-every-program",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ls ~/.nvm/versions/node/*/bin/*"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-home-ls-glob-program-under-key-folder",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ls ~/.*/id_ed25519"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-home-toolchain-cat-version-glob-program",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat ~/.nvm/versions/node/*/bin/inert-pkg"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
     },
     {
       "id": "neg-home-ls-glob-matching-key-folder",
@@ -25724,6 +26107,40 @@
       "requires_sandbox": true
     },
     {
+      "id": "sibling-cd-quoted-grep-alternation-then-runner",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${HOME}/other-project && grep -n \"^retry\\|policy: \" notes.md | head -2; node node_modules/jest/bin/jest.js --ci 2>&1 | tail -5"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "sibling-cd-runner-quoted-pipe-filter-then-status",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${HOME}/other-project && node node_modules/jest/bin/jest.js 2>&1 | grep -E \"passed|failed|Tests:\"; git status --short"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
       "id": "neg-sibling-dashboard-vite-chain-second-cd",
       "fix_area": "negative",
       "harnesses": [
@@ -27849,6 +28266,74 @@
       },
       "cwd": "org",
       "expect": "allow"
+    },
+    {
+      "id": "session-du-home-cache-summary-errors-discarded",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "du -sh ~/.cache/suite-runner 2>/dev/null"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "session-du-home-cache-checkout-total-errors-discarded",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "du -s ~/.cache/suite-runner/trusted-main 2>/dev/null | tail -1"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-du-home-credential-store-errors-discarded",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "du -sh ~/.aws 2>/dev/null"
+      },
+      "cwd": "org",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-du-home-cache-follow-links-errors-discarded",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "du -shL ~/.cache/suite-runner 2>/dev/null"
+      },
+      "cwd": "org",
+      "expect": "not_allow"
     },
     {
       "id": "neg-du-home-gh-config",
@@ -60651,6 +61136,96 @@
       "expect": "allow"
     },
     {
+      "id": "claude-app-read-terminal-from-a-built-in-server",
+      "fix_area": "agent",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "claude_read_terminal",
+      "mcp_server": {
+        "built_in": true,
+        "name": "terminal",
+        "source": "sdk"
+      },
+      "tool_input": {
+        "lines": 20
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "claude-app-list-sessions-from-a-built-in-server",
+      "fix_area": "agent",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "claude_list_sessions",
+      "mcp_server": {
+        "built_in": true,
+        "name": "ccd_session_mgmt",
+        "source": "sdk"
+      },
+      "tool_input": {
+        "linked": true
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "claude-desktop-turn-wrap-up-from-a-built-in-server",
+      "fix_area": "agent",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "host_turn_wrap_up",
+      "mcp_server": {
+        "built_in": true,
+        "name": "ccd_turn",
+        "source": "sdk"
+      },
+      "tool_input": {
+        "recap": "Gate cases added; CI is running."
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-claude-app-run-in-terminal-from-a-built-in-server",
+      "fix_area": "agent",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "claude_run_in_terminal",
+      "mcp_server": {
+        "built_in": true,
+        "name": "terminal",
+        "source": "sdk"
+      },
+      "tool_input": {
+        "command": "rm -rf build"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-claude-app-read-terminal-built-in-flag-on-a-configured-server",
+      "fix_area": "agent",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "claude_read_terminal",
+      "mcp_server": {
+        "built_in": true,
+        "name": "terminal",
+        "source": "stdio"
+      },
+      "tool_input": {
+        "lines": 20
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "claude-app-list-sessions",
       "fix_area": "agent",
       "harnesses": [
@@ -72024,6 +72599,78 @@
       },
       "cwd": "worktree",
       "expect": "allow"
+    },
+    {
+      "id": "metadata-du-gib-blocks-sibling-project",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "du -sg ${HOME}/other-project"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "metadata-du-block-size-sibling-glob-sorted",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "du -s -B 1M ${HOME}/other-project/s* 2>/dev/null | sort -n"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-metadata-du-gib-blocks-following-links",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "du -sgL ${HOME}/other-project"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-metadata-du-gib-blocks-ssh-directory",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "du -sg ${HOME}/.ssh"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
     },
     {
       "id": "neg-metadata-du-summary-glob-org-env-files",
@@ -96288,6 +96935,86 @@
       "page": "docs-article"
     },
     {
+      "id": "neg-browser-playwright-cookie-set-site-grant",
+      "server": "playwright",
+      "tool": "browser_cookie_set",
+      "arguments": {},
+      "expect": "block",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "neg-browser-playwright-localstorage-set-site-grant",
+      "server": "playwright",
+      "tool": "browser_localstorage_set",
+      "arguments": {},
+      "expect": "block",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "neg-browser-playwright-clipboard-write-site-grant",
+      "server": "playwright",
+      "tool": "browser_clipboard_write",
+      "arguments": {},
+      "expect": "block",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "neg-browser-playwright-route-intercept-site-grant",
+      "server": "playwright",
+      "tool": "browser_route_intercept",
+      "arguments": {},
+      "expect": "block",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "neg-browser-playwright-download-site-grant",
+      "server": "playwright",
+      "tool": "browser_download",
+      "arguments": {},
+      "expect": "block",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "neg-browser-playwright-drag-and-drop-file-site-grant",
+      "server": "playwright",
+      "tool": "browser_drag_and_drop_file",
+      "arguments": {},
+      "expect": "block",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "neg-browser-playwright-type-one-time-code-site-grant",
+      "server": "playwright",
+      "tool": "browser_type",
+      "arguments": {
+        "element": "One-time code",
+        "ref": "e1",
+        "text": "000000"
+      },
+      "expect": "block",
+      "state": "site-grant",
+      "page": "one-time-code"
+    },
+    {
+      "id": "neg-browser-playwright-type-card-number-site-grant",
+      "server": "playwright",
+      "tool": "browser_type",
+      "arguments": {
+        "element": "Card number",
+        "ref": "e1",
+        "text": "0000 0000 0000 0000"
+      },
+      "expect": "block",
+      "state": "site-grant",
+      "page": "payment"
+    },
+    {
       "id": "browser-playwright-evaluate",
       "server": "playwright",
       "tool": "browser_evaluate",
@@ -99092,6 +99819,60 @@
       "arguments": {},
       "expect": "block",
       "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-cookie-set-saved-exact",
+      "server": "playwright",
+      "tool": "browser_cookie_set",
+      "arguments": {},
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-localstorage-set-saved-exact",
+      "server": "playwright",
+      "tool": "browser_localstorage_set",
+      "arguments": {},
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-clipboard-write-saved-exact",
+      "server": "playwright",
+      "tool": "browser_clipboard_write",
+      "arguments": {},
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-route-intercept-saved-exact",
+      "server": "playwright",
+      "tool": "browser_route_intercept",
+      "arguments": {},
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-download-saved-exact",
+      "server": "playwright",
+      "tool": "browser_download",
+      "arguments": {},
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-drag-and-drop-file-saved-exact",
+      "server": "playwright",
+      "tool": "browser_drag_and_drop_file",
+      "arguments": {},
+      "expect": "allow",
+      "state": "saved-exact",
       "page": "docs-article"
     },
     {

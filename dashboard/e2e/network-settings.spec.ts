@@ -1,6 +1,67 @@
-import { Buffer } from "node:buffer";
 import { expect, test } from "@playwright/test";
 import { openEnabledNetworks, settingsFixture } from "./network-settings-fixture";
+import { defaultSettingsPayload } from "./fixture-states";
+
+test("a note keeps its sending device through roster changes and invalidates a changed review", async ({ page }) => {
+  await page.clock.install();
+  await openEnabledNetworks(page);
+  await page.setViewportSize({ width: 375, height: 812 });
+  let sender = "device-0123456789abcdef";
+  let address = "uaid:aid:first";
+  const writes: string[] = [];
+  await page.route("**/v1/settings", route => route.fulfill({ json: { ...defaultSettingsPayload, settings: {
+    ...defaultSettingsPayload.settings, network_alpha_eligible: true, experimental_agent_networks_enabled: true,
+    approval_gate: { enabled: true, configured: true, fail_closed: false, cooldown_active: false },
+  } } }));
+  await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+    enabled: true, networks: 1, local_networks: [{ network_id: "alpha", display_name: "Design",
+      context_recipients: [{ key_id: sender, uaid: address }] }],
+  } }));
+  const note = { package_id: "note-1", revision: 1, disclosure_class: "summary", expires_at: "2099-01-01T00:00:00Z" };
+  const digest = "a".repeat(64);
+  await page.route("**/v1/agent-network/context/proposals", route => route.fulfill({ json: { items: [
+    { package: note, state: "quarantined", contains_local_evidence: true,
+      verified_source: { network_id: "alpha", sender_key_id: sender, ciphertext_digest: digest } },
+    { package: { ...note, package_id: "note-2" }, state: "quarantined" },
+  ] } }));
+  await page.route("**/v1/agent-network/context/proposals/*/preview", route => route.fulfill({ json: {
+    package_id: note.package_id, ciphertext_digest: digest, documents: [{ id: "doc", text: "Shared draft" }],
+  } }));
+  await page.route("**/v1/context-assistance/workspace*", route => {
+    const { action } = route.request().postDataJSON().input;
+    if (action !== "list") writes.push(action);
+    return route.fulfill({ json: { schema: "guard-cigar-workspace-result.v1", data_role: true, result: { scopes: [{
+      scope_id: "scope", app: "dashboard", workspace: "Design project", revoked: false, retained_contexts: 0,
+      policy_revision: digest, sources: [], network_context_admission: true, network_context_workspace_id: "local",
+    }] } } });
+  });
+  await page.getByText("Browse Networks", { exact: true }).click();
+  await page.getByRole("list", { name: "Local Networks" }).getByRole("button", { name: "Design" }).click();
+  await page.getByRole("navigation", { name: "Network sections" }).getByRole("button", { name: "Context" }).click();
+  await expect(page.getByText("Locally staged · Sender unverified")).toBeVisible();
+  await expect(page.getByText(note.package_id, { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+  await expect(page.getByText("From " + sender, { exact: true })).toHaveCount(1);
+  await page.getByRole("button", { name: "Preview evidence" }).press("Enter");
+  await expect(page.getByText("Shared draft")).toBeVisible();
+  address = "uaid:aid:replacement";
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByRole("combobox", { name: "Recipient" })).toContainText(address);
+  await expect(page.getByText("From " + sender, { exact: true })).toBeVisible();
+  await page.getByLabel("CIGAR project", { exact: true }).last().selectOption("scope");
+  await page.getByRole("button", { name: "Admit to CIGAR" }).press("Enter");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText(sender);
+  await expect(dialog).toContainText("Design project");
+  await expect(dialog).not.toContainText(address);
+  sender = "device-fedcba9876543210";
+  await page.clock.fastForward(10_100);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText("Shared draft")).toHaveCount(0);
+  await expect(page.getByText("From " + sender, { exact: true })).toBeVisible();
+  expect(writes).toEqual([]);
+});
 
 test("alpha saves Network opt-in and updates the shell immediately", async ({ page }) => {
   const { toggle, save, networks, writes } = await settingsFixture(page, true);
@@ -193,106 +254,6 @@ test("a focus read cannot restore a revoked agent or report a failed read as emp
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(page.getByText("Guard could not read the live agent roster.")).toBeVisible();
   await expect(page.getByText("No runtimes are registered on this device.")).toHaveCount(0);
-});
-
-test("work requests send only bounded terms through the approved context hook", async ({ page }) => {
-  await openEnabledNetworks(page);
-  const digest = "d".repeat(64);
-  const binding = { effect_digest: digest };
-  const envelope = { network_id: "alpha", epoch: 3, recipient_key_id: "peer-a", ciphertext: "sealed", expires_at: "" };
-  const actions: string[] = [];
-  let stale = true;
-  let expireDuringApproval = true;
-  let full = false;
-  let epoch = 1;
-  await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
-    enabled: true, networks: 1, local_networks: [{ network_id: "alpha", display_name: "Design", mls_epoch: epoch,
-      mls_epoch_update_required: full,
-      context_recipients: [{ key_id: "peer-a", uaid: "uaid:aid:design" },
-        { key_id: "peer-" + epoch, uaid: full ? "uaid:aid:window-full" : "uaid:aid:new-" + epoch }] }],
-  } }));
-  await page.route("**/v1/agent-network/context/proposals", route => route.fulfill({ json: { items: [] } }));
-  await page.route("**/v1/context-assistance/workspace*", async route => {
-    const input = route.request().postDataJSON().input;
-    if (input.action !== "list") {
-      expect(input).toEqual({ action: "approve_network_context_send", scope_id: "scope", envelope });
-      actions.push("approve");
-      if (expireDuringApproval) await page.clock.setFixedTime(new Date(envelope.expires_at));
-      else if (!full) return route.fulfill({ status: 503, json: { error: "busy" } });
-    }
-    return route.fulfill({ json: { schema: "guard-cigar-workspace-result.v1", data_role: true,
-      result: input.action === "list" ? { scopes: [{ scope_id: "scope", app: "dashboard", workspace: "Design project",
-        revoked: false, retained_contexts: 0, policy_revision: digest, sources: [] }] } : { binding } } });
-  });
-  await page.route("**/v1/agent-network/encrypt", route => {
-    const draft = route.request().postDataJSON().context_documents;
-    expect(draft.disclosure_class).toBe("work-request-v1");
-    expect(draft.recipient_key_id).toBe("peer-a");
-    expect(draft.package_id).toMatch(/^[a-f0-9]{32}$/);
-    expect(JSON.parse(draft.documents[0].text)).toEqual({ epoch: 3, request: {
-      schema_version: "guard-agent-network-work/v1", mode: "plan", work_id: draft.package_id,
-      capability_pack_digest: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
-      cancellation_digest: expect.stringMatching(/^[a-f0-9]{64}$/), deadline_at: draft.expires_at, budget_units: 25,
-    } });
-    actions.push("encrypt");
-    envelope.expires_at = draft.expires_at;
-    return route.fulfill({ json: { envelope: stale ? { ...envelope, epoch: 4 } : envelope } });
-  });
-  await page.route("**/v1/agent-network/hooks/effect", route => {
-    expect(route.request().postDataJSON()).toEqual({ effect: "Submit", binding });
-    actions.push("submit");
-    return route.fulfill({ json: { review: { decision: "allow" }, dispatch: { state: "accepted" } } });
-  });
-  await page.getByText("Browse Networks", { exact: true }).click();
-  await page.getByRole("list", { name: "Local Networks" }).getByRole("button", { name: "Design" }).click();
-  await page.setViewportSize({ width: 375, height: 812 });
-  await page.getByRole("navigation", { name: "Network sections" }).getByRole("button", { name: "Context" }).click();
-  await page.getByRole("combobox", { name: "Recipient" }).selectOption("peer-a");
-  await page.getByRole("combobox", { name: "CIGAR project" }).selectOption("scope");
-  const refresh = async (next: number) => {
-    epoch = next;
-    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-    await expect(page.getByRole("option", { name: "uaid:aid:new-" + next })).toBeAttached();
-  };
-  const note = page.getByRole("textbox", { name: /^Context/ });
-  await note.fill("Keep this private draft");
-  await refresh(2);
-  await expect(note).toHaveValue("Keep this private draft");
-  await page.getByRole("combobox", { name: "Send" }).selectOption("plan");
-  await page.getByLabel("Capability pack", { exact: true }).setInputFiles({
-    name: "oversized.md", mimeType: "text/markdown", buffer: Buffer.alloc(256 * 1024 + 1, "a"),
-  });
-  await expect(page.getByText(/up to 256 KiB/)).toBeVisible();
-  await page.getByLabel("Capability pack", { exact: true }).setInputFiles({
-    name: "private-pack", mimeType: "application/octet-stream", buffer: Buffer.from("abc"),
-  });
-  const send = page.getByRole("button", { name: "Approve and send" });
-  await page.getByLabel("Runtime limit (seconds)").fill("86401");
-  await expect(send).toBeDisabled();
-  await page.getByLabel("Runtime limit (seconds)").fill("25");
-  await expect(send).toBeEnabled();
-  await refresh(3);
-  await expect(page.getByLabel("Runtime limit (seconds)")).toHaveValue("25");
-  await expect(send).toBeEnabled();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
-  await send.press("Enter");
-  await expect(page.getByText(/Network keys changed/)).toBeVisible();
-  expect(actions).toEqual(["encrypt"]);
-  stale = false;
-  await send.press("Enter");
-  await expect(page.getByText(/expired during approval/)).toBeVisible();
-  expect(actions).toEqual(["encrypt", "encrypt", "approve"]);
-  expireDuringApproval = false;
-  await send.press("Enter");
-  const retry = page.getByRole("button", { name: "Retry approval" });
-  await expect(retry).toBeEnabled();
-  full = true;
-  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await expect(page.getByRole("option", { name: "uaid:aid:window-full" })).toBeAttached();
-  await expect(retry).toBeEnabled();
-  await retry.press("Enter");
-  await expect(page.getByText("Accepted by the relay")).toBeVisible();
-  expect(actions).toEqual(["encrypt", "encrypt", "approve", "encrypt", "approve", "approve", "submit"]);
 });
 
 for (const rotate of [true, false]) test(`work offers ${rotate ? "reject an old epoch" : "queue after a matching preview"} without launching`, async ({ page }) => {

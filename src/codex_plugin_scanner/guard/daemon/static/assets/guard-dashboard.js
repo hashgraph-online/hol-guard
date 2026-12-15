@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-DOPNio_n.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/api-DMCoAkJ6.js","assets/chunks/network-workspace-D6vVu2g4.js","assets/chunks/index-so4A_ymv.js","assets/chunks/connect-guard-cloud-button-B_McoW2A.js","assets/chunks/home-dashboard-waEGxHaK.js","assets/chunks/home-protection-module-CFKMAXiK.js","assets/chunks/supply-chain-protection-stats-DvZSU0VC.js","assets/chunks/workspace-model-BxcThTvD.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/app-catalog-B4VNRSTz.js","assets/chunks/fleet-workspace-D0fveGpT.js","assets/chunks/harness-version-label-6m-J00up.js","assets/chunks/guard-repair-control-DvZw9bSV.js","assets/chunks/settings-workspace-CRp_BJU_.js","assets/chunks/integrations-workspace-CfK7U-lG.js","assets/chunks/vault-workspace-4FD5PXel.js","assets/chunks/extensions-workspace-BZ14t1zs.js","assets/chunks/app-detail-workspace-DkFpzItO.js","assets/chunks/harness-action-errors--dH7xfUv.js","assets/chunks/supply-chain-hub-workspace-tF4tELBJ.js","assets/chunks/policy-workspace-page-DU8wax3f.js","assets/chunks/about-workspace-yePxd49i.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-DOPNio_n.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/api-DMCoAkJ6.js","assets/chunks/network-workspace-oiSFa-Pz.js","assets/chunks/index-so4A_ymv.js","assets/chunks/connect-guard-cloud-button-B_McoW2A.js","assets/chunks/home-dashboard-waEGxHaK.js","assets/chunks/home-protection-module-CFKMAXiK.js","assets/chunks/supply-chain-protection-stats-DvZSU0VC.js","assets/chunks/workspace-model-BxcThTvD.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/app-catalog-B4VNRSTz.js","assets/chunks/fleet-workspace-Dv8gzUgU.js","assets/chunks/harness-version-label-6m-J00up.js","assets/chunks/guard-repair-control-DFXg6e_i.js","assets/chunks/settings-workspace-B8IK3nua.js","assets/chunks/integrations-workspace-CfK7U-lG.js","assets/chunks/vault-workspace-4FD5PXel.js","assets/chunks/extensions-workspace-BZ14t1zs.js","assets/chunks/app-detail-workspace-DkFpzItO.js","assets/chunks/harness-action-errors--dH7xfUv.js","assets/chunks/supply-chain-hub-workspace-tF4tELBJ.js","assets/chunks/policy-workspace-page-DU8wax3f.js","assets/chunks/about-workspace-yePxd49i.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
 (function polyfill() {
   const relList = document.createElement("link").relList;
   if (relList && relList.supports && relList.supports("modulepreload")) return;
@@ -15239,6 +15239,13 @@ const VERBS = {
   permission: { title: "Change site permissions", effect: "act-as-you" },
   tab_control: { title: "Manage browser tabs", effect: "act-as-you" },
   attach: { title: "Attach to a browser", effect: "act-as-you" },
+  extension_manage: { title: "Change browser extensions", effect: "run-code" },
+  profile_manage: { title: "Change browser profiles", effect: "act-as-you" },
+  authenticator_manage: { title: "Use a passkey or security key", effect: "act-as-you" },
+  app_install: { title: "Install an app", effect: "run-code" },
+  record: { title: "Record the screen", effect: "read" },
+  emulate: { title: "Pretend to be another device or place", effect: "act-as-you" },
+  delegate: { title: "Hand browser work to another agent", effect: "unknown" },
   other: { title: "Control the browser", effect: "unknown" }
 };
 const PROFILES = {
@@ -15409,6 +15416,20 @@ function browserConsequence(verb, site, hasCode = true, inputShown = true, runsC
       return { tone: "care", text: `Changes what ${site ?? "the site"} may use, such as camera, location or notifications.` };
     case "attach":
       return { tone: "care", text: `Takes control of a running browser. ${ACT_AS_YOU}` };
+    case "extension_manage":
+      return { tone: "danger", text: `Adds, removes or changes a browser extension. Extensions can read every site you visit. ${ACT_AS_YOU}` };
+    case "profile_manage":
+      return { tone: "care", text: "Changes a browser profile, which holds your sign-ins, saved data and settings." };
+    case "authenticator_manage":
+      return { tone: "danger", text: `Uses or changes a passkey or security key, which can sign you in to ${site ?? "the site"}.` };
+    case "app_install":
+      return { tone: "danger", text: `Installs an app from ${on} onto the computer the browser runs on.` };
+    case "record":
+      return { tone: "care", text: `Records the browser, and maybe the whole screen, starting on ${on}. Anything private on screen can end up in the recording.` };
+    case "emulate":
+      return { tone: "care", text: `Makes the browser pretend to be another device or place, so ${site ?? "the site"} may treat you differently.` };
+    case "delegate":
+      return { tone: "care", text: "Hands browser work to another agent. Guard cannot see what that agent will do next." };
     case "other":
       return { tone: "care", text: "Guard knows this step controls the browser but not exactly how. Check the details below." };
     default:
@@ -22256,6 +22277,7 @@ async function registerAgentNetworkAgent(input) {
 async function updateAgentNetworkAgent(agentId, action, body = {}) {
   return readJson$1(`/v1/agent-network/agents/${encodeURIComponent(agentId)}/${action}`, {
     method: "POST",
+    signal: AbortSignal.timeout(2e4),
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body)
   });
@@ -45217,11 +45239,13 @@ function clearLabelForScope(scope) {
 function localAppStatus(snapshot) {
   const active = new Set(snapshot.managed_installs?.filter((item) => item.active).map((item) => normalizeHarnessSlug(item.harness)).filter(isConnectableAppHarness));
   const health = new Map(protectionHealthFor(snapshot).apps.map((item) => [item.harness, item]));
-  return [...active].map((harness) => ({
-    harness,
-    name: harnessDisplayName(harness),
-    protectedApp: health.get(harness)?.state === "protected"
-  }));
+  function setupStatus(harness) {
+    if (health.get(harness)?.state !== "protected") return "Check setup";
+    const posture = snapshot.harness_postures?.[harness] ?? snapshot.protection_posture;
+    const watch = snapshot.harnesses_in_watch?.includes(harness) ?? posture === "watch";
+    return watch ? "Watch · records only" : "Protected";
+  }
+  return [...active].map((harness) => ({ harness, name: harnessDisplayName(harness), status: setupStatus(harness) }));
 }
 class ProtectionRepairFlowError extends Error {
   failedHarnesses;
@@ -45759,10 +45783,10 @@ function NetworkUnavailable({ alphaEligible, onNavigate }) {
 }
 const HOME_QUEUE_PREVIEW_LIMIT = 50;
 const SwarmWorkspace = lazyWorkspace("swarm-workspace", () => __vitePreload(() => import("./chunks/swarm-workspace-DOPNio_n.js"), true ? __vite__mapDeps([0,1,2,3,4]) : void 0).then((m) => ({ default: m.SwarmWorkspace })));
-const NetworkWorkspace = lazyWorkspace("network-workspace", () => __vitePreload(() => import("./chunks/network-workspace-D6vVu2g4.js"), true ? __vite__mapDeps([5,6,7,4]) : void 0).then((m) => ({ default: m.NetworkWorkspace })));
+const NetworkWorkspace = lazyWorkspace("network-workspace", () => __vitePreload(() => import("./chunks/network-workspace-oiSFa-Pz.js"), true ? __vite__mapDeps([5,6,7,4]) : void 0).then((m) => ({ default: m.NetworkWorkspace })));
 const HomeWorkspace = lazyWorkspace("home-dashboard", () => __vitePreload(() => import("./chunks/home-dashboard-waEGxHaK.js"), true ? __vite__mapDeps([8,9,10,11,12,13,14]) : void 0).then((m) => ({ default: m.HomeWorkspace })));
-const FleetWorkspace = lazyWorkspace("fleet-workspace", () => __vitePreload(() => import("./chunks/fleet-workspace-D0fveGpT.js"), true ? __vite__mapDeps([15,16,7,14,17]) : void 0).then((m) => ({ default: m.FleetWorkspace })));
-const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-CRp_BJU_.js"), true ? __vite__mapDeps([18,17,14,19,6,7,2,11]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));
+const FleetWorkspace = lazyWorkspace("fleet-workspace", () => __vitePreload(() => import("./chunks/fleet-workspace-Dv8gzUgU.js"), true ? __vite__mapDeps([15,16,7,14,17]) : void 0).then((m) => ({ default: m.FleetWorkspace })));
+const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-B8IK3nua.js"), true ? __vite__mapDeps([18,17,14,19,6,7,2,11]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));
 const VaultWorkspace = lazyWorkspace("vault-workspace", () => __vitePreload(() => import("./chunks/vault-workspace-4FD5PXel.js"), true ? __vite__mapDeps([20,12]) : void 0).then((m) => ({ default: m.VaultWorkspace })));
 const ExtensionsWorkspace = lazyWorkspace(
   "extensions-workspace",
@@ -45796,6 +45820,13 @@ const ProtectionRepairPage = lazyWorkspace(
 );
 function LazyFallback() {
   return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex min-h-[200px] items-center justify-center", children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "guard-skeleton h-8 w-48" }) });
+}
+function networkProfile(runtime2) {
+  if (runtime2.kind !== "ready") return void 0;
+  const { cloud_user_profile, cloud_state, oauth_storage_health } = runtime2.snapshot;
+  if (cloud_user_profile) return cloud_user_profile;
+  if (oauth_storage_health?.configured && oauth_storage_health.state === "degraded") return void 0;
+  return cloud_state === "local_only" ? null : void 0;
 }
 function navigate(pathname) {
   commitDashboardLocation(guardAwareHref(pathname));
@@ -46763,7 +46794,7 @@ function App() {
             localApps: view === "networks" && runtime2.kind === "ready" ? localAppStatus(runtime2.snapshot) : void 0,
             onCheckApp: handleTestHarness,
             cloudWorkspace: runtime2.kind === "ready" ? runtime2.snapshot.cloud_workspace_id : void 0,
-            cloudProfile: runtime2.kind === "ready" ? runtime2.snapshot.cloud_user_profile ?? (runtime2.snapshot.cloud_state === "local_only" ? null : void 0) : void 0
+            cloudProfile: networkProfile(runtime2)
           }
         ) }) : /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkUnavailable, { alphaEligible: networkAccess && networkAccess.alphaEligible, onNavigate: navigate }),
         networkAvailable,

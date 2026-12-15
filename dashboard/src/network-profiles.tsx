@@ -4,6 +4,7 @@ import { HiMiniComputerDesktop } from "react-icons/hi2";
 import { ActionButton } from "./approval-center-primitives";
 import { ConnectGuardCloudButton } from "./connect-guard-cloud-button";
 import { ProfileDevices } from "./network-profile-devices";
+import { profileLabels } from "./network-choice-labels";
 import { deviceProfiles, NetworkAlphaAccessRequired, NetworkAuthorizationUnavailable, NetworkConsentRequired,
   type DeviceProfilePage, type ProfileAction } from "./network-enrollment-api";
 
@@ -19,15 +20,15 @@ export function useEnrollmentScope(profile?: GuardCloudUserProfile | null, works
     const changed = (email && previous.email && email !== previous.email) ||
       (workspace && previous.workspace && workspace !== previous.workspace);
     if (changed || (signedOut && (previous.email || previous.workspace))) reset(n => n + 1);
-    const base = changed ? {} : previous;
-    last.current = signedOut ? {} : { email: email || base.email, workspace: workspace || base.workspace };
+    last.current = signedOut ? {} : { email: email || previous.email, workspace: workspace || previous.workspace };
   }, [email, workspace, signedOut]);
   return revision;
 }
 
-export function NetworkProfiles({ cloudProfile, onInviteSetup }: {
+export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: {
+  inviteExpired?: boolean;
   cloudProfile?: GuardCloudUserProfile | null;
-  onInviteSetup?: () => void;
+  onInviteSetup?: (pending: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [page, setPage] = useState<DeviceProfilePage>();
@@ -45,6 +46,7 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup }: {
   const editor = useRef<HTMLFormElement>(null);
   const hint = useId();
   const current = page?.profiles[0];
+  const profileLabel = profileLabels(page?.profiles);
   const suggestion = cloudProfile?.display_name?.trim() ?? "";
   const target = edit && "rename" in edit ? page?.profiles.find(p => p.id === edit.rename) : undefined;
   const name = draft ?? target?.name ?? (!current && suggestion.length <= 80 && !suggestion.includes("@") ? suggestion : "");
@@ -81,6 +83,11 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup }: {
   }
 
   useEffect(() => () => { generation.current++; }, []);
+  useLayoutEffect(() => {
+    if (!pending || !onInviteSetup) return;
+    onInviteSetup(true);
+    return () => onInviteSetup(false);
+  }, [pending, onInviteSetup]);
   useEffect(() => {
     // Keep the callback mounted while the user signs in in another tab.
     if (consent) return;
@@ -90,7 +97,7 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup }: {
   }, [consent]);
 
   async function run(input: ProfileAction = { action: "list" }) {
-    if (active.current) return;
+    if (active.current || inviteExpired) return;
     active.current = true;
     const ticket = ++generation.current;
     setOpen(true);
@@ -122,9 +129,7 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup }: {
         const connected = result.profiles[0].name === input.name
           ? "Device connected."
           : "Already connected. We kept your existing work name. Choose Rename to change it.";
-        setNotice(connected + (onInviteSetup
-          ? " Check the owner’s fingerprint below to finish joining."
-          : " Choose a Network to join or create your own."));
+        setNotice(onInviteSetup ? connected : connected + " Choose a Network to join or create your own.");
       }
       if (input.action === "create") setNotice("Profile added. Your default is unchanged.");
       if (input.action === "rename") setNotice("Private profile renamed. Your default is unchanged.");
@@ -155,24 +160,24 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup }: {
     }
   }
 
+  if (inviteExpired && !open) return null;
   return <section aria-label="Device profiles" className="rounded-2xl border border-brand-dark/15 bg-white p-5 text-sm text-brand-dark">
     <div className="flex flex-wrap items-center gap-3">
       <HiMiniComputerDesktop aria-hidden="true" className="size-6" />
       <div className="min-w-0 flex-1 basis-48">
         <h2 className="font-semibold">This device</h2>
-        <p className="text-slate-600">{onInviteSetup
+        <p className="text-slate-600">{inviteExpired ? "Your private profile is separate from the expired invite." : onInviteSetup
           ? "Optional. Set up your work profile here. Your invite stays on this device and your work name stays out of the join request."
           : "Your agent apps can stay closed while you set up this device and join a Network. An agent needs an active session and your permission to reply."}</p>
       </div>
       <ActionButton variant="quiet" aria-expanded={open} onClick={() => {
         if (open) return close();
-        onInviteSetup?.();
         void run();
       }}>
         {open ? "Close profiles" : "Set up or manage profiles"}
       </ActionButton>
     </div>
-    {open && <div className="mt-4 space-y-3 border-t border-slate-200 pt-4">
+    {open && <fieldset disabled={inviteExpired} className="mt-4 min-w-0 space-y-3 border-t border-slate-200 pt-4">
       {pending && <p role="status">Checking your device and profiles…</p>}
       {notice && <p role="status">{notice}</p>}
       {consent && <ConnectGuardCloudButton networkEnrollment label="Continue with Guard Cloud" onConnected={() => void run()} />}
@@ -184,21 +189,21 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup }: {
           <p>Workspace ending in {page.account.workspace_suffix}</p>
         </details>
         {page.profiles.filter(p => !devices || p.id === devices).map(profile => <div key={profile.id} className="flex flex-wrap items-center gap-2">
-          <bdi className="min-w-0 break-all font-semibold">{profile.name}</bdi>
+          <bdi className="min-w-0 break-all font-semibold">{profileLabel(profile)}</bdi>
           {profile.isDefault && <span className="rounded-full bg-slate-100 px-2 py-1">Default</span>}
           {!profile.thisDevice && <span>On another device</span>}
-          {devices ? <ProfileDevices scope={page.scope} profile={profile} refresh={() => void run()} /> :
+          {devices ? <ProfileDevices scope={page.scope} profile={{ ...profile, name: profileLabel(profile) }} refresh={() => void run()} /> :
             <ActionButton variant="quiet" disabled={pending || !!edit}
-              aria-label={profile.thisDevice ? `Devices for ${profile.name}` : `Use ${profile.name} here`}
+              aria-label={profile.thisDevice ? `Devices for ${profileLabel(profile)}` : `Use ${profileLabel(profile)} here`}
               onClick={() => { setDevices(profile.id); setNotice(""); }}>
               {profile.thisDevice ? "Devices" : "Use here"}
             </ActionButton>}
           {!devices && profile.thisDevice && <ActionButton variant="quiet" disabled={pending || !!edit}
             ref={button => { if (button && target?.id === profile.id) returnFocus.current = button; }}
-            aria-label={`Rename ${profile.name}`}
+            aria-label={`Rename ${profileLabel(profile)}`}
             onClick={() => { setEdit({ rename: profile.id }); setNotice(""); }}>Rename</ActionButton>}
           {!devices && !profile.isDefault && profile.thisDevice && <ActionButton variant="quiet" disabled={pending || !!edit}
-            aria-label={`Make ${profile.name} the default`}
+            aria-label={`Make ${profileLabel(profile)} the default`}
             onClick={() => void run({ action: "default", scope: page.scope, profile_id: profile.id })}>Make default</ActionButton>}
         </div>)}
         {current && !current.thisDevice && !devices && <p>Choose your profile, then approve this computer on a linked device.</p>}
@@ -231,6 +236,6 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup }: {
             onClick={() => { setName(undefined); setEdit(undefined); }}>Cancel</ActionButton>}
         </form>}
       </>}
-    </div>}
+    </fieldset>}
   </section>;
 }

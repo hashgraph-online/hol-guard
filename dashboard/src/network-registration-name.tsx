@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActionButton } from "./approval-center-primitives";
 import { field, label } from "./network-agent-picker";
+import { profileLabels } from "./network-choice-labels";
 import { ConnectGuardCloudButton } from "./connect-guard-cloud-button";
 import { deviceProfiles, NetworkConsentRequired, type DeviceProfilePage } from "./network-enrollment-api";
 
@@ -53,7 +54,7 @@ export function useRegistrationName() {
         return;
       }
       setPage({ ...result, profiles });
-      select((profiles.find(p => p.isDefault) ?? profiles[0]).id);
+      select(profiles.find(p => p.isDefault)?.id ?? "");
     } catch (error) {
       if (current !== generation.current) return;
       if (error instanceof NetworkConsentRequired) setConsent(true);
@@ -63,14 +64,17 @@ export function useRegistrationName() {
     }
   }
 
+  const profileLabel = profileLabels(page?.profiles);
   const picker = <div className="min-w-0 space-y-2 sm:col-span-2">
     {page && <>
-      {page.profiles.length > 1 && <label className={label}>Work profile
+      {!selected && <p role="status">Your default profile isn’t linked to this computer. Choose a profile to use for registration.</p>}
+      {(page.profiles.length > 1 || !page.profiles[0].isDefault) && <label className={label}>Work profile
         <select className={field} value={selected} onChange={e => select(e.target.value)}>
-          {page.profiles.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+          {!selected && <option value="" disabled>Choose a profile</option>}
+          {page.profiles.map(p => <option key={p.id} value={p.id}>{profileLabel(p)}</option>)}
         </select>
       </label>}
-      <p>This name will be public if you confirm registration. Changing your profile later won’t rename the public agent.</p>
+      {selected && <p>This name will be public if you confirm registration. Changing your profile later won’t rename the public agent.</p>}
       <ActionButton type="button" variant="quiet" onClick={() => setName(manual)}>Use another name</ActionButton>
     </>}
     {consent && <>
@@ -88,6 +92,13 @@ export function useRegistrationName() {
     </ActionButton>}
     {message && <p role="status">{message}</p>}
   </div>;
-  return { name: consent ? "" : (page?.profiles.find(p => p.id === selected)?.name ?? manual), setName,
-    picker, loading, clearLookup, profileScope: page?.scope };
+  const name = page ? page.profiles.find(p => p.id === selected)?.name ?? "" : manual;
+  async function recheckWorkName() {
+    if (!page || !selected || !name) return false;
+    const current = await deviceProfiles({ action: "list" });
+    return current.scope === page.scope && current.profiles.some(p =>
+      p.id === selected && p.thisDevice && p.name === name);
+  }
+  return { name: consent ? "" : name, setName,
+    picker, loading, clearLookup, profileScope: page?.scope, recheckWorkName };
 }

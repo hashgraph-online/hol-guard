@@ -160,7 +160,7 @@ function runWindowsGuardProcess(
   });
 }
 
-export async function spawnGuardProcess(options: GuardProcessOptions): Promise<GuardProcessResult> {
+async function spawnGuardProcess(options: GuardProcessOptions): Promise<GuardProcessResult> {
   const runtime = options.nativeArgs === undefined ? null : resolveGuardNativeRuntime();
   if (runtime !== null && options.nativeArgs !== undefined) {
     if (fallbackContainmentFailed) throw new Error("HOL Guard fallback containment previously failed");

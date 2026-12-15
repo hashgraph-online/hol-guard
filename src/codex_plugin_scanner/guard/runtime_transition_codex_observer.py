@@ -38,20 +38,6 @@ _CALL_MARGIN_SECONDS = 10.0
 _INVALID = "native_transition_invalid"
 
 
-def _frozen(artifact_binding: DaemonArtifactBinding | None) -> dict[str, object] | None:
-    if artifact_binding is None:
-        return None
-    executable = str(artifact_binding.executable)
-    return {
-        "executable": executable,
-        "artifact": {
-            "executable": executable,
-            "sha256": artifact_binding.executable_sha256,
-            "package_version": artifact_binding.package_version,
-        },
-    }
-
-
 def _legacy_store(receipt_store: GuardStore | None) -> dict[str, object] | None:
     if receipt_store is None:
         return None
@@ -129,7 +115,7 @@ def _observe(
         "config": str(config_path),
         "long_paths": {},
         "runtime_path": str(Path(codex_hook_runtime_trust.__file__)),
-        "frozen": _frozen(artifact_binding),
+        "frozen": codex_hook_runtime_trust.frozen_artifact_facts(artifact_binding),
     }
     try:
         answer = publication(
