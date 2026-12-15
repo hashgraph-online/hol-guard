@@ -180,6 +180,36 @@ async function openDraft(page: Page, outcome: "acknowledged" | "peer_verified" =
   return { calls, note, send, envelope, binding };
 }
 
+for (const unavailable of [false, true]) test(`an earlier delivery stays separate from the draft when ${unavailable ? "offline" : "verified"}`, async ({ page }) => {
+  const { calls, note, binding } = await openDraft(page);
+  await page.setViewportSize({ width: 375, height: 812 });
+  const earlier = "uaid:aid:earlier";
+  let pending = true;
+  await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+    enabled: true, networks: 1, local_networks: [{ network_id: "team", display_name: "Team", mls_epoch: 3,
+      context_recipients: [{ key_id: "peer", uaid: "uaid:aid:peer" }],
+      pending_context_sends: pending ? [{ message_id: "previous", state: unavailable ? "approved" : "accepted", recipient_uaid: earlier, binding }] : [] }],
+  } }));
+  await page.route("**/v1/agent-network/hooks/effect", route => {
+    expect(route.request().postDataJSON()).toEqual({ effect: "Submit", binding });
+    if (unavailable) return route.fulfill({ status: 503, json: {} });
+    pending = false;
+    return route.fulfill({ json: { review: { decision: "allow" }, dispatch: { state: "peer_verified" } } });
+  });
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  const action = unavailable ? "Resume delivery" : "Check delivery";
+  await page.getByRole("button", { name: action }).click();
+  if (unavailable) await expect(page.getByText(/couldn’t confirm the send/)).toBeVisible();
+  const receipt = page.getByRole("status").filter({ hasText: unavailable ? "Waiting for relay confirmation" : "Delivery verified" });
+  await expect(receipt).toContainText(earlier);
+  await expect(receipt).not.toContainText("uaid:aid:peer");
+  await page.getByRole("button", { name: "Back to draft" }).click();
+  if (unavailable) await expect(page.getByRole("list", { name: "Pending context sends" })).toContainText(earlier);
+  await expect(note).toHaveValue("Edited check");
+  await expect(page.getByRole("combobox", { name: "Recipient" })).toHaveValue("peer");
+  expect(calls).toEqual([]);
+});
+
 async function checkDelivery(page: Page, outcome: "acknowledged" | "peer_verified") {
   const { calls, note, send } = await openDraft(page, outcome);
   await send.click();
@@ -190,6 +220,7 @@ async function checkDelivery(page: Page, outcome: "acknowledged" | "peer_verifie
   await expect(page.getByText("private-approval-canary")).toHaveCount(0);
   await page.getByRole("button", { name: "Retry approval" }).click();
   await expect(page.getByText(/couldn’t confirm the send/)).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Waiting for relay confirmation" })).toContainText("uaid:aid:peer");
   await expect(page.getByText(/Delivery deadline/)).toBeVisible();
   await expect(page.getByText("private-relay-canary")).toHaveCount(0);
   const another = page.getByRole("button", { name: "Write another note" });
