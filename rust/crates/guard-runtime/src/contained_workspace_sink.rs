@@ -81,12 +81,12 @@ pub(crate) use directory::directory_change;
 pub(crate) use filters::matched;
 #[cfg(unix)]
 pub(crate) use filters::matched_within;
+use guard_command::contained_expectation::{same_chain, workspace_chain};
 pub(crate) use plan_check::entered_sibling;
 pub(crate) use process::{launch, supervise_backend};
 pub(crate) use readonly::readonly_shape;
 #[cfg(test)]
 pub(crate) use split::PUBLISH_REASON;
-use split::{host_split, publishes};
 
 pub(crate) const SINK_COMMAND: &str = "contained-workspace-sink";
 pub(crate) const LAUNCH_COMMAND: &str = "contained-workspace-launch";
@@ -350,7 +350,8 @@ fn run_workspace_contained(
         .and_then(|input| input.get("command"))
         .and_then(Value::as_str)
         .ok_or_else(|| Failure::invalid("Invalid workspace sandbox request."))?;
-    if host_split(first_receipt.get("reason")) {
+    let chain = workspace_chain(first_receipt);
+    if chain == Some("worktree") {
         return worktree::run(payload, workspace, authority, first_receipt, signals);
     }
     // The session workspace, or the sibling repository the call is anchored
@@ -364,7 +365,7 @@ fn run_workspace_contained(
         .collect();
     let store = grant::request(&authority.arguments.guard_home, &home, &root, command)?;
     // The Git steps after the checks run on the host, so no grant widens them.
-    let publish = publishes(first_receipt.get("reason"));
+    let publish = chain == Some("publish");
     let decided = if publish {
         None
     } else {
@@ -408,10 +409,7 @@ fn run_workspace_contained(
         .ok_or_else(|| {
             Failure::invalid("Guard could not re-authorize this workspace sandbox execution.")
         })?;
-    if second.get("command_binding_digest") != first_receipt.get("command_binding_digest")
-        || publishes(second.get("reason")) != publish
-        || host_split(second.get("reason"))
-    {
+    if !same_chain(&second, first_receipt) {
         return Err(Failure::invalid(
             "The command evidence changed before launch.",
         ));

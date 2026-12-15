@@ -204,6 +204,7 @@ def test_changed_evidence_before_launch_never_starts(monkeypatch: pytest.MonkeyP
 def test_a_plan_that_differs_from_the_authorized_command_is_rejected(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, changes: dict[str, object]
 ) -> None:
+    stub_receipt_routes(monkeypatch, base_plan=True)
     monkeypatch.setattr(workspace_sink, "restricted_native", lambda *args, **kwargs: plan(tmp_path, **changes))
     started: list[object] = []
     monkeypatch.setattr(workspace_sink, "_run_backend_process", lambda *args, **kwargs: started.append(args) or 0)

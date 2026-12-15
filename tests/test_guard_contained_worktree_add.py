@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import re
 import subprocess
 from pathlib import Path
 
@@ -12,22 +11,16 @@ import pytest
 from codex_plugin_scanner.guard.runtime import contained_test_hook, contained_worktree_add
 from codex_plugin_scanner.guard.runtime import restricted_workspace as workspace_sink
 from codex_plugin_scanner.guard.runtime.restricted_pytest import RestrictedPytestError
+from tests.restricted_native_clients import chain_reason, stub_receipt_routes
 from tests.test_guard_restricted_workspace import payload, receipt
 
-_RUST = Path(__file__).resolve().parents[1] / "rust/crates/guard-command/src/pretool/contained_worktree_add.rs"
 ADD = "git worktree add --detach ../app-fix HEAD"
 ENTERED = "cd ../app-fix && npm test"
 COMMAND = f"{ADD} && {ENTERED}"
 
 
-def test_the_worktree_reason_matches_rust_exactly() -> None:
-    source = _RUST.read_text(encoding="utf-8")
-    body = source.split("const REASON_TEXT: &str = concat!(", 1)[1].split("\n);", 1)[0]
-    assert "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', body)) == contained_worktree_add.WORKTREE_ADD_REASON
-
-
 def chain_receipt(**changes: object) -> dict[str, object]:
-    return receipt(reason=contained_worktree_add.WORKTREE_ADD_REASON, **changes)
+    return receipt(reason=chain_reason("contained_worktree_add"), **changes)
 
 
 @pytest.fixture
@@ -70,6 +63,7 @@ def run_chain(
     rest_verdict: dict[str, object] | None = None,
 ) -> tuple[int, list[str], list[dict[str, object]]]:
     """Route the chain through the workspace sink; return its exit, authorizations and rest calls."""
+    stub_receipt_routes(monkeypatch)
     asked: list[str] = []
     rested: list[dict[str, object]] = []
     # Rust reads the checkout out of the chain; the sink only takes it from there.

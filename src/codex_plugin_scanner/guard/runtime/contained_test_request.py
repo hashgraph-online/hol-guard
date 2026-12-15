@@ -6,6 +6,7 @@ The sink re-exports these, so callers keep importing them from
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -119,12 +120,7 @@ def check_receipt(
     return outcome
 
 
-def receipt_route(response: object) -> str:
-    """Read the native route without sending command text or approval details."""
-    from ..native_restricted_pytest import restricted_native
-
-    if not isinstance(response, Mapping) or authority_unavailable(response):
-        return "other"
+def _receipt_fields(response: Mapping[str, object]) -> dict[str, object]:
     keys = (
         "decision",
         "policy_action",
@@ -133,7 +129,52 @@ def receipt_route(response: object) -> str:
         "observe_mode",
         "command_binding_digest",
     )
-    fields = {key: response[key] for key in keys if key in response}
+    return {key: response[key] for key in keys if key in response}
+
+
+def _project(response: Mapping[str, object]) -> dict[str, object]:
+    fields = _receipt_fields(response)
+    reason = response.get("reason")
+    if isinstance(reason, str):
+        fields["reason_sha256"] = hashlib.sha256(reason.encode("utf-8", "surrogatepass")).hexdigest()
+    return fields
+
+
+def workspace_evidence(role: str, response: object, *, first: Mapping[str, object] | None = None) -> str:
+    """Ask Rust about a chain or host step without forwarding private reason text."""
+    from ..native_restricted_pytest import restricted_native
+
+    if not isinstance(response, Mapping) or authority_unavailable(response):
+        return "reject"
+    request: dict[str, object] = {"role": role, "current": _project(response)}
+    if first is not None:
+        request["first"] = _project(first)
+    try:
+        answer = restricted_native("contained_expectation", {"evidence": request}, dict)
+    except RestrictedPytestError as error:
+        raise _verification_failure(response) from error
+    if isinstance(answer, dict) and set(answer) == {"evidence"}:
+        result = answer["evidence"]
+        if isinstance(result, str) and result in (
+            "reject",
+            "changed",
+            "same",
+            "allow",
+            "sandbox",
+            "worktree",
+            "publish",
+        ):
+            return result
+    raise _verification_failure(response)
+
+
+def receipt_route(response: object) -> str:
+    """Read the native route without sending command text or approval details."""
+    from ..native_restricted_pytest import restricted_native
+
+    if not isinstance(response, Mapping) or authority_unavailable(response):
+        return "other"
+    fields = _receipt_fields(response)
     try:
         answer = restricted_native("contained_expectation", {"route": fields}, dict)
     except RestrictedPytestError as error:

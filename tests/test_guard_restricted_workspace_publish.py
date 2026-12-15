@@ -10,7 +10,7 @@ import pytest
 from codex_plugin_scanner.guard.runtime import restricted_workspace as workspace_sink
 from codex_plugin_scanner.guard.runtime.host_steps import outside_search_path
 from codex_plugin_scanner.guard.runtime.restricted_pytest import RestrictedPytestError
-from tests.restricted_native_clients import stub_receipt_routes
+from tests.restricted_native_clients import chain_reason, stub_receipt_routes
 from tests.test_guard_restricted_workspace import payload, plan, receipt
 
 
@@ -22,29 +22,11 @@ def macos_host(monkeypatch: pytest.MonkeyPatch) -> None:
 _RUST_ROOT = Path(__file__).resolve().parents[1] / "rust/crates"
 
 
-def _rust_concat(relative: str, name: str) -> str:
-    """The text of the `concat!` literal Rust keeps in `const <name>`."""
-    source = (_RUST_ROOT / relative).read_text(encoding="utf-8")
-    body = source.split(f"const {name}: &str = concat!(", 1)[1].split("\n);", 1)[0]
-    return "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', body))
-
-
-@pytest.mark.parametrize(
-    ("relative", "name"),
-    [
-        ("guard-command/src/pretool/contained_publish.rs", "REASON_TEXT"),
-        ("guard-runtime/src/contained_workspace_sink_split.rs", "PUBLISH_REASON"),
-    ],
-)
-def test_the_publish_reason_matches_rust_exactly(relative: str, name: str) -> None:
-    assert _rust_concat(relative, name) == workspace_sink.WORKSPACE_PUBLISH_REASON
-
-
 def test_both_contained_reasons_say_what_runs_contained_and_what_runs_directly() -> None:
     source = (_RUST_ROOT / "guard-command/src/pretool/workspace_contained.rs").read_text(encoding="utf-8")
     body = source.split("result.reason = concat!(", 1)[1].split("\n    )\n    .into();", 1)[0]
     plain = "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', body))
-    for text in (plain, workspace_sink.WORKSPACE_PUBLISH_REASON):
+    for text in (plain, chain_reason("contained_publish")):
         assert "no PTY or Docker socket" in text
         assert "children of an interpreter" in text
         assert "only the workspace, $TMPDIR and a private scratch $HOME" in text
@@ -58,7 +40,7 @@ PUBLISH_SUFFIX = "git init -q && git status --short"
 
 
 def publish_receipt(**changes: object) -> dict[str, object]:
-    return receipt(reason=workspace_sink.WORKSPACE_PUBLISH_REASON, **changes)
+    return receipt(reason=chain_reason("contained_publish"), **changes)
 
 
 def run_publish(
@@ -73,7 +55,7 @@ def run_publish(
     """Run the publish chain with a fake sandbox; return its exit, launches and authorizations."""
     launched: list[str] = []
     asked: list[object] = []
-    stub_receipt_routes(monkeypatch)
+    stub_receipt_routes(monkeypatch, base_plan=True)
     monkeypatch.setattr(
         workspace_sink,
         "restricted_native",

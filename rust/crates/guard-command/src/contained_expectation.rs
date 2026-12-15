@@ -59,6 +59,78 @@ pub fn workspace_receipt(receipt: &Map<String, Value>) -> bool {
             .is_some_and(|digest| !digest.is_empty())
 }
 
+/// The execution boundary named by a live workspace receipt.
+pub fn workspace_chain(receipt: &Map<String, Value>) -> Option<&'static str> {
+    use crate::pretool::{CONTAINED_PUBLISH_REASON, CONTAINED_WORKTREE_ADD_REASON};
+    workspace_receipt(receipt).then(|| match receipt.get("reason").and_then(Value::as_str) {
+        Some(CONTAINED_PUBLISH_REASON) => "publish",
+        Some(CONTAINED_WORKTREE_ADD_REASON) => "worktree",
+        _ => "sandbox",
+    })
+}
+
+/// Recheck both receipts, including the boundary around any host steps.
+pub fn same_chain(current: &Map<String, Value>, first: &Map<String, Value>) -> bool {
+    workspace_chain(first).is_some_and(|kind| workspace_chain(current) == Some(kind))
+        && current.get("command_binding_digest") == first.get("command_binding_digest")
+}
+
+// The packaged client forwards a digest instead of arbitrary reason text.
+// Reconstruct only the two public constants that change the execution boundary.
+fn projected(value: &Value) -> Result<Map<String, Value>, RestrictedPytestError> {
+    use crate::pretool::{CONTAINED_PUBLISH_REASON, CONTAINED_WORKTREE_ADD_REASON};
+    use sha2::{Digest, Sha256};
+    let mut receipt = value.as_object().ok_or_else(invalid)?.clone();
+    if receipt.contains_key("reason") {
+        return Err(invalid());
+    }
+    if let Some(hash) = receipt.remove("reason_sha256") {
+        let hash = hash.as_str().ok_or_else(invalid)?;
+        if hash.len() != 64
+            || !hash
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+        {
+            return Err(invalid());
+        }
+        for reason in [CONTAINED_PUBLISH_REASON, CONTAINED_WORKTREE_ADD_REASON] {
+            if hash == format!("{:x}", Sha256::digest(reason.as_bytes())) {
+                receipt.insert("reason".into(), json!(reason));
+                break;
+            }
+        }
+    }
+    Ok(receipt)
+}
+
+fn evidence(input: &Value) -> Result<&'static str, RestrictedPytestError> {
+    let fields = input.as_object().ok_or_else(invalid)?;
+    let current = projected(fields.get("current").ok_or_else(invalid)?)?;
+    match fields.get("role").and_then(Value::as_str) {
+        Some("chain") if fields.len() == 2 => Ok(workspace_chain(&current).unwrap_or("reject")),
+        Some("recheck") if fields.len() == 3 => {
+            let first = projected(fields.get("first").ok_or_else(invalid)?)?;
+            Ok(if !workspace_receipt(&current) {
+                "reject"
+            } else if same_chain(&current, &first) {
+                "same"
+            } else {
+                "changed"
+            })
+        }
+        // Only Windows reader steps may proceed under an explicit warning.
+        Some(role @ ("host" | "windows_reader")) if fields.len() == 2 => {
+            let action = current.get("policy_action").and_then(Value::as_str);
+            let allowed = active(&current)
+                && current.get("decision").and_then(Value::as_str) == Some("allow")
+                && (action == Some("allow")
+                    || (role == "windows_reader" && action == Some("warn")));
+            Ok(if allowed { "allow" } else { "reject" })
+        }
+        _ => Err(invalid()),
+    }
+}
+
 fn route(receipt: &Map<String, Value>) -> &'static str {
     if workspace_receipt(receipt) {
         "workspace"
@@ -80,6 +152,15 @@ fn route(receipt: &Map<String, Value>) -> &'static str {
 
 pub(crate) fn expectation(input: &Value) -> Result<Value, RestrictedPytestError> {
     let fields = input.as_object().ok_or_else(invalid)?;
+    if let Some(request) = fields.get("evidence") {
+        if fields
+            .keys()
+            .any(|key| !matches!(key.as_str(), "evidence" | "search_path"))
+        {
+            return Err(invalid());
+        }
+        return Ok(json!({"evidence": evidence(request)?}));
+    }
     if let Some(receipt) = fields.get("route") {
         if fields
             .keys()

@@ -7,9 +7,9 @@ import os
 import pytest
 
 from codex_plugin_scanner.guard import native_restricted_pytest as transport
-from codex_plugin_scanner.guard.runtime.contained_test_request import check_receipt, receipt_route
+from codex_plugin_scanner.guard.runtime.contained_test_request import check_receipt, receipt_route, workspace_evidence
 from codex_plugin_scanner.guard.runtime.restricted_pytest import RestrictedPytestError
-from tests.restricted_native_clients import contained_expectation_reply
+from tests.restricted_native_clients import chain_reason, contained_expectation_reply, stub_receipt_routes
 
 
 def _answer(monkeypatch: pytest.MonkeyPatch, reply: object) -> list[tuple[str, dict[str, object]]]:
@@ -126,3 +126,42 @@ def test_route_fixture_matches_native() -> None:
         assert contained_expectation_reply({"route": receipt}) == {"route": expected}
         if os.environ.get("HOL_GUARD_NATIVE_BINARY"):
             assert receipt_route(receipt) == expected
+
+
+def test_chain_evidence_projection_and_unusable_replies(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked = _answer(monkeypatch, {"evidence": "reject"})
+    assert workspace_evidence("host", {"reason": "private", "approval_resume": {"id": "private"}}) == "reject"
+    assert "private" not in repr(asked)
+    for reply in ({"route": "plain"}, {"evidence": True}, {"evidence": "allow", "extra": True}):
+        _answer(monkeypatch, reply)
+        with pytest.raises(RestrictedPytestError, match="could not verify"):
+            workspace_evidence("host", {"decision": "allow"})
+
+
+def test_workspace_chain_fixture_matches_native(monkeypatch: pytest.MonkeyPatch) -> None:
+    base = {
+        "decision": "deny",
+        "policy_action": "sandbox-required",
+        "reason_code": "native_workspace_containment_required",
+        "required_execution_profile": "workspace-contained-v1",
+        "command_binding_digest": "a1",
+    }
+    publish = {**base, "reason": chain_reason("contained_publish")}
+    worktree = {**base, "reason": chain_reason("contained_worktree_add")}
+    warning = {"decision": "allow", "policy_action": "warn"}
+    for mock in (True, False):
+        if not mock and not os.environ.get("HOL_GUARD_NATIVE_BINARY"):
+            continue
+        with monkeypatch.context() as patch:
+            if mock:
+                stub_receipt_routes(patch)
+            assert workspace_evidence("chain", base) == "sandbox"
+            assert workspace_evidence("chain", publish) == "publish"
+            assert workspace_evidence("chain", worktree) == "worktree"
+            assert workspace_evidence("recheck", worktree, first=base) == "changed"
+            assert workspace_evidence("recheck", publish, first=worktree) == "changed"
+            assert workspace_evidence("recheck", publish, first=publish) == "same"
+            assert workspace_evidence("recheck", {**worktree, "observe_mode": True}, first=worktree) == "reject"
+            assert workspace_evidence("host", warning) == "reject"
+            assert workspace_evidence("host", {"decision": "allow"}) == "reject"
+            assert workspace_evidence("windows_reader", warning) == "allow"
