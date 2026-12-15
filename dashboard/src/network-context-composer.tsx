@@ -44,6 +44,9 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
   onOutboxChange?: () => void;
 }) {
   const id = useId();
+  // The panel is remounted on Network, account or workspace changes. A late
+  // reply from the old draft must never start another request.
+  const composer = useRef<HTMLDivElement>(null);
   const [recipientKeyId, setRecipient] = useState("");
   const [scopeId, setScope] = useState("");
   const [text, setText] = useState("");
@@ -133,7 +136,9 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
           packageId: crypto.randomUUID(),
           expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(), text,
         };
+        if (!composer.current) return;
         const draft = await prepareAgentNetworkContext({ networkId, recipientKeyId, ...content });
+        if (!composer.current) return;
         packet = draft.envelope;
         if (currentEpoch.current !== epoch || (epoch != null && packet.epoch !== epoch) || packet.network_id !== networkId || packet.recipient_key_id !== recipientKeyId) {
           throw new DraftError("Network keys changed. Refresh the Network before sending.");
@@ -153,6 +158,7 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
         }
         throw new DraftError("Guard couldn’t confirm approval. Check the approval gate and try again.");
       });
+      if (!composer.current) return;
       const candidate = approved.binding as Partial<AgentNetworkContextApproval> | undefined;
       if (typeof candidate?.effect_digest !== "string") {
         throw new DraftError("Guard did not confirm the approval. Try again with this draft.");
@@ -224,7 +230,7 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
   let sendLabel = "Approve and send";
   if (busy) sendLabel = "Sending…";
   else if (envelope) sendLabel = "Retry approval";
-  return <div className="mt-5 space-y-3 rounded-xl border border-slate-200 p-4">
+  return <div ref={composer} className="mt-5 space-y-3 rounded-xl border border-slate-200 p-4">
     <h3 className="font-medium text-brand-dark">{work ? "Request work" : "Share a context note"}</h3>
     {!binding && recoverable.length > 0 && <ul aria-label="Pending context sends" className="space-y-2">
       {recoverable.map((send) => <li key={send.message_id} className="flex flex-wrap items-center gap-2 text-sm">
