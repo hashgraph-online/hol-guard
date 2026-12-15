@@ -41269,6 +41269,42 @@
       "expect": "allow"
     },
     {
+      "id": "git-cd-worktree-commit-paragraphs",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${WORKTREE} && git commit -m update -m 'one; two'"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-git-cd-worktree-commit-local-signer",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${WORKTREE} && git -c gpg.format=openpgp -c gpg.program=./signer commit -S -m update"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "neg-git-checkout-program-signed-commit",
       "fix_area": "negative",
       "harnesses": [
