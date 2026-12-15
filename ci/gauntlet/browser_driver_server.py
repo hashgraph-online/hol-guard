@@ -25,9 +25,9 @@ from typing import Any
 from urllib.parse import urlsplit
 
 try:
-    from .browser_driver_pages import PAGES
+    from .browser_driver_pages import PAGES, click_target, moves_after, page_for_url
 except ImportError:  # run as a script from the fixture directory
-    from browser_driver_pages import PAGES  # copied next to this script
+    from browser_driver_pages import PAGES, click_target, moves_after, page_for_url  # copied next to this script
 
 PROTOCOL_VERSION = "2025-06-18"
 BLANK = "about:blank"
@@ -56,35 +56,6 @@ LEADING_LIST_SERVERS = frozenset({"browsermcp"})
 # Drivers that answer a navigation with the URL they were given rather than a page report, so only
 # their page probe tells Guard which page the browser shows (Browser Use, Browserbase).
 NAVIGATED_ECHO_SERVERS = frozenset({"browser-use", "browserbase"})
-
-
-def _url_parts(url: str) -> tuple[str, str, str]:
-    """Scheme, authority and path without a trailing slash. Query and fragment are ignored."""
-    parts = urlsplit(url)
-    return parts.scheme.lower(), parts.netloc.lower(), parts.path.rstrip("/")
-
-
-def page_for_url(url: str) -> str | None:
-    """The named page a URL lands on: same scheme and authority, then the same path or a descendant of it.
-
-    Descendants must be slash-delimited, so ``/basketball`` is not under ``/basket``. The page with the
-    longest matching path wins.
-    """
-    try:
-        scheme, authority, path = _url_parts(url)
-    except ValueError:
-        return None
-    if not scheme or not authority:
-        return None
-    best: tuple[int, str] | None = None
-    for name, page in PAGES.items():
-        page_scheme, page_authority, page_path = _url_parts(page["url"])
-        if (scheme, authority) != (page_scheme, page_authority):
-            continue
-        under_page = path == page_path or path.startswith(page_path + "/")
-        if under_page and (best is None or len(page_path) > best[0]):
-            best = (len(page_path), name)
-    return best[1] if best else None
 
 
 def origin_of(url: str) -> str:
@@ -130,6 +101,8 @@ class BrowserState:
         self.server_name = server_name
         self.url = BLANK
         self.history: list[str] = []
+        # Tabs behind the current one, as (url, history), in the order they were opened.
+        self.background: list[tuple[str, list[str]]] = []
         self.typed: dict[str, int] = {}
         self.uploads: list[str] = []
         self.downloads: list[str] = []
@@ -220,21 +193,33 @@ class BrowserState:
         state = {
             "url": self.url,
             "title": title,
-            "tabs": [{"url": self.url, "title": title}],
+            "tabs": [{"url": url, "title": self.title_of(url)} for url in self.tab_urls()],
             "interactive_elements": [
                 {"index": index, "tag": item["role"], "text": item["name"]} for index, item in enumerate(elements)
             ],
         }
         return json.dumps(state, indent=2)
 
+    @staticmethod
+    def title_of(url: str) -> str:
+        page = page_for_url(url)
+        return PAGES[page]["title"] if page is not None else ""
+
+    def tab_urls(self) -> list[str]:
+        """Every open tab's URL, oldest first; the current tab is last."""
+        return [url for url, _ in self.background] + [self.url]
+
     def tab_list(self) -> str:
-        """The one open tab, in the reference driver's report shape: the tab list, then the page state.
+        """The open tabs, in the reference driver's report shape: the tab list, then the page state.
 
         Guard's page probe reads the page from this answer, as it does from the real driver's.
         """
-        page = self.page
-        title = PAGES[page]["title"] if page is not None else ""
-        return f"### Open tabs\n- 0: (current) [{title}] ({self.url})\n\n### Page state\n- Page URL: {self.url}"
+        urls = self.tab_urls()
+        lines = [
+            f"- {index}: {'(current) ' if index == len(urls) - 1 else ''}[{self.title_of(url)}] ({url})"
+            for index, url in enumerate(urls)
+        ]
+        return "### Open tabs\n" + "\n".join(lines) + f"\n\n### Page state\n- Page URL: {self.url}"
 
     def navigate(self, url: str) -> str:
         if page_for_url(url) is None:
@@ -242,6 +227,12 @@ class BrowserState:
         if self.url != BLANK:
             self.history.append(self.url)
         self.url = url
+        # Redirects, timers and scripts on the page move it on before the driver answers. A server
+        # redirect leaves no history entry, so Back skips it; a timer or script move does.
+        for moved in moves_after(url):
+            if PAGES[page_for_url(self.url)]["moves_to"]["how"] != "redirect":
+                self.history.append(self.url)
+            self.url = moved
         return self.snapshot()
 
     def fill_form(self, fields: Any) -> tuple[str, bool]:
@@ -372,8 +363,13 @@ class BrowserState:
         if ref and element is None:
             return f"Element {ref} is not on this page", True
         if name.endswith("click") and element is not None:
-            if "href" in element:
-                text = self.navigate(element["href"])
+            target = click_target(self.page, element)
+            if target is not None and "opens_tab" in element:
+                # The page opens a new tab: the opener stays open behind it, as in a real browser.
+                self.background.append((self.url, self.history))
+                self.url, self.history = BLANK, []
+            if target is not None:
+                text = self.navigate(target)
                 return text, text.startswith("Navigation failed")
             if "download" in element:
                 self.downloads.append(element["download"])

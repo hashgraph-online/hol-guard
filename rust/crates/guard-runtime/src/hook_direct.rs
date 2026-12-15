@@ -87,7 +87,7 @@ const SOURCE_REFERENCE_FIELD: &str = "guard_source_ref";
 pub(crate) const STRUCTURED_OUTPUT_FIELD: &str = "structured_output_json";
 const PAYLOAD_REFERENCE_FIELDS: [&str; 2] = [ENCRYPTED_PAYLOAD_FIELD, SOURCE_REFERENCE_FIELD];
 /// The daemon's budget when the caller sends none, and its upper bound.
-pub(crate) const DEFAULT_DEADLINE_BUDGET_MS: u64 = 750;
+pub(crate) const DEFAULT_DEADLINE_BUDGET_MS: u64 = 2_500;
 pub(crate) const MAX_DEADLINE_BUDGET_MS: u64 = 9_000;
 
 #[path = "hook_direct_request.rs"]
