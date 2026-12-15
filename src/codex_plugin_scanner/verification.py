@@ -31,6 +31,8 @@ from .mcp_stdio_verification import probe_mcp_stdio_server
 from .path_support import is_safe_relative_path, path_entry_exists, read_text_file_within_root
 from .pinned_https import probe_pinned_https_response, resolve_host_addresses
 from .repo_detect import discover_scan_targets
+from .skill_frontmatter import parse_skill_metadata
+from .trust_helpers import has_required_skill_frontmatter
 from .verification_case import RuntimeTrace as RuntimeTrace
 from .verification_case import VerificationCase
 from .verification_case import VerificationResult as VerificationResult
@@ -587,9 +589,9 @@ def _check_skills(plugin_dir: Path) -> list[VerificationCase]:
         except (OSError, UnicodeError):
             frontmatter_issues.append(f"{label} unreadable")
             continue
-        parts = content.split("---", 2)
-        if len(parts) < 3 or "name:" not in parts[1] or "description:" not in parts[1]:
-            frontmatter_issues.append(f"{label} missing required frontmatter")
+        fields = parse_skill_metadata(content, verify=True)
+        if fields is None or not has_required_skill_frontmatter(fields):
+            frontmatter_issues.append(f"{label} needs valid YAML with one nonempty name and description")
         for link, match in enumerate(MARKDOWN_LINK_RE.finditer(content), 1):
             target = match.group(1).strip()
             if not target or target.startswith(("#", "http://", "https://", "mailto:")):
