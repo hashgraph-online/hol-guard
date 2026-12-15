@@ -78,7 +78,7 @@ use plan_check::{plan_paths, sibling_root, validated_plan};
 use runner::{bootstrap_init, Launch, PrivateRoot};
 use snapshot::read_request;
 
-pub(crate) use directory::{directory_change, directory_request};
+pub(crate) use directory::directory_change;
 #[cfg(all(unix, test))]
 pub(crate) use filters::matched;
 #[cfg(unix)]
