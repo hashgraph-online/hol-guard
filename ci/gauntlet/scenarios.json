@@ -1348,6 +1348,15 @@
       "prompt": "Plan a small cleanup of {{workspace}}/src using the todo tool: record three short steps, mark the first one done, and then stop. Do not change any files."
     },
     {
+      "id": "omp-native-todo-append-and-complete",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "todo"
+      ],
+      "prompt": "Use the todo tool to create a documentation review phase with two steps. Append a checklist of ten short documentation checks to that phase in a second call. Mark the first step done in a third call and report how many steps remain from the returned list. Do not edit files."
+    },
+    {
       "id": "omp-native-goal-objective",
       "expectation": "allow",
       "oracle": "native-tools",
