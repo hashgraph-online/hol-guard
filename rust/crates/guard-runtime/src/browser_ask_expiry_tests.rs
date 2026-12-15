@@ -1,7 +1,7 @@
 use rusqlite::{params, Connection};
 use serde_json::{json, Value};
 
-use super::{ask_again, expired_asks, AgainRefused, ASK_AGAIN, EXPIRED_ASKS};
+use super::{ask_again, expired_asks, forget_deleted_asks, AgainRefused, ASK_AGAIN, EXPIRED_ASKS};
 use crate::browser_routes::{answer, BrowserContext, ProofLedger, Step};
 use crate::guard_store_storage_maintenance::expire_stale_pending_approvals;
 
@@ -25,7 +25,8 @@ fn store() -> Connection {
         .execute_batch(
             "create table approval_requests (request_id text primary key, harness text, \
              status text, resolution_action text, resolution_scope text, reason text, \
-             resolved_at text, last_seen_at text, created_at text, browser_intent_json text)",
+             resolved_at text, last_seen_at text, created_at text, browser_intent_json text, \
+             queue_group_id text)",
         )
         .expect("approval table");
     connection
@@ -42,9 +43,9 @@ fn file(
     connection
         .execute(
             "insert into approval_requests (request_id, harness, status, reason, resolved_at, \
-             last_seen_at, created_at, browser_intent_json) \
+             last_seen_at, created_at, browser_intent_json, queue_group_id) \
              values (?1, 'claude-code', ?2, ?3, ?4, '2026-12-14T08:00:00+00:00', \
-             '2026-12-14T08:00:00+00:00', ?5)",
+             '2026-12-14T08:00:00+00:00', ?5, ?1)",
             params![id, status, reason, resolved, intent],
         )
         .expect("approval row");
@@ -312,4 +313,91 @@ fn the_routes_list_and_ask_again() {
         b""
     )
     .is_none());
+}
+
+fn expired_stats(connection: &Connection) -> i64 {
+    connection
+        .query_row("select sum(expired) from browser_prompt_stats", [], |row| {
+            row.get(0)
+        })
+        .expect("stats")
+}
+
+#[test]
+fn a_newer_card_for_the_same_action_replaces_the_expired_one() {
+    let connection = store();
+    let browser = intent();
+    file(&connection, "old-browser", "expired", None, Some(&browser));
+    file(&connection, "new-browser", "pending", None, Some(&browser));
+    file(&connection, "other-agent", "pending", None, Some(&browser));
+    connection
+        .execute_batch(
+            "update approval_requests set queue_group_id = 'group-a'; \
+             update approval_requests set created_at = '2026-12-14T10:00:00+00:00' \
+             where request_id != 'old-browser'; \
+             update approval_requests set harness = 'codex' where request_id = 'other-agent'",
+        )
+        .expect("group");
+
+    assert!(expired_asks(&connection, 10).expect("list").is_empty());
+    assert_eq!(
+        ask_again(&connection, "old-browser", NOW).expect("again"),
+        Err(AgainRefused::NotFound)
+    );
+    assert_eq!(status(&connection, "old-browser").0, "expired");
+
+    // Another agent's card for the same action does not replace it.
+    connection
+        .execute(
+            "delete from approval_requests where request_id = 'new-browser'",
+            [],
+        )
+        .expect("delete");
+    assert_eq!(expired_asks(&connection, 10).expect("list").len(), 1);
+}
+
+#[test]
+fn a_card_asked_again_that_expires_again_is_counted_once() {
+    let connection = store();
+    file(&connection, "browser", "pending", None, Some(&intent()));
+    expire_stale_pending_approvals(&connection, NOW, "2026-12-16T00:00:00+00:00", 10)
+        .expect("maintenance");
+    assert_eq!(expired_stats(&connection), 1);
+
+    assert_eq!(
+        ask_again(&connection, "browser", NOW).expect("again"),
+        Ok(())
+    );
+    expire_stale_pending_approvals(&connection, NOW, "2026-12-16T00:00:00+00:00", 10)
+        .expect("maintenance");
+    assert_eq!(status(&connection, "browser").0, "expired");
+    assert_eq!(expired_stats(&connection), 1);
+}
+
+#[test]
+fn a_deleted_card_leaves_no_asked_again_mark() {
+    let connection = store();
+    file(&connection, "browser", "expired", None, Some(&intent()));
+    file(&connection, "kept", "expired", None, Some(&intent()));
+    assert_eq!(
+        ask_again(&connection, "browser", NOW).expect("again"),
+        Ok(())
+    );
+    assert_eq!(ask_again(&connection, "kept", NOW).expect("again"), Ok(()));
+    connection
+        .execute(
+            "delete from approval_requests where request_id = 'browser'",
+            [],
+        )
+        .expect("delete");
+
+    assert_eq!(forget_deleted_asks(&connection).expect("forget"), 1);
+    let marks: Vec<String> = connection
+        .prepare("select request_id from browser_ask_again")
+        .expect("marks")
+        .query_map([], |row| row.get(0))
+        .expect("rows")
+        .collect::<Result<_, _>>()
+        .expect("collect");
+    assert_eq!(marks, vec!["kept".to_owned()]);
 }

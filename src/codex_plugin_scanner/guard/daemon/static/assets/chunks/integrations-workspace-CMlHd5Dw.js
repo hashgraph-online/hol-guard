@@ -285,13 +285,21 @@ async function post(path, body) {
   if (!isRecord(payload)) throw new BrowserProtectionApiError("browser_answer_invalid", response.status);
   return payload;
 }
+async function getExpiredAsks() {
+  try {
+    return { payload: await get("/v1/browser/asks/expired"), error: null };
+  } catch (failure) {
+    if (failure instanceof BrowserProtectionApiError && failure.status === 404) return { payload: null, error: null };
+    return { payload: null, error: failure instanceof BrowserProtectionApiError ? failure.code : "browser_request_failed" };
+  }
+}
 async function fetchBrowserArea() {
   const [sessions, grants, sites, drivers, expiredAsks] = await Promise.all([
     get("/v1/browser/sessions"),
     get("/v1/browser/grants"),
     get("/v1/browser/sites"),
     get("/v1/browser/drivers"),
-    get("/v1/browser/asks/expired").catch(() => null)
+    getExpiredAsks()
   ]);
   return {
     sessions: normalizeSessions(sessions),
@@ -299,7 +307,8 @@ async function fetchBrowserArea() {
     sites: normalizeSites(sites),
     drivers: normalizeDrivers(drivers),
     promptCounts: normalizePromptCounts(sites),
-    expiredAsks: normalizeExpiredAsks(expiredAsks)
+    expiredAsks: normalizeExpiredAsks(expiredAsks.payload),
+    expiredAsksError: expiredAsks.error
   };
 }
 async function askAgain(requestId) {

@@ -75,7 +75,13 @@ export function BrowserAreaWorkspace() {
           </div>
           <div className="space-y-10">
             <SessionsSection sessions={load.data.sessions} density={density} />
-            <ExpiredAsksSection asks={load.data.expiredAsks} density={density} state={asks} />
+            <ExpiredAsksSection
+              asks={load.data.expiredAsks}
+              density={density}
+              state={asks}
+              loadError={load.data.expiredAsksError}
+              onRetry={reload}
+            />
             <GrantsSection grants={load.data.grants} density={density} busy={change.busy} onChange={onChange} />
             <SitesSection
               sections={siteSections(load.data)}

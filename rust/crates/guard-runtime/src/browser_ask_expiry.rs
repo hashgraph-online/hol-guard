@@ -35,10 +35,15 @@ const CREATE_ASKED_AGAIN: &str = "create table if not exists browser_ask_again (
     )";
 
 /// An expired browser ask nobody answered. A request superseded by a fresher
-/// card (`superseded_by_fresh_review:`, 27 bytes) has that card to answer.
+/// card (`superseded_by_fresh_review:`, 27 bytes) has that card to answer. So
+/// does one the same agent raised again for the same action after it expired:
+/// that newer card, in any state, replaces it.
 const UNANSWERED: &str = "a.status = 'expired' and a.resolution_action is null \
      and a.browser_intent_json is not null \
-     and (a.reason is null or substr(a.reason, 1, 27) != 'superseded_by_fresh_review:')";
+     and (a.reason is null or substr(a.reason, 1, 27) != 'superseded_by_fresh_review:') \
+     and not exists (select 1 from approval_requests n \
+       where n.queue_group_id = a.queue_group_id and n.harness is a.harness \
+       and n.request_id != a.request_id and n.created_at > a.created_at)";
 
 /// Whether this module answers `method path`.
 pub(crate) fn owns(method: &str, path: &str) -> bool {
@@ -127,6 +132,54 @@ pub(crate) fn expired_asks(
         })
     })?;
     rows.collect()
+}
+
+/// Forget asked-again marks whose approval row storage cleanup deleted, so the
+/// marks never outgrow the approval table's own limits.
+pub(crate) fn forget_deleted_asks(connection: &Connection) -> rusqlite::Result<usize> {
+    let marks = connection
+        .query_row(
+            "select 1 from sqlite_master where type = 'table' and name = 'browser_ask_again'",
+            [],
+            |_| Ok(()),
+        )
+        .optional()?;
+    if marks.is_none() || !approvals_exist(connection)? {
+        return Ok(0);
+    }
+    connection.execute(
+        "delete from browser_ask_again where request_id not in \
+         (select request_id from approval_requests)",
+        [],
+    )
+}
+
+/// The rows of one expiry pass that expired for the first time. A request
+/// already asked again is the same card expiring a second time; it was
+/// counted when it first expired.
+pub(crate) fn first_expiries(
+    connection: &Connection,
+    rows: &[Map<String, Value>],
+) -> Vec<Map<String, Value>> {
+    let asked_again = |request_id: &str| {
+        connection
+            .query_row(
+                "select 1 from browser_ask_again where request_id = ?1",
+                params![request_id],
+                |_| Ok(()),
+            )
+            .optional()
+            .ok()
+            .flatten()
+            .is_some()
+    };
+    rows.iter()
+        .filter(|row| {
+            let id = row.get("request_id").and_then(Value::as_str).unwrap_or("");
+            !asked_again(id)
+        })
+        .cloned()
+        .collect()
 }
 
 /// Why asking again was refused.

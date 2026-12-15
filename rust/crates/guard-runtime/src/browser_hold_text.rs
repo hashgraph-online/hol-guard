@@ -44,7 +44,7 @@ pub(crate) fn browser_hold_note(
              If a wait ends with the review still pending and you have no other work, \
              end your turn and give the person the approval link. \
              If the review expires unanswered, ask the person to open HOL Guard, \
-             where Browser lists it with Ask again."
+             where Browser lists recent expired reviews with Ask again."
         )
     } else {
         format!(

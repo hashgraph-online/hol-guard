@@ -5,18 +5,26 @@ import { askAgain, BrowserProtectionApiError, type BrowserExpiredAsk } from "./b
 import { browserErrorMessage, intentLabel, type BrowserAreaDensity } from "./browser-area-model";
 import { ACTION, Details, Identifier, Row, RowList, Section } from "./browser-area-rows";
 
-export type AskAgainState = { busy: string | null; error: string | null; askAgain: (requestId: string) => Promise<void> };
+export type AskAgainState = {
+  busy: string | null;
+  error: string | null;
+  /** Cards already put back in the queue, shown as done until the reloaded list drops them. */
+  asked: ReadonlySet<string>;
+  askAgain: (requestId: string) => Promise<void>;
+};
 
 /** Ask again once, then reload the page so the card leaves this list and shows in the approval queue. */
 export function useAskAgain(reload: () => void): AskAgainState {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [asked, setAsked] = useState<ReadonlySet<string>>(() => new Set());
   const run = useCallback(
     async (requestId: string) => {
       setBusy(requestId);
       setError(null);
       try {
         await askAgain(requestId);
+        setAsked((previous) => new Set(previous).add(requestId));
         reload();
       } catch (failure: unknown) {
         setError(failure instanceof BrowserProtectionApiError ? failure.code : "browser_request_failed");
@@ -26,16 +34,23 @@ export function useAskAgain(reload: () => void): AskAgainState {
     },
     [reload],
   );
-  return { busy, error, askAgain: run };
+  return { busy, error, asked, askAgain: run };
 }
 
 /**
  * BPN-T031: browser cards that expired with nobody answering. The agent was told the action was
  * held; asking again puts the same card back in the approval queue once, and never allows anything.
  */
-export function ExpiredAsksSection(props: { asks: BrowserExpiredAsk[]; density: BrowserAreaDensity; state: AskAgainState }) {
-  if (props.asks.length === 0) return null;
-  const { busy, error } = props.state;
+export function ExpiredAsksSection(props: {
+  asks: BrowserExpiredAsk[];
+  density: BrowserAreaDensity;
+  state: AskAgainState;
+  loadError?: string | null;
+  onRetry?: () => void;
+}) {
+  const loadError = props.loadError ?? null;
+  if (props.asks.length === 0 && loadError === null) return null;
+  const { busy, error, asked } = props.state;
   return (
     <Section
       id="browser-expired-asks"
@@ -44,6 +59,17 @@ export function ExpiredAsksSection(props: { asks: BrowserExpiredAsk[]; density: 
       summary="Browser actions Guard held while nobody answered. Ask again to put the card back in your approval queue."
       count={props.asks.length}
     >
+      {loadError === null ? null : (
+        <div role="alert" className="mb-3 flex flex-wrap items-center gap-3 text-sm font-medium text-brand-attention-text">
+          <p>Guard could not load expired asks. {browserErrorMessage(loadError)}</p>
+          {props.onRetry === undefined ? null : (
+            <button type="button" className={ACTION} onClick={props.onRetry}>
+              <HiMiniArrowPath className="size-4" aria-hidden="true" />
+              Retry
+            </button>
+          )}
+        </div>
+      )}
       {error === null ? null : (
         <p role="alert" className="mb-3 text-sm font-medium text-brand-attention-text">
           {browserErrorMessage(error)}
@@ -56,7 +82,9 @@ export function ExpiredAsksSection(props: { asks: BrowserExpiredAsk[]; density: 
             icon={HiMiniClock}
             tone="attention"
             action={
-              ask.canAskAgain ? (
+              asked.has(ask.requestId) ? (
+                <span className="text-sm text-brand-dark/70">Back in your approval queue</span>
+              ) : ask.canAskAgain ? (
                 <button
                   type="button"
                   className={ACTION}

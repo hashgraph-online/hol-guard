@@ -554,7 +554,7 @@ Status on 2026-12-14. **Live**: a case in `ci/gauntlet/browser.json` exercises i
 | 85 | Upstream driver adds or renames tools | Gap |  | D5 |
 | 86 | Firefox or WebKit: no protocol layer | Gap | not stated to the person | D7 |
 
-Totals: 86 cases. 24 live, 21 code only, 41 gaps.
+Totals: 86 cases. 24 live, 22 code only, 40 gaps.
 ## 13. Architecture and overlap
 
 ### 13.1 One action shape, three ways in

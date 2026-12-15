@@ -100,11 +100,12 @@ one is a click from the other. The page uses the same full-width layout as the E
 - **Grants.** Live grants with their remaining time. You can revoke any of them.
 - **Expired asks.** Browser cards that expired before anyone answered. **Ask again** puts a card
   back in the approval queue as pending. Guard does this once per card; it never allows the action.
-  A card that a newer card for the same action replaced is not listed. Each site's ask count also
-  says how many of its cards expired with no answer.
+  A card that a newer card for the same action replaced is not listed, and the list shows the newest
+  50. Each site's ask count also says how many of its cards expired with no answer; a card asked
+  again that expires again is counted once.
 
 When a browser card is held, the agent is told to wait, and that if the review expires unanswered it
-should ask you to open HOL Guard, where this page lists the card.
+should ask you to open HOL Guard, where this page lists recent expired cards.
 
 Setup lives in **Settings → Browser**, which the **Browser settings** link in the page header opens:
 the browser driver profiles Guard has installed and the connected site-reputation providers.

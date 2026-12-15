@@ -263,7 +263,19 @@ export type BrowserAreaData = {
   drivers: BrowserDriverRow[];
   promptCounts: BrowserPromptCountRow[];
   expiredAsks: BrowserExpiredAsk[];
+  /** Why the expired asks could not be read, or null. A Core without the route lists nothing. */
+  expiredAsksError: string | null;
 };
+
+/** Read the expired asks. Only a Core without the route (404) answers an empty list. */
+async function getExpiredAsks(): Promise<{ payload: unknown; error: string | null }> {
+  try {
+    return { payload: await get("/v1/browser/asks/expired"), error: null };
+  } catch (failure: unknown) {
+    if (failure instanceof BrowserProtectionApiError && failure.status === 404) return { payload: null, error: null };
+    return { payload: null, error: failure instanceof BrowserProtectionApiError ? failure.code : "browser_request_failed" };
+  }
+}
 
 export async function fetchBrowserArea(): Promise<BrowserAreaData> {
   const [sessions, grants, sites, drivers, expiredAsks] = await Promise.all([
@@ -271,7 +283,7 @@ export async function fetchBrowserArea(): Promise<BrowserAreaData> {
     get("/v1/browser/grants"),
     get("/v1/browser/sites"),
     get("/v1/browser/drivers"),
-    get("/v1/browser/asks/expired").catch(() => null),
+    getExpiredAsks(),
   ]);
   return {
     sessions: normalizeSessions(sessions),
@@ -279,7 +291,8 @@ export async function fetchBrowserArea(): Promise<BrowserAreaData> {
     sites: normalizeSites(sites),
     drivers: normalizeDrivers(drivers),
     promptCounts: normalizePromptCounts(sites),
-    expiredAsks: normalizeExpiredAsks(expiredAsks),
+    expiredAsks: normalizeExpiredAsks(expiredAsks.payload),
+    expiredAsksError: expiredAsks.error,
   };
 }
 

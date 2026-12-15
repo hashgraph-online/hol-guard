@@ -223,7 +223,7 @@ const expiredAsks = normalizeExpiredAsks({
   ],
 });
 assert.equal(expiredAsks.length, 2, "a row with no request id is dropped");
-const idleAsks: AskAgainState = { busy: null, error: null, askAgain: async () => undefined };
+const idleAsks: AskAgainState = { busy: null, error: null, asked: new Set(), askAgain: async () => undefined };
 assert.equal(renderToStaticMarkup(createElement(ExpiredAsksSection, { asks: [], density: "simple", state: idleAsks })), "");
 const asksMarkup = renderToStaticMarkup(createElement(ExpiredAsksSection, { asks: expiredAsks, density: "simple", state: idleAsks }));
 assert.match(asksMarkup, /Expired asks/);
@@ -241,6 +241,16 @@ assert.match(failedMarkup, /role="alert"[^>]*>Guard already asked again once\./)
 const busyMarkup = renderToStaticMarkup(createElement(ExpiredAsksSection, { asks: expiredAsks, density: "simple", state: { ...idleAsks, busy: "req-1" } }));
 assert.match(busyMarkup, /disabled=""/);
 assert.match(busyMarkup, /Asking…/);
+const askedMarkup = renderToStaticMarkup(
+  createElement(ExpiredAsksSection, { asks: expiredAsks, density: "simple", state: { ...idleAsks, asked: new Set(["req-1"]) } }),
+);
+assert.match(askedMarkup, /Back in your approval queue/, "a card asked again shows as done while the list reloads");
+assert.equal((askedMarkup.match(/<button[^>]*>/g) ?? []).length, 0, "a card asked again offers no second click");
+const loadFailedMarkup = renderToStaticMarkup(
+  createElement(ExpiredAsksSection, { asks: [], density: "simple", state: idleAsks, loadError: "browser_store_unavailable", onRetry: noop }),
+);
+assert.match(loadFailedMarkup, /role="alert"/, "a failed read is shown, not hidden as an empty list");
+assert.match(loadFailedMarkup, />Retry</);
 
 // Setup moved to Settings > Browser: providers and driver profiles render there, never on this page.
 assert.equal(BROWSER_SETTINGS_HREF, "/settings?section=browser");

@@ -95,6 +95,7 @@ pub(crate) fn maintain(connection: &Connection, args: &Args) -> StoreResult<Valu
         limits.batch_size,
     )?;
     let aged_approvals_deleted = delete_aged_resolved_approvals_batch(connection, &limits)?;
+    crate::browser_ask_expiry::forget_deleted_asks(connection)?;
     let pages_reclaimed = reclaim_free_pages(connection, batch)?;
     let completed = receipts_archived < batch
         && native_complete
@@ -378,10 +379,11 @@ pub(crate) fn expire_stale_pending_approvals(
     if !column_exists(connection, "approval_requests", "browser_intent_json")? {
         return exec(connection, EXPIRE, &params);
     }
-    // BPN-T031: a browser ask nobody answered is counted as it expires.
-    let returning = format!("{EXPIRE} returning browser_intent_json");
+    // BPN-T031: a browser ask nobody answered is counted once, on its first expiry.
+    let returning = format!("{EXPIRE} returning request_id, browser_intent_json");
     let expired = query_all(connection, &returning, &params)?;
-    crate::browser_prompt_stats::record_expired_rows(connection, &expired);
+    let first = crate::browser_ask_expiry::first_expiries(connection, &expired);
+    crate::browser_prompt_stats::record_expired_rows(connection, &first);
     Ok(i64::try_from(expired.len()).unwrap_or(i64::MAX))
 }
 
