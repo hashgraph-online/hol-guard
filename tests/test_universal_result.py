@@ -473,6 +473,12 @@ def test_capability_snapshot_and_drift_are_source_bound() -> None:
         ),
     )
 
+    partial = build_json_payload(result, verification=verification, now=TEST_NOW)["universal"]
+    assert "capabilitySnapshot" not in partial
+    assert partial["evidence"][1]["receipts"][1]["capabilities"] == []
+    assert partial["drift"]["status"] == "unknown"
+
+    verification = replace(verification, traces=verification.traces[:1])
     first = build_json_payload(result, verification=verification, now=TEST_NOW)["universal"]
     snapshot = first["capabilitySnapshot"]
     assert snapshot["observed"] == ["capability:prompts", "capability:tools", "transport:stdio"]

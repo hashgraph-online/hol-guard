@@ -155,3 +155,56 @@ def test_universal_confidence_requires_successful_redacted_stdio_evidence(change
         receipt = universal["evidence"][1]["receipts"][0]
         assert receipt["capabilities"] == []
         assert receipt.get("discoveryComplete") is changes.get("discovery_complete", True)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"timed_out": True},
+        {"returncode": 1},
+        {"discovery_complete": False},
+        {"redacted": False},
+        {"evidence_hash": "invalid"},
+        {"evidence_type": "unknown"},
+        None,
+        {},
+    ],
+)
+def test_every_stdio_target_must_complete_discovery(changes):
+    result = ScanResult(
+        score=100,
+        grade="A",
+        categories=(CategoryResult("security", (CheckResult("fixture", True, 100, 100, "passed"),)),),
+        timestamp="2026-11-28T00:00:00Z",
+        plugin_dir="plugin",
+        declared_capabilities=("tools:fixture",),
+    )
+    first = RuntimeTrace(
+        "mcp", "stdio", (), 0, "", "", transport="stdio", evidence_hash="a" * 64, discovery_complete=True
+    )
+    second = replace(first, evidence_hash="b" * 64)
+    verification = VerificationResult(
+        verify_pass=True,
+        workspace="plugin",
+        cases=(VerificationCase("mcp", "stdio launch:second", False, "Missing receipt"),) if changes is None else (),
+        traces=(first,) if changes is None else (first, replace(second, **changes)),
+    )
+    universal = build_json_payload(
+        result,
+        source_revision="a" * 40,
+        package_digest="sha256:" + "b" * 64,
+        verification=verification,
+        now=TEST_NOW,
+    )["universal"]
+
+    passed = changes == {}
+    decision = universal["decision"]
+    assert decision["tier"] == ("verified" if passed else "reviewed")
+    assert decision["scoreDimensions"]["runtimeBehavior"]["score"] == (100 if passed else 0)
+    assert universal["evidence"][1]["verificationPass"] is passed
+    assert ("capabilitySnapshot" in universal) is passed
+    if not passed:
+        assert decision["safetyGate"] == "review"
+        assert "verification_failed" in decision["reasonCodes"]
+        assert "behavior_evidence_verified" not in decision["reasonCodes"]
+        assert universal["drift"]["status"] == "unknown"
