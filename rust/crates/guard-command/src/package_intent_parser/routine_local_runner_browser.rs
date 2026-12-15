@@ -9,6 +9,9 @@
 //! other subcommand, a public `--baseUrl`, or a `--hostname` that is not
 //! loopback leaves the package review in place. `--browser` must name a
 //! browser, not a path: Cypress starts any executable that option points at.
+//! Options that send results to a hosted service (Cypress recording, a
+//! WebdriverIO cloud grid) and words the address check cannot read as
+//! written (control characters, percent escapes, JSON values) also keep it.
 //! Vitest's browser mode needs nothing here: `vitest --browser` is the
 //! `vitest` runner already on the list.
 //!
@@ -41,6 +44,59 @@ pub(super) fn browser_runner_arguments(package_name: &str, tokens: &[String]) ->
     rest.first().is_some_and(|word| word == subcommand)
         && rest.iter().all(|word| loopback_only(word))
         && option_values_hold(rest)
+        && rest.iter().all(|word| !opaque_word(word))
+        && !names_remote_option(package_name, rest)
+}
+
+/// Options that send a run's results to a hosted service or run the browser
+/// on a remote grid, per runner: Cypress's recording to its cloud, and
+/// WebdriverIO's cloud-grid credentials. Each runner's own short letters only.
+const REMOTE_OPTIONS: [(&str, &[&str], &[char]); 2] = [
+    (
+        "cypress",
+        &[
+            "--record",
+            "--key",
+            "--parallel",
+            "--group",
+            "--ci-build-id",
+            "--tag",
+            "--auto-cancel-after-failures",
+        ],
+        &['k'],
+    ),
+    ("wdio", &["--user", "--key"], &['u', 'k']),
+];
+
+/// Whether a runner's words name an option that talks to a hosted service.
+fn names_remote_option(package_name: &str, words: &[String]) -> bool {
+    let Some((_, long, short)) = REMOTE_OPTIONS
+        .iter()
+        .find(|(name, _, _)| *name == package_name)
+    else {
+        return false;
+    };
+    words.iter().any(|word| {
+        let name = word.split_once('=').map_or(word.as_str(), |(name, _)| name);
+        long.contains(&name)
+            || word
+                .strip_prefix('-')
+                .filter(|cluster| !cluster.starts_with('-'))
+                .is_some_and(|cluster| cluster.chars().any(|letter| short.contains(&letter)))
+    })
+}
+
+/// A word whose addresses the address check cannot read as written: a
+/// control character (URL parsers drop tabs and newlines inside a URL), a
+/// percent escape, or a JSON object or array (Cypress parses `--config` and
+/// `--env` values as JSON, so `\u002f` escapes can spell an address). Such a
+/// word keeps the review rather than being decoded here.
+fn opaque_word(word: &str) -> bool {
+    let value = word.split_once('=').map_or(word, |(_, value)| value);
+    word.chars().any(char::is_control)
+        || word.contains(['{', '%'])
+        || value.starts_with('[') && !value.starts_with("[::1]")
+        || word.starts_with('[') && !word.starts_with("[::1]")
 }
 
 /// Whether a runner name is one of the browser runners.
@@ -54,10 +110,11 @@ pub(super) fn is_browser_runner(package_name: &str) -> bool {
 type ValueCheck = fn(&str) -> bool;
 
 /// Options whose value is checked: a browser must be named, not a path, and
-/// a host must be loopback.
-const VALUE_OPTIONS: [(&str, char, ValueCheck); 2] = [
+/// a host must be loopback. Playwright's `--ui-host` has no short letter.
+const VALUE_OPTIONS: [(&str, char, ValueCheck); 3] = [
     ("--browser", 'b', plain_browser_name),
     ("--hostname", 'h', loopback_host),
+    ("--ui-host", '\0', loopback_host),
 ];
 
 /// Whether every checked option value holds, in the separate (`-b chrome`),

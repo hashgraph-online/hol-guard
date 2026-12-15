@@ -287,3 +287,64 @@ mod verdict {
         )));
     }
 }
+
+#[test]
+fn options_that_reach_a_hosted_service_keep_the_review() {
+    assert!(!passes(
+        "cypress",
+        "npx cypress run --record --key example-key"
+    ));
+    assert!(!passes("cypress", "npx cypress run --record=true"));
+    assert!(!passes("cypress", "npx cypress run -k example-key"));
+    assert!(!passes(
+        "cypress",
+        "npx cypress run --parallel --ci-build-id 7"
+    ));
+    assert!(!passes(
+        "wdio",
+        "npx wdio run wdio.conf.ts --user example --key example-key"
+    ));
+    assert!(!passes("wdio", "npx wdio run wdio.conf.ts -u example"));
+    assert!(!passes(
+        "playwright",
+        "npx playwright test --ui --ui-host 0.0.0.0"
+    ));
+    assert!(!passes(
+        "playwright",
+        "npx playwright test --ui-host=example.com"
+    ));
+    assert!(passes(
+        "playwright",
+        "npx playwright test --ui --ui-host 127.0.0.1"
+    ));
+    assert!(passes(
+        "cypress",
+        "npx cypress run --spec cypress/e2e/home.cy.ts"
+    ));
+}
+
+#[test]
+fn words_the_address_check_cannot_read_keep_the_review() {
+    let escaped = r#"npx cypress run --config {"baseUrl":"https://example.com"}"#;
+    assert!(!passes("cypress", escaped));
+    assert!(!passes(
+        "cypress",
+        r#"npx cypress run --env=["https:\/\/example.com"]"#
+    ));
+    assert!(!passes(
+        "cypress",
+        "npx cypress run --config baseUrl=https%3A%2F%2Fexample.com"
+    ));
+    let tabbed = vec![
+        "npx".to_owned(),
+        "wdio".to_owned(),
+        "run".to_owned(),
+        "--baseUrl".to_owned(),
+        "https\t:example.com".to_owned(),
+    ];
+    assert!(!browser_runner_arguments("wdio", &tabbed));
+    assert!(passes(
+        "wdio",
+        "npx wdio run wdio.conf.ts --baseUrl http://[::1]:4567"
+    ));
+}
