@@ -87,7 +87,10 @@ fn host_options_must_be_loopback() {
     ] {
         assert!(!passes("wdio", command), "{command}");
     }
-    assert!(passes("wdio", "npx wdio run wdio.conf.ts --hostname localhost"));
+    assert!(passes(
+        "wdio",
+        "npx wdio run wdio.conf.ts --hostname localhost"
+    ));
     assert!(passes("wdio", "npx wdio run wdio.conf.ts -h 127.0.0.1"));
 }
 

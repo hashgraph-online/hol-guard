@@ -29,8 +29,10 @@ fn a_bare_extension_or_another_kind_of_file_is_refused() {
 #[test]
 fn a_capture_path_the_browser_would_not_expand_is_refused() {
     let home = tempfile::tempdir().unwrap();
-    let workspace = tempfile::tempdir().unwrap();
-    let cwd = workspace.path().to_str().unwrap();
+    let workspace = home.path().join("project");
+    std::fs::create_dir_all(workspace.join(".git")).unwrap();
+    std::fs::create_dir_all(workspace.join("shots")).unwrap();
+    let cwd = workspace.to_str().unwrap();
     let context = PathContext {
         home_dir: home.path().to_str(),
         cwd: Some(cwd),
