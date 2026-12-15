@@ -6,7 +6,7 @@ import multiprocessing
 import queue
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import InitVar, dataclass, replace
 from datetime import datetime, timezone
 from typing import Any, Generic, Literal, TypeVar
 
@@ -32,6 +32,9 @@ ContinuationAction = Literal["allow_once", "block"]
 CAPABILITY_CONTRACT_VERSION = "guard.harness-continuation.v2"
 
 
+_ADMITTED_OFFER = object()
+
+
 @dataclass(frozen=True, slots=True)
 class ContinuationOffer:
     """Runtime-reported capability; it never derives continuation from display copy."""
@@ -44,7 +47,11 @@ class ContinuationOffer:
     opaque_target_id: str | None = None
     contract_version: str = CAPABILITY_CONTRACT_VERSION
 
-    def __post_init__(self) -> None:
+    _admission: InitVar[object] = None
+
+    def __post_init__(self, _admission: object) -> None:
+        if _admission is _ADMITTED_OFFER:
+            return
         if application_projection("validate_offer", offer=offer_wire(self)).get("valid") is not True:
             raise ValueError("continuation offer validation unavailable")
 
