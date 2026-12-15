@@ -100,7 +100,7 @@ The authority-isolation items GSB-T120 and GSB-T121 close an exposure that exist
 - [ ] **GSB-T046** Guard shell shim: enters the box and executes the real shell with unchanged arguments. Fixed identity, no `PATH` discovery, self-check before the first call.
 - [ ] **GSB-T047** Install, repair and uninstall wiring that selects the shim per harness from profile data.
 - [ ] **GSB-T048** Hook-rewrite delivery for harnesses with no shell selection, extending the existing containment rewrite beyond the hosts it serves today.
-- [ ] **GSB-T049** Remove receipt-and-re-issue wherever shim or rewrite delivery is proven. Where it remains, label it as a fallback.
+- [x] **GSB-T049** Remove receipt-and-re-issue wherever shim or rewrite delivery is proven. Where it remains, label it as a fallback.
 - [ ] **GSB-T050** Harness sandbox coexistence (PRD H13): detect it, turn it off through the profile when Guard's box is in force, verify Guard's box per call, fail closed. The existing deferral to a harness sandbox remains as the harness-contained fallback mode.
 - [ ] **GSB-T051** Long-running, background and interactive processes in the box: lifecycle, process-tree cleanup, pseudo-terminal support, loopback listeners reachable from the host.
 - [ ] **GSB-T052** Gauntlet: zero Guard-caused re-issue round trips per harness in the contained families. Judged by the scripted driver per pull request and by the harness lanes when a gate is called. The two session-loop cases keep passing.

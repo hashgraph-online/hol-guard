@@ -69,7 +69,11 @@ under ADR 0023 until a workspace-write box ships.
 3. **Hook rewrite stays** for harnesses with no shell switch (GSB-T048), and becomes the fallback
    wherever the shim is not installed.
 4. **Receipt and re-issue** is labeled a fallback wherever it remains (GSB-T049), and a pair whose
-   only route is receipt and re-issue cannot be reported enforced.
+   only route is receipt and re-issue cannot be reported enforced. One table in `guard-command`
+   (`harness_delivery`) names the harnesses the hook rewrites and the ones whose extension runs a
+   receipt in place. The containment receipt renderer and the friction report both read it, and the
+   report prints each harness's route, with every other harness shown as
+   `receipt-reissue-fallback`.
 
 ## Open checks
 

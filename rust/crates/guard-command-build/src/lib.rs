@@ -421,6 +421,8 @@ mod command_parse_surface;
 mod hook_adapter_envelope_tables;
 #[path = "../../guard-command/src/adapters/hook/hook_adapter_envelope_text.rs"]
 mod hook_adapter_envelope_text;
+#[path = "../../guard-command/src/harness_delivery.rs"]
+pub mod harness_delivery;
 #[path = "../../guard-command/src/hook_responses/mod.rs"]
 pub mod hook_responses;
 #[path = "../../guard-command/src/js_semver.rs"]

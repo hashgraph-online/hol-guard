@@ -673,6 +673,7 @@ mod hook_evidence_deferred_post;
 pub mod hook_evidence_writer;
 #[cfg(test)]
 mod hook_evidence_writer_tests;
+pub mod harness_delivery;
 pub mod hook_responses;
 pub mod inventory_agent_types;
 pub mod inventory_contract;

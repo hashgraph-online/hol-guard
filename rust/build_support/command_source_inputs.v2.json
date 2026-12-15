@@ -194,6 +194,7 @@
       "src/guard_sync_transport_detailed.rs",
       "src/harness_attribution.rs",
       "src/harness_config_names.rs",
+      "src/harness_delivery.rs",
       "src/harness_identity.rs",
       "src/home_path_text.rs",
       "src/homebrew_intent.rs",
