@@ -14,6 +14,7 @@ import socket
 import threading
 import time
 import uuid
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -35,6 +36,7 @@ class _LibraryCallServer:
         self._closed = threading.Event()
         self._calls = threading.Condition()
         self._active_calls = 0
+        self._connections: set[socket.socket] = set()
         self._listener.settimeout(0.25)
         threading.Thread(target=self._accept, daemon=True).start()
 
@@ -53,6 +55,10 @@ class _LibraryCallServer:
             if not self._closed.is_set():
                 self._closed.set()
                 self._listener.close()
+                # Wake idle readers but allow accepted work to finish writing.
+                for connection in self._connections:
+                    with suppress(OSError):
+                        connection.shutdown(socket.SHUT_RD)
             return self._calls.wait_for(
                 lambda: self._active_calls == 0,
                 timeout=max(0.0, deadline_monotonic - time.monotonic()),
@@ -71,10 +77,12 @@ class _LibraryCallServer:
                     connection.close()
                     return
                 self._active_calls += 1
+                self._connections.add(connection)
                 try:
                     threading.Thread(target=self._serve_and_finish, args=(connection,), daemon=True).start()
                 except RuntimeError:
                     self._active_calls -= 1
+                    self._connections.discard(connection)
                     self._calls.notify_all()
                     connection.close()
 
@@ -85,6 +93,7 @@ class _LibraryCallServer:
         finally:
             with self._calls:
                 self._active_calls -= 1
+                self._connections.discard(connection)
                 self._calls.notify_all()
 
     def _serve(self, connection: socket.socket) -> None:
@@ -108,10 +117,16 @@ class _LibraryCallServer:
             if header.get("mode") == "library-serve":
                 from codex_plugin_scanner.guard.cli.desktop_library_call import serve_lines
 
-                serve_lines(guard_home, reader.readline, connection.sendall)
+                def read_request() -> bytes:
+                    if self._closed.is_set():
+                        return b""
+                    request = reader.readline()
+                    return b"" if self._closed.is_set() else request
+
+                serve_lines(guard_home, read_request, connection.sendall)
                 return
             request = reader.read()
-            if request:
+            if request and not self._closed.is_set():
                 connection.sendall(answer(request))
             connection.shutdown(socket.SHUT_WR)
         from codex_plugin_scanner.guard.routes.request_host import wait_for_background_work

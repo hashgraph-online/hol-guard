@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 import threading
 import time
 import urllib.parse
@@ -381,6 +382,7 @@ def test_library_close_does_not_confirm_while_an_accepted_call_is_active(
     calls._closed = threading.Event()
     calls._calls = threading.Condition()
     calls._active_calls = 1
+    calls._connections = set()
     monkeypatch.setattr(calls, "_serve", lambda _connection: (call_started.set(), release.wait(2)))
     worker = threading.Thread(target=calls._serve_and_finish, args=(nullcontext(),), daemon=True)
     worker.start()
@@ -423,3 +425,36 @@ def test_daemon_retires_hosts_only_after_the_library_and_diagnostics_are_done(
     daemon.stop()
     assert daemon._finish_service() is True
     assert daemon._pending_host_retirement == []
+
+
+
+def test_library_close_wakes_an_idle_reader_without_waiting_for_the_peer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    listening = threading.Event()
+    call_started = threading.Event()
+    received = []
+    calls = object.__new__(_LibraryCallServer)
+    calls._listener = SimpleNamespace(close=listening.set)
+    calls._closed = threading.Event()
+    calls._calls = threading.Condition()
+    calls._active_calls = 1
+    server, client = socket.socketpair()
+    calls._connections = {server}
+
+    def idle_read(connection: socket.socket) -> None:
+        call_started.set()
+        received.append(connection.recv(1))
+
+    monkeypatch.setattr(calls, "_serve", idle_read)
+    worker = threading.Thread(target=calls._serve_and_finish, args=(server,), daemon=True)
+    worker.start()
+    try:
+        assert call_started.wait(1)
+        assert calls.close(deadline_monotonic=time.monotonic() + 0.5) is True
+        assert listening.is_set()
+        assert received == [b""]
+    finally:
+        client.close()
+        worker.join(1)
+        server.close()
