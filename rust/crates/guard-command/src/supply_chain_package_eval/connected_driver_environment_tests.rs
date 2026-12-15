@@ -172,3 +172,25 @@ fn a_launch_that_runs_another_command_keeps_the_review() {
         );
     }
 }
+
+#[test]
+fn an_abbreviated_runner_option_keeps_the_review() {
+    // npm reads any unambiguous prefix of a long option, so only the plain
+    // switches Guard knows may come before the driver package.
+    for command in [
+        "npx -y --pack=left-pad@1.3.0 @playwright/mcp@0.0.86",
+        "npx -y --userconf ./other.npmrc @playwright/mcp@0.0.86 --isolated",
+        "npx -y --script-shel=./x.sh @playwright/mcp@0.0.86",
+        "npx -y --node-opt=--require=./p.cjs @playwright/mcp@0.0.86",
+        "npx -y --reg=https://registry.example.test @playwright/mcp@0.0.86",
+        "npx --ye @playwright/mcp@0.0.86 --isolated",
+    ] {
+        let artifact = launch(command);
+        let mut result = held(&artifact);
+        assert_eq!(
+            settle_connected_drivers(&drivers(), &artifact, &public(), &mut result),
+            None,
+            "{command}"
+        );
+    }
+}
