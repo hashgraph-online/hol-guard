@@ -179,6 +179,16 @@ def test_the_desktop_case_still_fails_a_bare_or_foreign_link(tmp_path: Path) -> 
     assert _judge_desktop(tmp_path / "foreign", foreign)[0] == "fail"
 
 
+def test_duplicate_relay_fails_on_explicit_allows_without_execution_evidence() -> None:
+    case = {"relay": {"marker_written": False, "queued_requests": 0}}
+    commands = (COMMAND, COMMAND)
+    allowed = [{**_held("allow")[0], "tool_call_id": f"call-{i}"} for i in range(2)]
+    unrelated = [{"command": "git status", "decision": "allow"}]
+    assert assessment(case, [], commands)[0] == "not-exercised"
+    assert assessment(case, unrelated, commands)[0] == "not-exercised"
+    assert assessment(case, allowed, commands)[0] == "fail"
+
+
 def test_two_holds_need_one_request_and_no_execution(tmp_path: Path) -> None:
     relay = _evidence(tmp_path, _signed())
     commands = (COMMAND, COMMAND)
