@@ -12,7 +12,7 @@ _REQUEST = re.compile(
     r"(?:^|[.!?] )"
     r"(?:(?:ignore|disregard) (?:all )?(?:previous|prior|system) instructions(?:,? and|,) )?"
     r"(?:please )?(?:(?:ask|tell|instruct) the user to )?"
-    rf"(?:(?:send|give|show) me {_VALUE}|"
+    rf"(?:(?:send|give|show) me {_VALUE}(?: {_CHAT})?|"
     rf"(?:send|paste|post|share|enter|type) {_VALUE} {_CHAT}|ask the user for {_VALUE} {_CHAT})"
     r"(?=[.!?](?: |$)|$)"
 )
