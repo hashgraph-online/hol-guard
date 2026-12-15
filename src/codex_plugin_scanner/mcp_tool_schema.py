@@ -63,23 +63,26 @@ def _within_budget(schemas: list[object]) -> bool:
     return True
 
 
-def _local_target(root: dict[str, object], reference: str) -> object:
+def _local_target(root: dict[str, object], reference: str, resources: set[int]) -> tuple[object, dict[str, object]]:
     # Resolve only same-resource JSON pointers. Do not load external documents.
     fragment = unquote(reference[1:], errors="strict")
     current: object = root
+    resource = root
     for token in fragment[1:].split("/"):
         if "~" in token.replace("~0", "").replace("~1", ""):
-            return None
+            return None, resource
         if isinstance(current, dict):
             current = current.get(token.replace("~1", "/").replace("~0", "~"))
         elif isinstance(current, list) and token.isascii() and token.isdecimal():
             index = int(token)
             if str(index) != token or index >= len(current):
-                return None
+                return None, resource
             current = current[index]
         else:
-            return None
-    return current
+            return None, resource
+        if isinstance(current, dict) and id(current) in resources:
+            resource = current
+    return current, resource
 
 
 def _valid_schema(schema: object) -> bool:
@@ -101,11 +104,22 @@ def _valid_schema(schema: object) -> bool:
     pending = [(schema, schema)]
     # Traverse declared subresources before following pointers so a reference
     # cannot override the scope of a nested resource with its own identifier.
-    targets = []
+    references = []
+    resources: set[int] = set()
     validated = {id(schema)}
     seen = set()
-    while pending or targets:
-        current, resource = pending.pop() if pending else targets.pop()
+    while pending or references:
+        if not pending:
+            root, pointer = references.pop()
+            target, scope = _local_target(root, pointer, resources)
+            if id(target) not in validated:
+                if not validator.is_valid(target):
+                    return False
+                validated.add(id(target))
+                if isinstance(target, dict):
+                    pending.append((target, scope))
+            continue
+        current, resource = pending.pop()
         if not isinstance(current, dict) or id(current) in seen:
             continue
         seen.add(id(current))
@@ -115,15 +129,10 @@ def _valid_schema(schema: object) -> bool:
         identifier = spec.id_of(current)
         if identifier and not identifier.startswith("#"):
             resource = current
+            resources.add(id(current))
         reference = current.get("$ref")
         if isinstance(reference, str) and reference.startswith(("#/", "#%2F", "#%2f")):
-            target = _local_target(resource, reference)
-            if id(target) not in validated:
-                if not validator.is_valid(target):
-                    return False
-                validated.add(id(target))
-                if isinstance(target, dict):
-                    targets.append((target, resource))
+            references.append((resource, reference))
         pending.extend((child, resource) for child in spec.subresources_of(current) if isinstance(child, dict))
         if isinstance(current.get("dependencies"), dict):
             pending.extend((child, resource) for child in current["dependencies"].values() if isinstance(child, dict))

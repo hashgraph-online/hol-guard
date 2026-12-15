@@ -47,6 +47,24 @@ def test_discovery_uses_only_bundled_schema_dialects(schema, valid):
     assert valid_tool_schemas([{"inputSchema": {"type": "object", **schema}}]) is valid
 
 
+@pytest.mark.parametrize("valid", [True, False])
+@pytest.mark.parametrize("declared", [True, False])
+def test_pointer_uses_nearest_declared_resource(valid, declared):
+    good, bad = {"type": "integer"}, {"type": "invalid"}
+    child = {
+        "$id": "urn:child",
+        "examples": [{"$ref": "#/examples/1"}, good if valid else bad],
+    }
+    schema = {
+        "type": "object",
+        "$ref": "#/$defs/child/examples/0" if declared else "#/default/examples/0",
+        "examples": [True, bad if valid else good],
+        "$defs": {"child": child} if declared else {},
+        "default": child.copy(),
+    }
+    assert valid_tool_schemas([{"inputSchema": schema}]) is (valid if declared else not valid)
+
+
 @pytest.mark.parametrize("keyword", ["$defs", "definitions"])
 @pytest.mark.parametrize(
     "target, valid", [({"type": "invalid"}, False), ({"$schema": "urn:unknown"}, False), ({"type": "integer"}, True)]
