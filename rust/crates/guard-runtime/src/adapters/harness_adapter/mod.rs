@@ -170,6 +170,7 @@ pub(crate) use codex_repair_verify::{verify_captured, Verdict};
 #[cfg(test)]
 #[path = "codex_owners_tests.rs"]
 mod codex_owners_tests;
+mod shell_shim_wiring;
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;

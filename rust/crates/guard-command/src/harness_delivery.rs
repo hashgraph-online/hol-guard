@@ -28,6 +28,66 @@ pub const HOOK_REWRITE: [&str; 7] = [
 /// the call, so the agent never sees the deny.
 pub const RECEIPT_RUN_IN_PLACE: [&str; 2] = ["omp", "pi"];
 
+/// The switch a harness reads to choose its shell (ADR 0027).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShellSwitch {
+    /// A variable set through the `env` object of the harness's settings file.
+    SettingsEnv(&'static str),
+    /// A key in the harness's own settings.
+    Setting(&'static str),
+    /// A variable read from the environment the harness starts in.
+    Environment(&'static str),
+}
+
+/// How Guard can choose the shell of one harness, from its profile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShellSelection {
+    pub harness: &'static str,
+    pub switch: ShellSwitch,
+}
+
+/// Harnesses that let Guard choose their shell, as the spike found them.
+pub const SHELL_SELECTION: [ShellSelection; 3] = [
+    ShellSelection {
+        harness: "claude-code",
+        switch: ShellSwitch::SettingsEnv("CLAUDE_CODE_SHELL"),
+    },
+    ShellSelection {
+        harness: "omp",
+        switch: ShellSwitch::Setting("shellPath"),
+    },
+    ShellSelection {
+        harness: "grok",
+        switch: ShellSwitch::Environment("GROK_SHELL"),
+    },
+];
+
+/// Harnesses whose open shim checks in ADR 0027 have passed. Install,
+/// repair and uninstall link the shim only for these; every other harness
+/// keeps its hook rewrite, and an install removes a shim left from before.
+/// Claude Code waits on telling the person's own shell commands apart from
+/// the agent's; Oh My Pi and Grok wait on their shell argument form.
+pub const SHIM_CHECKS_PASSED: [&str; 0] = [];
+
+/// The shell selection install wires for `harness`, or `None` while its
+/// checks are open or it has no switch.
+#[must_use]
+pub fn shim_selection(harness: &str) -> Option<ShellSelection> {
+    SHIM_CHECKS_PASSED
+        .contains(&harness)
+        .then(|| known_shell_selection(harness))
+        .flatten()
+}
+
+/// The shell switch `harness` offers, whether or not its checks passed.
+#[must_use]
+pub fn known_shell_selection(harness: &str) -> Option<ShellSelection> {
+    SHELL_SELECTION
+        .iter()
+        .copied()
+        .find(|selection| selection.harness == harness)
+}
+
 /// How a contained call reaches the box on `harness`, given its canonical
 /// name. Anything Guard has not proven a direct route for is the fallback.
 #[must_use]
@@ -64,6 +124,21 @@ pub fn label(harness: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_shim_is_selected_while_its_checks_are_open() {
+        for selection in SHELL_SELECTION {
+            assert_eq!(known_shell_selection(selection.harness), Some(selection));
+            assert_eq!(
+                shim_selection(selection.harness),
+                None,
+                "{}",
+                selection.harness
+            );
+        }
+        assert_eq!(known_shell_selection("codex"), None);
+        assert_eq!(shim_selection("codex"), None);
+    }
 
     #[test]
     fn every_harness_without_a_proven_route_is_labelled_the_fallback() {

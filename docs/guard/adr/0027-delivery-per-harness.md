@@ -80,6 +80,15 @@ under ADR 0023 until a workspace-write box ships.
    a passed-through rewrite must be the hook's exact quoting of this runtime's sink, run with no
    shell. Harness setup forms other than `-c` (a probe with positional arguments, a script file)
    are refused until a profile names them.
+   Install wiring (GSB-T047) reads `harness_delivery` in `guard-command`: `SHELL_SELECTION` names
+   each harness's shell switch from the table above, and `SHIM_CHECKS_PASSED` names the harnesses
+   whose open checks below have passed. It is empty, so no install links a shim yet. For a listed
+   harness whose switch is a settings `env` variable (Claude Code), install and the post-update
+   refresh link `<guard home>/shell/<harness>/<bash|zsh>` to the runtime that answers them and set
+   the variable; uninstall, and an install for a harness that is not listed, remove a value Guard
+   set and the links. A shell the person chose is never replaced, and with one in place the shim is
+   not wired. On Linux the runtime reads the link it was started through from `argv[0]`, since the
+   kernel resolves the link in its own executable path.
 3. **Hook rewrite stays** for harnesses with no shell switch (GSB-T048), and becomes the fallback
    wherever the shim is not installed.
 4. **Receipt and re-issue** is labeled a fallback wherever it remains (GSB-T049), and a pair whose

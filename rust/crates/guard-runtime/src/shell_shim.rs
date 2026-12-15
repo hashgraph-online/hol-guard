@@ -71,7 +71,7 @@ impl Layout {
     }
 }
 
-fn canonical_harness_name(name: &str) -> bool {
+pub(crate) fn canonical_harness_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 64
         && name
@@ -108,7 +108,16 @@ pub(crate) fn invocation(arguments: &[OsString]) -> Invocation<'_> {
 /// for a call that did not replace this process, or `None` when the runtime
 /// is not running as a shim.
 pub(crate) fn from_invocation() -> Option<i32> {
-    let layout = Layout::from_executable(&std::env::current_exe().ok()?)?;
+    // Linux resolves the link in `current_exe`, so the name the harness ran
+    // is read from `argv[0]` there. A caller that forges it only moves its
+    // own call into the shim, where it runs in the box without a receipt.
+    let layout = std::env::current_exe()
+        .ok()
+        .and_then(|executable| Layout::from_executable(&executable))
+        .or_else(|| {
+            let named = std::path::PathBuf::from(std::env::args_os().next()?);
+            Layout::from_executable(&named)
+        })?;
     let arguments: Vec<OsString> = std::env::args_os().skip(1).collect();
     Some(run(&layout, &arguments))
 }

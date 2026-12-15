@@ -99,6 +99,7 @@ The authority-isolation items GSB-T120 and GSB-T121 close an exposure that exist
 - [x] **GSB-T045** `SPIKE`: for each supported harness, command-line and desktop, how the shell is chosen and whether launch can be controlled. Output: the delivery column of the harness profile table. Result: [ADR 0027](adr/0027-delivery-per-harness.md).
 - [ ] **GSB-T046** Guard shell shim: enters the box and executes the real shell with unchanged arguments. Fixed identity, no `PATH` discovery, self-check before the first call.
 - [ ] **GSB-T047** Install, repair and uninstall wiring that selects the shim per harness from profile data.
+  - 2026-12-15: settings-`env` wiring (Claude Code) built in the adapter install, refresh and uninstall, gated by `SHIM_CHECKS_PASSED`, which stays empty until the ADR 0027 open checks pass. Oh My Pi (`shellPath` setting) and Grok (`GROK_SHELL` in the launch environment) need their own writers once their argument-form checks pass.
 - [ ] **GSB-T048** Hook-rewrite delivery for harnesses with no shell selection, extending the existing containment rewrite beyond the hosts it serves today.
 - [x] **GSB-T049** Remove receipt-and-re-issue wherever shim or rewrite delivery is proven. Where it remains, label it as a fallback.
 - [ ] **GSB-T050** Harness sandbox coexistence (PRD H13): detect it, turn it off through the profile when Guard's box is in force, verify Guard's box per call, fail closed. The existing deferral to a harness sandbox remains as the harness-contained fallback mode.
