@@ -148,11 +148,12 @@ class Scenario:
 
 
 def supported_scenarios(catalog: tuple[Scenario, ...], platform: object) -> tuple[Scenario, ...]:
-    """The session-note location proof is unavailable on Windows."""
+    """The session-note location proof and the egress broker are unavailable on Windows."""
+    from .broker_cases import BROKER_CASES
     from .local_scratch_case import SESSION_TARGETS
 
     if platform == "windows":
-        return tuple(s for s in catalog if s.id not in SESSION_TARGETS)
+        return tuple(s for s in catalog if s.id not in SESSION_TARGETS and s.id not in BROKER_CASES)
     return catalog
 
 

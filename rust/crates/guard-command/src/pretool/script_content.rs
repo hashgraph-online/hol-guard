@@ -15,6 +15,9 @@ use regex::Regex;
 use source_lines::{code_line_views, code_lines};
 
 mod argv;
+mod brokered;
+pub(in crate::pretool) use brokered::carries_network;
+pub use brokered::{register_network_broker_probe, NetworkBrokerProbe};
 mod constant_import;
 mod destructive_git;
 pub(in crate::pretool) mod docstrings;
