@@ -367,6 +367,13 @@ const deliveryLabels = {
 const noteByteLimit = 32 * 1024;
 const relayContextByteLimit = 60 * 1024;
 const encoder = new TextEncoder();
+function DeliveryDeadline({ value }) {
+  if (!value || !Number.isFinite(Date.parse(value))) return null;
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm text-slate-600", children: [
+    "Delivery deadline · ",
+    /* @__PURE__ */ jsxRuntimeExports.jsx("time", { dateTime: value, children: new Date(value).toLocaleString() })
+  ] });
+}
 function noteFitsRelay(text) {
   const document2 = { id: "x".repeat(105), text, start_line: 1 };
   const sealedBytes = encoder.encode(JSON.stringify([document2])).length + 12 + 16;
@@ -521,8 +528,10 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
     !binding && recoverable.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { "aria-label": "Pending context sends", className: "space-y-2", children: recoverable.map((send2) => /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "flex flex-wrap items-center gap-2 text-sm", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "break-all", children: send2.recipient_uaid }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone: "info", children: send2.state === "accepted" ? deliveryLabels.accepted : "Awaiting relay confirmation" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(DeliveryDeadline, { value: send2.expires_at }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy || confirm || envelope !== null, onClick: () => {
         setBinding(send2.binding);
+        setExpiresAt(send2.expires_at ?? "");
         setState(send2.state === "accepted" ? "accepted" : null);
         void checkDelivery(send2.binding, false);
       }, children: "Resume delivery" })
@@ -613,7 +622,7 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
     message && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: "status", "aria-atomic": "true", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone: state === "peer_verified" ? "success" : "info", children: message }),
       state && state !== "expired" && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("ol", { "aria-label": "Delivery progress", className: "my-3 flex items-start gap-2 text-xs font-medium text-slate-700", children: ["Encrypted", "Relayed", "Received"].map((label2, index) => {
+        /* @__PURE__ */ jsxRuntimeExports.jsx("ol", { "aria-label": "Delivery progress", className: "my-3 flex items-start gap-2 text-xs font-medium text-slate-700", children: ["Encrypted", "Relayed", "Received on device"].map((label2, index) => {
           const confirmed = index < 2 || state === "peer_verified";
           return /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "min-w-0 flex-1 [overflow-wrap:anywhere]", children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "aria-hidden": true, className: `mb-1 block h-1 rounded-full motion-safe:transition-colors ${confirmed ? "bg-emerald-600" : "border border-dashed border-slate-500"}` }),
@@ -623,12 +632,14 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
         }) }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm text-slate-700", children: [
           state === "peer_verified" && "The receiving device signed a receipt for this message. It may still be unread.",
-          state === "accepted" && "Waiting for the receiving device to confirm delivery.",
+          state === "accepted" && "Waiting for the receiving device to confirm delivery. You can leave this screen and check again later.",
           state === "acknowledged" && "Guard could not verify a receipt from the receiving device.",
+          state !== "accepted" && " Guard cannot tell whether the app opened this message.",
           " ",
           "Saving context and running work require separate approval."
         ] })
-      ] })
+      ] }),
+      (state === null || state === "accepted") && /* @__PURE__ */ jsxRuntimeExports.jsx(DeliveryDeadline, { value: expiresAt })
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-3", children: [
       !binding && rekeyRequired && !envelope && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Update Network keys before preparing another send." }),
@@ -1194,6 +1205,99 @@ function useAgentPicker(active, refresh, setName, setError, failure) {
   ] });
   return { picker, owned, setOwned, choice: page?.agents.find((item) => item.uaid === owned) };
 }
+function useRegistrationName() {
+  const [manual, setManual] = reactExports.useState("");
+  const [page, setPage] = reactExports.useState();
+  const [selected, select] = reactExports.useState("");
+  const [message, setMessage] = reactExports.useState("");
+  const [loading, setLoading] = reactExports.useState(false);
+  const [consent, setConsent] = reactExports.useState(false);
+  const generation = reactExports.useRef(0);
+  const away = reactExports.useRef(false);
+  const clearLookup = reactExports.useCallback(() => {
+    generation.current++;
+    setPage(void 0);
+    setMessage("");
+    setLoading(false);
+    select("");
+  }, []);
+  const setName = reactExports.useCallback((value) => {
+    clearLookup();
+    setConsent(false);
+    setManual(value);
+  }, [clearLookup]);
+  reactExports.useEffect(() => {
+    const blur = () => {
+      away.current = true;
+      clearLookup();
+    };
+    const focus = () => {
+      away.current = false;
+    };
+    window.addEventListener("blur", blur);
+    window.addEventListener("focus", focus);
+    return () => {
+      window.removeEventListener("blur", blur);
+      window.removeEventListener("focus", focus);
+    };
+  }, [clearLookup]);
+  reactExports.useEffect(() => () => {
+    generation.current++;
+  }, []);
+  async function lookup() {
+    setConsent(false);
+    setLoading(true);
+    setMessage("");
+    const current = ++generation.current;
+    try {
+      const result = await deviceProfiles({ action: "list" });
+      if (current !== generation.current) return;
+      const profiles = result.profiles.filter((p) => p.thisDevice);
+      if (!profiles.length) {
+        setMessage("Set up this computer in Networks or type an agent name here.");
+        return;
+      }
+      setPage({ ...result, profiles });
+      select((profiles.find((p) => p.isDefault) ?? profiles[0]).id);
+    } catch (error) {
+      if (current !== generation.current) return;
+      if (error instanceof NetworkConsentRequired) setConsent(true);
+      else setMessage("Couldn’t load your profiles. Try again or type an agent name.");
+    } finally {
+      if (current === generation.current) setLoading(false);
+    }
+  }
+  const picker = /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0 space-y-2 sm:col-span-2", children: [
+    page && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+      page.profiles.length > 1 && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: label, children: [
+        "Work profile",
+        /* @__PURE__ */ jsxRuntimeExports.jsx("select", { className: field, value: selected, onChange: (e) => select(e.target.value), children: page.profiles.map((p) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: p.id, children: p.name }, p.id)) })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "This name will be public if you confirm registration. Changing your profile later won’t rename the public agent." }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", onClick: () => setName(manual), children: "Use another name" })
+    ] }),
+    consent && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Allow Networks in Guard Cloud to use your work name, or type a name below." }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ConnectGuardCloudButton, { networkEnrollment: true, label: "Continue with Guard Cloud", onConnected: () => {
+        if (away.current || document.hidden || !document.hasFocus()) {
+          setConsent(false);
+          setMessage("Connected. Choose Use my work name to load your profiles.");
+        } else void lookup();
+      } }),
+      manual && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", onClick: () => setName(manual), children: "Keep my typed name" })
+    ] }),
+    !page && !consent && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", disabled: loading, onClick: () => void lookup(), children: loading ? "Checking profiles…" : "Use my work name" }),
+    message && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: message })
+  ] });
+  return {
+    name: consent ? "" : page?.profiles.find((p) => p.id === selected)?.name ?? manual,
+    setName,
+    picker,
+    loading,
+    clearLookup,
+    profileScope: page?.scope
+  };
+}
 const runtimeIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const confirmationKey = "guard-network-enrollment-confirmation-v2";
 const parkedKey = confirmationKey + "-parked";
@@ -1297,7 +1401,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }) {
   const [agents, setAgents] = reactExports.useState([]);
   const [agent, setAgent] = reactExports.useState(initialAgent ?? "");
   const [network, setNetwork] = reactExports.useState(scope ?? (networks.length === 1 ? networks[0].network_id : ""));
-  const [name, setName] = reactExports.useState("");
+  const { name, setName, picker: workName, loading, profileScope, clearLookup } = useRegistrationName();
   const [quote, setQuote] = reactExports.useState();
   const [saved, setSaved] = reactExports.useState();
   const previewEpoch = reactExports.useRef(0);
@@ -1439,13 +1543,14 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }) {
     return () => window.removeEventListener("focus", recheck);
   }, [saved, connected]);
   function reload() {
+    clearLookup();
     setChecking(true);
     setConnected(false);
     setNeedsConsent(false);
     setRefresh((value) => value + 1);
   }
   async function submit() {
-    if (submitting.current || needsConsent) return;
+    if (submitting.current || needsConsent || loading) return;
     submitting.current = true;
     const version = ++enrollmentVersion;
     setBusy(true);
@@ -1477,6 +1582,11 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }) {
         const epoch = previewEpoch.current;
         const next = await quoteAgentNetworkEnrollment(agent, network, link);
         if (version !== enrollmentVersion || epoch !== previewEpoch.current) return;
+        if (profileScope && next.profile_scope !== profileScope) {
+          setName("");
+          setError("Check your Cloud workspace. Choose your work name again before getting a quote.");
+          return;
+        }
         if (!/^[a-f0-9]{64}$/.test(next.intent_id) || (link ? next.quote_id !== null || next.registration_fee_credits !== 0 : !next.quote_id || !runtimeIdPattern.test(next.quote_id)) || ![next.billing?.account_suffix, next.billing?.workspace_suffix].every(
           (value) => typeof value === "string" && /^[a-zA-Z0-9_-]{1,8}$/.test(value)
         ) || !Number.isSafeInteger(next.registration_fee_credits) || (next.registration_fee_credits ?? -1) < 0 || (next.registration_fee_credits ?? -1) > 2147483647 || !Number.isFinite(Date.parse(next.expires_at))) throw new Error();
@@ -1564,6 +1674,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }) {
       }
       const accessChanged = reason instanceof NetworkSelectionChanged || reason instanceof NetworkConsentRequired || reason instanceof NetworkAlphaAccessRequired;
       if (accessChanged) {
+        if (profileScope) setName("");
         setSaved(void 0);
         setRuntime(void 0);
         setQuote(void 0);
@@ -1606,7 +1717,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }) {
       reload();
     }, children: failed ? "Clear saved confirmation" : "Register another agent" }, "reset");
     if (locked) return null;
-    return /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "submit", disabled: busy || replacement === "" || !saved && (!validTarget || !validEnrollmentName(name.trim())), children: actionLabel() }, "submit");
+    return /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "submit", disabled: busy || loading || replacement === "" || !saved && (!validTarget || !validEnrollmentName(name.trim())), children: actionLabel() }, "submit");
   }
   function secondaryLabel() {
     if (quote) return "Edit details";
@@ -1633,7 +1744,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }) {
               openSwarm && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", onClick: openSwarm, children: "Open Swarm" })
             ] }),
             !networks.length && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Create or join a Network to continue." }),
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { disabled: busy || !!quote || needsConsent, className: "grid min-w-0 gap-3 sm:grid-cols-2", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { disabled: busy || loading || !!quote || needsConsent, className: "grid min-w-0 gap-3 sm:grid-cols-2", children: [
               agent && !agents.some((a) => a.ref === agent) && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "That run is no longer available. Choose another managed agent." }),
               /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: label, children: [
                 "Managed agent",
@@ -1653,6 +1764,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }) {
                 ] })
               ] }),
               picker,
+              owned === void 0 && workName,
               (owned === void 0 || choice) && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: label + " sm:col-span-2", children: [
                 "Agent name",
                 /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -1660,6 +1772,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }) {
                   {
                     className: field,
                     maxLength: 120,
+                    readOnly: !!profileScope,
                     value: name,
                     onChange: (e) => setName(e.target.value),
                     "aria-invalid": invalidName || void 0,

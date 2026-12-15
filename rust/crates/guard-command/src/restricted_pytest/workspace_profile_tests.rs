@@ -1,6 +1,6 @@
 use super::*;
 
-fn input(workspace: &str) -> Input {
+pub(super) fn input(workspace: &str) -> Input {
     Input {
         profile_version: WORKSPACE_CONTAINED_PROFILE.into(),
         workspace: PathBuf::from(workspace),
@@ -561,7 +561,7 @@ fn a_committed_key_named_page_is_reopened_for_reading_only() {
 
 /// Runs `script` under the composed profile in `workspace`.
 #[cfg(target_os = "macos")]
-fn contained(workspace: &Path, profile: &str, script: &str) -> bool {
+pub(super) fn contained(workspace: &Path, profile: &str, script: &str) -> bool {
     std::process::Command::new("/usr/bin/sandbox-exec")
         .arg("-p")
         .arg(profile)

@@ -208,6 +208,7 @@ mod contained_tests;
 mod contained_tsx_tests;
 mod credentials;
 mod denial_tag;
+mod derived_roots;
 mod developer_shim;
 mod environment;
 mod executables;
@@ -251,6 +252,7 @@ pub use authority::evaluate;
 /// A sink asks the resident about a plan's argv as the caller spelled it.
 pub use contained::planned_route_argv;
 pub use denial_tag::{is_denial_tag, DENIAL_TAG_PREFIX};
+pub(crate) use environment::box_caches;
 /// The runtime proves the Git executable, so it hands its own trust check in.
 pub use git_plan::{prepare_git, GitBinaryTrust};
 pub(crate) use launch_roots::launches_outside_exec_roots;
