@@ -48,7 +48,10 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup }: {
   const target = edit && "rename" in edit ? page?.profiles.find(p => p.id === edit.rename) : undefined;
   const name = draft ?? target?.name ?? (!current && suggestion.length <= 80 && !suggestion.includes("@") ? suggestion : "");
   const duplicate = page?.profiles.some(p => p.id !== target?.id && p.name.normalize("NFC") === name.trim().normalize("NFC"));
-  const canSave = !pending && !!name.trim() && !duplicate && name.trim() !== target?.name;
+  const problem = name.trim().length > 80 ? "Shorten your work name to 80 characters or fewer."
+    : /[\p{Cc}\p{Bidi_Control}]/u.test(name.trim()) ? "Retype your name without hidden formatting or control characters."
+    : duplicate ? "You already have a profile with this name. Choose a different name." : "";
+  const canSave = !pending && !!name.trim() && !problem && name.trim() !== target?.name;
 
   useEffect(() => {
     const form = editor.current;
@@ -205,10 +208,11 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup }: {
         }}>
           <label className="block font-medium">Work name
             <input className="mt-1 block min-h-11 w-full rounded-lg border border-slate-300 px-3 text-base" value={name}
-              placeholder="Your name or work username" aria-invalid={duplicate}
-              onChange={event => setName(event.target.value)} required maxLength={80} disabled={pending} />
+              placeholder="Your name or work username" aria-invalid={!!problem}
+              aria-describedby={problem ? "work-name-error" : undefined}
+              onChange={event => setName(event.target.value)} required disabled={pending} />
           </label>
-          {duplicate && <p role="alert">You already have a profile with this name. Choose a different name.</p>}
+          {problem && <p id="work-name-error" role="alert">{problem}</p>}
           <p>Guard Cloud saves your name and device connection privately. Setup is free. You choose when to join a Network.</p>
           <ActionButton type="submit" disabled={!canSave}>{target ? "Save name" : edit ? "Save profile" : "Set up this device"}</ActionButton>
           {edit && <ActionButton type="button" variant="quiet" disabled={pending}

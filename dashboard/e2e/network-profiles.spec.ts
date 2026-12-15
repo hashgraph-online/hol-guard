@@ -257,7 +257,17 @@ test("a private invite survives first sign-in and device setup without sharing t
   expect(actions).toEqual([]);
   await button("Set up or manage profiles").press("Enter");
   await button("Continue with Guard Cloud").press("Enter");
-  await page.getByLabel("Work name").fill("River");
+  const workName = page.getByLabel("Work name");
+  const long = "R".repeat(81);
+  await workName.fill(long);
+  await expect(workName).toHaveValue(long);
+  await expect(workName).toHaveAccessibleDescription(/80/);
+  await expect(button("Set up this device")).toBeDisabled();
+  await workName.fill("Ri\u202ever");
+  await expect(workName).toHaveAccessibleDescription(/formatting/);
+  await workName.press("Enter");
+  await expect(button("Set up this device")).toBeDisabled();
+  await workName.fill("River");
   await button("Set up this device").press("Enter");
   await expect(page.getByText("River", { exact: true })).toBeVisible();
   await expect(input).toHaveValue(JSON.stringify(invite));
