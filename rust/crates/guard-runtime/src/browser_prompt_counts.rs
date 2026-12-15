@@ -25,6 +25,7 @@ pub(crate) struct SiteCount {
     pub(crate) raised: i64,
     pub(crate) allowed: i64,
     pub(crate) denied: i64,
+    pub(crate) expired: i64,
 }
 
 fn stats_table_exists(connection: &Connection) -> rusqlite::Result<bool> {
@@ -45,8 +46,10 @@ pub(crate) fn site_counts(
     if !stats_table_exists(connection)? {
         return Ok(BTreeMap::new());
     }
+    crate::browser_prompt_stats::ensure_expired_column(connection)?;
     let mut statement = connection.prepare(
-        "select site_digest, sum(raised), sum(allowed), sum(denied) from browser_prompt_stats \
+        "select site_digest, sum(raised), sum(allowed), sum(denied), sum(expired) \
+         from browser_prompt_stats \
          group by site_digest",
     )?;
     let rows = statement.query_map([], |row| {
@@ -56,6 +59,7 @@ pub(crate) fn site_counts(
                 raised: row.get::<_, Option<i64>>(1)?.unwrap_or(0),
                 allowed: row.get::<_, Option<i64>>(2)?.unwrap_or(0),
                 denied: row.get::<_, Option<i64>>(3)?.unwrap_or(0),
+                expired: row.get::<_, Option<i64>>(4)?.unwrap_or(0),
             },
         ))
     })?;
@@ -85,6 +89,7 @@ pub(crate) fn prompt_count_items(
                 "raised": count.raised,
                 "allowed": count.allowed,
                 "denied": count.denied,
+                "expired": count.expired,
                 "suggest_site_grant": count.allowed >= SUGGEST_AFTER
                     && count.denied == 0
                     && count.allowed == count.raised

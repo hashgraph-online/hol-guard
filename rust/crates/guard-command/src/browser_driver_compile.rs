@@ -66,9 +66,15 @@ pub fn browser_verb_intent(verb: BrowserVerbV1) -> BrowserIntentV1 {
         BrowserVerbV1::Read | BrowserVerbV1::Screenshot | BrowserVerbV1::Scroll => {
             BrowserIntentV1::Inspect
         }
-        BrowserVerbV1::Click | BrowserVerbV1::Type | BrowserVerbV1::Key | BrowserVerbV1::Select => {
-            BrowserIntentV1::Interact
-        }
+        // Emulating a device, viewport, media type or network speed changes how the page renders
+        // for the agent only, like a click, so a site grant covers it (PRD B1). Sign-in headers
+        // sent through emulation still raise the auth-headers surface, and a shared profile still
+        // asks.
+        BrowserVerbV1::Click
+        | BrowserVerbV1::Type
+        | BrowserVerbV1::Key
+        | BrowserVerbV1::Select
+        | BrowserVerbV1::Emulate => BrowserIntentV1::Interact,
         BrowserVerbV1::Upload | BrowserVerbV1::Download => BrowserIntentV1::Transfer,
         BrowserVerbV1::Evaluate
         | BrowserVerbV1::CookieRead
@@ -84,7 +90,6 @@ pub fn browser_verb_intent(verb: BrowserVerbV1) -> BrowserIntentV1 {
         | BrowserVerbV1::AuthenticatorManage
         | BrowserVerbV1::AppInstall
         | BrowserVerbV1::Record
-        | BrowserVerbV1::Emulate
         | BrowserVerbV1::Delegate
         | BrowserVerbV1::Other => BrowserIntentV1::Privileged,
     }
