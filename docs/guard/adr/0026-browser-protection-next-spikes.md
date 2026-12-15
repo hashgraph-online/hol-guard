@@ -25,8 +25,11 @@ source, each `Fetch.enable` on a session replaces the patterns set before it; th
 share one pattern set. Because the relay forwards the driver's commands on the same session, a
 driver `Fetch.enable` would silently drop the relay's top-level `Document` pattern, and a relay
 `Fetch.enable` would drop the driver's. The relay must therefore own the session's pattern list:
-it adds its top-frame `resourceType: Document` pattern to every `Fetch.enable` the driver sends,
-and re-enables its own pattern after a driver `Fetch.disable`. A driver `Fetch.enable` that omits
+it adds its top-frame `resourceType: Document` pattern to every `Fetch.enable` the driver sends.
+It never forwards a driver `Fetch.disable`: Chromium removes the interceptor on disable, so a
+disable followed by a fresh enable would leave a gap in which a navigation starts unpaused. The
+relay instead sends a `Fetch.enable` carrying only its own pattern, which replaces the driver's
+patterns in one command, and answers the driver's `Fetch.disable` itself. A driver `Fetch.enable` that omits
 `patterns` means "every request", so the relay keeps that meaning by sending an explicit
 `urlPattern: "*"` entry next to its own pattern rather than narrowing the driver to documents.
 
