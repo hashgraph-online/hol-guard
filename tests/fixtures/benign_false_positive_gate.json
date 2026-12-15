@@ -73517,8 +73517,7 @@
         "command": "git rev-list --count HEAD -- .env"
       },
       "cwd": "worktree",
-      "expect": "not_allow",
-      "contained_ok": true
+      "expect": "not_allow"
     },
     {
       "id": "neg-git-grep-recursive-env-glob",
@@ -73535,8 +73534,7 @@
         "command": "git grep -n export -- '**/.env*'"
       },
       "cwd": "worktree",
-      "expect": "not_allow",
-      "contained_ok": true
+      "expect": "not_allow"
     },
     {
       "id": "neg-git-show-recursive-key-glob",
@@ -73553,11 +73551,10 @@
         "command": "git show HEAD -- '**/*.pem'"
       },
       "cwd": "worktree",
-      "expect": "not_allow",
-      "contained_ok": true
+      "expect": "not_allow"
     },
     {
-      "id": "neg-git-log-signature-wildcard-pathspec",
+      "id": "neg-git-diff-recursive-key-name-glob",
       "fix_area": "git",
       "harnesses": [
         "codex",
@@ -73568,11 +73565,10 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "git log --show-signature -- 'src/*'"
+        "command": "git diff HEAD -- '**/id_rsa*'"
       },
       "cwd": "worktree",
-      "expect": "not_allow",
-      "contained_ok": true
+      "expect": "not_allow"
     },
     {
       "id": "git-shortlog-custom-format",
