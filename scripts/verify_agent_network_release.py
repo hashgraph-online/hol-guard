@@ -11,7 +11,6 @@ import sys
 import tempfile
 from pathlib import Path
 
-
 ALPHA = re.compile(r"^([0-9]+)\.([0-9]+)\.([0-9]+)a([1-9][0-9]*)$")
 RUNTIME_CARGO_FEATURE = "--features=hol-guard-runtime/agent_network_mls"
 ELIGIBILITY_KEY = "network_alpha_eligible"
@@ -33,7 +32,31 @@ def runtime_cargo_feature(version: str, build_sha: str) -> str:
     return RUNTIME_CARGO_FEATURE if eligible(version, build_sha) else ""
 
 
+def verify_worker(runtime: Path, *, expected_alpha: bool) -> None:
+    """Check the embedded worker directly, independently of Dashboard visibility."""
+    frames = [
+        {"id": 1, "command": {"op": "init", "domain": "release-check"}},
+        {"id": 2, "command": {"op": "network_context_status", "package_id": "example"}},
+    ]
+    result = subprocess.run(
+        [str(runtime.resolve(strict=True)), "__guard-cigar-worker", "--broker"],
+        input="".join(json.dumps(frame) + "\n" for frame in frames),
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=True,
+    )
+    hello, query = (json.loads(line)["outcome"] for line in result.stdout.splitlines())
+    features = {key for key in hello["result"]["capabilities"] if key.startswith("network_context_")}
+    expected = {"network_context_quarantine.v1", "network_context_source_admission.v1"}
+    if features != (expected if expected_alpha else set()):
+        raise ValueError("wrong Network context capabilities for the release channel")
+    if query.get("error") != "AccessDenied" or query.get("dispatched") is not expected_alpha:
+        raise ValueError("unexpected Network context dispatch or access to an unreviewed package")
+
+
 def verify_runtime(runtime: Path, *, expected_alpha: bool) -> None:
+    verify_worker(runtime, expected_alpha=expected_alpha)
     with tempfile.TemporaryDirectory(prefix="guard-network-release-") as directory:
         home = Path(directory)
         for enabled in (False, True):

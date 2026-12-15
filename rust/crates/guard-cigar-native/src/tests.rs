@@ -170,5 +170,8 @@ fn modes_are_recognised_only_by_their_exact_first_argument() {
         crate::BRIDGE_COMMAND
     ])));
     assert!(!crate::is_command(&[]));
-    assert_eq!(crate::main(&args(&[crate::BRIDGE_COMMAND, "extra"])), 2);
+    assert_eq!(
+        crate::main(&args(&[crate::BRIDGE_COMMAND, "extra"]), false),
+        2
+    );
 }
