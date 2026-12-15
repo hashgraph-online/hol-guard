@@ -171,7 +171,10 @@ def test_terminal_or_unavailable_preflight_never_calls_an_adapter(
         assert reply is not None and report == reply["report"]
 
 
-@pytest.mark.parametrize("reply", [{"plans": [ROW], "clean": True}, {"plans": [], "clean": 1}, {"plans": []}])
+@pytest.mark.parametrize(
+    "reply",
+    [{"plans": [ROW], "clean": True}, {"plans": [], "clean": False}, {"plans": [], "clean": 1}, {"plans": []}],
+)
 def test_post_state_never_accepts_an_unverified_plan(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reply: dict[str, object]
 ) -> None:
@@ -179,9 +182,31 @@ def test_post_state_never_accepts_an_unverified_plan(
 
     monkeypatch.setattr(hook_removal, "removal_scan", hook_removal_sweep.removal_scan)
     monkeypatch.setattr(hook_removal_sweep, "runtime_answer", lambda *_args, **_kwargs: reply)
-    result = hook_removal.removal_post_state(_context(tmp_path), _store())
+    context = _context(tmp_path)
+    result = hook_removal.removal_post_state(context, _store())
     assert result["clean"] is False
     rows = result["remaining_harnesses"]
     assert isinstance(rows, list)
     assert [row["harness"] for row in rows] == ["codex", "cursor"]
     assert all("hook_scan_unavailable" in row["reasons"] for row in rows)
+
+
+def test_legacy_prompt_uses_the_same_native_preview_as_the_dashboard(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from codex_plugin_scanner.guard import hook_removal_presence
+
+    monkeypatch.setattr(hook_removal, "removal_scan", lambda *_args: ([], None))
+    monkeypatch.setattr(
+        hook_removal,
+        "removal_preflight",
+        lambda *_args, **_kwargs: {"report": {"dry_run": True, "status": "planned", "harnesses": [ROW]}},
+    )
+    labels: list[str] = []
+    monkeypatch.setattr(
+        hook_removal_presence, "require_typed_presence", lambda affected, plan: labels.append(affected())
+    )
+    context = _context(tmp_path)
+    hook_removal.confirm_hook_removal(context, _store())
+    assert labels == ["codex"]
+    assert hook_removal.removal_post_state(context, _store()) == {"remaining_harnesses": [ROW], "clean": False}

@@ -48,7 +48,13 @@ class HarnessPlan:
 
 def removal_post_state(context: HarnessContext, store: GuardStore) -> dict[str, object]:
     """Require a fresh native verdict, including scan failures in the remaining scope."""
-    harnesses, active = _plan_inputs(store)
+    plans, clean = _verified_scan(context, *_plan_inputs(store))
+    return {"remaining_harnesses": [plan.to_dict() for plan in plans], "clean": clean}
+
+
+def _verified_scan(
+    context: HarnessContext, harnesses: tuple[str, ...], active: set[str]
+) -> tuple[list[HarnessPlan], bool]:
     try:
         rows, clean = removal_scan(context, harnesses, active)
         if clean is None:
@@ -63,10 +69,9 @@ def removal_post_state(context: HarnessContext, store: GuardStore) -> dict[str, 
             ):
                 raise SweepUnavailableError("native hook removal preview malformed")
             rows, clean = remaining, bool(harnesses) and preview["status"] == "nothing_to_remove"
-        plans = [_decode_plan(row, harnesses) for row in rows]
+        return [_decode_plan(row, harnesses) for row in rows], clean
     except SweepUnavailableError:
-        plans, clean = _unavailable_plans(harnesses, active), False
-    return {"remaining_harnesses": [plan.to_dict() for plan in plans], "clean": clean}
+        return _unavailable_plans(harnesses, active), False
 
 
 def confirm_hook_removal(context: HarnessContext, store: GuardStore) -> None:
@@ -77,7 +82,7 @@ def confirm_hook_removal(context: HarnessContext, store: GuardStore) -> None:
     harnesses, active = _plan_inputs(store)
 
     def affected() -> str:
-        plans = _plan_hook_removal(context, harnesses, active)
+        plans, _ = _verified_scan(context, harnesses, active)
         return ", ".join(plan.harness for plan in plans) or "no apps"
 
     require_typed_presence(

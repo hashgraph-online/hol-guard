@@ -89,7 +89,7 @@ def removal_scan(
     if not isinstance(rows, list):
         raise SweepUnavailableError("native hook removal plan malformed")
     clean = answer.get("clean")
-    if "clean" in answer and (not isinstance(clean, bool) or (clean and (rows or not harnesses))):
+    if "clean" in answer and (not isinstance(clean, bool) or clean != (bool(harnesses) and not rows)):
         raise SweepUnavailableError("native hook removal verification malformed")
     return rows, clean if isinstance(clean, bool) else None
 
