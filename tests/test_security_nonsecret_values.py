@@ -28,6 +28,12 @@ def test_token_union_declares_types_without_assigning_a_value(extension: str) ->
     assert _first_hardcoded_secret_line(Path(f"input.{extension}"), source) is None
 
 
+def test_multiline_token_union_keeps_following_assignment() -> None:
+    source = "interface Input {\n  token: 'instance'\n    | 'constant';\n}\n"
+    assert _first_hardcoded_secret_line(Path("input.ts"), source) is None
+    assert _first_hardcoded_secret_line(Path("input.ts"), source + "const token = 'instance';") == 5
+
+
 @pytest.mark.parametrize(
     "source",
     [

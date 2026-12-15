@@ -73,10 +73,10 @@ SCREEN_ROUTE_ENTRY_RE = re.compile(r"""\s*([A-Z][A-Za-z]*)\s*:\s*(["'])([a-z]+(?
 
 _TOKEN_KIND = r"""(?:'[a-z]{1,24}'|"[a-z]{1,24}")"""
 _TOKEN_INTERFACE = re.compile(
-    r"[ \t\r\n]*(?:export[ \t]+)?interface[ \t]+[A-Za-z_$][\w$]{0,127}[ \t]*\{[ \t]*"
-    r"(?:readonly[ \t]+)?token[ \t]*:[ \t]*"
-    rf"{_TOKEN_KIND}(?:[ \t]*\|[ \t]*{_TOKEN_KIND}){{1,15}}"
-    r"[ \t]*(?:;[ \t]*)?\}[ \t]*(?=\r?\n|\Z)"
+    r"\s*(?:export\s+)?interface\s+[A-Za-z_$][\w$]{0,127}\s*\{\s*"
+    r"(?:readonly\s+)?token\s*:\s*"
+    rf"{_TOKEN_KIND}(?:\s*\|\s*{_TOKEN_KIND}){{1,15}}"
+    r"\s*(?:;\s*)?\}[ \t]*(?=\r?\n|\Z)"
 )
 
 
