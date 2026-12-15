@@ -344,8 +344,7 @@ fn environment_settings(environment: &BTreeMap<String, String>) -> BTreeMap<Stri
     settings
 }
 
-/// Whether an `npx` segment's own assignments leave npm's environment as inherited. A changed
-/// `npm_config_*` value or launch-shaping variable, or unreadable wrappers, say no.
+/// Whether a bare `npx` keeps npm's environment. A path-named npx or a changed config says no.
 pub(crate) fn launch_keeps_npm_environment(
     raw: &[String],
     normalized: &[String],
@@ -354,6 +353,9 @@ pub(crate) fn launch_keeps_npm_environment(
     if normalized
         .first()
         .is_none_or(|command| launch_name(command) != "npx")
+        || raw
+            .iter()
+            .any(|word| word != "npx" && launch_name(word) == "npx")
     {
         return false;
     }
@@ -489,12 +491,8 @@ fn launch_name(token: &str) -> &str {
         .unwrap_or(token)
 }
 
-fn dedup_specs(specs: Vec<String>) -> Vec<String> {
-    let mut unique = Vec::new();
-    for spec in specs {
-        if !unique.contains(&spec) {
-            unique.push(spec);
-        }
-    }
-    unique
+fn dedup_specs(mut specs: Vec<String>) -> Vec<String> {
+    let mut seen = std::collections::BTreeSet::new();
+    specs.retain(|spec| seen.insert(spec.clone()));
+    specs
 }

@@ -74,3 +74,26 @@ fn the_global_config_is_found_under_the_prefix_of_node_on_the_launch_path() {
         assert_eq!(global_config_paths(&environment), None, "{first:?}");
     }
 }
+
+#[test]
+fn an_npx_named_by_path_keeps_the_review() {
+    for command in [
+        "./npx -y @playwright/mcp@0.0.86 --isolated",
+        "/tmp/x/npx -y @playwright/mcp@0.0.86 --isolated",
+        "env ./npx -y @playwright/mcp@0.0.86 --isolated",
+    ] {
+        let artifact = launch(command);
+        let mut result = held(&artifact);
+        assert_eq!(
+            settle_connected_drivers(&drivers(), &artifact, &public(), &mut result),
+            None,
+            "{command}"
+        );
+    }
+    let artifact = launch("npx -y @playwright/mcp@0.0.86 --isolated");
+    let mut result = held(&artifact);
+    assert_eq!(
+        settle_connected_drivers(&drivers(), &artifact, &public(), &mut result).as_deref(),
+        Some("allow")
+    );
+}
