@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import os
 import sys
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextvars import ContextVar
@@ -23,6 +24,7 @@ from .restricted_pytest_model import (
 # hook, for example), so the native filter drops its outside entries instead
 # of refusing the run; a PYTHONPATH the command set stays strict.
 COMMAND_SETTING_NAMES: ContextVar[frozenset[str]] = ContextVar("command_setting_names", default=frozenset())
+
 
 def _restricted_environment(
     source: Mapping[str, str],
