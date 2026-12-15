@@ -29,7 +29,7 @@ async function openInvite(page: Page) {
   } };
 }
 
-test("invite expiry preserves an in-flight device save without offering another setup", async ({ page }) => {
+for (const expires of [true, false]) test(`invite actions wait for device setup (expires=${expires})`, async ({ page }) => {
   const { button } = await openInvite(page);
   const reply = { account: { account_suffix: "11223344", workspace_suffix: "55667788" }, scope: "a".repeat(64) };
   let save!: (route: Route) => void;
@@ -38,14 +38,31 @@ test("invite expiry preserves an in-flight device save without offering another 
     ? save(route) : route.fulfill({ json: { ...reply, profiles: [] } }));
   await button("Set up or manage profiles").click();
   await page.getByLabel("Work name").fill("River");
+  const check = page.getByLabel("The full owner fingerprint matches.");
+  await check.check();
   await button("Set up this device").click();
   const request = await saved;
-  await page.clock.fastForward(61_000);
-  await expect(page.getByText(/This invite has expired/)).toBeVisible();
+  await expect(check).toBeDisabled();
+  await expect(check).not.toBeChecked();
+  await expect(button("Join verified Network")).toBeDisabled();
+  await expect(button("Stop and discard")).toBeDisabled();
+  await expect(page.getByLabel("Invite from the owner")).toBeDisabled();
+  if (expires) {
+    await page.clock.fastForward(61_000);
+    await expect(page.getByText(/This invite has expired/)).toBeVisible();
+  }
   await request.fulfill({ json: { ...reply, profiles: [
     { id: "c0818314-058f-42bc-a327-dc2341debffe", name: "River", isDefault: true, thisDevice: true },
   ] } });
   await expect(page.getByText(/Device connected/)).toBeVisible();
+  await expect(button("Stop and discard")).toBeEnabled();
+  await expect(page.getByLabel("Invite from the owner")).toBeEnabled();
+  if (!expires) {
+    await expect(button("Join verified Network")).toBeDisabled();
+    await check.check();
+    await expect(button("Join verified Network")).toBeEnabled();
+    return;
+  }
   await expect(page.getByText(/fingerprint below/)).toHaveCount(0);
   await button("Close profiles").click();
   await expect(button("Set up or manage profiles")).toHaveCount(0);

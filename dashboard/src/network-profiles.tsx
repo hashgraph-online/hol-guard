@@ -27,7 +27,7 @@ export function useEnrollmentScope(profile?: GuardCloudUserProfile | null, works
 export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: {
   inviteExpired?: boolean;
   cloudProfile?: GuardCloudUserProfile | null;
-  onInviteSetup?: () => void;
+  onInviteSetup?: (pending: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [page, setPage] = useState<DeviceProfilePage>();
@@ -81,6 +81,11 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: 
   }
 
   useEffect(() => () => { generation.current++; }, []);
+  useLayoutEffect(() => {
+    if (!pending || !onInviteSetup) return;
+    onInviteSetup(true);
+    return () => onInviteSetup(false);
+  }, [pending, onInviteSetup]);
   useEffect(() => {
     // Keep the callback mounted while the user signs in in another tab.
     if (consent) return;
@@ -165,7 +170,6 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: 
       </div>
       <ActionButton variant="quiet" aria-expanded={open} onClick={() => {
         if (open) return close();
-        onInviteSetup?.();
         void run();
       }}>
         {open ? "Close profiles" : "Set up or manage profiles"}

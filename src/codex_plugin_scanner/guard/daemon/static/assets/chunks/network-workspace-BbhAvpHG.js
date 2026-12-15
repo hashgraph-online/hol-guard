@@ -2250,6 +2250,11 @@ function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }) {
   reactExports.useEffect(() => () => {
     generation.current++;
   }, []);
+  reactExports.useLayoutEffect(() => {
+    if (!pending || !onInviteSetup) return;
+    onInviteSetup(true);
+    return () => onInviteSetup(false);
+  }, [pending, onInviteSetup]);
   reactExports.useEffect(() => {
     if (consent) return;
     const hide = () => {
@@ -2322,7 +2327,6 @@ function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }) {
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", "aria-expanded": open, onClick: () => {
         if (open) return close();
-        onInviteSetup?.();
         void run();
       }, children: open ? "Close profiles" : "Set up or manage profiles" })
     ] }),
@@ -2574,6 +2578,12 @@ function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }) {
   const [inviteText, setInviteText] = reactExports.useState("");
   const [confirmed, setConfirmed] = reactExports.useState(false);
   const [pending, setPending] = reactExports.useState(null);
+  const [profilePending, setProfilePending] = reactExports.useState(false);
+  const onInviteSetup = reactExports.useCallback((saving) => {
+    setProfilePending(saving);
+    if (saving) setConfirmed(false);
+  }, []);
+  const busy = !!pending || profilePending;
   const [error, setError] = reactExports.useState("");
   const invite = inviteText ? readInvite(inviteText) : null;
   const expiresAt = invite ? Date.parse(invite.expires_at) : NaN;
@@ -2593,7 +2603,7 @@ function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }) {
     }
   }
   async function join() {
-    if (!invite || pending || !confirmed || expired || expiresAt <= Date.now()) return;
+    if (!invite || busy || !confirmed || expired || expiresAt <= Date.now()) return;
     setPending("join");
     setError("");
     try {
@@ -2634,7 +2644,7 @@ function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }) {
           label: "Invite from the owner",
           limit: maxInviteLength,
           value: inviteText,
-          disabled: !!pending,
+          disabled: busy,
           onChange: (text) => {
             setInviteText(text);
             setConfirmed(false);
@@ -2644,7 +2654,7 @@ function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }) {
       ),
       inviteText && !invite ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm text-brand-dark/80", role: "status", children: "Paste the complete invite from the owner." }) : null,
       invite && expired ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm text-brand-dark/80", role: "status", children: "This invite has expired. Ask the owner for a fresh one." }) : null,
-      invite && profiles && !pending && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-4", children: /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkProfiles, { cloudProfile: profiles.cloudProfile, inviteExpired: expired, onInviteSetup: () => setConfirmed(false) }) }),
+      invite && profiles && !pending && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-4", children: /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkProfiles, { cloudProfile: profiles.cloudProfile, inviteExpired: expired, onInviteSetup }) }),
       invite && !expired ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "my-3 rounded-lg bg-surface-2 p-3", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: labelClass, children: [
           "Unverified Network · ",
@@ -2663,7 +2673,7 @@ function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }) {
               type: "checkbox",
               className: "mt-1",
               checked: confirmed,
-              disabled: pending !== null,
+              disabled: busy,
               onChange: (event) => setConfirmed(event.target.checked)
             }
           ),
@@ -2671,8 +2681,8 @@ function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }) {
         ] })
       ] }) : null,
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", disabled: !invite || !confirmed || expired || pending !== null, onClick: () => void join(), children: pending === "join" ? "Verifying invite…" : "Join verified Network" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: !!pending, onClick: () => {
+        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", disabled: !invite || !confirmed || expired || busy, onClick: () => void join(), children: pending === "join" ? "Verifying invite…" : "Join verified Network" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => {
           setRequest(null);
           setHasInvite(false);
           setConfirmed(false);
