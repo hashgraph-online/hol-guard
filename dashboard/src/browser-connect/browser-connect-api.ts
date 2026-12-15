@@ -64,6 +64,9 @@ export type BrowserConnectPreview = {
   floatingEntries: string[];
   /** What to change so those entries start the connected version. */
   pinNote: string | null;
+  /** A version an entry starts that Guard never recorded, and how to record it. */
+  unrecordedVersion: string | null;
+  unrecordedNote: string | null;
   /** The entry already starts the pinned version; confirming only records it. */
   recordsOnly: boolean;
   pin: BrowserDriverPin | null;
@@ -138,6 +141,8 @@ export function normalizePreview(payload: unknown): BrowserConnectPreview {
     restartNote: text(payload.restart_note) ?? "Restart the AI tool to load the browser tools.",
     floatingEntries: texts(payload.floating_entries),
     pinNote: text(payload.pin_note),
+    unrecordedVersion: text(payload.unrecorded_version),
+    unrecordedNote: text(payload.unrecorded_note),
     recordsOnly: payload.records_only === true,
     pin: normalizePin(payload.pin),
     challenge: text(payload.challenge),
@@ -190,15 +195,17 @@ export type BrowserDriverUpdate = {
   driver: string;
   label: string;
   pinnedVersion: string | null;
-  /** AI tools whose settings already start this driver. */
+  /** AI tools that start this version from the entry Guard wrote, which one click re-pins. */
   harnesses: string[];
+  /** AI tools that start it from an entry of the person's own, changed only by hand. */
+  manualHarnesses: string[];
   /** `waiting` is younger than the cool-down and is not offered yet. */
-  state: "current" | "waiting" | "available" | "publisher_changed" | "unknown";
+  state: "current" | "waiting" | "available" | "publisher_changed" | "publisher_unknown" | "unknown";
   version: string | null;
   offeredAfter: string | null;
 };
 
-const UPDATE_STATES: readonly BrowserDriverUpdate["state"][] = ["current", "waiting", "available", "publisher_changed", "unknown"];
+const UPDATE_STATES: readonly BrowserDriverUpdate["state"][] = ["current", "waiting", "available", "publisher_changed", "publisher_unknown", "unknown"];
 
 export function normalizeUpdates(payload: unknown): BrowserDriverUpdate[] {
   if (!isRecord(payload) || !Array.isArray(payload.updates)) return [];
@@ -213,6 +220,7 @@ export function normalizeUpdates(payload: unknown): BrowserDriverUpdate[] {
       label: text(row.label) ?? driver,
       pinnedVersion: text(row.pinned_version),
       harnesses: texts(row.harnesses),
+      manualHarnesses: texts(row.manual_harnesses),
       state,
       version: text(update.version),
       offeredAfter: text(update.offered_after),

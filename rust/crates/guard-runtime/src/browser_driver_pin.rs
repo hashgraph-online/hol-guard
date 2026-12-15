@@ -94,13 +94,7 @@ pub(crate) fn from_document(
     version: &str,
     document: &Map<String, Value>,
 ) -> Result<Pin, Failure> {
-    if stable(version).is_none() {
-        return Err(Failure::new(
-            "version_invalid",
-            "Pin an exact version such as 1.2.3. Tags, ranges and pre-releases can change \
-             under the pin.",
-        ));
-    }
+    exact(version)?;
     let all = releases(document);
     let shipped_publisher = publisher(&all, driver.version());
     let release = all
@@ -131,6 +125,18 @@ pub(crate) fn from_document(
     })
 }
 
+/// Refuse a version that is not one exact stable version.
+fn exact(version: &str) -> Result<(), Failure> {
+    if stable(version).is_some() {
+        return Ok(());
+    }
+    Err(Failure::new(
+        "version_invalid",
+        "Pin an exact version such as 1.2.3. Tags, ranges and pre-releases can change \
+         under the pin.",
+    ))
+}
+
 fn publisher<'a>(releases: &'a [Release], version: &str) -> Option<&'a str> {
     releases
         .iter()
@@ -144,7 +150,8 @@ pub(crate) type Registry<'a> = &'a dyn Fn(&Driver) -> Option<Map<String, Value>>
 /// The pin a request names for the driver called `driver_name`. No version,
 /// or a driver Guard does not know, is `None`: the plan then keeps the
 /// shipped version or refuses the driver. The shipped version needs no
-/// registry read; any other version is read through `registry`.
+/// registry read, and neither does text that is not an exact version; any
+/// other version is read through `registry`.
 pub(crate) fn requested(
     driver_name: &str,
     version: Option<&str>,
@@ -158,6 +165,7 @@ pub(crate) fn requested(
     if version == driver.version() {
         return Ok(Some(Pin::shipped(driver)));
     }
+    exact(version)?;
     let document = registry(driver).ok_or_else(|| {
         Failure::new(
             "registry_unavailable",

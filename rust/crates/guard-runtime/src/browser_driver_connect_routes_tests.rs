@@ -11,6 +11,9 @@ use crate::browser_driver_connect::Environment;
 use crate::daemon_route_paths::browser_connect_session_allowed;
 use crate::provider_integration_proof::ProofLedger;
 
+#[path = "browser_driver_connect_entries_tests.rs"]
+mod entries;
+
 struct Rig {
     home: tempfile::TempDir,
     environment: Environment,

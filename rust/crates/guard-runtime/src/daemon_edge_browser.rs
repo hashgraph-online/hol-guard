@@ -40,8 +40,9 @@ pub(super) fn owns(method: &str, path: &str) -> bool {
 /// they run without the storage gate and keep a ledger of their own. A
 /// registry document a preview or connect needs is read before the ledger
 /// lock, and the read-only routes never take it, so a slow registry never
-/// holds up another connect.
-fn connect_answer(config: &ReadConfig, now_ms: u64, path: &str, body: &[u8]) -> RouteAnswer {
+/// holds up another connect. The clock is read after both waits, so a
+/// challenge gets its full life and an expired one is never spent.
+fn connect_answer(config: &ReadConfig, path: &str, body: &[u8]) -> RouteAnswer {
     static LEDGER: OnceLock<Mutex<ProofLedger>> = OnceLock::new();
     let prefetched = connect_routes::registry_driver(path, body).map(|driver| {
         (
@@ -54,20 +55,20 @@ fn connect_answer(config: &ReadConfig, now_ms: u64, path: &str, body: &[u8]) -> 
         _ => crate::browser_driver_pin::registry_document(driver),
     };
     let environment = Environment::current();
-    let context = ConnectContext {
+    let context = |now_ms| ConnectContext {
         environment: environment.as_ref(),
         guard_home: Path::new(&config.guard_home),
         now_ms,
         registry: &registry,
     };
     if !connect_routes::needs_ledger(path) {
-        return connect_routes::answer(&mut ProofLedger::new(), &context, path, body);
+        return connect_routes::answer(&mut ProofLedger::new(), &context(now_ms()), path, body);
     }
     let mut ledger = LEDGER
         .get_or_init(|| Mutex::new(ProofLedger::new()))
         .lock()
         .unwrap_or_else(|poison| poison.into_inner());
-    connect_routes::answer(&mut ledger, &context, path, body)
+    connect_routes::answer(&mut ledger, &context(now_ms()), path, body)
 }
 
 /// The driver and AI tool a connect request names, the driver by profile id,
@@ -136,7 +137,7 @@ pub(super) fn response(
     };
     reads.report_activity();
     let answer = if connect_routes::owns(request.method, request.path) {
-        connect_answer(config, now_ms(), request.path, body)
+        connect_answer(config, request.path, body)
     } else {
         serve(
             config,

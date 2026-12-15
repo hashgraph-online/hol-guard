@@ -18,10 +18,6 @@
 //! not recorded, gets a challenge too: confirming it records the version and
 //! writes nothing (`records_only`).
 //!
-//! An entry that already starts the pinned version, whose version Guard has
-//! not recorded, gets a challenge too: confirming it records the version and
-//! writes nothing (`records_only`).
-//!
 //! A challenge is bound to the driver, the AI tool and the settings file as
 //! the preview read it, so a file that changed since, or a different driver,
 //! spends the challenge without writing. Agent shells cannot reach these
@@ -83,7 +79,8 @@ pub(crate) fn needs_ledger(path: &str) -> bool {
 }
 
 /// The driver whose registry document a preview or connect will read: one
-/// that names a version other than the shipped one. The daemon reads it
+/// that names an exact version other than the shipped one. Anything else is
+/// refused or answered without the registry. The daemon reads it
 /// before it takes the ledger lock, so a slow registry never holds up
 /// another connect.
 pub(crate) fn registry_driver(path: &str, body: &[u8]) -> Option<&'static connect::Driver> {
@@ -93,7 +90,9 @@ pub(crate) fn registry_driver(path: &str, body: &[u8]) -> Option<&'static connec
     let fields: serde_json::Map<String, Value> = serde_json::from_slice(body).ok()?;
     let driver = connect::driver(fields.get("driver")?.as_str()?)?;
     let version = fields.get("version")?.as_str()?;
-    (version != driver.version()).then_some(driver)
+    let exact =
+        version.len() <= VERSION_LIMIT && crate::browser_driver_update::stable(version).is_some();
+    (exact && version != driver.version()).then_some(driver)
 }
 
 fn refusal(status: u16, failure: &Failure) -> RouteAnswer {
@@ -133,6 +132,9 @@ fn connections(environment: &Environment) -> RouteAnswer {
     ok(json!({ "connections": rows }))
 }
 
+/// The longest version text a request may name.
+const VERSION_LIMIT: usize = 32;
+
 /// The driver, the AI tool and the exact version a request names.
 type Target = (String, String, Option<String>);
 
@@ -147,7 +149,7 @@ fn target(fields: &serde_json::Map<String, Value>) -> Result<Target, RouteAnswer
     };
     let version = match fields.get("version") {
         None | Some(Value::Null) => None,
-        Some(Value::String(version)) if version.len() <= 32 => Some(version.clone()),
+        Some(Value::String(version)) if version.len() <= VERSION_LIMIT => Some(version.clone()),
         Some(_) => return Err(error(400, INVALID_REQUEST)),
     };
     Ok((text("driver")?, text("harness")?, version))
@@ -156,7 +158,10 @@ fn target(fields: &serde_json::Map<String, Value>) -> Result<Target, RouteAnswer
 /// What the Browser area may offer for each driver Guard recorded. Each AI
 /// tool is checked against the version its own entry starts, so a tool left
 /// behind after another moved on is still offered the update. Tools on the
-/// same version share a row, and one click re-pins only the entries named.
+/// same version share a row. `harnesses` are the tools whose entry is the one
+/// Guard wrote, which one click re-pins; `manual_harnesses` start that version
+/// from an entry of the person's own, which Guard never rewrites, so they are
+/// told to change it by hand.
 /// A driver whose registry document cannot be read says so and offers
 /// nothing.
 fn updates(context: &ConnectContext<'_>, environment: &Environment) -> RouteAnswer {
@@ -168,8 +173,7 @@ fn updates(context: &ConnectContext<'_>, environment: &Environment) -> RouteAnsw
         else {
             continue;
         };
-        let mut by_version: std::collections::BTreeMap<String, Vec<&str>> =
-            std::collections::BTreeMap::new();
+        let mut by_version = std::collections::BTreeMap::<String, Tools>::new();
         for (harness, _) in HARNESSES.iter() {
             let Ok(plan) = connect::plan(driver.id, harness, environment) else {
                 continue;
@@ -177,16 +181,19 @@ fn updates(context: &ConnectContext<'_>, environment: &Environment) -> RouteAnsw
             if plan.server.action != "already_connected" {
                 continue;
             }
-            if let Some(version) = plan.pinned_launch {
-                by_version.entry(version).or_default().push(harness);
+            for entry in &plan.started {
+                if let Some(version) = entry.version_of(driver) {
+                    let tools = by_version.entry(version.to_owned()).or_default();
+                    tools.add(harness, entry.guard_owned);
+                }
             }
         }
         if by_version.is_empty() {
-            by_version.insert(recorded, Vec::new());
+            by_version.insert(recorded, Tools::default());
         }
         let releases = (context.registry)(driver)
             .map(|document| crate::browser_driver_update::releases(&document));
-        for (pinned, harnesses) in by_version {
+        for (pinned, tools) in by_version {
             let check = releases.as_ref().map(|releases| {
                 crate::browser_driver_update::check(&pinned, releases, now).to_json()
             });
@@ -194,12 +201,35 @@ fn updates(context: &ConnectContext<'_>, environment: &Environment) -> RouteAnsw
                 "driver": driver.id,
                 "label": driver.label,
                 "pinned_version": pinned,
-                "harnesses": harnesses,
+                "harnesses": tools.guard_owned,
+                "manual_harnesses": tools.manual,
                 "update": check.unwrap_or_else(|| json!({"state": "unknown"})),
             }));
         }
     }
     ok(json!({ "updates": rows }))
+}
+
+/// The AI tools that start one version of a driver, each in one list.
+#[derive(Default)]
+struct Tools {
+    guard_owned: Vec<&'static str>,
+    manual: Vec<&'static str>,
+}
+
+impl Tools {
+    /// Note that `harness` starts this version. Guard's own entry wins over
+    /// another entry of the same tool, because one click can move it.
+    fn add(&mut self, harness: &'static str, guard_owned: bool) {
+        if guard_owned {
+            self.manual.retain(|known| *known != harness);
+            if !self.guard_owned.contains(&harness) {
+                self.guard_owned.push(harness);
+            }
+        } else if !self.guard_owned.contains(&harness) && !self.manual.contains(&harness) {
+            self.manual.push(harness);
+        }
+    }
 }
 
 fn subject(driver: &str, harness: &str) -> String {
@@ -228,6 +258,8 @@ fn preview(
     answer["expires_at_ms"] = Value::Null;
     let records_only = plan.records_only(context.guard_home);
     answer["records_only"] = json!(records_only);
+    answer["unrecorded_version"] = json!(plan.unrecorded_version(context.guard_home));
+    answer["unrecorded_note"] = json!(plan.unrecorded_note(context.guard_home));
     if plan.writes() || records_only {
         let before = plan.before_sha256();
         let (challenge, expires_at_ms) = ledger

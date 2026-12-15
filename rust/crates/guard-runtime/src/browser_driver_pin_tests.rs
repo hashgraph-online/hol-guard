@@ -155,3 +155,23 @@ fn an_unreadable_registry_refuses_a_hand_pin() {
     let failure = requested(driver.id, Some("99.1.0"), &|_| None).unwrap_err();
     assert_eq!(failure.code, "registry_unavailable");
 }
+
+#[test]
+fn a_version_that_cannot_be_pinned_is_refused_without_a_registry_read() {
+    let reads = std::cell::Cell::new(0);
+    let registry = |_: &Driver| {
+        reads.set(reads.get() + 1);
+        None
+    };
+    for version in ["latest", "^1.2.3", "1.2", "1.2.3-beta.1", "01.2.3"] {
+        assert_eq!(
+            code(
+                requested(DRIVERS[0].id, Some(version), &registry)
+                    .map(|pin| pin.expect("a named version"))
+            ),
+            "version_invalid",
+            "{version}"
+        );
+    }
+    assert_eq!(reads.get(), 0);
+}

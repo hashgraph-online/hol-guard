@@ -47,13 +47,25 @@ pub(crate) fn record(
     Ok(true)
 }
 
-/// Whether the store already holds `driver` at `pin`. A missing or
-/// unreadable store counts as not recorded, so connecting offers to record it
-/// rather than hiding the choice.
+/// Whether the store already holds `driver` at `pin`, integrity included: a
+/// record of the same version with another integrity value is not this pin.
+/// A missing or unreadable store counts as not recorded, so connecting offers
+/// to record it rather than hiding the choice.
 pub(crate) fn is_recorded(guard_home: &Path, driver: &Driver, pin: &Pin) -> bool {
+    saved_drivers(guard_home).iter().any(|saved| {
+        same_record(saved, driver.package(), &pin.version)
+            && saved.get("integrity").and_then(Value::as_str) == Some(pin.integrity.as_str())
+    })
+}
+
+/// The exact versions of `driver` Guard recorded.
+pub(crate) fn recorded_versions(guard_home: &Path, driver: &Driver) -> Vec<String> {
     saved_drivers(guard_home)
         .iter()
-        .any(|saved| same_record(saved, driver.package(), &pin.version))
+        .filter(|saved| saved.get("package").and_then(Value::as_str) == Some(driver.package()))
+        .filter_map(|saved| saved.get("version").and_then(Value::as_str))
+        .map(str::to_owned)
+        .collect()
 }
 
 /// The version of `driver` Guard recorded last, which is the version its

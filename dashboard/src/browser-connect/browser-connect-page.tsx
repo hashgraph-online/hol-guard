@@ -271,6 +271,19 @@ export function BrowserConnectPage(props: { target: BrowserConnectTarget; onNavi
   );
 }
 
+/** What other entries still start after this change, which Guard leaves as they are. */
+function OtherEntries(props: { preview: BrowserConnectPreview }) {
+  const { floatingEntries, pinNote, unrecordedNote } = props.preview;
+  if (floatingEntries.length === 0 && !unrecordedNote) return null;
+  return (
+    <Notice tone="attention" role="status">
+      <p className="font-semibold">Guard leaves your other entries for this driver as they are.</p>
+      {floatingEntries.length > 0 ? <p>{floatingEntries.join(", ")}: {pinNote}</p> : null}
+      {unrecordedNote ? <p>{unrecordedNote}</p> : null}
+    </Notice>
+  );
+}
+
 export function ReadyBody(props: {
   preview: BrowserConnectPreview;
   busy: boolean;
@@ -314,6 +327,14 @@ export function ReadyBody(props: {
       </>
     );
   }
+  if (preview.action === "already_connected" && preview.unrecordedNote) {
+    return (
+      <Notice tone="attention" role="status">
+        <p className="font-semibold">Connected{preview.connectedAs.length ? ` as ${preview.connectedAs.join(", ")}` : ""}, but Guard has not recorded version {preview.unrecordedVersion}.</p>
+        <p>{preview.unrecordedNote}</p>
+      </Notice>
+    );
+  }
   if (preview.action === "already_connected") {
     return (
       <Notice tone="safe" role="status">
@@ -345,6 +366,7 @@ export function ReadyBody(props: {
       </p>
       <ChangeFacts preview={preview} />
       <PinWarnings preview={preview} />
+      <OtherEntries preview={preview} />
       <EntryPreview preview={preview} caption={repin ? "Entry after the change" : "Entry to add"} />
       <p className="mt-6 text-sm leading-6 text-brand-dark/75">{preview.restartNote}</p>
       {props.error ? <Notice tone="attention" role="alert">{props.error}</Notice> : null}

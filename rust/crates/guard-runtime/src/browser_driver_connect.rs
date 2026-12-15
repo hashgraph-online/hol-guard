@@ -19,7 +19,7 @@ use serde_json::{json, Value};
 use crate::browser_driver_pin::Pin;
 use crate::cloud_actions_host_apply::files::sha256_hex;
 use crate::cloud_actions_host_config::{
-    entry_turned_off, plan_server_replace, plan_server_text, ServerPlan,
+    active_servers, entry_turned_off, plan_server_replace, plan_server_text, ServerPlan,
 };
 
 #[cfg(test)]
@@ -31,6 +31,7 @@ mod write;
 #[path = "browser_driver_launch.rs"]
 mod launch;
 
+use self::launch::Started;
 pub(crate) use self::write::Failure;
 
 /// One driver Guard can connect.
@@ -63,7 +64,7 @@ pub(crate) const DRIVERS: [Driver; 2] = [
         label: "Playwright MCP",
         server: "playwright",
         packages: &["@playwright/mcp"],
-        programs: &["mcp-server-playwright"],
+        programs: &["mcp-server-playwright", "playwright-mcp"],
         command: "npx",
         pinned: "@playwright/mcp@0.0.86",
         integrity: "sha512-4SL9OSINmik3+EObCYJIxH8BkhcqqGU6CM8XIgztW015iBVR9WR6Q0xF180Ery+xuEVyyK5r6nC2bOg3zjgCoA==",
@@ -77,7 +78,7 @@ pub(crate) const DRIVERS: [Driver; 2] = [
             "chrome-devtools-mcp",
             "@modelcontextprotocol/server-chrome-devtools",
         ],
-        programs: &["chrome-devtools-mcp"],
+        programs: &["chrome-devtools-mcp", "chrome-devtools"],
         command: "npx",
         pinned: "chrome-devtools-mcp@1.14.0",
         integrity: "sha512-sO7GYmqnvmjQ0l9jiuvw2DyPxi3nBATFbxvNU8ArapYOUXE79z6fbigKuDbJ8/jsi/4OA3OvHlGq83mHLwemGA==",
@@ -163,8 +164,9 @@ pub(crate) struct Plan {
     pub(crate) before: Option<Vec<u8>>,
     /// Entries that run this driver at a floating version, by server name.
     pub(crate) floating: Vec<String>,
-    /// The exact version an active entry starts, when one does.
-    pub(crate) pinned_launch: Option<String>,
+    /// Every active entry that starts this driver, without the one a re-pin
+    /// replaces.
+    pub(crate) started: Vec<Started>,
     /// The version this plan pins: the shipped one unless the person chose
     /// another.
     pub(crate) pin: Pin,
@@ -185,8 +187,34 @@ impl Plan {
     pub(crate) fn records_only(&self, guard_home: &Path) -> bool {
         self.server.action == "already_connected"
             && self.floating.is_empty()
-            && self.pinned_launch.as_deref() == Some(self.pin.version.as_str())
+            && starts_at(&self.started, self.driver, &self.pin.version)
             && !crate::browser_driver_record::is_recorded(guard_home, self.driver, &self.pin)
+    }
+
+    /// The first version, other than the one this plan pins, that an entry
+    /// starts and Guard has not recorded. Starting it is still reviewed, and
+    /// only a person naming that version records it.
+    pub(crate) fn unrecorded_version(&self, guard_home: &Path) -> Option<&str> {
+        let recorded = crate::browser_driver_record::recorded_versions(guard_home, self.driver);
+        self.started
+            .iter()
+            .filter_map(|entry| entry.version_of(self.driver))
+            .find(|version| {
+                *version != self.pin.version && !recorded.iter().any(|known| known == version)
+            })
+    }
+
+    /// What the person can do about [`Plan::unrecorded_version`].
+    pub(crate) fn unrecorded_note(&self, guard_home: &Path) -> Option<String> {
+        let version = self.unrecorded_version(guard_home)?;
+        Some(format!(
+            "An entry starts {label} {version}, which Guard has not recorded, so starting it is \
+             still reviewed. To record that version, run `hol-guard browser connect {server} \
+             --harness {harness} --pin {version}`.",
+            label = self.driver.label,
+            server = self.driver.server,
+            harness = self.harness,
+        ))
     }
 
     /// The plan as the CLI and the dashboard show it.
@@ -284,8 +312,6 @@ pub(crate) fn plan_pinned(
     let chosen = pin.is_some();
     let pin = pin.unwrap_or_else(|| Pin::shipped(driver));
     let args = driver.args_for(&pin.version);
-    let floating = std::cell::RefCell::new(Vec::<String>::new());
-    let pinned_launch = std::cell::RefCell::new(None::<String>);
     let repin = text.filter(|_| chosen).and_then(|text| {
         plan_server_replace(
             harness,
@@ -304,58 +330,64 @@ pub(crate) fn plan_pinned(
                 driver.server,
                 driver.command,
                 &args,
-                &|name, entry| {
-                    let floats = driver.floats(entry) && !entry_turned_off(entry);
-                    if !entry_turned_off(entry) {
-                        if let Some(version) = driver.pins(entry) {
-                            pinned_launch.replace(Some(version));
-                        }
-                    }
-                    let mut floating = floating.borrow_mut();
-                    if floats && !floating.iter().any(|known| known == name) {
-                        floating.push(name.to_owned());
-                    }
-                    driver.launches(entry)
-                },
+                &|_, entry| driver.launches(entry),
             )
         })
         .ok_or_else(|| Failure::new("harness_unknown", "Guard does not edit this AI tool."))?;
-    let pinned_launch = pinned_launch.into_inner();
-    let server = held_elsewhere(server, chosen, pinned_launch.as_deref(), &pin, driver);
+    let replaced = (server.action == "repin").then_some(driver.server);
+    let started: Vec<Started> = active_servers(harness, text.unwrap_or_default())
+        .iter()
+        .filter(|entry| Some(entry.name.as_str()) != replaced)
+        .filter_map(|entry| driver.started(entry))
+        .collect();
+    let floating = started
+        .iter()
+        .filter(|entry| entry.floats())
+        .map(|entry| entry.name.clone())
+        .collect();
+    let server = held_elsewhere(server, chosen, &started, &pin, driver);
     Ok(Plan {
         driver,
         harness,
         path,
         server,
         before,
-        floating: floating.into_inner(),
-        pinned_launch,
+        floating,
+        started,
         pin,
     })
 }
 
-/// A version chosen by hand that an entry Guard did not write already starts
-/// at another version. Guard re-pins only its own entry, so the person
-/// changes that entry by hand instead of Guard rewriting it.
+/// Whether an entry starts the driver's own package at exactly `version`.
+fn starts_at(started: &[Started], driver: &Driver, version: &str) -> bool {
+    started
+        .iter()
+        .any(|entry| entry.version_of(driver) == Some(version))
+}
+
+/// A version chosen by hand while only entries Guard did not write start the
+/// driver, none of them at that version of the driver's own package. Guard
+/// re-pins only its own entry, so the person changes that entry by hand
+/// instead of Guard rewriting it.
 fn held_elsewhere(
     server: ServerPlan,
     chosen: bool,
-    pinned_launch: Option<&str>,
+    started: &[Started],
     pin: &Pin,
     driver: &Driver,
 ) -> ServerPlan {
-    if !chosen || server.action != "already_connected" || pinned_launch == Some(&pin.version) {
+    if !chosen || server.action != "already_connected" || starts_at(started, driver, &pin.version) {
         return server;
     }
     let names = server.connected_as.join(", ");
     ServerPlan {
         action: "conflict",
         problem: Some(format!(
-            "{names} already starts {} at another version. Change that entry to {}@{}, or \
-             remove it and connect again.",
-            driver.package(),
-            driver.package(),
-            pin.version
+            "{names} already starts {label}, but not as {package}@{version}. Change that entry \
+             to {package}@{version}, or remove it and connect again.",
+            label = driver.label,
+            package = driver.package(),
+            version = pin.version
         )),
         after: None,
         ..server

@@ -123,7 +123,7 @@ fn only_the_program_that_runs_counts_as_the_driver() {
     for runs in [
         r#"{"command": "npx", "args": ["-y", "@playwright/mcp@latest"]}"#,
         r#"{"command": "npx", "args": ["--package", "@playwright/mcp", "mcp-server-playwright"]}"#,
-        r#"{"command": "npx", "args": ["--package=@playwright/mcp@1.2", "run"]}"#,
+        r#"{"command": "npx", "args": ["--package=@playwright/mcp@1.2", "playwright-mcp"]}"#,
         r#"{"command": "pnpm", "args": ["dlx", "@playwright/mcp"]}"#,
         r#"{"command": "cmd", "args": ["/c", "npx", "-y", "@playwright/mcp"]}"#,
         r#"{"command": "NPX.CMD", "args": ["@playwright/mcp"]}"#,
@@ -133,6 +133,8 @@ fn only_the_program_that_runs_counts_as_the_driver() {
     for other in [
         r#"{"command": "node", "args": ["server.js", "--label", "@playwright/mcp"]}"#,
         r#"{"command": "npx", "args": ["-y", "other-mcp", "@playwright/mcp"]}"#,
+        r#"{"command": "npx", "args": ["--package=@playwright/mcp@0.0.86", "other-tool"]}"#,
+        r#"{"command": "npx", "args": ["-y", "--package", "@playwright/mcp@0.0.86"]}"#,
         r#"{"command": "npm", "args": ["install", "@playwright/mcp"]}"#,
         r#"{"args": ["@playwright/mcp"]}"#,
     ] {
@@ -170,7 +172,7 @@ fn a_connected_entry_without_an_exact_version_is_reported_as_floating() {
     for floats in [
         r#"{"command": "npx", "args": ["-y", "@playwright/mcp@latest", "--isolated"]}"#,
         r#"{"command": "npx", "args": ["-y", "@playwright/mcp"]}"#,
-        r#"{"command": "npx", "args": ["--package=@playwright/mcp@^0.0.86", "run"]}"#,
+        r#"{"command": "npx", "args": ["--package=@playwright/mcp@^0.0.86", "mcp-server-playwright"]}"#,
         r#"{"command": "cmd", "args": ["/c", "npx", "-y", "@playwright/mcp@next"]}"#,
     ] {
         assert_eq!(floating(floats), vec!["web".to_owned()], "{floats}");
@@ -357,7 +359,7 @@ fn a_hand_pin_re_pins_only_the_entry_guard_wrote() {
     assert_eq!(held.server.action, "conflict");
     let problem = held.server.problem.unwrap();
     assert!(
-        problem.contains("pw already starts @playwright/mcp"),
+        problem.contains("pw already starts Playwright MCP"),
         "{problem}"
     );
     assert!(problem.contains("@playwright/mcp@99.0.0"), "{problem}");

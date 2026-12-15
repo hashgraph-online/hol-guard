@@ -126,6 +126,22 @@ assert.match(floating, /@playwright\/mcp@0\.0\.86/);
 assert.match(floating, /~\/\.codex\/config\.toml/);
 assert.doesNotMatch(floating, /Nothing needs to change/);
 assert.doesNotMatch(floating, /<button/);
+// An entry at a version Guard never recorded says how to record it.
+const unrecorded = render(normalizePreview({
+  ...answer,
+  action: "already_connected",
+  connected_as: ["web"],
+  unrecorded_version: "0.0.99",
+  unrecorded_note: "To record that version, run `hol-guard browser connect playwright --harness codex --pin 0.0.99`.",
+  challenge: null,
+}));
+assert.match(unrecorded, /has not recorded version 0\.0\.99/);
+assert.match(unrecorded, /--pin 0\.0\.99/);
+assert.doesNotMatch(unrecorded, /Nothing needs to change/);
+// A re-pin names the other entries it leaves floating.
+const repinBeside = render(normalizePreview({ ...answer, action: "repin", floating_entries: ["other"], pin_note: "Pin it." }));
+assert.match(repinBeside, /leaves your other entries for this driver as they are/);
+assert.match(repinBeside, /other: Pin it\./);
 // An entry pinned by hand that Guard has not recorded offers one confirmation that only records it.
 const recordPreview = normalizePreview({ ...answer, action: "already_connected", connected_as: ["web"], records_only: true });
 assert.equal(recordPreview.recordsOnly, true);
@@ -269,6 +285,20 @@ for (const path of ["/v1/browser/drivers/connect/apply", "/v1/browser/drivers/co
   assert.match(changedHtml, /from a different publisher/);
   assert.doesNotMatch(changedHtml, /<a /, "a publisher change offers no update link");
   assert.match(changedHtml, /--pin 0\.0\.90/, "it says how to pin by hand");
+  const unknown = [{ ...updates[0], state: "publisher_unknown" as const }];
+  const unknownHtml = renderToStaticMarkup(createElement(DriverUpdateCards, { updates: unknown }));
+  assert.match(unknownHtml, /publisher unknown/);
+  assert.doesNotMatch(unknownHtml, /different publisher|not the one that published/);
+  assert.doesNotMatch(unknownHtml, /<a /, "an unknown publisher offers no update link");
+  // An entry the person wrote is named, with the steps to change it by hand.
+  const manual = normalizeUpdates({
+    updates: [{ driver: "browser.playwright-mcp", label: "Playwright MCP", pinned_version: "0.0.86",
+      harnesses: [], manual_harnesses: ["cursor"], update: { state: "available", version: "0.0.90" } }],
+  });
+  const manualHtml = renderToStaticMarkup(createElement(DriverUpdateCards, { updates: manual }));
+  assert.match(manualHtml, /Guard does not change this entry/);
+  assert.match(manualHtml, /--harness cursor --pin 0\.0\.90/);
+  assert.doesNotMatch(manualHtml, /<a /);
   assert.equal(renderToStaticMarkup(createElement(DriverUpdateCards, { updates: [] })), "");
   assert.deepEqual(normalizeUpdates({ updates: "nope" }), []);
 }
