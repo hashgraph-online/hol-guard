@@ -105,7 +105,10 @@ fn the_new_verbs_have_fixed_wire_names() {
     ];
     for (verb, name) in verbs {
         assert_eq!(serde_json::to_value(verb).unwrap(), json!(name));
-        assert_eq!(serde_json::from_value::<BrowserVerbV1>(json!(name)).unwrap(), verb);
+        assert_eq!(
+            serde_json::from_value::<BrowserVerbV1>(json!(name)).unwrap(),
+            verb
+        );
     }
 }
 

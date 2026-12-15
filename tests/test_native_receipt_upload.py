@@ -187,7 +187,8 @@ def test_a_context_only_request_sends_no_receipts_and_keeps_the_cursor(tmp_path,
 
     [body] = _CloudHandler.receipt_bodies
     assert body["receipts"] == []
-    assert body["syncContext"] == context
+    # Every sync names the browser contract revision the runtime speaks.
+    assert body["syncContext"] == {**context, "browserContractRevision": 2}
     assert isinstance(answer, dict)
     assert answer["receipts"] == 0
     assert store.get_sync_payload("receipt_sync_cursor") == saved_cursor
