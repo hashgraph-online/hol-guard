@@ -124,9 +124,11 @@ jobs:
           set -euo pipefail
           # The base of a push range can be unreachable after a fork sync or
           # a force-push rewrites the branch: github.event.before then names
-          # a commit that is not in the clone (or not an ancestor of HEAD),
-          # and preparing the isolated range dies with "bad object". Fall
-          # back to a working-tree scan in that case instead of failing.
+          # a commit that is not in the clone, and preparing the isolated
+          # range dies with "bad object". Fall back to a working-tree scan
+          # only in that case. A base that exists but is not an ancestor of
+          # HEAD is normal (a pull request branch cut from an older main):
+          # scan from the merge-base, which is exactly the PR diff.
           base=""
           head=""
           if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$PR_BASE_SHA" ] && [ -n "$PR_HEAD_SHA" ]; then
@@ -139,15 +141,18 @@ jobs:
             base="$BEFORE_SHA"
             head="$EVENT_HEAD_SHA"
           fi
+          merge_base=""
           if [ -n "$base" ] && git cat-file -e "${base}^{commit}" 2>/dev/null \
-              && git cat-file -e "${head}^{commit}" 2>/dev/null \
-              && git merge-base --is-ancestor "$base" "$head"; then
+              && git cat-file -e "${head}^{commit}" 2>/dev/null; then
+            merge_base="$(git merge-base "$base" "$head" 2>/dev/null || true)"
+          fi
+          if [ -n "$merge_base" ]; then
             echo "mode=git" >> "$GITHUB_OUTPUT"
-            echo "base_sha=$base" >> "$GITHUB_OUTPUT"
+            echo "base_sha=$merge_base" >> "$GITHUB_OUTPUT"
             echo "head_sha=$head" >> "$GITHUB_OUTPUT"
           else
             if [ -n "$base" ]; then
-              echo "Gitleaks base $base is not an ancestor of $head; falling back to a working-tree scan."
+              echo "Gitleaks base $base is unreachable from $head; falling back to a working-tree scan."
             fi
             echo "mode=dir" >> "$GITHUB_OUTPUT"
           fi
