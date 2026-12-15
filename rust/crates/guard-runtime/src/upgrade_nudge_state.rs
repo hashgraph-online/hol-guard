@@ -55,7 +55,10 @@ const LIFETIME_IMPRESSION_CAP: i64 = 30;
 const INVALID: &str = "upgrade_nudge_state_request_invalid";
 const UNAVAILABLE: &str = "upgrade_nudge_state_unavailable";
 
-const PROTECT_URL: &str = "https://hol.org/guard/protect";
+/// Attribution rides the portal's existing `utm_*` convention so the channel
+/// is measurable end to end: which surface offered, and that it came from the
+/// CLI rather than a docs page or an email.
+const PROTECT_URL: &str = "https://hol.org/guard/protect?utm_source=hol-guard-cli&utm_medium=stderr-hint&utm_campaign=upgrade-nudge&utm_content=scan_result";
 const SURFACE_SCAN_RESULT: &str = "scan_result";
 
 #[derive(Debug, Deserialize)]
