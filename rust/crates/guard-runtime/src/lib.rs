@@ -123,6 +123,7 @@ mod browser_driver_builder_command;
 mod browser_driver_connect;
 mod browser_driver_connect_routes;
 mod browser_driver_gate_rows;
+mod browser_driver_other_reason;
 pub mod browser_driver_ledger;
 mod browser_drivers_route;
 mod browser_explain_command;

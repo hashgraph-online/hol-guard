@@ -45,21 +45,21 @@
     },
     {
       "name": "browser_exec",
-      "verb": "Other",
+      "verb": "Evaluate",
       "script": [
         "code"
       ]
     },
     {
       "name": "browser_extract_content",
-      "verb": "Other",
+      "verb": "Delegate",
       "script": [
         "query"
       ]
     },
     {
       "name": "browser_feedback",
-      "verb": "Other"
+      "verb": "Delegate"
     },
     {
       "name": "browser_get_html",
@@ -83,7 +83,7 @@
     },
     {
       "name": "browser_login",
-      "verb": "Other"
+      "verb": "ProfileManage"
     },
     {
       "name": "browser_navigate",
@@ -113,7 +113,7 @@
     },
     {
       "name": "retry_with_browser_use_agent",
-      "verb": "Other",
+      "verb": "Delegate",
       "script": [
         "task"
       ]

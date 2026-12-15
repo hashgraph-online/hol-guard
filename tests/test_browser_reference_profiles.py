@@ -73,7 +73,8 @@ def test_the_profile_is_bundled_and_tracked_upstream(identity: str, vector: str,
 
 def test_a_command_script_tool_is_never_below_privileged() -> None:
     script = next(tool for tool in _profile("browser.browsermcp")["tools"] if tool["name"] == "browser")
-    assert script["verb"] == "Other"
+    # A command list can run any step, so the tool is typed as running a script (BPN-T036).
+    assert script["verb"] == "Evaluate"
 
 
 def test_every_published_computer_use_action_has_a_case() -> None:
@@ -100,7 +101,8 @@ INSTRUCTION_TOOLS = (
 @pytest.mark.parametrize(("identity", "name"), INSTRUCTION_TOOLS)
 def test_a_free_text_instruction_tool_is_never_below_privileged(identity: str, name: str) -> None:
     tool = next(tool for tool in _profile(identity)["tools"] if tool["name"] == name)
-    assert tool["verb"] == "Other"
+    # Free text that another agent or interpreter carries out (BPN-T036): both verbs are privileged.
+    assert tool["verb"] in {"Delegate", "Evaluate"}
     assert tool["script"]
 
 
