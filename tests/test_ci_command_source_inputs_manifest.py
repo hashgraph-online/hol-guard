@@ -204,6 +204,10 @@ def _resolve_module(parent_rs: Path, name: str, path_attr: str | None) -> Path |
     return None
 
 
+EMBEDDED_FILE = re.compile(r'include_(?:str|bytes)!\(\s*r?(#*)"([^"]+)"\1\s*\)')
+TEST_ONLY_ITEM = re.compile(r"#\[cfg\(test\)\]\s*(?:#\[[^\]]*\]\s*)*(?:pub(?:\([^)]*\))?\s+)?(?:const|static)\b[^;]*;")
+
+
 def _host_compiler_closure() -> tuple[set[str], set[str]]:
     """Files and top-level modules the scoped host lib reaches from its seeds."""
     decls = _top_level_mods()
@@ -243,8 +247,10 @@ def _host_compiler_closure() -> tuple[set[str], set[str]]:
             if included.exists():
                 stack.append(included)
         # Data a source embeds from its own tree is part of what it compiles to.
-        for match in re.finditer(r'include_(?:str|bytes)!\(\s*"([^"]+)"\s*\)', text):
-            embedded = Path(os.path.normpath(current.parent / match.group(1)))
+        # A test-only constant's fixture is not, and a raw string names a file too.
+        production = TEST_ONLY_ITEM.sub("", text)
+        for match in EMBEDDED_FILE.finditer(production):
+            embedded = Path(os.path.normpath(current.parent / match.group(2)))
             if embedded.is_relative_to(GUARD_COMMAND_SRC) and embedded.is_file():
                 embedded_files.add(embedded)
         for match in re.finditer(r"crate::([a-z_][a-z0-9_]*)", text):
@@ -400,3 +406,17 @@ def test_identity_domain_separates_otherwise_identical_sources(tmp_path) -> None
     first = _fake_workspace(tmp_path / "first", domain)
     second = _fake_workspace(tmp_path / "second", f"{domain}.mutated")
     assert implementation_digest(first) != implementation_digest(second)
+
+
+def test_embedded_file_scan_reads_raw_strings_and_skips_test_only_constants() -> None:
+    """A raw-string embed counts; a `#[cfg(test)]` constant's fixture does not."""
+    source = (
+        'const A: &str = include_str!("a.json");\n'
+        'const B: &[u8] = include_bytes!(r"b.json");\n'
+        'const C: &str = include_str!(r#"c.json"#);\n'
+        "#[cfg(test)]\n"
+        "const D: &str =\n"
+        '    include_str!("fixture.json");\n'
+    )
+    production = TEST_ONLY_ITEM.sub("", source)
+    assert [match.group(2) for match in EMBEDDED_FILE.finditer(production)] == ["a.json", "b.json", "c.json"]
