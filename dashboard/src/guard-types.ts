@@ -1359,7 +1359,27 @@ export type GuardBrowserVerbV1 =
   | "permission"
   | "tab_control"
   | "attach"
+  | "extension_manage"
+  | "profile_manage"
+  | "authenticator_manage"
+  | "app_install"
+  | "record"
+  | "emulate"
+  | "delegate"
   | "other";
+
+/** `BrowserStepKindV1`: a high-stakes step that gets its own card even on a granted site. */
+export type GuardBrowserStepKindV1 =
+  | "pay"
+  | "delete"
+  | "send"
+  | "sign_in"
+  | "grant_access"
+  | "security_setting"
+  | "install";
+
+/** `BrowserPlaceV1`: where the browser runs. */
+export type GuardBrowserPlaceV1 = "this_computer" | "provider";
 
 export type GuardBrowserSurfaceV1 =
   | "cookies"

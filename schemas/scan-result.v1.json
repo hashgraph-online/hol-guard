@@ -739,6 +739,8 @@
               "evidenceHash": {"type": ["string", "null"]},
               "redacted": {"type": "boolean"},
               "timedOut": {"type": "boolean"},
+              "capturedStdoutBytes": {"type": "integer", "minimum": 0, "maximum": 262144, "description": "Bytes captured from the reported stdio attempt before summarization."},
+              "capturedStderrBytes": {"type": "integer", "minimum": 0, "maximum": 8388608, "description": "Diagnostic bytes retained before redaction. At the limit, more bytes may have been discarded."},
               "discoveryComplete": {"type": "boolean"},
               "toolInventorySha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
               "statusCode": {"type": ["integer", "null"], "minimum": 100, "maximum": 599},
