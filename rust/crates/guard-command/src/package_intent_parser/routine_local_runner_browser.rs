@@ -43,9 +43,12 @@ pub(super) fn browser_runner_arguments(package_name: &str, tokens: &[String]) ->
         && option_values_hold(rest)
 }
 
+/// Checks one option value.
+type ValueCheck = fn(&str) -> bool;
+
 /// Options whose value is checked: a browser must be named, not a path, and
 /// a host must be loopback.
-const VALUE_OPTIONS: [(&str, char, fn(&str) -> bool); 2] = [
+const VALUE_OPTIONS: [(&str, char, ValueCheck); 2] = [
     ("--browser", 'b', plain_browser_name),
     ("--hostname", 'h', loopback_host),
 ];
@@ -55,7 +58,7 @@ const VALUE_OPTIONS: [(&str, char, fn(&str) -> bool); 2] = [
 /// A short-option cluster is read the way the runners' option parsers read
 /// it: the first checked letter takes the rest of the word as its value.
 fn option_values_hold(words: &[String]) -> bool {
-    let mut pending: Option<fn(&str) -> bool> = None;
+    let mut pending: Option<ValueCheck> = None;
     for word in words {
         if let Some(check) = pending.take() {
             if !check(word) {
@@ -77,7 +80,7 @@ fn option_values_hold(words: &[String]) -> bool {
 
 /// The checked option one word sets, with its attached value when the word
 /// carries one.
-fn option_value(word: &str) -> Option<(Option<&str>, fn(&str) -> bool)> {
+fn option_value(word: &str) -> Option<(Option<&str>, ValueCheck)> {
     for (long, _, check) in VALUE_OPTIONS {
         if word == long {
             return Some((None, check));
