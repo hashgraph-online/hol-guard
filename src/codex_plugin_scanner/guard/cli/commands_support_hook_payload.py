@@ -102,13 +102,15 @@ def _headless_approval_resolver(
             )
             payload["approval_delivery"] = _approval_delivery_payload(args.harness, managed_install=managed_install)
             _localize_pending_approval_copy(payload, harness=args.harness)
+            request_ids = [item.get("request_id") if isinstance(item, dict) else None for item in queued]
             request = {
-                "request_ids": [item.get("request_id") if isinstance(item, dict) else None for item in queued],
+                "request_ids": request_ids,
                 "complete": "approval_queue_unavailable" not in payload,
                 "json": bool(getattr(args, "json", False)),
                 "tier": approval_flow["tier"],
                 "center_url": approval_center_url,
             }
+            result = None
             try:
                 plan = native_runner_authority("hook_launch_approval", request, guard_home=context.guard_home)
                 if not plan["wait"]:
@@ -135,10 +137,16 @@ def _headless_approval_resolver(
                 )
             except NativeRunnerAuthorityError:
                 payload["blocked"] = True
+                pending = request_ids if result is None else []
                 payload["approval_wait"] = {
-                    "resolved": False, "pending_request_ids": [], "items": [],
+                    "resolved": False,
+                    "pending_request_ids": [item for item in pending if isinstance(item, str) and item.strip()],
+                    "items": [],
                     "reason": "approval_authority_unavailable",
                 }
+                if client is not None and result is not None:
+                    with suppress(RuntimeError):
+                        client.update_operation_status(operation_id=payload["operation_id"], status="blocked")
                 return payload
             payload["approval_wait"] = result
             payload.update(decision["patch"])

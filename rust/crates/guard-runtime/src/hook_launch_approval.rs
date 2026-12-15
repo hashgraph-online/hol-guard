@@ -27,17 +27,24 @@ pub(crate) fn dispatch(args: &Value) -> KindResult {
         return Ok(json!({"wait":true, "request_ids":ids}));
     };
     let pending = wait["pending_request_ids"].as_array().ok_or(ERR_INVALID)?;
+    let items = wait["items"].as_array().ok_or(ERR_INVALID)?;
     if wait["resolved"] == false {
         let url = args["center_url"].as_str().ok_or(ERR_INVALID)?;
         let pending = pending
             .iter()
-            .map(|id| {
-                id.as_str()
-                    .filter(|id| seen.contains(id))
-                    .ok_or(ERR_INVALID)
-            })
+            .map(|id| id.as_str().filter(|id| seen.remove(id)).ok_or(ERR_INVALID))
             .collect::<Result<Vec<_>, _>>()?;
-        if pending.is_empty() {
+        // Require a disjoint, exhaustive partition before exposing partial evidence.
+        for item in items {
+            let id = item["request_id"].as_str().ok_or(ERR_INVALID)?;
+            if !seen.remove(id)
+                || item["status"] != "resolved"
+                || !matches!(item["resolution_action"].as_str(), Some("allow" | "block"))
+            {
+                return Err(ERR_INVALID);
+            }
+        }
+        if pending.is_empty() || !seen.is_empty() {
             return Err(ERR_INVALID);
         }
         let hint = format!(
@@ -49,7 +56,6 @@ pub(crate) fn dispatch(args: &Value) -> KindResult {
     }
     // The store poll returns one row per requested ID in request order.
     // Never expose a mismatched resolved wait to downstream override selection.
-    let items = wait["items"].as_array().ok_or(ERR_INVALID)?;
     if wait["resolved"] != true || !pending.is_empty() || items.len() != ids.len() {
         return Err(ERR_INVALID);
     }
@@ -108,7 +114,8 @@ mod tests {
     #[test]
     fn timeout_reports_pending_but_retains_whole_operation() {
         let mut args = queue();
-        args["result"] = json!({"resolved":false,"pending_request_ids":["b"]});
+        args["result"] = json!({"resolved":false,"pending_request_ids":["b"],
+            "items":[{"request_id":"a","status":"resolved","resolution_action":"allow"}]});
         let result = dispatch(&args).unwrap();
         assert_eq!(
             result["operation"],
@@ -118,6 +125,10 @@ mod tests {
             .as_str()
             .unwrap()
             .ends_with("request b."));
+        for id in ["b", "unrelated"] {
+            args["result"]["items"][0]["request_id"] = json!(id);
+            assert!(dispatch(&args).is_err());
+        }
         assert_eq!(result["patch"]["blocked"], true);
     }
 

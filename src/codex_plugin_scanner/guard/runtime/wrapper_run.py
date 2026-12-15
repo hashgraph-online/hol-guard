@@ -178,6 +178,11 @@ def _guard_run_bound(
         not dry_run and authoritative_detector_block is None and blocked_resolver is not None and evaluation["blocked"]
     ):
         resolved_evaluation = blocked_resolver(detection, evaluation)
+        # A failed settlement ends this attempt. A newly saved rule may apply
+        # on the next run, but must never replace this refusal during refresh.
+        wait = resolved_evaluation.get("approval_wait")
+        if isinstance(wait, dict) and wait.get("reason") == "approval_authority_unavailable":
+            return {**resolved_evaluation, "blocked": True, "launched": False, "launch_command": []}
         trusted_request_overrides = _authority.exact_request_overrides(resolved_evaluation)
         trusted_request_override_labels = {artifact_id: "approval-center" for artifact_id in trusted_request_overrides}
     if resolved_evaluation is not None:

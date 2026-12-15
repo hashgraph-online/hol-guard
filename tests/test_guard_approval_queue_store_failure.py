@@ -366,7 +366,13 @@ def test_partial_queue_never_waits_to_resume_the_launch(tmp_path: Path, monkeypa
 
 @pytest.mark.parametrize(
     ("action", "expected"),
-    [("allow", "completed"), ("block", "blocked"), ("pending", "waiting_on_approval"), ("mismatch", None)],
+    [
+        ("allow", "completed"),
+        ("block", "blocked"),
+        ("pending", "waiting_on_approval"),
+        ("mismatch", "blocked"),
+        ("unavailable", None),
+    ],
 )
 def test_daemon_launch_settlement(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, action: str, expected: str | None
@@ -402,6 +408,12 @@ def test_daemon_launch_settlement(
     monkeypatch.setattr(payload_module, "load_guard_surface_daemon_client", lambda _: client)
     monkeypatch.setattr(payload_module, "approval_prompt_flow", lambda *_a, **_k: {"tier": "native-or-center"})
     monkeypatch.setattr(payload_module, "wait_for_approval_requests", wait)
+    if action == "unavailable":
+
+        def unavailable(*_args, **_kwargs):
+            raise payload_module.NativeRunnerAuthorityError("unavailable")
+
+        monkeypatch.setattr(payload_module, "native_runner_authority", unavailable)
     resolver = payload_module._headless_approval_resolver(
         args=argparse.Namespace(harness="claude-code", json=False),
         context=HarnessContext(home_dir=tmp_path, workspace_dir=None, guard_home=home),
@@ -413,10 +425,13 @@ def test_daemon_launch_settlement(
         {"blocked": True, "artifacts": [{"artifact_id": "art-1", "policy_action": "require-reapproval"}]},
     )
     assert result["blocked"] is (action != "allow")
-    if expected is None:
-        assert updates == []
+    if action in {"unavailable", "mismatch"}:
         assert result["approval_wait"]["resolved"] is False
         assert result["approval_wait"]["items"] == []
+        assert result["approval_wait"]["reason"] == "approval_authority_unavailable"
+    if expected is None:
+        assert result["approval_wait"]["pending_request_ids"] == ["req"]
+        assert updates == []
     else:
         extra = {"approval_request_ids": ["req"]} if action == "pending" else {}
         assert updates == [{"operation_id": "op", "status": expected, **extra}]
