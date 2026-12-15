@@ -843,6 +843,7 @@
       "src/pretool/script_content/workspace_imports.rs",
       "src/pretool/search.rs",
       "src/pretool/search/agent_root.rs",
+      "src/pretool/search/agent_root/link_hops.rs",
       "src/pretool/search/brace.rs",
       "src/pretool/search/committed_hidden.rs",
       "src/pretool/search/descendant.rs",
