@@ -81,6 +81,7 @@ def test_publisher_startup_ack_and_mutation_push(tmp_path: Path, monkeypatch: py
             time.sleep(0.01)
         current = publisher.current_snapshot()
         assert current is not None and current["mode"] == "observe"
+        assert isinstance(current["generation"], int) and isinstance(first["generation"], int)
         assert current["generation"] > first["generation"]
         assert len(calls) >= 2
     finally:
@@ -464,6 +465,11 @@ def test_prepare_workspace_policy_waits_for_transient_resident_restart_lock(
     import codex_plugin_scanner.guard.hook_review.hook_worker as hook_worker_module
 
     wait_deadlines: list[float] = []
+
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.hook_review.hook_worker_readiness._native_wait_for_ack",
+        lambda *_args: True,
+    )
 
     class _Publisher:
         last_error = "native_resident_restart_budget_busy"

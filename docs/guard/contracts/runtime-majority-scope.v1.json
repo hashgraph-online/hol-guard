@@ -608,6 +608,7 @@
           "src/codex_plugin_scanner/guard/cli/commands_support_runtime_policy.py",
           "src/codex_plugin_scanner/guard/cli/commands_support_runtime_resolution.py",
           "src/codex_plugin_scanner/guard/cli/commands_support_workspace.py",
+          "src/codex_plugin_scanner/guard/cli/workspace_paths.py",
           "src/codex_plugin_scanner/guard/cli/prompt.py",
           "src/codex_plugin_scanner/guard/cli/protect_inline_approval.py",
           "src/codex_plugin_scanner/guard/cli/render.py"

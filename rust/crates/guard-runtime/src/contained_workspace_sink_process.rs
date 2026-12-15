@@ -46,6 +46,7 @@ const PROCESS_LIMIT_SCRIPT: &str = concat!(
 #[derive(Default)]
 struct Running {
     child: Option<i32>,
+    restricted_reply_committed: bool,
     scratch: Vec<PathBuf>,
     overlay: Option<PathBuf>,
 }
@@ -88,6 +89,37 @@ impl Signals {
             launched: AtomicBool::new(false),
             untagged: AtomicBool::new(false),
         }
+    }
+
+    pub(super) fn try_install() -> std::io::Result<Self> {
+        use nix::sys::signal::{pthread_sigmask, SigmaskHow};
+
+        let running = Arc::new(Mutex::new(Running::default()));
+        let mut set = SigSet::empty();
+        set.add(Signal::SIGINT);
+        set.add(Signal::SIGTERM);
+        let mut previous = SigSet::empty();
+        pthread_sigmask(SigmaskHow::SIG_BLOCK, Some(&set), Some(&mut previous))?;
+        let shared = Arc::clone(&running);
+        if let Err(error) = std::thread::Builder::new()
+            .name("contained-sink-signals".to_owned())
+            .spawn(move || loop {
+                let signal = set.wait().unwrap_or(Signal::SIGKILL);
+                forward(&shared, signal);
+                if signal == Signal::SIGKILL {
+                    break;
+                }
+            })
+        {
+            let _ = previous.thread_set_mask();
+            return Err(error);
+        }
+        Ok(Self {
+            running,
+            output: Shaping::default(),
+            launched: AtomicBool::new(false),
+            untagged: AtomicBool::new(false),
+        })
     }
 
     /// Note a sandboxed command starting, with or without the run's denial
@@ -151,6 +183,9 @@ fn forward(running: &Mutex<Running>, signal: Signal) {
     let Ok(running) = running.lock() else {
         std::process::exit(128 + signal as i32);
     };
+    if running.restricted_reply_committed {
+        return;
+    }
     match running.child {
         Some(child) => {
             if killpg(Pid::from_raw(child), signal).is_err() {
@@ -286,7 +321,7 @@ pub(super) fn run_tracked(
     timeout_seconds: u64,
     sweep: bool,
 ) -> std::io::Result<(Option<ExitStatus>, bool)> {
-    let child = {
+    let mut child = {
         let mut running = signals
             .running
             .lock()
@@ -296,23 +331,28 @@ pub(super) fn run_tracked(
         child
     };
     let group = i32::try_from(child.id()).ok().map(Pid::from_raw);
-    let (sender, receiver) = mpsc::channel();
-    let waiter = std::thread::spawn(move || {
-        let mut child = child;
-        let _ = sender.send(child.wait());
-    });
-    let waited = receiver.recv_timeout(Duration::from_secs(timeout_seconds));
-    let timed_out = waited.is_err();
-    if let Some(group) = group.filter(|_| sweep || timed_out) {
-        let _ = killpg(group, Signal::SIGKILL);
-    }
-    let status = match waited {
-        Ok(status) => status.ok(),
-        Err(_) => receiver.recv().ok().and_then(Result::ok),
+    let deadline = std::time::Instant::now() + Duration::from_secs(timeout_seconds);
+    let (waited, timed_out) = loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break (Ok(()), false),
+            Err(error) => break (Err(error), false),
+            Ok(None) => {}
+        }
+        if std::time::Instant::now() >= deadline {
+            break (Ok(()), true);
+        }
+        std::thread::sleep(Duration::from_millis(10));
     };
-    let _ = waiter.join();
+    let terminate = timed_out || waited.is_err();
+    if let Some(group) = group.filter(|_| sweep || terminate) {
+        if killpg(group, Signal::SIGKILL).is_err() && terminate {
+            let _ = child.kill();
+        }
+    }
+    let status = child.wait();
     signals.track(None);
-    Ok((status, timed_out))
+    waited?;
+    Ok((Some(status?), timed_out))
 }
 
 fn not_started(error: &std::io::Error) -> Failure {
@@ -495,6 +535,9 @@ fn launch_failed(detail: &str) -> i32 {
 mod box_start;
 #[path = "contained_workspace_sink_limits.rs"]
 mod limits;
+#[path = "restricted_backend_unix.rs"]
+mod restricted_backend;
+pub(crate) use restricted_backend::supervise_backend;
 
 #[cfg(test)]
 #[path = "contained_workspace_sink_process_tests.rs"]

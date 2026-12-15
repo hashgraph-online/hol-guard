@@ -51,6 +51,8 @@ GITHUB_POLL_LOOP_CASE = "omp-native-shell-ci-status-poll-loops"
 GITHUB_COUNTED_POLL_CASE = "omp-native-shell-counted-poll-loops"
 # Polls a CI run, a status and the history through pipelines in counted loops.
 GITHUB_POLL_PIPELINE_CASE = "omp-native-shell-poll-reads-through-a-pipeline"
+# Changes into a scratch folder, fetches a CI job log there, then reads it.
+GITHUB_CD_THEN_READS_CASE = "omp-native-cd-then-github-read-then-reads"
 GITHUB_STUB_CASES = frozenset(
     {
         GITHUB_REVIEW_CASE,
@@ -74,6 +76,7 @@ GITHUB_STUB_CASES = frozenset(
         GITHUB_POLL_LOOP_CASE,
         GITHUB_COUNTED_POLL_CASE,
         GITHUB_POLL_PIPELINE_CASE,
+        GITHUB_CD_THEN_READS_CASE,
         ISOLATED_ACCOUNT_PUSH_CASE,
     }
 )

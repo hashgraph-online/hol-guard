@@ -71,8 +71,22 @@ for (const width of [375, 1280]) {
     await expect(networks.first()).toBeAttached();
     const mobile = width < 768;
     const menu = page.getByTestId("mobile-more-navigation");
-    if (mobile) await menu.click();
+    if (mobile) {
+      // A keyboard shortcut may move focus as soon as the drawer mounts.
+      await page.evaluate(() => {
+        const observer = new MutationObserver(() => {
+          const target = document.querySelector<HTMLElement>('[data-navigation-item="networks"][data-navigation-variant="drawer"]');
+          if (!target) return;
+          observer.disconnect();
+          target.focus();
+        });
+        observer.observe(document.body, { childList: true, subtree: true });
+      });
+      await menu.click();
+      await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    }
     const entry = page.locator(`[data-navigation-item="networks"][data-navigation-variant="${mobile ? "drawer" : "sidebar"}"]`);
+    if (mobile) await expect(entry).toBeFocused();
     await entry.press("Enter");
     await expect(page).toHaveURL(/\/swarm(\?|$)/);
     const scope = page.getByRole("navigation", { name: "Swarm scope" });
