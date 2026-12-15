@@ -1,5 +1,5 @@
-//! Text for `hol-guard browser explain` and `report-prompt`. Every line comes from the native
-//! answer; a missing field prints as `None` rather than failing the command.
+//! Text for `hol-guard browser explain`, `report-prompt` and `why`. Every line comes from the
+//! native answer; a missing field prints as `None` rather than failing the command.
 
 use serde_json::{Map, Value};
 
@@ -85,4 +85,44 @@ pub(super) fn report(answer: &Map<String, Value>) -> String {
          Every argument value is a placeholder and every site is synthetic. Read it before you paste \
          it into a public issue. Guard has not sent it anywhere.\n"
     )
+}
+
+pub(super) fn why(answer: &Map<String, Value>) -> String {
+    let rule = object(answer.get("rule"));
+    let mut text = format!(
+        "Browser review {} ({}, {})\n",
+        show(answer.get("request_id")),
+        show(answer.get("harness")),
+        show(answer.get("status"))
+    );
+    text.push_str(&format!(
+        "Rule: {} (from {})\n",
+        show(rule.get("action")),
+        show(rule.get("source"))
+    ));
+    if let Some(Value::Array(facts)) = answer.get("facts") {
+        text.push_str("Facts:\n");
+        for fact in facts.iter().filter_map(Value::as_object) {
+            let value = listed(fact.get("value")).unwrap_or_else(|| show(fact.get("value")));
+            text.push_str(&format!(
+                "  {}: {} (from {})\n",
+                show(fact.get("name")),
+                value,
+                show(fact.get("source"))
+            ));
+        }
+    }
+    if let Some(Value::Array(reasons)) = answer.get("reasons") {
+        for reason in reasons.iter().filter_map(Value::as_object) {
+            text.push_str(&format!("\n{}\n", show(reason.get("code"))));
+            text.push_str(&format!("  Why: {}\n", show(reason.get("why"))));
+            text.push_str(&format!("  Quieter: {}\n", show(reason.get("quieter"))));
+        }
+    }
+    if let Some(codes) = listed(answer.get("other_codes")) {
+        text.push_str(&format!(
+            "\nOther reasons, not browser specific: {codes}. The approval card explains them.\n"
+        ));
+    }
+    text
 }

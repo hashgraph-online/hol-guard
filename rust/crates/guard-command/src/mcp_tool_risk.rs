@@ -310,6 +310,11 @@ fn navigates_to_script(arguments: &Value) -> bool {
     })
 }
 
+/// Every risk category name this module can return, in bit order.
+pub fn risk_category_names() -> &'static [&'static str] {
+    &NAMES
+}
+
 pub fn evaluate_tool_risk(
     artifact: &BrowserMcpArtifactV1,
     arguments: &Value,
