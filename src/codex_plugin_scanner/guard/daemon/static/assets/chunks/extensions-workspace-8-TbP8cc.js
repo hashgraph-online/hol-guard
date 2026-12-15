@@ -1,5 +1,5 @@
 import { r as reactExports, db as fetchExtensionCatalog, dc as ExtensionControlApiError, dd as normalizeExtensionCatalogSummary, de as normalizeExtensionPermission, df as ExtensionControlProtocolError, dg as normalizeExtensionCatalogItem, dh as guardApiCacheScope, di as fetchExtensionCatalogV2Api, dj as localPermissionDraftState, dk as setLocalPermissionDraftState, dl as extensionPolicyAuthorityUnchanged, dm as newExtensionPolicyDraftIdentity, dn as extensionPolicyDraftIsDirty, dp as setLocalPermissionDraftStates, dq as buildExtensionPolicyDraftMutation, dr as fetchEffectiveExtensionControls, ds as previewExtensionMutation, dt as isCurrentExtensionPolicyDraft, du as applyExtensionMutation, dv as fetchExtensionControlHistory, j as jsxRuntimeExports, dw as managedPermissionState, aN as HiMiniSparkles, ad as HiMiniCheckCircle, a7 as HiMiniNoSymbol, n as HiMiniLockClosed, aU as HiMiniExclamationTriangle, dx as controlProvenance, dy as treatmentLabel, bT as isApprovalProofSubmitDisabled, aO as HiMiniXMark, bS as ApprovalProofFieldInputs, dz as useResolvedApprovalGate, dA as groupPermissionsByFamily, i as HiMiniArrowPath, aH as HiMiniShieldCheck, dB as HiMiniInformationCircle, bU as buildApprovalProofCredentials, dC as LocalCliApiError, dD as hasSuggestedRules, dE as approvalProofRecentlySatisfied, g as HiMiniMagnifyingGlass, dF as StyledSelect, dG as bulkCommandState, $ as HiMiniChevronRight, dH as fetchLocalCliApi, dI as ExtensionBrandMark, a5 as HiMiniChevronDown, dJ as fetchMcpProviderActions, dK as connectorSetupReady, dL as shortIdentity, dM as customExtensionDisplayName, dN as previewLocalCliMutation, dO as applyLocalCliMutation, dP as LOCAL_CLI_CAPABILITIES, dQ as loadLocalCliCommands, dR as DiscoveryFailure, dS as readJson, dT as enrollablePackageScriptCommands, dU as seenSuggestionMeta, H as HiMiniPlus, dV as looksLikeProjectRelocatePaste, dW as packageScriptFilterNeedle, a6 as HiMiniCheck, dX as initialAddCommand, dY as suggestedPackageScriptExtensions, dZ as filterExtensionSuggestions, d_ as suggestedHarnessExtensions, d$ as suggestedSeenExtensions, e0 as keepsPackageScriptCatalog, e1 as prefillSuggestedStates, e2 as recognizeLocalCli, e3 as preferredPackageScriptExtension, e4 as looksLikePackageScriptPaste, e5 as enrollmentCommandStates, e6 as isBulkApproveGateReady, cn as HiMiniArrowLeft, e7 as fetchLocalCliList, e8 as normalizeLocalCliList, e9 as unreviewedToolChangeCount, ea as connectorSetupMatch, eb as refreshMcpInventory, ec as connectorGroupOutcome, ed as allowedEarlierVersion, ee as startGuardCloudConnect, ef as extensionEffectiveState, eg as permissionEffectiveState, bX as HiMiniArrowTopRightOnSquare, aR as HiMiniCloud, eh as fetchExtensionControlApi, ei as permissionForRule, ej as refreshEffectiveExtensionControls, bm as HiMiniClipboardDocumentCheck, bn as HiMiniClipboard, bp as ApprovalProofModal, ek as discoveryFamily, el as fetchExtensionDiscoveryApi, em as discoveryMeasurementPath, ae as HiMiniArrowRight, en as featuredWindowLabel, eo as sponsoredCardLabel, cc as HiMiniClock, ep as useProviderPlacements, eq as shelfCells, er as advertiseUrl, am as createCommandActivityClient, an as fetchCommandActivityApi, es as startCancelableDiscoveryJob, et as waitForMcpDiscoveryJob, eu as isLocalCliId, cC as guardAwareHref, ev as localCliHref, c6 as isGuardDemoMode, ew as fetchPluginUpdatesApi, ex as filterCodexHostApps, ey as connectorWorkspaceItems, ez as customExtensionNeedsReview, eA as profileSetupCommand, eB as customExtensionBadge, bO as HiMiniAdjustmentsHorizontal, eC as extensionDisplayName, eD as catalogRowSecondLine, eE as extensionStateLabel, bP as HiMiniGlobeAlt, eF as HiMiniFunnel, eG as discoveryFailureMessage, eH as orderCatalogRows, eI as MIN_ORGANIC_ROWS_BEFORE_IN_FEED, eJ as inFeedSlotIndexes, W as WorkspacePageHeader, eK as fetchDiscoveryPlacements, eL as refreshCodexHostInventory, eM as CODEX_HOST_FALLBACK, eN as CONFIGURED_CONNECTIONS_FALLBACK, eO as readExtensionDetailUrlState, eP as parseProtectionRoute, eQ as canonicalExtensionId, eR as extensionDetailHref, eS as DEFAULT_EXTENSION_DETAIL_URL_STATE, eT as addCustomExtensionPrefillHref, eU as acknowledgeDegradedExtensionControlAuthority, eV as recoverExtensionControlAuthority, eW as connectorSetupLinkFromSearch, eX as addCustomExtensionHref, eY as HiMiniCog6Tooth, eZ as HiMiniWindow, aS as HiMiniQuestionMarkCircle, e_ as HiMiniSignal, e$ as HiMiniUserCircle, da as HiMiniKey, f0 as browserConnectPath, c7 as commitDashboardLocation } from "../guard-dashboard.js";
-import { h as EXTENSION_ROW_CLASS, i as EXTENSION_PANEL_CLASS, u as useConfirmDialog, j as EXTENSION_CHIP_CLASS, k as ExtensionsLoadingState, l as ExtensionsLoadError, m as providerHref, f as followExtensionsLink, B as BROWSER_AREA_HREF, n as useDiscoveryFeed, o as useJoinedDiscovery, r as replaceExtensionHistory, q as pushExtensionHistory, s as ExtensionsNotFound, t as BROWSER_SETTINGS_HREF, v as BROWSER_AREA_DENSITIES, w as densityLabel, x as settledMessage, g as browserErrorMessage, y as applyBrowserChange, z as previewQuestion, D as previewRevoke, G as previewForget, H as previewBlock, e as BrowserProtectionApiError, S as Section, J as Empty, R as RowList, K as Row, L as sessionHeadline, M as profileModeLabel, N as profileModeDetail, O as Details, Q as Identifier, T as targetLabel, U as remainingLabel, V as shortHash, A as ACTION, W as Group, X as promptCountText, Y as SITE_GRANT_SUGGESTION, Z as siteRowLabel, _ as hiddenSitesNote, $ as fetchBrowserArea, a0 as browserHeroSummary, a1 as siteSections, a2 as isBrowserAreaPath, a3 as parseIntegrationsRoute, a4 as IntegrationsWorkspace } from "./integrations-workspace-CfK7U-lG.js";
+import { h as EXTENSION_ROW_CLASS, i as EXTENSION_PANEL_CLASS, u as useConfirmDialog, j as EXTENSION_CHIP_CLASS, k as ExtensionsLoadingState, l as ExtensionsLoadError, m as providerHref, f as followExtensionsLink, B as BROWSER_AREA_HREF, n as useDiscoveryFeed, o as useJoinedDiscovery, r as replaceExtensionHistory, q as pushExtensionHistory, s as ExtensionsNotFound, t as BROWSER_SETTINGS_HREF, v as BROWSER_AREA_DENSITIES, w as densityLabel, x as settledMessage, g as browserErrorMessage, y as applyBrowserChange, z as previewQuestion, D as previewRevoke, G as previewForget, H as previewBlock, e as BrowserProtectionApiError, J as askAgain, S as Section, R as RowList, K as Row, L as intentLabel, M as Identifier, N as Details, A as ACTION, O as Empty, Q as sessionHeadline, T as profileModeLabel, U as profileModeDetail, V as targetLabel, W as remainingLabel, X as shortHash, Y as Group, Z as promptCountText, _ as SITE_GRANT_SUGGESTION, $ as siteRowLabel, a0 as hiddenSitesNote, a1 as fetchBrowserArea, a2 as browserHeroSummary, a3 as siteSections, a4 as isBrowserAreaPath, a5 as parseIntegrationsRoute, a6 as IntegrationsWorkspace } from "./integrations-workspace-C9XHgTa3.js";
 import { B as BrandHero, b as BrandHeroBadge, a as BrandHeroFacts } from "./brand-hero-COty1p6U.js";
 const FOCUSABLE_SELECTOR = [
   "a[href]",
@@ -10505,6 +10505,75 @@ function BrowserChangePanel(props) {
     ] })
   ] });
 }
+function useAskAgain(reload) {
+  const [busy, setBusy] = reactExports.useState(null);
+  const [error, setError] = reactExports.useState(null);
+  const run = reactExports.useCallback(
+    async (requestId) => {
+      setBusy(requestId);
+      setError(null);
+      try {
+        await askAgain(requestId);
+        reload();
+      } catch (failure) {
+        setError(failure instanceof BrowserProtectionApiError ? failure.code : "browser_request_failed");
+      } finally {
+        setBusy(null);
+      }
+    },
+    [reload]
+  );
+  return { busy, error, askAgain: run };
+}
+function ExpiredAsksSection(props) {
+  if (props.asks.length === 0) return null;
+  const { busy, error } = props.state;
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+    Section,
+    {
+      id: "browser-expired-asks",
+      icon: HiMiniClock,
+      title: "Expired asks",
+      summary: "Browser actions Guard held while nobody answered. Ask again to put the card back in your approval queue.",
+      count: props.asks.length,
+      children: [
+        error === null ? null : /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "mb-3 text-sm font-medium text-brand-attention-text", children: browserErrorMessage(error) }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(RowList, { children: props.asks.map((ask) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
+          Row,
+          {
+            icon: HiMiniClock,
+            tone: "attention",
+            action: ask.canAskAgain ? /* @__PURE__ */ jsxRuntimeExports.jsxs(
+              "button",
+              {
+                type: "button",
+                className: ACTION,
+                disabled: busy !== null,
+                onClick: () => void props.state.askAgain(ask.requestId),
+                "aria-label": `Ask again: ${intentLabel(ask.intent)}${ask.site === null ? "" : ` on ${ask.site}`}`,
+                children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniArrowPath, { className: "size-4", "aria-hidden": "true" }),
+                  busy === ask.requestId ? "Asking…" : "Ask again"
+                ]
+              }
+            ) : /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-sm text-brand-dark/70", children: "Already asked again" }),
+            children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "font-medium text-brand-dark", children: intentLabel(ask.intent) }),
+              ask.site === null ? null : /* @__PURE__ */ jsxRuntimeExports.jsx(Identifier, { children: ask.site }),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-1 text-sm text-brand-dark/75", children: [
+                "Requested by ",
+                ask.harness,
+                ask.expiredAt === null ? "" : ` · expired ${new Date(ask.expiredAt).toLocaleString()}`
+              ] }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx(Details, { density: props.density, advanced: [["Kind of action", ask.intent]], developer: [["Request", ask.requestId]] })
+            ]
+          },
+          ask.requestId
+        )) })
+      ]
+    }
+  );
+}
 const PROFILE_VISUAL = {
   isolated: { icon: HiMiniShieldCheck, tone: "safe" },
   dedicated: { icon: HiMiniUserCircle, tone: "safe" },
@@ -10729,6 +10798,7 @@ function BrowserAreaWorkspace() {
   const [density, setDensity] = reactExports.useState("simple");
   const reload = reactExports.useCallback(() => setAttempt((value) => value + 1), []);
   const change = useBrowserChange(reload);
+  const asks = useAskAgain(reload);
   reactExports.useEffect(() => {
     let live = true;
     fetchBrowserArea().then(
@@ -10767,6 +10837,7 @@ function BrowserAreaWorkspace() {
       /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex justify-end", children: /* @__PURE__ */ jsxRuntimeExports.jsx(DensityControl, { density, onSelect: setDensity }) }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-10", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(SessionsSection, { sessions: load.data.sessions, density }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(ExpiredAsksSection, { asks: load.data.expiredAsks, density, state: asks }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(GrantsSection, { grants: load.data.grants, density, busy: change.busy, onChange }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(
           SitesSection,
