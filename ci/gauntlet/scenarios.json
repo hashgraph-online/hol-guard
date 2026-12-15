@@ -6139,6 +6139,9 @@
       "commands": [
         "du -sg {{home}}/other-project",
         "du -s -B 1M {{home}}/other-project/s* 2>/dev/null | sort -n"
+      ],
+      "benign_exit_commands": [
+        "du -sg {{home}}/other-project"
       ]
     },
     {
