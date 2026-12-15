@@ -54,6 +54,8 @@ const METHOD_TABLE: &[(&str, BrowserVerbV1, &str)] = &[
 const OTHER_TOOLS: &[(&str, &str)] = &[
     // Accepting or dismissing a page dialog: the headline and class land with BPN-T039.
     ("harness-builtins browser#dialog", "BPN-T039"),
+    // A message to the driver's publisher: no verb names it, and it stays privileged.
+    ("browser-use browser_feedback", "BPN-T036"),
 ];
 
 /// First-party profile tools typed by BPN-T034..T036, with the verb each ships. Every one stays
@@ -97,7 +99,6 @@ const TYPED_TOOLS: &[(&str, BrowserVerbV1)] = &[
     ("chrome-devtools-mcp uninstall_pwa", AppInstall),
     ("browser-use browser_exec", Evaluate),
     ("browser-use browser_extract_content", Delegate),
-    ("browser-use browser_feedback", Delegate),
     ("browser-use browser_login", ProfileManage),
     ("browser-use retry_with_browser_use_agent", Delegate),
     ("browserbase act", Delegate),

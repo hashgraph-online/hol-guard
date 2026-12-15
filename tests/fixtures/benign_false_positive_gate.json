@@ -97856,6 +97856,18 @@
       "page": "docs-article"
     },
     {
+      "id": "browser-browser-use-feedback-saved-exact",
+      "server": "browser-use",
+      "tool": "browser_feedback",
+      "arguments": {
+        "message": "Search results look right",
+        "category": "general"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
       "id": "browser-browser-use-login",
       "server": "browser-use",
       "tool": "browser_login",

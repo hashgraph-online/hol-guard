@@ -47,6 +47,31 @@ fn a_word_only_counts_whole() {
 }
 
 #[test]
+fn sign_in_and_file_moving_names_need_a_reason() {
+    let profile = json!({"tools": [
+        {"name": "sign_in", "verb": "Other"},
+        {"name": "signin_page", "verb": "Other"},
+        {"name": "logon", "verb": "Other"},
+        {"name": "move_file", "verb": "Other"},
+        {"name": "file_rename", "verb": "Other"},
+        {"name": "mv", "verb": "Other"},
+        {"name": "design_view", "verb": "Other"},
+        {"name": "removed_items", "verb": "Other"},
+    ]});
+    assert_eq!(
+        unexplained_other_tools(&profile),
+        [
+            "sign_in",
+            "signin_page",
+            "logon",
+            "move_file",
+            "file_rename",
+            "mv"
+        ]
+    );
+}
+
+#[test]
 fn every_shipped_profile_passes() {
     let sources = [
         include_str!("../../../../contributions/browser-drivers/browser.browser-use.json"),
