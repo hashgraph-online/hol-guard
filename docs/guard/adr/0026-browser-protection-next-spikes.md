@@ -26,8 +26,17 @@ share one pattern set. Because the relay forwards the driver's commands on the s
 driver `Fetch.enable` would silently drop the relay's top-level `Document` pattern, and a relay
 `Fetch.enable` would drop the driver's. The relay must therefore own the session's pattern list:
 it adds its top-frame `resourceType: Document` pattern to every `Fetch.enable` the driver sends,
-re-enables its own pattern after a driver `Fetch.disable`, answers only paused events that match
-its pattern alone, and passes every other paused event to the driver unanswered.
+and re-enables its own pattern after a driver `Fetch.disable`. A driver `Fetch.enable` that omits
+`patterns` means "every request", so the relay keeps that meaning by sending an explicit
+`urlPattern: "*"` entry next to its own pattern rather than narrowing the driver to documents.
+
+The relay sits between the browser and the driver, so it sees each `Fetch.requestPaused` event
+first. It decides every paused top-frame navigation before the driver can act on it, including one
+that a driver wildcard also matches. A denied navigation is failed by the relay and the event never
+reaches the driver. An allowed navigation that a driver pattern also matches is passed to the driver,
+which answers it as it would without Guard; an allowed navigation no driver pattern matches is
+continued by the relay. Every paused event that does not match the relay's pattern goes to the driver
+unchanged and unanswered by the relay.
 
 Unverified: that the replace behavior holds on every browser release Guard supports. It was read
 in Chromium's main branch only; the bench below must confirm it per supported release.
