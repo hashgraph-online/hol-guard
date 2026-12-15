@@ -31,9 +31,17 @@ def upgrade_nudges_disabled(environ: dict[str, str] | None = None) -> bool:
 
 
 def stderr_is_not_terminal() -> bool:
-    """Whether stderr is a pipe or file rather than a reading human."""
+    """Whether stderr is a pipe, a file or nothing at all rather than a reading human."""
 
-    return not sys.stderr.isatty()
+    try:
+        stream = sys.stderr
+        if stream is None:
+            return True
+        return not stream.isatty()
+    except Exception:
+        # The optional hint never interrupts the scan it follows, however odd
+        # the interpreter's stream state.
+        return True
 
 
 def emit_scan_upgrade_nudge(

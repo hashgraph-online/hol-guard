@@ -190,9 +190,10 @@ fn an_unwritable_home_means_the_hint_is_not_shown() {
         let readonly = home.path().join("readonly");
         fs::create_dir(&readonly).unwrap();
         fs::set_permissions(&readonly, fs::Permissions::from_mode(0o500)).unwrap();
-        let result = call(&readonly, "scan_result", NOW, 0, 2).unwrap();
-        assert_eq!(result["show"], json!(false));
-        assert_eq!(result["reason"], json!("state_unwritable"));
+        // The lock file cannot even be created in a read-only home, so the
+        // command refuses before any decision: silence either way.
+        let err = call(&readonly, "scan_result", NOW, 0, 2).unwrap_err();
+        assert_eq!(err, UNAVAILABLE);
     }
 }
 
@@ -224,4 +225,37 @@ fn the_feature_is_advertised_with_the_spawned_helper_commands() {
     // not resident-hosted: it registers beside that command in the helper
     // list the runtime chains into its advertised capabilities.
     assert!(crate::resident_op_features::NATIVE_HELPER_FEATURES.contains(&FEATURE));
+}
+
+#[test]
+fn concurrent_ops_never_lose_a_dismissal() {
+    // Eight threads race scans against a dismissal. Without serialization
+    // the scan's stale save can overwrite the dismissal flag; with the lock
+    // every read-modify-write is whole, so a completed dismiss is final.
+    let home = home();
+    let home_path = home.path().to_path_buf();
+    let mut handles = Vec::new();
+    for index in 0..8 {
+        let thread_home = home_path.clone();
+        handles.push(std::thread::spawn(move || {
+            let day = format!("2026-12-{:02}T12:00:00+00:00", 15 + index);
+            let op = if index == 4 { "dismiss" } else { "scan_result" };
+            call(&thread_home, op, &day, 0, 1).ok()
+        }));
+    }
+    for handle in handles {
+        handle.join().unwrap();
+    }
+    let state = call(home.path(), "status", NOW, 0, 0).unwrap();
+    // The file is always valid json — no torn writes — and once the dismiss
+    // thread completed, the flag is set regardless of ordering.
+    assert!(state.is_object(), "state file must parse after the race");
+    let dismissed = state
+        .get("dismissed")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    assert!(
+        dismissed,
+        "a completed dismissal must survive the race: {state}"
+    );
 }

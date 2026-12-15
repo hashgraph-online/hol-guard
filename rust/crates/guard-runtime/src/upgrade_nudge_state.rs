@@ -28,7 +28,9 @@
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
+use fs2::FileExt;
 use guard_contracts::utc_timestamp_micros;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
@@ -40,6 +42,11 @@ pub(crate) const FEATURE: &str = "native-upgrade-nudge-state-v1";
 const SCHEMA: &str = "upgrade-nudge-state.v1";
 const MAX_REQUEST_BYTES: u64 = 1024 * 1024;
 const STATE_FILE_NAME: &str = "upgrade-nudges.json";
+const LOCK_FILE_NAME: &str = "upgrade-nudges.lock";
+/// The scan exit path cannot stall on a contended lock: a few hundred
+/// milliseconds of patience, then the offer reads as silence for the day.
+const LOCK_PATIENCE: Duration = Duration::from_millis(300);
+const LOCK_POLL: Duration = Duration::from_millis(10);
 /// One nudge per day across every surface, matching the product contract.
 const RATE_LIMIT_MICROS: i64 = 24 * 3600 * 1_000_000;
 /// A developer who never acts on thirty offers over the life of the install
@@ -94,11 +101,41 @@ pub(crate) fn handle(request: &Request) -> Result<Value, String> {
     }
     let now = utc_timestamp_micros(request.now.trim()).ok_or("invalid_current_time")?;
     match request.op.as_str() {
-        "scan_result" => scan_result(request, now),
-        "dismiss" => dismiss(request),
+        "scan_result" => transact(&request.guard_home, || scan_result(request, now)),
+        "dismiss" => transact(&request.guard_home, || dismiss(request)),
         "status" => status(request),
         _ => Err(INVALID.to_owned()),
     }
+}
+
+/// Serialize one read-modify-write against every other nudge process. The
+/// accepted duplicate-hint tradeoff never covered lost writes: a dismissal
+/// overwritten by a concurrent scan save would re-nudge a developer who had
+/// explicitly opted out, which is a worse violation than one duplicate line.
+/// The lock is a small feature-owned file; contention beyond the patience
+/// budget is silence, never a scan stall.
+fn transact(
+    guard_home: &Path,
+    op: impl FnOnce() -> Result<Value, String>,
+) -> Result<Value, String> {
+    fs::create_dir_all(guard_home).map_err(|_| UNAVAILABLE.to_owned())?;
+    let lock = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(guard_home.join(LOCK_FILE_NAME))
+        .map_err(|_| UNAVAILABLE.to_owned())?;
+    let deadline = Instant::now() + LOCK_PATIENCE;
+    loop {
+        match lock.try_lock_exclusive() {
+            Ok(()) => break,
+            Err(_) if Instant::now() < deadline => std::thread::sleep(LOCK_POLL),
+            Err(_) => return Err(UNAVAILABLE.to_owned()),
+        }
+    }
+    let result = op();
+    let _ = FileExt::unlock(&lock);
+    result
 }
 
 fn state_path(guard_home: &Path) -> PathBuf {
