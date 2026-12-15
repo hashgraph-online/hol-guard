@@ -1,5 +1,6 @@
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 from codex_plugin_scanner.guard.hook_review import hook_worker_readiness as readiness
 
@@ -32,6 +33,7 @@ def test_native_admission_posture_is_transported_to_rust(monkeypatch, tmp_path: 
     assert requests[0]["last_error"] == "native_client_timed_out"
     assert requests[0]["resident_failure_streak"] == 4
     assert call_options["diagnostic"] is True
+    assert isinstance(call_options["timeout_seconds"], float)
     assert 0 < call_options["timeout_seconds"] <= 0.1
 
 
@@ -54,7 +56,7 @@ def test_missing_resident_admission_uses_standalone_rust_posture(tmp_path: Path,
 
 def test_expired_resident_probe_still_uses_bounded_standalone_posture(monkeypatch, tmp_path: Path) -> None:
     publisher = type("Publisher", (), {"guard_home": tmp_path / "guard-home"})()
-    clock = type("Clock", (), {"now": 0.0})()
+    clock = SimpleNamespace(now=0.0)
     standalone_deadlines: list[float] = []
 
     def monotonic() -> float:
@@ -69,7 +71,8 @@ def test_expired_resident_probe_still_uses_bounded_standalone_posture(monkeypatc
         raise AssertionError("resident request exceeded its sub-deadline")
 
     def runtime_answer(_feature: str, _command: str, request: dict[str, object], **kwargs: object) -> dict[str, object]:
-        standalone_deadlines.append(float(kwargs["deadline"]))
+        assert isinstance(kwargs["deadline"], float)
+        standalone_deadlines.append(kwargs["deadline"])
         return {"result": {"request_id": request["request_id"], "wait_for_ack": False}}
 
     monkeypatch.setattr(readiness.time, "monotonic", monotonic)
@@ -121,7 +124,8 @@ def test_wait_loop_honors_rust_fail_fast_posture_before_first_ack(monkeypatch) -
         pending=False,
     )
 
-    assert publisher.nudges == publisher.waits == 1
+    assert publisher.nudges == 2
+    assert publisher.waits == 1
     assert len(calls) == 1
 
 
@@ -159,15 +163,7 @@ def test_undecidable_initial_timeout_does_not_recreate_python_wait_policy(monkey
             return False
 
     publisher = Publisher()
-    worker = type(
-        "Worker",
-        (),
-        {
-            "_publish_native_policy": True,
-            "policy_snapshot_publisher": publisher,
-            "store": None,
-        },
-    )()
+    worker = Mock(_publish_native_policy=True, policy_snapshot_publisher=publisher, store=None)
     monkeypatch.setattr(readiness, "_native_wait_for_ack", lambda *_args: None)
 
     readiness.prepare_workspace_policy(
@@ -179,3 +175,51 @@ def test_undecidable_initial_timeout_does_not_recreate_python_wait_policy(monkey
 
     assert publisher.waits == 0
     assert publisher.nudges == 1
+
+
+def test_missing_decision_for_transient_publication_never_starts_a_wait(monkeypatch) -> None:
+    publisher = Mock(last_error="native_policy_snapshot_resident_changed", closed=False)
+    publisher.current_snapshot_binding.return_value = None
+    publisher.current_snapshot.return_value = None
+    worker = Mock(_publish_native_policy=True, policy_snapshot_publisher=publisher)
+    monkeypatch.setattr(readiness, "runtime_answer", lambda *_args, **_kwargs: None)
+    now = readiness.time.monotonic()
+    assert readiness.prepare_workspace_policy(worker, None, deadline=now + 1, now=now) is None
+    publisher.wait_until_ready.assert_not_called()
+    publisher.nudge_retry.assert_called_once()
+
+
+def test_changed_error_requires_new_decision_even_with_same_streak(monkeypatch) -> None:
+    publisher = Mock(last_error="native_policy_snapshot_expired", closed=False)
+    publisher.resident_failure_streak.return_value = 0
+    admission = Mock(return_value=None)
+    monkeypatch.setattr(readiness, "_native_wait_for_ack", admission)
+
+    def wait(_deadline: float) -> bool:
+        if publisher.nudge_retry.call_count == 2:
+            publisher.last_error = "native_approval_authority_busy"
+        return False
+
+    deadline = readiness.time.monotonic() + 1
+    readiness._wait_nudging_publisher(
+        publisher, wait, deadline, workspace=None, pending=False, authorized=("native_policy_snapshot_expired", 0)
+    )
+    admission.assert_called_once_with(publisher, "native_approval_authority_busy", 0, deadline)
+    assert publisher.nudge_retry.call_count == 3
+
+
+def test_failed_renewal_uses_current_ack_without_probing(monkeypatch) -> None:
+    publisher = Mock(last_error="native_client_timed_out", closed=False)
+    publisher.workspace_admissible_without_overlay.return_value = False
+    publisher.workspace_policy_pending.return_value = False
+    publisher.current_snapshot_binding.return_value = {"generation": 42}
+    worker = Mock(_publish_native_policy=True, policy_snapshot_publisher=publisher)
+    admission = Mock(return_value=False)
+    monkeypatch.setattr(readiness, "_native_wait_for_ack", admission)
+    now = readiness.time.monotonic()
+    assert readiness.prepare_workspace_policy(worker, None, deadline=now + 1, now=now) == {"generation": 42}
+    admission.assert_not_called()
+    publisher.workspace_policy_pending.return_value = True
+    assert readiness.prepare_workspace_policy(worker, None, deadline=now + 1, now=now) is None
+    admission.assert_called_once()
+    publisher.wait_until_ready.assert_not_called()
