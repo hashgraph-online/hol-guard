@@ -308,6 +308,7 @@ fn an_approved_shell_call_leaves_the_shim_one_host_receipt() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn a_saved_approval_issues_its_receipt_from_the_relayed_call() {
     // The saved-approval producer sends only the call's identity as the
