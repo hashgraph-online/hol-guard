@@ -49311,6 +49311,25 @@
       "expect": "allow"
     },
     {
+      "id": "neg-ansi-c-operand-quote-hides-delete",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "echo \"${x:-$'a}\" '}\"; rm -rf src #'"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
       "id": "neg-nested-operand-quote-hides-delete",
       "fix_area": "shell",
       "harnesses": [

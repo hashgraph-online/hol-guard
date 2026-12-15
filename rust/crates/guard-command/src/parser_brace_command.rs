@@ -150,7 +150,10 @@ pub(crate) fn operand_quotes(rest: &[char]) -> bool {
     if !operand.contains(&'\'') {
         return false;
     }
-    if nested {
+    // `$'` opens an ANSI-C quoted string even inside a double-quoted
+    // default, so the `}` this scan stopped at may sit inside that string and
+    // the shell's expansion end somewhere else entirely.
+    if nested || operand.windows(2).any(|pair| pair == ['$', '\'']) {
         return true;
     }
     let named = operand.strip_prefix(&['#'][..]).unwrap_or(operand);

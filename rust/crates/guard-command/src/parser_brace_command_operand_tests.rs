@@ -18,6 +18,9 @@ fn an_operand_with_quotes_of_its_own_refuses_the_command() {
         r#"echo "${x:-${y:-a} "it's"}"; rm -rf src; echo "${x:-${y:-a} "it's"}""#,
         r#"echo "${x:-$((1))"it's"}"; rm -rf src; echo "'"#,
         r#"echo "${x:-$(( $(echo }) ))'}"; rm -rf src; echo "'"#,
+        r#"echo "${x:-$'a}" '}"; touch f #'"#,
+        r#"echo "${x:+$'a}" '}"; rm -rf src #'"#,
+        r#"echo "${x:-$'a'}" && rm -rf src"#,
     ] {
         assert_eq!(
             split_execution_segments(command, false).err(),
