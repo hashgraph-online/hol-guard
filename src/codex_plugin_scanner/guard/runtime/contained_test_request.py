@@ -76,6 +76,15 @@ def read_contained_test_request(path: Path, expected_sha256: str, *, workspace: 
         raise _reject() from error
 
 
+def _verification_failure(response: object) -> RestrictedPytestError:
+    if authority_unavailable(response):
+        return _reject(response)
+    return RestrictedPytestError(
+        _FAILURE,
+        "Guard could not verify the contained execution receipt. Retry the command or run `hol-guard repair`.",
+    )
+
+
 def check_receipt(
     kind: str, plan_profile: str | None, command: list[str], response: object, *, role: str = "planned"
 ) -> str:
@@ -89,14 +98,6 @@ def check_receipt(
     if isinstance(response.get("approval_resume"), Mapping):
         receipt["approval_resume"] = {}
 
-    def unavailable() -> RestrictedPytestError:
-        if authority_unavailable(response):
-            return _reject(response)
-        return RestrictedPytestError(
-            _FAILURE,
-            "Guard could not verify the contained execution receipt. Retry the command or run `hol-guard repair`.",
-        )
-
     try:
         answer = restricted_native(
             "contained_expectation",
@@ -109,23 +110,45 @@ def check_receipt(
             dict,
         )
     except RestrictedPytestError as error:
-        raise unavailable() from error
+        raise _verification_failure(response) from error
     if not isinstance(answer, dict) or set(answer) != {"outcome"}:
-        raise unavailable()
+        raise _verification_failure(response)
     outcome = answer["outcome"]
     if not isinstance(outcome, str) or outcome not in ("accept", "reject", "retry_wrapped"):
-        raise unavailable()
+        raise _verification_failure(response)
     return outcome
 
 
-def _contained_receipt(receipt: object) -> bool:
-    return (
-        isinstance(receipt, Mapping)
-        and receipt.get("decision") == "deny"
-        and receipt.get("policy_action") == "sandbox-required"
-        and isinstance(receipt.get("required_execution_profile"), str)
-        and receipt.get("observe_mode") is not True
+def receipt_route(response: object) -> str:
+    """Read the native route without sending command text or approval details."""
+    from ..native_restricted_pytest import restricted_native
+
+    if not isinstance(response, Mapping) or authority_unavailable(response):
+        return "other"
+    keys = (
+        "decision",
+        "policy_action",
+        "reason_code",
+        "required_execution_profile",
+        "observe_mode",
+        "command_binding_digest",
     )
+    fields = {key: response[key] for key in keys if key in response}
+    try:
+        answer = restricted_native("contained_expectation", {"route": fields}, dict)
+    except RestrictedPytestError as error:
+        raise _verification_failure(response) from error
+    if isinstance(answer, dict) and set(answer) == {"route"}:
+        route = answer["route"]
+        if isinstance(route, str) and route in ("workspace", "contained", "plain", "other"):
+            return route
+    raise _verification_failure(response)
+
+
+def carried_receipt(response: object, issued: Mapping[str, object] | None) -> object:
+    if issued is not None and receipt_route(response) == "plain":
+        return issued
+    return response
 
 
 def directory_plan(
