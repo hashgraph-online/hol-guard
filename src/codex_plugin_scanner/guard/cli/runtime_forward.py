@@ -150,6 +150,8 @@ def run_forward(args: argparse.Namespace, *, output_stream: TextIO | None = None
         argv.insert(0, "--json")
     if args.forward_help:
         argv.insert(0, "--help")
+    elif forwarded[-1:] in (["--help"], ["-h"]):
+        pass  # `context status --help` prints usage, so it must not prepare the home.
     elif not needs_resident and raw_home is None and _names_store(forwarded):
         pass  # The command reads the named store and needs no home.
     else:

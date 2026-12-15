@@ -233,6 +233,28 @@ def test_ctx_is_a_short_name_for_context(monkeypatch, prerequisite, tmp_path: Pa
     assert calls[0][1] == "context" and calls[0][-2:] == ["status", "--json"]
 
 
+@pytest.mark.parametrize(
+    "words",
+    [["status", "--help"], ["status", "-h"], ["status", "--guard-home", "elsewhere", "--help"], ["--help"]],
+)
+def test_context_help_never_prepares_the_home(monkeypatch, prerequisite, words: list[str]) -> None:
+    from codex_plugin_scanner.cli import _build_parser
+    from codex_plugin_scanner.guard.cli.commands_router import run_guard_command
+
+    calls: list[list[str]] = []
+
+    def run(argv: list[str], **_: object) -> SimpleNamespace:
+        calls.append(list(argv))
+        return SimpleNamespace(returncode=0, stdout=b"usage")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    args = _build_parser("hol-guard", program_mode="hol-guard").parse_args(["ctx", *words])
+    assert run_guard_command(args, output_stream=io.StringIO()) == 0
+    assert prerequisite == []
+    assert "--guard-home" not in calls[0]
+    assert calls[0][-1] in ("--help", "-h")
+
+
 def test_metrics_forwards_without_preparing_the_resident(monkeypatch, prerequisite, tmp_path: Path) -> None:
     from codex_plugin_scanner.cli import _build_parser
     from codex_plugin_scanner.guard.cli.commands_router import run_guard_command

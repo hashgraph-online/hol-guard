@@ -96,6 +96,9 @@ def _run(command: str, workspace: Path, home: Path, stub_dir: Path | None = None
         "LANG": "C.UTF-8",
         "PATH": f"{stub_dir}{os.pathsep}{path}" if stub_dir else path,
     }
+    if native := os.environ.get("HOL_GUARD_NATIVE_BINARY"):
+        # `hol-guard <verb> --help` is answered by the native runtime this lane was built with.
+        environment["HOL_GUARD_NATIVE_BINARY"] = native
     return subprocess.run(
         ["bash", "-c", command], cwd=workspace, env=environment, capture_output=True, text=True, timeout=60
     )
