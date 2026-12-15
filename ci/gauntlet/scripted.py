@@ -21,6 +21,7 @@ import platform
 import re
 import sys
 from collections import Counter
+from collections.abc import Iterable
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -195,12 +196,48 @@ def known_gaps(path: Path = KNOWN_GAPS) -> dict[str, dict[str, str]]:
             # A gap may pin the one result it covers, so any other failure of the case still fails.
             reason, only = (entry.get("reason"), entry.get("only_when")) if isinstance(entry, dict) else (entry, None)
             pinned = isinstance(entry, dict)
-            if pinned and (set(entry) != {"reason", "only_when"} or not isinstance(only, str) or not only):
+            also = entry.get("also_codes", []) if pinned else []
+            if pinned and (
+                not {"reason", "only_when"} <= set(entry) <= {"reason", "only_when", "also_codes"}
+                or not isinstance(only, str)
+                or not only
+                or not isinstance(also, list)
+                or not all(isinstance(code, str) and code for code in also)
+            ):
                 raise ValueError(f"{key} known gap {case_id} must name only its reason and the result it covers")
             if not isinstance(reason, str) or not reason.strip():
                 raise ValueError(f"{key} known gap {case_id} has no reason")
         gaps[key] = dict(section)
     return gaps
+
+
+def _only_pinned_result(case: dict[str, Any], pinned: str, also: Iterable[str] = ()) -> bool:
+    """Whether the case failed with the pinned result and nothing else.
+
+    The reason names only the first interruption, so every other interruption must carry the
+    pinned reason code, or one of the codes the gap also names, or a second warning would hide
+    behind the one the gap covers. The same code on another command of the case is the same gap.
+    """
+    if case.get("reason") != pinned:
+        return False
+    # A pinned warning names the first interruption only, so a command that ran and failed
+    # must still fail the gate: the gap excuses the warning, not an unfinished task.
+    differential = case.get("differential") or []
+    if any(row.get("verdict") in ("box-failed", "guarded-failed") for row in differential):
+        return False
+    # An allow case must finish its work, so any command that ran and exited nonzero fails it,
+    # whatever the host twin did and whether or not the run had a twin at all.
+    ran = [(row.get("route"), row.get("exit")) for row in differential]
+    ran += zip(case.get("routes") or [], case.get("exits") or [], strict=False)
+    if case.get("expectation") == "allow" and any(route != "stopped" and status != 0 for route, status in ran):
+        return False
+    record = case.get("interruptions")
+    events = record.get("events") if isinstance(record, dict) else None
+    if not events:
+        return True
+    code = pinned.rsplit("(", 1)[-1].rstrip(")") if pinned.endswith(")") else None
+    allowed = {code, *also}
+    return code is not None and all(isinstance(event, dict) and event.get("reason_code") in allowed for event in events)
 
 
 def gate_failures(cases: list[dict[str, Any]], gaps: dict[str, Any]) -> list[str]:
@@ -212,7 +249,11 @@ def gate_failures(cases: list[dict[str, Any]], gaps: dict[str, Any]) -> list[str
     failures = []
     for case in cases:
         gap = gaps.get(case["id"])
-        if isinstance(gap, dict) and case["outcome"] != "pass" and case.get("reason") != gap["only_when"]:
+        if (
+            isinstance(gap, dict)
+            and case["outcome"] != "pass"
+            and not _only_pinned_result(case, gap["only_when"], gap.get("also_codes", ()))
+        ):
             gap = None
         if gap is None and case["outcome"] != "pass":
             failures.append(f"{case['id']}: {case['outcome']}: {case.get('reason', '')}")
@@ -362,6 +403,7 @@ def run_scripted_suite(
             row["differential"] = command_differential(guarded.get("scripted", []), host.get("scripted", []))
         else:
             row["routes"] = [entry.get("route") for entry in guarded.get("scripted", [])]
+            row["exits"] = [entry.get("exit") for entry in guarded.get("scripted", [])]
         cases.append(row)
     report_broker_routes(workdir, {case["id"] for case in cases if case["outcome"] != "pass"})
     report = {

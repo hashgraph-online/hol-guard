@@ -33,6 +33,10 @@ fn kebab(byte: u8) -> bool {
     matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'-')
 }
 
+fn snake(byte: u8) -> bool {
+    matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'_')
+}
+
 fn camel(byte: u8) -> bool {
     byte.is_ascii_alphanumeric()
 }
@@ -288,7 +292,15 @@ impl HarnessProfileV1 {
                         })
             });
         let named = name(&self.harness, 48, kebab) && text(&self.publisher.name, 120);
-        if id && lists && locations && toggle && tools && named {
+        let servers: Vec<&String> = self.host_ui_tools.iter().map(|s| &s.server).collect();
+        let host_ui = unique(&servers, 16)
+            && self.host_ui_tools.iter().all(|server| {
+                name(&server.server, 64, snake)
+                    && !server.tools.is_empty()
+                    && unique(&server.tools, 32)
+                    && server.tools.iter().all(|tool| name(tool, 64, snake))
+            });
+        if id && lists && locations && toggle && tools && named && host_ui {
             Ok(())
         } else {
             Err("harness_profile_out_of_bounds")
