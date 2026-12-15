@@ -54,6 +54,7 @@ struct Request {
     next_target: Option<progress::Progress>,
     target_answer: Option<Value>,
     summary: Option<summary::Report>,
+    control: Option<control::Control>,
     #[serde(default)]
     path: Option<String>,
     #[serde(default)]
@@ -178,6 +179,7 @@ fn answer(request: &Request) -> Result<Value, String> {
         || request.next_target.is_some() != (request.op == "next-target")
         || (request.target_answer.is_some() && request.next_target.is_none())
         || request.summary.is_some() != (request.op == "render-summary")
+        || request.control.is_some() != (request.op == "control")
         || (request.scope.is_some()
             && (!matches!(
                 request.op.as_str(),
@@ -199,6 +201,7 @@ fn answer(request: &Request) -> Result<Value, String> {
         }
         _ if request.has_backup_fields() => Err(invalid()),
         "render-summary" => summary::answer(request),
+        "control" => control::answer(request),
         "next-target"
             if request.path.is_none()
                 && request.candidates.is_empty()
@@ -476,6 +479,8 @@ fn write_temporary(
 
 #[path = "hook_removal_backup.rs"]
 mod backup;
+#[path = "hook_removal_control.rs"]
+pub(crate) mod control;
 #[path = "hook_removal_plan.rs"]
 mod plan;
 pub(crate) use plan::{preflight::FEATURE as PREFLIGHT_FEATURE, PlanRequest};
