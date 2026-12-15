@@ -218,6 +218,61 @@ async function mockConsent(page: Page) {
   });
 }
 
+test("a private invite survives first sign-in and device setup without sharing the work name", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const { calls } = await openNetwork(page, "manual");
+  await mockConsent(page);
+  const joins: unknown[] = [];
+  const actions: unknown[] = [];
+  await page.route("**/agent-network/status", route => route.fulfill({ json: {
+    enabled: true, enrollment_auth: "cloud_dpop_v1", networks: joins.length,
+    local_networks: joins.length ? [{ network_id: "team", display_name: "Team" }] : [],
+  } }));
+  await page.route("**/v1/swarm", route => route.fulfill({ json: { agents: [] } }));
+  await page.route("**/broker/pair", route => {
+    const input = route.request().postDataJSON();
+    actions.push(input);
+    if (actions.length === 1) return route.fulfill({ status: 401, json: { error: "network_consent_required" } });
+    return route.fulfill({ json: { account, scope, profiles: input.action === "setup" ? [profile] : [] } });
+  });
+  await page.route("**/agent-network/join", route => {
+    joins.push(route.request().postDataJSON());
+    return route.fulfill({ json: { state: "joined", network_id: "team" } });
+  });
+  await page.reload();
+  await page.getByText("Browse Networks", { exact: true }).click();
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await button("Join a Network").press("Enter");
+  await button("I already have an invite").press("Enter");
+  await page.getByText("Paste text instead").click();
+  const invite = {
+    network_id: "team", display_name: "Team", invite_id: "fixture", owner_public_key: "fixture",
+    expires_at: "2099-01-01T00:00:00Z", owner_fingerprint_sha256: "a".repeat(64),
+    signature: "test", mls_welcome: "private-welcome", mls_ratchet_tree: "tree", mls_material_signature: "test",
+  };
+  const input = page.getByRole("textbox", { name: "Invite from the owner" });
+  await input.fill(JSON.stringify(invite));
+  const check = page.getByLabel("The full owner fingerprint matches.");
+  await check.check();
+  expect(actions).toEqual([]);
+  await button("Set up or manage profiles").press("Enter");
+  await button("Continue with Guard Cloud").press("Enter");
+  await page.getByLabel("Work name").fill("River");
+  await button("Set up this device").press("Enter");
+  await expect(page.getByText("River", { exact: true })).toBeVisible();
+  await expect(input).toHaveValue(JSON.stringify(invite));
+  await expect(check).not.toBeChecked();
+  await expect(button("Join verified Network")).toBeDisabled();
+  expect(joins).toEqual([]);
+  const list = { action: "list", profile_version: 1 };
+  expect(actions).toEqual([list, list, { action: "setup", profile_version: 1, scope, name: "River" }]);
+  expect(await page.evaluate(() => JSON.stringify([location.href, history.state, localStorage, sessionStorage]))).not.toContain("private-welcome");
+  await check.press("Space");
+  await button("Join verified Network").press("Enter");
+  await expect.poll(() => joins).toEqual([{ ...invite, confirmed_owner_fingerprint_sha256: invite.owner_fingerprint_sha256 }]);
+  expect(calls).toEqual([]);
+});
+
 test("leaving for Cloud consent resumes the preview without creating a profile", async ({ page }) => {
   await openNetwork(page, "manual");
   const actions: string[] = [];

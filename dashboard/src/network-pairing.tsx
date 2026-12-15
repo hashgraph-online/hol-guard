@@ -1,5 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import { CopyValue, TransferInput } from "./network-transfer";
+import { NetworkProfiles } from "./network-profiles";
+import type { GuardCloudUserProfile } from "./guard-types";
 
 import { ActionButton } from "./approval-center-primitives";
 import {
@@ -130,7 +132,11 @@ function useExpired(deadline: number) {
   return expired;
 }
 
-export function NetworkJoinPanel({ onJoined, onUnconfirmed }: { onJoined: (networkId: string) => void; onUnconfirmed: () => void }) {
+export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
+  onJoined: (networkId: string) => void;
+  onUnconfirmed: () => void;
+  profiles?: { cloudProfile?: GuardCloudUserProfile | null };
+}) {
   const [request, setRequest] = useState<AgentNetworkJoinRequest | null>(null);
   const [connectedAddress, setConnectedAddress] = useState<string>();
   const [inviteText, setInviteText] = useState("");
@@ -198,6 +204,9 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed }: { onJoined: (netwo
           onChange={text => { setInviteText(text); setConfirmed(false); setError(""); }} />
         {inviteText && !invite ? <p className="mt-2 text-sm text-brand-dark/80" role="status">Paste the complete invite from the owner.</p> : null}
         {invite && expired ? <p className="mt-2 text-sm text-brand-dark/80" role="status">This invite has expired. Ask the owner for a fresh one.</p> : null}
+        {invite && !expired && profiles && !pending && <div className="mt-4">
+          <NetworkProfiles cloudProfile={profiles.cloudProfile} onInviteSetup={() => setConfirmed(false)} />
+        </div>}
         {invite && !expired ? (
           <div className="my-3 rounded-lg bg-surface-2 p-3">
             <p className={labelClass}>Unverified Network · <bdi className="break-all">{invite.display_name}</bdi></p>

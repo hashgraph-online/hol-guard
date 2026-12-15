@@ -337,7 +337,9 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
       </p>}
       {!uncertain && route === "/networks/join" && status?.enabled && !status.recovery_required && (
         <div hidden={statusUnavailable} inert={statusUnavailable}>
-          <NetworkJoinPanel onJoined={openNetwork} onUnconfirmed={checkUnconfirmedSetup} />
+          <NetworkJoinPanel key={enrollmentScope} onJoined={openNetwork} onUnconfirmed={checkUnconfirmedSetup}
+            profiles={status.enrollment_auth === "cloud_dpop_v1"
+              ? { cloudProfile: props.cloudProfile } : undefined} />
         </div>
       )}
       {route === "/networks" && !statusUnavailable && !status?.recovery_required && localNetworks.length > 0 ? (

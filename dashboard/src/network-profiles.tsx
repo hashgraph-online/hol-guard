@@ -25,7 +25,10 @@ export function useEnrollmentScope(profile?: GuardCloudUserProfile | null, works
   return revision;
 }
 
-export function NetworkProfiles({ cloudProfile }: { cloudProfile?: GuardCloudUserProfile | null }) {
+export function NetworkProfiles({ cloudProfile, onInviteSetup }: {
+  cloudProfile?: GuardCloudUserProfile | null;
+  onInviteSetup?: () => void;
+}) {
   const [open, setOpen] = useState(false);
   const [page, setPage] = useState<DeviceProfilePage>();
   const [devices, setDevices] = useState<string>();
@@ -111,7 +114,9 @@ export function NetworkProfiles({ cloudProfile }: { cloudProfile?: GuardCloudUse
         setEdit(undefined);
         setName(undefined);
       }
-      if (input.action === "setup") setNotice("Device connected. Choose a Network to join or create your own.");
+      if (input.action === "setup") setNotice(onInviteSetup
+        ? "Device connected. Check the owner’s fingerprint below to finish joining."
+        : "Device connected. Choose a Network to join or create your own.");
       if (input.action === "create") setNotice("Profile added. Your default is unchanged.");
       if (input.action === "rename") setNotice("Private profile renamed. Your default is unchanged.");
       if (input.action === "default") setNotice("Default updated. Existing work stays with its original profile.");
@@ -146,9 +151,15 @@ export function NetworkProfiles({ cloudProfile }: { cloudProfile?: GuardCloudUse
       <HiMiniComputerDesktop aria-hidden="true" className="size-6" />
       <div className="min-w-0 flex-1 basis-48">
         <h2 className="font-semibold">This device</h2>
-        <p className="text-slate-600">Use one work profile across your local apps. You can set it up before opening them.</p>
+        <p className="text-slate-600">{onInviteSetup
+          ? "Optional. Set up your work profile here. Your invite stays on this device and your work name stays out of the join request."
+          : "Use one work profile across your local apps. You can set it up before opening them."}</p>
       </div>
-      <ActionButton variant="quiet" aria-expanded={open} onClick={() => open ? close() : void run()}>
+      <ActionButton variant="quiet" aria-expanded={open} onClick={() => {
+        if (open) return close();
+        onInviteSetup?.();
+        void run();
+      }}>
         {open ? "Close profiles" : "Set up or manage profiles"}
       </ActionButton>
     </div>
