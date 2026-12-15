@@ -1327,7 +1327,7 @@ function useRegistrationName() {
         return;
       }
       setPage({ ...result, profiles });
-      select((profiles.find((p) => p.isDefault) ?? profiles[0]).id);
+      select(profiles.find((p) => p.isDefault)?.id ?? "");
     } catch (error) {
       if (current !== generation.current) return;
       if (error instanceof NetworkConsentRequired) setConsent(true);
@@ -1338,11 +1338,15 @@ function useRegistrationName() {
   }
   const picker = /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0 space-y-2 sm:col-span-2", children: [
     page && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-      page.profiles.length > 1 && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: label, children: [
+      !selected && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Your default profile isn’t linked to this computer. Choose a profile to use for registration." }),
+      (page.profiles.length > 1 || !page.profiles[0].isDefault) && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: label, children: [
         "Work profile",
-        /* @__PURE__ */ jsxRuntimeExports.jsx("select", { className: field, value: selected, onChange: (e) => select(e.target.value), children: page.profiles.map((p) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: p.id, children: p.name }, p.id)) })
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("select", { className: field, value: selected, onChange: (e) => select(e.target.value), children: [
+          !selected && /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "", disabled: true, children: "Choose a profile" }),
+          page.profiles.map((p) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: p.id, children: p.name }, p.id))
+        ] })
       ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "This name will be public if you confirm registration. Changing your profile later won’t rename the public agent." }),
+      selected && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "This name will be public if you confirm registration. Changing your profile later won’t rename the public agent." }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", onClick: () => setName(manual), children: "Use another name" })
     ] }),
     consent && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
@@ -1358,8 +1362,9 @@ function useRegistrationName() {
     !page && !consent && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", disabled: loading, onClick: () => void lookup(), children: loading ? "Checking profiles…" : "Use my work name" }),
     message && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: message })
   ] });
+  const name = page ? page.profiles.find((p) => p.id === selected)?.name ?? "" : manual;
   return {
-    name: consent ? "" : page?.profiles.find((p) => p.id === selected)?.name ?? manual,
+    name: consent ? "" : name,
     setName,
     picker,
     loading,
