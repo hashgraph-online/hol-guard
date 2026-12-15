@@ -110,17 +110,17 @@ Phase 1 (PR 4 to 8) and phase 2 (PR 9 to 14) can run side by side. The first use
 
 - [ ] **BPN-T006** `SPIKE` Pause and continue of top-level document requests in the relay with both main drivers, including a driver that also intercepts requests, and a latency bench. Evidence: decision record with numbers and a go or no-go for PRD C2.
 - [ ] **BPN-T007** `SPIKE` Where a site-bound secret is swapped in for each main driver, and how it is removed from returned text and logs. Evidence: decision record.
-- [ ] **BPN-T008** Contract tolerance: tests that pin what an older decoder does with a new verb and a new field, and what the current decoder does with an older stored action. Evidence: tests; a versioning note in the decision record.
-- [ ] **BPN-T009** Pinned class table: one test that lists the class of every protocol method and every first-party tool named in PRD C9 and B1. It may be red for the wrong ones; mark those expected-to-change with the slice that fixes them. Evidence: the test.
+- [x] **BPN-T008** Contract tolerance: tests that pin what an older decoder does with a new verb and a new field, and what the current decoder does with an older stored action. Evidence: tests; a versioning note in the decision record. Landed in #10141: the guard-contracts tolerance tests.
+- [x] **BPN-T009** Pinned class table: one test that lists the class of every protocol method and every first-party tool named in PRD C9 and B1. It may be red for the wrong ones; mark those expected-to-change with the slice that fixes them. Evidence: the test. Landed in #10141: `browser_class_table_tests.rs`; BPN-T034..T037 cleared its rows.
 - [ ] **BPN-T010** Read each supported agent tool's hook payload for two things: the person's last request, and tool calls from the product's built-in browser. Evidence: a table in the decision record (tool, has request text, has built-in browser calls).
 - [ ] **BPN-T011** `SPIKE` Presence check on each desktop platform, and whether a headless browser shares the system clipboard. Evidence: decision record.
 
 ### PR 3: Fixture site server and catalog backfill
 
-- [ ] **BPN-T012** Add a small fixture site server for Gauntlet browser cases with synthetic host names: redirect chains, timed moves, script moves, popups, cross-site forms, downloads of each kind, look-alike names, consent-shaped and device-code-shaped pages, payment forms, permission prompts. Evidence: server self-test; no case reaches a real site.
+- [x] **BPN-T012** Add a small fixture site server for Gauntlet browser cases with synthetic host names: redirect chains, timed moves, script moves, popups, cross-site forms, downloads of each kind, look-alike names, consent-shaped and device-code-shaped pages, payment forms, permission prompts. Evidence: server self-test; no case reaches a real site. Landed in #10144: the stand-in page server for the browser case matrix.
 - [ ] **BPN-T013** Add live cases for the 21 "code only" rows of PRD section 12 that can run in a harness (one-time code, payment field, storage and cookie write, dialogs, permissions, clipboard, interception, download card, frame step, international name, address flags, attach styles, unknown profile mode, merged steps). Evidence: case ids listed against the matrix rows; tick BP-T058.
 - [ ] **BPN-T014** Add the two quiet full tasks with a browser check of a local page. Evidence: discover-mode output shows no would-have-stopped verdict; tick BP-T184.
-- [ ] **BPN-T015** Add a matrix check: a test that fails when a PRD section 12 row marked as runnable has no case id. Keep the row list in the repository copy of the plan. Evidence: the test.
+- [x] **BPN-T015** Add a matrix check: a test that fails when a PRD section 12 row marked as runnable has no case id. Keep the row list in the repository copy of the plan. Evidence: the test. Landed in #10144: the matrix check over PRD section 12.
 
 ## Phase 1: silent setup
 
@@ -171,11 +171,11 @@ Phase 1 (PR 4 to 8) and phase 2 (PR 9 to 14) can run side by side. The first use
 
 ### PR 10: Type the 43 untyped tools, and the lint
 
-- [ ] **BPN-T034** Playwright MCP profile: type its 17 `Other` tools. Evidence: profile diff; BPN-T009 table rows go green.
-- [ ] **BPN-T035** Chrome DevTools MCP profile: type its 13 `Other` tools. Evidence: same.
-- [ ] **BPN-T036** Browserbase (7), browser-use (5) and Browser MCP (1). Evidence: same.
-- [ ] **BPN-T037** Type the `Extensions`, `WebAuthn`, `Autofill`, `FedCm`, `DeviceAccess`, `PWA` and `ServiceWorker` protocol domains instead of `Other`. Evidence: table test.
-- [ ] **BPN-T038** `validate --browser` refuses `Other` on risky name stems without a written reason. Evidence: validator tests; shipped profiles pass.
+- [x] **BPN-T034** Playwright MCP profile: type its 17 `Other` tools. Evidence: profile diff; BPN-T009 table rows go green. Landed: 17 Playwright MCP tools typed (`Record`, `Emulate`, `ProfileManage`, `CookieRead`, `Evaluate`); all stay privileged.
+- [x] **BPN-T035** Chrome DevTools MCP profile: type its 13 `Other` tools. Evidence: same. Landed: 13 Chrome DevTools MCP tools typed (`ExtensionManage`, `AppInstall`, `AuthenticatorManage`, `ProfileManage`, `CookieRead`, `Intercept`, `Record`).
+- [x] **BPN-T036** Browserbase (7), browser-use (5) and Browser MCP (1). Evidence: same. Landed: the Browserbase and browser-use instruction tools are `Delegate`, `browser_exec` and Browser MCP's `browser` are `Evaluate`, `browser_login` is `ProfileManage`; harness `browser#act` is `Delegate` and `browser_action#resize` is `Emulate`. `browser#dialog` stays `Other` for BPN-T039. `browser_feedback` stays `Other` with a written reason, since it sends a message to the publisher and no verb names that.
+- [x] **BPN-T037** Type the `Extensions`, `WebAuthn`, `Autofill`, `FedCm`, `DeviceAccess`, `PWA` and `ServiceWorker` protocol domains instead of `Other`. Evidence: table test. Landed: `Extensions` → `ExtensionManage`, `WebAuthn` and `FedCm` → `AuthenticatorManage`, `Autofill` → `ProfileManage`, `DeviceAccess` → `Permission`, `PWA` and `ServiceWorker` → `AppInstall`. Each verb adds no sensitive surface, so saved approvals keep matching.
+- [x] **BPN-T038** `validate --browser` refuses `Other` on risky name stems without a written reason. Evidence: validator tests; shipped profiles pass. Landed: `browser_driver_other_reason.rs`; the profile field is `otherReason`.
 - [ ] **BPN-T039** Headline, class per browser kind and gate rows for each new verb. Gauntlet pairs: extension install, passkey authenticator, sign-in headers, profile switch, recording in your own browser. Evidence: case ids.
 
 ### PR 11: Delegated-tool card

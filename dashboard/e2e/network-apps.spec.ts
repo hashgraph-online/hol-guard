@@ -96,6 +96,34 @@ test("returning to Guard drops a stopped session without losing the registration
   expect(calls).toEqual([]);
 });
 
+test("similar Network names stay distinct through agent setup", async ({ page }) => {
+  const { calls, openTab } = await openNetwork(page);
+  await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+    enabled: true, enrollment_auth: "cloud_dpop_v1", networks: 2, local_networks: [
+      { network_id: "alpha", display_name: "Labs", can_invite: true },
+      { network_id: "beta", display_name: "Ｌabs", can_invite: true },
+    ],
+  } }));
+  await page.reload();
+  await page.getByRole("button", { name: "Ｌabs · beta", exact: true }).click();
+  await openTab("Agents");
+  const destination = page.getByLabel("Network for registration");
+  await expect(destination).toHaveValue("beta");
+  await expect(destination.locator("option:checked")).toHaveText("Ｌabs · beta");
+  await expect(destination).toBeDisabled();
+  expect(calls).toEqual([]);
+});
+
+test("similar local names keep distinct session choices", async ({ page }) => {
+  const { calls, openTab } = await openNetwork(page, "manual", "codex");
+  await openTab("Agents");
+  const picker = page.getByLabel("Managed agent");
+  await expect(picker.locator("option")).toHaveText(["Choose an agent", "Local · codex · managed", "LOCAL · codex · second"]);
+  await picker.selectOption({ index: 2 });
+  await expect(picker).toHaveValue("sha256:" + "c".repeat(64));
+  expect(calls).toEqual([]);
+});
+
 test("same-name sessions show the selected local tool before any purchase", async ({ page }) => {
   const { calls, openTab } = await openNetwork(page, "manual", "claude-code");
   await openTab("Agents");
@@ -182,6 +210,29 @@ test("healthy hooks in Watch mode are never shown as protected", async ({ page }
     await expect(watched).not.toContainText("Protected");
     await expect(rows.filter({ hasText: "Grok CLI" })).toContainText("Protected");
     await page.unroute("**/v1/runtime**");
+  }
+  expect(calls).toEqual([]);
+});
+
+test("desktop apps do not inherit terminal access or become managed sessions", async ({ page }) => {
+  const { calls, openTab } = await openNetwork(page);
+  await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+    enabled: true, enrollment_auth: "cloud_dpop_v1",
+    networks: 1, local_networks: [{ network_id: "alpha", display_name: "Labs", can_invite: true }],
+    desktop_apps: ["muse", "grok_bot", "muse", "unexpected-label"],
+  } }));
+  await page.route("**/v1/runtime**", route => route.fulfill({ json: { ...freeStateSnapshot, managed_installs: [] } }));
+  for (const width of [375, 1280]) {
+    await page.setViewportSize({ width, height: 812 });
+    await page.reload();
+    await openTab("Agents");
+    const desktop = page.getByRole("region", { name: "Desktop apps" });
+    await expect(desktop.getByRole("listitem")).toHaveText(["Muse", "Grok Bot"]);
+    await expect(desktop).toContainText("Guard can’t connect these desktop apps yet");
+    await expect(desktop).not.toContainText(/unexpected-label|Protected|managed session/);
+    await expect(page.getByLabel("Managed agent").locator("option")).toHaveCount(2);
+    await expect(page.getByLabel("Managed agent")).not.toContainText(/Muse|Grok Bot/);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   }
   expect(calls).toEqual([]);
 });

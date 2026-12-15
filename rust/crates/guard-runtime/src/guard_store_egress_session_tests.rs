@@ -127,6 +127,31 @@ fn a_session_is_reused_within_its_key_and_is_live_on_the_broker() {
 }
 
 #[test]
+fn a_newly_protected_branch_rebuilds_the_session() {
+    let guard_home = temp_home("egress-protected");
+    let workspace = guard_home.join("work");
+    std::fs::create_dir_all(&workspace).unwrap();
+    turn_on(&guard_home, "omp", Profile::Standard);
+    let open = || {
+        open_session(
+            &guard_home,
+            &Args(&args("omp", "a", &workspace, &guard_home)),
+        )
+        .unwrap()
+    };
+    let first = open();
+    assert_eq!(first["proxy_url"], open()["proxy_url"]);
+    let harnesses: BTreeSet<String> = ["omp".to_owned()].into_iter().collect();
+    let gate = gate::Gate::new(harnesses, Profile::Standard, BTreeSet::new())
+        .unwrap()
+        .with_protected_refs(["refs/heads/release/*".to_owned()].into_iter().collect())
+        .unwrap();
+    gate::write(&guard_home, &gate).unwrap();
+    // The old outbox holds the old patterns, so the session is not reused.
+    assert_ne!(first["proxy_url"], open()["proxy_url"]);
+}
+
+#[test]
 fn session_keys_do_not_collide_across_name_boundaries() {
     assert_ne!(session_key("ab", "c", "/w"), session_key("a", "bc", "/w"));
     assert_eq!(session_key("a", "b", "/w"), session_key("a", "b", "/w"));
@@ -139,4 +164,42 @@ fn the_daemon_port_the_state_file_records_is_never_a_broker_destination() {
     let reserved = super::reserved_ports(home.path());
     assert!(reserved.contains(&61234) && reserved.contains(&5474));
     assert!(!reserved.contains(&3000));
+}
+
+#[test]
+fn a_local_remote_outside_the_workspace_is_named_in_the_outbox() {
+    if crate::guard_store_egress_credentials::system_git().is_none() {
+        return;
+    }
+    let guard_home = temp_home("egress-outbox");
+    let workspace = guard_home.join("work");
+    let remote = guard_home.join("remote.git");
+    std::fs::create_dir_all(&workspace).unwrap();
+    let git = |dir: &Path, args: &[&str]| {
+        let status = std::process::Command::new("git")
+            .args(args)
+            .current_dir(dir)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .output()
+            .unwrap()
+            .status;
+        assert!(status.success(), "{args:?}");
+    };
+    git(&guard_home, &["init", "-q", "--bare", "remote.git"]);
+    git(&workspace, &["init", "-q"]);
+    let named = remote.to_str().unwrap();
+    git(&workspace, &["remote", "add", "origin", named]);
+    turn_on(&guard_home, "omp", Profile::Standard);
+    let reply = open_session(
+        &guard_home,
+        &Args(&args("omp", "outbox", &workspace, &guard_home)),
+    )
+    .unwrap();
+    assert_eq!(reply["outbox"], json!(true));
+    let remotes = reply["outbox_remotes"].as_array().unwrap();
+    assert_eq!(remotes.len(), 1);
+    assert_eq!(remotes[0]["url"], json!(named));
+    let id = remotes[0]["id"].as_str().unwrap();
+    assert_eq!(id.len(), 32);
+    assert!(id.bytes().all(|b| b.is_ascii_hexdigit()));
 }

@@ -183,6 +183,8 @@ pub(crate) fn local_executable_package_alias(name: &str) -> &str {
         "lab" => "@hapi/lab",
         "cucumber-js" => "@cucumber/cucumber",
         "biome" => "@biomejs/biome",
+        "playwright" => "@playwright/test",
+        "wdio" => "@wdio/cli",
         other => other,
     }
 }

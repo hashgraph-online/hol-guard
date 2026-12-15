@@ -6,8 +6,11 @@
 //! Diff-style reads that can run a configured helper need the helper-context probe or both
 //! `--no-ext-diff` and `--no-textconv`.
 
+#[path = "git_glob_pathspec.rs"]
+mod glob_screen;
 #[path = "git_log_names.rs"]
-mod log_names;
+pub(super) mod log_names;
+use glob_screen::glob_pathspec;
 
 fn has_argument(arguments: &[String], exact: &[&str], prefixes: &[&str]) -> bool {
     arguments.iter().any(|argument| {
@@ -73,36 +76,6 @@ fn tracked_target(value: &str, leading: &[String], context: super::PathContext<'
 /// keep the review.
 fn exclusion_pathspec(arguments: &[String], index: usize) -> bool {
     arguments[..index].iter().any(|argument| argument == "--") && exclusion_magic(&arguments[index])
-}
-
-/// A plain glob pathspec after `--`, such as `'scripts/*deploy*'` or
-/// `'src/*.ts'`, whose only concern is that it might match a credential
-/// file name. A `git grep` pathspec only narrows the files the search reads:
-/// the same search with no pathspec reads every one of them, and the screens
-/// already let it run. A glob that spells a credential name once its
-/// wildcards are filled in (`.env*` names `.envx`) or that some filling turns
-/// into one (`id_r?a` matches `id_rsa`, `.ss?/*` a file below `.ssh`), one that asks for key
-/// files by extension (`keys/*.pem`) or leaves the extension open
-/// (`config/*.*`), a character class, a magic pathspec, an absolute path, a
-/// `..` step and a word before `--` keep the review.
-fn glob_pathspec(arguments: &[String], index: usize) -> bool {
-    let value = &arguments[index];
-    arguments[..index].iter().any(|argument| argument == "--")
-        && value.contains(['*', '?'])
-        && !value.contains(['[', ']', '\\'])
-        && log_names::listed_pathspec(value)
-        && !super::sensitive_read_path_argument(&value.replace(['*', '?'], "x"))
-        && !super::search::literal_glob_names_sensitive_path(value)
-        && !glob_names_key_files(value)
-}
-
-/// The last component of a glob pathspec names key files by extension
-/// (`*.pem`) or leaves the extension to a wildcard (`*.*`, `x.p*`).
-fn glob_names_key_files(value: &str) -> bool {
-    let name = value.rsplit('/').next().unwrap_or(value);
-    name.rsplit_once('.').is_some_and(|(_, extension)| {
-        extension.contains(['*', '?']) || super::search::key_file_name(name)
-    })
 }
 
 /// The spelling of a plain exclusion pathspec, wherever it stands. Only a
@@ -251,12 +224,16 @@ pub(super) fn safe_git_arguments(
     // `refs/replace/`, not expanded over the files that are there.
     let replacement = super::git_side_record_reads::listing_pattern_position(arguments, context);
     let index_objects = super::git_listing_reads::index_stage_object_positions(arguments, context);
+    // `ls-files` pathspecs were screened by `log_names` with its own option
+    // grammar, which refuses `-X list.txt` and the other file options.
+    let listing = crate::command_compatibility::git_inspection_arguments(arguments, context)
+        .is_some_and(|inspected| inspected.first().is_some_and(|word| word == "ls-files"));
     if arguments.iter().enumerate().any(|(index, value)| {
         !search_text.contains(&index)
             && !super::git_format_value::format_value_at(arguments, index)
             && replacement != Some(index)
             && !exclusion_pathspec(arguments, index)
-            && !tree_glob_pathspec(arguments, index)
+            && (listing || !tree_glob_pathspec(arguments, index))
             && ((value.starts_with(':') && !index_objects.contains(&index))
                 || (super::sensitive_read_path_argument(value)
                     && listed.is_none_or(|start| index < start)

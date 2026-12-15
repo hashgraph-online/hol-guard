@@ -39,6 +39,25 @@ sentence after it that names the rule and what to do instead, for example:
 The sentence carries no approval link and never asks the agent to wait, because there is nothing to
 approve: the denial is the sandbox's answer.
 
+### A check that runs out of time
+
+Guard checks a command against your command rules within the hook's time budget. When that check
+runs out of time (`native_command_extension_evaluation_timed_out`), Guard used to ask. With
+contained entry on, the command takes the sandbox route instead, on three conditions:
+
+- the screens in [What still asks](#what-still-asks) run on their own short budget and pass;
+- the command names no removal, move, overwrite or in-place edit program (`rm`, `mv`, `find`,
+  `git`, `sed`, `dd` and the like) and writes no file through a redirection, because those
+  screens find such effects only through the rules that did not finish;
+- the receipt says the check did not finish.
+
+The sink that runs it takes its second receipt with the sink's longer budget. It launches only when
+that check finishes and still sends the command to the sandbox. A second check that runs out of time
+too ends the call with a tool error that asks the agent to run the same command again, and a check
+that finishes and finds a rule the sandbox cannot answer for refuses the run. No command runs
+without a finished check of your rules. A block from an administrator and a global block still stop
+the command before any of this.
+
 ## Path classes
 
 The sandbox decides file access by path class, not by the words in the command. The classes are

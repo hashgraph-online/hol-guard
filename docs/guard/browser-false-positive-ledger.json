@@ -64,6 +64,22 @@
       "fix_pr": 9321,
       "gate_row": "browser-playwright-navigate-site-grant",
       "live_case": "browser-quiet-site-grant-navigate"
+    },
+    {
+      "class": "locked-browser-test-runner-run",
+      "reason_code": "native_command_review_required",
+      "driver": "unmatched",
+      "fix_pr": 10148,
+      "gate_row": "neg-browser-test-run-unlocked-runner-fetch",
+      "live_case": "local-browser-test-run"
+    },
+    {
+      "class": "headless-loopback-capture-temporary-profile",
+      "reason_code": "native_command_review_required",
+      "driver": "unmatched",
+      "fix_pr": 10148,
+      "gate_row": "browser-headless-temporary-profile-screenshot",
+      "live_case": "omp-native-shell-headless-temporary-profile-screenshot"
     }
   ]
 }

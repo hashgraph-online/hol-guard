@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 
+from .guard.strict_json_pairs import unique_json_object
 from .integrations.scanner_subprocess import ScannerProcessResult
 from .mcp_skill_integrity import SkillFile, has_skill_manifest
+from .mcp_tool_schema import has_tool_schema
 from .version import __version__
 
 MCP_PROTOCOL_VERSIONS = ("2026-07-28", "2025-11-25")
@@ -62,6 +65,17 @@ def _mcp_probe_input(protocol_version: str) -> str:
     )
 
 
+class _DiscoveryValueError(ValueError):
+    """A complete value violates the discovery contract."""
+
+
+def _finite_number(token: str) -> float:
+    value = float(token)
+    if not math.isfinite(value):
+        raise ValueError("MCP stdio output contains a non-finite number")
+    return value
+
+
 def _parse_mcp_messages(stdout: str | bytes) -> list[dict[str, object]]:
     """Parse MCP stdio while honoring Content-Length in bytes, not characters."""
 
@@ -71,7 +85,9 @@ def _parse_mcp_messages(stdout: str | bytes) -> list[dict[str, object]]:
     except UnicodeDecodeError as exc:
         raise ValueError("MCP stdio output is not valid UTF-8") from exc
     messages: list[dict[str, object]] = []
-    decoder = json.JSONDecoder()
+    decoder = json.JSONDecoder(
+        object_pairs_hook=unique_json_object, parse_constant=_finite_number, parse_float=_finite_number
+    )
     cursor = 0
     frames_seen = 0
     max_frames = (len(_DISCOVERY_FIELDS) + 3) * 8
@@ -120,6 +136,8 @@ def _parse_mcp_messages(stdout: str | bytes) -> list[dict[str, object]]:
                 value, next_cursor = decoder.raw_decode(suffix.lstrip())
             except json.JSONDecodeError:
                 raise ValueError("MCP stdio output contains a non-JSON message") from None
+            except ValueError as exc:
+                raise _DiscoveryValueError("Invalid MCP stdio JSON field or number") from exc
             consumed_text = suffix[: leading + next_cursor]
             cursor += len(consumed_text.encode("utf-8"))
             if isinstance(value, dict) and value.get("jsonrpc") == "2.0":
@@ -127,9 +145,11 @@ def _parse_mcp_messages(stdout: str | bytes) -> list[dict[str, object]]:
                 continue
             raise ValueError("MCP stdio output contains an invalid JSON-RPC message")
         try:
-            value = json.loads(candidate)
+            value = decoder.decode(candidate)
         except json.JSONDecodeError:
             raise ValueError("MCP stdio Content-Length frame is not valid JSON") from None
+        except ValueError as exc:
+            raise _DiscoveryValueError("Invalid MCP stdio JSON field or number") from exc
         if isinstance(value, dict) and value.get("jsonrpc") == "2.0":
             messages.append(value)
             continue
@@ -267,20 +287,6 @@ def _mcp_responses_by_id(messages: list[dict[str, object]]) -> dict[int, dict[st
     return responses
 
 
-def _has_tool_schema(tool: object, protocol: str) -> bool:
-    if not isinstance(tool, dict) or not isinstance(tool.get("name"), str) or not tool["name"].strip():
-        return False
-    input_schema = tool.get("inputSchema")
-    if not isinstance(input_schema, dict) or input_schema.get("type") != "object":
-        return False
-    if "outputSchema" not in tool:
-        return True
-    output_schema = tool["outputSchema"]
-    return isinstance(output_schema, dict) and (
-        protocol == MCP_PROTOCOL_VERSIONS[0] or output_schema.get("type") == "object"
-    )
-
-
 def _complete_list_result(response: dict[str, object], field: str, protocol: str) -> dict[str, object] | None:
     result = response.get("result")
     default_type = "complete" if protocol == MCP_PROTOCOL_VERSIONS[1] else None
@@ -289,7 +295,8 @@ def _complete_list_result(response: dict[str, object], field: str, protocol: str
     items = result.get(field)
     if not isinstance(items, list):
         return None
-    if field == "tools" and not all(_has_tool_schema(tool, protocol) for tool in items):
+    modern = protocol == MCP_PROTOCOL_VERSIONS[0]
+    if field == "tools" and not all(has_tool_schema(tool, modern=modern) for tool in items):
         return None
     if field == "skills":
         ttl = result.get("ttlMs")
@@ -401,6 +408,8 @@ class _McpDiscoveryPages:
             return b"", True
         try:
             messages = _parse_mcp_messages(stdout)
+        except _DiscoveryValueError:
+            return b"", True
         except (ValueError, RecursionError):
             # A read can end in the middle of a frame.
             return b"", False

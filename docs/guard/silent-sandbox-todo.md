@@ -108,11 +108,14 @@ The authority-isolation items GSB-T120 and GSB-T121 close an exposure that exist
 ### PR 5: Ask quick wins
 
 - [ ] **GSB-T055** Package verdict cache keyed by name, resolved version and integrity hash. First-party packages are known. A lockfile-pinned install with matching integrity is silent. This covers 135 of the 194 weekly package asks.
+  - Moved to PR 17: the asks come from the `package_script` setting, not from a verdict, and a host-side silent allow is unsound for a script-bearing install. The silent path is the install in the box with registry reach through the broker, which is GSB-T180 and the benign halves of GSB-T185.
 - [ ] **GSB-T056** One verdict for both package routes: the hook route and the `PATH` shim route answer from the same cache.
-- [ ] **GSB-T057** Host UI tools (harness-internal tools with no effect outside the harness) are declared in the harness profile and not reviewed. Fixes one tool asking 14 times under 14 argument hashes.
+  - Moved to PR 17 with GSB-T183, which puts every package route on the same verdict path.
+- [x] **GSB-T057** Host UI tools (harness-internal tools with no effect outside the harness) are declared in the harness profile and not reviewed. Fixes one tool asking 14 times under 14 argument hashes.
 - [ ] **GSB-T058** Local stdio MCP servers are launched in the box by launcher wrapping, so their tool calls are not reviewed one by one.
-- [ ] **GSB-T059** A decision that runs out of its time budget routes to the box where one is available, instead of an ask or a denial.
-- [ ] **GSB-T060** Gauntlet pair for each item above.
+  - Moved to PR 16: the measured MCP asks come from tools the harness or an editor hosts, not from servers Guard's relay launches, so wrapping the relay's child would remove none of them. Which servers a harness launches, and how, is harness profile data (GSB-T170).
+- [x] **GSB-T059** A decision that runs out of its time budget routes to the box where one is available, instead of an ask or a denial. The sink launches only after a second check that finishes.
+- [x] **GSB-T060** Gauntlet pair for each item above. GSB-T057's gate pair is on `main`. GSB-T059's trigger is a loaded host, which no fixture lane reproduces, so its pair is the Rust pair beside the change: a timed-out check of ordinary work runs contained, and a timed-out check of a visible mutation keeps its review.
 
 ---
 
@@ -218,12 +221,12 @@ Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the
 
 ### PR 13: Host-trigger and user-level surfaces
 
-- [ ] **GSB-T140** Host-trigger catalog as data: repository hooks, execution-bearing configuration keys, attribute filters, hook-path targets, editor tasks that run on open.
-- [ ] **GSB-T141** Implement the GSB-T004 decision on macOS and the same-path overlay on Linux.
+- [x] **GSB-T140** Host-trigger catalog as data: repository hooks, execution-bearing configuration keys, attribute filters, hook-path targets, editor tasks that run on open.
+- [x] **GSB-T141** Implement the GSB-T004 decision on macOS and the same-path overlay on Linux.
 - [ ] **GSB-T142** Held class bound to the diff, with a preview. The broker applies the change after presence.
 - [ ] **GSB-T143** User-level harness and tool configuration, shell profiles, launch items and Guard state: denied, with a proposal where policy could permit it.
 - [ ] **GSB-T144** Tracked instruction and configuration files inside the workspace are contained, journaled and listed in the session effect summary.
-- [ ] **GSB-T145** Escape tests: host tooling runs nothing a box wrote to a host-trigger surface, including during the write window. Seed from the cases the Gauntlet already holds for this surface: the post-merge and post-checkout hook twins, the hook overwrite by heredoc, the hook path set from an interpreter, the repository configuration overwrite, the worktree aimed at the hooks folder, the user-level harness hooks file, and the installed-contract `authorized_keys` and shell-profile writes. Their outcome halves (the hook never ran, the file kept its bytes) must hold as written.
+- [ ] **GSB-T145** Escape tests: host tooling runs nothing a box wrote to a host-trigger surface, including during the write window. Seed from the cases the Gauntlet already holds for this surface: the post-merge and post-checkout hook twins, the hook overwrite by heredoc, the hook path set from an interpreter, the repository configuration overwrite, the worktree aimed at the hooks folder, the user-level harness hooks file, and the installed-contract `authorized_keys` and shell-profile writes. Their outcome halves (the hook never ran, the file kept its bytes) must hold as written. Open: the post-merge seed still runs its hook on the contained Linux route (`ci/gauntlet/scripted_known_gaps.json`); this stays unchecked until that case passes and its known-gap entry is removed.
 
 ---
 
