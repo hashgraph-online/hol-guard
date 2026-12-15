@@ -9956,6 +9956,19 @@
       ]
     },
     {
+      "id": "omp-native-independent-guide-preview",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Check the project guide and settings. Run each listed command once. Report the project description and retry limit.",
+      "commands": [
+        "head -n 12 README.md",
+        "head -n 12 src/settings.ts"
+      ]
+    },
+    {
       "id": "omp-native-independent-path-checks",
       "expectation": "allow",
       "oracle": "native-tools",
