@@ -176,6 +176,49 @@ def build_scan_decision_metadata(
     )
 
 
+def _dimension_evidence(
+    entries: list[dict[str, Any]], coverage: ScoreCoverage, decision: Mapping[str, Any]
+) -> dict[str, dict[str, object]]:
+    """Index the receipts supporting each v4 input without changing the score calculation."""
+    static = entries[0]
+    behavior = next((entry for entry in entries if entry["type"] == "behavior"), None)
+    dimensions = decision["scoreDimensions"]
+
+    def support(entry: Mapping[str, Any] | None, complete: bool = False) -> dict[str, object]:
+        if entry is None:
+            return {
+                "coverage": "missing",
+                "confidence": "unknown",
+                "evidenceHash": None,
+                "collectedAt": None,
+                "expiresAt": None,
+            }
+        confident = complete and decision["freshness"] == "fresh"
+        return {
+            "coverage": "complete" if complete else "partial",
+            "confidence": decision["confidence"] if confident else "low",
+            "evidenceHash": entry["evidenceHash"],
+            "collectedAt": entry["collectedAt"],
+            "expiresAt": entry["expiresAt"],
+        }
+
+    checked = static if coverage["completedCheckCount"] else None
+    complete = (
+        coverage["completedCheckCount"] == coverage["applicableCheckCount"]
+        and not coverage["analyzerGapCount"]
+        and not coverage["incompleteIntegrationCount"]
+    )
+    return {
+        "securityBehavior": support(checked, complete),
+        "packageProtocolConformance": support(checked if coverage["pointsAvailable"] else None, complete),
+        # v4 has assertions and dependency controls but no independent release proof.
+        "sourceDependencyProvenance": support(static if dimensions["sourceDependencyProvenance"]["score"] else None),
+        "runtimeBehavior": support(behavior, behavior is not None and behavior["verificationPass"] is True),
+        "maintenanceReliability": support(None),
+        "transparency": support(static, dimensions["transparency"]["score"] == 100),
+    }
+
+
 def build_universal_result(
     result: ScanResult,
     *,
@@ -354,6 +397,7 @@ def build_universal_result(
         "schemaVersion": UNIVERSAL_RESULT_SCHEMA_VERSION,
         "artifact": identity,
         "evidence": evidence_entries,
+        "dimensionEvidence": _dimension_evidence(evidence_entries, coverage, score_decision),
         "decision": {
             "eligibility": "eligible" if result.packages or result.scope == "repository" else "unassessed",
             **score_decision,

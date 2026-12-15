@@ -202,6 +202,12 @@ def test_every_stdio_target_must_complete_discovery(changes):
     assert decision["tier"] == ("verified" if passed else "reviewed")
     assert decision["scoreDimensions"]["runtimeBehavior"]["score"] == (100 if passed else 0)
     assert universal["evidence"][1]["verificationPass"] is passed
+    runtime = universal["dimensionEvidence"]["runtimeBehavior"]
+    assert runtime["coverage"] == ("complete" if passed else "partial")
+    assert runtime["confidence"] == ("high" if passed else "low")
+    for field in ("evidenceHash", "collectedAt", "expiresAt"):
+        assert runtime[field] == universal["evidence"][1][field]
+    assert runtime["evidenceHash"] != universal["dimensionEvidence"]["securityBehavior"]["evidenceHash"]
     assert ("capabilitySnapshot" in universal) is passed
     if not passed:
         assert decision["safetyGate"] == "review"
