@@ -124,7 +124,8 @@ def test_wait_loop_honors_rust_fail_fast_posture_before_first_ack(monkeypatch) -
         pending=False,
     )
 
-    assert publisher.nudges == publisher.waits == 1
+    assert publisher.nudges == 2
+    assert publisher.waits == 1
     assert len(calls) == 1
 
 
@@ -204,4 +205,21 @@ def test_changed_error_requires_new_decision_even_with_same_streak(monkeypatch) 
         publisher, wait, deadline, workspace=None, pending=False, authorized=("native_policy_snapshot_expired", 0)
     )
     admission.assert_called_once_with(publisher, "native_approval_authority_busy", 0, deadline)
-    assert publisher.nudge_retry.call_count == 2
+    assert publisher.nudge_retry.call_count == 3
+
+
+def test_failed_renewal_uses_current_ack_without_probing(monkeypatch) -> None:
+    publisher = Mock(last_error="native_client_timed_out", closed=False)
+    publisher.workspace_admissible_without_overlay.return_value = False
+    publisher.workspace_policy_pending.return_value = False
+    publisher.current_snapshot_binding.return_value = {"generation": 42}
+    worker = Mock(_publish_native_policy=True, policy_snapshot_publisher=publisher)
+    admission = Mock(return_value=False)
+    monkeypatch.setattr(readiness, "_native_wait_for_ack", admission)
+    now = readiness.time.monotonic()
+    assert readiness.prepare_workspace_policy(worker, None, deadline=now + 1, now=now) == {"generation": 42}
+    admission.assert_not_called()
+    publisher.workspace_policy_pending.return_value = True
+    assert readiness.prepare_workspace_policy(worker, None, deadline=now + 1, now=now) is None
+    admission.assert_called_once()
+    publisher.wait_until_ready.assert_not_called()

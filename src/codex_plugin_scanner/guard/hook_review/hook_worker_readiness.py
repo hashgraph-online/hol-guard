@@ -110,7 +110,7 @@ def _wait_nudging_publisher(
     """
 
     nudge = publisher.nudge_retry
-    while True:
+    while time.monotonic() < deadline:
         # A retired publisher returns immediately from wait_until_ready. Do
         # not spin on its closed state for the remainder of the hook budget.
         if getattr(publisher, "closed", False) is True:
@@ -128,6 +128,8 @@ def _wait_nudging_publisher(
         state = (last_error, _resident_streak(publisher))
         if state != authorized:
             if last_error is not None and _native_wait_for_ack(publisher, *state, deadline) is not True:
+                if getattr(publisher, "closed", False) is not True:
+                    _ = nudge()
                 return
             authorized = state
 
@@ -155,22 +157,26 @@ def _wait_for_workspace_publication(
             _ = register_workspace(workspace, deadline=readiness_deadline)
         worker.policy_snapshot_publisher.start()
         wait_until_ready = getattr(worker.policy_snapshot_publisher, "wait_until_ready", None)
-        last_error = getattr(worker.policy_snapshot_publisher, "last_error", None)
-        # A clean first publication has no error to classify. On failure,
-        # only the native admission operation can authorize another wait.
-        state = (last_error, _resident_streak(worker.policy_snapshot_publisher))
-        should_wait = (
-            last_error is None
-            or _native_wait_for_ack(worker.policy_snapshot_publisher, *state, readiness_deadline) is True
-        )
         # A file-less directory adds no overlay, so the current ACK already
         # carries its policy unless an unsettled ancestor overlay is about to
         # join it. Hooks right after `cd` into it need not wait for a publish.
         covered = bool(
             callable(admissible_without_overlay) and admissible_without_overlay(workspace, deadline=readiness_deadline)
         )
-        if callable(wait_until_ready) and should_wait:
-            pending = not covered and callable(workspace_pending) and bool(workspace_pending(workspace))
+        pending = not covered and callable(workspace_pending) and bool(workspace_pending(workspace))
+        last_error = getattr(worker.policy_snapshot_publisher, "last_error", None)
+        # A failed renewal can leave a usable ACK. Never spend the remaining
+        # budget probing the resident in that case. Callers re-read the binding.
+        if last_error is not None and not pending:
+            current = getattr(worker.policy_snapshot_publisher, "current_snapshot_binding", None)
+            if callable(current) and isinstance(current(), dict):
+                return covered
+        state = (last_error, _resident_streak(worker.policy_snapshot_publisher))
+        should_wait = (
+            last_error is None
+            or _native_wait_for_ack(worker.policy_snapshot_publisher, *state, readiness_deadline) is True
+        )
+        if callable(wait_until_ready) and should_wait and time.monotonic() < readiness_deadline:
             if callable(getattr(worker.policy_snapshot_publisher, "nudge_retry", None)):
                 _wait_nudging_publisher(
                     worker.policy_snapshot_publisher,

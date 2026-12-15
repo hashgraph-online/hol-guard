@@ -288,6 +288,10 @@ def test_publisher_recovers_after_failures_and_clears_the_streak(
 
 
 def test_waiting_hook_does_not_sit_out_the_publisher_backoff(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.hook_review.hook_worker_readiness._native_wait_for_ack",
+        lambda *_args: True,
+    )
     # Without a nudge the publisher backs off for five seconds after the first
     # failure, longer than the hook is willing to wait.
     publisher, calls = _publisher_with_flaky_resident(tmp_path, monkeypatch, failures=2, poll_interval_seconds=5.0)
@@ -391,7 +395,11 @@ def test_publisher_retired_while_waiting_stops_without_busy_spin() -> None:
     assert time.monotonic() - started < 1.0
 
 
-def test_repeated_resident_failures_fail_the_hook_fast(tmp_path: Path) -> None:
+def test_repeated_resident_failures_fail_the_hook_fast(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.hook_review.hook_worker_readiness._native_wait_for_ack",
+        Mock(side_effect=[False]),
+    )
     publisher = _StuckPublisher(streak=4)
     worker = Mock(_publish_native_policy=True, policy_snapshot_publisher=publisher, store=None)
     started = time.monotonic()
@@ -403,7 +411,13 @@ def test_repeated_resident_failures_fail_the_hook_fast(tmp_path: Path) -> None:
     assert time.monotonic() - started < 1.0
 
 
-def test_first_resident_failures_are_waited_for_within_the_deadline(tmp_path: Path) -> None:
+def test_first_resident_failures_are_waited_for_within_the_deadline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.hook_review.hook_worker_readiness._native_wait_for_ack",
+        Mock(side_effect=[True]),
+    )
     publisher = _StuckPublisher(streak=1)
     worker = Mock(_publish_native_policy=True, policy_snapshot_publisher=publisher, store=None)
     started = time.monotonic()
@@ -416,7 +430,11 @@ def test_first_resident_failures_are_waited_for_within_the_deadline(tmp_path: Pa
     assert time.monotonic() >= deadline
 
 
-def test_wait_gives_up_when_the_failures_repeat_midway(tmp_path: Path) -> None:
+def test_wait_gives_up_when_the_failures_repeat_midway(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.hook_review.hook_worker_readiness._native_wait_for_ack",
+        Mock(side_effect=[True, False]),
+    )
     publisher = _StuckPublisher(streak=1)
     original_wait = publisher.wait_until_ready
 

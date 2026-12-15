@@ -17,6 +17,10 @@ from codex_plugin_scanner.guard.store import GuardStore
 def waiting_worker(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> tuple[worker_module.HookWorker, NativePolicySnapshotPublisher]:
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.hook_review.hook_worker_readiness._native_wait_for_ack",
+        lambda *_args: True,
+    )
     publisher = NativePolicySnapshotPublisher(store=GuardStore(tmp_path))
     publisher.register_workspace(tmp_path)
     monkeypatch.setattr(publisher, "start", lambda: None)
@@ -156,6 +160,11 @@ def test_other_publication_failures_still_reject_immediately(
 ) -> None:
     worker, publisher = waiting_worker(monkeypatch, tmp_path)
     publisher._record_error(error)
+
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.hook_review.hook_worker_readiness._native_wait_for_ack",
+        lambda *_args: False,
+    )
 
     def must_not_wait(deadline: float) -> bool:
         pytest.fail("Only the exact retryable resident-change error may await a fresh ACK")
