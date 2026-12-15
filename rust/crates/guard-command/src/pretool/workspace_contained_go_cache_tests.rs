@@ -1,7 +1,11 @@
 #![cfg(unix)]
 
-use super::{inside_a_go_build_cache, GO_CACHE_README};
+use super::{GoCaches, GO_CACHE_README};
 use std::path::Path;
+
+fn inside_a_go_build_cache(cwd: &Path, operand: &str) -> bool {
+    GoCaches::default().contain(cwd, operand)
+}
 
 fn write(path: &Path, text: &str) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -103,4 +107,46 @@ fn links_repositories_and_escapes_keep_the_review() {
     go_cache(&cwd.join("vendored"));
     write(&cwd.join("vendored/.git"), "gitdir: ../.git/modules/v\n");
     assert!(!inside_a_go_build_cache(&cwd, "vendored"));
+}
+
+/// A path that leaves the cache again is judged where it lands.
+#[test]
+fn a_path_that_steps_back_out_of_the_cache_keeps_the_review() {
+    let fixture = tempfile::TempDir::new().unwrap();
+    let cwd = fixture.path();
+    go_cache(&cwd.join(".gocache"));
+    write(&cwd.join("notes/draft.md"), "draft");
+    assert!(!inside_a_go_build_cache(cwd, ".gocache/../notes"));
+    assert!(!inside_a_go_build_cache(cwd, ".gocache/ec/../../notes"));
+    assert!(!inside_a_go_build_cache(cwd, ".gocache/.."));
+    assert!(!inside_a_go_build_cache(cwd, ".gocache/.git"));
+}
+
+/// Operands inside one cache share one walk, and the checks for a command
+/// share one entry budget: once it is spent, every later check keeps the
+/// review.
+#[test]
+fn one_command_walks_each_cache_once_within_one_budget() {
+    let fixture = tempfile::TempDir::new().unwrap();
+    let cwd = fixture.path();
+    go_cache(&cwd.join(".gocache"));
+    go_cache(&cwd.join("other"));
+    let mut caches = GoCaches::default();
+    assert!(caches.contain(cwd, ".gocache"));
+    let (spent, _) = caches.budget.unwrap();
+    assert!(caches.contain(cwd, ".gocache/ec"));
+    assert!(caches.contain(cwd, "./.gocache/00"));
+    assert_eq!(caches.budget.unwrap().0, spent, "no second walk");
+    caches.budget = Some((0, std::time::Instant::now() + super::WALK_BUDGET));
+    assert!(!caches.contain(cwd, "other"));
+    assert!(
+        caches.contain(cwd, ".gocache"),
+        "answers already found stand"
+    );
+    // A spent deadline keeps the review just as a spent entry budget does.
+    let mut late = GoCaches {
+        budget: Some((super::ENTRY_BUDGET, std::time::Instant::now())),
+        ..GoCaches::default()
+    };
+    assert!(!late.contain(cwd, ".gocache"));
 }

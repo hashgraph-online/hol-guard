@@ -18,6 +18,8 @@ pub(super) struct IgnoreProbe<'a> {
     /// One probe for each repository a `find` walk reaches inside the
     /// workspace, routed there with `-C`.
     nested: Vec<(std::path::PathBuf, Option<Probe>)>,
+    /// Go build caches already walked for this command.
+    go_caches: go_cache::GoCaches,
 }
 
 impl<'a> IgnoreProbe<'a> {
@@ -30,6 +32,7 @@ impl<'a> IgnoreProbe<'a> {
             execution_environment,
             probe: None,
             nested: Vec::new(),
+            go_caches: go_cache::GoCaches::default(),
         }
     }
 
@@ -75,12 +78,18 @@ impl<'a> IgnoreProbe<'a> {
     /// repository boundary between the workspace and the operand.
     pub(super) fn ignores(&mut self, operand: &str) -> bool {
         let cwd = self.context.cwd.map(Path::new);
-        let Some(probe) = self.probe() else {
+        let (context, environment) = (self.context, self.execution_environment);
+        let Some(probe) = self
+            .probe
+            .get_or_insert_with(|| inert_probe(&[], context, environment))
+            .as_ref()
+        else {
             return false;
         };
+        let go_caches = &mut self.go_caches;
         let literal = format!(":(literal){operand}");
         let ignored = probe.text(&["check-ignore", "--", operand]).is_some()
-            || cwd.is_some_and(|cwd| go_cache::inside_a_go_build_cache(cwd, operand))
+            || cwd.is_some_and(|cwd| go_caches.contain(cwd, operand))
             || (cwd.is_some_and(|cwd| inside_a_self_ignoring_directory(cwd, operand))
                 && probe
                     .output(&[
