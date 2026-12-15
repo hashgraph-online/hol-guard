@@ -299,6 +299,39 @@ def test_requirement_pin_credit(tmp_path, content, pinned):
     assert result.points == (3 if pinned else 0)
 
 
+@pytest.mark.parametrize(
+    ("data", "pinned"),
+    [
+        (b"# -*- coding: latin-1 -*-\n# caf\xe9\nsample==1.0", True),
+        (b"# index\n# coding: cp1252\n# \x80\nsample==1.0", True),
+        (b"\xef\xbb\xbfsample==1.0", True),
+        (b"# coding: unknown-encoding\nsample==1.0", False),
+        (b"# coding: utf-8\n# \xff\nsample==1.0", False),
+        (b"# coding: base64_codec\nsample==1.0", False),
+    ],
+)
+def test_requirement_encoding(tmp_path, data, pinned):
+    (tmp_path / "requirements.txt").write_bytes(data)
+    assert check_dependency_lockfiles(tmp_path).passed is pinned
+
+
+def test_pinned_prefix_does_not_earn_credit_for_an_oversized_file(tmp_path):
+    from codex_plugin_scanner.path_support import DEFAULT_SAFE_READ_LIMIT_BYTES
+
+    _write_file(tmp_path / "requirements.txt", "sample==1.0\n#" + "a" * DEFAULT_SAFE_READ_LIMIT_BYTES)
+    assert not check_dependency_lockfiles(tmp_path).passed
+
+
+def test_oversized_logical_option_is_rejected_before_tokenization(tmp_path, monkeypatch):
+    def unexpected_split(*args, **kwargs):
+        pytest.fail("overlong option reached shell tokenization")
+
+    monkeypatch.setattr("shlex.split", unexpected_split)
+    path = "a" * 2200
+    _write_file(tmp_path / "requirements.txt", f'--find-links "{path}\\\n{path}"\nsample==1.0')
+    assert not check_dependency_lockfiles(tmp_path).passed
+
+
 def test_dependency_lockfiles_accept_pinned_requirements_with_pyproject():
     with tempfile.TemporaryDirectory() as tmpdir:
         plugin_dir = Path(tmpdir)

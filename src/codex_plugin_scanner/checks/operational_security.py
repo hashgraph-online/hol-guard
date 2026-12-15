@@ -6,12 +6,14 @@ import json
 import re
 import shlex
 import stat
+import tokenize
+from io import BytesIO
 from pathlib import Path
 
 from packaging.requirements import InvalidRequirement, Requirement
 
 from ..models import CheckResult, Finding, Severity
-from ..path_support import path_entry_exists, read_text_file_within_root
+from ..path_support import DEFAULT_SAFE_READ_LIMIT_BYTES, path_entry_exists, read_text_file_within_root
 from .npm_dependency_scripts import NPM_LOCKFILES, check_npm_dependency_scripts
 
 USES_RE = re.compile(r"^\s*(?:-\s*)?(?P<key>uses):\s*(?P<reference>[^\s#]+)", re.MULTILINE)
@@ -88,6 +90,8 @@ def _exact_requirement(line: str) -> bool:
 
 
 def _only_install_options(line: str) -> bool:
+    if len(line) > 4096:
+        return False
     try:
         tokens = iter(shlex.split(line))
     except ValueError:
@@ -107,8 +111,13 @@ def _only_install_options(line: str) -> bool:
 
 def _requirements_exactly_pinned(requirements_file: Path) -> bool:
     try:
-        text = requirements_file.read_text(encoding="utf-8-sig")
-    except (OSError, UnicodeError):
+        with requirements_file.open("rb") as stream:
+            data = stream.read(DEFAULT_SAFE_READ_LIMIT_BYTES + 1)
+        if len(data) > DEFAULT_SAFE_READ_LIMIT_BYTES:
+            return False
+        encoding, _ = tokenize.detect_encoding(BytesIO(data).readline)
+        text = data.decode(encoding)
+    except (OSError, UnicodeError, SyntaxError, LookupError):
         return False
 
     found = False
