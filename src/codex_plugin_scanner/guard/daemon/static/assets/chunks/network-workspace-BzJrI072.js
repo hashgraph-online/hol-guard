@@ -1208,6 +1208,18 @@ function localName(harness, label2) {
   if (harness === "grok") return "Grok CLI";
   return label2;
 }
+function DesktopAppHints({ apps }) {
+  if (!Array.isArray(apps)) return null;
+  const names = [];
+  if (apps.includes("muse")) names.push("Muse");
+  if (apps.includes("grok_bot")) names.push("Grok Bot");
+  if (!names.length) return null;
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "aria-label": "Desktop apps", className: "mb-4 space-y-2 rounded-2xl border border-slate-200 bg-white p-5 text-sm", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { className: "font-semibold text-brand-dark", children: "Desktop apps found on this Mac" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "flex flex-wrap gap-2", children: names.map((name) => /* @__PURE__ */ jsxRuntimeExports.jsx("li", { className: "rounded-lg bg-slate-100 px-2 py-1 font-medium", children: name }, name)) }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Guard can’t connect these desktop apps yet. Setting up a terminal tool won’t share messages or files with them." })
+  ] });
+}
 function NetworkAppChecks({ apps, onCheck, sessions }) {
   if (!apps?.length) return null;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "aria-label": "Local app checks", className: "mb-4 space-y-2 rounded-2xl border border-slate-200 bg-white p-5 text-sm", children: [
@@ -1641,7 +1653,10 @@ function saveConfirmation(confirmation) {
 let enrollmentVersion = 0;
 function NetworkEnrollmentPanel({ status, ...props }) {
   if (status?.enrollment_auth !== "cloud_dpop_v1") return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Update Guard to register agents with Guard Cloud." });
-  return /* @__PURE__ */ jsxRuntimeExports.jsx(Enrollment, { ...props, networks: status.local_networks ?? [] }, props.scope);
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx(DesktopAppHints, { apps: status.desktop_apps }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(Enrollment, { ...props, networks: status.local_networks ?? [] }, props.scope)
+  ] });
 }
 function Enrollment({ networks, initialAgent, scope, openSwarm, checks }) {
   const id = reactExports.useId();
