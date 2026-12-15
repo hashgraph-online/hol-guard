@@ -70,7 +70,7 @@ def test_high_severity_pass_forwards_counts_and_prints_the_runtime_line(
             },
         },
     )
-    emit_scan_upgrade_nudge(_result(critical=1, high=1), guard_home=tmp_path)
+    emit_scan_upgrade_nudge(_result(critical=1, high=1), guard_home=tmp_path, environ={})
     assert captured["op"] == "scan_result"
     assert captured["fields"]["critical"] == 1
     assert captured["fields"]["high"] == 1
@@ -82,7 +82,7 @@ def test_a_refusal_prints_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     _patch_runtime(monkeypatch, {"show": False, "reason": "rate_limited"})
-    emit_scan_upgrade_nudge(_result(high=3), guard_home=tmp_path)
+    emit_scan_upgrade_nudge(_result(high=3), guard_home=tmp_path, environ={})
     assert capsys.readouterr().err == ""
 
 
@@ -95,7 +95,7 @@ def test_a_runtime_failure_never_reaches_the_scan_output(
         raise native_upgrade_nudge_state.UpgradeNudgeStateError
 
     monkeypatch.setattr(native_upgrade_nudge_state, "native_upgrade_nudge_state", raise_unavailable)
-    emit_scan_upgrade_nudge(_result(high=3), guard_home=tmp_path)
+    emit_scan_upgrade_nudge(_result(high=3), guard_home=tmp_path, environ={})
     assert capsys.readouterr().err == ""
 
 
@@ -108,7 +108,7 @@ def test_an_unexpected_exception_never_reaches_the_scan_output(
         raise RuntimeError("sqlite exploded")
 
     monkeypatch.setattr(native_upgrade_nudge_state, "native_upgrade_nudge_state", explode)
-    emit_scan_upgrade_nudge(_result(high=3), guard_home=tmp_path)
+    emit_scan_upgrade_nudge(_result(high=3), guard_home=tmp_path, environ={})
     assert capsys.readouterr().err == ""
 
 
@@ -140,7 +140,7 @@ def test_a_malformed_nudge_payload_prints_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     _patch_runtime(monkeypatch, {"show": True, "nudge": {"url": "https://hol.org/guard/protect"}})
-    emit_scan_upgrade_nudge(_result(high=1), guard_home=tmp_path)
+    emit_scan_upgrade_nudge(_result(high=1), guard_home=tmp_path, environ={})
     assert capsys.readouterr().err == ""
 
 
@@ -154,7 +154,7 @@ def test_a_clean_scan_never_calls_the_runtime(tmp_path: Path, monkeypatch: pytes
     from codex_plugin_scanner.guard import native_upgrade_nudge_state
 
     monkeypatch.setattr(native_upgrade_nudge_state, "native_upgrade_nudge_state", record)
-    emit_scan_upgrade_nudge(_result(critical=0, high=0), guard_home=tmp_path)
+    emit_scan_upgrade_nudge(_result(critical=0, high=0), guard_home=tmp_path, environ={})
     assert calls == []
 
 
@@ -169,7 +169,7 @@ def test_a_non_terminal_stderr_never_calls_the_runtime(tmp_path: Path, monkeypat
     from codex_plugin_scanner.guard import native_upgrade_nudge_state
 
     monkeypatch.setattr(native_upgrade_nudge_state, "native_upgrade_nudge_state", record)
-    emit_scan_upgrade_nudge(_result(high=3), guard_home=tmp_path)
+    emit_scan_upgrade_nudge(_result(high=3), guard_home=tmp_path, environ={})
     assert calls == []
 
 
@@ -182,4 +182,4 @@ def test_a_broken_stderr_consumer_does_not_raise(tmp_path: Path, monkeypatch: py
         "codex_plugin_scanner.scan_upgrade_nudge.emit_hint",
         lambda _text: (_ for _ in ()).throw(BrokenPipeError("closed")),
     )
-    emit_scan_upgrade_nudge(_result(high=1), guard_home=tmp_path)
+    emit_scan_upgrade_nudge(_result(high=1), guard_home=tmp_path, environ={})
