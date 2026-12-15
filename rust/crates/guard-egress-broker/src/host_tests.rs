@@ -23,6 +23,21 @@ fn internationalized_names_take_their_ascii_form() {
 }
 
 #[test]
+fn the_dns_length_limit_applies_to_the_ascii_form() {
+    // Seven labels of twenty `é`: 286 bytes as typed, under 253 as ASCII.
+    let unicode = vec!["é".repeat(20); 7].join(".");
+    assert!(unicode.len() > MAX_NAME);
+    let Some(Host::Name(ascii)) = Host::parse(&unicode) else {
+        panic!("a name DNS can hold once converted");
+    };
+    assert!(ascii.len() <= MAX_NAME);
+    assert_eq!(Host::parse(&ascii), Some(Host::Name(ascii.clone())));
+    // A name too long once converted is still refused.
+    assert_eq!(Host::parse(&vec!["a".repeat(60); 5].join(".")), None);
+    assert_eq!(Host::parse(&"é".repeat(MAX_SPELLING)), None);
+}
+
+#[test]
 fn addresses_stay_addresses() {
     assert_eq!(
         Host::parse("192.0.2.10"),
@@ -134,6 +149,19 @@ fn internal_addresses_include_private_and_shared_ranges() {
         let public: IpAddr = text.parse().unwrap();
         assert!(!is_internal_address(&public), "{text}");
     }
+}
+
+#[test]
+fn a_local_destination_keeps_an_explicit_ipv6_loopback() {
+    let v4: IpAddr = Ipv4Addr::LOCALHOST.into();
+    let v6: IpAddr = Ipv6Addr::LOCALHOST.into();
+    assert_eq!(Host::parse("[::1]").unwrap().loopback_addresses(), [v6]);
+    assert_eq!(Host::parse("::1").unwrap().loopback_addresses(), [v6]);
+    assert_eq!(Host::parse("127.0.0.1").unwrap().loopback_addresses(), [v4]);
+    assert_eq!(
+        Host::parse("localhost").unwrap().loopback_addresses(),
+        [v4, v6]
+    );
 }
 
 #[test]

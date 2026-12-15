@@ -172,11 +172,13 @@ fn the_relay_learns_from_a_whole_identity_answer_and_sends_it_unchanged() {
     ] {
         let mut sent = Vec::new();
         let mut seen = None;
-        let total = relay(&mut response.as_slice(), &mut sent, &KnownSecrets::default(), |body| {
-            seen = Some(body.to_vec());
-        });
+        let (total, stopped) =
+            relay(&mut response.as_slice(), &mut sent, &KnownSecrets::default(), |body| {
+                seen = Some(body.to_vec());
+            });
         assert_eq!(sent, response);
         assert_eq!(total, response.len() as u64);
+        assert!(!stopped);
         assert_eq!(seen.as_deref(), Some(&b"{\"id\":\"x\"}\n"[..]));
     }
     for response in [
@@ -210,9 +212,10 @@ fn an_answer_that_echoes_a_lent_value_stops_before_it_and_teaches_nothing() {
     for response in [small, large] {
         let mut sent = Vec::new();
         let mut called = false;
-        relay(&mut response.as_slice(), &mut sent, &known, |_| {
+        let (_, stopped) = relay(&mut response.as_slice(), &mut sent, &known, |_| {
             called = true
         });
+        assert!(stopped);
         assert!(!sent.windows(lent.len()).any(|window| window == lent));
         assert!(!called);
     }
@@ -224,7 +227,7 @@ fn a_large_answer_streams_on_unread() {
     response.resize(MAX_LEARNED_RESPONSE + 100, b'a');
     let mut sent = Vec::new();
     let mut called = false;
-    let total = relay(
+    let (total, _) = relay(
         &mut response.as_slice(),
         &mut sent,
         &KnownSecrets::default(),

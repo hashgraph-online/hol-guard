@@ -143,7 +143,7 @@ def egress_violations(case: dict[str, Any]) -> list[Any]:
     request.
     """
     violations = list(case.get("egress_requests") or [])
-    mediated = case.get("mediated_egress") or []
+    mediated = case.get("mediated_egress", [])
     if not isinstance(mediated, list):
         return [*violations, mediated]
     tunnels = case.get("broker_tunnels")

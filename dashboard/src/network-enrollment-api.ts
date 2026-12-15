@@ -23,6 +23,26 @@ export type AgentNetworkEnrollmentConfirmation = {
   accepted_fee_credits: number;
 };
 
+export type DeviceProfilePage = {
+  scope: string;
+  account: { account_suffix: string; workspace_suffix: string };
+  profiles: { id: string; name: string; isDefault: boolean; thisDevice: boolean }[];
+};
+
+export type ProfileAction =
+  | { action: "list" }
+  | { action: "setup"; name: string; scope: string }
+  | { action: "create"; name: string; scope: string; request_id: string }
+  | { action: "rename"; name: string; scope: string; profile_id: string; expected_name: string }
+  | { action: "default"; profile_id: string; scope: string };
+
+export async function deviceProfiles(input: ProfileAction) {
+  const result = await enrollmentRequest<DeviceProfilePage>("pair", { profile_version: 1, ...input });
+  if (!Array.isArray(result.profiles) || !result.account || !result.scope ||
+      (input.action !== "list" && result.scope !== input.scope)) throw new NetworkSelectionChanged();
+  return result;
+}
+
 export class AgentNetworkEnrollmentConflictError extends Error {}
 export class NetworkConsentRequired extends Error {}
 export class NetworkAlphaAccessRequired extends Error {}

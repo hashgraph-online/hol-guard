@@ -185,6 +185,8 @@ fn a_fetch_carries_the_lent_credential_and_never_the_box_one() {
     let event = events.iter().find(|e| e.route == "credential").unwrap();
     assert_eq!(event.host, GIT);
     assert!(event.upstream_port.is_some());
+    // The stopped copy is recorded as a refusal, not as a whole response.
+    assert_eq!(event.refusal, Some("broker_known_secret"));
 }
 
 #[test]

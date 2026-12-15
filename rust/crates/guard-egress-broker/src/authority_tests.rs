@@ -95,6 +95,28 @@ fn a_damaged_or_mismatched_certificate_does_not_load() {
 }
 
 #[test]
+fn an_authority_outside_its_window_does_not_load() {
+    // Expired, too near its end to cover a leaf, and not yet valid.
+    for age in [Duration::days(800), Duration::days(727), -Duration::days(2)] {
+        let key = KeyPair::generate().unwrap();
+        let certificate = authority_params(OffsetDateTime::now_utc() - age)
+            .unwrap()
+            .self_signed(&key)
+            .unwrap();
+        assert_eq!(
+            Authority::load(certificate.der(), &key.serialize_der()).err(),
+            Some(AuthorityError::Load)
+        );
+    }
+    let fresh = Authority::generate().unwrap();
+    let (not_before, not_after) =
+        crate::authority_validity::validity(fresh.certificate_der()).unwrap();
+    assert!(
+        not_before < OffsetDateTime::now_utc() && not_after - not_before == Duration::days(730)
+    );
+}
+
+#[test]
 fn addresses_get_no_leaf() {
     let authority = Authority::generate().unwrap();
     let address = Host::Address("198.51.100.7".parse().unwrap());

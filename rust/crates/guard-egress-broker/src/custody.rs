@@ -59,19 +59,33 @@ pub(crate) fn create_private(path: &Path) -> std::io::Result<File> {
     options.open(path)
 }
 
-/// Write `bytes` to a new file beside `path` and rename it over `path`.
-fn replace(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+/// Write `bytes` to a new owner-only file beside `path` and rename it over
+/// `path`, so a reader sees the old file or the new one, never a partial one.
+/// Each call stages its own file, created exclusively, so two writers never
+/// publish or remove each other's staging; only the file this call created
+/// is renamed or cleaned up.
+pub(crate) fn replace(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
     let name = path
         .file_name()
         .and_then(|name| name.to_str())
         .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::InvalidInput))?;
-    let staged = path.with_file_name(format!(".{name}.{}", std::process::id()));
-    let _ = std::fs::remove_file(&staged);
-    let written = create_private(&staged).and_then(|mut file| {
-        file.write_all(bytes)?;
-        file.sync_all()
-    });
+    let mut attempts = 0;
+    let (staged, mut file) = loop {
+        let call = NEXT.fetch_add(1, Ordering::Relaxed);
+        let staged = path.with_file_name(format!(".{name}.{}.{call}", std::process::id()));
+        attempts += 1;
+        match create_private(&staged) {
+            Ok(file) => break (staged, file),
+            // A leftover from an earlier process with the same id: take the next name.
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists && attempts < 16 => {}
+            Err(error) => return Err(error),
+        }
+    };
+    let written = file.write_all(bytes).and_then(|()| file.sync_all());
+    drop(file);
     match written.and_then(|()| std::fs::rename(&staged, path)) {
         Ok(()) => Ok(()),
         Err(error) => {

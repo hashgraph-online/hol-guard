@@ -93,13 +93,13 @@ def offer_wire(offer: ContinuationOffer) -> dict[str, Any]:
     return cast(dict[str, Any], _wire(asdict(offer)))
 
 
-def offer_dto(value: Mapping[str, Any]) -> ContinuationOffer:
-    from .continuation_contract import ContinuationOffer
+def offer_dto(value: Mapping[str, Any], *, admitted: bool = False) -> ContinuationOffer:
+    from .continuation_contract import _ADMITTED_OFFER, ContinuationOffer
 
     fields = dict(value)
     if fields["wait_deadline"] is not None:
         fields["wait_deadline"] = datetime.fromisoformat(fields["wait_deadline"])
-    return ContinuationOffer(**fields)
+    return ContinuationOffer(**fields, _admission=_ADMITTED_OFFER if admitted else None)
 
 
 def result_wire(result: ContinuationResult) -> dict[str, Any]:
@@ -167,6 +167,7 @@ def continuation_authority(call: str, *, guard_home: Path | None = None, **args:
     if call.startswith("store_") and guard_home is not None:
         carrier["guard_home"] = str(guard_home)
     kind = {
+        "store_begin": "continuation_store_begin",
         "store_finalize_current": "continuation_store_finalize",
         "store_coordinate": "continuation_store_coordinate",
     }.get(call, "continuation_authority")

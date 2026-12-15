@@ -57,6 +57,8 @@ fn a_malformed_request_is_refused() {
     for map in [
         args("bad harness", "s1", &guard_home, &guard_home),
         args("codex", "s1", Path::new("relative"), &guard_home),
+        args("codex", "", &guard_home, &guard_home),
+        args("codex", " ", &guard_home, &guard_home),
         args(
             "codex",
             &"s".repeat(MAX_SESSION_ID_BYTES + 1),
