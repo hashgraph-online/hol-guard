@@ -29,6 +29,7 @@ from ci.gauntlet.review_fixtures import recorded_gh_calls
 
 SCENARIOS = {scenario.id: scenario for scenario in load_catalog()}
 BACKFILLED_CASES = (
+    "omp-native-shell-report-looked-up-process",
     "omp-native-git-stage-then-status-trailing-report",
     "omp-native-git-commit-message-credential-word",
     "omp-native-sed-counted-print-range-sibling-file",

@@ -1,5 +1,6 @@
-//! Whether a value read into `printf` stands as a word of its own, never
-//! inside the format.
+//! Which words beside a value are no use of it and cannot change how it is
+//! read: a `printf` format that stays apart from it, an option spelled like
+//! its name, and a Git subcommand.
 
 /// Whether the expansion at `start` begins a word of its own after a
 /// `printf` whose earlier words are all complete literals, so the value is
@@ -80,10 +81,32 @@ fn literal_word_end(head: &[char], mut index: usize) -> Option<usize> {
 /// in place. Git reads that word as the command it runs, never as a shell
 /// variable, so it reads no value. `git` must be the whole command word
 /// before it, with only blanks between.
-pub(super) fn git_subcommand(chars: &[char], begin: usize, at: usize) -> bool {
+fn git_subcommand(chars: &[char], begin: usize, at: usize) -> bool {
     let before: String = chars[begin..at].iter().collect();
     before
         .trim_start_matches([' ', '\t'])
         .strip_prefix("git")
         .is_some_and(|gap| !gap.is_empty() && gap.chars().all(|c| matches!(c, ' ' | '\t')))
+}
+
+/// Whether the name at `at` is an option's own, as `p` is in
+/// `p=$(pgrep node); ps -p "$p"` and `name` in `find docs -name "$name"`. No
+/// variable name starts with a dash, so such a word is one only to
+/// arithmetic, as `n` is in `$((4 -n ))`, `a[4 -n ]` and `${a: -n }`. A
+/// bracket anywhere before it in the command therefore refuses.
+fn option_name(chars: &[char], begin: usize, at: usize) -> bool {
+    let after = chars[at..]
+        .iter()
+        .find(|c| !(c.is_ascii_alphanumeric() || **c == '_'));
+    let before: String = chars[begin..at].iter().collect();
+    let head = before.trim_end_matches('-');
+    matches!(before.len() - head.len(), 1 | 2)
+        && head.ends_with([' ', '\t'])
+        && !before.contains(['(', '[', '{', '`'])
+        && after.is_none_or(|c| matches!(c, ' ' | '\t' | '='))
+}
+
+/// Whether the name at `at` is a word the shell hands on as it is written.
+pub(super) fn plain(chars: &[char], begin: usize, at: usize) -> bool {
+    git_subcommand(chars, begin, at) || option_name(chars, begin, at)
 }
