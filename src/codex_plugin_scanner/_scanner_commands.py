@@ -27,6 +27,7 @@ from .rules import get_rule_spec, list_rule_specs
 from .rules.specs import RuleSpec
 from .safe_output import write_bytes_atomic_no_follow, write_text_atomic_no_follow
 from .sarif_projection import NativeSarifProjectionError
+from .scan_upgrade_nudge import emit_scan_upgrade_nudge
 from .scanner import scan_plugin
 from .suppressions import apply_severity_overrides, apply_suppressions, compute_effective_score
 from .verification import build_doctor_report, build_verification_payload, verify_mcp_skill, verify_plugin
@@ -202,6 +203,12 @@ def run_scan(args: argparse.Namespace) -> int:
         print(f"Report written to {args.output}")
     elif output_format != "text":
         print(output)
+
+    if output_format == "text":
+        # One scan is a snapshot; the runtime decides whether today's findings
+        # earn the single daily line pointing at continuous watching. Machine
+        # formats never carry it.
+        emit_scan_upgrade_nudge(result)
 
     min_score = args.min_score
     if result.score < min_score:

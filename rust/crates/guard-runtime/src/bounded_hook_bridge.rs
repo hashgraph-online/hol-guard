@@ -66,9 +66,13 @@ use output::{emit, fail};
 
 pub(crate) const BRIDGE_COMMAND: &str = "bounded-hook-bridge";
 pub(crate) const BRIDGE_FEATURE: &str = "bounded-hook-bridge-v1";
-/// The bounded bridge also answers Muse. A runtime without it refuses a Muse
-/// config, so an install registers Muse natively only with this feature.
-pub(crate) const MUSE_BRIDGE_FEATURE: &str = "bounded-hook-bridge-muse-v1";
+pub(crate) const FEATURES: [&str; 3] = [
+    BRIDGE_FEATURE,
+    "bounded-hook-bridge-muse-v1",
+    "bounded-hook-bridge-forward-v1",
+];
+#[path = "bounded_hook_bridge_forward.rs"]
+mod forward;
 
 pub(crate) const MAX_HOOK_INPUT_BYTES: usize = 1_000_000;
 const READ_CHUNK: usize = 65_536;
@@ -406,6 +410,21 @@ fn direct_route(
 
 pub(crate) fn run(python_argv: &[String]) -> i32 {
     let started = Instant::now();
+    if let [flag, rest @ ..] = python_argv {
+        if flag == "--forward" {
+            let Some(args) = forward::budgeted(rest) else {
+                eprintln!(
+                    "HOL Guard blocked an invalid or expired hook launch. Run `hol-guard repair`."
+                );
+                return 2;
+            };
+            return dispatch(&args, started);
+        }
+    }
+    dispatch(python_argv, started)
+}
+
+fn dispatch(python_argv: &[String], started: Instant) -> i32 {
     if python_argv.len() == 4 && python_argv[1] == "-I" && python_argv[2] != "-c" {
         return crate::bounded_hook_bridge_grok::run(python_argv, started);
     }
