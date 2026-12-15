@@ -14,7 +14,11 @@ EXCLUDED_DIRS = {"node_modules", ".git", "dist", ".next", "coverage", "__pycache
 # A direct eval call is dangerous.  The prior word-boundary matcher also
 # classified Puppeteer's $eval/$$eval and arbitrary member calls (client.eval)
 # as dynamic execution, although none invokes the global eval function.
-DIRECT_EVAL_RE = re.compile(r"(?<![\w$.#])eval\s*(?:\?\.)?\s*\(")
+# A noncapturing regex group cannot start a call argument.
+DIRECT_EVAL_RE = re.compile(r"(?<![\w$.#])eval\s*(?:\?\.)?\s*\((?!\?:)")
+# Match only a plain quoted label containing the empty call spelling. Keep
+# arguments, escapes, templates and other expressions visible to the check.
+EVAL_LABEL_RE = re.compile(r"""(?<=[=:])[ \t]{0,40}(?P<quote>['"])[\w ]{0,120}\beval\(\)[\w ]{0,120}(?P=quote)""")
 EXPLICIT_GLOBAL_EVAL_RE = re.compile(
     r"(?<![\w$.#])(?:globalThis|window|global|builtins|__builtins__)"
     r"\s*(?:\?\.|\.)\s*eval\s*(?:\?\.)?\s*\("
@@ -170,6 +174,8 @@ def _is_member_access_eval(content: str, match: re.Match[str]) -> bool:
 
 
 def _has_direct_eval_call(content: str) -> bool:
+    if "eval()" in content:
+        content = EVAL_LABEL_RE.sub("''", content)
     for match in DIRECT_EVAL_RE.finditer(content):
         if _is_member_access_eval(content, match):
             continue
