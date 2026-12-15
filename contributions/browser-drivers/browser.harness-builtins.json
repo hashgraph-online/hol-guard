@@ -40,7 +40,7 @@
           "verb": "Read"
         },
         "dialog": {
-          "verb": "Other"
+          "verb": "Click"
         },
         "focus": {
           "verb": "TabControl"
