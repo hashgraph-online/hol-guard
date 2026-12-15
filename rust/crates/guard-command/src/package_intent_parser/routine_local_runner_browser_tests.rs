@@ -88,6 +88,8 @@ fn host_options_must_be_loopback() {
         "npx wdio run wdio.conf.ts -h example.com",
         "npx wdio run wdio.conf.ts -hexample.com",
         "npx wdio run wdio.conf.ts --hostname",
+        "npx wdio run wdio.conf.ts --browser --hostname example.com",
+        "npx wdio run wdio.conf.ts -b -h example.com",
     ] {
         assert!(!passes("wdio", command), "{command}");
     }
@@ -108,6 +110,8 @@ fn browser_names_are_plain() {
     assert!(!plain_browser_name("bin/chrome"));
     assert!(!plain_browser_name("C:evil"));
     assert!(!plain_browser_name("c:chrome"));
+    assert!(!plain_browser_name("--hostname"));
+    assert!(!plain_browser_name("-h"));
 }
 
 #[test]
@@ -347,4 +351,22 @@ fn words_the_address_check_cannot_read_keep_the_review() {
         "wdio",
         "npx wdio run wdio.conf.ts --baseUrl http://[::1]:4567"
     ));
+}
+
+#[test]
+fn json_escapes_keep_the_review() {
+    for command in [
+        r#"npx cypress run --env=url="https\u003a//example.com""#,
+        r#"npx cypress run --config baseUrl=https\u003a//example.com"#,
+        r#"npx cypress run --env "label=x""#,
+    ] {
+        assert!(!passes("cypress", command), "{command}");
+    }
+}
+
+#[test]
+fn a_non_ascii_word_before_a_colon_does_not_panic() {
+    assert!(loopback_only("label=é:foo"));
+    assert!(loopback_only("é:http://localhost:3000"));
+    assert!(!loopback_only("é:http://example.com"));
 }

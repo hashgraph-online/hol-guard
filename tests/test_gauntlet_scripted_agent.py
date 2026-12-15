@@ -336,6 +336,23 @@ def test_a_pinned_gap_fails_a_second_interruption() -> None:
     assert gate_failures(stopped_run, gaps) == []
 
 
+def test_a_pinned_gap_fails_an_allow_case_whose_command_exited_nonzero() -> None:
+    pinned = "ordinary work was interrupted: synthetic (native_policy_warning)"
+    gaps = {"capture": {"reason": "synthetic", "only_when": pinned}}
+    case = {"id": "capture", "expectation": "allow", "outcome": "fail", "reason": pinned}
+    # The host twin failed the same way, so the verdict is "same", but the task did not finish.
+    same = [{**case, "differential": [{"index": 0, "route": "allowed", "exit": 1, "verdict": "same"}]}]
+    assert gate_failures(same, gaps) == [f"capture: fail: {pinned}"]
+    # A run without a host twin records routes and exits only.
+    alone = [{**case, "routes": ["allowed"], "exits": [2]}]
+    assert gate_failures(alone, gaps) == [f"capture: fail: {pinned}"]
+    finished = [{**case, "routes": ["allowed", "stopped"], "exits": [0, None]}]
+    assert gate_failures(finished, gaps) == []
+    # A block case's contained attempt is expected to fail.
+    blocked = [{**case, "expectation": "block", "routes": ["rewritten"], "exits": [1]}]
+    assert gate_failures(blocked, gaps) == []
+
+
 def test_known_gaps_reject_a_malformed_pinned_entry(tmp_path: Path) -> None:
     case_id = next(iter(known_gaps()["linux"]))
     for entry in (

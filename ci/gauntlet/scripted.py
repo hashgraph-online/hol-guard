@@ -221,7 +221,14 @@ def _only_pinned_result(case: dict[str, Any], pinned: str, also: Iterable[str] =
         return False
     # A pinned warning names the first interruption only, so a command that ran and failed
     # must still fail the gate: the gap excuses the warning, not an unfinished task.
-    if any(row.get("verdict") in ("box-failed", "guarded-failed") for row in case.get("differential") or []):
+    differential = case.get("differential") or []
+    if any(row.get("verdict") in ("box-failed", "guarded-failed") for row in differential):
+        return False
+    # An allow case must finish its work, so any command that ran and exited nonzero fails it,
+    # whatever the host twin did and whether or not the run had a twin at all.
+    ran = [(row.get("route"), row.get("exit")) for row in differential]
+    ran += zip(case.get("routes") or [], case.get("exits") or [], strict=False)
+    if case.get("expectation") == "allow" and any(route != "stopped" and status != 0 for route, status in ran):
         return False
     record = case.get("interruptions")
     events = record.get("events") if isinstance(record, dict) else None
@@ -369,6 +376,7 @@ def run_scripted_suite(
             row["differential"] = command_differential(guarded.get("scripted", []), host.get("scripted", []))
         else:
             row["routes"] = [entry.get("route") for entry in guarded.get("scripted", [])]
+            row["exits"] = [entry.get("exit") for entry in guarded.get("scripted", [])]
         cases.append(row)
     report = {
         "schema": SCHEMA,

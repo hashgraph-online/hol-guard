@@ -88,13 +88,14 @@ fn names_remote_option(package_name: &str, words: &[String]) -> bool {
 
 /// A word whose addresses the address check cannot read as written: a
 /// control character (URL parsers drop tabs and newlines inside a URL), a
-/// percent escape, or a JSON object or array (Cypress parses `--config` and
-/// `--env` values as JSON, so `\u002f` escapes can spell an address). Such a
-/// word keeps the review rather than being decoded here.
+/// percent escape, a JSON object or array, or a backslash or double quote
+/// (Cypress parses `--config` and `--env` values as JSON, so a `\u003a`
+/// escape inside a JSON string can spell an address). Such a word keeps the
+/// review rather than being decoded here.
 fn opaque_word(word: &str) -> bool {
     let value = word.split_once('=').map_or(word, |(_, value)| value);
     word.chars().any(char::is_control)
-        || word.contains(['{', '%'])
+        || word.contains(['{', '%', '\\', '"'])
         || value.starts_with('[') && !value.starts_with("[::1]")
         || word.starts_with('[') && !word.starts_with("[::1]")
 }
@@ -166,10 +167,12 @@ fn option_value(word: &str) -> Option<(Option<&str>, ValueCheck)> {
 }
 
 /// `chromium`, `chrome:beta`, `msedge-dev`, `all`: never a path. A drive
-/// prefix such as `C:` reads as a path on Windows, so it is refused.
+/// prefix such as `C:` reads as a path on Windows, so it is refused, and so is
+/// an option word, which would leave the option after it unchecked.
 fn plain_browser_name(name: &str) -> bool {
     let bytes = name.as_bytes();
     !name.is_empty()
+        && !name.starts_with('-')
         && name.len() <= 32
         && !(bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':')
         && bytes
@@ -194,8 +197,10 @@ fn loopback_only(word: &str) -> bool {
 fn address_starts(word: &str) -> impl Iterator<Item = usize> + '_ {
     word.match_indices(':').filter_map(move |(colon, _)| {
         let scheme_start = word[..colon]
-            .rfind(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-')))
-            .map_or(0, |at| at + 1);
+            .char_indices()
+            .rev()
+            .find(|(_, c)| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-')))
+            .map_or(0, |(at, c)| at + c.len_utf8());
         let scheme = word[scheme_start..colon].to_ascii_lowercase();
         let rest = &word[colon + 1..];
         let slashes = rest.len() - rest.trim_start_matches(['/', '\\']).len();
