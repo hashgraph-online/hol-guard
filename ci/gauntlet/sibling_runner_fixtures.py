@@ -87,6 +87,9 @@ def add_sibling_test_runner(home: Path, scenario_id: str | None, environment: di
     ):
         return
     for relative, text in _FILES.items():
+        if scenario_id == SIBLING_CD_QUOTED_PIPE_CASE and relative == "node_modules/jest-cli/bin/jest.js":
+            # This case filters the runner output for the synthetic test summary.
+            text += "console.log('Tests: 1 passed, 1 total');\n"
         target = home / "other-project" / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding="utf-8", newline="\n")
