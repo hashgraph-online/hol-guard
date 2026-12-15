@@ -424,6 +424,8 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
   </section>;
   if (setup) return <div ref={workspace} className="py-4 pb-12">{membership}</div>;
   const showMembershipFirst = !firstUse && !routeNetworkId && activeTab === 'activity';
+  const profiles = !statusUnavailable && status?.enabled && !status.recovery_required &&
+    status.enrollment_auth === "cloud_dpop_v1" && <NetworkProfiles key={enrollmentScope} cloudProfile={props.cloudProfile} />;
   return <div ref={workspace} className="space-y-8 pb-12">
     {firstUse ? <>
       <NetworkStart navigate={props.onNavigate} />
@@ -431,12 +433,10 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
     </> : <WorkspacePageHeader title={selectedNetwork?.display_name ?? (routeNetworkId ? "Network workspace" : "Networks")}
       description={routeNetworkId ? `Network ${routeNetworkId} · local membership record` : "Manage your private spaces and the agents that use them."}
       actions={<Badge tone="warning"><HiMiniBeaker aria-hidden="true" />Alpha</Badge>} />}
-    {(!routeNetworkId || (selectedNetwork && activeTab === "agents")) && !statusUnavailable && status?.enabled && !status.recovery_required &&
-      status.enrollment_auth === "cloud_dpop_v1" && (
-        <NetworkProfiles key={enrollmentScope} cloudProfile={props.cloudProfile} />
-      )}
+    {!routeNetworkId && profiles}
     <nav className="flex flex-wrap gap-1 sm:gap-2 border-b border-slate-200" aria-label="Network sections">{tabs.map(([value, label]) => <button key={value} type="button" onClick={() => { setSection({ route, tab: value }); if (value === 'context') refreshNetworkStatus(); }} className={`min-h-11 grow ${routeNetworkId ? "basis-[23%]" : "basis-[30%]"} sm:flex-none whitespace-nowrap border-b-2 px-1 sm:px-3 text-sm font-medium ${activeTab === value ? 'border-brand-blue text-blue-700' : 'border-transparent text-slate-600'}`} aria-current={activeTab === value ? 'page' : undefined}>{label}</button>)}</nav>
     {showMembershipFirst && membership}
+    {selectedNetwork && activeTab === "agents" && profiles}
     {routeNetworkId && !selectedNetwork && !statusUnavailable && !status?.recovery_required && <p role="status">
       {status ? "This Network is no longer on this device." : "Checking membership…"}
     </p>}

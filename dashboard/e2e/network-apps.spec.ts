@@ -26,7 +26,11 @@ test("a device can be set up before starting an app", async ({ page }) => {
     return route.fulfill({ json: { scope: "a".repeat(64), profiles: [],
       account: { account_suffix: "11223344", workspace_suffix: "55667788" } } });
   });
-  await profiles.getByRole("button", { name: "Set up or manage profiles" }).press("Enter");
+  const setup = profiles.getByRole("button", { name: "Set up or manage profiles" });
+  for (let i = 0; i < 6 && !await setup.evaluate(el => el === document.activeElement); i++)
+    await page.keyboard.press("Tab");
+  await expect(setup).toBeFocused();
+  await page.keyboard.press("Enter");
   await profiles.getByLabel("Work name").fill("River");
   await expect(profiles.getByRole("button", { name: "Set up this device" })).toBeEnabled();
   await expect(panel.getByText(/apps closed/i)).toBeVisible();
