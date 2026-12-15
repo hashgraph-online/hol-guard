@@ -144,6 +144,8 @@ def test_quality_artifact_preserves_redacted_behavior_and_remote_receipts(valida
                 discovery_complete=True,
                 capabilities=("tools",),
                 tool_inventory_sha256="d" * 64,
+                captured_stdout_bytes=138,
+                captured_stderr_bytes=0,
             ),
             RuntimeTrace(
                 "mcp",
@@ -176,6 +178,15 @@ def test_quality_artifact_preserves_redacted_behavior_and_remote_receipts(valida
         ):
             assert not schema.is_valid({**universal, "dimensionEvidence": {**support, **invalid}})
     assert universal["evidence"][1]["receipts"][0]["toolInventorySha256"] == "d" * 64
+    receipt = universal["evidence"][1]["receipts"][0]
+    assert receipt["capturedStdoutBytes"] == 138
+    assert receipt["capturedStderrBytes"] == 0
+    for schema in (validator, embedded):
+        for field, invalid in (("capturedStdoutBytes", 262145), ("capturedStderrBytes", -1)):
+            previous = receipt[field]
+            receipt[field] = invalid
+            assert not schema.is_valid(universal)
+            receipt[field] = previous
     assert universal["evidence"][2]["receipts"][0]["statusCode"] == 200
     digest = hashlib.sha256(b'["scanner-surfaces.v1",["mcp","skill"]]').hexdigest()
     assert universal["artifact"]["surfaceDigest"] == digest

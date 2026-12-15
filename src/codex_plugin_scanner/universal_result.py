@@ -371,6 +371,10 @@ def build_universal_result(
                 remote_receipts.append(receipt)
             else:
                 trace_complete = trace.get("discoveryComplete")
+                for key, limit in (("capturedStdoutBytes", 256 * 1024), ("capturedStderrBytes", 8 * 1024 * 1024)):
+                    size = trace.get(key)
+                    if type(size) is int and 0 <= size <= limit:
+                        receipt[key] = size
                 if type(trace_complete) is bool:
                     receipt["discoveryComplete"] = trace_complete
                 inventory = trace.get("toolInventorySha256")

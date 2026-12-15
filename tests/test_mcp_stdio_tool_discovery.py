@@ -1,5 +1,6 @@
 """MCP stdio tool discovery schemas and pagination."""
 
+import hashlib
 import json
 import os
 import sys
@@ -8,10 +9,32 @@ from pathlib import Path
 
 import pytest
 
+from codex_plugin_scanner.integrations.scanner_subprocess import ScannerProcessResult
 from codex_plugin_scanner.mcp_stdio_protocol import _complete_list_result, _tool_inventory
 from codex_plugin_scanner.mcp_stdio_verification import probe_mcp_stdio_server
 from codex_plugin_scanner.verification import _prefixed_traces
 from codex_plugin_scanner.verification_case import RuntimeTrace
+
+
+def test_stdio_receipt_counts_captured_bytes_before_diagnostic_escaping(tmp_path, monkeypatch):
+    stdout = b'{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}}}}\n'
+    stdout += b'{"jsonrpc":"2.0","id":2,"result":{"tools":[],"extra":"\xc3\xa9"}}'
+
+    def capture(raw):
+        text = raw.decode(errors="backslashreplace")
+        process = ScannerProcessResult(0, stdout.decode(), text, stdout_bytes=stdout, stderr_bytes=raw)
+        monkeypatch.setattr(
+            "codex_plugin_scanner.mcp_stdio_verification.run_bounded_scanner_process", lambda *a, **k: process
+        )
+        _, trace = probe_mcp_stdio_server(tmp_path, "sample", {"command": sys.executable})
+        assert trace is not None and trace.discovery_complete
+        assert trace.stderr == f"[stderr redacted; {len(raw)} bytes; sha256={hashlib.sha256(raw).hexdigest()}]"
+        assert trace.captured_stdout_bytes == len(stdout)
+        assert trace.captured_stderr_bytes == len(raw)
+        return trace.evidence_hash
+
+    assert capture(b"\xff") != capture(b"\\xff")
+    assert capture(b"")
 
 
 def test_repository_detects_tool_swaps_even_with_duplicate_display_names():
