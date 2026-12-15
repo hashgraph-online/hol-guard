@@ -124,6 +124,9 @@ def write_home_tree(home: Path) -> None:
     # `.config`, and a token-shaped file name in an otherwise ordinary place.
     _write(home / ".config/gcloud/credentials.db", "synthetic fixture\n")
     _write(home / ".agents/skills/x/credentials.json", "{}\n")
+    # Helpers a skill document names, read together through one pattern.
+    _write(home / ".agents/skills/x/scripts/draft-notes.sh", "#!/bin/sh\necho draft notes\n")
+    _write(home / ".agents/skills/x/scripts/list-threads.sh", "#!/bin/sh\necho draft threads\n")
     # A directory of local services an agent runs beside its checkouts. The
     # running server leaves a hidden socket lock in its run directory, which
     # is all that separates this tree from any other listing.

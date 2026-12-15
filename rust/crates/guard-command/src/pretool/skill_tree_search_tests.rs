@@ -257,6 +257,9 @@ fn a_home_session_still_checks_the_home_skill_tree() {
     }
 }
 
+#[path = "skill_tree_glob_read_tests.rs"]
+mod glob_reads;
+
 /// A content search. A names-only listing of a skill tree prints the names a
 /// plain directory listing of it already shows.
 fn prints_contents(call: &str) -> bool {
