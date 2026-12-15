@@ -1,4 +1,4 @@
-"""A held selector must leave independent work available in the same OMP session."""
+"""A pending review must leave independent work available in the same OMP session."""
 
 import pytest
 
@@ -15,26 +15,43 @@ from tests.test_guard_benign_false_positive_gate import (
 pytestmark = pytest.mark.usefixtures("native_hook_force")
 
 
-def test_omp_continues_while_selector_stays_pending(
+@pytest.mark.parametrize(
+    ("tool", "tool_input", "code", "command"),
+    [
+        ("read", {"path": "mcp://example/guide"}, "native_unsupported_omp_read_selector", "git ls-files -- README.md"),
+        (
+            "eval",
+            {"language": "js", "code": "print(typeof mystery)"},
+            "native_pre_tool_unknown_review",
+            "head -n 12 README.md",
+        ),
+    ],
+    ids=["selector", "unknown_eval"],
+)
+def test_omp_continues_while_review_stays_pending(
     gate_environment: tuple[BenignFixture, HookWorker],  # noqa: F811
+    tool: str,
+    tool_input: dict[str, object],
+    code: str,
+    command: str,
 ) -> None:
     fixture, worker = gate_environment
-    selector = GateCase(
-        "selector", "selector", "read", "omp", "read", {"path": "mcp://example/guide"}, "worktree", "not_allow"
-    )
-    held, created = _review(selector, fixture, worker)
+    before = worker.store.count_approval_requests(status="pending")
+    probe = GateCase(tool, tool, "omp", "omp", tool, tool_input, "worktree", "not_allow")
+    held, created = _review(probe, fixture, worker)
     assert _decision(held) == "deny" and created == 1
-    assert held["reason_code"] == "native_unsupported_omp_read_selector"
-    reason = str(held["reason"])
+    assert held["reason_code"] == code
     pending = worker.store.list_approval_requests(status="pending")
-    assert len(pending) == 1
+    assert len(pending) == before + 1
     resume = held["approval_resume"]
-    assert isinstance(resume, dict) and resume["request_id"] == pending[0]["request_id"]
+    assert isinstance(resume, dict)
+    assert any(row["request_id"] == resume["request_id"] for row in pending)
 
-    check = GateCase(
-        "tracked", "tracked", "git", "omp", "shell", {"command": "git ls-files -- README.md"}, "worktree", "allow"
-    )
+    check = GateCase(f"{tool}-followup", "followup", "read", "omp", "shell", {"command": command}, "worktree", "allow")
     result, created = _review(check, fixture, worker)
     assert _quiet_allow(result, created)
     assert worker.store.list_approval_requests(status="pending") == pending
+    reason = str(held["reason"])
     assert "next tool call" in reason and "approvals wait" not in reason
+    if tool == "eval":
+        assert command in reason

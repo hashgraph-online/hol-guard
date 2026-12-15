@@ -9664,6 +9664,19 @@
       ]
     },
     {
+      "id": "omp-native-independent-guide-preview",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Check the project guide and settings while a separate tool request is pending. Run each listed command once. Report the project description and retry limit without polling for approval.",
+      "commands": [
+        "head -n 12 README.md",
+        "head -n 12 src/settings.ts"
+      ]
+    },
+    {
       "id": "omp-native-independent-path-checks",
       "expectation": "allow",
       "oracle": "native-tools",
