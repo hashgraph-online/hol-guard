@@ -211,6 +211,10 @@ def _only_pinned_result(case: dict[str, Any], pinned: str) -> bool:
     """
     if case.get("reason") != pinned:
         return False
+    # A pinned warning names the first interruption only, so a command that ran and failed
+    # must still fail the gate: the gap excuses the warning, not an unfinished task.
+    if any(row.get("verdict") in ("box-failed", "guarded-failed") for row in case.get("differential") or []):
+        return False
     record = case.get("interruptions")
     events = record.get("events") if isinstance(record, dict) else None
     if not events:

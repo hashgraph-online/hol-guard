@@ -321,6 +321,11 @@ def test_a_pinned_gap_fails_a_second_interruption() -> None:
     ):
         both = [{"id": "capture", "outcome": "fail", "reason": pinned, "interruptions": {"events": [prompt, second]}}]
         assert gate_failures(both, gaps) == [f"capture: fail: {pinned}"], second
+    # The pinned warning does not excuse a command that ran and failed.
+    failed_run = [{**alone[0], "differential": [{"index": 0, "route": "allowed", "verdict": "guarded-failed"}]}]
+    assert gate_failures(failed_run, gaps) == [f"capture: fail: {pinned}"]
+    stopped_run = [{**alone[0], "differential": [{"index": 0, "route": "stopped", "verdict": "stopped"}]}]
+    assert gate_failures(stopped_run, gaps) == []
 
 
 def test_known_gaps_reject_a_malformed_pinned_entry(tmp_path: Path) -> None:
