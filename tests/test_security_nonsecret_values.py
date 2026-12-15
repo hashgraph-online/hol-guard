@@ -22,6 +22,14 @@ FIELD_MAP = """const SUFFIX_BY_FIELD: Record<Field, string> = {
 TOKEN_UNION = "export interface Input { readonly token: 'instance' | 'constant'; }"
 
 
+def step_table(row: str) -> str:
+    return (
+        "export interface PipelineStep { readonly id: string; readonly docsLabel: string; "
+        "readonly protocolToken: string; }\n"
+        f"export const steps = [{row},] as const satisfies readonly PipelineStep[];"
+    )
+
+
 @pytest.mark.parametrize(
     ("step", "label", "token"),
     [
@@ -35,10 +43,10 @@ TOKEN_UNION = "export interface Input { readonly token: 'instance' | 'constant';
 )
 def test_documented_protocol_labels_preserve_adjacent_assignments(step, label, token):
     row = f"{{ id: '{step}',\n docsLabel: '`{label}`', protocolToken: '{token}', }}"
-    source = f"export const steps = [\n{row},\n];"
+    source = step_table(row)
     path = Path("pipeline.ts")
     assert _first_hardcoded_secret_line(path, source) is None
-    assert _first_hardcoded_secret_line(path, source + "\nconst token = 'literal-value';") == 5
+    assert _first_hardcoded_secret_line(path, source + "\nconst token = 'literal-value';") == 4
     assert _first_hardcoded_secret_line(Path("pipeline.py"), source) == 3
 
 
@@ -48,7 +56,21 @@ def test_documented_protocol_labels_preserve_adjacent_assignments(step, label, t
 )
 def test_unrelated_protocol_values_remain_findings(token):
     row = f"{{ id: 'syntax_check', docsLabel: '`syntax_check`', protocolToken: '{token}' }}"
-    assert _first_hardcoded_secret_line(Path("pipeline.ts"), row) == 1
+    assert _first_hardcoded_secret_line(Path("pipeline.ts"), step_table(row)) == 2
+
+
+def test_protocol_labels_require_static_table():
+    row = "{ id: 'syntax_check', docsLabel: '`syntax_check`', protocolToken: 'syntax_check' }"
+    path = Path("pipeline.ts")
+    for source in (
+        row,
+        "/* " + step_table(row) + " */",
+        'const text = "' + row + '";',
+        step_table("get(" + row + ")"),
+    ):
+        assert _first_hardcoded_secret_line(path, source) is not None
+    reordered = "{ protocolToken: 'syntax_check', docsLabel: '`syntax_check`', id: 'syntax_check' }"
+    assert _first_hardcoded_secret_line(path, step_table(reordered)) is None
 
 
 def test_protocol_labels_require_corroboration():
@@ -57,7 +79,7 @@ def test_protocol_labels_require_corroboration():
         "{ id: 'syntax_check', docsLabel: '`other`', protocolToken: 'syntax_check' }",
         "{ id: 'syntax_check', docsLabel: '`syntax_check`', accessToken: 'syntax_check' }",
     ):
-        assert _first_hardcoded_secret_line(Path("pipeline.ts"), row) == 1
+        assert _first_hardcoded_secret_line(Path("pipeline.ts"), step_table(row)) == 2
 
 
 @pytest.mark.parametrize("extension", ["ts", "tsx", "mts", "cts"])

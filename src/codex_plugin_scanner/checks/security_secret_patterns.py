@@ -80,45 +80,71 @@ _TOKEN_INTERFACE = re.compile(
 )
 
 
-_DOCUMENTED_STEP = re.compile(
-    r"""\{\s*id\s*:\s*(['"])([a-z_]{1,80})\1\s*,\s*"""
-    r"""docsLabel\s*:\s*(['"])`([a-z_ -]{1,80})`\3\s*,\s*"""
-    r"""(?P<field>protocolToken\s*:\s*(?P<quote>['"])(?P<label>[A-Za-z_ -]{1,80})(?P=quote))\s*(?:,\s*)?\}"""
+_STEP_TABLE = re.compile(
+    r"\s*export\s+interface\s+(?P<type>[A-Za-z_]\w{0,96}Step)\s*\{\s*"
+    r"readonly\s+id\s*:\s*string\s*;\s*readonly\s+docsLabel\s*:\s*string\s*;\s*"
+    r"readonly\s+protocolToken\s*:\s*string\s*;\s*\}\s*"
+    r"export\s+const\s+[A-Za-z_]\w{0,96}\s*=\s*\[(?P<rows>[^\]]{1,16384})\]"
+    r"\s*as\s+const\s+satisfies\s+readonly\s+(?P=type)\[\]\s*;"
 )
+_STEP_ROW = re.compile(r"\{([^{}]{1,512})\}")
+_STEP_FIELD = re.compile(r"""\s*(id|docsLabel|protocolToken)\s*:\s*(['"])([`a-zA-Z_ -]{1,82})\2\s*""")
+
+
+def _is_step_label(identifier: str, docs: str, label: str) -> bool:
+    words = identifier.split("_")
+    if not re.fullmatch(r"[a-z_]{1,80}", identifier) or "" in words:
+        return False
+    if not (docs.startswith("`") and docs.endswith("`") and re.split(r"[_ -]", docs[1:-1]) == words):
+        return False
+    parts = re.split(r"[_ -]", label.lower())
+    if "" in parts or not (label.islower() or label.isupper()):
+        return False
+    remaining = label.lower()
+    for word in words:
+        if not remaining.startswith(word):
+            break
+        remaining = remaining[len(word) :].lstrip("_ -")
+    else:
+        if not remaining:
+            return True
+    return (
+        label.isupper()
+        and len(parts) >= 3
+        and parts[-1] in {"step", "rule"}
+        and len(set(parts[:-1])) == len(parts) - 1
+        and set(parts[:-1]).issubset(words)
+    )
 
 
 def _documented_step_spans(relative_path: Path, content: str) -> tuple[tuple[int, int], ...]:
-    """Match only a step's token field when both public labels explain the value."""
+    """Only inspect a leading typed table of literal rows, never arbitrary source fragments."""
     if relative_path.suffix.lower() not in {".ts", ".tsx", ".mts", ".cts"}:
         return ()
+    table = _STEP_TABLE.match(content)
+    if not table:
+        return ()
     spans = []
-    for match in _DOCUMENTED_STEP.finditer(content):
-        words = match[2].split("_")
-        if "" in words or re.split(r"[_ -]", match[4]) != words:
-            continue
-        label = match["label"]
-        parts = re.split(r"[_ -]", label.lower())
-        if "" in parts or not (label.islower() or label.isupper()):
-            continue
-        # Separators can change or disappear only at existing word boundaries.
-        remaining = label.lower()
-        for word in words:
-            if not remaining.startswith(word):
-                break
-            remaining = remaining[len(word) :].lstrip("_ -")
-        else:
-            if not remaining:
-                spans.append(match.span("field"))
-                continue
-        if (
-            label.isupper()
-            and len(parts) >= 3
-            and parts[-1] in {"step", "rule"}
-            and len(set(parts[:-1])) == len(parts) - 1
-            and set(parts[:-1]).issubset(words)
-        ):
-            spans.append(match.span("field"))
-    return tuple(spans)
+    cursor = table.start("rows")
+    for row in _STEP_ROW.finditer(content, cursor, table.end("rows")):
+        if content[cursor : row.start()].strip() != ("" if cursor == table.start("rows") else ","):
+            return ()
+        cursor = row.end()
+        values = {}
+        start = row.start(1)
+        for part in row[1].rstrip().removesuffix(",").split(","):
+            end = start + len(part)
+            field = _STEP_FIELD.fullmatch(content, start, end)
+            if not field or field[1] in values:
+                return ()
+            values[field[1]] = field
+            start = end + 1
+        if len(values) != 3:
+            return ()
+        token = values["protocolToken"]
+        if _is_step_label(values["id"][3], values["docsLabel"][3], token[3]):
+            spans.append(token.span())
+    return tuple(spans) if content[cursor : table.end("rows")].strip() in {"", ","} else ()
 
 
 def _token_union_spans(relative_path: Path, content: str) -> tuple[tuple[int, int], ...]:
