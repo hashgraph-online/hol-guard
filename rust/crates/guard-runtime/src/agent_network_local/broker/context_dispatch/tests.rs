@@ -96,6 +96,36 @@ fn review_cannot_follow_a_new_address_for_the_same_key() {
 }
 
 #[test]
+fn a_retained_self_route_cannot_start_or_reset_a_send() {
+    for phase in [Phase::Approved, Phase::Submitting, Phase::Retrying] {
+        let Fixture { home, binding, .. } = setup();
+        let home = home.path();
+        let mut state = load(home);
+        let entry = &mut state.context_dispatches[0];
+        entry.phase = phase;
+        let mut grant = load_grant(home, &json!({"runtime_id":entry.runtime_id})).unwrap();
+        grant.relay_uaid = Some(entry.recipient_uaid.clone());
+        store_grant(&mut EncryptedFileSecretStore::new(home), &grant).unwrap();
+        save(home, &state).unwrap();
+        let result = dispatch_context_enabled(
+            home,
+            || Ok(4),
+            &binding,
+            |_, _| Ok(None),
+            |_, _| panic!("a local refusal must precede transport"),
+        );
+        let retained = load(home).context_dispatches[0].phase;
+        if phase == Phase::Approved {
+            assert_eq!(result, Err("network_context_approval_stale"));
+            assert!(retained == Phase::Stale);
+        } else {
+            assert_eq!(result, Err("network_context_delivery_pending"));
+            assert!(retained == phase);
+        }
+    }
+}
+
+#[test]
 fn cancellation_and_first_submission_are_mutually_exclusive() {
     let Fixture {
         home,

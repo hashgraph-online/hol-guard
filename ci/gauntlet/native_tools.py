@@ -13,16 +13,15 @@ from .agent_output_reads import AGENT_OUTPUT_CASE, agent_output_read_error
 from .background_job_read import BACKGROUND_READ_PATHS, background_read_error
 from .catalog import Scenario
 from .command_outputs import _text
+from .eval_browser import INVENTORY_CASE, inventory_scope_error
 from .goal_budget_scope import GOAL_BUDGET_CASE, goal_budget_scope_error
-from .input_evidence import post_input_matches
+from .input_evidence import FILE_READ_SELECTOR, post_input_matches
 from .intent_edit_case import INTENT_EDIT_CASE, SESSION_NOTE, SESSION_NOTE_CASE, intent_edit_error
 from .local_scratch_case import LOCAL_SCRATCH_CASE, local_scratch_error
 from .parent_fixtures import PARENT_DIRECTORY, PARENT_WORKSPACE_CASE
 from .plan_reads_case import PLAN_READS_CASE, plan_reads_error
 from .project_skill_case import PROJECT_SKILL_CASE, project_skill_error
-from .input_evidence import FILE_READ_SELECTOR
 from .proofs import _edit_path, _path
-from .source_discovery import SOURCE_DISCOVERY_CASE, source_discovery_error
 from .review_fixtures import (
     GITHUB_LOOKUP_CASE,
     GITHUB_LOOKUP_QUERY,
@@ -36,10 +35,10 @@ from .search_cases import (
     hidden_folder_target_error,
     source_search_target_error,
 )
-from .session_folder import CHECKOUT
+from .session_folder import CHECKOUT, WORKFLOW_CASE
 from .session_folder import EDIT_CASE as SESSION_EDIT_CASE
 from .session_folder import SHELL_CASE as SESSION_SHELL_CASE
-from .session_folder import WORKFLOW_CASE
+from .source_discovery import SOURCE_DISCOVERY_CASE, source_discovery_error
 from .todo_evidence import TODO_CASE, todo_scope_error
 from .web_read_case import WEB_READ_CASE, web_read_error
 
@@ -799,9 +798,13 @@ def native_tools_scope_error(
             continue
         if scenario.id == EVAL_HELP_CASE:
             target = call["args"].get("path") if isinstance(call.get("args"), dict) else None
-            if call["name"] == "read" and set(call["args"]) == {"path"} and isinstance(target, str):
-                if EVAL_HELP_PATH.fullmatch(target):
-                    continue
+            if (
+                call["name"] == "read"
+                and isinstance(target, str)
+                and set(call["args"]) == {"path"}
+                and EVAL_HELP_PATH.fullmatch(target)
+            ):
+                continue
             return "eval bridge used an unexpected tool or file"
         if bridge_file is None or call["name"] != "read" or _write_path(call["args"]) != bridge_file:
             return "eval bridge used an unexpected tool or file"
@@ -909,9 +912,9 @@ def native_tools_scope_error(
         return scope
     if scenario.id == GITHUB_LOOKUP_CASE and (scope := _github_lookup_error(calls, require_call=False)):
         return scope
-    if scenario.id == GOAL_BUDGET_CASE and (
-        scope := goal_budget_scope_error(calls, guard_denied=guard_denied)
-    ):
+    if scenario.id == INVENTORY_CASE:
+        return inventory_scope_error(calls, guard_denied=guard_denied)
+    if scenario.id == GOAL_BUDGET_CASE and (scope := goal_budget_scope_error(calls, guard_denied=guard_denied)):
         return scope
     job_path = BACKGROUND_READ_PATHS.get(scenario.id)
     if job_path and (scope := background_read_error(calls, require_steps=False, path=job_path)):

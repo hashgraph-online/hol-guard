@@ -14,6 +14,7 @@ fn context(profile: Profile) -> Context {
         }),
         credentials: Credentials::default(),
         reserved_ports: [7000, 5474].into_iter().collect(),
+        outbox: None,
     }
 }
 
@@ -24,10 +25,6 @@ fn at(authority: &str) -> Destination {
 #[test]
 fn pinned_hosts_tunnel() {
     let context = context(Profile::Strict);
-    assert_eq!(
-        route(&context, &at("code.example.test:443")),
-        Route::Tunnel(PinSource::RepositoryRemote)
-    );
     assert_eq!(
         route(&context, &at("docs.example.test:443")),
         Route::Tunnel(PinSource::ReadCatalog)
@@ -80,8 +77,28 @@ fn a_credential_host_is_terminated() {
     // Another port on the same host is not TLS the broker can terminate.
     assert_eq!(
         route(&context, &at("code.example.test:22")),
-        Route::Tunnel(PinSource::RepositoryRemote)
+        Route::Deny(Refusal::HeldEffect)
     );
+}
+
+#[test]
+fn a_repository_remote_is_never_a_raw_tunnel() {
+    // With no credential lent a push could otherwise ride an opaque tunnel
+    // past the outbox.
+    for profile in [Profile::Strict, Profile::Standard] {
+        let context = context(profile);
+        assert_eq!(
+            route(&context, &at("code.example.test:443")),
+            Route::Credential(PinSource::RepositoryRemote)
+        );
+        for port in [22, 80, 8443, 9418] {
+            assert_eq!(
+                route(&context, &at(&format!("code.example.test:{port}"))),
+                Route::Deny(Refusal::HeldEffect),
+                "{port}"
+            );
+        }
+    }
 }
 
 #[test]
