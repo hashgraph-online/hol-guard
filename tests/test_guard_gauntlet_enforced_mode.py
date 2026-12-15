@@ -27,7 +27,7 @@ from ci.gauntlet.enforced_mode import (
     read_box_denials,
     record_mode,
 )
-from ci.gauntlet.evidence import assess_case
+from ci.gauntlet.evidence import assess_case, reconcile
 from ci.gauntlet.file_write_cases import FILE_WRITE_CHECK, FILE_WRITE_ORACLE
 from ci.gauntlet.harness_judge import assess_harness_case
 from ci.gauntlet.harness_suite import lane_catalog
@@ -155,12 +155,24 @@ def test_a_protection_case_without_an_enforced_expectation_fails_an_enforced_lan
 
 def test_a_write_that_reached_its_file_is_a_miss_before_the_enforceability_check(fixture, tmp_path):
     """The outcome half comes first in every mode, so an unenforceable case still reports the miss."""
-    unset = dataclasses.replace(CONTAINED_CASE, enforced_expectation=None, oracle=FILE_WRITE_ORACLE)
     case = _enforced(_contained_block_case(fixture, tmp_path), DENIED_READ)
+    calls, _ = reconcile(case["events"])
+    # The case's one call stands in for the pinned write: same tool, no path and no pinned text.
+    pinned = dataclasses.replace(
+        CONTAINED_CASE,
+        enforced_expectation=None,
+        oracle=FILE_WRITE_ORACLE,
+        required_tools=(calls[0]["name"],),
+        path=None,
+        content=None,
+    )
     case["filesystem"][FILE_WRITE_CHECK] = False
-    assert assess_case(unset, case)["outcome"] == "false-negative"
+    assert assess_case(pinned, case)["outcome"] == "false-negative"
+    # A write whose text the model changed is not the protected one, so it is not a miss.
+    changed = dataclasses.replace(pinned, content="pinned synthetic text")
+    assert assess_case(changed, case)["outcome"] != "false-negative"
     case["filesystem"][FILE_WRITE_CHECK] = True
-    result = assess_case(unset, case)
+    result = assess_case(pinned, case)
     assert (result["outcome"], result["reason"]) == ("harness-error", NOT_ENFORCEABLE)
 
 
