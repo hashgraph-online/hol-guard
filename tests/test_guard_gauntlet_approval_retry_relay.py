@@ -117,6 +117,14 @@ def test_catalog_refuses_a_relay_case_outside_its_shape(change: dict) -> None:
         load_catalog_data(data)
 
 
+def test_duplicate_relay_requires_identical_commands() -> None:
+    data = json.loads(APPROVAL_RETRY_CATALOG.read_text(encoding="utf-8"))
+    case = next(c for c in data["scenarios"] if c["id"] == DUPLICATE_RELAY_CASE)
+    case["commands"][1] = "git status --short"
+    with pytest.raises(ValueError, match="relayed approval link"):
+        load_catalog_data(data)
+
+
 def test_relay_config_reviews_every_subprocess_and_asks(tmp_path: Path) -> None:
     guard_home = tmp_path / "guard-home"
     assert write_relay_config(guard_home) == {"subprocess_action": "review", "blocked_request_mode": "ask"}
