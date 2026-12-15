@@ -120,14 +120,19 @@ def test_control_mutation_contention_waits_for_committed_policy_ack(
         "native_policy_snapshot_expired",
     ],
 )
-@pytest.mark.parametrize("deadline", [None, 100.25, 99.0])
+@pytest.mark.parametrize("remaining", [None, 0.25, -1.0])
 def test_resident_change_preserves_existing_deadline_and_never_admits_without_ack(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, deadline: float | None, error: str
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, remaining: float | None, error: str
 ) -> None:
     worker, publisher = waiting_worker(monkeypatch, tmp_path)
     publisher._record_error(error)
     calls: list[float] = []
-    monkeypatch.setattr(worker_module, "time", SimpleNamespace(monotonic=lambda: 100.0))
+    # Keep both worker clocks on the same epoch as the real admission transport.
+    now = time.monotonic()
+    deadline = None if remaining is None else now + remaining
+    # Exercise the full condition deadline independently of nudge slices.
+    monkeypatch.setattr(publisher, "nudge_retry", None)
+    monkeypatch.setattr(worker_module, "time", SimpleNamespace(monotonic=lambda: now))
 
     def no_ack(wait_deadline: float) -> bool:
         calls.append(wait_deadline)
@@ -136,8 +141,11 @@ def test_resident_change_preserves_existing_deadline_and_never_admits_without_ac
     monkeypatch.setattr(publisher, "wait_until_ready", no_ack)
     try:
         assert worker.prepare_workspace_policy(tmp_path, deadline=deadline) is None
-        expected = 100.0 + worker_module._NATIVE_POLICY_READY_TIMEOUT_SECONDS
-        assert calls == [expected if deadline is None else min(expected, deadline)]
+        expected = now + worker_module._NATIVE_POLICY_READY_TIMEOUT_SECONDS
+        if deadline is not None and deadline <= now:
+            assert calls == []
+        else:
+            assert calls == [expected if deadline is None else min(expected, deadline)]
     finally:
         publisher.close()
 
