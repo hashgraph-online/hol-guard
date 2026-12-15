@@ -8,6 +8,12 @@ import type { BrowserFiles } from "./browser-files";
 const INPUT_LABELS = { text: "Types", key: "Presses", file: "Sends", script: "Runs", instruction: "Instruction" } as const;
 const FILE_LABELS = { sends: "Sends", saves: "Saves to" } as const;
 
+function maskedInputNote(kind: keyof typeof INPUT_LABELS): string {
+  if (kind === "script") return "Values that look like keys are hidden in the code below.";
+  if (kind === "instruction") return "Guard does not show this instruction.";
+  return "Guard does not show what it types here.";
+}
+
 /**
  * The element the step acts on and what it enters there. Core's card never
  * carries typed text, so this shows the kind and length of the input only.
@@ -36,14 +42,10 @@ export function BrowserInputPreview({
       {files !== null && <BrowserFileRow files={files} />}
       {kind !== null && summary !== null && (
         <CardRow icon={masked ? HiMiniLockClosed : HiMiniPencilSquare} label={INPUT_LABELS[kind]}>
-          <span className={shown === null ? "text-brand-dark" : "break-words text-brand-dark"}>{summary}</span>
+          <span className={shown === null ? "text-brand-dark" : "whitespace-pre-line break-words text-brand-dark"}>{summary}</span>
           {masked && (
             <span className="mt-0.5 text-xs text-muted-foreground">
-              {kind === "script"
-                ? "Values that look like keys are hidden in the code below."
-                : kind === "instruction"
-                  ? "Guard does not show this instruction."
-                  : "Guard does not show what it types here."}
+              {maskedInputNote(kind)}
             </span>
           )}
         </CardRow>

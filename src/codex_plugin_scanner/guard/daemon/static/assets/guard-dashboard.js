@@ -15350,11 +15350,14 @@ function browserInputSummary(card) {
 }
 function instructionText(input) {
   if (input === null) return null;
-  for (const key of INSTRUCTION_KEYS) {
+  const fields2 = INSTRUCTION_KEYS.flatMap((key) => {
     const value = input[key];
-    if (typeof value === "string" && value.trim().length > 0) return textOf(maskScriptSecrets(value), INSTRUCTION_CHARS);
-  }
-  return null;
+    const text2 = typeof value === "string" ? textOf(maskScriptSecrets(value), INSTRUCTION_CHARS) : null;
+    return text2 === null ? [] : [{ key, text: text2 }];
+  });
+  if (fields2.length === 0) return null;
+  if (fields2.length === 1) return fields2[0].text;
+  return fields2.map(({ key, text: text2 }) => `${key}: ${text2}`).join("\n");
 }
 function scriptText(input) {
   if (input === null) return null;
@@ -37531,6 +37534,11 @@ function BrowserGatePrompt() {
 }
 const INPUT_LABELS = { text: "Types", key: "Presses", file: "Sends", script: "Runs", instruction: "Instruction" };
 const FILE_LABELS = { sends: "Sends", saves: "Saves to" };
+function maskedInputNote(kind) {
+  if (kind === "script") return "Values that look like keys are hidden in the code below.";
+  if (kind === "instruction") return "Guard does not show this instruction.";
+  return "Guard does not show what it types here.";
+}
 function BrowserInputPreview({
   card,
   files = null,
@@ -37544,8 +37552,8 @@ function BrowserInputPreview({
     element !== null && /* @__PURE__ */ jsxRuntimeExports.jsx(CardRow, { icon: HiMiniCursorArrowRays, label: "On", children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "break-words text-brand-dark", children: element }) }),
     files !== null && /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserFileRow, { files }),
     kind !== null && summary !== null && /* @__PURE__ */ jsxRuntimeExports.jsxs(CardRow, { icon: masked ? HiMiniLockClosed : HiMiniPencilSquare, label: INPUT_LABELS[kind], children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: shown === null ? "text-brand-dark" : "break-words text-brand-dark", children: summary }),
-      masked && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-0.5 text-xs text-muted-foreground", children: kind === "script" ? "Values that look like keys are hidden in the code below." : kind === "instruction" ? "Guard does not show this instruction." : "Guard does not show what it types here." })
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: shown === null ? "text-brand-dark" : "whitespace-pre-line break-words text-brand-dark", children: summary }),
+      masked && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-0.5 text-xs text-muted-foreground", children: maskedInputNote(kind) })
     ] })
   ] });
 }

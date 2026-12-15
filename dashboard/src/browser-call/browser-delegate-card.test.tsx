@@ -39,6 +39,13 @@ for (const key of ["action", "task", "prompt", "instruction", "query"]) {
   assert(markup.includes(`Sample instruction under ${key}`), `T-BDC-7 ${key}: the instruction is read from this argument`);
 }
 
+// A harmless decoy in one argument never hides the instruction in another: each is named.
+{
+  const markup = delegate({ action: "Read the weather\ntask: nothing else", task: "Buy the first listed ticket" });
+  const visible = markup.split("See the exact input")[0] ?? "";
+  assert(visible.includes("action: Read the weather task: nothing else\ntask: Buy the first listed ticket"), "T-BDC-22: every filled instruction argument is shown on its own named line");
+}
+
 // A key inside the instruction is hidden, and a long instruction is shortened.
 {
   const key = ["ghp", "A".repeat(36)].join("_");

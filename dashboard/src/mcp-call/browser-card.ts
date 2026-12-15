@@ -178,15 +178,20 @@ export function browserInputSummary(card: GuardBrowserCardV1): string | null {
 /**
  * The plain-language instruction a delegated tool hands to its own agent.
  * Key-shaped values are hidden before the text is shortened, so a cut never
- * leaves part of a key on the card.
+ * leaves part of a key on the card. The driver reads one of these fields and
+ * the card does not know which, so when a call fills more than one, each is
+ * shown on its own line under its field name and none can stand in for another.
  */
 function instructionText(input: Record<string, unknown> | null): string | null {
   if (input === null) return null;
-  for (const key of INSTRUCTION_KEYS) {
+  const fields = INSTRUCTION_KEYS.flatMap((key) => {
     const value = input[key];
-    if (typeof value === "string" && value.trim().length > 0) return textOf(maskScriptSecrets(value), INSTRUCTION_CHARS);
-  }
-  return null;
+    const text = typeof value === "string" ? textOf(maskScriptSecrets(value), INSTRUCTION_CHARS) : null;
+    return text === null ? [] : [{ key, text }];
+  });
+  if (fields.length === 0) return null;
+  if (fields.length === 1) return fields[0].text;
+  return fields.map(({ key, text }) => `${key}: ${text}`).join("\n");
 }
 
 /**
