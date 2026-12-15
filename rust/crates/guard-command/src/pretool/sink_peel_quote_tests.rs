@@ -32,3 +32,23 @@ fn other_words_still_rejoin() {
     assert_eq!(rejoined("make 'X=a b'").as_deref(), Some("make 'X=a b'"));
     assert_eq!(shell_quote("CI=a|b"), "'CI=a|b'");
 }
+
+fn exact(command: &str) -> bool {
+    lex(command).unwrap().1
+}
+
+/// `'CI=1' npm` runs a command named `CI=1`, yet lexes to the same word as
+/// the assignment `CI=1`, so a leading word whose name part was quoted or
+/// escaped makes the reading inexact. A quoted value, or a word after the
+/// command name, keeps it exact.
+#[test]
+fn a_quoted_leading_assignment_name_is_inexact() {
+    assert!(!exact("'CI=1' npm test"));
+    assert!(!exact("\"CI\"=1 npm test"));
+    assert!(!exact("git status && 'CI=1' npm test"));
+    assert!(!exact("A=1 'CI=1' npm test"));
+    assert!(exact("CI=1 npm test"));
+    assert!(exact("CI='1' npm test"));
+    assert!(exact("npm test 'CI=1'"));
+    assert!(exact("make 'X=a b'"));
+}
