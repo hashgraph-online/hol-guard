@@ -368,7 +368,6 @@ def test_stop_keeps_a_request_host_that_raises_until_cleanup_is_verified(
     assert daemon._pending_host_retirement == []
 
 
-
 def test_library_close_does_not_confirm_while_an_accepted_call_is_active(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -427,7 +426,6 @@ def test_daemon_retires_hosts_only_after_the_library_and_diagnostics_are_done(
     assert daemon._pending_host_retirement == []
 
 
-
 def test_library_close_wakes_an_idle_reader_without_waiting_for_the_peer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -458,3 +456,44 @@ def test_library_close_wakes_an_idle_reader_without_waiting_for_the_peer(
         client.close()
         worker.join(1)
         server.close()
+
+
+def test_library_call_drains_only_handler_work(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from codex_plugin_scanner.guard import library_calls
+    from codex_plugin_scanner.guard.routes import request_host
+
+    joined: list[tuple[str, float]] = []
+
+    def background_thread(name: str, *, daemon: bool) -> SimpleNamespace:
+        return SimpleNamespace(
+            name=name,
+            daemon=daemon,
+            is_alive=lambda: True,
+            join=lambda timeout: joined.append((name, timeout)),
+        )
+
+    monkeypatch.setattr(library_calls, "run_library_call", lambda *_args: {"ok": True})
+    monkeypatch.setattr(
+        request_host.threading, "enumerate",
+        lambda: [
+            background_thread("MainThread", daemon=False),
+            background_thread("other-test-work", daemon=False),
+            background_thread("guard-cloud-connect", daemon=True),
+            background_thread("hol-guard-mcp-discovery", daemon=False),
+        ],
+    )
+    calls = object.__new__(_LibraryCallServer)
+    calls._closed = threading.Event()
+    calls.nonce = "synthetic-library-test"
+    server, client = socket.socketpair()
+    with server, client:
+        client.settimeout(1)
+        header = json.dumps({"nonce": calls.nonce, "guard_home": str(tmp_path)}).encode()
+        client.sendall(header + b"\n{}")
+        client.shutdown(socket.SHUT_WR)
+        calls._serve(server)
+        with client.makefile("rb") as result:
+            assert json.loads(result.read()) == {"ok": True}
+
+    assert [name for name, _timeout in joined] == ["guard-cloud-connect", "hol-guard-mcp-discovery"]
+    assert all(0 < timeout <= request_host._BACKGROUND_LIMIT_SECONDS for _, timeout in joined)

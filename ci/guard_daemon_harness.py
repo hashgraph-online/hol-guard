@@ -131,7 +131,7 @@ class _LibraryCallServer:
             connection.shutdown(socket.SHUT_WR)
         from codex_plugin_scanner.guard.routes.request_host import wait_for_background_work
 
-        wait_for_background_work()
+        wait_for_background_work(shared_process=True)
 
 
 # What the daemon's hook reviews change: the worker that reviews them, and the

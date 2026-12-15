@@ -275,15 +275,15 @@ def load_runtime_identity(guard_home: Path) -> dict[str, str]:
     return {key: value for key, value in identity.items() if isinstance(value, str)}
 
 
-def wait_for_background_work() -> None:
-    """Let work a handler started after answering finish, within a bound."""
+def wait_for_background_work(*, shared_process: bool = False) -> None:
+    """Drain handler work within a bound without joining a shared host's threads."""
 
     deadline = time.monotonic() + _BACKGROUND_LIMIT_SECONDS
     current = threading.current_thread()
     for thread in threading.enumerate():
         if thread is current or not thread.is_alive():
             continue
-        if thread.daemon and thread.name not in _BACKGROUND_THREAD_NAMES:
+        if (shared_process or thread.daemon) and thread.name not in _BACKGROUND_THREAD_NAMES:
             continue
         thread.join(max(0.0, deadline - time.monotonic()))
 
