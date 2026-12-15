@@ -158,6 +158,22 @@ fn only_a_live_workspace_requirement_is_a_receipt() {
     }
 }
 
+#[test]
+fn a_launch_needs_a_check_that_finished() {
+    assert!(finished(&receipt()).is_ok());
+    let mut late = receipt();
+    late.insert(
+        "reason".to_owned(),
+        json!(guard_command::contained_entry::UNFINISHED_ENTRY_REASON),
+    );
+    // The receipt is otherwise a live workspace requirement.
+    assert!(receipt_matches(&late));
+    let failure = finished(&late).unwrap_err();
+    assert_eq!(failure.reason, INVALID_COMMAND);
+    assert!(failure.message.contains("did not run"));
+    assert!(!failure.message.contains("http"));
+}
+
 #[cfg(target_os = "macos")]
 fn plan(workspace: &str, command: &str) -> Map<String, Value> {
     json!({

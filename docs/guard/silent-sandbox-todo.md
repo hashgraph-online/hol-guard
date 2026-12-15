@@ -111,7 +111,7 @@ The authority-isolation items GSB-T120 and GSB-T121 close an exposure that exist
 - [ ] **GSB-T056** One verdict for both package routes: the hook route and the `PATH` shim route answer from the same cache.
 - [x] **GSB-T057** Host UI tools (harness-internal tools with no effect outside the harness) are declared in the harness profile and not reviewed. Fixes one tool asking 14 times under 14 argument hashes.
 - [ ] **GSB-T058** Local stdio MCP servers are launched in the box by launcher wrapping, so their tool calls are not reviewed one by one.
-- [ ] **GSB-T059** A decision that runs out of its time budget routes to the box where one is available, instead of an ask or a denial.
+- [x] **GSB-T059** A decision that runs out of its time budget routes to the box where one is available, instead of an ask or a denial. The sink launches only after a second check that finishes.
 - [ ] **GSB-T060** Gauntlet pair for each item above.
 
 ---
