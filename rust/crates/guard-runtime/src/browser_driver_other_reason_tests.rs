@@ -39,10 +39,11 @@ fn a_case_is_read_by_its_own_name_and_its_tool_name() {
 fn a_word_only_counts_whole() {
     let profile = json!({"tools": [
         {"name": "react_tree", "verb": "Other"},
-        {"name": "fetch_headers_count", "verb": "Other"},
+        {"name": "fetch_headerscount", "verb": "Other"},
         {"name": "exact_match", "verb": "Other"},
+        {"name": "fetch_headers_count", "verb": "Other"},
     ]});
-    assert!(unexplained_other_tools(&profile).is_empty());
+    assert_eq!(unexplained_other_tools(&profile), ["fetch_headers_count"]);
 }
 
 #[test]
