@@ -3503,7 +3503,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "git diff HEAD | grep -E \"^\\+\" | grep -nE \"['\\\"\\`]/(api|docs)/[A-Za-z]\" | grep -vE \"^\\+\\+\\+\" | head -n 60"
+        "command": "git diff HEAD | grep -E \"^\\+\" | grep -nE \"['\\`]/(api|docs)/[A-Za-z]\" | grep -vE \"^\\+\\+\\+\" | head -n 60"
       },
       "cwd": "worktree",
       "expect": "allow"
