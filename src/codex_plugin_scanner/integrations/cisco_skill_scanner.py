@@ -14,7 +14,7 @@ from pathlib import Path, PureWindowsPath
 from ..models import Finding, Severity, severity_from_value
 from ..path_support import read_text_file_within_root, resolves_within_root
 from ..rules.analyzer_guidance import ANALYZER_GUIDANCE
-from .cisco_skill_coverage import extract_analyzer_gaps, extract_analyzers_used
+from .cisco_skill_coverage import extract_analyzer_gaps, extract_analyzers_used, report_findings
 from .cisco_skill_rule_ids import CISCO_SKILL_RULE_IDS
 from .scanner_subprocess import MAX_SCANNER_OUTPUT_BYTES, run_bounded_scanner_process, scrubbed_scanner_env
 
@@ -431,18 +431,12 @@ def run_cisco_skill_scan(
 
     plugin_dir = report_root.resolve() if report_root is not None else scan_root.parent
     findings: list[Finding] = []
-    results = payload.get("results", [])
+    results = payload.get("results")
+    rows, scanned, valid_rows = report_findings(results, payload.get("cross_skill_findings", []))
     if not isinstance(results, list):
         results = []
-    for result in results:
-        if not isinstance(result, dict):
-            continue
-        skill_findings = result.get("findings", [])
-        if not isinstance(skill_findings, list):
-            continue
-        for finding in skill_findings:
-            if isinstance(finding, dict):
-                findings.append(_to_local_finding(plugin_dir, result, finding, scan_root=scan_root))
+    for result, finding in rows:
+        findings.append(_to_local_finding(plugin_dir, result, finding, scan_root=scan_root))
 
     summary = payload.get("summary", {})
     if not isinstance(summary, dict):
@@ -460,7 +454,11 @@ def run_cisco_skill_scan(
     skills_scanned = summary.get("total_skills_scanned", 0)
     total_findings = summary.get("total_findings", len(findings))
     valid_counts = (
-        type(skills_scanned) is int and skills_scanned >= 0 and type(total_findings) is int and total_findings >= 0
+        valid_rows
+        and type(skills_scanned) is int
+        and skills_scanned == scanned
+        and type(total_findings) is int
+        and total_findings == len(findings)
     )
     if not valid_counts:
         skills_scanned = 0

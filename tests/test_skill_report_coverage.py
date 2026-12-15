@@ -1,0 +1,82 @@
+"""Coverage and privacy checks for directory-level and per-skill analyzer output."""
+
+import pytest
+
+from codex_plugin_scanner.models import ScanOptions, Severity
+from codex_plugin_scanner.scanner import scan_plugin
+
+
+def scan_report(tmp_path, monkeypatch, payload):
+    (tmp_path / "SKILL.md").write_text("---\nname: demo\ndescription: Example\n---\nGuide", encoding="utf-8")
+    integration = "codex_plugin_scanner.integrations.cisco_skill_scanner"
+    monkeypatch.setattr(f"{integration}._validate_skill_scanner_import", lambda: None)
+    monkeypatch.setattr(f"{integration}._scan_directory_with_timeout", lambda *_args: payload)
+    result = scan_plugin(tmp_path, ScanOptions(cisco_skill_scan="on", cisco_mcp_scan="off"))
+    checks = next(category.checks for category in result.categories if category.name == "Skill Security")
+    check = next(check for check in checks if check.name == "No elevated Cisco skill findings")
+    assert "private-marker" not in repr(result)
+    return check, result.integrations[0]
+
+
+@pytest.mark.parametrize("failed", [False, True])
+def test_cross_skill_findings_survive_partial_scans(tmp_path, monkeypatch, failed):
+    failures = [{"analyzer": "pipeline", "error": "private-marker"}] if failed else []
+    payload = {
+        "summary": {"total_skills_scanned": 2, "total_findings": 1},
+        "results": [{"findings": [], "analyzers_failed": failures}, {"findings": []}],
+        "cross_skill_findings": [{"severity": "HIGH", "rule_id": "private-marker", "description": "private-marker"}],
+    }
+    check, integration = scan_report(tmp_path, monkeypatch, payload)
+    assert not check.passed
+    assert check.completed is not failed
+    assert [finding.severity for finding in check.findings] == [Severity.HIGH]
+    assert integration.findings_count == 1
+    assert integration.metadata.get("analyzer_gaps") == ("pipeline" if failed else None)
+
+
+def test_per_skill_failures_do_not_pass_as_clean(tmp_path, monkeypatch):
+    payload = {
+        "summary": {"total_skills_scanned": 1, "total_findings": 0},
+        "results": [{"findings": [], "analyzers_failed": [{"analyzer": "private-marker"}]}],
+    }
+    check, integration = scan_report(tmp_path, monkeypatch, payload)
+    assert not check.completed and not check.passed
+    assert integration.metadata["analyzer_gaps"] == "unknown-analyzer"
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"results": []},
+        {"results": [{"findings": [None]}]},
+        {"results": [{"findings": [], "findings_count": 1}]},
+        {"cross_skill_findings": "private-marker"},
+        {"cross_skill_findings": [{"severity": "private-marker"}]},
+        {"summary": {"total_skills_scanned": 1, "total_findings": 1}},
+    ],
+)
+def test_inconsistent_reports_are_incomplete(tmp_path, monkeypatch, overrides):
+    payload = {
+        "summary": {"total_skills_scanned": 1, "total_findings": 0},
+        "results": [{"findings": []}],
+        **overrides,
+    }
+    check, integration = scan_report(tmp_path, monkeypatch, payload)
+    assert not check.completed and not check.passed
+    assert integration.metadata["analyzer_gaps"]
+
+
+def test_directory_report_from_installed_scanner(tmp_path, monkeypatch):
+    vendor = pytest.importorskip("skill_scanner.core.models")
+    report = vendor.Report()
+    failed = [{"analyzer": "static_analyzer", "error": "private-marker"}]
+    report.add_scan_result(vendor.ScanResult("first", "first", analyzers_failed=failed))
+    report.add_scan_result(vendor.ScanResult("second", "second"))
+    finding = vendor.Finding(
+        "sample", "sample", vendor.ThreatCategory.POLICY_VIOLATION, vendor.Severity.HIGH, "private-marker", "example"
+    )
+    report.add_cross_skill_findings([finding])
+    check, integration = scan_report(tmp_path, monkeypatch, report.to_dict())
+    assert not check.completed and not check.passed
+    assert [item.severity for item in check.findings] == [Severity.HIGH]
+    assert integration.metadata["analyzer_gaps"] == "static_analyzer"
