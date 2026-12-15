@@ -219,6 +219,14 @@ def _linked_skill_folders(home: Path) -> None:
     linked.mkdir(parents=True, exist_ok=True)
     (linked / "review-loop").symlink_to(shared, target_is_directory=True)
     (linked / "loose-notes").symlink_to(home / "loose-notes", target_is_directory=True)
+    # Guard follows a skill link only when nobody else may change a folder on
+    # either path; clear group and other write so the runner's umask cannot
+    # decide the case.
+    for folder in (shared, linked):
+        current = home
+        for part in (".", *folder.relative_to(home).parts):
+            current = current / part
+            current.chmod(current.stat().st_mode & 0o7755)
 
 
 def uv_venv_checkout_path(home: Path) -> Path:

@@ -12,6 +12,9 @@ use super::tree::{expanded_operand, walk, HAZARDS};
 use super::ReadContext;
 use std::path::Path;
 
+mod link_hops;
+use link_hops::one_direct_link;
+
 pub(in crate::pretool) fn agent_root_listing(
     value: &str,
     context: ReadContext<'_>,
@@ -291,7 +294,12 @@ fn linked_home_skill_root(candidate: &Path, home_dir: Option<&str>) -> bool {
     {
         return false;
     }
-    if !owner_only_chain(base, &parts, &home) {
+    // The home folder itself first: whoever may change it may rename the
+    // tool home below it, whatever that folder's own mode says.
+    if !owner_only_folder(&home, &home)
+        || !owner_only_chain(base, &parts, &home)
+        || !one_direct_link(base, &parts, [home.as_path(), Path::new(raw_home)])
+    {
         return false;
     }
     let Some(canonical) = std::fs::canonicalize(candidate).ok() else {

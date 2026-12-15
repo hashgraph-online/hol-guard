@@ -69,16 +69,30 @@ fn skill_root(folder: &Path, home: &Path) -> bool {
             .is_ok_and(|metadata| metadata.is_file())
 }
 
-/// `__pycache__/<stem>.<tag>.pyc`, compiled from a `<stem>.py` the script
-/// allowance admits in the folder above. Its constants are that script's.
+/// `__pycache__/<stem>.<tag>[.opt-N].pyc`, compiled from a `<stem>.py` the
+/// script allowance admits in the folder above. Its constants are that
+/// script's. The stem may hold dots of its own (`release.notes.py`), so the
+/// tag is the last dotted part once any optimization suffix is removed.
 fn compiled_helper(name: &str, cache: &Path, home_dir: Option<&str>) -> bool {
-    let Some(stem) = name
-        .strip_suffix(".pyc")
-        .and_then(|rest| rest.split_once('.'))
-        .map(|(stem, _tag)| stem)
-    else {
+    let Some(rest) = name.strip_suffix(".pyc") else {
         return false;
     };
+    let rest = match rest.rsplit_once('.') {
+        Some((head, level))
+            if level.strip_prefix("opt-").is_some_and(|digits| {
+                !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
+            }) =>
+        {
+            head
+        }
+        _ => rest,
+    };
+    let Some((stem, tag)) = rest.rsplit_once('.') else {
+        return false;
+    };
+    if tag.is_empty() {
+        return false;
+    }
     !stem.is_empty()
         && !stem.starts_with('.')
         && cache.parent().is_some_and(|folder| {

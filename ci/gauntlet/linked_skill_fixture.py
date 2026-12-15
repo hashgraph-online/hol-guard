@@ -39,3 +39,15 @@ def add_linked_skill(home: Path, scenario_id: str | None) -> None:
     link = home / LINKED_SKILL_ROOT
     link.parent.mkdir(parents=True, exist_ok=True)
     link.symlink_to(shared, target_is_directory=True)
+    # Guard follows the link only when nobody else may change a folder on
+    # either path, so the fixture must not depend on the runner's umask.
+    for folder in (shared, link.parent):
+        owner_only_chain(home, folder)
+
+
+def owner_only_chain(home: Path, folder: Path) -> None:
+    """Clear group and other write on `home` and every folder down to `folder`."""
+    current = home
+    for part in (Path("."), *(Path(name) for name in folder.relative_to(home).parts)):
+        current = current / part
+        current.chmod(current.stat().st_mode & 0o7755)

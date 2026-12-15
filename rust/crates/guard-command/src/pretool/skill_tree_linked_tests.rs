@@ -146,6 +146,66 @@ fn a_linked_skill_folder_whose_target_others_may_move_still_asks() {
     }
 }
 
+/// A link that reaches the shared skill through a second link in a folder
+/// others may change: that hop could be pointed anywhere after the check.
+#[test]
+fn a_linked_skill_folder_reached_through_a_second_hop_still_asks() {
+    use std::os::unix::fs::PermissionsExt;
+    let fixture = Fixture::new("second-hop");
+    let shared = fixture.home.join("shared");
+    fs::create_dir_all(&shared).unwrap();
+    std::os::unix::fs::symlink(
+        fixture.home.join(".agents/skills/release-notes"),
+        shared.join("hop"),
+    )
+    .unwrap();
+    fs::set_permissions(&shared, fs::Permissions::from_mode(0o777)).unwrap();
+    link(&fixture, &shared.join("hop"), "hop-notes");
+    for (call, (action, _)) in search_calls(&fixture, ".claude/skills/hop-notes") {
+        if !prints_contents(&call) {
+            continue;
+        }
+        assert_ne!(action, "allow", "{call}");
+    }
+}
+
+/// A relative link, the form skill installers write, is the same one hop.
+#[test]
+fn a_relative_link_into_the_shared_skill_tree_is_searched() {
+    let fixture = Fixture::new("relative-link");
+    link(
+        &fixture,
+        std::path::Path::new("../../.agents/skills/release-notes"),
+        "relative-notes",
+    );
+    for (call, (action, reason)) in search_calls(&fixture, ".claude/skills/relative-notes") {
+        if call.contains(" Read ") || call.contains("/scripts/scripts") {
+            continue;
+        }
+        assert_eq!(action, "allow", "{call} {reason}");
+    }
+}
+
+/// When others may change the home folder itself, they may rename the tool
+/// home inside it whatever that folder's own mode says.
+#[test]
+fn a_linked_skill_folder_in_a_home_others_may_change_still_asks() {
+    use std::os::unix::fs::PermissionsExt;
+    let fixture = Fixture::new("shared-home");
+    link(
+        &fixture,
+        &fixture.home.join(".agents/skills/release-notes"),
+        "shared-notes",
+    );
+    fs::set_permissions(&fixture.home, fs::Permissions::from_mode(0o777)).unwrap();
+    for (call, (action, _)) in search_calls(&fixture, ".claude/skills/shared-notes") {
+        if !prints_contents(&call) {
+            continue;
+        }
+        assert_ne!(action, "allow", "{call}");
+    }
+}
+
 #[test]
 fn a_secret_behind_a_linked_skill_folder_still_asks() {
     let fixture = Fixture::new("linked-secret");
@@ -168,11 +228,18 @@ fn a_secret_behind_a_linked_skill_folder_still_asks() {
 /// What Finder, Python and Codex leave in a skill folder they have opened,
 /// run or indexed, plus a helper the document runs by name.
 fn add_tooling_files(skill: &std::path::Path) {
-    let files: [(&str, &[u8]); 5] = [
+    let files: [(&str, &[u8]); 7] = [
         (".DS_Store", b"\0\0\0\x01Bud1 draft"),
         ("scripts/check.py", b"print('draft')\n"),
         (
             "scripts/__pycache__/check.cpython-314.pyc",
+            b"\xcb\r\r\ndraft",
+        ),
+        // A helper whose own name holds a dot, compiled at an optimization
+        // level: the tag is the last dotted part, not the first.
+        ("scripts/release.notes.py", b"print('draft')\n"),
+        (
+            "scripts/__pycache__/release.notes.cpython-314.opt-1.pyc",
             b"\xcb\r\r\ndraft",
         ),
         (
