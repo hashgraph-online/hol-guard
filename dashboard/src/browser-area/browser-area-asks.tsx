@@ -16,6 +16,29 @@ export type AskAgainState = {
   askAgain: (requestId: string) => Promise<void>;
 };
 
+/**
+ * The row's action: a card already put back reads as back in the queue, one
+ * Core still lets you re-ask gets the button, and one that expired again reads
+ * as already asked again.
+ */
+function AskAction(props: { ask: BrowserExpiredAsk; state: AskAgainState; asked: boolean; busy: string | null }) {
+  const { ask, busy } = props;
+  if (!ask.canAskAgain) return <span className="text-sm text-brand-dark/70">Already asked again</span>;
+  if (props.asked) return <span className="text-sm text-brand-dark/70">Back in your approval queue</span>;
+  return (
+    <button
+      type="button"
+      className={ACTION}
+      disabled={busy !== null}
+      onClick={() => void props.state.askAgain(ask.requestId)}
+      aria-label={`Ask again: ${intentLabel(ask.intent)}${ask.site === null ? "" : ` on ${ask.site}`}`}
+    >
+      <HiMiniArrowPath className="size-4" aria-hidden="true" />
+      {busy === ask.requestId ? "Asking…" : "Ask again"}
+    </button>
+  );
+}
+
 /** Ask again once, then reload the page so the card leaves this list and shows in the approval queue. */
 export function useAskAgain(reload: () => void): AskAgainState {
   const [busy, setBusy] = useState<string | null>(null);
@@ -84,24 +107,7 @@ export function ExpiredAsksSection(props: {
             key={ask.requestId}
             icon={HiMiniClock}
             tone="attention"
-            action={
-              asked.has(ask.requestId) && ask.canAskAgain ? (
-                <span className="text-sm text-brand-dark/70">Back in your approval queue</span>
-              ) : ask.canAskAgain ? (
-                <button
-                  type="button"
-                  className={ACTION}
-                  disabled={busy !== null}
-                  onClick={() => void props.state.askAgain(ask.requestId)}
-                  aria-label={`Ask again: ${intentLabel(ask.intent)}${ask.site === null ? "" : ` on ${ask.site}`}`}
-                >
-                  <HiMiniArrowPath className="size-4" aria-hidden="true" />
-                  {busy === ask.requestId ? "Asking…" : "Ask again"}
-                </button>
-              ) : (
-                <span className="text-sm text-brand-dark/70">Already asked again</span>
-              )
-            }
+            action={<AskAction ask={ask} state={props.state} asked={asked.has(ask.requestId)} busy={busy} />}
           >
             <p className="font-medium text-brand-dark">{intentLabel(ask.intent)}</p>
             {ask.site === null ? null : <Identifier>{ask.site}</Identifier>}

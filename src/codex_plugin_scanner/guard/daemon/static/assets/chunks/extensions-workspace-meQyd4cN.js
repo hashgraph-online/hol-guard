@@ -10505,6 +10505,25 @@ function BrowserChangePanel(props) {
     ] })
   ] });
 }
+function AskAction(props) {
+  const { ask, busy } = props;
+  if (!ask.canAskAgain) return /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-sm text-brand-dark/70", children: "Already asked again" });
+  if (props.asked) return /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-sm text-brand-dark/70", children: "Back in your approval queue" });
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+    "button",
+    {
+      type: "button",
+      className: ACTION,
+      disabled: busy !== null,
+      onClick: () => void props.state.askAgain(ask.requestId),
+      "aria-label": `Ask again: ${intentLabel(ask.intent)}${ask.site === null ? "" : ` on ${ask.site}`}`,
+      children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniArrowPath, { className: "size-4", "aria-hidden": "true" }),
+        busy === ask.requestId ? "Asking…" : "Ask again"
+      ]
+    }
+  );
+}
 function useAskAgain(reload) {
   const [busy, setBusy] = reactExports.useState(null);
   const [error, setError] = reactExports.useState(null);
@@ -10556,20 +10575,7 @@ function ExpiredAsksSection(props) {
           {
             icon: HiMiniClock,
             tone: "attention",
-            action: asked.has(ask.requestId) && ask.canAskAgain ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-sm text-brand-dark/70", children: "Back in your approval queue" }) : ask.canAskAgain ? /* @__PURE__ */ jsxRuntimeExports.jsxs(
-              "button",
-              {
-                type: "button",
-                className: ACTION,
-                disabled: busy !== null,
-                onClick: () => void props.state.askAgain(ask.requestId),
-                "aria-label": `Ask again: ${intentLabel(ask.intent)}${ask.site === null ? "" : ` on ${ask.site}`}`,
-                children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniArrowPath, { className: "size-4", "aria-hidden": "true" }),
-                  busy === ask.requestId ? "Asking…" : "Ask again"
-                ]
-              }
-            ) : /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-sm text-brand-dark/70", children: "Already asked again" }),
+            action: /* @__PURE__ */ jsxRuntimeExports.jsx(AskAction, { ask, state: props.state, asked: asked.has(ask.requestId), busy }),
             children: [
               /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "font-medium text-brand-dark", children: intentLabel(ask.intent) }),
               ask.site === null ? null : /* @__PURE__ */ jsxRuntimeExports.jsx(Identifier, { children: ask.site }),
