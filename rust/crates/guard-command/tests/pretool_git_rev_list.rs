@@ -13,6 +13,9 @@ fn commit_walks_are_proven_reads() {
             "git rev-list -n 5 --first-parent HEAD",
             "git rev-list --max-count=1 HEAD",
             "git status --short && git rev-list --count main..HEAD",
+            // A pathspec only chooses which commits are counted.
+            "git rev-list --count HEAD -- tracked.txt",
+            "git rev-list --count main..HEAD -- tracked.txt src/",
         ] {
             let result = session.evaluate_at(command, cwd);
             assert_eq!(
@@ -29,7 +32,8 @@ fn commit_walks_are_proven_reads() {
             "git rev-list --missing=print HEAD",
             // `%G?` verifies signatures through the configured `gpg.program`.
             "git rev-list --pretty=format:%G? HEAD",
-            "git rev-list --count HEAD -- tracked.txt",
+            "git rev-list --count HEAD -- .env",
+            "git rev-list --count HEAD -- ../outside.txt",
         ] {
             let result = session.evaluate_at(command, cwd);
             assert_ne!(
