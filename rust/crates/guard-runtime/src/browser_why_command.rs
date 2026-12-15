@@ -190,15 +190,10 @@ fn facts(intent: &Map<String, Value>) -> Vec<Value> {
     for (name, fields) in FACT_FIELDS {
         let Some((field, value)) = fields
             .iter()
-            .map(|field| (*field, fact_value(intent.get(*field))))
+            .map(|field| (*field, fact_value(stored_fact(name, intent.get(*field)).as_ref())))
             .find(|(_, value)| !value.is_null())
         else {
             continue;
-        };
-        let value = if name == "site" {
-            without_userinfo(value)
-        } else {
-            value
         };
         let source = format!("{INTENT_SOURCE}.{field}");
         facts.push(json!({"name": name, "value": value, "source": source}));
@@ -245,19 +240,25 @@ fn shown(text: Option<&str>) -> Value {
     }
 }
 
+/// A stored intent field ready to show. A site loses any user part of its authority first, on
+/// the full text, so a long user part cannot outlast the display cut and lose its `@`.
+fn stored_fact(name: &str, stored: Option<&Value>) -> Option<Value> {
+    match stored {
+        Some(Value::String(text)) if name == "site" => Some(Value::String(without_userinfo(text))),
+        other => other.cloned(),
+    }
+}
+
 /// A site with any user part before `@` in its authority removed, so a stored origin that
 /// carried sign-in details never shows them.
-fn without_userinfo(value: Value) -> Value {
-    let Value::String(text) = value else {
-        return value;
-    };
+fn without_userinfo(text: &str) -> String {
     let start = text.find("://").map_or(0, |at| at + 3);
     let end = text[start..]
         .find(['/', '?', '#'])
         .map_or(text.len(), |at| start + at);
     match text[start..end].rfind('@') {
-        Some(at) => Value::String(format!("{}{}", &text[..start], &text[start + at + 1..])),
-        None => Value::String(text),
+        Some(at) => format!("{}{}", &text[..start], &text[start + at + 1..]),
+        None => text.to_owned(),
     }
 }
 

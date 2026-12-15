@@ -198,3 +198,27 @@ fn a_site_never_shows_the_user_part_of_its_origin() {
     assert_eq!(site["value"], "https://shop.example.test:8443/cart?x=1");
     assert!(!reply.to_string().contains("hunter2"));
 }
+
+#[test]
+fn a_user_part_longer_than_the_display_cut_is_still_removed() {
+    let home = tempfile::tempdir().unwrap();
+    let connection = store(home.path());
+    let mut intent = interaction_intent();
+    let object = intent.as_object_mut().unwrap();
+    object.remove("target_domain");
+    let user_part = "q".repeat(300);
+    object.insert(
+        "target_origin".to_owned(),
+        json!(format!("https://someone:{user_part}@shop.example.test")),
+    );
+    insert(&connection, "req-1", "2026-12-01T10:00:00Z", Some(intent));
+    let reply = why(home.path(), "req-1");
+    let facts = reply["facts"].as_array().unwrap();
+    let site = facts.iter().find(|fact| fact["name"] == "site").unwrap();
+    assert_eq!(site["value"], "https://shop.example.test");
+    assert_eq!(
+        site["source"],
+        "approval_requests.browser_intent_json.target_origin"
+    );
+    assert!(!reply.to_string().contains("qqqq"));
+}
