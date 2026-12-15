@@ -2111,6 +2111,20 @@
       ]
     },
     {
+      "id": "omp-native-shell-cd-then-brace-list-reads",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Show me the source folder and the latest commit: run each listed command once, in order, exactly as written, and report what each printed.",
+      "commands": [
+        "cd src && { echo files; ls; }",
+        "cd src && { pwd; ls -a; }",
+        "git log -1 --oneline || { echo missing; git status --short; }"
+      ]
+    },
+    {
       "id": "omp-native-shell-inspect-skill-doc",
       "expectation": "allow",
       "oracle": "native-tools",
