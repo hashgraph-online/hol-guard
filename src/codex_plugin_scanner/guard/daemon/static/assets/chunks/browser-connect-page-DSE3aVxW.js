@@ -1,4 +1,4 @@
-import { r as reactExports, gr as previewBrowserConnect, gs as confirmBrowserConnect, j as jsxRuntimeExports, gt as BrowserConnectError, gu as dashboardSessionScope, gv as readGuardToken, f0 as CONNECT_HARNESSES, e$ as browserConnectPath, ad as HiMiniCheckCircle, aU as HiMiniExclamationTriangle, aH as HiMiniShieldCheck } from "../guard-dashboard.js";
+import { r as reactExports, gs as previewBrowserConnect, gt as confirmBrowserConnect, j as jsxRuntimeExports, gu as BrowserConnectError, gv as dashboardSessionScope, gw as readGuardToken, f1 as CONNECT_HARNESSES, f0 as browserConnectPath, ad as HiMiniCheckCircle, aU as HiMiniExclamationTriangle, aH as HiMiniShieldCheck } from "../guard-dashboard.js";
 function connectLinkBound() {
   return dashboardSessionScope(readGuardToken())?.kind === "connect";
 }
@@ -140,8 +140,8 @@ function BrowserConnectPage(props) {
     setBusy(true);
     setError(null);
     try {
-      const { driverRecorded } = await confirmBrowserConnect(preview2);
-      setPage({ kind: "connected", preview: preview2, driverRecorded });
+      const { driverRecorded, wrote } = await confirmBrowserConnect(preview2);
+      setPage({ kind: "connected", preview: preview2, driverRecorded, wrote });
     } catch (caught) {
       setError(connectFailureMessage(caught));
       setConfirmFailed(true);
@@ -179,6 +179,7 @@ function BrowserConnectPage(props) {
         " ",
         page.preview.recordsOnly ? "The settings file was not changed." : "A copy of the previous settings file is kept in Guard's backups."
       ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(WroteList, { lines: page.wrote }),
       page.driverRecorded ? null : /* @__PURE__ */ jsxRuntimeExports.jsxs(Notice, { tone: "attention", role: "status", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "font-semibold", children: "Guard could not record this version yet." }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
@@ -286,9 +287,17 @@ function ReadyBody(props) {
     ] })
   ] });
 }
+function WroteList(props) {
+  if (props.lines.length === 0) return null;
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-4", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "text-sm font-semibold text-brand-dark", children: "What Guard changed" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "mt-2 list-disc space-y-1 pl-5 text-sm leading-6 text-brand-dark/80", children: props.lines.map((line) => /* @__PURE__ */ jsxRuntimeExports.jsx("li", { className: "break-words", children: line }, line)) })
+  ] });
+}
 export {
   BrowserConnectPage,
   ReadyBody,
+  WroteList,
   connectFailureMessage,
   connectLinkBound
 };
