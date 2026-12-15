@@ -11,15 +11,23 @@ fn lost_codex_completion_reply_does_not_reach_another_owner() {
     assert_lost_reply_stops_delivery("complete_codex_live_review", true);
 }
 
+#[test]
+fn lost_continuation_write_reply_does_not_reach_another_resident() {
+    for kind in ["continuation_store_begin", "continuation_store_finalize"] {
+        assert_lost_reply_stops_delivery(kind, false);
+    }
+}
+
 fn assert_lost_reply_stops_delivery(method: &str, existing_only: bool) {
     use std::io::{Read, Write};
     use std::net::TcpListener;
 
-    let payload = serde_json::to_vec(&serde_json::json!({
-        "operation": "guard_store",
-        "request": {"method": method},
-    }))
-    .unwrap();
+    let request = if method.starts_with("continuation_") {
+        serde_json::json!({"operation": "runner_authority", "request": {"kind": method}})
+    } else {
+        serde_json::json!({"operation": "guard_store", "request": {"method": method}})
+    };
+    let payload = serde_json::to_vec(&request).unwrap();
     let delivered = payload.clone();
     let root = private_live_root(method);
     let digest = runtime_digest().unwrap();
