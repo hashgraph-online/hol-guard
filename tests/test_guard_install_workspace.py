@@ -355,8 +355,15 @@ def test_grok_workspace_accepts_only_in_project_config_links(tmp_path: Path, mon
     link = project / ".grok"
     for target in (project / "settings", tmp_path / "external"):
         target.mkdir()
-        (target / "config.toml").touch()
         link.symlink_to(target, target_is_directory=True)
+        (target / "instructions.md").touch()
+        for filename in ("AGENTS.md", "CLAUDE.md"):
+            instruction = project / filename
+            instruction.symlink_to(target / "instructions.md")
+            actual = _resolve_guard_workspace(args, guard_home=tmp_path / "guard-home", home_dir=tmp_path / "home")
+            assert actual is None
+            instruction.unlink()
+        (target / "config.toml").touch()
         actual = _resolve_guard_workspace(args, guard_home=tmp_path / "guard-home", home_dir=tmp_path / "home")
         assert actual == (project.resolve() if target.parent == project else None)
         link.unlink()

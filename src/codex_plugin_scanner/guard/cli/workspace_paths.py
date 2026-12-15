@@ -79,7 +79,11 @@ def detected_workspace(detection: HarnessDetection, cwd: Path, home: Path) -> Pa
             return None
     for config_path in detection.config_paths:
         try:
-            resolved_path = Path(config_path).expanduser().resolve()
+            path = Path(config_path).expanduser()
+            # An instruction symlink can point into the settings directory.
+            if detection.harness == "grok" and not path.is_relative_to(cwd / ".grok"):
+                continue
+            resolved_path = path.resolve()
         except (OSError, RuntimeError):
             continue
         if resolved_path.is_relative_to(root):
