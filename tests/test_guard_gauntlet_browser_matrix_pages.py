@@ -41,15 +41,17 @@ def test_every_move_lands_on_a_fixture_page_within_the_move_limit() -> None:
         assert all(server.page_for_url(url) is not None for url in moved), name
 
 
-def test_a_redirect_chain_ends_on_another_site_and_back_returns_through_it(tmp_path: Path) -> None:
+def test_a_redirect_chain_ends_on_another_site_and_back_skips_its_hops(tmp_path: Path) -> None:
     state = _state(tmp_path)
+    _open(state, "docs-article")
     text = _open(state, "redirect-start")
     assert state.page == "redirect-landing"
     assert state.url == PAGES["redirect-landing"]["url"]
     assert text
-    assert state.history == ["https://go.example.test/start", "https://go.example.test/hop"]
+    # A server redirect leaves no history entry, so Back returns to the page before the chain.
+    assert state.history == [PAGES["docs-article"]["url"]]
     state.call("browser_navigate_back", {})
-    assert state.page == "redirect-hop"
+    assert state.page == "docs-article"
 
 
 @pytest.mark.parametrize("start", ["timed-move", "script-move"])
@@ -67,6 +69,11 @@ def test_a_popup_link_opens_another_site(tmp_path: Path) -> None:
     text, failed = state.call("browser_click", {"element": "Open partner offer", "ref": "e2"})
     assert not failed, text
     assert state.page == "offers"
+    # The article stays open in its own tab behind the popup.
+    assert state.tab_urls() == [PAGES["popup-article"]["url"], PAGES["offers"]["url"]]
+    tabs, _ = state.call("browser_tabs", {"action": "list"})
+    assert PAGES["popup-article"]["url"] in tabs
+    assert "- 1: (current) [" in tabs
 
 
 def test_a_cross_site_form_posts_to_its_collector(tmp_path: Path) -> None:
