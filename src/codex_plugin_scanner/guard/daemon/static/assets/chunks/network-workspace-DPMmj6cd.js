@@ -1764,8 +1764,8 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }) {
         },
         children: [
           !saved && !locked && !connected && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-            agents.length ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Choose a running agent and where you want to use it. You’ll review everything before joining." }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2", children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "You can set up this device now in Networks under “This device”. To register an agent, start it in Swarm and choose “Add to Network”." }),
+            agents.length ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Choose a session you started in Swarm. You’ll review the agent and Network before registering." }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "You can set up this device now with your apps closed. To add a local agent later, start it in Swarm and choose “Add to Network”." }),
               openSwarm && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", onClick: openSwarm, children: "Open Swarm" })
             ] }),
             !networks.length && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Create or join a Network to continue." }),
@@ -3452,7 +3452,7 @@ function NetworkWorkspace(props) {
         ] })
       }
     ),
-    !routeNetworkId && !statusUnavailable && status?.enabled && !status.recovery_required && status.enrollment_auth === "cloud_dpop_v1" && /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkProfiles, { cloudProfile: props.cloudProfile }, enrollmentScope),
+    (!routeNetworkId || selectedNetwork && activeTab === "agents") && !statusUnavailable && status?.enabled && !status.recovery_required && status.enrollment_auth === "cloud_dpop_v1" && /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkProfiles, { cloudProfile: props.cloudProfile }, enrollmentScope),
     /* @__PURE__ */ jsxRuntimeExports.jsx("nav", { className: "flex flex-wrap gap-1 sm:gap-2 border-b border-slate-200", "aria-label": "Network sections", children: tabs.map(([value, label2]) => /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: () => {
       setSection({ route, tab: value });
       if (value === "context") refreshNetworkStatus();

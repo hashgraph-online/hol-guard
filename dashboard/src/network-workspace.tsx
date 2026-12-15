@@ -431,7 +431,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
     </> : <WorkspacePageHeader title={selectedNetwork?.display_name ?? (routeNetworkId ? "Network workspace" : "Networks")}
       description={routeNetworkId ? `Network ${routeNetworkId} · local membership record` : "Manage your private spaces and the agents that use them."}
       actions={<Badge tone="warning"><HiMiniBeaker aria-hidden="true" />Alpha</Badge>} />}
-    {!routeNetworkId && !statusUnavailable && status?.enabled && !status.recovery_required &&
+    {(!routeNetworkId || (selectedNetwork && activeTab === "agents")) && !statusUnavailable && status?.enabled && !status.recovery_required &&
       status.enrollment_auth === "cloud_dpop_v1" && (
         <NetworkProfiles key={enrollmentScope} cloudProfile={props.cloudProfile} />
       )}
