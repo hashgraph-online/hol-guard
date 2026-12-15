@@ -128,7 +128,12 @@ def _segments(command: str) -> list[str]:
     current: list[str] = []
     quote: str | None = None
     escaped = False
+    comment = False
     for char in command:
+        if comment:
+            if char != "\n":
+                continue
+            comment = False
         if escaped:
             escaped = False
         elif char == "\\" and quote != "'":
@@ -138,6 +143,10 @@ def _segments(command: str) -> list[str]:
                 quote = None
         elif char in "'\"":
             quote = char
+        elif char == "#" and (not current or current[-1].isspace()):
+            # A shell comment runs to the next newline and starts nothing.
+            comment = True
+            continue
         elif char in _SEPARATORS:
             parts.append("".join(current))
             current = []
@@ -145,6 +154,64 @@ def _segments(command: str) -> list[str]:
         current.append(char)
     parts.append("".join(current))
     return [part for part in parts if part.strip()]
+
+
+def _closing_paren(command: str, start: int) -> int:
+    depth = 1
+    for index in range(start, len(command)):
+        if command[index] == "(":
+            depth += 1
+        elif command[index] == ")":
+            depth -= 1
+            if depth == 0:
+                return index
+    return len(command)
+
+
+def _substitutions(command: str) -> list[str]:
+    """Bodies of ``$(...)`` and backtick substitutions the shell would run. Single quotes keep them literal."""
+    bodies: list[str] = []
+    quote: str | None = None
+    escaped = False
+    index = 0
+    while index < len(command):
+        char = command[index]
+        if escaped:
+            escaped = False
+        elif char == "\\" and quote != "'":
+            escaped = True
+        elif quote == "'":
+            quote = None if char == "'" else quote
+        elif char == "'" and quote is None:
+            quote = "'"
+        elif char == '"':
+            quote = None if quote == '"' else '"'
+        elif char == "#" and quote is None and (index == 0 or command[index - 1].isspace()):
+            newline = command.find("\n", index)
+            index = len(command) if newline < 0 else newline
+            continue
+        elif char == "$" and command.startswith("(", index + 1) and not command.startswith("((", index + 1):
+            end = _closing_paren(command, index + 2)
+            bodies.append(command[index + 2 : end])
+            index = end + 1
+            continue
+        elif char == "`":
+            end = command.find("`", index + 1)
+            end = len(command) if end < 0 else end
+            bodies.append(command[index + 1 : end])
+            index = end + 1
+            continue
+        index += 1
+    return bodies
+
+
+def _launch_segments(command: str, depth: int = 0) -> list[str]:
+    """Every segment the shell would run, including those inside command substitutions."""
+    parts = _segments(command)
+    if depth < 4:
+        for body in _substitutions(command):
+            parts.extend(_launch_segments(body, depth + 1))
+    return parts
 
 
 def _words(segment: str) -> list[str]:
@@ -278,7 +345,7 @@ def shell_rows(rows: Iterable[dict[str, object]], packages: dict[str, str]) -> d
         command = row.get("raw_command_text")
         if not isinstance(command, str) or not _mentions(command, packages):
             continue
-        found = [shape for part in _segments(command) if (shape := launch_shape(part, packages))]
+        found = [shape for part in _launch_segments(command) if (shape := launch_shape(part, packages))]
         if found:
             launch += 1
             shapes[found[0]] += 1
@@ -355,7 +422,7 @@ def _browser_asks_or_unavailable(
         return None
     try:
         return browser_asks(store, rows, classify)
-    except MiningError:
+    except (MiningError, OSError):
         return {"unavailable": True}
 
 

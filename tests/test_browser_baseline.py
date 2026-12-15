@@ -175,3 +175,30 @@ def test_refuses_the_live_store(tmp_path: Path) -> None:
     store = _store(tmp_path)
     with pytest.raises(baseline.MiningError):
         baseline.baseline(store, live=[store])
+
+
+def _launches(command: str) -> list[str]:
+    packages = baseline.driver_packages(baseline.DEFAULT_PROFILES)
+    return [shape for part in baseline._launch_segments(command) if (shape := baseline.launch_shape(part, packages))]
+
+
+def test_a_shell_comment_starts_no_driver() -> None:
+    assert _launches("echo ready # npx -y @playwright/mcp@latest") == []
+    assert _launches("echo ready # note\nnpx -y @playwright/mcp@latest") == ["npx driver package"]
+    assert _launches("echo 'a#b' \\# ; npx -y @playwright/mcp@latest") == ["npx driver package"]
+
+
+def test_a_command_substitution_can_start_a_driver() -> None:
+    assert _launches("version=$(npx -y @playwright/mcp@latest --version)") == ["npx driver package"]
+    assert _launches("echo `npx playwright screenshot page.png`") == ["npx playwright screenshot"]
+    assert _launches("echo '$(npx -y @playwright/mcp@latest)'") == []
+
+
+def test_a_failed_store_copy_keeps_the_other_counts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def full_disk(source: object, target: object) -> None:
+        raise OSError(27, "File too large")
+
+    monkeypatch.setattr(baseline.shutil, "copyfile", full_disk)
+    report = baseline.baseline(_store(tmp_path), classify=_classify, live=[])
+    assert report["browser_asks"] == {"unavailable": True}
+    assert report["driver_launches"]["total"] == 4
