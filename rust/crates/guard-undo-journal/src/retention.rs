@@ -1,7 +1,8 @@
 //! Expiry and disk pressure.
 //!
 //! Calls older than the age limit expire. Then, while the journal holds more
-//! than the size limit, the oldest session expires whole. When the journal's
+//! than the size limit, the oldest session expires whole. Records that share
+//! a group expire together. When the journal's
 //! volume runs short of free space, capture keeps nothing new until expiry
 //! has made room; a change that still cannot be kept is held.
 //!
@@ -9,8 +10,10 @@
 //! while one holds a pin on the journal. With no pin held, it also removes
 //! the staging directories writers that died left behind.
 
+use std::collections::HashSet;
 use std::time::Duration;
 
+use crate::record::CallRecord;
 use crate::store::{now_secs, Journal};
 use crate::{JournalError, Limit, Result};
 
@@ -52,20 +55,28 @@ pub(crate) fn expire_at(journal: &Journal, retention: Retention, now: u64) -> Re
     };
     journal.remove_staging(&sweep)?;
     let cutoff = now.saturating_sub(retention.max_age.as_secs());
+    let sessions = journal.sessions()?;
+    // The records one restore or one contained command writes share a group
+    // and expire together, so a surviving member never restores only part
+    // of what the group changed.
+    let mut gone: HashSet<&str> = HashSet::new();
+    for record in sessions.iter().flat_map(|session| &session.calls) {
+        if record.created_at < cutoff {
+            gone.extend(record.group.as_deref());
+        }
+    }
     let mut kept = Vec::new();
-    for session in journal.sessions()? {
+    for session in &sessions {
         let mut calls = Vec::new();
-        for record in session.calls {
-            if record.created_at < cutoff {
-                journal.remove_call(&session.digest, &record.call)?;
-                expired.calls += 1;
-                expired.bytes += record.total_bytes();
+        for record in &session.calls {
+            if record.created_at < cutoff || in_group(record, &gone) {
+                remove(journal, &session.digest, record, &mut expired)?;
             } else {
                 calls.push(record);
             }
         }
         if !calls.is_empty() {
-            kept.push((session.digest, calls));
+            kept.push((&session.digest, calls));
         }
     }
     let mut total: u64 = kept
@@ -73,18 +84,45 @@ pub(crate) fn expire_at(journal: &Journal, retention: Retention, now: u64) -> Re
         .flat_map(|(_, calls)| calls)
         .map(|record| record.total_bytes())
         .sum();
+    let mut shed: HashSet<&str> = HashSet::new();
+    let mut spared = Vec::new();
     for (digest, calls) in &kept {
         if total <= retention.max_bytes {
-            break;
+            spared.push((digest, calls));
+            continue;
         }
         for record in calls {
-            journal.remove_call(digest, &record.call)?;
-            expired.calls += 1;
-            expired.bytes += record.total_bytes();
+            remove(journal, digest, record, &mut expired)?;
             total = total.saturating_sub(record.total_bytes());
+            shed.extend(record.group.as_deref());
+        }
+    }
+    // A group can span sessions: the rest of a shed group goes with it.
+    for (digest, calls) in spared {
+        for record in calls.iter().filter(|record| in_group(record, &shed)) {
+            remove(journal, digest, record, &mut expired)?;
         }
     }
     Ok(expired)
+}
+
+fn in_group(record: &CallRecord, groups: &HashSet<&str>) -> bool {
+    record
+        .group
+        .as_deref()
+        .is_some_and(|group| groups.contains(group))
+}
+
+fn remove(
+    journal: &Journal,
+    digest: &str,
+    record: &CallRecord,
+    expired: &mut Expired,
+) -> Result<()> {
+    journal.remove_call(digest, &record.call)?;
+    expired.calls += 1;
+    expired.bytes += record.total_bytes();
+    Ok(())
 }
 
 /// Free bytes on the journal's volume.

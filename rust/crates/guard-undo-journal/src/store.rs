@@ -19,6 +19,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use sha2::{Digest, Sha256};
 
+pub(crate) use crate::locks::{Pin, RestoreGate, Sweep};
 use crate::record::{encode, CallRecord, Kept, Origin, Prior, CALL_SCHEMA};
 use crate::{unavailable, JournalError, Result};
 
@@ -35,24 +36,6 @@ pub struct Journal {
     sessions: PathBuf,
     lock: PathBuf,
     restore_lock: PathBuf,
-}
-
-/// A shared hold on the journal: expiry waits until every pin is gone.
-#[derive(Debug)]
-pub(crate) struct Pin {
-    _file: File,
-}
-
-/// The exclusive hold one restore runs under.
-#[derive(Debug)]
-pub(crate) struct RestoreGate {
-    _file: File,
-}
-
-/// The exclusive hold expiry runs under.
-#[derive(Debug)]
-pub(crate) struct Sweep {
-    _file: File,
 }
 
 /// One session's calls, oldest first.
@@ -79,49 +62,22 @@ impl Journal {
         })
     }
 
-    fn lock_file(&self) -> Result<File> {
-        Self::open_lock(&self.lock)
-    }
-
-    fn open_lock(path: &Path) -> Result<File> {
-        File::options()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .mode(0o600)
-            .custom_flags(nix::libc::O_NOFOLLOW)
-            .open(path)
-            .map_err(unavailable("cannot open the journal's lock"))
-    }
-
     /// Holds every other restore, in this process or another, off until it
     /// is dropped. A restore holds it from planning through its last write,
     /// so a second restore plans against, and keeps, what the first wrote.
     pub(crate) fn restore_gate(&self) -> Result<RestoreGate> {
-        let file = Self::open_lock(&self.restore_lock)?;
-        file.lock()
-            .map_err(unavailable("cannot lock the journal"))?;
-        Ok(RestoreGate { _file: file })
+        RestoreGate::take(&self.restore_lock)
     }
 
     /// Holds expiry off until the pin is dropped.
     pub(crate) fn pin(&self) -> Result<Pin> {
-        let file = self.lock_file()?;
-        file.lock_shared()
-            .map_err(unavailable("cannot lock the journal"))?;
-        Ok(Pin { _file: file })
+        Pin::take(&self.lock)
     }
 
     /// The exclusive hold expiry needs, or `None` while a run or a restore
     /// holds a pin.
     pub(crate) fn try_sweep(&self) -> Result<Option<Sweep>> {
-        let file = self.lock_file()?;
-        match file.try_lock() {
-            Ok(()) => Ok(Some(Sweep { _file: file })),
-            Err(std::fs::TryLockError::WouldBlock) => Ok(None),
-            Err(_) => Err(JournalError::Unavailable("cannot lock the journal")),
-        }
+        Sweep::try_take(&self.lock)
     }
 
     /// Removes the staging directories of writers that are gone. Only a
@@ -202,6 +158,7 @@ impl Journal {
             next_blob: 0,
             committed: false,
             published: false,
+            restore_lock: self.restore_lock.clone(),
             _pin: pin,
         };
         DirBuilder::new()
@@ -301,12 +258,20 @@ pub struct CallWriter {
     committed: bool,
     /// Whether the record is already in place (see [`CallWriter::publish`]).
     published: bool,
+    restore_lock: PathBuf,
     _pin: Pin,
 }
 
 impl CallWriter {
     pub fn call(&self) -> &str {
         &self.record.call
+    }
+
+    /// Waits out any restore in progress and holds the next one off, as
+    /// [`Journal::restore_gate`] does. A restore plans from records it read
+    /// under the gate, so copies its plan names stay in place while it holds it.
+    pub(crate) fn restore_gate(&self) -> Result<RestoreGate> {
+        RestoreGate::take(&self.restore_lock)
     }
 
     /// The writable root this record is for, with every link resolved.
@@ -343,6 +308,12 @@ impl CallWriter {
 
     pub(crate) fn retain(&mut self, keep: impl FnMut(&Kept) -> bool) {
         self.record.entries.retain(keep);
+    }
+
+    /// Moves the record's time back, for expiry tests.
+    #[cfg(test)]
+    pub(crate) fn backdate(&mut self, secs: u64) {
+        self.record.created_at = self.record.created_at.saturating_sub(secs);
     }
 
     /// Ties this record to the others one restore, or one contained

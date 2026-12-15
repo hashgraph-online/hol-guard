@@ -206,3 +206,26 @@ fn a_scoped_snapshot_keeps_only_the_named_paths_and_their_parents() {
         ["packed-refs", "refs/heads/main", "worktrees/feature/HEAD"]
     );
 }
+
+#[test]
+fn settling_waits_for_a_restore_that_may_have_planned_from_the_full_snapshot() {
+    let home = tempfile::tempdir().unwrap();
+    let root = workspace();
+    let journal = Journal::open(home.path()).unwrap();
+    let writer = journal.begin("s", root.path(), Origin::Run).unwrap();
+    let snapshot = Snapshot::take(writer, Budget::default()).unwrap();
+    fs::write(root.path().join("README.md"), "changed\n").unwrap();
+    let gate = journal.restore_gate().unwrap();
+    std::thread::scope(|scope| {
+        let settling = scope.spawn(move || snapshot.settle().unwrap());
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert!(!settling.is_finished());
+        drop(gate);
+        let call = settling.join().unwrap().unwrap();
+        let kept: Vec<String> = kept_paths(&journal, &call)
+            .into_iter()
+            .map(|(path, _)| path)
+            .collect();
+        assert_eq!(kept, ["README.md"]);
+    });
+}

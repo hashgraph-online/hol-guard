@@ -86,3 +86,30 @@ fn staging_a_dead_writer_left_is_swept() {
     assert!(!staging.exists());
     assert!(!session.exists());
 }
+
+#[test]
+fn the_records_of_one_group_expire_together() {
+    let home = tempfile::tempdir().unwrap();
+    let journal = Journal::open(home.path()).unwrap();
+    let root = std::env::temp_dir();
+    for (session, age) in [("restore", 0), ("restore", 10), ("other", 0)] {
+        let mut writer = journal.begin(session, &root, Origin::Run).unwrap();
+        if session == "restore" {
+            writer.set_group("group-a");
+        }
+        writer.backdate(age);
+        writer.keep(b"notes.txt", Prior::Absent);
+        writer.commit().unwrap().unwrap();
+    }
+    // The cutoff falls between the group's two members.
+    let now = crate::store::now_secs();
+    let retention = Retention {
+        max_age: Duration::from_secs(5),
+        ..Retention::default()
+    };
+    let expired = expire_at(&journal, retention, now).unwrap();
+    assert_eq!(expired.calls, 2);
+    let sessions = journal.sessions().unwrap();
+    assert_eq!(sessions.len(), 1);
+    assert_eq!(sessions[0].digest, Journal::session_digest("other"));
+}

@@ -5,6 +5,7 @@ import {
   normalizeUndoSessions,
   pathCountText,
   restoreUndo,
+  undoActivityKey,
 } from "./undo-journal";
 
 function assert(condition: unknown, message: string): asserts condition {
@@ -65,6 +66,51 @@ assert(limited.length === 200, `at most 200 sessions, got ${limited.length}`);
 assert(limited[0].session === (204).toString(16).padStart(32, "0"), "the newest session survives the limit");
 assert(limited[199].session === (5).toString(16).padStart(32, "0"), "the oldest sessions are the ones dropped");
 assert(limited[0].calls.length === 500 && limited[0].calls[0].createdAtUnix === 204 * 1000 + 519, "the newest calls survive the limit");
+
+// Calls within one second: the id breaks the tie, so the limit keeps the newer one.
+const tied = normalizeUndoSessions({
+  schema: "guard-undo-cli.v1",
+  status: "ok",
+  sessions: [
+    {
+      session: "0123456789abcdef0123456789abcdef",
+      calls: Array.from({ length: 501 }, (_, index) => ({
+        call: `${String(index).padStart(20, "0")}-abcdef00`,
+        created_at: index < 2 ? 7 : 7 + index,
+        origin: index === 0 ? "run" : "restore",
+        paths: 4,
+        bytes: 9,
+      })),
+    },
+  ],
+});
+assert(tied[0].calls.length === 500, "the call list is capped");
+assert(tied[0].calls[499].call === `${"1".padStart(20, "0")}-abcdef00`, "the newer call of a tied second survives");
+assert(tied[0].runPaths === 4 && tied[0].runBytes === 9, "the session total still counts the run the cap dropped");
+assert(tied[0].callCount === 501 && tied[0].startedAtUnix === 7, "the session totals cover every call");
+
+// The daemon's own totals cover calls it did not list.
+const totals = normalizeUndoSessions({
+  schema: "guard-undo-cli.v1",
+  status: "ok",
+  sessions: [
+    {
+      session: "0123456789abcdef0123456789abcdef",
+      started_at: 3,
+      call_count: 80,
+      run_paths: 12,
+      run_bytes: 400,
+      calls: [{ call: RESTORE_CALL, created_at: 500, origin: "restore", paths: 3, bytes: 0 }],
+    },
+  ],
+});
+assert(totals[0].runPaths === 12 && totals[0].callCount === 80 && totals[0].startedAtUnix === 3, "daemon totals kept");
+
+assert(undoActivityKey(undefined) === null, "no activity, no key");
+assert(
+  undoActivityKey({ activity_id: "a1", proof_level: "pre_hook" }) !== undoActivityKey({ activity_id: "a1", proof_level: "post_hook" }),
+  "the post-run proof reloads the panel",
+);
 
 for (const bad of [
   { ...listing(), schema: "other.v1" },

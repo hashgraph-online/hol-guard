@@ -17158,13 +17158,13 @@ function bulkLineCommand(item) {
 }
 function countRetryBlockedActions(groups, items) {
   const byId = new Map(items.map((item) => [item.request_id, item]));
-  let total = 0;
+  let total2 = 0;
   for (const group of groups) {
     const members = [group.primary, ...group.duplicateIds.map((id2) => byId.get(id2)).filter((item) => item !== void 0)];
     const blocked = members.filter((member) => retryCannotReuseApproval(member)).length;
-    total += blocked === members.length ? 1 + group.duplicateCount : blocked;
+    total2 += blocked === members.length ? 1 + group.duplicateCount : blocked;
   }
-  return total;
+  return total2;
 }
 function bulkApproveConsequenceCopyForSelection(actionCount, retryBlockedActionCount, defaultCopy) {
   if (retryBlockedActionCount <= 0) return defaultCopy(actionCount);
@@ -18364,11 +18364,11 @@ function computeMetrics(receipts, now2) {
     if (disposition === "allowed") rEntry.allowed++;
     recurringMap.set(name, rEntry);
   }
-  const total = allowed + blocked + reviewed;
+  const total2 = allowed + blocked + reviewed;
   const topRecurring = Array.from(recurringMap.entries()).map(([name, counts]) => ({ name, ...counts })).sort((a, b) => b.total - a.total).slice(0, 10);
   const trendBuckets = computeTrendBuckets(receipts, 7);
   const insights = buildInsights(
-    total,
+    total2,
     allowed,
     blocked,
     byHarness,
@@ -18377,7 +18377,7 @@ function computeMetrics(receipts, now2) {
   const periodComparison7d = computePeriodComparison(receipts, 7);
   const periodComparison30d = computePeriodComparison(receipts, 30);
   return {
-    total,
+    total: total2,
     allowed,
     blocked,
     reviewed,
@@ -18391,12 +18391,12 @@ function computeMetrics(receipts, now2) {
     periodComparison30d
   };
 }
-function buildInsights(total, allowed, blocked, byHarness, byCategory) {
+function buildInsights(total2, allowed, blocked, byHarness, byCategory) {
   const insights = [];
   insights.push({
     id: "total",
     label: "Total actions",
-    value: String(total),
+    value: String(total2),
     tone: "blue"
   });
   if (blocked > 0) {
@@ -26806,11 +26806,11 @@ function useReceiptAnalytics(enabled) {
   }, [enabled]);
   return state;
 }
-function formatBlockedShare(blocked, total) {
-  if (!(total > 0) || !(blocked > 0)) {
+function formatBlockedShare(blocked, total2) {
+  if (!(total2 > 0) || !(blocked > 0)) {
     return null;
   }
-  const percent = blocked / total * 100;
+  const percent = blocked / total2 * 100;
   if (percent < 1) {
     return "<1% of recorded actions";
   }
@@ -27425,8 +27425,8 @@ function EvidenceFilterBar({
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-[11px] text-slate-400", children: isFiltered ? `${filteredCount} of ${totalCount} shown` : `${totalCount} total` })
   ] });
 }
-function hasMore(page, pageSize, total) {
-  return (page + 1) * pageSize < total;
+function hasMore(page, pageSize, total2) {
+  return (page + 1) * pageSize < total2;
 }
 function DecisionBadge({ decision, userOverride = null }) {
   if (approvalLeftActionStopped({ user_override: userOverride })) {
@@ -29051,9 +29051,9 @@ function EvidenceInsightStrip({ metrics }) {
     }
   );
 }
-function intensityClass(total, peak) {
-  if (total <= 0) return "evidence-heatmap-0";
-  const ratio = peak > 0 ? total / peak : 0;
+function intensityClass(total2, peak) {
+  if (total2 <= 0) return "evidence-heatmap-0";
+  const ratio = peak > 0 ? total2 / peak : 0;
   if (ratio >= 0.75) return "evidence-heatmap-4";
   if (ratio >= 0.4) return "evidence-heatmap-3";
   if (ratio >= 0.15) return "evidence-heatmap-2";
@@ -29213,8 +29213,8 @@ function EvidenceActivityHeatmap({
       }
     }
   };
-  const handleCellActivate = (dateKey, total) => {
-    if (total > 0 && onSelectDay) {
+  const handleCellActivate = (dateKey, total2) => {
+    if (total2 > 0 && onSelectDay) {
       onSelectDay(dateKey);
     }
   };
@@ -30504,9 +30504,9 @@ function EvidenceInsightsShareSheet({ publicUrl, onClose }) {
     ] })
   ] }) });
 }
-function getHeatmapLevel(total, peak) {
-  if (total <= 0 || peak <= 0) return 0;
-  const ratio = total / peak;
+function getHeatmapLevel(total2, peak) {
+  if (total2 <= 0 || peak <= 0) return 0;
+  const ratio = total2 / peak;
   if (ratio >= 0.85) return 4;
   if (ratio >= 0.6) return 3;
   if (ratio >= 0.35) return 2;
@@ -30851,11 +30851,11 @@ const TOOLTIP_ID = "evidence-trend-chart-tooltip";
 function bucketTotal(bucket) {
   return bucket.allowed + bucket.blocked + bucket.reviewed;
 }
-function computeTrendBarHeight(total, maxTotal, chartHeight = CHART_HEIGHT_PX) {
-  if (total <= 0 || maxTotal <= 0) {
+function computeTrendBarHeight(total2, maxTotal, chartHeight = CHART_HEIGHT_PX) {
+  if (total2 <= 0 || maxTotal <= 0) {
     return 0;
   }
-  return Math.max(Math.round(total / maxTotal * chartHeight), 10);
+  return Math.max(Math.round(total2 / maxTotal * chartHeight), 10);
 }
 function isGuardModalOpen() {
   if (typeof document === "undefined") return false;
@@ -30992,8 +30992,8 @@ function EvidenceTrendChart({ buckets }) {
             }
           ),
           buckets.map((bucket, index) => {
-            const total = bucketTotal(bucket);
-            const barHeight = computeTrendBarHeight(total, maxTotal);
+            const total2 = bucketTotal(bucket);
+            const barHeight = computeTrendBarHeight(total2, maxTotal);
             const isActive = hoveredKey === bucket.date_key;
             const showTooltip = isActive && tooltip !== null;
             return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "relative z-[1] flex min-w-0 flex-1 flex-col items-center justify-end", children: [
@@ -31002,12 +31002,12 @@ function EvidenceTrendChart({ buckets }) {
                 {
                   className: `mb-2 text-[11px] font-semibold tabular-nums tracking-tight transition-colors ${isActive ? "text-brand-blue" : "text-brand-dark"}`,
                   "aria-hidden": "true",
-                  children: total > 0 ? formatEvidenceCount(total) : ""
+                  children: total2 > 0 ? formatEvidenceCount(total2) : ""
                 }
               ),
               /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "relative w-full max-w-[3.25rem]", style: { height: CHART_HEIGHT_PX }, children: [
                 /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "evidence-trend-chart-well absolute inset-0 rounded-lg", "aria-hidden": "true" }),
-                total > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                total2 > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs(
                   "button",
                   {
                     type: "button",
@@ -31015,7 +31015,7 @@ function EvidenceTrendChart({ buckets }) {
                       if (node) cellRefs.current.set(bucket.date_key, node);
                       else cellRefs.current.delete(bucket.date_key);
                     },
-                    "aria-label": `${bucket.label}: ${formatEvidenceCount(total)} actions`,
+                    "aria-label": `${bucket.label}: ${formatEvidenceCount(total2)} actions`,
                     "aria-describedby": showTooltip ? TOOLTIP_ID : void 0,
                     className: `evidence-trend-chart-bar absolute inset-x-0 bottom-0 flex w-full flex-col-reverse overflow-hidden rounded-t-lg shadow-[inset_0_1px_0_rgba(255,255,255,0.35)] outline-none ${isActive ? "evidence-trend-chart-bar-active" : ""} ${reduceMotion ? "" : "evidence-trend-chart-bar-motion"}`,
                     style: {
@@ -33526,13 +33526,13 @@ async function readBoundedJson(response, maxBytes) {
   if (!response.body) throw new Error("Command activity response unavailable");
   const reader = response.body.getReader();
   const chunks = [];
-  let total = 0;
+  let total2 = 0;
   try {
     while (true) {
       const chunk = await reader.read();
       if (chunk.value) {
-        total += chunk.value.byteLength;
-        if (total > maxBytes) throw new Error("Command activity response too large");
+        total2 += chunk.value.byteLength;
+        if (total2 > maxBytes) throw new Error("Command activity response too large");
         chunks.push(chunk.value);
       }
       if (chunk.done) break;
@@ -33540,7 +33540,7 @@ async function readBoundedJson(response, maxBytes) {
   } finally {
     await reader.cancel().catch(() => void 0);
   }
-  const bytes = new Uint8Array(total);
+  const bytes = new Uint8Array(total2);
   let offset = 0;
   for (const chunk of chunks) {
     bytes.set(chunk, offset);
@@ -33893,6 +33893,98 @@ function FrictionMetricsPanel(props) {
     ] }) : null
   ] });
 }
+const SCHEMA = "guard-undo-cli.v1";
+const JOURNAL_ID = /^[A-Za-z0-9_-]{1,128}$/;
+const MAX_SESSIONS = 200;
+const MAX_CALLS = 500;
+function record$4(value, label) {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error(`Invalid undo journal ${label}`);
+  }
+  return value;
+}
+function count(value, label) {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
+    throw new Error(`Invalid undo journal ${label}`);
+  }
+  return value;
+}
+function journalId(value) {
+  return typeof value === "string" && JOURNAL_ID.test(value) ? value : null;
+}
+function answer(value) {
+  const body = record$4(value, "payload");
+  if (body.schema !== SCHEMA || body.status !== "ok") throw new Error("Invalid undo journal payload");
+  return body;
+}
+function undoCall(value) {
+  const row = record$4(value, "call");
+  const call = journalId(row.call);
+  if (call === null || row.origin !== "run" && row.origin !== "restore") return null;
+  return {
+    call,
+    createdAtUnix: count(row.created_at, "time"),
+    origin: row.origin,
+    paths: count(row.paths, "path count"),
+    bytes: count(row.bytes, "byte count")
+  };
+}
+function newestFirst(a, b) {
+  return b.createdAtUnix - a.createdAtUnix || (a.call < b.call ? 1 : a.call > b.call ? -1 : 0);
+}
+function total(row, name, fallback) {
+  return row[name] === void 0 ? fallback : count(row[name], name);
+}
+function normalizeUndoSessions(value) {
+  const rows = answer(value).sessions;
+  if (!Array.isArray(rows)) throw new Error("Invalid undo journal sessions");
+  const sessions = [];
+  for (const item of rows) {
+    const row = record$4(item, "session");
+    const session = journalId(row.session);
+    if (session === null) continue;
+    const all = (Array.isArray(row.calls) ? row.calls : []).map(undoCall).filter((call) => call !== null).sort(newestFirst);
+    if (all.length === 0) continue;
+    const runs = all.filter((call) => call.origin === "run");
+    sessions.push({
+      session,
+      calls: all.slice(0, MAX_CALLS),
+      startedAtUnix: total(row, "started_at", all[all.length - 1].createdAtUnix),
+      callCount: total(row, "call_count", all.length),
+      runPaths: total(row, "run_paths", runs.reduce((sum, call) => sum + call.paths, 0)),
+      runBytes: total(row, "run_bytes", runs.reduce((sum, call) => sum + call.bytes, 0))
+    });
+  }
+  return sessions.sort((a, b) => newestFirst(a.calls[0], b.calls[0])).slice(0, MAX_SESSIONS);
+}
+function normalizeUndoRestore(value) {
+  const body = answer(value);
+  return {
+    restored: count(body.restored, "restored count"),
+    skipped: count(body.skipped, "skipped count"),
+    undo: journalId(body.undo)
+  };
+}
+async function fetchUndoSessions(signal, transport) {
+  return normalizeUndoSessions(await requestJson("/v1/undo", { signal }, transport));
+}
+async function restoreUndo(target2, transport) {
+  if (!JOURNAL_ID.test(target2.id)) throw new Error("Invalid undo journal target");
+  const body = JSON.stringify(target2.kind === "call" ? { call: target2.id } : { session: target2.id });
+  const init = { method: "POST", headers: { "Content-Type": "application/json" }, body };
+  return normalizeUndoRestore(await requestJson("/v1/undo/restore", init, transport));
+}
+function undoActivityKey(item) {
+  return item ? `${item.activity_id}:${item.proof_level ?? ""}` : null;
+}
+function pathCountText(paths) {
+  return `${paths.toLocaleString()} ${paths === 1 ? "file" : "files"}`;
+}
+function formatBytes(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
 function ConfirmDialogPanel(props) {
   const tone = props.tone ?? "default";
   const destructive = tone === "destructive";
@@ -33997,90 +34089,13 @@ function useConfirmDialog() {
   ) : null;
   return { confirm, dialog };
 }
-const SCHEMA = "guard-undo-cli.v1";
-const JOURNAL_ID = /^[A-Za-z0-9_-]{1,128}$/;
-const MAX_SESSIONS = 200;
-const MAX_CALLS = 500;
-function record$4(value, label) {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    throw new Error(`Invalid undo journal ${label}`);
-  }
-  return value;
-}
-function count(value, label) {
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
-    throw new Error(`Invalid undo journal ${label}`);
-  }
-  return value;
-}
-function journalId(value) {
-  return typeof value === "string" && JOURNAL_ID.test(value) ? value : null;
-}
-function answer(value) {
-  const body = record$4(value, "payload");
-  if (body.schema !== SCHEMA || body.status !== "ok") throw new Error("Invalid undo journal payload");
-  return body;
-}
-function undoCall(value) {
-  const row = record$4(value, "call");
-  const call = journalId(row.call);
-  if (call === null || row.origin !== "run" && row.origin !== "restore") return null;
-  return {
-    call,
-    createdAtUnix: count(row.created_at, "time"),
-    origin: row.origin,
-    paths: count(row.paths, "path count"),
-    bytes: count(row.bytes, "byte count")
-  };
-}
-function normalizeUndoSessions(value) {
-  const rows = answer(value).sessions;
-  if (!Array.isArray(rows)) throw new Error("Invalid undo journal sessions");
-  const sessions = [];
-  for (const item of rows) {
-    const row = record$4(item, "session");
-    const session = journalId(row.session);
-    if (session === null) continue;
-    const calls = (Array.isArray(row.calls) ? row.calls : []).map(undoCall).filter((call) => call !== null).sort((a, b) => b.createdAtUnix - a.createdAtUnix).slice(0, MAX_CALLS);
-    if (calls.length > 0) sessions.push({ session, calls });
-  }
-  return sessions.sort((a, b) => b.calls[0].createdAtUnix - a.calls[0].createdAtUnix).slice(0, MAX_SESSIONS);
-}
-function normalizeUndoRestore(value) {
-  const body = answer(value);
-  return {
-    restored: count(body.restored, "restored count"),
-    skipped: count(body.skipped, "skipped count"),
-    undo: journalId(body.undo)
-  };
-}
-async function fetchUndoSessions(signal, transport) {
-  return normalizeUndoSessions(await requestJson("/v1/undo", { signal }, transport));
-}
-async function restoreUndo(target2, transport) {
-  if (!JOURNAL_ID.test(target2.id)) throw new Error("Invalid undo journal target");
-  const body = JSON.stringify(target2.kind === "call" ? { call: target2.id } : { session: target2.id });
-  const init = { method: "POST", headers: { "Content-Type": "application/json" }, body };
-  return normalizeUndoRestore(await requestJson("/v1/undo/restore", init, transport));
-}
-function pathCountText(paths) {
-  return `${paths.toLocaleString()} ${paths === 1 ? "file" : "files"}`;
-}
-function formatBytes(bytes) {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
 const SHOWN_SESSIONS = 5;
 function timeText(unix) {
   return new Date(unix * 1e3).toLocaleString(void 0, { dateStyle: "medium", timeStyle: "short" });
 }
-function sessionTotals(session) {
-  return session.calls.filter((call) => call.origin === "run").reduce((total, call) => ({ paths: total.paths + call.paths, bytes: total.bytes + call.bytes }), { paths: 0, bytes: 0 });
-}
 function restoreSummary(result) {
   const restored = `Restored ${pathCountText(result.restored)}.`;
-  const skipped = result.skipped > 0 ? ` ${pathCountText(result.skipped)} could not be restored safely and were left as they are.` : "";
+  const skipped = result.skipped > 0 ? ` ${pathCountText(result.skipped)} could not be fully restored. The journal still holds their earlier state.` : "";
   const undo = result.undo ? " The restore is listed below, so you can undo it too." : "";
   return restored + skipped + undo;
 }
@@ -34151,7 +34166,7 @@ function UndoJournalPanel(props) {
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-start justify-between gap-3", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { id: "undo-journal-title", className: "font-mono text-[11px] font-semibold uppercase tracking-[0.22em] text-brand-blue", children: "Undo" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-xs text-slate-500", children: "Guard keeps the earlier state of everything a sandboxed command changes in your workspace, for 14 days." })
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-xs text-slate-500", children: "Guard keeps the earlier state of what a sandboxed command changes in your workspace for up to 14 days, within the journal's size limit. Folders a build can recreate, such as node_modules, are not kept." })
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", disabled: state.kind === "loading" || busy, onClick: reload, children: "Refresh" })
     ] }),
@@ -34166,17 +34181,16 @@ function UndoJournalPanel(props) {
     ] }),
     sessions && sessions.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-600", children: "No sandboxed command has changed your workspace yet." }) : null,
     shown && shown.length > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "space-y-3", children: shown.map((session) => {
-      const totals = sessionTotals(session);
       return /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "rounded-lg border border-slate-100 p-3", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center justify-between gap-3", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-xs text-slate-500", children: [
             "Session started ",
-            timeText(session.calls[session.calls.length - 1].createdAtUnix),
+            timeText(session.startedAtUnix),
             " · ",
-            pathCountText(totals.paths),
+            pathCountText(session.runPaths),
             " changed"
           ] }),
-          totals.paths > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", disabled: busy, onClick: () => restoreSession(session), children: "Restore session" }) : null
+          session.runPaths > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", disabled: busy, onClick: () => restoreSession(session), children: "Restore session" }) : null
         ] }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "mt-2", children: session.calls.map((call) => /* @__PURE__ */ jsxRuntimeExports.jsx(CallRow, { call, busy, onRestore: restoreCall }, call.call)) })
       ] }, session.session);
@@ -34415,7 +34429,7 @@ function CommandActivityWorkspace(props) {
       }
     ),
     /* @__PURE__ */ jsxRuntimeExports.jsx(FrictionMetricsPanel, { harness: props.harness ?? null }),
-    props.harness ? null : /* @__PURE__ */ jsxRuntimeExports.jsx(UndoJournalPanel, { activityKey: activity.pageData?.items[0]?.activity_id ?? null }),
+    props.harness ? null : /* @__PURE__ */ jsxRuntimeExports.jsx(UndoJournalPanel, { activityKey: undoActivityKey(activity.pageData?.items[0]) }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600", children: commandExecutionEvidenceCopy(props.harness ?? null, hasPostProof) }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(CommandActivityFiltersPanel, { filters: activity.filters, extensions, analytics, lockedHarness: props.harness ?? null, resultCount: activity.pageData?.items.length ?? null, onChange: activity.updateFilters }),
     loadingWithoutData ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "guard-skeleton h-64 w-full", "aria-label": "Loading command activity" }) : null,
@@ -34587,8 +34601,8 @@ function EvidenceWorkbench({ receiptItems, runtime: runtime2, onClearEvidence, o
   const insightsHeaderDescription = reactExports.useMemo(() => {
     if (filters.view !== "insights") return void 0;
     if (analytics.kind !== "ready") return "Loading analytics from your local evidence store.";
-    const total = analytics.data.total;
-    return `${formatEvidenceCount(total)} actions in your full local store.`;
+    const total2 = analytics.data.total;
+    return `${formatEvidenceCount(total2)} actions in your full local store.`;
   }, [filters.view, analytics]);
   const headerActions = reactExports.useMemo(
     () => /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
@@ -34939,9 +34953,9 @@ function QueueBulkStickyBar(props) {
   if (!props.visible) {
     return props.blockError ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "mb-4 text-xs text-brand-attention", children: props.blockError }) : null;
   }
-  const total = props.selectedRequestCount;
-  const unit = total === 1 ? "request" : "requests";
-  const approvableNote = props.selectedActionCount === total ? "approve once" : `${props.selectedActionCount} can be approved at once`;
+  const total2 = props.selectedRequestCount;
+  const unit = total2 === 1 ? "request" : "requests";
+  const approvableNote = props.selectedActionCount === total2 ? "approve once" : `${props.selectedActionCount} can be approved at once`;
   const ChipIcon = toneIcon(props.riskTone);
   const confirmingBlock = props.blockStep !== "idle";
   const blocking = props.blockStep === "blocking";
@@ -34963,7 +34977,7 @@ function QueueBulkStickyBar(props) {
           }
         ) : null,
         /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "min-w-0 flex-1 text-sm font-medium text-brand-dark", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-mono text-base font-semibold", children: total }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-mono text-base font-semibold", children: total2 }),
           " ",
           unit,
           " selected",
@@ -34972,7 +34986,7 @@ function QueueBulkStickyBar(props) {
         confirmingBlock ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-2", role: "group", "aria-label": "Confirm block", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm text-brand-dark", children: [
             "Block ",
-            total,
+            total2,
             " ",
             unit,
             " just this once? Any agent still waiting is told no."
@@ -34986,7 +35000,7 @@ function QueueBulkStickyBar(props) {
               className: "inline-flex min-h-9 items-center gap-1.5 rounded-full bg-brand-dark px-4 py-1.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-brand-dark/90 disabled:cursor-wait disabled:opacity-60",
               children: [
                 /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniNoSymbol, { className: "h-4 w-4", "aria-hidden": "true" }),
-                blocking ? "Blocking…" : `Block ${total}`
+                blocking ? "Blocking…" : `Block ${total2}`
               ]
             }
           ),
@@ -37081,9 +37095,9 @@ function ConsequenceNote({ explanation }) {
     ] })
   ] }) });
 }
-function StepRow({ step, position, total }) {
+function StepRow({ step, position, total: total2 }) {
   const Icon = EFFECT_ICONS[step.effect];
-  const lone = total === 1;
+  const lone = total2 === 1;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "flex items-start gap-3 border-b border-slate-100 px-4 py-3 last:border-b-0 sm:px-5", children: [
     !lone && /* @__PURE__ */ jsxRuntimeExports.jsx(
       "span",
@@ -37556,8 +37570,8 @@ function parseDiscoveryOffers(value) {
     if (candidate.availability !== "open" && candidate.availability !== "sold_out" && candidate.availability !== "unknown") continue;
     if (candidate.quoteRequired !== true) continue;
     const open = integerOrNull(candidate.openSlots);
-    const total = integerOrNull(candidate.totalSlots);
-    const paired = open !== null && total !== null && total >= 1 && open <= total && candidate.availability !== "unknown" && (candidate.availability === "open" ? open >= 1 : open === 0);
+    const total2 = integerOrNull(candidate.totalSlots);
+    const paired = open !== null && total2 !== null && total2 >= 1 && open <= total2 && candidate.availability !== "unknown" && (candidate.availability === "open" ? open >= 1 : open === 0);
     offers.push({
       product: candidate.product,
       availability: candidate.availability,
@@ -37566,7 +37580,7 @@ function parseDiscoveryOffers(value) {
       checkedAt: typeof candidate.checkedAt === "string" ? candidate.checkedAt : null,
       quoteRequired: true,
       openSlots: paired ? open : null,
-      totalSlots: paired ? total : null
+      totalSlots: paired ? total2 : null
     });
   }
   return offers;

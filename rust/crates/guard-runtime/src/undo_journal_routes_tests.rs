@@ -105,4 +105,33 @@ mod journal_backed {
         assert_eq!(status, 200);
         assert_eq!(listed["sessions"], json!([]));
     }
+
+    #[test]
+    fn the_listing_keeps_the_newest_calls_and_every_session_total() {
+        let home = tempfile::tempdir().unwrap();
+        let workspace = tempfile::tempdir().unwrap();
+        let root = workspace.path().canonicalize().unwrap();
+        fs::write(root.join("notes-synthetic.txt"), b"old").unwrap();
+        let journal = Journal::open(home.path()).unwrap();
+        let named = [Named {
+            path: b"notes-synthetic.txt".to_vec(),
+            depth: Depth::Tree,
+        }];
+        let mut calls = Vec::new();
+        for _ in 0..LIST_CALLS + 2 {
+            let mut writer = journal.begin("session-y", &root, Origin::Run).unwrap();
+            keep_named(&mut writer, &named, Budget::default()).unwrap();
+            calls.push(writer.commit().unwrap().unwrap());
+        }
+        let (status, listed) = serve(home.path(), "GET", LIST, b"");
+        assert_eq!(status, 200);
+        let session = &listed["sessions"][0];
+        assert_eq!(session["call_count"], LIST_CALLS + 2);
+        assert_eq!(session["run_paths"], LIST_CALLS + 2);
+        let shown = session["calls"].as_array().unwrap();
+        assert_eq!(shown.len(), LIST_CALLS);
+        // The newest call leads, even when calls share a second.
+        assert_eq!(shown[0]["call"], calls.last().unwrap().as_str());
+        assert!(!shown.iter().any(|call| call["call"] == calls[0].as_str()));
+    }
 }

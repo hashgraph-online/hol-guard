@@ -8,6 +8,7 @@ import { commandExecutionEvidenceCopy } from "./command-activity-presenters";
 import { CommandActivitySummary } from "./command-activity-summary";
 import { CommandActivityTable } from "./command-activity-table";
 import { FrictionMetricsPanel } from "./friction-metrics-panel";
+import { undoActivityKey } from "./undo-journal";
 import { UndoJournalPanel } from "./undo-journal-panel";
 import { useCommandActivity } from "./use-command-activity";
 
@@ -52,7 +53,7 @@ export function CommandActivityWorkspace(props: { harness?: string | null }) {
         onHealthRepaired={activity.retry}
       />
       <FrictionMetricsPanel harness={props.harness ?? null} />
-      {props.harness ? null : <UndoJournalPanel activityKey={activity.pageData?.items[0]?.activity_id ?? null} />}
+      {props.harness ? null : <UndoJournalPanel activityKey={undoActivityKey(activity.pageData?.items[0])} />}
       <p className="rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600">
         {commandExecutionEvidenceCopy(props.harness ?? null, hasPostProof)}
       </p>

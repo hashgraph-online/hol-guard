@@ -217,14 +217,17 @@ impl Snapshot {
             self.writer.keep(path, Prior::Absent);
         }
         let Snapshot { writer, .. } = self;
+        let gate = writer.restore_gate()?;
         let call = writer.commit()?;
         if call.is_some() {
-            // Only once the trimmed record is in place: until then the full
-            // snapshot names these copies.
+            // Only once the trimmed record is in place, and no restore that
+            // planned from the full snapshot is still applying it: until then
+            // that snapshot names these copies.
             for blob in drop_blobs {
                 let _ = std::fs::remove_file(blob);
             }
         }
+        drop(gate);
         Ok(call)
     }
 

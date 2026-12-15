@@ -11,7 +11,13 @@ export interface UndoCall {
 
 export interface UndoSession {
   session: string;
+  /** The newest calls, at most MAX_CALLS of them. */
   calls: UndoCall[];
+  /** Totals over every call the session holds, not only the calls listed. */
+  startedAtUnix: number;
+  callCount: number;
+  runPaths: number;
+  runBytes: number;
 }
 
 export interface UndoRestoreResult {
@@ -64,10 +70,21 @@ function undoCall(value: unknown): UndoCall | null {
   };
 }
 
+/** Newest first; call ids lead with a finer time, so they break ties within a second. */
+function newestFirst(a: UndoCall, b: UndoCall): number {
+  return b.createdAtUnix - a.createdAtUnix || (a.call < b.call ? 1 : a.call > b.call ? -1 : 0);
+}
+
+/** A session total the daemon sent, or the one the listed calls give. */
+function total(row: Record<string, unknown>, name: string, fallback: number): number {
+  return row[name] === undefined ? fallback : count(row[name], name);
+}
+
 /**
  * Keeps the session and call counts the panel renders, newest first. The
- * daemon lists oldest first, so the limits apply only after sorting: they
- * drop the oldest records, never the newest.
+ * limits apply only after sorting, so they drop the oldest records, never the
+ * newest; each session's totals cover every call it holds, so a shortened
+ * list never hides its restore.
  */
 export function normalizeUndoSessions(value: unknown): UndoSession[] {
   const rows = answer(value).sessions;
@@ -77,14 +94,22 @@ export function normalizeUndoSessions(value: unknown): UndoSession[] {
     const row = record(item, "session");
     const session = journalId(row.session);
     if (session === null) continue;
-    const calls = (Array.isArray(row.calls) ? row.calls : [])
+    const all = (Array.isArray(row.calls) ? row.calls : [])
       .map(undoCall)
       .filter((call): call is UndoCall => call !== null)
-      .sort((a, b) => b.createdAtUnix - a.createdAtUnix)
-      .slice(0, MAX_CALLS);
-    if (calls.length > 0) sessions.push({ session, calls });
+      .sort(newestFirst);
+    if (all.length === 0) continue;
+    const runs = all.filter((call) => call.origin === "run");
+    sessions.push({
+      session,
+      calls: all.slice(0, MAX_CALLS),
+      startedAtUnix: total(row, "started_at", all[all.length - 1].createdAtUnix),
+      callCount: total(row, "call_count", all.length),
+      runPaths: total(row, "run_paths", runs.reduce((sum, call) => sum + call.paths, 0)),
+      runBytes: total(row, "run_bytes", runs.reduce((sum, call) => sum + call.bytes, 0)),
+    });
   }
-  return sessions.sort((a, b) => b.calls[0].createdAtUnix - a.calls[0].createdAtUnix).slice(0, MAX_SESSIONS);
+  return sessions.sort((a, b) => newestFirst(a.calls[0], b.calls[0])).slice(0, MAX_SESSIONS);
 }
 
 export function normalizeUndoRestore(value: unknown): UndoRestoreResult {
@@ -108,6 +133,15 @@ export async function restoreUndo(target: UndoTarget, transport: CommandActivity
   const body = JSON.stringify(target.kind === "call" ? { call: target.id } : { session: target.id });
   const init: RequestInit = { method: "POST", headers: { "Content-Type": "application/json" }, body };
   return normalizeUndoRestore(await requestJson("/v1/undo/restore", init, transport));
+}
+
+/**
+ * What the panel reloads on: the newest activity and its proof. A finished
+ * sandboxed command keeps its id but gains its post-run proof, and that is
+ * when the journal holds what it changed.
+ */
+export function undoActivityKey(item: { activity_id: string; proof_level?: string | null } | undefined): string | null {
+  return item ? `${item.activity_id}:${item.proof_level ?? ""}` : null;
 }
 
 /** "3 files" / "1 file". */

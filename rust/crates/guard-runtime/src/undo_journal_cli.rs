@@ -131,7 +131,7 @@ fn execute(
         return 2;
     };
     let result = match action {
-        Action::List => journal::list(home),
+        Action::List => journal::list(home, None),
         Action::Restore(target) => journal::restore(home, target, cwd),
     };
     match result {
@@ -224,15 +224,42 @@ pub(crate) mod journal {
 
     const FAILED: &str = "undo_journal_unavailable";
 
-    pub(crate) fn list(home: &Path) -> Result<Value, &'static str> {
+    /// How much of the journal a listing answers: `None` answers all of it.
+    /// A bound keeps the newest sessions and, in each, the newest calls; each
+    /// session still reports its totals over every call it holds, so a
+    /// shortened list never hides a session restore.
+    pub(crate) type Bound = Option<(usize, usize)>;
+
+    pub(crate) fn list(home: &Path, bound: Bound) -> Result<Value, &'static str> {
         let journal = Journal::open(home).map_err(|_| FAILED)?;
-        let sessions = journal.sessions().map_err(|_| FAILED)?;
+        let mut sessions = journal.sessions().map_err(|_| FAILED)?;
+        for session in &mut sessions {
+            // Newest first. Ids lead with a sortable time finer than
+            // `created_at`, so they break ties within a second.
+            session
+                .calls
+                .sort_by(|a, b| (b.created_at, &b.call).cmp(&(a.created_at, &a.call)));
+        }
+        sessions.retain(|session| !session.calls.is_empty());
+        sessions.sort_by(|a, b| {
+            let newest = |session: &guard_undo_journal::store::Session| {
+                (session.calls[0].created_at, session.calls[0].call.clone())
+            };
+            newest(b).cmp(&newest(a))
+        });
+        let (max_sessions, max_calls) = bound.unwrap_or((usize::MAX, usize::MAX));
         let sessions: Vec<Value> = sessions
             .iter()
+            .take(max_sessions)
             .map(|session| {
+                let runs = session
+                    .calls
+                    .iter()
+                    .filter(|record| record.origin == Origin::Run);
                 let calls: Vec<Value> = session
                     .calls
                     .iter()
+                    .take(max_calls)
                     .map(|record| {
                         json!({
                             "call": record.call,
@@ -246,7 +273,14 @@ pub(crate) mod journal {
                         })
                     })
                     .collect();
-                json!({"session": session.digest, "calls": calls})
+                json!({
+                    "session": session.digest,
+                    "started_at": session.calls.iter().map(|record| record.created_at).min(),
+                    "call_count": session.calls.len(),
+                    "run_paths": runs.clone().map(|record| record.entries.len()).sum::<usize>(),
+                    "run_bytes": runs.map(|record| record.total_bytes()).sum::<u64>(),
+                    "calls": calls,
+                })
             })
             .collect();
         Ok(json!({"schema": SCHEMA, "status": "ok", "sessions": sessions}))
@@ -304,7 +338,9 @@ pub(crate) mod journal {
 
     use super::Target;
 
-    pub(crate) fn list(_home: &Path) -> Result<Value, &'static str> {
+    pub(crate) type Bound = Option<(usize, usize)>;
+
+    pub(crate) fn list(_home: &Path, _bound: Bound) -> Result<Value, &'static str> {
         Err("undo_unsupported_platform")
     }
 

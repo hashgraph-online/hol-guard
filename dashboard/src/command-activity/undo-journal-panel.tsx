@@ -31,15 +31,10 @@ function timeText(unix: number): string {
   return new Date(unix * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }
 
-function sessionTotals(session: UndoSession): { paths: number; bytes: number } {
-  return session.calls
-    .filter((call) => call.origin === "run")
-    .reduce((total, call) => ({ paths: total.paths + call.paths, bytes: total.bytes + call.bytes }), { paths: 0, bytes: 0 });
-}
-
 function restoreSummary(result: UndoRestoreResult): string {
   const restored = `Restored ${pathCountText(result.restored)}.`;
-  const skipped = result.skipped > 0 ? ` ${pathCountText(result.skipped)} could not be restored safely and were left as they are.` : "";
+  const skipped =
+    result.skipped > 0 ? ` ${pathCountText(result.skipped)} could not be fully restored. The journal still holds their earlier state.` : "";
   const undo = result.undo ? " The restore is listed below, so you can undo it too." : "";
   return restored + skipped + undo;
 }
@@ -129,7 +124,8 @@ export function UndoJournalPanel(props: { activityKey?: string | null }) {
             Undo
           </h2>
           <p className="mt-1 text-xs text-slate-500">
-            Guard keeps the earlier state of everything a sandboxed command changes in your workspace, for 14 days.
+            Guard keeps the earlier state of what a sandboxed command changes in your workspace for up to 14 days, within the journal&apos;s
+            size limit. Folders a build can recreate, such as node_modules, are not kept.
           </p>
         </div>
         <ActionButton variant="outline" disabled={state.kind === "loading" || busy} onClick={reload}>
@@ -161,14 +157,13 @@ export function UndoJournalPanel(props: { activityKey?: string | null }) {
       {shown && shown.length > 0 ? (
         <ul className="space-y-3">
           {shown.map((session) => {
-            const totals = sessionTotals(session);
             return (
               <li key={session.session} className="rounded-lg border border-slate-100 p-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <p className="text-xs text-slate-500">
-                    Session started {timeText(session.calls[session.calls.length - 1].createdAtUnix)} · {pathCountText(totals.paths)} changed
+                    Session started {timeText(session.startedAtUnix)} · {pathCountText(session.runPaths)} changed
                   </p>
-                  {totals.paths > 0 ? (
+                  {session.runPaths > 0 ? (
                     <ActionButton variant="outline" disabled={busy} onClick={() => restoreSession(session)}>
                       Restore session
                     </ActionButton>

@@ -3,8 +3,9 @@
 //!
 //! | Route              | Method | Answer                                          |
 //! | ------------------ | ------ | ----------------------------------------------- |
-//! | `/v1/undo`         | GET    | the sessions and calls the journal holds, as    |
-//! |                    |        | counts (the `hol-guard undo list` answer)       |
+//! | `/v1/undo`         | GET    | the newest sessions and calls the journal holds |
+//! |                    |        | as counts (the `hol-guard undo list` answer,    |
+//! |                    |        | bounded so it fits the dashboard's reader)      |
 //! | `/v1/undo/restore` | POST   | restores one `call` or one `session` (the       |
 //! |                    |        | `hol-guard undo restore` answer)                |
 //!
@@ -21,6 +22,10 @@ const RESTORE: &str = "/v1/undo/restore";
 const SCHEMA: &str = "guard-undo-cli.v1";
 const MAX_BODY_BYTES: usize = 1024;
 const MAX_ID_CHARS: usize = 128;
+/// The listing's bound: about a megabyte at most, half what the dashboard's
+/// JSON reader accepts. Each session keeps its totals over every call.
+const LIST_SESSIONS: usize = 200;
+const LIST_CALLS: usize = 50;
 
 /// Whether this module answers `method path`.
 pub(crate) fn owns(method: &str, path: &str) -> bool {
@@ -35,7 +40,7 @@ pub(crate) fn serve(
     body: &[u8],
 ) -> (u16, Value) {
     let result = match (method, path) {
-        ("GET", LIST) => journal::list(guard_home),
+        ("GET", LIST) => journal::list(guard_home, Some((LIST_SESSIONS, LIST_CALLS))),
         ("POST", RESTORE) => match target(body) {
             Some(target) => journal::restore(guard_home, &target, None),
             None => return failure("invalid_request"),
