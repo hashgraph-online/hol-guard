@@ -73,10 +73,18 @@ for (const stage of ["encrypt", "workspace-grant"]) {
     await refresh(5_100);
     await expect(note).toHaveValue("");
     await expect(page.getByRole("combobox", { name: "Recipient" })).toHaveValue("");
+    if (stage === "workspace-grant") {
+      await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+        enabled: true, networks: 1, local_networks: [{ network_id: "team", display_name: "Team", mls_epoch: 3,
+          pending_context_sends: [{ message_id: "late", recipient_uaid: "uaid:aid:peer",
+            state: "approved", can_cancel: true, binding }] }],
+      } }));
+    }
     const response = page.waitForResponse(r => r.request() === route.request());
     await route.fulfill({ json: stage === "encrypt" ? { envelope } :
       { schema: "guard-cigar-workspace-result.v1", data_role: true, result: { binding } } });
     await (await response).finished();
+    if (stage === "workspace-grant") await expect(page.getByRole("button", { name: "Cancel send" })).toBeVisible();
     await refresh();
     expect(calls).toEqual([]);
   });
