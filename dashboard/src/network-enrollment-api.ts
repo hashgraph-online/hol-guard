@@ -63,6 +63,7 @@ export async function deviceProfiles(input: ProfileAction) {
 
 export class AgentNetworkEnrollmentConflictError extends Error {}
 export class NetworkConsentRequired extends Error {}
+export class NetworkAuthorizationUnavailable extends Error {}
 export class NetworkAlphaAccessRequired extends Error {}
 export class NetworkSelectionChanged extends Error {}
 export class NetworkRunEnded extends Error {}
@@ -75,6 +76,7 @@ async function enrollmentRequest<T>(action: "quote" | "register" | "registration
   if (response.ok) return response.json();
   const reason = (await response.json().catch(() => null))?.error;
   if (reason === "network_consent_required") throw new NetworkConsentRequired();
+  if (reason === "network_authorization_unavailable") throw new NetworkAuthorizationUnavailable();
   if (reason === "alpha_capability_unavailable" || reason === "alpha_capability_invalid") throw new NetworkAlphaAccessRequired();
   if (reason === "network_selection_changed") throw new NetworkSelectionChanged();
   if (reason === "network_run_ended") throw new NetworkRunEnded();
