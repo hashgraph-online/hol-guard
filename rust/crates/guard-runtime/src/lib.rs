@@ -126,6 +126,7 @@ mod browser_driver_connect_routes;
 mod browser_driver_gate_rows;
 pub mod browser_driver_ledger;
 mod browser_driver_other_reason;
+mod browser_driver_record;
 mod browser_drivers_route;
 mod browser_explain_command;
 mod browser_grant_eligibility;
@@ -556,6 +557,7 @@ mod edge_structured;
 mod encrypted_secret_store;
 mod evaluation_contract;
 mod evaluation_contract_scope;
+mod evaluation_evidence_archive;
 mod exact_cloud_review;
 mod extension_allow_hint_op;
 mod extension_control_authority_op;
@@ -1279,6 +1281,7 @@ mod scanner_pr_comment_projection;
 mod scanner_release_diff;
 mod scanner_sarif_projection;
 mod update_release_candidate_plan;
+mod upgrade_nudge_state;
 #[cfg(test)]
 use guard_policy_bundle::delivery as policy_bundle_delivery;
 use guard_policy_bundle::{
