@@ -229,6 +229,8 @@ fn a_check_that_ran_out_of_time_keeps_what_the_sandbox_cannot_answer_for() {
         "npm install left-pad",
         "curl -s https://example.invalid/a -o page.html",
         "sudo make install",
+        "patch -p0 < change.patch",
+        "ed -s notes/plan.md < edits.ed",
     ] {
         let before = decide_late("omp", command, &ws, &off);
         let after = decide_late("omp", command, &ws, &on);

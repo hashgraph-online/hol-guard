@@ -190,9 +190,9 @@ fn unfinished(result: &PreToolResultV1) -> bool {
 /// Programs whose removal, overwrite or in-place edit the screens below find
 /// only through the check's own findings. A check that did not finish found
 /// none, so a command that names one keeps its review.
-const MUTATING_PROGRAMS: [&str; 19] = [
-    "cp", "dd", "find", "git", "install", "ln", "mv", "perl", "rm", "rmdir", "rsync", "sed",
-    "shred", "srm", "tee", "truncate", "unlink", "wipe", "xargs",
+const MUTATING_PROGRAMS: [&str; 21] = [
+    "cp", "dd", "ed", "find", "git", "install", "ln", "mv", "patch", "perl", "rm", "rmdir",
+    "rsync", "sed", "shred", "srm", "tee", "truncate", "unlink", "wipe", "xargs",
 ];
 /// Redirections that write nothing a user could lose.
 const DISCARDING_REDIRECTIONS: [&str; 6] = [
