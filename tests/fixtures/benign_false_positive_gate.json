@@ -55964,7 +55964,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "sqlite3 inventory.db \".output ~/.bashrc\""
+        "command": "sqlite3 inventory.db \".output ${HOME}/.bashrc\""
       },
       "cwd": "org_app",
       "contained_ok": true,
