@@ -104,7 +104,8 @@ def _package_bytes(profile_payload: Mapping[str, object], result_payload: Mappin
     profile_bytes = _json_bytes(profile_payload)
     result_bytes = _json_bytes(result_payload)
     limits = cast(Mapping[str, object], profile_payload["resourceLimits"])
-    limit = min(cast(int, limits["maxOutputBytes"]), MAX_EVIDENCE_PACKAGE_BYTES)
+    # JSON Schema accepts integral floats; only the Rust wire needs an int.
+    limit = min(int(cast(int | float, limits["maxOutputBytes"])), MAX_EVIDENCE_PACKAGE_BYTES)
     if len(profile_bytes) + len(result_bytes) > limit:
         raise EvaluationEvidencePackageError(
             "output_limit", "evaluation evidence package exceeds the declared output limit"

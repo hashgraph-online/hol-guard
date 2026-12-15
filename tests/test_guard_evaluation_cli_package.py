@@ -6,6 +6,7 @@ import json
 import os
 import zipfile
 from pathlib import Path
+from typing import cast
 
 import pytest
 from codex_plugin_scanner.guard.evaluation_cli import main
@@ -20,8 +21,11 @@ from codex_plugin_scanner.guard.evaluation_evidence_package import (
 from .evaluation_cli_fixtures import _payload, _result, _write_profile
 
 
-def test_native_package_preserves_legacy_archive_bytes(tmp_path: Path) -> None:
+@pytest.mark.parametrize("max_output_bytes", [1048576, 1048576.0])
+def test_native_package_preserves_legacy_archive_bytes(tmp_path: Path, max_output_bytes: int | float) -> None:
     _, _, profile = _write_profile(tmp_path)
+    limits = cast(dict[str, object], profile["resourceLimits"])
+    limits["maxOutputBytes"] = max_output_bytes
     result = _result(profile)
 
     def legacy_json(value: dict[str, object]) -> bytes:
