@@ -62,7 +62,7 @@ fn reason(last_error: Option<&str>, resident_failure_streak: u64) -> String {
     const REPAIR: &str = "Guard's installed files disagree, so retrying will not clear it. Ask the user to run `hol-guard doctor`.";
     const RESIDENT_DOWN: &str = "Guard's native runtime is not answering. Retry once more; if it still fails, ask the user to run `hol-guard repair` in a terminal.";
 
-    let Some(code) = last_error.filter(|code| !code.is_empty()) else {
+    let Some(code) = last_error.filter(|code| !code.trim().is_empty()) else {
         return format!("{PREFIX} {RETRY}");
     };
     if code == POLICY_SOURCE_FENCE_ERROR {
@@ -80,7 +80,7 @@ fn reason(last_error: Option<&str>, resident_failure_streak: u64) -> String {
 }
 
 pub(crate) fn waits_for_ack(last_error: Option<&str>, resident_failure_streak: u64) -> bool {
-    let Some(code) = last_error.filter(|code| !code.is_empty()) else {
+    let Some(code) = last_error.filter(|code| !code.trim().is_empty()) else {
         return true;
     };
     TRANSIENT_PUBLICATION_ERRORS.contains(&code)

@@ -362,3 +362,117 @@ def test_partial_queue_never_waits_to_resume_the_launch(tmp_path: Path, monkeypa
     assert result["blocked"] is True
     assert result["approval_wait"]["resolved"] is False
     assert result["approval_wait"]["pending_request_ids"] == ["req-1"]
+
+
+@pytest.mark.parametrize(
+    ("action", "expected"),
+    [
+        ("allow", "completed"),
+        ("block", "blocked"),
+        ("pending", "waiting_on_approval"),
+        ("mismatch", "blocked"),
+        ("unavailable", None),
+    ],
+)
+def test_daemon_launch_settlement(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, action: str, expected: str | None
+) -> None:
+    home = tmp_path / "guard"
+    updates = []
+    client = SimpleNamespace(
+        start_session=lambda **kw: {"session_id": "s"},
+        queue_blocked_operation=lambda **kw: {
+            "operation": {"operation_id": "op"},
+            "approval_requests": [{"request_id": "req"}],
+        },
+        update_operation_status=lambda **kw: updates.append(kw),
+    )
+
+    def wait(**kwargs):
+        assert kwargs["request_ids"] == ["req"]
+        if action == "pending":
+            return {"resolved": False, "pending_request_ids": ["req"], "items": []}
+        return {
+            "resolved": True,
+            "pending_request_ids": [],
+            "items": [
+                {
+                    "request_id": "other" if action == "mismatch" else "req",
+                    "status": "resolved",
+                    "resolution_action": "block" if action == "block" else "allow",
+                }
+            ],
+        }
+
+    monkeypatch.setattr(payload_module, "schedule_guard_daemon_ensure", lambda *_a, **_k: "http://127.0.0.1:4455")
+    monkeypatch.setattr(payload_module, "load_guard_surface_daemon_client", lambda _: client)
+    monkeypatch.setattr(payload_module, "approval_prompt_flow", lambda *_a, **_k: {"tier": "native-or-center"})
+    monkeypatch.setattr(payload_module, "wait_for_approval_requests", wait)
+    if action == "unavailable":
+
+        def unavailable(*_args, **_kwargs):
+            raise payload_module.NativeRunnerAuthorityError("unavailable")
+
+        monkeypatch.setattr(payload_module, "native_runner_authority", unavailable)
+    resolver = payload_module._headless_approval_resolver(
+        args=argparse.Namespace(harness="claude-code", json=False),
+        context=HarnessContext(home_dir=tmp_path, workspace_dir=None, guard_home=home),
+        store=GuardStore(home),
+        config=GuardConfig(guard_home=home, workspace=None),
+    )
+    result = resolver(
+        _detection(),
+        {"blocked": True, "artifacts": [{"artifact_id": "art-1", "policy_action": "require-reapproval"}]},
+    )
+    assert result["blocked"] is (action != "allow")
+    if action in {"unavailable", "mismatch"}:
+        assert result["approval_wait"]["resolved"] is False
+        assert result["approval_wait"]["items"] == []
+        assert result["approval_wait"]["reason"] == "approval_authority_unavailable"
+        assert result["approval_wait"]["pending_request_ids"] == ["req"]
+    if expected is None:
+        assert updates == []
+    else:
+        extra = {"approval_request_ids": ["req"]} if action == "pending" else {}
+        assert updates == [{"operation_id": "op", "status": expected, **extra}]
+
+
+@pytest.mark.parametrize("outage", [False, True])
+def test_failed_launch_settlement_records_refusal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outage: bool
+) -> None:
+    from codex_plugin_scanner.guard.runtime import wrapper_run
+
+    home = tmp_path / "guard"
+    store = GuardStore(home)
+    monkeypatch.setattr(wrapper_run, "detect_harness", lambda *_args: _detection())
+
+    def refuse(_detection, evaluation):
+        if outage:
+
+            def unavailable(*_args, **_kwargs):
+                raise payload_module.NativeRunnerAuthorityError("resident unavailable")
+
+            monkeypatch.setattr(wrapper_run, "evaluate_detection", unavailable)
+        evaluation["approval_wait"] = {"resolved": False, "reason": "approval_authority_unavailable"}
+        return evaluation
+
+    result = wrapper_run.guard_run(
+        "claude-code",
+        HarnessContext(home_dir=tmp_path, workspace_dir=None, guard_home=home),
+        store,
+        GuardConfig(guard_home=home, workspace=None),
+        dry_run=False,
+        passthrough_args=[],
+        default_action="require-reapproval",
+        blocked_resolver=refuse,
+        current_config_provider=lambda: pytest.fail("failed settlement cannot refresh into an allow"),
+    )
+    assert result["blocked"] is True
+    assert result["launched"] is False
+    assert result["approval_wait"]["reason"] == "approval_authority_unavailable"
+    if outage:
+        assert result["approval_receipt_error"] == "NativeRunnerAuthorityError"
+    else:
+        assert "approval_receipt_error" not in result
+        assert store.list_receipts(limit=1)

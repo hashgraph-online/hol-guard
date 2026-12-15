@@ -8,10 +8,10 @@
 //! The schema-describing pragmas (`table_info`, `index_list` and the like) are
 //! the one other statement admitted, and only without a `= value`.
 //!
-//! Dot-commands stay reviewed in full. `.output`, `.once`, `.import`, `.save`,
-//! `.backup`, `.read`, `.load`, `.shell` and `.system` write files, load code
-//! or run programs, and the harmless ones (`.tables`, `.schema`) have plain
-//! `sqlite_master` queries that this proof already covers.
+//! Dot-commands stay reviewed, except the few that only print the schema
+//! (`.tables`, `.schema`, `.indexes`; see `sqlite_dot_reads`). `.output`,
+//! `.once`, `.import`, `.save`, `.backup`, `.read`, `.load`, `.shell` and
+//! `.system` write files, load code or run programs.
 //!
 //! Without `-init`, the CLI runs a startup script -- the XDG
 //! `sqlite3/sqliterc` when one is configured, `~/.sqliterc` otherwise -- and
@@ -95,7 +95,10 @@ fn admitted(
     let Some((database, statement)) = parse(arguments) else {
         return false;
     };
-    database_argument(database, context) && read_only_statement(statement) && startup_file_absent()
+    database_argument(database, context)
+        && (read_only_statement(statement)
+            || super::sqlite_dot_reads::describing_dot_command(statement))
+        && startup_file_absent()
 }
 
 /// Leave the database and SQL identifiers visible to the sensitive-text

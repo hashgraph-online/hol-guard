@@ -4,7 +4,7 @@ import { openNetwork } from "./network-enrollment-fixtures";
 test("two windows racing setup reuse one profile, even after tools restart", async ({ page, context }) => {
   const other = await context.newPage();
   const windows = [page, other];
-  const sessions = await Promise.all(windows.map(tab => openNetwork(tab, "manual")));
+  const sessions = await Promise.all(windows.map(tab => openNetwork(tab, "manual", "claude-code")));
   const scope = "a".repeat(64);
   const account = { account_suffix: "11223344", workspace_suffix: "55667788" };
   const writes: string[] = [];
@@ -45,6 +45,12 @@ test("two windows racing setup reuse one profile, even after tools restart", asy
     await panels[i].getByRole("button", { name: "Set up or manage profiles" }).click();
     await expect(panels[i].getByText(writes[0], { exact: true })).toBeVisible();
     await expect(panels[i].getByLabel("Work name")).toHaveCount(0);
+    const registration = tab.getByRole("region", { name: "Register an agent with Broker" });
+    const tool = registration.getByLabel("Managed agent");
+    await expect(tool).toHaveValue("");
+    await tool.selectOption({ label: i ? "Local · Claude Code" : "Local · Codex" });
+    await registration.getByRole("button", { name: "Use my work name" }).click();
+    await expect(registration.getByLabel("Agent name", { exact: true })).toHaveValue(writes[0]);
     expect(sessions[i].calls).toEqual([]);
   }
   expect(writes.sort()).toEqual(["River", "Studio"]);

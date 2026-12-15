@@ -199,10 +199,7 @@ fn drive(
             if remaining.is_zero()
                 || !progress.can_wait
                 || !crate::hook_policy_admission_op::waits_for_ack(
-                    progress
-                        .last_error
-                        .as_deref()
-                        .filter(|error| !error.trim().is_empty()),
+                    progress.last_error.as_deref(),
                     progress.resident_failure_streak,
                 )
             {

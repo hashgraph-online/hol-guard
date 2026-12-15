@@ -1,4 +1,5 @@
 //! Credential paths withheld by every contained-execution backend.
+use crate::contained_path_classes::SECRET;
 
 fn literal(value: &str) -> String {
     let mut result = String::new();
@@ -28,26 +29,15 @@ fn alternatives(names: &[&str]) -> String {
 }
 
 /// Credential-bearing paths; each regex matches a `/`-separated path, absolute
-/// or relative to the workspace root. Letters match either case.
+/// or relative to the workspace root. Letters match either case. The class
+/// itself is data (`contained_path_classes::SECRET`); this only compiles it.
 pub fn patterns() -> Vec<String> {
+    let class = &SECRET;
     vec![
-        format!("(^|/){}($|[./])", literal(".env")),
-        format!("(^|/)[^/]*{}$", literal(".key")),
-        format!("(^|/){}[^/]*$", literal("krb5cc_")),
-        format!(
-            "(^|/)({})$",
-            alternatives(&[
-                ".envrc",
-                ".authrc",
-                ".npmrc",
-                ".pypirc",
-                ".netrc",
-                ".git-credentials",
-                "terraform.tfvars",
-                "private.key",
-                "wallet.key"
-            ])
-        ),
+        format!("(^|/){}($|[./])", literal(class.environment_file)),
+        format!("(^|/)[^/]*{}$", literal(class.key_suffix)),
+        format!("(^|/){}[^/]*$", literal(class.ticket_prefix)),
+        format!("(^|/)({})$", alternatives(class.names)),
         // A name that spells a key marker out is a key container, unless it
         // is source code. `pkcs8` ships `src/private_key_info.rs`, so hiding
         // every marker name broke each contained build that compiles it. The
@@ -60,24 +50,18 @@ pub fn patterns() -> Vec<String> {
             key_markers(),
             other_than(SOURCE_EXTENSIONS)
         ),
-        format!(
-            "(^|/)({})(/|$)",
-            alternatives(&[".ssh", ".aws", ".docker", ".kube", ".gnupg", ".hol-guard"])
-        ),
+        format!("(^|/)({})(/|$)", alternatives(class.directories)),
     ]
 }
 
 fn key_markers() -> String {
-    alternatives(&["private-key", "private_key", "wallet-key", "wallet_key"])
+    alternatives(SECRET.key_markers)
 }
 
 /// The extensions the read review inspects as source code
 /// (`guard_secure_fs::is_source_code_extension`, plus compiled Python, as
 /// `credential_named_path` exempts it). Lowercase; letters match either case.
-const SOURCE_EXTENSIONS: &[&str] = &[
-    "c", "cc", "cpp", "css", "go", "h", "hpp", "html", "java", "js", "jsx", "mjs", "py", "pyc",
-    "pyo", "rs", "sh", "ts", "tsx",
-];
+const SOURCE_EXTENSIONS: &[&str] = SECRET.source_extensions;
 
 /// A regex for any non-empty run of `[^./]` characters that is none of
 /// `words`, built from their shared prefixes. The sandbox regex dialects have

@@ -98,6 +98,14 @@ def _configure_guard_parser(guard_parser: argparse.ArgumentParser) -> None:
         value_flags=("--days", "--until", "--db", "--exclude-harness"),
         schema="guard-friction-metrics.v1",
     )
+    configure_forward(
+        guard_subparsers,
+        "sandbox",
+        "Run commands Guard cannot prove safe in the workspace sandbox instead of asking",
+        needs_resident=False,
+        value_flags=("--harness",),
+        schema="guard-contained-entry-cli.v1",
+    )
 
 __all__ = [
     "_add_aibom_cli_args",
