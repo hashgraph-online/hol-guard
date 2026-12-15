@@ -8,3 +8,10 @@ export function ambiguousLabels(labels: Iterable<string>) {
   }
   return (label: string) => (counts.get(key(label)) ?? 0) > 1;
 }
+
+type Destination = { network_id: string; display_name: string };
+
+export function networkLabels(networks: Destination[]) {
+  const ambiguous = ambiguousLabels(networks.map(n => n.display_name));
+  return (n: Destination) => ambiguous(n.display_name) ? n.display_name + " · " + n.network_id : n.display_name;
+}

@@ -51,6 +51,19 @@ function NetworkStart({ navigate }) {
     ] })
   ] });
 }
+function ambiguousLabels(labels2) {
+  const key = (label2) => label2.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
+  const counts = /* @__PURE__ */ new Map();
+  for (const label2 of labels2) {
+    const value = key(label2);
+    counts.set(value, (counts.get(value) ?? 0) + 1);
+  }
+  return (label2) => (counts.get(key(label2)) ?? 0) > 1;
+}
+function networkLabels(networks) {
+  const ambiguous = ambiguousLabels(networks.map((n) => n.display_name));
+  return (n) => ambiguous(n.display_name) ? n.display_name + " · " + n.network_id : n.display_name;
+}
 function NetworkAgentRecord({ agent, change }) {
   const [fingerprint, setFingerprint] = reactExports.useState("");
   const [busy, setBusy] = reactExports.useState(false);
@@ -1226,15 +1239,6 @@ function checkEarlierEnrollment(legacy_runtime_id) {
 function connectAgentNetworkEnrollment(intent_id, runtime_id, agent_ref) {
   return enrollmentRequest("pair", { intent_id, runtime_id, agent_ref });
 }
-function ambiguousLabels(labels2) {
-  const key = (label2) => label2.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
-  const counts = /* @__PURE__ */ new Map();
-  for (const label2 of labels2) {
-    const value = key(label2);
-    counts.set(value, (counts.get(value) ?? 0) + 1);
-  }
-  return (label2) => (counts.get(key(label2)) ?? 0) > 1;
-}
 const field = "mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm";
 const label = "block text-sm font-medium text-brand-dark";
 const registryPageSize = 20;
@@ -1596,6 +1600,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }) {
   const invalidName = !!name.trim() && !validEnrollmentName(name.trim());
   const selected = agents.find((a) => a.ref === agent);
   const destination = networks.find((n) => n.network_id === network);
+  const networkLabel = networkLabels(networks);
   const { picker, owned, setOwned, choice } = useAgentPicker(
     !!sessions?.length && !checking && !saved && !locked && !connected && !needsConsent,
     refresh,
@@ -1940,10 +1945,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }) {
                   "Network for registration",
                   /* @__PURE__ */ jsxRuntimeExports.jsxs("select", { disabled: !!scope, className: field, value: destination ? network : "", onChange: (e) => setNetwork(e.target.value), children: [
                     /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "", children: "Choose a Network" }),
-                    networks.map((n) => /* @__PURE__ */ jsxRuntimeExports.jsxs("option", { value: n.network_id, children: [
-                      n.display_name,
-                      networks.some((other) => other !== n && other.display_name === n.display_name) && " · " + n.network_id
-                    ] }, n.network_id))
+                    networks.map((n) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: n.network_id, children: networkLabel(n) }, n.network_id))
                   ] })
                 ] }),
                 picker,
@@ -2002,7 +2004,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }) {
                 ] }),
                 /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
                   "Joining ",
-                  destination.display_name,
+                  networkLabel(destination),
                   " requires a separate confirmation. The agent’s provider may see messages you send to that agent."
                 ] })
               ] })
@@ -3240,6 +3242,7 @@ function NetworkWorkspace(props) {
     }
   }
   const localNetworks = status?.local_networks ?? [];
+  const networkLabel = networkLabels(localNetworks);
   const savedNetwork = !status?.enabled || status.recovery_required ? void 0 : localNetworks.find((network) => network.network_id === routeNetworkId);
   const selectedNetwork = statusUnavailable ? void 0 : savedNetwork;
   const defaultTab = routeNetworkId ? "swarm" : props.enrollmentAgent && route === "/networks" ? "agents" : "activity";
@@ -3465,7 +3468,7 @@ function NetworkWorkspace(props) {
   const membership = /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: setup ? "mx-auto max-w-2xl" : "rounded-2xl border border-brand-dark/10 bg-surface-1 p-6 sm:p-8", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-start justify-between gap-4", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-        setup ? /* @__PURE__ */ jsxRuntimeExports.jsx("h1", { className: "text-2xl sm:text-3xl font-semibold tracking-tight text-brand-dark", children: setupTitle }) : /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "text-xl font-semibold text-brand-dark", children: selectedNetwork?.display_name ?? "Your Networks" }),
+        setup ? /* @__PURE__ */ jsxRuntimeExports.jsx("h1", { className: "text-2xl sm:text-3xl font-semibold tracking-tight text-brand-dark", children: setupTitle }) : /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "break-all text-xl font-semibold text-brand-dark", children: selectedNetwork ? networkLabel(selectedNetwork) : "Your Networks" }),
         route === "/networks" ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm text-brand-dark/80", children: "Create a private space or connect to one you’ve been invited to." }) : null
       ] }),
       (routeNetworkId || setup && !showCreation) && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: openAllNetworks, children: "All Networks" }),
@@ -3491,7 +3494,7 @@ function NetworkWorkspace(props) {
     ) }),
     route === "/networks" && !statusUnavailable && !status?.recovery_required && localNetworks.length > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { "aria-label": "Local Networks", className: "mt-5 divide-y divide-brand-dark/15 border-y border-brand-dark/15", children: localNetworks.map((network) => /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "flex flex-wrap items-center justify-between gap-x-4 py-3", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => openNetwork(network.network_id), children: network.display_name }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", "aria-label": networkLabel(network), onClick: () => openNetwork(network.network_id), children: network.display_name }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "block break-all px-3 text-xs text-slate-600", children: network.network_id })
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "px-3 py-1 text-sm text-slate-700", children: [
@@ -3500,7 +3503,7 @@ function NetworkWorkspace(props) {
         keyStatus(network)
       ] })
     ] }, network.network_id)) }) : null,
-    savedNetwork?.can_invite && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { hidden: statusUnavailable, inert: statusUnavailable, children: /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkInvitePanel, { networkId: savedNetwork.network_id, name: savedNetwork.display_name }, savedNetwork.network_id) }),
+    savedNetwork?.can_invite && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { hidden: statusUnavailable, inert: statusUnavailable, children: /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkInvitePanel, { networkId: savedNetwork.network_id, name: networkLabel(savedNetwork) }, savedNetwork.network_id) }),
     selectedNetwork?.can_invite ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(
         NetworkMembershipUpdateHistory,
@@ -3586,7 +3589,7 @@ function NetworkWorkspace(props) {
     ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx(
       WorkspacePageHeader,
       {
-        title: selectedNetwork?.display_name ?? (routeNetworkId ? "Network workspace" : "Networks"),
+        title: selectedNetwork ? networkLabel(selectedNetwork) : routeNetworkId ? "Network workspace" : "Networks",
         description: routeNetworkId ? `Network ${routeNetworkId} · local membership record` : "Manage your private spaces and the agents that use them.",
         actions: /* @__PURE__ */ jsxRuntimeExports.jsxs(Badge, { tone: "warning", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniBeaker, { "aria-hidden": "true" }),

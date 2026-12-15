@@ -3,6 +3,7 @@ import QRCode from "react-qr-code";
 import type { GuardCloudUserProfile } from "./guard-types";
 import { HiMiniBeaker } from "react-icons/hi2";
 import { NetworkStart } from "./network-start";
+import { networkLabels } from "./network-choice-labels";
 import { NetworkAgentRecord } from "./network-agent-record";
 import { ActionButton, Badge, SectionLabel } from "./approval-center-primitives";
 import { NetworkUnavailable } from "./network-unavailable";
@@ -93,6 +94,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
     }
   }
   const localNetworks = status?.local_networks ?? [];
+  const networkLabel = networkLabels(localNetworks);
   const savedNetwork = !status?.enabled || status.recovery_required ? undefined :
     localNetworks.find((network) => network.network_id === routeNetworkId);
   const selectedNetwork = statusUnavailable ? undefined : savedNetwork;
@@ -318,7 +320,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
         <div>
           {setup ? <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-brand-dark">
             {setupTitle}
-          </h1> : <h2 className="text-xl font-semibold text-brand-dark">{selectedNetwork?.display_name ?? "Your Networks"}</h2>}
+          </h1> : <h2 className="break-all text-xl font-semibold text-brand-dark">{selectedNetwork ? networkLabel(selectedNetwork) : "Your Networks"}</h2>}
           {route === "/networks" ? (
             <p className="mt-2 text-sm text-brand-dark/80">Create a private space or connect to one you’ve been invited to.</p>
           ) : null}
@@ -349,7 +351,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
           {localNetworks.map((network) => (
             <li key={network.network_id} className="flex flex-wrap items-center justify-between gap-x-4 py-3">
               <div className="min-w-0">
-                <ActionButton variant="quiet" onClick={() => openNetwork(network.network_id)}>{network.display_name}</ActionButton>
+                <ActionButton variant="quiet" aria-label={networkLabel(network)} onClick={() => openNetwork(network.network_id)}>{network.display_name}</ActionButton>
                 <span className="block break-all px-3 text-xs text-slate-600">{network.network_id}</span>
               </div>
               <span className="px-3 py-1 text-sm text-slate-700">
@@ -361,7 +363,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
       ) : null}
       {savedNetwork?.can_invite && (
         <div hidden={statusUnavailable} inert={statusUnavailable}>
-          <NetworkInvitePanel key={savedNetwork.network_id} networkId={savedNetwork.network_id} name={savedNetwork.display_name} />
+          <NetworkInvitePanel key={savedNetwork.network_id} networkId={savedNetwork.network_id} name={networkLabel(savedNetwork)} />
         </div>
       )}
       {selectedNetwork?.can_invite ? (
@@ -432,7 +434,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
     {firstUse ? <>
       <NetworkStart navigate={props.onNavigate} />
       {message && <p role="status">{message}</p>}
-    </> : <WorkspacePageHeader title={selectedNetwork?.display_name ?? (routeNetworkId ? "Network workspace" : "Networks")}
+    </> : <WorkspacePageHeader title={selectedNetwork ? networkLabel(selectedNetwork) : (routeNetworkId ? "Network workspace" : "Networks")}
       description={routeNetworkId ? `Network ${routeNetworkId} · local membership record` : "Manage your private spaces and the agents that use them."}
       actions={<Badge tone="warning"><HiMiniBeaker aria-hidden="true" />Alpha</Badge>} />}
     {!routeNetworkId && profiles}

@@ -55,6 +55,24 @@ for (const save of [true, false]) test(`device ${save ? "setup" : "draft"} befor
   expect(calls).toEqual([]);
 });
 
+test("similar Network names stay distinct through agent setup", async ({ page }) => {
+  const { calls, openTab } = await openNetwork(page);
+  await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+    enabled: true, enrollment_auth: "cloud_dpop_v1", networks: 2, local_networks: [
+      { network_id: "alpha", display_name: "Labs", can_invite: true },
+      { network_id: "beta", display_name: "Ｌabs", can_invite: true },
+    ],
+  } }));
+  await page.reload();
+  await page.getByRole("button", { name: "Ｌabs · beta", exact: true }).click();
+  await openTab("Agents");
+  const destination = page.getByLabel("Network for registration");
+  await expect(destination).toHaveValue("beta");
+  await expect(destination.locator("option:checked")).toHaveText("Ｌabs · beta");
+  await expect(destination).toBeDisabled();
+  expect(calls).toEqual([]);
+});
+
 test("similar local names keep distinct session choices", async ({ page }) => {
   const { calls, openTab } = await openNetwork(page, "manual", "codex");
   await openTab("Agents");
