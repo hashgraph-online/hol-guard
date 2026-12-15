@@ -1058,7 +1058,7 @@ async function profileDevices(scope, profile_id, input) {
 }
 async function deviceProfiles(input) {
   const result = await enrollmentRequest("pair", { profile_version: 1, ...input });
-  if (!Array.isArray(result.profiles) || !result.account || !result.scope || input.action !== "list" && result.scope !== input.scope) throw new NetworkSelectionChanged();
+  if (!Array.isArray(result.profiles) || !result.account || !result.scope || input.action === "setup" && (!result.profiles[0]?.isDefault || !result.profiles[0].thisDevice) || input.action !== "list" && result.scope !== input.scope) throw new NetworkSelectionChanged();
   return result;
 }
 class AgentNetworkEnrollmentConflictError extends Error {
@@ -2235,7 +2235,10 @@ function NetworkProfiles({ cloudProfile, onInviteSetup }) {
         setEdit(void 0);
         setName(void 0);
       }
-      if (input.action === "setup") setNotice(onInviteSetup ? "Device connected. Check the owner’s fingerprint below to finish joining." : "Device connected. Choose a Network to join or create your own.");
+      if (input.action === "setup") {
+        const connected = result.profiles[0].name === input.name ? "Device connected." : "Already connected. We kept your existing work name. Choose Rename to change it.";
+        setNotice(connected + (onInviteSetup ? " Check the owner’s fingerprint below to finish joining." : " Choose a Network to join or create your own."));
+      }
       if (input.action === "create") setNotice("Profile added. Your default is unchanged.");
       if (input.action === "rename") setNotice("Private profile renamed. Your default is unchanged.");
       if (input.action === "default") setNotice("Default updated. Existing work stays with its original profile.");

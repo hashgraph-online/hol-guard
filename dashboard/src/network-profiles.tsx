@@ -117,9 +117,14 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup }: {
         setEdit(undefined);
         setName(undefined);
       }
-      if (input.action === "setup") setNotice(onInviteSetup
-        ? "Device connected. Check the owner’s fingerprint below to finish joining."
-        : "Device connected. Choose a Network to join or create your own.");
+      if (input.action === "setup") {
+        const connected = result.profiles[0].name === input.name
+          ? "Device connected."
+          : "Already connected. We kept your existing work name. Choose Rename to change it.";
+        setNotice(connected + (onInviteSetup
+          ? " Check the owner’s fingerprint below to finish joining."
+          : " Choose a Network to join or create your own."));
+      }
       if (input.action === "create") setNotice("Profile added. Your default is unchanged.");
       if (input.action === "rename") setNotice("Private profile renamed. Your default is unchanged.");
       if (input.action === "default") setNotice("Default updated. Existing work stays with its original profile.");
