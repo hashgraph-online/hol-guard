@@ -20,7 +20,7 @@ CATALOGS = {
     "full_tasks": ROOT / "ci" / "gauntlet" / "full_tasks.json",
 }
 GATE = ROOT / "tests" / "fixtures" / "benign_false_positive_gate.json"
-ROW_COUNT = 86
+ROW_COUNT = 87
 
 
 def _rows() -> list[dict]:

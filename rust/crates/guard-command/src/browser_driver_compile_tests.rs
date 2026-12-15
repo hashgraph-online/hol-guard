@@ -140,7 +140,7 @@ fn verb_intent_table_matches_the_prd() {
         (V::AuthenticatorManage, I::Privileged),
         (V::AppInstall, I::Privileged),
         (V::Record, I::Privileged),
-        (V::Emulate, I::Privileged),
+        (V::Emulate, I::Interact),
         (V::Delegate, I::Privileged),
         (V::Other, I::Privileged),
     ];
