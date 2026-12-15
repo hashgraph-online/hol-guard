@@ -41,6 +41,9 @@ class _DaemonStub(GuardDaemonServer):
         if self._on_stop is not None:
             self._on_stop()
 
+    def _finish_service(self) -> bool:
+        return False
+
 
 class _TemporaryDirectoryStub:
     """Record detachment when the daemon has no containment evidence."""
