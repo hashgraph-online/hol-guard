@@ -105,3 +105,17 @@ fn standalone_cli_matches_the_resident_posture() {
         .expect("reason")
         .contains("hol-guard repair"));
 }
+
+#[test]
+fn worker_and_daemon_share_admission_for_every_retryable_error() {
+    for code in super::TRANSIENT_PUBLICATION_ERRORS {
+        assert!(waits_for_ack(Some(code), 0), "{code}");
+        assert!(super::waits_for_ack(Some(code), 0), "{code}");
+    }
+    for missing in [None, Some(""), Some("   ")] {
+        assert!(waits_for_ack(missing, 0));
+        assert_eq!(reason(missing, 0), reason(None, 0));
+    }
+    assert!(!waits_for_ack(Some(" native_approval_authority_busy"), 0));
+    assert!(!waits_for_ack(Some("unexpected_failure"), 0));
+}

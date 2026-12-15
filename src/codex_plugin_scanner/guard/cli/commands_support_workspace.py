@@ -20,7 +20,11 @@ if TYPE_CHECKING:
 
 
 from ._commands_shared import *
-from .install_targets import sole_harness_name
+from .workspace_paths import (
+    _INSTALL_WORKSPACE_COMMANDS, _PROJECT_ROOT_MARKERS, _normalize_explicit_workspace_path,
+    _requested_install_harness, _workspace_from_cursor_project_dir, _workspace_has_project_markers,
+    detected_workspace,
+)
 from .commands_parser_helpers import *
 from .commands_parser_helpers import (
     _add_aibom_cli_args as _add_aibom_cli_args,
@@ -361,55 +365,6 @@ def _run_init_command(
     _emit("init", payload, getattr(args, "json", False))
     return 1 if init_failed else 0
 
-def _normalize_explicit_workspace_path(value: str | None) -> Path | None:
-    """Drop sentinel workspace strings and trailing `/None` path segments."""
-
-    if value is None:
-        return None
-    stripped = value.strip()
-    if not stripped or stripped.lower() in {"none", "null"}:
-        return None
-    path = Path(stripped).expanduser()
-    if path.name == "None":
-        path = path.parent
-        if not str(path).strip():
-            return None
-    try:
-        return path.resolve()
-    except OSError:
-        return path
-
-
-_INSTALL_WORKSPACE_COMMANDS = frozenset({"install", "uninstall"})
-
-_PROJECT_ROOT_MARKERS = (
-    ".git",
-    "pyproject.toml",
-    "package.json",
-    "Cargo.toml",
-    "go.mod",
-    "pom.xml",
-    "build.gradle",
-    "build.gradle.kts",
-)
-def _requested_install_harness(args: argparse.Namespace) -> str | None:
-    if bool(getattr(args, "all", False)):
-        return None
-    return sole_harness_name(getattr(args, "harness", None))
-
-def _workspace_from_cursor_project_dir() -> Path | None:
-    project_dir = os.environ.get("CURSOR_PROJECT_DIR", "").strip()
-    if not project_dir:
-        return None
-    return _normalize_explicit_workspace_path(project_dir)
-
-def _workspace_has_project_markers(path: Path) -> bool:
-    try:
-        resolved = path.resolve()
-    except OSError:
-        return False
-    return any((resolved / marker).exists() for marker in _PROJECT_ROOT_MARKERS)
-
 def _workspace_from_harness_detection(
     harness: str,
     *,
@@ -422,23 +377,17 @@ def _workspace_from_harness_detection(
         resolve_harness(harness)
     except ValueError:
         return None
+    home = (home_dir or Path.home()).resolve()
     detection = harness_detect(
         harness,
         HarnessContext(
-            home_dir=(home_dir or Path.home()).resolve(),
+            home_dir=home,
             workspace_dir=cwd,
             guard_home=guard_home,
             home_override_explicit=home_override_explicit,
         )
     )
-    for config_path in detection.config_paths:
-        try:
-            resolved_path = Path(config_path).expanduser().resolve()
-        except OSError:
-            continue
-        if resolved_path.is_relative_to(cwd):
-            return cwd
-    return None
+    return detected_workspace(detection, cwd, home)
 
 def _resolve_default_install_workspace(
     args: argparse.Namespace,

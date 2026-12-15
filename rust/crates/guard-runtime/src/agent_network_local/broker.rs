@@ -280,7 +280,8 @@ fn quote(home: &Path, body: &Value) -> Reply {
     intent.persist_quote(home, &quote)?;
     Ok(
         json!({"intent_id":intent.id,"quote_id":quote.quote_id,"expires_at":quote.expires_at,
-            "registration_fee_credits":quote.registration_fee_credits,"billing":access.billing_preview()}),
+            "registration_fee_credits":quote.registration_fee_credits,"billing":access.billing_preview(),
+            "profile_scope":profiles::scope(&access)}),
     )
 }
 

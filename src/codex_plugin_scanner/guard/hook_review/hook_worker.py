@@ -40,7 +40,7 @@ from ..native_hook_availability import native_runtime_harness_values, native_wor
 from ..native_hook_edge import review_raw_hook_native
 from ..native_policy_snapshot import get_native_policy_snapshot_publisher
 from ..native_policy_snapshot_acked import acked_snapshot_binding_for_store as acked_snapshot_binding_for_store
-from ..native_policy_snapshot_constants import _PUBLISH_TIMEOUT_SECONDS, TRANSIENT_PUBLICATION_ERRORS
+from ..native_policy_snapshot_constants import _PUBLISH_TIMEOUT_SECONDS
 from ..native_post_tool_evidence import PostToolEvidenceAttempt
 from ..native_runtime import NativeRuntimeStatus, native_runtime_status
 from ..native_runtime_status_share import share_verified_runtime_status
@@ -82,10 +82,6 @@ _NATIVE_POLICY_STARTUP_READY_TIMEOUT_SECONDS = _PUBLISH_TIMEOUT_SECONDS
 _NATIVE_POLICY_READY_TIMEOUT_SECONDS = 25.0
 # Session setup uses this bounded window before any timed runtime hook starts.
 WORKSPACE_POLICY_READINESS_TIMEOUT_SECONDS = _NATIVE_POLICY_READY_TIMEOUT_SECONDS
-# The publisher retries these on its own: another writer re-committed the
-# command-control authority, or a late renewal let the snapshot expire. A hook
-# waits for that fresh ACK within its deadline instead of failing at once.
-_TRANSIENT_RESIDENT_PUBLICATION_ERRORS = TRANSIENT_PUBLICATION_ERRORS | {"native_policy_snapshot_expired"}
 # Notification fallback remains a bounded compatibility response while the
 # Rust direct lane cannot observe a Python-side storage fault injected by the
 # daemon tests. Permission and Stop lifecycle decisions are Rust-owned.
