@@ -15,6 +15,9 @@ class TestEvalLiterals:
             'const title = "Avoid eval()";',
             "const advice = [\n  'Check for eval(), exec(), or other user-controlled code',\n];",
             "const labels = ['Avoid eval()', 'Avoid exec()'];",
+            "const a = 'Avoid eval()'; const b = 'Unsafe eval() usage';",
+            "const a = 'heading'; const b = 'Avoid eval()';",
+            "const choices = ['header', 'Avoid eval()', 'No eval()'];",
             r"""const matches = (text: string) => /^eval(?:\s+--)?\s+["']?/.test(text);""",
         ],
     )
@@ -33,6 +36,7 @@ class TestEvalLiterals:
             "const result = 'key' in eval() && 'other';",
             "const result = 'prefix:' in eval() in 'other';",
             "const result = 'prefix:' - eval() - 'other';",
+            "const title = 'Avoid eval()'; const value = 'prefix:' - eval() - 'other';",
             "const label = 'Unsafe ' + eval() + ' usage';",
             "const label = `Example ${eval(value)}`;",
             "const label = 'Unsafe eval(value) usage';",
