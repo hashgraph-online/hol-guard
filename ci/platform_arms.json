@@ -1083,6 +1083,14 @@
    "body": "4183089b80f8"
   },
   {
+   "file": "rust/crates/guard-egress-broker/src/outbox_staging.rs",
+   "item": "fn create_private(dir: &Path) -> io::Result<()>",
+   "verdict": "windows-permissive",
+   "note": "Windows creates the outbox staging directory with the ACL it inherits from the Guard home instead of an owner-only mode. The egress broker has no route on Windows, so the outbox never stages a push there; the Unix arm is covered by the outbox staging tests.",
+   "cfg": "not(unix)",
+   "body": "1883bdc47ff2"
+  },
+  {
    "verdict": "other-platform",
    "note": "Windows names its own ignorable spawn codes; elsewhere `false` treats every code as worth reporting, which over-reports rather than hiding a failure.",
    "file": "rust/crates/guard-runtime/src/adapters/adapter_inventory.rs",
