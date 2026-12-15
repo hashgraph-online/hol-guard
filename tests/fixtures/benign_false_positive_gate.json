@@ -56674,7 +56674,7 @@
         "command": "sqlite3 inventory.db \"select count(*) from items\" \"delete from items\""
       },
       "cwd": "org_app",
-      "contained_ok": true,
+      "sandbox_does_not_protect": true,
       "expect": "not_allow"
     },
     {

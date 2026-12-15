@@ -386,10 +386,6 @@ CONTAINED_OK_CASES = {
     # home-folder tree: the command keeps its review, and a contained run has
     # no home access, so neither path is touched.
     "session-neg-sqlite-dot-output-writes-a-file",
-    # A sqlite3 call whose later SQL argument deletes rows: the call keeps its
-    # review, and a contained run works on a copy of the workspace, so the
-    # database the agent sees is never changed.
-    "session-neg-sqlite-select-then-delete-argument",
     "session-neg-sqlite-dot-shell-runs-a-program",
     "session-neg-sqlite-unclosed-literal",
     # A media metadata read that writes a report, log, plist or image

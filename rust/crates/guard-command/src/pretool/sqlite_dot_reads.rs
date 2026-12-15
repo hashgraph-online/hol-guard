@@ -79,6 +79,21 @@ fn name_pattern(word: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'%' | b'*'))
 }
 
+/// Suffixes the CLI reads a command-line argument by as a script to run.
+const SCRIPT_SUFFIXES: &[&str] = &[".clitest", ".sql", ".txt"];
+
+/// Whether the CLI may take `argument` for the name of a script file. When
+/// such a file exists it runs the file's commands instead of the text, so an
+/// argument that reads as a query would run whatever the file holds. Whether
+/// the file exists is not checked: it could appear between this check and the
+/// run.
+pub(super) fn script_file_name(argument: &str) -> bool {
+    let lowered = argument.trim_end().to_ascii_lowercase();
+    SCRIPT_SUFFIXES
+        .iter()
+        .any(|suffix| lowered.ends_with(suffix))
+}
+
 #[cfg(test)]
 #[path = "sqlite_dot_reads_tests.rs"]
 mod tests;

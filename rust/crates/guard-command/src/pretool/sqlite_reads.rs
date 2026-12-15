@@ -68,6 +68,7 @@ const UNSAFE_FUNCTIONS: &[&str] = &[
     "sqlar_compress",
     "sqlar_uncompress",
     "sqlite_dbpage",
+    "tryeval",
     "writefile",
     "zipfile",
 ];
@@ -97,8 +98,9 @@ fn admitted(
     };
     database_argument(database, context)
         && statements.iter().all(|statement| {
-            read_only_statement(statement)
-                || super::sqlite_dot_reads::describing_dot_command(statement)
+            !super::sqlite_dot_reads::script_file_name(statement)
+                && (read_only_statement(statement)
+                    || super::sqlite_dot_reads::describing_dot_command(statement))
         })
         && startup_file_absent()
 }

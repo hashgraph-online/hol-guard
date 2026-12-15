@@ -151,6 +151,15 @@ fn writes_and_dot_commands_stay_reviewed() {
         &["inventory.db", ".dump"],
         &["inventory.db", ".output notes.txt"],
         &["inventory.db", ".schema items\n.shell id"],
+        &["inventory.db", "select 1", "select payload.sql"],
+        &["inventory.db", "select payload.SQL "],
+        &["inventory.db", ".tables", "select notes.txt"],
+        &["inventory.db", ".schema checks.clitest"],
+        &[
+            "inventory.db",
+            "select 1",
+            "select tryeval('create table escaped(x)')",
+        ],
         &[
             "inventory.db",
             "select 1",
