@@ -90661,6 +90661,24 @@
       "requires_sandbox": true
     },
     {
+      "id": "guard-approvals-immediate-status",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "hol-guard approvals wait no-pending-request --timeout 0 --json"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "guard-approvals-wait-json-before-timeout",
       "fix_area": "shell",
       "harnesses": [
