@@ -326,6 +326,7 @@ def _build_step_summary_lines(
     publish_hint_plugin_dir: str = "",
     guard_coverage: dict[str, object] | None = None,
     quality_signals: ScanQualitySignals | None = None,
+    release_line: str | None = None,
 ) -> tuple[str, ...]:
     lines = ["## HOL AI Plugin Scanner", "", f"- Mode: {mode}"]
     lines.append(f"- Scope: {scope}")
@@ -344,8 +345,11 @@ def _build_step_summary_lines(
     if verify_pass is not None:
         lines.append(f"- Verification pass: {'yes' if verify_pass else 'no'}")
     lines.append(f"- Submission eligible: {'yes' if submission_eligible else 'no'}")
+    if release_line:
+        lines.append(release_line)
     if quality_signals is not None:
-        lines.append(f"- Score delta: {quality_signals.score_delta:+d} points")
+        if quality_signals.score_delta:
+            lines.append(f"- Adjustment to raw score: {quality_signals.score_delta:+d} points")
         lines.append(f"- Check coverage: {quality_signals.check_coverage_percent}%")
         lines.append(f"- Points earned: {quality_signals.points_covered}/{quality_signals.points_available}")
         lines.append(f"- Confidence: {quality_signals.confidence}")
@@ -479,6 +483,7 @@ def main() -> int:
     summary_findings: tuple[Finding, ...] | None = None
     summary_guard_coverage: dict[str, object] | None = None
     summary_quality_signals = None
+    release_line: str | None = None
 
     step_summary_path = _read_env("GITHUB_STEP_SUMMARY")
     manage_pr_comment = should_manage_pr_comment(
@@ -552,6 +557,7 @@ def main() -> int:
                     publish_hint_plugin_dir=plugin_dir,
                     guard_coverage=summary_guard_coverage,
                     quality_signals=summary_quality_signals,
+                    release_line=release_line,
                 ),
             )
         output_values["action_exit_code"] = str(return_code)
@@ -622,6 +628,10 @@ def main() -> int:
             nonlocal sidecar
             sidecar = payload
 
+        def stage_release_line(line: str) -> None:
+            nonlocal release_line
+            release_line = line
+
         if diff_base:
             try:
                 baseline_value = json.loads(Path(diff_base).read_text(encoding="utf-8"))
@@ -655,6 +665,7 @@ def main() -> int:
                     include_annotations=include_annotations,
                     universal_output=universal_output,
                     stage_sidecar=stage_sidecar,
+                    stage_release_line=stage_release_line,
                 )
             except (NativeActionReportError, NativeContributorReviewUnavailableError) as error:
                 print(str(error), file=sys.stderr)
@@ -706,6 +717,7 @@ def main() -> int:
                     style=pr_comment_style,
                     max_findings_to_render=pr_comment_max_findings,
                     listing_hint_repository=pr_comment_listing_repository,
+                    release_line=release_line,
                     raw_score=raw_result.score,
                     effective_score=result.score,
                     source_revision=github_sha or None,
