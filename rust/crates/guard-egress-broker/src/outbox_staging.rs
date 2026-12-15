@@ -104,22 +104,73 @@ impl Staging {
     /// Index one pack read from `pack`. A thin pack is completed from
     /// objects already here; a base that is missing fails the index.
     pub fn index(&self, pack: &mut impl Read) -> bool {
+        self.index_pack(pack).is_some()
+    }
+
+    /// Index a pushed pack and name every object it carries, reachable from
+    /// the pushed tips or not: the remote stores them all. A base that
+    /// `--fix-thin` appended from staging is not among them, since it starts
+    /// where the pushed pack's trailer stood. `None` when the pack cannot be
+    /// indexed or listed, or carries too many objects.
+    pub fn index_pushed(&self, pack: &[u8]) -> Option<Vec<String>> {
+        let name = self.index_pack(&mut &pack[..])?;
+        let trailer = (name.len() / 2) as u64;
+        let end = (pack.len() as u64).checked_sub(trailer)?;
+        let index = std::fs::File::open(
+            self.dir
+                .join("objects")
+                .join("pack")
+                .join(format!("pack-{name}.idx")),
+        )
+        .ok()?;
+        let output = self
+            .git()
+            .arg("show-index")
+            .stdin(index)
+            .stdout(Stdio::piped())
+            .output()
+            .ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        let mut ids = Vec::new();
+        for line in String::from_utf8_lossy(&output.stdout).lines() {
+            let mut fields = line.split(' ');
+            let (Some(offset), Some(id)) = (fields.next(), fields.next()) else {
+                return None;
+            };
+            let offset = offset.parse::<u64>().ok()?;
+            if !crate::outbox_wire::is_id(id) || ids.len() >= MAX_OBJECTS {
+                return None;
+            }
+            if offset < end {
+                ids.push(id.to_owned());
+            }
+        }
+        Some(ids)
+    }
+
+    /// Index one pack and return the name git gave it.
+    fn index_pack(&self, pack: &mut impl Read) -> Option<String> {
         let max = format!("--max-input-size={MAX_PACK}");
-        let Ok(mut child) = self
+        let mut child = self
             .git()
             .args(["index-pack", "--stdin", "--fix-thin", &max])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
-        else {
-            return false;
-        };
+            .ok()?;
         let copied = child
             .stdin
             .take()
             .map(|mut stdin| io::copy(&mut pack.take(MAX_PACK + 1), &mut stdin).is_ok());
-        let output = child.wait_with_output();
-        copied == Some(true) && output.is_ok_and(|o| o.status.success())
+        let output = child.wait_with_output().ok()?;
+        if copied != Some(true) || !output.status.success() {
+            return None;
+        }
+        let text = String::from_utf8(output.stdout).ok()?;
+        let (_, name) = text.trim_end().split_once('\t')?;
+        crate::outbox_wire::is_id(name).then(|| name.to_owned())
     }
 
     /// Keep `id` as a fetch base under `name`.

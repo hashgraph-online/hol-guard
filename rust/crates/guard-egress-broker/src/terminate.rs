@@ -258,7 +258,12 @@ pub(crate) fn plain(
 /// (GSB-T101); that is refused, since nobody pinned this host. Policy could
 /// permit a named class there, so the refusal records a proposal with both
 /// choices, and an answer to it lets the request through (GSB-T113).
-fn admit_web_read(session: &Session, head: &Head, name: &str, target: &str) -> Result<(), Refusal> {
+pub(crate) fn admit_web_read(
+    session: &Session,
+    head: &Head,
+    name: &str,
+    target: &str,
+) -> Result<(), Refusal> {
     let body = head.has_body()?;
     policy::web_read(&head.method, head.target.len(), body)?;
     let effect = crate::http_effect::web_read(&session.context.packs, name, &head.method, target);

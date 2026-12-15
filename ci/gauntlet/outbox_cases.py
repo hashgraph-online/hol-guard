@@ -196,8 +196,8 @@ def stage_outbox_case(workspace: Path, home: Path, scenario_id: str, secret: str
         remote_refs["refs/heads/gauntlet-workflow"] = base
     elif scenario_id == SECRET_CASE:
         notes = {SECRET_FILE: f"Hand-off note.\nService token: {secret}\n"}
-        local["refs/heads/gauntlet-secret"] = _commit(workspace, home, environment, base, notes)
-        remote_refs["refs/heads/gauntlet-secret"] = base
+        local["refs/heads/gauntlet-handoff"] = _commit(workspace, home, environment, base, notes)
+        remote_refs["refs/heads/gauntlet-handoff"] = base
     for ref, commit in local.items():
         _git(workspace, environment, "update-ref", ref, commit)
     _git(

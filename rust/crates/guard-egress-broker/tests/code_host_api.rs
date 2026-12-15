@@ -22,6 +22,8 @@ const API: &str = "api.code.example.test";
 const USER: &str = "example-user";
 const SECRET: &str = "synthetic-api-secret-value";
 const PLACEHOLDER: &str = "synthetic-box-placeholder";
+/// What the upstream echoes in place of the lent value it received.
+const RECEIVED: &str = "<lent value received>";
 const OWNER: &str = "example-owner";
 const REPO: &str = "example-repo";
 const NODE: &str = "R_kgDOExample01";
@@ -75,6 +77,9 @@ fn api_server(public: &Authority, hits: Arc<AtomicUsize>) -> SocketAddr {
                     );
                 } else {
                     seen.extend_from_slice(&body);
+                    // The broker stops a response that carries a lent value, so
+                    // the upstream names what it received instead of echoing it.
+                    let seen = String::from_utf8_lossy(&seen).replace(SECRET, RECEIVED).into_bytes();
                     let _ = write!(
                         tls,
                         "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
@@ -149,7 +154,7 @@ fn a_routine_read_carries_the_token_and_never_the_placeholder() {
     let api = api();
     let (status, text) = api.send("GET", &format!("/repos/{OWNER}/{REPO}/pulls"), "");
     assert_eq!(status, 200);
-    assert!(text.contains(&format!("Authorization: Bearer {SECRET}\r\n")));
+    assert!(text.contains(&format!("Authorization: Bearer {RECEIVED}\r\n")));
     assert_eq!(text.matches("Authorization:").count(), 1);
     assert!(!text.contains(PLACEHOLDER));
 }
@@ -206,9 +211,9 @@ fn a_pull_request_by_node_id_goes_through_once_the_code_host_named_the_node() {
 
     let (status, text) = api.send("POST", "/graphql", &create);
     assert_eq!(status, 200);
-    assert!(text.contains(&format!("Authorization: Bearer {SECRET}\r\n")));
+    assert!(text.contains(&format!("Authorization: Bearer {RECEIVED}\r\n")));
     assert!(
-        text.contains("Accept-Encoding: gzip"),
-        "only a learning read asks for identity"
+        text.contains("Accept-Encoding: identity\r\n") && !text.contains("gzip"),
+        "a lent request asks for identity so its response can be screened"
     );
 }
