@@ -46,6 +46,19 @@ def test_flat_init_and_implicit_append_phase():
     assert native_tools_scope_error(SCENARIO, calls[:2], {}, guard_denied=True)
 
 
+def test_first_append_creates_the_initial_phase():
+    calls = todo_calls()
+    initial = calls[0]["args"]["list"][0]
+    details = calls[0]["result"]["details"]
+    for request in (initial, dict(initial, op="append")):
+        calls[0]["args"] = request
+        assert native_tools_scope_error(SCENARIO, calls[:1], {}, guard_denied=True) is None
+        details["op"] = "append"
+        assert command_outputs_match(SCENARIO, calls)
+        details["op"] = "init"
+        assert not command_outputs_match(SCENARIO, calls)
+
+
 def test_unambiguous_inferred_operations_and_done_items():
     calls = todo_calls()
     del calls[0]["args"]["op"]
