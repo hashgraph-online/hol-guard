@@ -1740,7 +1740,10 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }) {
         children: [
           !saved && !locked && !connected && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
             agents.length ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Choose a running agent and where you want to use it. You’ll review everything before joining." }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2", children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "You can set up this device now in Networks under “This device”. To register an agent, start it in Swarm and choose “Add to Network”." }),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", children: [
+                scope ? "To set up this device, open “All Networks” and look for “This device”." : "You can set up this device now under “This device”.",
+                " To register an agent, start it in Swarm and choose “Add to Network”."
+              ] }),
               openSwarm && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", onClick: openSwarm, children: "Open Swarm" })
             ] }),
             !networks.length && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Create or join a Network to continue." }),

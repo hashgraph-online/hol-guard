@@ -17,6 +17,12 @@ test("a device can be set up before starting an app", async ({ page }) => {
   await expect(panel.getByLabel("Managed agent")).toHaveCount(0);
   await expect(panel.getByText(/set up this device now/i)).toBeVisible();
   await expect(page.getByRole("button", { name: "Set up or manage profiles" })).toBeVisible();
+  await page.getByRole("button", { name: "Labs", exact: true }).click();
+  await openTab("Agents");
+  await expect(panel.getByText(/All Networks.*This device/)).toBeVisible();
+  await page.getByRole("button", { name: "All Networks", exact: true }).press("Enter");
+  await expect(page.getByRole("heading", { name: "This device" })).toBeVisible();
+  await openTab("Agents");
   await page.unroute("**/v1/swarm", empty);
   await panel.getByRole("button", { name: "Refresh agents" }).press("Enter");
   await expect(panel.getByLabel("Managed agent")).toBeVisible();

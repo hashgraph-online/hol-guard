@@ -435,7 +435,9 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }: { scope?: stri
       onSubmit={event => { event.preventDefault(); if (!busy && !locked && !connected && !failed && (saved || (validTarget && validEnrollmentName(name.trim())))) void submit(); }}>
       {!saved && !locked && !connected && <>
         {agents.length ? <p>Choose a running agent and where you want to use it. You’ll review everything before joining.</p> : <div className="space-y-2">
-          <p role="status">You can set up this device now in Networks under “This device”. To register an agent, start it in Swarm and choose “Add to Network”.</p>
+          <p role="status">{scope
+            ? "To set up this device, open “All Networks” and look for “This device”."
+            : "You can set up this device now under “This device”."} To register an agent, start it in Swarm and choose “Add to Network”.</p>
           {openSwarm && <ActionButton type="button" variant="quiet" onClick={openSwarm}>Open Swarm</ActionButton>}
         </div>}
         {!networks.length && <p role="status">Create or join a Network to continue.</p>}
