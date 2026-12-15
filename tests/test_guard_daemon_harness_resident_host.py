@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import json
 import os
+import threading
+import time
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -20,7 +22,7 @@ from typing import Any
 
 import pytest
 
-from ci.guard_daemon_harness import GuardDaemonServer, _NativeServerView
+from ci.guard_daemon_harness import GuardDaemonServer, _LibraryCallServer, _NativeServerView
 from codex_plugin_scanner.guard.hook_review import hook_worker_readiness
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.routes import hook_calls
@@ -266,8 +268,9 @@ class _Host:
         self.runtime_hook_evidence_writer = _Stoppable()
         self.closed = False
 
-    def server_close(self) -> None:
+    def server_close(self, *, timeout_seconds: float = 0.5) -> bool:
         self.closed = True
+        return True
 
 
 def _daemon_with_host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, host: _Host) -> GuardDaemonServer:
@@ -285,8 +288,8 @@ def _daemon_with_host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, host: _Ho
             pass
 
     class _Library:
-        def close(self) -> None:
-            pass
+        def close(self, *, deadline_monotonic: float) -> bool:
+            return True
 
     daemon._daemon = _Native()
     daemon._library = _Library()
@@ -360,5 +363,63 @@ def test_stop_keeps_a_request_host_that_raises_until_cleanup_is_verified(
 
     daemon.stop()
 
+    assert daemon._finish_service() is True
+    assert daemon._pending_host_retirement == []
+
+
+
+def test_library_close_does_not_confirm_while_an_accepted_call_is_active(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextlib import nullcontext
+
+    listener_closed = threading.Event()
+    call_started = threading.Event()
+    release = threading.Event()
+    calls = object.__new__(_LibraryCallServer)
+    calls._listener = SimpleNamespace(close=listener_closed.set)
+    calls._closed = threading.Event()
+    calls._calls = threading.Condition()
+    calls._active_calls = 1
+    monkeypatch.setattr(calls, "_serve", lambda _connection: (call_started.set(), release.wait(2)))
+    worker = threading.Thread(target=calls._serve_and_finish, args=(nullcontext(),), daemon=True)
+    worker.start()
+    try:
+        assert call_started.wait(1)
+        assert calls.close(deadline_monotonic=time.monotonic()) is False
+        assert listener_closed.is_set()
+    finally:
+        release.set()
+        worker.join(1)
+    assert calls.close(deadline_monotonic=time.monotonic() + 1) is True
+
+
+def test_daemon_retires_hosts_only_after_the_library_and_diagnostics_are_done(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    host = _Host(_Worker(closes=True))
+    daemon = _daemon_with_host(tmp_path, monkeypatch, host)
+    library_done = iter((False, True, True))
+    drained = iter((False, True))
+
+    def close_library(*, deadline_monotonic: float | None = None) -> bool:
+        assert deadline_monotonic is None or deadline_monotonic > 0
+        return next(library_done)
+
+    def close_diagnostics(*, timeout_seconds: float = 0.5) -> bool:
+        assert timeout_seconds >= 0
+        return next(drained)
+
+    monkeypatch.setattr(daemon._library, "close", close_library)
+    monkeypatch.setattr(host, "server_close", close_diagnostics)
+    daemon.stop()
+    assert daemon._finish_service() is False
+    assert host.hook_worker.deadline is None
+
+    daemon.stop()
+    assert daemon._finish_service() is False
+    assert daemon._pending_host_retirement == [host]
+
+    daemon.stop()
     assert daemon._finish_service() is True
     assert daemon._pending_host_retirement == []

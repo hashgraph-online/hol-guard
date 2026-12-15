@@ -12,6 +12,7 @@ import hmac
 import os
 import socket
 import threading
+import time
 import uuid
 from pathlib import Path
 from typing import Any
@@ -32,6 +33,9 @@ class _LibraryCallServer:
         self._listener = socket.create_server(("127.0.0.1", 0))
         self.port = int(self._listener.getsockname()[1])
         self._closed = threading.Event()
+        self._calls = threading.Condition()
+        self._active_calls = 0
+        self._listener.settimeout(0.25)
         threading.Thread(target=self._accept, daemon=True).start()
 
     def cli_command(self) -> list[str]:
@@ -44,17 +48,44 @@ class _LibraryCallServer:
         cli = guard_cli_command() or [sys.executable, "-m", "codex_plugin_scanner.cli"]
         return [sys.executable, str(bridge), str(self.port), self.nonce, json.dumps(cli)]
 
-    def close(self) -> None:
-        self._closed.set()
-        self._listener.close()
+    def close(self, *, deadline_monotonic: float) -> bool:
+        with self._calls:
+            if not self._closed.is_set():
+                self._closed.set()
+                self._listener.close()
+            return self._calls.wait_for(
+                lambda: self._active_calls == 0,
+                timeout=max(0.0, deadline_monotonic - time.monotonic()),
+            )
 
     def _accept(self) -> None:
         while not self._closed.is_set():
             try:
                 connection, _ = self._listener.accept()
+            except TimeoutError:
+                continue
             except OSError:
                 return
-            threading.Thread(target=self._serve, args=(connection,), daemon=True).start()
+            with self._calls:
+                if self._closed.is_set():
+                    connection.close()
+                    return
+                self._active_calls += 1
+                try:
+                    threading.Thread(target=self._serve_and_finish, args=(connection,), daemon=True).start()
+                except RuntimeError:
+                    self._active_calls -= 1
+                    self._calls.notify_all()
+                    connection.close()
+
+    def _serve_and_finish(self, connection: socket.socket) -> None:
+        try:
+            with connection:
+                self._serve(connection)
+        finally:
+            with self._calls:
+                self._active_calls -= 1
+                self._calls.notify_all()
 
     def _serve(self, connection: socket.socket) -> None:
         import json
@@ -224,13 +255,15 @@ class GuardDaemonServer:
     def stop(self) -> None:
         self._hosts_retired = False
         self._daemon.stop()
-        self._library.close()
+        deadline = time.monotonic() + _HOST_RETIRE_SECONDS
+        if not self._library.close(deadline_monotonic=deadline):
+            return
         extra_hosts = list(getattr(self, "_pending_host_retirement", ()))
         if (view := getattr(self, "_server", None)) is not None and (
             request_host := view._take_request_host()
         ) is not None:
             extra_hosts.append(request_host)
-        self._pending_host_retirement = _retire_resident_hosts(self.store.guard_home, extra_hosts)
+        self._pending_host_retirement = _retire_resident_hosts(self.store.guard_home, extra_hosts, deadline)
         self._hosts_retired = not self._pending_host_retirement
 
     def hook_capacity(self) -> dict[str, Any]:
@@ -258,7 +291,7 @@ class GuardDaemonServer:
 _HOST_RETIRE_SECONDS = 5.0
 
 
-def _retire_resident_hosts(guard_home: Path, extra_hosts: list[Any]) -> list[Any]:
+def _retire_resident_hosts(guard_home: Path, extra_hosts: list[Any], deadline: float) -> list[Any]:
     """Stop all daemon-owned hosts, including the view's private request host.
 
     In production the library host is its own process and ends with the
@@ -268,15 +301,12 @@ def _retire_resident_hosts(guard_home: Path, extra_hosts: list[Any]) -> list[Any
     failed to stop so a subsequent cleanup must verify them again.
     """
 
-    import time
-
     from codex_plugin_scanner.guard.routes import hook_calls
 
     wanted = os.path.realpath(guard_home)
     with hook_calls._SERVERS_LOCK:
         keys = [key for key in hook_calls._SERVERS if os.path.realpath(key) == wanted]
         servers = [hook_calls._SERVERS.pop(key) for key in keys]
-    deadline = time.monotonic() + _HOST_RETIRE_SECONDS
     pending = []
     for server in {id(host): host for host in (*servers, *extra_hosts)}.values():
         retired = True
@@ -289,7 +319,8 @@ def _retire_resident_hosts(guard_home: Path, extra_hosts: list[Any]) -> list[Any
                 stop = getattr(state.get(name), "stop", None)
                 if callable(stop) and stop(timeout_seconds=max(0.0, deadline - time.monotonic())) is False:
                     retired = False
-            server.server_close()
+            if server.server_close(timeout_seconds=max(0.0, deadline - time.monotonic())) is False:
+                retired = False
         except Exception:
             # Keep ownership when a worker cannot prove it stopped.
             retired = False

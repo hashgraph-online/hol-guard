@@ -253,8 +253,8 @@ def _replay_server_class() -> type:
                 trust_status or self.store.get_cached_policy_integrity_state()
             )
 
-        def server_close(self) -> None:
-            self.diagnostics.close(timeout_seconds=0.5)
+        def server_close(self, *, timeout_seconds: float = 0.5) -> bool:
+            return self.diagnostics.close(timeout_seconds=timeout_seconds)
 
     return ReplayServer
 
