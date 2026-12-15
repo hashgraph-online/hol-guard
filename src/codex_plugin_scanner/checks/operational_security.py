@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
 import stat
 from pathlib import Path
 
@@ -24,10 +25,8 @@ SHA_PIN_RE = re.compile(r"^[0-9a-fA-F]{40}$")
 REQUIREMENT_HASH_RE = re.compile(
     r"--hash(?:=|\s+)(?:sha256:[a-fA-F0-9]{64}|sha384:[a-fA-F0-9]{96}|sha512:[a-fA-F0-9]{128})"
 )
-REQUIREMENT_OPTION_RE = re.compile(
-    r"--(?:require-hashes|no-index|pre|prefer-binary)"
-    r"|--(?:extra-index-url|index-url|find-links|trusted-host|only-binary|no-binary)(?:=|\s+)(?!-)\S+"
-)
+_PIP_FLAGS = {"--require-hashes", "--no-index", "--pre", "--prefer-binary"}
+_PIP_OPTIONS = {"--extra-index-url", "--index-url", "--find-links", "--trusted-host", "--only-binary", "--no-binary"}
 DEPENDABOT_ECOSYSTEM_RE = re.compile(r'package-ecosystem:\s*["\']?github-actions["\']?', re.IGNORECASE)
 
 NODE_LOCKFILES = (*NPM_LOCKFILES, "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb")
@@ -88,6 +87,24 @@ def _exact_requirement(line: str) -> bool:
     return len(specs) == 1 and specs[0].operator == "==" and "*" not in specs[0].version
 
 
+def _only_install_options(line: str) -> bool:
+    try:
+        tokens = iter(shlex.split(line))
+    except ValueError:
+        return False
+    for token in tokens:
+        if token in _PIP_FLAGS:
+            continue
+        name, equals, value = token.partition("=")
+        if name not in _PIP_OPTIONS:
+            return False
+        if not equals:
+            value = next(tokens, "")
+        if not value or value.startswith("-"):
+            return False
+    return True
+
+
 def _requirements_exactly_pinned(requirements_file: Path) -> bool:
     try:
         text = requirements_file.read_text(encoding="utf-8-sig")
@@ -95,13 +112,14 @@ def _requirements_exactly_pinned(requirements_file: Path) -> bool:
         return False
 
     found = False
-    lines = (line for line in text.splitlines() if not line.lstrip().startswith("#"))
+    # A comment ends an open continuation, even if the comment itself ends in a backslash.
+    lines = ("" if line.lstrip().startswith("#") else line for line in text.splitlines())
     for line in "\n".join(lines).replace("\\\n", "").splitlines():
         normalized = re.split(r"(?<!\S)#", line, maxsplit=1)[0].strip()
         if not normalized:
             continue
         if normalized.startswith("--"):
-            if not all(REQUIREMENT_OPTION_RE.fullmatch(part.rstrip()) for part in re.split(r"\s(?=--)", normalized)):
+            if not _only_install_options(normalized):
                 return False
             continue
         if not _exact_requirement(normalized):
