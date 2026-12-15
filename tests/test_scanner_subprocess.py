@@ -261,6 +261,27 @@ def test_linux_arm_mcp_lockdown_denies_network_syscalls() -> None:
     assert 220 not in denied_syscalls
 
 
+@pytest.mark.skipif(os.name != "posix", reason="Requires POSIX resource APIs")
+def test_required_probe_limits_check_kernel_readback(monkeypatch) -> None:
+    import resource
+
+    monkeypatch.setattr(sys, "platform", "linux")
+    applied = {}
+
+    def limits(resource_id):
+        if resource_id == resource.RLIMIT_AS:
+            return (resource.RLIM_INFINITY, resource.RLIM_INFINITY)
+        return applied.get(resource_id, (4, resource.RLIM_INFINITY))
+
+    monkeypatch.setattr(resource, "getrlimit", limits)
+    monkeypatch.setattr(resource, "setrlimit", applied.__setitem__)
+    with pytest.raises(RuntimeError, match="resource limit"):
+        scanner_subprocess_module._apply_resource_limits(5.0, required=True)
+    assert applied[resource.RLIMIT_CPU] == (4, 4)
+    assert applied[resource.RLIMIT_AS] == (4 * 1024**3, 4 * 1024**3)
+    scanner_subprocess_module._apply_resource_limits(5.0)
+
+
 def test_cpu_limit_stays_beyond_parent_wall_deadline(monkeypatch) -> None:
     if scanner_subprocess_module._resource is None:
         pytest.skip("POSIX resource limits are unavailable")

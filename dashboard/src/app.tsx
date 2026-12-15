@@ -30,6 +30,7 @@ import { bulkApprovalProof, bulkApproveCooldownOpen } from "./queue-bulk-approva
 import type { AppView } from "./approval-center-primitives";
 import { buildClearPayload } from "./clear-policy-payload";
 import { harnessDisplayName, normalizeHarnessSlug } from "./approval-center-utils";
+import { localAppStatus } from "./network-app-status";
 import { ErrorBoundary } from "./error-boundary";
 import { lazyWorkspace } from "./lazy-workspace";
 import { runAutomaticProtectionRepair } from "./protection-repair-flow";
@@ -123,6 +124,15 @@ type RuntimeState =
   | { kind: "loading" }
   | { kind: "error"; message: string }
   | { kind: "ready"; snapshot: GuardRuntimeSnapshot };
+
+function networkProfile(runtime: RuntimeState) {
+  if (runtime.kind !== "ready") return undefined;
+  const { cloud_user_profile, cloud_state, oauth_storage_health } = runtime.snapshot;
+  if (cloud_user_profile) return cloud_user_profile;
+  // Local-only mode can also mean the credential store is locked.
+  if (oauth_storage_health?.configured && oauth_storage_health.state === "degraded") return undefined;
+  return cloud_state === "local_only" ? null : undefined;
+}
 
 type PolicyState =
   | { kind: "loading" }
@@ -1244,8 +1254,10 @@ export function App() {
       networkContent={
         networkAvailable ? <Suspense fallback={<LazyFallback />}>
           <NetworkWorkspace enrollmentAgent={enrollmentAgent} route={pathname} alphaEligible enabled onNavigate={navigate}
-            cloudProfile={runtime.kind === "ready" ? runtime.snapshot.cloud_user_profile ??
-              (runtime.snapshot.cloud_state === "local_only" ? null : undefined) : undefined} />
+            localApps={view === "networks" && runtime.kind === "ready" ? localAppStatus(runtime.snapshot) : undefined}
+            onCheckApp={handleTestHarness}
+            cloudWorkspace={runtime.kind === "ready" ? runtime.snapshot.cloud_workspace_id : undefined}
+            cloudProfile={networkProfile(runtime)} />
         </Suspense> : <NetworkUnavailable alphaEligible={networkAccess && networkAccess.alphaEligible} onNavigate={navigate} />
       }
       networkAvailable={networkAvailable}

@@ -14,10 +14,14 @@
 use std::fmt;
 
 use guard_contracts::{
-    compute_effect_digest, compute_effect_key, EffectBindingV1, EffectClassId, EffectPreviewV1,
-    EffectReviewKindV1, EffectTier, Sha256Hex,
+    compute_effect_digest, compute_effect_key, CredentialFamilyV1, EffectBindingV1, EffectClassId,
+    EffectPreviewV1, EffectReviewKindV1, EffectTier, Sha256Hex,
 };
 use sha2::{Digest, Sha256};
+
+use crate::http_effect;
+use crate::request::Head;
+use crate::session::Session;
 
 /// One effect the broker would hold or refuse.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -132,6 +136,44 @@ fn digest(parts: &[&[u8]]) -> Option<Sha256Hex> {
 pub(crate) fn http_preview(host: &str, method: &str, target: &str) -> EffectPreviewV1 {
     let path = target.split(['?', '#']).next().unwrap_or("");
     EffectPreviewV1::bounded(host, method, &[path.to_owned()])
+}
+
+/// Whether a saved answer releases a request a cloud action pack or the
+/// unknown rule holds (GSB-T111). The family's own refusals and denied
+/// classes are never released; a held one records a review when no answer
+/// covers it.
+pub(crate) fn http_released(
+    session: &Session,
+    name: &str,
+    head: &Head,
+    family: CredentialFamilyV1,
+    effect: http_effect::Classified,
+    body: &[u8],
+) -> bool {
+    if effect.tier != EffectTier::HeldCrossing {
+        return false;
+    }
+    let credential = serde_json::to_value(family)
+        .ok()
+        .and_then(|value| value.as_str().map(str::to_owned));
+    let Some(binding) = http_binding(
+        effect.id,
+        credential.as_deref(),
+        name,
+        &head.method,
+        &head.target,
+        body,
+    ) else {
+        return false;
+    };
+    let held = HeldEffect {
+        session: session.id.clone(),
+        kind: EffectReviewKindV1::Held,
+        tier: EffectTier::HeldCrossing,
+        binding,
+        preview: http_preview(name, &head.method, &head.target),
+    };
+    check(session.context.release.as_deref(), &held).releases()
 }
 
 #[cfg(test)]

@@ -387,3 +387,67 @@ fn local_remotes_reach_the_outbox_by_its_name_in_the_box() {
     assert!(!written.contains("[core]"));
     assert_eq!(written.matches("insteadOf").count(), 2);
 }
+
+fn lease_root(name: &str) -> PathBuf {
+    let root = std::env::temp_dir().join(format!(
+        "hol-guard-egress-{name}-{}-{}",
+        std::process::id(),
+        crate::unique_nanos::unique_nanos()
+    ));
+    std::fs::create_dir(&root).unwrap();
+    root
+}
+
+#[test]
+fn with_no_running_resident_the_session_comes_through_the_lease_and_keeps_it() {
+    let root = lease_root("cold");
+    let lease = crate::managed_resident::HeldLease::acquire(&root).unwrap();
+    let mut asked = false;
+    let egress = connect(
+        Some(lease),
+        || None,
+        |_| {
+            asked = true;
+            Some(reply(session(48123)))
+        },
+    )
+    .unwrap();
+    assert!(asked);
+    assert_eq!(egress.port, 48123);
+    assert!(egress.lease.is_some());
+    drop(egress);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn a_running_resident_answers_without_a_start() {
+    let root = lease_root("warm");
+    let lease = crate::managed_resident::HeldLease::acquire(&root).unwrap();
+    let egress = connect(
+        Some(lease),
+        || Some(reply(session(48124))),
+        |_| panic!("a running resident answered"),
+    )
+    .unwrap();
+    assert_eq!(egress.port, 48124);
+    assert!(egress.lease.is_some());
+    drop(egress);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn with_no_lease_or_a_refused_reply_the_box_has_no_network() {
+    // A running resident is not asked without the sink's lease: it could
+    // exit mid-command once its other owner leaves.
+    assert!(connect(
+        None,
+        || panic!("no session without the sink's lease"),
+        |_| panic!("no lease to start through"),
+    )
+    .is_none());
+    let root = lease_root("refused");
+    let lease = crate::managed_resident::HeldLease::acquire(&root).unwrap();
+    let refused = serde_json::to_vec(&json!({"status": "error", "code": "denied"})).unwrap();
+    assert!(connect(Some(lease), || None, |_| Some(refused)).is_none());
+    let _ = std::fs::remove_dir_all(root);
+}

@@ -17,7 +17,6 @@ use crate::outbox_wire::{read_push, write_pkt};
 use crate::policy::Refusal;
 use crate::request::Head;
 use crate::server::respond;
-use crate::splice::copy_bounded;
 use crate::terminate::BoxTls;
 
 /// The largest fetch negotiation the outbox reads for a local remote.
@@ -60,6 +59,11 @@ pub(crate) fn call<'a>(method: &str, target: &'a str) -> Option<Call<'a>> {
 /// credential. A push needs it before it sends anything; when the remote
 /// does not answer it, the outbox cannot judge the push, so it is refused
 /// as a held effect.
+///
+/// The credential reads only the repositories the workspace's remotes
+/// name. Another repository on the host gets an advertisement with no
+/// refs, written here: the box's git then sends its whole push, which the
+/// outbox holds as a push to a foreign remote.
 pub(crate) fn https_advertise(
     box_tls: &mut BoxTls,
     request: &lend::Request<'_>,
@@ -79,12 +83,16 @@ pub(crate) fn https_advertise(
         session,
         program: outbox.git(),
     };
-    let refs = outbox.https(name, repository).and_then(|(remote, _)| {
+    let known = session.context.credentials.known();
+    let refs = outbox.https(name, repository).and_then(|(remote, pinned)| {
+        if !pinned {
+            return Some(empty_advertisement());
+        }
         let response = transport
             .advertise(&remote.remote, Service::ReceivePack)
             .ok()?;
         (response.status == 200)
-            .then(|| response.read_all(MAX_ADVERTISEMENT))
+            .then(|| response.read_screened(MAX_ADVERTISEMENT, known))
             .flatten()
     });
     let Some(refs) = refs else {
@@ -103,6 +111,22 @@ pub(crate) fn https_advertise(
     };
     let received = write_answer(box_tls, &answer).unwrap_or(0);
     audit::event(&session.id, route, Some(destination), 0, received)
+}
+
+/// A receive-pack advertisement with no refs, for a repository the outbox
+/// does not read.
+fn empty_advertisement() -> Vec<u8> {
+    let service = Service::ReceivePack.name();
+    let mut body = Vec::new();
+    write_pkt(&mut body, format!("# service={service}\n").as_bytes());
+    body.extend_from_slice(b"0000");
+    let capabilities = "report-status side-band-64k quiet ofs-delta delete-refs";
+    write_pkt(
+        &mut body,
+        format!("{} capabilities^{{}}\0{capabilities}\n", "0".repeat(40)).as_bytes(),
+    );
+    body.extend_from_slice(b"0000");
+    body
 }
 
 /// A push to a code-host remote on the credential route.
@@ -220,10 +244,11 @@ fn advertise(
     remote: &PinnedRemote,
     service: Service,
 ) -> u64 {
+    let known = transport.session.context.credentials.known();
     let refs = transport
         .advertise(&remote.remote, service)
         .ok()
-        .and_then(|response| response.read_all(MAX_ADVERTISEMENT));
+        .and_then(|response| response.read_screened(MAX_ADVERTISEMENT, known));
     let answer = match refs {
         Some(refs) => {
             let mut body = Vec::with_capacity(refs.len() + 64);
@@ -264,7 +289,10 @@ fn fetch(
     if box_tls.write_all(head.as_bytes()).is_err() {
         return 0;
     }
-    copy_bounded(&mut response.body, box_tls, u64::MAX).0
+    // A lent value in the stream ends it there: the box's git sees a cut
+    // pack and fails the fetch.
+    let known = transport.session.context.credentials.known();
+    known.screened_copy(&mut response.body, box_tls).0
 }
 
 /// A push body: identity encoding only, up to [`MAX_PUSH`].

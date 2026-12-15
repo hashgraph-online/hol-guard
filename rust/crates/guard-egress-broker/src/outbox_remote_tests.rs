@@ -6,7 +6,7 @@ use super::*;
 fn repository_paths_normalise_and_refuse_traversal() {
     assert_eq!(
         https_path("/Example-Org/App.git").as_deref(),
-        Some("/example-org/app")
+        Some("/Example-Org/App")
     );
     assert_eq!(
         https_path("/example-org/app/").as_deref(),
@@ -30,9 +30,13 @@ fn repository_paths_normalise_and_refuse_traversal() {
 #[test]
 fn pinned_remotes_have_stable_distinct_ids() {
     let one = PinnedRemote::https("git.example.test", "/example-org/app.git").unwrap();
-    let same = PinnedRemote::https("GIT.example.test", "/Example-Org/app").unwrap();
+    let same = PinnedRemote::https("GIT.example.test", "/example-org/app/").unwrap();
     let other = PinnedRemote::https("git.example.test", "/example-org/other").unwrap();
     assert_eq!(one, same);
+    // The path keeps its case: a host may serve both spellings.
+    let cased = PinnedRemote::https("git.example.test", "/Example-Org/App").unwrap();
+    assert_ne!(one, cased);
+    assert!(matches!(&cased.remote, Remote::Https { path, .. } if path == "/Example-Org/App"));
     assert_ne!(one.id, other.id);
     assert_eq!(one.id.len(), 32);
     assert!(PinnedRemote::https("127.0.0.1", "/example-org/app").is_none());

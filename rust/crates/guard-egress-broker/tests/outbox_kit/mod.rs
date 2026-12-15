@@ -94,7 +94,7 @@ impl Fixture {
                 staging: root.join("staging"),
                 git: PathBuf::from("git"),
                 remotes: vec![remote.clone()],
-                protected: vec!["release/*".to_owned()],
+                protected: vec!["release/*".to_owned(), "refs/heads/hotfix/*".to_owned()],
             },
             Some(Arc::new(|text: &str| text.contains(LITERAL))),
         ));

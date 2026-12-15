@@ -102,3 +102,55 @@ fn the_byte_budget_is_kept() {
     ));
     assert!(queue.get("half").is_none());
 }
+
+#[test]
+fn a_claimed_push_holds_its_place_until_settled() {
+    let mut queue = Queue::default();
+    let id = remote().id;
+    assert!(matches!(queue.claim(&id, "p", 10), Claim::Claimed));
+    assert!(matches!(queue.claim(&id, "p", 10), Claim::Busy));
+    for index in 0..MAX_ENTRIES - 1 {
+        assert!(queue.insert(
+            format!("d{index}"),
+            entry(&format!("p{index}"), 1, State::Pending(Vec::new()))
+        ));
+    }
+    // The claim's place is not given to another push.
+    assert!(!queue.insert("late".into(), entry("pl", 1, State::Pending(Vec::new()))));
+    assert!(matches!(queue.claim(&id, "q", 10), Claim::Full));
+    assert!(queue.settle(&id, "p", Some(("dp".into(), entry("p", 1, done())))));
+    match queue.claim(&id, "p", 10) {
+        Claim::Found(digest, _, State::Done(_)) => assert_eq!(digest, "dp"),
+        other => panic!("{other:?}"),
+    }
+    assert!(queue.settle(&id, "unclaimed", None));
+}
+
+#[test]
+fn a_send_that_never_left_holds_the_push_again() {
+    let mut queue = Queue::default();
+    queue.insert(
+        "d1".into(),
+        entry("p1", 4, State::Pending(b"held".to_vec())),
+    );
+    let (_, _, body) = queue.begin("d1").unwrap();
+    assert_eq!(body.len(), 4);
+    assert!(queue.begin("d1").is_none());
+    assert!(queue.held().is_empty());
+    queue.hold_again("d1");
+    assert_eq!(
+        queue.get("d1").unwrap().state,
+        State::Pending(b"held".to_vec())
+    );
+    assert!(queue.begin("d1").is_some());
+    queue.complete(
+        "d1",
+        Stored {
+            status: 200,
+            content_type: None,
+            body: Vec::new(),
+        },
+    );
+    queue.hold_again("d1");
+    assert!(matches!(queue.get("d1").unwrap().state, State::Done(_)));
+}

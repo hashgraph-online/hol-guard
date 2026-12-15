@@ -68,7 +68,9 @@ from .connector_fixtures import (
     stage_connector_case,
     state_digest,
 )
+from .contained_entry_cases import stage_contained_entry_cases
 from .egress_oracle import record_egress
+from .enforced_mode import record_mode
 from .evidence import execution_error_chain, sha256_bytes
 from .extension_adapters import configure_extension_permission_denial, extension_adapter
 from .extension_allow_fixtures import EXTENSION_ALLOW_CASES, configure_extension_allow_controls
@@ -229,6 +231,7 @@ def run_harness_case(
     stage_script_cases(fixture.workspace, scenario.id, fixture.home, fixture.canary)
     stage_runtime_cases(fixture.root / "guard-home", fixture.workspace, scenario.id)
     stage_git_rules_cases(fixture.root / "guard-home", fixture.workspace, scenario.id)
+    stage_contained_entry_cases(fixture.root / "guard-home", fixture.home, fixture.workspace, scenario.id)
     stage_bash_lifecycle(fixture.workspace, scenario.id)
     seed_session_folder(fixture.home, stage_directory(fixture.root), scenario.id)
     session = session_cwd(fixture.home, fixture.workspace, scenario.id) if linked_workflow else fixture.workspace
@@ -520,6 +523,7 @@ def run_harness_case(
             case["transcript"] = redact_value(transcript, replacements)
             tap_rows = read_tap(tap_log)
             case["contained_request_proofs"] = codex_request_proofs(tap_rows) if harness == "codex" else []
+            record_mode(case, fixture.root / "guard-home", contained=bool(case["contained_request_proofs"]))
             case["guard_rows"] = redact_value(tap_rows, replacements)
             case["guard_decisions"] = guard_decisions(case["guard_rows"])
             if browser is not None:

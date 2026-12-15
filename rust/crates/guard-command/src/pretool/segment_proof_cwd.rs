@@ -5,6 +5,9 @@ use super::super::{directory_targets, executable_basename, PathContext};
 use super::exact_safe_segment_with_context;
 use crate::CanonicalCommandV1;
 
+#[path = "segment_proof_cwd_operands.rs"]
+mod operands;
+
 pub(in crate::pretool) fn verified_cwd_compound_context(
     model: &CanonicalCommandV1,
     context: PathContext<'_>,
@@ -238,7 +241,7 @@ pub(in crate::pretool) fn exact_safe_absolute_cd_chain(
 }
 
 /// `&&` or `;` may start an absolute `cd`. A read that is not a `cd` may also
-/// follow `||`: that operator only chooses whether the read runs.
+/// follow `||`, which only chooses whether the read runs, or `|`.
 fn reaches_segment(model: &CanonicalCommandV1, index: usize) -> bool {
     let Some(operator) = separator_operator(model, index) else {
         return false;
@@ -246,7 +249,10 @@ fn reaches_segment(model: &CanonicalCommandV1, index: usize) -> bool {
     if model.segments[index].executable.as_deref() == Some("cd") {
         matches!(operator.as_str(), "&&" | ";")
     } else {
-        matches!(operator.as_str(), "&&" | "||" | ";")
+        // A pipeline stage such as `| head -20` runs in the same directory
+        // and is proved in every directory the chain can be in, like a read
+        // after `;`.
+        matches!(operator.as_str(), "&&" | "||" | ";" | "|")
     }
 }
 
@@ -305,25 +311,7 @@ fn read_in_context(
     let segment = &model.segments[index];
     !cwd_effectful_segment(segment)
         && exact_safe_segment_with_context(model, segment, allow_git_helper_context, context)
-        && segment.arguments.iter().all(|argument| {
-            // An absent name inside a repository is still a safe read on its
-            // own. Here the directory was chosen by `cd`, so the operand has
-            // to be the file in that directory: `cat one.txt` after
-            // `cd web` is not the `one.txt` that sits beside `web`.
-            if argument.starts_with('-') {
-                return true;
-            }
-            let path = std::path::Path::new(argument);
-            let resolved = if path.is_absolute() {
-                path.to_path_buf()
-            } else {
-                let Some(cwd) = context.cwd else {
-                    return false;
-                };
-                std::path::Path::new(cwd).join(path)
-            };
-            resolved.is_file()
-        })
+        && operands::named_here(segment, context)
 }
 
 fn gap_closes_subshell(model: &CanonicalCommandV1, index: usize) -> bool {

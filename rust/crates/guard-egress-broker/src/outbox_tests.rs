@@ -21,10 +21,15 @@ fn a_code_host_path_is_pinned_only_when_configured() {
     let local = PinnedRemote::local(Path::new("/srv/example/app.git")).unwrap();
     let outbox = outbox(vec![pinned.clone(), local.clone()]);
     let (named, is_pinned) = outbox
-        .https("git.example.test", "/Example-Org/app.git")
+        .https("GIT.example.test", "/example-org/app.git")
         .unwrap();
     assert!(is_pinned);
     assert_eq!(named, pinned);
+    // A path in another case may be another repository on the host.
+    let (_, is_pinned) = outbox
+        .https("git.example.test", "/Example-Org/app.git")
+        .unwrap();
+    assert!(!is_pinned);
     let (_, is_pinned) = outbox
         .https("git.example.test", "/example-org/other.git")
         .unwrap();
@@ -77,4 +82,25 @@ fn a_plain_answer_has_no_effect() {
     assert_eq!(answer.status, 502);
     assert!(answer.class.is_none() && answer.digest.is_none());
     assert_eq!(answer.body, b"no\n");
+}
+
+#[test]
+fn the_last_owner_of_an_outbox_removes_its_staging() {
+    let root = tempfile::tempdir().unwrap();
+    let staging = root.path().join("session-1");
+    std::fs::create_dir_all(staging.join("remote")).unwrap();
+    let outbox = Arc::new(Outbox::new(
+        OutboxConfig {
+            staging: staging.clone(),
+            git: "git".into(),
+            remotes: Vec::new(),
+            protected: Vec::new(),
+        },
+        None,
+    ));
+    let connection = outbox.clone();
+    drop(outbox);
+    assert!(staging.join("remote").is_dir());
+    drop(connection);
+    assert!(!staging.exists());
 }

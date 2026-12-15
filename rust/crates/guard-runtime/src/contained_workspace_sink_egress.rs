@@ -15,9 +15,16 @@
 //! The box profile then allows exactly the broker's port. A client that
 //! ignores the proxy settings has no other route and fails.
 //!
+//! The broker lives in the resident, so the sink holds a client lease on it
+//! for the whole run. A harness whose hooks reach Guard over the daemon, such
+//! as Oh My Pi, holds no lease of its own; without the sink's, the resident
+//! may not be running when the session is asked for, or may stop mid-run and
+//! take the session with it. When no running resident answers, the request
+//! goes through the lease, which starts one.
+//!
 //! Every miss is the network the box had before the broker: none. The gate
-//! is off, the resident is not running, it answered late or it refused, and
-//! the sink starts the box with no egress session at all (S7).
+//! is off, no resident could be reached or started, it answered late or it
+//! refused, and the sink starts the box with no egress session at all (S7).
 
 use std::io::Read;
 use std::path::Path;
@@ -34,6 +41,8 @@ use crate::local_store_read::STORE_FILE_NAME;
 /// How long the sink waits for the session. The first session of a resident
 /// starts the broker and may create its authority.
 const SESSION_BUDGET_MS: u64 = 1500;
+/// How long the sink waits in all when the resident has to be started first.
+const COLD_SESSION_BUDGET_MS: u64 = 5000;
 const SOURCE: &str = "contained-workspace-sink";
 /// The box's trust bundle and the authority alone, inside the box's private
 /// temporary directory.
@@ -127,6 +136,9 @@ pub(super) struct Egress {
     /// The Linux route, served once per run: the self-check and the command
     /// share it, and a second listener on the same socket would fail.
     route: std::sync::OnceLock<Option<Value>>,
+    /// The sink's lease on the resident holding this session, kept until the
+    /// run ends so the resident and its broker outlive the command.
+    lease: Option<crate::managed_resident::HeldLease>,
 }
 
 impl Egress {
@@ -164,6 +176,7 @@ impl Egress {
             registry_tokens: registry_tokens(payload),
             outbox_remotes: outbox_remotes(payload),
             route: std::sync::OnceLock::new(),
+            lease: None,
         })
     }
 
@@ -414,13 +427,41 @@ pub(super) fn open(
     guard_egress_broker::gate::enabled(&arguments.guard_home, &arguments.harness)?;
     let body = request(arguments, payload, workspace)?;
     let state_base = arguments.guard_home.join(STATE_DIRECTORY);
-    let deadline = Instant::now() + Duration::from_millis(SESSION_BUDGET_MS);
-    let reply = crate::codex_hook_bridge_direct_resident::send_to_live_resident(
-        &state_base,
-        &body,
-        deadline,
-    )?;
-    Egress::from_reply(&reply)
+    let started = Instant::now();
+    // Taken first, so a resident found below cannot stop while it answers.
+    let lease = crate::managed_resident::HeldLease::acquire(&state_base).ok();
+    connect(
+        lease,
+        || {
+            crate::codex_hook_bridge_direct_resident::send_to_live_resident(
+                &state_base,
+                &body,
+                started + Duration::from_millis(SESSION_BUDGET_MS),
+            )
+        },
+        |lease| {
+            let budget = Duration::from_millis(COLD_SESSION_BUDGET_MS);
+            lease
+                .request(&body, budget.saturating_sub(started.elapsed()))
+                .ok()
+        },
+    )
+}
+
+/// The session from a running resident, or through the sink's lease, which
+/// starts one, when none answers. The session keeps the lease. With no lease
+/// there is no session, not even from a running resident: without the
+/// sink's lease the resident and its broker could exit mid-command.
+pub(super) fn connect(
+    lease: Option<crate::managed_resident::HeldLease>,
+    live: impl FnOnce() -> Option<Vec<u8>>,
+    cold: impl FnOnce(&crate::managed_resident::HeldLease) -> Option<Vec<u8>>,
+) -> Option<Egress> {
+    let lease = lease?;
+    let reply = live().or_else(|| cold(&lease))?;
+    let mut egress = Egress::from_reply(&reply)?;
+    egress.lease = Some(lease);
+    Some(egress)
 }
 
 /// The resident request for this run's session.

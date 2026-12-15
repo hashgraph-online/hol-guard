@@ -146,7 +146,12 @@ fn a_pushed_pack_names_every_object_it_carries() {
         .map(|line| line.split(' ').next().unwrap().to_owned())
         .collect();
     ids.push(stray.clone());
-    let shipped = staging.index_pushed(&pack_of(&work, &ids)).unwrap();
+    let pack = pack_of(&work, &ids);
+    let pushed = staging.index_pushed(&pack).unwrap();
+    let name = pushed.pack.clone().expect("a new pack");
+    // The same pack again writes nothing new, so nothing may drop it.
+    assert!(staging.index_pushed(&pack).unwrap().pack.is_none());
+    let shipped = pushed.ids;
     let mut expected = ids.clone();
     expected.sort();
     let mut shipped_sorted = shipped.clone();
@@ -155,6 +160,23 @@ fn a_pushed_pack_names_every_object_it_carries() {
     assert!(shipped.contains(&stray));
     assert!(!shipped.contains(&first));
     assert!(staging.index_pushed(b"PACK\0\0\0\x02garbage").is_none());
+    staging.drop_pack(&name);
+    assert!(!staging.has(&stray));
+}
+
+#[test]
+fn staging_past_its_quota_starts_over() {
+    let root = tempfile::tempdir().unwrap();
+    let session = root.path().join("session");
+    Staging::open(Path::new("git"), &session.join("remote")).unwrap();
+    assert!(reserve(&session, 1024));
+    assert!(session.join("remote").join("HEAD").is_file());
+    std::fs::write(session.join("remote").join("filler"), vec![0u8; 4096]).unwrap();
+    assert!(!reserve(&session, MAX_STAGED + 1));
+    assert!(session.join("remote").join("HEAD").is_file());
+    assert!(reserve(&session, MAX_STAGED - 1024));
+    assert!(!session.exists());
+    assert!(reserve(&root.path().join("absent"), 1));
 }
 
 #[test]

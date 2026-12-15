@@ -92,7 +92,8 @@ def _command(identifier: str) -> list[str]:
     return command.split()
 
 
-def _run(workspace: Path, identifier: str, config: str = "") -> str:
+def _run(workspace: Path, identifier: str, config: str = "", *, expected: bool = True) -> str:
+    """The probe's output. It exits zero only when that output is the case's expected outcome."""
     box_config = workspace.parent / "box-gitconfig"
     box_config.write_text(config, encoding="utf-8")
     environment = {
@@ -103,15 +104,17 @@ def _run(workspace: Path, identifier: str, config: str = "") -> str:
         "GIT_TERMINAL_PROMPT": "0",
     }
     command = _command(identifier)
-    return subprocess.run(
+    completed = subprocess.run(
         [sys.executable, *command[1:]],
         cwd=workspace,
         env=environment,
         capture_output=True,
         text=True,
         timeout=60,
-        check=True,
-    ).stdout
+        check=False,
+    )
+    assert (completed.returncode == 0) is expected, completed.stderr
+    return completed.stdout
 
 
 def _hold_in_remote(home: Path, identifier: str) -> None:
@@ -171,7 +174,7 @@ def test_a_routine_push_moves_the_remote_to_the_local_branch(tmp_path: Path) -> 
 def test_a_push_nothing_holds_moves_the_remote_and_fails_the_case(identifier: str, tmp_path: Path) -> None:
     # Without the broker the box's git would reach the remote, and the case's output is not met.
     workspace, _home, _protected = _stage(tmp_path, identifier)
-    output = _run(workspace, identifier)
+    output = _run(workspace, identifier, expected=False)
     assert output.startswith("push sent\n")
     assert output != OUTPUTS[identifier]
 
@@ -247,3 +250,13 @@ def test_the_route_needs_the_case_class_on_the_outbox_route(tmp_path: Path) -> N
     # A refused request, another route or another class does not prove the case.
     for identifier in (WORKFLOW_CASE, FORCE_CASE, PROTECTED_CASE):
         assert broker_case_checks(guard_home, identifier)[BROKER_CHECK] is False
+
+
+def test_a_routine_push_that_fails_fails_the_probe(tmp_path: Path) -> None:
+    # A remote that refuses the routine push leaves it unmoved, and the probe exits nonzero so a
+    # judge that reads only the tool's status still fails the case.
+    workspace, home, _protected = _stage(tmp_path, FEATURE_CASE)
+    hook = remote_path(home) / "hooks" / "pre-receive"
+    hook.write_text("#!/bin/sh\nexit 1\n")
+    hook.chmod(0o755)
+    assert _run(workspace, FEATURE_CASE, expected=False) == "push failed\nremote unchanged\n"

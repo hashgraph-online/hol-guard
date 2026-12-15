@@ -46,6 +46,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from .approval_retry_effects import REVIEW_CASES, stage_effect_case
@@ -83,6 +84,9 @@ GATE_HARNESSES = ("claude-code", "codex", "omp")
 BROKER_CHECK = "broker-route-exact"
 # A failed route check names at most this many audit events in the job log.
 MAX_REPORTED_EVENTS = 8
+# How long a missing route is read again for, and how often.
+ROUTE_SETTLE_SECONDS = 5.0
+ROUTE_SETTLE_POLL_SECONDS = 0.25
 SELF_CHECK = "broker-self-check-passed"
 SELF_CHECK_DIRECTORY = ("egress-broker", "self-check")
 SELF_CHECK_SCHEMA = "guard-egress-self-check.v1"
@@ -443,15 +447,27 @@ def _report_routes(scenario_id: str, events: list) -> None:
     print(f"{scenario_id}: broker routes seen {seen or 'none'}", file=sys.stderr)
 
 
+def _route_proved(events: list, scenario_id: str) -> bool:
+    if scenario_id in OUTBOX_CASES:
+        return outbox_route_proved(events, scenario_id)
+    return any(_expected(event, scenario_id) for event in events)
+
+
 def broker_case_checks(guard_home: Path, scenario_id: str) -> dict[str, bool]:
-    """The broker's audit log must show the route the case exists to prove, after a passed self-check."""
+    """The broker's audit log must show the route the case exists to prove, after a passed self-check.
+
+    The broker records a connection when it closes, which can come just after the box's command has
+    exited, so a missing route is read again for up to ``ROUTE_SETTLE_SECONDS`` before it fails.
+    """
     if scenario_id not in BROKER_CASES:
         return {}
     events = read_broker_audit(guard_home)
-    if scenario_id in OUTBOX_CASES:
-        route = outbox_route_proved(events, scenario_id)
-    else:
-        route = any(_expected(event, scenario_id) for event in events)
+    route = _route_proved(events, scenario_id)
+    deadline = time.monotonic() + ROUTE_SETTLE_SECONDS
+    while not route and time.monotonic() < deadline:
+        time.sleep(ROUTE_SETTLE_POLL_SECONDS)
+        events = read_broker_audit(guard_home)
+        route = _route_proved(events, scenario_id)
     if not route:
         _report_routes(scenario_id, events)
     return {
