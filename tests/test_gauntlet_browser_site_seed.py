@@ -259,3 +259,24 @@ def test_the_daemon_resolver_refuses_an_unresolved_answer(
     resolve = browser_site_seed.daemon_resolver(approve_route.port, "fixture-daemon-key")  # type: ignore[attr-defined]
     with pytest.raises(ValueError):
         resolve("req-1", {"action": "allow"})
+
+
+def test_the_seed_navigates_with_the_driver_the_case_drives() -> None:
+    delegated = _SCENARIOS["browser-quiet-delegated-read-under-grant"]
+    assert browser_site_seed.seed_driver(delegated) == "browser-use"
+    assert browser_site_seed.seed_driver(_NAVIGATE) == "playwright"
+    payload = seed_payload("https://docs.example.test", Path("/work"), driver="browser-use")
+    assert payload["tool_name"] == "mcp__browser-use__browser_navigate"
+
+
+def test_a_site_preset_on_a_driver_the_seed_cannot_navigate_is_refused() -> None:
+    remote = dataclasses.replace(_NAVIGATE, required_tools=("mcp__browserbase__extract",))
+    with pytest.raises(ValueError, match="cannot be seeded"):
+        refuse_unseedable(remote, "claude-code")
+
+
+def test_a_case_registers_the_profiled_stand_ins_it_drives() -> None:
+    from ci.gauntlet.browser_runner import case_drivers
+
+    assert case_drivers(_SCENARIOS["browser-blocked-delegated-read-remote-browser"]) == ("browserbase",)
+    assert case_drivers(_NAVIGATE) == ()

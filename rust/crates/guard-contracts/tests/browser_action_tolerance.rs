@@ -45,6 +45,7 @@ const VERB_WIRE_NAMES: &[(&str, BrowserVerbV1)] = &[
     ("record", BrowserVerbV1::Record),
     ("emulate", BrowserVerbV1::Emulate),
     ("delegate", BrowserVerbV1::Delegate),
+    ("delegate_read", BrowserVerbV1::DelegateRead),
     ("other", BrowserVerbV1::Other),
 ];
 
@@ -127,6 +128,7 @@ fn pinned_wire_name(verb: BrowserVerbV1) -> &'static str {
         Record => "record",
         Emulate => "emulate",
         Delegate => "delegate",
+        DelegateRead => "delegate_read",
         Other => "other",
     }
 }

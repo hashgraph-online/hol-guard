@@ -328,6 +328,7 @@
         "Record",
         "Emulate",
         "Delegate",
+        "DelegateRead",
         "Other"
       ]
     },

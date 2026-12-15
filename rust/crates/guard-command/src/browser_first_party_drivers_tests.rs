@@ -543,7 +543,7 @@ fn classified_intent(projection: BrowserProjection, label: &str) -> BrowserInten
 }
 
 #[test]
-fn agent_framework_instruction_tools_are_privileged_and_carry_only_a_digest() {
+fn agent_framework_instruction_tools_carry_only_a_digest() {
     for (server, driver_id, tool, arguments) in [
         (
             "browserbase",
@@ -586,7 +586,13 @@ fn agent_framework_instruction_tools_are_privileged_and_carry_only_a_digest() {
         else {
             panic!("{tool} is classified");
         };
-        assert_eq!(projected.intent, BrowserIntentV1::Privileged, "{tool}");
+        // A read-only delegated tool reads like a page read (PRD B2); the rest stay privileged.
+        let intent = if matches!(tool, "extract" | "observe") {
+            BrowserIntentV1::Inspect
+        } else {
+            BrowserIntentV1::Privileged
+        };
+        assert_eq!(projected.intent, intent, "{tool}");
         let input = projected.input.expect("instruction input");
         // Code a tool runs stays code; a plain-language instruction is its own kind.
         let expected = if tool == "browser_exec" {

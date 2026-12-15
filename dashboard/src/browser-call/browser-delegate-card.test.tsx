@@ -68,3 +68,16 @@ for (const key of ["action", "task", "prompt", "instruction", "query"]) {
 assert(browserConsequence("delegate", "travel.example.test").text.includes(STEPS), "T-BDC-15: the note carries the step line");
 assert(browserConsequence("delegate", "travel.example.test").text.includes("travel.example.test"), "T-BDC-16: the note names the site");
 assert(!browserConsequence("delegate", null).text.includes("null"), "T-BDC-17: the note reads without a site");
+
+// A read-only delegated tool shows its instruction too, and says it reads rather than acts (PRD B2).
+{
+  const markup = delegate(
+    { instruction: "List the departure times on this page" },
+    { headline: "Claude Code wants to ask another agent to read travel.example.test", verb: "delegate_read" },
+  );
+  const visible = markup.split("See the exact input")[0] ?? "";
+  assert(visible.includes("List the departure times on this page"), "T-BDC-18: a read-only delegated step shows its instruction");
+  assert(visible.includes("Ask another agent to read the page"), "T-BDC-19: the title says it reads");
+  assert(!visible.includes("Hand browser work"), "T-BDC-20: a read-only delegated step is not titled as acting");
+}
+assert(browserConsequence("delegate_read", "travel.example.test").text.includes("private"), "T-BDC-21: the read note says it can see private content");

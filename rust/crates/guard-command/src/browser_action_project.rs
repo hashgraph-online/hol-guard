@@ -359,7 +359,7 @@ fn input(
     let pointers = &operation.pointers;
     let (kind, text) = if let Some(script) = first_string(arguments, &pointers.script) {
         // A delegated tool's script field is the instruction it hands to its own agent.
-        let kind = if verb == BrowserVerbV1::Delegate {
+        let kind = if matches!(verb, BrowserVerbV1::Delegate | BrowserVerbV1::DelegateRead) {
             BrowserInputKindV1::Instruction
         } else {
             BrowserInputKindV1::Script

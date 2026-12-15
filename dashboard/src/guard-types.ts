@@ -1366,6 +1366,7 @@ export type GuardBrowserVerbV1 =
   | "record"
   | "emulate"
   | "delegate"
+  | "delegate_read"
   | "other";
 
 /** `BrowserStepKindV1`: a high-stakes step that gets its own card even on a granted site. */

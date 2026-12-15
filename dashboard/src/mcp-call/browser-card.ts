@@ -50,6 +50,7 @@ const VERBS: Record<GuardBrowserVerbV1, { title: string; effect: McpEffectKind }
   record: { title: "Record the screen", effect: "read" },
   emulate: { title: "Pretend to be another device or place", effect: "act-as-you" },
   delegate: { title: "Hand browser work to another agent", effect: "unknown" },
+  delegate_read: { title: "Ask another agent to read the page", effect: "read" },
   other: { title: "Control the browser", effect: "unknown" },
 };
 
@@ -331,6 +332,11 @@ export function browserConsequence(
         tone: "care",
         text: `Hands browser work to another agent${site === null ? "" : ` on ${site}`}. Guard cannot see each step this tool will take.`,
       };
+    case "delegate_read":
+      return {
+        tone: "care",
+        text: `Asks another agent to read ${on} and report back. It can see anything private on the page, and Guard cannot see each step it takes.`,
+      };
     case "other":
       return { tone: "care", text: "Guard knows this step controls the browser but not exactly how. Check the details below." };
     default:
@@ -357,7 +363,7 @@ export function explainBrowserCard(
   const { input } = context;
   const harness = context.harness ?? null;
   const mcpServer = context.mcpServer ?? null;
-  const instruction = card.verb === "delegate" && !card.detail.input_masked ? instructionText(input) : null;
+  const instruction = (card.verb === "delegate" || card.verb === "delegate_read") && !card.detail.input_masked ? instructionText(input) : null;
   const facts = [
     ...fact("Web page", card.site.origin, "browser_site", "url"),
     ...localTargetFacts(card.verb, input, card.site.origin, harness, mcpServer),

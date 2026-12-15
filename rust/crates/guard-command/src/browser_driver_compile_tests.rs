@@ -142,6 +142,7 @@ fn verb_intent_table_matches_the_prd() {
         (V::Record, I::Privileged),
         (V::Emulate, I::Interact),
         (V::Delegate, I::Privileged),
+        (V::DelegateRead, I::Inspect),
         (V::Other, I::Privileged),
     ];
     for (verb, intent) in table {

@@ -523,7 +523,7 @@ Status on 2026-12-14. **Live**: a case in `ci/gauntlet/browser.json` exercises i
 | 57 | Request interception | Code | verb typed | C12 |
 | 58 | Certificate-error override | Code | typed as a permission step, not strict | C9 |
 | 59 | High-stakes step on a granted site (pay, delete, send) | Gap | covered by the site grant today | B3 |
-| 60 | Natural-language tools | Gap | `Other` | B2 |
+| 60 | Natural-language tools | Code | read-only ones quiet on an isolated browser under a site grant; acting ones ask on every call | B2 |
 | 61 | Extension install or control | Gap | `Other` on both routes | B1, C9 |
 | 62 | Profile and session management tools | Gap | `Other` | B1 |
 | 63 | Recording, tracing, memory snapshot | Gap | `Other` | B1 |

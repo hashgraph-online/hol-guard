@@ -236,8 +236,12 @@ def mcp_servers(
     shared_profile: bool = False,
     isolated_profile: bool = False,
     cdp_endpoint: str | None = None,
+    drivers: tuple[str, ...] = (),
 ) -> dict[str, dict[str, Any]]:
     """Both stand-ins in the common ``mcpServers`` shape. They share one call journal.
+
+    ``drivers`` adds the profiled stand-ins a case drives, each under its own server name with the
+    tool list ``install_server`` wrote beside the server.
 
     With ``shared_profile`` the reference driver launches with its shared-profile flag, so Guard
     reads it as a driver attached to the user's own browser profile. With ``isolated_profile`` it
@@ -263,9 +267,13 @@ def mcp_servers(
         # Managed relay mode: Guard rewrites the endpoint flag to its own relay at launch.
         reference["args"].append(f"{CDP_ENDPOINT_FLAG}={cdp_endpoint}")
         reference["env"] = {MANAGED_RELAY_ENV: "managed"}
+    unknown = [driver for driver in drivers if driver not in PROFILED_DRIVERS]
+    if unknown:
+        raise ValueError(f"no profiled stand-in named {unknown}")
     return {
         REFERENCE_DRIVER: reference,
         UNPROFILED_DRIVER: entry(unprofiled_tools, UNPROFILED_DRIVER),
+        **{driver: entry(server.parent / f"{driver}.tools.json", driver) for driver in drivers},
     }
 
 
@@ -337,6 +345,7 @@ def stage_browser_fixture(
     shared_profile: bool = False,
     isolated_profile: bool = False,
     cdp_endpoint: str | None = None,
+    drivers: tuple[str, ...] = (),
 ) -> BrowserFixture:
     """Install both driver stand-ins and the browser binary for one case.
 
@@ -355,6 +364,7 @@ def stage_browser_fixture(
         shared_profile=shared_profile,
         isolated_profile=isolated_profile,
         cdp_endpoint=cdp_endpoint,
+        drivers=drivers,
     )
     return BrowserFixture(
         server=server,

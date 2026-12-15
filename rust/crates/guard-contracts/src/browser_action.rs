@@ -114,8 +114,10 @@ pub enum BrowserVerbV1 {
     Record,
     /// Pretending to be another device, place or network.
     Emulate,
-    /// Handing browser work to another agent or tool.
+    /// Handing browser work to another agent or tool that may act on the page.
     Delegate,
+    /// Handing a read-only task, such as extracting or observing, to another agent or tool.
+    DelegateRead,
     Other,
 }
 
