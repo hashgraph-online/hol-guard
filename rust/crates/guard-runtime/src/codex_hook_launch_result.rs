@@ -1,8 +1,4 @@
-//! What a Codex hook launcher makes of the child it ran, ported from
-//! `TrustedCodexHookLaunch.run_start` and `run_fallback`.
-//!
-//! The launcher sends the child's result as facts; the runtime decides which
-//! failure kind the child is told about and whether the child succeeded.
+//! Shared launch verdicts for the native hook bridge and legacy callers.
 
 use std::path::Path;
 
@@ -25,7 +21,7 @@ pub(crate) fn failure_kind(args: &Map<String, Value>) -> KindResult {
     Ok(json!({ "failure_kind": normalized_kind(kind) }))
 }
 
-fn normalized_kind(kind: Option<&str>) -> &str {
+pub(crate) fn normalized_kind(kind: Option<&str>) -> &str {
     kind.filter(|kind| FAILURE_KINDS.contains(kind))
         .unwrap_or(DEFAULT_KIND)
 }
@@ -61,6 +57,15 @@ pub(crate) fn frozen_recovery(raw: &str, kind: Option<&str>) -> Value {
     })
 }
 
+pub(crate) fn clean_exit(
+    exited_zero: bool,
+    output_limit_exceeded: bool,
+    timed_out: bool,
+    containment_failed: bool,
+) -> bool {
+    exited_zero && !output_limit_exceeded && !timed_out && !containment_failed
+}
+
 /// `launch_result`: the child succeeded only when it exited zero without
 /// exceeding its output limit, timing out or failing containment.
 pub(crate) fn succeeded(args: &Map<String, Value>) -> KindResult {
@@ -69,9 +74,13 @@ pub(crate) fn succeeded(args: &Map<String, Value>) -> KindResult {
         _ => Err(ERR_INVALID),
     };
     let exited_zero = args.get("returncode").and_then(Value::as_i64) == Some(0);
-    let clean =
-        !flag("output_limit_exceeded")? && !flag("timed_out")? && !flag("containment_failed")?;
-    Ok(json!({ "succeeded": exited_zero && clean }))
+    let success = clean_exit(
+        exited_zero,
+        flag("output_limit_exceeded")?,
+        flag("timed_out")?,
+        flag("containment_failed")?,
+    );
+    Ok(json!({ "succeeded": success }))
 }
 
 #[cfg(test)]
