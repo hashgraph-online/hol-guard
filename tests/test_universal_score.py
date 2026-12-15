@@ -94,12 +94,10 @@ def test_score_distinguishes_asserted_identity_and_observed_lockfiles(
     assert support["maintenanceReliability"] == {**missing, "coverage": "missing", "confidence": "unknown"}
     assert support["runtimeBehavior"] == support["maintenanceReliability"]
     provenance = support["sourceDependencyProvenance"]
-    if expected:
-        assert provenance["coverage"] == "partial"
-        assert provenance["confidence"] == "low"
-        assert provenance["evidenceHash"] == report["evidence"][0]["evidenceHash"]
-    else:
-        assert provenance == support["maintenanceReliability"]
+    # Even an unlocked package with no valid identifiers has a completed dependency check.
+    assert provenance["coverage"] == "partial"
+    assert provenance["confidence"] == "low"
+    assert provenance["evidenceHash"] == report["evidence"][0]["evidenceHash"]
     dimensions = decision["scoreDimensions"]
     assert dimensions["sourceDependencyProvenance"]["score"] == expected
     assert ("lockfiles" in dimensions["sourceDependencyProvenance"]["evidence"]) == with_lockfile

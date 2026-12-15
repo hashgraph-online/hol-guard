@@ -216,6 +216,24 @@ def test_every_stdio_target_must_complete_discovery(changes):
         assert universal["drift"]["status"] == "unknown"
 
 
+def test_failed_verification_preserves_completed_discovery_without_runtime_credit():
+    result = ScanResult(score=90, grade="A", categories=(), timestamp="2026-11-28T00:00:00Z", plugin_dir="plugin")
+    trace = RuntimeTrace(
+        "mcp", "stdio", (), 0, "", "", transport="stdio", evidence_hash="a" * 64, discovery_complete=True
+    )
+    verification = VerificationResult(
+        verify_pass=False,
+        cases=(VerificationCase("plugin", "manifest", False, "Invalid"),),
+        workspace="plugin",
+        traces=(trace,),
+    )
+    report = build_json_payload(result, verification=verification, now=TEST_NOW)["universal"]
+    assert report["dimensionEvidence"]["runtimeBehavior"]["coverage"] == "complete"
+    assert report["evidence"][1]["verificationPass"] is False
+    assert report["decision"]["scoreDimensions"]["runtimeBehavior"]["score"] == 0
+    assert report["dimensionEvidence"]["sourceDependencyProvenance"]["coverage"] == "missing"
+
+
 def test_capability_snapshot_and_drift_are_source_bound() -> None:
     result = ScanResult(
         score=100,
