@@ -94,11 +94,12 @@ def test_evidence_archive_only_falls_back_before_native_selection(tmp_path, monk
         legacy_calls.append(True)
         return original_archive(*args)
 
-    def answer(kind, args):
+    def answer(kind, args, *, timeout_seconds=None):
         calls.append(kind)
         if kind == "evaluation_contract":
             assert args["op"] == "profile"
             assert args["portable"] is False
+            assert timeout_seconds == 30.0
             assert args["probe"] == "evaluation-evidence-archive-v1"
             if case in {"force-old", "new-cli-old-resident"}:
                 return {"ok": True}
@@ -146,6 +147,19 @@ def test_evidence_archive_only_falls_back_before_native_selection(tmp_path, monk
             assert calls == ["evaluation_contract"]
         else:
             assert calls == ["evaluation_contract", "evaluation_evidence_archive_layout"]
+
+
+def test_portable_evidence_probe_keeps_default_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    from codex_plugin_scanner.guard.evaluation_evidence_package import _serving_resident_can_layout
+
+    def answer(kind, args, *, timeout_seconds):
+        assert kind == "evaluation_contract"
+        assert args["portable"] is True
+        assert timeout_seconds is None
+        return {"ok": True, "feature": args["probe"]}
+
+    monkeypatch.setattr("codex_plugin_scanner.guard.native_runner_authority.native_runner_authority", answer)
+    assert _serving_resident_can_layout({}, portable=True)
 
 
 def test_verify_evidence_reports_canonical_manifest(tmp_path: Path, capsys) -> None:

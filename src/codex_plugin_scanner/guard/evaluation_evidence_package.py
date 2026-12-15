@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import cast
 
 from .evaluation_contracts import (
+    _HOST_CHECK_TIMEOUT_SECONDS,
     EvaluationContractError,
     EvaluationProfile,
     EvaluationResult,
@@ -150,6 +151,7 @@ def _serving_resident_can_layout(profile: Mapping[str, object], *, portable: boo
                 "temp_root": gettempdir(),
                 "probe": _LAYOUT_FEATURE,
             },
+            timeout_seconds=None if portable else _HOST_CHECK_TIMEOUT_SECONDS,
         )
     except NativeRunnerAuthorityError as error:
         raise _native_unavailable() from error
