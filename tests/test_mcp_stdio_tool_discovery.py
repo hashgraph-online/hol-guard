@@ -12,8 +12,25 @@ import pytest
 from codex_plugin_scanner.integrations.scanner_subprocess import ScannerProcessResult
 from codex_plugin_scanner.mcp_stdio_protocol import _complete_list_result, _tool_inventory
 from codex_plugin_scanner.mcp_stdio_verification import probe_mcp_stdio_server
+from codex_plugin_scanner.mcp_tool_schema import valid_tool_schemas
 from codex_plugin_scanner.verification import _prefixed_traces
 from codex_plugin_scanner.verification_case import RuntimeTrace
+
+
+@pytest.mark.parametrize(
+    ("schema", "valid"),
+    [
+        ({"$schema": "http://json-schema.org/draft-07/schema#", "items": [{"type": "integer"}]}, True),
+        ({"items": [{"type": "integer"}]}, False),
+        ({"$schema": "urn:example:unsupported"}, False),
+        ({"$schema": []}, False),
+        ({"properties": {"value": False}}, True),
+        ({"$ref": "urn:example:external"}, True),
+        ({"examples": [{"properties": [], "type": "sample"}]}, True),
+    ],
+)
+def test_discovery_uses_only_bundled_schema_dialects(schema, valid):
+    assert valid_tool_schemas([{"inputSchema": {"type": "object", **schema}}]) is valid
 
 
 def test_stdio_receipt_counts_captured_bytes_before_diagnostic_escaping(tmp_path, monkeypatch):
@@ -119,6 +136,11 @@ def test_tool_list_schema_shapes(protocol, fields, modern_pass, legacy_pass):
     [
         ("complete", 2),
         ("invalid-schema", 2),
+        ("bad-required", 2),
+        ("bad-output", 2),
+        ("bad-property", 2),
+        ("bad-type", 2),
+        ("valid-reference", 2),
         ("repeat", 2),
         ("overflow", 4),
         ("1024", 2),
@@ -160,10 +182,23 @@ def test_stdio_follows_bounded_pages_in_the_same_process(tmp_path: Path, protoco
                     "inputSchema": {"type": schema_type},
                     "outputSchema": {"type": output_type},
                 }]
+                tool = result["tools"][0]
+                if page == 2:
+                    if mode == "bad-required":
+                        tool["inputSchema"]["required"] = ["key", "key"]
+                    elif mode == "bad-output":
+                        tool["outputSchema"]["properties"] = []
+                    elif mode == "bad-property":
+                        tool["inputSchema"]["properties"] = {"key": {"anyOf": [None]}}
+                    elif mode == "bad-type":
+                        tool["outputSchema"]["type"] = "invalid"
+                    elif mode == "valid-reference":
+                        tool["inputSchema"]["properties"] = {"key": {"$ref": "#/$defs/key"}}
+                        tool["inputSchema"]["$defs"] = {"key": {"type": ["string", "null"]}}
                 if mode.isdigit() and page == 1:
                     previous_cursor = "x" * int(mode)
                     result["nextCursor"] = previous_cursor
-                elif mode in ("repeat", "overflow") or (mode in ("complete", "invalid-schema") and page == 1):
+                elif mode in ("repeat", "overflow") or (not mode.isdigit() and page == 1):
                     previous_cursor = f"private-fixture-{page}" if mode == "overflow" else ""
                     result["nextCursor"] = previous_cursor
             elif method in ("resources/list", "prompts/list"):
@@ -178,7 +213,7 @@ def test_stdio_follows_bounded_pages_in_the_same_process(tmp_path: Path, protoco
     )
 
     discovery = next(case for case in cases if case.name == "stdio discovery:sample")
-    assert discovery.passed is (mode in ("complete", "1024"))
+    assert discovery.passed is (mode in ("complete", "1024", "valid-reference"))
     assert trace is not None and trace.protocol_version == protocol and not trace.timed_out
     assert trace.discovery_complete is discovery.passed
     assert trace.capabilities == (("prompts", "resources", "tools") if discovery.passed else ())

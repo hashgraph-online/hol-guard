@@ -8,6 +8,7 @@ import re
 
 from .integrations.scanner_subprocess import ScannerProcessResult
 from .mcp_skill_integrity import SkillFile, has_skill_manifest
+from .mcp_tool_schema import has_tool_schema, valid_tool_schemas
 from .version import __version__
 
 MCP_PROTOCOL_VERSIONS = ("2026-07-28", "2025-11-25")
@@ -267,20 +268,6 @@ def _mcp_responses_by_id(messages: list[dict[str, object]]) -> dict[int, dict[st
     return responses
 
 
-def _has_tool_schema(tool: object, protocol: str) -> bool:
-    if not isinstance(tool, dict) or not isinstance(tool.get("name"), str) or not tool["name"].strip():
-        return False
-    input_schema = tool.get("inputSchema")
-    if not isinstance(input_schema, dict) or input_schema.get("type") != "object":
-        return False
-    if "outputSchema" not in tool:
-        return True
-    output_schema = tool["outputSchema"]
-    return isinstance(output_schema, dict) and (
-        protocol == MCP_PROTOCOL_VERSIONS[0] or output_schema.get("type") == "object"
-    )
-
-
 def _complete_list_result(response: dict[str, object], field: str, protocol: str) -> dict[str, object] | None:
     result = response.get("result")
     default_type = "complete" if protocol == MCP_PROTOCOL_VERSIONS[1] else None
@@ -289,7 +276,8 @@ def _complete_list_result(response: dict[str, object], field: str, protocol: str
     items = result.get(field)
     if not isinstance(items, list):
         return None
-    if field == "tools" and not all(_has_tool_schema(tool, protocol) for tool in items):
+    modern = protocol == MCP_PROTOCOL_VERSIONS[0]
+    if field == "tools" and not all(has_tool_schema(tool, modern=modern) for tool in items):
         return None
     if field == "skills":
         ttl = result.get("ttlMs")
@@ -474,5 +462,9 @@ class _McpDiscoveryPages:
                 result is not None and (result.get("nextCursor") is not None) == (index < len(chain) - 1)
                 for index, result in enumerate(results)
             ):
+                if field == "tools" and not all(
+                    valid_tool_schemas(result["tools"]) for result in results if result is not None
+                ):
+                    continue
                 completed.add(field)
         return completed
