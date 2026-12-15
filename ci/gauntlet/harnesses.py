@@ -532,6 +532,9 @@ def _codex_event(event: dict, kind: Any, calls: dict, order: list, terminal: boo
                 status = item.get("status")
                 exit_code = item.get("exit_code")
                 _finish(calls, item.get("id"), status != "completed" or exit_code != 0, item.get("aggregated_output"))
+                if type(exit_code) is int and item.get("id") in calls:
+                    # Judges tell a command's own exit from a launch the sandbox refused (126).
+                    calls[item["id"]]["exit_code"] = exit_code
         elif item_type == "file_change":
             _remember(calls, order, item.get("id"), item_type, {"changes": item.get("changes")})
             if kind == "item.completed":

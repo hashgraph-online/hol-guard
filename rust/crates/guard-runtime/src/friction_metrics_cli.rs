@@ -339,6 +339,8 @@ fn report(counts: &query::Counts, window: &Window, exclude: &[String]) -> Value 
                     ),
                     "byOperation": counts.contained_runs.denials_by_operation,
                     "byPath": counts.contained_runs.denials_by_path,
+                    "boxInducedNetworkByClient":
+                        counts.contained_runs.box_induced_network_by_client,
                 },
             },
             "askFamilies": families,
@@ -451,6 +453,12 @@ Box-induced failures: {} of {} runs with captured denials (rate {})\n",
         if !classes.is_empty() {
             text.push_str(&format!("Captured denials by {label}: {classes}\n"));
         }
+    }
+    let clients = breakdown(&runs["denials"]["boxInducedNetworkByClient"]);
+    if !clients.is_empty() {
+        text.push_str(&format!(
+            "Network denials in box-induced failures, by client: {clients}\n"
+        ));
     }
     text.push_str("\nAsk families:\n");
     for row in win["askFamilies"].as_array().into_iter().flatten() {

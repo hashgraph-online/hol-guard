@@ -3,6 +3,9 @@ use crate::guard_store_db::{exec, query_one, runtime_error, value_error, StoreEr
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 use serde_json::{json, Value};
 
+#[path = "continuation_admission.rs"]
+pub(crate) mod admission;
+
 fn string<'a>(args: &'a Value, key: &str) -> StoreResult<&'a str> {
     args[key]
         .as_str()
@@ -166,6 +169,7 @@ fn run(args: &Value) -> StoreResult<Value> {
     };
     let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let output = match string(args, "call")? {
+        "store_begin" => admission::begin(&tx, args)?,
         "store_claim" => claim(&tx, args)?,
         call @ ("store_finalize" | "store_finalize_current") => {
             let current;
@@ -259,7 +263,13 @@ fn claim(connection: &Connection, args: &Value) -> StoreResult<Value> {
             }
         }
     }
-    let claim_id = string(args, "new_claim_id")?;
+    let generated;
+    let claim_id = if args.get("new_claim_id").is_some() {
+        string(args, "new_claim_id")?
+    } else {
+        generated = format!("claim-{}", crate::guard_store_outbox_append::uuid4_hex()?);
+        &generated
+    };
     exec(connection,"insert into guard_continuation_claims (request_id,offer_hash,action,state,claimed_at,lease_expires_at,claim_id,evidence_id) values (?,?,?,'claimed',?,?,?,null) on conflict(request_id,offer_hash,action) do update set state='claimed',claimed_at=excluded.claimed_at,lease_expires_at=excluded.lease_expires_at,claim_id=excluded.claim_id,evidence_id=null",
         &[keys[0].clone(),keys[1].clone(),keys[2].clone(),json!(now),json!(expiry),json!(claim_id)])?;
     Ok(json!({"claim_id":claim_id}))

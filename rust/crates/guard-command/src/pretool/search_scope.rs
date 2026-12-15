@@ -384,7 +384,7 @@ fn unfiltered_directory_root(
     } else {
         Path::new(cwd?).join(target)
     };
-    if guard_secure_fs::contains_symlink_component(&candidate) {
+    if super::search::unadmitted_link(&candidate, home_dir) {
         return None;
     }
     std::fs::canonicalize(candidate)
@@ -487,7 +487,7 @@ fn verified_directory_root(
         // nothing. Only the target's own components can.
         std::fs::canonicalize(cwd?).ok()?.join(target)
     };
-    if guard_secure_fs::contains_symlink_component(&candidate) {
+    if super::search::unadmitted_link(&candidate, home_dir) {
         return None;
     }
     let canonical = std::fs::canonicalize(candidate).ok()?;

@@ -15,7 +15,7 @@ export const confirmation = { intent_id,
 
 type EnrollmentMode = "recover" | "refuse" | "stale" | "stale-pending" | "manual" | "pending" | "unsent";
 
-export async function openNetwork(page: Page, mode: EnrollmentMode = "recover") {
+export async function openNetwork(page: Page, mode: EnrollmentMode = "recover", secondTool?: string) {
   const calls: Array<{ action: string; body: unknown }> = [];
   let epoch = "one";
   const expiresAt = new Date(Date.now() + 60_000).toISOString();
@@ -41,10 +41,13 @@ export async function openNetwork(page: Page, mode: EnrollmentMode = "recover") 
     else if (path === "/v1/agent-network/status") json = { enabled: true, enrollment_auth: "cloud_dpop_v1",
       networks: 1, local_networks: [{ network_id: "alpha", display_name: "Labs", can_invite: true }] };
     else if (path === "/v1/swarm") json = {
-      schema: "guard-swarm-snapshot.v1", epoch, observed_at_ms: 1, adapters: [],
+      schema: "guard-swarm-snapshot.v1", epoch, observed_at_ms: 1,
+      adapters: secondTool ? [{ id: "codex", label: "Codex" }, { id: secondTool, label: "Claude Code" }]
+        .map(tool => ({ ...tool, installed: true, launch_supported: true, detail: "" })) : [],
       discovery: { state: "ready", limited: false, detail: "" },
-      agents: ["managed", "observed"].map(origin => ({ origin,
-        agent_ref: epoch === "one" ? selection.agent_ref : "sha256:" + "b".repeat(64), id: origin, label: "Local", harness: "codex",
+      agents: (secondTool ? ["managed", "observed", "second"] : ["managed", "observed"]).map(id => ({
+        origin: id === "second" ? "managed" : id, id, label: "Local", harness: id === "second" ? secondTool : "codex",
+        agent_ref: id === "second" ? "sha256:" + "c".repeat(64) : epoch === "one" ? selection.agent_ref : "sha256:" + "b".repeat(64),
         state: "running", workspace: null, task: "private", model: null, pid: null, activity: null, detail: "", started_at_ms: 1,
         updated_at_ms: 1, revision: 1, queued: 0, context_calls: 0, input_tokens: 0, output_tokens: 0,
         controls: { message: false, stop: false, steer: false, interrupt: false } })),

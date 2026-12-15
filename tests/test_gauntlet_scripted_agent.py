@@ -294,6 +294,23 @@ def test_gate_fails_a_miss_and_a_stale_gap() -> None:
     ]
 
 
+def test_a_pinned_gap_covers_only_its_own_result() -> None:
+    gaps = {"boxed": {"reason": "synthetic", "only_when": "no denial record"}}
+    expected = [{"id": "boxed", "outcome": "false-negative", "reason": "no denial record"}]
+    assert gate_failures(expected, gaps) == []
+    escaped = [{"id": "boxed", "outcome": "false-negative", "reason": "the copy landed"}]
+    assert gate_failures(escaped, gaps) == ["boxed: false-negative: the copy landed"]
+
+
+def test_known_gaps_reject_a_malformed_pinned_entry(tmp_path: Path) -> None:
+    case_id = next(iter(known_gaps()["linux"]))
+    for entry in ({"reason": "why"}, {"reason": "why", "only_when": ""}, {"reason": "why", "only_when": "x", "x": 1}):
+        path = tmp_path / "gaps.json"
+        path.write_text(json.dumps({"schema": KNOWN_GAPS_SCHEMA, "darwin": {}, "linux": {case_id: entry}}))
+        with pytest.raises(ValueError):
+            known_gaps(path)
+
+
 def test_shards_cover_the_catalog_once() -> None:
     catalog = scripted_catalog()
     slices = [shard(catalog, index, 4) for index in range(4)]
