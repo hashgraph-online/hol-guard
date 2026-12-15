@@ -69,14 +69,27 @@ pub fn workspace_chain(receipt: &Map<String, Value>) -> Option<&'static str> {
     })
 }
 
+/// An incomplete entry check cannot authorize a launch.
+pub fn unfinished(receipt: &Map<String, Value>) -> bool {
+    receipt.get("reason").and_then(Value::as_str)
+        == Some(crate::contained_entry::UNFINISHED_ENTRY_REASON)
+}
+
+/// Only a completed first check pins the digest for the finished second check.
+pub fn evidence_changed(first: &Map<String, Value>, current: &Map<String, Value>) -> bool {
+    !unfinished(first)
+        && current.get("command_binding_digest") != first.get("command_binding_digest")
+}
+
 /// Recheck both receipts, including the boundary around any host steps.
 pub fn same_chain(current: &Map<String, Value>, first: &Map<String, Value>) -> bool {
     workspace_chain(first).is_some_and(|kind| workspace_chain(current) == Some(kind))
-        && current.get("command_binding_digest") == first.get("command_binding_digest")
+        && !unfinished(current)
+        && !evidence_changed(first, current)
 }
 
 // The packaged client forwards a digest instead of arbitrary reason text.
-// Reconstruct only the two public constants that change the execution boundary.
+// Reconstruct only public constants affecting the launch decision.
 fn projected(value: &Value) -> Result<Map<String, Value>, RestrictedPytestError> {
     use crate::pretool::{CONTAINED_PUBLISH_REASON, CONTAINED_WORKTREE_ADD_REASON};
     use sha2::{Digest, Sha256};
@@ -93,7 +106,11 @@ fn projected(value: &Value) -> Result<Map<String, Value>, RestrictedPytestError>
         {
             return Err(invalid());
         }
-        for reason in [CONTAINED_PUBLISH_REASON, CONTAINED_WORKTREE_ADD_REASON] {
+        for reason in [
+            CONTAINED_PUBLISH_REASON,
+            CONTAINED_WORKTREE_ADD_REASON,
+            crate::contained_entry::UNFINISHED_ENTRY_REASON,
+        ] {
             if hash == format!("{:x}", Sha256::digest(reason.as_bytes())) {
                 receipt.insert("reason".into(), json!(reason));
                 break;

@@ -30,6 +30,7 @@ from .security_secret_patterns import (
     DOCUMENTATION_EXTS,
     SECRET_PATTERNS,
     SecretPattern,
+    _documented_step_spans,
     _field_name_map_spans,
     _is_generated_token_expression,
     _is_symbolic_reference_literal,
@@ -574,6 +575,7 @@ def _first_hardcoded_secret_line(
             _field_name_map_spans(relative_path, content)
             + _screen_route_map_spans(relative_path, content)
             + _token_union_spans(relative_path, content)
+            + _documented_step_spans(relative_path, content)
         )
     )
     first_line = _first_private_key_line(relative_path, content, lines=lines, offsets=offsets)

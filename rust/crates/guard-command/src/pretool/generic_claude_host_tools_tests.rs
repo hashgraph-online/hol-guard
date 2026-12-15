@@ -30,6 +30,8 @@ fn listed_tools_on_the_in_process_server_are_host_tools() {
         ("mcp__ccd_view__show_pane", "ccd_view"),
         ("mcp__ccd_pr__get_status", "ccd_pr"),
         ("mcp__terminal__read_terminal", "terminal"),
+        ("mcp__ccd_turn__update_plan", "ccd_turn"),
+        ("mcp__ccd_turn__wrap_up", "ccd_turn"),
     ] {
         let payload = call(tool, sdk(server), json!({"items": []}));
         assert!(host_tool(&payload).is_some(), "{tool}");
@@ -56,9 +58,7 @@ fn unlisted_tools_keep_review() {
             "ccd_connectors",
         ),
         ("mcp__ccd_session__mark_chapter_and_run", "ccd_session"),
-        // The turn tools have their own closed-shape proof.
-        ("mcp__ccd_turn__update_plan", "ccd_turn"),
-        ("mcp__ccd_turn__wrap_up", "ccd_turn"),
+        ("mcp__ccd_turn__set_plan_owner", "ccd_turn"),
         ("mcp__other__mark_chapter", "other"),
     ] {
         let payload = call(tool, sdk(server), json!({}));

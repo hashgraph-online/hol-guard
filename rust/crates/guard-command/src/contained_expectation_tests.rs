@@ -297,6 +297,20 @@ fn workspace_evidence_binds_both_the_command_and_the_host_boundary() {
             assert_eq!(expectation(&request).unwrap()["evidence"], expected);
         }
     }
+    let mut partial = receipts[0].clone();
+    partial["reason_sha256"] = json!(format!(
+        "{:x}",
+        Sha256::digest(crate::contained_entry::UNFINISHED_ENTRY_REASON.as_bytes())
+    ));
+    partial["command_binding_digest"] = json!("partial");
+    let recheck = |first: &Value, current: &Value| {
+        let request = json!({"evidence":{"role":"recheck","first":first,"current":current}});
+        expectation(&request).unwrap()["evidence"].clone()
+    };
+    assert_eq!(recheck(&partial, &receipts[0]), "same");
+    assert_eq!(recheck(&partial, &partial), "changed");
+    assert_eq!(recheck(&partial, &receipts[1]), "changed");
+    assert_eq!(recheck(&partial, &receipts[2]), "changed");
     for bad in [
         json!({"reason":"anything"}),
         json!({"reason_sha256":"partial"}),

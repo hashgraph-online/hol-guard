@@ -9,6 +9,19 @@ type Input = {
   network?: NonNullable<AgentNetworkLocalStatus["local_networks"]>[number];
 };
 
+function keyState(network: NonNullable<Input["network"]>) {
+  if (network.mls_epoch_update_required) return "refresh_required";
+  return Number.isSafeInteger(network.mls_epoch) ? "epoch_present" : "unknown";
+}
+
+export function keyStatus(network: NonNullable<Input["network"]>) {
+  switch (keyState(network)) {
+    case "refresh_required": return "Keys need an update.";
+    case "epoch_present": return `Local key epoch ${network.mls_epoch}.`;
+    default: return "Key status unavailable.";
+  }
+}
+
 // Emit only fixed categories. Never spread response data, route strings or errors.
 export function networkReport({ status, unavailable, scoped, network }: Input) {
   let local = "available";
@@ -18,11 +31,7 @@ export function networkReport({ status, unavailable, scoped, network }: Input) {
   else if (status.recovery_required) local = "recovery_required";
   else if (scoped && !network) local = "membership_unavailable";
   const active = local === "available";
-  let keys = "unknown";
-  if (active && scoped && network) {
-    if (network.mls_epoch_update_required) keys = "refresh_required";
-    else if (Number.isSafeInteger(network.mls_epoch)) keys = "epoch_present";
-  }
+  const keys = active && scoped && network ? keyState(network) : "unknown";
   return JSON.stringify({
     schema: "guard.network.diagnostics.v1",
     local,

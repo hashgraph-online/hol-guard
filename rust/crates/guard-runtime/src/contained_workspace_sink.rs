@@ -26,6 +26,8 @@ mod daemon;
 mod directory;
 #[path = "contained_workspace_sink_egress.rs"]
 mod egress;
+#[path = "contained_workspace_sink_entry_check.rs"]
+mod entry_check;
 #[path = "contained_esbuild_image.rs"]
 mod esbuild_image;
 #[path = "contained_workspace_sink_failure_record.rs"]
@@ -409,6 +411,7 @@ fn run_workspace_contained(
         .ok_or_else(|| {
             Failure::invalid("Guard could not re-authorize this workspace sandbox execution.")
         })?;
+    entry_check::finished(&second)?;
     if !same_chain(&second, first_receipt) {
         return Err(Failure::invalid(
             "The command evidence changed before launch.",

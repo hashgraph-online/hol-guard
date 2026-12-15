@@ -89,10 +89,25 @@ const EXTRA_VARIABLES: &[&str] = &["NODE_EXTRA_CA_CERTS"];
 /// Switches a client needs before it reads the proxy variables at all:
 /// Node's built-in `fetch` and `http` ignore them unless this is set.
 const SWITCH_VARIABLES: &[(&str, &str)] = &[("NODE_USE_ENV_PROXY", "1")];
+/// The variables the code host's CLI reads its token from. While the broker
+/// lends the code-host API token, the box gets a placeholder here so the CLI
+/// runs unmodified; the broker removes it from every request (GSB-T083).
+pub(super) const CODE_HOST_TOKEN_VARIABLES: &[&str] = &["GH_TOKEN", "GITHUB_TOKEN"];
+/// Grants nothing anywhere: it is not a credential the code host issued.
+pub(super) const CODE_HOST_PLACEHOLDER: &str = "hol-guard-broker-lends-this-token";
 /// The URL schemes Git reads as SSH, as the resident accepts them.
 const SSH_SCHEMES: &[&str] = &["ssh", "git+ssh", "ssh+git"];
 /// At most this many SSH remote host spellings are rewritten for one run.
 const MAX_GIT_SSH_HOSTS: usize = 32;
+/// The most local remotes the box's Git configuration rewrites.
+const MAX_OUTBOX_REMOTES: usize = 32;
+/// npm reads a setting from `npm_config_<key>`, and keeps a `//host/path/`
+/// key as written. The box gets the placeholder under each lent registry's
+/// key, which outranks the token in the person's `.npmrc` (GSB-T084).
+const NPM_CONFIG_PREFIX: &str = "npm_config_";
+const NPM_TOKEN_SUFFIX: &str = ":_authToken";
+/// At most this many registry keys are set for one run.
+const MAX_REGISTRY_TOKENS: usize = 8;
 /// The box's own listeners are reached directly, never through the broker.
 const NO_PROXY: &str = "localhost,127.0.0.1,::1";
 /// With development services pinned, `localhost` goes through the broker,
@@ -109,6 +124,15 @@ pub(super) struct Egress {
     /// Pinned code hosts whose SSH remotes the box's git fetches over
     /// HTTPS through the broker instead (GSB-T082).
     git_ssh_hosts: Vec<String>,
+    /// The broker lends the code-host API token, so the box's CLI gets the
+    /// placeholder.
+    code_host_token: bool,
+    /// The npm `//host/path/` keys of the registries the broker lends a
+    /// token to; each gets the placeholder.
+    registry_tokens: Vec<String>,
+    /// Local remotes the box's git reaches through the outbox's name: each
+    /// outbox id and the remote as the workspace names it (GSB-T090).
+    outbox_remotes: Vec<(String, String)>,
     /// The Linux route, served once per run: the self-check and the command
     /// share it, and a second listener on the same socket would fail.
     route: std::sync::OnceLock<Option<Value>>,
@@ -148,6 +172,9 @@ impl Egress {
             certificate_pem: certificate_pem.to_owned(),
             pinned_local: payload.get("pinned_local") == Some(&Value::Bool(true)),
             git_ssh_hosts: git_ssh_hosts(payload),
+            code_host_token: payload.get("code_host_token") == Some(&Value::Bool(true)),
+            registry_tokens: registry_tokens(payload),
+            outbox_remotes: outbox_remotes(payload),
             route: std::sync::OnceLock::new(),
             lease: None,
         })
@@ -190,13 +217,26 @@ impl Egress {
         for (name, value) in SWITCH_VARIABLES {
             environment.insert((*name).to_owned(), (*value).to_owned());
         }
+        if self.code_host_token {
+            for name in CODE_HOST_TOKEN_VARIABLES {
+                environment.insert((*name).to_owned(), CODE_HOST_PLACEHOLDER.to_owned());
+            }
+        }
+        for key in &self.registry_tokens {
+            environment.insert(
+                format!("{NPM_CONFIG_PREFIX}{key}{NPM_TOKEN_SUFFIX}"),
+                CODE_HOST_PLACEHOLDER.to_owned(),
+            );
+        }
         Ok(())
     }
 
     /// The box's own Git configuration. An SSH remote of a pinned code host
     /// becomes the host's HTTPS remote, which reaches the broker and, when
     /// one is lent, the person's credential. The box holds no key and has no
-    /// SSH route of its own.
+    /// SSH route of its own. A repository on this machine becomes the
+    /// outbox's name for it, so a push there is staged and classified like
+    /// any other.
     pub(super) fn git_config(&self) -> String {
         let mut config = String::new();
         // Git matches a rewrite against the remote's own text, so each
@@ -214,6 +254,12 @@ impl Egress {
                     config.push_str(&format!("\tinsteadOf = {scheme}://git@{spelling}{port}/\n"));
                 }
             }
+        }
+        for (id, remote) in &self.outbox_remotes {
+            config.push_str(&format!(
+                "[url \"https://{}/{id}.git\"]\n\tinsteadOf = \"{remote}\"\n",
+                guard_egress_broker::OUTBOX_HOST
+            ));
         }
         config
     }
@@ -240,6 +286,51 @@ fn git_ssh_hosts(payload: &Value) -> Vec<String> {
             crate::guard_store_egress_credentials::plain_host_name(&host.to_ascii_lowercase())
         })
         .take(MAX_GIT_SSH_HOSTS)
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The reply's local outbox remotes. The id must be the outbox's own form
+/// and the remote one a quoted Git value can carry as is; anything else is
+/// dropped, and a push to it fails in the box as it did before.
+fn outbox_remotes(payload: &Value) -> Vec<(String, String)> {
+    let Some(remotes) = payload.get("outbox_remotes").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    remotes
+        .iter()
+        .filter_map(|remote| {
+            let id = remote.get("id")?.as_str()?;
+            let url = remote.get("url")?.as_str()?;
+            let id_ok =
+                id.len() == 32 && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+            let url_ok = (url.starts_with('/') || url.starts_with("file:///"))
+                && crate::guard_store_egress_outbox::local_text(url);
+            (id_ok && url_ok).then(|| (id.to_owned(), url.to_owned()))
+        })
+        .take(MAX_OUTBOX_REMOTES)
+        .collect()
+}
+
+/// The reply's npm registry keys, each `//host/path/` with a plain host and
+/// a path of printable characters other than `=`, since each becomes part
+/// of a variable name; anything else is dropped.
+fn registry_tokens(payload: &Value) -> Vec<String> {
+    let Some(keys) = payload.get("registry_tokens").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    keys.iter()
+        .filter_map(Value::as_str)
+        .filter(|key| {
+            let Some((host, path)) = key.strip_prefix("//").and_then(|rest| rest.split_once('/'))
+            else {
+                return false;
+            };
+            crate::guard_store_egress_credentials::plain_host_name(host)
+                && (path.is_empty() || path.ends_with('/'))
+                && path.bytes().all(|b| b.is_ascii_graphic() && b != b'=')
+        })
+        .take(MAX_REGISTRY_TOKENS)
         .map(str::to_owned)
         .collect()
 }
