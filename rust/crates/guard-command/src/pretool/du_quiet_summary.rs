@@ -83,7 +83,9 @@ fn quiet_hidden_summary(arguments: &[String], context: crate::pretool::PathConte
         && operands.len() <= MAX_OPERANDS
         && operands.iter().all(|operand| {
             // A `~` reaches the declared home only when the shell's HOME is it.
-            !operand.contains(['*', '?', '[', '{'])
+            // A backslash may be dropped by a POSIX shell on Windows, so the
+            // summarized folder would not be the one screened here.
+            !operand.contains(['*', '?', '[', '{', '\\'])
                 && (!operand.starts_with('~') || context.shell_home_matches)
                 && (home_hidden_directory(operand, context.home_dir, context.cwd)
                     || hidden_listing::repository_hidden_directory(
