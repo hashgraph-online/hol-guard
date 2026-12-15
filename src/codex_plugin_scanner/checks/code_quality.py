@@ -21,7 +21,7 @@ DIRECT_EVAL_RE = re.compile(r"(?<![\w$.#])eval\s*(?:\?\.)?\s*\((?!\?:)")
 STATIC_LABEL_RE = re.compile(
     r"(?:[\w \t$={:]{0,160}[=:\[])?[ \t]{0,40}"
     r"""(?P<quote>['"])(?:[\w ,-]|\(\)){0,240}(?P=quote)"""
-    r"[ \t]{0,40}(?:[,;]|(?=[}\]]|\r?$))"
+    r"[ \t}\]]{0,40}(?:[,;]|\r?$)"
 )
 EXPLICIT_GLOBAL_EVAL_RE = re.compile(
     r"(?<![\w$.#])(?:globalThis|window|global|builtins|__builtins__)"

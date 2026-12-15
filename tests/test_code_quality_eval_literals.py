@@ -18,6 +18,8 @@ class TestEvalLiterals:
             "const a = 'Avoid eval()'; const b = 'Unsafe eval() usage';",
             "const a = 'heading'; const b = 'Avoid eval()';",
             "const choices = ['header', 'Avoid eval()', 'No eval()'];",
+            "const rule = { name: 'Avoid eval()' }; const title = 'No eval()';",
+            "const items = ['Avoid eval()']; const other = ['No eval()'];",
             r"""const matches = (text: string) => /^eval(?:\s+--)?\s+["']?/.test(text);""",
         ],
     )
