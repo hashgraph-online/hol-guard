@@ -143,6 +143,8 @@ fn discarded_errors_never_admit_stores_links_or_walks() {
         "du -sh ~nobody/.cache 2>/dev/null",
         "du -sh ' .x/' 2>/dev/null",
         "du -sh ' .x' 2>/dev/null",
+        "du -sh ''~/.cache/ 2>/dev/null",
+        "du -sh \"\"~/.cache 2>/dev/null",
     ] {
         let seen = decision(&home.home, command);
         assert!(!seen.contains("allow"), "{command}: {seen}");
