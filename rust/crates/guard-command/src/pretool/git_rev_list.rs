@@ -83,8 +83,17 @@ fn digits(value: &str) -> bool {
 pub(super) fn read_form(rest: &[String]) -> bool {
     let mut arguments = rest.iter();
     while let Some(argument) = arguments.next() {
-        // `--` starts pathspecs, which this proof does not screen.
-        if argument == "--" || argument.is_empty() {
+        // `--` starts pathspecs. They only choose which commits are
+        // counted or named, never print a file, and each must pass the
+        // screen names-only `git log` uses.
+        if argument == "--" {
+            let pathspecs: Vec<&String> = arguments.collect();
+            return !pathspecs.is_empty()
+                && pathspecs
+                    .iter()
+                    .all(|pathspec| super::git_reads::log_names::listed_pathspec(pathspec));
+        }
+        if argument.is_empty() {
             return false;
         }
         if !argument.starts_with('-') {
@@ -147,6 +156,10 @@ mod tests {
             "--format=%H HEAD",
             "--format=tformat:%h -3 HEAD",
             "--pretty=oneline -5 HEAD",
+            "--count HEAD -- src",
+            "--count HEAD -- README.md",
+            "--count HEAD..origin/main -- docs/ bun.lock",
+            "-n 5 HEAD -- src/*.rs",
         ] {
             assert!(read_form(&args(rest)), "{rest}");
         }
@@ -175,8 +188,16 @@ mod tests {
             "--max-count=x HEAD",
             "--since= HEAD",
             "--output=commits.txt HEAD",
-            "--count HEAD -- src",
             "-x HEAD",
+            "--count HEAD --",
+            "--count HEAD -- .env",
+            "--count HEAD -- src/.env.local",
+            "--count HEAD -- ../outside",
+            "--count HEAD -- /etc/hosts",
+            "--count HEAD -- :(attr:x)src",
+            "--count HEAD -- ~/notes",
+            "--count HEAD -- keys/id_rsa",
+            "--count HEAD -- -x",
         ] {
             assert!(!read_form(&args(rest)), "{rest}");
         }

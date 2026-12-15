@@ -29,7 +29,7 @@
   "tools": [
     {
       "name": "browser",
-      "verb": "Other",
+      "verb": "Evaluate",
       "script": [
         "commands"
       ]

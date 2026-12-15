@@ -224,3 +224,27 @@ fn generate_refuses_a_draft_that_only_fits_without_indentation() {
     assert_eq!(result["ok"], false, "the indented draft should be refused");
     assert_eq!(result["error"]["code"], "browser_driver_bytes_invalid");
 }
+
+#[test]
+fn validate_refuses_an_unexplained_other_on_a_risky_name() {
+    let drafted = run(generate_request());
+    let mut profile = drafted["profile"].clone();
+    let tools = profile["tools"].as_array_mut().unwrap();
+    tools.push(json!({"name": "install_addon", "verb": "Other"}));
+    let result = run(json!({
+        "op": "validate",
+        "profile": profile.to_string(),
+        "gateRows": drafted["gateRowsText"],
+    }));
+    assert_eq!(result["error"]["code"], "browser_other_unexplained");
+    assert_eq!(result["error"]["tools"], json!(["install_addon"]));
+
+    let tools = profile["tools"].as_array_mut().unwrap();
+    tools.last_mut().unwrap()["otherReason"] = json!("Reports whether an add-on is present.");
+    let result = run(json!({
+        "op": "validate",
+        "profile": profile.to_string(),
+        "gateRows": drafted["gateRowsText"],
+    }));
+    assert_ne!(result["error"]["code"], "browser_other_unexplained");
+}

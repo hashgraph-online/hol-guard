@@ -1,5 +1,6 @@
 import { ActionButton, Badge } from "./approval-center-primitives";
 import type { localAppStatus } from "./network-app-status";
+import type { AgentNetworkLocalStatus } from "./guard-api";
 
 export type LocalApps = ReturnType<typeof localAppStatus>;
 
@@ -15,6 +16,21 @@ function localName(harness: string, label: string) {
 }
 
 export type AppChecks = { apps?: LocalApps; onCheck: (harness: string) => void };
+
+export function DesktopAppHints({ apps }: { apps: AgentNetworkLocalStatus["desktop_apps"] }) {
+  if (!Array.isArray(apps)) return null;
+  const names: string[] = [];
+  if (apps.includes("muse")) names.push("Muse");
+  if (apps.includes("grok_bot")) names.push("Grok Bot");
+  if (!names.length) return null;
+  return <section aria-label="Desktop apps" className="mb-4 space-y-2 rounded-2xl border border-slate-200 bg-white p-5 text-sm">
+    <h3 className="font-semibold text-brand-dark">Desktop apps found on this Mac</h3>
+    <ul className="flex flex-wrap gap-2">
+      {names.map(name => <li key={name} className="rounded-lg bg-slate-100 px-2 py-1 font-medium">{name}</li>)}
+    </ul>
+    <p>Guard can’t connect these desktop apps yet. Setting up a terminal tool won’t share messages or files with them.</p>
+  </section>;
+}
 
 export function NetworkAppChecks({ apps, onCheck, sessions }: AppChecks & { sessions?: { harness: string }[] }) {
   if (!apps?.length) return null;
