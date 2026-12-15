@@ -73,6 +73,7 @@ pub mod pretool_bare_assignment_lists;
 pub mod pretool_blank_structured_field;
 pub mod pretool_brace_operands;
 pub mod pretool_brew_reads;
+pub mod pretool_brokered_network;
 pub mod pretool_bun_eval;
 pub mod pretool_cat_glob_missing_folder;
 pub mod pretool_cd_canonical_workspace;
@@ -119,10 +120,12 @@ pub mod pretool_dns_lookups;
 pub mod pretool_docker_builder_listings;
 pub mod pretool_docker_start;
 pub mod pretool_doctl_reads;
+pub mod pretool_du_display_units;
 pub mod pretool_du_hidden_home;
 pub mod pretool_du_sibling_reads;
 pub mod pretool_empty_read_request;
 pub mod pretool_env_prefix_controls;
+pub mod pretool_escaped_substitution_class;
 pub mod pretool_extension_allow_cd_sequence;
 pub mod pretool_extension_allow_filtered_search;
 pub mod pretool_extension_allow_git_config_pattern;
@@ -531,6 +534,7 @@ fn every_test_file_is_compiled() {
         "declare these test files in tests/integration.rs: {missing:?}"
     );
 }
+pub mod pretool_cd_gh_read_chain;
 pub mod pretool_empty_command_and_widened_rg_listing;
 pub mod pretool_exit_status_variable;
 pub mod pretool_for_loop_arithmetic;

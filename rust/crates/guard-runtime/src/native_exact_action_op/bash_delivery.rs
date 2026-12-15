@@ -128,7 +128,10 @@ pub(crate) fn require_owner(
         execution_environment: environment.clone(),
         environment: stamp.environment,
         file_creation_mask: Some(stamp.file_creation_mask),
-        budget_ms: envelope.deadline_budget_ms.unwrap_or(750).clamp(1, 1000),
+        budget_ms: envelope
+            .deadline_budget_ms
+            .unwrap_or(crate::hook_direct::DEFAULT_DEADLINE_BUDGET_MS)
+            .clamp(1, 5_000),
     };
     // This bounded preview proves only that an immutable-owner route exists.
     // Its graph is dropped without execution/output effects. The actual sink

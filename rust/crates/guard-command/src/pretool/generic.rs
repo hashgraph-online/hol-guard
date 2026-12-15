@@ -218,6 +218,16 @@ mod agent_metadata;
 /// Reuse the exact host-input proof after execution; output content still
 /// requires its independent native scan and installed policy enforcement.
 pub fn bounded_task_metadata_output(payload: &serde_json::Value, harness: &str) -> bool {
+    bounded_task_metadata_output_with_environment(payload, harness, None)
+}
+
+/// The OMP extension encrypts a copy of the host stamp alongside the result.
+/// Its PATH is transport metadata only if it matches the separate envelope.
+pub fn bounded_task_metadata_output_with_environment(
+    payload: &serde_json::Value,
+    harness: &str,
+    environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
+) -> bool {
     let Some(root) = payload.as_object() else {
         return false;
     };
@@ -233,7 +243,7 @@ pub fn bounded_task_metadata_output(payload: &serde_json::Value, harness: &str) 
     {
         return false;
     }
-    let input = root
+    let mut input: serde_json::Map<String, serde_json::Value> = root
         .iter()
         // The result, and Claude Code's `duration_ms` run time in whole milliseconds.
         .filter(|(key, value)| match key.as_str() {
@@ -243,6 +253,20 @@ pub fn bounded_task_metadata_output(payload: &serde_json::Value, harness: &str) 
         })
         .map(|(key, value)| (key.clone(), value.clone()))
         .collect();
+    if harness == "omp" && input.contains_key("guard_execution_environment") {
+        let Some(expected) = environment.filter(|env| env.has_valid_shape()) else {
+            return false;
+        };
+        // Typed equality accounts for omitted defaults and rejects unknown fields.
+        let stamp = input
+            .remove("guard_execution_environment")
+            .and_then(|value| {
+                serde_json::from_value::<guard_contracts::GuardExecutionEnvironmentV1>(value).ok()
+            });
+        if stamp.as_ref() != Some(expected) {
+            return false;
+        }
+    }
     let input = serde_json::Value::Object(input);
     if harness == "omp" && omp::bounded_delegation_metadata(&input) {
         return true;
@@ -1703,6 +1727,29 @@ fn evaluate_envelope(
             },
             deadline,
             execution_environment,
+        );
+    }
+    // Last of the settles, so every proof that can allow a command has had
+    // its turn; what is still a generic review runs in the sandbox as issued
+    // when the user turned contained entry on for this harness.
+    {
+        let _entry_budget = super::search_scope_budget::begin_submission_budget(deadline);
+        super::workspace_contained::entry::admit(
+            &mut result,
+            &super::workspace_contained::entry::Call {
+                model: command_model,
+                controls,
+                context: super::PathContext {
+                    home_dir,
+                    cwd,
+                    ..context
+                },
+                execution_environment,
+                harness,
+                event,
+                payload,
+                command_text: signals.command.as_deref(),
+            },
         );
     }
     crate::native_command_controls::explain_expired_proof(

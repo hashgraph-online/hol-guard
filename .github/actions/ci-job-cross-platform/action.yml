@@ -56,6 +56,18 @@ runs:
       tests/test_guard_consumer_skill_directory_identity.py tests/test_guard_runner_skill_directory_identity.py
       tests/test_guard_aibom_content_upload_batches.py --tb=short
     shell: ${{ runner.os == 'Windows' && 'pwsh' || 'bash' }}
+  - name: Exercise restricted test capture on Windows
+    if: runner.os == 'Windows'
+    env:
+      HOL_GUARD_NATIVE_BINARY: ${{ runner.temp }}/hol-guard-native-runtime/hol-guard-runtime.exe
+      HOL_GUARD_NATIVE: force
+    run: >-
+      uv run --no-sync pytest --tb=short -rP
+      tests/test_guard_restricted_pytest_sandbox_streams.py::test_windows_high_bit_exit_code_is_preserved
+      tests/test_guard_restricted_pytest_sandbox_streams.py::test_private_raw_capture_is_limited_to_one_mib_without_text_replay
+      tests/test_guard_restricted_pytest_sandbox_streams.py::test_timeout_replays_output_and_returns_124
+      tests/test_guard_restricted_backend_transport_cleanup.py
+    shell: pwsh
   - name: Run native Windows skill transport boundaries
     if: runner.os == 'Windows'
     env:

@@ -91,6 +91,9 @@ pub(crate) fn dispatch(
 ) -> StoreResult<Value> {
     let (source, guard_home) = (request.source.as_str(), request.guard_home.as_str());
     match method {
+        crate::guard_store_egress_session::METHOD => {
+            crate::guard_store_egress_session::open(connection, guard_home, args, owner)
+        }
         "upsert_policy" => upsert_policy(connection, args),
         "clear_policy_decisions" => clear_policy_decisions(connection, args),
         "import_policy_rows" => policy_import::import_policy_rows(connection, args),
@@ -245,6 +248,10 @@ pub(crate) fn dispatch(
         })
         .and_then(|written| stored_row(connection, guard_home, args, owner, written)),
         "queue_blocked_approvals" => queue_blocked_approvals(connection, source, args),
+        #[cfg(unix)]
+        crate::guard_store_contained_root::METHOD => {
+            crate::guard_store_contained_root::propose(connection, guard_home, args, owner)
+        }
         "add_native_review_approval_request" => queue_with_live_wait(connection, args, |args| {
             add_native_review_approval_request(connection, source, args)
         }),

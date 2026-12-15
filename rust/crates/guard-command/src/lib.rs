@@ -595,6 +595,7 @@ pub mod aibom_trust_metadata;
 pub mod archive_inspection;
 pub mod composition_rules;
 pub mod contained_argv;
+pub mod contained_entry;
 #[cfg(unix)]
 pub mod contained_execution;
 mod contained_expectation;
@@ -609,12 +610,19 @@ pub fn git_read_only_invocation(argv: &[String]) -> bool {
 }
 pub mod agent_network_transport;
 pub mod cloud_actions_offline_display;
+#[cfg(unix)]
+pub mod contained_cache_seed;
 mod contained_node_tool;
 mod contained_package_test;
+pub mod contained_path_classes;
 mod contained_prefix;
+#[cfg(unix)]
+pub mod contained_prompt_reads;
 mod contained_run_prefix;
 #[cfg(unix)]
 pub mod contained_runner;
+#[cfg(unix)]
+pub mod contained_session_tmp;
 mod containment_compatibility;
 pub mod credential_patterns;
 pub mod data_flow_request_artifact;

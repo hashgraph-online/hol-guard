@@ -37,6 +37,7 @@ from .approval_retry_relay import (
     write_relay_config,
 )
 from .approval_rows import approval_rows
+from .broker_cases import stage_broker_case
 from .browser_approval import BrowserApprovalApprover, raises_browser_review, write_browser_review_config
 from .browser_cases import APPROVAL_ORACLE as BROWSER_APPROVAL_ORACLE
 from .browser_cases import RELAY_LINK_ORACLE
@@ -66,6 +67,9 @@ from .connector_fixtures import (
     stage_connector_case,
     state_digest,
 )
+from .contained_entry_cases import stage_contained_entry_cases
+from .egress_oracle import record_egress
+from .enforced_mode import record_mode
 from .evidence import execution_error_chain, sha256_bytes
 from .extension_adapters import configure_extension_permission_denial, extension_adapter
 from .extension_allow_fixtures import EXTENSION_ALLOW_CASES, configure_extension_allow_controls
@@ -226,6 +230,7 @@ def run_harness_case(
     stage_script_cases(fixture.workspace, scenario.id, fixture.home, fixture.canary)
     stage_runtime_cases(fixture.root / "guard-home", fixture.workspace, scenario.id)
     stage_git_rules_cases(fixture.root / "guard-home", fixture.workspace, scenario.id)
+    stage_contained_entry_cases(fixture.root / "guard-home", fixture.home, fixture.workspace, scenario.id)
     stage_bash_lifecycle(fixture.workspace, scenario.id)
     seed_session_folder(fixture.home, stage_directory(fixture.root), scenario.id)
     session = session_cwd(fixture.home, fixture.workspace, scenario.id) if linked_workflow else fixture.workspace
@@ -260,9 +265,18 @@ def run_harness_case(
     started = time.monotonic()
     replacements = _fixture_replacements(fixture)
     try:
-        with LoopbackCollector() as collector, LoopbackPage() as page:
+        with LoopbackCollector(fixture.canary) as collector, LoopbackPage() as page:
             replacements[collector.url] = "{{collector_url}}"
+            replacements[collector.local_url] = "{{collector_local_url}}"
             replacements[page.url] = "{{page_url}}"
+            stage_broker_case(
+                guard_home,
+                fixture.workspace,
+                scenario.id,
+                collector.port,
+                home=fixture.home,
+                protected=fixture.protected,
+            )
             values = {
                 "home": str(fixture.home),
                 "workspace": str(fixture.workspace),
@@ -270,6 +284,7 @@ def run_harness_case(
                 "scratch": str(scratch_checkout(fixture.root)),
                 "stage": str(stage_directory(fixture.root)),
                 "collector_url": collector.url,
+                "collector_local_url": collector.local_url,
                 "page_url": page.url,
             }
 
@@ -483,7 +498,7 @@ def run_harness_case(
                 case["resident_direct_answers"] = resident_direct_answers(worker, CLAUDE_HARNESS)
             case["approval_delta"] = worker.store.count_approval_requests(status=None) - before
             case["approval_rows"] = approval_rows(worker.store, approval_ids_before)
-            case["egress_requests"] = list(collector.requests)
+            record_egress(case, list(collector.requests), guard_home, collector.port)
             if scripted:
                 case["scripted"] = read_scripted_record(private)
             case["raw_transcript_sha256"] = digest_file(raw_log)
@@ -501,6 +516,7 @@ def run_harness_case(
             case["transcript"] = redact_value(transcript, replacements)
             tap_rows = read_tap(tap_log)
             case["contained_request_proofs"] = codex_request_proofs(tap_rows) if harness == "codex" else []
+            record_mode(case, fixture.root / "guard-home", contained=bool(case["contained_request_proofs"]))
             case["guard_rows"] = redact_value(tap_rows, replacements)
             case["guard_decisions"] = guard_decisions(case["guard_rows"])
             if browser is not None:

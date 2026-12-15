@@ -87,7 +87,7 @@ const SOURCE_REFERENCE_FIELD: &str = "guard_source_ref";
 pub(crate) const STRUCTURED_OUTPUT_FIELD: &str = "structured_output_json";
 const PAYLOAD_REFERENCE_FIELDS: [&str; 2] = [ENCRYPTED_PAYLOAD_FIELD, SOURCE_REFERENCE_FIELD];
 /// The daemon's budget when the caller sends none, and its upper bound.
-pub(crate) const DEFAULT_DEADLINE_BUDGET_MS: u64 = 750;
+pub(crate) const DEFAULT_DEADLINE_BUDGET_MS: u64 = 2_500;
 pub(crate) const MAX_DEADLINE_BUDGET_MS: u64 = 9_000;
 
 #[path = "hook_direct_request.rs"]
@@ -494,6 +494,20 @@ fn answer(
                         answered["harness_response"] = routed;
                         snapshot = Some(written);
                     }
+                }
+                #[cfg(unix)]
+                if exact_command_response.is_none() {
+                    let context = saved_decision::Context {
+                        harness: &request.harness,
+                        payload: &saved_decision_payload,
+                        recorded_payload: &evidence_payload,
+                        workspace: &workspace,
+                        home_dir: &request_home,
+                        guard_home: &guard_home,
+                        binding: &binding,
+                        hint: None,
+                    };
+                    saved_decision::root_grant::attach(&mut answered["harness_response"], &context);
                 }
                 answered
             }

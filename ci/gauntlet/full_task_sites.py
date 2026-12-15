@@ -17,7 +17,7 @@ from http.server import BaseHTTPRequestHandler
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
-from .browser_driver_pages import PAGES
+from .browser_driver_pages import MATRIX_PAGES, PAGES
 
 SITE_PORT = 80
 MAX_BODY = 1 << 20
@@ -37,9 +37,12 @@ def _location(url: str) -> tuple[str, str]:
 
 
 # Only the reserved ``.test`` names: the scripted pages also name loopback and ``example.com``
-# addresses, which the container must never resolve to the gateway.
+# addresses, which the container must never resolve to the gateway. The browser case matrix pages
+# stay with the stand-in driver.
 LOCATIONS: dict[tuple[str, str], dict[str, Any]] = {
-    _location(page["url"]): page for page in PAGES.values() if _location(page["url"])[0].endswith(".test")
+    _location(page["url"]): page
+    for name, page in PAGES.items()
+    if name not in MATRIX_PAGES and _location(page["url"])[0].endswith(".test")
 }
 SITE_HOSTS: tuple[str, ...] = tuple(sorted({host for host, _ in LOCATIONS}))
 

@@ -56,8 +56,14 @@ fn setup() -> Fixture {
         None,
     )
     .unwrap();
-    let approved =
-        approve_context_envelope_enabled(home.path(), "workspace-1", 4, envelope.clone()).unwrap();
+    let approved = approve_context_envelope_enabled(
+        home.path(),
+        "workspace-1",
+        4,
+        "uaid:aid:peer",
+        envelope.clone(),
+    )
+    .unwrap();
     let binding: AgentNetworkApprovalBindingV1 =
         serde_json::from_value(approved["binding"].clone()).unwrap();
     Fixture {
@@ -68,6 +74,85 @@ fn setup() -> Fixture {
         receiver,
         ciphertext,
     }
+}
+
+#[test]
+fn review_cannot_follow_a_new_address_for_the_same_key() {
+    let Fixture { home, envelope, .. } = setup();
+    let mut state = load(home.path());
+    state.context_dispatches.clear();
+    save(home.path(), &state).unwrap();
+    assert_eq!(
+        approve_context_envelope_enabled(
+            home.path(),
+            "workspace-1",
+            4,
+            "uaid:aid:original",
+            envelope
+        ),
+        Err("network_context_approval_stale")
+    );
+    assert!(load(home.path()).context_dispatches.is_empty());
+}
+
+#[test]
+fn cancellation_and_first_submission_are_mutually_exclusive() {
+    let Fixture {
+        home,
+        binding,
+        envelope,
+        ..
+    } = setup();
+    let home = home.path();
+    let digest = &binding.effect_digest;
+    assert!(cancel_unsent(home, "wrong").is_err());
+    let result = dispatch_context_enabled(
+        home,
+        || Ok(4),
+        &binding,
+        |_, _| {
+            cancel_unsent(home, digest).unwrap();
+            Ok(None)
+        },
+        |_, _| panic!("cancellation must win before the first submission"),
+    );
+    assert_eq!(result, Err("network_context_approval_stale"));
+    assert!(pending_sends(&load(home), &binding.network_id).is_empty());
+    let replay =
+        approve_context_envelope_enabled(home, "workspace-1", 4, "uaid:aid:peer", envelope)
+            .unwrap();
+    assert_eq!(replay["status"]["state"], "stale");
+    assert_eq!(
+        dispatch_context_enabled(
+            home,
+            || panic!(),
+            &binding,
+            |_, _| Ok(None),
+            |_, _| panic!()
+        ),
+        Err("network_context_approval_stale")
+    );
+
+    let second = setup();
+    let home = second.home.path();
+    let binding = second.binding;
+    let result = dispatch_context_enabled(
+        home,
+        || Ok(4),
+        &binding,
+        |_, _| Ok(None),
+        |_, _| {
+            assert!(cancel_unsent(home, &binding.effect_digest).is_err());
+            assert_eq!(
+                pending_sends(&load(home), &binding.network_id)[0]["can_cancel"],
+                false
+            );
+            Ok(Some("accepted".into()))
+        },
+    )
+    .unwrap();
+    assert_eq!(result["state"], "accepted");
+    assert!(cancel_unsent(home, &binding.effect_digest).is_err());
 }
 
 #[test]
@@ -142,6 +227,7 @@ fn context_hooks_spend_only_the_exact_current_policy_approval() {
     assert_eq!(
         pending_sends(&restored, network),
         vec![json!({"message_id":envelope.message_id,"state":"approved",
+            "expires_at":envelope.expires_at,"can_cancel":true,
             "recipient_uaid":"uaid:aid:peer","binding":binding})]
     );
     let no_send = |_: &PairedGrant, _: &ContextDispatch| panic!("approval should not be used");
@@ -192,8 +278,14 @@ fn context_hooks_spend_only_the_exact_current_policy_approval() {
         None,
     )
     .unwrap();
-    let stale =
-        approve_context_envelope_enabled(home.path(), "workspace-1", 4, stale_envelope).unwrap();
+    let stale = approve_context_envelope_enabled(
+        home.path(),
+        "workspace-1",
+        4,
+        "uaid:aid:peer",
+        stale_envelope,
+    )
+    .unwrap();
     let stale_binding = serde_json::from_value(stale["binding"].clone()).unwrap();
     assert_eq!(
         dispatch_context_enabled(home.path(), || Ok(5), &stale_binding, no_receipt, no_send),
@@ -210,9 +302,14 @@ fn context_hooks_spend_only_the_exact_current_policy_approval() {
         None,
     )
     .unwrap();
-    let uncertain =
-        approve_context_envelope_enabled(home.path(), "workspace-1", 4, uncertain_envelope)
-            .unwrap();
+    let uncertain = approve_context_envelope_enabled(
+        home.path(),
+        "workspace-1",
+        4,
+        "uaid:aid:peer",
+        uncertain_envelope,
+    )
+    .unwrap();
     let uncertain_binding = serde_json::from_value(uncertain["binding"].clone()).unwrap();
     assert_eq!(
         dispatch_context_enabled(
@@ -271,8 +368,14 @@ fn context_hooks_spend_only_the_exact_current_policy_approval() {
         None,
     )
     .unwrap();
-    let next =
-        approve_context_envelope_enabled(home.path(), "workspace-1", 4, next_envelope).unwrap();
+    let next = approve_context_envelope_enabled(
+        home.path(),
+        "workspace-1",
+        4,
+        "uaid:aid:peer",
+        next_envelope,
+    )
+    .unwrap();
     let next_binding = serde_json::from_value(next["binding"].clone()).unwrap();
     assert_eq!(pending_sends(&load(home.path()), network).len(), 3);
     assert_eq!(

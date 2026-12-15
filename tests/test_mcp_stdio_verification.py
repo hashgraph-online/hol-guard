@@ -16,6 +16,56 @@ from codex_plugin_scanner.mcp_stdio_verification import (
 from codex_plugin_scanner.verification import verify_plugin
 
 
+@pytest.mark.skipif(os.name != "posix", reason="Requires POSIX child limits")
+@pytest.mark.parametrize("limit", ["RLIMIT_CPU", "RLIMIT_NOFILE", "RLIMIT_FSIZE", "RLIMIT_AS"])
+def test_stdio_refuses_unavailable_child_limits(tmp_path, monkeypatch, limit):
+    import resource
+
+    if limit == "RLIMIT_AS" and not sys.platform.startswith("linux"):
+        pytest.skip("The address space cap is required on Linux")
+    original = resource.setrlimit
+
+    def reject(resource_id, limits):
+        if resource_id == getattr(resource, limit):
+            raise ValueError("fixture-private-value")
+        original(resource_id, limits)
+
+    monkeypatch.setattr(resource, "setrlimit", reject)
+    cases, trace = probe_mcp_stdio_server(tmp_path, "sample", {"command": sys.executable, "args": ["-c", "pass"]})
+    assert trace is None
+    (failure,) = cases
+    assert not failure.passed and failure.classification == "sandbox"
+    assert "fixture-private-value" not in str(failure)
+
+
+def test_stdio_missing_command_omits_input(tmp_path, monkeypatch):
+    monkeypatch.setattr("shutil.which", lambda _: None)
+    cases, trace = probe_mcp_stdio_server(tmp_path, "sample", {"command": "fixture-private-value"})
+    assert trace is None
+    (failure,) = cases
+    assert failure.classification == "sandbox"
+    assert "fixture-private-value" not in str(failure)
+
+
+@pytest.mark.parametrize("failure_attempt", [1, 2])
+def test_stdio_redacts_launch_errors_on_both_attempts(tmp_path, monkeypatch, failure_attempt):
+    calls = []
+
+    def probe(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == failure_attempt:
+            raise OSError("fixture-private-value")
+        return ScannerProcessResult(0, "", "", False)
+
+    monkeypatch.setattr("codex_plugin_scanner.mcp_stdio_verification.run_bounded_scanner_process", probe)
+    cases, trace = probe_mcp_stdio_server(tmp_path, "sample", {"command": sys.executable})
+    assert len(calls) == failure_attempt
+    assert trace is None
+    (failure,) = cases
+    assert not failure.passed and failure.classification == "sandbox"
+    assert "fixture-private-value" not in str(failure)
+
+
 def test_mcp_message_parser_accepts_line_and_content_length_frames() -> None:
     line_message = '{"jsonrpc":"2.0","id":1,"result":{}}\n'
     body = '{"jsonrpc":"2.0","id":2,"result":{"tools":[],"label":"é"}}'

@@ -78,3 +78,33 @@ pub(in super::super) fn restricted_environment(
         )
     })
 }
+
+/// Point a run at what its session shares: one temporary directory, and the
+/// tool caches the run would otherwise keep in its private directory. The
+/// session's first run seeds those caches from the host's by copy-on-write,
+/// so a package the host already fetched installs without the network.
+pub(in super::super) fn session_environment(
+    tmp: &Path,
+    home: &Path,
+    environment: &mut BTreeMap<String, String>,
+) {
+    let text = tmp.to_string_lossy().into_owned();
+    for name in ["TMPDIR", "TMP", "TEMP"] {
+        environment.insert(name.into(), text.clone());
+    }
+    let caches = guard_command::contained_cache_seed::session_caches(tmp);
+    // Only a cache the run already keeps in the box moves to the session.
+    if !caches.iter().any(|(key, _)| environment.contains_key(*key)) {
+        return;
+    }
+    guard_command::contained_cache_seed::seed(tmp, home);
+    for (key, path) in caches {
+        if let Some(value) = environment.get_mut(key) {
+            *value = path.to_string_lossy().into_owned();
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "contained_workspace_sink_environment_tests.rs"]
+mod tests;
