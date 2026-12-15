@@ -58905,6 +58905,27 @@
       "expect": "allow"
     },
     {
+      "id": "post-tool-column-cut-test-result-pass-value",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "printf '%s\\n' '{\"tests_pass\": true, \"total\": 3}' | cut -c1-18"
+      },
+      "tool_response": {
+        "stdout": "{\"tests_pass\": tru\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "post-tool-run-log-credential-case-name-outcomes",
       "fix_area": "secrets",
       "harnesses": [
