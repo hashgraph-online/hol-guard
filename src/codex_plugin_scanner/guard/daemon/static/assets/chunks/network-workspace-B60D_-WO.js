@@ -466,7 +466,10 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
         };
         if (!composer.current) return;
         const draft = await prepareAgentNetworkContext({ networkId, recipientKeyId, ...content });
-        if (!composer.current) return;
+        if (!composer.current) {
+          onOutboxChange?.();
+          return;
+        }
         packet = draft.envelope;
         if (currentEpoch.current !== epoch || epoch != null && packet.epoch !== epoch || packet.network_id !== networkId || packet.recipient_key_id !== recipientKeyId) {
           throw new DraftError("Network keys changed. Refresh the Network before sending.");
@@ -2782,8 +2785,7 @@ function useEnrollmentScope(profile, workspace) {
     const previous = last.current;
     const changed = email && previous.email && email !== previous.email || workspace && previous.workspace && workspace !== previous.workspace;
     if (changed || signedOut && (previous.email || previous.workspace)) reset((n) => n + 1);
-    const base = changed ? {} : previous;
-    last.current = signedOut ? {} : { email: email || base.email, workspace: workspace || base.workspace };
+    last.current = signedOut ? {} : { email: email || previous.email, workspace: workspace || previous.workspace };
   }, [email, workspace, signedOut]);
   return revision;
 }

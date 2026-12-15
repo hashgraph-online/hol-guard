@@ -318,9 +318,10 @@ test("switching workspace clears private and public drafts under the same accoun
   await page.clock.install();
   const { openTab } = await openNetwork(page);
   let workspace = "first";
+  let email = "same";
   await page.route("**/v1/runtime**", route => route.fulfill({ json: {
     ...freeStateSnapshot, cloud_state: "paired_active", cloud_workspace_id: workspace,
-    cloud_user_profile: { display_name: "River", email: "same", avatar_url: "" },
+    cloud_user_profile: email ? { display_name: "River", email, avatar_url: "" } : null,
   } }));
   const refresh = async () => {
     const response = page.waitForResponse(r => new URL(r.url()).pathname === "/v1/runtime");
@@ -342,9 +343,14 @@ test("switching workspace clears private and public drafts under the same accoun
   await expect(draft).toHaveValue("Design");
   await expect(alias).toHaveValue("Private design");
   workspace = "second";
+  email = "";
   await refresh();
   await expect(draft).toHaveCount(0);
   await expect(alias).not.toHaveValue("Private design");
+  await alias.fill("Between snapshots");
+  email = "different";
+  await refresh();
+  await expect(alias).not.toHaveValue("Between snapshots");
 });
 
 test("late sign-in suggests a name only until edited and changing accounts clears the draft", async ({ page }) => {

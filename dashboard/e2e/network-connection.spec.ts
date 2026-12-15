@@ -73,7 +73,12 @@ for (const stage of ["encrypt", "workspace-grant"]) {
     await refresh(5_100);
     await expect(note).toHaveValue("");
     await expect(page.getByRole("combobox", { name: "Recipient" })).toHaveValue("");
-    if (stage === "workspace-grant") {
+    if (stage === "encrypt") {
+      await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+        enabled: true, networks: 1, local_networks: [{ network_id: "team", display_name: "Team", mls_epoch: 3,
+          context_recipients: [{ key_id: "peer", uaid: "uaid:aid:peer" }], mls_epoch_update_required: true }],
+      } }));
+    } else {
       await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
         enabled: true, networks: 1, local_networks: [{ network_id: "team", display_name: "Team", mls_epoch: 3,
           pending_context_sends: [{ message_id: "late", recipient_uaid: "uaid:aid:peer",
@@ -85,6 +90,7 @@ for (const stage of ["encrypt", "workspace-grant"]) {
       { schema: "guard-cigar-workspace-result.v1", data_role: true, result: { binding } } });
     await (await response).finished();
     if (stage === "workspace-grant") await expect(page.getByRole("button", { name: "Cancel send" })).toBeVisible();
+    else await expect(page.getByText("Update Network keys before preparing another send.")).toBeVisible();
     await refresh();
     expect(calls).toEqual([]);
   });
