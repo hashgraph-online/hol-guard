@@ -130,7 +130,7 @@ thread_local! {
         const { std::cell::Cell::new(None) };
 }
 
-fn uuid4_hex() -> StoreResult<String> {
+pub(crate) fn uuid4_hex() -> StoreResult<String> {
     #[cfg(test)]
     if let Some(next) = TEST_EVENT_ID_COUNTER.with(std::cell::Cell::get) {
         TEST_EVENT_ID_COUNTER.with(|counter| counter.set(Some(next + 1)));
