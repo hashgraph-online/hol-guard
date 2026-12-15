@@ -223,6 +223,7 @@ fn an_unmodeled_spelling_leaves_the_program_per_request() {
         "sed -fscript.sed notes.md",
         "sed -nf script.sed notes.md",
         "sed '\\%x%e printf MARKER' notes.md",
+        "sed '\\§x§e printf MARKER' notes.md",
         "sed --line-length 5 'e printf MARKER' notes.md",
         // Git verbs that run repository hooks, and the joined config form.
         "git --config-env=core.hooksPath=HOOKS commit -m note",
@@ -242,6 +243,8 @@ fn an_unmodeled_spelling_leaves_the_program_per_request() {
         "sed -n -e 's/a/b/p' notes.md",
         "sed -i.bak 's/a/b/' notes.md",
         "sed '\\%e%d' notes.md",
+        // A delimiter wider than one byte is stepped past whole.
+        "sed '\\§x§d' notes.md",
         "sed --line-length 5 's/a/b/' notes.md",
         "tar -czf bundle.tar src",
         "git status --short",

@@ -77,7 +77,7 @@ fn without_address(mut command: &str) -> &str {
         let Some((end, _)) = end else {
             return "";
         };
-        command = &regex[end + 1..];
+        command = &regex[end + delimiter.len_utf8()..];
     }
 }
 
