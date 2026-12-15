@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
+from urllib.parse import unquote
 
 
 def has_tool_schema(tool: object, *, modern: bool) -> bool:
@@ -62,6 +63,25 @@ def _within_budget(schemas: list[object]) -> bool:
     return True
 
 
+def _local_target(root: dict[str, object], reference: str) -> object:
+    # Resolve only same-resource JSON pointers. Do not load external documents.
+    fragment = unquote(reference[1:], errors="strict")
+    current: object = root
+    for token in fragment[1:].split("/"):
+        if "~" in token.replace("~0", "").replace("~1", ""):
+            return None
+        if isinstance(current, dict):
+            current = current.get(token.replace("~1", "/").replace("~0", "~"))
+        elif isinstance(current, list) and token.isascii() and token.isdecimal():
+            index = int(token)
+            if str(index) != token or index >= len(current):
+                return None
+            current = current[index]
+        else:
+            return None
+    return current
+
+
 def _valid_schema(schema: object) -> bool:
     if not isinstance(schema, dict):
         return False
@@ -78,19 +98,35 @@ def _valid_schema(schema: object) -> bool:
 
     # A single meta-schema cannot establish mixed-dialect coverage. Walk
     # schema positions only, leaving examples, constants and defaults alone.
-    pending = [schema]
+    pending = [(schema, schema)]
+    # Traverse declared subresources before following pointers so a reference
+    # cannot override the scope of a nested resource with its own identifier.
+    targets = []
+    validated = {id(schema)}
     seen = set()
-    while pending:
-        current = pending.pop()
+    while pending or targets:
+        current, resource = pending.pop() if pending else targets.pop()
         if not isinstance(current, dict) or id(current) in seen:
             continue
         seen.add(id(current))
         declared = current.get("$schema", uri)
         if not isinstance(declared, str) or declared.removesuffix("#") != uri:
             return False
-        pending.extend(spec.subresources_of(current))
+        identifier = spec.id_of(current)
+        if identifier and not identifier.startswith("#"):
+            resource = current
+        reference = current.get("$ref")
+        if isinstance(reference, str) and reference.startswith(("#/", "#%2F", "#%2f")):
+            target = _local_target(resource, reference)
+            if id(target) not in validated:
+                if not validator.is_valid(target):
+                    return False
+                validated.add(id(target))
+                if isinstance(target, dict):
+                    targets.append((target, resource))
+        pending.extend((child, resource) for child in spec.subresources_of(current) if isinstance(child, dict))
         if isinstance(current.get("dependencies"), dict):
-            pending.extend(child for child in current["dependencies"].values() if isinstance(child, dict))
+            pending.extend((child, resource) for child in current["dependencies"].values() if isinstance(child, dict))
     return True
 
 

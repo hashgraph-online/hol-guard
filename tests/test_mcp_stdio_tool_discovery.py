@@ -26,6 +26,15 @@ from codex_plugin_scanner.verification_case import RuntimeTrace
         ({"$schema": []}, False),
         ({"properties": {"value": False}}, True),
         ({"$ref": "urn:example:external"}, True),
+        ({"$ref": "#/examples/0", "examples": [{"type": "invalid"}]}, False),
+        ({"$ref": "#/missing"}, False),
+        ({"$ref": "#/examples/-1", "examples": [True]}, False),
+        ({"$ref": "#/examples/00", "examples": [True]}, False),
+        ({"$ref": "#%2Fexamples%2F0", "examples": [False]}, True),
+        ({"$ref": "#/examples/x~2", "examples": {"x~2": True}}, False),
+        ({"$defs": {"child": {"$id": "urn:child", "$ref": "#/examples/0", "examples": [True]}}}, True),
+        ({"$ref": "#/examples/0", "examples": [{"$ref": "#/examples/0"}]}, True),
+        ({"$ref": "#/examples/0", "examples": [{"$ref": "#/examples/1"}, {"required": 1}]}, False),
         ({"properties": {"key": {"$ref": "invalid reference"}}}, False),
         ({"$defs": {"value": {"$id": "urn:example:child", "$schema": "urn:example:unknown"}}}, False),
         ({"properties": {"x": {"$schema": "http://json-schema.org/draft-07/schema#"}}}, False),
@@ -36,6 +45,20 @@ from codex_plugin_scanner.verification_case import RuntimeTrace
 )
 def test_discovery_uses_only_bundled_schema_dialects(schema, valid):
     assert valid_tool_schemas([{"inputSchema": {"type": "object", **schema}}]) is valid
+
+
+@pytest.mark.parametrize("keyword", ["$defs", "definitions"])
+@pytest.mark.parametrize(
+    "target, valid", [({"type": "invalid"}, False), ({"$schema": "urn:unknown"}, False), ({"type": "integer"}, True)]
+)
+def test_local_schema_targets_in_older_drafts(keyword, target, valid):
+    schema = {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "$ref": f"#/{keyword}/x~1y",
+        keyword: {"x/y": target},
+    }
+    assert valid_tool_schemas([{"inputSchema": schema}]) is valid
 
 
 def test_stdio_receipt_counts_captured_bytes_before_diagnostic_escaping(tmp_path, monkeypatch):
