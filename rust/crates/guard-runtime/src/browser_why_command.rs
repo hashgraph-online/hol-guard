@@ -190,7 +190,12 @@ fn facts(intent: &Map<String, Value>) -> Vec<Value> {
     for (name, fields) in FACT_FIELDS {
         let Some((field, value)) = fields
             .iter()
-            .map(|field| (*field, fact_value(stored_fact(name, intent.get(*field)).as_ref())))
+            .map(|field| {
+                (
+                    *field,
+                    fact_value(stored_fact(name, intent.get(*field)).as_ref()),
+                )
+            })
             .find(|(_, value)| !value.is_null())
         else {
             continue;
