@@ -35,6 +35,8 @@ SIBLING_CD_FILTER_CHAIN_CASE = "omp-native-sibling-cd-filter-chains"
 # The same root-anchored run twice, joined by `;`, each bounded by its own
 # `head` or `tail`.
 SIBLING_CD_SEQUENCED_CASE = "omp-native-sibling-cd-jest-sequenced-runs"
+# The same runs with a quoted `|` in a grep alternation or a filter pattern.
+SIBLING_CD_QUOTED_PIPE_CASE = "omp-native-sibling-cd-quoted-pipe-patterns"
 # A relative climb from the project into the sibling checkout, then its Jest
 # entry run.
 SIBLING_RELATIVE_CLIMB_CASE = "omp-native-shell-relative-climb-sibling-test-run"
@@ -77,6 +79,7 @@ def add_sibling_test_runner(home: Path, scenario_id: str | None, environment: di
             SIBLING_CD_LIST_GREP_CASE,
             SIBLING_CD_FILTER_CHAIN_CASE,
             SIBLING_CD_SEQUENCED_CASE,
+            SIBLING_CD_QUOTED_PIPE_CASE,
             SIBLING_RELATIVE_CLIMB_CASE,
             SIBLING_HOME_LAUNCHER_CASE,
         )

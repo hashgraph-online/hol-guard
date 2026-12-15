@@ -739,13 +739,8 @@ fn filter_stage(tokens: &[Token]) -> Option<String> {
 }
 
 /// One command's words, quoted back into text, or `None` when a word is an
-/// operator or carries one inside quotes. A `;`, `<`, `>` or `&` that the
-/// sandbox's shell would read again cannot be rejoined as the word it was. A
-/// `|` still inside a word was quoted or escaped, because the lexer ends a
-/// word at every `|` the shell acts on, and `shell_quote` writes it back
-/// inside single quotes, as it does for a peeled core
-/// ([`CORE_ARGUMENT_REJECT`]). The alternation in `grep -n "a\|b" f; ls`
-/// therefore reaches `grep` as the text it was issued as.
+/// operator or carries one inside quotes ([`CORE_ARGUMENT_REJECT`]): a `|`
+/// left in a word was quoted, and `shell_quote` single-quotes it back.
 fn plain_words(tokens: &[Token]) -> Option<String> {
     if tokens.is_empty()
         || tokens.iter().any(|token| {
