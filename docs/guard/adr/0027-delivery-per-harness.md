@@ -66,6 +66,19 @@ under ADR 0023 until a workspace-write box ships.
    - while the hook still rewrites contained calls for the harness, finds the rewritten sink command
      and passes it through, so the shim and the rewrite never box a call twice;
    - writes no command text, path or value to its own records.
+
+   As built, the shim is the runtime itself, linked at `<guard home>/shell/<harness>/<bash|zsh>`,
+   and knows it is a shim from that path alone. The host receipt is bound to the harness, the
+   canonical working directory and the exact call text, lives two minutes and is removed by the
+   first call that takes it; the hook does not pass a session id to the shell, so the session
+   binding is that harness and directory. The hook issues one only for a plain allow it answers
+   itself, and only while the harness's shim folder exists. A saved approval and an allow the
+   daemon answers after the hook defers issue none yet, so no install enables a shim until they
+   do (the approval invariant). A call with no receipt goes through the contained sink in the
+   same process, so the sink's own authority check and box self-check run before it, and
+   a passed-through rewrite must be the hook's exact quoting of this runtime's sink, run with no
+   shell. Harness setup forms other than `-c` (a probe with positional arguments, a script file)
+   are refused until a profile names them.
 3. **Hook rewrite stays** for harnesses with no shell switch (GSB-T048), and becomes the fallback
    wherever the shim is not installed.
 4. **Receipt and re-issue** is labeled a fallback wherever it remains (GSB-T049), and a pair whose
@@ -95,8 +108,9 @@ Each is a local check against an installed harness, recorded in the harness prof
   name was ignored without a message. The selected shell carries the harness's own work as well as
   tool calls: an environment probe (`-c env`), the login-shell snapshot setup (`-c -l`, which writes
   under the harness's state folder), and each Bash call as `-c` with the snapshot sourced ahead of the
-  call. So the shim must pass a call without a receipt through to the real shell unchanged, and must
-  find the call the hook saw inside the `-c` text rather than expect it alone.
+  call. So the profile must name the environment probe and the snapshot setup as setup forms the
+  shim passes to the real shell unchanged; every other call without a receipt still runs in the box.
+  The shim must also find the call the hook saw inside the `-c` text rather than expect it alone.
 
 - OpenCode 1.18.31 (checked with a one-call `opencode run` and a project plugin). A plugin that
   sets `output.args.command` in `tool.execute.before` changes the command the bash tool runs; the
