@@ -52,6 +52,8 @@ def test_skill_errors_do_not_repeat_paths_links_or_read_errors(tmp_path: Path) -
         "---\nname: demo\ndescription: [example]\n---",
         "---\nname: demo\ndescription: [broken\n---",
         "---\nname: demo\n'name': other\ndescription: example\n---",
+        "---\nname: demo\n? !!str {=: name}\n: other\ndescription: example\n---",
+        "---\nname: demo\ndescription: first\n? !!str {=: description}\n: second\n---",
         "---\nname: demo\ndescription: first\ndescription: second\n---",
         "---\nname: demo\ndescription: " + "a" * 32768 + "\n---",
     ],

@@ -24,7 +24,9 @@ class _VerificationLoader(_SkillLoader):
         if isinstance(node, MappingNode):
             seen: set[str] = set()
             for key, _ in node.value:
-                if isinstance(key, yaml.ScalarNode) and key.value in ("name", "description"):
+                if not isinstance(key, yaml.ScalarNode) or key.tag != "tag:yaml.org,2002:str":
+                    raise yaml.YAMLError("Skill field names must be plain string keys")
+                if key.value in ("name", "description"):
                     if key.value in seen:
                         raise yaml.YAMLError("Duplicate required skill field")
                     seen.add(key.value)
