@@ -126,3 +126,52 @@ def _contained_receipt(receipt: object) -> bool:
         and isinstance(receipt.get("required_execution_profile"), str)
         and receipt.get("observe_mode") is not True
     )
+
+
+def directory_plan(
+    payload: dict[str, object], *, workspace: Path, home: Path | None
+) -> tuple[Path, bool, dict[str, object], dict[str, object]]:
+    """Decode both authorization forms from one native directory resolution."""
+    from ..native_restricted_pytest import restricted_native
+
+    source = payload.get("tool_input")
+    if (
+        not isinstance(source, dict)
+        or not isinstance(source.get("cwd"), str)
+        or "toolInput" in payload
+        or "arguments" in payload
+    ):
+        raise _reject()
+    answer = restricted_native(
+        "contained_run_directory",
+        {"cwd": source.get("cwd"), "command": source.get("command"), "workspace": workspace, "home": home},
+        dict,
+    )
+    root, bounded, command = answer.get("root"), answer.get("bounded"), answer.get("command")
+    if (
+        not isinstance(root, str)
+        or not Path(root).is_absolute()
+        or "\x00" in root
+        or not isinstance(bounded, bool)
+        or not isinstance(command, str)
+        or not command
+        or "\x00" in command
+    ):
+        raise _reject()
+    rest = {key: value for key, value in source.items() if key != "cwd"}
+    rooted = {**payload, "cwd": root, "tool_input": rest}
+    changed = {**payload, "tool_input": {**rest, "command": command}}
+    return Path(root), bounded, rooted, changed
+
+
+def anchored_argv(command: tuple[str, ...], directory: Path) -> list[str]:
+    from ..native_restricted_pytest import restricted_native
+
+    words: list[str] = restricted_native("contained_anchor_argv", {"command": command, "directory": directory}, list)
+    if (
+        len(words) != len(command)
+        or not words
+        or not all(isinstance(word, str) and "\x00" not in word for word in words)
+    ):
+        raise _reject()
+    return words
