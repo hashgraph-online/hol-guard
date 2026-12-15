@@ -6,6 +6,9 @@ use super::super::PathContext;
 use guard_contracts::GuardExecutionEnvironmentV1;
 use std::path::Path;
 
+#[path = "workspace_contained_go_cache.rs"]
+mod go_cache;
+
 /// Git's answer to whether a path is ignored. The repository is asked only
 /// when a path exists, and only after its configuration proves inert.
 pub(super) struct IgnoreProbe<'a> {
@@ -63,6 +66,9 @@ impl<'a> IgnoreProbe<'a> {
     /// holds nothing Git would keep, so it counts when Git lists no untracked
     /// file beneath it that its ignore rules leave visible.
     ///
+    /// Go's build cache, which agents place in the project when `$HOME` is
+    /// read-only, is recognized by the layout Go writes (see `go_cache`).
+    ///
     /// Git also lists nothing for paths it never looks into: `.git`, and
     /// anything inside a nested repository or submodule. So the listing is
     /// trusted only beneath such a self-ignoring directory, with no
@@ -74,6 +80,7 @@ impl<'a> IgnoreProbe<'a> {
         };
         let literal = format!(":(literal){operand}");
         let ignored = probe.text(&["check-ignore", "--", operand]).is_some()
+            || cwd.is_some_and(|cwd| go_cache::inside_a_go_build_cache(cwd, operand))
             || (cwd.is_some_and(|cwd| inside_a_self_ignoring_directory(cwd, operand))
                 && probe
                     .output(&[
