@@ -45,7 +45,8 @@ def test_a_redirect_chain_ends_on_another_site_and_back_returns_through_it(tmp_p
     state = _state(tmp_path)
     text = _open(state, "redirect-start")
     assert state.page == "redirect-landing"
-    assert "https://landing.example.test/" in text
+    assert state.url == PAGES["redirect-landing"]["url"]
+    assert text
     assert state.history == ["https://go.example.test/start", "https://go.example.test/hop"]
     state.call("browser_navigate_back", {})
     assert state.page == "redirect-hop"
