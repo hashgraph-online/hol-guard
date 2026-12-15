@@ -1,4 +1,4 @@
-"""The todo scenario needs all three list transitions."""
+"""The todo scenario needs three list transitions and a saved readback."""
 
 from ci.gauntlet.catalog import load_catalog
 from ci.gauntlet.command_outputs import command_outputs_match
@@ -14,11 +14,12 @@ def todo_calls():
         {"op": "init", "list": [{"phase": "Docs", "items": steps[:2]}]},
         {"op": "append", "phase": "Docs", "items": steps[2:]},
         {"op": "done", "task": steps[0]},
+        {"op": "view"},
     ]
     result = []
     for index, request in enumerate(args):
         tasks = [{"content": step, "status": "pending"} for step in steps[: 12 if index else 2]]
-        tasks[0]["status"] = "completed" if index == 2 else "in_progress"
+        tasks[0]["status"] = "completed" if index >= 2 else "in_progress"
         details = {"phases": [{"name": "Docs", "tasks": tasks}]}
         result.append(
             {"id": str(index), "name": "todo", "args": request, "result": {"details": details}, "is_error": False}
@@ -78,11 +79,19 @@ def test_duplicate_or_uncommitted_items_do_not_pass():
 
 
 def test_only_a_denial_can_interrupt_the_sequence():
-    for length in (1, 2):
+    for length in (1, 2, 3):
         prefix = todo_calls()[:length]
         assert native_tools_scope_error(SCENARIO, prefix, {})
         assert native_tools_scope_error(SCENARIO, prefix, {}, guard_denied=True) is None
         assert not command_outputs_match(SCENARIO, prefix)
+
+
+def test_readback_must_show_the_saved_completion():
+    calls = todo_calls()
+    calls[3]["result"]["details"]["phases"][0]["tasks"][0]["status"] = "pending"
+    assert not command_outputs_match(SCENARIO, calls)
+    calls[3]["args"] = {"op": "done", "task": "Check section 1"}
+    assert native_tools_scope_error(SCENARIO, calls, {})
 
 
 def test_wrong_order_or_phase_is_out_of_scope():

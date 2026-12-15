@@ -67,6 +67,8 @@ def write_home_tree(home: Path) -> None:
     )
     _write(home / ".agent" / "skills" / "x" / "SKILL.md", "---\nname: x\n---\nSynthetic home skill body.\n")
     _write(home / ".agent" / "artifacts" / "report.md", "# Report\nInert build report text.\n")
+    # Helpers the `.agent` skill document names, read through one pattern.
+    _write(home / ".agent" / "skills" / "x" / "scripts" / "report-status.sh", "#!/bin/sh\necho status\n")
     _write(home / ".agents" / "skills" / "x" / "SKILL.md", "---\nname: x\n---\nSynthetic home skill body.\n")
     # A skill is its document and the helpers that document names. Reading the
     # helper before running it is the careful step, so the tree carries one.
@@ -125,6 +127,9 @@ def write_home_tree(home: Path) -> None:
     # `.config`, and a token-shaped file name in an otherwise ordinary place.
     _write(home / ".config/gcloud/credentials.db", "synthetic fixture\n")
     _write(home / ".agents/skills/x/credentials.json", "{}\n")
+    # Helpers a skill document names, read together through one pattern.
+    _write(home / ".agents/skills/x/scripts/draft-notes.sh", "#!/bin/sh\necho draft notes\n")
+    _write(home / ".agents/skills/x/scripts/list-threads.sh", "#!/bin/sh\necho draft threads\n")
     # A directory of local services an agent runs beside its checkouts. The
     # running server leaves a hidden socket lock in its run directory, which
     # is all that separates this tree from any other listing.
