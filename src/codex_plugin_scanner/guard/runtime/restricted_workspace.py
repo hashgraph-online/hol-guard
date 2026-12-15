@@ -14,6 +14,7 @@ from pathlib import Path
 from ..native_restricted_pytest import restricted_native
 from .contained_authority import settled_authority
 from .contained_denial_note import denial_note
+from .contained_test_request import receipt_route
 from .contained_worktree_add import WORKTREE_ADD_REASON, run_worktree_add
 from .git_execution_safety import trusted_git_binary_for_cwd
 from .host_steps import run_on_host
@@ -59,15 +60,7 @@ _BOOTSTRAP_SECONDS = 30
 
 def receipt_matches(receipt: object) -> bool:
     """Whether `receipt` is a live workspace-sandbox requirement."""
-    return (
-        isinstance(receipt, Mapping)
-        and receipt.get("decision") == "deny"
-        and receipt.get("policy_action") == "sandbox-required"
-        and receipt.get("reason_code") == WORKSPACE_REASON
-        and receipt.get("required_execution_profile") == WORKSPACE_PROFILE
-        and receipt.get("observe_mode") is not True
-        and isinstance(receipt.get("command_binding_digest"), str)
-    )
+    return receipt_route(receipt) == "workspace"
 
 
 def _host_backend() -> str | None:
