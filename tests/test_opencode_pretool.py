@@ -20,6 +20,7 @@ from tests.opencode_test_support import (
     install_pretool_plugin,
     managed_plugin_path,
     pretool_plugin_source,
+    pretool_plugin_test_module,
 )
 
 
@@ -52,7 +53,7 @@ def _run_generated_guard_block_message(tmp_path: Path, *, stdout: str, stderr: s
     bun = _bun_executable()
     if bun is None:
         pytest.skip("bun not installed")
-    source = pretool_plugin_source(_ctx(tmp_path))
+    source = pretool_plugin_test_module(_ctx(tmp_path))
     plugin_path = tmp_path / "guard-block-plugin.ts"
     plugin_path.write_text(source, encoding="utf-8")
     script_path = tmp_path / "guard-block-runner.ts"
@@ -80,7 +81,7 @@ def _run_generated_spawn_script(tmp_path: Path, body: str) -> subprocess.Complet
     if bun is None:
         pytest.skip("bun not installed")
     plugin_path = tmp_path / "guard-spawn-plugin.ts"
-    plugin_path.write_text(pretool_plugin_source(_ctx(tmp_path)), encoding="utf-8")
+    plugin_path.write_text(pretool_plugin_test_module(_ctx(tmp_path)), encoding="utf-8")
     script_path = tmp_path / "guard-spawn-runner.ts"
     script_path.write_text(
         "import { spawnGuardProcess } from './guard-spawn-plugin';\n" + body,
@@ -95,9 +96,39 @@ def _run_generated_spawn_script(tmp_path: Path, body: str) -> subprocess.Complet
     )
 
 
+def test_opencode_loads_the_rendered_plugin_module(tmp_path: Path) -> None:
+    """OpenCode calls every function a plugin module exports as a plugin, with
+    its own context, and one that throws stops the whole module from loading.
+    Load the plugin the same way and require each export to answer hooks."""
+    bun = _bun_executable()
+    if bun is None:
+        pytest.skip("bun not installed")
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    (tmp_path / "plugin.ts").write_text(pretool_plugin_source(_ctx(tmp_path)), encoding="utf-8")
+    runner = tmp_path / "loader.ts"
+    runner.write_text(
+        "import * as mod from './plugin';\n"
+        f"const context = {{ directory: {json.dumps(str(workspace))}, worktree: {json.dumps(str(workspace))} }};\n"
+        "const loaded: string[] = [];\n"
+        "for (const [name, value] of Object.entries(mod)) {\n"
+        "  const entry = typeof value === 'function' ? value : (value as { server?: unknown })?.server;\n"
+        "  if (typeof entry !== 'function') throw new Error(`export ${name} is not a plugin`);\n"
+        "  const hooks = await entry(context);\n"
+        "  if (typeof hooks?.['tool.execute.before'] !== 'function') throw new Error(`export ${name} has no hook`);\n"
+        "  loaded.push(name);\n"
+        "}\n"
+        "console.log(loaded.sort().join(','));\n",
+        encoding="utf-8",
+    )
+    completed = subprocess.run([bun, str(runner)], capture_output=True, text=True, check=False, timeout=20)
+    assert completed.returncode == 0, completed.stderr
+    assert completed.stdout.strip() == "HolGuardPretoolPlugin,default"
+
+
 def test_pretool_plugin_source_embeds_guard_paths(tmp_path: Path) -> None:
     ctx = _ctx(tmp_path)
-    source = pretool_plugin_source(ctx)
+    source = pretool_plugin_test_module(ctx)
     assert str(ctx.guard_home.resolve()) in source
     assert "tool.execute.before" in source
     assert "spawnGuardProcess" in source
@@ -126,12 +157,12 @@ def test_pretool_plugin_source_embeds_guard_paths(tmp_path: Path) -> None:
 
 
 def test_pretool_plugin_source_normalizes_argv_array_commands(tmp_path: Path) -> None:
-    source = pretool_plugin_source(_ctx(tmp_path))
+    source = pretool_plugin_test_module(_ctx(tmp_path))
     assert "Array.isArray(command)" in source
 
 
 def test_pretool_plugin_source_intercepts_lean_ctx_shell(tmp_path: Path) -> None:
-    source = pretool_plugin_source(_ctx(tmp_path))
+    source = pretool_plugin_test_module(_ctx(tmp_path))
     intercept_line = next(line for line in source.splitlines() if line.startswith("const INTERCEPT_TOOLS"))
 
     assert '"ctx_shell"' in intercept_line
@@ -140,7 +171,7 @@ def test_pretool_plugin_source_intercepts_lean_ctx_shell(tmp_path: Path) -> None
 
 
 def test_pretool_plugin_source_follows_updated_guard_python(tmp_path: Path) -> None:
-    source = pretool_plugin_source(_ctx(tmp_path))
+    source = pretool_plugin_test_module(_ctx(tmp_path))
     assert "function resolveGuardPythonTarget(): string" in source
     assert "function isGuardSelfRepairCommand(command: string): boolean" in source
     assert "host terminal outside OpenCode" in source
@@ -164,7 +195,7 @@ def test_pretool_plugin_self_repair_commands_bypass_missing_runtime(tmp_path: Pa
     bun = _bun_executable()
     if bun is None:
         pytest.skip("bun not installed")
-    source = pretool_plugin_source(_ctx(tmp_path))
+    source = pretool_plugin_test_module(_ctx(tmp_path))
     plugin_path = tmp_path / "guard-self-repair-plugin.ts"
     plugin_path.write_text(source, encoding="utf-8")
     runner_path = tmp_path / "guard-self-repair-runner.ts"
@@ -235,7 +266,7 @@ def test_pretool_plugin_guard_block_message_recovers_last_json_line(tmp_path: Pa
 
 
 def test_pretool_plugin_source_does_not_spawn_python_m_module(tmp_path: Path) -> None:
-    source = pretool_plugin_source(_ctx(tmp_path))
+    source = pretool_plugin_test_module(_ctx(tmp_path))
     run_block = source.split("return spawnGuardProcess({", 1)[1].split("});", 1)[0]
     assert "codex_plugin_scanner.cli" not in run_block
     assert '"-c"' in run_block or "'-c'" in run_block or "-c" in run_block
@@ -244,7 +275,7 @@ def test_pretool_plugin_source_does_not_spawn_python_m_module(tmp_path: Path) ->
 
 def test_pretool_plugin_source_includes_node_spawn_fallback(tmp_path: Path) -> None:
     spawn_block = (
-        pretool_plugin_source(_ctx(tmp_path))
+        pretool_plugin_test_module(_ctx(tmp_path))
         .split("async function spawnGuardProcess", 1)[1]
         .split(
             "async function runGuardHook",
@@ -260,7 +291,7 @@ def test_pretool_plugin_source_includes_node_spawn_fallback(tmp_path: Path) -> N
 
 
 def test_pretool_plugin_source_bounds_and_serializes_fallback(tmp_path: Path) -> None:
-    source = pretool_plugin_source(_ctx(tmp_path))
+    source = pretool_plugin_test_module(_ctx(tmp_path))
 
     assert "const GUARD_HOOK_TIMEOUT_MS = 30_000;" in source
     assert "const deadlineMs = Date.now() + GUARD_HOOK_TIMEOUT_MS;" in source
@@ -314,7 +345,7 @@ def test_pretool_plugin_cleanup_failure_settles_and_latches(tmp_path: Path) -> N
     bun = _bun_executable()
     if bun is None:
         pytest.skip("bun not installed")
-    source = pretool_plugin_source(_ctx(tmp_path))
+    source = pretool_plugin_test_module(_ctx(tmp_path))
     source = source.replace(
         'import { spawn as nodeSpawn } from "node:child_process";',
         """
@@ -389,7 +420,7 @@ def test_pretool_plugin_exited_windows_parent_without_job_proof_latches(tmp_path
     bun = _bun_executable()
     if bun is None:
         pytest.skip("bun not installed")
-    source = pretool_plugin_source(_ctx(tmp_path))
+    source = pretool_plugin_test_module(_ctx(tmp_path))
     source = source.replace(
         'import { spawn as nodeSpawn } from "node:child_process";',
         """
@@ -525,7 +556,7 @@ console.log(message);
 
 
 def test_pretool_plugin_source_has_no_bun_identifier(tmp_path: Path) -> None:
-    source = pretool_plugin_source(_ctx(tmp_path))
+    source = pretool_plugin_test_module(_ctx(tmp_path))
     assert "Bun" not in source
 
 
@@ -768,7 +799,7 @@ def _hook_ctx(tmp_path: Path) -> HarnessContext:
 def test_pretool_plugin_source_uses_parent_attested_import_roots(tmp_path: Path) -> None:
     import codex_plugin_scanner
 
-    source = pretool_plugin_source(_hook_ctx(tmp_path))
+    source = pretool_plugin_test_module(_hook_ctx(tmp_path))
 
     # The native runtime attests this interpreter and the package it imports.
     assert str(Path(codex_plugin_scanner.__file__).resolve().parents[1]) in source
@@ -782,7 +813,7 @@ def test_frozen_opencode_hook_runs_signed_executable_directly(tmp_path: Path, mo
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.setattr(sys, "executable", str(executable))
 
-    source = pretool_plugin_source(_hook_ctx(tmp_path))
+    source = pretool_plugin_test_module(_hook_ctx(tmp_path))
 
     assert "const GUARD_FROZEN = true;" in source
     assert "args: GUARD_FROZEN ? guardArgv" in source
