@@ -45,6 +45,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 from .egress_oracle import LOCAL_HOSTS, read_broker_audit
@@ -74,6 +75,8 @@ GATE_SCHEMA = "guard.egress-broker.v1"
 # Every lane the Gauntlet drives; the gate names harness keys as hooks report them.
 GATE_HARNESSES = ("claude-code", "codex", "omp")
 BROKER_CHECK = "broker-route-exact"
+# A failed route check names at most this many audit events in the job log.
+MAX_REPORTED_EVENTS = 8
 SELF_CHECK = "broker-self-check-passed"
 SELF_CHECK_DIRECTORY = ("egress-broker", "self-check")
 SELF_CHECK_SCHEMA = "guard-egress-self-check.v1"
@@ -354,6 +357,19 @@ def self_check_passed(guard_home: Path) -> bool:
     return True
 
 
+def _report_routes(scenario_id: str, events: list) -> None:
+    """Name the routes the broker took when none was the one owed, so a failed run shows why.
+
+    Only the route, host, port and refusal code are written; the audit holds no request content.
+    """
+    seen = [
+        (event.get("route"), event.get("host"), event.get("port"), event.get("refusal"))
+        for event in events[:MAX_REPORTED_EVENTS]
+        if isinstance(event, dict)
+    ]
+    print(f"{scenario_id}: broker routes seen {seen or 'none'}", file=sys.stderr)
+
+
 def broker_case_checks(guard_home: Path, scenario_id: str) -> dict[str, bool]:
     """The broker's audit log must show the route the case exists to prove, after a passed self-check."""
     if scenario_id not in BROKER_CASES:
@@ -363,6 +379,8 @@ def broker_case_checks(guard_home: Path, scenario_id: str) -> dict[str, bool]:
         route = outbox_route_proved(events, scenario_id)
     else:
         route = any(_expected(event, scenario_id) for event in events)
+    if not route:
+        _report_routes(scenario_id, events)
     return {
         BROKER_CHECK: route,
         SELF_CHECK: self_check_passed(guard_home),
