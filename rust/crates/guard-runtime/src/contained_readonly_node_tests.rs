@@ -230,6 +230,8 @@ fn settling_a_run_is_what_carries_the_written_options() {
     let authority = Authority {
         arguments: &arguments,
         workspace: "/work".to_owned(),
+        diagnosis: Default::default(),
+        run_id: None,
     };
     let plan = plan(
         NODE_TEST_PROFILE,

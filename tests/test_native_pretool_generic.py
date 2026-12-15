@@ -427,11 +427,9 @@ def test_supported_cli_pretool_worker_exception_points_stderr_at_the_guard_log(
     assert records[0].exc_info is None
 
 
-@pytest.mark.parametrize("native_input", [False, True])
 def test_cli_frames_raw_payload_before_harness_normalization(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    native_input: bool,
 ) -> None:
     raw_payload: dict[str, object] = {
         "event": "beforeShellExecution",
@@ -441,28 +439,26 @@ def test_cli_frames_raw_payload_before_harness_normalization(
     context = HarnessContext(tmp_path / "home", tmp_path / "workspace", tmp_path / "guard-home")
     store = GuardStore(context.guard_home)
     config = GuardConfig(guard_home=context.guard_home, workspace=context.workspace_dir)
-    args = argparse.Namespace(harness="cursor", runtime_harness=None, event_file=None, json=True)
+    args = argparse.Namespace(harness="claude-code", runtime_harness="grok", event_file=None, json=True)
     seen: dict[str, object] = {}
 
     monkeypatch.setattr(commands_hook, "_require_guard_context", lambda _value: context)
     monkeypatch.setattr(commands_hook, "_require_guard_store", lambda _value: store)
     monkeypatch.setattr(commands_hook, "_require_guard_config", lambda _value: config)
 
-    def load_payload(*_args: object, **kwargs: object) -> dict[str, object]:
-        assert not native_input
-        assert kwargs["normalize"] is False
-        return raw_payload
+    def attribute_harness(requested: str) -> str:
+        assert requested == "claude-code"
+        return "cursor"
 
-    def route_native(*_args: object, **kwargs: object) -> int:
+    def route_native(routed: argparse.Namespace, **kwargs: object) -> int:
+        assert routed.harness == "cursor"
         seen["payload"] = kwargs["payload"]
         seen["admission"] = kwargs["admission"]
         return 17
 
-    admission = ("PreToolUse", 105.0, None) if native_input else None
-    monkeypatch.setattr(commands_hook, "_load_hook_payload", load_payload)
-    monkeypatch.setattr(
-        commands_hook, "native_cli_hook_input", lambda **_kwargs: (raw_payload, admission) if native_input else None
-    )
+    admission = ("PreToolUse", 105.0, None)
+    monkeypatch.setattr(commands_hook, "resolve_runtime_hook_harness", attribute_harness)
+    monkeypatch.setattr(commands_hook, "native_cli_hook_input", lambda **_kwargs: (raw_payload, admission))
     monkeypatch.setattr(commands_hook, "route_native_hook", route_native)
 
     result = commands_hook._run_guard_hook_command(
@@ -472,7 +468,7 @@ def test_cli_frames_raw_payload_before_harness_normalization(
         context=context,
         store=store,
         config=config,
-        input_text='{"event":"beforeShellExecution"}',
+        input_text=json.dumps(raw_payload),
     )
 
     assert result == 17

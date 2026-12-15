@@ -18,6 +18,8 @@ pub(crate) const HOOK_REVIEW_FENCE_FEATURE: &str = "hook-review-fence-v1";
 pub(crate) const POST_TOOL_REVIEW_REFRESH_FEATURE: &str = "hook-post-tool-review-refresh-v1";
 pub(crate) const HOOK_POLICY_FENCE_WINDOW_WRITE_FEATURE: &str = "hook-policy-fence-window-write-v1";
 pub(crate) const HOOK_POLICY_FENCE_WINDOW_WAIT_FEATURE: &str = "hook-policy-fence-window-wait-v1";
+pub(crate) const REVIEW_REFRESH_COMMAND: &str = "hook-review-refresh";
+pub(crate) const REVIEW_REFRESH_FEATURE: &str = "hook-review-refresh-v1";
 const REQUEST_SCHEMA: &str = "guard-hook-policy-fence-window-request.v1";
 const RESULT_SCHEMA: &str = "guard-hook-policy-fence-window-result.v1";
 const EVENT_NAME: &str = "policy_source_fence_window";
@@ -473,6 +475,7 @@ mod persistence;
 
 #[path = "hook_policy_fence_window_review.rs"]
 mod review;
+pub(crate) use review::run_refresh_command;
 
 #[cfg(test)]
 #[path = "hook_policy_fence_window_op_tests.rs"]

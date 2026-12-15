@@ -154,14 +154,7 @@ fn wrapped(
     })
 }
 
-/// Whether `receipt` sends the call to any contained profile.
-pub(super) fn contained_receipt(receipt: &Map<String, Value>) -> bool {
-    let text = |name: &str| receipt.get(name).and_then(Value::as_str);
-    text("decision") == Some("deny")
-        && text("policy_action") == Some("sandbox-required")
-        && text("required_execution_profile").is_some()
-        && receipt.get("observe_mode") != Some(&Value::Bool(true))
-}
+pub(super) use guard_command::contained_expectation::contained_receipt;
 
 /// The root a peeled `directory` runs from, and whether it is that root as
 /// spelled: the workspace when the directory lies in it, else the root of
@@ -216,6 +209,7 @@ fn bounded(
     }
     let result = run();
     let (captured, cut) = signals.output.leave();
+    let result = deadline_reported(result, output, signals);
     let mut saved = true;
     let chain = match (output, log) {
         (_, Some(file)) => {
@@ -274,6 +268,32 @@ fn bounded(
     signals.output.out(format!("{label}\n").as_bytes());
     Ok(0)
 }
+
+/// A run stopped at its deadline ends as `timeout` ends it under the shell:
+/// with status 124, after which the report the agent wrote still runs, so a
+/// `|| echo <label>` fallback prints and the call succeeds. The deadline is
+/// the one the agent asked for or Guard's cap below it; nothing else the
+/// sink refuses ends this way.
+fn deadline_reported(
+    result: Outcome<i32>,
+    output: Option<&ContainedOutput>,
+    signals: &process::Signals,
+) -> Outcome<i32> {
+    let reported = output
+        .is_some_and(|output| output.status_label.is_some() || output.failure_label.is_some());
+    match result {
+        Err(failure) if reported && failure.reason == DEADLINE_REASON => {
+            signals
+                .output
+                .err(format!("{}: {}\n", failure.reason, failure.message).as_bytes());
+            Ok(failure.exit_code)
+        }
+        other => other,
+    }
+}
+
+/// The reason a run stopped at its deadline gives.
+const DEADLINE_REASON: &str = "pytest_restricted_timeout";
 
 /// What the echo's `$?` reads: after a chain, its last stage's status; after
 /// `head` or `tail`, theirs; otherwise the core's.

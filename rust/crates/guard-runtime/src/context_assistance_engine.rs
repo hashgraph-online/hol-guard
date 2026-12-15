@@ -256,6 +256,7 @@ impl Engine {
             Request::AdmitNetworkContext {
                 scope_id,
                 package_id,
+                ciphertext_digest,
             } => {
                 let scope = self
                     .scopes
@@ -265,9 +266,12 @@ impl Engine {
                 if scope.revoked {
                     return Err(RuntimeError::ScopeDenied);
                 }
-                scope
-                    .graph
-                    .admit_network_context(runtime, &self.home, &package_id)
+                scope.graph.admit_network_context(
+                    runtime,
+                    &self.home,
+                    &package_id,
+                    &ciphertext_digest,
+                )
             }
             #[cfg(feature = "agent_network_mls")]
             Request::ApproveNetworkContextSend { .. }

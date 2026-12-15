@@ -7,6 +7,7 @@ use crate::claude_hook_bridge_render::py_strip;
 use crate::policy_store::PolicySnapshotStore;
 
 pub(crate) const CLI_FEATURE: &str = "native-hook-unavailable-event-v1";
+pub(crate) const FAILURE_REASON_FEATURE: &str = "hook-unavailable-failure-reason-v1";
 pub(crate) const CLI_COMMAND: &str = "hook-unavailable-event";
 const MAX_CLI_REQUEST_BYTES: usize = 64 * 1024;
 const INVALID: &str = "native_hook_render_invalid";
@@ -15,6 +16,7 @@ const INVALID: &str = "native_hook_render_invalid";
 /// the agent need not rewrite a command that did nothing wrong.
 pub(crate) const UNAVAILABLE_REASON: &str =
     "HOL Guard could not check this action right now. Retry the same action once.";
+const REPAIR_REASON: &str = "HOL Guard's native runtime is not running and could not be restarted. Run `hol-guard repair` in a terminal, then retry.";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -25,6 +27,8 @@ struct CliRequest {
     reason_code: Option<String>,
     #[serde(default)]
     reason: Option<String>,
+    #[serde(default)]
+    failure_code: Option<String>,
     #[serde(default)]
     prompt_reason: Option<String>,
     #[serde(default)]
@@ -43,6 +47,9 @@ pub(crate) fn cli(input: &[u8]) -> Result<Value, String> {
     }
     if let Some(value) = request.reason {
         params.insert("reason".to_owned(), Value::String(value));
+    }
+    if let Some(value) = request.failure_code {
+        params.insert("failure_code".to_owned(), Value::String(value));
     }
     if let Some(value) = request.prompt_reason {
         params.insert("prompt_reason".to_owned(), Value::String(value));
@@ -116,7 +123,7 @@ pub(super) fn render(
             })
             .unwrap_or(false)
     } else if params.get("record_post_tool_activity") == Some(&Value::Bool(true))
-        && matches!(event, "PostToolUse" | "PostToolUseFailure")
+        && POST_ACTIVITY.contains(&event)
     {
         store
             .and_then(|store| {
@@ -144,6 +151,17 @@ pub(super) fn render(
     ]))
 }
 
+const PERMISSION_HOSTS: &[&str] = &["codex", "copilot", "devin", "zcode", "muse"];
+const POST_ACTIVITY: &[&str] = &["PostToolUse", "PostToolUseFailure"];
+
+fn unavailable_code(event: &str) -> &'static str {
+    match event {
+        "PreToolUse" => "native_pre_tool_unavailable",
+        "PostToolUse" => "native_post_tool_unavailable",
+        _ => "native_hook_event_unavailable",
+    }
+}
+
 fn response(
     harness: &str,
     event: &str,
@@ -159,7 +177,7 @@ fn response(
                     "hookSpecificOutput": {"hookEventName": "PermissionRequest"},
                 }));
             }
-            "codex" | "copilot" | "devin" | "zcode" | "muse" => {
+            host if PERMISSION_HOSTS.contains(&host) => {
                 return Ok(json!({"hookSpecificOutput": {"hookEventName": "PermissionRequest"}}));
             }
             _ => {}
@@ -178,19 +196,24 @@ fn response(
             ),
         ));
     }
+    let restart_refused = params.get("failure_code").and_then(Value::as_str)
+        == Some(crate::managed_resident::RESTART_CIRCUIT_OPEN);
     let reason = params
         .get("reason")
         .and_then(Value::as_str)
-        .unwrap_or(UNAVAILABLE_REASON);
+        .unwrap_or(if restart_refused {
+            REPAIR_REASON
+        } else {
+            UNAVAILABLE_REASON
+        });
     let reason_code = params
         .get("reason_code")
         .and_then(Value::as_str)
-        .unwrap_or(match event {
-            "PreToolUse" => "native_pre_tool_unavailable",
-            "PostToolUse" => "native_post_tool_unavailable",
-            _ => "native_hook_event_unavailable",
-        });
-    let prompt_reason = params.get("prompt_reason").and_then(Value::as_str);
+        .unwrap_or_else(|| unavailable_code(event));
+    let prompt_reason = params
+        .get("prompt_reason")
+        .and_then(Value::as_str)
+        .or_else(|| restart_refused.then_some(reason));
     guard_command::hook_responses::fail_closed::response(
         harness,
         event,

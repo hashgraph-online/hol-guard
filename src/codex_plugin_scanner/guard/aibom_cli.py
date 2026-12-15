@@ -31,12 +31,10 @@ from .aibom_models import _AIBOM_MAX_REQUEST_BODY_BYTES as _AIBOM_MAX_REQUEST_BO
 from .aibom_models import _AIBOM_SYNC_BATCH_SIZE as _AIBOM_SYNC_BATCH_SIZE
 from .aibom_models import AibomCliOptions as AibomCliOptions
 from .aibom_models import AibomExportFormat as AibomExportFormat
-from .aibom_reporting import _aggregate_redaction_report as _aggregate_redaction_report
 from .aibom_reporting import _aibom_connection_status as _aibom_connection_status
 from .aibom_reporting import _artifact_rows_from_store as _artifact_rows_from_store
 from .aibom_reporting import _metadata_lookup_from_snapshots as _metadata_lookup_from_snapshots
 from .aibom_reporting import _redact_inventory_store_item as _redact_inventory_store_item
-from .aibom_reporting import _render_aibom_markdown as _render_aibom_markdown
 from .aibom_reporting import _store_only_artifact_metadata_extensions as _store_only_artifact_metadata_extensions
 from .aibom_reporting import _store_row_config_path as _store_row_config_path
 from .aibom_reporting import summarize_aibom_layers as summarize_aibom_layers

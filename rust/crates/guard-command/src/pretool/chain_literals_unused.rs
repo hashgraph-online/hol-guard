@@ -58,6 +58,8 @@ impl Layout {
             })
             .collect();
         for (start, end) in removals(&self.items, candidates, &texts) {
+            // A removed item takes any rewrite of its own words with it.
+            edits.retain(|edit| edit.1 <= start || edit.0 >= end);
             edits.push((start, end, String::new()));
         }
         edits.sort_unstable_by_key(|edit| edit.0);

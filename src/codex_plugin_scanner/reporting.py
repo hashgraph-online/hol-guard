@@ -3,14 +3,22 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from datetime import datetime
 
 from .contributor_review import build_contributor_review, contributor_review_lines
-from .guard_coverage_bridge import build_guard_coverage_bridge, guard_coverage_markdown_lines
+from .guard_coverage_bridge import (
+    build_guard_coverage_bridge,
+    guard_coverage_markdown_lines,
+)
 from .markdown_support import escape_markdown_text
-from .models import GRADE_LABELS, SEVERITY_ORDER, Finding, ScanResult, Severity, severity_from_value
+from .models import GRADE_LABELS, SEVERITY_ORDER, Finding, ScanResult, Severity
+from .models import should_fail_for_severity as should_fail_for_severity
 from .release_diff import build_release_diff
 from .rules import get_rule_docs_url, get_rule_safe_example, get_rule_spec
+from .rules.analyzer_guidance import ANALYZER_GUIDANCE
+from .rules.package_guidance import PACKAGE_GUIDANCE
+from .sarif_projection import project_sarif
 from .universal_result import build_universal_result
 from .verification import VerificationResult, build_verification_payload
 from .version import __version__
@@ -26,6 +34,7 @@ def _finding_explanation(finding: Finding, *, surface: str) -> dict[str, object]
     """Attach stable, public remediation context to every serialized finding."""
 
     spec = get_rule_spec(finding.rule_id)
+    guide = spec or PACKAGE_GUIDANCE.get(finding.rule_id) or ANALYZER_GUIDANCE.get(finding.rule_id)
     docs_url = get_rule_docs_url(finding.rule_id)
     confidence = "medium" if finding.source.startswith("cisco-") else "high"
     location: dict[str, object] = {}
@@ -40,13 +49,13 @@ def _finding_explanation(finding: Finding, *, surface: str) -> dict[str, object]
         "evidenceLocation": location,
         "summary": finding.description or finding.title,
         "safeExample": (
-            spec.safe_example
-            if spec is not None
+            guide.safe_example
+            if guide is not None
             else f"Use a documented safe configuration that avoids {finding.title.lower()}, then rerun the scanner."
         ),
         "dangerousExample": (
-            spec.dangerous_example
-            if spec is not None
+            guide.dangerous_example
+            if guide is not None
             else f"Ship with {finding.title.lower()} present or enabled without reviewing its impact."
         ),
         "docsUrl": docs_url,
@@ -71,7 +80,7 @@ def _finding_payload(finding: Finding, *, surface: str, include_category: bool) 
     return payload
 
 
-def _serialize_trust(result: ScanResult) -> dict[str, object]:
+def serialize_scan_trust(result: ScanResult) -> dict[str, object]:
     report = result.trust_report
     if report is None:
         return {
@@ -144,6 +153,7 @@ def build_json_payload(
     previous_capability_snapshot: dict[str, object] | None = None,
     release_baseline: dict[str, object] | None = None,
     now: datetime | None = None,
+    evidence_max_age_hours: Mapping[str, int] | None = None,
 ) -> dict[str, object]:
     """Convert a scan result into a JSON-serializable payload."""
 
@@ -188,7 +198,7 @@ def build_json_payload(
                 for integration in result.integrations
             ],
         },
-        "trust": _serialize_trust(result),
+        "trust": serialize_scan_trust(result),
         "categories": [
             {
                 "name": category.name,
@@ -231,6 +241,7 @@ def build_json_payload(
             verification=build_verification_payload(verification) if verification is not None else None,
             previous_capability_snapshot=previous_capability_snapshot,
             now=now,
+            evidence_max_age_hours=evidence_max_age_hours,
         ),
     }
     if verification is not None:
@@ -248,7 +259,7 @@ def build_json_payload(
                 "pluginDir": plugin.plugin_dir,
                 "score": plugin.score,
                 "grade": plugin.grade,
-                "trust": _serialize_trust(plugin),
+                "trust": serialize_scan_trust(plugin),
                 "summary": {
                     "findings": plugin.severity_counts,
                     "integrations": [
@@ -294,6 +305,7 @@ def format_json(
     verification: VerificationResult | None = None,
     previous_capability_snapshot: dict[str, object] | None = None,
     release_baseline: dict[str, object] | None = None,
+    evidence_max_age_hours: Mapping[str, int] | None = None,
 ) -> str:
     """Render a scan result as indented JSON."""
 
@@ -312,6 +324,7 @@ def format_json(
             verification=verification,
             previous_capability_snapshot=previous_capability_snapshot,
             release_baseline=release_baseline,
+            evidence_max_age_hours=evidence_max_age_hours,
         ),
         indent=2,
     )
@@ -406,16 +419,42 @@ def format_markdown(result: ScanResult) -> str:
     return "\n".join(lines)
 
 
+def _legacy_sarif_rows(
+    findings: tuple[Finding, ...],
+) -> tuple[list[tuple[int, int, int, int]], set[int]]:
+    orders = sorted(
+        range(len(findings)),
+        key=lambda i: SEVERITY_ORDER[findings[i].severity],
+        reverse=True,
+    )
+    rows = []
+    rules = set()
+    seen = set()
+    for ordinal in orders:
+        finding = findings[ordinal]
+        rank = SEVERITY_ORDER[finding.severity]
+        level = 2 if rank >= SEVERITY_ORDER[Severity.HIGH] else int(rank >= SEVERITY_ORDER[Severity.MEDIUM])
+        location = 1 + int(bool(finding.line_number)) if finding.file_path else 0
+        rows.append((ordinal, level, int(finding.source.startswith("cisco-")), location))
+        if finding.rule_id not in seen:
+            seen.add(finding.rule_id)
+            rules.add(ordinal)
+    return rows, rules
+
+
 def format_sarif(result: ScanResult) -> str:
     """Render a scan result as SARIF 2.1.0 JSON."""
 
-    sorted_findings = _sorted_findings(result.findings)
+    projection = project_sarif(result.findings)
+    rows = _legacy_sarif_rows(result.findings) if projection is None else projection
+    ordered, rule_ordinals = rows
     rules = []
-    seen_rules: set[str] = set()
-    for finding in sorted_findings:
-        if finding.rule_id in seen_rules:
+    for ordinal, _, precision, _ in ordered:
+        if ordinal not in rule_ordinals:
             continue
-        explanation = _finding_explanation(finding, surface=result.scope)
+        finding = result.findings[ordinal]
+        confidence = ("high", "medium")[precision]
+        docs_url = get_rule_docs_url(finding.rule_id)
         help_lines = [finding.remediation or "Review and remediate this finding."]
         if example := get_rule_safe_example(finding.rule_id):
             help_lines.append(example)
@@ -426,45 +465,40 @@ def format_sarif(result: ScanResult) -> str:
                 "name": finding.title,
                 "shortDescription": {"text": finding.title},
                 "fullDescription": {"text": finding.description},
-                "helpUri": explanation["docsUrl"],
+                "helpUri": docs_url,
                 "help": {"text": "\n\n".join(help_lines)},
                 "properties": {
                     "tags": [finding.category, finding.source],
-                    "precision": explanation["confidence"],
+                    "precision": confidence,
                     "problem.severity": finding.severity.value,
-                    "docsUrl": explanation["docsUrl"],
-                    "confidence": explanation["confidence"],
+                    "docsUrl": docs_url,
+                    "confidence": confidence,
                 },
             }
         )
-        seen_rules.add(finding.rule_id)
-
     results = []
-    for finding in sorted_findings:
-        explanation = _finding_explanation(finding, surface=result.scope)
-        level = "note"
-        if SEVERITY_ORDER[finding.severity] >= SEVERITY_ORDER[Severity.HIGH]:
-            level = "error"
-        elif SEVERITY_ORDER[finding.severity] >= SEVERITY_ORDER[Severity.MEDIUM]:
-            level = "warning"
+    for ordinal, level, precision, location_kind in ordered:
+        finding = result.findings[ordinal]
+        confidence = ("high", "medium")[precision]
+        docs_url = get_rule_docs_url(finding.rule_id)
 
         result_entry: dict[str, object] = {
             "ruleId": finding.rule_id,
-            "level": level,
+            "level": ("note", "warning", "error")[level],
             "message": {"text": finding.description},
             "properties": {
                 "severity": finding.severity.value,
                 "category": finding.category,
                 "source": finding.source,
-                "docsUrl": explanation["docsUrl"],
-                "confidence": explanation["confidence"],
+                "docsUrl": docs_url,
+                "confidence": confidence,
             },
         }
-        if finding.file_path:
+        if location_kind:
             physical_location: dict[str, object] = {
                 "artifactLocation": {"uri": finding.file_path},
             }
-            if finding.line_number:
+            if location_kind == 2:
                 physical_location["region"] = {"startLine": finding.line_number}
             location: dict[str, object] = {"physicalLocation": physical_location}
             result_entry["locations"] = [location]
@@ -488,12 +522,3 @@ def format_sarif(result: ScanResult) -> str:
         ],
     }
     return json.dumps(payload, indent=2)
-
-
-def should_fail_for_severity(result: ScanResult, threshold: str | None) -> bool:
-    """Return True when the result contains a finding at or above the threshold."""
-
-    if not threshold or threshold.lower() == "none":
-        return False
-    threshold_severity = severity_from_value(threshold)
-    return any(SEVERITY_ORDER[finding.severity] >= SEVERITY_ORDER[threshold_severity] for finding in result.findings)

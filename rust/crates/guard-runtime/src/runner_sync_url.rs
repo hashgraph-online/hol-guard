@@ -343,6 +343,15 @@ fn urljoin_relative(base: &str, relative: &str) -> String {
     urlunsplit(&parsed.scheme, netloc, path, "", "")
 }
 
+/// The dashboard page where a workspace admin approves package exception
+/// requests, on the same origin as the sync endpoint.
+fn supply_chain_exceptions_review(url: &str) -> String {
+    let parsed = urlsplit(url);
+    with_path(&parsed, SUPPLY_CHAIN_EXCEPTIONS_REVIEW, "", "")
+}
+
+const SUPPLY_CHAIN_EXCEPTIONS_REVIEW: &str = "/guard/ai-firewall/packages";
+
 /// `sync_url`: one derived endpoint, selected by `route`.
 pub(crate) fn sync_url(args: &Value) -> KindResult {
     let args = args_object(args)?;
@@ -355,6 +364,8 @@ pub(crate) fn sync_url(args: &Value) -> KindResult {
         "guard_events" => guard_events(url),
         "insights_share" => receipts_sibling(url, "insights/shares"),
         "exception_requests" => receipts_sibling(url, "exceptions/requests"),
+        "supply_chain_exceptions" => receipts_sibling(url, "supply-chain/exceptions"),
+        "supply_chain_exceptions_review" => supply_chain_exceptions_review(url),
         "supply_chain_index" => supply_chain_index(url),
         "supply_chain_bundle" => {
             workspace_bundle(url, text("workspace_id")?, "supply-chain/bundle")

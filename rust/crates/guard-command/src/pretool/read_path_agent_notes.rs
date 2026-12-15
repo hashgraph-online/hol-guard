@@ -10,21 +10,10 @@
 
 use super::{canonical_root, plain, under, visible_components};
 
-/// The home-relative directories that hold agent planning and memory notes.
-pub(in crate::pretool) const AGENT_NOTE_ROOTS: [&str; 4] = [
-    ".codex/plans",
-    ".codex/memories",
-    ".claude/plans",
-    ".grok/memory-v2",
-];
-
-/// The text a plan keeps: notes, evidence and data, and the source files it
-/// works through. Logs, transcripts and line-delimited session records are
-/// not on the list, since they can carry tool output verbatim.
-const NOTE_EXTENSIONS: [&str; 18] = [
-    "md", "txt", "json", "csv", "tsv", "sql", "js", "mjs", "cjs", "ts", "mts", "cts", "tsx", "jsx",
-    "py", "sh", "yaml", "yml",
-];
+use guard_secure_fs::AGENT_NOTE_EXTENSIONS as NOTE_EXTENSIONS;
+/// The home-relative directories that hold agent planning and memory notes,
+/// shared with the PostToolUse source check.
+pub(in crate::pretool) use guard_secure_fs::AGENT_NOTE_ROOTS;
 
 pub(in crate::pretool) fn codex_notes_document(
     canonical: &std::path::Path,
@@ -74,4 +63,12 @@ fn compound_key_name(canonical: &std::path::Path) -> bool {
     COMPOUND_KEY_NAMES
         .iter()
         .any(|name| stem.contains(&format!("_{name}_")))
+}
+
+/// A plan, memory or evidence file an agent keeps in its home notes folders,
+/// under the same extension and credential screens PreToolUse applies to
+/// reading it. PostToolUse uses this to admit the same file to its full
+/// content scan.
+pub fn proven_agent_notes_document(canonical: &std::path::Path, home_dir: Option<&str>) -> bool {
+    codex_notes_document(canonical, home_dir)
 }

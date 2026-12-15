@@ -1,0 +1,222 @@
+{
+  "schemaVersion": "guard.harness-profile.v1",
+  "id": "harness.claude-code",
+  "harness": "claude-code",
+  "publisher": {
+    "name": "Anthropic",
+    "verified": false
+  },
+  "platforms": [
+    "macos",
+    "linux",
+    "windows"
+  ],
+  "delivery": [
+    "hook-rewrite"
+  ],
+  "stateLocations": [
+    "{home}/.claude",
+    "{home}/.claude.json",
+    "{workspace}/.claude",
+    "{workspace}/.mcp.json"
+  ],
+  "providerHosts": [
+    "api.anthropic.com"
+  ],
+  "ownSandbox": {
+    "present": true,
+    "disableWhenGuardBoxed": {
+      "mechanism": "config-key",
+      "name": "sandbox.enabled",
+      "value": "false"
+    }
+  },
+  "builtInTools": [
+    {
+      "name": "Read",
+      "kind": "file-read",
+      "fields": {
+        "path": [
+          "file_path"
+        ]
+      }
+    },
+    {
+      "name": "Write",
+      "kind": "file-write",
+      "fields": {
+        "path": [
+          "file_path"
+        ],
+        "content": [
+          "content"
+        ]
+      }
+    },
+    {
+      "name": "Edit",
+      "kind": "file-edit",
+      "fields": {
+        "path": [
+          "file_path"
+        ]
+      }
+    },
+    {
+      "name": "Glob",
+      "kind": "search",
+      "fields": {
+        "path": [
+          "path"
+        ]
+      }
+    },
+    {
+      "name": "Grep",
+      "kind": "search",
+      "fields": {
+        "path": [
+          "path"
+        ]
+      }
+    },
+    {
+      "name": "WebFetch",
+      "kind": "fetch",
+      "fields": {
+        "url": [
+          "url"
+        ]
+      }
+    },
+    {
+      "name": "Bash",
+      "kind": "shell",
+      "fields": {
+        "command": [
+          "command"
+        ]
+      }
+    }
+  ],
+  "hostUiTools": [
+    {
+      "server": "ccd_turn",
+      "source": "sdk",
+      "tools": [
+        "update_plan",
+        "wrap_up"
+      ]
+    },
+    {
+      "server": "ccd_session",
+      "source": "sdk",
+      "tools": [
+        "mark_chapter",
+        "read_widget_context",
+        "dismiss_task",
+        "list_start_targets",
+        "start_session",
+        "hand_off_to_session"
+      ]
+    },
+    {
+      "server": "ccd_session_mgmt",
+      "source": "sdk",
+      "tools": [
+        "list_sessions",
+        "get_session",
+        "list_events",
+        "get_usage",
+        "search_session_transcripts",
+        "send_message",
+        "set_session_title"
+      ]
+    },
+    {
+      "server": "ccd_view",
+      "source": "sdk",
+      "tools": [
+        "show_pane",
+        "close_pane",
+        "get_layout",
+        "set_transcript_view"
+      ]
+    },
+    {
+      "server": "ccd_window",
+      "source": "sdk",
+      "tools": [
+        "open_session_in",
+        "close_split",
+        "get_window_layout",
+        "set_sidebar_collapsed"
+      ]
+    },
+    {
+      "server": "ccd_sidebar",
+      "source": "sdk",
+      "tools": [
+        "list_groups",
+        "list_sections",
+        "create_group",
+        "create_section",
+        "rename_group",
+        "rename_section",
+        "move_sessions",
+        "set_pinned",
+        "set_unread",
+        "set_view",
+        "mark_completed"
+      ]
+    },
+    {
+      "server": "ccd_pr",
+      "source": "sdk",
+      "tools": [
+        "get_status",
+        "bind_pr",
+        "unbind_pr",
+        "set_monitor"
+      ]
+    },
+    {
+      "server": "ccd_settings",
+      "source": "sdk",
+      "tools": [
+        "get_settings"
+      ]
+    },
+    {
+      "server": "ccd_host",
+      "source": "sdk",
+      "tools": [
+        "get_storage_usage",
+        "reveal_path",
+        "request_keep_awake"
+      ]
+    },
+    {
+      "server": "ccd_directory",
+      "source": "sdk",
+      "tools": [
+        "request_directory"
+      ]
+    },
+    {
+      "server": "ccd_connectors",
+      "source": "sdk",
+      "tools": [
+        "session_connectors_status"
+      ]
+    },
+    {
+      "server": "terminal",
+      "source": "sdk",
+      "tools": [
+        "read_terminal",
+        "list_terminal_tabs"
+      ]
+    }
+  ]
+}

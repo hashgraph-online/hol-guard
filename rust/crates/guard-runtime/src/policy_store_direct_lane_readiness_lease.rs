@@ -1,16 +1,25 @@
 //! Observe an exact publication's private lock without creating anything.
 #![forbid(unsafe_code)]
 
+#[cfg(unix)]
 use std::fs::File;
+#[cfg(unix)]
 use std::io::ErrorKind;
+#[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
+#[cfg(windows)]
+use guard_policy_snapshot::WindowsWorkspaceReadinessLease;
+#[cfg(unix)]
 use guard_policy_snapshot::WorkspaceReadinessLease;
+#[cfg(unix)]
 use nix::fcntl::{open, openat, OFlag};
+#[cfg(unix)]
 use nix::sys::stat::Mode;
+#[cfg(unix)]
 use nix::unistd::Uid;
 
 use super::{PolicySnapshotStore, DIRECT_LANE_ACK_DIRECTORY};
@@ -28,7 +37,11 @@ impl PolicySnapshotStore {
         let Ok((_, binding)) = self.check_direct(workspace, false, Some(Instant::now())) else {
             return false;
         };
-        let Some(lease) = binding.workspace_readiness_lease.as_ref() else {
+        #[cfg(unix)]
+        let lease = binding.workspace_readiness_lease.as_ref();
+        #[cfg(windows)]
+        let lease = binding.windows_workspace_readiness_lease.as_ref();
+        let Some(lease) = lease else {
             return false;
         };
         binding.generation == generation
@@ -43,6 +56,7 @@ impl PolicySnapshotStore {
     }
 }
 
+#[cfg(unix)]
 pub(super) fn held(state_base: &Path, lease: &WorkspaceReadinessLease) -> bool {
     let Some(file) = open_lease(state_base, lease) else {
         return false;
@@ -52,6 +66,7 @@ pub(super) fn held(state_base: &Path, lease: &WorkspaceReadinessLease) -> bool {
     fs2::FileExt::try_lock_shared(&file).is_err_and(|error| error.kind() == ErrorKind::WouldBlock)
 }
 
+#[cfg(unix)]
 fn open_lease(state_base: &Path, lease: &WorkspaceReadinessLease) -> Option<File> {
     let directory_flags =
         OFlag::O_RDONLY | OFlag::O_DIRECTORY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC;
@@ -87,7 +102,105 @@ fn open_lease(state_base: &Path, lease: &WorkspaceReadinessLease) -> Option<File
         .then_some(file)
 }
 
-#[cfg(test)]
+#[cfg(windows)]
+fn held(state_base: &Path, lease: &WindowsWorkspaceReadinessLease) -> bool {
+    use crate::resident_state::verify_windows_private_file;
+    use guard_runtime_windows_process::{
+        bind_readonly_directory, exact_handle_file_id, is_single_link_handle,
+    };
+    use std::ffi::OsStr;
+
+    const ERROR_LOCK_VIOLATION: i32 = 33;
+    let check = || {
+        let base = bind_readonly_directory(state_base).ok()?;
+        verify_windows_private_file(base.handle()).ok()?;
+        let directory =
+            bind_readonly_directory(&base.path().join(DIRECT_LANE_ACK_DIRECTORY)).ok()?;
+        verify_windows_private_file(directory.handle()).ok()?;
+        let name = format!(".workspace-readiness-{}.live", lease.publication);
+        let file = directory.open_private_file(OsStr::new(&name)).ok()?;
+        if !is_single_link_handle(&file).ok()?
+            || exact_handle_file_id(&file).ok()?.to_hex() != lease.file_id
+        {
+            return None;
+        }
+        // ERROR_LOCK_VIOLATION is evidence that the verified file is locked.
+        // Sharing or ACL failures carry no such evidence.
+        Some(
+            fs2::FileExt::try_lock_shared(&file)
+                .is_err_and(|error| error.raw_os_error() == Some(ERROR_LOCK_VIOLATION)),
+        )
+    };
+    check().unwrap_or(false)
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+    use crate::resident_state::{ensure_private_directory_under, private_file};
+    use fs2::FileExt;
+    use guard_runtime_windows_process::exact_handle_file_id;
+    use std::fs::{self, OpenOptions};
+    use std::os::windows::fs::OpenOptionsExt;
+
+    #[test]
+    fn windows_workspace_readiness_requires_an_exact_exclusive_lock() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let base = ensure_private_directory_under(&root.join("runtime"), &root, true).unwrap();
+        let directory =
+            ensure_private_directory_under(&base.join(DIRECT_LANE_ACK_DIRECTORY), &root, true)
+                .unwrap();
+        let publication = "a".repeat(32);
+        let path = directory.join(format!(".workspace-readiness-{publication}.live"));
+        let file = private_file(&path, true, &root).unwrap();
+        let lease = WindowsWorkspaceReadinessLease {
+            publication,
+            file_id: exact_handle_file_id(&file).unwrap().to_hex(),
+        };
+        assert!(!held(&base, &lease));
+        FileExt::try_lock_shared(&file).unwrap();
+        assert!(!held(&base, &lease));
+        FileExt::unlock(&file).unwrap();
+        FileExt::try_lock_exclusive(&file).unwrap();
+        assert!(held(&base, &lease));
+
+        let (volume, id) = lease.file_id.split_once('-').unwrap();
+        let other_volume: u64 = u64::from_str_radix(volume, 16).unwrap() ^ 1;
+        let wrong_volume = WindowsWorkspaceReadinessLease {
+            file_id: format!("{other_volume:016x}-{id}"),
+            ..lease.clone()
+        };
+        assert!(!held(&base, &wrong_volume));
+        FileExt::unlock(&file).unwrap();
+        assert!(!held(&base, &lease));
+        drop(file);
+        let unshareable = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .share_mode(0)
+            .open(&path)
+            .unwrap();
+        FileExt::try_lock_exclusive(&unshareable).unwrap();
+        assert!(!held(&base, &lease));
+        FileExt::unlock(&unshareable).unwrap();
+        drop(unshareable);
+
+        let file = OpenOptions::new().read(true).open(&path).unwrap();
+        fs::rename(&path, directory.join("retired")).unwrap();
+        let replacement = private_file(&path, true, &root).unwrap();
+        FileExt::try_lock_exclusive(&replacement).unwrap();
+        assert!(!held(&base, &lease));
+        drop(file);
+        FileExt::unlock(&replacement).unwrap();
+        drop(replacement);
+        fs::remove_file(&path).unwrap();
+        fs::create_dir(&path).unwrap();
+        assert!(!held(&base, &lease));
+    }
+}
+
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use crate::policy_store::policy_store_direct_lane::tests::{

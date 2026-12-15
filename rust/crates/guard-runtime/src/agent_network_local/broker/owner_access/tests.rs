@@ -1,6 +1,45 @@
 use super::*;
 use std::sync::atomic::AtomicUsize;
 
+#[test]
+fn temporarily_unreadable_pairing_does_not_ask_for_consent_again() {
+    let home = tempfile::tempdir().unwrap();
+    let read = || Pairing::read(home.path()).err().expect("no usable pairing");
+    let db = rusqlite::Connection::open(home.path().join(crate::local_store_read::STORE_FILE_NAME))
+        .unwrap();
+    db.execute_batch(
+        "CREATE TABLE sync_state (state_key TEXT PRIMARY KEY, payload_json TEXT NOT NULL)",
+    )
+    .unwrap();
+    assert_eq!(read(), reconnect());
+    let metadata = json!({"credentials_sha256": "a".repeat(64)});
+    db.execute(
+        "INSERT INTO sync_state VALUES ('oauth_local_credentials', ?1)",
+        [metadata.to_string()],
+    )
+    .unwrap();
+    assert_eq!(read(), unavailable());
+}
+
+#[test]
+fn independent_cache_rejects_pair_reply_after_off_on_cycle() {
+    use crate::guard_config_update::io::{LifecycleFile, WriteLock};
+    let home = tempfile::tempdir().unwrap();
+    let cache = Cache::new();
+    let before = cache.generation_for(home.path()).unwrap();
+    let writer = WriteLock::acquire(home.path()).unwrap();
+    let kind = LifecycleFile::NetworkEpoch;
+    writer.publish_lifecycle(kind, None, &[1; 32]).unwrap();
+    let active = cache.generation_for(home.path()).unwrap();
+    assert_ne!(active, before);
+    assert_eq!(cache.generation_for(home.path()).unwrap(), active);
+    writer
+        .publish_lifecycle(kind, Some(&[1; 32]), &[2; 32])
+        .unwrap();
+    assert_ne!(cache.generation_for(home.path()).unwrap(), active);
+    assert!(cache.check(active).is_err());
+}
+
 fn fixture(payload: &Value) -> String {
     format!(
         "{}.{}.{}",

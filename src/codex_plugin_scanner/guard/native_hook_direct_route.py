@@ -64,7 +64,7 @@ def native_or_daemon_edge(
         guard_home=guard_home,
         home_dir=home_dir,
         cwd=workspace,
-        source_ref_external_allowed=default_harness.strip().lower().replace("_", "-") in {"pi", "omp"},
+        source_route_harness=default_harness,
         observe_mode=recording_only,
         deadline=deadline,
         policy_snapshot=policy_snapshot,

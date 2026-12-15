@@ -53,7 +53,15 @@ def run_hook_removal(
                 return print_approval_gate_error(error, as_json=as_json, output_stream=output_stream)
     report = remove_all_guard_hooks(context=context, store=store, dry_run=dry_run)
     stop_failure: str | None = None
-    if bool(getattr(args, "stop_daemon", False)) and not dry_run:
+    if (
+        bool(getattr(args, "stop_daemon", False))
+        and not dry_run
+        and report.get("status")
+        in (
+            "removed",
+            "nothing_to_remove",
+        )
+    ):
         from ..daemon_stop import DaemonStopUnconfirmedError, stop_guard_daemon
 
         try:

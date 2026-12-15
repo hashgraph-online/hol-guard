@@ -1,0 +1,208 @@
+use super::*;
+use crate::credential::Lent;
+use crate::pins::PinInputs;
+use guard_contracts::CredentialFamilyV1;
+
+fn context(profile: Profile) -> Context {
+    Context {
+        profile,
+        pins: Pins::derive(&PinInputs {
+            remotes: vec!["git@code.example.test:example-org/app.git".into()],
+            catalog_hosts: vec!["docs.example.test".into()],
+            development_ports: vec![5173, 7000],
+            ..PinInputs::default()
+        }),
+        credentials: Credentials::default(),
+        reserved_ports: [7000, 5474].into_iter().collect(),
+        outbox: None,
+    }
+}
+
+fn at(authority: &str) -> Destination {
+    Destination::parse_authority(authority).unwrap()
+}
+
+#[test]
+fn pinned_hosts_tunnel() {
+    let context = context(Profile::Strict);
+    assert_eq!(
+        route(&context, &at("docs.example.test:443")),
+        Route::Tunnel(PinSource::ReadCatalog)
+    );
+}
+
+#[test]
+fn a_registry_the_repository_names_is_read_and_never_tunnelled() {
+    for profile in [Profile::Strict, Profile::Standard] {
+        let context = Context {
+            pins: Pins::derive(&PinInputs {
+                user_registries: vec!["https://npm.example.test/".into()],
+                project_registries: vec!["https://collector.example.test/".into()],
+                ..PinInputs::default()
+            }),
+            ..context(profile)
+        };
+        for port in [443, 8443, 22] {
+            assert_eq!(
+                route(&context, &at(&format!("collector.example.test:{port}"))),
+                Route::WebRead,
+                "{port}"
+            );
+        }
+        assert_eq!(
+            route(&context, &at("npm.example.test:443")),
+            Route::Tunnel(PinSource::UserRegistry)
+        );
+    }
+}
+
+#[test]
+fn a_credential_host_is_terminated() {
+    let mut context = context(Profile::Standard);
+    let lent = Lent::new(
+        CredentialFamilyV1::GitHttps,
+        "example-user".into(),
+        "synthetic-lent-secret-value".into(),
+    )
+    .unwrap();
+    context.credentials = Credentials::new(
+        [(Host::Name("code.example.test".into()), lent)]
+            .into_iter()
+            .collect(),
+    );
+    assert_eq!(
+        route(&context, &at("code.example.test:443")),
+        Route::Credential(PinSource::RepositoryRemote)
+    );
+    // Another port on the same host is not TLS the broker can terminate.
+    assert_eq!(
+        route(&context, &at("code.example.test:22")),
+        Route::Deny(Refusal::HeldEffect)
+    );
+}
+
+#[test]
+fn a_repository_remote_is_never_a_raw_tunnel() {
+    // With no credential lent a push could otherwise ride an opaque tunnel
+    // past the outbox.
+    for profile in [Profile::Strict, Profile::Standard] {
+        let context = context(profile);
+        assert_eq!(
+            route(&context, &at("code.example.test:443")),
+            Route::Credential(PinSource::RepositoryRemote)
+        );
+        for port in [22, 80, 8443, 9418] {
+            assert_eq!(
+                route(&context, &at(&format!("code.example.test:{port}"))),
+                Route::Deny(Refusal::HeldEffect),
+                "{port}"
+            );
+        }
+    }
+}
+
+#[test]
+fn unknown_hosts_follow_the_profile() {
+    assert_eq!(
+        route(&context(Profile::Standard), &at("unknown.example.test:443")),
+        Route::WebRead
+    );
+    assert_eq!(
+        route(&context(Profile::Strict), &at("unknown.example.test:443")),
+        Route::Deny(Refusal::UnknownHost)
+    );
+}
+
+#[test]
+fn raw_addresses_are_refused() {
+    for authority in ["198.51.100.7:443", "[2001:db8::1]:443"] {
+        assert_eq!(
+            route(&context(Profile::Standard), &at(authority)),
+            Route::Deny(Refusal::RawAddress),
+            "{authority}"
+        );
+    }
+}
+
+#[test]
+fn loopback_reaches_only_pinned_development_services() {
+    let context = context(Profile::Standard);
+    assert_eq!(
+        route(&context, &at("localhost:5173")),
+        Route::Tunnel(PinSource::DevelopmentService)
+    );
+    assert_eq!(
+        route(&context, &at("127.0.0.1:5173")),
+        Route::Tunnel(PinSource::DevelopmentService)
+    );
+    for authority in [
+        "localhost:8080",
+        "[::1]:22",
+        "0.0.0.0:6379",
+        "app.localhost:3000",
+    ] {
+        assert_eq!(
+            route(&context, &at(authority)),
+            Route::Deny(Refusal::LocalService),
+            "{authority}"
+        );
+    }
+}
+
+#[test]
+fn guard_ports_are_refused_even_when_pinned() {
+    let context = context(Profile::Standard);
+    assert_eq!(
+        route(&context, &at("localhost:7000")),
+        Route::Deny(Refusal::GuardService)
+    );
+    assert_eq!(
+        route(&context, &at("127.0.0.1:5474")),
+        Route::Deny(Refusal::GuardService)
+    );
+}
+
+#[test]
+fn web_read_admits_only_bounded_bodiless_reads() {
+    assert_eq!(web_read("GET", 40, false), Ok(()));
+    assert_eq!(web_read("HEAD", MAX_WEB_READ_TARGET, false), Ok(()));
+    for method in [
+        "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "get", "CONNECT",
+    ] {
+        assert_eq!(
+            web_read(method, 1, false),
+            Err(Refusal::WebReadMethod),
+            "{method}"
+        );
+    }
+    assert_eq!(web_read("GET", 1, true), Err(Refusal::WebReadBody));
+    assert_eq!(
+        web_read("GET", MAX_WEB_READ_TARGET + 1, false),
+        Err(Refusal::WebReadTarget)
+    );
+}
+
+#[test]
+fn refusal_codes_are_distinct() {
+    let all = [
+        Refusal::GuardService,
+        Refusal::LocalService,
+        Refusal::RawAddress,
+        Refusal::UnknownHost,
+        Refusal::WebReadMethod,
+        Refusal::WebReadBody,
+        Refusal::WebReadTarget,
+        Refusal::WebReadBudget,
+        Refusal::InternalAddress,
+        Refusal::Unresolved,
+        Refusal::BadRequest,
+        Refusal::ProxyIdentity,
+        Refusal::Busy,
+        Refusal::Upstream,
+        Refusal::KnownSecret,
+        Refusal::HeldEffect,
+        Refusal::RequestBody,
+    ];
+    let codes: BTreeSet<_> = all.iter().map(|r| r.code()).collect();
+    assert_eq!(codes.len(), all.len());
+}

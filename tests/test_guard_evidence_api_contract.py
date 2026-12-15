@@ -128,6 +128,7 @@ def test_evidence_export_json_and_csv_include_warning_and_redaction(tmp_path: Pa
         _record(
             "export-sensitive",
             workspace="/Users/alice/private/project",
+            confidence=1e-7,
             summary="Read /Users/alice/private/project/.env with token sk-live-secret-value",
             details={"token": "sk-live-secret-value", "path": "/Users/alice/private/project/.env"},
         ),
@@ -165,6 +166,8 @@ def test_evidence_export_json_and_csv_include_warning_and_redaction(tmp_path: Pa
     assert csv_headers["Content-Type"].startswith("text/csv")
     assert json_payload["privacy_warning"]
     assert "privacy_warning" in csv_text
+    assert b'"confidence": 1e-07' in json_body
+    assert ",1e-07," in csv_text
     for exported in (json_encoded, csv_text):
         assert "network-sensitive" in exported
         assert all(credential not in exported for credential in credentials)

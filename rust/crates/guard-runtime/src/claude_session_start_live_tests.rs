@@ -1,4 +1,4 @@
-use std::io::{BufRead, BufReader, Read};
+use std::io::{BufRead, BufReader, ErrorKind, Read};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::thread::JoinHandle;
@@ -24,6 +24,8 @@ pub(crate) enum Reply {
     Refuse(u16),
     /// Answer `/healthz`, then optionally rewrite the daemon state.
     Health(u16, &'static str, Option<(PathBuf, String)>),
+    /// Answer the manager's authenticated details probe.
+    Details(String),
     /// Replace a frozen core after the caller verified it and before health succeeds.
     HealthAfterReplacement {
         source: PathBuf,
@@ -82,11 +84,14 @@ pub(crate) fn serve(
     script: Vec<Reply>,
 ) -> JoinHandle<Vec<String>> {
     std::thread::spawn(move || {
+        listener.set_nonblocking(true).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
         let mut targets = Vec::new();
         for reply in script {
-            let Ok((stream, _)) = listener.accept() else {
+            let Some(stream) = accept_before(&listener, deadline) else {
                 break;
             };
+            stream.set_nonblocking(false).unwrap();
             stream
                 .set_read_timeout(Some(Duration::from_secs(10)))
                 .unwrap();
@@ -115,6 +120,7 @@ pub(crate) fn serve(
                     }
                     write_response(&mut writer, status, body, true);
                 }
+                Reply::Details(body) => write_response(&mut writer, 200, &body, true),
                 Reply::HealthAfterReplacement {
                     source,
                     destination,
@@ -126,6 +132,25 @@ pub(crate) fn serve(
         }
         targets
     })
+}
+
+fn accept_before(listener: &TcpListener, deadline: Instant) -> Option<TcpStream> {
+    loop {
+        match listener.accept() {
+            Ok((stream, _)) => return Some(stream),
+            Err(error) if error.kind() == ErrorKind::WouldBlock && Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Err(_) => return None,
+        }
+    }
+}
+
+#[test]
+fn claude_session_start_fixture_stops_waiting_for_absent_requests() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    assert!(accept_before(&listener, Instant::now()).is_none());
 }
 
 /// A Guard home with a bound token and a signed live state for a daemon on

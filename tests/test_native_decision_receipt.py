@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from ci.native_runtime.post_tool_review import response_from_payload
+from ci.native_runtime.receipt_store_fixtures import write_native_receipt_fixture
 from codex_plugin_scanner.guard.native_hook_adapter import native_review_query
 from codex_plugin_scanner.guard.runtime.actions import (
     GuardActionEnvelope,
@@ -278,8 +279,8 @@ def _receipt_row_count(store: GuardStore) -> int:
 def test_store_receipt_insert_is_idempotent(tmp_path: Path) -> None:
     store = GuardStore(tmp_path / "guard-home")
     receipt = _receipt()
-    assert store.record_native_decision_receipt(receipt)
-    assert store.record_native_decision_receipt(receipt)
+    write_native_receipt_fixture(store, receipt)
+    write_native_receipt_fixture(store, receipt)
     assert _receipt_row_count(store) == 1
 
 
@@ -294,8 +295,8 @@ def test_prompt_receipt_persists_without_rewriting_tool_receipt_schema(tmp_path:
         reason_code="native_guard_bypass_prompt",
         prompt_risk_classes=["local_env_read", "exfil_intent", "guard_bypass_intent"],
     )
-    assert store.record_native_decision_receipt(tool)
-    assert store.record_native_decision_receipt(prompt)
+    write_native_receipt_fixture(store, tool)
+    write_native_receipt_fixture(store, prompt)
     assert _receipt_row_count(store) == 2
     tool_id, prompt_id = tool["decision_id"], prompt["decision_id"]
     assert isinstance(tool_id, str) and isinstance(prompt_id, str)
@@ -331,8 +332,8 @@ def test_existing_tool_receipt_schema_gains_prompt_storage_additively(tmp_path: 
         policy_action="block",
         reason_code="native_guard_bypass_prompt",
     )
-    assert store.record_native_decision_receipt(existing)
-    assert store.record_native_decision_receipt(prompt)
+    write_native_receipt_fixture(store, existing)
+    write_native_receipt_fixture(store, prompt)
     existing_id, prompt_id = existing["decision_id"], prompt["decision_id"]
     assert isinstance(existing_id, str) and isinstance(prompt_id, str)
     assert store.get_native_decision_receipt(existing_id) == existing

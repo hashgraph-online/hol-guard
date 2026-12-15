@@ -14,7 +14,8 @@ from pathlib import Path
 from ..native_restricted_pytest import restricted_native
 from .contained_authority import settled_authority
 from .contained_denial_note import denial_note
-from .contained_worktree_add import WORKTREE_ADD_REASON, run_worktree_add
+from .contained_test_request import receipt_route, workspace_evidence
+from .contained_worktree_add import run_worktree_add
 from .git_execution_safety import trusted_git_binary_for_cwd
 from .host_steps import run_on_host
 from .restricted_pytest_model import (
@@ -29,6 +30,7 @@ from .restricted_pytest_sandbox import (
     link_private_caches,
 )
 from .restricted_workspace_grant_lookup import (
+    contained_guard_home,
     decided_grant,
     expected_grant,
     granted_denial_note,
@@ -39,16 +41,6 @@ from .restricted_workspace_grants import PLAN_FIELDS, ExpectedGrant, grant_scrip
 
 WORKSPACE_REASON = "native_workspace_containment_required"
 WORKSPACE_PROFILE = "workspace-contained-v1"
-# The reason Rust gives a chain whose checks run contained and whose trailing
-# Git steps run after them, once proven again. It must match Rust exactly.
-WORKSPACE_PUBLISH_REASON = (
-    "HOL Guard runs the checks in this command in a protected workspace sandbox "
-    "(no network, no home access, no PTY or Docker socket), then runs the Git "
-    "steps that follow directly, outside the sandbox, once it proves them again. "
-    "Every program the checks start, including children of an interpreter, runs "
-    "contained and can write only the workspace, $TMPDIR and a private "
-    "scratch $HOME."
-)
 _IDENTITY_KEYS = {"user.name": "NAME", "user.email": "EMAIL"}
 _BACKENDS = {"darwin": "macos-seatbelt", "linux": "linux-bubblewrap"}
 # The Linux overlay probe proves this filesystem, so overlays live here too.
@@ -58,15 +50,7 @@ _BOOTSTRAP_SECONDS = 30
 
 def receipt_matches(receipt: object) -> bool:
     """Whether `receipt` is a live workspace-sandbox requirement."""
-    return (
-        isinstance(receipt, Mapping)
-        and receipt.get("decision") == "deny"
-        and receipt.get("policy_action") == "sandbox-required"
-        and receipt.get("reason_code") == WORKSPACE_REASON
-        and receipt.get("required_execution_profile") == WORKSPACE_PROFILE
-        and receipt.get("observe_mode") is not True
-        and isinstance(receipt.get("command_binding_digest"), str)
-    )
+    return receipt_route(receipt) == "workspace"
 
 
 def _host_backend() -> str | None:
@@ -222,10 +206,14 @@ def run_workspace_contained(
     if not isinstance(tool_input, dict) or not isinstance(tool_input.get("command"), str):
         raise _reject("Invalid workspace sandbox request.")
     command = tool_input["command"]
-    publish = first_receipt.get("reason") == WORKSPACE_PUBLISH_REASON
+    first_receipt = dict(first_receipt)
+    chain = workspace_evidence("chain", first_receipt)
+    if chain not in ("sandbox", "publish", "worktree"):
+        raise _reject("Invalid workspace sandbox request.")
+    publish = chain == "publish"
     if cwd.resolve(strict=True) != workspace.resolve(strict=True):
         raise _reject("The workspace sandbox runs only from the workspace root.")
-    if first_receipt.get("reason") == WORKTREE_ADD_REASON:
+    if chain == "worktree":
         return run_worktree_add(
             payload,
             workspace=workspace,
@@ -263,11 +251,10 @@ def run_workspace_contained(
     )
     # A second receipt taken after planning must still bind the same evidence.
     second = settled_authority(authorize, payload)
-    if not receipt_matches(second) or not isinstance(second, Mapping):
+    result = workspace_evidence("recheck", second, first=first_receipt)
+    if result == "reject":
         raise _reject("Guard could not re-authorize this workspace sandbox execution.")
-    if second.get("command_binding_digest") != first_receipt.get("command_binding_digest") or (
-        (second.get("reason") == WORKSPACE_PUBLISH_REASON) != publish
-    ):
+    if result != "same":
         raise _reject("The command evidence changed before launch.")
     if not publish:
         require_unchanged(grant, command, workspace=workspace, home=home)
@@ -279,6 +266,12 @@ def run_workspace_contained(
     exec_roots = _plan_paths(plan["exec_roots"])
     read_files = _plan_paths(plan["read_only_roots"])
     write_denials = _plan_paths(plan["write_denials"])
+    # The native backends hide a Guard home that sits inside the workspace,
+    # and the overlay refuses any change under it, as the native sink does.
+    guard_home = contained_guard_home()
+    hidden_home: dict[str, object] = {} if guard_home is None else {"guard_home": guard_home}
+    if guard_home is not None and guard_home.is_relative_to(workspace.resolve(strict=True)):
+        write_denials.append(guard_home)
     with tempfile.TemporaryDirectory(prefix="hol-guard-workspace-") as temporary_directory:
         private_root = Path(temporary_directory).resolve()
         private_home = private_root / "home"
@@ -318,6 +311,7 @@ def run_workspace_contained(
                     env=launch_env,
                     timeout_seconds=timeout_seconds,
                     merge_stderr=merge_stderr,
+                    hidden_home=hidden_home,
                 )
             profile = restricted_native(
                 "macos_profile",
@@ -336,6 +330,7 @@ def run_workspace_contained(
                     "linked_git": plan["linked_git"],
                     "command": argv_to_run,
                     "backend_executable": Path(str(plan["backend_executable"])),
+                    **hidden_home,
                 },
                 str,
             )
@@ -391,14 +386,14 @@ def _run_publish_steps(
     tool_input = payload["tool_input"]
     if not isinstance(tool_input, dict):
         raise _reject("Invalid workspace sandbox request.")
-    response = settled_authority(authorize, {**payload, "tool_input": {**tool_input, "command": suffix}})
-    if (
-        not isinstance(response, Mapping)
-        or response.get("decision") != "allow"
-        or response.get("policy_action") != "allow"
-        or response.get("observe_mode") is True
-    ):
-        raise _reject("Guard could not prove the Git steps again after the checks ran; they did not run.")
+    refusal = "Guard could not prove the Git steps again after the checks ran; they did not run."
+    try:
+        response = settled_authority(authorize, {**payload, "tool_input": {**tool_input, "command": suffix}})
+        result = workspace_evidence("host", response)
+    except RestrictedPytestError as error:
+        raise RestrictedPytestError(error.reason_code, f"{error} {refusal}", exit_code=error.exit_code) from error
+    if result != "allow":
+        raise _reject(refusal)
     return run_on_host(
         suffix,
         cwd=workspace,
@@ -428,6 +423,7 @@ def _run_overlay(
     env: Mapping[str, str],
     timeout_seconds: int,
     merge_stderr: bool,
+    hidden_home: Mapping[str, object] | None = None,
 ) -> int:
     """Run in a bubblewrap overlay, then apply the changes Guard admits."""
     overlay_root = Path(tempfile.mkdtemp(prefix="hol-guard-overlay-", dir=_OVERLAY_PARENT))
@@ -455,6 +451,7 @@ def _run_overlay(
                 "exec_roots": exec_roots,
                 "read_files": read_files,
                 "command": command,
+                **(hidden_home or {}),
                 **({**linked, "shared_work": overlay_root / "shared" / "work"} if linked else {}),
             },
             list,

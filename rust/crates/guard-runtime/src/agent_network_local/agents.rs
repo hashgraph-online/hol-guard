@@ -9,10 +9,16 @@ pub(crate) fn register_agent(home: &Path, body: &Value) -> (u16, Value) {
     if let Err(answer) = gate(home) {
         return answer;
     }
+    register_enabled(home, body)
+}
+
+pub(super) fn register_enabled(home: &Path, body: &Value) -> (u16, Value) {
     let Some(network_id) = bounded_ascii(body.get("network_id"), 256) else {
         return (400, json!({"error":"validation_failed"}));
     };
-    let Some(agent_id) = bounded_ascii(body.get("agent_id"), 256) else {
+    let Some(agent_id) =
+        bounded_ascii(body.get("agent_id"), 256).filter(|id| !matches!(id.as_str(), "." | ".."))
+    else {
         return (400, json!({"error":"validation_failed"}));
     };
     let Some(display_name) = bounded_ascii(body.get("display_name"), 120) else {
@@ -49,6 +55,7 @@ pub(crate) fn register_agent(home: &Path, body: &Value) -> (u16, Value) {
     if hex::encode(key_digest.finalize()) != fingerprint_sha256 {
         return (400, json!({"error":"fingerprint_mismatch"}));
     }
+    let public_key = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(public_key);
     let _state_lock = NETWORK_STATE_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -63,6 +70,17 @@ pub(crate) fn register_agent(home: &Path, body: &Value) -> (u16, Value) {
     if let Some(existing) = state.agents.iter().find(|agent| agent.agent_id == agent_id) {
         if existing.network_id != network_id {
             return (409, json!({"error":"agent_network_conflict"}));
+        }
+        if existing.state == "revoked" {
+            return (409, json!({"error":"agent_state_conflict"}));
+        }
+        if existing.public_key.as_deref() != Some(public_key.as_str())
+            || existing.fingerprint_sha256 != fingerprint_sha256
+            || existing.capability_digest != capability_digest
+            || existing.provider != provider
+            || existing.display_name != display_name
+        {
+            return (409, json!({"error":"agent_identity_conflict"}));
         }
         return (
             202,
@@ -86,7 +104,7 @@ pub(crate) fn register_agent(home: &Path, body: &Value) -> (u16, Value) {
         provider,
         fingerprint_sha256,
         capability_digest,
-        public_key: Some(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(public_key)),
+        public_key: Some(public_key),
         state: "pending_pairing".into(),
         registered_at: timestamp.clone(),
         last_seen_at: timestamp,
@@ -121,7 +139,8 @@ pub(crate) fn list_agents(home: &Path) -> (u16, Value) {
                 "display_name": agent.display_name,
                 "provider": agent.provider,
                 "fingerprint_prefix": agent.fingerprint_sha256.get(..12).unwrap_or_default(),
-                "capability_state": if agent.state == "paired" { "verified" } else { "pending" },
+                // A matching signing key does not authenticate declared capabilities.
+                "capability_state": "pending",
                 "state": agent.state,
                 "registered_at": agent.registered_at,
                 "last_seen_at": agent.last_seen_at,
@@ -136,13 +155,26 @@ pub(crate) fn list_agents(home: &Path) -> (u16, Value) {
 
 pub(crate) fn review_agent(
     home: &Path,
-    agent_id: &str,
+    encoded_agent_id: &str,
     action: &str,
     body: &Value,
 ) -> (u16, Value) {
     if let Err(answer) = gate(home) {
         return answer;
     }
+    review_enabled(home, encoded_agent_id, action, body)
+}
+
+pub(super) fn review_enabled(
+    home: &Path,
+    encoded_agent_id: &str,
+    action: &str,
+    body: &Value,
+) -> (u16, Value) {
+    let Ok(decoded) = percent_encoding::percent_decode_str(encoded_agent_id).decode_utf8() else {
+        return (400, json!({"error":"validation_failed"}));
+    };
+    let agent_id = decoded.as_ref();
     if agent_id.is_empty() || agent_id.len() > 256 || !agent_id.is_ascii() {
         return (400, json!({"error":"validation_failed"}));
     }
@@ -152,6 +184,9 @@ pub(crate) fn review_agent(
         "revoke" => "revoked",
         _ => return (404, json!({"error":"not_found"})),
     };
+    let _state_lock = NETWORK_STATE_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut state = load(home);
     {
         let Some(agent) = state
@@ -165,6 +200,14 @@ pub(crate) fn review_agent(
             return (409, json!({"error":"agent_state_conflict"}));
         }
         if next == "paired" {
+            if !matches!(agent.state.as_str(), "pending_pairing" | "paused")
+                || body.get("network_id").and_then(Value::as_str) != Some(agent.network_id.as_str())
+                || body.get("expected_state").and_then(Value::as_str) != Some(agent.state.as_str())
+                || body.get("expected_last_seen_at").and_then(Value::as_str)
+                    != Some(agent.last_seen_at.as_str())
+            {
+                return (409, json!({"error":"agent_state_conflict"}));
+            }
             let Some(fingerprint) = bounded_ascii(body.get("fingerprint_sha256"), 64) else {
                 return (400, json!({"error":"fingerprint_confirmation_required"}));
             };
@@ -259,14 +302,8 @@ pub(crate) fn context_action(
         .filter(|value| !value.is_empty())
         .map(|value| value.chars().take(256).collect::<String>());
     let mut state = load(home);
-    if state.context_proposals.iter().any(|proposal| {
-        proposal.package.package_id == package_id
-            && next_state == "admitted"
-            && (proposal.cigar_scope_id.is_some() || proposal.verified_source.is_some())
-    }) {
-        return (409, json!({"error":"context_workspace_review_required"}));
-    }
-    if let Err(error) = transition_context(&mut state, package_id, next_state) {
+    let reviewed = body.get("ciphertext_digest").and_then(Value::as_str);
+    if let Err(error) = transition_context(&mut state, package_id, next_state, reviewed) {
         return error;
     }
     if let Err(error) = save(home, &state) {
@@ -282,6 +319,7 @@ pub(crate) fn transition_context(
     state: &mut State,
     package_id: &str,
     next_state: &str,
+    reviewed: Option<&str>,
 ) -> Result<(), (u16, Value)> {
     let Some(proposal) = state
         .context_proposals
@@ -290,6 +328,16 @@ pub(crate) fn transition_context(
     else {
         return Err((404, json!({"error":"not_found"})));
     };
+    let current = proposal
+        .verified_source
+        .as_ref()
+        .map(|source| source.ciphertext_digest.as_str());
+    if next_state == "admitted" && (proposal.cigar_scope_id.is_some() || current.is_some()) {
+        return Err((409, json!({"error":"context_workspace_review_required"})));
+    }
+    if reviewed != current {
+        return Err((409, json!({"error":"context_not_current"})));
+    }
     if proposal.state != "quarantined" {
         return Err((409, json!({"error":"context_state_conflict"})));
     }

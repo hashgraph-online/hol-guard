@@ -10,7 +10,9 @@ use super::claude_settings;
 use super::files::{self, Change, Doc, Object};
 use super::managed_install_target::{published, stopped, INVALID};
 use super::{install_apply, shims_apply, Ctx};
-use crate::claude_session_start_contract::{session_start_current, HookGroupsContract};
+use crate::claude_session_start_contract::{
+    session_start_current, session_start_uses_fallback, HookGroupsContract,
+};
 use crate::claude_session_start_live::{InstalledDaemon, AUTH_TOKEN_FILE};
 use crate::codex_hook_identity::current_process_identity;
 use crate::pyjson::PyVal;
@@ -28,6 +30,7 @@ pub(crate) struct LiveRefresh<'a> {
     pub(crate) package_root: &'a str,
     pub(crate) contract: &'a HookGroupsContract,
     pub(crate) session_argv: &'a [String],
+    pub(crate) previous_fallback: Option<&'a [String]>,
     pub(crate) daemon_argv: &'a [String],
     pub(crate) daemon: &'a InstalledDaemon,
     pub(crate) deadline: Instant,
@@ -158,7 +161,11 @@ impl LiveRefresh<'_> {
         let Ok(settings) = serde_json::from_slice(before) else {
             return Ok(None);
         };
-        if !session_start_current(self.contract, &settings, self.session_argv) {
+        let matches = match self.previous_fallback {
+            Some(fallback) => session_start_uses_fallback(self.contract, &settings, fallback),
+            None => session_start_current(self.contract, &settings, self.session_argv),
+        };
+        if !matches {
             return Ok(None);
         }
         let Some(Ok(mut payload)) = std::str::from_utf8(before).ok().and_then(Object::parse) else {

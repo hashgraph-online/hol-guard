@@ -4,6 +4,7 @@ from types import SimpleNamespace
 import pytest
 
 from codex_plugin_scanner.guard import native_hook_review_pause as pause_transport
+from codex_plugin_scanner.guard.hook_review import hook_fail_closed
 from codex_plugin_scanner.guard.hook_review import hook_native_review_approval as review
 from codex_plugin_scanner.guard.hook_review import hook_native_review_pause_selection as selection
 
@@ -40,13 +41,9 @@ def test_unavailable_pause_plan_fails_closed_before_spending(
     else:
         monkeypatch.setattr(review, "native_hook_review_pause", fail_plan)
     monkeypatch.setattr(
-        review,
-        "native_render_fail_closed_verdict",
-        lambda _harness, verdict, **_kwargs: {
-            "decision": verdict["decision"],
-            "policy_action": verdict["policy_action"],
-            "reason_code": verdict["reason_code"],
-        },
+        hook_fail_closed,
+        "native_render_fail_closed_response",
+        lambda *_args, **_kwargs: None,
     )
 
     def pause() -> dict[str, object]:
@@ -81,8 +78,12 @@ def test_unavailable_pause_plan_fails_closed_before_spending(
             pause()
     else:
         assert pause() == {
-            "decision": "deny",
             "policy_action": "block",
             "reason_code": "native_review_policy_binding_invalid",
+            "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "deny",
+                "permissionDecisionReason": "HOL Guard could not bind this review to its native policy.",
+            },
         }
     assert settle_calls == [False]

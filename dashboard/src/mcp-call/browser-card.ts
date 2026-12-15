@@ -43,6 +43,13 @@ const VERBS: Record<GuardBrowserVerbV1, { title: string; effect: McpEffectKind }
   permission: { title: "Change site permissions", effect: "act-as-you" },
   tab_control: { title: "Manage browser tabs", effect: "act-as-you" },
   attach: { title: "Attach to a browser", effect: "act-as-you" },
+  extension_manage: { title: "Change browser extensions", effect: "run-code" },
+  profile_manage: { title: "Change browser profiles", effect: "act-as-you" },
+  authenticator_manage: { title: "Use a passkey or security key", effect: "act-as-you" },
+  app_install: { title: "Install an app", effect: "run-code" },
+  record: { title: "Record the screen", effect: "read" },
+  emulate: { title: "Pretend to be another device or place", effect: "act-as-you" },
+  delegate: { title: "Hand browser work to another agent", effect: "unknown" },
   other: { title: "Control the browser", effect: "unknown" },
 };
 
@@ -194,6 +201,30 @@ export function browserSecretUploadConsequence(site: string | null): McpConseque
   };
 }
 
+/** Why a password entry's site may not be the one the person meant. */
+export type BrowserPasswordSiteDoubt = "left-granted-site" | "first-visit" | null;
+
+const PASSWORD_DOUBT_WHERE: Record<Exclude<BrowserPasswordSiteDoubt, null>, string> = {
+  "left-granted-site": "outside the site you allowed",
+  "first-visit": "a site this task only just reached",
+};
+
+/**
+ * Typing into a password field. A look-alike sign-in page is the usual way an agent is tricked into
+ * handing over a password, so the card leads with whose site receives it, and turns red when the
+ * agent left the site the person allowed or reached the site only partway through the task.
+ */
+export function browserPasswordEntryConsequence(site: string | null, doubt: BrowserPasswordSiteDoubt): McpConsequence {
+  const on = site ?? "this page";
+  if (doubt) {
+    return {
+      tone: "danger",
+      text: `Types into a password field on ${on}, ${PASSWORD_DOUBT_WHERE[doubt]}. If this is not the site you meant, whoever runs it gets what is typed and can sign in as you.`,
+    };
+  }
+  return { tone: "care", text: `Types into a password field on ${on}. What is typed goes to that site.` };
+}
+
 export function browserConsequence(
   verb: GuardBrowserVerbV1,
   site: string | null,
@@ -253,6 +284,20 @@ export function browserConsequence(
       return { tone: "care", text: `Changes what ${site ?? "the site"} may use, such as camera, location or notifications.` };
     case "attach":
       return { tone: "care", text: `Takes control of a running browser. ${ACT_AS_YOU}` };
+    case "extension_manage":
+      return { tone: "danger", text: `Adds, removes or changes a browser extension. Extensions can read every site you visit. ${ACT_AS_YOU}` };
+    case "profile_manage":
+      return { tone: "care", text: "Changes a browser profile, which holds your sign-ins, saved data and settings." };
+    case "authenticator_manage":
+      return { tone: "danger", text: `Uses or changes a passkey or security key, which can sign you in to ${site ?? "the site"}.` };
+    case "app_install":
+      return { tone: "danger", text: `Installs an app from ${on} onto the computer the browser runs on.` };
+    case "record":
+      return { tone: "care", text: `Records the browser, and maybe the whole screen, starting on ${on}. Anything private on screen can end up in the recording.` };
+    case "emulate":
+      return { tone: "care", text: `Makes the browser pretend to be another device or place, so ${site ?? "the site"} may treat you differently.` };
+    case "delegate":
+      return { tone: "care", text: "Hands browser work to another agent. Guard cannot see what that agent will do next." };
     case "other":
       return { tone: "care", text: "Guard knows this step controls the browser but not exactly how. Check the details below." };
     default:

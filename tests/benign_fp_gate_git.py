@@ -71,6 +71,7 @@ def _session_worktree(org: Path, home: Path) -> None:
     _write(portal / "scripts" / "report.ts", "console.log(process.env.REPORT_WINDOW ?? '24h');\n")
     _write(portal / ".gitignore", "node_modules/\n.deploy-production.lock.d/\n")
     _write(portal / "pr-body.md", "## Summary\n\nThe report window now defaults to 24 hours.\n")
+    _write(portal / ".github/workflows/checks.yml", "name: checks\n")
     _shared_tmp_body()
     _write(
         portal / "src" / "app" / "page.tsx", "export default function Page() {\n  return <a href={OLD}>Home</a>;\n}\n"

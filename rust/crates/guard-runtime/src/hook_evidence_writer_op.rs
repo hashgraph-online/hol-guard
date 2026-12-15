@@ -57,7 +57,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 #[path = "hook_evidence_contained_failure.rs"]
-mod contained_failure;
+pub(crate) mod contained_failure;
 #[path = "hook_evidence_final_pre_tool.rs"]
 mod final_pre_tool;
 #[path = "hook_evidence_post_tool.rs"]
@@ -67,11 +67,14 @@ mod pre_tool;
 #[path = "hook_evidence_writer_registry.rs"]
 mod registry;
 
+#[cfg(all(test, unix))]
+pub(crate) use registry::seed_drained_fatal;
 #[cfg(test)]
 pub(crate) use registry::while_slot_busy;
 pub(crate) use registry::{
-    acknowledge_drained_fatal, drained_fatal, drained_writer_health, record_direct, record_drained,
-    record_edge_activity, record_edge_receipt, record_live_with_fatal, DrainedWriterHealth,
+    acknowledge_current_drained_fatal, acknowledge_drained_fatal, drained_fatal,
+    drained_writer_health, record_direct, record_drained, record_edge_activity,
+    record_edge_receipt, record_live_with_fatal, DrainedWriterHealth,
 };
 use registry::{canonical_home, slot, with_running, with_writer, ResidentWriter};
 

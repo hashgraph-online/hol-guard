@@ -197,7 +197,7 @@ def test_repository_trace_prefix_preserves_remote_evidence_type() -> None:
         evidence_type="remote",
     )
 
-    prefixed = _prefixed_traces("demo", (trace,))
+    prefixed = _prefixed_traces("demo", (trace,), "plugins/demo")
 
     assert prefixed[0].name == "demo · remote"
     assert prefixed[0].evidence_type == "remote"

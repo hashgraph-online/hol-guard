@@ -27,6 +27,7 @@ use crate::hook_removal_prune::{
 use crate::pyjson::{parse, parse_mapping_lone_surrogates, PyVal};
 
 const SCHEMA: &str = "hook-removal-sweep.v1";
+const REINSTALL_COMMAND: &str = "hol-guard install --all";
 pub(crate) const DISCOVERY_FEATURE: &str = "native-hook-removal-discovery-v1";
 pub(crate) const PLAN_FEATURE: &str = "native-hook-removal-plan-v1";
 pub(crate) const REPORT_FEATURE: &str = "native-hook-removal-report-v1";
@@ -50,6 +51,9 @@ struct Request {
     plan: Option<plan::PlanRequest>,
     report: Option<plan::ReportRequest>,
     finish_report: Option<plan::FinishReport>,
+    next_target: Option<progress::Progress>,
+    target_answer: Option<Value>,
+    summary: Option<summary::Report>,
     #[serde(default)]
     path: Option<String>,
     #[serde(default)]
@@ -171,6 +175,9 @@ fn answer(request: &Request) -> Result<Value, String> {
         || request.plan.is_some() != matches!(request.op.as_str(), "plan" | "preflight")
         || request.report.is_some() != (request.op == "report")
         || request.finish_report.is_some() != (request.op == "finish-report")
+        || request.next_target.is_some() != (request.op == "next-target")
+        || (request.target_answer.is_some() && request.next_target.is_none())
+        || request.summary.is_some() != (request.op == "render-summary")
         || (request.scope.is_some()
             && (!matches!(
                 request.op.as_str(),
@@ -191,6 +198,19 @@ fn answer(request: &Request) -> Result<Value, String> {
             backup::finalize(request)
         }
         _ if request.has_backup_fields() => Err(invalid()),
+        "render-summary" => summary::answer(request),
+        "next-target"
+            if request.path.is_none()
+                && request.candidates.is_empty()
+                && request.roots.is_empty()
+                && !request.dry_run =>
+        {
+            request
+                .next_target
+                .as_ref()
+                .ok_or_else(invalid)?
+                .target_request(request.target_answer.as_ref())
+        }
         "plan" | "preflight" | "report" | "finish-report"
             if request.path.is_none()
                 && request.candidates.is_empty()
@@ -264,47 +284,9 @@ fn sweep_results<'a>(
         }))
 }
 
-/// Existing candidates with a sweepable suffix, split into regular files
-/// inside a root and symlinks, each kept once in request order. The last
-/// result records a filesystem error that prevented checking the scope.
-fn split_candidates(candidates: Candidates, roots: &[PathBuf]) -> (Candidates, Candidates, bool) {
-    let mut incomplete = false;
-    let roots: Vec<PathBuf> = roots
-        .iter()
-        .filter_map(|root| match fs::canonicalize(root) {
-            Ok(resolved) => Some(resolved),
-            Err(error) => {
-                incomplete |= error.kind() != std::io::ErrorKind::NotFound;
-                None
-            }
-        })
-        .collect();
-    let mut files: Candidates = Vec::new();
-    let mut links: Candidates = Vec::new();
-    for (text, path) in candidates {
-        let sweepable = matches!(
-            path.extension().and_then(|suffix| suffix.to_str()),
-            Some("json" | "toml")
-        );
-        let seen = files.iter().chain(&links).any(|(_, known)| *known == path);
-        if !sweepable || seen {
-            continue;
-        }
-        match fs::symlink_metadata(&path) {
-            Ok(metadata) if metadata.file_type().is_symlink() => links.push((text, path)),
-            Ok(metadata) if metadata.is_file() => match fs::canonicalize(&path) {
-                Ok(resolved) if roots.iter().any(|root| resolved.starts_with(root)) => {
-                    files.push((text, path));
-                }
-                Err(_) => incomplete = true,
-                Ok(_) => {}
-            },
-            Err(error) if error.kind() != std::io::ErrorKind::NotFound => incomplete = true,
-            _ => {}
-        }
-    }
-    (files, links, incomplete)
-}
+#[path = "hook_removal_candidates.rs"]
+mod candidates;
+use candidates::split_candidates;
 
 struct SweepResult<'a> {
     path: &'a str,
@@ -501,6 +483,8 @@ pub(crate) use plan::{preflight::FEATURE as PREFLIGHT_FEATURE, PlanRequest};
 pub(crate) mod progress;
 #[path = "hook_removal_scoped.rs"]
 mod scoped;
+#[path = "hook_removal_summary.rs"]
+pub(crate) mod summary;
 
 #[cfg(test)]
 #[path = "hook_removal_sweep_tests.rs"]

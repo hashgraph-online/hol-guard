@@ -97,17 +97,17 @@ pub(super) fn project(
     looped_reads(raw, context).or_else(|| project_text(raw, context))
 }
 
-/// A loop over plain words whose body reads each word through a redirect,
-/// `for f in a b; do wc -l < $f; done`, is the list it writes out,
-/// `wc -l < a; wc -l < b`, and each `<` there names one file. The loop
-/// itself names none, so its own text never projects. Only a projection
-/// that writes nothing is kept: a loop that writes keeps the answer the
-/// construct had.
+/// A loop over plain words, or over the names a pattern matches, whose body
+/// reads each word through a redirect, `for f in a b; do wc -l < $f; done`,
+/// is the list it writes out, `wc -l < a; wc -l < b`, and each `<` there
+/// names one file. The loop itself names none, so its text never projects.
+/// Only a projection that writes nothing is kept: a loop that writes keeps
+/// the answer the construct had.
 fn looped_reads(raw: &str, context: super::super::PathContext<'_>) -> Option<RedirectProjection> {
     if !raw.contains('<') {
         return None;
     }
-    let unrolled = crate::pretool::for_loop_unroll::unroll_at(raw, None)?;
+    let unrolled = crate::pretool::for_loop_glob_words::unrolled(raw, context, None)?;
     project_text(&unrolled, context).filter(|projection| !projection.writes_file)
 }
 

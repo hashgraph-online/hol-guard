@@ -339,7 +339,7 @@ impl Hook<'_> {
         );
         payload.remove("hook_env");
         let remaining = || (expires - scheduler.now()).max(0.0);
-        let runtime_harness = self.param("runtime-harness");
+        let runtime_harness = crate::daemon_edge::runtime_harness_from_query(self.query);
         let reply_harness = runtime_harness
             .as_deref()
             .unwrap_or(self.harness)

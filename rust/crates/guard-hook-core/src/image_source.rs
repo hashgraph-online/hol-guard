@@ -30,10 +30,17 @@ pub(crate) fn is_raster_image(bytes: &[u8]) -> bool {
     })
 }
 
+/// Why an image read is withheld once its note has passed review. No rule
+/// reads an image's pixels, so the edge's policy join decides: Watch is not
+/// one of the denials it keeps and passes the image on, while enforcement
+/// keeps withholding it. The edge always reviews with observe off, so this
+/// verdict, not the request's own observe flag, is what reaches that join.
+pub(crate) const IMAGE_NOT_REVIEWED: &str = "image_not_reviewed";
+
 /// Review the text note presented beside an image. The extension's
-/// `excerpt_truncated` flag also counts the attachment's encoded data, so it
-/// is set for almost every image; the reference's digest and length decide
-/// instead whether the note shown is the complete text.
+/// `excerpt_truncated` flag may also count the attachment's encoded data, so
+/// the reference's digest and length decide instead whether the note shown
+/// is the complete text. A note that fails review keeps its own denial.
 pub(crate) fn review_image_note(
     request: &NativeHookRequestV1,
     source: &HookSourceFileRefV1,
@@ -45,7 +52,14 @@ pub(crate) fn review_image_note(
     {
         return inconclusive_source();
     }
-    review_inline(request)
+    let reviewed = review_inline(request);
+    if reviewed.decision != "allow" {
+        return reviewed;
+    }
+    HookReviewResponseV1::deny(
+        IMAGE_NOT_REVIEWED,
+        "HOL Guard does not review image content, so it withheld this image.",
+    )
 }
 
 #[cfg(test)]

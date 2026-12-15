@@ -91,6 +91,9 @@ pub(crate) fn dispatch(
 ) -> StoreResult<Value> {
     let (source, guard_home) = (request.source.as_str(), request.guard_home.as_str());
     match method {
+        crate::guard_store_egress_session::METHOD => {
+            crate::guard_store_egress_session::open(connection, guard_home, args, owner)
+        }
         "upsert_policy" => upsert_policy(connection, args),
         "clear_policy_decisions" => clear_policy_decisions(connection, args),
         "import_policy_rows" => policy_import::import_policy_rows(connection, args),
@@ -225,6 +228,7 @@ pub(crate) fn dispatch(
         "list_local_cli_items" => local_cli_inventory::list_items(connection, args),
         "cache_advisories" => advisory_cache::cache(connection, args),
         "list_cached_advisories" => advisory_cache::list(connection, args),
+        "read_cached_advisory_cli_page_v4" => advisory_cache::cli_page(connection, args),
         "consume_native_review_approval" => native_review_consume::consume(connection, args),
         "matching_native_review_block" => native_review_consume::matching_block(connection, args),
         "settle_native_review_reuse" => crate::hook_review_pause_op::settle_reuse(connection, args),
@@ -244,6 +248,10 @@ pub(crate) fn dispatch(
         })
         .and_then(|written| stored_row(connection, guard_home, args, owner, written)),
         "queue_blocked_approvals" => queue_blocked_approvals(connection, source, args),
+        #[cfg(unix)]
+        crate::guard_store_contained_root::METHOD => {
+            crate::guard_store_contained_root::propose(connection, guard_home, args, owner)
+        }
         "add_native_review_approval_request" => queue_with_live_wait(connection, args, |args| {
             add_native_review_approval_request(connection, source, args)
         }),
@@ -389,6 +397,9 @@ pub(crate) fn dispatch(
         }
         "settle_claimed_native_review" => {
             crate::guard_store_claimed_native_allow::settle_review(connection, guard_home, args)
+        }
+        "select_claimed_native_review" => {
+            crate::guard_store_claimed_native_allow::select_review(connection, guard_home, args)
         }
         "finish_claimed_native_review" => {
             crate::guard_store_claimed_native_allow::finish_review(connection, guard_home, args)

@@ -310,8 +310,8 @@ def test_hook_review_uses_the_same_runtime_harness_for_review_and_unavailable_re
         "codex_plugin_scanner.guard.hook_review.hook_worker_unavailable.unavailable_event_response",
         unavailable_event_response,
     )
-    if resolved:
-        monkeypatch.setattr(hook_calls, "parse_qs", Mock(side_effect=AssertionError("unexpected legacy query")))
+    projection = Mock(return_value={"runtime_harness": "claude-code"})
+    monkeypatch.setattr(hook_calls, "native_runtime_harness_query", projection)
 
     result = hook_calls.hook_review(
         store,
@@ -329,18 +329,25 @@ def test_hook_review_uses_the_same_runtime_harness_for_review_and_unavailable_re
     assert worker.review_http_payload.call_args.kwargs["runtime_harness"] == runtime_harness
     assert worker.review_http_payload.call_args.kwargs["workspace_policy_observed"] is False
     assert unavailable_event_response.call_args.kwargs["harness"] == (runtime_harness or "cursor")
+    if resolved:
+        projection.assert_not_called()
+    else:
+        assert projection.call_args.args == ("runtime-harness=claude-code",)
+        assert projection.call_args.kwargs["guard_home"] == store.guard_home
 
 
 @pytest.mark.parametrize("invalid", ["", " Claude_Code ", False, {"name": "omp"}])
 def test_hook_review_fails_closed_on_an_invalid_resolved_runtime_harness(monkeypatch, invalid: object) -> None:
     worker = SimpleNamespace(review_http_payload=Mock())
     monkeypatch.setattr(hook_calls, "_server", lambda *_args: SimpleNamespace(hook_worker=worker))
-    monkeypatch.setattr(hook_calls, "parse_qs", Mock(side_effect=AssertionError("unexpected legacy query")))
+    projection = Mock()
+    monkeypatch.setattr(hook_calls, "native_runtime_harness_query", projection)
 
     result = hook_calls.hook_review(
         Mock(),
         {"harness": "cursor", "query": "runtime-harness=claude-code", "runtime_harness": invalid},
     )
+    projection.assert_not_called()
 
     assert result == {
         "fail_safe": {
@@ -348,6 +355,21 @@ def test_hook_review_fails_closed_on_an_invalid_resolved_runtime_harness(monkeyp
             "reason_code": "daemon_worker_exception",
         }
     }
+    worker.review_http_payload.assert_not_called()
+
+
+@pytest.mark.parametrize("answer", [None, {}, {"runtime_harness": False}])
+def test_hook_review_refuses_unresolved_legacy_runtime_harness(monkeypatch, tmp_path: Path, answer: object) -> None:
+    worker = SimpleNamespace(review_http_payload=Mock())
+    monkeypatch.setattr(hook_calls, "_server", lambda *_args: SimpleNamespace(hook_worker=worker))
+    monkeypatch.setattr(hook_calls, "native_runtime_harness_query", Mock(return_value=answer))
+
+    result = hook_calls.hook_review(
+        SimpleNamespace(guard_home=tmp_path),
+        {"harness": "cursor", "query": "runtime-harness=claude-code", "remaining_seconds": 2},
+    )
+
+    assert result["fail_safe"]["reason_code"] == "daemon_worker_exception"
     worker.review_http_payload.assert_not_called()
 
 

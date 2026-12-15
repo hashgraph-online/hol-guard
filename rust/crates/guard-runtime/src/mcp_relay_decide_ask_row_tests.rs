@@ -78,11 +78,25 @@ fn intent(categories: Value) -> Map<String, Value> {
     row
 }
 
+/// Mark `found` the way the decide does for a page with these flags.
+fn mark(found: &mut Projection, left_granted_site: bool, reached_mid_task: bool) {
+    let page = crate::mcp_relay_decide::BrowserPageV1 {
+        url: "https://example.test/".to_owned(),
+        confirmed: false,
+        left_granted_site,
+        reached_mid_task,
+        script_hashes: Vec::new(),
+    };
+    if let Some(intent) = found.browser_intent.as_mut() {
+        page.mark_intent(intent);
+    }
+}
+
 #[test]
 fn only_an_intent_filed_on_the_page_is_marked_as_outside_the_granted_site() {
     let paged = json!({"target_origin": "https://pay.example.invalid", "origin_source": "page"});
     let mut on_page = projection(Some(paged));
-    mark_left_granted_site(&mut on_page);
+    mark(&mut on_page, true, false);
     assert_eq!(
         on_page.browser_intent.as_ref().unwrap()["left_granted_site"],
         true
@@ -90,11 +104,25 @@ fn only_an_intent_filed_on_the_page_is_marked_as_outside_the_granted_site() {
     // A call that names its own URL is not judged by the page it left.
     let named = json!({"target_origin": "https://pay.example.invalid"});
     let mut by_url = projection(Some(named.clone()));
-    mark_left_granted_site(&mut by_url);
+    mark(&mut by_url, true, false);
     assert_eq!(by_url.browser_intent, Some(named));
     let mut none = projection(None);
-    mark_left_granted_site(&mut none);
+    mark(&mut none, true, false);
     assert!(none.browser_intent.is_none());
+}
+
+#[test]
+fn a_page_first_reached_mid_task_marks_only_its_own_flag() {
+    let paged =
+        json!({"target_origin": "https://sign-in.example.invalid", "origin_source": "page"});
+    let mut found = projection(Some(paged));
+    mark(&mut found, false, true);
+    let intent = found.browser_intent.unwrap();
+    assert_eq!(intent["first_visit_in_task"], true);
+    assert!(intent.get("left_granted_site").is_none());
+    let wire = json!({"url": "https://sign-in.example.invalid/", "reached_mid_task": true});
+    let page: crate::mcp_relay_decide::BrowserPageV1 = serde_json::from_value(wire).unwrap();
+    assert!(page.reached_mid_task && !page.left_granted_site);
 }
 
 #[test]

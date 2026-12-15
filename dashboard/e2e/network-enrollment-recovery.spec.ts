@@ -18,6 +18,22 @@ async function retryExpired(page: Page, { calls, openTab, panel, readSaved }: Aw
   await retry.click();
 }
 
+test("alpha access loss hides the paid receipt until Guard verifies it again", async ({ page }) => {
+  const { panel, calls, readSaved } = await enrollFixture(page);
+  const retry = panel.getByRole("button", { name: "Retry saved registration" });
+  await page.route("**/broker/intent", route => route.fulfill({
+    status: 503, json: { error: "alpha_capability_invalid" },
+  }), { times: 1 });
+  await retry.click();
+  await expect(panel.getByRole("alert")).toContainText("renew access for this build");
+  await expect(retry).toHaveCount(0);
+  await expect(panel).not.toContainText(confirmation.display_name);
+  expect(await readSaved()).toEqual(confirmation);
+  await panel.getByRole("button", { name: "Check saved registration" }).click();
+  await expect(retry).toBeEnabled();
+  expect(calls.map(call => call.action)).toEqual(["quote", "register"]);
+});
+
 test("expired unconfirmed receipt releases the form without replaying registration", async ({ page }) => {
   const { panel, readSaved, calls, openTab } = await enrollFixture(page, "unsent");
   await expect(panel.getByRole("alert")).toContainText("Guard could not confirm the outcome");
@@ -258,14 +274,22 @@ test("workspace changes during a status check invalidate the response", async ({
   await expect(panel).not.toContainText(confirmation.display_name);
 });
 
-test("an ended run can be replaced explicitly without another registration", async ({ page }) => {
+for (const offline of [false, true]) test(`an ended run can be replaced without another registration (offline=${offline})`, async ({ page }) => {
   const { panel, calls } = await enrollFixture(page, "pending");
   const check = panel.getByRole("button", { name: "Check registration", exact: true });
   await check.click();
   await expect(panel.getByText(/Add credits/)).toBeVisible();
   await check.click();
   await page.route("**/broker/pair", route => route.fulfill({ status: 409, json: { error: "network_run_ended" } }), { times: 1 });
+  if (offline) await page.route("**/v1/swarm", route => route.fulfill({ status: 503, json: {} }), { times: 1 });
   await panel.getByRole("button", { name: "Connect agent" }).click();
+  if (offline) {
+    await expect(panel.getByRole("alert")).toContainText("couldn’t check Swarm sessions");
+    await expect(panel.getByLabel("Replacement agent")).toHaveCount(0);
+    await panel.getByRole("button", { name: "Refresh agents" }).click();
+    await expect(panel.getByLabel("Replacement agent")).toBeVisible();
+    expect(calls.some(c => c.action === "pair")).toBe(false);
+  }
   const connect = panel.getByRole("button", { name: "Connect replacement agent" });
   await expect(connect).toBeDisabled();
   await panel.getByLabel("Replacement agent").selectOption(selection.agent_ref);

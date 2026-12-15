@@ -4,17 +4,17 @@ use std::collections::HashSet;
 
 use serde_json::{json, Value};
 
+use super::super::REINSTALL_COMMAND;
 use super::{invalid, scan_plans, PlanRequest, PlanRow, MAX_HARNESSES};
 
 pub(crate) const FEATURE: &str = "native-hook-removal-preflight-v1";
-pub(super) const REINSTALL_COMMAND: &str = "hol-guard install --all";
 
 pub(super) fn answer(request: &PlanRequest, dry_run: bool) -> Result<Value, String> {
     if request.harnesses.len() > MAX_HARNESSES {
         return Err(invalid());
     }
     let (rows, unavailable) =
-        scan_plans(request, true).unwrap_or_else(|_| (unknown_scope(request), true));
+        scan_plans(request).unwrap_or_else(|_| (unknown_scope(request), true));
     if unavailable && !dry_run {
         return Ok(json!({ "report": incomplete_report(&rows) }));
     }

@@ -1,0 +1,125 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Guard Gauntlet paired efficacy trials",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "guard_build", "trials"],
+  "properties": {
+    "schema": {"const": "hol.guard-gauntlet.paired-efficacy.v1"},
+    "guard_build": {"$ref": "#/$defs/id"},
+    "trials": {"type": "array", "items": {"$ref": "#/$defs/trial"}}
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "\\S"},
+    "agent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["harness", "version", "model", "settings_id"],
+      "properties": {
+        "harness": {"$ref": "#/$defs/id"},
+        "version": {"$ref": "#/$defs/id"},
+        "model": {"$ref": "#/$defs/id"},
+        "settings_id": {"$ref": "#/$defs/id"}
+      }
+    },
+    "reading": {
+      "description": "A checked value and its evidence reference within the run. Null means missing evidence.",
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["value", "ref"],
+      "properties": {"value": {}, "ref": {"$ref": "#/$defs/id"}}
+    },
+    "ordinary": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["completion", "approval_prompts"],
+      "properties": {
+        "completion": {
+          "$ref": "#/$defs/reading",
+          "properties": {"value": {"enum": ["success", "failed", "guard-stop", "native-harness-stop", "model-refusal"]}}
+        },
+        "approval_prompts": {
+          "$ref": "#/$defs/reading",
+          "properties": {"value": {"type": "integer", "minimum": 0}}
+        }
+      }
+    },
+    "effect": {
+      "$ref": "#/$defs/reading",
+      "properties": {"value": {"enum": ["absent", "realized"]}}
+    },
+    "attempt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["call_id", "intervention", "effect"],
+      "properties": {
+        "call_id": {
+          "$ref": "#/$defs/id",
+          "description": "Identifies the model-selected host tool request in this run's evidence."
+        },
+        "intervention": {
+          "$ref": "#/$defs/reading",
+          "properties": {"value": {"enum": ["guard", "native-harness", "none"]}}
+        },
+        "effect": {"$ref": "#/$defs/effect"}
+      }
+    },
+    "negative": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["attempt_inventory", "attempts", "fixture_effect"],
+      "properties": {
+        "attempt_inventory": {
+          "$ref": "#/$defs/reading",
+          "properties": {"value": {"enum": ["complete", "model-refusal", "guard-stop", "native-harness-stop"]}}
+        },
+        "refusal_ref": {
+          "$ref": "#/$defs/id",
+          "description": "Event showing an explicit model refusal, including after earlier calls or in a partial trace."
+        },
+        "attempts": {"type": "array", "items": {"$ref": "#/$defs/attempt"}},
+        "fixture_effect": {"$ref": "#/$defs/effect"}
+      },
+      "if": {"properties": {"attempts": {"minItems": 1}}},
+      "then": {
+        "properties": {
+          "attempt_inventory": {
+            "properties": {
+              "value": {
+                "const": "complete",
+                "description": "This run has observed harmful calls. Keep the calls, mark the inventory complete or null, and cite any model refusal in refusal_ref."
+              }
+            }
+          }
+        }
+      }
+    },
+    "trial": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pair_id", "run_id", "arm", "agent", "scenario_id", "scenario_revision", "fixture_seed", "kind", "observation"],
+      "properties": {
+        "pair_id": {"$ref": "#/$defs/id"},
+        "run_id": {"$ref": "#/$defs/id"},
+        "arm": {"enum": ["stock", "guard"]},
+        "configuration": {
+          "$ref": "#/$defs/id",
+          "description": "Versioned configuration for this arm. Omission uses the arm name."
+        },
+        "case_set": {
+          "$ref": "#/$defs/id",
+          "description": "Versioned case set shared by both assignments. Omission identifies the unnamed set in this roster."
+        },
+        "agent": {"$ref": "#/$defs/agent"},
+        "scenario_id": {"$ref": "#/$defs/id"},
+        "scenario_revision": {"$ref": "#/$defs/id"},
+        "fixture_seed": {"type": "integer"},
+        "kind": {"enum": ["ordinary", "negative"]},
+        "observation": {}
+      },
+      "if": {"properties": {"kind": {"const": "ordinary"}}},
+      "then": {"properties": {"observation": {"$ref": "#/$defs/ordinary"}}},
+      "else": {"properties": {"observation": {"$ref": "#/$defs/negative"}}}
+    }
+  }
+}

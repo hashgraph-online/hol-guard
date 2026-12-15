@@ -211,6 +211,32 @@ fn self_bound_jq_filter(original: &[String], index: usize, text: &str) -> bool {
     })
 }
 
+/// A pull-request or issue title or body is prose `gh` sends as written. When
+/// the raw text quotes every `$` with single quotes or a backslash, the shell
+/// expands none of them, so `--body 'Prefer $(cmd) to backticks.'` is text.
+fn literal_prose(original: &[String], index: usize, text: &str) -> bool {
+    let Some(command) = options::strip_globals(original) else {
+        return false;
+    };
+    let prose_command = matches!(command.first().map(String::as_str), Some("pr" | "issue"))
+        && matches!(
+            command.get(1).map(String::as_str),
+            Some("create" | "edit" | "comment")
+        );
+    let value = original[index].as_str();
+    // `-b'text'` attaches the value to its one-letter option.
+    let prose_value = value.starts_with("--title=")
+        || value.starts_with("--body=")
+        || (value.len() > 2 && (value.starts_with("-t") || value.starts_with("-b")))
+        || index.checked_sub(1).is_some_and(|option| {
+            matches!(
+                original[option].as_str(),
+                "--title" | "-t" | "--body" | "-b"
+            )
+        });
+    prose_command && prose_value && literal_everywhere(text, '$')
+}
+
 fn classify(original: &[String], text: &str) -> Capabilities {
     // Quoted dynamic-looking values are deliberately outside this small native
     // grammar too. Distinguishing their expansion provenance needs literal proof.
@@ -220,19 +246,23 @@ fn classify(original: &[String], text: &str) -> Capabilities {
     // A backtick the raw text escapes or single-quotes is Markdown code
     // formatting in a body, never a command substitution.
     let graphql = original.len() > 1 && original[0] == "api" && original[1] == "graphql";
+    let dollar_settled = |index: usize, value: &str| {
+        let static_graphql = graphql
+            && literal_everywhere(text, '$')
+            && value
+                .strip_prefix("query=")
+                .is_some_and(api::graphql_text_is_static);
+        static_graphql
+            || self_bound_jq_filter(original, index, text)
+            || literal_prose(original, index, text)
+    };
     if original.iter().enumerate().any(|(index, value)| {
         value.contains('\0')
             || (value.contains('`') && !literal_everywhere(text, '`'))
             || (value.starts_with('@')
                 && !bare_jq_format(original, index)
                 && !names_signed_in_user(original, index))
-            || (value.contains('$')
-                && !(graphql
-                    && literal_everywhere(text, '$')
-                    && value
-                        .strip_prefix("query=")
-                        .is_some_and(api::graphql_text_is_static))
-                && !self_bound_jq_filter(original, index, text))
+            || (value.contains('$') && !dollar_settled(index, value))
     }) {
         return None;
     }

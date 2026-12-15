@@ -43,7 +43,11 @@ def skill_frontmatter_end(lines: list[str]) -> int | None:
 
 def read_skill_metadata(root: Path, skill_file: Path) -> dict[str, object] | None:
     """Read bounded frontmatter. File read errors are handled by the caller."""
-    content = read_text_file_within_root(root, skill_file)
+    return parse_skill_metadata(read_text_file_within_root(root, skill_file))
+
+
+def parse_skill_metadata(content: str) -> dict[str, object] | None:
+    """Parse the frontmatter of an in-memory skill document."""
     lines = content.splitlines()
     closing = skill_frontmatter_end(lines)
     if closing is None:

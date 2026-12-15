@@ -24,10 +24,12 @@ pub(crate) enum Request {
     AdmitNetworkContext {
         scope_id: String,
         package_id: String,
+        ciphertext_digest: String,
     },
     #[cfg(feature = "agent_network_mls")]
     ApproveNetworkContextSend {
         scope_id: String,
+        recipient_uaid: String,
         envelope: Box<guard_contracts::AgentNetworkCiphertextEnvelopeV1>,
     },
     #[cfg(feature = "agent_network_mls")]

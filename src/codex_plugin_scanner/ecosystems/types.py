@@ -59,3 +59,6 @@ class NormalizedPackage:
     marketplace_conflicting_components: tuple[str, ...] = ()
     marketplace_hooks_invalid: bool = False
     inline_components: tuple[str, ...] = ()
+    openai_hook_sources_unchecked: int = 0
+    openai_settings_unchecked: tuple[str, ...] = ()
+    openai_settings_source: str | None = None

@@ -1,6 +1,10 @@
 use super::*;
 
 fn envelope(fields: Value) -> Vec<u8> {
+    envelope_for("hook_post_tool_single_evidence", fields)
+}
+
+fn envelope_for(operation: &str, fields: Value) -> Vec<u8> {
     let mut request = json!({
         "schema": HOOK_EVIDENCE_WRITER_REQUEST_SCHEMA,
         "request_id": "evidence-1",
@@ -13,10 +17,55 @@ fn envelope(fields: Value) -> Vec<u8> {
         .as_object_mut()
         .unwrap()
         .extend(fields.as_object().unwrap().clone());
-    format!(
-        r#"{{"operation": "hook_post_tool_single_evidence", "request": {request}, "deadline_budget_ms": 5000}}"#
-    )
-    .into_bytes()
+    format!(r#"{{"operation": "{operation}", "request": {request}, "deadline_budget_ms": 5000}}"#)
+        .into_bytes()
+}
+
+#[test]
+fn launcher_selects_only_the_evidence_not_acknowledged_by_the_hook() {
+    for (operation, fields, action) in [
+        (
+            "hook_post_tool_resume",
+            json!({
+                "harness": "codex",
+                "event": "PostToolUse",
+                "payload": {},
+                "receipt": {"decision_id": "decision-1"},
+            }),
+            "submit_remaining_post_tool_activity",
+        ),
+        (
+            "hook_post_tool_evidence",
+            json!({"harness": "codex", "event": "PostToolUse", "payload": {}}),
+            "submit_post_tool_activity",
+        ),
+        (
+            "hook_post_tool_resume",
+            json!({"receipt": {"decision_id": "decision-1"}}),
+            "submit_native_decision_receipt",
+        ),
+    ] {
+        let input = envelope_for(operation, fields);
+        let logical = crate::strict_json_value(&input).unwrap();
+        let submission = Submission::prepare(&input).unwrap().unwrap();
+        let resident = crate::strict_json_value(&submission.payload).unwrap();
+        let mut expected = logical["request"].clone();
+        expected["action"] = json!(action);
+        assert_eq!(resident["request"], expected);
+        assert_eq!(
+            submission.logical_digest,
+            request_digest_with_limit(&logical["request"], MAX_REQUEST_BYTES).unwrap()
+        );
+        assert_eq!(
+            submission.resident_digest,
+            request_digest_with_limit(&expected, MAX_REQUEST_BYTES).unwrap()
+        );
+    }
+    assert!(Submission::prepare(&envelope_for(
+        "hook_post_tool_resume",
+        json!({"action": "submit_remaining_post_tool_activity", "receipt": {}}),
+    ))
+    .is_err());
 }
 
 #[test]

@@ -53,6 +53,9 @@ impl Fixture {
         }
         fs::create_dir_all(project.join(".git")).unwrap();
         fs::write(project.join(".git").join("HEAD"), "ref: refs/heads/main\n").unwrap();
+        // A umask of 0002 leaves every folder writable by its group, which
+        // the linked skill rule refuses. Clear those bits as a real home has.
+        owner_only(&home);
         Self {
             home: fs::canonicalize(&home).unwrap(),
             project: fs::canonicalize(&project).unwrap(),
@@ -128,6 +131,20 @@ impl Fixture {
 
     fn path(&self, relative: &str) -> String {
         self.home.join(relative).to_string_lossy().into_owned()
+    }
+}
+
+/// Clears the group and other write bits on `path` and every folder below it.
+fn owner_only(path: &std::path::Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let metadata = fs::symlink_metadata(path).unwrap();
+    if !metadata.is_dir() {
+        return;
+    }
+    let mode = metadata.permissions().mode() & 0o7755;
+    fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+    for entry in fs::read_dir(path).unwrap() {
+        owner_only(&entry.unwrap().path());
     }
 }
 
@@ -257,8 +274,14 @@ fn a_home_session_still_checks_the_home_skill_tree() {
     }
 }
 
+#[path = "skill_tree_glob_read_tests.rs"]
+mod glob_reads;
+
 /// A content search. A names-only listing of a skill tree prints the names a
 /// plain directory listing of it already shows.
 fn prints_contents(call: &str) -> bool {
     call.contains(" Grep ") || call.contains(" grep ")
 }
+
+#[path = "skill_tree_linked_tests.rs"]
+mod linked;

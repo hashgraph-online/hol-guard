@@ -245,9 +245,16 @@ def test_hook_worker_fails_closed_when_forced_native_is_missing(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    def unexpected_review(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("an unprojected event must use the outage response")
+
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.hook_review.hook_worker.native_worker_event_route",
+        lambda *_args, **_kwargs: ("PreToolUse", None),
+    )
     monkeypatch.setattr(
         "codex_plugin_scanner.guard.hook_review.hook_worker.review_raw_hook_native",
-        lambda *_args, **_kwargs: None,
+        unexpected_review,
     )
     monkeypatch.setattr(
         "codex_plugin_scanner.guard.hook_review.hook_worker.native_runtime_status",
@@ -377,17 +384,21 @@ def test_hook_worker_routes_out_of_scope_events_to_native_fail_safe(
 
 
 @pytest.mark.usefixtures("native_hook_force")
-def test_hook_worker_uses_rust_permission_route_without_legacy_fallback(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("native_unavailable", [False, True])
+def test_hook_worker_leaves_copilot_permission_to_the_harness(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, native_unavailable: bool
 ) -> None:
-    def unexpected_legacy_route(*_args: object, **_kwargs: object) -> None:
-        raise AssertionError("the current runtime must supply the worker route")
-
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.hook_review.hook_worker.legacy_worker_route",
-        unexpected_legacy_route,
-    )
     monkeypatch.setattr("codex_plugin_scanner.guard.native_hook_direct.native_hook_direct", lambda **_kwargs: None)
+    if native_unavailable:
+        from codex_plugin_scanner.guard import native_hook_availability
+        from codex_plugin_scanner.guard.hook_review import hook_worker_unavailable
+
+        def no_native_reply(*_args: object, **_kwargs: object) -> None:
+            return None
+
+        monkeypatch.setattr(native_hook_availability, "_native_availability", no_native_reply)
+        monkeypatch.setattr(hook_worker_unavailable, "native_unavailable_event_response", no_native_reply)
+        monkeypatch.setattr(hook_worker_unavailable, "standalone_unavailable_event", no_native_reply)
     guard_home = tmp_path / "guard-home"
     worker = HookWorker(store=GuardStore(guard_home), publish_native_policy=False, start_native_policy=False)
     answer = worker.review_http_payload(

@@ -364,7 +364,9 @@ pub(crate) fn repair_store_permissions(guard_home: &Path) {
     use std::os::unix::fs::PermissionsExt;
     for suffix in STORE_FILE_SUFFIXES {
         let path = guard_home.join(format!("{STORE_FILE_NAME}{suffix}"));
-        if std::fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.is_file()) {
+        if std::fs::symlink_metadata(&path).is_ok_and(|metadata| {
+            metadata.is_file() && metadata.permissions().mode() & 0o7777 != 0o600
+        }) {
             let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
         }
     }

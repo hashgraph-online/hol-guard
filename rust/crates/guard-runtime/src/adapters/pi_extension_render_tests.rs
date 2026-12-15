@@ -31,6 +31,42 @@ fn case_args(name: &str) -> Value {
 }
 
 #[test]
+fn only_omp_reserves_separate_setup_time_before_tool_review() {
+    let omp = source(&case_args("active_omp_posix"));
+    let pi = source(&case_args("active_pi_posix"));
+    let setup = omp
+        .find("toolWorkspaceReadiness(snapshot.cwd, setupDeadlineAt)")
+        .unwrap();
+    let ready = omp[setup..].find("await workspaceSetup").unwrap();
+    let review = omp[setup..]
+        .find("const hookDeadlineAt = Math.min(Date.now(), setupDeadlineAt)")
+        .unwrap();
+    assert!(ready < review);
+    assert!(!pi.contains("setupDeadlineAt"));
+    assert!(pi.contains("toolWorkspaceReadiness(snapshot.cwd, hookDeadlineAt)"));
+}
+
+#[test]
+fn active_watchers_stop_at_expiry_without_resuming() {
+    for name in ["active_pi_posix", "active_omp_posix", "active_omp_windows"] {
+        let rendered = source(&case_args(name));
+        let poll = rendered
+            .split("async function pollApprovalResolution(")
+            .nth(1)
+            .unwrap();
+        let expiry = poll
+            .find("if (item.status === 'expired') return 'expired';")
+            .unwrap();
+        assert!(expiry < poll.find("item.status === 'resolved'").unwrap());
+        assert!(!rendered.contains("Once it is approved"));
+        assert_eq!(
+            rendered.contains("hol_guard_approval_expired"),
+            name.contains("_omp_")
+        );
+    }
+}
+
+#[test]
 fn every_recorded_source_replays() {
     let cases = cases();
     assert_eq!(cases.len(), 11);

@@ -36,6 +36,28 @@ const MAX_CALL_ID_BYTES: usize = 512;
 const BUSY_TIMEOUT_MS: u64 = 250;
 const PRUNE_BATCH: i64 = 64;
 
+pub(crate) fn codex_review_admission_args(
+    now: &str,
+    relay_call: Value,
+) -> Option<Map<String, Value>> {
+    let payload = relay_call.get("payload")?.as_object()?;
+    let witness = ["tool_name", "tool_use_id"]
+        .into_iter()
+        .filter_map(|key| {
+            payload
+                .get(key)
+                .map(|value| (key.to_owned(), value.clone()))
+        })
+        .collect();
+    Some(Map::from_iter([
+        ("harness".to_owned(), json!("codex")),
+        ("now".to_owned(), json!(now)),
+        ("approval_reuse_status".to_owned(), json!("accepted")),
+        ("payload".to_owned(), Value::Object(witness)),
+        ("relay_call".to_owned(), relay_call),
+    ]))
+}
+
 /// The top-level call id each harness sends unchanged on both `PreToolUse`
 /// and `PostToolUse`, as `edge_identity` reads it. Codex stamps
 /// `tool_use_id`, like Claude Code; it sends no `tool_call_id`.

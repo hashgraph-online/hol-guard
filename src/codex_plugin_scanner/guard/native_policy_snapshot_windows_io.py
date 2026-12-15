@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -397,3 +398,77 @@ def _windows_open_private_fd(path: Path, *, maximum_bytes: int) -> int:
         finally:
             if not transferred:
                 api._windows_close_handle(kernel32, handle)
+
+
+def _windows_workspace_readiness_file_id(kernel32: Any, handle: Any) -> str:
+    import ctypes
+    from ctypes import wintypes
+
+    class FileIdInfo(ctypes.Structure):
+        _fields_ = [("volume", ctypes.c_uint64), ("file_id", ctypes.c_ubyte * 16)]
+
+    file_id_info = 18
+    identity = FileIdInfo()
+    query = kernel32.GetFileInformationByHandleEx
+    query.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+    query.restype = wintypes.BOOL
+    if not query(handle, file_id_info, ctypes.byref(identity), ctypes.sizeof(identity)):
+        raise OSError("workspace readiness file identity is unavailable")
+    if not any(identity.file_id):
+        raise OSError("workspace readiness file identity is invalid")
+    return f"{identity.volume:016x}-{bytes(identity.file_id).hex()}"
+
+
+def _close_windows_workspace_readiness(kernel32: Any, descriptor: int) -> None:
+    import msvcrt
+    import os
+
+    from .native_command_control_windows_lock import unlock_whole_file
+
+    # Revoke the publication independently of pathname deletion or ACK I/O.
+    with suppress(OSError):
+        unlock_whole_file(descriptor)
+    try:
+        with suppress(OSError, RuntimeError):
+            _windows_delete_file_handle(kernel32, msvcrt.get_osfhandle(descriptor))
+    finally:
+        os.close(descriptor)
+
+
+def open_windows_workspace_readiness(directory: Path, name: str) -> tuple[str, Callable[[], None]]:
+    """Create and hold an exact permission-checked file for one publication."""
+    import msvcrt
+    import os
+
+    from .native_command_control_windows_lock import try_lock_whole_file
+
+    api = _snapshot_api()
+    lease: tuple[str, Callable[[], None]] | None = None
+    try:
+        with (
+            api._windows_private_directory_binding(directory) as parent,
+            api._windows_private_descriptor(False) as (_, security, _, owner),
+        ):
+            kernel32, handle, information = api._windows_open_handle(
+                parent.path / name, directory=False, create_new=True, descriptor=security
+            )
+            try:
+                api._windows_verify_private_dacl(handle, owner_sid=owner, directory=False)
+                if information.nNumberOfLinks != 1:
+                    raise OSError("workspace readiness lease is not a single-link file")
+                file_id = _windows_workspace_readiness_file_id(kernel32, handle)
+                descriptor = msvcrt.open_osfhandle(_windows_handle_value(handle), os.O_RDWR | os.O_BINARY)
+            except BaseException:
+                with suppress(OSError, RuntimeError):
+                    _windows_delete_file_handle(kernel32, handle)
+                api._windows_close_handle(kernel32, handle)
+                raise
+            lease = file_id, lambda: _close_windows_workspace_readiness(kernel32, descriptor)
+            try_lock_whole_file(descriptor, shared=False)
+    except BaseException:
+        if lease is not None:
+            lease[1]()
+        raise
+    if lease is None:
+        raise NativePolicySnapshotError("native_policy_windows_path_open_failed")
+    return lease

@@ -1,0 +1,351 @@
+//! `open_egress_session`: the egress broker a contained run reaches the
+//! network through (GSB-T065).
+//!
+//! The broker runs inside the resident, so its certificate authority, its
+//! session table and every pin stay in the resident's trust boundary. The
+//! workspace sink asks for a session before a contained run. The resident
+//! re-reads the gate itself (`guard_egress_broker::gate`); the sink's own
+//! reading only saves a round trip, and nothing it sends widens a session.
+//!
+//! A session is keyed by harness, agent session and workspace. Its pins are
+//! derived when it opens, from files the resident reads on the host
+//! (`guard_egress_broker::discover`), and kept until it is evicted, so a box
+//! that rewrites a remote or a registry later does not change a pin. The
+//! reply carries the proxy URL, which holds the session's secret, and the
+//! authority's certificate for the box's trust bundle. The authority's key
+//! never leaves the resident.
+//!
+//! Any failure answers "unavailable". The sink then runs the box with the
+//! sandbox's deny-everything network, the network it had before the broker.
+
+use std::collections::{BTreeSet, HashMap};
+use std::path::Path;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+use guard_contracts::CredentialFamilyV1;
+use guard_egress_broker::{
+    code_host, custody, discover, gate, Broker, Config, Context, FileAudit, Host, NoAudit, Parts,
+    Pins, Profile, Session, SystemResolver,
+};
+use rusqlite::Connection;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+
+use crate::guard_store_args::Args;
+use crate::guard_store_db::{StoreError, StoreResult};
+
+pub(crate) const METHOD: &str = "open_egress_session";
+const INVALID: StoreError = StoreError::Invalid("egress_session_invalid");
+const UNAVAILABLE: StoreError = StoreError::Invalid("egress_session_unavailable");
+/// The most sessions the broker holds; the oldest is closed for a new one.
+const MAX_SESSIONS: usize = 32;
+/// How long a session lives after it opens. A longer agent session gets a
+/// new broker session, with pins derived again.
+const SESSION_TTL: Duration = Duration::from_secs(12 * 60 * 60);
+/// The web-read budget of one session (GSB-T069).
+const WEB_READ_BUDGET: u64 = 32 * 1024 * 1024;
+const MAX_SESSION_ID_BYTES: usize = 256;
+/// Guard's own default approval-center port. Refused to a box even when a
+/// user pins it as a development service.
+const DEFAULT_DAEMON_PORT: u16 = 5474;
+/// A session that lends credentials is opened afresh after this long, so a
+/// rotated or revoked credential is not lent for the session's whole life.
+const LENDING_TTL: Duration = Duration::from_secs(60 * 60);
+
+/// The ports a box may never reach through the broker, pinned or not: every
+/// port this Guard's daemon may answer on, which serves the approval center
+/// (GSB-T073), and its default port in any case.
+fn reserved_ports(guard_home: &Path) -> std::collections::BTreeSet<u16> {
+    let mut ports = guard_command::pretool::guard_daemon_ports(guard_home);
+    ports.insert(DEFAULT_DAEMON_PORT);
+    ports
+}
+
+struct Entry {
+    session: Arc<Session>,
+    opened: Instant,
+    profile: Profile,
+    development_ports: Vec<u16>,
+    families: BTreeSet<CredentialFamilyV1>,
+    /// The protected ref patterns the outbox was built with. A session
+    /// whose outbox holds older patterns is rebuilt, not reused.
+    protected_refs: BTreeSet<String>,
+    /// SSH remote hosts the box's git reaches over HTTPS instead.
+    git_ssh_hosts: Vec<String>,
+    /// Each local remote's outbox id and the text the workspace names it by.
+    outbox_remotes: Vec<(String, String)>,
+}
+
+struct Hub {
+    broker: Broker,
+    certificate_pem: String,
+    sessions: HashMap<[u8; 32], Entry>,
+}
+
+static HUB: OnceLock<Mutex<Option<Hub>>> = OnceLock::new();
+
+/// The method as the resident runs it. Outside the resident there is no
+/// broker to open a session on.
+pub(crate) fn open(
+    _connection: &Connection,
+    guard_home: &str,
+    args: &Args,
+    owner: Option<&crate::policy_store::PolicySnapshotStore>,
+) -> StoreResult<Value> {
+    owner.ok_or(UNAVAILABLE)?;
+    open_session(Path::new(guard_home), args)
+}
+
+/// Open or reuse the session `args` names, when the gate under `guard_home`
+/// turns the broker on for its harness.
+fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
+    let harness = args.str("harness")?;
+    let session_id = args.str("session")?;
+    let (workspace, home) = (args.str("workspace")?, args.str("home")?);
+    // An empty session would be one every unnamed run shares.
+    if !gate::harness_key(harness)
+        || session_id.trim().is_empty()
+        || session_id.len() > MAX_SESSION_ID_BYTES
+        || !Path::new(workspace).is_absolute()
+        || !Path::new(home).is_absolute()
+    {
+        return Err(INVALID);
+    }
+    let Some(gate) = gate::read(guard_home) else {
+        return Ok(json!({"enabled": false}));
+    };
+    let Some((profile, development_ports)) = gate.for_harness(harness) else {
+        return Ok(json!({"enabled": false}));
+    };
+    let families = gate.credentials;
+    // A pinned development service is reached by name through the broker,
+    // so the sink leaves `localhost` out of the run's proxy bypass list.
+    let pinned_local = !development_ports.is_empty();
+    let key = session_key(harness, session_id, workspace);
+    let cell = HUB.get_or_init(|| Mutex::new(None));
+    let fits = |entry: &Entry, now: Instant| {
+        entry.profile == profile
+            && entry.development_ports == development_ports
+            && entry.families == families
+            && entry.protected_refs == gate.protected_refs
+            && (families.is_empty() || now.duration_since(entry.opened) < LENDING_TTL)
+    };
+    {
+        let mut slot = cell.lock().map_err(|_| UNAVAILABLE)?;
+        if slot.is_none() {
+            *slot = Some(start(guard_home).ok_or(UNAVAILABLE)?);
+        }
+        let hub = slot.as_mut().ok_or(UNAVAILABLE)?;
+        let now = Instant::now();
+        hub.expire(now);
+        if hub.sessions.get(&key).is_some_and(|entry| fits(entry, now)) {
+            return answer(hub, &key, profile, pinned_local);
+        }
+    }
+    // Discovery reads the workspace and lending runs the person's Git
+    // credential helpers, each under its own deadline. Both run with the hub
+    // unlocked, so a slow helper holds up no other run's session.
+    let mut inputs = discover::pin_inputs(
+        Path::new(workspace),
+        Path::new(home),
+        harness,
+        &development_ports,
+    );
+    // A token comes only from the home `.npmrc`, so a registry either
+    // configuration pins may carry the one the person already holds.
+    let registries: Vec<String> = inputs
+        .user_registries
+        .iter()
+        .chain(&inputs.project_registries)
+        .cloned()
+        .collect();
+    let credentials = crate::guard_store_egress_credentials::lend(
+        &families,
+        &inputs.remotes,
+        &registries,
+        Path::new(home),
+        Path::new(workspace),
+    );
+    let git_ssh_hosts = if families.contains(&CredentialFamilyV1::GitHttps) {
+        crate::guard_store_egress_credentials::ssh_spellings(&inputs.remotes)
+    } else {
+        Vec::new()
+    };
+    // The outbox serves the repository's own remotes, not the API host.
+    let repository_remotes = inputs.remotes.clone();
+    // The API host is pinned only while its token is lent: the
+    // credential route runs on a pinned host alone.
+    let api = Host::parse(code_host::API_HOST);
+    if api.as_ref().is_some_and(|api| credentials.lends_for(api)) {
+        inputs
+            .remotes
+            .push(format!("https://{}/", code_host::API_HOST));
+    }
+    let reserved = reserved_ports(guard_home);
+    let mut slot = cell.lock().map_err(|_| UNAVAILABLE)?;
+    let hub = slot.as_mut().ok_or(UNAVAILABLE)?;
+    let now = Instant::now();
+    hub.expire(now);
+    // Another run of the same session may have opened it meanwhile.
+    if !hub.sessions.get(&key).is_some_and(|entry| fits(entry, now)) {
+        if let Some(stale) = hub.sessions.remove(&key) {
+            close(&hub.broker, stale);
+        }
+        hub.make_room();
+        let outbox = crate::guard_store_egress_outbox::build(
+            guard_home,
+            &key,
+            Path::new(workspace),
+            &repository_remotes,
+            &git_ssh_hosts,
+            gate.protected_refs.iter().cloned().collect(),
+        );
+        let context = Context {
+            profile,
+            pins: Pins::derive(&inputs),
+            credentials,
+            reserved_ports: reserved,
+            outbox: outbox.as_ref().map(|built| built.outbox.clone()),
+        };
+        let session = Session::new(context, WEB_READ_BUDGET).map_err(|_| UNAVAILABLE)?;
+        let session = hub.broker.open(session);
+        hub.sessions.insert(
+            key,
+            Entry {
+                session,
+                opened: now,
+                profile,
+                development_ports: development_ports.clone(),
+                families: families.clone(),
+                protected_refs: gate.protected_refs.clone(),
+                git_ssh_hosts,
+                outbox_remotes: outbox.map(|built| built.local).unwrap_or_default(),
+            },
+        );
+    }
+    answer(hub, &key, profile, pinned_local)
+}
+
+/// The sink's reply for the open session `key` names.
+fn answer(hub: &Hub, key: &[u8; 32], profile: Profile, pinned_local: bool) -> StoreResult<Value> {
+    let entry = hub.sessions.get(key).ok_or(UNAVAILABLE)?;
+    let port = hub.broker.port();
+    Ok(json!({
+        "enabled": true,
+        "port": port,
+        "proxy_url": entry.session.proxy_url("127.0.0.1", port).as_str(),
+        "certificate_pem": hub.certificate_pem,
+        "profile": profile,
+        "pins": entry.session.context.pins.len(),
+        "pinned_local": pinned_local,
+        "lent": entry.session.context.credentials.hosts().count(),
+        "git_ssh_hosts": entry.git_ssh_hosts,
+        "code_host_token": Host::parse(code_host::API_HOST)
+            .is_some_and(|api| entry.session.context.credentials.lends_for(&api)),
+        "registry_tokens": registry_tokens(&entry.session.context.credentials),
+        "outbox": entry.session.context.outbox.is_some(),
+        "outbox_remotes": entry
+            .outbox_remotes
+            .iter()
+            .map(|(id, url)| json!({"id": id, "url": url}))
+            .collect::<Vec<_>>(),
+    }))
+}
+
+/// The npm configuration key, `//host/path/`, of each registry the session
+/// lends a token to. The box sets a placeholder under each, so npm sends
+/// that instead of the person's own token.
+fn registry_tokens(credentials: &guard_egress_broker::Credentials) -> Vec<String> {
+    credentials
+        .registries()
+        .map(|(host, prefix)| format!("//{host}{prefix}"))
+        .collect()
+}
+
+impl Hub {
+    /// Close sessions past their lifetime.
+    fn expire(&mut self, now: Instant) {
+        let expired: Vec<[u8; 32]> = self
+            .sessions
+            .iter()
+            .filter(|(_, entry)| now.duration_since(entry.opened) >= SESSION_TTL)
+            .map(|(key, _)| *key)
+            .collect();
+        for key in expired {
+            if let Some(entry) = self.sessions.remove(&key) {
+                close(&self.broker, entry);
+            }
+        }
+    }
+
+    /// Close the oldest sessions until one more fits. Called only once a
+    /// new session is certain, so a full table never closes the live
+    /// session a run is about to reuse.
+    fn make_room(&mut self) {
+        while self.sessions.len() >= MAX_SESSIONS {
+            let Some(oldest) = self
+                .sessions
+                .iter()
+                .min_by_key(|(_, entry)| entry.opened)
+                .map(|(key, _)| *key)
+            else {
+                break;
+            };
+            if let Some(entry) = self.sessions.remove(&oldest) {
+                close(&self.broker, entry);
+            }
+        }
+    }
+}
+
+/// Close a session. Its outbox removes what it staged once the last
+/// connection still using it has ended, so a connection the broker lets
+/// finish never loses its staging part way through.
+fn close(broker: &Broker, entry: Entry) {
+    broker.close(&entry.session);
+}
+
+/// Start the broker with the stored authority.
+fn start(guard_home: &Path) -> Option<Hub> {
+    crate::guard_store_egress_outbox::clear(guard_home);
+    let authority = custody::load_or_create(guard_home).ok()?;
+    let certificate_pem = authority.certificate_pem();
+    let broker = Broker::start(Parts {
+        config: Config::default(),
+        authority: Arc::new(authority),
+        resolver: Arc::new(SystemResolver),
+        // The log is evidence, not a gate: a log that cannot open leaves the
+        // broker running without one.
+        audit: match FileAudit::open(guard_home) {
+            Ok(log) => Arc::new(log),
+            Err(_) => Arc::new(NoAudit),
+        },
+        upstream_tls: guard_egress_broker::public_upstream_tls().ok()?,
+    })
+    .ok()?;
+    // The daemon may move to another port while the resident and its
+    // sessions live on; every local route asks for the ports as they are.
+    let home = guard_home.to_path_buf();
+    broker.reserve_live(Arc::new(move || reserved_ports(&home)));
+    Some(Hub {
+        broker,
+        certificate_pem,
+        sessions: HashMap::new(),
+    })
+}
+
+/// The table key: a digest of the three names, each length-prefixed so no
+/// two triples share one.
+fn session_key(harness: &str, session: &str, workspace: &str) -> [u8; 32] {
+    let mut digest = Sha256::new();
+    for part in [harness, session, workspace] {
+        digest.update((part.len() as u64).to_be_bytes());
+        digest.update(part.as_bytes());
+    }
+    digest.finalize().into()
+}
+
+#[cfg(test)]
+#[path = "guard_store_egress_session_tests.rs"]
+mod tests;

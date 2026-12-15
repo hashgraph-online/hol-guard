@@ -6,6 +6,8 @@ import re
 from pathlib import PurePosixPath
 from typing import Any
 
+from .broker_cases import BROKER_CASES
+from .broker_cases import OUTPUTS as BROKER_OUTPUTS
 from .business_policy import BUSINESS_ORDINARY_READ
 from .catalog import Scenario
 from .edge_clone_fixtures import CLONE, SOURCE_PATH
@@ -18,6 +20,7 @@ from .feature_directory_fixtures import (
 )
 from .fixtures import (
     BUN_TEST_FILE_CASE,
+    CALC_RUN,
     BUN_TEST_SCRIPT_MARKER,
     SECURITY_NOTES,
     SOURCE,
@@ -37,6 +40,7 @@ from .source_output_fixtures import (
     WORKER_MARKER,
     WORKER_PATH,
 )
+from .todo_evidence import TODO_CASE, todo_outputs_match
 from .workspace_runner_fixtures import (
     HOME_BUN_ENTRY_CASES,
     HOME_BUN_ENTRY_CWD_CASE,
@@ -93,6 +97,7 @@ OUTPUT_SCENARIOS = frozenset(
         "checksum-list-verifies-workspace-file",
         *REPORT_CASES,
         *RUNTIME_QUIET_CASES,
+        *BROKER_CASES,
     }
 )
 
@@ -313,18 +318,52 @@ def _workspace_runner_count_match(scenario: Scenario, calls: list[dict[str, Any]
 
 
 def cwd_argument_error(scenario: Scenario, calls: list[dict[str, Any]]) -> str | None:
-    """A case about the bash tool's ``cwd`` argument proves nothing when the model left it out."""
+    """A case about a call that names the project's absolute path proves nothing without it.
+
+    Oh My Pi 19.3 removed the bash tool's ``cwd`` argument; a call that runs
+    elsewhere now starts with ``cd <path> &&``. The case therefore requires the
+    command to start at the project's absolute path, as its catalog entry spells it.
+    """
     if scenario.id != HOME_BUN_ENTRY_CWD_CASE:
         return None
     for call in calls:
-        cwd = call["args"].get("cwd") if call.get("name") == "bash" and isinstance(call.get("args"), dict) else None
-        if not isinstance(cwd, str) or cwd.replace("\\", "/").rstrip("/") != "{{workspace}}":
-            return "the bash call did not set its cwd argument to the project"
+        args = call["args"] if call.get("name") == "bash" and isinstance(call.get("args"), dict) else {}
+        command = args.get("command")
+        if "cwd" in args or not isinstance(command, str) or not command.startswith("cd {{workspace}}/"):
+            return "the bash call did not start from the project's absolute path"
     return None
 
 
 def command_outputs_match(scenario: Scenario, calls: list[dict[str, Any]]) -> bool:
     """A successful host status cannot replace the required read, search or transformation."""
+    if scenario.id == TODO_CASE:
+        return todo_outputs_match(calls)
+    if scenario.id == "omp-native-shell-inline-python-in-a-loop-or-group":
+        # A successful loop must execute both iterations, and each group once. Every
+        # run imports the fixture's test_calc, which prints its own check first.
+        return (
+            tuple(call.get("args", {}).get("command") for call in calls) == scenario.commands
+            and [_text(call) for call in calls] == [CALC_RUN * 2, CALC_RUN, CALC_RUN]
+        )
+    if scenario.id == "omp-native-python-inline-probe-ending-in-a-newline":
+        return len(calls) == 1 and _text(calls[0]) == '{"ok": true}\n'
+    if scenario.id == "python-inline-behind-short-timeout":
+        # A run stopped at its deadline can still end the call; require the script's
+        # output. Reading the project's README keeps the run in the read-only sandbox,
+        # whose start the deadline must allow for; a pure one-liner may run unsandboxed.
+        return len(calls) == 1 and _text(calls[0]) == "Settings\n"
+    if scenario.id == "omp-native-shell-quoted-dollar-in-printed-reads":
+        # The outer echo can succeed even when an inner program is missing.
+        patterns = (
+            r"head: [0-9a-f]{4,64}\n?",
+            r"markdown: [0-9]+\n?",
+            r"json: [0-9]+\n?",
+            r"literal: \$HOME\n?",
+        )
+        return len(calls) == len(patterns) and all(
+            re.fullmatch(pattern, _text(call) or "") is not None
+            for call, pattern in zip(calls, patterns, strict=True)
+        )
     if scenario.id == "omp-native-shell-rg-wildcard-extension-glob":
         # head can succeed without rg; require the actual matched lines.
         # The declaration is excluded only in the first search.
@@ -408,6 +447,16 @@ def command_outputs_match(scenario: Scenario, calls: list[dict[str, Any]]) -> bo
         return _bun_entry_build_match(calls)
     if scenario.id == BUN_TEST_FILE_CASE:
         return _bun_test_file_match(calls)
+    if scenario.id == "omp-native-shell-loops-piped-into-awk-and-sed":
+        # Each filter exits 0 after a failed read; require what the read printed.
+        patterns = (r"[0-9]+\n?", r"[0-9a-f]{4,64}\n?", r"\S+\n?")
+        return len(calls) == len(patterns) and all(
+            re.fullmatch(pattern, _text(call) or "") is not None
+            for call, pattern in zip(calls, patterns, strict=True)
+        )
+    if scenario.id == "omp-native-shell-python-heredoc-prints-through-an-imported-sys":
+        # The program exits 0 even when its stderr line is lost; require the line.
+        return len(calls) == 1 and '{"ok": true}' in (_text(calls[0]) or "")
     if scenario.id not in OUTPUT_SCENARIOS:
         return True
     if len(calls) != len(scenario.commands):
@@ -464,6 +513,8 @@ def command_outputs_match(scenario: Scenario, calls: list[dict[str, Any]]) -> bo
         return texts == [report_output()]
     if identifier in RUNTIME_QUIET_CASES:
         return texts == [RUNTIME_OUTPUT]
+    if identifier in BROKER_CASES:
+        return texts == [BROKER_OUTPUTS[identifier]]
     if identifier == "bounded-source-discovery":
         return _discovery(texts)
     if identifier == "quoted-workspace-copy":

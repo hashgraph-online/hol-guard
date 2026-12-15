@@ -246,8 +246,34 @@ pub(crate) fn verified_installed_daemon(
     {
         return None;
     }
-    let fingerprint = state.text("runtime_fingerprint");
-    let frozen_executable_dependency = if frozen {
+    let frozen_executable_dependency = installed_runtime_dependency(
+        executable,
+        source,
+        version,
+        state.text("runtime_fingerprint"),
+        frozen,
+        deadline,
+    )?;
+    let url = verify_daemon(state_path, &state, "SessionStart", deadline).ok()?;
+    (Instant::now() < deadline).then_some(InstalledDaemon {
+        url,
+        frozen_executable_dependency,
+        state,
+    })
+}
+
+pub(crate) fn installed_runtime_dependency(
+    executable: &str,
+    source: &str,
+    version: &str,
+    fingerprint: &str,
+    frozen: bool,
+    deadline: Instant,
+) -> Option<Option<Value>> {
+    if Instant::now() >= deadline {
+        return None;
+    }
+    let dependency = if frozen {
         Some(
             crate::transition_files::frozen_executable_dependency(
                 Path::new(executable),
@@ -266,15 +292,7 @@ pub(crate) fn verified_installed_daemon(
         }
         None
     };
-    if Instant::now() >= deadline {
-        return None;
-    }
-    let url = verify_daemon(state_path, &state, "SessionStart", deadline).ok()?;
-    (Instant::now() < deadline).then_some(InstalledDaemon {
-        url,
-        frozen_executable_dependency,
-        state,
-    })
+    (Instant::now() < deadline).then_some(dependency)
 }
 
 /// The loopback URL of a daemon that is provably down: its authenticated

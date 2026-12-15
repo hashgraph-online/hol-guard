@@ -662,12 +662,9 @@ fn review_source(
             let repository_file = [path.as_path(), Path::new(candidate), Path::new(&target)]
                 .iter()
                 .any(|path| repository_git_config_path(path) || repository_git_pointer_path(path));
-            // Only Watch mode passes the image on: no rule reads an image's
-            // pixels, so enforcement keeps withholding it.
-            if request.observe_mode
-                && !repository_file
-                && image_source::is_raster_image(&read.bytes)
-            {
+            // An image's note is reviewed and the image itself withheld with
+            // its own reason, which Watch passes on and enforcement keeps.
+            if !repository_file && image_source::is_raster_image(&read.bytes) {
                 return image_source::review_image_note(request, source);
             }
             return inconclusive_source();
@@ -742,7 +739,8 @@ fn review_source(
 /// that `git worktree add` put under the temporary directory. PreToolUse
 /// admits that read with the same proof. The file is still read and scanned
 /// in full afterwards, so a manifest that holds a credential keeps its
-/// refusal.
+/// refusal. An agent's plan and memory notes below the home directory
+/// (`~/.codex/plans/run-1/cohort.sql`) count too.
 fn repository_hidden_document(
     value: &str,
     request: &NativeHookRequestV1,
@@ -751,11 +749,13 @@ fn repository_hidden_document(
 ) -> Option<std::path::PathBuf> {
     let resolved = guard_secure_fs::resolve_candidate(value.trim(), Some(cwd), home).ok()?;
     let canonical = std::fs::canonicalize(resolved).ok()?;
-    guard_command::pretool::proven_repository_hidden_document(
+    // An agent's own plan and memory notes, which PreToolUse admits reading
+    // under the same screens. The bytes are still scanned in full below.
+    (guard_command::pretool::proven_repository_hidden_document(
         &canonical,
         Some(&request.home_dir),
         request.cwd.as_deref(),
-    )
+    ) || guard_command::pretool::proven_agent_notes_document(&canonical, Some(&request.home_dir)))
     .then_some(canonical)
 }
 

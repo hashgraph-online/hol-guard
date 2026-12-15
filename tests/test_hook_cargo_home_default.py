@@ -10,10 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard.hook_execution_environment import (
-    cargo_home_default,
-    collect_hook_execution_environment,
-)
+from codex_plugin_scanner.guard.hook_execution_environment import collect_hook_execution_environment
 from tests import pi_extension_support as pi_extension_source
 
 # Mirrors the cases in guard-contracts' execution_environment_tests.rs, which
@@ -75,7 +72,6 @@ def test_python_senders_mark_only_a_default_cargo_home(
             monkeypatch.setenv(name, value)
 
     context = collect_hook_execution_environment()
-    assert cargo_home_default(home, cargo_home) is expected
     # The key is present only when true, and the value itself is never sent.
     assert context.get("cargo_home_default", False) is expected
     assert ("cargo_home_default" in context) is expected
@@ -109,14 +105,6 @@ def test_a_windows_spelling_of_the_default_cargo_home_is_marked(
     monkeypatch: pytest.MonkeyPatch, home: str, cargo_home: str, expected: bool
 ) -> None:
     """Windows names one directory with either separator and any letter case."""
-    from types import SimpleNamespace
-
-    from codex_plugin_scanner.guard import hook_execution_environment
-
-    monkeypatch.setattr(hook_execution_environment, "os", SimpleNamespace(name="nt", environ=os.environ))
-
-    assert hook_execution_environment.cargo_home_default(home, cargo_home) is expected
-
-
-def test_a_backslash_path_is_never_a_default_cargo_home_off_windows() -> None:
-    assert cargo_home_default("C:\\fixture\\home", "C:\\fixture\\home\\.cargo") is (os.name == "nt")
+    monkeypatch.setenv("HOME", home)
+    monkeypatch.setenv("CARGO_HOME", cargo_home)
+    assert collect_hook_execution_environment().get("cargo_home_default", False) is (expected and os.name == "nt")

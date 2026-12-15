@@ -141,8 +141,8 @@ link. You do not edit MCP settings by hand.
 
 | Driver              | Entry Guard adds                                  |
 | ------------------- | ------------------------------------------------- |
-| Playwright MCP      | `npx -y @playwright/mcp@latest --isolated`        |
-| Chrome DevTools MCP | `npx -y chrome-devtools-mcp@latest --isolated`    |
+| Playwright MCP      | `npx -y @playwright/mcp@0.0.86 --isolated`         |
+| Chrome DevTools MCP | `npx -y chrome-devtools-mcp@1.14.0 --isolated`     |
 
 | AI tool     | Settings file                                                  |
 | ----------- | -------------------------------------------------------------- |
@@ -152,6 +152,26 @@ link. You do not edit MCP settings by hand.
 
 Both drivers start with `--isolated`, so each session gets a fresh browser profile and the agent
 never reaches the browser you are signed in to.
+
+Each entry names one exact driver version. When you press **Connect**, Guard also records that
+package and version, with the registry's integrity value, in its package policy store. When the AI
+tool then starts the driver, Guard's package policy allows that exact version without asking, as
+long as the only finding about it is that Guard has no intelligence on it yet or that Guard Cloud
+rates it low or medium from package signals (a browser driver starts processes, which earns a medium
+rating). A published advisory, a malware or KEV match, a high rating, or another package in the same
+launch still asks.
+
+A floating tag such as `@latest`, a bare package name, a range, or any other version starts whatever
+the registry hands out that day, so Guard keeps asking about it, and the card says first: "This is not
+the driver version you connected." When the driver is already connected through an entry like that,
+`hol-guard browser connect` and the connect page say so and show the exact version to put in the
+entry. After you change the entry, connect again so Guard records that version. Guard moves the
+pinned version forward in its own releases, after the newer driver has been out for at least a week.
+An entry you connected earlier keeps the version it names and the version Guard recorded for it, so
+it goes on starting without a prompt; the connect page reports it as not on the current version.
+
+If Guard's store does not exist yet when you connect (Guard has never run in that home), the entry is
+still written but no version is recorded, and the first launch asks as before.
 
 Guard writes nothing when:
 
@@ -215,11 +235,49 @@ It prints the change and a link to confirm it in the dashboard. Nothing is writt
 `chrome-devtools` or a profile id such as `browser.playwright-mcp`, and `--harness` is
 `claude-code`, `codex` or `cursor`.
 
+The link is signed by the Guard service for this Guard home, whether you started it with
+`hol-guard daemon ensure` or through the desktop app. When no link can be made, the command says why
+instead, and `--json` puts the same reason in `confirm_link_error` (`code` and `message`):
+
+| Code                           | What to do                                                                                         |
+| ------------------------------ | -------------------------------------------------------------------------------------------------- |
+| `guard_service_not_found`      | Start Guard (`hol-guard daemon ensure` or the desktop app), or pass the app's `--guard-home`.      |
+| `guard_service_key_unreadable` | Run the command as the user that runs Guard, or run `hol-guard daemon repair`.                     |
+| `guard_service_unverified`     | The recorded service did not prove its identity. Run `hol-guard daemon ensure` or restart the app. |
+| `confirm_link_unsigned`        | Update HOL Guard, then run the command again.                                                      |
+
+Each message names the Guard home it checked, and its `hol-guard daemon` command carries that home as
+`--guard-home`, so the recovery acts on the same Guard as the connect command.
+
+Playwright MCP can also be connected without a link from **Connect a driver** under **Browser
+sessions** in the Browser area. Other drivers need the link from this command.
+
+The entry Guard adds runs with `--isolated`: the agent gets its own browser with an empty, temporary
+profile and does not see your signed-in Chrome tabs, cookies or saved logins. Guard does not change a
+browser entry that is already in the settings file, and it reports such an entry as already
+connected. Check any existing entry for a persistent profile such as `--user-data-dir`, or for a
+missing `--isolated`, before you rely on it.
+
 To see what Guard would decide for a call without running it:
 
 ```bash
 hol-guard browser explain --driver browser.playwright-mcp --tool browser_click --args '{"element":"Submit"}'
 ```
+
+## Find out why Guard asked
+
+To see why a browser card appeared, run:
+
+```bash
+hol-guard browser why last
+```
+
+Use a request id from the approval card instead of `last` to pick one card; `last` is the newest
+browser review. The answer names the rule's action and the facts Guard used, such as the driver, the
+intent and the site, with the stored field each one came from. For every reason it says, in plain
+words, why that reason applies and the smallest grant or setup change that would have kept it quiet.
+Some reasons, such as a file transfer or a password field, have no quiet path and say so. Add `--json`
+for the same answer as JSON. Nothing is written or sent.
 
 ## Report a prompt that should not have asked
 

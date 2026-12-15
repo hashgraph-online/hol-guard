@@ -112,6 +112,7 @@ impl Backend {
         runtime: &mut VerifiedRuntime,
         home: &std::path::Path,
         package_id: &str,
+        ciphertext_digest: &str,
     ) -> Result<Value, RuntimeError> {
         self.check_cache()?;
         let Some(Mode::Shared(domain)) = &self.mode else {
@@ -128,6 +129,7 @@ impl Backend {
         let result = crate::agent_network_local::admit_verified_context(
             home,
             package_id,
+            ciphertext_digest,
             workspace_id,
             |admission| {
                 use guard_context_assistance::{

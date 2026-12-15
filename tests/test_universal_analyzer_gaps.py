@@ -4,6 +4,7 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
+import pytest
 from jsonschema import validate
 
 from codex_plugin_scanner.models import (
@@ -29,6 +30,25 @@ def _result(*integrations: IntegrationResult) -> ScanResult:
         packages=(),
         severity_counts=build_severity_counts(()),
     )
+
+
+@pytest.mark.parametrize("coverage", ["skipped", "incomplete", "complete"])
+def test_enabled_analyzer_with_partial_input_needs_review(coverage: str) -> None:
+    integration = IntegrationResult("static", "enabled", "Finished", metadata={"input_coverage": coverage})
+    result = build_universal_result(
+        _result(integration),
+        profile="balanced",
+        policy_pass=True,
+        verify_pass=True,
+        raw_score=100,
+        effective_score=100,
+        source_revision="a" * 40,
+        now=datetime(2026, 1, 2, tzinfo=timezone.utc),
+    )
+    decision = result["decision"]
+    assert decision["safetyGate"] == ("pass" if coverage == "complete" else "review")
+    assert ("analyzer_coverage_incomplete" in decision["reasonCodes"]) == (coverage != "complete")
+    assert decision["securityScore"] == 100
 
 
 def test_universal_result_exposes_analyzer_gaps_without_local_paths() -> None:
@@ -117,7 +137,7 @@ def test_universal_result_exposes_partial_analyzer_failures() -> None:
     ]
 
 
-def test_partial_analyzer_gap_reduces_confidence_without_blocking_safety() -> None:
+def test_partial_analyzer_gap_requires_review_even_with_successful_discovery() -> None:
     result = build_universal_result(
         _result(
             IntegrationResult(
@@ -153,7 +173,9 @@ def test_partial_analyzer_gap_reduces_confidence_without_blocking_safety() -> No
 
     assert result["decision"]["confidence"] == "medium"
     assert result["decision"]["scoreDimensions"]["runtimeBehavior"]["score"] == 100
-    assert result["decision"]["safetyGate"] == "pass"
+    assert result["decision"]["safetyGate"] == "review"
+    assert result["decision"]["tier"] == "reviewed"
+    assert "analyzer_coverage_incomplete" in result["decision"]["reasonCodes"]
 
 
 def test_analyzer_gap_fields_match_the_public_scan_schema() -> None:

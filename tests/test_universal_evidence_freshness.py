@@ -77,7 +77,7 @@ def test_verified_evidence_requires_current_complete_scan(
     assert decision["freshness"] == freshness
     assert decision["tier"] == ("verified" if reason is None else "reviewed")
     assert decision["confidence"] == ("high" if reason is None else "medium")
-    assert decision["safetyGate"] == ("review" if freshness == "stale" else "pass")
+    assert decision["safetyGate"] == ("review" if freshness == "stale" or analyzer_gap else "pass")
     if reason is not None:
         assert reason in decision["reasonCodes"]
     if freshness == "unknown":

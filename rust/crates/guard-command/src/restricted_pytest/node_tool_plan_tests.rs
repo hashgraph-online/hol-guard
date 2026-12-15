@@ -408,3 +408,76 @@ fn a_named_directory_outside_the_workspace_never_runs() {
     );
     assert!(reply.get("value").is_none());
 }
+
+/// A linked worktree `workspace` of the main checkout `main`, with the
+/// worktree's `dashboard/node_modules` linked to the main checkout's copy, as
+/// `git worktree add` beside an installed checkout often leaves it.
+fn borrowed_vite() -> (tempfile::TempDir, PathBuf, PathBuf, PathBuf) {
+    let (directory, workspace) = project("{}");
+    let main = directory.path().canonicalize().unwrap().join("main");
+    let admin = main.join(".git/worktrees/project");
+    fs::create_dir_all(&admin).unwrap();
+    fs::write(admin.join("commondir"), "../..\n").unwrap();
+    fs::write(
+        admin.join("gitdir"),
+        format!("{}\n", workspace.join(".git").display()),
+    )
+    .unwrap();
+    fs::write(
+        workspace.join(".git"),
+        format!("gitdir: {}\n", admin.display()),
+    )
+    .unwrap();
+    let borrowed = main.join("dashboard/node_modules");
+    let entry = install(&borrowed, "vite/bin/vite.js");
+    let app = workspace.join("dashboard");
+    fs::create_dir_all(&app).unwrap();
+    fs::write(app.join("package.json"), "{}").unwrap();
+    std::os::unix::fs::symlink(&borrowed, app.join("node_modules")).unwrap();
+    (directory, workspace, borrowed, entry)
+}
+
+#[test]
+fn a_build_reads_the_node_modules_its_linked_worktree_borrows() {
+    let (_directory, workspace, borrowed, entry) = borrowed_vite();
+    let app = workspace.join("dashboard");
+    // `cd <workspace>/dashboard && node node_modules/vite/bin/vite.js build`
+    // starts in the app, and `cd dashboard && ...` names the same directory.
+    let started = vite_build(&workspace, &app, &[]);
+    let named = plan(
+        &["bunx", "--cwd", "dashboard", "vite", "build"],
+        &workspace,
+        &workspace,
+    )["value"]
+        .clone();
+    for plan in [&started, &named] {
+        assert_eq!(plan["profile_version"], BUILD_PROFILE);
+        assert_eq!(plan["cwd"], json!(app));
+        assert_eq!(plan["command"][1], json!(entry));
+        assert_eq!(plan["read_only_roots"], json!([borrowed]));
+    }
+}
+
+#[test]
+fn a_node_modules_linked_outside_a_linked_checkout_gets_no_grant() {
+    let (directory, workspace, _borrowed, _entry) = borrowed_vite();
+    let app = workspace.join("dashboard");
+    // Linked anywhere but the main checkout, the tool runs with nothing more.
+    let elsewhere = directory
+        .path()
+        .canonicalize()
+        .unwrap()
+        .join("elsewhere/node_modules");
+    install(&elsewhere, "vite/bin/vite.js");
+    fs::remove_file(app.join("node_modules")).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, app.join("node_modules")).unwrap();
+    assert!(vite_build(&workspace, &app, &[])
+        .get("read_only_roots")
+        .is_none());
+    // An installed copy of its own needs no grant either.
+    fs::remove_file(app.join("node_modules")).unwrap();
+    install(&app.join("node_modules"), "vite/bin/vite.js");
+    assert!(vite_build(&workspace, &app, &[])
+        .get("read_only_roots")
+        .is_none());
+}

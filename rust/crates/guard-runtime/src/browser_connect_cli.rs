@@ -21,6 +21,27 @@ pub(crate) fn run(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> i32 {
+    run_in(
+        guard_home,
+        driver,
+        harness,
+        as_json,
+        Environment::current(),
+        out,
+        err,
+    )
+}
+
+/// [`run`] with the settings files read from `environment`.
+pub(crate) fn run_in(
+    guard_home: Option<&str>,
+    driver: &str,
+    harness: &str,
+    as_json: bool,
+    environment: Option<Environment>,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> i32 {
     let fail = |code: &str, message: &str, out: &mut dyn Write, err: &mut dyn Write| {
         if as_json {
             let error = json!({"code": code, "message": message});
@@ -33,7 +54,7 @@ pub(crate) fn run(
     let Some(guard_home) = guard_home else {
         return fail("guard_home_invalid", "Guard home is not set.", out, err);
     };
-    let Some(environment) = Environment::current() else {
+    let Some(environment) = environment else {
         return fail(
             "home_unavailable",
             "The home folder is not known.",
@@ -45,29 +66,69 @@ pub(crate) fn run(
         Ok(plan) => plan,
         Err(failure) => return fail(failure.code, &failure.message, out, err),
     };
-    let link = if plan.writes() {
-        connect::connect_link(Path::new(guard_home), plan.driver, plan.harness)
+    let home = Path::new(guard_home);
+    let records_only = plan.records_only(home);
+    let link = if plan.writes() || records_only {
+        Some(connect::connect_link(home, plan.driver, plan.harness))
     } else {
         None
     };
+    let gap = match &link {
+        Some(Err(gap)) => Some((gap.code(), gap.message(home))),
+        _ => None,
+    };
+    let url = link.as_ref().and_then(|link| link.as_ref().ok());
     if as_json {
         let mut answer = plan.to_json();
         answer["ok"] = json!(true);
-        answer["confirm_url"] = json!(link);
+        answer["confirm_url"] = json!(url);
+        answer["confirm_link_error"] = match &gap {
+            Some((code, message)) => json!({"code": code, "message": message}),
+            None => Value::Null,
+        };
         answer["written"] = json!(false);
+        answer["records_only"] = json!(records_only);
         let _ = writeln!(out, "{answer}");
         return 0;
     }
-    let _ = out.write_all(render(&plan, link.as_deref()).as_bytes());
+    let reason = gap.as_ref().map(|(_, message)| message.as_str());
+    let _ = out.write_all(render(&plan, url.map(String::as_str), reason).as_bytes());
     0
 }
 
 /// The preview and the link, as an agent relays them to the user.
-pub(crate) fn render(plan: &Plan, link: Option<&str>) -> String {
+/// `reason` says why `link` is missing, when it is.
+pub(crate) fn render(plan: &Plan, link: Option<&str>, reason: Option<&str>) -> String {
     let driver = plan.driver.label;
     let harness = connect::harness_label(plan.harness).unwrap_or(plan.harness);
     let restart = connect::restart_note(plan.harness);
     match plan.server.action {
+        "already_connected" if !plan.floating.is_empty() => format!(
+            "{driver} is already connected to {harness} as {}.\n{}\nSettings file: {}\n{restart}\n",
+            plan.server.connected_as.join(", "),
+            connect::pin_note(plan.driver),
+            plan.path.display(),
+        ),
+        // A link or a link failure here means the pinned version is not
+        // recorded yet, so the AI tool's launch of it is still reviewed.
+        "already_connected" if link.is_some() || reason.is_some() => {
+            let confirm = match link {
+                Some(link) => format!(
+                    "Nothing was written. Give the user this link to confirm recording it in \
+                     HOL Guard:\n\n  {link}\n"
+                ),
+                None => format!(
+                    "No confirmation link could be made. {}\n",
+                    reason.unwrap_or("HOL Guard did not answer.")
+                ),
+            };
+            format!(
+                "{driver} is already connected to {harness} as {}, but Guard has not recorded \
+                 version {}, so starting it is still reviewed.\n{confirm}\n{restart}\n",
+                plan.server.connected_as.join(", "),
+                plan.driver.version(),
+            )
+        }
         "already_connected" => format!(
             "{driver} is already connected to {harness} as {}.\n{restart}\n",
             plan.server.connected_as.join(", ")
@@ -80,13 +141,15 @@ pub(crate) fn render(plan: &Plan, link: Option<&str>) -> String {
                     "Nothing was written. Give the user this link to review and confirm the change \
                      in HOL Guard:\n\n  {link}\n"
                 ),
-                None => "Nothing was written, and no confirmation link could be made. Make sure \
-                         HOL Guard is running, then run this command again, or open the Browser \
-                         area in the HOL Guard dashboard and connect the driver there.\n"
-                    .to_owned(),
+                None => format!(
+                    "Nothing was written, and no confirmation link could be made. {}\n{}\n",
+                    reason.unwrap_or("HOL Guard did not answer."),
+                    fallback(plan)
+                ),
             };
+            let profile = isolated_note(plan);
             format!(
-                "Connect {driver} to {harness}\n\nSettings file: {}\nServer {}:\n{entry}\n\n{confirm}\n{restart}\n",
+                "Connect {driver} to {harness}\n\nSettings file: {}\nServer {}:\n{entry}\n\n{profile}{confirm}\n{restart}\n",
                 plan.path.display(),
                 plan.driver.server,
             )
@@ -99,5 +162,30 @@ pub(crate) fn render(plan: &Plan, link: Option<&str>) -> String {
                 .unwrap_or("the settings file cannot be edited safely."),
             plan.path.display()
         ),
+    }
+}
+
+/// What the entry's browser can see, so nobody assumes it shares their tabs.
+fn isolated_note(plan: &Plan) -> &'static str {
+    if plan.driver.isolated() {
+        "The entry Guard adds starts its own browser with an empty, temporary profile \
+         (--isolated). The agent does not see your signed-in Chrome tabs, cookies or saved \
+         logins. Guard does not change browser entries already in the settings file, so check \
+         any of them for a persistent profile such as --user-data-dir.\n\n"
+    } else {
+        ""
+    }
+}
+
+/// Where the person can finish without this link. The dashboard's Browser
+/// area connects Playwright MCP only, so other drivers rerun the command.
+fn fallback(plan: &Plan) -> &'static str {
+    if plan.driver.id == "browser.playwright-mcp" {
+        "Once a link is made, the person confirms the change on that page. Playwright MCP can \
+         also be connected from Connect a driver under Browser sessions in the HOL Guard \
+         dashboard's Browser area."
+    } else {
+        "Once HOL Guard is running, run this command again for the link; the person confirms \
+         the change on that page."
     }
 }

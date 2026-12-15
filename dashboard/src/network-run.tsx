@@ -117,7 +117,8 @@ export default function NetworkRun({ work, onClose, onSubmitted, onNavigate }: {
       if (controller.signal.aborted) return;
       // Only an explicit proof refusal precedes candidate consumption.
       // Transport failures must reconcile through Work without a second launch.
-      if (error instanceof ContextAssistanceApiError && error.code.startsWith("approval_gate_")) {
+      if (error instanceof ContextAssistanceApiError &&
+          (error.code.startsWith("approval_gate_") || error.code === "native_approval_gate_unavailable")) {
         sent.current = false;
         setPending(false);
         setProofError(error.message);

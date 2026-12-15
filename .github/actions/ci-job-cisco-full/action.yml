@@ -32,6 +32,6 @@ runs:
     shell: bash
   - run: uv sync --frozen --no-dev --group ci-test --extra cisco --group cisco-mcp --python 3.13
     shell: bash
-  - run: uv run --no-sync pytest tests/test_cisco_install_surfaces.py tests/test_mcp_security.py tests/test_cli.py tests/test_action_runner.py
-      tests/test_live_cisco_smoke.py --tb=short
+  - run: uv run --no-sync pytest tests/test_cisco_install_surfaces.py tests/test_mcp_security.py tests/test_skill_security.py tests/test_local_skill_security.py
+      tests/test_cli.py tests/test_action_runner.py tests/test_live_cisco_smoke.py --tb=short
     shell: bash

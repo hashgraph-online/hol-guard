@@ -7,9 +7,9 @@ use guard_policy_snapshot::POLICY_SNAPSHOT_PUSH_SCHEMA;
 use std::fs::{self, File, OpenOptions};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 
-const FIRST: &str = "11111111111111111111111111111111";
-const SECOND: &str = "22222222222222222222222222222222";
-const GENERATION: u64 = 77;
+pub(super) const FIRST: &str = "11111111111111111111111111111111";
+pub(super) const SECOND: &str = "22222222222222222222222222222222";
+pub(super) const GENERATION: u64 = 77;
 
 #[test]
 fn route_counter_observation_leaves_pending_evidence_untouched() {
@@ -38,7 +38,7 @@ fn route_counter_observation_leaves_pending_evidence_untouched() {
     assert_eq!(queue.pending_len(), 1);
 }
 
-fn managed_fixture(label: &str) -> Fixture {
+pub(super) fn managed_fixture(label: &str) -> Fixture {
     let mut fixture = fixture(label);
     fixture.store = PolicySnapshotStore::new_with_resident_generation(
         &fixture.root,
@@ -55,7 +55,7 @@ fn managed_fixture(label: &str) -> Fixture {
     fixture
 }
 
-fn bind(fixture: &Fixture, publication: &str) -> File {
+pub(super) fn bind(fixture: &Fixture, publication: &str) -> File {
     let lease = hold_lease(fixture, publication);
     push(fixture, Some(lane(fixture, publication, &lease))).unwrap();
     lease
@@ -126,7 +126,7 @@ fn ack_path(fixture: &Fixture) -> std::path::PathBuf {
     fixture.root.join("direct-lane").join("ack.json")
 }
 
-fn write_ack(fixture: &Fixture, publication: &str) {
+pub(super) fn write_ack(fixture: &Fixture, publication: &str) {
     write_current_ack(fixture);
     let path = ack_path(fixture);
     let mut ack: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
@@ -400,12 +400,13 @@ fn older_publication_quiesces_after_the_newer_publisher_withdraws_cleanly() {
         STALE
     );
 
-    // Evidence nobody can drain still holds the drain open.
-    assert!(fixture
-        .store
-        .direct_evidence()
-        .offer(json!({"kind": "late"})));
-    assert_eq!(stale(true), STALE);
+    // Evidence that arrives late is drained by the withdrawn publication
+    // itself, from the binding it withdrew with its lease.
+    let queue = fixture.store.direct_evidence();
+    assert!(queue.offer(json!({"kind": "late"})));
+    let reply = request(&fixture, GENERATION, SECOND, true).unwrap();
+    assert_eq!(reply["record_count"], 1, "{reply}");
+    assert_eq!(queue.pending_len(), 0);
 }
 
 #[test]
@@ -431,12 +432,14 @@ fn relay_settles_its_queued_receipt_after_the_publication_is_withdrawn() {
 
     let relay_request = serde_json::from_value(json!({
         "guard_home": home,
-        "batch": {"budget_ms": 250, "shutdown": false},
+        "batch": {"budget_ms": 250, "shutdown": false, "observation": {"cursor": null}},
     }))
     .unwrap();
     let bytes = commit_page(&relay_request, &fixture.store).unwrap();
     let response: Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(response["record_count"], 1);
+    assert_eq!(response["observation"]["delta"]["records"], 1);
+    assert!(response["observation"]["quiesced"].is_null());
     assert_eq!(queue.pending_len(), 0);
     assert_eq!(count(home, "runtime_receipts"), before + 1);
 
@@ -491,6 +494,66 @@ fn final_flush_waits_for_an_admitted_decision_that_has_not_offered_its_record() 
     let complete = request(&fixture, GENERATION, FIRST, true).unwrap();
     assert_eq!(complete["consumer"]["quiesced"], true);
     assert_eq!(complete["record_count"], 1);
+}
+
+/// A one-shot publisher binds the same policy for its own consumer, so the
+/// daemon's binding is displaced. `restore_first` reads the lane once before
+/// the daemon withdraws, which swaps the daemon's binding back in.
+fn displaced_daemon_withdraws(label: &str, restore_first: bool) -> (Fixture, File) {
+    let fixture = managed_fixture(label);
+    let daemon = bind(&fixture, FIRST);
+    write_ack(&fixture, FIRST);
+    let one_shot = bind(&fixture, SECOND);
+    if restore_first {
+        assert_eq!(
+            fixture.store.evidence_consumer_publication().as_deref(),
+            Some(FIRST)
+        );
+    }
+    fs::remove_file(ack_path(&fixture)).unwrap();
+    fs2::FileExt::unlock(&daemon).unwrap();
+    (fixture, one_shot)
+}
+
+#[test]
+fn a_displaced_publisher_drains_at_shutdown_after_it_withdraws() {
+    for restore_first in [false, true] {
+        let (fixture, _one_shot) =
+            displaced_daemon_withdraws("native-evidence-displaced-drain", restore_first);
+        assert_eq!(
+            fixture.store.evidence_consumer_publication().as_deref(),
+            Some(SECOND),
+            "restore_first={restore_first}"
+        );
+        let queue = fixture.store.direct_evidence();
+        assert!(queue.offer(json!({"kind": "settled-evidence"})));
+        assert_eq!(
+            request(&fixture, GENERATION, FIRST, false).unwrap_err(),
+            STALE,
+            "only the shutdown flush may name a withdrawn consumer"
+        );
+        assert_eq!(queue.pending_len(), 1, "restore_first={restore_first}");
+        let flush = request(&fixture, GENERATION, FIRST, true).unwrap();
+        assert_eq!(
+            flush["consumer"]["quiesced"], true,
+            "restore_first={restore_first}: {flush}"
+        );
+        assert_eq!(
+            flush["record_count"], 1,
+            "restore_first={restore_first}: {flush}"
+        );
+        assert_eq!(queue.pending_len(), 0, "restore_first={restore_first}");
+        assert_eq!(
+            request(
+                &fixture,
+                GENERATION,
+                "44444444444444444444444444444444",
+                true
+            )
+            .unwrap_err(),
+            STALE
+        );
+    }
 }
 
 #[path = "hook_direct_evidence_consumer_relay_tests.rs"]

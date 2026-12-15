@@ -145,7 +145,7 @@
       {
         "id": "scanner-product",
         "category": "offline_scanner_product",
-        "reason": "Plugin-scanner product (offline scan, scoring, reporting); reached from the package __init__/CLI hub or AIBOM inventory but never invoked on a request-admission-to-enforcement route.",
+        "reason": "Plugin-scanner product (offline scan, scoring, reporting, release verification); reached from the package __init__/CLI hub or AIBOM inventory but never invoked on a request-admission-to-enforcement route.",
         "path": [
           "src/codex_plugin_scanner/scanner.py",
           "src/codex_plugin_scanner/scanner_support.py",
@@ -155,6 +155,7 @@
           "src/codex_plugin_scanner/_scanner_commands.py",
           "src/codex_plugin_scanner/ci_scaffold.py",
           "src/codex_plugin_scanner/verification.py",
+          "src/codex_plugin_scanner/release_provenance.py",
           "src/codex_plugin_scanner/reporting.py",
           "src/codex_plugin_scanner/trust_*.py",
           "src/codex_plugin_scanner/lint_fixes.py",
@@ -292,7 +293,7 @@
       {
         "id": "install-uninstall-doctor",
         "category": "install_config",
-        "reason": "Install/uninstall/doctor/connect/pairing/OAuth/desktop-bootstrap CLI flows and repair/inverse lifecycle. codex_hook_recovery.py/codex_hook_rollback.py are the hook-publication journal, called only from prepare_* migration/backup functions, prepare_install, the shim and cursor prepare functions and the excluded repair/inverse modules. commands_remove_hooks, hook_removal_presence, daemon_stop and commands_repair back the uninstall/repair CLI commands and are imported only by the commands_support facade and the excluded parser/dispatchers. cloud_actions_* and commands_dispatch_cloud_actions back `hol-guard cloud-actions` status, doctor, AI tool setup and the AI tool bridge, all of which use the `hol-guard connect` pairing, plus the one-time removal of sign-ins saved by alpha builds. The commands_support facade imports the dispatcher, which hook_worker also loads, but the dispatcher imports cloud_actions_* only inside its command handlers, so no hook run loads them.",
+        "reason": "Install/uninstall/doctor/connect/pairing/OAuth/desktop-bootstrap CLI flows and repair/inverse lifecycle. codex_hook_recovery.py handles the hook-publication journal, called only from prepare_* migration/backup functions, prepare_install, the shim and cursor prepare functions and the excluded repair/inverse modules. commands_remove_hooks, hook_removal_presence, daemon_stop and commands_repair back the uninstall/repair CLI commands and are imported only by the commands_support facade and the excluded parser/dispatchers. cloud_actions_* and commands_dispatch_cloud_actions back `hol-guard cloud-actions` status, doctor, AI tool setup and the AI tool bridge, all of which use the `hol-guard connect` pairing, plus the one-time removal of sign-ins saved by alpha builds. The commands_support facade imports the dispatcher, which hook_worker also loads, but the dispatcher imports cloud_actions_* only inside its command handlers, so no hook run loads them.",
         "path": [
           "src/codex_plugin_scanner/guard/cli/install_*.py",
           "src/codex_plugin_scanner/guard/cli/uninstall_commands.py",
@@ -318,7 +319,6 @@
           "src/codex_plugin_scanner/guard/project_folder_picker.py",
           "src/codex_plugin_scanner/guard/dashboard_launcher.py",
           "src/codex_plugin_scanner/guard/codex_hook_recovery.py",
-          "src/codex_plugin_scanner/guard/codex_hook_rollback.py",
           "src/codex_plugin_scanner/guard/hook_removal_presence.py",
           "src/codex_plugin_scanner/guard/daemon_stop.py",
           "src/codex_plugin_scanner/guard/cli/commands_remove_hooks.py",
@@ -333,7 +333,7 @@
         "path": [
           "src/codex_plugin_scanner/guard/cli/commands_parser*.py",
           "src/codex_plugin_scanner/guard/cli/product.py",
-          "src/codex_plugin_scanner/guard/cli/docs.py",
+          "src/codex_plugin_scanner/guard/cli/install_connect_guide.py",
           "src/codex_plugin_scanner/guard/cli/progress.py",
           "src/codex_plugin_scanner/guard/cli/commands_dispatch_admin.py",
           "src/codex_plugin_scanner/guard/cli/commands_dispatch_cloud.py",
@@ -498,6 +498,18 @@
     ],
     "reviewed_runtime": [
       {
+        "path": "src/codex_plugin_scanner/guard/launcher_input_pipe.py",
+        "reason": "Count bounded request delivery and cancellation polling for the existing contained runtime launch. The bridge does not select native commands or change containment rules."
+      },
+      {
+        "path": "src/codex_plugin_scanner/scanner_analyzer_availability.py",
+        "reason": "Reviewed analyzer-availability adapter: Python extracts bounded status facts, checks native gap replies and restores report labels used in coverage fingerprints and score confidence. Count the complete module, including the retained standalone and older-runtime gap projection, in runtime scope."
+      },
+      {
+        "path": "src/codex_plugin_scanner/score_registry.py",
+        "reason": "Reviewed scanner score facts, policy gates, native reply validation, and standalone compatibility projection. Count the complete module, including retained Python scoring, in runtime scope."
+      },
+      {
         "path": [
           "src/codex_plugin_scanner/guard/resident_evidence_client.py",
           "src/codex_plugin_scanner/guard/resident_evidence_contained.py",
@@ -553,7 +565,6 @@
           "src/codex_plugin_scanner/guard/cli/commands_hook*.py",
           "src/codex_plugin_scanner/guard/cli/commands_support_hook*.py",
           "src/codex_plugin_scanner/guard/bounded_cli_hook_bridge.py",
-          "src/codex_plugin_scanner/guard/bounded_cli_hook_native.py",
           "src/codex_plugin_scanner/guard/hook_failure_bridge.py",
           "src/codex_plugin_scanner/guard/native_hook_bridge.py",
           "src/codex_plugin_scanner/guard/native_*.py",
@@ -595,6 +606,7 @@
           "src/codex_plugin_scanner/guard/cli/commands_support_runtime_policy.py",
           "src/codex_plugin_scanner/guard/cli/commands_support_runtime_resolution.py",
           "src/codex_plugin_scanner/guard/cli/commands_support_workspace.py",
+          "src/codex_plugin_scanner/guard/cli/workspace_paths.py",
           "src/codex_plugin_scanner/guard/cli/prompt.py",
           "src/codex_plugin_scanner/guard/cli/protect_inline_approval.py",
           "src/codex_plugin_scanner/guard/cli/render.py"
@@ -613,11 +625,8 @@
         "reason": "Reviewed: adapters: harness registry targets (codex, the Grok approval resume, the thin MCP server client, cursor native approval, attestation and path helpers). guard/contained_sink_command.py builds the contained test sink command hook routes hand to the native runtime. Loaded through the dynamic adapter registry and reached from approvals.py, cursor_hooks, hook workers and launch_command for run/protect. Install/diagnostics methods share the classes with the launch and approval paths, so the files stay whole in scope. guard/windows_paths.py is the trusted Windows profile lookup the native lifecycle lock uses to place its lock."
       },
       {
-        "path": [
-          "src/codex_plugin_scanner/guard/codex_hook_runtime_trust.py",
-          "src/codex_plugin_scanner/guard/codex_hook_self_binding.py"
-        ],
-        "reason": "Reviewed: Codex runtime trust and self-binding. The frozen runtime uses the launch trust client, and the Codex adapter uses the self-binding client to ask the native runtime about the installed hooks."
+        "path": "src/codex_plugin_scanner/guard/codex_hook_runtime_trust.py",
+        "reason": "Reviewed: The frozen runtime uses the Codex launch trust client. Rust owns handler binding and shell launch authorization."
       },
       {
         "path": "src/codex_plugin_scanner/guard/store_policy_decision.py",
@@ -633,7 +642,6 @@
           "src/codex_plugin_scanner/guard/runtime/contained_command_prefix.py",
           "src/codex_plugin_scanner/guard/runtime/contained_denial_note.py",
           "src/codex_plugin_scanner/guard/runtime/contained_output_filters.py",
-          "src/codex_plugin_scanner/guard/runtime/contained_run_directory.py",
           "src/codex_plugin_scanner/guard/runtime/contained_test_hook.py",
           "src/codex_plugin_scanner/guard/runtime/contained_test_request.py",
           "src/codex_plugin_scanner/guard/runtime/contained_worktree_add.py",
@@ -702,7 +710,6 @@
         "path": [
           "src/codex_plugin_scanner/guard/aibom_detection.py",
           "src/codex_plugin_scanner/guard/artifact_native_fields.py",
-          "src/codex_plugin_scanner/guard/codex_config.py",
           "src/codex_plugin_scanner/guard/inventory_agent_types.py",
           "src/codex_plugin_scanner/guard/inventory_contract_constants.py",
           "src/codex_plugin_scanner/guard/inventory_contract_fingerprints.py",
@@ -784,12 +791,6 @@
           "src/codex_plugin_scanner/guard/secret_redaction.py"
         ],
         "reason": "Reviewed and retained in runtime scope: catalog_delivery/discovery reaches this lazily when it records a failing catalog preparation or publication refresh in daemon.log. It only strips token, password and bearer shapes from a bounded diagnostic line; it decides nothing about what Guard allows."
-      },
-      {
-        "path": [
-          "src/codex_plugin_scanner/guard/cli/native_hook_exit_code.py"
-        ],
-        "reason": "Reviewed and retained in runtime scope: the per-harness verdict exit-status table. The JSON document now carries the status the resident's directive decided, so commands_support_hook_payload no longer imports this table at load; commands_hook_native_authority uses it to give every hook answer, the fail-safe one included, the harness's own exit contract, so the table stays counted as runtime."
       },
       {
         "path": [
@@ -1116,7 +1117,6 @@
         "category": "async_control_plane",
         "path": "src/codex_plugin_scanner/guard/continuation_runtime.py",
         "symbols": [
-          "_CLAIM_LEASE_SECONDS",
           "_run_store_continuation_plan",
           "continue_request_after_application",
           "_persist_attempt",

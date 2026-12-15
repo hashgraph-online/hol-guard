@@ -21,11 +21,15 @@ from tests.test_resident_evidence_client import writer as writer
 
 
 @pytest.mark.parametrize("lost", [False, True])
+@pytest.mark.parametrize("native_handoff", [False, True])
 def test_partial_post_tool_ack_submits_only_remaining_activity(
-    writer: ResidentEvidenceClient, monkeypatch: pytest.MonkeyPatch, lost: bool
+    writer: ResidentEvidenceClient, monkeypatch: pytest.MonkeyPatch, lost: bool, native_handoff: bool
 ) -> None:
     status = _Status()
-    status.capabilities = SimpleNamespace(features=[POST_TOOL_EVIDENCE_ACK_FEATURE])
+    features = [POST_TOOL_EVIDENCE_ACK_FEATURE]
+    if native_handoff:
+        features.append("hook-post-tool-discovery-handoff-v1")
+    status.capabilities = SimpleNamespace(features=features)
     monkeypatch.setattr(resident_evidence_client, "native_runtime_status", lambda: status)
     calls: list[dict[str, Any]] = []
     answer = _answer({"queued": True})
@@ -43,8 +47,12 @@ def test_partial_post_tool_ack_submits_only_remaining_activity(
         assert writer.submit_post_tool_edge_evidence(**args, discovery_recorded=True)
 
     (submission,) = calls
-    assert submission["operation"] == "hook_post_tool_evidence"
-    assert submission["request"]["action"] == "submit_remaining_post_tool_activity"
+    if native_handoff:
+        assert submission["operation"] == "hook_post_tool_resume"
+        assert submission["request"]["action"] == "submit_post_tool_activity"
+    else:
+        assert submission["operation"] == "hook_post_tool_evidence"
+        assert submission["request"]["action"] == "submit_remaining_post_tool_activity"
 
 
 @pytest.mark.parametrize("scenario", ["combined", "older", "oversize", "lost_reply"])

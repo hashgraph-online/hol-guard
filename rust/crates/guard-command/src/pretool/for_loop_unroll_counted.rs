@@ -11,7 +11,12 @@
 /// The loop name and the text after `do` of `for NAME in WORD...; do`, with the header words
 /// read exactly as the unroller reads them: literal words, brace sequences
 /// and a whole `$(seq ...)`. Any other header keeps its review.
-pub(in crate::pretool) fn counted_body(command: &str) -> Option<(&str, &str)> {
+///
+/// The flag says the loop takes at least one pass. A header of plain words
+/// always does: a sequence has already been read out into its numbers, and
+/// one that counts nothing adds none. A pattern may match nothing, so a
+/// header holding one, or a word that only looks like one, does not say so.
+pub(in crate::pretool) fn counted_body(command: &str) -> Option<(&str, &str, bool)> {
     let rest = super::keyword(command.trim(), "for")?;
     let (name, rest) = super::next_word(rest)?;
     if !super::valid_identifier(name) || !super::ordinary_loop_name(name) {
@@ -23,5 +28,6 @@ pub(in crate::pretool) fn counted_body(command: &str) -> Option<(&str, &str)> {
         return None;
     }
     let body = super::keyword(rest.trim_start_matches([' ', '\t', '\n', ';']), "do")?;
-    Some((name, body))
+    let enters = !words.iter().any(|word| super::pattern_value(word));
+    Some((name, body, enters))
 }

@@ -603,6 +603,16 @@ pub(super) fn exact_safe_segment_with_context(
             &segment.arguments,
             context,
         ) && super::headless_browser_reads::no_peer_creates_page(model, segment))
+        // A capture writes one file, so like every other writer it is
+        // admitted only as the whole command, and with no redirect that could
+        // write a second file the capture check never saw.
+        || (model.segments.len() == 1
+            && !segment.text.contains(['<', '>'])
+            && super::headless_browser_captures::safe_headless_browser_capture(
+                basename,
+                &segment.arguments,
+                context,
+            ))
         || super::property_list_reads::safe_property_list_read(
             basename,
             &segment.arguments,
@@ -733,7 +743,7 @@ pub(super) fn exact_safe_segment_with_context(
                     && super::stdin_filters::safe_arguments(basename, &segment.arguments))
         }
         "dd" => super::dd_reads::safe_dd_arguments(&segment.arguments, context),
-        "du" => super::metadata_reads::safe_du_arguments(&segment.arguments, context),
+        "du" => super::listing_reads::du_quiet::safe_du(segment, context, stripped.is_some()),
         "df" => super::metadata_reads::safe_df_arguments(&segment.arguments),
         "diff" => super::metadata_reads::safe_diff_arguments(segment, context),
         "cmp" => super::metadata_reads::safe_cmp_arguments(segment, context),

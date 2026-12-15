@@ -129,7 +129,7 @@ def request_environment() -> dict[str, str]:
     return {name: value for name, value in os.environ.items() if name in names or name.startswith(prefixes)}
 
 
-def wire_context(context: HarnessContext) -> dict[str, object]:
+def wire_context(context: HarnessContext, *, include_environment: bool = True) -> dict[str, object]:
     """The context a ``harness_adapter`` request carries."""
     try:
         cwd: str | None = os.getcwd()
@@ -145,7 +145,7 @@ def wire_context(context: HarnessContext) -> dict[str, object]:
         "home_override_explicit": bool(getattr(context, "home_override_explicit", False)),
         "cwd": cwd,
         "user_home": str(Path.home()),
-        "env": request_environment(),
+        "env": request_environment() if include_environment else {},
         "executable_overrides": dict(getattr(context, "executable_overrides", {}) or {}),
         "caller": caller_identity(),
         "probes": command_probes_enabled(),

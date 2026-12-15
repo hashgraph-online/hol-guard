@@ -347,3 +347,69 @@ fn op_round_trip_initializes_records_and_joins() {
     assert_eq!(joined["result"]["status"], "unbound");
     let _ = fs::remove_dir_all(&home);
 }
+
+#[test]
+fn evidence_drain_records_one_capture_after_opt_in() {
+    use crate::guard_store_tool_call_evidence_tests::{build_database, vectors as store_vectors};
+    use crate::hook_direct_evidence::{
+        drain, DirectEvidenceQueue, HookDirectEvidenceDrainRequestV1,
+    };
+    use std::time::{Duration, Instant};
+
+    let temporary_home = tempfile::tempdir().unwrap();
+    let home = fs::canonicalize(temporary_home.path()).unwrap();
+    fs::set_permissions(&home, fs::Permissions::from_mode(0o700)).unwrap();
+    let (receipts, inventory) = store_vectors();
+    build_database(&home.join("guard.db"), &receipts, &inventory);
+    let vectors = vectors();
+    let case = vectors["scenarios"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|case| case["name"] == "native_basic")
+        .unwrap();
+    let operation = &case["ops"][0];
+    let queue = DirectEvidenceQueue::default();
+    assert!(queue.offer(serde_json::json!({
+        "harness": operation["harness"],
+        "event": operation["event"],
+        "payload": operation["payload"],
+        "receipt": operation["receipt"],
+        "receipt_recorded": true,
+    })));
+    let request = HookDirectEvidenceDrainRequestV1 {
+        guard_home: home.to_str().unwrap().to_owned(),
+        max_records: None,
+        ack_through: None,
+        ack_epoch: None,
+    };
+    let output = home.join("diagnostics/codex-binding-capture.drain-test.jsonl");
+    drain(&request, &queue, Some("oauth")).unwrap();
+    assert!(!output.exists());
+
+    let now = crate::binding_capture_op::now_seconds();
+    let session = crate::binding_capture_fs::initialize_marker(
+        &home,
+        "drain-test",
+        now as i64 + 300,
+        None,
+        None,
+        now,
+    )
+    .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let capture = loop {
+        drain(&request, &queue, Some("oauth")).unwrap();
+        if let Ok(capture) = fs::read(&output) {
+            break capture;
+        }
+        assert!(Instant::now() < deadline, "native capture was not written");
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    assert_eq!(
+        valid_existing_records(&capture, "drain-test", Some(&session), now),
+        Some(1)
+    );
+    drain(&request, &queue, Some("oauth")).unwrap();
+    assert_eq!(fs::read(output).unwrap(), capture);
+}

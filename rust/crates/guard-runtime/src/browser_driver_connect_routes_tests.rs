@@ -86,6 +86,25 @@ fn preview_then_confirm_writes_the_entry_once() {
 }
 
 #[test]
+fn a_preview_the_person_does_not_confirm_writes_nothing() {
+    let mut rig = Rig::new();
+    let target = json!({"driver": "playwright", "harness": "codex"});
+    let (status, preview) = rig.call(CONNECT_PREVIEW, &target);
+    assert_eq!(status, 200, "{preview}");
+    assert!(preview["challenge"].is_string());
+    let config = rig.home.path().join(".codex/config.toml");
+    assert!(!config.exists());
+    // Declining sends nothing back, and a confirm without the page's
+    // challenge is refused.
+    let mut forged = target.clone();
+    forged["proof"] = json!("not-the-page-challenge");
+    forged["before_sha256"] = Value::Null;
+    let (status, _) = rig.call(CONNECT, &forged);
+    assert_eq!(status, 403);
+    assert!(!config.exists());
+}
+
+#[test]
 fn a_challenge_for_one_harness_does_not_connect_another() {
     let mut rig = Rig::new();
     let (_, preview) = rig.call(
@@ -141,6 +160,87 @@ fn a_connected_driver_previews_without_a_challenge() {
     assert_eq!(preview["action"], "already_connected");
     assert_eq!(preview["connected_as"], json!(["pw"]));
     assert_eq!(preview["challenge"], Value::Null);
+}
+
+#[test]
+fn an_entry_pinned_by_hand_is_recorded_after_one_confirmation() {
+    let mut rig = Rig::new();
+    let guard_home = rig.home.path().join("guard");
+    fs::create_dir_all(&guard_home).unwrap();
+    rusqlite::Connection::open(guard_home.join("guard.db"))
+        .unwrap()
+        .execute_batch(
+            "CREATE TABLE sync_state (state_key TEXT PRIMARY KEY, payload_json TEXT NOT NULL, \
+             updated_at TEXT NOT NULL);",
+        )
+        .unwrap();
+    let settings =
+        r#"{"mcpServers": {"pw": {"command": "npx", "args": ["-y", "@playwright/mcp@0.0.86"]}}}"#;
+    fs::write(rig.home.path().join(".claude.json"), settings).unwrap();
+    let target = json!({"driver": "playwright", "harness": "claude-code"});
+    let (status, preview) = rig.call(CONNECT_PREVIEW, &target);
+    assert_eq!(status, 200, "{preview}");
+    assert_eq!(preview["action"], "already_connected");
+    assert_eq!(preview["records_only"], true);
+    let mut confirm = target.clone();
+    confirm["proof"] = preview["challenge"].clone();
+    confirm["before_sha256"] = preview["before_sha256"].clone();
+    let (status, done) = rig.call(CONNECT, &confirm);
+    assert_eq!(status, 200, "{done}");
+    assert_eq!(done["written"], false);
+    assert_eq!(done["driver_recorded"], true);
+    assert_eq!(
+        fs::read_to_string(rig.home.path().join(".claude.json")).unwrap(),
+        settings
+    );
+    // Once recorded, there is nothing left to confirm.
+    let (_, again) = rig.call(CONNECT_PREVIEW, &target);
+    assert_eq!(again["records_only"], false);
+    assert_eq!(again["challenge"], Value::Null);
+}
+
+#[test]
+fn an_installed_driver_program_is_not_offered_a_record_only_confirmation() {
+    let mut rig = Rig::new();
+    let settings = r#"{"mcpServers": {"pw": {"command": "/opt/bin/mcp-server-playwright"}}}"#;
+    fs::write(rig.home.path().join(".claude.json"), settings).unwrap();
+    let (status, preview) = rig.call(
+        CONNECT_PREVIEW,
+        &json!({"driver": "playwright", "harness": "claude-code"}),
+    );
+    assert_eq!(status, 200, "{preview}");
+    assert_eq!(preview["action"], "already_connected");
+    assert_eq!(preview["records_only"], false);
+    assert_eq!(preview["challenge"], Value::Null);
+}
+
+#[test]
+fn a_record_only_confirmation_reports_a_store_it_cannot_write() {
+    let mut rig = Rig::new();
+    let guard_home = rig.home.path().join("guard");
+    fs::create_dir_all(&guard_home).unwrap();
+    rusqlite::Connection::open(guard_home.join("guard.db"))
+        .unwrap()
+        .execute_batch(
+            "CREATE TABLE sync_state (state_key TEXT PRIMARY KEY, payload_json TEXT NOT NULL, \
+             updated_at TEXT NOT NULL);",
+        )
+        .unwrap();
+    let settings =
+        r#"{"mcpServers": {"pw": {"command": "npx", "args": ["-y", "@playwright/mcp@0.0.86"]}}}"#;
+    fs::write(rig.home.path().join(".claude.json"), settings).unwrap();
+    let target = json!({"driver": "playwright", "harness": "claude-code"});
+    let (_, preview) = rig.call(CONNECT_PREVIEW, &target);
+    assert_eq!(preview["records_only"], true, "{preview}");
+    // The store goes away between the preview and the confirmation.
+    fs::remove_file(guard_home.join("guard.db")).unwrap();
+    fs::create_dir(guard_home.join("guard.db")).unwrap();
+    let mut confirm = target.clone();
+    confirm["proof"] = preview["challenge"].clone();
+    confirm["before_sha256"] = preview["before_sha256"].clone();
+    let (status, refused) = rig.call(CONNECT, &confirm);
+    assert_eq!(status, 503, "{refused}");
+    assert_eq!(refused["error"], "driver_not_recorded");
 }
 
 #[test]

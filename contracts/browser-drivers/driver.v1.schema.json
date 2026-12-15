@@ -294,6 +294,12 @@
     }
   },
   "$defs": {
+    "otherReason": {
+      "description": "Why a tool whose name suggests a risky action is still typed Other. hol-guard extensions validate --browser requires it (BPN-T038).",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 280
+    },
     "verb": {
       "enum": [
         "Navigate",
@@ -315,6 +321,13 @@
         "Permission",
         "TabControl",
         "Attach",
+        "ExtensionManage",
+        "ProfileManage",
+        "AuthenticatorManage",
+        "AppInstall",
+        "Record",
+        "Emulate",
+        "Delegate",
         "Other"
       ]
     },
@@ -377,6 +390,9 @@
             },
             "file": {
               "$ref": "#/$defs/pointers"
+            },
+            "otherReason": {
+              "$ref": "#/$defs/otherReason"
             }
           }
         },
@@ -437,6 +453,9 @@
                   },
                   "file": {
                     "$ref": "#/$defs/pointers"
+                  },
+                  "otherReason": {
+                    "$ref": "#/$defs/otherReason"
                   }
                 }
               }

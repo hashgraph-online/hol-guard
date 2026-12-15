@@ -74,7 +74,7 @@ const GH_READERS: &[(&str, &[&str])] = &[
 
 /// `gh api ...` or one of [`GH_READERS`]. `gh` takes no global option before
 /// its command, so the first two words name it.
-fn gh_read(segment: &crate::CommandSegmentV1) -> bool {
+pub(in crate::pretool) fn gh_read(segment: &crate::CommandSegmentV1) -> bool {
     match segment.arguments.as_slice() {
         [command, ..] if command == "api" => true,
         [command, subcommand, ..] => GH_READERS

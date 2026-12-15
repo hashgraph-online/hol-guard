@@ -9,8 +9,10 @@ from typing import TypedDict
 
 from ..native_hook_review_pause import (
     PausePlan,
+    PausePreview,
     PauseSelection,
     complete_native_hook_review_reuse,
+    native_hook_review_claimed_selection,
     native_hook_review_pause_preview,
     terminal_review_selection,
 )
@@ -75,22 +77,34 @@ def select_review_pause(
         "containment_receipt_only": facts["receipt_only"],
         "package_response": facts["package_review_reason"] is not None,
     }
-    terminal = (
-        terminal_review_selection(verdict, payload, relay_launch, spend_before_ms)
-        if claimed_saved_allow_hash is None and not expired and claim_saved_approval
-        else None
-    )
-    preview = (
-        native_hook_review_pause_preview(
-            store, **reuse_identity, inputs=continuation, terminal=terminal, deadline=deadline
+    preview: PausePreview | PauseSelection | None
+    if claimed_saved_allow_hash is not None:
+        preview = native_hook_review_claimed_selection(
+            store,
+            **reuse_identity,
+            claimed_saved_allow_hash=claimed_saved_allow_hash,
+            claimed_approval_request_id=claimed_approval_request_id,
+            inputs=continuation,
+            claim_saved_approval=claim_saved_approval,
+            spend_before_ms=spend_before_ms,
         )
-        if claimed_saved_allow_hash is None
-        else None
-    )
+    else:
+        preview = native_hook_review_pause_preview(
+            store,
+            **reuse_identity,
+            inputs=continuation,
+            terminal=(
+                terminal_review_selection(verdict, payload, relay_launch, spend_before_ms)
+                if not expired and claim_saved_approval
+                else None
+            ),
+            deadline=deadline,
+            select_without_spend=not claim_saved_approval and not expired,
+        )
     if isinstance(preview, PauseSelection):
         if preview.disposition == "expired":
             raise TimeoutError("Native approval review deadline expired")
-        if preview.disposition != "reuse":
+        if preview.disposition != "reuse" or (claimed_saved_allow_hash is not None and preview.reuse != "pending"):
             require_review_time(deadline)
         return preview
     if preview is None:
@@ -98,8 +112,6 @@ def select_review_pause(
             store,
             **reuse_identity,
             spend=False,
-            claimed_saved_allow_hash=claimed_saved_allow_hash,
-            claimed_approval_request_id=claimed_approval_request_id,
             peek=True,
             spend_before_ms=None,
         )
@@ -128,6 +140,8 @@ def select_review_pause(
         plan = standalone_plan(plan_inputs, guard_home=guard_home, deadline=deadline)
     else:
         require_review_time(deadline)
+    if preview is not None and preview.selected_without_spend:
+        return PauseSelection(plan.action, reuse_hint if plan.action == "reuse" else None)
     if plan.action != "reuse":
         return PauseSelection(plan.action)
     completion = None
@@ -145,8 +159,6 @@ def select_review_pause(
             store,
             **reuse_identity,
             spend=claim_saved_approval and not peek,
-            claimed_saved_allow_hash=claimed_saved_allow_hash,
-            claimed_approval_request_id=claimed_approval_request_id,
             peek=peek,
             spend_before_ms=spend_before_ms,
         )

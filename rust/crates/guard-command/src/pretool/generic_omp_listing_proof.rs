@@ -4,7 +4,7 @@
 //! in? The helpers here bound brace expansions and `;`-separated path lists
 //! before the walk is judged.
 
-use super::grep_glob::glob_directory;
+use super::grep_glob::{absolute_find_selector, glob_directory};
 use super::{
     contained_selector, directory_allow, generic_action, generic_result, input_path, scalar_keys,
     strict_tool_input, GenericSignals, OmpContext,
@@ -21,20 +21,34 @@ pub(super) fn listing(
     if !scalar_keys("glob", input, &["path", "pattern"]) {
         return None;
     }
-    if let Some(pattern) = input.get("pattern") {
-        if !contained_selector(pattern.as_str()?) {
-            return None;
-        }
+    let path = input_path(input, signals)?;
+    let pattern = match input.get("pattern") {
+        Some(pattern) => Some(pattern.as_str()?),
+        None => None,
+    };
+    let absolute_find = pattern.and_then(|pattern| absolute_find_selector(pattern, signals));
+    if pattern.is_some_and(|pattern| absolute_find.is_none() && !contained_selector(pattern)) {
+        return None;
     }
     let recursive = signals.tool_name.as_deref() == Some("find") || input.contains_key("pattern");
     let gitignore = input.get("gitignore").and_then(Value::as_bool) != Some(false);
-    let targets = search_targets(input_path(input, signals)?.unwrap_or("."), context)?;
-    let proven =
-        |target: &str| listing_target_proven(target, signals, (recursive, gitignore), context);
+    let (glob, targets) = match &absolute_find {
+        Some(selector) => (true, vec![selector.as_str()]),
+        None => (
+            signals.tool_name.as_deref() == Some("glob"),
+            search_targets(path.unwrap_or("."), context)?,
+        ),
+    };
+    let walk = (recursive, gitignore);
+    let proven = |target: &str| listing_target_proven(target, signals, glob, walk, context);
     if targets.iter().all(|target| proven(target)) {
+        let reason = match absolute_find {
+            Some(_) => "native_omp_absolute_find_listing",
+            None => "native_omp_directory_listing",
+        };
         return Some(directory_allow(
             context,
-            "native_omp_directory_listing",
+            reason,
             "The Rust authority proved this names-only listing targets a verified ordinary directory.",
         ));
     }
@@ -96,10 +110,11 @@ pub(super) fn listing(
 fn listing_target_proven(
     target: &str,
     signals: &GenericSignals,
+    glob: bool,
     (recursive, gitignore): (bool, bool),
     context: &OmpContext<'_>,
 ) -> bool {
-    if signals.tool_name.as_deref() == Some("glob") && target.contains(['{', '}']) {
+    if glob && target.contains(['{', '}']) {
         // Below a literal directory the host matches the alternatives
         // relative to it. Without that prefix it searches `**/<pattern>` from
         // the cwd (`parseFindPattern`), so each expansion is proven that way:
@@ -112,20 +127,25 @@ fn listing_target_proven(
             |expansions| {
                 expansions.iter().all(|expansion| {
                     if anchored || expansion.starts_with("**/") {
-                        return listing_target_proven(expansion, signals, options, context);
+                        return listing_target_proven(expansion, signals, glob, options, context);
                     }
                     contained_selector(expansion)
-                        && listing_target_proven(&format!("**/{expansion}"), signals, walk, context)
+                        && listing_target_proven(
+                            &format!("**/{expansion}"),
+                            signals,
+                            glob,
+                            walk,
+                            context,
+                        )
                 })
             },
         );
     }
-    let has_glob_selector =
-        signals.tool_name.as_deref() == Some("glob") && target.contains(['*', '?', '[', '{']);
+    let has_glob_selector = glob && target.contains(['*', '?', '[', '{']);
     let selector = target;
     // OMP glob uses `path` for the complete selector, not just a directory.
     // Prove its fixed directory prefix; the tool returns names, not contents.
-    let target = if signals.tool_name.as_deref() == Some("glob") {
+    let target = if glob {
         match glob_directory(target) {
             Some(directory) => directory,
             None => return false,
@@ -191,16 +211,14 @@ fn listing_target_proven(
     }
     // A glob entry without wildcards matches only itself, so the host returns
     // that one name. A file there carries the bounded file-read proof.
-    let literal_glob_file = signals.tool_name.as_deref() == Some("glob")
+    let literal_glob_file = glob
         && !has_glob_selector
         && crate::pretool::read_paths::existing_regular_read_target(
             target,
             context.path.home_dir,
             context.path.cwd,
         );
-    let missing_glob_entry = signals.tool_name.as_deref() == Some("glob")
-        && !has_glob_selector
-        && missing_listing_entry(target, context);
+    let missing_glob_entry = glob && !has_glob_selector && missing_listing_entry(target, context);
     literal_glob_file
         || missing_glob_entry
         || crate::pretool::safe_reads::bounded_omp_directory_read_target(

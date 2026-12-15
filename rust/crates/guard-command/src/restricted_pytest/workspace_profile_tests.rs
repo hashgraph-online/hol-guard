@@ -1,6 +1,6 @@
 use super::*;
 
-fn input(workspace: &str) -> Input {
+pub(super) fn input(workspace: &str) -> Input {
     Input {
         profile_version: WORKSPACE_CONTAINED_PROFILE.into(),
         workspace: PathBuf::from(workspace),
@@ -65,6 +65,34 @@ fn protected_paths_are_denied_for_writes() {
     assert!(denied("/w/proj/.mcp.json"));
     assert!(denied("/w/proj/.github/workflows/ci.yml"));
     assert!(!denied("/w/proj/src/main.rs"));
+}
+
+#[test]
+fn attribute_files_are_host_triggers_at_any_depth() {
+    let patterns = workspace_profile::protected_patterns(Path::new("/w/proj")).unwrap();
+    let denied = |path: &str| {
+        patterns
+            .iter()
+            .any(|p| Regex::new(p).unwrap().is_match(path))
+    };
+    for path in [
+        "/w/proj/.gitattributes",
+        "/w/proj/pkg/.GitAttributes",
+        "/w/proj/a/b/.gitattributes",
+        "/w/proj/.vscode/tasks.json",
+        "/w/proj/.devcontainer/devcontainer.json",
+        "/w/proj/sub/.hg/hgrc",
+    ] {
+        assert!(denied(path), "{path}");
+    }
+    for path in [
+        "/w/proj/.gitattributes.bak",
+        "/w/proj/docs/gitattributes.md",
+        "/w/proj/.gitignore",
+        "/w/other/.gitattributes",
+    ] {
+        assert!(!denied(path), "{path}");
+    }
 }
 
 #[test]
@@ -561,7 +589,7 @@ fn a_committed_key_named_page_is_reopened_for_reading_only() {
 
 /// Runs `script` under the composed profile in `workspace`.
 #[cfg(target_os = "macos")]
-fn contained(workspace: &Path, profile: &str, script: &str) -> bool {
+pub(super) fn contained(workspace: &Path, profile: &str, script: &str) -> bool {
     std::process::Command::new("/usr/bin/sandbox-exec")
         .arg("-p")
         .arg(profile)

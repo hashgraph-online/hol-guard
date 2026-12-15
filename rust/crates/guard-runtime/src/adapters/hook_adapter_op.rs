@@ -208,15 +208,23 @@ fn codex_live_precheck_for(
     facts: &CodexLiveAllowPrecheckQueryV1,
     payload: &OMap,
 ) -> Result<Value, Failure> {
+    let mut facts = facts.clone();
+    (facts.hook_event_name, facts.fresh_envelope) = codex_live_facts(adapter, payload)?;
+    Ok(crate::hook_artifact_compose_codex_live_allow::codex_live_allow_precheck(&facts))
+}
+
+fn codex_live_facts(
+    adapter: &ActionEnvelopeQueryV1,
+    payload: &OMap,
+) -> Result<(Value, Value), Failure> {
     if adapter.harness != "codex" || adapter.event_name != "PreToolUse" {
         return Err(Failure::code("native_hook_adapter_payload_invalid"));
     }
     let envelope = envelope_for(adapter, payload)?;
-    let mut facts = facts.clone();
-    facts.hook_event_name = json!(payload.get("hook_event_name").and_then(OValue::as_str));
-    facts.fresh_envelope = serde_json::from_str(&OValue::Map(envelope).compact_json())
+    let event = json!(payload.get("hook_event_name").and_then(OValue::as_str));
+    let fresh = serde_json::from_str(&OValue::Map(envelope).compact_json())
         .map_err(|_| Failure::code("native_hook_adapter_payload_invalid"))?;
-    Ok(crate::hook_artifact_compose_codex_live_allow::codex_live_allow_precheck(&facts))
+    Ok((event, fresh))
 }
 
 /// The typed action envelope for `query`, with the decoded payload it read.

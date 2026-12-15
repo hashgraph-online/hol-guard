@@ -41,10 +41,10 @@ use crate::hook_direct::CONNECTOR_NOTICE_FIELD;
 const FENCE_WAIT_RECORDED: &str = "fence_wait_recorded";
 /// The binding capture sealed this record's Codex receipt.
 const CAPTURE_RECORDED: &str = "capture_recorded";
-/// `native_codex_binding_capture._MARKER_PARTS`.
+/// Private marker that opts into Codex binding capture.
 #[cfg(unix)]
 const CAPTURE_MARKER: [&str; 2] = ["diagnostics", "codex-binding-capture.v2.json"];
-/// `native_codex_binding_capture._MAX_TEXT_BYTES`.
+/// Maximum encoded size for each capture input.
 #[cfg(unix)]
 const CAPTURE_TEXT_BYTES: usize = 64 * 1024;
 /// How long one page may spend on captures. A capture waits on the capture
@@ -101,8 +101,8 @@ pub(super) fn needs_work(paged: &Paged, guard_home: &str) -> bool {
         || capture_pending(paged, capture_marker_present(Path::new(guard_home)))
 }
 
-/// `CodexBindingCaptureWriter.submit_native_capture`, sealed in process. The
-/// capture is diagnostics only, so one it cannot seal is left unrecorded.
+/// Seal the optional diagnostic capture in process. Records the runtime
+/// cannot seal remain pending.
 #[cfg(unix)]
 fn capture(guard_home: &Path, record: &Value) -> bool {
     let (Some(payload), Some(receipt)) = (record.get("payload"), record.get("receipt")) else {
@@ -130,7 +130,7 @@ fn capture(guard_home: &Path, record: &Value) -> bool {
     )
 }
 
-/// Python never captures on Windows.
+/// Capture requires Unix private-file support.
 #[cfg(not(unix))]
 fn capture(_guard_home: &Path, _record: &Value) -> bool {
     false

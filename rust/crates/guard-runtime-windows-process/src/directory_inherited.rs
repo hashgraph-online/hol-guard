@@ -1,6 +1,6 @@
 //! Tighten an inherited file ACL without opening data for use or creating
 //! a replacement. The caller must still perform a strict private read.
-use super::super::private_files::{validated_link_count, verify_file_acl};
+use super::super::private_files::{validated_link_count, verify_private_access};
 use super::*;
 use windows_permissions::constants::{SeObjectType, SecurityInformation};
 use windows_permissions::utilities::current_process_sid;
@@ -13,7 +13,7 @@ impl PrivateDirectoryBinding {
         if validated_link_count(&file, false)? != 1 {
             return Err(denied());
         }
-        verify_file_acl(&file, false)?;
+        verify_private_access(&file, Some(false))?;
         let current = current_process_sid().map_err(|_| denied())?;
         let sid = current.to_string();
         let private = format!("O:{sid}D:P(A;;FA;;;{sid})(A;;FA;;;SY)")

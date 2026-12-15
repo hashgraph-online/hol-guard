@@ -60,6 +60,35 @@ fn comment_write_accepts_one_body_for_one_issue_or_pull_request() {
 }
 
 #[test]
+fn attached_one_letter_values_read_as_gh_reads_them() {
+    for (command, expected) in [
+        ("issue comment 7 -F.tmp/body.md", ".tmp/body.md"),
+        ("issue comment 7 -F=.tmp/body.md", ".tmp/body.md"),
+    ] {
+        let arguments = words(command);
+        let (_, bodies) = subcommand_write(&arguments).expect(command);
+        assert!(
+            matches!(bodies.as_slice(), [Body::File(path)] if *path == expected),
+            "{command}"
+        );
+    }
+    for (command, expected) in [
+        ("pr comment 12 -btext", "text"),
+        ("pr comment 12 -b=text", "text"),
+    ] {
+        let arguments = words(command);
+        let (_, bodies) = subcommand_write(&arguments).expect(command);
+        assert!(
+            matches!(bodies.as_slice(), [Body::Text(text)] if *text == expected),
+            "{command}"
+        );
+    }
+    let arguments = words("-R=example-org/app-portal pr comment 12 -b text");
+    let (selector, _) = subcommand_write(&arguments).unwrap();
+    assert_eq!(selector, Some("example-org/app-portal"));
+}
+
+#[test]
 fn api_write_accepts_only_comment_and_reply_posts() {
     for command in [
         "repos/example-org/app-portal/pulls/12/comments/345/replies -f body=text",

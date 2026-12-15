@@ -684,6 +684,7 @@ export type GuardRuntimeSnapshot = {
   thread_count?: number;
   cloud_user_profile?: GuardCloudUserProfile | null;
   cloud_workspace_id?: string | null;
+  oauth_storage_health?: { configured: boolean; state: "healthy" | "degraded" | "not_configured" };
   sync_configured: boolean;
   cloud_state: "local_only" | "paired_waiting" | "paired_active";
   cloud_state_label: string;
@@ -1304,6 +1305,7 @@ export type GuardUpdateStatus = {
   update_suppressed?: boolean;
   retry_command?: string;
   update_attempt_message?: string;
+  update_attempt_started_at?: string;
   release_channel: "stable" | "alpha";
   update_mode: "automatic" | "ask" | "off";
 };
@@ -1312,6 +1314,7 @@ export type GuardUpdateReconnectOptions = {
   expectedPreviousVersion?: string | null;
   expectedLatestVersion?: string | null;
   sawUpdateInProgress?: boolean;
+  scheduledStartedAt?: string;
   authorization?: GuardDaemonReconnectAuthorization | null;
 };
 
@@ -1328,6 +1331,7 @@ export type GuardDaemonReconnectAuthorization = {
 
 export type GuardUpdateScheduleResult = {
   scheduled: boolean;
+  started_at?: string;
   message?: string;
   error?: string;
 };
@@ -1355,7 +1359,27 @@ export type GuardBrowserVerbV1 =
   | "permission"
   | "tab_control"
   | "attach"
+  | "extension_manage"
+  | "profile_manage"
+  | "authenticator_manage"
+  | "app_install"
+  | "record"
+  | "emulate"
+  | "delegate"
   | "other";
+
+/** `BrowserStepKindV1`: a high-stakes step that gets its own card even on a granted site. */
+export type GuardBrowserStepKindV1 =
+  | "pay"
+  | "delete"
+  | "send"
+  | "sign_in"
+  | "grant_access"
+  | "security_setting"
+  | "install";
+
+/** `BrowserPlaceV1`: where the browser runs. */
+export type GuardBrowserPlaceV1 = "this_computer" | "provider";
 
 export type GuardBrowserSurfaceV1 =
   | "cookies"

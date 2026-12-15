@@ -109,6 +109,17 @@ fn local_reference(value: &str) -> bool {
     rest.len() <= 512 && name.split('/').all(host_name_token) && selector_chunks_ok(chunks)
 }
 
+/// `local://<name>` as an edit header: one file in the session's scratch
+/// root, which the host creates for the session outside the workspace and
+/// resolves the name under. The name takes the same bounded tokens as a read
+/// of the scheme and no selector tail, so `..`, hidden, `~`, absolute and
+/// percent-encoded names, and the bare root, stay reviewed.
+pub(in crate::pretool) fn local_scratch_file(value: &str) -> bool {
+    value
+        .strip_prefix("local://")
+        .is_some_and(|name| name.len() <= 512 && name.split('/').all(host_name_token))
+}
+
 /// `artifact://<digits>` names an Oh My Pi session artifact, never a path.
 /// It may carry an `N-M` line range, `raw`, or one of each in either order;
 /// `raw` only drops line formatting from the same artifact.

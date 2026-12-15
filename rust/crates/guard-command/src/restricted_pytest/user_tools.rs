@@ -12,6 +12,9 @@ use super::*;
 use std::os::unix::fs::MetadataExt;
 use std::path::Component;
 
+#[path = "inherited_homes.rs"]
+mod inherited_homes;
+
 /// Package-manager homes that hold their shims directly instead of in `bin`,
 /// relative to HOME. They are granted even below `Library`.
 const TOOL_HOMES: &[&str] = &["Library/pnpm", ".local/share/pnpm"];
@@ -284,7 +287,11 @@ pub(super) fn cargo_caches(home: &Path) -> Vec<(&'static str, PathBuf)> {
         .iter()
         .filter_map(|relative| {
             let name = relative.rsplit('/').next()?;
-            Some((name, sealed_cache(home, relative)?))
+            let cache = sealed_cache(home, relative)?;
+            // A cache that resolves to `~/.cargo` itself (`registry -> .`)
+            // would grant `credentials.toml` beside it.
+            let cargo = home.join(".cargo").canonicalize().ok()?;
+            (cache != cargo).then_some((name, cache))
         })
         .collect()
 }
@@ -326,15 +333,30 @@ pub(in crate::restricted_pytest) fn host_go_module_cache() -> Option<PathBuf> {
 }
 
 /// [`cargo_caches`] for this account's HOME from the password database.
+///
+/// A host with no `~/.cargo` caches falls back to the `CARGO_HOME` this
+/// process inherited; see [`inherited_homes`].
 pub(in crate::restricted_pytest) fn host_cargo_caches() -> Vec<(&'static str, PathBuf)> {
     host_home_directory()
-        .map(|home| cargo_caches(&home))
+        .map(|home| {
+            let found = cargo_caches(&home);
+            if found.is_empty() {
+                inherited_homes::cargo_caches(&home, std::env::var_os("CARGO_HOME").as_deref())
+            } else {
+                found
+            }
+        })
         .unwrap_or_default()
 }
 
 /// [`rustup_home`] for this account's HOME from the password database.
+///
+/// A host with no `~/.rustup` falls back to the `RUSTUP_HOME` this process
+/// inherited; see [`inherited_homes`].
 pub(in crate::restricted_pytest) fn host_rustup_home() -> Option<PathBuf> {
-    rustup_home(&host_home_directory()?)
+    let home = host_home_directory()?;
+    rustup_home(&home)
+        .or_else(|| inherited_homes::rustup_home(&home, std::env::var_os("RUSTUP_HOME").as_deref()))
 }
 
 /// [`corepack_home`] for this account's HOME from the password database.

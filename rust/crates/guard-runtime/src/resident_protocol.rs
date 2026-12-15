@@ -144,9 +144,9 @@ pub(crate) fn capabilities() -> RuntimeCapabilitiesV1 {
     if cfg!(windows) {
         features.push("authenticated-loopback-resident-v1".into());
     }
-    // The MCP stdio session child runs in a process group on unix and in a
-    // kill-on-close JobObject on Windows.
+    // MCP stdio uses Unix process groups and Windows kill-on-close JobObjects.
     if cfg!(any(unix, windows)) {
+        features.push(crate::restricted_backend::FEATURE.into());
         features.push(guard_contracts::MCP_STDIO_SESSION_FEATURE.into());
     }
     if cfg!(unix) {
@@ -165,13 +165,12 @@ pub(crate) fn capabilities() -> RuntimeCapabilitiesV1 {
     features.push("native-desktop-core-onedir-v1".into());
     features.push(crate::mcp_relay::RELAY_FEATURE.into());
     features.extend(crate::resident_op_features::HOOK_EVIDENCE_FEATURES.map(str::to_owned));
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     features.push(crate::hook_direct_readiness::FEATURE.into());
     features.push(crate::claude_session_start::SESSION_START_FEATURE.into());
     features.push(crate::claude_hook_bridge::BRIDGE_FEATURE.into());
     features.push(crate::codex_hook_bridge::BRIDGE_FEATURE.into());
-    features.push(crate::bounded_hook_bridge::BRIDGE_FEATURE.into());
-    features.push(crate::bounded_hook_bridge::MUSE_BRIDGE_FEATURE.into());
+    features.extend(crate::bounded_hook_bridge::FEATURES.map(str::to_owned));
     features.extend(crate::resident_op_features::CURSOR_BRIDGE_FEATURES.map(str::to_owned));
     features.push(crate::pi_hook_bridge::BRIDGE_FEATURE.into());
     features.push(crate::cline_hook_worker::WORKER_FEATURE.into());
@@ -204,7 +203,7 @@ pub(crate) enum ResidentOperationV1 {
     PreToolUse(crate::oneshot::PreToolRequestV1),
     PolicySnapshotPush(Value),
     HookDirect(crate::hook_direct::HookDirectRequestV1),
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     HookDirectReadiness(crate::hook_direct_readiness::Request),
     HookDirectEvidenceDrain(crate::hook_direct_evidence::HookDirectEvidenceDrainRequestV1),
     HookDirectEvidenceCommit(crate::hook_direct_evidence::HookDirectEvidenceCommitRequestV1),
@@ -318,6 +317,7 @@ pub(crate) enum ResidentOperationV1 {
     PackagePosture(PackagePostureRequestV1),
     PackageAuditProjection(PackageAuditProjectionRequestV1),
     WorkspaceInventory(WorkspaceInventoryRequestV1),
+    WorkspaceAuditTargetChunk(WorkspaceInventoryRequestV1),
     PolicyDecisionLookup(Box<PolicyDecisionLookupRequestV1>),
     PolicyDocumentDecide(guard_contracts::PolicyDocumentDecisionRequestV1),
     CommandPolicyDecide(guard_contracts::CommandPolicyDecisionRequestV1),
@@ -444,7 +444,6 @@ pub(crate) enum ResidentRequestV1 {
     Edge(Box<GuardHookEnvelopeV2>),
     Hook(NativeHookRequestV1),
 }
-
 pub(crate) fn strict_json_value(bytes: &[u8]) -> Result<Value, String> {
     crate::strict_json::parse(bytes)
 }

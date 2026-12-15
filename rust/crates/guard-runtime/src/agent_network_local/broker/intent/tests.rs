@@ -156,6 +156,85 @@ fn restart_reconciles_same_name_agents_and_reversed_replies_without_another_debi
 }
 
 #[test]
+fn reviewed_free_relink_requires_a_disconnected_completed_binding() {
+    let home = tempfile::tempdir().unwrap();
+    let id = "68294d43-217b-4e5b-8fac-1ef6759653a8";
+    let previous = Intent {
+        runtime_id: Some(id.into()),
+        finished: true,
+        confirmation: Some("paid".into()),
+        ..quoted()
+    };
+    let next = Intent {
+        id: "next".into(),
+        agent: "new-run".into(),
+        agent_ref: "new-ref".into(),
+        quote_id: String::new(),
+        fee: None,
+        link_digest: Some("review".into()),
+        pending_link_uaid: Some("uaid:aid:owned".into()),
+        confirmation: Some("review".into()),
+        ..quoted()
+    };
+    let replace =
+        |items: &mut Vec<Intent>| next.replace_disconnected(home.path(), items, id, &previous);
+    for old in [
+        Intent {
+            finished: false,
+            ..previous.clone()
+        },
+        Intent {
+            owner: [2; 32],
+            ..previous.clone()
+        },
+        Intent {
+            network_id: "other".into(),
+            ..previous.clone()
+        },
+        Intent {
+            agent_ref: "changed".into(),
+            ..previous.clone()
+        },
+        Intent {
+            id: "newer".into(),
+            ..previous.clone()
+        },
+    ] {
+        let mut items = vec![old, next.clone()];
+        assert!(replace(&mut items).is_err());
+        assert_eq!(items.len(), 2);
+        assert!(items[1].runtime_id.is_none());
+    }
+    for changed in [
+        Intent {
+            confirmation: None,
+            ..next.clone()
+        },
+        Intent {
+            fee: Some(7),
+            ..next.clone()
+        },
+        Intent {
+            pending_link_uaid: None,
+            ..next.clone()
+        },
+    ] {
+        assert!(replace(&mut vec![previous.clone(), changed]).is_err());
+    }
+    let mut items = vec![previous.clone(), next.clone()];
+    assert!(next.attach_to(&mut items, id).is_err());
+    let mut store = EncryptedFileSecretStore::new(home.path());
+    store.set_secret(&grant_key(id), "unreadable").unwrap();
+    assert!(replace(&mut items).is_err());
+    store.delete_secret(&grant_key(id));
+    replace(&mut items).unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].id, next.id);
+    items[0].check_runtime(id).unwrap();
+    assert!(replace(&mut items).is_err());
+}
+
+#[test]
 fn an_unreachable_resident_is_not_an_ended_run() {
     let home = tempfile::tempdir().unwrap();
     let reference = format!("sha256:{}", "a".repeat(64));

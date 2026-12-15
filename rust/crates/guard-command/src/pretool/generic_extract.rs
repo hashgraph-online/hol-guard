@@ -27,6 +27,8 @@ pub(super) struct GenericSignals {
     /// A read whose target list is present and explicitly empty.
     pub(super) empty_read_request: bool,
     pub(super) url_values: Vec<String>,
+    /// Every `scheme://` word in the call's prompt or query text.
+    pub(super) prompt_urls: Vec<String>,
     pub(super) request_body_or_method: bool,
     /// The call's own arguments are retrieval arguments and nothing else: a
     /// closed set of identifier and timeout keys holding scalars. See

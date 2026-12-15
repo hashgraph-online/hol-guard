@@ -1,0 +1,124 @@
+"""The continuation writer projects evidence from the rows it commits."""
+
+from __future__ import annotations
+
+import json
+import math
+import sqlite3
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from codex_plugin_scanner.guard.continuation_runtime import continue_request_after_application
+from codex_plugin_scanner.guard.continuation_runtime_local import apply_local_approval_continuation
+from codex_plugin_scanner.guard.native_runner_authority import (
+    NativeRunnerAuthorityError,
+    NativeRunnerAuthorityRefusalError,
+    native_runner_authority,
+)
+from codex_plugin_scanner.guard.store import GuardStore
+from tests.test_guard_continuation_runtime import NOW, _seed_request
+
+
+@pytest.mark.parametrize("resident", ["current", "older", "unanswered"])
+def test_claim_replay_never_splits_the_atomic_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, resident: str
+) -> None:
+    store = GuardStore(tmp_path / "admission")
+    request = _seed_request(store, harness="pi", request_id="admit", metadata={})
+    writes: list[str] = []
+
+    def submit(kind: str, args: dict[str, Any], *positional: Any, **keywords: Any) -> dict[str, Any]:
+        if kind == "continuation_store_begin":
+            writes.append(kind)
+            if resident == "older":
+                raise NativeRunnerAuthorityRefusalError("native_runner_authority_unknown_kind")
+            if resident == "unanswered":
+                reply = native_runner_authority(kind, args, *positional, **keywords)
+                assert reply["claim_id"].startswith("claim-")
+                with sqlite3.connect(store.path) as reader:
+                    assert reader.execute(
+                        "select claim_id from guard_continuation_claims where request_id='admit' and state='claimed'"
+                    ).fetchone() == (reply["claim_id"],)
+                raise NativeRunnerAuthorityError("native_runner_authority_timed_out")
+        elif kind == "continuation_authority" and args["call"] == "store_claim":
+            writes.append(args["call"])
+        return native_runner_authority(kind, args, *positional, **keywords)
+
+    monkeypatch.setattr("codex_plugin_scanner.guard.native_continuation_authority.native_runner_authority", submit)
+    if resident != "current":
+        store.resolve_approval_request(
+            "admit", resolution_action="block", resolution_scope="artifact", reason="reviewed", resolved_at=NOW
+        )
+        updated, message = apply_local_approval_continuation(
+            store=store,
+            updated={"resolved": True},
+            request_id="admit",
+            action="block",
+            harness="pi",
+            copy={"body": "Blocked"},
+            now=lambda: NOW,
+        )
+        assert updated["resolved"] is True
+        assert "unavailable" in message["body"]
+        assert message["title"] == "Decision saved."
+        assert writes == ["continuation_store_begin"]
+        assert store.get_request_resume("admit") is None
+        return
+    first = continue_request_after_application(store, request_row=request, action="block", now=NOW)
+    second = continue_request_after_application(store, request_row=request, action="block", now=NOW)
+    assert first["continuationEvidenceId"] == second["continuationEvidenceId"]
+    assert writes == ["continuation_store_begin"] * 2
+    assert len(store.list_events(event_name="review.continuation.attempt")) == 1
+
+
+@pytest.mark.parametrize("resident", ["current", "older", "unanswered"])
+def test_finalization_uses_latest_operation_and_only_retries_a_bound_unknown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, resident: str
+) -> None:
+    store = GuardStore(tmp_path / "finalize")
+    request = _seed_request(store, harness="pi", request_id="req", metadata={})
+    writes: list[str] = []
+
+    def submit(kind: str, args: dict[str, Any], *positional: Any, **keywords: Any) -> dict[str, Any]:
+        if kind == "continuation_store_finalize":
+            writes.append(kind)
+            with sqlite3.connect(store.path) as connection:
+                connection.execute(
+                    "update guard_operations set metadata_json=? where operation_id=?",
+                    ('{"late_field":"kept","legacy_score":NaN}', "operation-req"),
+                )
+            if resident == "older":
+                raise NativeRunnerAuthorityRefusalError("native_runner_authority_unknown_kind")
+            if resident == "unanswered":
+                raise NativeRunnerAuthorityError("native_runner_authority_timed_out")
+        elif kind == "continuation_authority" and args["call"] == "store_finalize_projected":
+            writes.append(args["call"])
+        return native_runner_authority(kind, args, *positional, **keywords)
+
+    monkeypatch.setattr("codex_plugin_scanner.guard.native_continuation_authority.native_runner_authority", submit)
+    if resident == "unanswered":
+        with pytest.raises(NativeRunnerAuthorityError, match="native_runner_authority_timed_out"):
+            continue_request_after_application(store, request_row=request, action="block", now=NOW)
+        assert writes == ["continuation_store_finalize"]
+        assert store.get_request_resume("req") is None
+        return
+
+    result = continue_request_after_application(store, request_row=request, action="block", now=NOW)
+
+    assert result["continuationStatus"] == "blocked_not_resumed"
+    expected = ["continuation_store_finalize"]
+    if resident == "older":
+        expected.append("store_finalize_projected")
+    assert writes == expected
+    with sqlite3.connect(store.path) as connection:
+        row = connection.execute(
+            "select metadata_json from guard_operations where operation_id='operation-req'"
+        ).fetchone()
+    assert row is not None
+    metadata = json.loads(row[0])
+    assert metadata["late_field"] == "kept"
+    assert math.isnan(metadata["legacy_score"])
+    assert metadata["continuation"]["evidence_id"] == result["continuationEvidenceId"]
+    assert len(store.list_events(event_name="review.continuation.terminal")) == 1

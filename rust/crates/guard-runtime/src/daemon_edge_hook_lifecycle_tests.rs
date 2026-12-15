@@ -30,7 +30,12 @@ fn keyless_lifecycle_requires_an_uncontested_absence_of_session_state() {
             &payload,
         )
         .unwrap();
-        evaluate_local_claude_lifecycle(&request, None, std::time::Duration::ZERO)
+        evaluate_local_claude_lifecycle(
+            &request,
+            None,
+            std::time::Duration::ZERO,
+            super::now_isoformat,
+        )
     };
     assert!(run(PERMISSION_REQUEST, "session").is_none());
 
@@ -218,8 +223,20 @@ fn local_claude_lifecycle_does_not_start_the_library_worker() {
         &build_request(PERMISSION_PROMPT, None),
         Some(foreign_key),
         Duration::ZERO,
+        super::now_isoformat,
     )
     .is_none());
+
+    let mut before_notice = build_request(PERMISSION_REQUEST, None);
+    before_notice.now = "2000-01-01T00:00:00+00:00".to_owned();
+    let answer = evaluate_local_claude_lifecycle(
+        &before_notice,
+        existing_vault_material(&resolved_home),
+        Duration::ZERO,
+        super::now_isoformat,
+    )
+    .unwrap();
+    assert!(answer["harness_response"]["systemMessage"].is_string());
 
     let expires = super::super::hook_scheduler::shared().now() + 5.0;
     let signed = hook

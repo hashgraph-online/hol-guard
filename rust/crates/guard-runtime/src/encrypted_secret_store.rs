@@ -378,6 +378,10 @@ pub(crate) fn fernet_decrypt(
 }
 
 #[cfg(test)]
+#[path = "encrypted_secret_store_read_tests.rs"]
+mod authenticated_read_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -459,8 +463,10 @@ mod tests {
     #[test]
     fn legacy_keystream_fallback() {
         let oracle: Value = serde_json::from_str(ORACLE).unwrap();
-        let dir = std::env::temp_dir().join(format!("hg-leg-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
+        let home = tempfile::tempdir().unwrap();
+        let dir = home.path();
+        #[cfg(windows)]
+        crate::resident_state::protect_windows_private_path(dir, true, dir).unwrap();
         let secrets = dir.join("secrets");
         fs::create_dir_all(&secrets).unwrap();
         fs::write(secrets.join("key.bin"), oracle["key_b64"].as_str().unwrap()).unwrap();
@@ -481,11 +487,14 @@ mod tests {
         )
         .unwrap();
 
-        let mut store = EncryptedFileSecretStore::new(&dir);
+        let mut store = EncryptedFileSecretStore::new(dir);
+        assert_eq!(
+            store.get_existing_for_mint("svc:legacy").as_deref(),
+            Some("legacy-secret")
+        );
         assert_eq!(
             store.get_secret("svc:legacy").as_deref(),
             Some("legacy-secret")
         );
-        let _ = fs::remove_dir_all(&dir);
     }
 }

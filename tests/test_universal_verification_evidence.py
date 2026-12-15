@@ -5,11 +5,76 @@ from datetime import datetime, timezone
 
 import pytest
 
-from codex_plugin_scanner.models import CategoryResult, CheckResult, ScanResult
+from codex_plugin_scanner.models import CategoryResult, CheckResult, ScanResult, build_severity_counts
 from codex_plugin_scanner.reporting import build_json_payload
 from codex_plugin_scanner.verification import RuntimeTrace, VerificationCase, VerificationResult
 
 TEST_NOW = datetime(2026, 11, 30, tzinfo=timezone.utc)
+
+
+def test_universal_result_includes_declared_capabilities_without_behavior() -> None:
+    result = ScanResult(
+        score=90,
+        grade="A",
+        categories=(),
+        timestamp="2026-11-28T00:00:00Z",
+        plugin_dir="plugin",
+        declared_capabilities=("tools:search", "network_destinations:example.test/mcp"),
+    )
+
+    universal = build_json_payload(result, now=TEST_NOW)["universal"]
+
+    snapshot = universal["capabilitySnapshot"]
+    assert snapshot["declared"] == ["network_destinations:example.test/mcp", "tools:search"]
+    assert snapshot["observed"] == []
+    assert len(snapshot["digest"]) == 64
+    assert universal["drift"] == {"status": "unknown", "changedCapabilities": []}
+
+
+@pytest.mark.parametrize("static_is_baseline", [False, True])
+def test_declared_only_scan_cannot_establish_observed_drift(static_is_baseline):
+    result = ScanResult(
+        score=100,
+        grade="A",
+        categories=(),
+        timestamp="2026-11-28T00:00:00Z",
+        plugin_dir="plugin",
+        declared_capabilities=("tools:fixture-reader",),
+    )
+    verification = VerificationResult(
+        verify_pass=True,
+        cases=(),
+        workspace="plugin",
+        traces=(
+            RuntimeTrace(
+                "mcp",
+                "stdio",
+                (),
+                0,
+                "{}",
+                "",
+                transport="stdio",
+                evidence_hash="a" * 64,
+                capabilities=("tools",),
+                discovery_complete=True,
+            ),
+        ),
+    )
+    baseline_verification = None if static_is_baseline else verification
+    current_verification = verification if static_is_baseline else None
+    baseline = build_json_payload(result, verification=baseline_verification, now=TEST_NOW)["universal"]
+    current = build_json_payload(
+        result,
+        verification=current_verification,
+        now=TEST_NOW,
+        previous_capability_snapshot=baseline["capabilitySnapshot"],
+    )["universal"]
+
+    static = baseline if static_is_baseline else current
+    assert static["capabilitySnapshot"]["declared"] == ["tools:fixture-reader"]
+    assert static["capabilitySnapshot"]["observed"] == []
+    assert current["drift"]["status"] == "unknown"
+    assert current["drift"]["changedCapabilities"] == []
 
 
 def test_stdio_failure_without_trace_does_not_publish_a_capability_snapshot():
@@ -90,3 +155,162 @@ def test_universal_confidence_requires_successful_redacted_stdio_evidence(change
         receipt = universal["evidence"][1]["receipts"][0]
         assert receipt["capabilities"] == []
         assert receipt.get("discoveryComplete") is changes.get("discovery_complete", True)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"timed_out": True},
+        {"returncode": 1},
+        {"discovery_complete": False},
+        {"redacted": False},
+        {"evidence_hash": "invalid"},
+        {"evidence_type": "unknown"},
+        None,
+        {},
+    ],
+)
+def test_every_stdio_target_must_complete_discovery(changes):
+    result = ScanResult(
+        score=100,
+        grade="A",
+        categories=(CategoryResult("security", (CheckResult("fixture", True, 100, 100, "passed"),)),),
+        timestamp="2026-11-28T00:00:00Z",
+        plugin_dir="plugin",
+        declared_capabilities=("tools:fixture",),
+    )
+    first = RuntimeTrace(
+        "mcp", "stdio", (), 0, "", "", transport="stdio", evidence_hash="a" * 64, discovery_complete=True
+    )
+    second = replace(first, evidence_hash="b" * 64)
+    verification = VerificationResult(
+        verify_pass=True,
+        workspace="plugin",
+        cases=(VerificationCase("mcp", "stdio launch:second", False, "Missing receipt"),) if changes is None else (),
+        traces=(first,) if changes is None else (first, replace(second, **changes)),
+    )
+    universal = build_json_payload(
+        result,
+        source_revision="a" * 40,
+        package_digest="sha256:" + "b" * 64,
+        verification=verification,
+        now=TEST_NOW,
+    )["universal"]
+
+    passed = changes == {}
+    decision = universal["decision"]
+    assert decision["tier"] == ("verified" if passed else "reviewed")
+    assert decision["scoreDimensions"]["runtimeBehavior"]["score"] == (100 if passed else 0)
+    assert universal["evidence"][1]["verificationPass"] is passed
+    runtime = universal["dimensionEvidence"]["runtimeBehavior"]
+    assert runtime["coverage"] == ("complete" if passed else "partial")
+    assert runtime["confidence"] == ("high" if passed else "low")
+    for field in ("evidenceHash", "collectedAt", "expiresAt"):
+        assert runtime[field] == universal["evidence"][1][field]
+    assert runtime["evidenceHash"] != universal["dimensionEvidence"]["securityBehavior"]["evidenceHash"]
+    assert ("capabilitySnapshot" in universal) is passed
+    if not passed:
+        assert decision["safetyGate"] == "review"
+        assert "verification_failed" in decision["reasonCodes"]
+        assert "behavior_evidence_verified" not in decision["reasonCodes"]
+        assert universal["drift"]["status"] == "unknown"
+
+
+def test_failed_verification_preserves_completed_discovery_without_runtime_credit():
+    result = ScanResult(score=90, grade="A", categories=(), timestamp="2026-11-28T00:00:00Z", plugin_dir="plugin")
+    trace = RuntimeTrace(
+        "mcp", "stdio", (), 0, "", "", transport="stdio", evidence_hash="a" * 64, discovery_complete=True
+    )
+    verification = VerificationResult(
+        verify_pass=False,
+        cases=(VerificationCase("plugin", "manifest", False, "Invalid"),),
+        workspace="plugin",
+        traces=(trace,),
+    )
+    report = build_json_payload(result, verification=verification, now=TEST_NOW)["universal"]
+    assert report["dimensionEvidence"]["runtimeBehavior"]["coverage"] == "complete"
+    assert report["evidence"][1]["verificationPass"] is False
+    assert report["decision"]["scoreDimensions"]["runtimeBehavior"]["score"] == 0
+    assert report["dimensionEvidence"]["sourceDependencyProvenance"]["coverage"] == "missing"
+
+
+def test_capability_snapshot_and_drift_are_source_bound() -> None:
+    result = ScanResult(
+        score=100,
+        grade="A",
+        categories=(),
+        timestamp="2026-11-28T00:00:00Z",
+        plugin_dir="plugin",
+        severity_counts=build_severity_counts(()),
+    )
+    verification = VerificationResult(
+        verify_pass=True,
+        cases=(),
+        workspace="plugin",
+        traces=(
+            RuntimeTrace(
+                component="mcp",
+                name="stdio",
+                command=(),
+                returncode=0,
+                stdout="{}",
+                stderr="",
+                transport="stdio",
+                capabilities=("tools", "prompts"),
+                discovery_complete=True,
+                evidence_hash="a" * 64,
+            ),
+            RuntimeTrace(
+                component="mcp",
+                name="timed-out",
+                command=(),
+                returncode=None,
+                stdout="",
+                stderr="",
+                timed_out=True,
+                transport="stdio",
+                capabilities=("resources",),
+                evidence_hash="b" * 64,
+            ),
+        ),
+    )
+
+    partial = build_json_payload(result, verification=verification, now=TEST_NOW)["universal"]
+    assert "capabilitySnapshot" not in partial
+    assert partial["evidence"][1]["receipts"][1]["capabilities"] == []
+    assert partial["drift"]["status"] == "unknown"
+
+    verification = replace(verification, traces=verification.traces[:1])
+    first = build_json_payload(result, verification=verification, now=TEST_NOW)["universal"]
+    snapshot = first["capabilitySnapshot"]
+    assert snapshot["observed"] == ["capability:prompts", "capability:tools", "transport:stdio"]
+    assert first["drift"]["status"] == "observed"
+    assert first["drift"]["observedCapabilityDigest"] == snapshot["digest"]
+
+    second = build_json_payload(
+        result,
+        verification=verification,
+        previous_capability_snapshot=snapshot,
+        now=TEST_NOW,
+    )["universal"]
+    assert second["drift"]["status"] == "unchanged"
+    assert second["drift"]["changedCapabilities"] == []
+    assert snapshot["stdioDiscoveryVerified"] is True
+
+    legacy_snapshot = {key: value for key, value in snapshot.items() if key != "stdioDiscoveryVerified"}
+    legacy_baseline = build_json_payload(
+        result,
+        verification=verification,
+        previous_capability_snapshot=legacy_snapshot,
+        now=TEST_NOW,
+    )["universal"]
+    assert legacy_baseline["drift"] == {"status": "unknown", "changedCapabilities": []}
+
+    changed = build_json_payload(
+        result,
+        verification=verification,
+        previous_capability_snapshot={"observed": ["capability:tools"]},
+        now=TEST_NOW,
+    )["universal"]
+    assert changed["drift"]["status"] == "changed"
+    assert changed["drift"]["changedCapabilities"] == ["added:capability:prompts", "added:transport:stdio"]

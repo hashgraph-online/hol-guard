@@ -418,6 +418,12 @@ pub(super) fn infer_action_type(
     if is_config_tool(tool) {
         return (PreToolActionTypeV1::Config, PreToolOperationV1::Set);
     }
+    // Oh My Pi names its search tool `web_search`. Its `search` token is also a
+    // file-read term, so the read branch below typed every web query as a local
+    // file read and sent it to review instead of the plain-search proof.
+    if tool_matches(tool, &["web_search", "websearch"]) {
+        return (PreToolActionTypeV1::Network, PreToolOperationV1::Request);
+    }
     if is_file_write_tool(tool) {
         return (PreToolActionTypeV1::FileWrite, PreToolOperationV1::Write);
     }

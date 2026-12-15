@@ -132,6 +132,24 @@ fn only_a_pre_tool_review_the_short_budget_may_cause_goes_to_the_daemon() {
             "{reason}"
         );
     }
+    assert_eq!(
+        budget_bound_review(&pre_edge(json!({
+            "decision": "deny",
+            "minimum_action": "review",
+            "reason_code": "native_command_extension_evaluation_failed",
+            "command_extensions": { "deadline_expired": true },
+        }))),
+        Some(HookDirectDefer::ExtensionTimedOut)
+    );
+    assert_eq!(
+        budget_bound_review(&pre_edge(json!({
+            "decision": "deny",
+            "minimum_action": "block",
+            "reason_code": "native_command_extension_evaluation_failed",
+            "command_extensions": { "deadline_expired": true },
+        }))),
+        None
+    );
     assert_eq!(budget_bound_review(&edge("deny", "review")), None);
     assert_eq!(budget_bound_review(b"not json"), None);
 }

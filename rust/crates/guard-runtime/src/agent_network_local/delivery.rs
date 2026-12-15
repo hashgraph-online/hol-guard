@@ -287,7 +287,7 @@ fn submit_context_through_resident(
     if reply["dispatch"]["message_id"].as_str().is_none()
         || !matches!(
             reply["dispatch"]["state"].as_str(),
-            Some("accepted" | "acknowledged" | "expired")
+            Some("accepted" | "acknowledged" | "peer_verified" | "expired")
         )
     {
         return unavailable();
@@ -309,6 +309,16 @@ pub(crate) fn hook_effect_action(home: &Path, effect_digest: &str, action: &str)
     }
     if !is_digest(effect_digest) {
         return (400, json!({"error":"validation_failed"}));
+    }
+    #[cfg(feature = "agent_network_mls")]
+    if action == "cancel" {
+        return match super::broker::context_dispatch::cancel_unsent(home, effect_digest) {
+            Ok(()) => (
+                200,
+                json!({"state":"canceled","effect_digest":effect_digest}),
+            ),
+            Err(_) => (409, json!({"error":"network_context_cancel_conflict"})),
+        };
     }
     let next_state = match action {
         "submit" => "submitted",

@@ -151,7 +151,7 @@ pub(super) fn item_digest<'a>(items: impl Iterator<Item = &'a Map<String, Value>
 /// A row fleet posture reports, with its normalized fields.
 pub(super) struct Reportable<'a> {
     pub(super) index: usize,
-    row: &'a Map<String, Value>,
+    pub(super) row: &'a Map<String, Value>,
     pub(super) kind: &'static str,
     pub(super) harness: String,
     pub(super) name: String,

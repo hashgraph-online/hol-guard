@@ -31,7 +31,6 @@ from .sqlite_profile import (
     sqlite_error_is_busy_locked,
 )
 from .sqlite_quarantine_forensics import (
-    quarantine_file_stats,
     update_quarantine_forensics_outcome,
     write_quarantine_forensics,
 )
@@ -329,7 +328,6 @@ class StoreConnectionSchemaMixin:
                     quarantined_at=quarantined_at,
                     error=error,
                     probe=probe_detail,
-                    files=quarantine_file_stats(self.path),
                     store_path=self.path,
                 )
             except Exception as forensics_error:

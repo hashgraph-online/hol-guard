@@ -64,8 +64,10 @@ from ci.gauntlet.docstring_module_fixture import (
     QUOTING_MODULE_PATH,
 )
 from ci.gauntlet.edge_clone_fixtures import write_ci_checkout, write_edge_clone
+from ci.gauntlet.go_cache_fixture import GO_CACHE_README
 from ci.gauntlet.fixtures import BENCH_CHECKOUT, BENCH_FILES
 from ci.gauntlet.library_probe_fixture import LIBRARY_PROBE_MODULES
+from ci.gauntlet.project_skill_case import write_project_skill
 from ci.gauntlet.realism_fixtures import REVIEW_NOTES, SESSION_SOURCE
 from ci.gauntlet.search_diff_fixtures import PARENT_TESTS_FILES
 from ci.gauntlet.source_output_fixtures import FALLBACK_SOURCES
@@ -79,7 +81,7 @@ from tests.benign_fp_gate_developer_checkout import head_commit, write_developer
 from tests.benign_fp_gate_feature_app import build_feature_app, feature_app_path
 from tests.benign_fp_gate_git import _git, _session_worktree, _signed_checkout, _stopped_rebase, _tool_checkouts
 from tests.benign_fp_gate_hooked_clone import hooked_cwds, write_hooked_clone
-from tests.benign_fp_gate_home_tree import write_home_tree
+from tests.benign_fp_gate_home_tree import untracked_filter_app_path, uv_venv_checkout_path, write_home_tree
 from tests.benign_fp_gate_linked_sources import build_linked_sources, linked_sources_path
 from tests.benign_fp_gate_linked_package_repo import write_linked_package_repos
 from tests.benign_fp_gate_long_lived_clone import write_long_lived_clones
@@ -211,6 +213,8 @@ class BenignFixture:
             "ci_checkout": self.home / "ci-checkout",
             "home_project": self.home / "project",
             "home_sibling": self.home / "other-project",
+            # A folder that only holds checkouts: no project marker of its own.
+            "code_folder": self.home / "Code",
             "org_app": self.org / "app-portal",
             # The docs folder of a sibling checkout whose design folder commits a design tool's dot-folder.
             "docs_site_docs": self.org / "docs-site" / "docs",
@@ -227,6 +231,8 @@ class BenignFixture:
             "signed_app": self.home / "Code" / "signed" / "app-signed",
             # A checkout whose `.gitignore` re-includes a hidden template, as most application repositories do.
             "ignore_negation": self.home / "Code" / "ignore-rules" / "billing-api",
+            # A checkout whose `.gitignore` re-includes a hidden file in a test fixture.
+            "fixture_reinclude": self.home / "Code" / "ignore-rules" / "plugin-kit",
             # A checkout whose committed template leaves its credentials empty.
             "env_template_empty_credentials": self.home / "Code" / "ignore-rules" / "ledger-api",
             # A checkout whose tests folder keeps an environment fixture beside its sources.
@@ -254,6 +260,8 @@ class BenignFixture:
             "stale_lockfile_app": stale_lockfile_app_path(self.home),
             "linked_worktree": self.linked_worktree,
             "linked_sources": linked_sources_path(self.home),
+            "uv_venv_app": uv_venv_checkout_path(self.home),  # `.venv/bin/python` links into uv's tree
+            "untracked_filter_app": untracked_filter_app_path(self.home),
         }[name]
 
 
@@ -326,7 +334,7 @@ def build_fixture(root: Path) -> BenignFixture:
         parent / "docs" / "credential-rotation-runbook.md",
         "# Rotating credentials\n\nOpen the provider console and issue a new value.\n",
     )
-    _write(parent / ".agents" / "skills" / "x" / "SKILL.md", "---\nname: x\n---\nSynthetic skill body.\n")
+    write_project_skill(parent, "---\nname: x\n---\nSynthetic skill body.\n")
     _write(parent / "integrations" / "app" / ".claude-plugin" / "plugin.json", '{"author": "Example"}\n')
     # Git treats a link as a file: `node_modules/` alone leaves the `dashboard/node_modules` link unignored.
     _write(parent / ".gitignore", "node_modules/\ndashboard/node_modules\n")
@@ -403,6 +411,11 @@ def build_fixture(root: Path) -> BenignFixture:
     # ignore rule outside it names the folder.
     _write(worktree / ".pytest_cache" / ".gitignore", "# Created by pytest automatically.\n*\n")
     _write(worktree / ".pytest_cache" / "v" / "cache" / "lastfailed", "{}\n")
+    # The Go build cache an agent's `go test` leaves when GOCACHE points into
+    # the project: Go's own README, trim.txt and hashed entries, untracked.
+    _write(worktree / ".gocache" / "README", GO_CACHE_README)
+    _write(worktree / ".gocache" / "trim.txt", "1765790000")
+    _write(worktree / ".gocache" / "ec" / ("ec" + "b9" * 31 + "-a"), "x")
     # The live Gauntlet's token-handling sources (redirect route, link worker, HMAC
     # helper) and its Python link helper.
     for relative, text in {**TOKEN_SOURCES, **FALLBACK_SOURCES}.items():

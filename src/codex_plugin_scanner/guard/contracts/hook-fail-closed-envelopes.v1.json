@@ -1,5 +1,115 @@
 {
   "schema": "hol-guard.hook-fail-closed-envelopes.v1",
+  "offline_availability": {
+    "schema": "hol-guard.hook-offline-availability.v1",
+    "worker_aliases": {
+      "posttool": "PostToolUse",
+      "posttooluse": "PostToolUse",
+      "posttoolcall": "PostToolUse",
+      "aftershellexecution": "PostToolUse",
+      "afterreadfile": "PostToolUse",
+      "afterwritefile": "PostToolUse",
+      "aftermcpexecution": "PostToolUse",
+      "permissionrequest": "PermissionRequest",
+      "permissionrequestv2": "PermissionRequest"
+    },
+    "default_event": "PreToolUse",
+    "wire_aliases": {
+      "prompt": "UserPromptSubmit",
+      "userpromptsubmit": "UserPromptSubmit",
+      "userpromptsubmitted": "UserPromptSubmit"
+    },
+    "passive": [
+      "sessionstart",
+      "sessionend",
+      "subagentstart",
+      "subagentstop",
+      "subagentend",
+      "stop",
+      "notification",
+      "taskstart",
+      "taskerror",
+      "sessionshutdown",
+      "permissiondenied",
+      "postcompaction",
+      "posttool",
+      "posttooluse",
+      "posttoolcall"
+    ],
+    "passive_prefix": "after",
+    "activity": [
+      "PostToolUse",
+      "PostToolUseFailure"
+    ],
+    "reason": "HOL Guard could not check this action right now. Retry the same action once.",
+    "codes": {
+      "*": "native_hook_event_unavailable",
+      "PreToolUse": "native_pre_tool_unavailable",
+      "PostToolUse": "native_post_tool_unavailable"
+    },
+    "permission": {
+      "PermissionRequest": {
+        "claude-code": {
+          "guard_permission_passthrough": true,
+          "hookSpecificOutput": {
+            "hookEventName": "PermissionRequest"
+          }
+        },
+        "codex": {
+          "hookSpecificOutput": {
+            "hookEventName": "PermissionRequest"
+          }
+        },
+        "copilot": {
+          "hookSpecificOutput": {
+            "hookEventName": "PermissionRequest"
+          }
+        },
+        "devin": {
+          "hookSpecificOutput": {
+            "hookEventName": "PermissionRequest"
+          }
+        },
+        "zcode": {
+          "hookSpecificOutput": {
+            "hookEventName": "PermissionRequest"
+          }
+        },
+        "muse": {
+          "hookSpecificOutput": {
+            "hookEventName": "PermissionRequest"
+          }
+        }
+      },
+      "copilotPermissionRequest": {
+        "copilot": {
+          "hookSpecificOutput": {
+            "hookEventName": "copilotPermissionRequest"
+          }
+        }
+      }
+    },
+    "structured": {
+      "PostToolUse": [
+        "pi",
+        "omp",
+        "pi-agent",
+        "pi-coding-agent",
+        "oh-my-pi"
+      ]
+    },
+    "overlay": {
+      "structured_content_mediation": {
+        "schema": "guard-structured-content-mediation.v1",
+        "action": "withhold",
+        "reason_code": "structured_native_edge_unavailable"
+      }
+    }
+  },
+  "cursor_frozen": {
+    "observer": ["{}\n", 0],
+    "deny": ["{\"permission\": \"deny\", \"user_message\": \"HOL Guard could not complete the native hook decision safely.\"}\n", 2]
+  },
   "cli_bridge_outage": {
     "cline": "render_failure",
     "copilot": "render_failure",
@@ -11,6 +121,14 @@
     "openclaw": "render_failure",
     "qoder": "render_failure",
     "zcode": "render_failure"
+  },
+  "cli_document_pause_status": {
+    "*": {"*": 1},
+    "claude-code": {"*": 0},
+    "cursor": {"*": 2},
+    "codex": {"*": 1, "PreToolUse": 0, "UserPromptSubmit": 0, "PermissionRequest": 0},
+    "omp": {"*": 1, "PreToolUse": 0, "UserPromptSubmit": 0, "PermissionRequest": 0},
+    "pi": {"*": 1, "PreToolUse": 0, "UserPromptSubmit": 0, "PermissionRequest": 0}
   },
   "defaults": {
     "reason": "HOL Guard could not complete native review safely.",

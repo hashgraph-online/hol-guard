@@ -178,3 +178,159 @@ fn the_operation_answers_through_the_contained_argv_evaluator() {
         json!("contained_expectation_invalid")
     );
 }
+
+#[test]
+fn a_receipt_is_bound_to_the_role_and_the_actual_planner() {
+    let mut input = json!({
+        "kind":"pytest", "command":["pytest"], "check":{"role":"planned","receipt":{
+            "decision":"deny","policy_action":"sandbox-required",
+            "reason_code":"native_pytest_readonly_containment_required",
+            "required_execution_profile":"pytest-readonly-v2"
+        }}
+    });
+    let outcome = |input: &Value| expectation(input).expect("reply")["outcome"].clone();
+    assert_eq!(outcome(&input), "accept");
+    input["check"]["role"] = json!("package");
+    assert_eq!(outcome(&input), "retry_wrapped");
+    input["check"]["receipt"]["reason_code"] =
+        json!("native_package_test_readonly_containment_required");
+    assert_eq!(outcome(&input), "retry_wrapped");
+    input["check"]["receipt"]["required_execution_profile"] = json!("package-test-readonly-v1");
+    assert_eq!(outcome(&input), "accept");
+    input["check"]["receipt"]["observe_mode"] = json!(true);
+    assert_eq!(outcome(&input), "reject");
+    input["check"]["role"] = json!("capability");
+    input["check"]["receipt"] = json!({"decision":"deny","policy_action":"sandbox-required",
+        "reason_code":"native_vitest_readonly_containment_required","required_execution_profile":"vitest-readonly-v1"});
+    assert_eq!(outcome(&input), "reject");
+    input["kind"] = json!("node_tool");
+    input["plan_profile"] = json!("node-build-output-v1");
+    assert_eq!(outcome(&input), "accept");
+    input["plan_profile"] = json!("node-tool-readonly-v1");
+    assert_eq!(outcome(&input), "reject");
+    input["check"]["receipt"] = json!({"decision":"allow","policy_action":"allow"});
+    assert_eq!(outcome(&input), "accept");
+    input["check"]["role"] = json!("planned");
+    assert_eq!(outcome(&input), "reject");
+    input["check"]["receipt"] =
+        json!({"decision":"deny","policy_action":"block","approval_resume":{}});
+    assert_eq!(outcome(&input), "retry_wrapped");
+    for resume in [json!("r1"), Value::Null] {
+        input["check"]["receipt"]["approval_resume"] = resume;
+        assert_eq!(outcome(&input), "reject");
+    }
+    input["check"]["receipt"] = json!({"decision":"deny", "policy_action":"review"});
+    assert_eq!(outcome(&input), "retry_wrapped");
+    input["check"]["receipt"]["observe_mode"] = json!("false");
+    assert_eq!(outcome(&input), "reject");
+    input["check"]["role"] = json!("unknown");
+    assert!(refused(input));
+}
+
+#[test]
+fn route_distinguishes_wrapper_workspace_and_plain_answers() {
+    let workspace = json!({
+        "decision":"deny", "policy_action":"sandbox-required",
+        "reason_code":"native_workspace_containment_required",
+        "required_execution_profile":"workspace-contained-v1",
+        "command_binding_digest":"a".repeat(64)
+    });
+    let check = |receipt: &Value, expected: &str| {
+        assert_eq!(
+            expectation(&json!({"route":receipt,"search_path":""})).unwrap(),
+            json!({"route":expected})
+        );
+    };
+    check(&workspace, "workspace");
+    for (field, value, expected) in [
+        ("command_binding_digest", json!(""), "contained"),
+        ("command_binding_digest", Value::Null, "contained"),
+        ("reason_code", json!("different"), "contained"),
+        ("required_execution_profile", Value::Null, "other"),
+        ("observe_mode", json!(true), "other"),
+        ("observe_mode", json!(0), "other"),
+        ("policy_action", json!("review"), "other"),
+    ] {
+        let mut changed = workspace.clone();
+        changed[field] = value;
+        check(&changed, expected);
+    }
+    check(&json!({"decision":"allow"}), "plain");
+    check(
+        &json!({"decision":"allow","policy_action":"allow"}),
+        "plain",
+    );
+    check(
+        &json!({"decision":"allow","policy_action":"review"}),
+        "other",
+    );
+    check(&json!({"decision":"allow","observe_mode":true}), "other");
+    assert!(refused(json!({"route":workspace,"check":{}})));
+    assert!(refused(json!({"route":false})));
+}
+
+#[test]
+fn workspace_evidence_binds_both_the_command_and_the_host_boundary() {
+    use crate::pretool::{CONTAINED_PUBLISH_REASON, CONTAINED_WORKTREE_ADD_REASON};
+    use sha2::{Digest, Sha256};
+    let mut receipts = Vec::new();
+    for (reason, kind) in [
+        ("ordinary", "sandbox"),
+        (CONTAINED_PUBLISH_REASON, "publish"),
+        (CONTAINED_WORKTREE_ADD_REASON, "worktree"),
+    ] {
+        let current = json!({
+            "decision":"deny", "policy_action":"sandbox-required",
+            "reason_code":"native_workspace_containment_required",
+            "required_execution_profile":"workspace-contained-v1",
+            "command_binding_digest":"a",
+            "reason_sha256":format!("{:x}", Sha256::digest(reason.as_bytes()))
+        });
+        let request = json!({"evidence":{"role":"chain","current":current}});
+        assert_eq!(expectation(&request).unwrap()["evidence"], kind);
+        receipts.push(current);
+    }
+    for first in &receipts {
+        for current in &receipts {
+            let request = json!({"evidence":{"role":"recheck","first":first,"current":current}});
+            let expected = if first == current { "same" } else { "changed" };
+            assert_eq!(expectation(&request).unwrap()["evidence"], expected);
+        }
+    }
+    let mut partial = receipts[0].clone();
+    partial["reason_sha256"] = json!(format!(
+        "{:x}",
+        Sha256::digest(crate::contained_entry::UNFINISHED_ENTRY_REASON.as_bytes())
+    ));
+    partial["command_binding_digest"] = json!("partial");
+    let recheck = |first: &Value, current: &Value| {
+        let request = json!({"evidence":{"role":"recheck","first":first,"current":current}});
+        expectation(&request).unwrap()["evidence"].clone()
+    };
+    assert_eq!(recheck(&partial, &receipts[0]), "same");
+    assert_eq!(recheck(&partial, &partial), "changed");
+    assert_eq!(recheck(&partial, &receipts[1]), "changed");
+    assert_eq!(recheck(&partial, &receipts[2]), "changed");
+    for bad in [
+        json!({"reason":"anything"}),
+        json!({"reason_sha256":"partial"}),
+    ] {
+        assert!(refused(json!({"evidence":{"role":"chain","current":bad}})));
+    }
+}
+
+#[test]
+fn host_steps_require_explicit_active_permission() {
+    for (role, action, observe, expected) in [
+        ("host", json!("allow"), json!(false), "allow"),
+        ("host", json!("warn"), json!(false), "reject"),
+        ("host", Value::Null, json!(false), "reject"),
+        ("windows_reader", json!("warn"), json!(false), "allow"),
+        ("windows_reader", json!("warn"), json!(true), "reject"),
+        ("host", json!("allow"), json!(0), "reject"),
+    ] {
+        let current = json!({"decision":"allow","policy_action":action,"observe_mode":observe});
+        let request = json!({"evidence":{"role":role,"current":current}});
+        assert_eq!(expectation(&request).unwrap()["evidence"], expected);
+    }
+}

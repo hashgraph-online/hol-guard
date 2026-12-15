@@ -231,7 +231,9 @@ def _spawn_scanner_process(
         stderr=subprocess.PIPE,
         close_fds=True,
         start_new_session=True,
-        preexec_fn=(lambda: _apply_resource_limits(timeout_seconds)) if os.name == "posix" else None,
+        preexec_fn=(lambda: _apply_resource_limits(timeout_seconds, required=deny_network))
+        if os.name == "posix"
+        else None,
     )
 
 
@@ -276,10 +278,7 @@ def _exec_posix_scanner_with_lockdown() -> None:
     except ValueError as exc:
         raise RuntimeError("scanner lockdown bootstrap received unsafe argv") from exc
     if sys.platform.startswith("linux"):
-        if deny_network:
-            _install_linux_process_group_lockdown(deny_network=True)
-        else:
-            _install_linux_process_group_lockdown()
+        _install_linux_process_group_lockdown(deny_network=deny_network)
     os.execve(command[0], command, os.environ)
 
 
@@ -305,7 +304,7 @@ def _linux_process_group_lockdown_instructions(machine: str, *, deny_network: bo
     if architecture_contract is None:
         raise OSError(f"unsupported Linux scanner containment architecture: {machine}")
     audit_architecture, syscall_numbers, reject_x32 = architecture_contract
-    bpf_load_syscall = 0x20
+    bpf_load_word = 0x20
     bpf_jump_equal = 0x15
     bpf_jump_bits_set = 0x45
     bpf_return = 0x06
@@ -313,10 +312,10 @@ def _linux_process_group_lockdown_instructions(machine: str, *, deny_network: bo
     seccomp_errno = 0x00050000 | errno.EPERM
     seccomp_kill_process = 0x80000000
     instructions = [
-        _SockFilter(bpf_load_syscall, 0, 0, 4),
+        _SockFilter(bpf_load_word, 0, 0, 4),
         _SockFilter(bpf_jump_equal, 1, 0, audit_architecture),
         _SockFilter(bpf_return, 0, 0, seccomp_kill_process),
-        _SockFilter(bpf_load_syscall, 0, 0, 0),
+        _SockFilter(bpf_load_word, 0, 0, 0),
     ]
     if reject_x32:
         instructions.extend(
@@ -327,6 +326,7 @@ def _linux_process_group_lockdown_instructions(machine: str, *, deny_network: bo
         )
     denied_syscalls = list(syscall_numbers)
     if deny_network and machine == "x86_64":
+        denied_syscalls.extend((57, 58))  # fork, vfork
         denied_syscalls.extend((41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 288, 299, 307))
     elif deny_network and machine in {"aarch64", "arm64"}:
         denied_syscalls.extend((198, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 242, 243, 269))
@@ -341,6 +341,19 @@ def _linux_process_group_lockdown_instructions(machine: str, *, deny_network: bo
             )
         )
     if deny_network:
+        # clone3 flags are behind a pointer. ENOSYS lets libc retry with inspectable clone flags.
+        clone = 56 if machine == "x86_64" else 220
+        instructions.extend(
+            (
+                _SockFilter(bpf_jump_equal, 0, 1, 435),
+                _SockFilter(bpf_return, 0, 0, 0x00050000 | errno.ENOSYS),
+                _SockFilter(bpf_jump_equal, 0, 4, clone),
+                _SockFilter(bpf_load_word, 0, 0, 16),  # low word of args[0]
+                _SockFilter(bpf_jump_bits_set, 1, 0, 0x00010000),  # CLONE_THREAD
+                _SockFilter(bpf_return, 0, 0, seccomp_errno),
+                _SockFilter(bpf_return, 0, 0, seccomp_allow),
+            )
+        )
         instructions.extend(_linux_write_flag_denials(machine, seccomp_errno))
     instructions.append(_SockFilter(bpf_return, 0, 0, seccomp_allow))
     return tuple(instructions)
@@ -452,26 +465,36 @@ def _linux_write_flag_denials(machine: str, seccomp_errno: int) -> list[_SockFil
     return instructions
 
 
-def _apply_resource_limits(timeout_seconds: float) -> None:
+def _apply_resource_limits(timeout_seconds: float, *, required: bool = False) -> None:
     if _resource is None:
+        if required:
+            raise RuntimeError("Resource limits unavailable")
         return
     # Keep the CPU ceiling beyond the wall deadline so the parent consistently
     # classifies deadline exhaustion as a timeout instead of a generic signal exit.
     cpu_seconds = max(1, math.ceil(timeout_seconds) + 1)
-    _set_limit(_resource.RLIMIT_CPU, cpu_seconds)
-    _set_limit(_resource.RLIMIT_FSIZE, MAX_SCANNER_OUTPUT_BYTES)
-    _set_limit(_resource.RLIMIT_NOFILE, 256)
-    if hasattr(_resource, "RLIMIT_AS"):
+    limits = [
+        (_resource.RLIMIT_CPU, cpu_seconds),
+        (_resource.RLIMIT_FSIZE, MAX_SCANNER_OUTPUT_BYTES),
+        (_resource.RLIMIT_NOFILE, 256),
+    ]
+    # Darwin exposes RLIMIT_AS but can reject even a valid address space cap.
+    if sys.platform.startswith("linux"):
+        limits.append((_resource.RLIMIT_AS, _MAX_SCANNER_MEMORY_BYTES))
+    elif hasattr(_resource, "RLIMIT_AS"):
         _set_limit(_resource.RLIMIT_AS, _MAX_SCANNER_MEMORY_BYTES)
+    for resource_name, requested in limits:
+        if not _set_limit(resource_name, requested) and required:
+            raise RuntimeError("Required scanner resource limit unavailable")
 
 
-def _set_limit(resource_name: int, requested: int) -> None:
+def _set_limit(resource_name: int, requested: int) -> bool:
     if _resource is None:
-        return
+        return False
     try:
-        _soft, hard = _resource.getrlimit(resource_name)
-        effective = requested if hard == _resource.RLIM_INFINITY else min(requested, hard)
+        soft, hard = _resource.getrlimit(resource_name)
+        effective = min(value for value in (requested, soft, hard) if value != _resource.RLIM_INFINITY)
         _resource.setrlimit(resource_name, (effective, effective))
+        return _resource.getrlimit(resource_name) == (effective, effective)
     except (OSError, ValueError):
-        # Some kernels expose a limit constant but reject setting it for a child.
-        return
+        return False

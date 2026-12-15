@@ -1,6 +1,84 @@
 import { expect, test } from "@playwright/test";
 import { openNetwork, enrollFixture, intent_id, selection, runtimeId, storageKey, confirmation } from "./network-enrollment-fixtures";
 
+test("a default on another device never substitutes a different public work name", async ({ page }) => {
+  const { openTab, calls } = await openNetwork(page);
+  await page.route("**/broker/pair", route => route.fulfill({ json: {
+    account: { account_suffix: "11223344", workspace_suffix: "55667788" }, scope: "a".repeat(64),
+    profiles: [
+      { id: crypto.randomUUID(), name: "Design", isDefault: true, thisDevice: false },
+      { id: crypto.randomUUID(), name: "Studio", isDefault: false, thisDevice: true },
+    ],
+  } }));
+  await openTab("Agents");
+  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  await panel.getByLabel("Managed agent").selectOption(selection.agent_ref);
+  await panel.getByLabel("Network for registration").selectOption(selection.network_id);
+  const name = panel.getByLabel("Agent name", { exact: true });
+  const quote = panel.getByRole("button", { name: "Get registration quote" });
+  await name.fill("Draft");
+  await expect(quote).toBeEnabled();
+  await panel.getByRole("button", { name: "Use my work name" }).click();
+  await expect(panel.getByText(/default profile isn’t linked/)).toBeVisible();
+  await expect(name).toHaveValue("");
+  await expect(quote).toBeDisabled();
+  const picker = panel.getByRole("combobox", { name: "Work profile", exact: true });
+  await expect(picker.getByRole("option", { name: "Design" })).toHaveCount(0);
+  await picker.selectOption({ label: "Studio" });
+  await expect(name).toHaveValue("Studio");
+  await expect(quote).toBeEnabled();
+  await panel.getByRole("button", { name: "Use another name" }).click();
+  await expect(name).toHaveValue("Draft");
+  expect(calls).toEqual([]);
+});
+
+test("opening Agents from a Network keeps both registration paths scoped without a charge", async ({ page }) => {
+  const { calls, openTab } = await openNetwork(page);
+  await page.getByRole("button", { name: "Labs", exact: true }).click();
+  await openTab("Agents");
+  const destination = page.getByLabel("Network for registration");
+  await expect(destination).toHaveValue("alpha");
+  await expect(destination).toBeDisabled();
+  await expect(page.getByLabel("Public key", { exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Pair manually" }).click();
+  const manual = page.getByLabel("Destination Network");
+  await expect(manual).toHaveValue("alpha");
+  await expect(manual).toBeDisabled();
+  await page.evaluate(() => {
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    AbortSignal.timeout = ms => {
+      if (ms !== 20_000) return timeout(ms);
+      const deadline = new AbortController();
+      window.addEventListener("expire-registration", () => deadline.abort(), { once: true });
+      return deadline.signal;
+    };
+  });
+  let finish!: () => void;
+  const held = new Promise<void>(resolve => { finish = resolve; });
+  await page.route("**/v1/agent-network/agents", async route => {
+    if (route.request().method() === "POST") {
+      await held;
+      return route.abort();
+    }
+    return route.fulfill({ json: { items: [] } });
+  });
+  for (const field of ["Agent id", "Display name", "Fingerprint sha256", "Capability digest", "Public key"]) {
+    await page.getByRole("textbox", { name: field, exact: true }).fill("a".repeat(64));
+  }
+  const post = page.waitForRequest(req => req.url().endsWith("/agent-network/agents") && req.method() === "POST");
+  await page.getByRole("button", { name: "Register securely" }).click();
+  expect((await post).postDataJSON().network_id).toBe("alpha");
+  const key = page.getByLabel("Public key", { exact: true });
+  await expect(key).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Registering…", exact: true })).toBeDisabled();
+  await page.evaluate(() => window.dispatchEvent(new Event("expire-registration")));
+  await expect(key).toBeEnabled();
+  finish();
+  await expect(page.getByText(/Guard could not confirm registration/)).toBeVisible();
+  await expect(key).toHaveValue("a".repeat(64));
+  expect(calls).toEqual([]);
+});
+
 test("Swarm rechecks the run epoch before enrollment even when the name and ID match", async ({ page }) => {
   const { calls, restart } = await openNetwork(page);
   await page.goto("/swarm?agent=managed&guardDaemon=http://127.0.0.1:4175");
@@ -32,6 +110,27 @@ test("Swarm offers enrollment only for managed runs and keeps the selection on d
     expect(page.url()).not.toContain("aaa");
     expect(calls).toEqual([]);
   }
+});
+
+test("missing or expired alpha access preserves the draft without another sign-in or purchase", async ({ page }) => {
+  const { calls, openTab } = await openNetwork(page);
+  await openTab("Agents");
+  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  await panel.getByLabel("Managed agent").selectOption(selection.agent_ref);
+  await panel.getByLabel("Network for registration").selectOption("alpha");
+  await panel.getByLabel("Agent name").fill("Research");
+  const quote = panel.getByRole("button", { name: "Get registration quote" });
+  for (const error of ["alpha_capability_unavailable", "alpha_capability_invalid"]) {
+    await page.route("**/broker/quote", route => route.fulfill({ status: 503, json: { error } }), { times: 1 });
+    await quote.click();
+    await expect(panel.getByRole("alert")).toContainText("renew access for this build");
+    await expect(panel.getByRole("button", { name: "Continue with Guard Cloud" })).toHaveCount(0);
+    await expect(panel.getByLabel("Agent name")).toHaveValue("Research");
+    expect(calls).toEqual([]);
+  }
+  await quote.click();
+  await expect(panel.getByRole("button", { name: "Register for 7 credits" })).toBeEnabled();
+  expect(calls).toEqual([{ action: "quote", body: selection }]);
 });
 
 test("one Cloud consent request preserves the selection and never submits a purchase", async ({ page }) => {

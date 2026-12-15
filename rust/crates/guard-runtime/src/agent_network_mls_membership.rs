@@ -74,6 +74,17 @@ impl LocalMlsGroup {
             .map_err(|error| format!("serialize MLS removal commit: {error:?}"))
     }
 
+    pub(crate) fn peer_at(&self, index: u32) -> Option<Vec<u8>> {
+        self.group
+            .members()
+            .find(|member| {
+                member.index == LeafNodeIndex::new(index)
+                    && member.index != self.group.own_leaf_index()
+                    && member.credential.credential_type() == CredentialType::Basic
+            })
+            .map(|member| member.credential.serialized_content().to_vec())
+    }
+
     pub(crate) fn contains_peer(&self, device_key_id: &[u8]) -> bool {
         self.group.is_active()
             && self.group.members().any(|member| {

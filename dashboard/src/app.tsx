@@ -29,6 +29,7 @@ import { bulkApprovalProof, bulkApproveCooldownOpen } from "./queue-bulk-approva
 import type { AppView } from "./approval-center-primitives";
 import { buildClearPayload } from "./clear-policy-payload";
 import { harnessDisplayName, normalizeHarnessSlug } from "./approval-center-utils";
+import { localAppStatus } from "./network-app-status";
 import { ErrorBoundary } from "./error-boundary";
 import { lazyWorkspace } from "./lazy-workspace";
 import { runAutomaticProtectionRepair } from "./protection-repair-flow";
@@ -92,6 +93,7 @@ import type {
   DecisionScope,
 } from "./guard-types";
 import { PulseApprovalOverlay } from "./pulse-approval-overlay";
+import { NetworkUnavailable } from "./network-unavailable";
 
 type RequestState =
   | { kind: "loading" }
@@ -121,6 +123,15 @@ type RuntimeState =
   | { kind: "loading" }
   | { kind: "error"; message: string }
   | { kind: "ready"; snapshot: GuardRuntimeSnapshot };
+
+function networkProfile(runtime: RuntimeState) {
+  if (runtime.kind !== "ready") return undefined;
+  const { cloud_user_profile, cloud_state, oauth_storage_health } = runtime.snapshot;
+  if (cloud_user_profile) return cloud_user_profile;
+  // Local-only mode can also mean the credential store is locked.
+  if (oauth_storage_health?.configured && oauth_storage_health.state === "degraded") return undefined;
+  return cloud_state === "local_only" ? null : undefined;
+}
 
 type PolicyState =
   | { kind: "loading" }
@@ -331,8 +342,8 @@ export function App() {
   const [helpOpen, setHelpOpen] = useState(false);
   const [clearConfirm, setClearConfirm] = useState<{ harness?: string; all?: boolean } | null>(null);
   const [approvalGate, setApprovalGate] = useState<GuardApprovalGatePublicConfig | null>(null);
-  const [networkAccess, setNetworkAccess] = useState({ alphaEligible: false, enabled: false });
-  const networkAvailable = networkAccess.alphaEligible && networkAccess.enabled;
+  const [networkAccess, setNetworkAccess] = useState<{ alphaEligible: boolean; enabled: boolean } | null>();
+  const networkAvailable = !!networkAccess?.alphaEligible && networkAccess.enabled;
   const [enrollmentAgent, setEnrollmentAgent] = useState<string>();
   useEffect(() => {
     if (!networkAvailable || pathname !== "/networks") setEnrollmentAgent(undefined);
@@ -561,7 +572,11 @@ export function App() {
         if (cancelled || request !== latest) return;
         if (settings.approval_gate !== undefined) setApprovalGate(settings.approval_gate);
         if (pendingWrites === 0 && version === networkSettings.current.version) updateNetworkAccess(settings);
-      }).catch(() => {});
+      }).catch(() => {
+        if (!cancelled && request === latest && version === networkSettings.current.version) {
+          setNetworkAccess(current => current ?? null);
+        }
+      });
     }
     refreshSettings();
     const checkScope = view === "networks" || view === "swarm";
@@ -1234,7 +1249,15 @@ export function App() {
             contextOnly={view === "cigar"} onNavigate={navigate} onApprovalGateChange={setApprovalGate} performSettingsWrite={performSettingsWrite} />
         </Suspense>
       }
-      networkContent={<Suspense fallback={<LazyFallback />}><NetworkWorkspace enrollmentAgent={enrollmentAgent} route={pathname} alphaEligible={networkAccess.alphaEligible} enabled={networkAccess.enabled} onNavigate={navigate} /></Suspense>}
+      networkContent={
+        networkAvailable ? <Suspense fallback={<LazyFallback />}>
+          <NetworkWorkspace enrollmentAgent={enrollmentAgent} route={pathname} alphaEligible enabled onNavigate={navigate}
+            localApps={view === "networks" && runtime.kind === "ready" ? localAppStatus(runtime.snapshot) : undefined}
+            onCheckApp={handleTestHarness}
+            cloudWorkspace={runtime.kind === "ready" ? runtime.snapshot.cloud_workspace_id : undefined}
+            cloudProfile={networkProfile(runtime)} />
+        </Suspense> : <NetworkUnavailable alphaEligible={networkAccess && networkAccess.alphaEligible} onNavigate={navigate} />
+      }
       networkAvailable={networkAvailable}
       vaultContent={
         <Suspense fallback={<LazyFallback />}>

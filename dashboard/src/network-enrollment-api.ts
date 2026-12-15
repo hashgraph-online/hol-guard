@@ -1,6 +1,7 @@
 import { fetchWithGuardAuth } from "./guard-api";
 
 export type AgentNetworkEnrollmentQuote = {
+  profile_scope?: string;
   billing: { account_suffix: string; workspace_suffix: string };
   intent_id: string;
   quote_id: string | null;
@@ -23,8 +24,48 @@ export type AgentNetworkEnrollmentConfirmation = {
   accepted_fee_credits: number;
 };
 
+export type DeviceProfilePage = {
+  scope: string;
+  account: { account_suffix: string; workspace_suffix: string };
+  profiles: { id: string; name: string; isDefault: boolean; thisDevice: boolean }[];
+};
+
+export type ProfileAction =
+  | { action: "list" }
+  | { action: "setup"; name: string; scope: string }
+  | { action: "create"; name: string; scope: string; request_id: string }
+  | { action: "rename"; name: string; scope: string; profile_id: string; expected_name: string }
+  | { action: "default"; profile_id: string; scope: string };
+
+export type DeviceRequest = { requestId: string; expiresAt: string };
+export type DeviceReview = {
+  devices: { id: string; current: boolean }[];
+  pending: DeviceRequest[];
+};
+export type DeviceAction =
+  | { action: "request_device" | "review_devices" }
+  | { action: "approve_device" | "deny_device"; request_id: string }
+  | { action: "remove_device"; device_id: string };
+
+export async function profileDevices(scope: string, profile_id: string, input: DeviceAction) {
+  const result = await enrollmentRequest<(DeviceReview | DeviceRequest | { updated: true }) & { scope: string }>(
+    "pair", { profile_version: 1, scope, profile_id, ...input });
+  if (result.scope !== scope) throw new NetworkSelectionChanged();
+  return result;
+}
+
+export async function deviceProfiles(input: ProfileAction) {
+  const result = await enrollmentRequest<DeviceProfilePage>("pair", { profile_version: 1, ...input });
+  if (!Array.isArray(result.profiles) || !result.account || !result.scope ||
+      (input.action === "setup" && (!result.profiles[0]?.isDefault || !result.profiles[0].thisDevice)) ||
+      (input.action !== "list" && result.scope !== input.scope)) throw new NetworkSelectionChanged();
+  return result;
+}
+
 export class AgentNetworkEnrollmentConflictError extends Error {}
 export class NetworkConsentRequired extends Error {}
+export class NetworkAuthorizationUnavailable extends Error {}
+export class NetworkAlphaAccessRequired extends Error {}
 export class NetworkSelectionChanged extends Error {}
 export class NetworkRunEnded extends Error {}
 export class NetworkQuoteUnspent extends Error {}
@@ -36,11 +77,19 @@ async function enrollmentRequest<T>(action: "quote" | "register" | "registration
   if (response.ok) return response.json();
   const reason = (await response.json().catch(() => null))?.error;
   if (reason === "network_consent_required") throw new NetworkConsentRequired();
+  if (reason === "network_authorization_unavailable") throw new NetworkAuthorizationUnavailable();
+  if (reason === "alpha_capability_unavailable" || reason === "alpha_capability_invalid") throw new NetworkAlphaAccessRequired();
   if (reason === "network_selection_changed") throw new NetworkSelectionChanged();
   if (reason === "network_run_ended") throw new NetworkRunEnded();
   if (reason === "network_quote_unspent") throw new NetworkQuoteUnspent();
   if (reason === "broker_enrollment_conflict") throw new AgentNetworkEnrollmentConflictError();
   throw new Error("Enrollment unavailable");
+}
+
+export type OwnedPage = { agents: { uaid: string; name: string | null }[]; more: boolean };
+
+export function listOwnedAgents(offset: number): Promise<OwnedPage> {
+  return enrollmentRequest("register", { list_owned: true, offset });
 }
 
 type OwnedNetworkIdentity = { link_existing_uaid: string; display_name: string; declared_provider: string };
