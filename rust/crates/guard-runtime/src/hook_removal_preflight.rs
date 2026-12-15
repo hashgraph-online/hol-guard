@@ -14,7 +14,7 @@ pub(super) fn answer(request: &PlanRequest, dry_run: bool) -> Result<Value, Stri
         return Err(invalid());
     }
     let (rows, unavailable) =
-        scan_plans(request, true).unwrap_or_else(|_| (unknown_scope(request), true));
+        scan_plans(request).unwrap_or_else(|_| (unknown_scope(request), true));
     if unavailable && !dry_run {
         return Ok(json!({ "report": incomplete_report(&rows) }));
     }

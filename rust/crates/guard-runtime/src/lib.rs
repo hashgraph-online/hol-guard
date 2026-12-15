@@ -146,6 +146,8 @@ mod browser_site_deny;
 mod browser_site_grant;
 mod browser_sites_routes;
 mod browser_state_cli;
+mod browser_why_command;
+mod browser_why_text;
 #[cfg(test)]
 mod bundle_parse_reuse_tests;
 mod business_document_compile;
