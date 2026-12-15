@@ -1,7 +1,17 @@
 //! Directory resolution shared by the native sink and the packaged hook.
 use crate::grok_executable_paths::strip_verbatim;
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf, Prefix};
+
+/// Match the pre-tool rule before touching a path. A drive-relative name
+/// would otherwise depend on the resident's own per-drive working directory.
+fn local_absolute(path: &Path) -> bool {
+    path.is_absolute()
+        && path.components().all(|part| match part {
+            Component::Prefix(prefix) => matches!(prefix.kind(), Prefix::Disk(_)),
+            _ => true,
+        })
+}
 
 /// The canonical directory `value` names: `Some(None)` for the session
 /// directory, `None` for a value the sink refuses.
@@ -38,6 +48,9 @@ pub(crate) fn requested(
     } else {
         workspace.join(value)
     };
+    if !local_absolute(&path) {
+        return None;
+    }
     let directory = std::fs::canonicalize(path).ok()?;
     let root = std::fs::canonicalize(workspace).ok()?;
     if !directory.is_dir() {
@@ -51,7 +64,7 @@ pub(crate) fn requested(
 pub(crate) fn directory_request(input: &Value) -> Value {
     let answer = (|| {
         let workspace = Path::new(input.get("workspace")?.as_str()?);
-        if !workspace.is_absolute() {
+        if !local_absolute(workspace) {
             return None;
         }
         let home = input.get("home").and_then(Value::as_str).map(Path::new);
@@ -110,7 +123,7 @@ pub(crate) fn anchor_request(input: &Value) -> Value {
     let answer = (|| {
         let base = Path::new(input.get("directory")?.as_str()?);
         let words = input.get("command")?.as_array()?;
-        if !base.is_absolute() || !base.is_dir() || words.is_empty() {
+        if !local_absolute(base) || !base.is_dir() || words.is_empty() {
             return None;
         }
         let mut result = Vec::new();
@@ -129,7 +142,9 @@ pub(crate) fn anchor_request(input: &Value) -> Value {
             let mut spelled = word.to_owned();
             if !value.is_empty() && !Path::new(value).is_absolute() {
                 let candidate: PathBuf = base.join(value).components().collect();
-                if candidate.try_exists().ok()? {
+                // A flag value need not be a valid path. Failed probes
+                // leave it unchanged for the original authority check.
+                if local_absolute(&candidate) && candidate.exists() {
                     spelled = format!("{prefix}{}", candidate.to_str()?);
                 }
             }
@@ -202,6 +217,25 @@ mod tests {
                 .get("value")
                 .is_none()
         );
+    }
+
+    #[test]
+    fn failed_probe_preserves_the_word_and_later_operands() {
+        let temp = tempfile::tempdir().unwrap();
+        let base = strip_verbatim(temp.path().canonicalize().unwrap());
+        let file = base.join("file");
+        std::fs::write(&file, "").unwrap();
+        let answer = anchor_request(&json!({"directory":base, "command":["--out=file/x", "file"]}));
+        assert_eq!(answer["value"], json!(["--out=file/x", file]));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn only_local_drive_roots_can_be_probed() {
+        assert!(local_absolute(Path::new(r"C:\work")));
+        for name in [r"C:work", r"\\host\share\work", r"\\?\C:\work"] {
+            assert!(!local_absolute(Path::new(name)));
+        }
     }
 
     #[test]
