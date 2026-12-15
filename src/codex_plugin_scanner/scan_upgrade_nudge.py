@@ -48,7 +48,11 @@ def emit_scan_upgrade_nudge(
             UpgradeNudgeStateError,
             native_upgrade_nudge_state,
         )
-
+    except Exception:
+        # A missing or partially installed guard package is silence, never an
+        # error in the scan report.
+        return
+    try:
         counts = result.severity_counts or {}
         critical = int(counts.get(Severity.CRITICAL.value, 0) or 0)
         high = int(counts.get(Severity.HIGH.value, 0) or 0)
