@@ -89,6 +89,46 @@ def test_plugin_runs_the_native_bridge_with_the_workspace_argv(tmp_path: Path, m
     assert payload["tool_input"]["command"] == "ls"
 
 
+def test_recovery_launcher_passes_stdin_and_workspace_to_rust(tmp_path: Path, native_hook_force: Path) -> None:
+    context = _context(tmp_path)
+    source = pretool_plugin_test_module(context)
+    launcher = json.loads(source.split("const GUARD_HOOK_LAUNCHER = ", 1)[1].split(";\n", 1)[0])
+    argv = [
+        "guard",
+        "hook",
+        "--guard-home",
+        str(context.guard_home),
+        "--harness",
+        "opencode",
+        "--workspace",
+        str(tmp_path / "space é"),
+        "--json",
+    ]
+    config = dict(json.loads(source.split("} | null = ", 1)[1].split(";\n", 1)[0])["config"], cli_args=argv)
+
+    def run(command: list[str]) -> subprocess.CompletedProcess[bytes]:
+        return subprocess.run(
+            command,
+            env={**os.environ, "HOL_GUARD_HOOK_ARGV": json.dumps(argv)},
+            input=b"[]",
+            capture_output=True,
+            timeout=30,
+            check=False,
+        )
+
+    direct = run([str(native_hook_force), "bounded-hook-bridge", json.dumps(config)])
+    assert direct.stdout and direct.returncode != 0
+    recovery = [sys.executable, "-I", "-S", "-s", "-c", launcher]
+    fallback = run(recovery)
+    assert (fallback.returncode, fallback.stdout) == (direct.returncode, direct.stdout), fallback.stderr
+
+    argv[5] = "other"
+    invalid = run(recovery)
+    assert invalid.returncode == 2
+    assert invalid.stdout == b""
+    assert b"invalid or expired hook launch" in invalid.stderr
+
+
 def test_plugin_keeps_the_python_launcher_without_the_runtime(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     runtime = _fake_runtime(tmp_path)
     _offer_native(monkeypatch, runtime)
