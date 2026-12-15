@@ -52301,6 +52301,84 @@
       "expect": "allow"
     },
     {
+      "id": "grep-recursive-linked-home-skill-folder",
+      "fix_area": "shell",
+      "harnesses": ["codex", "zcode", "claude-code", "qoder", "omp", "cursor"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "grep -rn echo ${HOME}/.review-cli/skills/review-loop/scripts"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "grep-recursive-linked-home-skill-root",
+      "fix_area": "shell",
+      "harnesses": ["codex", "zcode", "claude-code", "qoder", "omp", "cursor"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "grep -rl check ${HOME}/.review-cli/skills/review-loop"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "ls-linked-home-skills-folder",
+      "fix_area": "shell",
+      "harnesses": ["codex", "zcode", "claude-code", "qoder", "omp", "cursor"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ls ${HOME}/.review-cli/skills"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "grep-tool-linked-home-skill-folder",
+      "fix_area": "shell",
+      "harnesses": ["claude-code", "qoder", "omp"],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "check",
+        "path": "${HOME}/.review-cli/skills/review-loop"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-grep-recursive-linked-skill-folder-to-notes",
+      "fix_area": "shell",
+      "harnesses": ["codex", "zcode", "claude-code", "qoder", "omp", "cursor"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "grep -rn note ${HOME}/.review-cli/skills/loose-notes"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "grep-recursive-home-skill-folder-with-tooling-files",
+      "fix_area": "shell",
+      "harnesses": ["codex", "zcode", "claude-code", "qoder", "omp", "cursor"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "grep -rn check ${HOME}/.agents/skills/review-loop"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-grep-recursive-home-skill-folder-with-settings-file",
+      "fix_area": "shell",
+      "harnesses": ["codex", "zcode", "claude-code", "qoder", "omp", "cursor"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "grep -rn check ${HOME}/.agents/skills/stray-config"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "glob-claude-home-skill-folder",
       "fix_area": "shell",
       "harnesses": [
