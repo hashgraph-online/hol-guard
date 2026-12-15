@@ -40,8 +40,6 @@ RESIDENT_REVIVE_COOLDOWN_SECONDS = 30.0
 RESIDENT_REVIVE_MAX_ATTEMPTS = 3
 # Waiting hooks cannot start publish attempts faster than this.
 RESIDENT_NUDGE_MIN_INTERVAL_SECONDS = 0.5
-# From this many consecutive failures a hook stops waiting for the resident.
-RESIDENT_FAIL_FAST_STREAK = 4
 
 logger = logging.getLogger(__name__)
 
@@ -166,7 +164,6 @@ class NativePolicySnapshotResidentRecoveryMixin:
 
 
 __all__ = [
-    "RESIDENT_FAIL_FAST_STREAK",
     "RESIDENT_NUDGE_MIN_INTERVAL_SECONDS",
     "RESIDENT_REVIVE_COOLDOWN_SECONDS",
     "RESIDENT_REVIVE_FAILURE_STREAK",

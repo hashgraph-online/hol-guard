@@ -226,6 +226,61 @@ pub(crate) fn refusal_report(push: &Push<'_>, reason: &str) -> Vec<u8> {
     out
 }
 
+/// The refs a remote's report says it updated to what the push named. A
+/// report that does not read whole, or whose pack did not unpack, names
+/// none. A ref the remote took under another name or id, which a
+/// `report-status-v2` option line says, is left out: the push did not put
+/// its own tip there.
+pub(crate) fn accepted_refs(push: &Push<'_>, body: &[u8]) -> Vec<String> {
+    let report = if push.has("side-band-64k") || push.has("side-band") {
+        band_one(body)
+    } else {
+        Some(body.to_vec())
+    };
+    report
+        .and_then(|report| read_report(&report))
+        .unwrap_or_default()
+}
+
+/// The bytes of side band 1, the report. A fatal-error band ends it.
+fn band_one(mut rest: &[u8]) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    loop {
+        let (payload, next) = pkt(rest)?;
+        rest = next;
+        let Some(payload) = payload else {
+            return Some(out);
+        };
+        match payload.split_first()? {
+            (1, data) => out.extend_from_slice(data),
+            (2, _) => {}
+            _ => return None,
+        }
+    }
+}
+
+fn read_report(mut rest: &[u8]) -> Option<Vec<String>> {
+    let mut accepted: Vec<String> = Vec::new();
+    let mut unpacked = false;
+    loop {
+        let (payload, next) = pkt(rest)?;
+        rest = next;
+        let Some(payload) = payload else {
+            break;
+        };
+        let text = std::str::from_utf8(payload).ok()?;
+        let text = text.strip_suffix('\n').unwrap_or(text);
+        if let Some(status) = text.strip_prefix("unpack ") {
+            unpacked = status == "ok";
+        } else if let Some(name) = text.strip_prefix("ok ") {
+            accepted.push(name.to_owned());
+        } else if text.starts_with("option ") {
+            accepted.pop();
+        }
+    }
+    unpacked.then_some(accepted)
+}
+
 /// The refs a remote advertises, and the branch its `HEAD` names.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Advertised {

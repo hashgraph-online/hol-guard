@@ -1730,6 +1730,7 @@ def _persist_recovered_oauth_binding(store: GuardStore, credentials: dict[str, o
         refresh_token=refresh_token,
         access_token=_optional_string(credentials.get("access_token")),
         access_token_expires_at=_optional_string(credentials.get("access_token_expires_at")),
+        cloud_user_profile=_extract_dict_field(credentials, "cloud_user_profile"),
     )
     return True
 

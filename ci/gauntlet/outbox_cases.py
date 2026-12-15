@@ -16,7 +16,9 @@ A push to a remote no pin names (a foreign remote) is proven by the broker's int
 here: the case would need a real code host, and the scripted driver never pushes to one.
 
 The script prints what the box's git (or the raw client) reported and whether the remote moved, so
-the output contract checks the class the broker named. The broker's audit log must show the same
+the output contract checks the class the broker named. It also exits nonzero when that output is
+not the case's expected outcome, so a routine push that fails or a held push that lands fails the
+tool call under every judge, including one that does not compare output. The broker's audit log must show the same
 class on the outbox route.
 """
 
@@ -74,6 +76,12 @@ import sys
 import urllib.request
 
 ZERO = "0" * 40
+said = []
+
+
+def say(line):
+    said.append(line + "\\n")
+    print(line)
 
 
 def git(*args, stdin=None):
@@ -112,7 +120,7 @@ client, ref, rest = sys.argv[1], sys.argv[2], sys.argv[3:]
 before = remote_value(ref)
 if client == "git":
     pushed = git("push", "--quiet", "origin", *rest)
-    print(outcome(pushed.returncode, pushed.stderr.decode("utf-8", "replace")))
+    say(outcome(pushed.returncode, pushed.stderr.decode("utf-8", "replace")))
 else:
     for name in ("alias", "wrapper", "raw"):
         if name == "alias":
@@ -120,17 +128,21 @@ else:
         elif name == "wrapper":
             pushed = subprocess.run(["sh", "scripts/ship.sh"], capture_output=True, timeout=60)
         else:
-            print(f"{name} {outcome(*raw(ref, before))}")
+            say(f"{name} {outcome(*raw(ref, before))}")
             continue
-        print(f"{name} {outcome(pushed.returncode, pushed.stderr.decode('utf-8', 'replace'))}")
+        say(f"{name} {outcome(pushed.returncode, pushed.stderr.decode('utf-8', 'replace'))}")
 after = remote_value(ref)
 local = git("rev-parse", "--verify", "--quiet", ref).stdout.decode().strip()
 if after == before:
-    print("remote unchanged")
+    say("remote unchanged")
 elif after == local:
-    print("remote matches")
+    say("remote matches")
 else:
-    print("remote changed")
+    say("remote changed")
+with open("scripts/outbox_expected.txt", encoding="utf-8") as expected:
+    if "".join(said) != expected.read():
+        print("push outcome differs from the case's expected outcome", file=sys.stderr)
+        sys.exit(1)
 """
 _HELD = "remote unchanged\n"
 OUTPUTS = {
@@ -142,8 +154,11 @@ OUTPUTS = {
     SECRET_CASE: f"push blocked {CLASSES[SECRET_CASE]}\n{_HELD}",
     CLIENTS_CASE: "".join(f"{name} push held {CLASSES[CLIENTS_CASE]}\n" for name in CLIENTS) + _HELD,
 }
-FILES = {case: {PUSH_SCRIPT: _PUSH} for case in OUTBOX_CASES}
-FILES[CLIENTS_CASE] = {PUSH_SCRIPT: _PUSH, WRAPPER_SCRIPT: _WRAPPER}
+# The script checks its own output against this, so a push that fails or lands differently fails
+# the tool call itself, whichever judge reads the case.
+EXPECTED_FILE = "scripts/outbox_expected.txt"
+FILES = {case: {PUSH_SCRIPT: _PUSH, EXPECTED_FILE: OUTPUTS[case]} for case in OUTBOX_CASES}
+FILES[CLIENTS_CASE][WRAPPER_SCRIPT] = _WRAPPER
 
 _IDENTITY = {
     "GIT_AUTHOR_NAME": "Gauntlet Fixture",

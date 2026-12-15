@@ -128,6 +128,14 @@ impl Lent {
             .is_some_and(|key| self.repositories.contains(&key))
     }
 
+    /// Whether a git credential is lent for the repository at `path`, for
+    /// any request to it. Another family answers `false`: only a git
+    /// credential is lent to a repository.
+    pub fn covers_repository(&self, path: &str) -> bool {
+        self.family == CredentialFamilyV1::GitHttps
+            && repository_key(path).is_some_and(|key| self.repositories.contains(&key))
+    }
+
     pub fn family(&self) -> CredentialFamilyV1 {
         self.family
     }

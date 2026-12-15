@@ -148,6 +148,22 @@ fn a_protected_branch_is_held() {
 }
 
 #[test]
+fn a_protected_pattern_spelled_as_a_full_ref_holds_its_branch() {
+    let fixture = Fixture::local();
+    ok(&git_in(
+        &fixture.work,
+        &fixture.home,
+        &["checkout", "-q", "-b", "hotfix/one"],
+    ));
+    fixture.commit("src/hotfix.txt", "hotfix\n");
+    assert_held(
+        &fixture,
+        &["push", "-q", "origin", "hotfix/one"],
+        "git.push.protected",
+    );
+}
+
+#[test]
 fn a_push_the_full_queue_cannot_hold_is_refused_without_an_approval() {
     let fixture = Fixture::local();
     fixture.commit("src/release.txt", "release\n");
@@ -192,7 +208,7 @@ fn a_credential_file_is_held() {
 #[test]
 fn a_secret_literal_is_held() {
     let fixture = Fixture::local();
-    fixture.commit("src/settings.txt", &format!("value = {LITERAL}\n"));
+    fixture.commit("src/settings.txt", format!("value = {LITERAL}\n"));
     assert_held(
         &fixture,
         &["push", "-q", "origin", "main"],
@@ -217,7 +233,7 @@ fn a_secret_literal_in_a_blob_that_is_not_utf8_is_held() {
 fn a_lent_value_in_content_is_blocked_and_never_queued() {
     let fixture = Fixture::local();
     let before = fixture.remote_ref("main");
-    fixture.commit("src/settings.txt", &format!("value = {SECRET}\n"));
+    fixture.commit("src/settings.txt", format!("value = {SECRET}\n"));
     let output = fixture.boxed(&["push", "-q", "origin", "main"]);
     assert!(!output.status.success());
     assert!(stderr(&output).contains("blocked by Guard (git.push.known-secret"));

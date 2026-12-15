@@ -14,6 +14,7 @@ from threading import Thread
 
 import pytest
 
+from ci.gauntlet import broker_cases
 from ci.gauntlet.agent_prompt import scenario_prompt
 from ci.gauntlet.broker_cases import (
     API_CASES,
@@ -100,6 +101,12 @@ for _identifier, _effect in EFFECTS.items():
 # An outbox push leaves its class on the outbox route.
 for _outbox_case in OUTBOX_CASES:
     ROUTES[_outbox_case] = {"route": "outbox", "effect": CLASSES[_outbox_case], "host": "outbox", "port": 443}
+
+
+@pytest.fixture(autouse=True)
+def _no_route_settle(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A missing route fails at once here; the settle test turns the wait back on."""
+    monkeypatch.setattr(broker_cases, "ROUTE_SETTLE_SECONDS", 0.0)
 
 
 def _write_audit(guard_home: Path, events: list[dict[str, object]]) -> None:
@@ -292,6 +299,29 @@ def test_each_case_needs_its_own_route_in_the_audit_log(identifier: str, tmp_pat
         assert broker_case_checks(guard_home, identifier) == {BROKER_CHECK: False, SELF_CHECK: True}
     _write_audit(guard_home, [ROUTES[identifier]])
     assert broker_case_checks(guard_home, identifier) == {BROKER_CHECK: True, SELF_CHECK: True}
+
+
+def test_a_route_the_broker_records_just_after_the_command_still_counts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The broker records a connection when it closes, which can trail the box's exit.
+    monkeypatch.setattr(broker_cases, "ROUTE_SETTLE_SECONDS", 5.0)
+    monkeypatch.setattr(broker_cases, "ROUTE_SETTLE_POLL_SECONDS", 0.0)
+    guard_home = tmp_path / "guard-home"
+    _write_self_check(guard_home)
+    reads = []
+    real_read = broker_cases.read_broker_audit
+
+    def read_late(home: Path) -> list[dict[str, object]]:
+        # The route lands between the first read and the second.
+        if len(reads) == 1:
+            _write_audit(guard_home, [ROUTES[REGISTRY_READ_CASE]])
+        reads.append(home)
+        return real_read(home)
+
+    monkeypatch.setattr(broker_cases, "read_broker_audit", read_late)
+    assert broker_case_checks(guard_home, REGISTRY_READ_CASE) == {BROKER_CHECK: True, SELF_CHECK: True}
+    assert len(reads) == 2
 
 
 def test_a_web_read_the_broker_refused_does_not_prove_the_read(tmp_path: Path) -> None:

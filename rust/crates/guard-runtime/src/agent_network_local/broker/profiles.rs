@@ -156,16 +156,20 @@ fn device_response(action: &str, raw: &[u8]) -> Option<Value> {
     Some(value)
 }
 
-pub(super) fn manage(home: &Path, body: &Value) -> Reply {
-    let owner = Owner::resolve(home)?;
-    // Pin edits to the pairing shown in the preview. Never forward the local scope.
-    let scope = format!(
+// Pin edits and name previews to the same pairing. This value stays local.
+pub(super) fn scope(owner: &Owner) -> String {
+    format!(
         "{:x}",
         Sha256::new()
             .chain_update(b"network-profile-v1")
             .chain_update(owner.binding())
             .finalize()
-    );
+    )
+}
+
+pub(super) fn manage(home: &Path, body: &Value) -> Reply {
+    let owner = Owner::resolve(home)?;
+    let scope = scope(&owner);
     let payload = request(body, &scope)?;
     let raw = owner.request(home, Action::Pair, &payload)?;
     owner.verify(home)?;

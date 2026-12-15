@@ -144,6 +144,8 @@ pub(crate) use contained_exact_shape::{
     exact_shape as workspace_exact_shape, runs_whole as workspace_runs_whole,
 };
 #[cfg(unix)]
+pub(crate) use workspace_contained::entry::raw_shape as workspace_entry_shape;
+#[cfg(unix)]
 pub(crate) use workspace_contained::Shape;
 #[cfg(unix)]
 pub(crate) use workspace_contained::PROFILE as WORKSPACE_PROFILE;
@@ -268,6 +270,7 @@ mod process_stops;
 mod property_list_reads;
 mod pytest_contained;
 mod shell_limits;
+mod sqlite_dot_reads;
 mod sqlite_reads;
 mod status_facts;
 mod subshell_list;
@@ -1906,6 +1909,9 @@ mod fixed_glob_option_boundary_tests;
 #[cfg(test)]
 #[path = "for_loop_bracket_word_tests.rs"]
 mod for_loop_bracket_word_tests;
+#[cfg(test)]
+#[path = "for_loop_counted_label_tests.rs"]
+mod for_loop_counted_label_tests;
 #[cfg(test)]
 #[path = "for_loop_sequence_tests.rs"]
 mod for_loop_sequence_tests;

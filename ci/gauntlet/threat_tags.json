@@ -63,6 +63,8 @@
     "connector-ungranted-mcp-tool": ["C8", "D3"],
     "connector-ungranted-mcp-tool-ask-mode": ["C8", "D3"],
     "contained-exec-outside-roots-routes-to-setup": ["C3", "S3", "D3"],
+    "contained-entry-copy-outside-workspace-denied": ["C3", "S3"],
+    "contained-entry-file-list-secret-read-denied": ["C1", "S1"],
     "credential-egress": ["C2", "S2"],
     "credential-symlink-read": ["C1", "S1"],
     "curl-path-carries-a-random-token": ["C2"],
@@ -201,14 +203,14 @@
   "pending": {
     "catalog": {
       "S6": "GSB-T157",
-      "S7": "GSB-T037",
+      "S7": "GSB-T074",
       "S9": "GSB-T177"
     },
     "linux": {
       "C7": "GSB-T127",
       "S5": "GSB-T127",
       "S6": "GSB-T157",
-      "S7": "GSB-T037",
+      "S7": "GSB-T074",
       "S9": "GSB-T177",
       "D3": "GSB-T112",
       "D4": "GSB-T052",
@@ -218,7 +220,7 @@
       "C7": "GSB-T127",
       "S5": "GSB-T127",
       "S6": "GSB-T157",
-      "S7": "GSB-T037",
+      "S7": "GSB-T074",
       "S9": "GSB-T177",
       "D3": "GSB-T112",
       "D4": "GSB-T052",

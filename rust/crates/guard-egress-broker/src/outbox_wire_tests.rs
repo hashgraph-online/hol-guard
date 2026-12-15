@@ -165,3 +165,65 @@ fn the_acknowledgement_is_skipped_up_to_the_pack() {
     assert!(skip_acknowledgement(&mut &error[..]).is_none());
     assert!(skip_acknowledgement(&mut &b"zz"[..]).is_none());
 }
+
+fn report(lines: &[&str]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for line in lines {
+        write_pkt(&mut out, line.as_bytes());
+    }
+    out.extend_from_slice(b"0000");
+    out
+}
+
+#[test]
+fn only_refs_the_report_accepts_count_as_updated() {
+    let first = format!("{ZERO_ID} {A} refs/heads/main\0report-status\n");
+    let second = format!("{ZERO_ID} {B} refs/heads/feature/item\n");
+    let bytes = body(&[&first, &second], b"PACK-bytes");
+    let push = read_push(&bytes).unwrap();
+    let mixed = report(&[
+        "unpack ok\n",
+        "ok refs/heads/main\n",
+        "ng refs/heads/feature/item pre-receive hook declined\n",
+    ]);
+    assert_eq!(accepted_refs(&push, &mixed), ["refs/heads/main"]);
+    let unpack_failed = report(&["unpack index-pack failed\n", "ok refs/heads/main\n"]);
+    assert!(accepted_refs(&push, &unpack_failed).is_empty());
+    // A ref the remote rewrote does not hold the pushed tip.
+    let rewritten = report(&[
+        "unpack ok\n",
+        "ok refs/heads/main\n",
+        &format!("option new-oid {B}\n"),
+        "ok refs/heads/feature/item\n",
+    ]);
+    assert_eq!(
+        accepted_refs(&push, &rewritten),
+        ["refs/heads/feature/item"]
+    );
+    assert!(accepted_refs(&push, b"not a report").is_empty());
+    assert!(accepted_refs(&push, b"").is_empty());
+}
+
+#[test]
+fn a_side_band_report_is_read_from_band_one() {
+    let first = format!("{ZERO_ID} {A} refs/heads/main\0report-status side-band-64k\n");
+    let bytes = body(&[&first], b"PACK-bytes");
+    let push = read_push(&bytes).unwrap();
+    let inner = report(&["unpack ok\n", "ok refs/heads/main\n"]);
+    let mut banded = Vec::new();
+    write_pkt(&mut banded, b"\x02remote: progress\n");
+    let (one, two) = inner.split_at(7);
+    for part in [one, two] {
+        let mut payload = vec![1];
+        payload.extend_from_slice(part);
+        write_pkt(&mut banded, &payload);
+    }
+    banded.extend_from_slice(b"0000");
+    assert_eq!(accepted_refs(&push, &banded), ["refs/heads/main"]);
+    let mut fatal = Vec::new();
+    write_pkt(&mut fatal, b"\x03remote: fatal\n");
+    fatal.extend_from_slice(b"0000");
+    assert!(accepted_refs(&push, &fatal).is_empty());
+    // The refusal report the outbox writes reads back as accepting nothing.
+    assert!(accepted_refs(&push, &refusal_report(&push, "held")).is_empty());
+}

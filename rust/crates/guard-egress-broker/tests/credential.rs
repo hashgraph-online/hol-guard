@@ -258,14 +258,20 @@ fn a_remote_with_nothing_lent_is_still_read_and_its_push_held() {
     );
     assert_eq!(status, 200);
     assert!(!open.received().contains("Authorization:"));
-    // Anything but a fetch meets the web-read rule: no upload of its own.
+    // Anything but a fetch is held, or meets the web-read rule: no upload of
+    // its own.
     let hits = open.hits.load(Ordering::SeqCst);
     let (status, refusal, _) = open.send(
         GIT,
         format!("POST /collect HTTP/1.1\r\nHost: {GIT}\r\nContent-Length: 4\r\n\r\ndata")
             .as_bytes(),
     );
-    assert_eq!((status, refusal.as_str()), (403, "broker_web_read_method"));
+    assert_eq!((status, refusal.as_str()), (403, "broker_held_effect"));
+    let (status, refusal, _) = open.send(
+        GIT,
+        format!("GET /notes HTTP/1.1\r\nHost: {GIT}\r\nContent-Length: 4\r\n\r\ndata").as_bytes(),
+    );
+    assert_eq!((status, refusal.as_str()), (403, "broker_web_read_body"));
     assert_eq!(open.hits.load(Ordering::SeqCst), hits);
     // Any other port to the remote is a channel the broker cannot read.
     let (status, refusal, _) = connect_to(&open.rig, &open.session, &format!("{GIT}:22"));
@@ -281,6 +287,22 @@ fn other_requests_to_the_host_go_on_without_the_credential() {
     );
     assert_eq!(status, 200);
     assert!(!text.contains("Authorization"));
+    // A lent credential does not widen the host past a fetch: any other
+    // request is held or meets the web-read rule, as it would with nothing
+    // lent.
+    let hits = lending.hits.load(Ordering::SeqCst);
+    let (status, refusal, _) = lending.send(
+        GIT,
+        format!("POST /collect HTTP/1.1\r\nHost: {GIT}\r\nContent-Length: 4\r\n\r\ndata")
+            .as_bytes(),
+    );
+    assert_eq!((status, refusal.as_str()), (403, "broker_held_effect"));
+    let (status, refusal, _) = lending.send(
+        GIT,
+        format!("GET /notes HTTP/1.1\r\nHost: {GIT}\r\nContent-Length: 4\r\n\r\ndata").as_bytes(),
+    );
+    assert_eq!((status, refusal.as_str()), (403, "broker_web_read_body"));
+    assert_eq!(lending.hits.load(Ordering::SeqCst), hits);
 }
 
 #[test]

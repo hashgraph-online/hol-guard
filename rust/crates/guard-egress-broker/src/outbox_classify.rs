@@ -13,7 +13,7 @@
 //! outbox with the same ref updates and objects, and gets the same class.
 
 use crate::known_secret::KnownSecrets;
-use crate::outbox_staging::{Staging, EMPTY_TREE};
+use crate::outbox_staging::{Object, Staging, EMPTY_TREE};
 use crate::outbox_wire::{Push, Update};
 
 /// The most bytes of added objects the content scan reads for one push.
@@ -114,12 +114,21 @@ pub(crate) type Protection<'a> = dyn Fn(&str) -> Option<bool> + 'a;
 /// The write-time secret-literal rule, applied to added text.
 pub(crate) type Screen = dyn Fn(&str) -> bool + Send + Sync;
 
+/// The lent-value screen could not read every object the push carries.
+/// Such a push is refused outright: nothing may authorize what the hard
+/// block has not seen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Unscreened;
+
 /// What the classifier reads besides the push.
 pub(crate) struct Facts<'a> {
     pub pinned: bool,
     pub staging: &'a Staging,
     /// The remote's default branch tip, the base a new branch compares to.
     pub head: Option<&'a str>,
+    /// The tips the remote advertised for this push, all in staging: the
+    /// only objects the content walk takes as already on the remote.
+    pub bases: &'a [String],
     /// Every object the pushed pack carries, whether a pushed tip reaches
     /// it or not.
     pub shipped: &'a [String],
@@ -128,18 +137,18 @@ pub(crate) struct Facts<'a> {
     pub screen: Option<&'a Screen>,
 }
 
-pub(crate) fn classify(push: &Push<'_>, facts: &Facts<'_>) -> PushClass {
-    if !facts.pinned {
-        return PushClass::ForeignRemote;
-    }
-    let mut class = content(push, facts);
+pub(crate) fn classify(push: &Push<'_>, facts: &Facts<'_>) -> Result<PushClass, Unscreened> {
+    let mut class = content(push, facts)?;
     if class.blocked() {
-        return class;
+        return Ok(class);
+    }
+    if !facts.pinned {
+        return Ok(PushClass::ForeignRemote);
     }
     for update in &push.updates {
         class = class.max(update_class(update, facts));
     }
-    class
+    Ok(class)
 }
 
 fn update_class(update: &Update, facts: &Facts<'_>) -> PushClass {
@@ -178,11 +187,45 @@ fn update_class(update: &Update, facts: &Facts<'_>) -> PushClass {
     }
 }
 
-/// The class of what the push adds: every object reachable from a new tip
-/// and from nothing the remote already has, and every object the pack
-/// carries besides. The bases are only what the remote advertised; an
-/// `old` id the client names is never trusted to exclude anything.
-fn content(push: &Push<'_>, facts: &Facts<'_>) -> PushClass {
+/// What a read of objects found.
+struct Scan<'f, 'a> {
+    facts: &'f Facts<'a>,
+    hash_len: usize,
+    known: bool,
+    named_credential: bool,
+    literal: bool,
+}
+
+impl Scan<'_, '_> {
+    fn visit(&mut self, object: Object<'_>) {
+        // The hard block reads every object, whatever its type.
+        self.known |= self.facts.known.found_in(object.body);
+        match object.kind {
+            // A tree names its entries: a credential file name in any new
+            // tree is caught even when its blob is one the remote holds.
+            "tree" => {
+                self.named_credential |=
+                    tree_names(object.body, self.hash_len).any(credential_file);
+            }
+            "blob" if !self.literal => {
+                // Read lossily: one invalid byte must not take a blob past
+                // the screen.
+                if let Some(screen) = self.facts.screen {
+                    self.literal = screen(&String::from_utf8_lossy(object.body));
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The class of what the push adds. Every object the pack carries is read
+/// first, for the remote stores them all: a lent value in any of them
+/// blocks the push, and a pack the read cannot finish is [`Unscreened`].
+/// Then every object reachable from a new tip and from no base the remote
+/// advertised for this push. An `old` id the client names, or a tip kept
+/// from an earlier push, is never trusted to exclude anything.
+fn content(push: &Push<'_>, facts: &Facts<'_>) -> Result<PushClass, Unscreened> {
     let news: Vec<&str> = push
         .updates
         .iter()
@@ -190,64 +233,65 @@ fn content(push: &Push<'_>, facts: &Facts<'_>) -> PushClass {
         .map(|u| u.new.as_str())
         .collect();
     if news.is_empty() && facts.shipped.is_empty() {
-        return PushClass::Routine;
+        return Ok(PushClass::Routine);
     }
-    let kept = facts.staging.kept();
-    let bases: Vec<&str> = facts
-        .head
-        .into_iter()
-        .chain(kept.iter().map(String::as_str))
-        .collect();
+    let mut scan = Scan {
+        facts,
+        hash_len: push.updates.first().map_or(20, |u| u.new.len() / 2),
+        known: false,
+        named_credential: false,
+        literal: false,
+    };
+    let mut shipped: Vec<&str> = facts.shipped.iter().map(String::as_str).collect();
+    shipped.sort_unstable();
+    shipped.dedup();
+    facts
+        .staging
+        .read_objects(&shipped, SCAN_BUDGET, |object| scan.visit(object))
+        .ok_or(Unscreened)?;
+    if scan.known {
+        return Ok(PushClass::KnownSecret);
+    }
+    let bases: Vec<&str> = facts.bases.iter().map(String::as_str).collect();
     let objects = if news.is_empty() {
-        Vec::new()
+        Some(Vec::new())
     } else {
-        let Some(objects) = facts.staging.new_objects(&news, &bases) else {
-            return PushClass::Unknown;
-        };
-        objects
+        facts.staging.new_objects(&news, &bases)
     };
     let mut class = PushClass::Routine;
-    for (_, path) in &objects {
-        if credential_file(path.rsplit('/').next().unwrap_or_default().as_bytes()) {
-            class = class.max(PushClass::CredentialFile);
-        }
-    }
-    let mut ids: Vec<&str> = objects.iter().map(|(id, _)| id.as_str()).collect();
-    ids.extend(facts.shipped.iter().map(String::as_str));
-    ids.sort_unstable();
-    ids.dedup();
-    // A tree names its entries: a credential file name in any new tree is
-    // caught even when its blob is one the remote already holds.
-    let hash_len = ids.first().map_or(20, |id| id.len() / 2);
-    let mut named_credential = false;
-    let mut known = false;
-    let mut literal = false;
-    let read = facts.staging.read_objects(&ids, SCAN_BUDGET, |object| {
-        if object.kind == "tree" {
-            named_credential |= tree_names(object.body, hash_len).any(credential_file);
-            return;
-        }
-        known |= facts.known.found_in(object.body);
-        if object.kind == "blob" && !literal {
-            // Read lossily: one invalid byte must not take a blob past the screen.
-            if let Some(screen) = facts.screen {
-                literal = screen(&String::from_utf8_lossy(object.body));
+    let read = match &objects {
+        Some(objects) => {
+            for (_, path) in objects {
+                if credential_file(path.rsplit('/').next().unwrap_or_default().as_bytes()) {
+                    class = class.max(PushClass::CredentialFile);
+                }
             }
+            let mut rest: Vec<&str> = objects
+                .iter()
+                .map(|(id, _)| id.as_str())
+                .filter(|id| shipped.binary_search(id).is_err())
+                .collect();
+            rest.sort_unstable();
+            rest.dedup();
+            facts
+                .staging
+                .read_objects(&rest, SCAN_BUDGET, |object| scan.visit(object))
         }
-    });
-    if known {
-        return PushClass::KnownSecret;
+        None => None,
+    };
+    if scan.known {
+        return Ok(PushClass::KnownSecret);
     }
-    if named_credential {
+    if scan.named_credential {
         class = class.max(PushClass::CredentialFile);
     }
-    if read.is_none() {
-        return class.max(PushClass::Unknown);
-    }
-    if literal {
+    if scan.literal {
         class = class.max(PushClass::SecretLiteral);
     }
-    class
+    if read.is_none() {
+        class = class.max(PushClass::Unknown);
+    }
+    Ok(class)
 }
 
 fn credential_file(name: &[u8]) -> bool {
@@ -272,25 +316,47 @@ fn tree_names(body: &[u8], hash_len: usize) -> impl Iterator<Item = &[u8]> {
     })
 }
 
+/// The longest branch name the matcher reads. A longer one is treated as
+/// matching every pattern, so it is held rather than matched partly.
+const MAX_MATCHED_NAME: usize = 4096;
+
 /// Whether `name` matches a protected-ref pattern. `*` stands for any run
-/// of characters within one path segment and `**` for any run at all.
+/// of characters within one path segment and `**` for any run at all. A
+/// pattern or a name may be spelled as a full `refs/heads/` ref or as the
+/// bare branch name; both mean the branch.
+///
+/// The match fills one table over pattern and name offsets, so its work is
+/// bounded by their product however many wildcards the pattern has.
 pub(crate) fn pattern_matches(pattern: &str, name: &str) -> bool {
-    fn matches(pattern: &[u8], name: &[u8]) -> bool {
-        match pattern.split_first() {
-            None => name.is_empty(),
-            Some((b'*', rest)) => {
-                let (any, rest) = match rest.split_first() {
-                    Some((b'*', after)) => (true, after),
-                    _ => (false, rest),
-                };
-                (0..=name.len())
-                    .take_while(|&i| any || !name[..i].contains(&b'/'))
-                    .any(|i| matches(rest, &name[i..]))
-            }
-            Some((head, rest)) => name.first() == Some(head) && matches(rest, &name[1..]),
+    let pattern = pattern.strip_prefix("refs/heads/").unwrap_or(pattern);
+    let name = name.strip_prefix("refs/heads/").unwrap_or(name);
+    if pattern.len() > 255 {
+        return false;
+    }
+    if name.len() > MAX_MATCHED_NAME {
+        return true;
+    }
+    let (pattern, name) = (pattern.as_bytes(), name.as_bytes());
+    let width = name.len() + 1;
+    // `done[i * width + j]`: the pattern from `i` matches the name from `j`.
+    let mut done = vec![false; (pattern.len() + 1) * width];
+    done[pattern.len() * width + name.len()] = true;
+    for i in (0..pattern.len()).rev() {
+        for j in (0..=name.len()).rev() {
+            let next = name.get(j).copied();
+            done[i * width + j] = match pattern[i] {
+                b'*' if pattern.get(i + 1) == Some(&b'*') => {
+                    done[(i + 2) * width + j] || (next.is_some() && done[i * width + j + 1])
+                }
+                b'*' => {
+                    done[(i + 1) * width + j]
+                        || (next.is_some_and(|b| b != b'/') && done[i * width + j + 1])
+                }
+                head => next == Some(head) && done[(i + 1) * width + j + 1],
+            };
         }
     }
-    pattern.len() <= 255 && matches(pattern.as_bytes(), name.as_bytes())
+    done[0]
 }
 
 #[cfg(test)]

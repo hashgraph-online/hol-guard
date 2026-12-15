@@ -365,12 +365,17 @@ mod contained_denial_note;
 mod contained_egress_forward;
 #[cfg(unix)]
 mod contained_egress_self_check;
+mod contained_entry_cli;
 #[cfg(unix)]
 mod contained_op;
 mod contained_output_match;
 #[cfg(windows)]
 mod contained_output_match_windows;
+#[cfg(unix)]
+mod contained_prompt_grants;
 mod contained_quiet_pytest;
+#[cfg(unix)]
+mod contained_root_grant;
 mod contained_test_request;
 #[cfg(unix)]
 mod contained_workspace_grant_plan;
@@ -671,6 +676,8 @@ mod guard_store_connect_effective;
 #[cfg(test)]
 mod guard_store_connect_vectors_tests;
 mod guard_store_connector_context;
+#[cfg(unix)]
+mod guard_store_contained_root;
 mod guard_store_continuity_write;
 mod guard_store_db;
 mod guard_store_devices;
@@ -935,6 +942,7 @@ mod pack_preparation;
 mod provider_conformance_command;
 mod provider_draft_command;
 mod pyyaml_dump;
+mod restricted_backend;
 mod runtime_output;
 mod runtime_output_directory;
 #[allow(dead_code)]
@@ -1002,6 +1010,7 @@ mod hook_evidence_store_timeout;
 #[allow(dead_code)]
 mod hook_evidence_store_wire;
 mod hook_evidence_writer_op;
+mod hook_launch_approval;
 mod hook_launch_cli;
 mod hook_package_review_settlement;
 mod hook_path_rules;
