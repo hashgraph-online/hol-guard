@@ -150,3 +150,17 @@ fn one_command_walks_each_cache_once_within_one_budget() {
     };
     assert!(!late.contain(cwd, ".gocache"));
 }
+
+/// Both texts Go has written into the cache `README` are recognized; any
+/// other edit keeps the review.
+#[test]
+fn either_go_readme_text_is_recognized() {
+    let fixture = tempfile::TempDir::new().unwrap();
+    let cwd = fixture.path();
+    go_cache(&cwd.join(".gocache"));
+    write(&cwd.join(".gocache/README"), super::GO_CACHE_README_GO_DEV);
+    assert!(inside_a_go_build_cache(cwd, ".gocache"));
+    let edited = super::GO_CACHE_README_GO_DEV.replace("go.dev", "example.com");
+    write(&cwd.join(".gocache/README"), &edited);
+    assert!(!inside_a_go_build_cache(cwd, ".gocache"));
+}

@@ -23,6 +23,13 @@ Run \"go clean -cache\" if the directory is getting too large.\n\
 Run \"go clean -fuzzcache\" to delete the fuzz cache.\n\
 See golang.org to learn more about Go.\n";
 
+/// The same `README` as newer Go toolchains write it, pointing at go.dev.
+const GO_CACHE_README_GO_DEV: &str =
+    "This directory holds cached build artifacts from the Go build system.\n\
+Run \"go clean -cache\" if the directory is getting too large.\n\
+Run \"go clean -fuzzcache\" to delete the fuzz cache.\n\
+See go.dev to learn more about Go.\n";
+
 /// The most entries the checks for one command read before they give up.
 const ENTRY_BUDGET: usize = 200_000;
 
@@ -176,7 +183,8 @@ impl Walk<'_> {
 
 fn holds_go_readme(file: &Path) -> bool {
     std::fs::symlink_metadata(file).is_ok_and(|metadata| metadata.len() <= 4096)
-        && std::fs::read_to_string(file).is_ok_and(|text| text == GO_CACHE_README)
+        && std::fs::read_to_string(file)
+            .is_ok_and(|text| text == GO_CACHE_README || text == GO_CACHE_README_GO_DEV)
 }
 
 fn is_hex(text: &str, length: usize) -> bool {
