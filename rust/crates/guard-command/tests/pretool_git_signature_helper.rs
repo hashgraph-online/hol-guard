@@ -38,7 +38,11 @@ fn pinned_openpgp_commit_leaves_the_repository_wrapper_unused() {
     s.config(&["log.showSignature", "true"]);
     assert_ne!(evaluate("git log -1 --format=%H").minimum_action, "allow");
     assert_eq!(evaluate("git rev-parse HEAD").minimum_action, "allow");
+    let cd = format!("cd {}", s.worktree.display());
+    let routed = format!("{cd} && git {pin} commit -S -m update -m 'one; two'");
     for command in [
+        routed.clone(),
+        format!("{cd} && git -c gpg.openpgp.program={program} -c gpg.format=openpgp commit --gpg-sign --message update"),
         format!("git {pin} commit -S -m update"),
         format!("git -c gpg.openpgp.program={program} -c user.name=Agent -c gpg.format=openpgp commit -m update -S"),
         format!(
@@ -62,6 +66,13 @@ fn pinned_openpgp_commit_leaves_the_repository_wrapper_unused() {
         format!("git {pin} commit -S --no-gpg-sign -m update"),
         format!("git {pin} commit -S --no-verify -m update"),
         format!("git {pin} commit -S -m update && git commit -S -m second"),
+        format!("{cd} ; git {pin} commit -S -m update"),
+        format!("{cd} || git {pin} commit -S -m update"),
+        format!("{cd} | git {pin} commit -S -m update"),
+        format!("{cd} && git -C . {pin} commit -S -m update"),
+        format!("{cd} && git {pin} commit -S --no-verify -m update"),
+        format!("{routed} && git commit -S -m second"),
+        format!("{cd} && git {pin} -c gpg.program=./wrapper commit -S -m update"),
         "git -c gpg.format=openpgp -c gpg.program=/usr/bin/env commit -S -m update".to_owned(),
     ] {
         assert_ne!(evaluate(&command).minimum_action, "allow", "{command}");
@@ -84,6 +95,7 @@ fn pinned_openpgp_commit_leaves_the_repository_wrapper_unused() {
     );
     s.config(&["--unset-all", "alias.commit"]);
     s.config(&["core.fsmonitor", "./monitor"]);
+    assert_ne!(evaluate(&routed).minimum_action, "allow");
     assert_ne!(
         evaluate(&format!("git {pin} commit -S -m update")).minimum_action,
         "allow"

@@ -557,6 +557,7 @@ mod effect_review_notice;
 mod encrypted_secret_store;
 mod evaluation_contract;
 mod evaluation_contract_scope;
+mod evaluation_evidence_archive;
 mod exact_cloud_review;
 mod extension_allow_hint_op;
 mod extension_control_authority_op;
@@ -980,6 +981,8 @@ mod secret_reference;
 mod secret_store_platform;
 mod swarm_op;
 mod sync_state_ledger;
+mod undo_journal_cli;
+mod undo_journal_routes;
 mod vault_egress_broker;
 mod vault_env_parse;
 mod vault_native_picker;
@@ -1290,6 +1293,7 @@ mod scanner_pr_comment_projection;
 mod scanner_release_diff;
 mod scanner_sarif_projection;
 mod update_release_candidate_plan;
+mod upgrade_nudge_state;
 #[cfg(test)]
 use guard_policy_bundle::delivery as policy_bundle_delivery;
 use guard_policy_bundle::{

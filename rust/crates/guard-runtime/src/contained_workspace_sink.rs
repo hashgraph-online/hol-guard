@@ -37,6 +37,8 @@ pub(crate) use failure_record::run;
 mod filters;
 #[path = "contained_workspace_sink_grant.rs"]
 mod grant;
+#[path = "contained_workspace_sink_journal.rs"]
+mod journal;
 #[path = "contained_node_build_sink.rs"]
 mod node_build;
 #[path = "contained_workspace_sink_output.rs"]
@@ -448,6 +450,11 @@ fn run_workspace_contained(
     signals.clean_up(private.path.clone());
     grant::link_state(&private.path, expected.as_ref(), &plan.capabilities)?;
     let egress = egress::open(authority.arguments, payload, &root);
+    let session = payload
+        .get("session_id")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let journal = journal::Keeper::open(&authority.arguments.guard_home, session)?;
     let mut launch = Launch {
         plan: &plan,
         workspace,
@@ -465,14 +472,11 @@ fn run_workspace_contained(
         loopback: grant::LoopbackNote::new(&store, decided.as_ref()),
         egress: egress.as_ref(),
         run_id: authority.run_id.as_deref(),
+        journal: &journal,
     };
     // A session's first brokered run from this workspace proves the box
     // first (GSB-T077); a box that fails the check runs with no network.
     if launch.egress.is_some() {
-        let session = payload
-            .get("session_id")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
         let arguments = authority.arguments;
         if !self_check::admitted(
             &launch,

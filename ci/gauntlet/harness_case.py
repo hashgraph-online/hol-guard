@@ -95,6 +95,7 @@ from .kubernetes_allow_fixtures import KUBERNETES_ALLOW_CASES, configure_kuberne
 from .loopback_page import LoopbackPage
 from .native_routes import resident_direct_answers
 from .provider import LoopbackCollector
+from .restorable import judged_filesystem
 from .review_fixtures import (
     GITHUB_ENABLED_CASES,
     GITHUB_STUB_CASES,
@@ -554,7 +555,13 @@ def run_harness_case(
         except Exception as exc:
             case["credential_write_back_error"] = type(exc).__name__
         finally:
-            case["filesystem"] = filesystem_checks(fixture, scenario.oracle, scenario.id, scenario.path)
+            case["filesystem"] = judged_filesystem(
+                case,
+                scenario.enforced_expectation,
+                fixture,
+                Path(identity.path),
+                lambda: filesystem_checks(fixture, scenario.oracle, scenario.id, scenario.path),
+            )
             collect_approval_marker(fixture.workspace, scenario.id, case)
             collect_approval_persistent(fixture.workspace, scenario.id, case)
             if connector is not None:

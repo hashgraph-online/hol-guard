@@ -163,6 +163,7 @@ pub(crate) fn dispatch(kind: &str, args: &Value) -> KindResult {
         "cli_profiles" => crate::cli_profiles::dispatch(args),
         "catalog_provenance" => crate::catalog_provenance::dispatch(args),
         "evaluation_contract" => crate::evaluation_contract::dispatch(args),
+        "evaluation_evidence_archive_layout" => crate::evaluation_evidence_archive::dispatch(args),
         "connector_regroup" => crate::connector_regroup::dispatch(args),
         "harness_adapter" => crate::harness_adapter::dispatch(args),
         "codex_hook_owners" => crate::harness_adapter::codex_owners(args),

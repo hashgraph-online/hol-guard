@@ -1142,6 +1142,8 @@
       "src/restricted_pytest/workspace_linux.rs",
       "src/restricted_pytest/workspace_linux_masks.rs",
       "src/restricted_pytest/workspace_overlay.rs",
+      "src/restricted_pytest/workspace_overlay_op.rs",
+      "src/restricted_pytest/workspace_overlay_paths.rs",
       "src/restricted_pytest/workspace_profile.rs",
       "src/restricted_pytest/workspace_profile_control.rs",
       "src/runtime_read_paths.rs",
