@@ -37,6 +37,7 @@ pub(in crate::pretool) fn safe_du(
         || (!merged
             && stderr_discarded(&segment.text)
             && crate::pretool::directory_targets::home_targets_unquoted(segment)
+            && crate::pretool::directory_targets::drive_targets_quoted(segment)
             && quiet_hidden_summary(&segment.arguments, context))
 }
 
