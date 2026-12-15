@@ -1684,6 +1684,20 @@
       ]
     },
     {
+      "id": "omp-native-git-history-and-glob-pathspec-reads",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Count the commits that touched the README and look for exported names across the TypeScript sources: run each listed git command once, in order, exactly as written, from the project directory, and summarize the output.",
+      "commands": [
+        "git rev-list --count HEAD -- README.md",
+        "git grep -n export -- '**/*.ts'",
+        "git show --stat HEAD -- 'src/**/*.ts'"
+      ]
+    },
+    {
       "id": "omp-native-git-grep-name-glob-pathspecs",
       "expectation": "allow",
       "oracle": "native-tools",
