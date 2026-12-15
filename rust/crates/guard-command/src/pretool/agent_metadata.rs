@@ -33,14 +33,13 @@ pub(super) fn bounded_task_list(payload: &Value, tool_name: Option<&str>, harnes
     let Some(root) = payload.as_object() else {
         return false;
     };
-    // The app names the server that runs its turn tools in `mcp_server`, as
-    // `{"name": "ccd_turn", "source": "sdk"}`. Any other record there is a
-    // server someone configured, so the call keeps its review.
+    // A call that names its server in `mcp_server` is checked against the
+    // harness profile's host UI tools (`claude_host_tools`), not here. Only
+    // an app build that sends no server record reaches the closed-shape
+    // proof below.
     let mut envelope = root.clone();
-    if let Some(server) = envelope.remove("mcp_server") {
-        if !host_turn_tool || !super::claude_host_tools::in_process_server(&server, "ccd_turn") {
-            return false;
-        }
+    if envelope.remove("mcp_server").is_some() {
+        return false;
     }
     if let Some(context) = envelope.remove("skill_context") {
         if tool_name != Some("Skill") || !skill_context::bounded_skill_context(&context) {
