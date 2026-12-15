@@ -8,7 +8,7 @@ import re
 
 from .integrations.scanner_subprocess import ScannerProcessResult
 from .mcp_skill_integrity import SkillFile, has_skill_manifest
-from .mcp_tool_schema import has_tool_schema, valid_tool_schemas
+from .mcp_tool_schema import has_tool_schema
 from .version import __version__
 
 MCP_PROTOCOL_VERSIONS = ("2026-07-28", "2025-11-25")
@@ -462,9 +462,5 @@ class _McpDiscoveryPages:
                 result is not None and (result.get("nextCursor") is not None) == (index < len(chain) - 1)
                 for index, result in enumerate(results)
             ):
-                if field == "tools" and not all(
-                    valid_tool_schemas(result["tools"]) for result in results if result is not None
-                ):
-                    continue
                 completed.add(field)
         return completed

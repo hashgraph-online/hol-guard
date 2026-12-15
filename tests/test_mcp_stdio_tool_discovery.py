@@ -26,6 +26,11 @@ from codex_plugin_scanner.verification_case import RuntimeTrace
         ({"$schema": []}, False),
         ({"properties": {"value": False}}, True),
         ({"$ref": "urn:example:external"}, True),
+        ({"properties": {"key": {"$ref": "invalid reference"}}}, False),
+        ({"$defs": {"value": {"$id": "urn:example:child", "$schema": "urn:example:unknown"}}}, False),
+        ({"properties": {"x": {"$schema": "http://json-schema.org/draft-07/schema#"}}}, False),
+        ({"examples": [{"$schema": "urn:example:unknown"}]}, True),
+        ({"enum": [{"n": n} for n in range(257)]}, False),
         ({"examples": [{"properties": [], "type": "sample"}]}, True),
     ],
 )
@@ -214,6 +219,9 @@ def test_stdio_follows_bounded_pages_in_the_same_process(tmp_path: Path, protoco
 
     discovery = next(case for case in cases if case.name == "stdio discovery:sample")
     assert discovery.passed is (mode in ("complete", "1024", "valid-reference"))
+    if mode.startswith("bad-"):
+        assert "tool schema" in discovery.message
+        assert "additional pages" not in discovery.message
     assert trace is not None and trace.protocol_version == protocol and not trace.timed_out
     assert trace.discovery_complete is discovery.passed
     assert trace.capabilities == (("prompts", "resources", "tools") if discovery.passed else ())
