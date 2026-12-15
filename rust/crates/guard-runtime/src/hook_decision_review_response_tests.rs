@@ -116,10 +116,9 @@ fn silent_lookup_keeps_the_signed_link_without_interrupting_the_path_check() {
     assert_eq!(response["decision"], "deny");
     assert_eq!(response["approval_resume"]["request_id"], "abc");
     inputs.ask = true;
-    assert!(signed(&inputs)["reason"]
-        .as_str()
-        .unwrap()
-        .ends_with(RELAY_SIGNED_LINK));
+    let asked = signed(&inputs);
+    let reason = asked["reason"].as_str().unwrap();
+    assert!(reason.ends_with(RELAY_SIGNED_LINK));
     inputs.ask = false;
     inputs.harness = "claude-code".into();
     assert!(
@@ -170,6 +169,7 @@ fn silent_omp_reviews_keep_the_binding_and_offer_independent_work() {
         ("native_file_read_review", "narrower permitted read"),
         ("native_file_write_review", "draft the change"),
         ("native_policy_reapproval_required", "draft the change"),
+        ("native_pre_tool_unknown_review", "independent task"),
         ("native_unsupported_omp_read_selector", "mcp list` now"),
         ("native_git_execution_context_review", "git rev-parse HEAD"),
         (
@@ -188,10 +188,8 @@ fn silent_omp_reviews_keep_the_binding_and_offer_independent_work() {
         assert_eq!(response["approval_resume"]["request_id"], "abc");
         assert_eq!(response["decision"], "deny");
         inputs.ask = true;
-        assert!(answer(&inputs, None)["reason"]
-            .as_str()
-            .unwrap()
-            .contains("approvals wait"));
+        let asked = answer(&inputs, None);
+        assert!(asked["reason"].as_str().unwrap().contains("approvals wait"));
         inputs.ask = false;
         inputs.queued = false;
         let absent = answer(&inputs, None);
