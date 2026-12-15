@@ -117,6 +117,7 @@ def test_frozen_windows_extension_control_commands_stay_absent_for_source_runtim
     assert frozen_windows_extension_control_commands(Path("/guard-home")) is None
 
 
+@pytest.mark.usefixtures("native_hook_force")
 @pytest.mark.parametrize(
     ("kind", "expected"),
     [
@@ -166,13 +167,16 @@ def test_frozen_recovery_command_schedules_one_detached_worker(
     ]
 
 
-def test_frozen_recovery_requires_native_validation(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.usefixtures("native_hook_force")
+def test_frozen_recovery_requires_native_validation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from codex_plugin_scanner.guard import codex_hook_launch_runtime
 
     monkeypatch.setattr(daemon_api, "schedule_guard_daemon_recovery", lambda *a, **kw: pytest.fail("scheduled"))
     command = (sys.executable, FROZEN_DAEMON_RECOVER_ARG, "{}")
     with pytest.raises(ValueError, match="could not validate"):
         frozen_codex_runtime.run_frozen_internal_command(command)
+    valid = json.dumps({"guard_home": str(tmp_path / "guard"), "home_dir": str(tmp_path)})
+    command = (sys.executable, FROZEN_DAEMON_RECOVER_ARG, valid)
     monkeypatch.setattr(codex_hook_launch_runtime, "native_launcher_call", lambda _: None)
     with pytest.raises(ValueError, match="could not validate"):
         frozen_codex_runtime.run_frozen_internal_command(command)
