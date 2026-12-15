@@ -58,7 +58,18 @@ export type BrowserPromptCountRow = {
   raised: number;
   allowed: number;
   denied: number;
+  expired: number;
   suggestSiteGrant: boolean;
+};
+
+/** BPN-T031: a browser card nobody answered before Guard retired it. */
+export type BrowserExpiredAsk = {
+  requestId: string;
+  harness: string;
+  intent: string;
+  site: string | null;
+  expiredAt: string | null;
+  canAskAgain: boolean;
 };
 
 export class BrowserProtectionApiError extends Error {
@@ -197,7 +208,26 @@ export function normalizePromptCounts(payload: unknown): BrowserPromptCountRow[]
       raised,
       allowed: Math.max(0, whole(row.allowed) ?? 0),
       denied: Math.max(0, whole(row.denied) ?? 0),
+      expired: Math.max(0, whole(row.expired) ?? 0),
       suggestSiteGrant: row.suggest_site_grant === true,
+    };
+  });
+}
+
+/** A Core without the expired-ask route answers nothing, which is not an error. */
+export function normalizeExpiredAsks(payload: unknown): BrowserExpiredAsk[] {
+  if (!isRecord(payload) || !Array.isArray(payload.asks)) return [];
+  return rows(payload, "asks", (row) => {
+    const requestId = text(row.request_id);
+    const intent = text(row.intent);
+    if (requestId === null || intent === null) return null;
+    return {
+      requestId,
+      harness: text(row.harness) ?? "an agent",
+      intent,
+      site: text(row.site),
+      expiredAt: text(row.expired_at),
+      canAskAgain: row.can_ask_again === true,
     };
   });
 }
@@ -232,14 +262,28 @@ export type BrowserAreaData = {
   sites: BrowserSiteRow[];
   drivers: BrowserDriverRow[];
   promptCounts: BrowserPromptCountRow[];
+  expiredAsks: BrowserExpiredAsk[];
+  /** Why the expired asks could not be read, or null. A Core without the route lists nothing. */
+  expiredAsksError: string | null;
 };
 
+/** Read the expired asks. Only a Core without the route (404) answers an empty list. */
+async function getExpiredAsks(): Promise<{ payload: unknown; error: string | null }> {
+  try {
+    return { payload: await get("/v1/browser/asks/expired"), error: null };
+  } catch (failure: unknown) {
+    if (failure instanceof BrowserProtectionApiError && failure.status === 404) return { payload: null, error: null };
+    return { payload: null, error: failure instanceof BrowserProtectionApiError ? failure.code : "browser_request_failed" };
+  }
+}
+
 export async function fetchBrowserArea(): Promise<BrowserAreaData> {
-  const [sessions, grants, sites, drivers] = await Promise.all([
+  const [sessions, grants, sites, drivers, expiredAsks] = await Promise.all([
     get("/v1/browser/sessions"),
     get("/v1/browser/grants"),
     get("/v1/browser/sites"),
     get("/v1/browser/drivers"),
+    getExpiredAsks(),
   ]);
   return {
     sessions: normalizeSessions(sessions),
@@ -247,7 +291,14 @@ export async function fetchBrowserArea(): Promise<BrowserAreaData> {
     sites: normalizeSites(sites),
     drivers: normalizeDrivers(drivers),
     promptCounts: normalizePromptCounts(sites),
+    expiredAsks: normalizeExpiredAsks(expiredAsks.payload),
+    expiredAsksError: expiredAsks.error,
   };
+}
+
+/** Put an expired card back in the queue. Guard does this once per card. */
+export async function askAgain(requestId: string): Promise<void> {
+  await post("/v1/browser/asks/again", { request_id: requestId });
 }
 
 /** The installed driver profiles alone, for the Settings Browser tab. */
