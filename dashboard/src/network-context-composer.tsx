@@ -252,8 +252,11 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
   let sendLabel = "Approve and send";
   if (busy) sendLabel = "Sending…";
   else if (envelope) sendLabel = "Retry approval";
+  let heading = "Share a context note";
+  if (receipt) heading = "Delivery details";
+  else if (work) heading = "Request work";
   return <div ref={composer} className="mt-5 space-y-3 rounded-xl border border-slate-200 p-4">
-    <h3 className="font-medium text-brand-dark">{receipt ? "Delivery details" : work ? "Request work" : "Share a context note"}</h3>
+    <h3 className="font-medium text-brand-dark">{heading}</h3>
     {!binding && recoverable.length > 0 && <ul aria-label="Pending context sends" className="space-y-2">
       {recoverable.map((send) => <li key={send.message_id} className="flex flex-wrap items-center gap-2 text-sm">
         <span className="break-all">{send.recipient_uaid}</span>
