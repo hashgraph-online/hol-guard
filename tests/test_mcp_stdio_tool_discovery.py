@@ -65,6 +65,27 @@ def test_pointer_uses_nearest_declared_resource(valid, declared):
     assert valid_tool_schemas([{"inputSchema": schema}]) is (valid if declared else not valid)
 
 
+@pytest.mark.parametrize("valid", [True, False])
+@pytest.mark.parametrize("reverse", [True, False])
+def test_local_pointer_scope_is_independent_of_other_references(valid, reverse):
+    good, bad = {"type": "integer"}, {"type": "invalid"}
+    child = {
+        "$id": "urn:child",
+        "examples": [{"$ref": "#/examples/1"}, bad if valid else good],
+    }
+    pointers = ["#/p/$defs/child/examples/0", "#/p"]
+    if reverse:
+        pointers.reverse()
+    schema = {
+        "type": "object",
+        "$ref": pointers[0],
+        "$defs": {"other": {"$ref": pointers[1]}},
+        "p": {"$defs": {"child": child}},
+        "examples": [True, good if valid else bad],
+    }
+    assert valid_tool_schemas([{"inputSchema": schema}]) is valid
+
+
 @pytest.mark.parametrize("keyword", ["$defs", "definitions"])
 @pytest.mark.parametrize(
     "target, valid", [({"type": "invalid"}, False), ({"$schema": "urn:unknown"}, False), ({"type": "integer"}, True)]

@@ -63,11 +63,14 @@ def _within_budget(schemas: list[object]) -> bool:
     return True
 
 
-def _local_target(root: dict[str, object], reference: str, resources: set[int]) -> tuple[object, dict[str, object]]:
+def _local_target(
+    root: dict[str, object], reference: str, children: dict[int, set[int]], resources: set[int]
+) -> tuple[object, dict[str, object]]:
     # Resolve only same-resource JSON pointers. Do not load external documents.
     fragment = unquote(reference[1:], errors="strict")
     current: object = root
     resource = root
+    parent = id(root)
     for token in fragment[1:].split("/"):
         if "~" in token.replace("~0", "").replace("~1", ""):
             return None, resource
@@ -80,8 +83,12 @@ def _local_target(root: dict[str, object], reference: str, resources: set[int]) 
             current = current[index]
         else:
             return None, resource
-        if isinstance(current, dict) and id(current) in resources:
-            resource = current
+        # Only cross schema edges on this path. A different pointer may
+        # separately validate a schema embedded in an annotation or extension.
+        if isinstance(current, dict) and parent in children and id(current) in children[parent]:
+            parent = id(current)
+            if parent in resources:
+                resource = current
     return current, resource
 
 
@@ -105,24 +112,28 @@ def _valid_schema(schema: object) -> bool:
     # Traverse declared subresources before following pointers so a reference
     # cannot override the scope of a nested resource with its own identifier.
     references = []
+    children: dict[int, set[int]] = {}
     resources: set[int] = set()
     validated = {id(schema)}
     seen = set()
     while pending or references:
         if not pending:
             root, pointer = references.pop()
-            target, scope = _local_target(root, pointer, resources)
+            target, scope = _local_target(root, pointer, children, resources)
             if id(target) not in validated:
                 if not validator.is_valid(target):
                     return False
                 validated.add(id(target))
-                if isinstance(target, dict):
-                    pending.append((target, scope))
+            if isinstance(target, dict):
+                pending.append((target, scope))
             continue
         current, resource = pending.pop()
-        if not isinstance(current, dict) or id(current) in seen:
+        key = (id(current), id(resource))
+        if key in seen:
             continue
-        seen.add(id(current))
+        seen.add(key)
+        if len(seen) > 8192:
+            return False
         declared = current.get("$schema", uri)
         if not isinstance(declared, str) or declared.removesuffix("#") != uri:
             return False
@@ -133,9 +144,11 @@ def _valid_schema(schema: object) -> bool:
         reference = current.get("$ref")
         if isinstance(reference, str) and reference.startswith(("#/", "#%2F", "#%2f")):
             references.append((resource, reference))
-        pending.extend((child, resource) for child in spec.subresources_of(current) if isinstance(child, dict))
+        nested = [child for child in spec.subresources_of(current) if isinstance(child, dict)]
         if isinstance(current.get("dependencies"), dict):
-            pending.extend((child, resource) for child in current["dependencies"].values() if isinstance(child, dict))
+            nested.extend(child for child in current["dependencies"].values() if isinstance(child, dict))
+        children[id(current)] = {id(child) for child in nested}
+        pending.extend((child, resource) for child in nested)
     return True
 
 
