@@ -26,7 +26,7 @@ mod toml_text;
 use self::address::{display_url, points_at};
 use self::fields::{guard_fields, Fields};
 use self::json_text::{dump_like, is_blank, json_root, lookup, parse_json, set, upsert, Node};
-pub(crate) use self::server::{plan_server_text, ServerPlan};
+pub(crate) use self::server::{entry_turned_off, plan_server_text, ServerPlan};
 use self::toml_text::{toml_edit_entry, toml_remove_entry};
 
 const SERVER_NAME: &str = "hol-guard-cloud";
