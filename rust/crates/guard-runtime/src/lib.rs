@@ -1698,7 +1698,10 @@ pub fn launch() {
     // CIGAR's bridges and worker run as private modes of this executable, so
     // local context needs no Python and no second binary.
     if guard_cigar_native::is_command(&arguments) {
-        std::process::exit(guard_cigar_native::main(&arguments));
+        std::process::exit(guard_cigar_native::main(
+            &arguments,
+            guard_config_load::network_alpha_eligible(),
+        ));
     }
     // A Linux box's relay to the egress broker runs as a private mode of this
     // executable, bound read-only into the box.
