@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Route } from "@playwright/test";
+import { errors, expect, test, type Page, type Route } from "@playwright/test";
 import { openEnabledNetworks } from "./network-settings-fixture";
 import { freeStateSnapshot } from "./fixture-states";
 
@@ -237,7 +237,12 @@ for (const unavailable of [false, true]) test(`an earlier delivery stays separat
   if (unavailable) await expect(page.getByRole("list", { name: "Pending context sends" })).toContainText(earlier);
   await expect(note).toHaveValue("Edited check");
   await expect(page.getByRole("combobox", { name: "Recipient" })).toHaveValue("peer");
-  expect(refreshes).toBe(0);
+  if (unavailable) {
+    // The route covers the click itself. Also catch a deferred refresh after the draft renders.
+    await expect(page.waitForRequest("**/v1/agent-network/status", { timeout: 500 }))
+      .rejects.toBeInstanceOf(errors.TimeoutError);
+    expect(refreshes).toBe(0);
+  }
   expect(calls).toEqual([]);
 });
 
