@@ -101,15 +101,9 @@ pub(in crate::pretool) fn host_reference_reason(value: &str) -> Option<&'static 
 /// tokens all the same, so `..`, hidden, `~` and absolute spellings stay
 /// reviewed.
 fn reply_reference(value: &str) -> bool {
-    let Some(rest) = value.strip_prefix("out://") else {
-        return false;
-    };
-    if rest.is_empty() {
-        return true;
-    }
-    let mut chunks = rest.split(':');
-    let name = chunks.next().unwrap_or_default();
-    rest.len() <= 512 && name.split('/').all(host_name_token) && selector_chunks_ok(chunks)
+    value
+        .strip_prefix("out://")
+        .is_some_and(named_entry_or_root)
 }
 
 /// `local://` lists the session's scratch root and `local://<name>` reads one
@@ -119,9 +113,15 @@ fn reply_reference(value: &str) -> bool {
 /// `..`, absolute, hidden, `~` and percent-encoded names stay reviewed. An
 /// optional line range or `raw` follows, as for `artifact://`.
 fn local_reference(value: &str) -> bool {
-    let Some(rest) = value.strip_prefix("local://") else {
-        return false;
-    };
+    value
+        .strip_prefix("local://")
+        .is_some_and(named_entry_or_root)
+}
+
+/// The part of a `local://` or `out://` reference after the scheme: empty for
+/// the root, or a name of bounded tokens joined by `/` with an optional
+/// selector tail.
+fn named_entry_or_root(rest: &str) -> bool {
     if rest.is_empty() {
         return true;
     }
