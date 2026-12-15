@@ -4,6 +4,7 @@ import { field, label, managedAgents, useAgentPicker } from "./network-agent-pic
 import type { AgentNetworkLocalStatus } from "./guard-api";
 import { checkEarlierEnrollment, NetworkAlphaAccessRequired, NetworkConsentRequired, NetworkQuoteUnspent, NetworkRunEnded, NetworkSelectionChanged, recoverNetworkIntent, linkNetworkIdentity } from "./network-enrollment-api";
 import { ActionButton } from "./approval-center-primitives";
+import { useRegistrationName } from "./network-registration-name";
 import { AgentNetworkEnrollmentConflictError, checkAgentNetworkEnrollment, confirmAgentNetworkEnrollment, connectAgentNetworkEnrollment, quoteAgentNetworkEnrollment, type AgentNetworkEnrollment, type AgentNetworkEnrollmentConfirmation, type AgentNetworkEnrollmentQuote } from "./network-enrollment-api";
 
 const runtimeIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -120,7 +121,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }: { scope?: stri
   const [agents, setAgents] = useState<Awaited<ReturnType<typeof managedAgents>>>([]);
   const [agent, setAgent] = useState(initialAgent ?? "");
   const [network, setNetwork] = useState(scope ?? (networks.length === 1 ? networks[0].network_id : ""));
-  const [name, setName] = useState("");
+  const { name, setName, picker: workName, loading, profileScope, clearLookup } = useRegistrationName();
   const [quote, setQuote] = useState<AgentNetworkEnrollmentQuote>();
   const [saved, setSaved] = useState<SavedConfirmation>();
   const previewEpoch = useRef(0);
@@ -250,16 +251,15 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }: { scope?: stri
     window.addEventListener("focus", recheck);
     return () => window.removeEventListener("focus", recheck);
   }, [saved, connected]);
-
   function reload() {
+    clearLookup();
     setChecking(true);
     setConnected(false);
     setNeedsConsent(false);
     setRefresh(value => value + 1);
   }
-
   async function submit() {
-    if (submitting.current || needsConsent) return;
+    if (submitting.current || needsConsent || loading) return;
     submitting.current = true;
     const version = ++enrollmentVersion;
     setBusy(true);
@@ -288,6 +288,11 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }: { scope?: stri
         const epoch = previewEpoch.current;
         const next = await quoteAgentNetworkEnrollment(agent, network, link);
         if (version !== enrollmentVersion || epoch !== previewEpoch.current) return;
+        if (profileScope && next.profile_scope !== profileScope) {
+          setName("");
+          setError("Check your Cloud workspace. Choose your work name again before getting a quote.");
+          return;
+        }
         if (!/^[a-f0-9]{64}$/.test(next.intent_id)
           || (link ? next.quote_id !== null || next.registration_fee_credits !== 0 : !next.quote_id || !runtimeIdPattern.test(next.quote_id))
           || ![next.billing?.account_suffix, next.billing?.workspace_suffix].every(
@@ -378,6 +383,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }: { scope?: stri
       }
       const accessChanged = reason instanceof NetworkSelectionChanged || reason instanceof NetworkConsentRequired || reason instanceof NetworkAlphaAccessRequired;
       if (accessChanged) {
+        if (profileScope) setName("");
         setSaved(undefined); setRuntime(undefined); setQuote(undefined);
         // Keep a rejected draft visible, but hide unverified receipts.
         setLocked(reason instanceof NetworkSelectionChanged || !!saved || !!quote);
@@ -395,7 +401,6 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }: { scope?: stri
       }
     }
   }
-
   const registered = runtime?.registration === "registered";
   const failed = runtime?.registration === "failed";
   function actionLabel() {
@@ -417,7 +422,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }: { scope?: stri
     }}>
       {failed ? "Clear saved confirmation" : "Register another agent"}</ActionButton>;
     if (locked) return null;
-    return <ActionButton key="submit" type="submit" disabled={busy || replacement === "" || (!saved && (!validTarget || !validEnrollmentName(name.trim())))}>{actionLabel()}</ActionButton>;
+    return <ActionButton key="submit" type="submit" disabled={busy || loading || replacement === "" || (!saved && (!validTarget || !validEnrollmentName(name.trim())))}>{actionLabel()}</ActionButton>;
   }
   function secondaryLabel() {
     if (quote) return "Edit details";
@@ -436,7 +441,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }: { scope?: stri
           {openSwarm && <ActionButton type="button" variant="quiet" onClick={openSwarm}>Open Swarm</ActionButton>}
         </div>}
         {!networks.length && <p role="status">Create or join a Network to continue.</p>}
-        <fieldset disabled={busy || !!quote || needsConsent} className="grid min-w-0 gap-3 sm:grid-cols-2">
+        <fieldset disabled={busy || loading || !!quote || needsConsent} className="grid min-w-0 gap-3 sm:grid-cols-2">
           {agent && !agents.some(a => a.ref === agent) && <p role="status">That run is no longer available. Choose another managed agent.</p>}
           <label className={label}>Managed agent<select className={field} value={agents.some(a => a.ref === agent) ? agent : ""} onChange={e => setAgent(e.target.value)}>
             <option value="">Choose an agent</option>{agents.map(a => <option key={a.ref} value={a.ref}>{a.label}</option>)}
@@ -445,7 +450,8 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }: { scope?: stri
             <option value="">Choose a Network</option>{networks.map(n => <option key={n.network_id} value={n.network_id}>{n.display_name}{networks.some(other => other !== n && other.display_name === n.display_name) && " · " + n.network_id}</option>)}
           </select></label>
           {picker}
-          {(owned === undefined || choice) && <label className={label + " sm:col-span-2"}>Agent name<input className={field} maxLength={120} value={name} onChange={e => setName(e.target.value)}
+          {owned === undefined && workName}
+          {(owned === undefined || choice) && <label className={label + " sm:col-span-2"}>Agent name<input className={field} maxLength={120} readOnly={!!profileScope} value={name} onChange={e => setName(e.target.value)}
             aria-invalid={invalidName || undefined} aria-describedby={invalidName ? id+"-error" : undefined} /></label>}
           {invalidName && <p id={id+"-error"}>Use up to 120 characters and remove any control characters.</p>}
         </fieldset>

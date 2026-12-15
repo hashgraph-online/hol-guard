@@ -1,11 +1,13 @@
 use super::*;
 use guard_contained_process::RestrictedOutcome;
 use std::io::{self, BufRead, BufReader};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 fn outcome_result(outcome: RestrictedOutcome) -> (i32, bool) {
     match outcome {
         RestrictedOutcome::Target(status) => (exit_code(status), false),
         RestrictedOutcome::Deadline => (128 + Signal::SIGKILL as i32, true),
+        RestrictedOutcome::Cancelled => (128 + Signal::SIGKILL as i32, false),
     }
 }
 
@@ -21,6 +23,8 @@ pub(crate) fn supervise_backend(
     crate::restricted_backend::configure(&mut command, request, stdout, stderr)?;
     let signals = Signals::try_install()?;
     let running = Arc::clone(&signals.running);
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let input_cancelled = Arc::clone(&cancelled);
     std::thread::Builder::new()
         .name("restricted-backend-input".to_owned())
         .spawn(move || loop {
@@ -31,10 +35,11 @@ pub(crate) fn supervise_backend(
                 (Ok(_), b"15\n") => Signal::SIGTERM,
                 _ => Signal::SIGKILL,
             };
-            forward(&running, signal);
             if signal == Signal::SIGKILL {
+                input_cancelled.store(true, Ordering::Release);
                 break;
             }
+            forward(&running, signal);
         })?;
     let deadline = std::time::Instant::now() + Duration::from_secs(request.timeout_seconds);
     // The leader enforces the deadline. The client provides only a bounded
@@ -45,6 +50,10 @@ pub(crate) fn supervise_backend(
             .running
             .lock()
             .unwrap_or_else(|error| error.into_inner());
+        if cancelled.load(Ordering::Acquire) {
+            running.restricted_reply_committed = true;
+            return Ok(outcome_result(RestrictedOutcome::Cancelled));
+        }
         let child = match guard_contained_process::RestrictedChild::spawn(
             command,
             limits::resources(ceiling),
@@ -61,6 +70,9 @@ pub(crate) fn supervise_backend(
         child
     };
     loop {
+        if cancelled.swap(false, Ordering::AcqRel) {
+            child.cancel();
+        }
         let mut running = signals
             .running
             .lock()

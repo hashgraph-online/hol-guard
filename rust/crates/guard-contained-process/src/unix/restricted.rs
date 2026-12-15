@@ -11,6 +11,7 @@ use std::time::Instant;
 pub enum RestrictedOutcome {
     Target(ExitStatus),
     Deadline,
+    Cancelled,
 }
 
 impl RestrictedOutcome {
@@ -21,6 +22,7 @@ impl RestrictedOutcome {
                 [1, a, b, c, d]
             }
             Self::Deadline => [2, 0, 0, 0, 0],
+            Self::Cancelled => [3, 0, 0, 0, 0],
         }
     }
 
@@ -33,6 +35,7 @@ impl RestrictedOutcome {
                 }
             }
             [2, 0, 0, 0, 0] => return Ok(Self::Deadline),
+            [3, 0, 0, 0, 0] => return Ok(Self::Cancelled),
             _ => {}
         }
         Err(io::Error::other(
@@ -46,7 +49,7 @@ pub struct RestrictedChild {
     report: File,
     failure: File,
     failure_errno: Option<i32>,
-    _liveness: OwnedFd,
+    liveness: Option<OwnedFd>,
     reaped: bool,
     outcome: Option<RestrictedOutcome>,
 }
@@ -185,7 +188,7 @@ impl RestrictedChild {
             report: report.into(),
             failure: failure.into(),
             failure_errno: None,
-            _liveness: liveness_writer,
+            liveness: Some(liveness_writer),
             reaped: false,
             outcome: None,
         })
@@ -237,6 +240,11 @@ impl RestrictedChild {
         let outcome = RestrictedOutcome::decode(&bytes[..count])?;
         self.outcome = Some(outcome);
         Ok(Some(outcome))
+    }
+
+    /// Ask the live leader to cancel and publish the outcome before group cleanup.
+    pub fn cancel(&mut self) {
+        drop(self.liveness.take());
     }
 
     pub fn terminate(&mut self) -> io::Result<()> {
@@ -345,7 +353,15 @@ unsafe fn supervise(
         }
         let mut byte = 0_u8;
         let read = unsafe { libc::read(liveness, (&mut byte as *mut u8).cast(), 1) };
-        if read >= 0 {
+        if read == 0 {
+            // Closing the private liveness writer also cancels if the owner dies.
+            let bytes = RestrictedOutcome::Cancelled.frame();
+            unsafe {
+                libc::write(report, bytes.as_ptr().cast(), bytes.len());
+                terminate_group();
+            }
+        }
+        if read > 0 {
             unsafe { terminate_group() };
         }
         let error = io::Error::last_os_error().raw_os_error();

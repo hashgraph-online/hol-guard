@@ -36,7 +36,17 @@ fn terminal_outcomes_do_not_infer_a_target_result_from_missing_frames() {
         RestrictedOutcome::decode(&deadline.frame()).unwrap(),
         deadline
     );
-    for invalid in [&[][..], &[1, 0][..], &[2, 0, 0, 0, 1][..]] {
+    let cancelled = RestrictedOutcome::Cancelled;
+    assert_eq!(
+        RestrictedOutcome::decode(&cancelled.frame()).unwrap(),
+        cancelled
+    );
+    for invalid in [
+        &[][..],
+        &[1, 0][..],
+        &[2, 0, 0, 0, 1][..],
+        &[3, 0, 0, 0, 1][..],
+    ] {
         assert!(RestrictedOutcome::decode(invalid).is_err());
     }
 }
@@ -54,6 +64,25 @@ fn ordinary_sleep_returns_an_explicit_supervisor_deadline() {
     .unwrap();
     assert_eq!(child.wait().unwrap(), RestrictedOutcome::Deadline);
     assert_eq!(child.try_wait().unwrap(), Some(RestrictedOutcome::Deadline));
+}
+
+#[test]
+fn ordinary_sleep_returns_an_explicit_supervisor_cancellation() {
+    let mut command = Command::new("/bin/sleep");
+    command.arg("2").stdin(Stdio::null()).stdout(Stdio::null());
+    let mut child = RestrictedChild::spawn(
+        command,
+        resources(),
+        false,
+        Instant::now() + Duration::from_secs(5),
+    )
+    .unwrap();
+    child.cancel();
+    assert_eq!(child.wait().unwrap(), RestrictedOutcome::Cancelled);
+    assert_eq!(
+        child.try_wait().unwrap(),
+        Some(RestrictedOutcome::Cancelled)
+    );
 }
 
 #[test]

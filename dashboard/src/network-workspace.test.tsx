@@ -84,9 +84,11 @@ assert(pairedContext.includes("uaid:aid:fixture-peer"), "the recipient address i
 const pendingContext = renderToStaticMarkup(
   <NetworkContextComposer networkId="fixture-network" recipients={[]} workspaces={[]} gate={null}
     pendingSends={[{ message_id: "fixture-message", state: "approved", recipient_uaid: "uaid:aid:fixture-peer",
+      expires_at: "2030-04-02T09:00:00Z",
       binding: { effect_digest: "a".repeat(64) } }]} />,
 );
 assert(pendingContext.includes("Resume delivery"), "an already-approved send can resume when the composer remounts");
+assert(pendingContext.includes("2030-04-02T09:00:00Z"), "the saved send retains its original deadline");
 assert(!pendingContext.includes("Approve and send"), "recovering a saved approval does not enable a new send");
 
 const address = "uaid:aid:member-example";
