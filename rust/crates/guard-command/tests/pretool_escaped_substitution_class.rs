@@ -36,13 +36,18 @@ fn an_escaped_backtick_or_dollar_in_a_quoted_class_stays_a_plain_search() {
     let session = home.join("work").join("session");
     std::fs::create_dir_all(&session).unwrap();
     fixture::git(&home, &session, &["init", "--quiet"]);
-    fixture::git(&home, &session, &["config", "user.email", "fixture@example.test"]);
+    fixture::git(
+        &home,
+        &session,
+        &["config", "user.email", "fixture@example.test"],
+    );
     fixture::git(&home, &session, &["config", "user.name", "fixture"]);
     std::fs::write(session.join("README.md"), "# fixture\n").unwrap();
     std::fs::create_dir_all(session.join("src")).unwrap();
     std::fs::write(session.join("src").join("routes.ts"), "export {};\n").unwrap();
     fixture::git(&home, &session, &["add", "-A"]);
     fixture::git(&home, &session, &["commit", "--quiet", "-m", "fixture"]);
+    std::fs::write(session.join(".env.$a"), "FIXTURE=1\n").unwrap();
 
     for command in [
         "grep -nE \"[\\`]x\" README.md",
@@ -64,6 +69,9 @@ fn an_escaped_backtick_or_dollar_in_a_quoted_class_stays_a_plain_search() {
     for command in [
         "grep -nE \"[`id`]x\" README.md",
         "grep -nE \"[$(id)]x\" README.md",
+        // The unquoted glob `.env."[\$]"*` shares its parser spelling with the
+        // quoted pattern, so it must still read as a glob over the workspace.
+        "grep -e \".\" -e \".env.[\\$]*\" -e .env.\"[\\$]\"* README.md",
     ] {
         let (action, _) = decide(&home, &session, command);
         assert_ne!(action, "allow", "{command}");

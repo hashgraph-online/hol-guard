@@ -130,17 +130,25 @@ pub(in crate::pretool) fn literal_words(text: &str) -> Vec<String> {
     if words.iter().any(|word| word.unquoted_expansion) {
         return Vec::new();
     }
-    let shares_a_glob = |text: &str| {
+    // Either spelling of a quoted word may collide with either spelling of an
+    // unquoted glob, so a collision on any pair drops both spellings.
+    let shares_a_glob = |word: &Word| {
         words
             .iter()
-            .any(|other| other.unquoted_glob && shared_text(&other.value, text))
+            .filter(|other| other.unquoted_glob)
+            .any(|glob| {
+                [&glob.value, &glob.spelled].into_iter().any(|glob_text| {
+                    shared_text(glob_text, &word.value) || shared_text(glob_text, &word.spelled)
+                })
+            })
     };
     let mut literal = Vec::new();
     for word in words.iter().filter(|word| !word.unquoted_glob) {
-        if !shares_a_glob(&word.value) {
-            literal.push(word.value.clone());
+        if shares_a_glob(word) {
+            continue;
         }
-        if word.spelled != word.value && !shares_a_glob(&word.spelled) {
+        literal.push(word.value.clone());
+        if word.spelled != word.value {
             literal.push(word.spelled.clone());
         }
     }
