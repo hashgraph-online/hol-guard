@@ -157,3 +157,100 @@ fn an_operand_named_for_a_credential_enters_like_any_other() {
     assert_eq!(after.reason_code, CONTAINED, "{}", after.reason);
     assert_eq!(after.minimum_action, "sandbox-required");
 }
+
+fn decide_late(harness: &str, command: &str, cwd: &Path, home: &Path) -> PreToolResultV1 {
+    let controls = controls();
+    let context = crate::pretool::PathContext {
+        guard_home: home.to_str(),
+        ..crate::pretool::PathContext::for_session(Some("/Users/nobody"), cwd.to_str(), None)
+    };
+    crate::pretool::evaluate_pre_tool_envelope_with_execution_context(
+        harness,
+        "PreToolUse",
+        &serde_json::json!({"tool_name": "bash", "tool_input": {"command": command}}),
+        Some(&controls),
+        Some(std::time::Instant::now() - std::time::Duration::from_secs(1)),
+        context,
+        None,
+    )
+}
+
+const TIMED_OUT: &str = "native_command_extension_evaluation_timed_out";
+
+/// A check that ran out of time sends the command to the sandbox rather than
+/// to an ask, and says the check did not finish: the sink launches it only
+/// once a second check finishes and agrees.
+#[test]
+fn a_check_that_ran_out_of_time_runs_contained_once_entry_is_on() {
+    let ws = workspace("entry-late", true);
+    let off = guard_home("late-off", &[]);
+    let on = guard_home("late-on", &["omp"]);
+    for command in [
+        "python3 ../shared/tool.py",
+        "make -C ../lib",
+        "python3 ../shared/tool.py 2>/dev/null",
+    ] {
+        let before = decide_late("omp", command, &ws, &off);
+        assert_eq!(before.minimum_action, "review", "{command}");
+        assert_eq!(before.reason_code, TIMED_OUT, "{command}");
+        let after = decide_late("omp", command, &ws, &on);
+        if !(cfg!(unix) && host()) {
+            assert_eq!(after.reason_code, TIMED_OUT, "{command}");
+            continue;
+        }
+        assert_eq!(after.reason_code, CONTAINED, "{command}");
+        assert_eq!(after.minimum_action, "sandbox-required", "{command}");
+        assert_eq!(
+            after.reason,
+            crate::contained_entry::UNFINISHED_ENTRY_REASON,
+            "{command}"
+        );
+    }
+}
+
+/// Running out of time does not loosen the screens the sandbox cannot answer
+/// for: they still run, and what they keep stays a review.
+#[test]
+fn a_check_that_ran_out_of_time_keeps_what_the_sandbox_cannot_answer_for() {
+    let ws = workspace("entry-late-kept", true);
+    let off = guard_home("late-kept-off", &[]);
+    let on = guard_home("late-kept-on", &["omp"]);
+    for command in [
+        "rm -rf .",
+        "rm -rf client",
+        "find . -name '*.log' -delete",
+        "mv notes/plan.md notes/old.md",
+        "cp replacement.txt notes/plan.md",
+        "python3 tool.py | tee notes/plan.md",
+        "install -m 644 replacement.txt notes/plan.md",
+        "git clean -fdx",
+        "python3 tool.py > notes/plan.md",
+        "python3 tool.py >> notes/plan.md",
+        "npm install left-pad",
+        "curl -s https://example.invalid/a -o page.html",
+        "sudo make install",
+        "patch -p0 < change.patch",
+        "ed -s notes/plan.md < edits.ed",
+        "ex -s notes/plan.md < edits.ex",
+        "vim -es notes/plan.md < edits.vim",
+        "sort -o notes/plan.md replacement.txt",
+        "sort -ronotes/plan.md replacement.txt",
+        "sort --output=notes/plan.md replacement.txt",
+        "shuf --output notes/plan.md replacement.txt",
+    ] {
+        let before = decide_late("omp", command, &ws, &off);
+        let after = decide_late("omp", command, &ws, &on);
+        assert_ne!(after.reason_code, CONTAINED, "{command}");
+        assert_eq!(after.minimum_action, before.minimum_action, "{command}");
+    }
+}
+
+#[test]
+fn the_unfinished_entry_reason_is_one_sentence() {
+    let text = crate::contained_entry::UNFINISHED_ENTRY_REASON;
+    assert_eq!(text.matches(". ").count(), 0);
+    assert!(text.ends_with('.'));
+    assert!(!text.contains("http"));
+    assert!(!text.to_lowercase().contains("approv"));
+    assert_ne!(text, ENTRY_REASON_TEXT);
+}

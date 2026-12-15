@@ -43,11 +43,12 @@ export async function openNetwork(page: Page, mode: EnrollmentMode = "recover", 
       networks: 1, local_networks: [{ network_id: "alpha", display_name: "Labs", can_invite: true }] };
     else if (path === "/v1/swarm") json = {
       schema: "guard-swarm-snapshot.v1", epoch, observed_at_ms: 1,
-      adapters: secondTool ? [{ id: "codex", label: "Codex" }, { id: secondTool, label: "Claude Code" }]
+      adapters: secondTool && secondTool !== "codex" ? [{ id: "codex", label: "Codex" }, { id: secondTool, label: "Claude Code" }]
         .map(tool => ({ ...tool, installed: true, launch_supported: true, detail: "" })) : [],
       discovery: { state: "ready", limited: false, detail: "" },
       agents: (secondTool ? ["managed", "observed", "second"] : ["managed", "observed"]).map(id => ({
-        origin: id === "second" ? "managed" : id, id, label: "Local", harness: id === "second" ? secondTool : "codex",
+        origin: id === "second" ? "managed" : id, id, label: secondTool === "codex" && id === "second" ? "LOCAL " : "Local",
+        harness: id === "second" ? secondTool : "codex",
         agent_ref: id === "second" ? "sha256:" + "c".repeat(64) : epoch === "one" ? selection.agent_ref : "sha256:" + "b".repeat(64),
         state: stopped && id !== "observed" ? "stopped" : "running",
         workspace: null, task: "private", model: null, pid: null, activity: null, detail: "", started_at_ms: 1,

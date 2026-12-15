@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from "react";
 import { enrollmentRef, readSwarm } from "./swarm/api";
 import { listOwnedAgents, NetworkAlphaAccessRequired, NetworkConsentRequired, type OwnedPage } from "./network-enrollment-api";
 import { ActionButton } from "./approval-center-primitives";
+import { ambiguousLabels } from "./network-choice-labels";
 
 export const field = "mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm";
 export const label = "block text-sm font-medium text-brand-dark";
@@ -13,18 +14,17 @@ const lookupError = "We couldn’t load your registered agents. Nothing was link
 
 export async function managedAgents(signal?: AbortSignal) {
   const snapshot = await readSwarm(signal);
-  const labels = new Map<string, number>();
   const agents = snapshot.agents.flatMap(a => {
     const ref = enrollmentRef(a);
     if (!ref) return [];
     const provider = ["openclaw", "grok", "dot", "muse", "api"].includes(a.harness) ? a.harness : "other";
     const tool = snapshot.adapters.find(adapter => adapter.id === a.harness)?.label || a.harness;
     const label = a.label && a.label !== tool ? a.label + " · " + tool : tool;
-    labels.set(label, (labels.get(label) ?? 0) + 1);
     return [{ ref, provider, label, id: a.id, harness: a.harness }];
   });
+  const ambiguous = ambiguousLabels(agents.map(a => a.label));
   const sessions = agents.map(({ ref, provider, label, id, harness }) => ({
-    ref, provider, harness, label: labels.get(label) === 1 ? label : label + " · " + id,
+    ref, provider, harness, label: ambiguous(label) ? label + " · " + id : label,
   }));
   const tools = snapshot.adapters.filter(a => a.installed && a.launch_supported).map(a => a.label);
   const guidance = tools.length
@@ -83,6 +83,8 @@ export function useAgentPicker(active: boolean, refresh: number, setName: (value
     };
   }, [active, owned, setName]);
 
+  const registeredName = (name: string | null) => name?.trim() || "Registered agent";
+  const ambiguous = ambiguousLabels(page?.agents.map(a => registeredName(a.name)) ?? []);
   const picker = <>
     <fieldset className="grid min-w-0 gap-2 sm:col-span-2 sm:grid-cols-2">
       <legend className="mb-1 font-medium">Is this agent already registered?</legend>
@@ -103,7 +105,7 @@ export function useAgentPicker(active: boolean, refresh: number, setName: (value
         }}>
           <option value="">Choose from your account</option>
           {page.agents.map(({ name, uaid }, index) => <option key={uaid} value={uaid}>
-            {name || "Registered agent"}{(!name || page.agents.some(item => item.name === name && item.uaid !== uaid)) && " · " + (offset + index + 1) + " · …" + uaid.slice(-8)}
+            {registeredName(name)}{(!name?.trim() || ambiguous(registeredName(name))) && " · " + (offset + index + 1) + " · …" + uaid.slice(-8)}
           </option>)}
         </select></label>}
       {page && !page.agents.length && <p role="status">{offset || page.more ? "No available agents on this page." : "No registered agents found. Check your Guard Cloud account or choose Register a new agent."}</p>}

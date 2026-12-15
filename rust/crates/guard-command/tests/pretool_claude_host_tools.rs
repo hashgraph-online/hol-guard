@@ -101,17 +101,25 @@ fn unlisted_and_unregistered_tools_keep_review() {
 }
 
 #[test]
-fn the_turn_tools_are_left_to_their_closed_shape_check() {
-    // The turn tools have their own closed-shape proof. This list must not
-    // admit a shape that proof refuses, such as a plan item that names a path.
+fn the_turn_tools_are_declared_host_tools() {
+    // The Claude Code harness profile declares the turn tools, so a call from
+    // the app's own server is admitted on that declaration: a plan item's
+    // text that looks like a path is display text the app draws. A command
+    // in the arguments still keeps the review.
     let plan = call(
         "mcp__ccd_turn__update_plan",
         "sdk",
         json!({"items": [{"content": "Step", "status": "pending", "path": ".env"}]}),
     );
     let result = evaluate("claude-code", &plan);
-    assert!(!allowed(&result), "{}", result.reason_code);
-    assert_ne!(result.reason_code, "native_claude_host_tool");
+    assert!(allowed(&result), "{}", result.reason_code);
+    assert_eq!(result.reason_code, "native_claude_host_tool");
+    let command = call(
+        "mcp__ccd_turn__wrap_up",
+        "sdk",
+        json!({"recap": "Done", "command": "make deploy"}),
+    );
+    assert!(!allowed(&evaluate("claude-code", &command)));
 }
 
 #[test]

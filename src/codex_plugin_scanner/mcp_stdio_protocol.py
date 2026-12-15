@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 
+from .guard.strict_json_pairs import unique_json_object
 from .integrations.scanner_subprocess import ScannerProcessResult
 from .mcp_skill_integrity import SkillFile, has_skill_manifest
 from .version import __version__
@@ -62,6 +64,17 @@ def _mcp_probe_input(protocol_version: str) -> str:
     )
 
 
+class _DiscoveryValueError(ValueError):
+    """A complete value violates the discovery contract."""
+
+
+def _finite_number(token: str) -> float:
+    value = float(token)
+    if not math.isfinite(value):
+        raise ValueError("MCP stdio output contains a non-finite number")
+    return value
+
+
 def _parse_mcp_messages(stdout: str | bytes) -> list[dict[str, object]]:
     """Parse MCP stdio while honoring Content-Length in bytes, not characters."""
 
@@ -71,7 +84,9 @@ def _parse_mcp_messages(stdout: str | bytes) -> list[dict[str, object]]:
     except UnicodeDecodeError as exc:
         raise ValueError("MCP stdio output is not valid UTF-8") from exc
     messages: list[dict[str, object]] = []
-    decoder = json.JSONDecoder()
+    decoder = json.JSONDecoder(
+        object_pairs_hook=unique_json_object, parse_constant=_finite_number, parse_float=_finite_number
+    )
     cursor = 0
     frames_seen = 0
     max_frames = (len(_DISCOVERY_FIELDS) + 3) * 8
@@ -120,6 +135,8 @@ def _parse_mcp_messages(stdout: str | bytes) -> list[dict[str, object]]:
                 value, next_cursor = decoder.raw_decode(suffix.lstrip())
             except json.JSONDecodeError:
                 raise ValueError("MCP stdio output contains a non-JSON message") from None
+            except ValueError as exc:
+                raise _DiscoveryValueError("Invalid MCP stdio JSON field or number") from exc
             consumed_text = suffix[: leading + next_cursor]
             cursor += len(consumed_text.encode("utf-8"))
             if isinstance(value, dict) and value.get("jsonrpc") == "2.0":
@@ -127,9 +144,11 @@ def _parse_mcp_messages(stdout: str | bytes) -> list[dict[str, object]]:
                 continue
             raise ValueError("MCP stdio output contains an invalid JSON-RPC message")
         try:
-            value = json.loads(candidate)
+            value = decoder.decode(candidate)
         except json.JSONDecodeError:
             raise ValueError("MCP stdio Content-Length frame is not valid JSON") from None
+        except ValueError as exc:
+            raise _DiscoveryValueError("Invalid MCP stdio JSON field or number") from exc
         if isinstance(value, dict) and value.get("jsonrpc") == "2.0":
             messages.append(value)
             continue
@@ -401,6 +420,8 @@ class _McpDiscoveryPages:
             return b"", True
         try:
             messages = _parse_mcp_messages(stdout)
+        except _DiscoveryValueError:
+            return b"", True
         except (ValueError, RecursionError):
             # A read can end in the middle of a frame.
             return b"", False
