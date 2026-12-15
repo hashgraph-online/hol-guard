@@ -114,7 +114,10 @@ fn the_prd_vectors_resolve_to_their_verbs() {
     assert_eq!(verb("Fetch.enable"), BrowserVerbV1::Intercept);
     assert_eq!(verb("Target.attachToTarget"), BrowserVerbV1::Attach);
     assert_eq!(verb("Browser.grantPermissions"), BrowserVerbV1::Permission);
-    assert_eq!(verb("Extensions.loadUnpacked"), BrowserVerbV1::Other);
+    assert_eq!(
+        verb("Extensions.loadUnpacked"),
+        BrowserVerbV1::ExtensionManage
+    );
 }
 
 #[test]

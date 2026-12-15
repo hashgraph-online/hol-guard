@@ -1,7 +1,7 @@
 """Create a linked worktree, then run the checks the same command names in it.
 
 Rust answers `git worktree add <checkout> && cd <checkout> && <checks>` with
-the workspace sandbox and `WORKTREE_ADD_REASON` only when the add passes as a
+the workspace sandbox and the worktree reason only when the add passes as a
 command of its own and the checks would pass, or run contained, from the
 repository root the checkout copies. The checkout does not exist until the add
 runs, so the sandbox cannot take the chain whole. The sink proves the add
@@ -19,19 +19,9 @@ from pathlib import Path
 
 from ..native_contained_wrapper_plan import native_contained_wrapper_plan
 from .contained_authority import settled_authority
+from .contained_test_request import workspace_evidence
 from .host_steps import run_on_host
 from .restricted_pytest_model import PYTEST_INVALID_COMMAND_REASON_CODE, RestrictedPytestError
-
-# The reason Rust gives this chain. It must match Rust exactly.
-WORKTREE_ADD_REASON = (
-    "HOL Guard creates this linked worktree directly, outside the sandbox, once it "
-    "proves the `git worktree add` again, then judges the rest of the command again "
-    "against the new checkout and runs it there: directly when it passes on its own, "
-    "otherwise inside a protected workspace sandbox (no network, no home access, no "
-    "PTY or Docker socket), where every program it starts, including children of an "
-    "interpreter, runs contained and can write only the checkout, $TMPDIR and a "
-    "private scratch $HOME."
-)
 
 
 def _reject(message: str) -> RestrictedPytestError:
@@ -50,27 +40,6 @@ def worktree_add_parts(command: str, *, workspace: Path, home: Path | None) -> t
     # Rust leaves the checkout out when the spelling names a home it was not
     # given; the sink then has no directory to keep out of the run.
     return add, entered, Path(checkout) if isinstance(checkout, str) and checkout else None
-
-
-def _same_chain(receipt: object, first: Mapping[str, object]) -> bool:
-    return (
-        isinstance(receipt, Mapping)
-        and receipt.get("decision") == "deny"
-        and receipt.get("policy_action") == "sandbox-required"
-        and receipt.get("reason") == WORKTREE_ADD_REASON
-        and receipt.get("observe_mode") is not True
-        and isinstance(receipt.get("command_binding_digest"), str)
-        and receipt.get("command_binding_digest") == first.get("command_binding_digest")
-    )
-
-
-def _allowed(verdict: object) -> bool:
-    return (
-        isinstance(verdict, Mapping)
-        and verdict.get("decision") == "allow"
-        and verdict.get("policy_action") == "allow"
-        and verdict.get("observe_mode") is not True
-    )
 
 
 def run_worktree_add(
@@ -99,9 +68,14 @@ def run_worktree_add(
     if checkout is None:
         raise _reject("Guard could not read the new checkout from this command; nothing ran.")
     # The chain must still carry the receipt it was routed here with.
-    if not _same_chain(settled_authority(authorize, payload), first_receipt):
+    if workspace_evidence("recheck", settled_authority(authorize, payload), first=first_receipt) != "same":
         raise _reject("The command evidence changed before launch.")
-    if not _allowed(settled_authority(authorize, {**payload, "tool_input": {**tool_input, "command": add}})):
+    if (
+        workspace_evidence(
+            "host", settled_authority(authorize, {**payload, "tool_input": {**tool_input, "command": add}})
+        )
+        != "allow"
+    ):
         raise _reject("Guard could not prove the `git worktree add` again; nothing ran.")
     exit_code = run_on_host(
         add,
@@ -115,20 +89,20 @@ def run_worktree_add(
     if exit_code != 0:
         return exit_code
     rest = {**payload, "tool_input": {**tool_input, "command": entered}}
-    if _allowed(settled_authority(authorize, rest)):
-        return run_on_host(
-            entered,
-            cwd=workspace,
-            workspace=workspace,
-            timeout_seconds=timeout_seconds,
-            merge_stderr=merge_stderr,
-            label="The rest of the command",
-            excluded=(checkout,),
-        )
-    # Imported here: the contained route imports the sink that calls this.
-    from .contained_test_hook import run_authorized_contained_test
-
     try:
+        if workspace_evidence("host", settled_authority(authorize, rest)) == "allow":
+            return run_on_host(
+                entered,
+                cwd=workspace,
+                workspace=workspace,
+                timeout_seconds=timeout_seconds,
+                merge_stderr=merge_stderr,
+                label="The rest of the command",
+                excluded=(checkout,),
+            )
+        # Imported here: the contained route imports the sink that calls this.
+        from .contained_test_hook import run_authorized_contained_test
+
         return run_authorized_contained_test(
             rest,
             workspace=workspace,
