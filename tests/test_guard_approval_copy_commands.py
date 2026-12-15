@@ -13,6 +13,7 @@ from codex_plugin_scanner.cli import main
 from codex_plugin_scanner.guard.approval_handoff_link import handoff_code_is_valid
 from codex_plugin_scanner.guard.approvals import (
     approval_center_hint,
+    approval_prompt_plan,
     attach_primary_approval_link,
     build_approval_browser_url,
     first_approval_url,
@@ -60,6 +61,57 @@ def _make_request(
         review_command=f"hol-guard approvals approve {request_id}",
         approval_url=approval_url or f"http://127.0.0.1:5474/requests/{request_id}",
     )
+
+
+def test_hook_prompt_binds_delivery_and_risk_copy(tmp_path: Path) -> None:
+    flow = {"tier": "approval-center", "prompt_channel": "hook", "auto_open_browser": False, "summary": "Review."}
+    assert approval_prompt_plan(flow, "auto-open-once") == {
+        "policy": "never-auto-open",
+        "delivery": {"destination": "harness", "summary": "Review.", "prompt_channel": "hook"},
+    }
+    item = _make_queue_item("pi", "req-review")
+    item["risk_signals"] = ["network", None, "network", "files", "omitted"]
+    hint = approval_center_hint(
+        context=HarnessContext(home_dir=tmp_path, guard_home=tmp_path / "guard", workspace_dir=None),
+        harness="pi",
+        approval_center_url="http://127.0.0.1:5474",
+        queued=[item],
+    )
+    assert "1 approval request for pi." in hint
+    assert "http://127.0.0.1:5474/requests/req-review." in hint
+    assert "Risk signals: network, files." in hint
+
+
+def test_older_resident_keeps_prompt_copy_and_bound_link(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from codex_plugin_scanner.guard import approvals
+
+    original = approvals._approval_link
+
+    def legacy(mode, queued, **fields):
+        return {} if mode in ("hint", "prompt") else original(mode, queued, **fields)
+
+    monkeypatch.setattr(approvals, "_approval_link", legacy)
+    flow = {"summary": "Review.", "prompt_channel": "hook"}
+    assert approval_prompt_plan(flow, "auto-open-once") == {"delivery": flow}
+    hint = approval_center_hint(
+        context=HarnessContext(home_dir=tmp_path, guard_home=tmp_path / "guard", workspace_dir=None),
+        harness="pi",
+        approval_center_url="http://127.0.0.1:5474",
+        queued=[_make_queue_item("pi", "another"), _make_queue_item("pi", "selected")],
+        request_id="selected",
+    )
+    assert hint == "http://127.0.0.1:5474/requests/selected"
+
+
+def test_unavailable_prompt_cannot_open_browser(monkeypatch: pytest.MonkeyPatch) -> None:
+    from codex_plugin_scanner.guard import native_runner_authority as authority
+    from codex_plugin_scanner.guard.cli.commands_support_hook_payload import _approval_surface_policy_for_flow
+
+    def unavailable(*args: object) -> None:
+        raise authority.NativeRunnerAuthorityError("unavailable")
+
+    monkeypatch.setattr(authority, "native_runner_authority", unavailable)
+    assert _approval_surface_policy_for_flow("auto-open-once", {"tier": "approval-center"}) == "notify-only"
 
 
 class TestHarnessBlockMessageCopyRule:

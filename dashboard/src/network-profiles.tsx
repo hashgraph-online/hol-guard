@@ -4,7 +4,7 @@ import { HiMiniComputerDesktop } from "react-icons/hi2";
 import { ActionButton } from "./approval-center-primitives";
 import { ConnectGuardCloudButton } from "./connect-guard-cloud-button";
 import { ProfileDevices } from "./network-profile-devices";
-import { deviceProfiles, NetworkAlphaAccessRequired, NetworkConsentRequired,
+import { deviceProfiles, NetworkAlphaAccessRequired, NetworkAuthorizationUnavailable, NetworkConsentRequired,
   type DeviceProfilePage, type ProfileAction } from "./network-enrollment-api";
 
 // A missing snapshot during reconnect is not a sign-out. Keep the last known
@@ -117,8 +117,9 @@ export function NetworkProfiles({ cloudProfile }: { cloudProfile?: GuardCloudUse
     } catch (reason) {
       if (ticket !== generation.current) return;
       setPage(undefined);
+      if ((reason instanceof NetworkConsentRequired || reason instanceof NetworkAuthorizationUnavailable)
+        && "name" in input) resume.current = input;
       if (reason instanceof NetworkConsentRequired) {
-        if (input.action !== "list") resume.current = input;
         setConsent(true);
         return;
       }
@@ -127,6 +128,9 @@ export function NetworkProfiles({ cloudProfile }: { cloudProfile?: GuardCloudUse
         setName(undefined);
       }
       if (reason instanceof NetworkAlphaAccessRequired) setError("Device profiles need a verified alpha build.");
+      else if (reason instanceof NetworkAuthorizationUnavailable) {
+        setError("Guard couldn’t verify your sign-in. Check your connection, unlock your device if needed, then refresh profiles.");
+      }
       else setError("We couldn’t confirm your profiles. Check your account and refresh before making changes.");
     } finally {
       if (ticket === generation.current) {
