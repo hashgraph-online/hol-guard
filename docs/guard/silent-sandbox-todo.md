@@ -108,11 +108,14 @@ The authority-isolation items GSB-T120 and GSB-T121 close an exposure that exist
 ### PR 5: Ask quick wins
 
 - [ ] **GSB-T055** Package verdict cache keyed by name, resolved version and integrity hash. First-party packages are known. A lockfile-pinned install with matching integrity is silent. This covers 135 of the 194 weekly package asks.
+  - Moved to PR 17: the asks come from the `package_script` setting, not from a verdict, and a host-side silent allow is unsound for a script-bearing install. The silent path is the install in the box with registry reach through the broker, which is GSB-T180 and the benign halves of GSB-T185.
 - [ ] **GSB-T056** One verdict for both package routes: the hook route and the `PATH` shim route answer from the same cache.
+  - Moved to PR 17 with GSB-T183, which puts every package route on the same verdict path.
 - [x] **GSB-T057** Host UI tools (harness-internal tools with no effect outside the harness) are declared in the harness profile and not reviewed. Fixes one tool asking 14 times under 14 argument hashes.
 - [ ] **GSB-T058** Local stdio MCP servers are launched in the box by launcher wrapping, so their tool calls are not reviewed one by one.
+  - Moved to PR 16: the measured MCP asks come from tools the harness or an editor hosts, not from servers Guard's relay launches, so wrapping the relay's child would remove none of them. Which servers a harness launches, and how, is harness profile data (GSB-T170).
 - [x] **GSB-T059** A decision that runs out of its time budget routes to the box where one is available, instead of an ask or a denial. The sink launches only after a second check that finishes.
-- [ ] **GSB-T060** Gauntlet pair for each item above.
+- [x] **GSB-T060** Gauntlet pair for each item above. GSB-T057's gate pair is on `main`. GSB-T059's trigger is a loaded host, which no fixture lane reproduces, so its pair is the Rust pair beside the change: a timed-out check of ordinary work runs contained, and a timed-out check of a visible mutation keeps its review.
 
 ---
 
