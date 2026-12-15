@@ -144,9 +144,17 @@ def test_verified_fallback_ignores_workspace_and_ambient_python_imports(
         },
         separators=(",", ":"),
     )
-    fallback_stdout = trusted.run_fallback(fallback_command, data=payload, timeout_seconds=20)
-
-    fallback_output = json.loads(fallback_stdout)
+    fallback = run_isolated_hook_process(
+        fallback_command,
+        input_text=payload,
+        cwd=trusted.cwd,
+        environment=trusted.environment,
+        timeout_seconds=20,
+        deadline_monotonic=trusted.deadline_monotonic,
+    )
+    assert fallback.returncode == 0
+    assert not (fallback.timed_out or fallback.output_limit_exceeded or fallback.containment_failed)
+    fallback_output = json.loads(fallback.stdout)
     assert fallback_output["hookSpecificOutput"]["permissionDecision"] == "allow"
     assert trusted.cwd == Path(str(config["manifest_path"])).parent.resolve(strict=True)
     assert trusted.cwd != workspace.resolve()
