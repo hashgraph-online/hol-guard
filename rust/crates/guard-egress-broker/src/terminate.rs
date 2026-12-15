@@ -9,7 +9,7 @@
 //! One request per connection. The request head is rebuilt from parsed
 //! parts, never copied, so a smuggled second request cannot ride along.
 
-use std::io::{self, BufReader, Read, Write};
+use std::io::{self, Read, Write};
 use std::net::TcpStream;
 use std::sync::Arc;
 
@@ -21,7 +21,7 @@ use crate::host::{Destination, Host};
 use crate::lend;
 use crate::policy::{self, Refusal, Route};
 use crate::request::{read_head, Head};
-use crate::response_frame::Framed;
+use crate::response_frame;
 use crate::server::{open_upstream, respond, Shared};
 use crate::session::Session;
 use crate::splice::{copy_bounded, splice};
@@ -139,10 +139,7 @@ fn web_read(box_tls: &mut BoxTls, request: &lend::Request<'_>) -> Event {
         return deny(box_tls, 502, Refusal::Upstream);
     }
     // The response ends where its framing says, not when the remote closes.
-    let mut framed = Framed::new(
-        BufReader::new(&mut upstream.tls),
-        head.method.eq_ignore_ascii_case("HEAD"),
-    );
+    let mut framed = response_frame::response(&mut upstream.tls, head);
     let (received, _) = copy_bounded(&mut framed, box_tls, shared.config.max_web_read_response);
     drop(framed);
     Event {

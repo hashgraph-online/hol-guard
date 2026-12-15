@@ -29,7 +29,7 @@ use crate::outbox_remote::Service;
 use crate::outbox_serve::{self, Call};
 use crate::policy::{Refusal, Route};
 use crate::request::Head;
-use crate::response_frame::Framed;
+use crate::response_frame;
 use crate::server::{respond, Shared};
 use crate::session::Session;
 use crate::splice::copy_bounded;
@@ -185,11 +185,7 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
             .unwrap_or_else(|e| e.into_inner());
         code_host_lend::learn(&mut scope, learning, body);
     };
-    // The response ends where its framing says, not when the remote closes.
-    let mut framed = Framed::new(
-        BufReader::new(&mut upstream.tls),
-        head.method.eq_ignore_ascii_case("HEAD"),
-    );
+    let mut framed = response_frame::response(&mut upstream.tls, head);
     let (received, stopped) = if authorization.is_some() {
         let mut reader = BufReader::new(&mut framed);
         let heads = match checked_heads(&mut reader) {

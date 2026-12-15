@@ -15,7 +15,9 @@
 //! closes, as before, so framing can only end a copy early, never refuse
 //! one.
 
-use std::io::{self, BufRead, Read};
+use std::io::{self, BufRead, BufReader, Read};
+
+use crate::request::Head;
 
 /// The longest head, chunk-size or trailer line read as framing. A longer
 /// line leaves the rest of the response to be copied until the remote
@@ -62,6 +64,15 @@ pub(crate) struct Framed<R> {
     /// A framing line read but not yet handed on.
     pending: Vec<u8>,
     offset: usize,
+}
+
+/// The response to `request` read from `upstream`, ending where its framing
+/// says rather than when the remote closes.
+pub(crate) fn response<R: Read>(upstream: R, request: &Head) -> Framed<BufReader<R>> {
+    Framed::new(
+        BufReader::new(upstream),
+        request.method.eq_ignore_ascii_case("HEAD"),
+    )
 }
 
 impl<R: BufRead> Framed<R> {
