@@ -19,13 +19,26 @@ test("a device can be set up before starting an app", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Set up or manage profiles" })).toBeVisible();
   await page.getByRole("button", { name: "Labs", exact: true }).click();
   await openTab("Agents");
-  await expect(panel.getByText(/All Networks.*This device/)).toBeVisible();
-  await page.getByRole("button", { name: "All Networks", exact: true }).press("Enter");
-  await expect(page.getByRole("heading", { name: "This device" })).toBeVisible();
-  await openTab("Agents");
+  const profiles = page.getByRole("region", { name: "Device profiles" });
+  await expect(profiles).toBeVisible();
+  await page.route("**/broker/pair", route => {
+    expect(route.request().postDataJSON()).toEqual({ action: "list", profile_version: 1 });
+    return route.fulfill({ json: { scope: "a".repeat(64), profiles: [],
+      account: { account_suffix: "11223344", workspace_suffix: "55667788" } } });
+  });
+  const setup = profiles.getByRole("button", { name: "Set up or manage profiles" });
+  for (let i = 0; i < 6 && !await setup.evaluate(el => el === document.activeElement); i++)
+    await page.keyboard.press("Tab");
+  await expect(setup).toBeFocused();
+  await page.keyboard.press("Enter");
+  await profiles.getByLabel("Work name").fill("River");
+  await expect(profiles.getByRole("button", { name: "Set up this device" })).toBeEnabled();
+  await expect(panel.getByText(/apps closed/i)).toBeVisible();
   await page.unroute("**/v1/swarm", empty);
   await panel.getByRole("button", { name: "Refresh agents" }).press("Enter");
   await expect(panel.getByLabel("Managed agent")).toBeVisible();
+  await expect(panel.getByLabel("Network for registration")).toHaveValue("alpha");
+  await expect(profiles.getByLabel("Work name")).toHaveValue("River");
   expect(calls).toEqual([]);
 });
 
