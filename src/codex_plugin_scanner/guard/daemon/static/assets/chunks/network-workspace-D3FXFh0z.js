@@ -381,7 +381,8 @@ function noteFitsRelay(text) {
 }
 function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, pendingSends = [], workspaces, gate, onOutboxChange }) {
   const id = reactExports.useId();
-  const [recipientKeyId, setRecipient] = reactExports.useState("");
+  const composer = reactExports.useRef(null);
+  const [recipient, setRecipient] = reactExports.useState();
   const [scopeId, setScope] = reactExports.useState("");
   const [text, setText] = reactExports.useState("");
   const [work, setWork] = reactExports.useState(null);
@@ -394,7 +395,17 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
   const [error, setError] = reactExports.useState(null);
   const [confirm, setConfirm] = reactExports.useState(false);
   const [busy, setBusy] = reactExports.useState(false);
-  const chosen = recipients.find((recipient) => recipient.key_id === recipientKeyId);
+  const chosen = recipients.find((r) => r.key_id === recipient?.key_id && r.uaid === recipient.uaid);
+  const recipientKeyId = chosen?.key_id ?? "";
+  const currentRecipient = reactExports.useRef(chosen);
+  reactExports.useLayoutEffect(() => {
+    currentRecipient.current = chosen;
+    if (!recipient || chosen || binding || busy) return;
+    setRecipient(void 0);
+    resetSend();
+    setConfirm(false);
+    setError("Recipient changed. Choose who should receive your draft again.");
+  }, [recipient, chosen, binding, busy]);
   const workspace = workspaces.find((scope) => scope.scope_id === scopeId);
   const size = encoder.encode(text).length;
   const fits = size <= noteByteLimit && noteFitsRelay(text);
@@ -446,7 +457,7 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
     }
   }
   async function send(proof) {
-    if (!canPrepare) return;
+    if (!canPrepare || !chosen) return;
     setCanceled(false);
     setBusy(true);
     setError(null);
@@ -463,7 +474,12 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
           expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1e3).toISOString(),
           text
         };
+        if (!composer.current) return;
         const draft = await prepareAgentNetworkContext({ networkId, recipientKeyId, ...content });
+        if (!composer.current || currentRecipient.current?.uaid !== chosen.uaid) {
+          onOutboxChange?.();
+          return;
+        }
         packet = draft.envelope;
         if (currentEpoch.current !== epoch || epoch != null && packet.epoch !== epoch || packet.network_id !== networkId || packet.recipient_key_id !== recipientKeyId) {
           throw new DraftError("Network keys changed. Refresh the Network before sending.");
@@ -478,6 +494,7 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
       const approved = await ask("workspace-grant", {
         action: "approve_network_context_send",
         scope_id: scopeId,
+        recipient_uaid: chosen.uaid,
         envelope: packet
       }, proof).catch((failure) => {
         if (failure instanceof Error && "code" in failure && failure.code === "approval_gate_required") {
@@ -485,6 +502,10 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
         }
         throw new DraftError("Guard couldn’t confirm approval. Check the approval gate and try again.");
       });
+      if (!composer.current) {
+        onOutboxChange?.();
+        return;
+      }
       const candidate = approved.binding;
       if (typeof candidate?.effect_digest !== "string") {
         throw new DraftError("Guard did not confirm the approval. Try again with this draft.");
@@ -561,7 +582,7 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
   let sendLabel = "Approve and send";
   if (busy) sendLabel = "Sending…";
   else if (envelope) sendLabel = "Retry approval";
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-5 space-y-3 rounded-xl border border-slate-200 p-4", children: [
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { ref: composer, className: "mt-5 space-y-3 rounded-xl border border-slate-200 p-4", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { className: "font-medium text-brand-dark", children: work ? "Request work" : "Share a context note" }),
     !binding && recoverable.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { "aria-label": "Pending context sends", className: "space-y-2", children: recoverable.map((send2) => /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "flex flex-wrap items-center gap-2 text-sm", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "break-all", children: send2.recipient_uaid }),
@@ -585,11 +606,14 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
             id: `${id}-recipient`,
             "aria-describedby": `${id}-privacy`,
             value: recipientKeyId,
-            onChange: (event) => setRecipient(event.target.value),
+            onChange: (event) => {
+              setRecipient(recipients.find((r) => r.key_id === event.target.value));
+              setError(null);
+            },
             className: "min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm",
             children: [
               /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "", children: "Choose a verified recipient" }),
-              recipients.map((recipient) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: recipient.key_id, children: recipient.uaid }, recipient.key_id))
+              recipients.map((recipient2) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: recipient2.key_id, children: recipient2.uaid }, recipient2.key_id))
             ]
           }
         )
@@ -1065,6 +1089,8 @@ class AgentNetworkEnrollmentConflictError extends Error {
 }
 class NetworkConsentRequired extends Error {
 }
+class NetworkAuthorizationUnavailable extends Error {
+}
 class NetworkAlphaAccessRequired extends Error {
 }
 class NetworkSelectionChanged extends Error {
@@ -1082,6 +1108,7 @@ async function enrollmentRequest(action, payload) {
   if (response.ok) return response.json();
   const reason = (await response.json().catch(() => null))?.error;
   if (reason === "network_consent_required") throw new NetworkConsentRequired();
+  if (reason === "network_authorization_unavailable") throw new NetworkAuthorizationUnavailable();
   if (reason === "alpha_capability_unavailable" || reason === "alpha_capability_invalid") throw new NetworkAlphaAccessRequired();
   if (reason === "network_selection_changed") throw new NetworkSelectionChanged();
   if (reason === "network_run_ended") throw new NetworkRunEnded();
@@ -2766,12 +2793,24 @@ function ProfileDevices({ scope, profile, refresh }) {
     /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: refresh, children: thisDevice ? "Back to profiles" : "Check profile access" })
   ] });
 }
+function useEnrollmentScope(profile, workspace) {
+  const last = reactExports.useRef({});
+  const [revision, reset] = reactExports.useState(0);
+  const email = profile?.email;
+  const signedOut = profile === null;
+  reactExports.useLayoutEffect(() => {
+    const previous = last.current;
+    const changed = email && previous.email && email !== previous.email || workspace && previous.workspace && workspace !== previous.workspace;
+    if (changed || signedOut && (previous.email || previous.workspace)) reset((n) => n + 1);
+    last.current = signedOut ? {} : { email: email || previous.email, workspace: workspace || previous.workspace };
+  }, [email, workspace, signedOut]);
+  return revision;
+}
 function NetworkProfiles({ cloudProfile }) {
   const [open, setOpen] = reactExports.useState(false);
   const [page, setPage] = reactExports.useState();
   const [devices, setDevices] = reactExports.useState();
   const [draft, setName] = reactExports.useState();
-  const account = reactExports.useRef(cloudProfile?.email);
   const resume = reactExports.useRef(void 0);
   const [edit, setEdit] = reactExports.useState();
   const returnFocus = reactExports.useRef(null);
@@ -2812,11 +2851,6 @@ function NetworkProfiles({ cloudProfile }) {
     setNotice("");
     setError("");
   }
-  reactExports.useLayoutEffect(() => {
-    if (cloudProfile === void 0) return;
-    if (account.current && account.current !== cloudProfile?.email) close();
-    account.current = cloudProfile?.email;
-  }, [cloudProfile]);
   reactExports.useEffect(() => () => {
     generation.current++;
   }, []);
@@ -2859,8 +2893,8 @@ function NetworkProfiles({ cloudProfile }) {
     } catch (reason) {
       if (ticket !== generation.current) return;
       setPage(void 0);
+      if ((reason instanceof NetworkConsentRequired || reason instanceof NetworkAuthorizationUnavailable) && "name" in input) resume.current = input;
       if (reason instanceof NetworkConsentRequired) {
-        if (input.action !== "list") resume.current = input;
         setConsent(true);
         return;
       }
@@ -2869,7 +2903,9 @@ function NetworkProfiles({ cloudProfile }) {
         setName(void 0);
       }
       if (reason instanceof NetworkAlphaAccessRequired) setError("Device profiles need a verified alpha build.");
-      else setError("We couldn’t confirm your profiles. Check your account and refresh before making changes.");
+      else if (reason instanceof NetworkAuthorizationUnavailable) {
+        setError("Guard couldn’t verify your sign-in. Check your connection, unlock your device if needed, then refresh profiles.");
+      } else setError("We couldn’t confirm your profiles. Check your account and refresh before making changes.");
     } finally {
       if (ticket === generation.current) {
         active.current = false;
@@ -3074,6 +3110,7 @@ function subscribeSetup(listener) {
 }
 const emptyAgentForm = { agent_id: "", display_name: "", provider: "api", fingerprint_sha256: "", capability_digest: "", public_key: "" };
 function NetworkWorkspace(props) {
+  const enrollmentScope = useEnrollmentScope(props.cloudProfile, props.cloudWorkspace);
   const [status, setStatus] = reactExports.useState(null);
   const [name, setName] = reactExports.useState("");
   const [creating, setCreating] = reactExports.useState(false);
@@ -3447,7 +3484,7 @@ function NetworkWorkspace(props) {
         ] })
       }
     ),
-    !routeNetworkId && !statusUnavailable && status?.enabled && !status.recovery_required && status.enrollment_auth === "cloud_dpop_v1" && /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkProfiles, { cloudProfile: props.cloudProfile }),
+    !routeNetworkId && !statusUnavailable && status?.enabled && !status.recovery_required && status.enrollment_auth === "cloud_dpop_v1" && /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkProfiles, { cloudProfile: props.cloudProfile }, enrollmentScope),
     /* @__PURE__ */ jsxRuntimeExports.jsx("nav", { className: "flex flex-wrap gap-1 sm:gap-2 border-b border-slate-200", "aria-label": "Network sections", children: tabs.map(([value, label2]) => /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: () => {
       setSection({ route, tab: value });
       if (value === "context") refreshNetworkStatus();
@@ -3482,12 +3519,12 @@ function NetworkWorkspace(props) {
       /* @__PURE__ */ jsxRuntimeExports.jsx(SectionLabel, { children: tabs.find(([value]) => value === activeTab)?.[1] ?? "Activity" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "mt-2 text-xl font-semibold text-brand-dark", children: sectionTitle }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 max-w-2xl text-sm leading-6 text-slate-500", children: sectionDescription }),
-      activeTab === "context" && selectedNetwork && /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkContextPanel, { epoch: sendEpoch, rekeyRequired: selectedNetwork.mls_epoch_update_required, proposals, networkId: selectedNetwork.network_id, recipients: selectedNetwork.context_recipients ?? [], pendingSends: selectedNetwork.pending_context_sends, onOutboxChange: refreshNetworkStatus, onRefresh: refreshAfterContextReview, onUpdate: confirmContextReview }, selectedNetwork.network_id),
+      activeTab === "context" && selectedNetwork && /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkContextPanel, { epoch: sendEpoch, rekeyRequired: selectedNetwork.mls_epoch_update_required, proposals, networkId: selectedNetwork.network_id, recipients: selectedNetwork.context_recipients ?? [], pendingSends: selectedNetwork.pending_context_sends, onOutboxChange: refreshNetworkStatus, onRefresh: refreshAfterContextReview, onUpdate: confirmContextReview }, `${enrollmentScope}:${selectedNetwork.network_id}`),
       /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkWorkPanel, { networkId: routeNetworkId, onNavigate: props.onNavigate, active: activeTab === "work" && (!routeNetworkId || !!selectedNetwork) }, routeNetworkId ?? "")
     ] }),
     activeTab === "agents" && status?.enabled && !status.recovery_required && (!routeNetworkId || savedNetwork) ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { hidden: statusUnavailable, inert: statusUnavailable, children: [
       status.enrollment_auth === "cloud_dpop_v1" && props.onCheckApp && /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkAppChecks, { apps: props.localApps, onCheck: props.onCheckApp }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkEnrollmentPanel, { initialAgent: props.enrollmentAgent, scope: routeNetworkId ?? void 0, status, openSwarm: () => props.onNavigate("/swarm") })
+      /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkEnrollmentPanel, { initialAgent: props.enrollmentAgent, scope: routeNetworkId ?? void 0, status, openSwarm: () => props.onNavigate("/swarm") }, enrollmentScope)
     ] }) : null,
     activeTab === "agents" && rosterState === "failed" && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Guard could not read the live agent roster." }),
     activeTab === "agents" && (!routeNetworkId || selectedNetwork) ? /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "rounded-2xl border border-brand-dark/10 bg-white p-6", "aria-live": "polite", children: [

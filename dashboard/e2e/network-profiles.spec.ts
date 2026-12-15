@@ -279,7 +279,8 @@ test("leaving for Cloud consent resumes the preview without creating a profile",
   expect(actions).toEqual(["list", "list"]);
 });
 
-for (const changed of [false, true]) test(`renewing consent rechecks a pending profile before resubmission (changed=${changed})`, async ({ page }) => {
+for (const retry of ["Refresh profiles", "Continue with Guard Cloud"])
+for (const changed of [false, true]) test(`${retry} rechecks a pending profile before resubmission (changed=${changed})`, async ({ page }) => {
   await openNetwork(page, "manual");
   await mockConsent(page);
   const writes: unknown[] = [];
@@ -287,6 +288,9 @@ for (const changed of [false, true]) test(`renewing consent rechecks a pending p
     const input = route.request().postDataJSON();
     if (input.action === "create") {
       writes.push(input);
+      if (writes.length === 1 && retry === "Refresh profiles") {
+        return route.fulfill({ status: 503, json: { error: "network_authorization_unavailable" } });
+      }
       if (writes.length === 1) return route.fulfill({ status: 401, json: { error: "network_consent_required" } });
     }
     return route.fulfill({ json: { account, scope: writes.length && changed ? "b".repeat(64) : scope,
@@ -300,7 +304,7 @@ for (const changed of [false, true]) test(`renewing consent rechecks a pending p
   const field = panel.getByLabel("Work name");
   await field.fill("Planning");
   await field.press("Enter");
-  await panel.getByRole("button", { name: "Continue with Guard Cloud" }).click();
+  await panel.getByRole("button", { name: retry }).click();
   await expect(panel.getByText("River")).toBeVisible();
   expect(writes).toHaveLength(1);
   if (changed) {
@@ -314,14 +318,72 @@ for (const changed of [false, true]) test(`renewing consent rechecks a pending p
   }
 });
 
+test("refreshing unavailable sign-in details reads profiles without restarting consent", async ({ page }) => {
+  await openNetwork(page, "manual");
+  let reads = 0;
+  await page.route("**/broker/pair", route => {
+    expect(route.request().postDataJSON()).toEqual({ action: "list", profile_version: 1 });
+    if (++reads === 1) return route.fulfill({ status: 503, json: { error: "network_authorization_unavailable" } });
+    return route.fulfill({ json: { account, scope, profiles: [profile] } });
+  });
+  const panel = page.getByRole("region", { name: "Device profiles" });
+  await panel.getByRole("button", { name: "Set up or manage profiles" }).click();
+  await expect(panel.getByRole("alert")).toContainText("unlock your device");
+  await expect(panel.getByRole("button", { name: "Continue with Guard Cloud" })).toHaveCount(0);
+  await panel.getByRole("button", { name: "Refresh profiles" }).press("Enter");
+  await expect(panel.getByRole("button", { name: "Rename River" })).toBeVisible();
+  expect(reads).toBe(2);
+});
+
+test("switching workspace clears private and public drafts under the same account", async ({ page }) => {
+  await page.clock.install();
+  const { openTab } = await openNetwork(page);
+  let workspace = "first";
+  let email = "same";
+  await page.route("**/v1/runtime**", route => route.fulfill({ json: {
+    ...freeStateSnapshot, cloud_state: "paired_active", cloud_workspace_id: workspace,
+    cloud_user_profile: email ? { display_name: "River", email, avatar_url: "" } : null,
+  } }));
+  const refresh = async () => {
+    const response = page.waitForResponse(r => new URL(r.url()).pathname === "/v1/runtime");
+    await page.clock.fastForward(12_100);
+    await response;
+  };
+  await refresh();
+  await page.route("**/broker/pair", route => route.fulfill({ json: { account, scope, profiles: [] } }));
+  await openTab("Agents");
+  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  await panel.getByLabel("Managed agent").selectOption(selection.agent_ref);
+  await panel.getByLabel("Network for registration").selectOption(selection.network_id);
+  const alias = panel.getByLabel("Agent name", { exact: true });
+  await alias.fill("Private design");
+  await page.getByRole("button", { name: "Set up or manage profiles" }).click();
+  const draft = page.getByLabel("Work name", { exact: true });
+  await draft.fill("Design");
+  await refresh();
+  await expect(draft).toHaveValue("Design");
+  await expect(alias).toHaveValue("Private design");
+  workspace = "second";
+  email = "";
+  await refresh();
+  await expect(draft).toHaveCount(0);
+  await expect(alias).not.toHaveValue("Private design");
+  await alias.fill("Between snapshots");
+  email = "different";
+  await refresh();
+  await expect(alias).not.toHaveValue("Between snapshots");
+});
+
 test("late sign-in suggests a name only until edited and changing accounts clears the draft", async ({ page }) => {
   await page.clock.install();
   await openNetwork(page, "manual");
   let display = "";
   let accountKey = "first";
   let offline = false;
+  let storage = "healthy";
   await page.route("**/v1/runtime**", route => route.fulfill({ json: {
-    ...freeStateSnapshot, cloud_state: "paired_active",
+    ...freeStateSnapshot, cloud_state: storage === "healthy" ? "paired_active" : "local_only",
+    oauth_storage_health: { configured: storage !== "not_configured", state: storage },
     cloud_user_profile: display ? { display_name: display, email: accountKey, avatar_url: "" } : null,
   } }));
   await page.route("**/broker/pair", route => route.fulfill({ json: { account, scope, profiles: [] } }));
@@ -345,10 +407,20 @@ test("late sign-in suggests a name only until edited and changing accounts clear
   display = "";
   await refresh();
   await expect(name).toHaveValue("My work name");
+  storage = "degraded";
+  await refresh();
+  await expect(name).toHaveValue("My work name");
+  storage = "healthy";
   display = "New suggestion";
   await refresh();
   await expect(name).toHaveValue("My work name");
   accountKey = "second";
+  await refresh();
+  await expect(name).toHaveCount(0);
+  await panel.getByRole("button", { name: "Set up or manage profiles" }).click();
+  await name.fill("Second account");
+  display = "";
+  storage = "not_configured";
   await refresh();
   await expect(name).toHaveCount(0);
 });
