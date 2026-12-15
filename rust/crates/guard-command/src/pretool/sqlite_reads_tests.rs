@@ -163,6 +163,12 @@ fn writes_and_dot_commands_stay_reviewed() {
         &[
             "inventory.db",
             "select 1",
+            "select sha3_query('select writefile(''escaped.txt'', ''x'')')",
+        ],
+        &["inventory.db", "select eval('delete from items')"],
+        &[
+            "inventory.db",
+            "select 1",
             "select 2",
             "select 3",
             "select 4",

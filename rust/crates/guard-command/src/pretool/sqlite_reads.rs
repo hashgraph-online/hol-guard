@@ -56,23 +56,6 @@ const WRITE_WORDS: &[&str] = &[
     "vacuum",
 ];
 
-/// Functions that reach outside the database: the file helpers and the archive
-/// and page extensions the shipped CLI builds in, plus extension loading. These
-/// are ordinary words as well, so only a call is refused.
-const UNSAFE_FUNCTIONS: &[&str] = &[
-    "edit",
-    "fsdir",
-    "fts3_tokenizer",
-    "load_extension",
-    "readfile",
-    "sqlar_compress",
-    "sqlar_uncompress",
-    "sqlite_dbpage",
-    "tryeval",
-    "writefile",
-    "zipfile",
-];
-
 pub(super) fn safe_sqlite3_arguments(
     arguments: &[String],
     context: super::PathContext<'_>,
@@ -362,7 +345,7 @@ fn read_only_select(text: &str) -> bool {
             return words.get(index + 1).map(|next| next.name) != Some("into");
         }
         !(WRITE_WORDS.contains(&word.name)
-            || (word.called && UNSAFE_FUNCTIONS.contains(&word.name)))
+            || (word.called && super::sqlite_dot_reads::UNSAFE_FUNCTIONS.contains(&word.name)))
     })
 }
 

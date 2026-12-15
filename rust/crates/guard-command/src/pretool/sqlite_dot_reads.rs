@@ -15,6 +15,10 @@
 //! or move the CLI, and the rest are not needed to read a schema. The command
 //! must be the whole argument, separated by single spaces, so no second
 //! command can ride along on another line.
+//!
+//! It also holds the lists that keep a SQL argument from running anything it
+//! does not show: the called functions that are refused, and the suffixes that
+//! make the CLI read an argument as a script file.
 
 /// Dot-commands that print the schema, and whether each takes a name.
 const DESCRIBING: &[(&str, bool)] = &[
@@ -78,6 +82,26 @@ fn name_pattern(word: &str) -> bool {
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'%' | b'*'))
 }
+
+/// Functions that reach outside the database: the file helpers and the archive
+/// and page extensions the shipped CLI builds in, plus extension loading. These
+/// are ordinary words as well, so only a call is refused. `eval`, `sha3_query`
+/// and `tryeval` run SQL handed to them as text, which the read check never sees.
+pub(super) const UNSAFE_FUNCTIONS: &[&str] = &[
+    "edit",
+    "fsdir",
+    "fts3_tokenizer",
+    "load_extension",
+    "eval",
+    "readfile",
+    "sha3_query",
+    "sqlar_compress",
+    "sqlar_uncompress",
+    "sqlite_dbpage",
+    "tryeval",
+    "writefile",
+    "zipfile",
+];
 
 /// Suffixes the CLI reads a command-line argument by as a script to run.
 const SCRIPT_SUFFIXES: &[&str] = &[".clitest", ".sql", ".txt"];
