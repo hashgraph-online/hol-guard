@@ -88,11 +88,16 @@ pub enum Route {
     /// Bytes pass through untouched. The client verifies the host itself.
     Tunnel(PinSource),
     /// The broker terminates TLS with the box authority because it lends a
-    /// credential to this host and must see what it lends it to.
+    /// credential to this host and must see what it lends it to, or because
+    /// the host is a repository remote and a push to it must reach the
+    /// outbox even when nothing is lent.
     Credential(PinSource),
     /// An unknown host under the web-read rule: the broker terminates TLS and
     /// admits only bounded `GET` and `HEAD` requests with no body.
     WebRead,
+    /// The git outbox's own name for a local remote: the broker answers it
+    /// and nothing leaves.
+    Outbox,
     Deny(Refusal),
 }
 
@@ -107,6 +112,8 @@ pub struct Context {
     /// Local ports that belong to Guard: the approval center, the daemon and
     /// the broker's own listener. These are refused even if pinned.
     pub reserved_ports: BTreeSet<u16>,
+    /// The git outbox, when pushes from this session go through it.
+    pub outbox: Option<std::sync::Arc<crate::outbox::Outbox>>,
 }
 
 pub fn route(context: &Context, destination: &Destination) -> Route {
@@ -122,6 +129,12 @@ pub fn route(context: &Context, destination: &Destination) -> Route {
     if matches!(destination.host, Host::Address(_)) {
         return Route::Deny(Refusal::RawAddress);
     }
+    if destination.host == Host::Name(crate::outbox_remote::OUTBOX_HOST.to_owned()) {
+        return match (&context.outbox, destination.port) {
+            (Some(_), 443) => Route::Outbox,
+            _ => Route::Deny(Refusal::UnknownHost),
+        };
+    }
     if let Some(source) = context.pins.source(&destination.host) {
         if source == PinSource::ProjectRegistry {
             // A file the repository carries named this host: package reads
@@ -130,6 +143,17 @@ pub fn route(context: &Context, destination: &Destination) -> Route {
         }
         if destination.port == 443 && context.credentials.lends_for(&destination.host) {
             return Route::Credential(source);
+        }
+        if source == PinSource::RepositoryRemote {
+            // A push to a repository remote leaves through the outbox or
+            // not at all, whether or not a credential is lent: on 443 the
+            // broker reads each request, and any other port is a channel it
+            // cannot read, so it is refused.
+            return if destination.port == 443 {
+                Route::Credential(source)
+            } else {
+                Route::Deny(Refusal::HeldEffect)
+            };
         }
         return Route::Tunnel(source);
     }

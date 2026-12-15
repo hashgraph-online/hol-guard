@@ -236,6 +236,7 @@ mod guard_diagnostics;
 mod guard_home_option;
 pub use guard_home_option::{guard_approval_inspection_command, guard_safety_guide_read_command};
 mod guard_names;
+mod headless_browser_captures;
 mod headless_browser_peers;
 mod headless_browser_reads;
 mod helm_usage;
@@ -338,6 +339,9 @@ mod search_scope_ignore;
 mod search_scope_listing;
 mod search_scope_plain_skips;
 pub(crate) mod search_scope_tracked;
+
+pub use literal_secret_document::document_holds_literal_secret;
+mod literal_secret_document;
 
 /// Whether `value`, a path as a hook payload spelled it, resolves to a
 /// committed dotenv template: the repository's index lists it and the secret

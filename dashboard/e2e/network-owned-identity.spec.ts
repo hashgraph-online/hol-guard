@@ -30,8 +30,8 @@ test("free lookup can retry, page and distinguish names without buying", async (
     attempts++;
     if (attempts === 1) return route.fulfill({ status: 503, json: {} });
     if (attempts === 2) return route.fulfill({ json: { agents: [], more: true } });
-    return route.fulfill({ json: { agents: [{ name: "Lab", uaid: "uaid:first" },
-      { name: "Lab", uaid: "uaid:second" }, { name: null, uaid }], more: false } });
+    return route.fulfill({ json: { agents: [{ name: "Café Lab", uaid: "uaid:one:12345678" },
+      { name: "Cafe\u0301  LAB", uaid: "uaid:two:12345678" }, { name: null, uaid }], more: false } });
   });
   await openTab("Agents");
   const panel = page.getByRole("region", { name: "Register an agent with Broker" });
@@ -42,9 +42,11 @@ test("free lookup can retry, page and distinguish names without buying", async (
   await panel.getByRole("button", { name: "More agents" }).click();
   await expect(panel.getByRole("alert")).toHaveCount(0);
   const picker = panel.getByRole("combobox", { name: "Registered agent" });
-  await expect(picker.getByRole("option", { name: /Lab/ })).toHaveCount(2);
+  await expect(picker.locator("option")).toHaveText(["Choose from your account", "Café Lab · 21 · …12345678",
+    "Cafe\u0301 LAB · 22 · …12345678", /Registered agent · 23/]);
   await picker.selectOption({ index: 2 });
-  await expect(panel.getByLabel("Agent name")).toHaveValue("Lab");
+  await expect(picker).toHaveValue("uaid:two:12345678");
+  await expect(panel.getByLabel("Agent name")).toHaveValue("Cafe\u0301  LAB");
   await picker.selectOption({ index: 3 });
   await expect(panel.getByLabel("Agent name")).toHaveValue("");
   expect(calls).toEqual([]);

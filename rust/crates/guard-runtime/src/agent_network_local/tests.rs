@@ -43,8 +43,29 @@ fn pairing_retry_requires_the_original_identity_and_a_live_registration() {
         assert_eq!(register_enabled(home, &changed).0, 409, "{field}");
     }
     assert!(load(home).revision.get() == before);
+    let confirm = |network: &Value, state: &str, key: &Value, seen: &str| {
+        review_enabled(home, "device-a", "approve", &json!({
+            "network_id":network,"expected_state":state,"fingerprint_sha256":key,"expected_last_seen_at":seen
+        })).0
+    };
+    let id = &network["network_id"];
+    let key = &original["fingerprint_sha256"];
+    let first = &load(home).agents[0].last_seen_at;
+    assert_eq!(confirm(&json!("other"), "pending_pairing", key, first), 409);
+    assert_eq!(
+        confirm(id, "pending_pairing", &json!("a".repeat(64)), first),
+        409
+    );
+    assert_eq!(confirm(id, "pending_pairing", key, first), 200);
+    assert_eq!(review_enabled(home, "device-a", "pause", &json!({})).0, 200);
+    let paused = &load(home).agents[0].last_seen_at;
+    assert_eq!(confirm(id, "pending_pairing", key, paused), 409);
+    assert_eq!(confirm(id, "paused", key, first), 409);
+    assert_eq!(load(home).agents[0].state, "paused");
+    assert_eq!(confirm(id, "paused", key, paused), 200);
     let revoke = |id| review_enabled(home, id, "revoke", &json!({})).0;
     assert_eq!(revoke("device-a"), 200);
+    assert_eq!(confirm(id, "paused", key, paused), 409);
     assert_eq!(register_enabled(home, &original).0, 409);
     assert_eq!(load(home).agents[0].state, "revoked");
 

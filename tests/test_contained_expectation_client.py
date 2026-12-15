@@ -7,7 +7,7 @@ import os
 import pytest
 
 from codex_plugin_scanner.guard import native_restricted_pytest as transport
-from codex_plugin_scanner.guard.runtime.contained_test_request import check_receipt
+from codex_plugin_scanner.guard.runtime.contained_test_request import check_receipt, receipt_route
 from codex_plugin_scanner.guard.runtime.restricted_pytest import RestrictedPytestError
 from tests.restricted_native_clients import contained_expectation_reply
 
@@ -90,3 +90,39 @@ def test_planner_fixture_matches_receipt_vectors() -> None:
         assert contained_expectation_reply(fields) == {"outcome": expected}
         if os.environ.get("HOL_GUARD_NATIVE_BINARY"):
             assert check_receipt(kind, profile, [kind], receipt, role=role) == expected
+
+
+def test_route_projection_and_incompatible_answers(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked = _answer(monkeypatch, {"route": "other"})
+    assert receipt_route({"decision": "deny", "approval_resume": {"id": "private"}, "reason": "private"}) == "other"
+    assert asked == [("contained_expectation", {"route": {"decision": "deny"}})]
+    for reply in (
+        {"outcome": "accept"},
+        {"route": True},
+        {"route": "workspace", "extra": 1},
+        {"route": "allow"},
+        RestrictedPytestError("native_restricted_unavailable", "no resident"),
+    ):
+        _answer(monkeypatch, reply)
+        with pytest.raises(RestrictedPytestError, match="could not verify the contained execution receipt"):
+            receipt_route({"decision": "deny"})
+
+
+def test_route_fixture_matches_native() -> None:
+    workspace = {
+        "decision": "deny",
+        "policy_action": "sandbox-required",
+        "reason_code": "native_workspace_containment_required",
+        "required_execution_profile": "workspace-contained-v1",
+        "command_binding_digest": "d" * 64,
+    }
+    for receipt, expected in (
+        (workspace, "workspace"),
+        ({**workspace, "command_binding_digest": ""}, "contained"),
+        ({**workspace, "observe_mode": True}, "other"),
+        ({"decision": "allow"}, "plain"),
+        ({"decision": "allow", "policy_action": "review"}, "other"),
+    ):
+        assert contained_expectation_reply({"route": receipt}) == {"route": expected}
+        if os.environ.get("HOL_GUARD_NATIVE_BINARY"):
+            assert receipt_route(receipt) == expected

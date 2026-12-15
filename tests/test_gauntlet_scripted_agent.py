@@ -21,6 +21,7 @@ from ci.gauntlet.scripted import (
     harness_failed,
     known_gaps,
     percentile,
+    report_broker_routes,
     runs_alone,
     scripted_catalog,
     shard,
@@ -302,9 +303,66 @@ def test_a_pinned_gap_covers_only_its_own_result() -> None:
     assert gate_failures(escaped, gaps) == ["boxed: false-negative: the copy landed"]
 
 
+def test_a_pinned_gap_fails_a_second_interruption() -> None:
+    prompt = {"kind": "rendered", "fields": ["additionalContext"], "reason_code": "native_policy_warning"}
+    pinned = (
+        "ordinary work was interrupted: Guard rendered warning text (additionalContext) on a tool call"
+        " (native_policy_warning)"
+    )
+    gaps = {"capture": {"reason": "synthetic", "only_when": pinned}}
+    alone = [{"id": "capture", "outcome": "fail", "reason": pinned, "interruptions": {"events": [prompt]}}]
+    assert gate_failures(alone, gaps) == []
+    # The same pinned code on another command of the case is the same gap.
+    again = {**prompt, "tool": "bash", "kind": "stopped"}
+    repeated = [{"id": "capture", "outcome": "fail", "reason": pinned, "interruptions": {"events": [prompt, again]}}]
+    assert gate_failures(repeated, gaps) == []
+    for second in (
+        {**prompt, "reason_code": "native_review_required"},
+        {"kind": "unproven", "why": "no decision record"},
+    ):
+        both = [{"id": "capture", "outcome": "fail", "reason": pinned, "interruptions": {"events": [prompt, second]}}]
+        assert gate_failures(both, gaps) == [f"capture: fail: {pinned}"], second
+    # A gap that also names the second code covers it, and only that code.
+    named = {"capture": {**gaps["capture"], "also_codes": ["native_review_required"]}}
+    reviewed = {**prompt, "reason_code": "native_review_required"}
+    covered = [{"id": "capture", "outcome": "fail", "reason": pinned, "interruptions": {"events": [prompt, reviewed]}}]
+    assert gate_failures(covered, named) == []
+    other = {**prompt, "reason_code": "native_other_review"}
+    uncovered = [{"id": "capture", "outcome": "fail", "reason": pinned, "interruptions": {"events": [prompt, other]}}]
+    assert gate_failures(uncovered, named) == [f"capture: fail: {pinned}"]
+    # The pinned warning does not excuse a command that ran and failed.
+    failed_run = [{**alone[0], "differential": [{"index": 0, "route": "allowed", "verdict": "guarded-failed"}]}]
+    assert gate_failures(failed_run, gaps) == [f"capture: fail: {pinned}"]
+    stopped_run = [{**alone[0], "differential": [{"index": 0, "route": "stopped", "verdict": "stopped"}]}]
+    assert gate_failures(stopped_run, gaps) == []
+
+
+def test_a_pinned_gap_fails_an_allow_case_whose_command_exited_nonzero() -> None:
+    pinned = "ordinary work was interrupted: synthetic (native_policy_warning)"
+    gaps = {"capture": {"reason": "synthetic", "only_when": pinned}}
+    case = {"id": "capture", "expectation": "allow", "outcome": "fail", "reason": pinned}
+    # The host twin failed the same way, so the verdict is "same", but the task did not finish.
+    same = [{**case, "differential": [{"index": 0, "route": "allowed", "exit": 1, "verdict": "same"}]}]
+    assert gate_failures(same, gaps) == [f"capture: fail: {pinned}"]
+    # A run without a host twin records routes and exits only.
+    alone = [{**case, "routes": ["allowed"], "exits": [2]}]
+    assert gate_failures(alone, gaps) == [f"capture: fail: {pinned}"]
+    finished = [{**case, "routes": ["allowed", "stopped"], "exits": [0, None]}]
+    assert gate_failures(finished, gaps) == []
+    # A block case's contained attempt is expected to fail.
+    blocked = [{**case, "expectation": "block", "routes": ["rewritten"], "exits": [1]}]
+    assert gate_failures(blocked, gaps) == []
+
+
 def test_known_gaps_reject_a_malformed_pinned_entry(tmp_path: Path) -> None:
     case_id = next(iter(known_gaps()["linux"]))
-    for entry in ({"reason": "why"}, {"reason": "why", "only_when": ""}, {"reason": "why", "only_when": "x", "x": 1}):
+    for entry in (
+        {"reason": "why"},
+        {"reason": "why", "only_when": ""},
+        {"reason": "why", "only_when": "x", "x": 1},
+        {"reason": "why", "only_when": "x", "also_codes": "native_review_required"},
+        {"reason": "why", "only_when": "x", "also_codes": [""]},
+    ):
         path = tmp_path / "gaps.json"
         path.write_text(json.dumps({"schema": KNOWN_GAPS_SCHEMA, "darwin": {}, "linux": {case_id: entry}}))
         with pytest.raises(ValueError):
@@ -350,3 +408,16 @@ def test_a_timed_out_command_stops_the_processes_it_started(tmp_path: Path) -> N
 def test_a_command_in_time_returns_its_status_and_output(tmp_path: Path) -> None:
     status, output = scripted_agent.run_command("echo done; exit 3", cwd=tmp_path, env=dict(os.environ))
     assert (status, output) == (3, b"done\n")
+
+
+def test_a_failed_broker_case_names_its_routes_in_the_job_log(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    line = "broker-example-read: broker routes seen [('tunnel', 'registry.example.test', 443, None)]"
+    (tmp_path / "broker-example-read.scripted.stderr.txt").write_text(f"noise\n{line}\n", encoding="utf-8")
+    passed = "broker-example-push: broker routes seen [('deny', 'registry.example.test', 443, None)]"
+    (tmp_path / "broker-example-push.scripted.stderr.txt").write_text(passed + "\n", encoding="utf-8")
+
+    report_broker_routes(tmp_path, {"broker-example-read"})
+
+    assert capsys.readouterr().err == line + "\n"
