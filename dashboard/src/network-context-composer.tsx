@@ -53,7 +53,8 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
   const [work, setWork] = useState<typeof initialWork | null>(null);
   const [envelope, setEnvelope] = useState<Record<string, unknown> | null>(null);
   const [expiresAt, setExpiresAt] = useState("");
-  const [binding, setBinding] = useState<AgentNetworkContextApproval | null>(null);
+  const [receipt, setReceipt] = useState<Pick<AgentNetworkPendingContextSend, "binding" | "recipient_uaid">>();
+  const binding = receipt?.binding;
   const [finished, setFinished] = useState<ReadonlySet<string>>(() => new Set());
   const [canceled, setCanceled] = useState(false);
   const [state, setState] = useState<DeliveryState | null>(null);
@@ -92,7 +93,7 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
   function resetSend() {
     setEnvelope(null);
     setExpiresAt("");
-    setBinding(null);
+    setReceipt(undefined);
     setState(null);
   }
 
@@ -189,7 +190,7 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
         onOutboxChange?.();
         throw new DraftError("This request expired during approval. Review the deadline before sending again.");
       }
-      setBinding(exact);
+      setReceipt({ binding: exact, recipient_uaid: chosen.uaid });
       setConfirm(false);
       onOutboxChange?.();
       await deliver(exact, true);
@@ -237,6 +238,8 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
   }
 
   const recoverable = pendingSends.filter((send) => !finished.has(send.binding.effect_digest));
+  const pending = recoverable.find(send => send.binding.effect_digest === binding?.effect_digest);
+  const unavailable = binding && !envelope && !pending && (state === null || state === "accepted");
   if (recipients.length === 0 && !binding && recoverable.length === 0 && !error && !canceled) return null;
   function cancelButton(send?: AgentNetworkPendingContextSend) {
     return send?.can_cancel === true && send.state === "approved" &&
@@ -244,19 +247,27 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
         onClick={() => void cancelSend(send.binding)}>Cancel send</ActionButton>;
   }
   let message = binding ? "Waiting for relay confirmation" : null;
+  let returnLabel = work ? "Start another request" : "Write another note";
+  if (!envelope && recipients.length && (text || work)) returnLabel = "Back to draft";
+  else if (!envelope && recoverable.length > 0) returnLabel = "Back to pending sends";
+  else if (!recipients.length) returnLabel = "Dismiss delivery details";
   if (state) message = deliveryLabels[state];
+  if (unavailable) message = "This send is no longer pending. Delivery couldn’t be confirmed.";
   let sendLabel = "Approve and send";
   if (busy) sendLabel = "Sending…";
   else if (envelope) sendLabel = "Retry approval";
+  let heading = "Share a context note";
+  if (receipt) heading = "Delivery details";
+  else if (work) heading = "Request work";
   return <div ref={composer} className="mt-5 space-y-3 rounded-xl border border-slate-200 p-4">
-    <h3 className="font-medium text-brand-dark">{work ? "Request work" : "Share a context note"}</h3>
+    <h3 className="font-medium text-brand-dark">{heading}</h3>
     {!binding && recoverable.length > 0 && <ul aria-label="Pending context sends" className="space-y-2">
       {recoverable.map((send) => <li key={send.message_id} className="flex flex-wrap items-center gap-2 text-sm">
         <span className="break-all">{send.recipient_uaid}</span>
         <Badge tone="info">{send.state === "accepted" ? deliveryLabels.accepted : "Awaiting relay confirmation"}</Badge>
         <DeliveryDeadline value={send.expires_at} />
         <ActionButton variant="quiet" disabled={busy || confirm || envelope !== null} onClick={() => {
-          setBinding(send.binding);
+          setReceipt({ binding: send.binding, recipient_uaid: send.recipient_uaid });
           setExpiresAt(send.expires_at ?? "");
           setState(send.state === "accepted" ? "accepted" : null);
           void checkDelivery(send.binding, false);
@@ -318,10 +329,11 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
       </div>}
     </fieldset>}
     {canceled && <p role="status">Send canceled before delivery started.</p>}
-    {error && <p role="alert" className="text-sm text-amber-800">{error}</p>}
+    {error && !unavailable && <p role="alert" className="text-sm text-amber-800">{error}</p>}
     {message && <div role="status" aria-atomic="true">
+      <p className="mb-2 break-all text-sm">To <bdi>{receipt?.recipient_uaid}</bdi></p>
       <Badge tone={state === "peer_verified" ? "success" : "info"}>{message}</Badge>
-      {state && state !== "expired" && <>
+      {!unavailable && state && state !== "expired" && <>
         <ol aria-label="Delivery progress" className="my-3 flex items-start gap-2 text-xs font-medium text-slate-700">
           {["Encrypted", "Relayed", "Received on device"].map((label, index) => {
             const confirmed = index < 2 || state === "peer_verified";
@@ -339,7 +351,7 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
           {" "}Saving context and running work require separate approval.
         </p>
       </>}
-      {(state === null || state === "accepted") && <DeliveryDeadline value={expiresAt} />}
+      {!unavailable && (state === null || state === "accepted") && <DeliveryDeadline value={expiresAt} />}
     </div>}
     <div className="flex flex-wrap items-center gap-3">
       {!binding && rekeyRequired && !envelope && <p role="status">Update Network keys before preparing another send.</p>}
@@ -351,17 +363,16 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
         <ActionButton variant="quiet" disabled={busy || confirm} onClick={() => {
           resetSend(); setError(null);
         }}>Start over</ActionButton>}
-      {binding && (state === null || state === "accepted") &&
+      {binding && !unavailable && (state === null || state === "accepted") &&
         <ActionButton variant="quiet" disabled={busy} onClick={() => void checkDelivery(binding, envelope !== null)}>
           {state === "accepted" ? "Check delivery" : "Resume delivery"}
         </ActionButton>}
-      {binding && state === null && cancelButton(recoverable.find(send => send.binding.effect_digest === binding.effect_digest))}
-      {binding && state !== null &&
+      {binding && state === null && cancelButton(pending)}
+      {binding && (state !== null || !envelope) &&
         <ActionButton variant="quiet" disabled={busy} onClick={() => {
           if (envelope) { setText(""); setWork(null); }
           resetSend(); setError(null);
-          onOutboxChange?.();
-        }}>{work ? "Start another request" : "Write another note"}</ActionButton>}
+        }}>{returnLabel}</ActionButton>}
     </div>
     <SettingsSaveProofModal open={confirm} mode="verify-save" gate={gate} title="Approve encrypted context"
       detail={`Send ${work ? "a " + work.mode + " request for up to " + work.budget + " seconds within " + work.minutes + " minutes" : "this note"} to ${chosen?.uaid ?? "the selected recipient"} from ${workspace?.workspace ?? "the selected project"}.`}

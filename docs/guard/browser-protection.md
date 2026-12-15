@@ -244,6 +244,21 @@ To see what Guard would decide for a call without running it:
 hol-guard browser explain --driver browser.playwright-mcp --tool browser_click --args '{"element":"Submit"}'
 ```
 
+## Find out why Guard asked
+
+To see why a browser card appeared, run:
+
+```bash
+hol-guard browser why last
+```
+
+Use a request id from the approval card instead of `last` to pick one card; `last` is the newest
+browser review. The answer names the rule's action and the facts Guard used, such as the driver, the
+intent and the site, with the stored field each one came from. For every reason it says, in plain
+words, why that reason applies and the smallest grant or setup change that would have kept it quiet.
+Some reasons, such as a file transfer or a password field, have no quiet path and say so. Add `--json`
+for the same answer as JSON. Nothing is written or sent.
+
 ## Report a prompt that should not have asked
 
 If a card appeared for a routine task that should have been quiet, or asked more than once for the same
