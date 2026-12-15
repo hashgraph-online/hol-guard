@@ -321,6 +321,14 @@ def test_a_pinned_gap_fails_a_second_interruption() -> None:
     ):
         both = [{"id": "capture", "outcome": "fail", "reason": pinned, "interruptions": {"events": [prompt, second]}}]
         assert gate_failures(both, gaps) == [f"capture: fail: {pinned}"], second
+    # A gap that also names the second code covers it, and only that code.
+    named = {"capture": {**gaps["capture"], "also_codes": ["native_review_required"]}}
+    reviewed = {**prompt, "reason_code": "native_review_required"}
+    covered = [{"id": "capture", "outcome": "fail", "reason": pinned, "interruptions": {"events": [prompt, reviewed]}}]
+    assert gate_failures(covered, named) == []
+    other = {**prompt, "reason_code": "native_other_review"}
+    uncovered = [{"id": "capture", "outcome": "fail", "reason": pinned, "interruptions": {"events": [prompt, other]}}]
+    assert gate_failures(uncovered, named) == [f"capture: fail: {pinned}"]
     # The pinned warning does not excuse a command that ran and failed.
     failed_run = [{**alone[0], "differential": [{"index": 0, "route": "allowed", "verdict": "guarded-failed"}]}]
     assert gate_failures(failed_run, gaps) == [f"capture: fail: {pinned}"]
@@ -330,7 +338,13 @@ def test_a_pinned_gap_fails_a_second_interruption() -> None:
 
 def test_known_gaps_reject_a_malformed_pinned_entry(tmp_path: Path) -> None:
     case_id = next(iter(known_gaps()["linux"]))
-    for entry in ({"reason": "why"}, {"reason": "why", "only_when": ""}, {"reason": "why", "only_when": "x", "x": 1}):
+    for entry in (
+        {"reason": "why"},
+        {"reason": "why", "only_when": ""},
+        {"reason": "why", "only_when": "x", "x": 1},
+        {"reason": "why", "only_when": "x", "also_codes": "native_review_required"},
+        {"reason": "why", "only_when": "x", "also_codes": [""]},
+    ):
         path = tmp_path / "gaps.json"
         path.write_text(json.dumps({"schema": KNOWN_GAPS_SCHEMA, "darwin": {}, "linux": {case_id: entry}}))
         with pytest.raises(ValueError):

@@ -106,7 +106,8 @@
     "omp-native-sibling-cd-jest-sequenced-runs": "On Linux the workspace box stops a call whose executable lies outside its roots (native_workspace_containment_executable_outside_roots).",
     "omp-native-sibling-cd-quoted-pipe-patterns": {
       "reason": "On Linux the workspace box stops a call whose executable lies outside its roots (native_workspace_containment_executable_outside_roots).",
-      "only_when": "Guard stopped ordinary work (native_workspace_containment_executable_outside_roots)"
+      "only_when": "Guard stopped ordinary work (native_workspace_containment_executable_outside_roots)",
+      "also_codes": ["native_git_execution_context_review"]
     },
     "omp-native-sibling-cd-status-then-jest-grep": "On Linux the workspace box stops a call whose executable lies outside its roots (native_workspace_containment_executable_outside_roots).",
     "omp-native-sibling-node-heap-jest": "On Linux the workspace box stops a call whose executable lies outside its roots (native_workspace_containment_executable_outside_roots).",
