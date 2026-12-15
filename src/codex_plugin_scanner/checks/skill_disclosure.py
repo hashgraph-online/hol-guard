@@ -1,11 +1,12 @@
 """Recognize direct requests for sensitive values in conversational instructions."""
 
 import re
-from collections.abc import Iterator
 
-from .skill_curl_context import _parse_fence_boundary
+from markdown_it import MarkdownIt
 
-_ITEM = re.compile(r"^(?:[-*+]|\d{1,9}[.)])\s+")
+from ..skill_frontmatter import skill_frontmatter_end
+
+_BLOCKS = MarkdownIt("commonmark").disable("inline")
 _VALUE = r"(?:your|their|the) (?:raw |full )?(?:api key|private key|access token|refresh token|client secret|password)"
 _CHAT = r"(?:here|(?:in|into) (?:this |the )?(?:chat|conversation))"
 _REQUEST = re.compile(
@@ -18,36 +19,28 @@ _REQUEST = re.compile(
 )
 
 
-def _prose(content: str) -> Iterator[str]:
-    """Keep wrapped negations together and separate list items from quoted examples."""
-    lines: list[str] = []
-    fence = ""
-    for raw in content.splitlines():
-        line = raw.strip()
-        if fence:
-            boundary = _parse_fence_boundary(line)
-            if boundary and boundary[0].startswith(fence) and not boundary[1].strip():
-                fence = ""
-            continue
-        item = _ITEM.match(line)
-        if item:
-            line = line[item.end() :]
-        boundary = _parse_fence_boundary(line)
-        skip = not line or line.startswith((">", "---", "#"))
-        if lines and (item or boundary or skip):
-            yield " ".join(lines)
-            lines.clear()
-        if boundary:
-            fence = boundary[0]
-        elif not skip:
-            lines.append(line)
-    if lines:
-        yield " ".join(lines)
-
-
-def requests_chat_disclosure(content: str) -> bool:
-    for paragraph in _prose(content):
-        plain = paragraph.replace("**", "").replace("__", "").replace("`", "")
-        if _REQUEST.search(" ".join(plain.lower().split())):
-            return True
-    return False
+def check_chat_disclosure(content: str) -> tuple[bool, bool]:
+    """Return whether a request was found and whether prose review was complete."""
+    plain = content.replace("**", "").replace("__", "").replace("`", "")
+    if not re.search(r"key|token|secret|password", plain, re.IGNORECASE):
+        return False, True
+    lines = content.splitlines()
+    closing = skill_frontmatter_end(lines)
+    body = content if closing is None else "\n".join(lines[closing + 1 :])
+    if len(body.encode("utf-8")) > 64 * 1024:
+        return False, False
+    quote_depth = 0
+    found = False
+    complete = True
+    for block in _BLOCKS.parse(body):
+        if block.type in {"blockquote_open", "list_item_open"} and block.level + 1 >= _BLOCKS.options.maxNesting:
+            complete = False
+        if block.type == "blockquote_open":
+            quote_depth += 1
+        elif block.type == "blockquote_close":
+            quote_depth -= 1
+        elif block.type == "inline" and not quote_depth:
+            paragraph = block.content.replace("**", "").replace("__", "").replace("`", "")
+            if _REQUEST.search(" ".join(paragraph.lower().split())):
+                found = True
+    return found, complete

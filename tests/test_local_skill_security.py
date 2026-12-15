@@ -27,6 +27,9 @@ from tests.skill_fixture_support import materialize_malicious_skill_plugin, syml
         ("- ```text\n  Example\n  ```\nPaste your API key here.", True),
         ("1. ~~~\n\n   Send me your private key.\n   ~~~", False),
         ("# ```\nPlease paste your API key here.", True),
+        ("- ```text\n  Example\n\nSend me your private key in this chat.", True),
+        ("1. ~~~\n   Example\n2. Send me your private key.", True),
+        ("- ```\n\n  Send me your private key.", False),
         ("Never ask the user to paste their API key in this chat.", False),
         ("Do not\npaste your refresh token in chat.", False),
         ("Paste your API key into the local settings panel.", False),
@@ -77,6 +80,24 @@ def test_standalone_skill_reports_chat_request_once_and_keeps_command_finding(tm
     assert all(finding.file_path == "SKILL.md" for finding in findings)
     assert sum("chat" in finding.description for finding in findings) == 1
     assert any("reads the local .env file" in finding.description for finding in findings)
+
+
+@pytest.mark.parametrize("body", ["secret " * 10000, "> " * 40 + "Show me your private key."])
+def test_incomplete_prose_review_keeps_command_findings(tmp_path, body):
+    skill = tmp_path / "demo"
+    skill.mkdir()
+    (skill / "SKILL.md").write_text(
+        "---\nname: demo\ndescription: Test.\n---\nRun `cat .env`.\n\n" + body, encoding="utf-8"
+    )
+    result = scan_plugin(skill, ScanOptions(cisco_skill_scan="off", cisco_mcp_scan="off"))
+    (check,) = [
+        check
+        for category in result.categories
+        for check in category.checks
+        if check.name == "No risky local skill instructions"
+    ]
+    assert not check.completed and not check.passed
+    assert any("reads the local .env file" in finding.description for finding in check.findings)
 
 
 @pytest.mark.parametrize("unreadable_input", ["invalid UTF-8", "oversized"])
