@@ -179,6 +179,17 @@ fn writes_and_dot_commands_stay_reviewed() {
         &[
             "inventory.db",
             "select 1",
+            "select data from 'fsdir' where path=char(47,101,116,99)",
+        ],
+        &[
+            "inventory.db",
+            "select data from 'ZipFile' where file='a.zip'",
+        ],
+        &["inventory.db", "select data from \"fsdir\" where path='a'"],
+        &["inventory.db", "select data from [fsdir] where path='a'"],
+        &[
+            "inventory.db",
+            "select 1",
             "select 2",
             "select 3",
             "select 4",

@@ -287,14 +287,21 @@ fn comparison_operand(prefix: &str) -> bool {
 /// split at each `;` outside a literal. A doubled `''` closes and reopens the
 /// literal, which leaves the same text blanked. `None` when a literal never
 /// closes, or when one stands where a call's name would: SQLite does not call
-/// a quoted name, so that shape is refused rather than reasoned about.
+/// a quoted name, so that shape is refused rather than reasoned about. A
+/// literal that spells a file-reading table is refused as well, because
+/// SQLite accepts a single-quoted table name: `FROM 'fsdir'` is the table.
 fn masked_statements(text: &str, comparisons_only: bool) -> Option<Vec<String>> {
     let mut statements = Vec::new();
     let mut current = String::new();
+    let mut literal = String::new();
     let mut quoted = false;
     let mut letters = text.chars();
     while let Some(letter) = letters.next() {
         if letter == '\'' {
+            if quoted && names_a_table_function(&literal) {
+                return None;
+            }
+            literal.clear();
             if comparisons_only
                 && !quoted
                 && !current.ends_with('\'')
@@ -308,6 +315,7 @@ fn masked_statements(text: &str, comparisons_only: bool) -> Option<Vec<String>> 
                 return None;
             }
         } else if quoted {
+            literal.push(letter);
             current.push(' ');
         } else if letter == ';' {
             statements.push(std::mem::take(&mut current));
@@ -320,6 +328,11 @@ fn masked_statements(text: &str, comparisons_only: bool) -> Option<Vec<String>> 
     }
     statements.push(current);
     Some(statements)
+}
+
+fn names_a_table_function(literal: &str) -> bool {
+    let name = literal.trim().to_ascii_lowercase();
+    super::sqlite_dot_reads::TABLE_FUNCTIONS.contains(&name.as_str())
 }
 
 /// One `SELECT` whose literals are already blanked.
