@@ -18,6 +18,7 @@ use serde_json::{json, Map, Value};
 use guard_command::browser_driver_compile::CompiledBrowserDriverV1;
 
 /// Verbs a site grant covers: the navigation, inspection and interaction intents (PRD 5.5).
+/// Emulation is an interaction (PRD B1).
 const ROUTINE_VERBS: &[&str] = &[
     "Navigate",
     "Read",
@@ -27,6 +28,7 @@ const ROUTINE_VERBS: &[&str] = &[
     "Type",
     "Key",
     "Select",
+    "Emulate",
 ];
 
 /// The `expect` values a gate row may carry.

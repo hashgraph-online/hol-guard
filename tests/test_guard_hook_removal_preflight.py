@@ -96,6 +96,33 @@ def test_stop_daemon_requires_completed_removal(tmp_path: Path, monkeypatch: pyt
     assert stopped == ([] if status == "partial" else [context.guard_home])
 
 
+def test_lost_disposition_preserves_report_without_retry_or_shutdown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from codex_plugin_scanner.guard import daemon_stop
+
+    context = _context(tmp_path)
+    report = {"status": "removed", "backup_dir": "copies"}
+    remove = Mock(return_value=report)
+    decide = Mock(side_effect=SweepUnavailableError("lost reply"))
+    monkeypatch.setattr(commands_remove_hooks, "removal_gate_enabled", lambda _home: True)
+    monkeypatch.setattr(commands_remove_hooks, "lifecycle_authority_home", lambda home, **_kwargs: home)
+    monkeypatch.setattr(commands_remove_hooks, "remove_all_guard_hooks", remove)
+    monkeypatch.setattr(commands_remove_hooks, "removal_control", decide)
+    monkeypatch.setattr(daemon_stop, "stop_guard_daemon", lambda _home: pytest.fail("unexpected shutdown"))
+    output = StringIO()
+    code = commands_remove_hooks.run_hook_removal(
+        argparse.Namespace(json=True, stop_daemon=True),
+        guard_home=context.guard_home,
+        context=context,
+        store=_store(),
+        output_stream=output,
+    )
+    assert code == 1 and json.loads(output.getvalue()) == report
+    remove.assert_called_once()
+    decide.assert_called_once_with(surface="cli", dry_run=False, status="removed", stop_daemon=True)
+
+
 def test_removal_takes_the_native_plan_after_confirmation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     context = _context(tmp_path)
     steps: list[str] = []

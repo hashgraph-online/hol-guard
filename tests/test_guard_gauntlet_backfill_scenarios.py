@@ -46,6 +46,7 @@ BACKFILLED_CASES = (
     "omp-native-guard-subcommand-help-reads",
     "omp-native-shell-grouped-wait-loops",
     "omp-native-shell-clock-poll-loops",
+    "omp-native-shell-default-operand-single-quotes",
     "omp-native-shell-counted-poll-loops",
     "omp-native-shell-counted-polls-read-after-the-loop",
     "omp-native-shell-quoted-dollar-in-printed-reads",
