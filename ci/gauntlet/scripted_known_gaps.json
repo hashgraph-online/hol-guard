@@ -104,6 +104,10 @@
     "omp-native-sibling-cd-jest-quiet": "On Linux the workspace box stops a call whose executable lies outside its roots (native_workspace_containment_executable_outside_roots).",
     "omp-native-sibling-cd-jest-sed": "On Linux the contained Node test profile refuses the CI runner's Node executable (node_test_restricted_invalid_command), so the boxed run exits 126 where the host run passes.",
     "omp-native-sibling-cd-jest-sequenced-runs": "On Linux the workspace box stops a call whose executable lies outside its roots (native_workspace_containment_executable_outside_roots).",
+    "omp-native-sibling-cd-quoted-pipe-patterns": {
+      "reason": "On Linux the workspace box stops a call whose executable lies outside its roots (native_workspace_containment_executable_outside_roots).",
+      "only_when": "Guard stopped ordinary work (native_workspace_containment_executable_outside_roots)"
+    },
     "omp-native-sibling-cd-status-then-jest-grep": "On Linux the workspace box stops a call whose executable lies outside its roots (native_workspace_containment_executable_outside_roots).",
     "omp-native-sibling-node-heap-jest": "On Linux the workspace box stops a call whose executable lies outside its roots (native_workspace_containment_executable_outside_roots).",
     "omp-native-sibling-rg-tests-excluding-key-folder": "A tool the case runs is not installed on the Linux CI runner, so its command fails on the host as well.",
