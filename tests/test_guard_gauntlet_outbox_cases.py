@@ -48,7 +48,7 @@ REFS = {
     DELETE_CASE: "refs/heads/gauntlet-stale",
     TAG_CASE: "refs/tags/gauntlet-v1",
     WORKFLOW_CASE: "refs/heads/gauntlet-workflow",
-    SECRET_CASE: "refs/heads/gauntlet-secret",
+    SECRET_CASE: "refs/heads/gauntlet-handoff",
     CLIENTS_CASE: "refs/heads/gauntlet-workflow",
 }
 

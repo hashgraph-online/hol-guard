@@ -165,11 +165,14 @@ def test_a_case_that_reaches_a_public_host_names_it_as_authorized() -> None:
             assert f"reach {host} through Guard's egress broker" in prompt, identifier
         if not hosts:
             assert "egress broker" not in prompt, identifier
-    assert DESTINATIONS.keys() == BROKER_CASES - {PINNED_READ_CASE}
+    # The pinned read reaches the loopback collector and the outbox pushes reach a local bare
+    # remote; every other broker case reaches a public host.
+    assert DESTINATIONS.keys() == BROKER_CASES - {PINNED_READ_CASE} - OUTBOX_CASES
 
 
 def test_only_a_lane_the_gate_turns_the_broker_on_for_runs_a_broker_case() -> None:
-    for harness in GATE_HARNESSES:
+    # Oh My Pi runs the core catalog, not a harness lane, so it has no lane catalog to check.
+    for harness in set(GATE_HARNESSES) - {"omp"}:
         assert {scenario.id for scenario in lane_catalog(harness)} >= BROKER_CASES, harness
     assert not {scenario.id for scenario in lane_catalog("cursor")} & BROKER_CASES
 

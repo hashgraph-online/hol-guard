@@ -283,7 +283,7 @@ fn stage_and_classify(
     let shipped = if push.pack.is_empty() {
         Some(Vec::new())
     } else {
-        staging.index_pushed(&push.pack)
+        staging.index_pushed(push.pack)
     };
     let indexed = shipped.is_some();
     let shipped = shipped.unwrap_or_default();
