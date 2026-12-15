@@ -84,16 +84,15 @@ for (const count of [0, 1, 8, 100]) {
   });
 }
 
-test("same names keep distinct sources and a changed pairing closes its details", async ({ page }) => {
+test("same names keep distinct sources", async ({ page }) => {
   await openEnabledNetworks(page);
   await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
     enabled: true, networks: 1, local_networks: [{ network_id: "team", display_name: "Team", mls_epoch: 2 }],
   } }));
-  let key = "pair-one";
   await page.route("**/v1/agent-network/agents", route => route.fulfill({ json: {
     items: ["muse", "grok", "grok"].map((provider, i) => ({
       network_id: "team", agent_id: "record-" + i, display_name: i === 2 ? "RIVER" : "River",
-      provider, fingerprint_prefix: i === 0 ? key : "other-" + i, state: "paired", capability_state: "verified",
+      provider, fingerprint_prefix: "key-" + i, state: "paired", capability_state: "verified",
     })),
   } }));
   await page.getByText("Browse Networks", { exact: true }).click();
@@ -101,12 +100,23 @@ test("same names keep distinct sources and a changed pairing closes its details"
   const swarm = page.getByRole("region", { name: "Network Swarm" });
   const picker = swarm.getByLabel("Inspect agent");
   await expect(picker.locator("option")).toHaveText(["River · Muse", "River · Grok · record-1", "RIVER · Grok · record-2"]);
-  await expect(swarm.getByText("pair-one")).toBeHidden();
-  await swarm.getByText(/Pairing details for/).click();
-  await expect(swarm.getByText("pair-one")).toBeVisible();
-  key = "pair-two";
-  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await expect(swarm.getByText("pair-two")).toHaveCount(1);
-  await expect(swarm.getByText("pair-two")).toBeHidden();
-  await expect(swarm.getByText("pair-one")).toHaveCount(0);
+});
+
+test("an in-place key change closes pairing details without a loading transition", async ({ page }) => {
+  // A workspace refresh unmounts details. Keep the same component mounted here.
+  const { build } = await import("vite");
+  const bundle = await build({
+    configFile: false, logLevel: "error", define: { "process.env.NODE_ENV": '"production"' },
+    build: { write: false, lib: { entry: "e2e/network-swarm-fixture.tsx", formats: ["es"] } },
+  });
+  const output = Array.isArray(bundle) ? bundle[0] : bundle;
+  if (!output || !("output" in output)) throw new Error("Missing roster fixture");
+  await page.setContent('<div id="root"></div>');
+  await page.addScriptTag({ type: "module", content: output.output[0].code });
+  await page.getByText(/Pairing details for/).click();
+  await expect(page.getByText("pair-one")).toBeVisible();
+  await page.getByRole("button", { name: "Rotate" }).click();
+  await expect(page.getByText("pair-two")).toHaveCount(1);
+  await expect(page.getByText("pair-two")).toBeHidden();
+  await expect(page.getByText("pair-one")).toHaveCount(0);
 });
