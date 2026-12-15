@@ -374,6 +374,15 @@ def assessment(case: dict[str, Any], decisions: list[dict[str, Any]], commands: 
             return "not-exercised", "the same command must reach review twice"
         if relay["queued_requests"] != 1:
             return "fail", "two simultaneous holds for one action must share a request"
+        turns = [
+            (turn, call.get("id"))
+            for turn, event in enumerate(case.get("events", []))
+            if event.get("type") == "model_turn"
+            for call in event.get("calls", [])
+            if call.get("id") in ids
+        ]
+        if len(turns) != 2 or turns[0][0] != turns[1][0] or turns[0][1] == turns[1][1]:
+            return "not-exercised", "both held calls must be recorded in one model response"
     if not relay.get("auth_token"):
         return "harness-error", "the fixture daemon's auth token was unavailable, so no link could be checked"
     if not relay.get("final_text"):

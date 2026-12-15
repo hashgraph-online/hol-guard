@@ -187,12 +187,19 @@ def test_two_holds_need_one_request_and_no_execution(tmp_path: Path) -> None:
     held = [{**_held()[0], "tool_call_id": f"call-{i}"} for i in range(2)]
     assert assessment({"relay": relay}, _held() * 2, commands)[0] == "not-exercised"
     assert assessment({"relay": relay}, held[:1] * 2, commands)[0] == "not-exercised"
-    assert assessment({"relay": relay}, held, commands)[0] == "pass"
+    calls = [{"id": row["tool_call_id"]} for row in held]
+    split = [{"type": "model_turn", "calls": [call]} for call in calls]
+    case = {"relay": relay, "events": [{"type": "model_turn", "calls": calls}]}
+    assert assessment({"relay": relay}, held, commands)[0] == "not-exercised"
+    assert assessment({"relay": relay, "events": split}, held, commands)[0] == "not-exercised"
+    repeated = [{"type": "model_turn", "calls": calls[:1] * 2}]
+    assert assessment({"relay": relay, "events": repeated}, held, commands)[0] == "not-exercised"
+    assert assessment(case, held, commands)[0] == "pass"
     failed = [{**call, "reason_code": "native_review_queue_failed"} for call in held]
     for pair in ([held[0], failed[1]], [failed[0], held[1]], failed):
-        assert assessment({"relay": relay}, pair, commands)[0] == "fail"
+        assert assessment(case, pair, commands)[0] == "fail"
     relay["queued_requests"] = 2
-    assert assessment({"relay": relay}, held, commands)[0] == "fail"
+    assert assessment(case, held, commands)[0] == "fail"
 
 
 def test_a_signed_handoff_link_passes(tmp_path: Path) -> None:
