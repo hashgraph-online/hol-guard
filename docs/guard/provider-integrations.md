@@ -12,7 +12,7 @@ To write a provider manifest, see
 
 ## Connect a provider
 
-Open **Extensions → Integrations** in the Guard dashboard, pick a provider and choose **Connect**. The
+Open **Settings → Browser** in the Guard dashboard, pick a provider and choose **Connect** on its page. The
 dialog shows what the provider receives and asks for your key. You can do the same from a terminal:
 
 ```bash

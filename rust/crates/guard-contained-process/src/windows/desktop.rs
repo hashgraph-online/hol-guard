@@ -86,16 +86,17 @@ pub(super) struct PrivateDesktop {
 }
 
 impl PrivateDesktop {
-    pub(super) fn create(container: PSID) -> io::Result<Self> {
+    pub(super) fn create(container: PSID, run: PSID) -> io::Result<Self> {
         let user = user_sid()?;
         let container = sid_string(container)?;
+        let run = sid_string(run)?;
         let station_name = format!(
             "HolGuard-{}-{}",
             std::process::id(),
             SEQUENCE.fetch_add(1, Ordering::Relaxed)
         );
-        let station_security = descriptor(&user, &container, STATION_RIGHTS)?;
-        let desktop_security = descriptor(&user, &container, DESKTOP_RIGHTS)?;
+        let station_security = descriptor(&user, &container, &run, STATION_RIGHTS)?;
+        let desktop_security = descriptor(&user, &container, &run, DESKTOP_RIGHTS)?;
         let mut station_attributes = attributes(&station_security);
         let mut desktop_attributes = attributes(&desktop_security);
         let station_wide = wide(OsStr::new(&station_name))?;
@@ -191,9 +192,9 @@ fn attributes(descriptor: &Local) -> SECURITY_ATTRIBUTES {
 /// Owner and full control for this user, the listed rights for the container
 /// (an AppContainer access check needs both), nothing inherited, and a low
 /// label so the low-integrity child is not denied write access.
-fn descriptor(user: &str, container: &str, rights: u32) -> io::Result<Local> {
+fn descriptor(user: &str, container: &str, run: &str, rights: u32) -> io::Result<Local> {
     let text = format!(
-        "O:{user}D:P(A;;GA;;;SY)(A;;GA;;;{user})(A;;{rights:#x};;;{container})S:(ML;;NW;;;LW)"
+        "O:{user}D:P(A;;GA;;;SY)(A;;GA;;;{user})(A;;{rights:#x};;;{container})(A;;{rights:#x};;;{run})S:(ML;;NW;;;LW)"
     );
     let text = wide(OsStr::new(&text))?;
     let mut descriptor = null_mut();
@@ -211,7 +212,7 @@ fn descriptor(user: &str, container: &str, rights: u32) -> io::Result<Local> {
     Ok(Local(descriptor))
 }
 
-fn sid_string(sid: PSID) -> io::Result<String> {
+pub(super) fn sid_string(sid: PSID) -> io::Result<String> {
     let mut text = null_mut();
     if unsafe { ConvertSidToStringSidW(sid, &mut text) } == 0 {
         return Err(io::Error::last_os_error());

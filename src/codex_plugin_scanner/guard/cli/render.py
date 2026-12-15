@@ -22,6 +22,7 @@ from ..protection_coverage import PROTECTION_NOT_IN_EFFECT_DETAIL, protection_is
 from ..redaction import redact_text
 from ..value_coercion import coerce_int as _coerce_int
 from .claude_settings_target import render_settings_target
+from .doctor_native_lifecycle import carry_redacted_lifecycle_note
 from .doctor_readiness import doctor_runtime_readiness
 from .protect_inline_approval import human_protect_guidance
 from .protect_output import (
@@ -384,6 +385,10 @@ def emit_guard_payload(
         safe_box=not unicode_console,
     )
     renderer = _RENDERERS.get(command, _render_fallback)
+    if command == "doctor":
+        carry_redacted_lifecycle_note(
+            payload, redacted_payload, lambda text: str(_redact_payload(text, command=command))
+        )
     renderer(console, redacted_payload)
 
 

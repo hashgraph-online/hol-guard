@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { assertSimpleCopySafe, localSettingChoiceLabel, PROTECTION_TERMS, protectionCenterLoadError, simpleCopyViolations } from "./copy/protection-copy";
-import { ExtensionsLoadError } from "./protection-workspace-states";
+import { ExtensionsLoadError, ExtensionsNotFound } from "./protection-workspace-states";
 import { CatalogFilterBar, CatalogFilterTrigger } from "./components/catalog-filter-bar";
 import { ProtectionModuleRow, ProtectionStatusHero, TechnicalDetails } from "./components/protection-primitives";
 import {
@@ -157,6 +157,19 @@ assert.doesNotMatch(renderToStaticMarkup(createElement(ExtensionsLoadError, {
   ...protectionCenterLoadError("catalog mismatch"),
   onRetry: () => {},
 })), /Reference:/);
+
+// Error and not-found cards sit in the same full-width, left-aligned container as the pages around
+// them, not in a narrow centered column.
+const notFoundCard = renderToStaticMarkup(createElement(ExtensionsNotFound, {
+  title: "Extension not found",
+  detail: "Guard has no extension with that name.",
+  onBack: () => {},
+}));
+for (const card of [errorCard, notFoundCard]) {
+  const rootClass = /^<div class="([^"]*)"/.exec(card)?.[1] ?? "";
+  assert.match(rootClass, /\bw-full\b/);
+  assert.doesNotMatch(rootClass, /max-w-|mx-auto/);
+}
 
 const hero = renderToStaticMarkup(createElement(ProtectionStatusHero, { status: deriveProtectionStatus(PROTECTION_AUTHORITY_FIXTURES.protected) }));
 assert.match(hero, /Local protection/);

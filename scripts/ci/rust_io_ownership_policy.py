@@ -37,6 +37,7 @@ _TRANSPORT_ENCODE_OPERATIONS: Final = frozenset(
 )
 _EQUIVALENCE_FUNCTIONS: Final = frozenset({"output_equivalent", "parity_signature", "sha256_text"})
 
+
 _COMPATIBILITY_PATHS: Final = frozenset({"src/codex_plugin_scanner/guard/native_command_model.py"})
 _TRANSPORT_IDENTITY_PATHS: Final = frozenset(
     {
@@ -147,6 +148,9 @@ _TRANSPORT_DECODE_PATHS: Final = frozenset(
         "src/codex_plugin_scanner/guard/native_hook_edge.py",
         "src/codex_plugin_scanner/guard/native_pretool.py",
         "src/codex_plugin_scanner/guard/native_resident_client.py",
+        # Decodes the bounded resident policy_effective / guard_config_load reply;
+        # it only checks the envelope shape and returns the command's own answer.
+        "src/codex_plugin_scanner/guard/native_resident_command.py",
         # Decodes the bounded resident windows_private_state envelope; the file
         # op and its owner/DACL checks run in Rust and the answer is returned as is.
         "src/codex_plugin_scanner/guard/native_policy_snapshot_windows_resident.py",

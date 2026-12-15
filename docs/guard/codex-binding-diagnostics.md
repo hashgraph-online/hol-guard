@@ -6,15 +6,21 @@ private v2 marker. Capture cannot supply native authority or an approval.
 
 ## Start a local capture
 
-Use `initialize_capture_marker(guard_home, run_id=..., expires_at=...)` from
-`codex_plugin_scanner.guard.native_codex_binding_capture`. The native runtime
-owns the marker, key, fingerprints, sealing and output file; Python forwards
-JSON text only. Supply an existing absolute Guard home with private ownership
-and permissions, a unique run ID and an expiry within one hour. The initializer
-returns the session metadata (run ID, key ID, expiry and limits, never the key)
-on success and `None` on refusal or when the runtime is unavailable. It must not replace an existing marker. Interrupted
-creation can leave a private partial marker; inspect the owned artifact before
-explicit cleanup or starting another run.
+Run the packaged `codex_plugin_scanner/_native/hol-guard-runtime` executable
+on macOS or Linux.
+
+```sh
+hol-guard-runtime codex-binding-capture init "$guard_home" "$run_id" "$expires_at"
+```
+
+Supply an existing absolute Guard home with private ownership and permissions,
+a unique run ID and a Unix expiry timestamp within one hour. The command prints
+session metadata with the run ID, key ID, expiry and limits. The key stays in the
+marker. Refusal exits with an error, including when a marker already exists.
+Interrupted creation can leave a private partial marker.
+
+Pass optional `max-records` and `max-bytes` arguments after the expiry to use
+smaller limits.
 
 The marker is `diagnostics/codex-binding-capture.v2.json`. Keep the directory
 private with mode `0700` and marker with mode `0600`. The marker contains the
@@ -30,15 +36,13 @@ Writers retry an occupied file lock for up to 20 ms, then abandon that row.
 Capture is best effort: an unmatched side can reflect contention, limits or
 capture failure. It does not prove that the corresponding hook did not run.
 
-The daemon submits native capture only after releasing the review fence and
-checking the original deadline. Its separate writer retains at most eight
-immutable tasks, each with at most 64 KiB of payload and receipt JSON. Queue
-contention, a full queue, startup failure or shutdown drops the diagnostic;
-review never waits for capture file I/O or for the queue to drain. Marker
-validation, sealing and file writes run in that writer and remain default off.
+The Rust runtime records native captures while draining the hook evidence queue,
+after the receipt has passed validation. Each capture accepts up to 64 KiB each
+of payload and receipt JSON. The drain limits the time it spends starting
+captures on each page. The hook response does not wait for capture file I/O.
 
-Each capture call first checks that the marker file exists and returns without
-runtime traffic when it does not, so the default-off path costs one `lstat`.
+The evidence drain checks for the private marker before attempting native
+capture.
 Bridge capture is synchronous and consumes the existing hook budget. The lock
 retry bound does not bound filesystem calls or total hook delivery time.
 Neither capture route proves that every hook was recorded or meets a host
@@ -46,9 +50,12 @@ latency target. A missing row remains ambiguous.
 
 ## Verify locally
 
-Call `join_binding_records(guard_home, records)`. The runtime reads the private
-marker itself, so the key never reaches Python. Keep JSONL input within the
-capture limits.
+Pass the local capture JSONL file to the runtime on standard input. The runtime
+reads the private marker and prints the join verdict as JSON.
+
+```sh
+hol-guard-runtime codex-binding-capture join "$guard_home" --stdin < "$capture_jsonl"
+```
 
 V2 rows contain domain-separated HMAC fingerprints and a row MAC. Native
 receipt fields are sealed with AES-GCM; the local join authenticates and opens

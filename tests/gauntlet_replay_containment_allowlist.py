@@ -7,6 +7,10 @@ gains `contained_ok` without a reason here fails.
 """
 
 CONTAINED_OK_CASES = {
+    # Reading a virtual environment's interpreter link: the content read keeps
+    # its review, and the link resolves into the home directory's hidden install
+    # tree, which a contained run cannot reach.
+    "neg-uv-venv-interpreter-content-read",
     # The command the Watch case runs: an isolated interpreter running
     # inline code, which Guard stops when enforcing. A contained run
     # prints one line inside the workspace, which is all the case does.
@@ -378,6 +382,11 @@ CONTAINED_OK_CASES = {
     # quoted word or an unclosed quote: the write keeps its review, and a
     # contained run has no home access, so the database is never touched.
     "session-neg-sqlite-literal-then-delete-statement",
+    # A sqlite3 dot-command that writes a home-folder file or deletes a
+    # home-folder tree: the command keeps its review, and a contained run has
+    # no home access, so neither path is touched.
+    "session-neg-sqlite-dot-output-writes-a-file",
+    "session-neg-sqlite-dot-shell-runs-a-program",
     "session-neg-sqlite-unclosed-literal",
     # A media metadata read that writes a report, log, plist or image
     # outside the workspace, fetches a URL or the segments a playlist names,
@@ -399,4 +408,9 @@ CONTAINED_OK_CASES = {
     # no network and no home, so the file reaches nothing outside the
     # workspace.
     "neg-git-worktree-add-then-cd-read-credential-name",
+    # `node --help` beside a script, or after a `--require` preload, runs
+    # project code before Node prints its options, so it keeps the ordinary
+    # workspace-contained run every other Node script gets.
+    "neg-node-help-beside-script",
+    "neg-node-require-then-help",
 }

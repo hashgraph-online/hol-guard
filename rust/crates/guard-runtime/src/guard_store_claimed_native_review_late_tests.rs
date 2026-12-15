@@ -14,6 +14,83 @@ fn effects(home: &std::path::Path) -> Value {
     )
 }
 
+#[test]
+fn claimed_selection_respects_precedence_deadlines_and_missing_claims() {
+    for blocked in [false, true] {
+        let (home, mut args) = settle_home(&format!("claimed-selection-{blocked}"), blocked);
+        args["claimed_saved_allow_hash"] = json!("not-the-reviewed-hash");
+        args["pause_plan"] = json!({
+            "saved_decision": true,
+            "custom_response": true,
+            "containment_receipt_only": true,
+            "package_response": true,
+        });
+        let select = |args: &Value| call(&home, args, "select_claimed_native_review");
+        args["claim_saved_approval"] = json!(false);
+        assert_eq!(select(&args)["payload"]["action"], "saved_decision");
+        args["claim_saved_approval"] = json!(true);
+        assert_eq!(select(&args)["payload"]["action"], "saved_decision");
+        args["pause_plan"]["saved_decision"] = json!(false);
+        assert_eq!(select(&args)["payload"]["action"], "custom_response");
+        args["pause_plan"]["custom_response"] = json!(false);
+        let reply = select(&args);
+        assert_eq!(
+            reply["payload"]["action"],
+            if blocked { "reuse" } else { "containment" },
+            "{reply}"
+        );
+        args["spend_before_ms"] = json!(1);
+        let late = select(&args);
+        assert_eq!(
+            late["payload"]["reuse"],
+            json!(blocked.then_some("blocked")),
+            "{late}"
+        );
+        assert_eq!(effects(&home), json!([]));
+        std::fs::remove_dir_all(home).unwrap();
+    }
+}
+
+#[test]
+fn a_claimed_pause_plan_preserves_blocks_and_cannot_spend_an_approval() {
+    for blocked in [false, true] {
+        let (home, mut args) = settle_home(&format!("claimed-pause-plan-{blocked}"), blocked);
+        args["claimed_saved_allow_hash"] = json!("not-the-reviewed-hash");
+        args["claim_saved_approval"] = json!(false);
+        args["pause_plan"] = json!({
+            "saved_decision": false,
+            "custom_response": false,
+            "containment_receipt_only": false,
+            "package_response": false,
+        });
+        let preview = call(&home, &args, "settle_claimed_native_review");
+        let reuse = blocked.then_some("blocked");
+        assert_eq!(preview["status"], "ok", "{preview}");
+        assert_eq!(
+            preview["payload"],
+            json!({
+                "action": if blocked { "reuse" } else { "queue" },
+                "without_reuse": blocked.then_some("queue"),
+                "reuse": reuse,
+            })
+        );
+        args["claim_saved_approval"] = json!(true);
+        let invalid = call(&home, &args, "settle_claimed_native_review");
+        assert_eq!(
+            invalid["payload"]["message"],
+            "native_hook_review_pause_plan_invalid"
+        );
+        assert_eq!(effects(&home), json!([]));
+        args.as_object_mut().unwrap().remove("pause_plan");
+        let retry = call(&home, &args, "settle_claimed_native_review");
+        assert_eq!(
+            retry["payload"],
+            if blocked { "blocked" } else { "allowed" }
+        );
+        std::fs::remove_dir_all(home).unwrap();
+    }
+}
+
 /// The harness has stopped waiting for a late claiming retry, so the Allow
 /// once behind it stays for the next retry, which takes it in time.
 #[test]

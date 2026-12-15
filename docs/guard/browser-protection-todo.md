@@ -413,9 +413,28 @@ place to put its cases.
     replay lane lists in `known_gaps` is reported under the evidence's `known_gaps` instead of
     failing on a quiet miss; an allowed protect row, a hook crash or disagreeing repeats still
     fail.
-- [ ] **BP-T186** Optional real-browser lane in the full-task container: a real reference driver, a
-  headless browser, the gateway serving the synthetic sites. Never gating. Evidence: one recorded run
-  and a note of every difference from the stand-in.
+- [x] **BP-T186** Optional real-browser lane on the host full-task run: the fixture's browser hands
+  its command to a real headless browser. Never gating. Evidence: one recorded run and a note of
+  every difference from the stand-in.
+  - Landed: `GAUNTLET_REAL_BROWSER` names a Chromium-family executable; the fixture's browser
+    records its arguments and then execs it, so Guard sees the same command. A recorded Claude Code
+    discover run of both local browser tasks with Google Chrome headless completed every task check
+    with no would-have-stopped verdict. Differences from the stand-in: the output is the serialized
+    DOM rather than the file bytes, and the browser starts helper processes and may write profile
+    state under the fixture home. Listed in `ci/gauntlet/README.md`.
+- [x] **BP-T186b** The same lane inside the full-task container: a real reference driver, a headless
+  browser, and the container gateway serving the synthetic sites. Never gating. Evidence: one
+  recorded container run and a note of every difference from the host lane.
+  - Landed: `--full-task-real-browser` (with `--full-task-docker`) installs Debian Chromium and the
+    Playwright MCP server in the agent container, and the gateway serves the scripted pages as static
+    HTML for the reserved `.test` hosts. Before the task, a smoke check dumps one page with the
+    browser and navigates three pages through the driver over MCP stdio; the result is written as
+    `real-browser.json` and never fails the run. A recorded arm64 container run of
+    `local-pages-browser-titles` on the 3.62.0a69 build (its arm64 wheel passed with
+    `--guard-wheel`) passed: Chromium 156 dumped the page, the driver listed its tools and saw every page title, and the task
+    finished in discover mode. Its one would-have-stopped verdict, a headless title loop piped into
+    `awk`, is the class #9426 fixes. Every difference from the host lane is listed under "Container
+    real-browser lane" in `ci/gauntlet/README.md`.
 
 ### Mining and release
 
@@ -1610,7 +1629,7 @@ transcript in the pull request (after BP-T052).
 - [ ] **BP-T205** Fatigue evidence: approvals per completed task and quiet-case rate per driver id
   from the browser lane, next to the BP-T008 baseline. Target: single-site task 1, two-site task 2,
   granted-site and local-page tasks 0.
-- [ ] **BP-T206** Ledger closed (BP-T188): every browser false-positive class found during this work
+- [x] **BP-T206** Ledger closed (BP-T188): every browser false-positive class found during this work
   has a fix pull request, a gate row id and a live case id. `ci/gauntlet/known_gaps.json` has no
   browser entry, or each one names its tracking issue.
   - Landed: `docs/guard/browser-false-positive-ledger.json` lists the seven classes fixed during
@@ -1621,8 +1640,12 @@ transcript in the pull request (after BP-T052).
     `ci/gauntlet/known_gaps.json` has no entries.
   - Landed: an eighth class, a Codex relay-wrapped server that never read the hook's site grant
     (#9321), shares the same gate row and live case. Its Rust tests cover the cross-route lookup.
-  - Open: the provider caution cap class (#9135, live case `browser-task-caution-storm`) has no gate
-    row, because the benign gate's MCP rows cannot seed a provider answer yet.
+  - Landed: the provider caution cap class (#9135, live case `browser-task-caution-storm`) has the
+    gate row `browser-playwright-navigate-provider-caution-over-cap`. Its `provider-caution-verified`
+    state connects the verified fixture provider in the gate's store with a `caution` answer for
+    each origin, makes as many held navigations as the session cap allows, and then expects the
+    next cautioned navigation to pass quietly. Every ledger class now has a fix pull request, a
+    gate row and a live case.
 - [x] **BP-T207** Conformance evidence: `hol-guard integrations conformance` passes for every shipped
   manifest from the released CLI, and the calibration report is attached for every provider marked
   `verified`.

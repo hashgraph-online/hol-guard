@@ -241,3 +241,112 @@ fn an_unclassified_call_says_so_and_offers_no_grant() {
     assert!(text.contains("  unclassified: tool_not_listed\n"));
     assert!(text.contains("No temporary browser grant can cover this call.\n"));
 }
+
+#[test]
+fn connect_reads_the_driver_and_harness() {
+    let parsed = parse(&words(&[
+        "connect",
+        "playwright",
+        "--harness=codex",
+        "--json",
+    ]));
+    let Ok(Parsed::Run(command)) = parsed else {
+        panic!("{parsed:?}");
+    };
+    assert!(command.json);
+    assert_eq!(
+        command.action,
+        Action::Connect {
+            driver: "playwright".to_owned(),
+            harness: "codex".to_owned(),
+        }
+    );
+    let (code, _, err) = run(&["connect", "playwright"]);
+    assert_eq!(code, 2);
+    assert!(err.contains("required: --harness"), "{err}");
+    let (code, _, err) = run(&["connect", "--harness", "codex"]);
+    assert_eq!(code, 2);
+    assert!(err.contains("required: driver"), "{err}");
+    let (code, _, err) = run(&["explain", "--harness", "codex"]);
+    assert_eq!(code, 2);
+    assert!(err.contains("unrecognized arguments: --harness"), "{err}");
+    let (_, out, _) = run(&["connect", "--help"]);
+    assert!(
+        out.contains("Nothing is written from the terminal"),
+        "{out}"
+    );
+}
+
+#[test]
+fn connect_text_hands_over_the_link_and_never_writes() {
+    use crate::browser_connect_cli::render as connect_text;
+    use crate::browser_driver_connect::{plan, Environment};
+    let home = tempfile::tempdir().unwrap();
+    let environment = Environment {
+        home: home.path().to_path_buf(),
+        variables: std::collections::HashMap::new(),
+    };
+    let preview = plan("playwright", "claude-code", &environment).unwrap();
+    let link =
+        "http://127.0.0.1:4781/extensions/browser/connect/browser.playwright-mcp/claude-code";
+    let text = connect_text(&preview, Some(link), None);
+    assert!(text.contains("Nothing was written."), "{text}");
+    assert!(text.contains(link), "{text}");
+    assert!(text.contains("Restart Claude Code"), "{text}");
+    assert!(text.contains("--isolated"), "{text}");
+    assert!(!home.path().join(".claude.json").exists());
+    assert!(
+        text.contains("does not see your signed-in Chrome tabs"),
+        "{text}"
+    );
+    let reason = "No running HOL Guard service was found for the Guard home x.";
+    let offline = connect_text(&preview, None, Some(reason));
+    assert!(
+        offline.contains("no confirmation link could be made"),
+        "{offline}"
+    );
+    assert!(offline.contains(reason), "{offline}");
+    assert!(offline.contains("Connect a driver"), "{offline}");
+    assert!(offline.contains("--user-data-dir"), "{offline}");
+    assert!(!offline.contains("is not running"), "{offline}");
+    // The dashboard connects Playwright MCP only, so another driver is told
+    // to rerun the command instead.
+    let devtools = plan("chrome-devtools", "codex", &environment).unwrap();
+    let other = connect_text(&devtools, None, Some(reason));
+    assert!(!other.contains("Connect a driver"), "{other}");
+    assert!(other.contains("run this command again"), "{other}");
+}
+
+#[test]
+fn connect_json_names_why_no_link_was_made() {
+    let guard_home = tempfile::tempdir().unwrap();
+    let user_home = tempfile::tempdir().unwrap();
+    let home = guard_home.path().to_str().unwrap();
+    // The settings files come from an empty home, not this host's.
+    let environment = crate::browser_driver_connect::Environment {
+        home: user_home.path().to_path_buf(),
+        variables: std::collections::HashMap::new(),
+    };
+    let mut out = Vec::new();
+    let mut err = Vec::new();
+    let code = crate::browser_connect_cli::run_in(
+        Some(home),
+        "playwright",
+        "codex",
+        true,
+        Some(environment),
+        &mut out,
+        &mut err,
+    );
+    assert_eq!(code, 0);
+    let answer: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(answer["written"], false);
+    assert!(answer["confirm_url"].is_null(), "{answer}");
+    assert_eq!(
+        answer["confirm_link_error"]["code"],
+        "guard_service_not_found"
+    );
+    let message = answer["confirm_link_error"]["message"].as_str().unwrap();
+    assert!(message.contains("--guard-home"), "{message}");
+    assert!(message.contains("hol-guard daemon ensure"), "{message}");
+}

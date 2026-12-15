@@ -13,6 +13,7 @@
 use std::path::Path;
 use std::time::Instant;
 
+use crate::pretool::workspace_contained::environment_reads;
 use guard_contracts::{GuardExecutionEnvironmentV1, PreToolResultV1};
 use serde_json::Value;
 
@@ -274,7 +275,7 @@ pub(super) fn contained(
     // `.tool-versions`, or a chain beside local Git writes, runs here.
     // The sandbox runs in the admitted workspace, so a fed program may name it
     // by its absolute path as well as by a relative one.
-    let admitted = crate::pretool::workspace_contained::admitted_workspace(context);
+    let admitted = crate::pretool::workspace_contained::sandbox_directory(context);
     let (stripped, _, names_files, entered) = project_scan(command, admitted.as_deref())?;
     if entered && !readers::lead_admitted(&stripped, command, context) {
         return None;
@@ -372,10 +373,11 @@ pub(super) fn contained(
     }
     // The sandbox runs the command as written, so its shape is the stripped text's.
     contained_shape(command, &stripped, &workspace)?;
+    let reviewed_payload = readers::reviewed_payload(payload, command, &stripped, entered);
     let raw = super::evaluate_envelope(
         harness,
         event,
-        &readers::reviewed_payload(payload, command, &stripped, entered),
+        &reviewed_payload,
         None,
         deadline,
         context,
@@ -385,7 +387,23 @@ pub(super) fn contained(
     // On macOS the raw text can earn the same narrower profile on its own.
     let raw_reviewed = raw.reason_code == "native_command_review_required"
         || (narrower && raw.reason_code == projected.reason_code);
-    if raw.action.sensitive_target || !raw_reviewed {
+    let environment_only = environment_reads::reviewed_read(&raw, command);
+    // A program whose only sensitive mark is a protected word in its text,
+    // such as a test building `http://:password@host/`, runs in the sandbox,
+    // which withholds every credential path, once the workspace holds no
+    // credential-named file the sandbox would leave readable. The walk covers
+    // the admitted workspace only, so a program run after a `cd` elsewhere,
+    // whose files the walk never saw, keeps its review.
+    let keyword_only = !environment_only
+        && !entered
+        && crate::pretool::workspace_contained::sensitive::reviewed_read(
+            &raw,
+            command,
+            context,
+            &reviewed_payload,
+            &workspace,
+        );
+    if (raw.action.sensitive_target || !raw_reviewed) && !environment_only && !keyword_only {
         return None;
     }
     let mut projected = projected;

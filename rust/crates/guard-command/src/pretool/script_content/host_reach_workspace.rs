@@ -23,16 +23,55 @@ use std::path::Path;
 /// roots, when it is plain enough to match as written. Empty otherwise, so
 /// nothing is read as local.
 pub(super) fn spellings(workspace: Option<&Path>) -> Vec<String> {
-    workspace
-        .map(|workspace| workspace.to_string_lossy().into_owned())
-        .filter(|spelling| plain_absolute(spelling))
-        .into_iter()
-        .collect()
+    let Some(spelling) = workspace.map(|workspace| portable(&workspace.to_string_lossy())) else {
+        return Vec::new();
+    };
+    if !plain_absolute(&spelling) {
+        return Vec::new();
+    }
+    // Windows reads a drive letter in either case, and a program may spell
+    // the checkout with either.
+    match drive_letter(&spelling) {
+        Some(letter) => {
+            let rest = &spelling[1..];
+            vec![
+                format!("{}{rest}", letter.to_ascii_uppercase()),
+                format!("{}{rest}", letter.to_ascii_lowercase()),
+            ]
+        }
+        None => vec![spelling],
+    }
+}
+
+/// A Windows drive path (`C:\work\app`, or its verbatim `\\?\C:\work\app`
+/// form) in the spelling a Python string uses for it, `C:/work/app`: a
+/// backslash in a plain string literal starts an escape, so programs write
+/// the forward-slash form. Any other path is returned as it is.
+fn portable(spelling: &str) -> String {
+    let drive = spelling.strip_prefix(r"\\?\").unwrap_or(spelling);
+    if drive_letter(drive).is_some() && drive.as_bytes().get(2) == Some(&b'\\') {
+        drive.replace('\\', "/")
+    } else {
+        spelling.to_owned()
+    }
+}
+
+/// The letter of a `C:/...` drive path.
+fn drive_letter(spelling: &str) -> Option<char> {
+    let mut chars = spelling.chars();
+    let letter = chars.next().filter(char::is_ascii_alphabetic)?;
+    (chars.next() == Some(':')).then_some(letter)
 }
 
 /// An absolute path below the root, with no character a Python string or the
-/// reach screen reads specially.
+/// reach screen reads specially. A drive path counts from the `/` after its
+/// `C:`.
 fn plain_absolute(spelling: &str) -> bool {
+    let spelling = if drive_letter(spelling).is_some() {
+        &spelling[2..]
+    } else {
+        spelling
+    };
     spelling.len() > 1
         && spelling.starts_with('/')
         && !spelling.ends_with('/')
@@ -190,6 +229,7 @@ fn local_entry(line: &str, spellings: &[String]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::localize;
+    use std::path::Path;
 
     #[test]
     fn a_sys_path_entry_naming_the_workspace_reads_as_the_relative_entry() {
@@ -217,6 +257,37 @@ mod tests {
             ),
         ] {
             assert_eq!(localize(source, &spellings), local, "{source:?}");
+        }
+    }
+
+    #[test]
+    fn a_windows_workspace_is_matched_in_its_forward_slash_spelling() {
+        let spellings = super::spellings(Some(Path::new(r"\\?\C:\work\app")));
+        assert_eq!(spellings, ["C:/work/app", "c:/work/app"]);
+        assert_eq!(super::spellings(Some(Path::new(r"C:\work\app"))), spellings);
+        for (source, local) in [
+            (
+                "import sys\nsys.path.insert(0, 'C:/work/app/src')\nimport pkg",
+                "import sys\nsys.path.insert(0, 'src')\nimport pkg",
+            ),
+            ("sys.path.append(\"c:/work/app\")", "sys.path.append(\".\")"),
+        ] {
+            assert_eq!(localize(source, &spellings), local, "{source:?}");
+        }
+        for source in [
+            "sys.path.insert(0, 'C:/work/app-old/src')",
+            "sys.path.insert(0, 'C:/work/app/../x')",
+            "sys.path.insert(0, 'D:/work/app/src')",
+            "sys.path.insert(0, 'C:\\work\\app\\src')",
+            "open('C:/work/app/a.txt')",
+        ] {
+            assert_eq!(localize(source, &spellings), source, "{source:?}");
+        }
+        for unusual in [r"C:\work\a pp", r"C:\", r"\\server\share\app", "C:work"] {
+            assert!(
+                super::spellings(Some(Path::new(unusual))).is_empty(),
+                "{unusual:?}"
+            );
         }
     }
 

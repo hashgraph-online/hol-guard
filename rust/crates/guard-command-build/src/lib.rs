@@ -81,6 +81,8 @@ mod command_structured_matchers;
 mod command_tokens;
 #[path = "../../guard-command/src/contained_argv.rs"]
 pub mod contained_argv;
+#[path = "../../guard-command/src/contained_entry.rs"]
+pub mod contained_entry;
 #[path = "../../guard-command/src/contained_expectation.rs"]
 mod contained_expectation;
 #[path = "../../guard-command/src/contained_git.rs"]
@@ -91,13 +93,21 @@ mod contained_inline_target;
 mod contained_node_tool;
 #[path = "../../guard-command/src/contained_package_test.rs"]
 pub mod contained_package_test;
+#[path = "../../guard-command/src/contained_path_classes.rs"]
+pub mod contained_path_classes;
 #[path = "../../guard-command/src/contained_prefix.rs"]
 mod contained_prefix;
+#[cfg(unix)]
+#[path = "../../guard-command/src/contained_prompt_reads.rs"]
+pub mod contained_prompt_reads;
 #[path = "../../guard-command/src/contained_run_prefix.rs"]
 mod contained_run_prefix;
 #[cfg(unix)]
 #[path = "../../guard-command/src/contained_runner/mod.rs"]
 pub mod contained_runner;
+#[cfg(unix)]
+#[path = "../../guard-command/src/contained_session_tmp.rs"]
+pub mod contained_session_tmp;
 #[path = "../../guard-command/src/containment_compatibility.rs"]
 mod containment_compatibility;
 #[path = "../../guard-command/src/contributed_mcp_decision.rs"]
@@ -387,6 +397,8 @@ mod tsc_project;
 pub mod typescript_launch_evidence;
 #[path = "../../guard-command/src/vite_output.rs"]
 pub mod vite_output;
+#[path = "../../guard-command/src/windows_path_spelling.rs"]
+pub mod windows_path_spelling;
 #[cfg(windows)]
 #[path = "../../guard-command/src/windows_script_ops.rs"]
 pub mod windows_script_ops;

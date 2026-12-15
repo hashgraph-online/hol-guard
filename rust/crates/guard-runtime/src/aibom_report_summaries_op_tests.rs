@@ -29,6 +29,7 @@ fn request(snapshots: Vec<AibomSummarySnapshotV1>) -> AibomReportSummariesReques
         request_id: "req-1".to_owned(),
         generated_at: "2026-10-22T00:00:00Z".to_owned(),
         snapshots,
+        presentation: None,
     }
 }
 
@@ -258,5 +259,90 @@ fn the_reply_binds_the_digest_of_the_request_it_answered() {
     assert_eq!(
         first_sha,
         request_digest_with_limit(&first, AIBOM_REPORT_SUMMARIES_MAX_REQUEST_BYTES).unwrap()
+    );
+}
+
+#[test]
+fn presentation_is_additive_and_confines_untrusted_cells() {
+    use guard_contracts::{
+        AibomReportMarkdownRowV1, AibomReportPresentationV1, AibomReportRedactionV1,
+    };
+
+    let blank = || AibomSummarySnapshotV1 {
+        items: vec![],
+        finding_count: 0,
+        source_count: 0,
+        drift_states: vec![],
+    };
+    let mut linked = blank();
+    linked.items.push(AibomSummaryItemV1 {
+        item_kind: "skill".into(),
+        risk_level: "low".into(),
+        drift_state: "unchanged".into(),
+        trust_resolution: Value::Null,
+        source_links: json!([null, null]),
+        source_of_truth: json!({}),
+    });
+    let mut request = request(vec![linked, blank()]);
+    let baseline = decode(&request);
+    request.presentation = Some(AibomReportPresentationV1 {
+        redaction: vec![
+            AibomReportRedactionV1 {
+                raw_values_included: false,
+                field_names: vec!["headers".into(), "argv".into()],
+            },
+            AibomReportRedactionV1 {
+                raw_values_included: true,
+                field_names: vec!["headers".into()],
+            },
+        ],
+        rows_only: false,
+        cell_fragment: None,
+        markdown_rows: Some(vec![AibomReportMarkdownRowV1 {
+            cells: [
+                "one\r\n<example>& | `code`\u{2028}end\n".into(),
+                "codex".into(),
+                "skill_file".into(),
+                "global".into(),
+                "unknown".into(),
+            ],
+            present: true,
+        }]),
+    });
+    let candidate = decode(&request);
+    let mut payload = candidate.payload.unwrap();
+    let presentation = payload
+        .as_object_mut()
+        .unwrap()
+        .remove("presentation")
+        .unwrap();
+    assert_eq!(payload, baseline.payload.unwrap());
+    assert_ne!(candidate.request_sha256, baseline.request_sha256);
+    assert_eq!(
+        presentation["redaction_report"],
+        json!({"rawValuesIncluded":true,"redactedFields":["argv","headers"],"symlinkItems":1,"snapshots":2})
+    );
+    let markdown = presentation["markdown"]["body"].as_str().unwrap();
+    assert_eq!(
+        markdown,
+        concat!(
+            r"| one &lt;example&gt;&amp; \| \`code\` end | codex | skill\_file | global | unknown | yes |",
+            "\n"
+        )
+    );
+    assert_eq!(
+        markdown
+            .lines()
+            .filter(|line| line.starts_with("| "))
+            .count(),
+        1
+    );
+
+    request.presentation.as_mut().unwrap().markdown_rows = None;
+    assert!(decode(&request).payload.unwrap()["presentation"]["markdown"].is_null());
+    request.presentation.as_mut().unwrap().redaction.pop();
+    assert_eq!(
+        evaluate_aibom_report_summaries(&request).unwrap_err(),
+        "native_aibom_report_summaries_invalid"
     );
 }

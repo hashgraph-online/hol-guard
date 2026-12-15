@@ -178,6 +178,7 @@ pub(crate) fn local_executable_package_alias(name: &str) -> &str {
         "tsc" => "typescript",
         "lab" => "@hapi/lab",
         "cucumber-js" => "@cucumber/cucumber",
+        "biome" => "@biomejs/biome",
         other => other,
     }
 }

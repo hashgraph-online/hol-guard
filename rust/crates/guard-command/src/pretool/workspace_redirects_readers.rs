@@ -27,11 +27,17 @@
 //! reads, though: `ls`, `cat`, `head`, `tail`, `wc`, `grep` and `pwd` only
 //! print, `echo` and `printf` print their own words, and ripgrep counts only
 //! when no inherited configuration file can add options to it, the same bar
-//! the lead meets. Git stays out of the tail: its configuration and
+//! the lead meets. A test run or a project script may follow too
+//! (`pytest`, `python -m pytest`, `python -m unittest`, `python tests/x.py`):
+//! the program could prepare what they run, but the sandbox bounds both the
+//! same way it bounds `python -c '…'; python -m pytest`, which already runs
+//! there. Other modules, `-c` text and options stay out. Git stays out of the tail: its configuration and
 //! attributes can name a pager, a diff driver or a monitor that the program
 //! may just have written. The trailing readers take no redirect either, so
-//! nothing they print reaches a file. The whole command still runs in the
-//! workspace sandbox.
+//! nothing they print reaches a file. They may also be piped from the
+//! program on the heredoc's own first line (`python3 - <<'EOF' 2>&1 | grep
+//! -v Warning`), where the shell runs them beside it just the same. The
+//! whole command still runs in the workspace sandbox.
 
 use serde_json::Value;
 
@@ -114,6 +120,43 @@ fn shell_words(segment: &str) -> Vec<String> {
         .collect()
 }
 
+/// Whether `command` runs `tail` at the end of its first line, after the
+/// one heredoc that feeds the program, and then only that heredoc's body:
+/// `python3 - <<'EOF' 2>&1 | grep -v Warning`, the body and `EOF`. The shell
+/// reads the body after that line, so the readers there still run beside the
+/// program exactly as projected. A command after the body ends the text with
+/// something other than the delimiter and is not taken here.
+fn tail_on_heredoc_line(command: &str, tail: &str) -> bool {
+    let Some((head, body)) = command.trim_start().split_once('\n') else {
+        return false;
+    };
+    let Some(before) = head.trim_end().strip_suffix(tail) else {
+        return false;
+    };
+    let Some((_, operator)) = before.split_once("<<") else {
+        return false;
+    };
+    let (strip_tabs, word) = match operator.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, operator),
+    };
+    let delimiter = word
+        .split_whitespace()
+        .next()
+        .unwrap_or_default()
+        .trim_matches(['\'', '"']);
+    let last = body.trim_end_matches('\n').rsplit('\n').next();
+    let last = if strip_tabs {
+        last.map(|line| line.trim_start_matches('\t'))
+    } else {
+        last
+    };
+    !tail.contains('\n')
+        && !operator.contains("<<")
+        && !delimiter.is_empty()
+        && last == Some(delimiter)
+}
+
 /// Programs that only print their own words, read after the program.
 const PRINTERS: &[&str] = &["echo", "printf"];
 
@@ -142,7 +185,10 @@ impl Readers<'_> {
     fn spelled_in(&self, command: &str) -> bool {
         match self {
             Readers::Lead(lead) => command.trim_start().starts_with(lead),
-            Readers::Tail(tail) => command.trim_end().ends_with(tail.trim_end()),
+            Readers::Tail(tail) => {
+                let tail = tail.trim_end();
+                command.trim_end().ends_with(tail) || tail_on_heredoc_line(command, tail)
+            }
         }
     }
 
@@ -176,7 +222,44 @@ fn trailing_reader(segment: &str) -> bool {
     match words.first().map(String::as_str) {
         Some("git") => false,
         Some(program) if PRINTERS.contains(&program) => true,
+        _ if python_test_or_script(&words)
+            && !crate::native_command_controls::python_stdin(segment) =>
+        {
+            true
+        }
         _ => reader(segment),
+    }
+}
+
+/// Whether the words run the project's tests or one of its scripts:
+/// `pytest ...`, `python -m pytest ...`, `python3 -m unittest ...` or
+/// `python tests/x.py`. Agents probe with a heredoc and then run the suite;
+/// the same chain spelled with `python -c` or a builtin-only heredoc already
+/// runs in the sandbox. Other modules (`-m pip`), option-led launches, `-c`
+/// text and stdin-fed interpreters stay out.
+fn python_test_or_script(words: &[String]) -> bool {
+    let Some(program) = words.first().map(String::as_str) else {
+        return false;
+    };
+    if program == "pytest" {
+        return true;
+    }
+    let interpreter = program == "python"
+        || program.strip_prefix("python3").is_some_and(|rest| {
+            rest.is_empty()
+                || rest.strip_prefix('.').is_some_and(|minor| {
+                    !minor.is_empty() && minor.chars().all(|c| c.is_ascii_digit())
+                })
+        });
+    if !interpreter {
+        return false;
+    }
+    match words.get(1).map(String::as_str) {
+        Some("-m") => words
+            .get(2)
+            .is_some_and(|module| matches!(module.as_str(), "pytest" | "unittest")),
+        Some(script) => !script.starts_with('-') && script.ends_with(".py"),
+        None => false,
     }
 }
 

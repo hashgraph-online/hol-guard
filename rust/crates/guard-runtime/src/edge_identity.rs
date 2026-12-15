@@ -102,14 +102,24 @@ pub(super) fn request_payload_identity(
     Ok(Value::Object(identity))
 }
 
-/// Claude Code's Bash tool carries a `description`: a label the model writes
+/// Claude Code's shell tools: `Bash`, and `PowerShell`, which Claude Code uses
+/// on Windows (always when Git Bash is not installed). Both take the same
+/// model-written `description` next to `command`.
+const CLAUDE_LABELLED_SHELL_TOOLS: [&str; 2] = ["Bash", "PowerShell"];
+
+/// Claude Code's shell tools carry a `description`: a label the model writes
 /// for the person watching, which the shell never sees. The agent often words
 /// it differently on the retry an approval unblocks, so committing it sent an
-/// unchanged command back to review. Only that one field of that one tool is
-/// dropped; `command`, `timeout`, `run_in_background` and the sandbox switch
-/// stay in the commitment.
+/// unchanged command back to review. On Windows that made every Allow once
+/// miss its PowerShell retry and queue a new review in a loop (#9416). Only
+/// that one field of those tools is dropped; `command`, `timeout`,
+/// `run_in_background` and the sandbox switch stay in the commitment.
 fn drop_retry_label(identity: &mut serde_json::Map<String, Value>, harness: &str) {
-    if harness != "claude-code" || identity.get("tool_name").and_then(Value::as_str) != Some("Bash")
+    if harness != "claude-code"
+        || !identity
+            .get("tool_name")
+            .and_then(Value::as_str)
+            .is_some_and(|tool| CLAUDE_LABELLED_SHELL_TOOLS.contains(&tool))
     {
         return;
     }

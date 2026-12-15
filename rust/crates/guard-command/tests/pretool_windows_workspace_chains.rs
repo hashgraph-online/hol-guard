@@ -5,6 +5,8 @@
 //! shell, so only the lists the planner reads into steps are admitted; every
 //! other shape keeps its review.
 
+#[path = "windows_chains/pytest.rs"]
+mod pytest;
 mod windows_chains;
 
 use std::path::Path;

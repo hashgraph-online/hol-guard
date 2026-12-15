@@ -46,6 +46,7 @@
       "reason_code": "provider-integration-review",
       "driver": "browser.playwright-mcp",
       "fix_pr": 9135,
+      "gate_row": "browser-playwright-navigate-provider-caution-over-cap",
       "live_case": "browser-task-caution-storm"
     },
     {

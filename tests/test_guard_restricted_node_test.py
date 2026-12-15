@@ -28,12 +28,10 @@ def test_mutable_shell_entrypoint_is_not_a_node_runtime(tmp_path: Path) -> None:
         )
 
 
-@pytest.mark.parametrize("platform,value", [("darwin", 67), ("linux", 105)])
-def test_native_process_budget_is_presented_without_python_measurement(monkeypatch, platform, value):
+@pytest.mark.parametrize("value", [67, 105])
+def test_native_process_budget_is_presented_without_python_measurement(monkeypatch, value):
     from codex_plugin_scanner.guard import native_restricted_pytest as transport
-    from codex_plugin_scanner.guard.runtime import restricted_pytest_sandbox as sandbox
 
-    monkeypatch.setattr(sandbox.sys, "platform", platform)
     calls = []
 
     def call(action, **kwargs):
@@ -41,7 +39,7 @@ def test_native_process_budget_is_presented_without_python_measurement(monkeypat
         return {"value": value}
 
     monkeypatch.setattr(transport, "_call", call)
-    assert sandbox._current_user_process_ceiling() == value
+    assert transport.restricted_native("process_ceiling", {}, int) == value
     assert calls[0]["body"]["operation"] == "process_ceiling"
 
 
@@ -56,12 +54,10 @@ def test_native_process_budget_is_presented_without_python_measurement(monkeypat
 )
 def test_unavailable_process_budget_cannot_start_execution(monkeypatch, response):
     from codex_plugin_scanner.guard import native_restricted_pytest as transport
-    from codex_plugin_scanner.guard.runtime import restricted_pytest_sandbox as sandbox
 
-    monkeypatch.setattr(sandbox.sys, "platform", "linux")
     monkeypatch.setattr(transport, "_call", lambda *a, **k: response)
     with pytest.raises(RestrictedPytestError):
-        sandbox._current_user_process_ceiling()
+        transport.restricted_native("process_ceiling", {}, int)
 
 
 @pytest.mark.usefixtures("native_context_digest")

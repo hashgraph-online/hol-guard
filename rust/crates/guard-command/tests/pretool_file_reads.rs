@@ -166,7 +166,7 @@ fn agent_plan_notes_are_readable_but_agent_state_is_not() {
         ("~/.codex/plans/evidence/review-a/runtime-final.json", true),
         ("~/.codex/plans/evidence/review-a/notes.txt", true),
         ("~/.claude/plans/quiet-guard.md", true),
-        ("~/.codex/plans/evidence/review-a/run.sh", false),
+        ("~/.codex/plans/evidence/review-a/run.sh", true),
         ("~/.codex/plans/evidence/review-a/credentials.json", false),
         ("~/.codex/plans/evidence/review-a/.env", false),
         ("~/.codex/plans/evidence/.cache/state.json", false),

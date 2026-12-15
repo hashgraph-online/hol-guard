@@ -216,6 +216,9 @@ def _write_state(guard_home: Path, state: UserHealthState) -> None:
 
 
 def _new_state(workspace_id: str, device_id: str, now: datetime) -> UserHealthState:
+    # Registration v1 requires ecdsa-p256-sha256. Both the lease verifier
+    # and low-S normalization use the P-256 group order.
+    # nosemgrep: python.cryptography.security.insufficient-ec-key-size.insufficient-ec-key-size
     private_key = ec.generate_private_key(ec.SECP256R1())
     private_pem = private_key.private_bytes(
         serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()

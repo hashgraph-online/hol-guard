@@ -230,6 +230,7 @@ const stableNetworkMarkup = renderToStaticMarkup(
   />,
 );
 assert(!stableNetworkMarkup.includes('data-navigation-item="networks"'), "Stable builds hide Network navigation");
+assert(stableNetworkMarkup.includes('data-navigation-item="swarm"'), "Standalone Swarm remains available");
 const enabledNetworkMarkup = renderToStaticMarkup(
   <ShellNavigation
     queuedCount={0}
@@ -241,6 +242,7 @@ const enabledNetworkMarkup = renderToStaticMarkup(
   />,
 );
 assert(enabledNetworkMarkup.includes('data-navigation-item="networks"'), "Enabled alpha builds show Network navigation");
+assert(!enabledNetworkMarkup.includes('data-navigation-item="swarm"'), "Swarm has only one navigation owner");
 assert(
   mainSource.indexOf('import "./shell-navigation.css"') <
     mainSource.indexOf('import "./responsive-layout.css"'),

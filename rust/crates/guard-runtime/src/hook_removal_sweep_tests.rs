@@ -3,10 +3,10 @@ use std::fs;
 use super::*;
 use crate::hook_removal_prune::text_is_guard;
 
-const GUARD_COMMAND: &str = "hol-guard hook --harness claude-code --event PreToolUse";
-const USER_COMMAND: &str = "/usr/local/bin/my-audit-hook --log";
+pub(super) const GUARD_COMMAND: &str = "hol-guard hook --harness claude-code --event PreToolUse";
+pub(super) const USER_COMMAND: &str = "/usr/local/bin/my-audit-hook --log";
 
-fn run(request: Value) -> Result<Value, String> {
+pub(super) fn run(request: Value) -> Result<Value, String> {
     let bytes = run_command(request.to_string().as_bytes())?;
     Ok(serde_json::from_slice(&bytes).expect("answer is JSON"))
 }
@@ -24,7 +24,7 @@ fn handler(command: &str) -> Value {
     json!({ "type": "command", "command": command })
 }
 
-fn claude_settings() -> Value {
+pub(super) fn claude_settings() -> Value {
     json!({
         "model": "opus",
         "hooks": {
@@ -457,6 +457,8 @@ fn requests_are_validated() {
         json!({ "schema": SCHEMA, "op": "delete" }),
         json!({ "schema": SCHEMA, "op": "files", "extra": 1 }),
         json!({ "schema": SCHEMA, "op": "files", "scope": scope, "candidates": [absolute] }),
+        json!({ "schema": SCHEMA, "op": "prepare-backup", "backup_dir": absolute, "scope": scope, "candidates": [absolute] }),
+        json!({ "schema": SCHEMA, "op": "sweep-summary", "candidates": [absolute] }),
         json!({ "schema": SCHEMA, "op": "sweep-file", "scope": scope, "path": absolute }),
         json!({ "schema": SCHEMA, "op": "sweep", "scope": { "harness": "claude-code", "home": absolute, "workspace": "relative" } }),
     ];

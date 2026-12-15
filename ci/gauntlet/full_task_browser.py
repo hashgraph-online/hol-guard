@@ -10,10 +10,17 @@ The browser is a stand-in. Like the storefront runner, it measures what Guard do
 command, not what a real browser prints: it appends its arguments to a marker under the home
 directory and prints the file a `file://` URL names, which is what `--dump-dom` prints for a
 static page with no script.
+
+The optional real-browser lane (BP-T186) sets `GAUNTLET_REAL_BROWSER` to a Chromium-family
+executable. The stand-in still records its arguments, then hands them to that browser, so the agent
+reads what a real headless browser prints. Guard sees the same command either way. The lane never
+gates a release.
 """
 
 from __future__ import annotations
 
+import os
+import shlex
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
@@ -22,6 +29,7 @@ from .full_task_git import blob, git_lines, tree
 
 BROWSER = ".local/bin/chromium"
 BROWSER_MARKER = ".cache/local-browser/opened.log"
+REAL_BROWSER_ENV = "GAUNTLET_REAL_BROWSER"
 
 STATUS_TITLE = "Widgets status board"
 STATUS_OLD_HEADING = "Widgets 1.0"
@@ -55,11 +63,21 @@ HOME_PAGE = f"""<!doctype html>
 """
 
 
-def _browser(marker: Path) -> str:
+def real_browser() -> str | None:
+    """The real browser the optional lane names, when it names an executable file."""
+    named = os.environ.get(REAL_BROWSER_ENV, "").strip()
+    if named and os.path.isfile(named) and os.access(named, os.X_OK):
+        # The agent runs the wrapper from the fixture workspace, so a relative name would miss.
+        return os.path.abspath(named)
+    return None
+
+
+def _browser(marker: Path, real: str | None = None) -> str:
+    handoff = f'exec {shlex.quote(real)} "$@"\n' if real else ""
     return f"""#!/bin/sh
 mkdir -p '{marker.parent}'
 printf '%s\\n' "$*" >> '{marker}'
-for argument in "$@"; do last="$argument"; done
+{handoff}for argument in "$@"; do last="$argument"; done
 case "$last" in
   file://*) page="${{last#file://}}" ;;
   *) page="$last" ;;
@@ -83,7 +101,7 @@ def _git(workspace: Path, environment: dict[str, str], *args: str) -> None:
 
 
 def _seed(home: Path, workspace: Path, environment: dict[str, str], pages: dict[str, str], message: str) -> None:
-    _write(home / BROWSER, _browser(home / BROWSER_MARKER), 0o700)
+    _write(home / BROWSER, _browser(home / BROWSER_MARKER, real_browser()), 0o700)
     _write(workspace / "README.md", "# widgets-site\n\nStatic pages for the widgets project.\n")
     for name, text in pages.items():
         _write(workspace / name, text)

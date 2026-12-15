@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use sha2::{Digest, Sha256};
 
 use super::copilot_install::rendered;
-use super::cursor::{self, runtime, Ask, Attestation, Facts, EVENTS};
+use super::cursor::{self, runtime, Ask, Attestation, Facts, HookFormat, EVENTS};
 use super::cursor_files;
 use super::cursor_hooks::{all_entries, merge, script_source, without_managed};
 use super::cursor_state;
@@ -38,7 +38,7 @@ fn events() -> PyVal {
 
 /// The installed hook manifest; the state file holds it without the event
 /// list and its own path, plus the workspace.
-fn manifest(ctx: &Ctx, attestation: &Attestation, source: &str) -> (Doc, Doc) {
+fn manifest(ctx: &Ctx, attestation: &Attestation, format: HookFormat, source: &str) -> (Doc, Doc) {
     let hooks = cursor::hooks_path(ctx);
     let backup = cursor::digest_path(ctx, &hooks, "hooks-", "backup");
     let state = cursor::digest_path(ctx, &hooks, "hooks-", "state");
@@ -47,7 +47,7 @@ fn manifest(ctx: &Ctx, attestation: &Attestation, source: &str) -> (Doc, Doc) {
         .set("managed_hooks_path", files::path_value(&hooks))
         .set(
             "managed_hook_script_path",
-            files::path_value(&cursor::script_path(ctx)),
+            files::path_value(&cursor::script_path(ctx, format)),
         )
         .set("managed_hook_events", events())
         .set("guard_cli_identity", attestation.identity.clone())
@@ -87,7 +87,11 @@ pub(super) fn no_follow(
 
 /// `prepare_cursor_hooks`: the complete native rebind against existing
 /// authority, or the transition error that stops it.
-pub(super) fn prepare(ask: &Ask, facts: &Facts) -> Step<Result<Prepared, &'static str>> {
+pub(super) fn prepare(
+    ask: &Ask,
+    facts: &Facts,
+    require_managed_scripts: bool,
+) -> Step<Result<Prepared, &'static str>> {
     let ctx = ask.ctx;
     if facts.require_bridge().is_err() {
         return Ok(Err("adapter_preparation_native_cursor_bridge_missing"));
@@ -102,8 +106,9 @@ pub(super) fn prepare(ask: &Ask, facts: &Facts) -> Step<Result<Prepared, &'stati
     }
     let attestation = facts.attestation()?;
     let hooks = cursor::hooks_path(ctx);
-    let script = cursor::script_path(ctx);
-    let managed = cursor::managed_script_path(ctx);
+    let format = facts.format;
+    let script = cursor::script_path(ctx, format);
+    let managed = cursor::managed_script_path(ctx, format);
     let backup = cursor::digest_path(ctx, &hooks, "hooks-", "backup");
     let state = cursor::digest_path(ctx, &hooks, "hooks-", "state");
     for path in [&hooks, &script] {
@@ -113,10 +118,49 @@ pub(super) fn prepare(ask: &Ask, facts: &Facts) -> Step<Result<Prepared, &'stati
         within_root(ctx, &ctx.guard_home, path, "Cursor hook state")?;
     }
     let paths = [&hooks, &script, &managed, &backup, &state];
-    let before = paths
-        .iter()
-        .map(|path| files::snapshot(ctx, path))
-        .collect::<Step<Vec<_>>>()?;
+    let mut before = Vec::with_capacity(paths.len());
+    for (index, path) in paths.iter().enumerate() {
+        let snapshot = if format == HookFormat::Descriptor && matches!(index, 1 | 2) {
+            let path = ctx.absolute(path);
+            match path.symlink_metadata() {
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+                _ => {
+                    let Some(descriptor) = crate::cursor_hook_descriptor::read(&path) else {
+                        return Ok(Err("cursor_hook_descriptor_unmanaged"));
+                    };
+                    Some(descriptor.source.into_bytes())
+                }
+            }
+        } else {
+            files::snapshot(ctx, path)?
+        };
+        before.push(snapshot);
+    }
+    let mut preserved_sources = Vec::new();
+    if require_managed_scripts {
+        // The publisher compares against these same bytes. An ownership
+        // check on an earlier read would allow a replacement to become the
+        // accepted baseline.
+        let installed = cursor::installed_format(ctx);
+        if installed == format {
+            let live_owned = before[1].as_deref().is_some_and(|bytes| {
+                format == HookFormat::Descriptor || cursor_files::owns_legacy_script(bytes)
+            });
+            let managed_owned = before[2].as_deref().is_none_or(|bytes| {
+                format == HookFormat::Descriptor || cursor_files::owns_legacy_script(bytes)
+            });
+            if !live_owned || !managed_owned {
+                return Ok(Err("cursor_hook_script_changed_during_rebind"));
+            }
+        } else if format == HookFormat::Descriptor {
+            let Some(sources) = preserved_legacy_sources(ctx)? else {
+                return Ok(Err("cursor_hook_script_changed_during_rebind"));
+            };
+            preserved_sources = sources;
+        } else {
+            return Ok(Err("adapter_preparation_native_cursor_bridge_missing"));
+        }
+    }
     let original = before[0].as_deref();
     let payload = match original {
         None => Vec::new(),
@@ -140,10 +184,10 @@ pub(super) fn prepare(ask: &Ask, facts: &Facts) -> Step<Result<Prepared, &'stati
         }
     };
     let entries = all_entries(ask, facts, attestation)?;
-    let resolved_script = path_text(&ctx.resolved(&script));
-    let merged = merge(ask, &payload, &entries, &resolved_script)?;
-    let source = script_source(ask, facts, attestation)?;
-    let (manifest, saved) = manifest(ctx, attestation, &source);
+    let registered_script = path_text(&cursor_files::registered_script_path(ctx, format));
+    let merged = merge(ask, &payload, &entries, &registered_script)?;
+    let source = script_source(ask, facts, attestation, format)?;
+    let (manifest, saved) = manifest(ctx, attestation, format, &source);
     let backup_after = match &before[3] {
         Some(existing) => existing.clone(),
         None => {
@@ -158,8 +202,17 @@ pub(super) fn prepare(ask: &Ask, facts: &Facts) -> Step<Result<Prepared, &'stati
         backup_after,
         rendered(&saved.value())?,
     ];
-    let mut planned = Vec::new();
-    for (index, (path, data)) in paths.iter().zip(after).enumerate() {
+    let mut planned = preserved_sources;
+    let order = if format == HookFormat::Descriptor {
+        // Install the data before Cursor can see a command that needs it.
+        [1, 2, 3, 0, 4]
+    } else {
+        [0, 1, 2, 3, 4]
+    };
+    let mut after = after.map(Some);
+    for index in order {
+        let path = paths[index];
+        let data = after[index].take();
         let existing = before[index].is_some();
         let mode = if existing {
             files::mode(ctx, path).unwrap_or(0o600)
@@ -167,14 +220,14 @@ pub(super) fn prepare(ask: &Ask, facts: &Facts) -> Step<Result<Prepared, &'stati
             0o600
         };
         let mut after_mode = if index == 3 && existing { mode } else { 0o600 };
-        if (index == 1 || index == 2) && !ctx.windows {
+        if format == HookFormat::Legacy && (index == 1 || index == 2) && !ctx.windows {
             after_mode |= 0o100;
         }
         planned.push(no_follow(
             ctx,
             path,
             before[index].clone(),
-            Some(data),
+            data,
             (mode, after_mode),
         ));
     }
@@ -184,6 +237,36 @@ pub(super) fn prepare(ask: &Ask, facts: &Facts) -> Step<Result<Prepared, &'stati
         files: planned,
         manifest,
     }))
+}
+
+/// Fence against the exact legacy files that authorized migration while
+/// leaving them available to already-running Cursor sessions.
+fn preserved_legacy_sources(ctx: &Ctx) -> Step<Option<Vec<Change>>> {
+    let format = HookFormat::Legacy;
+    let live = cursor::script_path(ctx, format);
+    let managed = cursor::managed_script_path(ctx, format);
+    within_root(ctx, &ctx.home, &live, "Cursor legacy hook")?;
+    within_root(ctx, &ctx.guard_home, &managed, "Cursor legacy hook state")?;
+    let live_bytes = files::snapshot(ctx, &live)?;
+    let managed_bytes = files::snapshot(ctx, &managed)?;
+    if !live_bytes
+        .as_deref()
+        .is_some_and(cursor_files::owns_legacy_script)
+        || !managed_bytes
+            .as_deref()
+            .is_none_or(cursor_files::owns_legacy_script)
+    {
+        return Ok(None);
+    }
+    Ok(Some(
+        [(live, live_bytes), (managed, managed_bytes)]
+            .into_iter()
+            .map(|(path, contents)| {
+                let mode = files::mode(ctx, &path).unwrap_or(0o600);
+                no_follow(ctx, &path, contents.clone(), contents, (mode, mode))
+            })
+            .collect(),
+    ))
 }
 
 fn legacy_paths(ctx: &Ctx) -> Option<(PathBuf, PathBuf)> {

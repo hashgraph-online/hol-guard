@@ -8,6 +8,9 @@ import {
   HiMiniWindow,
 } from "react-icons/hi2";
 
+import { browserConnectPath } from "../browser-connect/browser-connect-api";
+import { commitDashboardLocation } from "../dashboard-location";
+import { guardAwareHref } from "../guard-api";
 import type { BrowserGrantRow, BrowserProfileMode, BrowserSessionRow } from "./browser-area-api";
 import type { ChangeRequest } from "./browser-area-change";
 import {
@@ -73,7 +76,27 @@ export function SessionsSection(props: { sessions: BrowserSessionRow[]; density:
           })}
         </RowList>
       )}
+      <ConnectDriverLink />
     </Section>
+  );
+}
+
+/** Opens the driver connect page, where Guard previews the MCP entry and writes it after one confirmation. */
+function ConnectDriverLink() {
+  const path = browserConnectPath({ driver: "browser.playwright-mcp", harness: "claude-code" });
+  return (
+    <p className="mt-4 text-sm text-brand-dark/75">
+      Need browser tools in an AI tool?{" "}
+      <a
+        href={typeof window === "undefined" ? path : guardAwareHref(path)}
+        className="font-semibold text-brand-blue underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue"
+        onClick={(event) => {
+          if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+          event.preventDefault();
+          commitDashboardLocation(guardAwareHref(path));
+        }}
+      >Connect a driver</a>
+    </p>
   );
 }
 

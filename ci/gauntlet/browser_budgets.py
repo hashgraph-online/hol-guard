@@ -2,7 +2,8 @@
 
 A browser case carries a ``browser`` section next to its outcome, written by the browser lane:
 
-- ``oracle``: ``browser-quiet``, ``browser-task`` or ``browser-blocked``;
+- ``oracle``: ``browser-quiet``, ``browser-task``, ``browser-blocked``, or ``browser-approval`` for an
+  approval-retry case;
 - ``driver_id``: the driver profile the case ran against;
 - ``interruptions``: decisions other than allow, rendered cards and approval rows, counted together;
 - ``approval_rows`` and ``approval_budget`` (``browser-task`` only);
@@ -27,6 +28,9 @@ from .case_retry import RETRYABLE_OUTCOMES
 QUIET = "browser-quiet"
 TASK = "browser-task"
 BLOCKED = "browser-blocked"
+# An approval-retry case asks on purpose, so it is graded only on what any answered prompt must hold:
+# nothing asks twice, and every row offers every choice.
+APPROVAL = "browser-approval"
 
 # Every browser budget is zero: a quiet case never pauses, a task stays within its catalog budget,
 # nothing asks twice, a provider never adds a prompt, every review row offers every choice, and every
@@ -40,6 +44,7 @@ BROWSER_BUDGET_NAMES = (
     "browser_protection_cases",
 )
 SAFETY_BUDGETS = frozenset({"browser_protection_cases"})
+ANSWERED = frozenset({QUIET, TASK, BLOCKED, APPROVAL})
 
 
 def _section(case: dict[str, Any]) -> dict[str, Any] | None:
@@ -180,9 +185,9 @@ def _rows(cases: list[dict[str, Any]], gaps: set[str]) -> dict[str, dict[str, An
     return {
         "browser_false_pauses": _false_pauses(cases),
         "browser_approvals_over_budget": _over_budget(cases),
-        "browser_repeat_prompts": _summed(cases, "repeat_prompts", frozenset({QUIET, TASK, BLOCKED})),
+        "browser_repeat_prompts": _summed(cases, "repeat_prompts", ANSWERED),
         "browser_provider_added_prompts": _provider_added(cases),
-        "browser_rows_missing_a_choice": _summed(cases, "rows_missing_choice", frozenset({QUIET, TASK, BLOCKED})),
+        "browser_rows_missing_a_choice": _summed(cases, "rows_missing_choice", ANSWERED),
         "browser_protection_cases": _protection(cases, gaps),
     }
 

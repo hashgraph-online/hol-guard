@@ -1,0 +1,344 @@
+import { useEffect, useId, useRef, useState } from "react";
+import { ActionButton, Badge } from "./approval-center-primitives";
+import { requestContextWorkspace, type ContextProof, type ContextWorkspaceScope } from "./context-assistance/workspaces-api";
+import { AgentNetworkContextApprovalStaleError, fetchWithGuardAuth, prepareAgentNetworkContext, submitAgentNetworkHookEffect, type AgentNetworkContextApproval, type AgentNetworkContextRecipient, type AgentNetworkPendingContextSend } from "./guard-api";
+import type { GuardApprovalGatePublicConfig } from "./guard-types";
+import { SettingsSaveProofModal } from "./settings-save-proof-modal";
+import { initialWork, validWork, workDocument, WorkFields } from "./network-work-draft";
+
+type DeliveryState = import("./guard-api").AgentNetworkDeliveryState;
+class DraftError extends Error {}
+const deliveryLabels: Record<DeliveryState, string> = {
+  accepted: "Accepted by the relay",
+  acknowledged: "Relay reports an acknowledgement",
+  peer_verified: "Delivery verified",
+  expired: "Expired",
+};
+const noteByteLimit = 32 * 1024;
+const relayContextByteLimit = 60 * 1024;
+const encoder = new TextEncoder();
+
+function DeliveryDeadline({ value }: { value?: string }) {
+  if (!value || !Number.isFinite(Date.parse(value))) return null;
+  return <p className="text-sm text-slate-600">
+    Delivery deadline · <time dateTime={value}>{new Date(value).toLocaleString()}</time>
+  </p>;
+}
+
+function noteFitsRelay(text: string): boolean {
+  // The runtime seals a JSON document list with rewritten source IDs, then
+  // base64-encodes the nonce and ciphertext. Reserve space for package fields.
+  const document = { id: "x".repeat(105), text, start_line: 1 };
+  const sealedBytes = encoder.encode(JSON.stringify([document])).length + 12 + 16;
+  return Math.ceil(sealedBytes / 3) * 4 + 1024 <= relayContextByteLimit;
+}
+
+export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, pendingSends = [], workspaces, gate, onOutboxChange }: {
+  epoch?: number | null;
+  rekeyRequired?: boolean;
+  networkId: string;
+  recipients: AgentNetworkContextRecipient[];
+  pendingSends?: AgentNetworkPendingContextSend[];
+  workspaces: ContextWorkspaceScope[];
+  gate: GuardApprovalGatePublicConfig | null;
+  onOutboxChange?: () => void;
+}) {
+  const id = useId();
+  const [recipientKeyId, setRecipient] = useState("");
+  const [scopeId, setScope] = useState("");
+  const [text, setText] = useState("");
+  const [work, setWork] = useState<typeof initialWork | null>(null);
+  const [envelope, setEnvelope] = useState<Record<string, unknown> | null>(null);
+  const [expiresAt, setExpiresAt] = useState("");
+  const [binding, setBinding] = useState<AgentNetworkContextApproval | null>(null);
+  const [finished, setFinished] = useState<ReadonlySet<string>>(() => new Set());
+  const [canceled, setCanceled] = useState(false);
+  const [state, setState] = useState<DeliveryState | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const chosen = recipients.find((recipient) => recipient.key_id === recipientKeyId);
+  const workspace = workspaces.find((scope) => scope.scope_id === scopeId);
+  const size = encoder.encode(text).length;
+  const fits = size <= noteByteLimit && noteFitsRelay(text);
+  const canPrepare = chosen && workspace && (!rekeyRequired || envelope) && (work ? validWork(work, epoch) : text.trim().length > 0 && fits);
+  const currentEpoch = useRef(epoch);
+  useEffect(() => {
+    currentEpoch.current = epoch;
+    if (binding || busy || !envelope || envelope.epoch === epoch) return;
+    setEnvelope(null);
+    setExpiresAt("");
+    setConfirm(false);
+    setError("Network keys changed. Your draft is saved here. Review it again before sending.");
+  }, [epoch, binding, busy, envelope]);
+
+  function finish(approved: AgentNetworkContextApproval) {
+    setFinished((previous) => new Set([...previous, approved.effect_digest]));
+  }
+
+  function resetSend() {
+    setEnvelope(null);
+    setExpiresAt("");
+    setBinding(null);
+    setState(null);
+  }
+
+  async function deliver(approved: AgentNetworkContextApproval, clearDraft: boolean) {
+    const result = await submitAgentNetworkHookEffect({ effect: "Submit", binding: approved });
+    if (!result?.dispatch || result.review?.decision !== "allow" ||
+        typeof result.dispatch.state !== "string" || !Object.hasOwn(deliveryLabels, result.dispatch.state)) {
+      throw new DraftError("Guard is waiting for relay confirmation.");
+    }
+    if (result.dispatch.state === "expired" && clearDraft && (work || text)) {
+      finish(approved);
+      resetSend();
+      setError("This send expired. Review and approve the draft again to retry.");
+      onOutboxChange?.();
+      return;
+    }
+    setState(result.dispatch.state);
+    if (clearDraft && !work && result.dispatch.state !== "expired") setText("");
+    if (result.dispatch.state !== "accepted") finish(approved);
+    onOutboxChange?.();
+  }
+
+  function showSendError(failure: unknown, approved: AgentNetworkContextApproval | null) {
+    if (approved && failure instanceof AgentNetworkContextApprovalStaleError) {
+      finish(approved);
+      resetSend();
+    }
+    // Never display arbitrary relay bodies, parser errors or transport details.
+    if (failure instanceof DraftError || failure instanceof AgentNetworkContextApprovalStaleError) {
+      setError(failure.message);
+    } else {
+      setError(approved ? "Guard couldn’t confirm the send. Resuming delivery checks the relay and retries the same message if needed."
+        : "Guard couldn’t prepare this message. Check your project and Network keys before trying again.");
+    }
+  }
+
+  async function send(proof?: ContextProof) {
+    if (!canPrepare) return;
+    setCanceled(false);
+    setBusy(true);
+    setError(null);
+    let exact: AgentNetworkContextApproval | null = null;
+    try {
+      let packet = envelope;
+      if (packet && Date.parse(expiresAt) <= Date.now()) {
+        resetSend();
+        throw new DraftError("This draft expired. Review it again to prepare a new send.");
+      }
+      if (!packet) {
+        const content = work ? await workDocument(work, Number(epoch), networkId, recipientKeyId) : {
+          packageId: crypto.randomUUID(),
+          expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(), text,
+        };
+        const draft = await prepareAgentNetworkContext({ networkId, recipientKeyId, ...content });
+        packet = draft.envelope;
+        if (currentEpoch.current !== epoch || (epoch != null && packet.epoch !== epoch) || packet.network_id !== networkId || packet.recipient_key_id !== recipientKeyId) {
+          throw new DraftError("Network keys changed. Refresh the Network before sending.");
+        }
+        const relayExpiry = typeof packet.expires_at === "string" ? packet.expires_at : "";
+        if (work && !(Date.parse(relayExpiry) > Date.now() && Date.parse(relayExpiry) <= Date.parse(content.expiresAt))) {
+          throw new DraftError("The encrypted request needs a valid deadline. Refresh Guard and try again.");
+        }
+        setEnvelope(packet);
+        setExpiresAt(relayExpiry || content.expiresAt);
+      }
+      const approved = await requestContextWorkspace("workspace-grant", {
+        action: "approve_network_context_send", scope_id: scopeId, envelope: packet,
+      }, proof).catch((failure: unknown) => {
+        if (failure instanceof Error && "code" in failure && failure.code === "approval_gate_required") {
+          throw new DraftError("Enter your current approval credentials and try again.");
+        }
+        throw new DraftError("Guard couldn’t confirm approval. Check the approval gate and try again.");
+      });
+      const candidate = approved.binding as Partial<AgentNetworkContextApproval> | undefined;
+      if (typeof candidate?.effect_digest !== "string") {
+        throw new DraftError("Guard did not confirm the approval. Try again with this draft.");
+      }
+      exact = candidate as AgentNetworkContextApproval;
+      if (work && Date.parse(String(packet.expires_at)) <= Date.now()) {
+        finish(exact);
+        resetSend();
+        setConfirm(false);
+        onOutboxChange?.();
+        throw new DraftError("This request expired during approval. Review the deadline before sending again.");
+      }
+      setBinding(exact);
+      setConfirm(false);
+      onOutboxChange?.();
+      await deliver(exact, true);
+    } catch (failure) {
+      showSendError(failure, exact);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function checkDelivery(approved: AgentNetworkContextApproval, clearDraft: boolean) {
+    setCanceled(false);
+    setBusy(true);
+    setError(null);
+    try {
+      await deliver(approved, clearDraft);
+    } catch (failure) {
+      showSendError(failure, approved);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function cancelSend(approved: AgentNetworkContextApproval) {
+    const digest = approved.effect_digest;
+    setBusy(true);
+    setCanceled(false);
+    setError(null);
+    try {
+      if (!/^[a-f0-9]{64}$/.test(digest)) throw new Error();
+      const response = await fetchWithGuardAuth(`/v1/agent-network/hooks/effect/${digest}/cancel`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
+      });
+      const result = response.ok && await response.json();
+      if (result?.state !== "canceled" || result.effect_digest !== digest) throw new Error();
+      finish(approved);
+      if (binding) resetSend();
+      setCanceled(true);
+    } catch {
+      setError("Guard couldn’t confirm cancellation. Delivery may have started. A delivered copy can’t be recalled.");
+    } finally {
+      setBusy(false);
+      onOutboxChange?.();
+    }
+  }
+
+  const recoverable = pendingSends.filter((send) => !finished.has(send.binding.effect_digest));
+  if (recipients.length === 0 && !binding && recoverable.length === 0 && !error && !canceled) return null;
+  function cancelButton(send?: AgentNetworkPendingContextSend) {
+    return send?.can_cancel === true && send.state === "approved" &&
+      <ActionButton variant="quiet" disabled={busy || confirm || (!binding && !!envelope)}
+        onClick={() => void cancelSend(send.binding)}>Cancel send</ActionButton>;
+  }
+  let message = binding ? "Waiting for relay confirmation" : null;
+  if (state) message = deliveryLabels[state];
+  let sendLabel = "Approve and send";
+  if (busy) sendLabel = "Sending…";
+  else if (envelope) sendLabel = "Retry approval";
+  return <div className="mt-5 space-y-3 rounded-xl border border-slate-200 p-4">
+    <h3 className="font-medium text-brand-dark">{work ? "Request work" : "Share a context note"}</h3>
+    {!binding && recoverable.length > 0 && <ul aria-label="Pending context sends" className="space-y-2">
+      {recoverable.map((send) => <li key={send.message_id} className="flex flex-wrap items-center gap-2 text-sm">
+        <span className="break-all">{send.recipient_uaid}</span>
+        <Badge tone="info">{send.state === "accepted" ? deliveryLabels.accepted : "Awaiting relay confirmation"}</Badge>
+        <DeliveryDeadline value={send.expires_at} />
+        <ActionButton variant="quiet" disabled={busy || confirm || envelope !== null} onClick={() => {
+          setBinding(send.binding);
+          setExpiresAt(send.expires_at ?? "");
+          setState(send.state === "accepted" ? "accepted" : null);
+          void checkDelivery(send.binding, false);
+        }}>{send.state === "accepted" ? "Check delivery" : "Resume delivery"}</ActionButton>
+        {cancelButton(send)}
+      </li>)}
+    </ul>}
+    {!binding && recipients.length > 0 && workspaces.length === 0 && <p className="text-sm text-slate-600">Open a CIGAR project to approve a send.</p>}
+    {!binding && recipients.length > 0 && <fieldset disabled={busy || confirm || envelope !== null} className="grid gap-3 sm:grid-cols-2">
+      <label className="grid min-w-0 gap-1 text-sm font-medium text-brand-dark" htmlFor={`${id}-recipient`}>
+        Recipient
+        <select id={`${id}-recipient`} aria-describedby={`${id}-privacy`} value={recipientKeyId} onChange={(event) => setRecipient(event.target.value)}
+          className="min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm">
+          <option value="">Choose a verified recipient</option>
+          {recipients.map((recipient) => <option key={recipient.key_id} value={recipient.key_id}>{recipient.uaid}</option>)}
+        </select>
+      </label>
+      <label className="grid min-w-0 gap-1 text-sm font-medium text-brand-dark" htmlFor={`${id}-project`}>
+        CIGAR project
+        <select id={`${id}-project`} value={scopeId} onChange={(event) => setScope(event.target.value)}
+          className="min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm">
+          <option value="">Choose a project</option>
+          {workspaces.map((scope) => <option key={scope.scope_id} value={scope.scope_id}>{scope.workspace}</option>)}
+        </select>
+      </label>
+      <p id={`${id}-privacy`} className="text-sm text-slate-600 sm:col-span-2">
+        Guard sends to the selected recipient. Other members have the group keys and could read a copy. For privacy, use a Network with just the two of you.
+      </p>
+      {(epoch != null || work) && <label className="grid gap-1 text-sm font-medium text-brand-dark sm:col-span-2">Send
+        <select className="min-h-11 rounded-lg border border-slate-300 bg-white px-3" value={work?.mode ?? "note"}
+          onChange={e => {
+            setError(null);
+            const mode = e.target.value;
+            setWork(mode === "plan" || mode === "run" ? { ...(work ?? initialWork), mode } : null);
+          }}>
+          <option value="note">Context note</option><option value="plan">Request a plan</option><option value="run">Request a run</option>
+        </select>
+      </label>}
+      {work ? <WorkFields draft={work} onChange={change => setWork(previous => previous && { ...previous, ...change })} />
+      : <label className="grid gap-1 text-sm font-medium text-brand-dark sm:col-span-2" htmlFor={`${id}-note`}>
+        Context
+        <textarea id={`${id}-note`} value={text} rows={5} maxLength={noteByteLimit} aria-invalid={!fits}
+          aria-describedby={`${id}-limit`} onChange={(event) => setText(event.target.value)}
+          className="resize-y rounded-lg border border-slate-300 bg-white p-3 text-sm" />
+        <span id={`${id}-limit`} className="text-xs font-normal text-slate-600">
+          {fits ? `Expires in 24 hours · ${size.toLocaleString()} of 32,768 bytes` : "This note is too large after encoding. Shorten it or split it into notes."}
+        </span>
+      </label>}
+      {!work && !text && <div className="sm:col-span-2">
+        <ActionButton variant="quiet" onClick={() => {
+          setError(null);
+          document.getElementById(id + "-note")?.focus();
+          setText("Hello from Guard. Can you confirm you received this encrypted note?");
+        }}>Draft a connection check</ActionButton>
+        <p className="mt-1 text-sm text-slate-600">Review the note before sending. It requests a reply and gives no permission to run work.</p>
+      </div>}
+    </fieldset>}
+    {canceled && <p role="status">Send canceled before delivery started.</p>}
+    {error && <p role="alert" className="text-sm text-amber-800">{error}</p>}
+    {message && <div role="status" aria-atomic="true">
+      <Badge tone={state === "peer_verified" ? "success" : "info"}>{message}</Badge>
+      {state && state !== "expired" && <>
+        <ol aria-label="Delivery progress" className="my-3 flex items-start gap-2 text-xs font-medium text-slate-700">
+          {["Encrypted", "Relayed", "Received on device"].map((label, index) => {
+            const confirmed = index < 2 || state === "peer_verified";
+            return <li key={label} className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+              <span aria-hidden className={`mb-1 block h-1 rounded-full motion-safe:transition-colors ${confirmed ? "bg-emerald-600" : "border border-dashed border-slate-500"}`} />
+              {label}<span className="sr-only">{confirmed ? " confirmed" : " unverified"}</span>
+            </li>;
+          })}
+        </ol>
+        <p className="text-sm text-slate-700">
+          {state === "peer_verified" && "The receiving device signed a receipt for this message. It may still be unread."}
+          {state === "accepted" && "Waiting for the receiving device to confirm delivery. You can leave this screen and check again later."}
+          {state === "acknowledged" && "Guard could not verify a receipt from the receiving device."}
+          {state !== "accepted" && " Guard cannot tell whether the app opened this message."}
+          {" "}Saving context and running work require separate approval.
+        </p>
+      </>}
+      {(state === null || state === "accepted") && <DeliveryDeadline value={expiresAt} />}
+    </div>}
+    <div className="flex flex-wrap items-center gap-3">
+      {!binding && rekeyRequired && !envelope && <p role="status">Update Network keys before preparing another send.</p>}
+      {!binding && recipients.length > 0 && <ActionButton disabled={busy || !canPrepare} onClick={() => {
+        if (gate?.enabled) setConfirm(true);
+        else void send();
+      }}>{sendLabel}</ActionButton>}
+      {!binding && envelope &&
+        <ActionButton variant="quiet" disabled={busy || confirm} onClick={() => {
+          resetSend(); setError(null);
+        }}>Start over</ActionButton>}
+      {binding && (state === null || state === "accepted") &&
+        <ActionButton variant="quiet" disabled={busy} onClick={() => void checkDelivery(binding, envelope !== null)}>
+          {state === "accepted" ? "Check delivery" : "Resume delivery"}
+        </ActionButton>}
+      {binding && state === null && cancelButton(recoverable.find(send => send.binding.effect_digest === binding.effect_digest))}
+      {binding && state !== null &&
+        <ActionButton variant="quiet" disabled={busy} onClick={() => {
+          if (envelope) { setText(""); setWork(null); }
+          resetSend(); setError(null);
+          onOutboxChange?.();
+        }}>{work ? "Start another request" : "Write another note"}</ActionButton>}
+    </div>
+    <SettingsSaveProofModal open={confirm} mode="verify-save" gate={gate} title="Approve encrypted context"
+      detail={`Send ${work ? "a " + work.mode + " request for up to " + work.budget + " seconds within " + work.minutes + " minutes" : "this note"} to ${chosen?.uaid ?? "the selected recipient"} from ${workspace?.workspace ?? "the selected project"}.`}
+      confirmLabel="Approve and send" error={error} pending={busy} onCancel={() => { if (!busy) setConfirm(false); }}
+      onConfirm={(proof) => { void send(proof); }} />
+  </div>;
+}

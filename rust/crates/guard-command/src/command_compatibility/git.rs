@@ -9,7 +9,8 @@ mod git_hooks_path;
 #[path = "git_inline_config.rs"]
 mod git_inline_config;
 pub(crate) use git_allow_scope::{
-    repository_routes_verified, runs_configured_program, subcommand_settles_uncertainty,
+    checkout_index_writes_work_tree_only, repository_routes_verified, runs_configured_program,
+    subcommand_settles_uncertainty,
 };
 pub(crate) use git_hooks_path::rooted_hooks_inert;
 use git_inline_config::inline_setting_is_inert;
@@ -147,6 +148,8 @@ fn bounded_inspection(arguments: &[String]) -> bool {
     (command == "apply" && crate::pretool::git_apply_check::is_check_only(rest))
         // A printing three-way merge writes none of the files it reads.
         || (command == "merge-file" && crate::pretool::git_merge_file_read::is_read_only(rest))
+        // A merge-tree conflict check moves no ref, index or working file.
+        || (command == "merge-tree" && crate::pretool::git_merge_tree_read::read_form(rest))
         // A stash listing and a `show` of one entry print; every other
         // stash spelling moves work and keeps its workspace attribution.
         || (command == "stash" && crate::pretool::git_stash_reads::read_form(rest))
@@ -425,6 +428,9 @@ pub(super) fn inspection_arguments<'a>(
         // Without `-p` a three-way merge writes over its first file, so only
         // the printing spelling is admitted.
         Some("merge-file") => crate::pretool::git_merge_file_read::is_read_only(&remaining[1..]),
+        // Every merge-tree spelling but the `--write-tree` check of two
+        // commits is outside the grammar.
+        Some("merge-tree") => crate::pretool::git_merge_tree_read::read_form(&remaining[1..]),
         // `stash` reaches the worktree in every spelling but the two that
         // print: a listing and a `show` of one entry.
         Some("stash") => crate::pretool::git_stash_reads::read_form(&remaining[1..]),
@@ -456,6 +462,29 @@ pub(super) fn fetch_origin_shaped(arguments: &[String]) -> bool {
 /// that reach is every configured remote rather than `origin` alone.
 pub(super) fn fetch_reach(arguments: &[String]) -> Option<bool> {
     git_fetch::reach(arguments).map(|reach| reach == git_fetch::Reach::EveryRemote)
+}
+
+/// The arguments of a remote operation with the inline GitHub CLI login
+/// helpers of a push left out. The helper only picks which GitHub account the
+/// push signs in as; the native push proof checks that origin is GitHub and
+/// that `gh` is a trusted binary, so it names the push no less exactly than
+/// the bare form. Any other helper stays and keeps the rule uncertain.
+fn remote_arguments(arguments: &[String], command: &str) -> Vec<String> {
+    let mut kept = Vec::with_capacity(arguments.len());
+    let mut index = 0;
+    while let Some(argument) = arguments.get(index) {
+        if command == "push" && argument == "-c" {
+            if let Some(setting) = arguments.get(index + 1) {
+                if crate::pretool::git_push_inline_setting(setting) {
+                    index += 2;
+                    continue;
+                }
+            }
+        }
+        kept.push(argument.clone());
+        index += 1;
+    }
+    kept
 }
 
 pub(super) fn routed_arguments<'a>(
@@ -669,7 +698,7 @@ pub(super) fn observe_with_contexts(
     // exactly, like the bare form; its own floors then apply.
     let routed_remote = command_index != 0
         && matches!(command, "push" | "fetch" | "pull")
-        && routed_arguments(arguments, context)
+        && routed_arguments(&remote_arguments(arguments, command), context)
             .filter(|_| crate::pretool::directory_targets::drive_targets_quoted(segment))
             .filter(|_| crate::pretool::directory_targets::home_targets_unquoted(segment))
             .is_some_and(|remaining| remaining.first().map(String::as_str) == Some(command));
@@ -691,7 +720,7 @@ pub(super) fn observe_with_contexts(
             crate::pretool::git_hash_object::read_operands(&remaining[1..]).is_some()
         });
     // `init` is a built-in, so no alias can replace it. Creating a repository
-    // in the current directory or one absolute target with only a quiet flag
+    // in the current directory or one target without `..` with only a quiet flag
     // or an initial branch name touches none of the porcelain owners above;
     // the native proof still decides the target. Templates, separate git
     // directories and other options keep every owner uncertain.
@@ -699,7 +728,7 @@ pub(super) fn observe_with_contexts(
         && command == "init"
         && (crate::pretool::init_arguments(&arguments[1..]).is_some()
             || crate::pretool::git_init_target::target(&arguments[1..])
-                .is_some_and(crate::pretool::git_init_target::absolute_target));
+                .is_some_and(crate::pretool::git_init_target::plain_target));
     // A proven listing of what `origin` advertises reads the remote and
     // writes nothing locally, so it owns no porcelain rule. The hook's native
     // proof already checked this repository's origin, transport and

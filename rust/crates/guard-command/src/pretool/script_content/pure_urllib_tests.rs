@@ -68,3 +68,75 @@ fn the_rest_of_urllib_is_still_network() {
         assert!(python_network(code), "{code:?}");
     }
 }
+
+/// Where a program runs is decided on the clients it names. The parse-only
+/// parts of `urllib` name none even beside a dynamic lookup, which only
+/// [`python_network`] counts; any other `urllib` mention is still named.
+#[test]
+fn a_dynamic_lookup_beside_parse_only_urllib_names_no_client() {
+    use super::super::python_names_network;
+    for code in [
+        "from urllib.parse import quote_from_bytes\nm = __import__(name, None, None, [obj])\n",
+        "from urllib.parse import quote\nv = getattr(obj, attr)\n",
+        "import urllib.parse, xml.sax.saxutils as s\nu = s.quoteattr.__globals__['url' + 'lib']\n",
+    ] {
+        assert!(python_network(code), "{code:?}");
+        assert!(!python_names_network(code), "{code:?}");
+    }
+    for code in [
+        "from urllib.parse import quote\nfrom urllib.request import urlopen\nv = getattr(o, a)\n",
+        "import urllib.parse\ngetattr(urllib, 'request')\n",
+        "import xml.sax.saxutils\nu = __import__('urllib')\n",
+        "import socket\nv = getattr(o, a)\n",
+    ] {
+        assert!(python_names_network(code), "{code:?}");
+    }
+}
+
+/// `socket.gethostname()` reads the local host name and opens no connection,
+/// so a `socket` imported only for it names no client. Without a dynamic
+/// lookup it is no network use either; beside one it still counts for
+/// [`python_network`], since the loaded module could then be reached by a
+/// computed name. Any other use of `socket` is still network.
+#[test]
+fn a_socket_used_only_for_the_host_name_names_no_client() {
+    use super::super::python_names_network;
+    for code in [
+        "import socket\nprint(socket.gethostname())\n",
+        "def f():\n    import socket\n    return socket.gethostname()\n",
+        "import socket\nlabel = f'{socket.gethostname()}-x'\n",
+        "import socket\nlabel = f\"{ {} or socket.gethostname()}\"\n",
+        "import os\nimport socket  # host label\nh = socket.gethostname() or 'x'\n",
+        "x = 1; import socket\nh = socket.gethostname()\n",
+    ] {
+        assert!(!python_network(code), "{code:?}");
+        assert!(!python_names_network(code), "{code:?}");
+    }
+    for code in [
+        "import socket\nh = socket.gethostname()\nv = getattr(o, a)\n",
+        "import socket\nh = socket.gethostname()\nimport urllib.parse\nv = getattr(o, a)\n",
+    ] {
+        assert!(python_network(code), "{code:?}");
+        assert!(!python_names_network(code), "{code:?}");
+    }
+    for code in [
+        "import socket\n",
+        "import socket\nlabel = \"socket.gethostname(\"\n",
+        "import socket\nlabel = '''\nsocket.gethostname(\n'''\n",
+        "import socket\n# socket.gethostname()\n",
+        "import socket\nif\"{socket.gethostname()}\": pass\n",
+        "import socket\nlabel = f\"{'{'}socket.gethostname(\"\n",
+        "import socket\nlabel = f\"{{socket.gethostname()}}\"\n",
+        "import socket\nprint('gethostname')\n",
+        "import socket\nsocket.create_connection(('h', 80))\n",
+        "import socket\nh = socket.gethostname()\ns = socket.socket()\n",
+        "import socket as s\nh = s.gethostname()\n",
+        "from socket import gethostname\n",
+        "import os, socket\nh = socket.gethostname()\n",
+        "import socket\nf = socket.gethostname\n",
+        "import socket\nh = socket.gethostname()\nfrom urllib.request import urlopen\n",
+    ] {
+        assert!(python_network(code), "{code:?}");
+        assert!(python_names_network(code), "{code:?}");
+    }
+}

@@ -121,7 +121,8 @@ fn qoder_searches_keep_review_where_claude_searches_do() {
         json!({"pattern": "../**/*"}),
         json!({"pattern": "/etc/**"}),
         json!({"pattern": "~/**/*.pem"}),
-        json!({"pattern": "**/*.{ts,env}"}),
+        // A brace alternative is held to the proof each spelling gets alone.
+        json!({"pattern": "{src,..}/**/*"}),
         json!({"pattern": "**/*", "path": home.to_string_lossy()}),
         json!({"pattern": "**/*", "limit": 10}),
     ] {

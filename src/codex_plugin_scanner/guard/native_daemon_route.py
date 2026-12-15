@@ -48,6 +48,7 @@ _CLAIM_KEYS: dict[str, str] = {
     "daemon_origin": "daemon_origin",
     "daemon_origin_camel": "daemonOrigin",
     "request_id": "request_id",
+    "driver": "driver",
 }
 _PAYLOAD_KEYS: dict[str, str] = {
     "harness": "harness",
@@ -58,6 +59,7 @@ _PAYLOAD_KEYS: dict[str, str] = {
     "daemon_origin": "daemon_origin",
     "daemon_origin_camel": "daemonOrigin",
     "dashboard_session_nonce": "dashboard_session_nonce",
+    "driver": "driver",
 }
 
 

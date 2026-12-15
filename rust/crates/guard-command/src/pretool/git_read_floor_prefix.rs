@@ -1,9 +1,10 @@
 use super::*;
 
-/// The command from its only `cd` onward, when everything before the `cd` is
-/// a Git read proven helper-free in the reported directory, or a read the
-/// plain read prefix also accepts: such a read writes no configuration, ref
-/// or hook the later reads could pick up. Anything else stays judged whole.
+/// The command from its only `cd` onward, joined by `&&` or `;`, when
+/// everything before the `cd` is a Git read proven helper-free in the
+/// reported directory, or a read the plain read prefix also accepts: such a
+/// read writes no configuration, ref or hook the later reads could pick up.
+/// Anything else stays judged whole.
 pub(super) fn after_git_read_prefix(
     model: &CanonicalCommandV1,
     context: super::super::PathContext<'_>,
@@ -101,8 +102,11 @@ fn after_prefix(
     }
     for index in 1..=start {
         let separator = super::super::worktree_add::separator_between(model, index - 1, index)?;
+        // The prefix writes nothing a later step reads, so the `cd` may run
+        // after it on `&&` or `;` alike: the rest is judged from the `cd` on
+        // either way, in the directory the prefix ran in.
         let expected: &[&str] = if index == start {
-            &["&&"]
+            &["&&", ";"]
         } else {
             &["&&", "|"]
         };

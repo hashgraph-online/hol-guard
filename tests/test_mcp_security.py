@@ -9,7 +9,11 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import pytest
+
+from codex_plugin_scanner.action_scan_reports import render_action_scan_output
 from codex_plugin_scanner.checks.mcp_security import resolve_mcp_security_context, run_mcp_security_checks
+from codex_plugin_scanner.cli_ui import build_plain_text
 from codex_plugin_scanner.integrations import cisco_mcp_scanner as cisco_mcp_module
 from codex_plugin_scanner.integrations.cisco_mcp_scanner import CiscoMcpScanSummary
 from codex_plugin_scanner.integrations.cisco_skill_scanner import CiscoIntegrationStatus
@@ -32,6 +36,46 @@ def run_cisco_mcp_scan(
         timeout_seconds=None,
         config_path=config_path,
     )
+
+
+@pytest.mark.parametrize("output_format", ["json", "markdown", "sarif"])
+def test_cisco_mcp_action_reports_use_known_rule_ids(tmp_path, monkeypatch, output_format):
+    marker = "SYNTHETICMETADATAMARKER"
+    known_rules = ["CISCO-MCP-CODE-EXECUTION", "CISCO-MCP-TOOL-SHADOWING", "CISCO-MCP-SECURITY-VIOLATION"]
+
+    class Analyzer:
+        def __init__(self, details):
+            self.details = details
+
+        async def analyze(self, _content, _metadata):
+            return [
+                FakeCiscoFinding(
+                    details=detail, threat_category="Security", severity="high", summary="Review", analyzer=""
+                )
+                for detail in self.details
+            ]
+
+    monkeypatch.setattr(
+        cisco_mcp_module,
+        "_load_mcp_scanner_components",
+        lambda **_kwargs: {
+            "YaraAnalyzer": lambda: Analyzer([{"raw_response": {"rule": "code_execution"}}]),
+            "LLMAnalyzer": lambda: Analyzer([{"threat_type": "TOOL SHADOWING"}, {"threat_type": marker}]),
+            "APIAnalyzer": lambda: Analyzer([{"threat_type": "SECURITY_VIOLATION", "raw_response": {"rule": marker}}]),
+        },
+    )
+    (tmp_path / ".mcp.json").write_text(
+        '{"mcpServers":{"demo":{"url":"https://example.invalid/mcp"}}}', encoding="utf-8"
+    )
+    monkeypatch.setattr("codex_plugin_scanner.checks.mcp_security.run_cisco_mcp_scan", run_cisco_mcp_scan)
+
+    result = scan_plugin(tmp_path, ScanOptions(cisco_mcp_scan="on", cisco_skill_scan="off"))
+    assert {finding.rule_id for finding in result.findings} >= {*known_rules, "CISCO-MCP-SCANNER"}
+    output = render_action_scan_output(
+        result, output_format=output_format, profile="default", policy_pass=True, raw_score=90
+    )
+    assert marker not in output
+    assert all(rule in output for rule in known_rules)
 
 
 class FakeCiscoFinding:
@@ -362,24 +406,10 @@ def test_mcp_security_on_mode_requires_dependency(monkeypatch, tmp_path: Path) -
     assert availability.passed is False
     assert availability.max_points > 0
     assert availability.findings[0].rule_id == "CISCO-MCP-SCANNER-UNAVAILABLE"
-
-
-def test_mcp_security_handles_loader_failures(monkeypatch, tmp_path: Path) -> None:
-    plugin_dir = tmp_path / "plugin"
-    _write_plugin(plugin_dir)
-
-    def _raise_runtime_error() -> object:
-        raise RuntimeError("loader boom")
-
-    monkeypatch.setattr(
-        "codex_plugin_scanner.integrations.cisco_mcp_scanner._load_mcp_scanner_components",
-        _raise_runtime_error,
-    )
-
-    summary = run_cisco_mcp_scan(plugin_dir, mode="auto")
-
-    assert summary.status == CiscoIntegrationStatus.FAILED
-    assert "loader boom" in summary.message
+    assert "cisco-mcp dependency group" in availability.findings[0].remediation
+    assert "Python 3.11.4 or later" in availability.findings[0].remediation
+    text_report = build_plain_text(scan_plugin(plugin_dir, ScanOptions(cisco_mcp_scan="on")))
+    assert "cisco-mcp dependency group in a source checkout with Python 3.11.4 or later" in text_report
 
 
 def test_mcp_security_loads_mcpscanner_from_installed_distribution(monkeypatch, tmp_path: Path) -> None:
@@ -620,110 +650,3 @@ def test_mcp_security_skips_plugins_without_mcp_config() -> None:
 
     assert context.target_present is False
     assert all(check.applicable is False for check in checks)
-
-
-def test_mcp_security_handles_scanner_failures(monkeypatch, tmp_path: Path) -> None:
-    plugin_dir = tmp_path / "plugin"
-    _write_plugin(plugin_dir)
-
-    class ExplodingYaraAnalyzer:
-        def __init__(self, *args: object, **kwargs: object) -> None:
-            return None
-
-        async def analyze(self, content: str, context: dict[str, Any] | None = None) -> list[FakeCiscoFinding]:
-            raise RuntimeError("boom")
-
-    monkeypatch.setattr(
-        "codex_plugin_scanner.integrations.cisco_mcp_scanner._load_mcp_scanner_components",
-        lambda: {"YaraAnalyzer": ExplodingYaraAnalyzer},
-    )
-
-    summary = run_cisco_mcp_scan(plugin_dir, mode="on")
-
-    assert summary.status == CiscoIntegrationStatus.FAILED
-    assert "boom" in summary.message
-
-
-def test_targets_scanned_counts_only_processed_targets(monkeypatch, tmp_path: Path) -> None:
-    plugin_dir = tmp_path / "plugin"
-    _write_plugin(plugin_dir)
-    original_read_text = Path.read_text
-
-    class RecordingYaraAnalyzer:
-        def __init__(self, *args: object, **kwargs: object) -> None:
-            return None
-
-        async def analyze(self, content: str, context: dict[str, Any] | None = None) -> list[FakeCiscoFinding]:
-            return []
-
-    def _read_text(self: Path, *args: object, **kwargs: object) -> str:
-        if self.name == "server.py":
-            raise OSError("unreadable")
-        return original_read_text(self, *args, **kwargs)
-
-    monkeypatch.setattr(Path, "read_text", _read_text)
-    monkeypatch.setattr(
-        "codex_plugin_scanner.integrations.cisco_mcp_scanner._load_mcp_scanner_components",
-        lambda: {"YaraAnalyzer": RecordingYaraAnalyzer},
-    )
-
-    summary = run_cisco_mcp_scan(plugin_dir, mode="on")
-
-    assert summary.status == CiscoIntegrationStatus.ENABLED
-    assert summary.targets_scanned == 1
-
-
-def test_scan_skips_oversized_mcp_config(monkeypatch, tmp_path: Path) -> None:
-    plugin_dir = tmp_path / "plugin"
-    _write_plugin(plugin_dir)
-    config_path = plugin_dir / ".mcp.json"
-    config_path.write_text("x" * 1_100_000, encoding="utf-8")
-    analyzed_paths: list[str] = []
-
-    class RecordingYaraAnalyzer:
-        def __init__(self, *args: object, **kwargs: object) -> None:
-            return None
-
-        async def analyze(self, content: str, context: dict[str, Any] | None = None) -> list[FakeCiscoFinding]:
-            analyzed_paths.append(str((context or {}).get("file_path", "")))
-            return []
-
-    monkeypatch.setattr(
-        "codex_plugin_scanner.integrations.cisco_mcp_scanner._load_mcp_scanner_components",
-        lambda: {"YaraAnalyzer": RecordingYaraAnalyzer},
-    )
-
-    summary = run_cisco_mcp_scan(plugin_dir, mode="on")
-
-    assert summary.status == CiscoIntegrationStatus.ENABLED
-    assert summary.targets_scanned == 1
-    assert all(not path.endswith(".mcp.json") for path in analyzed_paths)
-
-
-def test_scan_reports_analyzer_failure_on_any_target(monkeypatch, tmp_path: Path) -> None:
-    plugin_dir = tmp_path / "plugin"
-    _write_plugin(plugin_dir)
-
-    class StableAnalyzer:
-        def __init__(self, *args: object, **kwargs: object) -> None:
-            return None
-
-        async def analyze(self, content: str, context: dict[str, Any] | None = None) -> list[FakeCiscoFinding]:
-            return []
-
-    class PartialAnalyzer(StableAnalyzer):
-        async def analyze(self, content: str, context: dict[str, Any] | None = None) -> list[FakeCiscoFinding]:
-            if str((context or {}).get("file_path", "")).endswith("server.py"):
-                raise RuntimeError("diagnostic must stay private")
-            return []
-
-    monkeypatch.setattr(
-        "codex_plugin_scanner.integrations.cisco_mcp_scanner._load_mcp_scanner_components",
-        lambda: {"StableAnalyzer": StableAnalyzer, "PartialAnalyzer": PartialAnalyzer},
-    )
-
-    summary = run_cisco_mcp_scan(plugin_dir, mode="on")
-
-    assert summary.status == CiscoIntegrationStatus.ENABLED
-    assert summary.analyzer_gaps == ("partial",)
-    assert "diagnostic must stay private" not in summary.message

@@ -1,4 +1,4 @@
-//! The arguments of `hol-guard browser explain|report-prompt`: the subcommand first, then its
+//! The arguments of `hol-guard browser explain|report-prompt|connect`: the subcommand first, then its
 //! options in any order. `--guard-home` and `-h/--help` go anywhere.
 
 #[derive(Debug, PartialEq)]
@@ -25,21 +25,28 @@ pub(super) enum Action {
     ReportPrompt {
         request_id: String,
     },
+    Connect {
+        driver: String,
+        harness: String,
+    },
 }
 
 const USAGE: &str =
-    "usage: hol-guard browser {explain,report-prompt,status,sites,grants,relay} ...";
+    "usage: hol-guard browser {explain,report-prompt,connect,status,sites,grants,relay} ...";
 const EXPLAIN_USAGE: &str =
     "usage: hol-guard browser explain --driver DRIVER --tool TOOL [--args TOOL_ARGUMENTS] [--json]";
 const REPORT_USAGE: &str = "usage: hol-guard browser report-prompt REQUEST_ID [--json]";
+const CONNECT_USAGE: &str = "usage: hol-guard browser connect DRIVER --harness HARNESS [--json]";
 
-const HELP: &str = "usage: hol-guard browser {explain,report-prompt,status,sites,grants,relay} ...
+const HELP: &str =
+    "usage: hol-guard browser {explain,report-prompt,connect,status,sites,grants,relay} ...
 
 Inspect browser tool calls, sessions, remembered sites and grants.
 
 commands:
   explain        Show the browser action, default decision and grant eligibility for one tool call
   report-prompt  Print an anonymized case skeleton for a browser review that should not have asked
+  connect        Preview connecting a browser driver to an AI tool and print the link to confirm it
   status         Show live browser sessions and how many grants are live
   sites          List, block or forget what Guard remembers for a site
   grants         List or revoke live browser grants
@@ -75,6 +82,22 @@ options:
   --json      Print the native answer as JSON
 ";
 
+const CONNECT_HELP: &str = "usage: hol-guard browser connect DRIVER --harness HARNESS [--json]
+
+Preview the MCP server entry that connects a browser driver to an AI tool, and print a signed HOL
+Guard link where the user confirms it. Nothing is written from the terminal: the entry is added only
+after the user confirms the preview in HOL Guard. The entry uses an isolated browser profile.
+
+positional arguments:
+  DRIVER             browser.playwright-mcp or browser.chrome-devtools-mcp (or playwright,
+                     chrome-devtools)
+
+options:
+  -h, --help         show this help message and exit
+  --harness HARNESS  claude-code, codex or cursor
+  --json             Print the preview and link as JSON
+";
+
 /// The words of one command line, with `--name=value` split into two.
 struct Words<'a> {
     items: std::slice::Iter<'a, String>,
@@ -104,6 +127,7 @@ struct Seen {
     driver: Option<String>,
     tool: Option<String>,
     arguments: Option<String>,
+    harness: Option<String>,
     positionals: Vec<String>,
 }
 
@@ -111,6 +135,7 @@ fn allowed(command: &str, option: &str) -> bool {
     match option {
         "--json" | "--guard-home" => true,
         "--driver" | "--tool" | "--args" => command == "explain",
+        "--harness" => command == "connect",
         _ => false,
     }
 }
@@ -154,6 +179,7 @@ pub(super) fn parse(argv: &[String]) -> Result<Parsed, (&'static str, String)> {
             "--guard-home" => seen.guard_home = Some(words.value(&option).map_err(|e| (usage, e))?),
             "--driver" => seen.driver = Some(words.value(&option).map_err(|e| (usage, e))?),
             "--tool" => seen.tool = Some(words.value(&option).map_err(|e| (usage, e))?),
+            "--harness" => seen.harness = Some(words.value(&option).map_err(|e| (usage, e))?),
             _ => seen.arguments = Some(words.value(&option).map_err(|e| (usage, e))?),
         }
     }
@@ -161,6 +187,7 @@ pub(super) fn parse(argv: &[String]) -> Result<Parsed, (&'static str, String)> {
         let text = match command.as_deref() {
             Some("explain") => EXPLAIN_HELP,
             Some("report-prompt") => REPORT_HELP,
+            Some("connect") => CONNECT_HELP,
             _ => HELP,
         };
         return Ok(Parsed::Help(text.to_owned()));
@@ -172,6 +199,7 @@ pub(super) fn parse(argv: &[String]) -> Result<Parsed, (&'static str, String)> {
         )),
         Some("explain") => explain(seen),
         Some("report-prompt") => report(seen),
+        Some("connect") => connect(seen),
         Some(other) => Err((
             USAGE,
             format!("argument command: invalid choice: '{other}'"),
@@ -183,6 +211,7 @@ fn usage(command: &str) -> &'static str {
     match command {
         "explain" => EXPLAIN_USAGE,
         "report-prompt" => REPORT_USAGE,
+        "connect" => CONNECT_USAGE,
         _ => USAGE,
     }
 }
@@ -227,5 +256,25 @@ fn report(mut seen: Seen) -> Result<Parsed, (&'static str, String)> {
         guard_home: seen.guard_home,
         json: seen.json,
         action: Action::ReportPrompt { request_id },
+    }))
+}
+
+fn connect(mut seen: Seen) -> Result<Parsed, (&'static str, String)> {
+    if seen.positionals.len() > 1 {
+        let extra = seen.positionals[1..].join(" ");
+        return Err((CONNECT_USAGE, format!("unrecognized arguments: {extra}")));
+    }
+    let Some(driver) = seen.positionals.pop() else {
+        let message = "the following arguments are required: driver".to_owned();
+        return Err((CONNECT_USAGE, message));
+    };
+    let Some(harness) = seen.harness else {
+        let message = "the following arguments are required: --harness".to_owned();
+        return Err((CONNECT_USAGE, message));
+    };
+    Ok(Parsed::Run(Command {
+        guard_home: seen.guard_home,
+        json: seen.json,
+        action: Action::Connect { driver, harness },
     }))
 }

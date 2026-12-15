@@ -23,6 +23,10 @@ use std::path::{Component, Path, PathBuf};
 /// and `rg` only filter piped output: a file operand could read through the
 /// fresh link, which did not exist when the operand was proven.
 ///
+/// A leading directory change is stripped only by the cwd proof, after it
+/// verifies the destination against the original workspace. This helper
+/// never changes the write boundary on its own.
+///
 /// Git joins only as `git branch --show-current` (see [`current_branch_read`]).
 /// Branch and tag listings can start a configured pager, and `git status`,
 /// `git diff` and `git grep` read the working tree, so they stay out.
@@ -46,10 +50,27 @@ pub(super) fn link_chain(
                 && (segment.executable.as_deref() != Some("ln") || segment.pipeline_index == 0)
                 && (segment.executable.as_deref() != Some("git")
                     || current_branch_read(segment, context))
-                && (!matches!(segment.executable.as_deref(), Some("grep" | "rg"))
-                    || (segment.pipeline_index > 0
-                        && super::segment_proof::stdin_filter_segment(segment)))
+                && reads_no_file_through_link(segment)
         })
+}
+
+/// Commands that list names or print fixed text without reading any file's
+/// contents. A link created earlier in the chain can point anywhere, and a
+/// read operand checked before it exists can resolve through it at run
+/// time, so every other peer must read only the pipe: `ls -la | grep deps`
+/// stays quiet, `cat node_modules/report.txt` after the link is reviewed.
+const LINK_CHAIN_NON_READERS: &[&str] = &[
+    "ln", "ls", "echo", "printf", "true", "test", "[", "git", "umask", "ulimit",
+];
+
+fn reads_no_file_through_link(segment: &crate::CommandSegmentV1) -> bool {
+    let executable = segment.executable.as_deref().unwrap_or("");
+    if segment.pipeline_index == 0 {
+        return LINK_CHAIN_NON_READERS.contains(&executable);
+    }
+    LINK_CHAIN_NON_READERS.contains(&executable)
+        || super::segment_proof::stdin_filter_segment(segment)
+        || executable == "tr"
 }
 
 /// Whether every redirect in `text` only merges or discards output:

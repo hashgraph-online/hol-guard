@@ -111,6 +111,7 @@ fn run(
             stage_executable: false,
             staged_environment: None,
             git_metadata,
+            winsock: false,
         })
         .unwrap(),
     )

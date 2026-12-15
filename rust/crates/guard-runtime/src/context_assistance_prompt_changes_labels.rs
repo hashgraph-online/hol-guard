@@ -25,7 +25,7 @@ const MAX_NOTE: usize = 3_000;
 /// The longest whole diff shown. An agent asked about changes reads the
 /// diff whatever its size, and a request re-sends the whole conversation, so
 /// a diff of a few thousand characters costs less here than as a command.
-const MAX_WHOLE_DIFF: usize = 6_000;
+const MAX_WHOLE_DIFF: usize = 3_000;
 const CUT: &str = "\n(more changes left out; `git diff` shows every change)";
 /// The most files a whole diff limited to the files Guard's read accepted
 /// names in its command, and the most files it names as left out.

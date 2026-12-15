@@ -14,6 +14,8 @@ from codex_plugin_scanner.guard.codex_live_decision import complete_codex_live_d
 from codex_plugin_scanner.guard.codex_resume import seed_request_resume_record
 from codex_plugin_scanner.guard.live_process_identity import current_process_identity
 from codex_plugin_scanner.guard.models import GuardApprovalRequest
+from codex_plugin_scanner.guard.native_approval_resolution import ApprovalResolutionPlanUnavailableError
+from codex_plugin_scanner.guard.native_runner_authority import NativeRunnerAuthorityError
 from codex_plugin_scanner.guard.review_correlation import cloud_review_correlation_id
 from codex_plugin_scanner.guard.store import GuardStore
 
@@ -173,6 +175,34 @@ def test_live_hook_authority_eligibility_does_not_expand_to_unbound_requests(
     assert request is not None
     assert requires_local_once_approval(request)
     assert not requires_local_once_approval({**request, **change})
+
+
+def test_snapshot_authority_outage_cannot_downgrade_a_live_approval(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, now = _seed_waiting_request(tmp_path, request_id="live-unavailable")
+    before = store.get_approval_request("live-unavailable")
+    assert before is not None
+
+    def unavailable(kind: str, *_args: object, **kwargs: object) -> None:
+        assert kind == "continuation_validate_snapshot"
+        assert kwargs["guard_home"] == store.guard_home
+        raise NativeRunnerAuthorityError("unavailable")
+
+    monkeypatch.setattr("codex_plugin_scanner.guard.continuation_snapshot.native_runner_authority", unavailable)
+    with pytest.raises(ApprovalResolutionPlanUnavailableError) as refused:
+        apply_approval_resolution(
+            store=store,
+            request_id="live-unavailable",
+            action="allow",
+            scope="artifact",
+            workspace="/workspace/project",
+            reason="reviewed file read",
+            now=now,
+            persist_policy=True,
+        )
+    assert isinstance(refused.value.__cause__, NativeRunnerAuthorityError)
+    assert store.get_approval_request("live-unavailable") == before
 
 
 def test_allow_consumes_exact_authority_and_records_terminal_continuation(tmp_path: Path) -> None:

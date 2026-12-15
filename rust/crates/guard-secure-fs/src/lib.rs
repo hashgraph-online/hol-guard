@@ -25,8 +25,8 @@ pub use source_path::{
     hidden_write_parts_allowed, is_source_code_extension, project_config_file_name,
     secret_scan_ignore_list_name, sensitive_external_filename, sensitive_path_family,
     sensitive_path_family_beside_name_proof, source_document_extension, source_like,
-    tool_login_file_name, tool_login_name, wallet_key_named, win32_name, DOTENV_TEMPLATE_SUFFIXES,
-    EXTERNAL_SENSITIVE_PARTS,
+    tool_login_file_name, tool_login_name, wallet_key_named, win32_name, AGENT_NOTE_EXTENSIONS,
+    AGENT_NOTE_ROOTS, DOTENV_TEMPLATE_SUFFIXES, EXTERNAL_SENSITIVE_PARTS,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]

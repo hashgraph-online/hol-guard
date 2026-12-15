@@ -17,6 +17,10 @@ from codex_plugin_scanner.guard.store import GuardStore
 def waiting_worker(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> tuple[worker_module.HookWorker, NativePolicySnapshotPublisher]:
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.hook_review.hook_worker_readiness._native_wait_for_ack",
+        lambda *_args: True,
+    )
     publisher = NativePolicySnapshotPublisher(store=GuardStore(tmp_path))
     publisher.register_workspace(tmp_path)
     monkeypatch.setattr(publisher, "start", lambda: None)
@@ -120,14 +124,19 @@ def test_control_mutation_contention_waits_for_committed_policy_ack(
         "native_policy_snapshot_expired",
     ],
 )
-@pytest.mark.parametrize("deadline", [None, 100.25, 99.0])
+@pytest.mark.parametrize("remaining", [None, 0.25, -1.0])
 def test_resident_change_preserves_existing_deadline_and_never_admits_without_ack(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, deadline: float | None, error: str
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, remaining: float | None, error: str
 ) -> None:
     worker, publisher = waiting_worker(monkeypatch, tmp_path)
     publisher._record_error(error)
     calls: list[float] = []
-    monkeypatch.setattr(worker_module, "time", SimpleNamespace(monotonic=lambda: 100.0))
+    # Keep both worker clocks on the same epoch as the real admission transport.
+    now = time.monotonic()
+    deadline = None if remaining is None else now + remaining
+    # Exercise the full condition deadline independently of nudge slices.
+    monkeypatch.setattr(publisher, "nudge_retry", None)
+    monkeypatch.setattr(worker_module, "time", SimpleNamespace(monotonic=lambda: now))
 
     def no_ack(wait_deadline: float) -> bool:
         calls.append(wait_deadline)
@@ -136,8 +145,11 @@ def test_resident_change_preserves_existing_deadline_and_never_admits_without_ac
     monkeypatch.setattr(publisher, "wait_until_ready", no_ack)
     try:
         assert worker.prepare_workspace_policy(tmp_path, deadline=deadline) is None
-        expected = 100.0 + worker_module._NATIVE_POLICY_READY_TIMEOUT_SECONDS
-        assert calls == [expected if deadline is None else min(expected, deadline)]
+        expected = now + worker_module._NATIVE_POLICY_READY_TIMEOUT_SECONDS
+        if deadline is not None and deadline <= now:
+            assert calls == []
+        else:
+            assert calls == [expected if deadline is None else min(expected, deadline)]
     finally:
         publisher.close()
 
@@ -148,6 +160,11 @@ def test_other_publication_failures_still_reject_immediately(
 ) -> None:
     worker, publisher = waiting_worker(monkeypatch, tmp_path)
     publisher._record_error(error)
+
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.hook_review.hook_worker_readiness._native_wait_for_ack",
+        lambda *_args: False,
+    )
 
     def must_not_wait(deadline: float) -> bool:
         pytest.fail("Only the exact retryable resident-change error may await a fresh ACK")

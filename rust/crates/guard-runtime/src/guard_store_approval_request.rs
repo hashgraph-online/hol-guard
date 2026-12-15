@@ -219,11 +219,7 @@ impl ApprovalRequest {
             "" => "unknown".to_owned(),
             text => text.to_lowercase(),
         };
-        let capability = if RETRY_ONLY_HARNESSES.contains(&harness.as_str()) {
-            "retry-only"
-        } else {
-            "unsupported"
-        };
+        let capability = non_resumable_capability(&harness);
         // The request row's own keys are its dataclass fields, so it never
         // carries a correlation of its own.
         let sources = [
@@ -245,6 +241,14 @@ impl ApprovalRequest {
         snapshot.insert("opaqueTargetId".to_owned(), Value::Null);
         snapshot.insert("waitDeadline".to_owned(), Value::Null);
         Ok(snapshot)
+    }
+}
+
+pub(crate) fn non_resumable_capability(harness: &str) -> &'static str {
+    if RETRY_ONLY_HARNESSES.contains(&harness) {
+        "retry-only"
+    } else {
+        "unsupported"
     }
 }
 

@@ -27,6 +27,8 @@
 //!
 //! The reply's `artifacts`, `locations` and `instances` are valid input for
 //! `runtime-identity-assess`; `observations` carries the paths for display.
+//! When instances are present, `instance_counts` summarizes those same rows;
+//! no counting takes place after the observed artifact identity can change.
 
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
@@ -44,6 +46,9 @@ use crate::runtime_identity_launch::{
 };
 use crate::runtime_identity_probe_format::{sniff, Format, HEADER_BYTES};
 use crate::runtime_identity_probe_layout::hint_for;
+
+#[path = "runtime_identity_probe_counts.rs"]
+mod counts;
 
 pub(crate) const COMMAND: &str = "runtime-identity-probe";
 pub(crate) const FEATURE: &str = "runtime-identity-probe-v1";
@@ -205,6 +210,7 @@ fn probe(request: &Request) -> Result<Value, String> {
                 .to_owned();
             artifacts.entry(id).or_insert(artifact);
         }
+        reply["instance_counts"] = counts::instance_counts(&running.instances, &artifacts);
         reply["instances"] = json!(running.instances);
         reply["unbound_processes"] = json!(running.unbound_processes);
         reply["instance_limit_reached"] = json!(running.limit_reached);

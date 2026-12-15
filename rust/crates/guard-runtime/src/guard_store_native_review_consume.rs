@@ -16,6 +16,7 @@
 //! Parity vectors recorded from the original Python implementation live in
 //! `testdata/guard_store/native_review_consume_vectors.json`.
 
+use std::collections::HashSet;
 use std::sync::OnceLock;
 
 use guard_contracts::{canonical_utc_timestamp, utc_timestamp_micros};
@@ -25,7 +26,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use crate::guard_store_args::Args;
-use crate::guard_store_db::{exec, query_all, StoreResult};
+use crate::guard_store_db::{exec, query_all, StoreError, StoreResult};
 
 /// How long an Allow once covers the next identical try. An hour, so an
 /// answer given after the agent stopped waiting still lets the user say "try
@@ -181,7 +182,7 @@ pub(crate) fn past_spend_deadline(args: &Args) -> StoreResult<bool> {
     Ok(args.raw("spend_before_ms").is_some() && unix_millis() >= args.int("spend_before_ms")?)
 }
 
-fn unix_millis() -> i64 {
+pub(crate) fn unix_millis() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |elapsed| {
@@ -200,28 +201,128 @@ pub(crate) fn settled(connection: &Connection, args: &Args, spend: bool) -> Stor
     Ok(Value::Null)
 }
 
+/// `spend_native_review_live_resume` — the store op a bridge wait runs to
+/// claim the Allow once it is about to resume on, so the live hook and an
+/// identical retry cannot both spend it. `false` when an earlier use already
+/// spent it, or when the caller's `spend_before_ms` answer-by time has passed:
+/// the resumed call keeps the deny the daemon gave it, leaving the approval
+/// for the retry instead of spending it on an answer the harness has stopped
+/// waiting for. The answer-by time is read again after the write, so a spend
+/// that only finishes past it is rolled back rather than committed.
+pub(crate) fn live_resume(connection: &Connection, args: &Args) -> StoreResult<Value> {
+    resume_with_clock(connection, args, unix_millis)
+}
+
+/// `live_resume` with the clock it reads given by the caller, so a spend whose
+/// store work outlasts the answer-by time can be tested without waiting for it.
+pub(crate) fn resume_with_clock(
+    connection: &Connection,
+    args: &Args,
+    clock: impl Fn() -> i64,
+) -> StoreResult<Value> {
+    let deadline = match args.raw("spend_before_ms") {
+        Some(_) => Some(args.int("spend_before_ms")?),
+        None => None,
+    };
+    if deadline.is_some_and(|by| clock() >= by) {
+        return Ok(json!(false));
+    }
+    // Fail closed: an absent signal counts as an observed one-time allow, so a
+    // caller that forgets it cannot resume on a removed approval. Only an
+    // explicit `false` — the codex live completion, which never had a resolved
+    // row — lets a no-row claim proceed.
+    let one_time_observed = match args.raw("one_time_observed") {
+        None => true,
+        Some(_) => args.flag("one_time_observed")?,
+    };
+    let now = args.str("now")?;
+    // A wait can settle on several approvals for one call, and the retry keys
+    // on the latest resolved instant among them, so claim every waited request
+    // or an unspent one could run the call again. All claims share this write
+    // transaction: a claim that loses after another spent rolls the whole set
+    // back, leaving every approval for the retry rather than burning one on a
+    // deny.
+    let request_ids = live_resume_request_ids(args)?;
+    let mut claimed = HashSet::new();
+    let mut wrote_any = false;
+    for request_id in &request_ids {
+        if !spend_for_live_resume(connection, request_id, now, one_time_observed, &mut claimed)? {
+            if wrote_any {
+                return Err(StoreError::Invalid("native_review_live_resume_claim_lost"));
+            }
+            return Ok(json!(false));
+        }
+        wrote_any = true;
+    }
+    // The op commits as soon as this returns, so the answer-by time is read
+    // again after the write: a store call that outlasted the hook deadline
+    // rolls its spend back instead of committing an approval the harness has
+    // stopped waiting for. The error is the refusal the bridge keeps its deny
+    // envelope for, and the approval stays unspent for the retry.
+    if deadline.is_some_and(|by| clock() >= by) {
+        return Err(StoreError::Invalid(
+            "native_review_live_resume_deadline_passed",
+        ));
+    }
+    Ok(json!(true))
+}
+
+/// The requests a live-resume claim spends: the `request_ids` array the bridge
+/// sends for every approval its wait settled on, or the single `request_id` the
+/// recorded vectors and a one-approval wait use. An empty array falls back to
+/// the single id so a claim never resumes without naming an approval.
+fn live_resume_request_ids(args: &Args) -> StoreResult<Vec<String>> {
+    if let Some(Value::Array(items)) = args.raw("request_ids") {
+        let ids: Vec<String> = items
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect();
+        if !ids.is_empty() {
+            return Ok(ids);
+        }
+    }
+    Ok(vec![args.str("request_id")?.to_owned()])
+}
+
 /// Spends the retry authority of `request_id`'s Allow once on behalf of a
 /// live hook that resumed on it, under the write transaction the caller
 /// holds. The live hook and an identical retry are two ways of using the same
 /// approval: whichever comes first spends it, and the other is refused.
 ///
-/// `false` when an earlier retry already spent the approval; `true` when this
-/// call spent it, or when the request carries no retry authority (no
-/// resolved allow, or a binding outside the native-review grammar).
+/// `false` when an earlier retry already spent the approval, or when the
+/// bridge signals it observed a one-time allow (`one_time_observed`) that the
+/// store can no longer show: a removed approval ends under the approval
+/// invariant, so the claim refuses rather than resume on it. `true` when this
+/// call spent it, or when the request carries no retry authority — a durable
+/// Always allow, a binding outside the native-review grammar, or a live
+/// completion that never had a resolved row to spend (`one_time_observed`
+/// false, as the codex hook completion holds).
 pub(crate) fn spend_for_live_resume(
     connection: &Connection,
     request_id: &str,
     now: &str,
+    one_time_observed: bool,
+    claimed: &mut HashSet<String>,
 ) -> StoreResult<bool> {
     let rows = query_all(
         connection,
-        "select artifact_hash, resolved_at from approval_requests \
-         where request_id = ? and status = 'resolved' and resolution_action = 'allow' \
-           and resolution_scope in ('once', 'artifact')",
+        "select artifact_hash, resolved_at, resolution_scope from approval_requests \
+         where request_id = ? and status = 'resolved' and resolution_action = 'allow'",
         &[Value::from(request_id)],
     )?;
-    let Some(row) = rows.first() else {
-        return Ok(true);
+    let one_time = rows.iter().find(|row| {
+        matches!(
+            row.get("resolution_scope").and_then(Value::as_str),
+            Some("once" | "artifact")
+        )
+    });
+    let Some(row) = one_time else {
+        // A durable Always allow (rows present, no one-time row) has no retry
+        // authority to spend and resumes. A missing row refuses only when the
+        // bridge observed a one-time allow that clear-history removed; a live
+        // completion that never had a resolved row proceeds.
+        return Ok(!rows.is_empty() || !one_time_observed);
     };
     let artifact_hash = row
         .get("artifact_hash")
@@ -238,13 +339,26 @@ pub(crate) fn spend_for_live_resume(
         // spent one, so the resume is refused rather than reused.
         return Ok(false);
     };
-    insert_effect(
+    // Two waited requests can name one logical approval: the same binding
+    // resolved at the same instant shares one effect key. Claim it once; a
+    // repeat within this batch is already handled, not a prior spend. A key
+    // spent before this claim still refuses, and a different instant keeps its
+    // own effect.
+    let key = effect_key(artifact_hash, &approved_iso);
+    if claimed.contains(&key) {
+        return Ok(true);
+    }
+    if !insert_effect(
         connection,
         artifact_hash,
         &approved_iso,
         request_id,
         &current_iso,
-    )
+    )? {
+        return Ok(false);
+    }
+    claimed.insert(key);
+    Ok(true)
 }
 
 fn effect_key(artifact_hash: &str, approved_iso: &str) -> String {

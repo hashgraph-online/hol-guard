@@ -1,7 +1,7 @@
 // Telemetry only. Probe metadata is diagnostic-only; Guard decisions and responses are unchanged.
 import { appendFileSync, closeSync, constants, fstatSync, openSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname } from "node:path";
-import { createHash, randomUUID } from "node:crypto";
+import { createDecipheriv, createHash, randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 
 const logPath = process.env.GUARD_GAUNTLET_OBSERVER_LOG;
@@ -113,7 +113,35 @@ function probedPayload(payload: string): { text: string; request: JsonRecord; pr
   if (!request || typeof request !== "object" || Array.isArray(request)) throw new Error("invalid hook request");
   const probe = transitionProbe();
   request.guard_transition_probe = { schema: "hol-guard.transition-hook-probe.v1", ...probe };
-  return { text: JSON.stringify(request), request, probe };
+  return { text: JSON.stringify(request), request: referencedRequest(request) ?? request, probe };
+}
+
+// A hook payload over the extension's size cap travels as `guard_payload_ref`:
+// the full payload is AES-256-GCM encrypted into a private file and only the
+// event, tool name and reference reach Guard, which reads the file itself.
+// Record the payload Guard reviewed, read here while the file still exists
+// (the extension deletes it once Guard answers). Any mismatch returns null, so
+// the row keeps the reference's missing input and fails closed as before.
+function referencedRequest(request: JsonRecord): JsonRecord | null {
+  const ref = request.guard_payload_ref as JsonRecord | undefined;
+  if (!ref || typeof ref !== "object" || ref.version !== 1 || ref.encoding !== "json"
+    || ref.encryption !== "aes-256-gcm" || typeof ref.path !== "string"
+    || typeof ref.key !== "string" || typeof ref.nonce !== "string" || typeof ref.sha256 !== "string") {
+    return null;
+  }
+  try {
+    const sealed = readFileSync(ref.path);
+    if (createHash("sha256").update(sealed).digest("hex") !== ref.sha256 || sealed.length < 16) return null;
+    const decipher = createDecipheriv("aes-256-gcm", Buffer.from(ref.key, "base64url"), Buffer.from(ref.nonce, "base64url"));
+    decipher.setAuthTag(sealed.subarray(sealed.length - 16));
+    const text = Buffer.concat([decipher.update(sealed.subarray(0, sealed.length - 16)), decipher.final()]).toString("utf8");
+    const inner = JSON.parse(text) as JsonRecord;
+    if (!inner || typeof inner !== "object" || Array.isArray(inner)) return null;
+    if (inner.hook_event_name !== request.hook_event_name || inner.tool_name !== request.tool_name) return null;
+    return inner;
+  } catch {
+    return null;
+  }
 }
 
 function record(value: Record<string, unknown>): void {

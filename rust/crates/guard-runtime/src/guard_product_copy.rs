@@ -10,7 +10,8 @@
 //! - `harnesses`: one fact object per harness summary, with `harness`,
 //!   `installed`, `command_available`, `managed`, `scanned` (false for a
 //!   summary built from a managed install without a scan), `artifact_count`,
-//!   `review_count`, `warning_count` and `approval_flow`;
+//!   `review_count`, `warning_count`, `approval_flow` and the optional
+//!   `guard_registered` hook evidence;
 //! - `cloud_state`, `sync_url` (or `null`) and the boolean repair flags
 //!   `oauth_repair_required`, `connect_retry_required`,
 //!   `connect_retry_refresh_race` and `shared_proof_recorded`;
@@ -48,6 +49,7 @@ struct Harness<'a> {
     managed: bool,
     scanned: bool,
     artifact_count: u64,
+    guard_registered: Option<bool>,
     review_count: u64,
     warning_count: u64,
     approval_flow: Option<&'a Value>,
@@ -110,6 +112,7 @@ pub(crate) fn dispatch(args: &Value) -> KindResult {
             .map(|(item, action)| harness_fields(item.name, action))
             .collect::<Vec<_>>(),
         "recommended": recommended,
+        "protection_in_effect": protection_in_effect(&harnesses),
         "runtime_status": runtime_status(approval_center_url, runtime_state_present),
         "cloud_state_label": cloud_state_label(cloud.state),
         "cloud_state_detail": cloud_state_detail(&cloud, &urls),
@@ -146,10 +149,32 @@ fn harness(value: &Value) -> Result<Harness<'_>, &'static str> {
         managed: flag("managed")?,
         scanned: flag("scanned")?,
         artifact_count: count("artifact_count")?,
+        guard_registered: match item.get("guard_registered") {
+            None => None,
+            Some(Value::Bool(value)) => Some(*value),
+            _ => return Err(ERR_INVALID),
+        },
         review_count: count("review_count")?,
         warning_count: count("warning_count")?,
         approval_flow: item.get("approval_flow"),
     })
+}
+
+/// Missing scans are not evidence of a lapse. A scanned managed app needs
+/// native registration evidence, not merely arbitrary inventory artifacts.
+/// Older requests without the registration field used the artifact count.
+fn protection_in_effect(harnesses: &[Harness<'_>]) -> bool {
+    let mut scanned = harnesses
+        .iter()
+        .filter(|harness| harness.scanned)
+        .peekable();
+    scanned.peek().is_none()
+        || scanned.any(|harness| {
+            harness.managed
+                && harness
+                    .guard_registered
+                    .unwrap_or(harness.artifact_count > 0)
+        })
 }
 
 /// `_resolve_next_action` for a scanned harness; a managed install without

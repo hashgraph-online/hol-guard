@@ -15,7 +15,10 @@ Browser rows add two optional fields, each a closed list (PRD 8.2):
   ``saved-verb-site`` seeds the same navigation and answers it with "Always allow navigate on this
   site" (``site-verb``); ``site-blocked`` seeds it and answers "Block on this site" (``deny-site``);
   ``saved-exact`` makes the same call once first and answers its review with Always allow for that
-  exact call. Every other preset names the feature that wires it and fails the row until it lands.
+  exact call. ``provider-caution-verified`` connects the verified fixture provider with a ``caution``
+  answer for every origin the row visits and navigates to as many other origins as the session cap
+  allows first (``benign_fp_gate_provider``). Every other preset names the feature that wires it
+  and fails the row until it lands.
 - ``page`` names the scripted page the driver starts on. It reaches the driver through a
   ``start-page`` file next to the call journal, not through argv, so every row relays the same
   connector identity the harness config declares.
@@ -49,6 +52,7 @@ from ci.gauntlet.browser_fixtures import (
     UNPROFILED_DRIVER,
     install_server,
 )
+from tests.benign_fp_gate_provider import PROVIDER_CAUTION
 
 # The protocol relay's server is replayed like a driver: each relayed command is one ``protocol``
 # call, decided through the same resident projection the relay's decider uses (BP-T087).
@@ -75,7 +79,7 @@ SITE_ANSWERS = {
 }
 SITE_STATES = frozenset(SITE_ANSWERS)
 SEEDED_STATES = frozenset({PENDING_SAME_CALL, SAVED_EXACT, *SITE_STATES})
-WIRED_STATES = frozenset({"none", *SEEDED_STATES})
+WIRED_STATES = frozenset({"none", *SEEDED_STATES, PROVIDER_CAUTION})
 # The page of the row's origin the ``site-grant`` seed navigates to.
 SITE_GRANT_SEED_PATH = "/guide/getting-started"
 # An approval token in a failure message is replaced before it is printed.

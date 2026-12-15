@@ -8,6 +8,10 @@
 
 use crate::CommandSegmentV1;
 
+#[path = "git_allow_scope/checkout_index.rs"]
+mod checkout_index;
+pub(crate) use checkout_index::writes_work_tree_only as checkout_index_writes_work_tree_only;
+
 /// Sections in which no setting names a program, a config file, a filter or
 /// a hook template for Git to run (`init.templateDir` copies hooks, so `init`
 /// is not one).
@@ -98,8 +102,8 @@ const INERT_KEYS: &[&str] = &[
 ///   executes its first operand once per unmerged path.
 /// - Writes to a destination this contract never read, so an Allow would
 ///   carry the same escape `git archive -o` keeps its review for: `bundle`,
-///   `checkout-index` (`--prefix` is not one of the output options the scan
-///   reads), `index-pack`, `mailinfo`, `mailsplit`, `merge-file`,
+///   `checkout-index` with `--prefix` or an option this contract does not
+///   know, `index-pack`, `mailinfo`, `mailsplit`, `merge-file`,
 ///   `pack-objects`, and the `checkout--worker` helper that takes its paths
 ///   from a pipe.
 /// - Spells a command whose floors read only the other spelling: `init-db`,
@@ -230,9 +234,16 @@ const BUILTIN_STRATEGIES: &[&str] = &["ort", "recursive", "resolve", "octopus", 
 /// Whether a Git segment's subcommand is one an explicit Allow may settle
 /// uncertainty about.
 pub(crate) fn subcommand_settles_uncertainty(segment: &CommandSegmentV1) -> bool {
-    super::command_index(&segment.arguments)
-        .and_then(|index| segment.arguments.get(index))
-        .is_some_and(|command| SETTLEABLE_SUBCOMMANDS.contains(&command.as_str()))
+    let Some(index) = super::command_index(&segment.arguments) else {
+        return false;
+    };
+    match segment.arguments.get(index).map(String::as_str) {
+        Some("checkout-index") => {
+            checkout_index::writes_work_tree_only(&segment.arguments[index + 1..])
+        }
+        Some(command) => SETTLEABLE_SUBCOMMANDS.contains(&command),
+        None => false,
+    }
 }
 
 /// Whether a Git segment carries configuration or options that can make Git

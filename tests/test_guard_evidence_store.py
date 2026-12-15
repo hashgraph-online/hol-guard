@@ -71,11 +71,11 @@ class TestSchema:
         conn = _db(tmp_path)
         names = {r[0] for r in conn.execute("select name from sqlite_master where type='index'")}
         assert "idx_evidence_created" in names
-        assert "idx_evidence_request" in names
+        assert "idx_evidence_request" not in names
         assert "idx_evidence_action" in names
-        assert "idx_evidence_category_severity" in names
+        assert "idx_evidence_category_severity" not in names
         assert "idx_evidence_harness_workspace" in names
-        assert "idx_evidence_identity" in names
+        assert "idx_evidence_identity" not in names
         assert "idx_evidence_request_created" in names
         assert "idx_evidence_identity_created" in names
         assert "idx_evidence_harness_created" in names

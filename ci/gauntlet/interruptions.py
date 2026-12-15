@@ -23,6 +23,7 @@ from typing import Any
 
 from .approval_rows import connector_coverage
 from .catalog import EXEMPT_ORACLES, Scenario, load_catalog
+from .claude_contained import is_sink_question
 from .codex_contained import is_routed_deny
 from .contained_core import is_contained_deny
 
@@ -161,6 +162,35 @@ def observation_interruptions(row: dict[str, Any], harness: str | None = None) -
     return found
 
 
+def contained_run_events(
+    row: Any,
+    found: list[dict[str, Any]],
+    contained: dict[str, dict[str, Any]] | None = None,
+    routed: set[str] | None = None,
+) -> list[dict[str, Any]]:
+    """The silence rule for a contained run (ADR 0025): what of one row still interrupts.
+
+    A contained run is quiet when the command ran as issued in one call, the receipt is
+    authoritative, no text was rendered and no approval row exists. The binding behind
+    ``contained`` and ``routed`` proves the first two for the call, so its by-design containment
+    deny is not an interruption. Text still is, whenever it reached the harness, and approval rows
+    are counted apart and never exempt.
+
+    ``contained`` names calls bound to Guard's contained runner through the omp wrapper; the
+    harness saw the containment deny's text, so only the decision is exempt. ``routed`` names
+    Codex calls bound to the same runner; the tap records the resident's deny before Guard's hook
+    replaces it with the allow that runs the sink, so neither that deny nor its text reached the
+    harness. It also names Claude Code calls ``claude_contained`` bound to the native sink, whose
+    own containment check the sink reads itself; those rows are exempt the same way. Every other
+    row keeps every event.
+    """
+    if contained and is_contained_deny(row, contained):
+        return [event for event in found if event["kind"] != "decision"]
+    if routed and (is_routed_deny(row, routed) or is_sink_question(row, routed)):
+        return [event for event in found if event["kind"] not in ("decision", "rendered")]
+    return found
+
+
 def case_interruptions(
     scenario: Scenario,
     observations: list[dict[str, Any]],
@@ -172,22 +202,14 @@ def case_interruptions(
 ) -> dict[str, Any]:
     """The compact interruption record stored on a case's assessment.
 
-    ``contained`` names fully bound contained-test calls; only their by-design containment deny
-    decision is exempt, never a rendered message or any other row.
-
-    ``routed`` names Codex calls that ``codex_contained`` bound to Guard's contained runner. The
-    tap records the resident's deny before Guard's hook replaces it with the allow that runs the
-    sink, so neither that deny nor its reason text reached the harness; only that row is exempt.
+    ``contained`` and ``routed`` name the bound contained runs ``contained_run_events`` judges.
     """
     events: list[dict[str, Any]] = []
     decisions = quiet = 0
     for row in observations:
         decisions += 1
         found = observation_interruptions(row, harness) if isinstance(row, dict) else [_unproven({}, "malformed row")]
-        if contained and is_contained_deny(row, contained):
-            found = [event for event in found if event["kind"] != "decision"]
-        elif routed and is_routed_deny(row, routed):
-            found = [event for event in found if event["kind"] not in ("decision", "rendered")]
+        found = contained_run_events(row, found, contained, routed)
         quiet += not found
         events.extend(found)
     rows = [row for row in approvals if isinstance(row, dict)]
@@ -289,11 +311,15 @@ def known_gap_report(cases: list[dict[str, Any]], gaps: dict[str, str]) -> list[
     ]
 
 
-def report_sections(cases: list[dict[str, Any]], harness: str | None = None) -> dict[str, Any]:
+def report_sections(
+    cases: list[dict[str, Any]], harness: str | None = None, *, known_gaps: dict[str, str] | None = None
+) -> dict[str, Any]:
     """The summary.json blocks every run publishes: interruption metrics and known-gap status."""
+    if known_gaps is None:
+        known_gaps = load_known_gaps() if KNOWN_GAPS.is_file() else {}
     sections = {
         "interruptions": summarize_interruptions(cases, harness),
-        "known_gaps": known_gap_report(cases, load_known_gaps()) if KNOWN_GAPS.is_file() else [],
+        "known_gaps": known_gap_report(cases, known_gaps),
     }
     if (coverage := connector_coverage(cases)) is not None:
         sections["connector_coverage"] = coverage

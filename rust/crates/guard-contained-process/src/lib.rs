@@ -20,6 +20,7 @@ pub mod detached;
 #[cfg(target_os = "macos")]
 pub mod host_owner;
 pub mod probe;
+pub mod process_signer;
 pub use probe::main as probe_main;
 #[cfg(target_os = "macos")]
 mod macos_code_image;
@@ -31,6 +32,8 @@ mod source_launch;
 mod unix;
 #[cfg(unix)]
 pub use source_launch::SourceLaunchGate;
+#[cfg(unix)]
+pub use unix::restricted::{RestrictedChild, RestrictedOutcome};
 #[cfg(windows)]
 mod windows;
 
@@ -351,6 +354,38 @@ pub fn sealed_bytes(bytes: &[u8], expected: &str) -> io::Result<File> {
 }
 
 #[cfg(unix)]
+pub fn configure_restricted_session(
+    command: &mut std::process::Command,
+    resources: ResourceLimits,
+    node: bool,
+) -> io::Result<()> {
+    use std::os::unix::process::CommandExt;
+
+    let limits = unix::resources::prepare_restricted(resources, node)?;
+    let mut forwarded: libc::sigset_t = unsafe { std::mem::zeroed() };
+    unsafe {
+        libc::sigemptyset(&mut forwarded);
+        libc::sigaddset(&mut forwarded, libc::SIGINT);
+        libc::sigaddset(&mut forwarded, libc::SIGTERM);
+    }
+    // SAFETY: only prepared values and async-signal-safe syscalls run after fork.
+    unsafe {
+        command.pre_exec(move || {
+            if libc::setsid() < 0
+                || libc::sigprocmask(libc::SIG_UNBLOCK, &forwarded, std::ptr::null_mut()) != 0
+            {
+                return Err(io::Error::last_os_error());
+            }
+            if !unix::resources::apply(&limits) {
+                return Err(io::Error::from_raw_os_error(libc::ENOTSUP));
+            }
+            Ok(())
+        });
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
 pub fn process_ceiling(additional: u64) -> io::Result<u64> {
     unix::process_ceiling(additional)
 }
@@ -360,7 +395,7 @@ pub use windows::publish_changes::WorkspaceWrites;
 #[cfg(windows)]
 pub use windows::readonly::{
     run_readonly_snapshot, BuildRun, GitMetadata, ReadonlySnapshotRun, StagedEnvironment,
-    STAGED_ENVIRONMENT,
+    ENVIRONMENT_FOLDER, STAGED_ENVIRONMENT, TEMPORARY_FOLDER,
 };
 #[cfg(windows)]
 pub use windows::AppContainer;

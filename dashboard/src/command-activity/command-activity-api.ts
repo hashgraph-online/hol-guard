@@ -136,7 +136,7 @@ async function responseError(response: Response): Promise<CommandActivityApiErro
   return new CommandActivityApiError(response.status, code);
 }
 
-async function requestJson(path: string, init: RequestInit | undefined, transport: CommandActivityTransport): Promise<unknown> {
+export async function requestJson(path: string, init: RequestInit | undefined, transport: CommandActivityTransport): Promise<unknown> {
   const response = await transport(path, init);
   if (!response.ok) throw await responseError(response);
   try {

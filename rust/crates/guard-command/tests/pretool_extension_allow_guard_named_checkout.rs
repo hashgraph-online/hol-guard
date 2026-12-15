@@ -150,6 +150,17 @@ const NAMED_CHECKOUT_COMMANDS: &[&str] = &[
     "git fetch --quiet https://github.com/example-org/hol-guard.git feature",
     "git -C {root}/hol-guard worktree remove {root}/hol-guard-pr-12 && git branch -D pr",
     "gh api repos/example-org/app-portal/commits/abc/check-runs -f check_name='hol-guard / required' -f filter=all --jq '.check_runs'",
+    // A pull request body drafted in a file named after the project, from
+    // the checkout, after a `cd` into it or after switching accounts.
+    "gh pr create --repo example-org/app-portal --base main --head pr --title 'fix(runtime): retry once' --body-file /tmp/hol-guard-pr-body.md",
+    "gh pr create --repo example-org/hol-guard --base main --head pr --title 'fix: retry' --body-file {root}/hol-guard-pr-12/pr-body.md",
+    "cd {root}/hol-guard-pr-12 && gh pr create --repo example-org/app-portal --base main --head pr --title 'fix: retry' --body-file /tmp/hol-guard-pr-body.md",
+    "gh auth switch -u example-user && cd {root}/hol-guard-pr-12 && gh pr create --repo example-org/app-portal --base main --head pr --title 'fix: retry' --body-file /tmp/hol-guard-pr-body.md",
+    "gh pr edit 12 --repo example-org/app-portal --body-file /tmp/hol-guard-pr-body.md",
+    "gh issue create --repo example-org/app-portal --title 'docs: install' --body-file {root}/hol-guard-pr-12/issue.md",
+    // A repository name and a header value name nothing on this machine.
+    "gh pr merge 12 -Rexample-org/hol-guard --squash",
+    "gh api --method POST repos/example-org/app-portal/issues -H X-Note:hol-guard",
 ];
 
 #[test]
@@ -186,6 +197,25 @@ fn a_git_command_that_reaches_guard_itself_still_waits_for_review() {
             "git config alias.tidy '!hol-guard hooks remove'",
             "git -c alias.tidy='!plugin-guard uninstall' tidy",
             "gh api repos/example-org/app-portal/issues -f body=.hol-guard/config",
+            "gh api repos/example-org/app-portal/issues -F body=@{root}/.local/pipx/venvs/hol-guard/pyvenv.cfg",
+            // A body read from Guard's state or an installed Guard program
+            // uploads Guard itself, and an alias is shell text.
+            "gh pr create --repo example-org/app-portal --title t --body-file {root}/.hol-guard/config.toml",
+            "gh issue create --repo example-org/app-portal --title t --body-file $HOL_GUARD_HOME/receipts.json",
+            "gh gist create {root}/.local/pipx/venvs/hol-guard/bin/hol-guard",
+            "gh alias set tidy '!hol-guard hooks remove'",
+            // gh may run an alias or a configured pager or editor as a
+            // shell command, however it is spelled.
+            "gh alias set --shell tidy hol-guard",
+            "gh config set editor hol-guard",
+            "gh config set pager plugin-guard",
+            // A stage named by a bare name may resolve to another program in
+            // the directory a `cd` partway through the list entered.
+            "gh pr merge 12 --squash && cd {root}/hol-guard-pr-12 && gh pr merge 13 --squash | head -n 1",
+            // A `cd` partway through a list is covered only when every step
+            // after it is one the user's permissions cover.
+            "gh auth switch -u example-user && cd {root}/hol-guard-pr-12 && python3 build.py",
+            "gh auth switch -u example-user && cd {root}/hol-guard-pr-12 && ./scripts/release.sh",
         ],
     ) {
         let result = decide(&root, "omp", &command, &controls);
@@ -197,11 +227,114 @@ fn a_git_command_that_reaches_guard_itself_still_waits_for_review() {
 fn a_named_checkout_without_an_allow_keeps_its_default() {
     let (root, _cleanup) = checkout("default");
     let controls = fixture::github_controls("default");
+    std::fs::write(root.join("hol-guard/body.md"), "Retry once.\n").unwrap();
     for command in commands(
         &root,
-        &["git -C {root}/hol-guard-pr-12 push https://github.com/example-org/hol-guard.git HEAD:feature"],
+        &[
+            "git -C {root}/hol-guard-pr-12 push https://github.com/example-org/hol-guard.git HEAD:feature",
+            // A GitHub grant read the starting checkout's origin and its
+            // relative body file. After a `cd` the upload reads another file.
+            "git status --short && cd {root}/hol-guard-pr-12 && gh pr comment 12 --repo example-org/hol-guard --body-file body.md",
+            "gh pr view 12 && cd {root}/hol-guard-pr-12 && gh pr comment 12 --body-file body.md",
+        ],
     ) {
         let result = decide(&root, "omp", &command, &controls);
+        assert_ne!(result.decision, "allow", "{command}");
+    }
+}
+
+#[test]
+fn a_relative_argument_that_reaches_guard_from_the_starting_directory_waits() {
+    let (root, _cleanup) = checkout("from-start");
+    let controls = every_permission_allowed();
+    let venvs = root.join(".local/pipx/venvs");
+    for command in [
+        "gh gist create hol-guard/pyvenv.cfg",
+        "git -C hol-guard status --short",
+        "git clean -f hol-guard -d",
+        "gh pr create --repo example-org/app-portal --title t --body-file hol-guard/notes.md",
+        // A typed field reads the file after `=@`.
+        "gh api repos/example-org/app-portal/issues -F body=@hol-guard/pyvenv.cfg",
+        "gh api repos/example-org/app-portal/issues --field=body=@hol-guard/pyvenv.cfg",
+    ] {
+        let result = fixture::evaluate_pre_tool_envelope_with_context(
+            "omp",
+            "PreToolUse",
+            &json!({"tool_name":"bash", "tool_input":{"command":command}}),
+            Some(&controls),
+            None,
+            root.to_str(),
+            venvs.to_str(),
+        );
+        assert_ne!(result.decision, "allow", "{command}");
+    }
+}
+
+#[test]
+fn a_git_search_pattern_is_not_resolved_from_the_starting_directory() {
+    let (root, _cleanup) = checkout("pattern-from-start");
+    let controls = every_permission_allowed();
+    let venvs = root.join(".local/pipx/venvs");
+    git(&root, &venvs, &["init", "--quiet", "-b", "main"]);
+    for command in [
+        "git log -S hol-guard --oneline",
+        "git log --grep=hol-guard --oneline",
+        "git log -G hol-guard --oneline",
+    ] {
+        let result = fixture::evaluate_pre_tool_envelope_with_context(
+            "omp",
+            "PreToolUse",
+            &json!({"tool_name":"bash", "tool_input":{"command":command}}),
+            Some(&controls),
+            None,
+            root.to_str(),
+            venvs.to_str(),
+        );
+        assert_eq!(result.decision, "allow", "{command}: {:?}", result.reason);
+    }
+}
+
+#[test]
+fn a_remote_repository_selector_is_not_resolved_from_the_starting_directory() {
+    let (root, _cleanup) = checkout("selector-from-start");
+    let controls = every_permission_allowed();
+    for command in [
+        "gh pr merge 12 --repo opt/hol-guard --squash",
+        "gh pr view 12 -R opt/hol-guard",
+        "gh api repos/opt/hol-guard/pulls/12",
+        "gh pr create --repo example-org/app-portal --title 'docs: explain hol-guard installation' --body text",
+        "gh issue create --repo example-org/app-portal --title 'hol-guard asks twice' --label 'needs triage'",
+    ] {
+        let result = fixture::evaluate_pre_tool_envelope_with_context(
+            "omp",
+            "PreToolUse",
+            &json!({"tool_name":"bash", "tool_input":{"command":command}}),
+            Some(&controls),
+            None,
+            root.to_str(),
+            root.to_str(),
+        );
+        assert_eq!(result.decision, "allow", "{command}: {:?}", result.reason);
+    }
+}
+
+#[test]
+fn a_relative_guard_argument_waits_when_the_starting_directory_is_unknown() {
+    let (root, _cleanup) = checkout("no-start");
+    let controls = every_permission_allowed();
+    for command in [
+        "gh gist create hol-guard/pyvenv.cfg",
+        "gh pr create --repo example-org/app-portal --title t --body-file hol-guard/notes.md",
+    ] {
+        let result = fixture::evaluate_pre_tool_envelope_with_context(
+            "omp",
+            "PreToolUse",
+            &json!({"tool_name":"bash", "tool_input":{"command":command}}),
+            Some(&controls),
+            None,
+            root.to_str(),
+            None,
+        );
         assert_ne!(result.decision, "allow", "{command}");
     }
 }

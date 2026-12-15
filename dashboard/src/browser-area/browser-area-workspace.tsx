@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { WorkspacePageHeader } from "../workspace-page-header";
+import {
+  BROWSER_DRIVER_CONTRIBUTE_HREF,
+  ExtensionPromoteActions,
+  ExtensionsAreaNav,
+} from "../protection-center/extensions-area";
 import { ExtensionsLoadError, ExtensionsLoadingState } from "../protection-center/protection-workspace-states";
 import { BrowserProtectionApiError, fetchBrowserArea, type BrowserAreaData } from "./browser-area-api";
-import { BackToExtensions, BrowserHero, BrowserSettingsAction, DensityControl } from "./browser-area-chrome";
+import { BrowserHero, BrowserSettingsAction, DensityControl } from "./browser-area-chrome";
 import { BrowserChangePanel, useBrowserChange, type ChangeRequest } from "./browser-area-change";
 import { browserErrorMessage, browserHeroSummary, siteSections, type BrowserAreaDensity } from "./browser-area-model";
 import { GrantsSection, SessionsSection } from "./browser-area-live-sections";
@@ -39,15 +44,19 @@ export function BrowserAreaWorkspace() {
   const onChange = useCallback((request: ChangeRequest) => void start(request), [start]);
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
-      <BackToExtensions />
+    <div className="w-full space-y-6" data-testid="browser-area-workspace">
       <WorkspacePageHeader
+        eyebrow="On this device"
         title="Browser"
         description="What agents do in a browser, and what Guard remembers for each site."
+        navigation={<ExtensionsAreaNav active="browser" />}
         actions={
           <>
             <BrowserSettingsAction />
-            <DensityControl density={density} onSelect={setDensity} />
+            <ExtensionPromoteActions
+              contributeHref={BROWSER_DRIVER_CONTRIBUTE_HREF}
+              contributeLabel="Contribute a driver profile"
+            />
           </>
         }
       />
@@ -59,6 +68,9 @@ export function BrowserAreaWorkspace() {
       ) : (
         <>
           <BrowserHero summary={browserHeroSummary(load.data)} />
+          <div className="flex justify-end">
+            <DensityControl density={density} onSelect={setDensity} />
+          </div>
           <div className="space-y-10">
             <SessionsSection sessions={load.data.sessions} density={density} />
             <GrantsSection grants={load.data.grants} density={density} busy={change.busy} onChange={onChange} />

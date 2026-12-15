@@ -19,15 +19,18 @@ pub(super) fn shell_brace_words(text: &str) -> Option<Vec<String>> {
             words.push(word);
             continue;
         };
-        for alternative in top_level_alternatives(&word[open + 1..close]) {
+        // Count before building: a brace with thousands of alternatives must
+        // not allocate every word only to be refused afterwards.
+        let alternatives = top_level_alternatives(&word[open + 1..close]);
+        if pending.len() + words.len() + alternatives.len() > MAX_WORDS {
+            return None;
+        }
+        for alternative in alternatives {
             pending.push(format!(
                 "{}{alternative}{}",
                 &word[..open],
                 &word[close + 1..]
             ));
-        }
-        if pending.len() + words.len() > MAX_WORDS {
-            return None;
         }
     }
     Some(words)
@@ -130,6 +133,10 @@ mod tests {
         assert_eq!(words(".e{n..n}{v..v}"), None);
         assert_eq!(words("{1..3..1}"), None);
         assert_eq!(words("{a,b}{c,d}{e,f}{g,h}{i,j}"), None);
+        // A brace with more alternatives than the cap is refused before any
+        // word is built.
+        let wide = format!("{}{{{}}}", "p".repeat(16_000), vec!["a"; 8_000].join(","));
+        assert_eq!(words(&wide), None);
     }
 
     #[test]

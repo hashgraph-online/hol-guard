@@ -81,6 +81,23 @@ fn a_lone_surrogate_is_carried_as_the_escape_python_wrote() {
 }
 
 #[test]
+fn lone_surrogates_do_not_replace_genuine_private_use_characters() {
+    let operation = decoded(concat!(
+        r#"{"a":"\ud800\udb80\udc00","b":"\udb80\udc00","c":"\udb82\udc00","raw":""#,
+        "\u{F0800}",
+        r#""}"#,
+    ));
+    assert_eq!(operation.carried["metadata"]["a"], Value::Null);
+    assert_eq!(operation.carried["metadata"]["b"], json!("\u{F0000}"));
+    assert_eq!(operation.carried["metadata"]["c"], json!("\u{F0800}"));
+    assert_eq!(operation.carried["metadata"]["raw"], json!("\u{F0800}"));
+    assert_eq!(
+        operation.nonfinite,
+        vec![json!([["a"], r#""\ud800\udb80\udc00""#])],
+    );
+}
+
+#[test]
 fn a_lone_surrogate_key_is_refused() {
     assert!(matches!(
         decode(row("waiting_on_approval", r#"{"\udc00": 1}"#), None),

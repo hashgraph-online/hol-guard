@@ -170,7 +170,7 @@ class GuardMCPServer:
         origin via the pure registry parser.
         """
         try:
-            from ..approval_hook_copy import live_approval_review_url
+            from ..desktop_review_link import live_approval_review_url
             from ..native_daemon_manage import read_approval_center_locator
         except Exception:
             return None

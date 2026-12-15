@@ -18,12 +18,15 @@ mod address;
 mod fields;
 #[path = "cloud_actions_host_config_json.rs"]
 mod json_text;
+#[path = "cloud_actions_host_config_server.rs"]
+mod server;
 #[path = "cloud_actions_host_config_toml.rs"]
 mod toml_text;
 
 use self::address::{display_url, points_at};
 use self::fields::{guard_fields, Fields};
 use self::json_text::{dump_like, is_blank, json_root, lookup, parse_json, set, upsert, Node};
+pub(crate) use self::server::{plan_server_text, ServerPlan};
 use self::toml_text::{toml_edit_entry, toml_remove_entry};
 
 const SERVER_NAME: &str = "hol-guard-cloud";
@@ -361,8 +364,18 @@ fn without_guard_entry(tool: &Tool, document: &Map<String, Value>) -> Map<String
 }
 
 fn render_edit(tool: &Tool, text: &str, fields: &Fields) -> Result<String, String> {
+    render_named_edit(tool, text, SERVER_NAME, fields)
+}
+
+/// `text` with the server entry `name` set to `fields`, everything else kept as written.
+fn render_named_edit(
+    tool: &Tool,
+    text: &str,
+    name: &str,
+    fields: &Fields,
+) -> Result<String, String> {
     match tool.format {
-        Format::Toml => toml_edit_entry(tool, text, fields),
+        Format::Toml => toml_edit_entry(tool, text, name, fields),
         Format::Json => {
             let mut root = json_root(text)?;
             let entry = Node::Object(
@@ -377,7 +390,7 @@ fn render_edit(tool: &Tool, text: &str, fields: &Fields) -> Result<String, Strin
                 *servers = Node::Object(Vec::new());
             }
             if let Node::Object(servers) = servers {
-                set(servers, SERVER_NAME, entry);
+                set(servers, name, entry);
             }
             Ok(dump_like(&Node::Object(root), text))
         }

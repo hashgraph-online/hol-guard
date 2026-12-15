@@ -19,9 +19,12 @@ use serde_json::{json, Map, Value};
 
 use super::inspect::MAX_SNAPSHOT;
 use super::publication::Call;
+use super::publication_inverse_pinned::{bind, verify};
+use super::publication_inverse_plan::plan_op;
+use super::publication_inverse_prepare::prepare;
 use super::publication_repair_plan::{canonical_uuid, payload, ACTION, SCHEMA};
 use super::python_equal::python_equal;
-use super::{resolve_lenient, Fault, Step};
+use super::{resolve_lenient, Budget, Fault, Step};
 
 const MAX_FILES: usize = 128;
 const PLAN_INVALID: Fault = Fault::Transition("authority_repair_request_plan_invalid");
@@ -136,6 +139,70 @@ pub(super) fn plan(call: &mut Call<'_>) -> Step<Value> {
         "inverse_bound" => bound(call, value),
         _ => Err(FILES_INVALID),
     }
+}
+
+/// The pinned launcher exposes only the read-only inverse reconstruction case.
+pub(crate) fn rebuild_reviewed_inverse(args: &Map<String, Value>) -> Result<Value, String> {
+    let budget = Budget::parse(args.get("budget")).map_err(str::to_owned)?;
+    let call = Call {
+        args,
+        budget: &budget,
+        events: Vec::new(),
+    };
+    let result = args
+        .get("payload")
+        .ok_or(PLAN_INVALID)
+        .and_then(|value| rebuild(&call, value));
+    Ok(match result {
+        Ok(payload) => json!({"payload": payload}),
+        Err(fault) => json!({"artifact_error": fault.to_json()}),
+    })
+}
+
+fn rebuild(call: &Call<'_>, reviewed: &Value) -> Step<Value> {
+    inverse(reviewed)?;
+    let mut args = Map::new();
+    for key in ["home", "config", "context", "spec", "package_roots"] {
+        if let Some(value) = call.args.get(key) {
+            args.insert(key.to_owned(), value.clone());
+        }
+    }
+    args.insert("operation_id".to_owned(), reviewed["operation_id"].clone());
+    let step = |args: &Map<String, Value>, operation: fn(&mut Call<'_>) -> Step<Value>| {
+        operation(&mut Call {
+            args,
+            budget: call.budget,
+            events: Vec::new(),
+        })
+    };
+    let mut fresh = step(&args, prepare)?;
+    for (key, captured) in [
+        ("config", "config"),
+        ("interrupted_operation_id", "interrupted_operation_id"),
+        (
+            "resumed_inverse_operation_id",
+            "resumed_inverse_operation_id",
+        ),
+        ("journal_sha256", "journal_sha256"),
+        ("journal_identity", "journal_identity"),
+        ("files", "changes"),
+        ("file_identities", "change_identities"),
+        ("dependencies", "dependencies"),
+    ] {
+        args.insert(key.to_owned(), fresh[captured].take());
+    }
+    step(&args, verify)?;
+    for key in ["native_runtime", "verification_workspace"] {
+        args.insert(key.to_owned(), reviewed[key].clone());
+    }
+    let mut bound = step(&args, bind)?;
+    args.insert("dependencies".to_owned(), bound["files"].take());
+    step(&args, verify)?;
+    let mut plan = step(&args, plan_op)?;
+    if !python_equal(&plan["payload"], reviewed) {
+        return Err(PLAN_INVALID);
+    }
+    Ok(plan["payload"].take())
 }
 
 /// The binding every inverse request carries, before it is rebuilt.

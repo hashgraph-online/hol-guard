@@ -776,3 +776,6 @@ mod input_redirects;
 
 #[path = "native_command_wait_loop_tests.rs"]
 mod wait_loop;
+
+#[path = "native_command_braced_assignment_redirect_tests.rs"]
+mod braced_assignment_redirects;

@@ -264,6 +264,7 @@ def _fake_setup(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, summaries: list
         },
     )
     monkeypatch.setattr(qualify_setup, "ensure_commit", lambda *_a: None)
+    monkeypatch.setattr(qualify, "ensure_linkable_macos_sdk", lambda _env: None)
     monkeypatch.setattr(
         lane_preflight,
         "check_lane",

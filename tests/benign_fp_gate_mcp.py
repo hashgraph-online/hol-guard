@@ -53,6 +53,7 @@ from tests.benign_fp_gate_browser import (
     validate_browser_fields,
     write_browser_servers,
 )
+from tests.benign_fp_gate_provider import lead_failures, provider_leads, provider_seeded, without_lead_rows
 
 if TYPE_CHECKING:
     from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
@@ -235,7 +236,7 @@ def allow_ready_server(store: GuardStore, identity: McpServerIdentity) -> None:
 
 def _messages(case: McpCase) -> list[dict[str, Any]]:
     """The session's messages; the case's call is the last, after the call a row leads with."""
-    calls = [lead for lead in (lead_case(case),) if lead is not None] + [case]
+    calls = [*provider_leads(case), *(lead for lead in (lead_case(case),) if lead is not None), case]
     return [
         {
             "jsonrpc": "2.0",
@@ -382,7 +383,7 @@ def replay(
     command = _relay_command(case, fixture)
     before = row_counts(store)
     regenerate = partial(_republish, worker, "generation")
-    with start_page(fixture.home, case.page), site_grant_cleared(case, store, regenerate):
+    with start_page(fixture.home, case.page), site_grant_cleared(case, store, regenerate), provider_seeded(case, store):
         seed, before = seed_call(
             case,
             store,
@@ -400,7 +401,7 @@ def replay(
         retried=case.state == PENDING_SAME_CALL,
         changed_from=before,
     )
-    return response, rows, identity.identity_hash
+    return response, without_lead_rows(case, store, before, rows), identity.identity_hash
 
 
 def _decide(command: list[str], fixture: BenignFixture, case: McpCase) -> dict[str, Any]:
@@ -427,7 +428,7 @@ def _decide(command: list[str], fixture: BenignFixture, case: McpCase) -> dict[s
     if warming:
         # Name why the relay never decided, so a failing case says more than the refusal.
         return {**response, "relay_defer": defers}
-    lead_errors = [responses[call]["error"] for call in calls[:-1] if "error" in responses.get(call, {})]
+    lead_errors = lead_failures(case, [responses.get(call, {}) for call in calls[:-1]])
     if lead_errors:
         # A refused lead call leaves the row's call on a page it never opened; name it.
         return {**response, "lead_error": lead_errors}

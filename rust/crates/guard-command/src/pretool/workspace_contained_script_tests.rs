@@ -1,4 +1,4 @@
-use super::outside_script;
+use super::{outside_message_file, outside_message_file_within, outside_script};
 use crate::{parse_command, CommandModelRequestV1};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -44,6 +44,30 @@ impl Scratch {
         })
         .unwrap();
         outside_script(&model.segments[0], &self.workspace()).map(|(_, path)| path)
+    }
+
+    fn message_grant(&self, command: &str) -> Option<PathBuf> {
+        let model = parse_command(&CommandModelRequestV1 {
+            command: command.to_owned(),
+            dialect: "posix".into(),
+            transport: "shell_string".into(),
+            extraction_provenance: "pre-tool-generic".into(),
+        })
+        .unwrap();
+        let temp = [self.root.join("scratch")];
+        outside_message_file_within(&model.segments[0], &self.workspace(), &temp)
+            .map(|(_, path)| path)
+    }
+
+    fn message_grant_system_temp(&self, command: &str) -> Option<PathBuf> {
+        let model = parse_command(&CommandModelRequestV1 {
+            command: command.to_owned(),
+            dialect: "posix".into(),
+            transport: "shell_string".into(),
+            extraction_provenance: "pre-tool-generic".into(),
+        })
+        .unwrap();
+        outside_message_file(&model.segments[0], &self.workspace()).map(|(_, path)| path)
     }
 }
 
@@ -281,4 +305,63 @@ fn a_sys_path_entry_the_scan_cannot_follow_keeps_the_review() {
         ),
     );
     assert_eq!(scratch.grant(&format!("python3 {}", late.display())), None);
+}
+
+/// `git commit -F /tmp/msg.txt` reads a message an agent wrote to a temporary
+/// file. Git reads it only as message text, so the sandbox may read that one
+/// file. Standard input, a second message file, another subcommand, a link, a
+/// hidden or secret-named path and a file inside the workspace get no grant.
+#[test]
+fn a_commit_message_file_outside_the_workspace_is_granted_alone() {
+    let scratch = Scratch::new();
+    let message = scratch.write("scratch/commit_msg.txt", "Fix the window\n\nBody.\n");
+    let other = scratch.write("scratch/other_msg.txt", "Other\n");
+    let hidden = scratch.write("scratch/.cache/msg.txt", "Hidden\n");
+    let secret = scratch.write("scratch/.env", "TOKEN=1\n");
+    let link = scratch.root.join("scratch/link.txt");
+    std::os::unix::fs::symlink(&message, &link).unwrap();
+    let inside = scratch.write("workspace/msg.txt", "Inside\n");
+    for command in [
+        format!("git commit -F {}", message.display()),
+        format!("git commit --amend -F {}", message.display()),
+        format!("git commit --amend --file {}", message.display()),
+    ] {
+        assert_eq!(
+            scratch.message_grant(&command),
+            Some(message.clone()),
+            "{command}"
+        );
+    }
+    for command in [
+        "git commit -F -".to_owned(),
+        format!("git commit -F {} -F {}", message.display(), other.display()),
+        format!("git tag -F {} v1", message.display()),
+        format!("git notes add -F {}", message.display()),
+        format!("git commit -F {}", hidden.display()),
+        format!("git commit -F {}", secret.display()),
+        format!("git commit -F {}", link.display()),
+        format!("git commit -F {}", inside.display()),
+        format!(
+            "git commit -F {}/missing.txt",
+            scratch.root.join("scratch").display()
+        ),
+        "git commit -F $TMPDIR/msg.txt".to_owned(),
+    ] {
+        assert_eq!(scratch.message_grant(&command), None, "{command}");
+    }
+    // A document outside every temporary directory, such as one in the home
+    // folder, is not a scratch message: committing it would publish it.
+    let document = scratch.write("documents/meeting.txt", "Notes\n");
+    let command = format!("git commit --amend -F {}", document.display());
+    assert_eq!(scratch.message_grant(&command), None, "{command}");
+    if !super::temp_roots()
+        .iter()
+        .any(|root| document.starts_with(root))
+    {
+        assert_eq!(
+            scratch.message_grant_system_temp(&command),
+            None,
+            "{command}"
+        );
+    }
 }

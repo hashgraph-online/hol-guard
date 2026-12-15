@@ -48,6 +48,7 @@ pub const PAYLOAD_OUTPUT_KEYS: &[&str] = &[
 pub const REASON_CODES: &[&str] = &[
     "binary_file",
     "engine_exception",
+    "image_not_reviewed",
     "invalid_output_hash",
     "invalid_output_to_review",
     "invalid_source_ref_version",

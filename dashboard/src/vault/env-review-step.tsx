@@ -8,6 +8,7 @@ import type { ParsedEnvRow, ParsedEnvSummary } from "./types";
 
 type EnvReviewStepProps = {
   summary: ParsedEnvSummary;
+  daemonHosted: boolean;
   storeName: string;
   scope: string;
   normalizedScope: string;
@@ -33,6 +34,7 @@ type EnvReviewStepProps = {
 
 export function EnvReviewStep({
   summary,
+  daemonHosted,
   storeName,
   scope,
   normalizedScope,
@@ -229,24 +231,26 @@ export function EnvReviewStep({
 
       <div className="flex flex-col-reverse gap-3 border-t border-brand-dark/10 pt-5 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-xs text-brand-dark/65">
-          Values remain hidden and clear immediately when done.
+          {daemonHosted
+            ? "Values stay in the local daemon — never loaded into this browser."
+            : "Values remain hidden and clear immediately when done."}
         </p>
-        <div className="flex justify-end gap-3">
+        <div className="flex shrink-0 justify-end gap-3">
           <button
             type="button"
             disabled={importing}
             onClick={onCancel}
-            className="min-h-11 rounded-lg px-4 py-2.5 text-sm font-semibold text-brand-dark/70 hover:bg-surface-1 disabled:opacity-40"
+            className="min-h-11 whitespace-nowrap rounded-lg px-4 py-2.5 text-sm font-semibold text-brand-dark/70 hover:bg-surface-1 disabled:opacity-40"
           >
-            Cancel &amp; clear memory
+            {daemonHosted ? "Cancel" : "Cancel & clear memory"}
           </button>
           <button
             type="button"
             disabled={importing || !scopeValid || selectedRows.length === 0}
             onClick={onImport}
-            className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-brand-blue px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-45"
+            className="inline-flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-brand-blue px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-45"
           >
-            <HiMiniLockClosed className="h-4 w-4" aria-hidden="true" />
+            <HiMiniLockClosed className="h-4 w-4 shrink-0" aria-hidden="true" />
             Seal {selectedRows.length} secret
             {selectedRows.length === 1 ? "" : "s"}
           </button>

@@ -1,4 +1,4 @@
-//! Resource limits a shell sets on itself.
+//! Resource limits and the file-creation mask a shell sets on itself.
 //!
 //! A test or build prelude often raises the descriptor limit before it starts
 //! -- `ulimit -n 10240` ahead of a watcher that opens a file per module -- and
@@ -43,6 +43,9 @@ const SOFT_RESOURCES: &[char] = &['d', 'f', 'l', 'm', 'n', 's', 't', 'u', 'v'];
 /// Whether `basename` with `arguments` sets a resource limit on the calling
 /// shell's own process tree and does nothing else.
 pub(super) fn safe_shell_limit(basename: &str, arguments: &[String]) -> bool {
+    if basename == "umask" {
+        return safe_file_mask(arguments);
+    }
     if basename != "ulimit" {
         return false;
     }
@@ -81,6 +84,37 @@ fn limit_value(value: &str) -> bool {
         return true;
     }
     !value.is_empty() && value.len() <= 20 && value.chars().all(|c| c.is_ascii_digit())
+}
+
+/// The file-creation mask bits that keep the group and others from writing
+/// what the shell creates next.
+const SHARED_WRITE: u32 = 0o022;
+
+/// Whether `umask` with `arguments` reads the mask, or sets one that still
+/// keeps the group and others from writing new files.
+///
+/// Like a resource limit, the mask belongs to the shell that set it and the
+/// children it starts; nothing on disk records it. `umask`, `umask -S` and
+/// `umask -p` print the mask in effect. An octal mask that keeps both shared
+/// write bits set, such as `022` or `077`, can only make the files the shell
+/// creates next as private as the usual default or more so. A mask that clears
+/// either bit (`002`, `000`) lets another account rewrite those files, and a
+/// symbolic mode is not read here, so both keep the review.
+fn safe_file_mask(arguments: &[String]) -> bool {
+    match arguments {
+        [] => true,
+        [flag] if matches!(flag.as_str(), "-S" | "-p") => true,
+        [mask] => private_mask(mask),
+        [flag, mask] if flag == "-S" => private_mask(mask),
+        _ => false,
+    }
+}
+
+fn private_mask(mask: &str) -> bool {
+    !mask.is_empty()
+        && mask.len() <= 4
+        && mask.bytes().all(|byte| matches!(byte, b'0'..=b'7'))
+        && u32::from_str_radix(mask, 8).is_ok_and(|bits| bits & SHARED_WRITE == SHARED_WRITE)
 }
 
 #[cfg(test)]

@@ -32,6 +32,7 @@ use crate::claim_reuse::{claim_approval_reuse_decisions_then, ClaimEvidence};
 use crate::guard_store_args::Args;
 use crate::guard_store_db::{StoreError, StoreResult};
 use crate::guard_store_exact_cloud_apply::integrity_material;
+use crate::hook_review_pause_op::PauseContinuation;
 use crate::local_store_read::STORE_FILE_NAME;
 use crate::policy_decision_lookup_op::{computed_workspace_policy_key, evaluate_non_consuming};
 use crate::resident_transport::constant_time_eq;
@@ -166,7 +167,15 @@ fn settle_with(
             )
         },
         true,
-        &mut |_| {
+        &mut |locked| {
+            if args.raw("pause_plan").is_some()
+                && !matches!(
+                    crate::guard_store_native_review_consume::matching_block(locked, args),
+                    Ok(Value::Bool(false))
+                )
+            {
+                return Ok(None);
+            }
             let late =
                 crate::guard_store_native_review_consume::past_spend_deadline(args).unwrap_or(true);
             Ok((!late).then_some(()))
@@ -182,10 +191,60 @@ fn settle_with(
 /// `"blocked"`, `"allowed"` or `null`, as `settle_native_review_reuse` does.
 ///
 /// A claiming retry may carry `spend_before_ms`. One that reaches the store
-/// after that time claims and spends nothing: an approval it would have used
-/// answers `"pending"` and stays for the next retry, because the harness has
-/// stopped waiting for this one.
+/// after that time claims and spends nothing. A non-spending live completion
+/// can request its pause disposition with the same lookup.
 pub(crate) fn settle_review(
+    connection: &Connection,
+    guard_home: &str,
+    args: &Args<'_>,
+) -> StoreResult<Value> {
+    let Some(raw_plan) = args.raw("pause_plan") else {
+        return settle_review_outcome(connection, guard_home, args);
+    };
+    if args.flag("claim_saved_approval")? || args.raw("spend_before_ms").is_some() {
+        return Err(StoreError::Invalid("native_hook_review_pause_plan_invalid"));
+    }
+    let plan = PauseContinuation::from_wire(raw_plan)?;
+    Ok(plan.preview(settle_review_outcome(connection, guard_home, args)?))
+}
+
+/// The worker defers the claim until it verifies the final binding. Direct
+/// callers that claim here may only spend the exact local approval. Never
+/// substitute an unrelated inbox approval if that claim disappears.
+pub(crate) fn select_review(
+    connection: &Connection,
+    guard_home: &str,
+    args: &Args<'_>,
+) -> StoreResult<Value> {
+    let invalid = || StoreError::Invalid("native_hook_review_pause_plan_invalid");
+    let plan = PauseContinuation::from_wire(args.raw("pause_plan").ok_or_else(invalid)?)?;
+    let claim = args.flag("claim_saved_approval")?;
+    if !claim && args.raw("spend_before_ms").is_some() {
+        return Err(invalid());
+    }
+    if plan.action(true) != "reuse" {
+        return Ok(plan.preview(Value::Null));
+    }
+    use crate::guard_store_native_review_consume as consume;
+    let normalized = normalized_args(args)?;
+    let args = Args(&normalized);
+    if consume::matching_block(connection, &args)? == Value::Bool(true) {
+        return Ok(plan.preview(json!("blocked")));
+    }
+    let late = claim && consume::past_spend_deadline(&args)?;
+    if !late && claimed_allow(connection, guard_home, &args, claim)? {
+        return Ok(plan.preview(json!("allowed")));
+    }
+    let pending = claim
+        && consume::past_spend_deadline(&args)?
+        && claimed_allow(connection, guard_home, &args, false)?;
+    if consume::matching_block(connection, &args)? == Value::Bool(true) {
+        return Ok(plan.preview(json!("blocked")));
+    }
+    Ok(plan.preview(json!(pending.then_some("pending"))))
+}
+
+fn settle_review_outcome(
     connection: &Connection,
     guard_home: &str,
     args: &Args<'_>,
@@ -253,7 +312,7 @@ pub(crate) fn finish_review(
     if !args.flag("claim_saved_approval")? || !crate::native_admitted_call::accepted(status) {
         return Ok(json!("unchanged"));
     }
-    settle_review(connection, guard_home, args)
+    settle_review_outcome(connection, guard_home, args)
 }
 
 /// Normalize the raw hook payload used by the daemon retry adapter into the

@@ -9,12 +9,15 @@
  * A link an agent hands the user opens a session bound to that one request.
  * It may read the queue and decide its own request, nothing else. A session
  * opened from Guard itself (Desktop, `hol-guard approvals open`, the
- * dashboard command) is not bound and may decide any request.
+ * dashboard command) is not bound and may decide any request. A browser
+ * connect link opens a session for the connect page alone, bound to the
+ * driver and AI tool it names; it decides no request.
  */
 
 export type DashboardSessionScope =
   | { kind: "full"; expiresAtMs: number | null }
-  | { kind: "request"; requestId: string; expiresAtMs: number | null };
+  | { kind: "request"; requestId: string; expiresAtMs: number | null }
+  | { kind: "connect"; driver: string | null; harness: string | null; expiresAtMs: number | null };
 
 const SESSION_PART = /^[A-Za-z0-9_-]+$/;
 const REQUEST_ID = /^[0-9a-f]{32}$/;
@@ -58,6 +61,11 @@ export function dashboardSessionScope(token: string | null | undefined): Dashboa
   const record = claims as Record<string, unknown>;
   const expires = typeof record["expires_at"] === "string" ? Date.parse(record["expires_at"]) : Number.NaN;
   const expiresAtMs = Number.isFinite(expires) ? expires : null;
+  if (record["surface"] === "browser-connect") {
+    const driver = typeof record["driver"] === "string" ? record["driver"] : null;
+    const harness = typeof record["harness"] === "string" ? record["harness"] : null;
+    return { kind: "connect", driver, harness, expiresAtMs };
+  }
   const bound = record["request_id"];
   if (typeof bound === "string" && REQUEST_ID.test(bound)) {
     return { kind: "request", requestId: bound, expiresAtMs };
@@ -78,7 +86,7 @@ export function sessionScopeCanDecide(scope: DashboardSessionScope | null, reque
   if (scope === null || dashboardSessionExpired(scope, nowMs)) {
     return false;
   }
-  return scope.kind === "full" || scope.requestId === requestId;
+  return scope.kind === "full" || (scope.kind === "request" && scope.requestId === requestId);
 }
 
 /** Why this tab cannot decide a request, in the terms the sign-in panel explains. */

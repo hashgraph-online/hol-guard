@@ -1,0 +1,35 @@
+{
+  "schemaVersion": "guard.extension-listing.v2",
+  "extensionId": "command.leaktap",
+  "tagline": "Reviews leaktap log scrubbing, live key verification, and MCP wiretapping while marking offline read-only scans as checked literals.",
+  "summary": "leaktap is an offline MIT-licensed Rust CLI that finds and scrubs leaked API keys in local AI coding logs and SQLite WAL databases, audits MCP configs, and wraps live agent or MCP sessions without root certificates. This extension leaves offline read-only report literals (--help, -h, --version, -V, rules, rules --format json, scan --format json, scan --format sarif, scan --all --format json, and dry-run clean) without an extra review finding, while keeping in-place scrubbing (--apply, --backup), live key verification (--verify), active MCP server probing (--inspect-mcp), pin updates (--update-mcp-pins), untrusted config loading (--trust-project-config), and wrapped sessions (tap, claude, codex, agy) under review.",
+  "category": "other",
+  "limitations": [
+    "Every invocation, including the reviewed read-only forms, keeps review through the external extension trust class.",
+    "The extension classifies invocations; it does not verify the installed leaktap binary or its scan findings.",
+    "A maintainer profile is not a security certification or an official upstream endorsement."
+  ],
+  "documentationUrl": "https://vssinghh.github.io/leaktap/",
+  "tags": [
+    "security",
+    "secrets",
+    "mcp"
+  ],
+  "contributors": [
+    {
+      "githubId": "11586143",
+      "githubLogin": "vssinghh",
+      "roles": [
+        "author"
+      ]
+    }
+  ],
+  "originalContributions": [],
+  "upstream": {
+    "name": "leaktap",
+    "url": "https://github.com/vssinghh/leaktap"
+  },
+  "maintainerGithubIds": [
+    "11586143"
+  ]
+}

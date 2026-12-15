@@ -285,6 +285,28 @@ fn the_hand_off_marker_is_never_stamped_as_a_harness_variable() {
 }
 
 #[test]
+fn cursor_transcript_path_is_never_stamped_as_a_harness_variable() {
+    let variables = [
+        (OsString::from("PATH"), OsString::from("/bin")),
+        (
+            OsString::from("CURSOR_TRANSCRIPT_PATH"),
+            OsString::from("/home/dev/.cursor/transcripts/conversation-one.jsonl"),
+        ),
+        (OsString::from("CURSOR_VERSION"), OsString::from("1.0.0")),
+    ];
+
+    let kept: Vec<_> = harness_variables(variables).collect();
+
+    assert_eq!(
+        kept,
+        [
+            (OsString::from("PATH"), OsString::from("/bin")),
+            (OsString::from("CURSOR_VERSION"), OsString::from("1.0.0")),
+        ]
+    );
+}
+
+#[test]
 fn only_a_default_cargo_home_is_marked() {
     let marked = |home: &str, cargo_home: &str| {
         let environment =
@@ -301,6 +323,37 @@ fn only_a_default_cargo_home_is_marked() {
     for cargo_home in ["/opt/cargo", ".cargo", "", "/Users/dev/.cargo/vendor"] {
         assert!(!marked("/Users/dev", cargo_home), "{cargo_home:?}");
     }
+}
+
+#[test]
+fn only_a_default_appdata_folder_is_marked() {
+    let marked = |home: &str, appdata: Option<&str>| {
+        let mut values = vec![("PATH", "/bin"), ("HOME", home)];
+        values.extend(appdata.map(|value| ("APPDATA", value)));
+        match collect_hook_execution_environment(&environment_of(&values)) {
+            PyVal::Dict(entries) => entries
+                .iter()
+                .any(|entry| entry == &("appdata_default".to_owned(), PyVal::Bool(true))),
+            _ => panic!("stamp must be an object"),
+        }
+    };
+    let (home, default, relocated) = if cfg!(windows) {
+        (
+            r"C:\Users\dev",
+            r"C:\Users\dev\AppData\Roaming",
+            r"D:\elsewhere\Roaming",
+        )
+    } else {
+        (
+            "/Users/dev",
+            "/Users/dev/AppData/Roaming",
+            "/opt/elsewhere/Roaming",
+        )
+    };
+    assert!(marked(home, Some(default)));
+    assert!(!marked(home, Some(relocated)));
+    assert!(!marked(home, Some("")));
+    assert!(!marked(home, None));
 }
 
 #[test]

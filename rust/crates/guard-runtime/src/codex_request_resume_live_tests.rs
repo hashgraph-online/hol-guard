@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use rusqlite::Connection;
 use serde_json::{json, Value};
 
-use super::{dispatch_target, hook_is_waiting};
+use super::{dispatch_offer_target, dispatch_target, hook_is_waiting};
 use crate::codex_hook_identity::current_process_identity;
 use crate::codex_request_resume_op::Call;
 use crate::guard_store_cmd_vectors_tests::temp_home;
@@ -56,7 +56,10 @@ fn waiting(connection: &Connection, now: &str, guard_home: &Path) -> bool {
         request_id: "req-1",
         now,
     };
-    hook_is_waiting(connection, &call, guard_home).unwrap()
+    super::store::operation(connection, call.request_id)
+        .unwrap()
+        .as_ref()
+        .is_some_and(|op| hook_is_waiting(op, &call, guard_home))
 }
 
 fn pretool(extra: Value) -> Value {
@@ -69,6 +72,42 @@ fn pretool(extra: Value) -> Value {
         .unwrap()
         .extend(extra.as_object().unwrap().clone());
     metadata
+}
+
+#[test]
+fn offer_target_probes_only_when_no_live_hook_can_receive_the_decision() {
+    let guard_home = home("offer-target", "approval_wait_timeout_seconds = 1\n");
+    let mut args = json!({
+        "harness": " codex ",
+        "observed_at": STARTED,
+        "live": {
+            "operation": {"status": "waiting_on_approval", "updated_at": STARTED},
+            "metadata": pretool(json!({
+                "codex_hook_waits_for_browser_approval": true,
+                "codex_browser_wait_deadline_at": "2026-05-19T15:40:00+05:30",
+            })),
+        },
+        "session_json": r#"{"codex_thread_id":"\u001fthread-first ","session_id":"\ud800"}"#,
+    });
+    let facts = |args: &Value| dispatch_offer_target(args, guard_home.to_str().unwrap()).unwrap();
+    assert_eq!(
+        facts(&args),
+        json!({
+            "harness": "codex",
+            "original_hook_attached": true,
+            "wait_deadline": "2026-05-19T15:40:00+05:30",
+            "opaque_target_id": "target-449f70c3caa467d526123a4b0a6cd076",
+            "probe_session": false,
+        }),
+    );
+    args["observed_at"] = json!("2026-05-19T10:10:00+00:00");
+    assert_eq!(facts(&args)["original_hook_attached"], false);
+    assert_eq!(facts(&args)["probe_session"], true);
+    args["live"]["metadata"]["codex_browser_wait_process"]["startToken"] = json!("stale");
+    assert_eq!(facts(&args)["probe_session"], false);
+    args["harness"] = json!("pi");
+    args["live"]["metadata"] = json!({});
+    assert_eq!(facts(&args)["probe_session"], false);
 }
 
 #[test]

@@ -63,20 +63,6 @@ def load_hook_authority_receipt(
     return AuthenticatedHookAuthorityReceipt(manifest, receipt, config_bytes)
 
 
-def build_hook_authority_receipt(home: Path, config: Path, *, config_bytes: bytes, manifest_bytes: bytes) -> bytes:
-    """Retain exact authority, without granting permission to restore it."""
-    text = _publication(
-        "receipt_build",
-        home,
-        config=_path_text(config),
-        config_bytes=_encode(config_bytes),
-        manifest_bytes=_encode(manifest_bytes),
-    )
-    if not isinstance(text, str):
-        raise _error("invalid")
-    return text.encode("ascii")
-
-
 def _publication(op: str, home: Path, **fields: Any) -> object:
     from .native_transition_files import publication
 
@@ -197,40 +183,10 @@ def _load_record(home: Path, *, live_config_conflict: bool = False) -> dict[str,
     return payload
 
 
-def mark_owned_hook_publication_conflict(home: Path, config: Path) -> None:
-    """Durably refuse an inverse after this live owner sees a competing config.
-
-    Ordinary crash recovery cannot select this mode. Only the still-held
-    preparation owner may mark it. Every participant remains untouched: no
-    recovery restores the predecessor config over the foreign one. Automatic
-    recovery retires the record only while Guard's authority files still hold
-    this transaction's bytes, so the next install can publish again.
-    """
-    _publication("conflict", home, operation_id=_owned(home), config=_path_text(config))
-
-
-def record_owned_hook_config_publication(home: Path, config: Path, identity: tuple[int, int, int, int, int]) -> None:
-    """Make the observed published inode durable before accepting readback.
-
-    A crash after rename but before this record remains recovery-required;
-    matching bytes alone cannot prove that the pending writer owns the inode.
-    """
-    _publication("config", home, operation_id=_owned(home), config=_path_text(config), identity=list(identity))
-
-
 def recover_hook_publication(home: Path) -> bool:
     """Idempotent inverse under exclusive ownership, with an all-file CAS check."""
     _owned(home)
     return _publication("recover", home) is True
-
-
-def commit_hook_publication(home: Path) -> None:
-    # The adapter calls this only after authenticated native hook readback.
-    _owned(home)
-    # The committed record is durable before cleanup: a crash in between keeps
-    # the authenticated candidate rather than applying the predecessor inverse.
-    _publication("commit", home)
-    _remove_record(home)
 
 
 def _commit_verified_hook_repair_publication(
@@ -248,16 +204,21 @@ def _commit_verified_hook_repair_publication(
     plan = pending.authorization.plan
     observation = verified_admission_payload(proof)
     pending.compare("after")
-    # The runtime checks the proof's timing and that it is this publication's.
-    _publication(
+    # The runtime checks the proof and durably commits before retiring the inverse.
+    result = _publication(
         "commit_repair",
         plan.guard_home,
         observation=observation,
         publication=pending.publication_monotonic,
         started=started_monotonic,
         now=time.monotonic(),
+        retire_committed=True,
     )
-    _remove_record(plan.guard_home)
+    if result is None:
+        # An older runtime understood the commit but left retirement to its caller.
+        _remove_record(plan.guard_home)
+    elif not isinstance(result, dict) or set(result) != {"retired"} or result["retired"] is not True:
+        raise _error("invalid")
 
 
 def _remove_record(home: Path) -> None:

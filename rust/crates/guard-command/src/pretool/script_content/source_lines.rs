@@ -11,6 +11,16 @@ use super::Language;
 /// strings, f-string fields or line continuations), retain the full Python
 /// line and split semicolons conservatively, erring toward review.
 pub(super) fn code_lines(language: Language, source: &str) -> String {
+    code_line_views(language, source).join("\n")
+}
+
+/// The views of `source` that `code_lines` puts one after the other, each a
+/// whole program of its own: the physical lines without comments and, when a
+/// Python line ends in a backslash, the source with those lines joined. A
+/// screen that reads statement structure, such as where a docstring starts,
+/// reads each view apart: read together, the joined copy's module docstring
+/// follows the physical copy's last statement and no longer starts the file.
+pub(super) fn code_line_views(language: Language, source: &str) -> Vec<String> {
     let marker = match language {
         Language::Python => "#",
         Language::Node => "//",
@@ -79,13 +89,34 @@ pub(super) fn code_lines(language: Language, source: &str) -> String {
         // keyword and its module name. Inspect the joined form *in addition*
         // to physical lines: a backslash in a Python comment does not join
         // the next line, which may itself contain an executable import.
-        // Keep comments and split all semicolons in the extra scan so no
+        // Keep comments and split semicolons in the extra scan so no
         // apparent quote boundary can hide a sensitive operation.
         let joined = normalized.replace("\\\n", "");
-        code.push('\n');
-        code.push_str(&joined.replace(';', "\n"));
+        return vec![code, split_joined(&joined)];
     }
-    code
+    vec![code]
+}
+
+/// The joined copy with every `;` starting a new line, except on a line that
+/// starts with `#` and holds no triple quote. As in the physical lines, such
+/// a line is a comment or text inside a string, never code, and splitting a
+/// licence line such as `PROFITS; OR BUSINESS INTERRUPTION) HOWEVER` turns
+/// its rest into code whose stray bracket hides every later docstring.
+fn split_joined(joined: &str) -> String {
+    joined
+        .split('\n')
+        .map(|line| {
+            let note = line.trim_start().starts_with('#')
+                && !line.contains("\"\"\"")
+                && !line.contains("'''");
+            if note {
+                line.to_owned()
+            } else {
+                line.replace(';', "\n")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// Find a Python comment boundary only when it is outside an ordinary

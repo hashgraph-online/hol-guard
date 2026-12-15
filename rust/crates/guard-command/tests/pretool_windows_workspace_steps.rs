@@ -144,10 +144,12 @@ fn a_brace_group_of_a_manifestless_npm_run_and_a_venv_pytest_is_contained() {
 fn a_brace_group_npm_or_pytest_step_npm_would_read_otherwise_keeps_its_review() {
     let (_fixture, home, root) = manifestless_project();
     let command = "{ npm run build; .venv/bin/pytest -q; }";
-    // A pytest step whose output is filtered, or a launcher outside a virtual
-    // environment, is not read.
+    // A pytest step whose output goes to a file or through a pipe other than
+    // a bounded `head` or `tail`, or a launcher outside a virtual environment,
+    // is not read.
     for other in [
-        "{ npm run build; .venv/bin/pytest -q | tail -5; }",
+        "{ npm run build; .venv/bin/pytest -q > results.txt; }",
+        "{ npm run build; .venv/bin/pytest -q | sort; }",
         "{ npm run build; tools/pytest -q; }",
         "{ npm run build --if-present; .venv/bin/pytest -q; }",
         "{ npm run build && npm publish; }",
@@ -170,4 +172,97 @@ fn a_brace_group_npm_or_pytest_step_npm_would_read_otherwise_keeps_its_review() 
     std::fs::remove_file(root.join(".venv/pyvenv.cfg")).unwrap();
     let verdict = weighed(&home, &root, "omp", command);
     assert!(!contained(&verdict), "no pyvenv.cfg: {verdict:?}");
+}
+
+/// A crate in the workspace whose lockfile names only its own package.
+fn cargo_crate(work: &std::path::Path, lock: &str) {
+    std::fs::create_dir_all(work.join("src")).unwrap();
+    std::fs::write(
+        work.join("Cargo.toml"),
+        "[package]\nname = \"log_scrubber\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    )
+    .unwrap();
+    std::fs::write(work.join("src/lib.rs"), "pub fn scrub() {}\n").unwrap();
+    std::fs::write(work.join("Cargo.lock"), lock).unwrap();
+}
+
+const LOCAL_LOCK: &str =
+    "version = 3\n\n[[package]]\nname = \"log_scrubber\"\nversion = \"0.1.0\"\n";
+
+/// `cargo test` with a name filter that happens to hold a credential word is a
+/// local test of the crate, so it runs in the sandbox instead of waiting on a
+/// package review.
+#[test]
+fn a_local_cargo_test_is_contained() {
+    let (_fixture, home, work, _other) = project();
+    cargo_crate(&work, LOCAL_LOCK);
+    for harness in ["codex", "claude-code", "omp"] {
+        for command in [
+            "cargo test secret_scan",
+            "cargo test --test secret_scan redacts_api_key -- --exact",
+            "cargo test -- --skip password_prompt",
+            "cargo build --release",
+            "cargo check --locked",
+        ] {
+            let verdict = weighed(&home, &work, harness, command);
+            assert!(contained(&verdict), "{harness}: {command}: {verdict:?}");
+        }
+    }
+}
+
+/// What the sandbox cannot answer for stays in review: a crate that needs the
+/// network, a configuration that changes what cargo runs, and the options and
+/// verbs that move cargo's output, manifest or configuration.
+#[test]
+fn a_cargo_run_the_sandbox_cannot_answer_for_keeps_its_review() {
+    let (_fixture, home, work, _other) = project();
+    let registry = "version = 3\n\n[[package]]\nname = \"log_scrubber\"\nversion = \"0.1.0\"\n\
+dependencies = [\"serde\"]\n\n[[package]]\nname = \"serde\"\nversion = \"1.0.0\"\n\
+source = \"registry+https://github.com/rust-lang/crates.io-index\"\n";
+    cargo_crate(&work, registry);
+    let verdict = weighed(&home, &work, "omp", "cargo test secret_scan");
+    assert!(!contained(&verdict), "registry dependency: {verdict:?}");
+
+    cargo_crate(&work, LOCAL_LOCK);
+    for command in [
+        "cargo install log_scrubber",
+        "cargo test --config build.rustc-wrapper=x",
+        "cargo test --manifest-path ../other-project/Cargo.toml",
+        "cargo test --target-dir out",
+        "cargo run",
+    ] {
+        let verdict = weighed(&home, &work, "omp", command);
+        assert!(!contained(&verdict), "{command}: {verdict:?}");
+    }
+    for file in [".cargo/config.toml", "rust-toolchain.toml"] {
+        touch(&work.join(file));
+        let verdict = weighed(&home, &work, "omp", "cargo test secret_scan");
+        assert!(!contained(&verdict), "{file}: {verdict:?}");
+        std::fs::remove_file(work.join(file)).unwrap();
+    }
+    let verdict = weighed(&home, &work, "omp", "cargo test secret_scan");
+    assert!(contained(&verdict), "control: {verdict:?}");
+}
+
+/// A heredoc probe followed by the standard library test runner is two steps
+/// of one contained run. The run's directory leads the import path, so a
+/// `unittest` the workspace holds would shadow the runner; it runs on the
+/// private copy, as any script of the workspace does. Other modules keep
+/// their review.
+#[test]
+fn a_heredoc_probe_then_the_unittest_runner_runs_in_the_sandbox() {
+    let (_fixture, home, work, _other) = project();
+    let command =
+        "python3 - <<'PY'\nimport os\nprint(os.path.isdir('.'))\nPY\npython3 -m unittest --help";
+    for harness in ["codex", "claude-code", "omp"] {
+        let verdict = weighed(&home, &work, harness, command);
+        assert!(contained(&verdict), "{harness}: {verdict:?}");
+    }
+    for command in [
+        "python3 - <<'PY'\nprint(1)\nPY\npython3 -m pip install requests",
+        "python3 - <<'PY'\nprint(1)\nPY\npython3 -m http.server",
+    ] {
+        let verdict = weighed(&home, &work, "omp", command);
+        assert!(!contained(&verdict), "{command}: {verdict:?}");
+    }
 }

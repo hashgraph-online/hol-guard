@@ -1,0 +1,43 @@
+{
+  "schemaVersion": "guard.extension-listing.v3",
+  "extensionId": "command.local-agent-tools",
+  "tagline": "Reviews local-agent-tools commands that change the machine or run another command.",
+  "summary": "Covers selected operations from local-agent-tools that write files, change an agent setup, or run another command. The upstream project holds the commands, the skills, and the agent workflows. This listing attributes that work and does not claim ownership of HOL Guard or of the upstream project.",
+  "category": "other",
+  "limitations": [
+    "Skills and agent workflows stay in the upstream project. They are not shell commands, so this extension does not treat them as commands.",
+    "Read-only commands stay outside this coverage, including outline, search, status, and preview modes.",
+    "Reviewing the run wrapper does not judge the inner command. A harmless build is still reviewed, because the wrapper can run any command.",
+    "The uninstaller and setup scripts have no stable PATH name, so they are outside this coverage.",
+    "This extension stays off until a local admin enables it. Merging it does not turn it on.",
+    "Ordinary cache and state writes, including a media index without a refresh flag and a usage state directory, stay quiet.",
+    "Credit here is attribution only. It is not ownership of HOL Guard or of the upstream project."
+  ],
+  "icon": {
+    "url": "https://raw.githubusercontent.com/asjnaang/local-agent-tools/main/docs/icon.svg",
+    "alt": "local-agent-tools icon"
+  },
+  "documentationUrl": "https://github.com/asjnaang/local-agent-tools",
+  "tags": ["local-agent-tools", "coding-agents"],
+  "contributors": [
+    {
+      "githubId": "3953647",
+      "githubLogin": "asjnaang",
+      "roles": ["author"],
+      "profile": {
+        "description": "Maintains local-agent-tools, the local commands and skills this extension reviews.",
+        "website": "https://github.com/asjnaang/local-agent-tools"
+      }
+    }
+  ],
+  "originalContributions": [
+    {
+      "kind": "pull-request",
+      "url": "https://github.com/hashgraph-online/hol-guard/pull/9526"
+    }
+  ],
+  "upstream": {
+    "name": "local-agent-tools",
+    "url": "https://github.com/asjnaang/local-agent-tools"
+  }
+}

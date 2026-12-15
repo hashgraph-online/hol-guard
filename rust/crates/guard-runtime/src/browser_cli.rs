@@ -12,7 +12,8 @@ use std::io::Write;
 use serde_json::{json, Map, Value};
 
 use crate::{
-    browser_explain_command, browser_relay_cli, browser_report_prompt_command, browser_state_cli,
+    browser_connect_cli, browser_explain_command, browser_relay_cli, browser_report_prompt_command,
+    browser_state_cli,
 };
 
 #[path = "browser_cli_args.rs"]
@@ -91,6 +92,10 @@ fn execute(argv: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32 {
             return 2;
         }
     };
+    if let Action::Connect { driver, harness } = &command.action {
+        let home = command.guard_home.as_deref();
+        return browser_connect_cli::run(home, driver, harness, command.json, out, err);
+    }
     let result = match &command.action {
         Action::Explain {
             driver,
@@ -100,6 +105,7 @@ fn execute(argv: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32 {
         Action::ReportPrompt { request_id } => {
             report_prompt(command.guard_home.as_deref(), request_id)
         }
+        Action::Connect { .. } => return 2,
     };
     match result {
         Ok(answer) if command.json => {
@@ -109,7 +115,7 @@ fn execute(argv: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32 {
         Ok(answer) => {
             let text = match command.action {
                 Action::Explain { .. } => render::explained(&answer),
-                Action::ReportPrompt { .. } => render::report(&answer),
+                Action::ReportPrompt { .. } | Action::Connect { .. } => render::report(&answer),
             };
             let _ = out.write_all(text.as_bytes());
             0

@@ -215,6 +215,16 @@ def _dispatch_guard_command(
 
         return _invoke_guard_handler(run_forward, args, input_text=input_text, output_stream=output_stream)
 
+    if args.guard_command == "explain" and str(getattr(args, "target", "")).strip().lower() == "install-connect":
+        # Unlike artifact explanations, the packaged guide needs no native config or Guard home.
+        from .install_connect_guide import run_install_connect_guide
+
+        return run_install_connect_guide(
+            as_json=bool(getattr(args, "json", False)),
+            output_stream=output_stream,
+            error_stream=error_stream,
+        )
+
     inventory_list = is_inventory_list_command(args)
     if args.guard_command == "extensions" and not inventory_list:
         from .extension_builder_commands import run_extension_builder_command

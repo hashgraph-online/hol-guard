@@ -8,7 +8,7 @@ import pytest
 
 from codex_plugin_scanner.guard.cli import update_commands
 from codex_plugin_scanner.guard.cli.commands_parser import add_guard_root_parser
-from codex_plugin_scanner.guard.cli.update_bounded_hook_refresh import refresh_bounded_hook_clients
+from codex_plugin_scanner.guard.cli.native_managed_update import native_update_repair
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.launcher import merge_guard_launcher_env
 from codex_plugin_scanner.guard.store import GuardStore
@@ -39,7 +39,7 @@ def runtime(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 def _refresh(context: HarnessContext, store: GuardStore) -> tuple[list[dict[str, object]], list[str]]:
-    return refresh_bounded_hook_clients(context=context, store=store, workspace=None, now=NOW)
+    return native_update_repair("bounded", context=context, store=store, workspace=None, now=NOW)
 
 
 def _zcode_hook_commands(context: HarnessContext) -> str:

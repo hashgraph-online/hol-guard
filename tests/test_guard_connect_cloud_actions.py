@@ -33,7 +33,7 @@ TEST_ACCESS_VALUE = "x"
 
 
 def _authorize_query(
-    *, cloud_workspace_id: str | None = None, cloud_actions_declined: bool = False
+    *, cloud_workspace_id: str | None = None, cloud_actions_declined: bool = False, network_enrollment: bool = False
 ) -> dict[str, list[str]]:
     url = connect_flow._build_browser_authorize_url(
         authorize_endpoint="https://hol.org/api/guard/oauth/authorize",
@@ -45,8 +45,15 @@ def _authorize_query(
         machine_label="Laptop",
         cloud_workspace_id=cloud_workspace_id,
         cloud_actions_declined=cloud_actions_declined,
+        network_enrollment=network_enrollment,
     )
     return urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+
+
+def test_network_offer_does_not_expand_the_normal_device_scopes() -> None:
+    ordinary = _authorize_query()
+    assert "network_enrollment" not in ordinary
+    assert _authorize_query(network_enrollment=True) == {**ordinary, "network_enrollment": ["on"]}
 
 
 @pytest.mark.parametrize(

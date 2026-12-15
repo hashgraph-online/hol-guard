@@ -27,12 +27,13 @@ def _review_request(
     command: str = "git status --short",
     tool_name: str = "Bash",
     tool_input: dict[str, object] | None = None,
+    extra_query: str = "",
 ) -> dict[str, object]:
     request = urllib.request.Request(
         (
             f"http://127.0.0.1:{daemon.port}/v1/hooks/{endpoint}?"
             f"guard-home={urllib.parse.quote(str(guard_home))}&"
-            f"workspace={urllib.parse.quote(str(workspace))}"
+            f"workspace={urllib.parse.quote(str(workspace))}{extra_query}"
         ),
         data=json.dumps(
             {

@@ -5,6 +5,9 @@ use super::super::{directory_targets, executable_basename, PathContext};
 use super::exact_safe_segment_with_context;
 use crate::CanonicalCommandV1;
 
+#[path = "segment_proof_cwd_operands.rs"]
+mod operands;
+
 pub(in crate::pretool) fn verified_cwd_compound_context(
     model: &CanonicalCommandV1,
     context: PathContext<'_>,
@@ -160,7 +163,16 @@ pub(in crate::pretool) fn verified_leading_cd_target(
     model: &CanonicalCommandV1,
     context: PathContext<'_>,
 ) -> Option<String> {
-    let first = model.segments.first()?;
+    verified_cd_step_target(model.segments.first()?, context)
+}
+
+/// The directory a `cd <dir>` step names, judged on the step alone: one
+/// target, no assignment beside it, at the head of its pipeline, and a
+/// directory the read screens accept.
+pub(in crate::pretool) fn verified_cd_step_target(
+    first: &crate::CommandSegmentV1,
+    context: PathContext<'_>,
+) -> Option<String> {
     if first.executable.as_deref() != Some("cd")
         || !first.environment_names.is_empty()
         || first.pipeline_index != 0
@@ -229,7 +241,7 @@ pub(in crate::pretool) fn exact_safe_absolute_cd_chain(
 }
 
 /// `&&` or `;` may start an absolute `cd`. A read that is not a `cd` may also
-/// follow `||`: that operator only chooses whether the read runs.
+/// follow `||`, which only chooses whether the read runs, or `|`.
 fn reaches_segment(model: &CanonicalCommandV1, index: usize) -> bool {
     let Some(operator) = separator_operator(model, index) else {
         return false;
@@ -237,7 +249,10 @@ fn reaches_segment(model: &CanonicalCommandV1, index: usize) -> bool {
     if model.segments[index].executable.as_deref() == Some("cd") {
         matches!(operator.as_str(), "&&" | ";")
     } else {
-        matches!(operator.as_str(), "&&" | "||" | ";")
+        // A pipeline stage such as `| head -20` runs in the same directory
+        // and is proved in every directory the chain can be in, like a read
+        // after `;`.
+        matches!(operator.as_str(), "&&" | "||" | ";" | "|")
     }
 }
 
@@ -296,25 +311,7 @@ fn read_in_context(
     let segment = &model.segments[index];
     !cwd_effectful_segment(segment)
         && exact_safe_segment_with_context(model, segment, allow_git_helper_context, context)
-        && segment.arguments.iter().all(|argument| {
-            // An absent name inside a repository is still a safe read on its
-            // own. Here the directory was chosen by `cd`, so the operand has
-            // to be the file in that directory: `cat one.txt` after
-            // `cd web` is not the `one.txt` that sits beside `web`.
-            if argument.starts_with('-') {
-                return true;
-            }
-            let path = std::path::Path::new(argument);
-            let resolved = if path.is_absolute() {
-                path.to_path_buf()
-            } else {
-                let Some(cwd) = context.cwd else {
-                    return false;
-                };
-                std::path::Path::new(cwd).join(path)
-            };
-            resolved.is_file()
-        })
+        && operands::named_here(segment, context)
 }
 
 fn gap_closes_subshell(model: &CanonicalCommandV1, index: usize) -> bool {
@@ -363,11 +360,67 @@ fn separator_operator(model: &CanonicalCommandV1, index: usize) -> Option<String
     Some(operator)
 }
 
+/// The only multi-step mutation after a leading cd is a dependency link
+/// with read-only peers. Keep the original directory until containment of
+/// the entered directory has been established, then prove the stripped list.
+pub(super) fn verified_cd_link_chain(
+    model: &CanonicalCommandV1,
+    context: PathContext<'_>,
+) -> Option<(String, CanonicalCommandV1)> {
+    let first = model.segments.first()?;
+    if model.segments.len() < 3
+        || first.executable.as_deref() != Some("cd")
+        || first.path_overridden
+        || !first.wrapper_chain.is_empty()
+        || !model.segments[1..]
+            .iter()
+            .any(|segment| segment.executable.as_deref() == Some("ln"))
+        || (1..model.segments.len()).any(|index| {
+            !super::super::worktree_add::separator_between(model, index - 1, index).is_some_and(
+                |separator| {
+                    if index == 1 {
+                        separator.trim() == "&&"
+                    } else {
+                        matches!(separator.trim(), "&&" | "|")
+                    }
+                },
+            )
+        })
+    {
+        return None;
+    }
+    let cwd = verified_cwd_compound_context(model, context)?;
+    if !mutation_directory_stays_in_workspace(&cwd, context)
+        && !link_directory_is_workspace_worktree(&cwd, context)
+    {
+        return None;
+    }
+    let mut rest = model.clone();
+    rest.segments.remove(0);
+    super::super::symlink_writes::link_chain(
+        &rest,
+        PathContext {
+            cwd: Some(&cwd),
+            ..context
+        },
+    )
+    .then_some((cwd, rest))
+}
+
 pub(in crate::pretool) fn exact_safe_cwd_compound(
     model: &CanonicalCommandV1,
     allow_git_helper_context: bool,
     context: PathContext<'_>,
 ) -> bool {
+    if let Some((cwd, rest)) = verified_cd_link_chain(model, context) {
+        let there = PathContext {
+            cwd: Some(&cwd),
+            ..context
+        };
+        return rest.segments.iter().all(|segment| {
+            exact_safe_segment_with_context(&rest, segment, allow_git_helper_context, there)
+        });
+    }
     let writes = model.segments.len() == 2
         && matches!(
             model.segments[1].executable.as_deref(),
@@ -701,6 +754,19 @@ fn mutation_directory_stays_in_workspace(cwd: &str, context: PathContext<'_>) ->
     }
     target.starts_with(&original)
         || super::super::worktree_writes::same_repository_worktree(&original, target)
+}
+
+/// A dependency link may also be made in a linked worktree of a repository
+/// kept inside the session folder: a session opened on a folder of checkouts
+/// shares one checkout's dependencies with its sibling worktree.
+fn link_directory_is_workspace_worktree(cwd: &str, context: PathContext<'_>) -> bool {
+    let canonical = |path: &str| std::fs::canonicalize(path).ok();
+    let (Some(original), Some(target)) = (context.cwd.and_then(canonical), canonical(cwd)) else {
+        return false;
+    };
+    let home = context.home_dir.and_then(canonical);
+    home.is_some_and(|home| !home.starts_with(&original) && !home.starts_with(&target))
+        && super::super::worktree_writes::worktree_of_repository_under(&original, &target)
 }
 
 #[cfg(test)]

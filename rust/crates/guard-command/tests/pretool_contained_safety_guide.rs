@@ -125,14 +125,21 @@ fn other_home_reads_chained_with_a_listing_keep_their_review() {
         assert_ne!(result.minimum_action, "allow", "{command}");
         assert_ne!(result.reason_code, CONTAINED, "{command}");
     }
-    for listing in [
-        "rg --hidden --files",
-        "rg --no-ignore --files",
-        "rg --follow --files",
-        "rg --pre cat --files",
-    ] {
+    for listing in ["rg --follow --files", "rg --pre cat --files"] {
         let command = format!("cat ~/.hol-support/SAFETY.md && {listing}");
         let result = fixture.classify(&command);
         assert_ne!(result.minimum_action, "allow", "{command}");
+    }
+    // A widened names-only listing prints what `find .` prints, so beside the
+    // guide it gets the verdict `find .` gets there, never a looser one.
+    let find = fixture.classify("cat ~/.hol-support/SAFETY.md && find .");
+    for listing in ["rg --hidden --files", "rg --no-ignore --files"] {
+        let command = format!("cat ~/.hol-support/SAFETY.md && {listing}");
+        let result = fixture.classify(&command);
+        assert_eq!(
+            result.minimum_action, find.minimum_action,
+            "{command}: {}",
+            result.reason
+        );
     }
 }

@@ -140,3 +140,40 @@ def test_changed_input_file_rechecks_at_once_during_the_idle_gap(
         assert calls == [{"policy.toml"}], "a file change is not held back by the idle gap"
     finally:
         publisher.close()
+
+
+@pytest.mark.parametrize(("revision", "republished"), [(5, True), (-1, False), (4, False)])
+def test_a_moved_command_line_rule_revision_queues_a_republish(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    revision: int,
+    republished: bool,
+) -> None:
+    """A rule change only the database holds reopens the direct lane at once.
+
+    Recording a local allow (an MCP server allowed in the approval center)
+    moves the command-line rule revision. The database is a hint-only input,
+    so without a queued republish the lane stays closed until the lease
+    renews, and the MCP relay refuses calls as still warming. An unreadable
+    revision closes the lane but leaves the retry backoff alone.
+    """
+    clock = _DeterministicClock()
+    publisher = _acked_publisher(tmp_path, clock)
+    for name in _RECHECKS[1:]:
+        monkeypatch.setattr(publisher, name, lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(publisher, "_policy_input_changed", lambda changed_paths=None: False)
+    monkeypatch.setattr(publisher, "_current_local_cli_revision", lambda: revision)
+    publisher._direct_lane_ack_target = (7, "b" * 64)
+    publisher._direct_lane_local_cli_revision = 4
+    publisher._failure_count = 3
+    publisher._reconcile_due_monotonic = clock.monotonic
+    try:
+        reconcile_policy_inputs(publisher)
+
+        expected_target = (7, "b" * 64) if revision == 4 else None
+        assert publisher._direct_lane_ack_target == expected_target
+        assert publisher._publish_event.is_set() is republished
+        assert (publisher._renewal_after_generation == 7) is republished
+        assert (publisher._failure_count == 0) is republished
+    finally:
+        publisher.close()

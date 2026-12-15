@@ -220,6 +220,7 @@ impl CompiledNativeCommandControls {
         context: crate::pretool::PathContext<'_>,
         environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
     ) -> PreToolResultV1 {
+        let eval_started = Instant::now();
         // Record the active set the decision is actually made with. Compiling
         // a later snapshot on another thread must not change what this
         // request reports.
@@ -233,6 +234,7 @@ impl CompiledNativeCommandControls {
         // evidence field stays one value for both, because consumers pin it;
         // this flag carries the difference to the floor below.
         let mut deadline_expired = false;
+        let mut delegated_failed = false;
         // An administrator disable is a floor the user cannot clear. A check
         // that ran out of time keeps the block when a disabled extension
         // could own the command, rather than offering an approval that would
@@ -258,6 +260,7 @@ impl CompiledNativeCommandControls {
                 Ok(action) => action,
                 Err(error) => {
                     deadline_expired = is_deadline_error(error);
+                    delegated_failed = !deadline_expired;
                     if deadline_expired {
                         // The main pass already finished. A disabled rule or a
                         // critical one it recorded still has to raise the floor
@@ -421,12 +424,35 @@ impl CompiledNativeCommandControls {
             precedence::settle_with_explicit_allow(&mut result);
         }
         let evaluation_error = batch.evaluation_error.clone();
+        let evaluation_error_kind = evaluation_error.as_ref().map(|_| {
+            if self.global_block {
+                "global_block"
+            } else if deadline_expired {
+                if admin_disabled() {
+                    "deadline_expired_admin_disabled"
+                } else {
+                    "deadline_expired_reviewable"
+                }
+            } else if delegated_failed {
+                "delegated_evaluation_failed"
+            } else {
+                "unmodeled_construct"
+            }
+            .to_owned()
+        });
+        let evaluation_elapsed_ms = Some(
+            u64::try_from(eval_started.elapsed().as_millis())
+                .unwrap_or(600_000)
+                .min(600_000),
+        );
         result.command_extensions = Some(NativeCommandObservationsV1 {
             schema: NATIVE_COMMAND_OBSERVATIONS_SCHEMA.to_owned(),
             binding,
             observations: batch.observations,
             permission_observations: batch.permission_observations,
             evaluation_error: batch.evaluation_error,
+            evaluation_error_kind,
+            evaluation_elapsed_ms,
         });
         if evaluation_error.is_some() && !self.global_block {
             // A deadline that ran out leaves Guard unable to show the command
@@ -530,10 +556,15 @@ impl CompiledNativeCommandControls {
         // GitHub permission-only owners run last so they never hide an
         // ungranted rule.
         let granted = self.github_granted_segments(permission_observations);
+        // Grants that read the starting directory (its origin, a relative
+        // body file) do not carry past a `cd` later in the list, so the
+        // mid-list walk below counts only rules and whole-extension Allow.
+        let argv_permitted = permitted.clone();
         permitted.extend(granted.iter().copied());
         covered.extend(granted);
         let full = self.fully_allowed_extension_segments(command, &benign, context);
         permitted.extend(full.iter().copied());
+        let argv_permitted: BTreeSet<usize> = argv_permitted.union(&full).copied().collect();
         // A `cd` into the checkout a `git worktree add` of this command
         // creates, and the `head`/`tail`/`wc` stages after it, are covered
         // when the Git and GitHub steps after it are, and any other step
@@ -547,6 +578,17 @@ impl CompiledNativeCommandControls {
             context,
             environment,
             &permitted_action,
+        ));
+        // A `cd` later in the list is covered when every step after it is an
+        // action a rule the user enabled, or the extension's full Allow,
+        // covers. A GitHub grant is left out: it read the repository and the
+        // files of the directory the command started in, not the one the
+        // step runs in.
+        covered.extend(crate::pretool::entered_mid_chain(
+            command,
+            context,
+            environment,
+            &|index| argv_permitted.contains(&index),
         ));
         // A step that passes as a command of its own changes nothing a later
         // Git read runs under, so a read after one keeps the carry the steps
@@ -617,6 +659,7 @@ impl CompiledNativeCommandControls {
     ) -> bool {
         observations.evaluation_error.is_none()
             && !crate::pretool::fixed_command_floor(command)
+            && !crate::pretool::names_guard_from_start(command, context)
             && !crate::pretool::protected_checkout_destination(command, context)
             && !crate::shell_secret_read_stdin_search::lone_home_dotpath_search(
                 command,
@@ -731,6 +774,10 @@ mod review_regressions;
 #[cfg(test)]
 #[path = "native_command_uncertainty_tests.rs"]
 mod uncertainty_regressions;
+
+#[cfg(test)]
+#[path = "native_command_push_helper_tests.rs"]
+mod push_helper_regressions;
 
 #[cfg(test)]
 #[path = "native_command_precedence_tests.rs"]

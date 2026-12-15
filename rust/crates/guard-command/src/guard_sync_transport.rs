@@ -43,10 +43,10 @@ const OAUTH_ACCESS_TOKEN_REFRESH_SKEW_SECONDS: i64 = 60;
 /// `_ALLOWED_STAGING`, `_LOOPBACK`, `_DOCKER_LAB`) — bounds which hosts a
 /// `sync_url` may point at. HTTPS is required except for loopback and
 /// docker-lab hosts (local dev environments).
-const PRODUCTION_GUARD_ORIGINS: &[&str] = &["https://hol.org"];
-const STAGING_GUARD_ORIGINS: &[&str] = &["https://staging.hol.org"];
-const LOOPBACK_GUARD_HOSTS: &[&str] = &["127.0.0.1", "localhost", "::1"];
-const DOCKER_LAB_GUARD_HOSTS: &[&str] = &["host.docker.internal"];
+pub(crate) const PRODUCTION_GUARD_ORIGINS: &[&str] = &["https://hol.org"];
+pub(crate) const STAGING_GUARD_ORIGINS: &[&str] = &["https://staging.hol.org"];
+pub(crate) const LOOPBACK_GUARD_HOSTS: &[&str] = &["127.0.0.1", "localhost", "::1"];
+pub(crate) const DOCKER_LAB_GUARD_HOSTS: &[&str] = &["host.docker.internal"];
 
 /// `runner.py:_OAUTH_REFRESH_CIRCUIT_*` bounds apply to the retry state
 /// machine: the nonce fast-path, bounded 429 waits, gateway retries, the
@@ -675,7 +675,7 @@ fn http_header_value<'a>(headers: &'a BTreeMap<String, String>, name: &str) -> O
 /// `DPoP-Nonce` header is present (and whose `error` field, when JSON, is one
 /// of `use_dpop_nonce` / `invalid_dpop_proof`) carries the nonce for the
 /// retry.
-fn dpop_nonce_from_http_error(
+pub(crate) fn dpop_nonce_from_http_error(
     status: u16,
     headers: &BTreeMap<String, String>,
     payload: Option<&Value>,
@@ -827,6 +827,8 @@ fn sync_exchange(
     nonce_fast_path: bool,
     budget: Option<&SyncBudget>,
 ) -> Result<SyncResponse, SyncFetchError> {
+    // Only the inventory caller can recheck permission before resending file bytes.
+    let capture_upload = request.headers.contains_key("X-Guard-Capture-Revision");
     let mut current_request = request.clone();
     let mut current_timeout = timeout_seconds;
     let mut retried_timeout = false;
@@ -856,6 +858,13 @@ fn sync_exchange(
                 headers,
                 body,
             }) => {
+                if capture_upload {
+                    return Err(SyncFetchError::Http(SyncHttpFailure {
+                        status,
+                        headers,
+                        body,
+                    }));
+                }
                 let payload = parse_json_body(&body);
                 if nonce_fast_path && status == 401 && nonce_retry_count < SYNC_NONCE_RETRY_LIMIT {
                     if let Some(nonce) =
@@ -919,7 +928,7 @@ fn sync_exchange(
                 }));
             }
             Err(SyncHttpError::Timeout(msg)) => {
-                if !retried_timeout {
+                if !capture_upload && !retried_timeout {
                     retried_timeout = true;
                     current_timeout = retry_timeout_seconds;
                     if let Some(next) = guard_sync_request_for_retry(&current_request) {
@@ -1251,7 +1260,7 @@ pub fn is_network_outage_reason(reason: &str) -> bool {
 
 /// `urllib.parse.urlencode` parity — percent-encode every byte outside the
 /// unreserved RFC 3986 set so the form body matches the Python byte-for-byte.
-fn form_urlencode_field(name: &str, value: &str) -> String {
+pub(crate) fn form_urlencode_field(name: &str, value: &str) -> String {
     let mut out = String::with_capacity(value.len() + name.len() + 2);
     let push = |out: &mut String, s: &str| {
         for &b in s.as_bytes() {

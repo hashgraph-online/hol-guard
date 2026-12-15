@@ -17,7 +17,8 @@ _REGISTRY_SCHEMA = re.compile(
 _REGISTRY_NAME = re.compile(r"[a-zA-Z0-9.-]+/[a-zA-Z0-9._-]+")
 
 
-def _load_manifest(root: Path, path: Path) -> tuple[dict[str, object], bool]:
+def read_mcp_manifest(root: Path, path: Path) -> tuple[dict[str, object], bool]:
+    """Read an MCP declaration with the shared configuration size limit."""
     try:
         payload = json.loads(read_text_file_within_root(root, path, max_bytes=_MAX_MANIFEST_BYTES))
     except (OSError, UnicodeError, ValueError, RecursionError):
@@ -50,7 +51,7 @@ class MCPAdapter:
         for manifest_path in iter_safe_recursive_files(root, root, "*"):
             if manifest_path.name not in {".mcp.json", "mcp.json", "server.json"}:
                 continue
-            manifest, readable = _load_manifest(root, manifest_path)
+            manifest, readable = read_mcp_manifest(root, manifest_path)
             if not _looks_like_mcp_manifest(manifest, manifest_path.name):
                 # Keep unreadable or oversized MCP-named files in the scan so
                 # the security checks can report the failure instead of
@@ -80,7 +81,7 @@ class MCPAdapter:
 
     def parse(self, candidate: PackageCandidate) -> NormalizedPackage:
         path = candidate.manifest_path
-        manifest = _load_manifest(candidate.root_path, path)[0] if path else {}
+        manifest = read_mcp_manifest(candidate.root_path, path)[0] if path else {}
         registry_manifest = path is not None and path.name == "server.json" and is_registry_mcp_manifest(manifest)
         registry_name = _registry_name(manifest) if registry_manifest else None
         version = manifest.get("version") if registry_manifest else None
