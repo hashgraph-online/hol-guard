@@ -1,5 +1,6 @@
 //! `hol-guard browser`: explain a browser tool call, report a review that should not have asked,
-//! and the `status`, `sites` and `grants` commands of `browser-state`.
+//! say why a stored browser review asked (`why`), and the `status`, `sites` and `grants`
+//! commands of `browser-state`. `why` reads one stored approval read-only, like `report-prompt`.
 //!
 //! The Python CLI finds this runtime, resolves the Guard home and hands every word here. `explain`
 //! and `report-prompt` run in this process: `explain` projects the call through the named shipped
@@ -13,7 +14,7 @@ use serde_json::{json, Map, Value};
 
 use crate::{
     browser_connect_cli, browser_explain_command, browser_relay_cli, browser_report_prompt_command,
-    browser_state_cli,
+    browser_state_cli, browser_why_command,
 };
 
 #[path = "browser_cli_args.rs"]
@@ -105,6 +106,7 @@ fn execute(argv: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32 {
         Action::ReportPrompt { request_id } => {
             report_prompt(command.guard_home.as_deref(), request_id)
         }
+        Action::Why { request_id } => why(command.guard_home.as_deref(), request_id),
         Action::Connect { .. } => return 2,
     };
     match result {
@@ -115,6 +117,7 @@ fn execute(argv: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32 {
         Ok(answer) => {
             let text = match command.action {
                 Action::Explain { .. } => render::explained(&answer),
+                Action::Why { .. } => render::why(&answer),
                 Action::ReportPrompt { .. } | Action::Connect { .. } => render::report(&answer),
             };
             let _ = out.write_all(text.as_bytes());
@@ -166,6 +169,15 @@ fn report_prompt(
         "browser_report_prompt",
         "The approval could not be reported.",
     )
+}
+
+fn why(guard_home: Option<&str>, request_id: &str) -> Result<Map<String, Value>, Failure> {
+    let Some(guard_home) = guard_home else {
+        return Err(failure("guard_home_invalid", "Guard home is not set."));
+    };
+    let request = json!({"guard_home": guard_home, "request_id": request_id.trim()});
+    let reply = browser_why_command::run_command(request.to_string().as_bytes());
+    answer(reply, "browser_why", "The browser review could not be explained.")
 }
 
 /// The native answer without its `ok` field, or its refusal. A refusal that lists the shipped

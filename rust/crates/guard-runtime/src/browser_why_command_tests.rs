@@ -1,0 +1,129 @@
+use rusqlite::{params, Connection};
+use serde_json::{json, Value};
+
+use super::run_command;
+use crate::local_store_read::STORE_FILE_NAME;
+
+fn store(home: &std::path::Path) -> Connection {
+    let connection = Connection::open(home.join(STORE_FILE_NAME)).unwrap();
+    connection
+        .execute_batch(
+            "create table approval_requests (request_id text primary key, harness text, \
+             policy_action text, status text, resolution_action text, created_at text, \
+             browser_intent_json text)",
+        )
+        .unwrap();
+    connection
+}
+
+fn insert(connection: &Connection, request_id: &str, created_at: &str, intent: Option<Value>) {
+    connection
+        .execute(
+            "insert into approval_requests values (?1, 'claude-code', 'review', 'pending', \
+             null, ?2, ?3)",
+            params![request_id, created_at, intent.map(|intent| intent.to_string())],
+        )
+        .unwrap();
+}
+
+fn interaction_intent() -> Value {
+    json!({
+        "intent": "browser.interact",
+        "operation": "click",
+        "mcp_server_name": "playwright",
+        "mcp_tool_name": "browser_click",
+        "target_domain": "shop.example.test",
+        "profile_mode": "isolated",
+        "sensitive_surface_flags": [],
+        "risk_categories": ["browser_interaction", "browser_external_domain", "secret_access"],
+    })
+}
+
+fn why(home: &std::path::Path, request_id: &str) -> Value {
+    let request = json!({"guard_home": home.to_str().unwrap(), "request_id": request_id});
+    run_command(request.to_string().as_bytes())
+}
+
+#[test]
+fn a_stored_browser_review_names_its_rule_facts_and_reasons() {
+    let home = tempfile::tempdir().unwrap();
+    let connection = store(home.path());
+    insert(&connection, "req-1", "2026-12-01T10:00:00Z", Some(interaction_intent()));
+    let reply = why(home.path(), "req-1");
+    assert_eq!(reply["ok"], true, "{reply}");
+    assert_eq!(reply["request_id"], "req-1");
+    assert_eq!(reply["rule"]["action"], "review");
+    assert_eq!(reply["rule"]["source"], "approval_requests.policy_action");
+    let facts = reply["facts"].as_array().unwrap();
+    let site = facts.iter().find(|fact| fact["name"] == "site").unwrap();
+    assert_eq!(site["value"], "shop.example.test");
+    assert_eq!(
+        site["source"],
+        "approval_requests.browser_intent_json.target_domain"
+    );
+    // An empty list is not a fact.
+    assert!(facts.iter().all(|fact| fact["name"] != "sensitive_surfaces"));
+    let codes: Vec<&str> = reply["reasons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|reason| reason["code"].as_str().unwrap())
+        .collect();
+    assert_eq!(codes, ["browser_interaction", "browser_external_domain"]);
+    for reason in reply["reasons"].as_array().unwrap() {
+        assert!(!reason["why"].as_str().unwrap().is_empty());
+        assert!(!reason["quieter"].as_str().unwrap().is_empty());
+    }
+    assert_eq!(reply["other_codes"], json!(["secret_access"]));
+}
+
+#[test]
+fn last_picks_the_newest_browser_review() {
+    let home = tempfile::tempdir().unwrap();
+    let connection = store(home.path());
+    insert(&connection, "req-old", "2026-12-01T10:00:00Z", Some(interaction_intent()));
+    insert(&connection, "req-new", "2026-12-02T10:00:00Z", Some(interaction_intent()));
+    // A newer review that is not a browser call is skipped.
+    insert(&connection, "req-shell", "2026-12-03T10:00:00Z", None);
+    let reply = why(home.path(), "last");
+    assert_eq!(reply["request_id"], "req-new", "{reply}");
+}
+
+#[test]
+fn a_review_that_is_not_a_browser_call_is_refused() {
+    let home = tempfile::tempdir().unwrap();
+    let connection = store(home.path());
+    insert(&connection, "req-shell", "2026-12-03T10:00:00Z", None);
+    let reply = why(home.path(), "req-shell");
+    assert_eq!(reply["error"]["code"], "not_a_browser_call", "{reply}");
+}
+
+#[test]
+fn a_missing_request_or_store_is_not_found() {
+    let home = tempfile::tempdir().unwrap();
+    assert_eq!(why(home.path(), "last")["error"]["code"], "request_not_found");
+    store(home.path());
+    assert_eq!(why(home.path(), "req-9")["error"]["code"], "request_not_found");
+}
+
+#[test]
+fn a_bad_request_id_or_home_is_refused() {
+    let home = tempfile::tempdir().unwrap();
+    assert_eq!(why(home.path(), "a b")["error"]["code"], "request_id_invalid");
+    let request = json!({"guard_home": "relative", "request_id": "last"});
+    let reply = run_command(request.to_string().as_bytes());
+    assert_eq!(reply["error"]["code"], "guard_home_invalid");
+}
+
+#[test]
+fn stored_text_loses_control_characters() {
+    let home = tempfile::tempdir().unwrap();
+    let connection = store(home.path());
+    let mut intent = interaction_intent();
+    intent["target_domain"] = json!("shop\u{1b}[31m.example.test");
+    insert(&connection, "req-1", "2026-12-01T10:00:00Z", Some(intent));
+    let reply = why(home.path(), "req-1");
+    let facts = reply["facts"].as_array().unwrap();
+    let site = facts.iter().find(|fact| fact["name"] == "site").unwrap();
+    assert_eq!(site["value"], "shop[31m.example.test");
+}
