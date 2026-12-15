@@ -24,12 +24,19 @@ const MAX_OPERANDS: usize = 16;
 
 /// Whether `du` in `segment` is proven, by the ordinary proof or by a summary
 /// of hidden directories whose errors are discarded.
-pub(in crate::pretool) fn safe_du_segment(
+///
+/// `merged` says a trailing `2>&1` was already taken off the segment. In
+/// `2>/dev/null 2>&1` that later merge sends the errors back to standard
+/// output, so a merged segment takes only the ordinary proof.
+pub(in crate::pretool) fn safe_du(
     segment: &crate::CommandSegmentV1,
     context: crate::pretool::PathContext<'_>,
+    merged: bool,
 ) -> bool {
     crate::pretool::metadata_reads::safe_du_arguments(&segment.arguments, context)
-        || (stderr_discarded(&segment.text) && quiet_hidden_summary(&segment.arguments, context))
+        || (!merged
+            && stderr_discarded(&segment.text)
+            && quiet_hidden_summary(&segment.arguments, context))
 }
 
 /// Whether the segment sends stderr to the null device and nowhere else.
