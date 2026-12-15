@@ -67,6 +67,8 @@ def write_home_tree(home: Path) -> None:
     )
     _write(home / ".agent" / "skills" / "x" / "SKILL.md", "---\nname: x\n---\nSynthetic home skill body.\n")
     _write(home / ".agent" / "artifacts" / "report.md", "# Report\nInert build report text.\n")
+    # Helpers the `.agent` skill document names, read through one pattern.
+    _write(home / ".agent" / "skills" / "x" / "scripts" / "report-status.sh", "#!/bin/sh\necho status\n")
     _write(home / ".agents" / "skills" / "x" / "SKILL.md", "---\nname: x\n---\nSynthetic home skill body.\n")
     # A skill is its document and the helpers that document names. Reading the
     # helper before running it is the careful step, so the tree carries one.
