@@ -13,6 +13,8 @@ class TestEvalLiterals:
         [
             "const rule = { name: 'Unsafe eval() usage' };",
             'const title = "Avoid eval()";',
+            "const advice = [\n  'Check for eval(), exec(), or other user-controlled code',\n];",
+            "const labels = ['Avoid eval()', 'Avoid exec()'];",
             r"""const matches = (text: string) => /^eval(?:\s+--)?\s+["']?/.test(text);""",
         ],
     )
@@ -32,6 +34,7 @@ class TestEvalLiterals:
             "const label = 'Unsafe ' + eval() + ' usage';",
             "const label = `Example ${eval(value)}`;",
             "const label = 'Unsafe eval(value) usage';",
+            "const label = 'eval(), eval(value)';",
         ],
     )
     def test_keeps_ambiguous_or_interpolated_examples(self, tmp_path: Path, source: str):

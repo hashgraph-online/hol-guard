@@ -18,7 +18,10 @@ EXCLUDED_DIRS = {"node_modules", ".git", "dist", ".next", "coverage", "__pycache
 DIRECT_EVAL_RE = re.compile(r"(?<![\w$.#])eval\s*(?:\?\.)?\s*\((?!\?:)")
 # Match only a plain quoted label containing the empty call spelling. Keep
 # arguments, escapes, templates and other expressions visible to the check.
-EVAL_LABEL_RE = re.compile(r"""(?<=[=:])[ \t]{0,40}(?P<quote>['"])[\w ]{0,120}\beval\(\)[\w ]{0,120}(?P=quote)""")
+EVAL_LABEL_RE = re.compile(
+    r"""(?:^|(?<=[=:\[,]))[ \t]{0,40}(?P<quote>['"])[\w ,-]{0,120}\beval\(\)(?:[\w ,-]|\(\)){0,120}(?P=quote)""",
+    re.MULTILINE,
+)
 EXPLICIT_GLOBAL_EVAL_RE = re.compile(
     r"(?<![\w$.#])(?:globalThis|window|global|builtins|__builtins__)"
     r"\s*(?:\?\.|\.)\s*eval\s*(?:\?\.)?\s*\("
