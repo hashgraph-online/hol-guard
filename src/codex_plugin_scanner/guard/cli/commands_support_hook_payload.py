@@ -137,10 +137,9 @@ def _headless_approval_resolver(
                 )
             except NativeRunnerAuthorityError:
                 payload["blocked"] = True
-                pending = request_ids if result is None else []
                 payload["approval_wait"] = {
                     "resolved": False,
-                    "pending_request_ids": [item for item in pending if isinstance(item, str) and item.strip()],
+                    "pending_request_ids": [item for item in request_ids if isinstance(item, str) and item.strip()],
                     "items": [],
                     "reason": "approval_authority_unavailable",
                 }
