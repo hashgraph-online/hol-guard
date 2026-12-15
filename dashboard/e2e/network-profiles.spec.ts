@@ -269,6 +269,23 @@ for (const changed of [false, true]) test(`renewing consent rechecks a pending p
   }
 });
 
+test("refreshing unavailable sign-in details reads profiles without restarting consent", async ({ page }) => {
+  await openNetwork(page, "manual");
+  let reads = 0;
+  await page.route("**/broker/pair", route => {
+    expect(route.request().postDataJSON()).toEqual({ action: "list", profile_version: 1 });
+    if (++reads === 1) return route.fulfill({ status: 503, json: { error: "network_authorization_unavailable" } });
+    return route.fulfill({ json: { account, scope, profiles: [profile] } });
+  });
+  const panel = page.getByRole("region", { name: "Device profiles" });
+  await panel.getByRole("button", { name: "Set up or manage profiles" }).click();
+  await expect(panel.getByRole("alert")).toContainText("unlock your device");
+  await expect(panel.getByRole("button", { name: "Continue with Guard Cloud" })).toHaveCount(0);
+  await panel.getByRole("button", { name: "Refresh profiles" }).press("Enter");
+  await expect(panel.getByRole("button", { name: "Rename River" })).toBeVisible();
+  expect(reads).toBe(2);
+});
+
 test("switching workspace clears private and public drafts under the same account", async ({ page }) => {
   await page.clock.install();
   const { openTab } = await openNetwork(page);

@@ -1065,6 +1065,8 @@ class AgentNetworkEnrollmentConflictError extends Error {
 }
 class NetworkConsentRequired extends Error {
 }
+class NetworkAuthorizationUnavailable extends Error {
+}
 class NetworkAlphaAccessRequired extends Error {
 }
 class NetworkSelectionChanged extends Error {
@@ -1082,6 +1084,7 @@ async function enrollmentRequest(action, payload) {
   if (response.ok) return response.json();
   const reason = (await response.json().catch(() => null))?.error;
   if (reason === "network_consent_required") throw new NetworkConsentRequired();
+  if (reason === "network_authorization_unavailable") throw new NetworkAuthorizationUnavailable();
   if (reason === "alpha_capability_unavailable" || reason === "alpha_capability_invalid") throw new NetworkAlphaAccessRequired();
   if (reason === "network_selection_changed") throw new NetworkSelectionChanged();
   if (reason === "network_run_ended") throw new NetworkRunEnded();
@@ -2851,7 +2854,9 @@ function NetworkProfiles({ cloudProfile }) {
         setName(void 0);
       }
       if (reason instanceof NetworkAlphaAccessRequired) setError("Device profiles need a verified alpha build.");
-      else setError("We couldn’t confirm your profiles. Check your account and refresh before making changes.");
+      else if (reason instanceof NetworkAuthorizationUnavailable) {
+        setError("Guard couldn’t verify your sign-in. Check your connection, unlock your device if needed, then refresh profiles.");
+      } else setError("We couldn’t confirm your profiles. Check your account and refresh before making changes.");
     } finally {
       if (ticket === generation.current) {
         active.current = false;
