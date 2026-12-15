@@ -88,6 +88,15 @@ def check_receipt(
     receipt = {key: response[key] for key in keys if key in response}
     if isinstance(response.get("approval_resume"), Mapping):
         receipt["approval_resume"] = {}
+
+    def unavailable() -> RestrictedPytestError:
+        if authority_unavailable(response):
+            return _reject(response)
+        return RestrictedPytestError(
+            _FAILURE,
+            "Guard could not verify the contained execution receipt. Retry the command or run `hol-guard repair`.",
+        )
+
     try:
         answer = restricted_native(
             "contained_expectation",
@@ -100,12 +109,12 @@ def check_receipt(
             dict,
         )
     except RestrictedPytestError as error:
-        raise _reject(response) from error
+        raise unavailable() from error
     if not isinstance(answer, dict) or set(answer) != {"outcome"}:
-        raise _reject(response)
+        raise unavailable()
     outcome = answer["outcome"]
     if not isinstance(outcome, str) or outcome not in ("accept", "reject", "retry_wrapped"):
-        raise _reject(response)
+        raise unavailable()
     return outcome
 
 

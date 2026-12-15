@@ -53,5 +53,5 @@ def test_the_resident_sees_only_receipt_fields(monkeypatch: pytest.MonkeyPatch) 
 )
 def test_an_answer_it_cannot_use_refuses_the_run(monkeypatch: pytest.MonkeyPatch, reply: object) -> None:
     _answer(monkeypatch, reply)
-    with pytest.raises(RestrictedPytestError):
+    with pytest.raises(RestrictedPytestError, match="could not verify the contained execution receipt"):
         check_receipt("pytest", None, ["pytest"], {})

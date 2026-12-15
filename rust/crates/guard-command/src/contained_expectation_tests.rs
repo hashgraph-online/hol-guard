@@ -215,6 +215,12 @@ fn a_receipt_is_bound_to_the_role_and_the_actual_planner() {
     input["check"]["receipt"] =
         json!({"decision":"deny","policy_action":"block","approval_resume":{}});
     assert_eq!(outcome(&input), "retry_wrapped");
+    for resume in [json!("r1"), Value::Null] {
+        input["check"]["receipt"]["approval_resume"] = resume;
+        assert_eq!(outcome(&input), "reject");
+    }
+    input["check"]["receipt"] = json!({"decision":"deny", "policy_action":"review"});
+    assert_eq!(outcome(&input), "retry_wrapped");
     input["check"]["receipt"]["observe_mode"] = json!("false");
     assert_eq!(outcome(&input), "reject");
     input["check"]["role"] = json!("unknown");

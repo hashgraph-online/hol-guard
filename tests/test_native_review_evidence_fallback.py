@@ -309,8 +309,6 @@ def _receipt_ask(
 def test_a_contained_sink_receipt_ask_is_answered_without_queueing_a_review(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, receipt_only: bool, resident_available: bool
 ) -> None:
-    from codex_plugin_scanner.guard.runtime.contained_test_request import check_receipt
-
     response, queued = _receipt_ask(
         tmp_path, monkeypatch, _REVIEW, receipt_only=receipt_only, resident_available=resident_available
     )
@@ -318,7 +316,6 @@ def test_a_contained_sink_receipt_ask_is_answered_without_queueing_a_review(
     # The sink still reads a review, which it re-asks as the issued call or refuses.
     assert response["policy_action"] == "review"
     assert response["decision"] == "deny"
-    assert check_receipt("pytest", None, ["pytest"], response) == "retry_wrapped"
     if receipt_only:
         assert response["reason"] == ("resident" if resident_available else "rendered")
     assert queued == ([] if receipt_only else [1])
@@ -328,14 +325,11 @@ def test_a_contained_sink_receipt_ask_is_answered_without_queueing_a_review(
 def test_a_contained_sink_receipt_ask_keeps_a_policy_block_a_block(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from codex_plugin_scanner.guard.runtime.contained_test_request import check_receipt
-
     block = {"decision": "deny", "minimum_action": "block", "policy_action": "block"}
     response, queued = _receipt_ask(tmp_path, monkeypatch, block, receipt_only=True)
 
     # Only a review is re-asked as the issued call; a block for the core stands.
     assert response["policy_action"] == "block"
-    assert check_receipt("pytest", None, ["pytest"], response) == "reject"
     assert queued == []
 
 
