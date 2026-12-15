@@ -77,13 +77,7 @@ fn signed_review_reason(
     reason: &str,
     url: &str,
 ) -> Option<String> {
-    let linked = agent_review_reason(
-        harness,
-        reason,
-        url,
-        Path::new(guard_home),
-        now_micros()?,
-    )?;
+    let linked = agent_review_reason(harness, reason, url, Path::new(guard_home), now_micros()?)?;
     Some(crate::desktop_review_link::with_desktop_link(
         linked,
         Path::new(guard_home),

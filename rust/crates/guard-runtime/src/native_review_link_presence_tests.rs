@@ -68,7 +68,10 @@ fn an_enrolled_device_keeps_every_session_out_of_agent_text() {
         assert!(reason.contains(URL), "{harness}: {reason}");
         assert!(!signed(&reason), "{harness}: {reason}");
         assert!(!reason.contains(KEY), "{harness}: {reason}");
-        assert!(!reason.contains(SIGNED_LINK_UNAVAILABLE), "{harness}: {reason}");
+        assert!(
+            !reason.contains(SIGNED_LINK_UNAVAILABLE),
+            "{harness}: {reason}"
+        );
     }
 }
 

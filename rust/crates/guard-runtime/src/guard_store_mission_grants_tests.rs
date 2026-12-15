@@ -65,9 +65,16 @@ impl Home {
                 .unwrap();
         }
         let connection = Connection::open(directory.join("guard.db")).unwrap();
+        // Every Guard store has the migration ledger the capability schema
+        // records itself in.
+        connection
+            .execute_batch(
+                "create table schema_migrations (version integer primary key, \
+                 applied_at text not null);",
+            )
+            .unwrap();
         let device = Device::new();
-        let device_id =
-            presence::enroll(&connection, &device.public_key(), "Desktop", AT).unwrap();
+        let device_id = presence::enroll(&connection, &device.public_key(), "Desktop", AT).unwrap();
         Self {
             directory,
             connection,
@@ -147,7 +154,10 @@ fn only_a_held_crossing_class_can_be_granted() {
     let denied = grant_for(&effect("git.push.known-secret", 'a', 'b'), 1);
     assert_eq!(grantable(&denied, now), Err("mission_grant_class_not_held"));
     let routine = grant_for(&effect("git.push.routine", 'a', 'b'), 1);
-    assert_eq!(grantable(&routine, now), Err("mission_grant_class_not_held"));
+    assert_eq!(
+        grantable(&routine, now),
+        Err("mission_grant_class_not_held")
+    );
     let unknown = grant_for(&effect("unknown", 'a', 'b'), 1);
     assert_eq!(grantable(&unknown, now), Err("mission_grant_unknown_class"));
     let mut long = grant_for(&effect("git.push.force", 'a', 'b'), 1);
@@ -192,7 +202,9 @@ fn a_grant_releases_only_its_exact_class_and_target_for_its_use_count() {
     assert!(home
         .consume(&self::effect("package.publish.registry", 'c', 'b'))
         .is_none());
-    assert!(home.consume(&self::effect("git.push.force", 'a', 'b')).is_none());
+    assert!(home
+        .consume(&self::effect("git.push.force", 'a', 'b'))
+        .is_none());
     // Two uses, each a different payload on the granted target.
     assert_eq!(home.consume(&effect).as_deref(), Some(id.as_str()));
     let second = self::effect("package.publish.registry", 'a', 'd');

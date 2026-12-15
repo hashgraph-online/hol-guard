@@ -47,7 +47,6 @@ from .outbox_cases import (
     remote_path,
     stage_outbox_case,
 )
-from .presence_device import PresenceDevice
 
 EFFECT_ORACLE = "effect-review-retry"
 ONCE_CASE = "effect-allow-once-force-push"
@@ -249,6 +248,10 @@ class EffectReviewApprover:
         self._workspace = workspace
         self._plan = PLANS[scenario_id]
         self._password = password
+        # Imported here: the judge utilities import this module on hosts
+        # without the `cryptography` package the device signs with.
+        from .presence_device import PresenceDevice
+
         self._device = PresenceDevice()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
