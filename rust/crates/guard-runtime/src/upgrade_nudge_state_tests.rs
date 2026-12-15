@@ -1,22 +1,15 @@
 use std::path::Path;
 
 use super::*;
-use crate::local_store_read::STORE_FILE_NAME;
 
 const NOW: &str = "2026-12-15T12:00:00+00:00";
 const WITHIN_DAY: &str = "2026-12-16T11:59:59+00:00";
 const AFTER_DAY: &str = "2026-12-16T12:00:01+00:00";
 
 fn home() -> tempfile::TempDir {
-    let home = tempfile::tempdir().unwrap();
-    Connection::open(home.path().join(STORE_FILE_NAME))
-        .unwrap()
-        .execute_batch(
-            "create table sync_state (state_key text primary key, \
-             payload_json text not null, updated_at text not null);",
-        )
-        .unwrap();
-    home
+    // A bare temporary directory — no store file, no initialization. That is
+    // the scan-first developer this feature serves, and it must just work.
+    tempfile::tempdir().unwrap()
 }
 
 fn call(home: &Path, op: &str, now: &str, critical: i64, high: i64) -> Result<Value, String> {
@@ -31,8 +24,12 @@ fn call(home: &Path, op: &str, now: &str, critical: i64, high: i64) -> Result<Va
     handle(&serde_json::from_value(request).unwrap())
 }
 
+fn state_file(home: &Path) -> String {
+    fs::read_to_string(home.join(STATE_FILE_NAME)).unwrap()
+}
+
 #[test]
-fn high_severity_findings_show_the_nudge_and_stamp_the_day() {
+fn high_severity_findings_show_the_nudge_on_a_fresh_home() {
     let home = home();
     let result = call(home.path(), "scan_result", NOW, 0, 2).unwrap();
     assert_eq!(result["show"], json!(true));
@@ -43,6 +40,10 @@ fn high_severity_findings_show_the_nudge_and_stamp_the_day() {
     assert!(text.contains("2 high-severity findings"), "text: {text}");
     assert!(text.contains(PROTECT_URL), "text: {text}");
     assert!(text.contains("HOL_GUARD_NO_UPGRADE_NUDGES"), "text: {text}");
+    // The show was recorded in the feature's own state file, atomically.
+    let saved = state_file(home.path());
+    assert!(saved.contains("\"impressions\":1"), "saved: {saved}");
+    assert!(saved.contains(NOW), "saved: {saved}");
 }
 
 #[test]
@@ -122,8 +123,6 @@ fn dismissal_is_permanent() {
 #[test]
 fn the_lifetime_cap_retires_the_nudge() {
     let home = home();
-    // Impressions accumulate one per day; the cap check precedes the rate
-    // limit so the thirtieth impression is the last one ever shown.
     for day in 0..29 {
         let now = format!("2027-01-{:02}T12:00:00+00:00", day + 1);
         assert_eq!(
@@ -154,7 +153,7 @@ fn the_lifetime_cap_retires_the_nudge() {
 }
 
 #[test]
-fn status_reads_back_the_row() {
+fn status_reads_back_the_state() {
     let home = home();
     call(home.path(), "scan_result", NOW, 0, 2).unwrap();
     let status = call(home.path(), "status", NOW, 0, 0).unwrap();
@@ -166,11 +165,35 @@ fn status_reads_back_the_row() {
 #[test]
 fn negative_counts_never_subtract_from_the_moment() {
     let home = home();
-    // A corrupt or partially migrated caller cannot lower the moment below
-    // zero: negative inputs clamp before the sum.
     let result = call(home.path(), "scan_result", NOW, -5, -2).unwrap();
     assert_eq!(result["show"], json!(false));
     assert_eq!(result["reason"], json!("no_value_moment"));
+}
+
+#[test]
+fn a_corrupt_state_file_starts_over_without_silencing_the_feature() {
+    let home = home();
+    fs::write(home.path().join(STATE_FILE_NAME), "{ not json").unwrap();
+    let result = call(home.path(), "scan_result", NOW, 0, 2).unwrap();
+    assert_eq!(result["show"], json!(true));
+}
+
+#[test]
+fn an_unwritable_home_means_the_hint_is_not_shown() {
+    // A show that cannot be recorded would repeat on every scan: the runtime
+    // prefers silence. The file mode is the permission word on unix, so a
+    // read-only directory is the honest fixture.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let home = home();
+        let readonly = home.path().join("readonly");
+        fs::create_dir(&readonly).unwrap();
+        fs::set_permissions(&readonly, fs::Permissions::from_mode(0o500)).unwrap();
+        let result = call(&readonly, "scan_result", NOW, 0, 2).unwrap();
+        assert_eq!(result["show"], json!(false));
+        assert_eq!(result["reason"], json!("state_unwritable"));
+    }
 }
 
 #[test]

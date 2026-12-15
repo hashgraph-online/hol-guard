@@ -10,7 +10,9 @@ carry the line at all.
 
 from __future__ import annotations
 
+import contextlib
 import os
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -28,6 +30,12 @@ def upgrade_nudges_disabled(environ: dict[str, str] | None = None) -> bool:
     return value.strip().lower() not in {"", "0", "false", "no", "off"}
 
 
+def stderr_is_not_terminal() -> bool:
+    """Whether stderr is a pipe or file rather than a reading human."""
+
+    return not sys.stderr.isatty()
+
+
 def emit_scan_upgrade_nudge(
     result: ScanResult,
     *,
@@ -42,6 +50,17 @@ def emit_scan_upgrade_nudge(
     """
     if upgrade_nudges_disabled(environ):
         return
+    if stderr_is_not_terminal():
+        # CI logs and piped output are not a reading human; the offer belongs
+        # in a terminal, and an ephemeral runner has no use for it anyway.
+        return
+    counts = result.severity_counts or {}
+    critical = int(counts.get(Severity.CRITICAL.value, 0) or 0)
+    high = int(counts.get(Severity.HIGH.value, 0) or 0)
+    if critical + high == 0:
+        # No candidate moment, so there is nothing to ask the runtime: a clean
+        # scan exits without the helper's latency or the home resolution cost.
+        return
     try:
         from .guard.config import resolve_guard_home
         from .guard.native_upgrade_nudge_state import (
@@ -53,9 +72,6 @@ def emit_scan_upgrade_nudge(
         # error in the scan report.
         return
     try:
-        counts = result.severity_counts or {}
-        critical = int(counts.get(Severity.CRITICAL.value, 0) or 0)
-        high = int(counts.get(Severity.HIGH.value, 0) or 0)
         home = guard_home if guard_home is not None else resolve_guard_home()
         outcome = native_upgrade_nudge_state(
             home,
@@ -76,7 +92,9 @@ def emit_scan_upgrade_nudge(
         return
     text = nudge.get("text")
     if isinstance(text, str) and text.strip():
-        emit_hint(text.strip())
+        # A closed stderr consumer must not fail the scan it followed.
+        with contextlib.suppress(Exception):
+            emit_hint(text.strip())
 
 
-__all__ = ["NO_UPGRADE_NUDGES_ENV", "emit_scan_upgrade_nudge", "upgrade_nudges_disabled"]
+__all__ = ["NO_UPGRADE_NUDGES_ENV", "emit_scan_upgrade_nudge", "stderr_is_not_terminal", "upgrade_nudges_disabled"]

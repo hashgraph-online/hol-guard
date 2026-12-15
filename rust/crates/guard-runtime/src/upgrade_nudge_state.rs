@@ -5,30 +5,41 @@
 //! honest next step is continuous watching rather than another manual pass —
 //! so the CLI may offer one line pointing at the live Protection Graph.
 //!
-//! This module owns the whole decision and its bookkeeping in one SQLite
-//! transaction, mirroring `auto_update_state`: the Python layer renders what
-//! it is handed and never decides anything. The invariants the decision
-//! keeps:
+//! State lives in `upgrade-nudges.json` inside the Guard home, a file this
+//! feature owns outright. It deliberately does not use the shared sync-state
+//! store: the store is the Python store's own file, opening it never creates
+//! it, and the scan-first developer this nudge serves most often has no
+//! initialized store at all. Every decision and write happens here in Rust;
+//! the Python layer forwards severity counts and renders what it is handed.
+//!
+//! The invariants the decision keeps:
 //!
 //! - at most one nudge per 24 hours across every surface;
 //! - a clean scan is not a value moment and never consumes the day's slot;
+//! - a hint that cannot be recorded is not shown — an unwritable home must
+//!   never turn into one nudge per scan;
 //! - a lifetime impression cap retires the nudge even without a dismissal;
 //! - dismissal is permanent state, not a counter that resets.
+//!
+//! One accepted tradeoff: the read-decide-write sequence does not lock across
+//! processes, so two scans started in the same second can both show the line.
+//! The failure mode is one duplicate hint on one day, never corruption — the
+//! file write itself is atomic.
+use std::fs;
 use std::io::Read;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use guard_contracts::utc_timestamp_micros;
-use rusqlite::Connection;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
-use crate::sync_state_ledger::{read_payload, write_payload, LedgerCodes, SyncStateLedger};
+use crate::encrypted_secret_store::atomic_write_bytes;
 
 pub(crate) const COMMAND: &str = "upgrade-nudge-state";
 pub(crate) const FEATURE: &str = "native-upgrade-nudge-state-v1";
 const SCHEMA: &str = "upgrade-nudge-state.v1";
 const MAX_REQUEST_BYTES: u64 = 1024 * 1024;
-const STATE_KEY: &str = "guard_upgrade_nudge_state";
+const STATE_FILE_NAME: &str = "upgrade-nudges.json";
 /// One nudge per day across every surface, matching the product contract.
 const RATE_LIMIT_MICROS: i64 = 24 * 3600 * 1_000_000;
 /// A developer who never acts on thirty offers over the life of the install
@@ -36,7 +47,6 @@ const RATE_LIMIT_MICROS: i64 = 24 * 3600 * 1_000_000;
 const LIFETIME_IMPRESSION_CAP: i64 = 30;
 const INVALID: &str = "upgrade_nudge_state_request_invalid";
 const UNAVAILABLE: &str = "upgrade_nudge_state_unavailable";
-const BUSY: &str = "upgrade_nudge_state_busy";
 
 const PROTECT_URL: &str = "https://hol.org/guard/protect";
 const SURFACE_SCAN_RESULT: &str = "scan_result";
@@ -83,34 +93,36 @@ pub(crate) fn handle(request: &Request) -> Result<Value, String> {
         return Err(INVALID.to_owned());
     }
     let now = utc_timestamp_micros(request.now.trim()).ok_or("invalid_current_time")?;
-    let ledger = SyncStateLedger::new(
-        &request.guard_home,
-        LedgerCodes {
-            busy: BUSY,
-            unavailable: UNAVAILABLE,
-        },
-    );
     match request.op.as_str() {
-        "scan_result" => ledger.transact(|tx| scan_result(tx, request, now)),
-        "dismiss" => ledger.transact(|tx| dismiss(tx, request)),
-        "status" => ledger.transact(|tx| status(tx)),
+        "scan_result" => scan_result(request, now),
+        "dismiss" => dismiss(request),
+        "status" => status(request),
         _ => Err(INVALID.to_owned()),
     }
 }
 
-fn load(conn: &Connection) -> Result<Map<String, Value>, String> {
-    let raw = read_payload(conn, STATE_KEY).map_err(|()| UNAVAILABLE.to_owned())?;
-    Ok(raw
+fn state_path(guard_home: &Path) -> PathBuf {
+    guard_home.join(STATE_FILE_NAME)
+}
+
+/// The saved state as an object. A file that is missing, unreadable or not
+/// an object starts over empty: a corrupted nudge ledger must never silence
+/// the feature for the rest of the install, and it never blocks a scan.
+fn load(guard_home: &Path) -> Map<String, Value> {
+    fs::read_to_string(state_path(guard_home))
+        .ok()
         .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
         .and_then(|value| match value {
             Value::Object(state) => Some(state),
             _ => None,
         })
-        .unwrap_or_default())
+        .unwrap_or_default()
 }
 
-fn save(conn: &Connection, state: Map<String, Value>, now: &str) -> Result<(), String> {
-    write_payload(conn, STATE_KEY, &Value::Object(state), now).map_err(|()| UNAVAILABLE.to_owned())
+fn save(guard_home: &Path, state: &Map<String, Value>) -> Result<(), String> {
+    let value = Value::Object(state.clone());
+    let bytes = serde_json::to_vec(&value).map_err(|_| UNAVAILABLE.to_owned())?;
+    atomic_write_bytes(&state_path(guard_home), &bytes, 0o600).map_err(|_| UNAVAILABLE.to_owned())
 }
 
 fn truthy_flag(state: &Map<String, Value>, key: &str) -> bool {
@@ -146,11 +158,13 @@ fn scan_result_nudge(severe: i64) -> Value {
     })
 }
 
-/// `scan_result`: decide and record in one transaction. The rate-limit stamp
+/// `scan_result`: decide, then record before answering. The rate-limit stamp
 /// is only written when a nudge actually shows, so a suppressed or clean pass
-/// never pushes the next genuine value moment past the 24-hour line.
-fn scan_result(conn: &Connection, request: &Request, now: i64) -> Result<Value, String> {
-    let mut state = load(conn)?;
+/// never pushes the next genuine value moment past the 24-hour line — and a
+/// stamp that cannot be written means the nudge is not shown at all, because
+/// an unrecorded show is one nudge per scan forever.
+fn scan_result(request: &Request, now: i64) -> Result<Value, String> {
+    let mut state = load(&request.guard_home);
     if truthy_flag(&state, "dismissed") {
         return Ok(json!({"show": false, "reason": "dismissed"}));
     }
@@ -174,22 +188,24 @@ fn scan_result(conn: &Connection, request: &Request, now: i64) -> Result<Value, 
         Value::from(impressions(&state).saturating_add(1)),
     );
     state.insert("last_surface".to_owned(), Value::from(SURFACE_SCAN_RESULT));
-    save(conn, state, &request.now)?;
-    Ok(json!({"show": true, "reason": "shown", "nudge": nudge}))
+    match save(&request.guard_home, &state) {
+        Ok(()) => Ok(json!({"show": true, "reason": "shown", "nudge": nudge})),
+        Err(_) => Ok(json!({"show": false, "reason": "state_unwritable"})),
+    }
 }
 
 /// `dismiss`: a permanent opt-out. The env var covers the quick case; this
 /// row is what an explicit `hol-guard` dismissal verb would write.
-fn dismiss(conn: &Connection, request: &Request) -> Result<Value, String> {
-    let mut state = load(conn)?;
+fn dismiss(request: &Request) -> Result<Value, String> {
+    let mut state = load(&request.guard_home);
     state.insert("dismissed".to_owned(), Value::Bool(true));
-    save(conn, state, &request.now)?;
+    save(&request.guard_home, &state)?;
     Ok(json!({"dismissed": true}))
 }
 
-/// `status`: the row as stored, for diagnostics and tests.
-fn status(conn: &Connection) -> Result<Value, String> {
-    Ok(Value::Object(load(conn)?))
+/// `status`: the state as stored, for diagnostics and tests.
+fn status(request: &Request) -> Result<Value, String> {
+    Ok(Value::Object(load(&request.guard_home)))
 }
 
 #[cfg(test)]
