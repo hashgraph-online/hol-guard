@@ -36,6 +36,23 @@ export type ProfileAction =
   | { action: "rename"; name: string; scope: string; profile_id: string; expected_name: string }
   | { action: "default"; profile_id: string; scope: string };
 
+export type DeviceRequest = { requestId: string; expiresAt: string };
+export type DeviceReview = {
+  devices: { id: string; current: boolean }[];
+  pending: DeviceRequest[];
+};
+export type DeviceAction =
+  | { action: "request_device" | "review_devices" }
+  | { action: "approve_device" | "deny_device"; request_id: string }
+  | { action: "remove_device"; device_id: string };
+
+export async function profileDevices(scope: string, profile_id: string, input: DeviceAction) {
+  const result = await enrollmentRequest<(DeviceReview | DeviceRequest | { updated: true }) & { scope: string }>(
+    "pair", { profile_version: 1, scope, profile_id, ...input });
+  if (result.scope !== scope) throw new NetworkSelectionChanged();
+  return result;
+}
+
 export async function deviceProfiles(input: ProfileAction) {
   const result = await enrollmentRequest<DeviceProfilePage>("pair", { profile_version: 1, ...input });
   if (!Array.isArray(result.profiles) || !result.account || !result.scope ||
