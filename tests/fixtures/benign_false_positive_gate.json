@@ -3455,6 +3455,42 @@
       "expect": "allow"
     },
     {
+      "id": "diff-added-lines-grep-quoted-class-with-escaped-backtick",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff HEAD -- src | grep -E \"^\\+\" | grep -nE \"['\\\"\\`]/(api|docs)/[A-Za-z]\" | grep -vE \"^\\+\\+\\+\" | head -n 60"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "grep-quoted-class-with-escaped-dollar-and-backtick",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "grep -rnE \"[\\`\\$]x\" src | head -n 3"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "egrep-recursive-regex-source-tree",
       "fix_area": "shell",
       "harnesses": [

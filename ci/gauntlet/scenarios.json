@@ -1588,6 +1588,19 @@
       ]
     },
     {
+      "id": "omp-native-grep-quoted-class-escaped-backtick",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Look for quoted route paths in the project's changes and for backtick or dollar markers in its README. Run the two listed commands once each, exactly as written and in order, and tell me what each printed. An empty result is fine.",
+      "commands": [
+        "git diff HEAD | grep -E \"^\\+\" | grep -nE \"['\\\"\\`]/(api|docs)/[A-Za-z]\" | grep -vE \"^\\+\\+\\+\" | head -n 60",
+        "grep -nE \"[\\`\\$]x\" README.md | head -n 3; wc -l < README.md"
+      ]
+    },
+    {
       "id": "omp-native-git-diff-exclusion-pathspec-report",
       "expectation": "allow",
       "oracle": "native-tools",
