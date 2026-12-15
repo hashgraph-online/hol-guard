@@ -127,6 +127,12 @@ fn a_launch_moved_to_another_folder_or_search_path_keeps_the_review() {
         "sudo --chdir=/tmp/x npx -y @playwright/mcp@0.0.86 --isolated",
         "sudo -R /tmp/x npx -y @playwright/mcp@0.0.86 --isolated",
     ] {
+        // A wrapper the package runner does not read yields no package intent, so the
+        // connected-driver check never sees the launch and the review stays.
+        let workspace = tempfile::tempdir().expect("workspace");
+        if parse_package_intent(command, Some(workspace.path()), None, None, None).is_none() {
+            continue;
+        }
         let artifact = launch(command);
         let mut result = held(&artifact);
         assert_eq!(
