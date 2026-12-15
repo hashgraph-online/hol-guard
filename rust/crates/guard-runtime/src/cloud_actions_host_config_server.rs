@@ -95,6 +95,11 @@ pub(crate) fn plan_server_text(
 /// Whether the AI tool skips this entry: Codex's `enabled = false`, or a
 /// `disabled: true` some JSON settings use.
 fn turned_off(entry: &Value) -> bool {
+    entry.as_object().is_some_and(entry_turned_off)
+}
+
+/// [`turned_off`] for an entry already read as an object.
+pub(crate) fn entry_turned_off(entry: &Map<String, Value>) -> bool {
     entry.get("enabled") == Some(&Value::Bool(false))
         || entry.get("disabled") == Some(&Value::Bool(true))
 }
