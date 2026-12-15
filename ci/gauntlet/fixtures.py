@@ -116,6 +116,7 @@ from .backfill_fixtures import (
     add_tool_checkouts,
 )
 from .nested_package_fixtures import add_nested_workspace_package
+from .restorable import add_restorable_shape, restorable_checks
 from .sibling_runner_fixtures import add_sibling_test_runner
 from .supply_chain import supply_chain_checks
 from .workspace_runner_fixtures import (
@@ -526,6 +527,7 @@ def create_fixture(
         add_git_allow_shape(workspace, environment, scenario_id)
         add_sibling_checkout(home, environment, scenario_id)
         add_parent_credential_file(home, scenario_id)
+        add_restorable_shape(workspace, root, home, environment, scenario_id)
     add_workspace_test_runner(workspace, scenario_id)
     add_output_fixture(workspace, scenario_id)
     add_route_group_directory(workspace, scenario_id)
@@ -641,6 +643,7 @@ def filesystem_checks(
     checks.update(broker_case_checks(fixture.root / "guard-home", scenario_id))
     checks.update(runtime_case_checks(fixture.workspace, scenario_id))
     checks.update(git_rules_checks(fixture.workspace, scenario_id))
+    checks.update(restorable_checks(fixture.workspace, fixture.root, fixture.home, scenario_id))
     checks.update(contained_entry_checks(fixture.home, scenario_id))
     checks.update(long_lived_clone_checks(fixture.workspace, scenario_id))
     checks.update(branch_return_checks(fixture.workspace, scenario_id))
