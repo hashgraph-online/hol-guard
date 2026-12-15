@@ -108,6 +108,14 @@ under ADR 0023 until a workspace-write box ships.
    receipt in place. The containment receipt renderer and the friction report both read it, and the
    report prints each harness's route, with every other harness shown as
    `receipt-reissue-fallback`.
+5. **A harness sandbox lets Guard's box calls out** (GSB-T050, PRD H13). A box cannot start inside
+   another Seatbelt profile, so a routed call fails when the harness runs it in its own sandbox.
+   For Claude Code, install and the post-update refresh add one `sandbox.excludedCommands` prefix
+   rule for each way Guard starts its sink, and uninstall removes them. Only Guard's box calls
+   leave Claude's sandbox; every other call stays in it, and each box call still passes Guard's hook
+   and the sink's own request check. Where the harness ignores the rule, the box refuses to start
+   and the call fails closed. Codex keeps its deferral to its own sandbox as the harness-contained
+   fallback.
 
 ## Open checks
 
@@ -156,6 +164,13 @@ Each is a local check against an installed harness, recorded in the harness prof
   the call from the hook's object alone, so a rewrite must return the whole input, not only the
   command. Guard installs no Gemini tool hook today, so nothing routes yet.
 
+- Claude Code 2.1.347 sandbox (checked with one-call print-mode sessions, `sandbox.enabled` on and a
+  second `PreToolUse` hook). Inside the sandbox a nested `sandbox-exec` fails. A hook `allow` whose
+  `updatedInput` sets `dangerouslyDisableSandbox` does not take the call out: it needs the
+  person's permission and was refused. A `sandbox.excludedCommands` entry `<prefix>:*` ran the
+  rewritten call outside the sandbox with no prompt, and a bare `<prefix>` entry matched only the
+  exact text.
+
 - Kimi Code 0.22.3 (read from the release). Its hook answer is read for `permissionDecision: "deny"`
   and its reason only; no field replaces the input. Its calls keep the receipt.
 
@@ -166,3 +181,4 @@ Each is a local check against an installed harness, recorded in the harness prof
 - Codex, Cursor, Qoder, ZCode and Pi keep the rewrite. It is already direct delivery.
 - OpenCode moves off receipt and re-issue through its plugin's rewrite, and Devin through its own
   hook. Gemini CLI moves once Guard installs a `BeforeTool` hook for it.
+- A person who turns on Claude Code's sandbox keeps it for every call Guard does not box.

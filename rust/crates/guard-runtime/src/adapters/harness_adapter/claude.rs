@@ -14,6 +14,7 @@ use serde_json::{json, Map, Value};
 
 use super::claude_argv::{self as argv, Facts};
 use super::claude_install_target as install_target;
+use super::claude_sandbox_exclusion as sandbox_exclusion;
 use super::claude_settings as settings;
 use super::files::{self, Change, Doc, Object};
 use super::shell_shim_wiring as shim;
@@ -198,7 +199,9 @@ fn prepare_uninstall(ctx: &Ctx) -> Step<Value> {
             payload.set("hooks", hooks.value());
         }
     }
-    if shim::settings_env(ctx, HARNESS, &mut payload, None, None)? || had_hooks {
+    let unshimmed = shim::settings_env(ctx, HARNESS, &mut payload, None, None)?;
+    let unexcluded = sandbox_exclusion::wire(ctx, &mut payload, false, None)?;
+    if unshimmed || unexcluded || had_hooks {
         writes.push(json!({
             "path": path_text(&path),
             "text": payload.render_document("")?,
@@ -238,12 +241,15 @@ fn refresh(ctx: &Ctx, fields: &Map<String, Value>) -> Step<Value> {
 
 /// Points Claude Code's shell at Guard's shim when the harness profile
 /// selects it, and takes a shim Guard wired back out when it does not
-/// (GSB-T047). Install and the post-update refresh both run it, so the
-/// links follow the runtime that answers them.
+/// (GSB-T047), and lets Guard's box calls out of Claude Code's own sandbox
+/// (GSB-T050). Install and the post-update refresh both run it, so the
+/// links and entries follow the runtime that answers them.
 fn wire_shim(ctx: &Ctx, payload: &mut Object) -> Step<()> {
     let selection = guard_command::harness_delivery::shim_selection(HARNESS);
     let runtime = std::env::current_exe().ok();
-    shim::settings_env(ctx, HARNESS, payload, selection, runtime.as_deref()).map(drop)
+    shim::settings_env(ctx, HARNESS, payload, selection, runtime.as_deref())?;
+    // Guard routes no call into its box on Windows.
+    sandbox_exclusion::wire(ctx, payload, !ctx.windows, runtime.as_deref()).map(drop)
 }
 
 /// One of the hook argv vectors, for the callers that still build it alone.
