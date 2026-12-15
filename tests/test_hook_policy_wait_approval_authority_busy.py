@@ -18,6 +18,11 @@ def test_prepare_workspace_policy_waits_for_a_busy_approval_authority_lock(
 
     wait_deadlines: list[float] = []
 
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.hook_review.hook_worker_readiness._native_wait_for_ack",
+        lambda *_args: True,
+    )
+
     class _Publisher:
         last_error = "native_approval_authority_busy"
         ready = False

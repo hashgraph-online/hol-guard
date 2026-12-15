@@ -354,14 +354,20 @@ fn exception_clause(clause: &str) -> bool {
 }
 
 /// `{"name": <server>, "source": "sdk"}`: the server the app runs in its
-/// own process, named exactly as the tool's namespace.
+/// own process, named exactly as the tool's namespace. Newer app builds also
+/// mark the record `"built_in": true`; that flag is admitted only as `true`,
+/// since it repeats what `source: "sdk"` already says, and any other key or
+/// value keeps the review.
 pub(super) fn in_process_server(value: &Value, server: &str) -> bool {
     let Some(record) = value.as_object() else {
         return false;
     };
     record
         .keys()
-        .all(|key| matches!(key.as_str(), "name" | "source"))
+        .all(|key| matches!(key.as_str(), "name" | "source" | "built_in"))
+        && record
+            .get("built_in")
+            .is_none_or(|flag| flag.as_bool() == Some(true))
         && record.get("name").and_then(Value::as_str) == Some(server)
         && record.get("source").and_then(Value::as_str) == Some("sdk")
 }

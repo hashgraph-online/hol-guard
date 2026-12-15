@@ -79,5 +79,6 @@ pub(super) fn from_connection(connection: &Connection, now: DateTime<Utc>) -> Op
         "box_induced_failure_rate": share(runs.box_induced, runs.captured),
         "denials_by_operation": runs.denials_by_operation,
         "denials_by_path": runs.denials_by_path,
+        "box_induced_network_denials_by_client": runs.box_induced_network_by_client,
     }))
 }

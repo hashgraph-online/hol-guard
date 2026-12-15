@@ -214,21 +214,7 @@ fn shown(raw: &[u8], truncated: bool) -> Vec<u8> {
     text.into_bytes()
 }
 
-/// Output as text a terminal shows safely: CRLF folded, and control
-/// characters other than newline and tab replaced.
-fn display_text(raw: &[u8]) -> String {
-    String::from_utf8_lossy(raw)
-        .replace("\r\n", "\n")
-        .chars()
-        .map(|character| {
-            if character == '\n' || character == '\t' || u32::from(character) >= 32 {
-                character
-            } else {
-                '\u{fffd}'
-            }
-        })
-        .collect()
-}
+use crate::restricted_backend::display_text;
 
 #[cfg(test)]
 #[path = "contained_workspace_sink_output_tests.rs"]

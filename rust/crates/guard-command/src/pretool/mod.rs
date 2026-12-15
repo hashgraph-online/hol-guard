@@ -129,6 +129,7 @@ mod http_reads;
 mod inert_environment;
 pub(crate) mod kubectl_reads;
 mod loopback_ports;
+pub use loopback_ports::guard_daemon_ports;
 pub(crate) use loopback_ports::{
     conventional_dev_port, daemon_env_port, daemon_state_port, GUARD_DAEMON_DEFAULT_PORT,
 };
@@ -142,6 +143,8 @@ mod workspace_contained;
 pub(crate) use contained_exact_shape::{
     exact_shape as workspace_exact_shape, runs_whole as workspace_runs_whole,
 };
+#[cfg(unix)]
+pub(crate) use workspace_contained::entry::raw_shape as workspace_entry_shape;
 #[cfg(unix)]
 pub(crate) use workspace_contained::Shape;
 #[cfg(unix)]
@@ -268,6 +271,7 @@ mod process_stops;
 mod property_list_reads;
 mod pytest_contained;
 mod shell_limits;
+mod sqlite_dot_reads;
 mod sqlite_reads;
 mod status_facts;
 mod subshell_list;
@@ -316,6 +320,7 @@ mod safe_writes;
 pub(crate) use safe_writes::protected_checkout_destination;
 mod script_content;
 pub(crate) use script_content::{argv_script, ArgvScript};
+pub use script_content::{register_network_broker_probe, NetworkBrokerProbe};
 mod decompress_reads;
 mod dump_filter_options;
 mod name_pattern_text;
@@ -1902,6 +1907,9 @@ mod fixed_glob_option_boundary_tests;
 #[cfg(test)]
 #[path = "for_loop_bracket_word_tests.rs"]
 mod for_loop_bracket_word_tests;
+#[cfg(test)]
+#[path = "for_loop_counted_label_tests.rs"]
+mod for_loop_counted_label_tests;
 #[cfg(test)]
 #[path = "for_loop_sequence_tests.rs"]
 mod for_loop_sequence_tests;

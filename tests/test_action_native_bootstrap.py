@@ -157,12 +157,16 @@ class _Action(TypedDict):
     runs: _ActionRuns
 
 
-def test_action_setup_runs_only_once_after_verified_pypi_install() -> None:
+def _action_steps() -> list[dict[str, str]]:
     action = cast(
         _Action,
         yaml.safe_load((Path(__file__).resolve().parents[1] / "action" / "action.yml").read_text(encoding="utf-8")),
     )
-    steps = action["runs"]["steps"]
+    return action["runs"]["steps"]
+
+
+def test_action_setup_runs_only_once_after_verified_pypi_install() -> None:
+    steps = _action_steps()
     install = next(step["run"] for step in steps if step["name"] == "Install scanner")
     _ = subprocess.run(["bash", "-n"], input=install, text=True, check=True)
     bootstrap_call = install.index("action_native_bootstrap")
@@ -173,3 +177,39 @@ def test_action_setup_runs_only_once_after_verified_pypi_install() -> None:
     assert "scan|lint|submit)" in install
     assert sum(step.get("run", "").count("action_native_bootstrap") for step in steps) == 1
     assert not any("ci_report_native_bootstrap" in step.get("run", "") for step in steps)
+
+
+@pytest.mark.parametrize("has_setup", [False, True])
+def test_action_uses_only_setup_shipped_in_the_verified_wheel(tmp_path: Path, has_setup: bool) -> None:
+    wheel = tmp_path / "sample core.whl"
+    with zipfile.ZipFile(wheel, "w") as archive:
+        archive.writestr("codex_plugin_scanner/__init__.py", "")
+        if has_setup:
+            archive.writestr("codex_plugin_scanner/action_native_bootstrap.py", "")
+
+    install = next(step["run"] for step in _action_steps() if step["name"] == "Install scanner")
+    start = install.index('case "$MODE" in')
+    setup = install[start : install.index("esac", start) + 4]
+    # Exercise the real wheel inspection without downloading the optional payload.
+    script = """
+    MODE=scan
+    GUARD_WHEEL_PATH=$1
+    SCANNER_VERSION=1.0.0
+    python3() {
+        if [ "$2" = -m ]; then printf '%s\\n' "$@"; else command python3 "$@"; fi
+    }
+    """
+    result = subprocess.run(
+        ["bash", "-eu", "-s", "--", str(wheel)], input=script + setup, text=True, capture_output=True, check=True
+    )
+    assert not result.stderr
+    if has_setup:
+        assert result.stdout.splitlines() == [
+            "-I",
+            "-m",
+            "codex_plugin_scanner.action_native_bootstrap",
+            str(wheel),
+            "1.0.0",
+        ]
+    else:
+        assert "no native setup module" in result.stdout

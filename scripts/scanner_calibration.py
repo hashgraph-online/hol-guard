@@ -23,6 +23,13 @@ from codex_plugin_scanner.version import __version__
 CORPUS = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "scanner-calibration" / "corpus.json"
 CORPUS_VERSION = "scanner-calibration-corpus.v2"
 REPORT_VERSION = "scanner-calibration-report.v1"
+CHECK_COVERAGE_FIELDS = (
+    "completedCheckCount",
+    "applicableCheckCount",
+    "checkCoveragePercent",
+    "coverageFingerprint",
+    "analyzerGapCount",
+)
 OBSERVED_AT = datetime(2026, 1, 1, tzinfo=timezone.utc)
 STATIC_ONLY = ScanOptions(cisco_mcp_scan="off", cisco_skill_scan="off")
 BEHAVIOR_SCAN = ScanOptions(cisco_mcp_scan="on", cisco_skill_scan="off")
@@ -60,6 +67,7 @@ def _scan(
         now=OBSERVED_AT,
     )
     decision = payload["universal"]["decision"]
+    coverage = payload["universal"]["coverage"]
     rule_ids = {finding.rule_id for finding in result.findings}
     check_status = _check_status(result, case["check"]) if case["label"] in LABELED_CASES else None
     expected_skip = check_status == "not_applicable" and case.get("allowNotApplicable") is True
@@ -86,7 +94,8 @@ def _scan(
         "freshness": decision["freshness"],
         "safetyGate": decision["safetyGate"],
         "tier": decision["tier"],
-        "coveragePercent": payload["universal"]["coverage"]["coveragePercent"],
+        "coveragePercent": coverage["coveragePercent"],
+        **{key: coverage[key] for key in CHECK_COVERAGE_FIELDS},
         **({"checkStatus": check_status} if check_status is not None else {}),
     }
 
@@ -265,7 +274,15 @@ def compare_reports(current: dict[str, Any], baseline: dict[str, Any]) -> dict[s
         case_id = case["id"]
         if case_id not in matched or case_id in redefined:
             continue
-        fields = sorted(key for key, value in case.items() if key != "caseDigest" and prior[case_id].get(key) != value)
+        previous = prior[case_id]
+        # Older v1 reports only recorded the share of points earned.
+        fields = sorted(
+            key
+            for key, value in case.items()
+            if key != "caseDigest"
+            and (key not in CHECK_COVERAGE_FIELDS or key in previous)
+            and previous.get(key) != value
+        )
         if fields:
             changes.append({"id": case_id, "changedFields": fields})
 
