@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import { CopyValue, TransferInput } from "./network-transfer";
 import { NetworkProfiles } from "./network-profiles";
 import type { GuardCloudUserProfile } from "./guard-types";
@@ -142,6 +142,12 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
   const [inviteText, setInviteText] = useState("");
   const [confirmed, setConfirmed] = useState(false);
   const [pending, setPending] = useState<"request" | "join" | null>(null);
+  const [profilePending, setProfilePending] = useState(false);
+  const onInviteSetup = useCallback((saving: boolean) => {
+    setProfilePending(saving);
+    if (saving) setConfirmed(false);
+  }, []);
+  const busy = !!pending || profilePending;
   const [error, setError] = useState("");
   const invite = inviteText ? readInvite(inviteText) : null;
   const expiresAt = invite ? Date.parse(invite.expires_at) : NaN;
@@ -163,7 +169,7 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
   }
 
   async function join() {
-    if (!invite || pending || !confirmed || expired || expiresAt <= Date.now()) return;
+    if (!invite || busy || !confirmed || expired || expiresAt <= Date.now()) return;
     setPending("join");
     setError("");
     try {
@@ -200,12 +206,12 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
       </section>}
       {(request || hasInvite) && <section className="border-t border-brand-dark/15 pt-5" aria-label="Check the owner’s invite">
         <TransferInput id="network-invite" label="Invite from the owner" limit={maxInviteLength}
-          value={inviteText} disabled={!!pending}
+          value={inviteText} disabled={busy}
           onChange={text => { setInviteText(text); setConfirmed(false); setError(""); }} />
         {inviteText && !invite ? <p className="mt-2 text-sm text-brand-dark/80" role="status">Paste the complete invite from the owner.</p> : null}
         {invite && expired ? <p className="mt-2 text-sm text-brand-dark/80" role="status">This invite has expired. Ask the owner for a fresh one.</p> : null}
-        {invite && !expired && profiles && !pending && <div className="mt-4">
-          <NetworkProfiles cloudProfile={profiles.cloudProfile} onInviteSetup={() => setConfirmed(false)} />
+        {invite && profiles && !pending && <div className="mt-4">
+          <NetworkProfiles cloudProfile={profiles.cloudProfile} inviteExpired={expired} onInviteSetup={onInviteSetup} />
         </div>}
         {invite && !expired ? (
           <div className="my-3 rounded-lg bg-surface-2 p-3">
@@ -216,17 +222,17 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles }: {
               {invite.owner_fingerprint_sha256.match(/.{4}/g)?.join(" ")}
             </code>
             <label className="mt-3 flex items-start gap-2 text-sm text-brand-dark">
-              <input type="checkbox" className="mt-1" checked={confirmed} disabled={pending !== null}
+              <input type="checkbox" className="mt-1" checked={confirmed} disabled={busy}
                 onChange={(event) => setConfirmed(event.target.checked)} />
               The full owner fingerprint matches.
             </label>
           </div>
         ) : null}
         <div className="mt-3">
-          <ActionButton variant="outline" disabled={!invite || !confirmed || expired || pending !== null} onClick={() => void join()}>
+          <ActionButton variant="outline" disabled={!invite || !confirmed || expired || busy} onClick={() => void join()}>
             {pending === "join" ? "Verifying invite…" : "Join verified Network"}
           </ActionButton>
-          <ActionButton variant="quiet" disabled={!!pending} onClick={() => {
+          <ActionButton variant="quiet" disabled={busy} onClick={() => {
             setRequest(null); setHasInvite(false); setConfirmed(false); setInviteText(""); setError("");
           }}>Stop and discard</ActionButton>
         </div>

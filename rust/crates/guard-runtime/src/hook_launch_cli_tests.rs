@@ -26,6 +26,46 @@ fn launch(command: &[&str], input: &str, timeout_millis: u64, extra: &str) -> Va
 }
 
 #[test]
+fn frozen_recovery_requires_exact_absolute_paths_before_scheduling() {
+    let home = std::env::temp_dir();
+    let guard = home.join("guard home");
+    let check = |payload: String, kind: Option<&str>| {
+        let input = json!({"op":"frozen_recovery", "payload":payload, "failure_kind":kind});
+        answer(
+            request(&input.to_string()),
+            Arc::new(AtomicBool::new(false)),
+        )
+    };
+    let valid = json!({"home_dir":home,"guard_home":guard}).to_string();
+    for kind in [None, Some("unknown"), Some("overload")] {
+        let result = check(valid.clone(), kind);
+        assert_eq!(result["home_dir"], json!(home));
+        assert_eq!(result["guard_home"], json!(guard));
+        let expected = if kind == Some("overload") {
+            "overload"
+        } else {
+            "transport-failure"
+        };
+        assert_eq!(result["failure_kind"], expected);
+    }
+    for bad in [
+        "{".to_owned(),
+        json!([guard, home]).to_string(),
+        json!({"home_dir":home}).to_string(),
+        json!({"home_dir":home,"guard_home":guard,"extra":true}).to_string(),
+        json!({"home_dir":home,"guard_home":false}).to_string(),
+        json!({"home_dir":"relative","guard_home":guard}).to_string(),
+        json!({"home_dir":home,"guard_home":"relative"}).to_string(),
+        json!({"home_dir":home,"guard_home":guard.join("bad\0path")}).to_string(),
+        valid.replacen('{', r#"{"home_dir":"relative","#, 1),
+    ] {
+        let result = check(bad, Some("overload"));
+        assert!(result["error"].is_string());
+        assert!(result.get("guard_home").is_none());
+    }
+}
+
+#[test]
 fn unknown_fields_and_ops_are_refused() {
     assert!(serde_json::from_str::<Request>(r#"{"op":"launch","bogus":1}"#).is_err());
     assert!(serde_json::from_str::<Request>(r#"{"op":"spawn_anything"}"#).is_err());

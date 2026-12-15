@@ -466,3 +466,6 @@ fn requests_are_validated() {
         assert!(run(request.clone()).is_err(), "{request}");
     }
 }
+
+#[path = "hook_removal_verification_tests.rs"]
+mod verification_tests;

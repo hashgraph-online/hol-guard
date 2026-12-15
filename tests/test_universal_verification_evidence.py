@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from codex_plugin_scanner.models import CategoryResult, CheckResult, ScanResult
+from codex_plugin_scanner.models import CategoryResult, CheckResult, ScanResult, build_severity_counts
 from codex_plugin_scanner.reporting import build_json_payload
 from codex_plugin_scanner.verification import RuntimeTrace, VerificationCase, VerificationResult
 
@@ -155,3 +155,138 @@ def test_universal_confidence_requires_successful_redacted_stdio_evidence(change
         receipt = universal["evidence"][1]["receipts"][0]
         assert receipt["capabilities"] == []
         assert receipt.get("discoveryComplete") is changes.get("discovery_complete", True)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"timed_out": True},
+        {"returncode": 1},
+        {"discovery_complete": False},
+        {"redacted": False},
+        {"evidence_hash": "invalid"},
+        {"evidence_type": "unknown"},
+        None,
+        {},
+    ],
+)
+def test_every_stdio_target_must_complete_discovery(changes):
+    result = ScanResult(
+        score=100,
+        grade="A",
+        categories=(CategoryResult("security", (CheckResult("fixture", True, 100, 100, "passed"),)),),
+        timestamp="2026-11-28T00:00:00Z",
+        plugin_dir="plugin",
+        declared_capabilities=("tools:fixture",),
+    )
+    first = RuntimeTrace(
+        "mcp", "stdio", (), 0, "", "", transport="stdio", evidence_hash="a" * 64, discovery_complete=True
+    )
+    second = replace(first, evidence_hash="b" * 64)
+    verification = VerificationResult(
+        verify_pass=True,
+        workspace="plugin",
+        cases=(VerificationCase("mcp", "stdio launch:second", False, "Missing receipt"),) if changes is None else (),
+        traces=(first,) if changes is None else (first, replace(second, **changes)),
+    )
+    universal = build_json_payload(
+        result,
+        source_revision="a" * 40,
+        package_digest="sha256:" + "b" * 64,
+        verification=verification,
+        now=TEST_NOW,
+    )["universal"]
+
+    passed = changes == {}
+    decision = universal["decision"]
+    assert decision["tier"] == ("verified" if passed else "reviewed")
+    assert decision["scoreDimensions"]["runtimeBehavior"]["score"] == (100 if passed else 0)
+    assert universal["evidence"][1]["verificationPass"] is passed
+    assert ("capabilitySnapshot" in universal) is passed
+    if not passed:
+        assert decision["safetyGate"] == "review"
+        assert "verification_failed" in decision["reasonCodes"]
+        assert "behavior_evidence_verified" not in decision["reasonCodes"]
+        assert universal["drift"]["status"] == "unknown"
+
+
+def test_capability_snapshot_and_drift_are_source_bound() -> None:
+    result = ScanResult(
+        score=100,
+        grade="A",
+        categories=(),
+        timestamp="2026-11-28T00:00:00Z",
+        plugin_dir="plugin",
+        severity_counts=build_severity_counts(()),
+    )
+    verification = VerificationResult(
+        verify_pass=True,
+        cases=(),
+        workspace="plugin",
+        traces=(
+            RuntimeTrace(
+                component="mcp",
+                name="stdio",
+                command=(),
+                returncode=0,
+                stdout="{}",
+                stderr="",
+                transport="stdio",
+                capabilities=("tools", "prompts"),
+                discovery_complete=True,
+                evidence_hash="a" * 64,
+            ),
+            RuntimeTrace(
+                component="mcp",
+                name="timed-out",
+                command=(),
+                returncode=None,
+                stdout="",
+                stderr="",
+                timed_out=True,
+                transport="stdio",
+                capabilities=("resources",),
+                evidence_hash="b" * 64,
+            ),
+        ),
+    )
+
+    partial = build_json_payload(result, verification=verification, now=TEST_NOW)["universal"]
+    assert "capabilitySnapshot" not in partial
+    assert partial["evidence"][1]["receipts"][1]["capabilities"] == []
+    assert partial["drift"]["status"] == "unknown"
+
+    verification = replace(verification, traces=verification.traces[:1])
+    first = build_json_payload(result, verification=verification, now=TEST_NOW)["universal"]
+    snapshot = first["capabilitySnapshot"]
+    assert snapshot["observed"] == ["capability:prompts", "capability:tools", "transport:stdio"]
+    assert first["drift"]["status"] == "observed"
+    assert first["drift"]["observedCapabilityDigest"] == snapshot["digest"]
+
+    second = build_json_payload(
+        result,
+        verification=verification,
+        previous_capability_snapshot=snapshot,
+        now=TEST_NOW,
+    )["universal"]
+    assert second["drift"]["status"] == "unchanged"
+    assert second["drift"]["changedCapabilities"] == []
+    assert snapshot["stdioDiscoveryVerified"] is True
+
+    legacy_snapshot = {key: value for key, value in snapshot.items() if key != "stdioDiscoveryVerified"}
+    legacy_baseline = build_json_payload(
+        result,
+        verification=verification,
+        previous_capability_snapshot=legacy_snapshot,
+        now=TEST_NOW,
+    )["universal"]
+    assert legacy_baseline["drift"] == {"status": "unknown", "changedCapabilities": []}
+
+    changed = build_json_payload(
+        result,
+        verification=verification,
+        previous_capability_snapshot={"observed": ["capability:tools"]},
+        now=TEST_NOW,
+    )["universal"]
+    assert changed["drift"]["status"] == "changed"
+    assert changed["drift"]["changedCapabilities"] == ["added:capability:prompts", "added:transport:stdio"]

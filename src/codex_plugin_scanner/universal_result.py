@@ -90,6 +90,7 @@ class ScanDecisionMetadata(NamedTuple):
     decision: dict[str, object]
     traces: list[Mapping[str, object]]
     runtime_verified: bool
+    behavior_incomplete: bool
     static_expires_at: str | None
     behavior_expires_at: str | None
     remote_expires_at: str | None
@@ -114,13 +115,26 @@ def build_scan_decision_metadata(
     decision_result = security_result or result
     coverage = _coverage(decision_result, profile)
     traces = redacted_verification_traces(verification)
-    has_behavior_receipts = any(trace.get("transport") == "stdio" for trace in traces)
+    # Count attempts before filtering. A rejected receipt must not disappear
+    # from the set of targets required for successful discovery.
+    raw_traces = verification.get("traces") if verification is not None else None
+    attempted = (
+        sum(isinstance(trace, Mapping) and trace.get("transport") == "stdio" for trace in raw_traces)
+        if isinstance(raw_traces, list)
+        else 0
+    )
+    stdio = [trace for trace in traces if trace.get("transport") == "stdio"]
+    failed_case = failed_stdio_case(verification)
     runtime_verified = (
         verify_pass
         and verification is not None
         and verification.get("verify_pass") is True
-        and any(successful_stdio_trace(trace) for trace in traces)
+        and not failed_case
+        and attempted > 0
+        and len(stdio) == attempted
+        and all(successful_stdio_trace(trace) for trace in stdio)
     )
+    behavior_incomplete = failed_case or (attempted > 0 and not runtime_verified)
     now = now or datetime.now(timezone.utc)
     collected_at = parse_timestamp(result.timestamp)
     if collected_at is not None and collected_at > now:
@@ -129,10 +143,10 @@ def build_scan_decision_metadata(
     static_expires_at = evidence_expiry(collected_at, age_limits["static"])
     static_freshness = evidence_freshness(static_expires_at, now=now)
     remote_evidence = any(trace.get("transport") == "streamable-http" for trace in traces)
-    behavior_expires_at = evidence_expiry(collected_at, age_limits["behavior"]) if has_behavior_receipts else None
+    behavior_expires_at = evidence_expiry(collected_at, age_limits["behavior"]) if stdio else None
     remote_expires_at = evidence_expiry(collected_at, age_limits["remote"]) if remote_evidence else None
     receipt_states = [static_freshness]
-    if has_behavior_receipts:
+    if stdio:
         receipt_states.append(evidence_freshness(behavior_expires_at, now=now))
     if remote_evidence:
         receipt_states.append(evidence_freshness(remote_expires_at, now=now))
@@ -146,7 +160,7 @@ def build_scan_decision_metadata(
         raw_score=raw_score,
         effective_score=effective_score,
         policy_pass=policy_pass,
-        verify_pass=verify_pass,
+        verify_pass=verify_pass and not behavior_incomplete,
         runtime_verified=runtime_verified,
         freshness=freshness,
     )
@@ -155,6 +169,7 @@ def build_scan_decision_metadata(
         score_decision,
         traces,
         runtime_verified,
+        behavior_incomplete,
         static_expires_at,
         behavior_expires_at,
         remote_expires_at,
@@ -181,25 +196,29 @@ def build_universal_result(
     """Build the consumer-facing metadata without exposing local paths or source content."""
 
     decision_result = security_result or result
-    coverage, score_decision, traces, runtime_verified, static_expires_at, behavior_expires_at, remote_expires_at = (
-        build_scan_decision_metadata(
-            result,
-            profile=profile,
-            policy_pass=policy_pass,
-            verify_pass=verify_pass,
-            raw_score=raw_score,
-            effective_score=effective_score,
-            security_result=security_result,
-            source_revision=source_revision,
-            package_digest=package_digest,
-            verification=verification,
-            now=now,
-            evidence_max_age_hours=evidence_max_age_hours,
-        )
+    (
+        coverage,
+        score_decision,
+        traces,
+        runtime_verified,
+        behavior_incomplete,
+        static_expires_at,
+        behavior_expires_at,
+        remote_expires_at,
+    ) = build_scan_decision_metadata(
+        result,
+        profile=profile,
+        policy_pass=policy_pass,
+        verify_pass=verify_pass,
+        raw_score=raw_score,
+        effective_score=effective_score,
+        security_result=security_result,
+        source_revision=source_revision,
+        package_digest=package_digest,
+        verification=verification,
+        now=now,
+        evidence_max_age_hours=evidence_max_age_hours,
     )
-    behavior_incomplete = (
-        any(trace.get("transport") == "stdio" for trace in traces) and not runtime_verified
-    ) or failed_stdio_case(verification)
     artifact_graph, public_declared = project_artifact_graph(result, include_snapshot=not behavior_incomplete)
     capability_snapshot = (
         None

@@ -498,7 +498,8 @@ def test_action_runner_creates_pr_comment_for_pull_request_event(monkeypatch, tm
         in output_lines
     )
     assert "## Guard repo scan" in captured["body"]
-    assert "- Score delta: `+0` points" in captured["body"]
+    assert "Score change from supplied baseline" not in captured["body"]
+    assert "Adjustment to raw score" not in captured["body"]
     assert "- Check coverage:" in captured["body"]
     assert "- Confidence: `" in captured["body"]
     assert "- Evidence freshness: `fresh`" in captured["body"]
@@ -584,7 +585,7 @@ def test_scan_pr_comment_shows_delta_and_first_remediation() -> None:
         now=datetime(2026, 12, 1, tzinfo=timezone.utc),
     )
 
-    assert "- Score delta: `-10` points" in body
+    assert "- Adjustment to raw score: `-10` points" in body
     assert "- Check coverage: `100%`" in body
     assert "- Points earned: `7/10`" in body
     assert "- Confidence: `low`" in body
@@ -611,7 +612,7 @@ def test_scan_pr_comment_shows_delta_and_first_remediation() -> None:
         ),
     )
 
-    assert "- Score delta: -10 points" in summary
+    assert "- Adjustment to raw score: -10 points" in summary
     assert "- Check coverage: 100%" in summary
     assert "- Points earned: 7/10" in summary
     assert "- Evidence freshness: fresh" in summary

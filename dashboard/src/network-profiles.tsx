@@ -19,15 +19,15 @@ export function useEnrollmentScope(profile?: GuardCloudUserProfile | null, works
     const changed = (email && previous.email && email !== previous.email) ||
       (workspace && previous.workspace && workspace !== previous.workspace);
     if (changed || (signedOut && (previous.email || previous.workspace))) reset(n => n + 1);
-    const base = changed ? {} : previous;
-    last.current = signedOut ? {} : { email: email || base.email, workspace: workspace || base.workspace };
+    last.current = signedOut ? {} : { email: email || previous.email, workspace: workspace || previous.workspace };
   }, [email, workspace, signedOut]);
   return revision;
 }
 
-export function NetworkProfiles({ cloudProfile, onInviteSetup }: {
+export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: {
+  inviteExpired?: boolean;
   cloudProfile?: GuardCloudUserProfile | null;
-  onInviteSetup?: () => void;
+  onInviteSetup?: (pending: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [page, setPage] = useState<DeviceProfilePage>();
@@ -81,6 +81,11 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup }: {
   }
 
   useEffect(() => () => { generation.current++; }, []);
+  useLayoutEffect(() => {
+    if (!pending || !onInviteSetup) return;
+    onInviteSetup(true);
+    return () => onInviteSetup(false);
+  }, [pending, onInviteSetup]);
   useEffect(() => {
     // Keep the callback mounted while the user signs in in another tab.
     if (consent) return;
@@ -90,7 +95,7 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup }: {
   }, [consent]);
 
   async function run(input: ProfileAction = { action: "list" }) {
-    if (active.current) return;
+    if (active.current || inviteExpired) return;
     active.current = true;
     const ticket = ++generation.current;
     setOpen(true);
@@ -122,9 +127,7 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup }: {
         const connected = result.profiles[0].name === input.name
           ? "Device connected."
           : "Already connected. We kept your existing work name. Choose Rename to change it.";
-        setNotice(connected + (onInviteSetup
-          ? " Check the owner’s fingerprint below to finish joining."
-          : " Choose a Network to join or create your own."));
+        setNotice(onInviteSetup ? connected : connected + " Choose a Network to join or create your own.");
       }
       if (input.action === "create") setNotice("Profile added. Your default is unchanged.");
       if (input.action === "rename") setNotice("Private profile renamed. Your default is unchanged.");
@@ -155,24 +158,24 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup }: {
     }
   }
 
+  if (inviteExpired && !open) return null;
   return <section aria-label="Device profiles" className="rounded-2xl border border-brand-dark/15 bg-white p-5 text-sm text-brand-dark">
     <div className="flex flex-wrap items-center gap-3">
       <HiMiniComputerDesktop aria-hidden="true" className="size-6" />
       <div className="min-w-0 flex-1 basis-48">
         <h2 className="font-semibold">This device</h2>
-        <p className="text-slate-600">{onInviteSetup
+        <p className="text-slate-600">{inviteExpired ? "Your private profile is separate from the expired invite." : onInviteSetup
           ? "Optional. Set up your work profile here. Your invite stays on this device and your work name stays out of the join request."
           : "Your agent apps can stay closed while you set up this device and join a Network. An agent needs an active session and your permission to reply."}</p>
       </div>
       <ActionButton variant="quiet" aria-expanded={open} onClick={() => {
         if (open) return close();
-        onInviteSetup?.();
         void run();
       }}>
         {open ? "Close profiles" : "Set up or manage profiles"}
       </ActionButton>
     </div>
-    {open && <div className="mt-4 space-y-3 border-t border-slate-200 pt-4">
+    {open && <fieldset disabled={inviteExpired} className="mt-4 min-w-0 space-y-3 border-t border-slate-200 pt-4">
       {pending && <p role="status">Checking your device and profiles…</p>}
       {notice && <p role="status">{notice}</p>}
       {consent && <ConnectGuardCloudButton networkEnrollment label="Continue with Guard Cloud" onConnected={() => void run()} />}
@@ -231,6 +234,6 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup }: {
             onClick={() => { setName(undefined); setEdit(undefined); }}>Cancel</ActionButton>}
         </form>}
       </>}
-    </div>}
+    </fieldset>}
   </section>;
 }
