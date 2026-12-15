@@ -30,6 +30,7 @@ export type GuardRepairReport = {
 export type GuardHookRemovalHarness = {
   harness: string;
   hook_count?: number;
+  scan_unavailable?: boolean;
   files_with_hooks?: string[];
   adapter_uninstall?: string;
   swept_hook_count?: number;
@@ -94,6 +95,7 @@ function normalizeHarnessRows(value: unknown): GuardHookRemovalHarness[] {
     return [
       {
         harness: item.harness,
+        scan_unavailable: Array.isArray(item.reasons) && item.reasons.includes("hook_scan_unavailable"),
         hook_count: typeof item.hook_count === "number" ? item.hook_count : undefined,
         files_with_hooks: Array.isArray(item.files_with_hooks)
           ? item.files_with_hooks.filter((entry): entry is string => typeof entry === "string")
@@ -111,7 +113,10 @@ export function normalizeHookRemovalReport(payload: unknown): GuardHookRemovalRe
   }
   const postState = isRecord(payload.post_state)
     ? {
-        clean: payload.post_state.clean === true,
+        clean:
+          payload.post_state.clean === true &&
+          Array.isArray(payload.post_state.remaining_harnesses) &&
+          payload.post_state.remaining_harnesses.length === 0,
         remaining_harnesses: normalizeHarnessRows(payload.post_state.remaining_harnesses),
       }
     : undefined;
