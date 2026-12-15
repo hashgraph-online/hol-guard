@@ -169,10 +169,17 @@ pub(super) fn receipt(
         return None;
     };
     let observations = extensions.get("observations");
+    // A command whose check ran out of time enters with the error still on
+    // record. The sink launches it only after a second check that finishes.
+    let unfinished = reason_code == "native_workspace_containment_required"
+        && reason == crate::contained_entry::UNFINISHED_ENTRY_REASON
+        && matches!(extensions.get("evaluation_error"), Some(Value::String(_)));
     let clean = binding_uncertainty(
         extensions.get("binding"),
-        accepted_uncertainty(reason_code, observations),
-    ) && matches!(extensions.get("evaluation_error"), None | Some(Value::Null))
+        // A check that did not finish counts its error as one uncertainty.
+        accepted_uncertainty(reason_code, observations) + usize::from(unfinished),
+    ) && (unfinished
+        || matches!(extensions.get("evaluation_error"), None | Some(Value::Null)))
         && observations_ok(reason_code, observations)
         && permissions_ok(reason_code, extensions.get("permission_observations"));
     if !clean {

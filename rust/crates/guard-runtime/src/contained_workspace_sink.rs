@@ -26,6 +26,8 @@ mod daemon;
 mod directory;
 #[path = "contained_workspace_sink_egress.rs"]
 mod egress;
+#[path = "contained_workspace_sink_entry_check.rs"]
+mod entry_check;
 #[path = "contained_esbuild_image.rs"]
 mod esbuild_image;
 #[path = "contained_workspace_sink_failure_record.rs"]
@@ -410,7 +412,8 @@ fn run_workspace_contained(
         .ok_or_else(|| {
             Failure::invalid("Guard could not re-authorize this workspace sandbox execution.")
         })?;
-    if second.get("command_binding_digest") != first_receipt.get("command_binding_digest")
+    entry_check::finished(&second)?;
+    if entry_check::evidence_changed(first_receipt, &second)
         || publishes(second.get("reason")) != publish
         || host_split(second.get("reason"))
     {
