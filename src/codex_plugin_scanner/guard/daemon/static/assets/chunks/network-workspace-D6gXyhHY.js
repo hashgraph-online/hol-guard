@@ -1194,6 +1194,99 @@ function useAgentPicker(active, refresh, setName, setError, failure) {
   ] });
   return { picker, owned, setOwned, choice: page?.agents.find((item) => item.uaid === owned) };
 }
+function useRegistrationName() {
+  const [manual, setManual] = reactExports.useState("");
+  const [page, setPage] = reactExports.useState();
+  const [selected, select] = reactExports.useState("");
+  const [message, setMessage] = reactExports.useState("");
+  const [loading, setLoading] = reactExports.useState(false);
+  const [consent, setConsent] = reactExports.useState(false);
+  const generation = reactExports.useRef(0);
+  const away = reactExports.useRef(false);
+  const clearLookup = reactExports.useCallback(() => {
+    generation.current++;
+    setPage(void 0);
+    setMessage("");
+    setLoading(false);
+    select("");
+  }, []);
+  const setName = reactExports.useCallback((value) => {
+    clearLookup();
+    setConsent(false);
+    setManual(value);
+  }, [clearLookup]);
+  reactExports.useEffect(() => {
+    const blur = () => {
+      away.current = true;
+      clearLookup();
+    };
+    const focus = () => {
+      away.current = false;
+    };
+    window.addEventListener("blur", blur);
+    window.addEventListener("focus", focus);
+    return () => {
+      window.removeEventListener("blur", blur);
+      window.removeEventListener("focus", focus);
+    };
+  }, [clearLookup]);
+  reactExports.useEffect(() => () => {
+    generation.current++;
+  }, []);
+  async function lookup() {
+    setConsent(false);
+    setLoading(true);
+    setMessage("");
+    const current = ++generation.current;
+    try {
+      const result = await deviceProfiles({ action: "list" });
+      if (current !== generation.current) return;
+      const profiles = result.profiles.filter((p) => p.thisDevice);
+      if (!profiles.length) {
+        setMessage("Set up this computer in Networks or type an agent name here.");
+        return;
+      }
+      setPage({ ...result, profiles });
+      select((profiles.find((p) => p.isDefault) ?? profiles[0]).id);
+    } catch (error) {
+      if (current !== generation.current) return;
+      if (error instanceof NetworkConsentRequired) setConsent(true);
+      else setMessage("Couldn’t load your profiles. Try again or type an agent name.");
+    } finally {
+      if (current === generation.current) setLoading(false);
+    }
+  }
+  const picker = /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0 space-y-2 sm:col-span-2", children: [
+    page && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+      page.profiles.length > 1 && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: label, children: [
+        "Work profile",
+        /* @__PURE__ */ jsxRuntimeExports.jsx("select", { className: field, value: selected, onChange: (e) => select(e.target.value), children: page.profiles.map((p) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: p.id, children: p.name }, p.id)) })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "This name will be public if you confirm registration. Changing your profile later won’t rename the public agent." }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", onClick: () => setName(manual), children: "Use another name" })
+    ] }),
+    consent && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Allow Networks in Guard Cloud to use your work name, or type a name below." }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ConnectGuardCloudButton, { networkEnrollment: true, label: "Continue with Guard Cloud", onConnected: () => {
+        if (away.current || document.hidden || !document.hasFocus()) {
+          setConsent(false);
+          setMessage("Connected. Choose Use my work name to load your profiles.");
+        } else void lookup();
+      } }),
+      manual && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", onClick: () => setName(manual), children: "Keep my typed name" })
+    ] }),
+    !page && !consent && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", disabled: loading, onClick: () => void lookup(), children: loading ? "Checking profiles…" : "Use my work name" }),
+    message && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: message })
+  ] });
+  return {
+    name: consent ? "" : page?.profiles.find((p) => p.id === selected)?.name ?? manual,
+    setName,
+    picker,
+    loading,
+    clearLookup,
+    profileScope: page?.scope
+  };
+}
 const runtimeIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const confirmationKey = "guard-network-enrollment-confirmation-v2";
 const parkedKey = confirmationKey + "-parked";
@@ -1297,7 +1390,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }) {
   const [agents, setAgents] = reactExports.useState([]);
   const [agent, setAgent] = reactExports.useState(initialAgent ?? "");
   const [network, setNetwork] = reactExports.useState(scope ?? (networks.length === 1 ? networks[0].network_id : ""));
-  const [name, setName] = reactExports.useState("");
+  const { name, setName, picker: workName, loading, profileScope, clearLookup } = useRegistrationName();
   const [quote, setQuote] = reactExports.useState();
   const [saved, setSaved] = reactExports.useState();
   const previewEpoch = reactExports.useRef(0);
@@ -1439,13 +1532,14 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }) {
     return () => window.removeEventListener("focus", recheck);
   }, [saved, connected]);
   function reload() {
+    clearLookup();
     setChecking(true);
     setConnected(false);
     setNeedsConsent(false);
     setRefresh((value) => value + 1);
   }
   async function submit() {
-    if (submitting.current || needsConsent) return;
+    if (submitting.current || needsConsent || loading) return;
     submitting.current = true;
     const version = ++enrollmentVersion;
     setBusy(true);
@@ -1477,6 +1571,11 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }) {
         const epoch = previewEpoch.current;
         const next = await quoteAgentNetworkEnrollment(agent, network, link);
         if (version !== enrollmentVersion || epoch !== previewEpoch.current) return;
+        if (profileScope && next.profile_scope !== profileScope) {
+          setName("");
+          setError("Check your Cloud workspace. Choose your work name again before getting a quote.");
+          return;
+        }
         if (!/^[a-f0-9]{64}$/.test(next.intent_id) || (link ? next.quote_id !== null || next.registration_fee_credits !== 0 : !next.quote_id || !runtimeIdPattern.test(next.quote_id)) || ![next.billing?.account_suffix, next.billing?.workspace_suffix].every(
           (value) => typeof value === "string" && /^[a-zA-Z0-9_-]{1,8}$/.test(value)
         ) || !Number.isSafeInteger(next.registration_fee_credits) || (next.registration_fee_credits ?? -1) < 0 || (next.registration_fee_credits ?? -1) > 2147483647 || !Number.isFinite(Date.parse(next.expires_at))) throw new Error();
@@ -1564,6 +1663,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }) {
       }
       const accessChanged = reason instanceof NetworkSelectionChanged || reason instanceof NetworkConsentRequired || reason instanceof NetworkAlphaAccessRequired;
       if (accessChanged) {
+        if (profileScope) setName("");
         setSaved(void 0);
         setRuntime(void 0);
         setQuote(void 0);
@@ -1606,7 +1706,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }) {
       reload();
     }, children: failed ? "Clear saved confirmation" : "Register another agent" }, "reset");
     if (locked) return null;
-    return /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "submit", disabled: busy || replacement === "" || !saved && (!validTarget || !validEnrollmentName(name.trim())), children: actionLabel() }, "submit");
+    return /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "submit", disabled: busy || loading || replacement === "" || !saved && (!validTarget || !validEnrollmentName(name.trim())), children: actionLabel() }, "submit");
   }
   function secondaryLabel() {
     if (quote) return "Edit details";
@@ -1633,7 +1733,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }) {
               openSwarm && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", onClick: openSwarm, children: "Open Swarm" })
             ] }),
             !networks.length && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Create or join a Network to continue." }),
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { disabled: busy || !!quote || needsConsent, className: "grid min-w-0 gap-3 sm:grid-cols-2", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { disabled: busy || loading || !!quote || needsConsent, className: "grid min-w-0 gap-3 sm:grid-cols-2", children: [
               agent && !agents.some((a) => a.ref === agent) && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "That run is no longer available. Choose another managed agent." }),
               /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: label, children: [
                 "Managed agent",
@@ -1653,6 +1753,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }) {
                 ] })
               ] }),
               picker,
+              owned === void 0 && workName,
               (owned === void 0 || choice) && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: label + " sm:col-span-2", children: [
                 "Agent name",
                 /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -1660,6 +1761,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }) {
                   {
                     className: field,
                     maxLength: 120,
+                    readOnly: !!profileScope,
                     value: name,
                     onChange: (e) => setName(e.target.value),
                     "aria-invalid": invalidName || void 0,
