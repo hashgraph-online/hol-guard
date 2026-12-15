@@ -306,6 +306,19 @@ fn a_secret_literal_is_held() {
 }
 
 #[test]
+fn a_secret_literal_in_a_blob_that_is_not_utf8_is_held() {
+    let fixture = Fixture::local();
+    let mut body = format!("value = {LITERAL}\n").into_bytes();
+    body.push(0xff);
+    fixture.commit("src/settings.bin", body);
+    assert_held(
+        &fixture,
+        &["push", "-q", "origin", "main"],
+        "git.push.secret-literal",
+    );
+}
+
+#[test]
 fn a_lent_value_in_content_is_blocked_and_never_queued() {
     let fixture = Fixture::local();
     let before = fixture.remote_ref("main");
