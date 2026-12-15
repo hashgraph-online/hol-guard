@@ -146,10 +146,17 @@ test("restoring a paid receipt also refreshes local session counts", async ({ pa
   await expect(panel.getByLabel("Registration ID")).toHaveValue(runtimeId);
   const checks = page.getByRole("region", { name: "Local app checks" });
   await expect(checks).toContainText("1 managed session");
-  await page.route("**/v1/swarm", route => route.fulfill({ status: 503, json: {} }));
+  await page.route("**/v1/swarm", route => route.fulfill({ status: 503, json: {} }), { times: 1 });
   await panel.getByRole("button", { name: "Check saved registration" }).click();
   await expect(panel.getByLabel("Registration ID")).toHaveValue(runtimeId);
   await expect(checks).not.toContainText("1 managed session");
+  await expect(panel.getByRole("status").filter({ hasText: "couldn’t check Swarm sessions" })).toBeVisible();
+  const before = calls.slice();
+  await panel.getByRole("button", { name: "Refresh agents" }).click();
+  await expect(checks).toContainText("1 managed session");
+  await expect(panel.getByText(/couldn’t check Swarm sessions/)).toHaveCount(0);
+  await expect(panel.getByLabel("Registration ID")).toHaveValue(runtimeId);
+  expect(calls).toEqual(before);
   expect(calls.filter(c => c.action === "register")).toHaveLength(1);
 });
 

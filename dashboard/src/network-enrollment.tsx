@@ -23,9 +23,16 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }: Enroll
   useEffect(() => {
     if (initialAgent) document.getElementById(id)?.focus();
   }, [id, initialAgent]);
-  const [local, setAgents] = useState<Awaited<ReturnType<typeof managedAgents>>>();
+  const [local, setAgents] = useState<Awaited<ReturnType<typeof managedAgents>> | null>();
   const sessions = local?.sessions;
   const rosterVersion = useRef(0);
+  async function refreshRoster(signal?: AbortSignal) {
+    const lookup = ++rosterVersion.current;
+    setAgents(undefined);
+    const list = await managedAgents(signal).catch(() => null);
+    if (!signal?.aborted && lookup === rosterVersion.current) setAgents(list);
+    return list;
+  }
   const agents = sessions ?? [];
   const [agent, setAgent] = useState(initialAgent ?? "");
   const [network, setNetwork] = useState(scope ?? (networks.length === 1 ? networks[0].network_id : ""));
@@ -85,7 +92,6 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }: Enroll
     const version = ++enrollmentVersion;
     const current = () => version === enrollmentVersion && !controller.signal.aborted;
     setChecking(true);
-    setAgents(undefined);
     setError("");
     setLocked(false);
     setReplacement(undefined);
@@ -97,11 +103,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }: Enroll
     const previous = loadConfirmation() ?? fallback.current;
     // Session counts are independent of the Cloud receipt. Never delay recovery
     // or overwrite a newer replacement lookup with this snapshot.
-    const lookup = ++rosterVersion.current;
-    const roster = managedAgents(controller.signal).catch(() => undefined);
-    void roster.then(list => {
-      if (!controller.signal.aborted && lookup === rosterVersion.current) setAgents(list);
-    });
+    const roster = refreshRoster(controller.signal);
     async function load() {
       if (previous) {
         const verified = await recoverNetworkIntent(previous.intent_id, previous.quote_id);
@@ -417,6 +419,10 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }: Enroll
         reload();
       }}>Check earlier receipt</ActionButton>}
       {error && <p role="alert" className="text-amber-900">{error}</p>}
+      {saved && !connected && !locked && replacement === undefined && local === null && <div>
+        <p role="status">Guard couldn’t check Swarm sessions. Your registration is still saved.</p>
+        <ActionButton type="button" variant="quiet" disabled={busy} onClick={() => void refreshRoster()}>Refresh agents</ActionButton>
+      </div>}
       <div className="flex flex-wrap gap-3">
         {(agents.length > 0 || saved || needsConsent || connected || failed) && primaryAction()}
         {needsConsent && !locked && <ActionButton type="button" variant="quiet" onClick={reload}>

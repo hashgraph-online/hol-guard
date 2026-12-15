@@ -1530,6 +1530,13 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }) {
   const [local, setAgents] = reactExports.useState();
   const sessions = local?.sessions;
   const rosterVersion = reactExports.useRef(0);
+  async function refreshRoster(signal) {
+    const lookup = ++rosterVersion.current;
+    setAgents(void 0);
+    const list = await managedAgents(signal).catch(() => null);
+    if (!signal?.aborted && lookup === rosterVersion.current) setAgents(list);
+    return list;
+  }
   const agents = sessions ?? [];
   const [agent, setAgent] = reactExports.useState(initialAgent ?? "");
   const [network, setNetwork] = reactExports.useState(scope ?? (networks.length === 1 ? networks[0].network_id : ""));
@@ -1593,7 +1600,6 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }) {
     const version = ++enrollmentVersion;
     const current = () => version === enrollmentVersion && !controller.signal.aborted;
     setChecking(true);
-    setAgents(void 0);
     setError("");
     setLocked(false);
     setReplacement(void 0);
@@ -1607,11 +1613,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }) {
     setBusy(false);
     submitting.current = false;
     const previous = loadConfirmation() ?? fallback.current;
-    const lookup = ++rosterVersion.current;
-    const roster = managedAgents(controller.signal).catch(() => void 0);
-    void roster.then((list) => {
-      if (!controller.signal.aborted && lookup === rosterVersion.current) setAgents(list);
-    });
+    const roster = refreshRoster(controller.signal);
     async function load() {
       if (previous) {
         const verified = await recoverNetworkIntent(previous.intent_id, previous.quote_id);
@@ -2021,6 +2023,10 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }) {
               reload();
             }, children: "Check earlier receipt" }),
             error && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "text-amber-900", children: error }),
+            saved && !connected && !locked && replacement === void 0 && local === null && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Guard couldn’t check Swarm sessions. Your registration is still saved." }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", disabled: busy, onClick: () => void refreshRoster(), children: "Refresh agents" })
+            ] }),
             /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap gap-3", children: [
               (agents.length > 0 || saved || needsConsent || connected || failed) && primaryAction(),
               needsConsent && !locked && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", onClick: reload, children: "Back to agent selection" }),
