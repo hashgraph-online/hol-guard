@@ -8,6 +8,48 @@ use super::core::{
 use super::delivery::{audit_event, record_envelope, transition_hook_effect};
 use super::*;
 use tempfile::tempdir;
+
+#[cfg(feature = "agent_network_mls")]
+#[test]
+fn pairing_retry_requires_the_original_identity_and_a_live_registration() {
+    use super::agents::register_enabled;
+    let dir = tempdir().unwrap();
+    let home = dir.path();
+    let (status, network) = create_enabled(home, &json!({"display_name":"Studio"}));
+    assert_eq!(status, 201);
+    let request = |key: [u8; 32]| {
+        json!({
+            "network_id":network["network_id"], "agent_id":"device-a",
+            "display_name":"River", "provider":"other",
+            "capability_digest":"a".repeat(64),
+            "public_key":base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(key),
+            "fingerprint_sha256":hex::encode(Sha256::digest(key))
+        })
+    };
+    let original = request([1; 32]);
+    assert_eq!(register_enabled(home, &original).0, 201);
+    let before = load(home).revision.get();
+    let (status, retry) = register_enabled(home, &original);
+    assert_eq!(status, 202);
+    assert_eq!(retry["deduplicated"], true);
+    assert_eq!(register_enabled(home, &request([2; 32])).0, 409);
+    for (field, value) in [
+        ("capability_digest", json!("b".repeat(64))),
+        ("provider", json!("api")),
+        ("display_name", json!("Studio")),
+    ] {
+        let mut changed = original.clone();
+        changed[field] = value;
+        assert_eq!(register_enabled(home, &changed).0, 409, "{field}");
+    }
+    let mut state = load(home);
+    assert!(state.revision.get() == before);
+    state.agents[0].state = "revoked".into();
+    save(home, &state).unwrap();
+    assert_eq!(register_enabled(home, &original).0, 409);
+    assert_eq!(load(home).agents[0].state, "revoked");
+}
+
 #[test]
 fn state_is_encrypted_at_rest() {
     let dir = tempdir().unwrap();

@@ -9,6 +9,10 @@ pub(crate) fn register_agent(home: &Path, body: &Value) -> (u16, Value) {
     if let Err(answer) = gate(home) {
         return answer;
     }
+    register_enabled(home, body)
+}
+
+pub(super) fn register_enabled(home: &Path, body: &Value) -> (u16, Value) {
     let Some(network_id) = bounded_ascii(body.get("network_id"), 256) else {
         return (400, json!({"error":"validation_failed"}));
     };
@@ -49,6 +53,7 @@ pub(crate) fn register_agent(home: &Path, body: &Value) -> (u16, Value) {
     if hex::encode(key_digest.finalize()) != fingerprint_sha256 {
         return (400, json!({"error":"fingerprint_mismatch"}));
     }
+    let public_key = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(public_key);
     let _state_lock = NETWORK_STATE_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -63,6 +68,17 @@ pub(crate) fn register_agent(home: &Path, body: &Value) -> (u16, Value) {
     if let Some(existing) = state.agents.iter().find(|agent| agent.agent_id == agent_id) {
         if existing.network_id != network_id {
             return (409, json!({"error":"agent_network_conflict"}));
+        }
+        if existing.state == "revoked" {
+            return (409, json!({"error":"agent_state_conflict"}));
+        }
+        if existing.public_key.as_deref() != Some(public_key.as_str())
+            || existing.fingerprint_sha256 != fingerprint_sha256
+            || existing.capability_digest != capability_digest
+            || existing.provider != provider
+            || existing.display_name != display_name
+        {
+            return (409, json!({"error":"agent_identity_conflict"}));
         }
         return (
             202,
@@ -86,7 +102,7 @@ pub(crate) fn register_agent(home: &Path, body: &Value) -> (u16, Value) {
         provider,
         fingerprint_sha256,
         capability_digest,
-        public_key: Some(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(public_key)),
+        public_key: Some(public_key),
         state: "pending_pairing".into(),
         registered_at: timestamp.clone(),
         last_seen_at: timestamp,
