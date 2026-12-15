@@ -336,8 +336,15 @@ fn a_running_resident_answers_without_a_start() {
 }
 
 #[test]
-fn with_no_lease_and_no_running_resident_the_box_has_no_network() {
-    assert!(connect(None, || None, |_| panic!("no lease to start through")).is_none());
+fn with_no_lease_or_a_refused_reply_the_box_has_no_network() {
+    // A running resident is not asked without the sink's lease: it could
+    // exit mid-command once its other owner leaves.
+    assert!(connect(
+        None,
+        || panic!("no session without the sink's lease"),
+        |_| panic!("no lease to start through"),
+    )
+    .is_none());
     let root = lease_root("refused");
     let lease = crate::managed_resident::HeldLease::acquire(&root).unwrap();
     let refused = serde_json::to_vec(&json!({"status": "error", "code": "denied"})).unwrap();

@@ -358,16 +358,18 @@ pub(super) fn open(
 }
 
 /// The session from a running resident, or through the sink's lease, which
-/// starts one, when none answers. The session keeps the lease; with no lease
-/// and no running resident there is no session.
+/// starts one, when none answers. The session keeps the lease. With no lease
+/// there is no session, not even from a running resident: without the
+/// sink's lease the resident and its broker could exit mid-command.
 pub(super) fn connect(
     lease: Option<crate::managed_resident::HeldLease>,
     live: impl FnOnce() -> Option<Vec<u8>>,
     cold: impl FnOnce(&crate::managed_resident::HeldLease) -> Option<Vec<u8>>,
 ) -> Option<Egress> {
-    let reply = live().or_else(|| cold(lease.as_ref()?))?;
+    let lease = lease?;
+    let reply = live().or_else(|| cold(&lease))?;
     let mut egress = Egress::from_reply(&reply)?;
-    egress.lease = lease;
+    egress.lease = Some(lease);
     Some(egress)
 }
 
