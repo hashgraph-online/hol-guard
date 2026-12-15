@@ -16,14 +16,22 @@ use crate::resident_state::{
     validate_package_process_identity, validate_runtime_process_identity,
 };
 
-fn codex_prepare_delivery_uncertain(
+fn write_delivery_uncertain(
     payload: &[u8],
     error: &crate::resident_client::ResidentClientError,
 ) -> bool {
     error.request_may_have_arrived
         && crate::strict_json_value(payload).is_ok_and(|envelope| {
-            envelope["operation"] == "guard_store"
-                && envelope["request"]["method"] == "prepare_codex_live_decision"
+            match envelope["operation"].as_str() {
+                Some("guard_store") => {
+                    envelope["request"]["method"] == "prepare_codex_live_decision"
+                }
+                Some("runner_authority") => matches!(
+                    envelope["request"]["kind"].as_str(),
+                    Some("continuation_store_begin" | "continuation_store_finalize")
+                ),
+                _ => false,
+            }
         })
 }
 
@@ -282,7 +290,7 @@ fn try_state(
         }
         Err(error)
             if (existing_only && error.request_may_have_arrived)
-                || codex_prepare_delivery_uncertain(payload, &error) =>
+                || write_delivery_uncertain(payload, &error) =>
         {
             // The resident may have applied the operation before losing its reply.
             return Err(EVIDENCE_SUBMISSION_UNCERTAIN.to_owned());
