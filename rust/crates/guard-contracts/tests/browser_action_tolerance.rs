@@ -38,6 +38,13 @@ const VERB_WIRE_NAMES: &[(&str, BrowserVerbV1)] = &[
     ("permission", BrowserVerbV1::Permission),
     ("tab_control", BrowserVerbV1::TabControl),
     ("attach", BrowserVerbV1::Attach),
+    ("extension_manage", BrowserVerbV1::ExtensionManage),
+    ("profile_manage", BrowserVerbV1::ProfileManage),
+    ("authenticator_manage", BrowserVerbV1::AuthenticatorManage),
+    ("app_install", BrowserVerbV1::AppInstall),
+    ("record", BrowserVerbV1::Record),
+    ("emulate", BrowserVerbV1::Emulate),
+    ("delegate", BrowserVerbV1::Delegate),
     ("other", BrowserVerbV1::Other),
 ];
 
@@ -64,8 +71,10 @@ fn an_older_reader_refuses_a_verb_it_does_not_know() {
 
 #[test]
 fn an_older_reader_refuses_a_field_it_does_not_know() {
+    // `step_kind` and `site_group` were added after the frozen record, so the test
+    // names a field no version of the contract has.
     let mut top = frozen();
-    top["step_kind"] = json!("sign_in");
+    top["future_step_detail"] = json!("sign_in");
     assert!(serde_json::from_value::<BrowserActionV2>(top).is_err());
 
     let mut nested = frozen();
@@ -86,7 +95,7 @@ fn an_older_reader_refuses_a_newer_version() {
 
 /// Arms in `pinned_wire_name`. A new verb fails to compile there; its arm, this count and its row
 /// above then change together.
-const VERB_COUNT: usize = 20;
+const VERB_COUNT: usize = 27;
 
 /// Each verb's stored name, written out per arm so it does not depend on the table above.
 fn pinned_wire_name(verb: BrowserVerbV1) -> &'static str {
@@ -111,6 +120,13 @@ fn pinned_wire_name(verb: BrowserVerbV1) -> &'static str {
         Permission => "permission",
         TabControl => "tab_control",
         Attach => "attach",
+        ExtensionManage => "extension_manage",
+        ProfileManage => "profile_manage",
+        AuthenticatorManage => "authenticator_manage",
+        AppInstall => "app_install",
+        Record => "record",
+        Emulate => "emulate",
+        Delegate => "delegate",
         Other => "other",
     }
 }

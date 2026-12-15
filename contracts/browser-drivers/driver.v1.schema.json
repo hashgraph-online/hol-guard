@@ -315,6 +315,13 @@
         "Permission",
         "TabControl",
         "Attach",
+        "ExtensionManage",
+        "ProfileManage",
+        "AuthenticatorManage",
+        "AppInstall",
+        "Record",
+        "Emulate",
+        "Delegate",
         "Other"
       ]
     },

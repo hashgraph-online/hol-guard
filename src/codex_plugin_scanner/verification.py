@@ -68,6 +68,16 @@ def build_verification_payload(result: VerificationResult) -> dict[str, object]:
                 "returncode": trace.returncode,
                 "stdout": trace.stdout,
                 "stderr": trace.stderr,
+                **(
+                    {"capturedStdoutBytes": trace.captured_stdout_bytes}
+                    if trace.captured_stdout_bytes is not None
+                    else {}
+                ),
+                **(
+                    {"capturedStderrBytes": trace.captured_stderr_bytes}
+                    if trace.captured_stderr_bytes is not None
+                    else {}
+                ),
                 "timed_out": trace.timed_out,
                 "protocolVersion": trace.protocol_version,
                 "transport": trace.transport,

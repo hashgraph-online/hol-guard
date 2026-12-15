@@ -44,6 +44,7 @@ pub(crate) struct UploadRequest {
     pub(crate) device_name: String,
     /// The local clock the sync started at.
     pub(crate) now: String,
+    #[serde(deserialize_with = "crate::cloud_receipt_upload_rows::sync_context_with_revisions")]
     pub(crate) sync_context: Map<String, Value>,
     /// Rides on the first request only.
     #[serde(default)]

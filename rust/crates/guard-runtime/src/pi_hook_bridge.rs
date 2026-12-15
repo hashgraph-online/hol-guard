@@ -26,8 +26,8 @@
 //! resident about the call again before anything runs, so the mark only
 //! picks the sink and never authorizes. A daemon's answer is marked only when
 //! the Python launcher cannot run the call as the runtime's sink would: a
-//! scratch log, or a run whose only route out is the egress broker
-//! (`daemon_marked`).
+//! scratch log, a run whose only route out is the egress broker, or a call
+//! under contained entry (`daemon_marked`).
 
 use std::io::{self, Write};
 use std::path::PathBuf;
@@ -173,9 +173,8 @@ fn reply_with_direct(
         }
     }
     let text = if status == 200 {
-        let brokered =
-            guard_egress_broker::gate::enabled(&config.guard_home, config.harness.name).is_some();
-        daemon_marked(&config.query, data, text, native_sink, brokered)
+        let sink_only = sink_only(&config.guard_home, config.harness.name);
+        daemon_marked(&config.query, data, text, native_sink, sink_only)
     } else {
         text
     };
@@ -306,18 +305,17 @@ fn marked(query: &str, data: &str, answer: String, native: NativeSink) -> String
 /// policy), and an unmarked answer goes to the Python launcher, which refuses
 /// a log-carrying plan. The sink asks the resident, then the daemon, for its
 /// own receipt before it runs anything, so the mark grants nothing by itself.
-/// A call is marked the same way when the egress broker serves this harness
-/// (`brokered`): only the runtime's sink opens a broker session, so on the
-/// Python launcher a run the broker should carry has no network at all.
-/// Every other daemon answer is relayed as sent.
+/// A call is marked the same way when only the runtime's sink runs this
+/// harness's sandbox calls as decided (`sink_only`). Every other daemon
+/// answer is relayed as sent.
 fn daemon_marked(
     query: &str,
     data: &str,
     answer: String,
     native: NativeSink,
-    brokered: bool,
+    sink_only: bool,
 ) -> String {
-    if brokered {
+    if sink_only {
         return marked(query, data, answer, native);
     }
     let writes_log = || {
@@ -337,6 +335,17 @@ fn daemon_marked(
     } else {
         answer
     }
+}
+
+/// Whether only the runtime's own sink runs `harness`'s sandbox calls as Guard
+/// decided them. With the egress broker on, only that sink opens a broker
+/// session, so on the Python launcher a run the broker should carry has no
+/// network at all. With contained entry on, only that sink plans a call Guard
+/// sends to the sandbox unproven; the Python launcher refuses it as
+/// ineligible.
+fn sink_only(guard_home: &std::path::Path, harness: &str) -> bool {
+    guard_egress_broker::gate::enabled(guard_home, harness).is_some()
+        || guard_command::contained_entry::enabled(Some(guard_home), harness)
 }
 
 /// The line the extension reads for a reply.
@@ -377,3 +386,7 @@ pub(crate) fn run(config_text: &str) -> i32 {
 #[cfg(all(test, unix))]
 #[path = "pi_hook_bridge_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "pi_hook_bridge_entry_tests.rs"]
+mod entry_tests;

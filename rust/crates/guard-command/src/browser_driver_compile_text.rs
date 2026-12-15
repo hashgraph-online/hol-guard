@@ -220,6 +220,13 @@ pub(super) fn verb_from_manifest(value: &str) -> Option<BrowserVerbV1> {
         "Permission" => BrowserVerbV1::Permission,
         "TabControl" => BrowserVerbV1::TabControl,
         "Attach" => BrowserVerbV1::Attach,
+        "ExtensionManage" => BrowserVerbV1::ExtensionManage,
+        "ProfileManage" => BrowserVerbV1::ProfileManage,
+        "AuthenticatorManage" => BrowserVerbV1::AuthenticatorManage,
+        "AppInstall" => BrowserVerbV1::AppInstall,
+        "Record" => BrowserVerbV1::Record,
+        "Emulate" => BrowserVerbV1::Emulate,
+        "Delegate" => BrowserVerbV1::Delegate,
         "Other" => BrowserVerbV1::Other,
         _ => return None,
     })
