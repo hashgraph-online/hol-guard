@@ -410,7 +410,7 @@ fn created_file_probe(model: &CanonicalCommandV1, context: PathContext<'_>) -> b
             .all(|segment| {
                 matches!(
                     segment.executable.as_deref(),
-                    Some("echo" | "printf" | "true")
+                    Some("echo" | "printf" | "true" | "false" | ":")
                 ) && exact_safe_segment_with_context(model, segment, false, context)
             })
 }

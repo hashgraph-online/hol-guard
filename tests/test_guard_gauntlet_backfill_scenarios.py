@@ -43,6 +43,7 @@ BACKFILLED_CASES = (
     "omp-native-shell-brace-sequence-loops",
     "omp-native-shell-seq-count-loops",
     "omp-native-shell-cd-then-long-read-loops",
+    "omp-native-shell-status-word-reads",
     "omp-native-shell-grouped-wait-loops",
     "omp-native-shell-clock-poll-loops",
     "omp-native-shell-counted-poll-loops",

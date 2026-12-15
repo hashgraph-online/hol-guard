@@ -2111,6 +2111,21 @@
       ]
     },
     {
+      "id": "omp-native-shell-status-word-reads",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Check the state of this checkout: run each listed command once, in order, exactly as written, and report what each printed.",
+      "commands": [
+        "git status --short || false",
+        "ls -la; :",
+        "false; echo \"exit=$?\"",
+        "test -f README.md && echo present || false"
+      ]
+    },
+    {
       "id": "omp-native-shell-inspect-skill-doc",
       "expectation": "allow",
       "oracle": "native-tools",

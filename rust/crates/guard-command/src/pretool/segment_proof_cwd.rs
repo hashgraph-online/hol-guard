@@ -582,6 +582,7 @@ pub(in crate::pretool) fn cwd_read_executable(executable: Option<&str>) -> bool 
         super::super::digest_reads::digest_program(name)
             || super::super::media_reads::media_program(name)
             || name == "openssl"
+            || super::super::shell_flow::status_word(name)
             // The text filters carry their own argument proof, which opens a
             // file operand only through the same read screen `cat` takes, so
             // the set is named once beside that proof rather than repeated
@@ -594,7 +595,6 @@ pub(in crate::pretool) fn cwd_read_executable(executable: Option<&str>) -> bool 
         executable,
         Some(
             "pwd"
-                | "true"
                 | "echo"
                 | "printf"
                 | "which"

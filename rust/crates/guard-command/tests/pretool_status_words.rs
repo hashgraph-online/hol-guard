@@ -1,0 +1,128 @@
+#![cfg(unix)]
+
+//! `false` and a bare `:` set a status and do nothing else, exactly as `true`
+//! does, so a read beside one keeps its own answer.
+
+use guard_command::pretool::evaluate_pre_tool_envelope_with_context;
+use serde_json::json;
+
+fn evaluate(harness: &str, command: &str, root: &std::path::Path) -> String {
+    evaluate_pre_tool_envelope_with_context(
+        harness,
+        "PreToolUse",
+        &json!({"tool_name":"bash", "tool_input":{"command":command}}),
+        None,
+        None,
+        root.to_str(),
+        root.to_str(),
+    )
+    .minimum_action
+}
+
+struct Fixture(std::path::PathBuf);
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn fixture() -> Fixture {
+    let nonce = crate::unique_nanos::unique_nanos();
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/status-word-fixtures")
+        .join(format!("fixture-{}-{nonce}", std::process::id()));
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    let root = std::fs::canonicalize(root).unwrap();
+    std::fs::write(root.join("notes.txt"), "ordinary fixture\n").unwrap();
+    std::fs::write(root.join(".env"), "SYNTHETIC_ONLY=fixture\n").unwrap();
+    Fixture(root)
+}
+
+const HARNESSES: &[&str] = &["omp", "zcode", "claude-code", "codex", "cursor", "qoder"];
+
+/// `{}` stands for the status word.
+const BESIDE_A_STATUS_WORD: &[&str] = &[
+    "{}",
+    "{}; echo \"exit=$?\"",
+    "cat notes.txt || {}",
+    "cat notes.txt; {}",
+    "grep -n fixture notes.txt || {}",
+    "ls src && {}",
+    "test -f notes.txt && echo present || {}",
+    "cat notes.txt | grep -q fixture || {}",
+    "cd src && ls || {}",
+    "cd src && ls; {}",
+    "{} > notes.txt",
+];
+
+#[test]
+fn every_status_word_answers_as_true_does() {
+    let fixture = fixture();
+    let mut wrong = Vec::new();
+    for harness in HARNESSES {
+        for template in BESIDE_A_STATUS_WORD {
+            let expected = evaluate(harness, &template.replace("{}", "true"), &fixture.0);
+            for word in ["false", ":"] {
+                let command = template.replace("{}", word);
+                let action = evaluate(harness, &command, &fixture.0);
+                if action != expected {
+                    wrong.push(format!("{harness}: {command}: {action}, true: {expected}"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn a_status_word_beside_a_read_leaves_the_read_allowed() {
+    let fixture = fixture();
+    let mut wrong = Vec::new();
+    for harness in HARNESSES {
+        for template in &BESIDE_A_STATUS_WORD[..8] {
+            for word in ["false", ":"] {
+                let command = template.replace("{}", word);
+                let action = evaluate(harness, &command, &fixture.0);
+                if action != "allow" {
+                    wrong.push(format!("{harness}: {command}: {action}"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn a_status_word_lends_nothing_to_the_step_beside_it() {
+    let fixture = fixture();
+    let mut wrong = Vec::new();
+    for harness in HARNESSES {
+        for command in [
+            "false || rm -rf ~/documents",
+            ": && rm -rf ~/documents",
+            "cat .env || false",
+            "cat .env || :",
+            "false; cat .env",
+            // An operand of `:` is expanded, which can assign or run code.
+            ": \"${DIR:=$(rm -rf ~/documents)}\"",
+            ": $(rm -rf ~/documents)",
+            ": \"${PATH:=/tmp/tools}\"",
+            // A POSIX shell keeps an assignment written before `:`.
+            "PATH=/tmp/tools :",
+            // A redirect truncates the file whichever word carries it.
+            ": > .env",
+            "false > .env",
+            // The name runs whatever a function of that name holds.
+            "false() { rm -rf ~/documents; }; false",
+            ":(){ :|:& };:",
+            "./false",
+        ] {
+            let action = evaluate(harness, command, &fixture.0);
+            if action == "allow" {
+                wrong.push(format!("{harness}: {command}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
