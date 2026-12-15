@@ -169,21 +169,28 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
 }
 
 /// Whether the review stands only because the check against the command
-/// rules did not finish.
+/// rules did not finish, and the part that ran found nothing. A rule the
+/// partial check already matched keeps the review: the sandbox receipt
+/// carries no finding from a check that did not finish.
 fn unfinished(result: &PreToolResultV1) -> bool {
     result.reason_code == TIMED_OUT_REVIEW
         && result
             .command_extensions
             .as_ref()
-            .is_some_and(|extensions| extensions.evaluation_error.is_some())
+            .is_some_and(|extensions| {
+                extensions.evaluation_error.is_some()
+                    && extensions.observations.is_empty()
+                    && extensions.permission_observations.is_empty()
+                    && extensions.binding.uncertainty_count == 0
+            })
 }
 
 /// Programs whose removal, overwrite or in-place edit the screens below find
 /// only through the check's own findings. A check that did not finish found
 /// none, so a command that names one keeps its review.
-const MUTATING_PROGRAMS: [&str; 16] = [
-    "dd", "find", "git", "ln", "mv", "perl", "rm", "rmdir", "rsync", "sed", "shred", "srm",
-    "truncate", "unlink", "wipe", "xargs",
+const MUTATING_PROGRAMS: [&str; 19] = [
+    "cp", "dd", "find", "git", "install", "ln", "mv", "perl", "rm", "rmdir", "rsync", "sed",
+    "shred", "srm", "tee", "truncate", "unlink", "wipe", "xargs",
 ];
 /// Redirections that write nothing a user could lose.
 const DISCARDING_REDIRECTIONS: [&str; 6] = [

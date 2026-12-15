@@ -26,6 +26,8 @@ mod daemon;
 mod directory;
 #[path = "contained_workspace_sink_egress.rs"]
 mod egress;
+#[path = "contained_workspace_sink_entry_check.rs"]
+mod entry_check;
 #[path = "contained_esbuild_image.rs"]
 mod esbuild_image;
 #[path = "contained_workspace_sink_failure_record.rs"]
@@ -95,7 +97,6 @@ pub(crate) const WORKSPACE_PROFILE: &str = "workspace-contained-v1";
 const AUTHORIZATION_FAILED: &str = "contained_run_authorization_failed";
 const AUTHORIZATION_MESSAGE: &str =
     "Guard could not authorize the remaining contained command. Any previously authorized host-side setup may already have completed; no unapproved command ran outside the sandbox.";
-const UNFINISHED_MESSAGE: &str = "Guard could not finish checking this command against the command rules before it started, so it did not run. Run the same command again in a moment.";
 const INVALID_COMMAND: &str = "pytest_restricted_invalid_command";
 const SANDBOX_UNAVAILABLE: &str = "pytest_restricted_sandbox_unavailable";
 const RECEIPT_ONLY_FIELD: &str = "guard_containment_receipt_only";
@@ -338,16 +339,6 @@ impl Authority<'_> {
 }
 
 /// Whether `receipt` is a live workspace-sandbox requirement.
-/// A launch needs a check that finished: the first may have run out of time,
-/// and the sandbox runs nothing the user's command rules were not checked on.
-fn finished(receipt: &Map<String, Value>) -> Result<(), Failure> {
-    let reason = receipt.get("reason").and_then(Value::as_str);
-    if reason == Some(guard_command::contained_entry::UNFINISHED_ENTRY_REASON) {
-        return Err(Failure::invalid(UNFINISHED_MESSAGE));
-    }
-    Ok(())
-}
-
 fn receipt_matches(receipt: &Map<String, Value>) -> bool {
     let text = |name: &str| receipt.get(name).and_then(Value::as_str);
     text("decision") == Some("deny")
@@ -428,8 +419,8 @@ fn run_workspace_contained(
         .ok_or_else(|| {
             Failure::invalid("Guard could not re-authorize this workspace sandbox execution.")
         })?;
-    finished(&second)?;
-    if second.get("command_binding_digest") != first_receipt.get("command_binding_digest")
+    entry_check::finished(&second)?;
+    if entry_check::evidence_changed(first_receipt, &second)
         || publishes(second.get("reason")) != publish
         || host_split(second.get("reason"))
     {
