@@ -305,6 +305,32 @@ fn a_push_to_a_repository_the_workspace_does_not_use_is_held() {
     assert!(!seen
         .iter()
         .any(|(line, _)| line.starts_with("POST") && line.ends_with("/git-receive-pack")));
+    // The lent credential reads only the workspace's own repositories.
+    assert!(!seen
+        .iter()
+        .any(|(line, _)| line.contains("/example-org/other")));
+}
+
+#[test]
+fn a_push_to_a_repository_the_host_does_not_have_is_held_without_asking_it() {
+    // The outbox answers for a repository the workspace does not use itself,
+    // so the lent credential never reads it, even to find it missing.
+    let hosted = hosted();
+    let fixture = &hosted.fixture;
+    fixture.commit("src/app.txt", "change\n");
+    let missing = format!("https://{GIT_HOST}/example-org/missing.git");
+    let output = fixture.boxed(&["push", "-q", &missing, "main"]);
+    assert!(!output.status.success());
+    assert!(
+        stderr(&output).contains("held by Guard for approval (git.push.foreign-remote"),
+        "{}",
+        stderr(&output)
+    );
+    assert_eq!(fixture.outbox.held().len(), 1);
+    let seen = hosted.seen.lock().unwrap().clone();
+    assert!(!seen
+        .iter()
+        .any(|(line, _)| line.contains("/example-org/missing")));
 }
 
 /// The refusal events the broker recorded for a held effect.
@@ -316,21 +342,6 @@ fn held_refusals(fixture: &Fixture) -> usize {
         .iter()
         .filter(|e| e.route == "deny" && e.refusal == Some("broker_held_effect") && e.port == 443)
         .count()
-}
-
-#[test]
-fn a_push_to_a_remote_that_does_not_answer_is_refused_as_held() {
-    let hosted = hosted();
-    let fixture = &hosted.fixture;
-    fixture.commit("src/app.txt", "change\n");
-    let missing = format!("https://{GIT_HOST}/example-org/missing.git");
-    let output = fixture.boxed(&["push", "-q", &missing, "main"]);
-    assert!(!output.status.success());
-    assert!(stderr(&output).contains("403"), "{}", stderr(&output));
-    assert_eq!(held_refusals(fixture), 1);
-    assert!(fixture.outbox.held().is_empty());
-    let seen = hosted.seen.lock().unwrap().clone();
-    assert!(!seen.iter().any(|(line, _)| line.starts_with("POST")));
 }
 
 #[test]

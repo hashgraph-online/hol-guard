@@ -20,7 +20,7 @@ use crate::policy::Refusal;
 use crate::response_frame::{Framed, Part};
 
 /// The most bytes of response heads read before a lent response streams.
-const MAX_RESPONSE_HEADS: usize = 64 * 1024;
+pub(crate) const MAX_RESPONSE_HEADS: usize = 64 * 1024;
 /// The most bytes held back at once: the screen's window and the framing
 /// read after it. Trailers without end past it cut the response off.
 const MAX_HELD: usize = 1024 * 1024;

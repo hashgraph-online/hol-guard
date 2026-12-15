@@ -73,8 +73,6 @@ struct Entry {
     protected_refs: BTreeSet<String>,
     /// SSH remote hosts the box's git reaches over HTTPS instead.
     git_ssh_hosts: Vec<String>,
-    /// The outbox's staging directory, removed when the session closes.
-    staging: Option<std::path::PathBuf>,
     /// Each local remote's outbox id and the text the workspace names it by.
     outbox_remotes: Vec<(String, String)>,
 }
@@ -222,7 +220,6 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
                 families: families.clone(),
                 protected_refs: gate.protected_refs.clone(),
                 git_ssh_hosts,
-                staging: outbox.as_ref().map(|built| built.staging.clone()),
                 outbox_remotes: outbox.map(|built| built.local).unwrap_or_default(),
             },
         );
@@ -302,12 +299,11 @@ impl Hub {
     }
 }
 
-/// Close a session and drop what its outbox staged.
+/// Close a session. Its outbox removes what it staged once the last
+/// connection still using it has ended, so a connection the broker lets
+/// finish never loses its staging part way through.
 fn close(broker: &Broker, entry: Entry) {
     broker.close(&entry.session);
-    if let Some(staging) = entry.staging {
-        let _ = std::fs::remove_dir_all(staging);
-    }
 }
 
 /// Start the broker with the stored authority.
