@@ -131,16 +131,16 @@ def test_evidence_archive_only_falls_back_before_native_selection(tmp_path, monk
     monkeypatch.setattr(module, "_compatibility_archive", compatibility)
     monkeypatch.setattr("codex_plugin_scanner.guard.native_runner_authority.native_runner_authority", answer)
     if case in {"force-old", "new-cli-old-resident"}:
-        assert module._package_bytes(profile, result).startswith(b"PK\x03\x04")
+        assert module._package_bytes(profile, result, portable=False).startswith(b"PK\x03\x04")
         assert calls == ["evaluation_contract"]
         assert legacy_calls == [True]
     elif case == "new-native":
-        assert module._package_bytes(profile, result) == expected
+        assert module._package_bytes(profile, result, portable=False) == expected
         assert calls == ["evaluation_contract", "evaluation_evidence_archive_layout"]
         assert not legacy_calls
     else:
         with pytest.raises(EvaluationEvidencePackageError, match="unavailable"):
-            module._package_bytes(profile, result)
+            module._package_bytes(profile, result, portable=False)
         assert not legacy_calls
         if case in {"failed-probe", "invalid-probe"}:
             assert calls == ["evaluation_contract"]

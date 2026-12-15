@@ -101,7 +101,7 @@ def _manifest(
 
 
 def _package_bytes(
-    profile_payload: Mapping[str, object], result_payload: Mapping[str, object], *, portable: bool = False
+    profile_payload: Mapping[str, object], result_payload: Mapping[str, object], *, portable: bool
 ) -> bytes:
     profile_bytes = _json_bytes(profile_payload)
     result_bytes = _json_bytes(result_payload)
@@ -244,7 +244,7 @@ def build_evaluation_evidence_package(
     """Return reproducible archive bytes without reading host files or logs."""
 
     profile_payload, result_payload = _record_payloads(profile, result)
-    return _package_bytes(profile_payload, result_payload)
+    return _package_bytes(profile_payload, result_payload, portable=False)
 
 
 def verify_evaluation_evidence_package(data: bytes) -> dict[str, object]:
