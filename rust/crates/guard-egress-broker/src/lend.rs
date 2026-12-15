@@ -126,14 +126,13 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
         Ok(announced) => announced,
         Err(refusal) => return deny(box_tls, 400, refusal),
     };
-    // A read sends nothing up. On the git rule and on a lent package
-    // registry a GET or HEAD that announces a body is refused before the box
-    // is told to send it.
+    // A read sends nothing up. On the git rule, lent or not, and on a lent
+    // package registry a GET or HEAD that announces a body is refused before
+    // the box is told to send it.
     let read = ["GET", "HEAD"]
         .iter()
         .any(|method| head.method.eq_ignore_ascii_case(method));
-    let package = lent.is_some_and(|lent| lent.family() == CredentialFamilyV1::PackageRegistry);
-    if announced && read && (early == Some(Use::Pass) || package) {
+    if announced && read && early.is_some() {
         return deny(box_tls, 403, Refusal::WebReadBody);
     }
     if announced && expects_continue(head) && continue_box(box_tls).is_err() {

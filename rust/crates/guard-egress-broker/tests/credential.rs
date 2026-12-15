@@ -398,14 +398,26 @@ fn a_lent_value_in_any_request_is_refused_before_it_leaves() {
 
 #[test]
 fn a_git_read_that_announces_a_body_is_refused_before_continue() {
-    let open = remote(false);
-    let (status, refusal, _) = open.send(
-        GIT,
-        format!(
-            "GET /example-org/private.git/notes HTTP/1.1\r\nHost: {GIT}\r\nContent-Length: 8388608\r\nExpect: 100-continue\r\n\r\n"
-        )
-        .as_bytes(),
-    );
-    assert_eq!((status, refusal.as_str()), (403, "broker_web_read_body"));
-    assert_eq!(open.hits.load(Ordering::SeqCst), 0);
+    for (lend, target) in [
+        (false, "/example-org/private.git/notes"),
+        (
+            true,
+            "/example-org/private.git/info/refs?service=git-upload-pack",
+        ),
+    ] {
+        let open = remote(lend);
+        let (status, refusal, _) = open.send(
+            GIT,
+            format!(
+                "GET {target} HTTP/1.1\r\nHost: {GIT}\r\nContent-Length: 8388608\r\nExpect: 100-continue\r\n\r\n"
+            )
+            .as_bytes(),
+        );
+        assert_eq!(
+            (status, refusal.as_str()),
+            (403, "broker_web_read_body"),
+            "{target}"
+        );
+        assert_eq!(open.hits.load(Ordering::SeqCst), 0, "{target}");
+    }
 }

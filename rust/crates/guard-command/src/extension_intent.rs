@@ -9,8 +9,10 @@
 //!
 //! The person's own switches are not labels. A permission, extension or
 //! lockdown the user turned off still denies in every mode. Evaluation
-//! failures and uncertainty keep their floor too (S7): only the two reason
-//! codes that mean "an extension rule asked for a review" are relabelled.
+//! failures and uncertainty keep their floor too (S7): only the reason code
+//! that means "an extension rule asked for a review" is relabelled. The
+//! generic `native_command_review_required` is not: other proofs raise it,
+//! and in a compound it may belong to a segment no extension matched.
 //! User git rules and business policy run after this step in the hook chain
 //! and are not touched here.
 
@@ -25,10 +27,7 @@ pub const USER_SWITCH_REASONS: &[&str] = &[
 ];
 
 /// An extension rule asked for a review. In enforced mode this is a label.
-pub const EXTENSION_REVIEW_REASONS: &[&str] = &[
-    "native_command_review_required",
-    "native_command_extension_review",
-];
+pub const EXTENSION_REVIEW_REASONS: &[&str] = &["native_command_extension_review"];
 
 /// The reason an enforced-mode result names when it relabelled a review.
 pub const INTENT_LABEL_REASON: &str = "native_command_extension_intent_label";

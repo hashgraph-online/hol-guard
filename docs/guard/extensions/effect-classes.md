@@ -26,9 +26,9 @@ Each class names:
 | `relaxable` | Whether a signed organization policy may relax the class |
 
 `EffectRegistry::compile` in `guard-contracts` reads these documents and
-contributed ones into one registry. The broker, the outbox and
-`hol-guard command explain` all read that registry, so a tier is defined in
-one place.
+contributed ones into one registry. The broker and
+`hol-guard command explain` read that registry, so a tier is defined in one
+place. The git outbox does not read tiers: it maps a push to its class id.
 
 `unknown` is held. A request to a pinned destination that carries a brokered
 credential and that no rule names is held as `unknown`. Anywhere else it is
@@ -36,7 +36,10 @@ denied. A contained effect is never classified at all.
 
 ## The rule every contribution follows
 
-A contribution can only tighten. Guard calls this S8:
+A contribution can only tighten. Guard calls this S8. `EffectRegistry::compile`
+checks it for the contributed documents it is given; it does not check an
+edit to the built-in `classes.v1.json`, so a change there needs its own
+review.
 
 - A contributed class with the same id as a built-in one must have an equal or
   stricter tier. `held-crossing` may become `denied`; `held-crossing` may never
