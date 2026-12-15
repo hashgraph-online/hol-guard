@@ -120,6 +120,7 @@ pub mod pretool_dns_lookups;
 pub mod pretool_docker_builder_listings;
 pub mod pretool_docker_start;
 pub mod pretool_doctl_reads;
+pub mod pretool_du_display_units;
 pub mod pretool_du_hidden_home;
 pub mod pretool_du_quiet_summary;
 pub mod pretool_du_sibling_reads;

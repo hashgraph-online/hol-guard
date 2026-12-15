@@ -88,7 +88,7 @@ pub(crate) fn client_timeout(payload: &[u8]) -> Duration {
     let budget = value
         .as_ref()
         .and_then(|value| value.get("deadline_budget_ms")?.as_u64())
-        .unwrap_or(750)
+        .unwrap_or(crate::hook_direct::DEFAULT_DEADLINE_BUDGET_MS)
         .clamp(1, ceiling);
     let settles_rule = value.as_ref().is_some_and(|value| {
         crate::resident_hook_edge_envelope::is_hook_envelope(

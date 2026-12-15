@@ -198,13 +198,11 @@ Runtimes: `claude-code`, `codex`, `gemini-cli`, `cursor`, `vscode`, `opencode`, 
 
 ### GitHub Actions
 
-From your repository root, run `plugin-scanner init-ci` and commit `.github/workflows/plugin-scanner.yml`.
-The starter reports findings in the job summary on pull requests and supports manual runs. It uses read-only
-permissions. Run `plugin-scanner init-ci --stdout` to preview it. To fail the job on high or critical findings,
-set `fail_on_severity: high`.
+Run `plugin-scanner init-ci` from the repository root and commit `.github/workflows/plugin-scanner.yml`.
+Use `plugin-scanner init-ci --stdout` to preview the read-only workflow. It reports findings in the
+job summary for pull requests and manual runs.
 
-The example below also runs on push and fails on high or critical findings. Set `min_score` if your team
-also wants a numeric score threshold.
+This example checks pushes and pull requests. It fails on high or critical findings. Use `min_score` for a score threshold.
 
 ```yaml
 name: Plugin security
@@ -218,7 +216,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
-      - uses: hashgraph-online/ai-plugin-scanner-action@66a786b6ae4d10838e8e019102e2313e59909e28 # v1.2.824
+        with:
+          persist-credentials: false
+      - uses: hashgraph-online/ai-plugin-scanner-action@5dcda50129c310b1c3c6865e57c1904e45d5cd14 # v1.2.827
         with:
           plugin_dir: "."
           fail_on_severity: high
