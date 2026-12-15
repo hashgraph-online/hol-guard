@@ -20846,6 +20846,30 @@
       "expect": "allow"
     },
     {
+      "id": "omp-todo-append-result",
+      "fix_area": "omp",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "todo",
+      "event": "PostToolUse",
+      "tool_input": {
+        "op": "append",
+        "phase": "Documentation",
+        "items": [
+          "Check examples"
+        ]
+      },
+      "tool_response": [
+        {
+          "type": "text",
+          "text": "Documentation review\n1. Check examples"
+        }
+      ],
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "omp-todo-write",
       "fix_area": "omp",
       "harnesses": [
