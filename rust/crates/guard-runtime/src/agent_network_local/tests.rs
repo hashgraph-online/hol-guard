@@ -12,7 +12,7 @@ use tempfile::tempdir;
 #[cfg(feature = "agent_network_mls")]
 #[test]
 fn pairing_retry_requires_the_original_identity_and_a_live_registration() {
-    use super::agents::register_enabled;
+    use super::agents::{register_enabled, review_enabled};
     let dir = tempdir().unwrap();
     let home = dir.path();
     let (status, network) = create_enabled(home, &json!({"display_name":"Studio"}));
@@ -42,12 +42,29 @@ fn pairing_retry_requires_the_original_identity_and_a_live_registration() {
         changed[field] = value;
         assert_eq!(register_enabled(home, &changed).0, 409, "{field}");
     }
-    let mut state = load(home);
-    assert!(state.revision.get() == before);
-    state.agents[0].state = "revoked".into();
-    save(home, &state).unwrap();
+    assert!(load(home).revision.get() == before);
+    let revoke = |id| review_enabled(home, id, "revoke", &json!({})).0;
+    assert_eq!(revoke("device-a"), 200);
     assert_eq!(register_enabled(home, &original).0, 409);
     assert_eq!(load(home).agents[0].state, "revoked");
+
+    let register = |id| {
+        let mut body = original.clone();
+        body["agent_id"] = Value::String(id);
+        register_enabled(home, &body).0
+    };
+    for id in [".", ".."] {
+        assert_eq!(register(id.into()), 400);
+    }
+    assert_eq!(register("work/a".into()), 201);
+    assert_eq!(register("work%2Fa".into()), 201);
+    assert_eq!(revoke("work%FF"), 400);
+    assert_eq!(revoke("work%2Fa"), 200);
+    let state = load(home);
+    assert_eq!(state.agents[1].state, "revoked");
+    assert_eq!(state.agents[2].state, "pending_pairing");
+    assert_eq!(revoke("work%252Fa"), 200);
+    assert_eq!(load(home).agents[2].state, "revoked");
 }
 
 #[test]

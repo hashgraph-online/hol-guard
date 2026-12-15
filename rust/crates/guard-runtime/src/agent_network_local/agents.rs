@@ -16,7 +16,9 @@ pub(super) fn register_enabled(home: &Path, body: &Value) -> (u16, Value) {
     let Some(network_id) = bounded_ascii(body.get("network_id"), 256) else {
         return (400, json!({"error":"validation_failed"}));
     };
-    let Some(agent_id) = bounded_ascii(body.get("agent_id"), 256) else {
+    let Some(agent_id) =
+        bounded_ascii(body.get("agent_id"), 256).filter(|id| !matches!(id.as_str(), "." | ".."))
+    else {
         return (400, json!({"error":"validation_failed"}));
     };
     let Some(display_name) = bounded_ascii(body.get("display_name"), 120) else {
@@ -152,13 +154,26 @@ pub(crate) fn list_agents(home: &Path) -> (u16, Value) {
 
 pub(crate) fn review_agent(
     home: &Path,
-    agent_id: &str,
+    encoded_agent_id: &str,
     action: &str,
     body: &Value,
 ) -> (u16, Value) {
     if let Err(answer) = gate(home) {
         return answer;
     }
+    review_enabled(home, encoded_agent_id, action, body)
+}
+
+pub(super) fn review_enabled(
+    home: &Path,
+    encoded_agent_id: &str,
+    action: &str,
+    body: &Value,
+) -> (u16, Value) {
+    let Ok(decoded) = percent_encoding::percent_decode_str(encoded_agent_id).decode_utf8() else {
+        return (400, json!({"error":"validation_failed"}));
+    };
+    let agent_id = decoded.as_ref();
     if agent_id.is_empty() || agent_id.len() > 256 || !agent_id.is_ascii() {
         return (400, json!({"error":"validation_failed"}));
     }
@@ -168,6 +183,9 @@ pub(crate) fn review_agent(
         "revoke" => "revoked",
         _ => return (404, json!({"error":"not_found"})),
     };
+    let _state_lock = NETWORK_STATE_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut state = load(home);
     {
         let Some(agent) = state
