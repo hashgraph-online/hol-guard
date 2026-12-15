@@ -78,7 +78,11 @@ mod tests {
             assert!(receipt_runs_without_reissue(harness), "{harness}");
         }
         for harness in ["gemini", "copilot", "harness-unknown", ""] {
-            assert_eq!(delivery(harness), HarnessDelivery::ReceiptReissue, "{harness}");
+            assert_eq!(
+                delivery(harness),
+                HarnessDelivery::ReceiptReissue,
+                "{harness}"
+            );
             assert_eq!(label(harness), "receipt-reissue-fallback", "{harness}");
             assert!(!receipt_runs_without_reissue(harness), "{harness}");
         }
