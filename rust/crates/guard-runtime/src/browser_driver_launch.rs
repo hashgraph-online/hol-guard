@@ -7,6 +7,7 @@ use serde_json::{Map, Value};
 use super::Driver;
 
 impl Driver {
+    #[cfg(test)]
     pub(crate) fn args(&self) -> Vec<String> {
         self.args_for(self.version())
     }

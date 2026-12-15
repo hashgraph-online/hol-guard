@@ -14,7 +14,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 
 use crate::browser_driver_pin::Pin;
 use crate::cloud_actions_host_apply::files::sha256_hex;
@@ -434,6 +434,4 @@ pub(crate) fn connect_page_path(driver: &Driver, harness: &str, version: Option<
     }
 }
 
-pub(crate) use crate::browser_connect_link::{
-    connect_link, locator_connect_link, pinned_connect_link,
-};
+pub(crate) use crate::browser_connect_link::{locator_connect_link, pinned_connect_link};

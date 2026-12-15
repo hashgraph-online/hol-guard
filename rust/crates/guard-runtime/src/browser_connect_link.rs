@@ -108,6 +108,7 @@ fn windows_recovery(home: &str, verb: &str) -> String {
 }
 
 /// The signed confirmation page for `driver` and `harness`.
+#[cfg(test)]
 pub(crate) fn connect_link(
     guard_home: &Path,
     driver: &Driver,
