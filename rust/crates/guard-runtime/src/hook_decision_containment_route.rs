@@ -45,7 +45,10 @@ const SHELL_TOOLS: [&str; 5] = [
 /// Cursor only by its silent `preToolUse` probe for `Shell`, whose
 /// `updated_input` Cursor applies before `beforeShellExecution` runs, and
 /// OpenCode only for a call Guard's plugin marks as one it rewrites itself.
-const ROUTED_HARNESSES: [&str; 4] = ["zcode", "claude-code", "grok", "qoder"];
+/// Devin applies `updatedInput` on an allow for its `exec` tool (ADR 0027).
+const ROUTED_HARNESSES: [&str; 5] = ["zcode", "claude-code", "grok", "qoder", "devin"];
+/// Devin's shell tool. Only Devin names it, so it is matched for Devin alone.
+const DEVIN_SHELL_TOOL: &str = "exec";
 const BRIDGE_HARNESSES: [&str; 3] = ["codex", "cursor", "opencode"];
 /// The sink command is quoted for Git Bash, or PowerShell for Codex; any
 /// other harness on Windows keeps its single review.
@@ -213,7 +216,9 @@ fn sink(inputs: &ContainmentSinkInputsV1, host: Host) -> Result<&'static str, &'
         return Err("platform_has_no_sink");
     }
     let event = text(&inputs.event_name).is_some_and(|event| PRE_TOOL_EVENTS.contains(&event));
-    let tool = text(&inputs.tool_name).is_some_and(|tool| SHELL_TOOLS.contains(&tool));
+    let tool = text(&inputs.tool_name).is_some_and(|tool| {
+        SHELL_TOOLS.contains(&tool) || (harness == "devin" && tool == DEVIN_SHELL_TOOL)
+    });
     if !(event && tool && inputs.command_is_text) {
         return Err("not_shell_call");
     }
@@ -236,3 +241,7 @@ fn sink_profile(reason_code: &str) -> Option<&'static str> {
 #[cfg(test)]
 #[path = "hook_decision_containment_route_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "hook_decision_containment_route_devin_tests.rs"]
+mod devin_tests;

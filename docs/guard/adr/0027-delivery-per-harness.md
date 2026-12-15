@@ -28,7 +28,8 @@ Three sources, each named in the table:
 - **Open.** Not settled. Each open item names the check that settles it.
 
 Releases read: Claude Code 2.1.347, Codex 0.177.4, Oh My Pi 19.4.9, Grok 1.0.112, OpenCode
-1.18.31, Gemini CLI 0.42.0, Cursor Agent 2026.11.22, Qoder 1.1.103.
+1.18.31, Gemini CLI 0.42.0, Cursor Agent 2026.11.22, Qoder 1.1.103, Devin 3000.17.20, Kimi Code
+0.22.3.
 
 ## Result
 
@@ -43,8 +44,10 @@ Releases read: Claude Code 2.1.347, Codex 0.177.4, Oh My Pi 19.4.9, Grok 1.0.112
 | ZCode | `hook-rewrite` (code) | Open | `hook-rewrite` |
 | Cursor | `hook-rewrite` through the hook bridge and its shell-execution probe (code) | No switch found; the release carries a managed egress mode of its own (release) | `hook-rewrite` |
 | OpenCode | `receipt-reissue` | The bash tool reads `SHELL` (release); a plugin's `tool.execute.before` replaces the call's command (settled below) | `hook-rewrite` |
-| Gemini CLI | `receipt-reissue` | No switch found (release) | `hook-rewrite` if its before-tool hook can replace the input (open) |
-| GitHub Copilot CLI, Cline, Hermes, Kimi Code, OpenClaw, Antigravity, Devin | `receipt-reissue` | Open | Open; stays `receipt-reissue` until settled |
+| Devin | `hook-rewrite` for its `exec` tool (code) | No switch found (release) | `hook-rewrite` (settled below) |
+| Gemini CLI | Launcher only; Guard installs no tool hook | No switch found (release) | `hook-rewrite` once Guard installs a `BeforeTool` hook: the hook can replace the tool input (settled below) |
+| Kimi Code | `receipt-reissue` | Open | Stays `receipt-reissue`: its hook can deny or allow but not replace the input (release) |
+| GitHub Copilot CLI, Cline, Hermes, OpenClaw, Antigravity | `receipt-reissue` | Open | Open; stays `receipt-reissue` until settled |
 
 On Windows only Claude Code and Codex reach the contained sink today, and Windows stays advisory
 under ADR 0023 until a workspace-write box ships.
@@ -120,7 +123,8 @@ Each is a local check against an installed harness, recorded in the harness prof
   it, so another session of the same harness in the same directory cannot take it.
 - Every shim harness, self-check: a call with no receipt fails closed with a tool error when the box
   self-check fails, with or without egress, instead of running with network removed.
-- Gemini CLI: whether a before-tool hook can replace the tool input.
+- Gemini CLI: a `BeforeTool` hook install, and a one-call session showing the replaced
+  `run_shell_command` input is what runs.
 - The harnesses listed as open in the table: shell selection and hook rewrite support.
 
 ## Settled during the spike
@@ -141,10 +145,24 @@ Each is a local check against an installed harness, recorded in the harness prof
   The same check found that OpenCode calls every function a plugin module exports as a plugin, so
   Guard's plugin, which exported its helpers, failed to load; that fix ships on its own.
 
+- Devin 3000.17.20 (checked with a one-call print-mode session and a second `PreToolUse` hook
+  beside Guard's). A hook answer of `permissionDecision: "allow"` with `updatedInput` replaced the
+  `exec` tool's `command`: the replacement ran and the original did not. Guard's answer for Devin
+  already has this shape, so Devin joins the harnesses the edge rewrites. `exec` counts as a shell
+  tool for Devin alone.
+
+- Gemini CLI 0.42.0 (read from the release). A `BeforeTool` hook's `hookSpecificOutput.tool_input`
+  replaces the tool's parameters, which are then validated again. One of the two call paths builds
+  the call from the hook's object alone, so a rewrite must return the whole input, not only the
+  command. Guard installs no Gemini tool hook today, so nothing routes yet.
+
+- Kimi Code 0.22.3 (read from the release). Its hook answer is read for `permissionDecision: "deny"`
+  and its reason only; no field replaces the input. Its calls keep the receipt.
+
 ## Consequences
 
 - Claude Code, Oh My Pi and Grok can drop the rewrite once the shim is installed for them, which
   removes the rewritten sink command from the transcript.
 - Codex, Cursor, Qoder, ZCode and Pi keep the rewrite. It is already direct delivery.
-- OpenCode moves off receipt and re-issue through its plugin's rewrite. Gemini CLI moves only after
-  its open check passes.
+- OpenCode moves off receipt and re-issue through its plugin's rewrite, and Devin through its own
+  hook. Gemini CLI moves once Guard installs a `BeforeTool` hook for it.

@@ -115,6 +115,7 @@ pub mod pretool_cursor_project_reads;
 pub mod pretool_cwd_compounds;
 pub mod pretool_data_heredocs;
 pub mod pretool_dd_reads;
+pub mod pretool_devin_contained;
 pub mod pretool_digest_reads;
 pub mod pretool_dns_lookups;
 pub mod pretool_docker_builder_listings;

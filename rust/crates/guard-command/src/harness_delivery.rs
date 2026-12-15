@@ -14,10 +14,11 @@ use guard_contracts::HarnessDelivery;
 
 /// Harnesses whose hook answer, or the bridge in front of it, replaces the
 /// call with its contained form.
-pub const HOOK_REWRITE: [&str; 7] = [
+pub const HOOK_REWRITE: [&str; 8] = [
     "claude-code",
     "codex",
     "cursor",
+    "devin",
     "grok",
     "opencode",
     "qoder",
