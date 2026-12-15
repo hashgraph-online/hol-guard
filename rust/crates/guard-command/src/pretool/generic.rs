@@ -1534,7 +1534,8 @@ fn evaluate_envelope(
         && (matches!(
             harness,
             "omp" | "oh-my-pi" | "pi" | "zcode" | "claude-code" | "codex" | "qoder"
-        ) || super::workspace_contained::cursor_shell_route(harness, payload))
+        ) || super::workspace_contained::cursor_shell_route(harness, payload)
+            || super::workspace_contained::opencode_plugin_route(harness, payload))
         && cwd.is_some()
         && (result.action.action_type == PreToolActionTypeV1::Command
             || (matches!(

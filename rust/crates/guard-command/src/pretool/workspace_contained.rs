@@ -508,8 +508,20 @@ pub(super) fn host_eligible(harness: &str, event: &str, payload: &Value) -> bool
         && (matches!(
             harness,
             "omp" | "oh-my-pi" | "pi" | "zcode" | "claude-code" | "codex" | "grok" | "qoder"
-        ) || cursor_shell_route(harness, payload))
+        ) || cursor_shell_route(harness, payload)
+            || opencode_plugin_route(harness, payload))
         && sandbox_available()
+}
+
+/// Whether an OpenCode call can be rewritten into the contained sink.
+/// OpenCode runs the original command unless Guard's plugin replaces it, so
+/// only a `bash` call the plugin marks as one it rewrites qualifies, and the
+/// sink's own receipt-only check of the call it saved. A plugin from an older
+/// release sets no mark, so its calls keep their review.
+pub(crate) fn opencode_plugin_route(harness: &str, payload: &Value) -> bool {
+    let flag = |name: &str| payload.get(name).and_then(Value::as_bool) == Some(true);
+    harness == "opencode"
+        && (flag("guard_applies_updated_input") || flag("guard_containment_receipt_only"))
 }
 
 /// Whether a Cursor call can be rewritten into the contained sink. Cursor

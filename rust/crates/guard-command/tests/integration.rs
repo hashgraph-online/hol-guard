@@ -363,6 +363,7 @@ pub mod pretool_omp_web_search;
 pub mod pretool_omp_windows_streams;
 pub mod pretool_omp_workspace_search;
 pub mod pretool_omp_yield_reports;
+pub mod pretool_opencode_contained;
 pub mod pretool_outside_cd_read_chain;
 pub mod pretool_outside_script;
 pub mod pretool_outside_workspace_files;

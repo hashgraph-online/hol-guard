@@ -17,7 +17,7 @@ const SINK_COMMAND: [&str; 3] = [
     "codex_plugin_scanner.cli",
 ];
 
-fn envelope(workspace: &Path, sink: bool) -> GuardHookEnvelopeV2 {
+pub(super) fn envelope(workspace: &Path, sink: bool) -> GuardHookEnvelopeV2 {
     GuardHookEnvelopeV2 {
         schema: GUARD_HOOK_ENVELOPE_V2_SCHEMA.to_owned(),
         request_id: Some("edge-containment".to_owned()),
@@ -81,7 +81,7 @@ fn receipt() -> Value {
     })
 }
 
-fn no_native(_: &Value, _: &Map<String, Value>, _: &str, _: &str) -> Option<String> {
+pub(super) fn no_native(_: &Value, _: &Map<String, Value>, _: &str, _: &str) -> Option<String> {
     None
 }
 
@@ -90,7 +90,7 @@ fn runtime_sink(_: &Value, _: &Map<String, Value>, _: &str, _: &str) -> Option<S
     Some("/opt/hol guard/runtime".to_owned())
 }
 
-fn argument_after<'a>(argv: &'a [String], flag: &str) -> &'a str {
+pub(super) fn argument_after<'a>(argv: &'a [String], flag: &str) -> &'a str {
     let index = argv
         .iter()
         .position(|token| token == flag)
@@ -453,64 +453,5 @@ fn only_a_sink_routed_cursor_probe_is_answered_as_one() {
     }
 }
 
-/// OpenCode runs the original command unless Guard's plugin rewrites it, so
-/// the edge routes only a call the plugin marks as one it rewrites. The
-/// response is the one the edge renders for OpenCode, not a fixture, so a
-/// render that drops the receipt fails here.
-#[test]
-fn an_opencode_call_is_routed_only_when_its_plugin_rewrites_it() {
-    let workspace = tempfile::tempdir().expect("workspace");
-    let resolved = std::fs::canonicalize(workspace.path()).expect("resolved workspace");
-    let verdict = json!({
-        "schema": "guard-pre-tool-result.v1",
-        "authority": "rust",
-        "decision": "deny",
-        "minimum_action": "sandbox-required",
-        "policy_action": "sandbox-required",
-        "reason_code": "native_workspace_containment_required",
-        "reason": "protected",
-        "command_extensions": {
-            "binding": {"uncertainty_count": 0, "observations_digest": "sha256:fixture"},
-            "evaluation_error": null,
-            "observations": [],
-            "permission_observations": [],
-        },
-    });
-    let rendered = Value::Object(guard_command::hook_responses::pre_tool(
-        "opencode",
-        verdict.as_object().expect("verdict"),
-    ));
-    for (marked, expected) in [(false, KEPT), (true, ROUTED)] {
-        let mut request = envelope(&resolved, true);
-        request.harness = "opencode".to_owned();
-        request.raw_payload["tool_name"] = json!("bash");
-        if marked {
-            request.raw_payload["guard_applies_updated_input"] = json!(true);
-        }
-        let mut response = Some(rendered.clone());
-
-        let answer = rewrite(
-            &request,
-            "opencode",
-            "sink",
-            &verdict,
-            false,
-            &mut response,
-            no_native,
-        );
-
-        assert_eq!(answer, Some(expected), "marked={marked}");
-        let response = response.expect("a response");
-        if !marked {
-            assert_eq!(response, rendered);
-            continue;
-        }
-        assert_eq!(response["reason_code"], "native_contained_execution_routed");
-        let command = response["hookSpecificOutput"]["updatedInput"]["command"]
-            .as_str()
-            .expect("command is text");
-        let argv = crate::mcp_proxy_shlex::split(command).expect("the sink command is quoted");
-        assert_eq!(argument_after(&argv, "--harness"), "opencode");
-        discard(Path::new(argument_after(&argv, "--request-file")));
-    }
-}
+#[path = "edge_containment_opencode_tests.rs"]
+mod opencode;
