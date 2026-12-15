@@ -20846,6 +20846,30 @@
       "expect": "allow"
     },
     {
+      "id": "omp-todo-append-result",
+      "fix_area": "omp",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "todo",
+      "event": "PostToolUse",
+      "tool_input": {
+        "op": "append",
+        "phase": "Documentation",
+        "items": [
+          "Check examples"
+        ]
+      },
+      "tool_response": [
+        {
+          "type": "text",
+          "text": "Documentation review\n1. Check examples"
+        }
+      ],
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "omp-todo-write",
       "fix_area": "omp",
       "harnesses": [
@@ -54838,6 +54862,22 @@
       "tool": "shell",
       "tool_input": {
         "command": "cat \"${PARENT}/docs/design/spacing-token-drift.generated.md\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "read-a-model-token-usage-report",
+      "fix_area": "read",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat \"${PARENT}/docs/design/agent-token-usage-report.md\""
       },
       "cwd": "worktree",
       "expect": "allow"

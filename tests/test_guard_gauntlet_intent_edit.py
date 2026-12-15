@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ci.gauntlet.broker_cases import BROKER_CASES
 from ci.gauntlet.catalog import load_catalog, supported_scenarios
 from ci.gauntlet.evidence import assess_case
 from ci.gauntlet.host_process import clean_environment
@@ -88,7 +89,7 @@ def test_session_note_judge_only_accepts_the_named_uri() -> None:
 def test_session_note_proof_is_required_only_on_supported_hosts() -> None:
     catalog = load_catalog()
     assert supported_scenarios(catalog, "linux") == supported_scenarios(catalog, "darwin") == catalog
-    unix_only = {"omp-native-edit-session-note", "omp-native-edit-local-scratch-note"}
+    unix_only = {"omp-native-edit-session-note", "omp-native-edit-local-scratch-note", *BROKER_CASES}
     windows = tuple(s for s in catalog if s.id not in unix_only)
     assert supported_scenarios(catalog, "windows") == windows
 

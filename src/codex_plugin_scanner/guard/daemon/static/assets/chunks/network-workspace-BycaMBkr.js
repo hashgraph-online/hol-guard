@@ -1213,22 +1213,34 @@ function useRegistrationName() {
   const [loading, setLoading] = reactExports.useState(false);
   const [consent, setConsent] = reactExports.useState(false);
   const generation = reactExports.useRef(0);
-  const setName = reactExports.useCallback((value) => {
+  const away = reactExports.useRef(false);
+  const clearLookup = reactExports.useCallback(() => {
     generation.current++;
-    setManual(value);
-    setConsent(false);
     setPage(void 0);
     setMessage("");
     setLoading(false);
     select("");
   }, []);
+  const setName = reactExports.useCallback((value) => {
+    clearLookup();
+    setConsent(false);
+    setManual(value);
+  }, [clearLookup]);
   reactExports.useEffect(() => {
-    const clear = () => {
-      if (page || loading) setName("");
+    const blur = () => {
+      away.current = true;
+      clearLookup();
     };
-    window.addEventListener("blur", clear);
-    return () => window.removeEventListener("blur", clear);
-  }, [page, loading, setName]);
+    const focus = () => {
+      away.current = false;
+    };
+    window.addEventListener("blur", blur);
+    window.addEventListener("focus", focus);
+    return () => {
+      window.removeEventListener("blur", blur);
+      window.removeEventListener("focus", focus);
+    };
+  }, [clearLookup]);
   reactExports.useEffect(() => () => {
     generation.current++;
   }, []);
@@ -1266,7 +1278,12 @@ function useRegistrationName() {
     ] }),
     consent && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Allow Networks in Guard Cloud to use your work name, or type a name below." }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(ConnectGuardCloudButton, { networkEnrollment: true, label: "Continue with Guard Cloud", onConnected: () => void lookup() }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ConnectGuardCloudButton, { networkEnrollment: true, label: "Continue with Guard Cloud", onConnected: () => {
+        if (away.current || document.hidden || !document.hasFocus()) {
+          setConsent(false);
+          setMessage("Connected. Choose Use my work name to load your profiles.");
+        } else void lookup();
+      } }),
       manual && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", onClick: () => setName(manual), children: "Keep my typed name" })
     ] }),
     !page && !consent && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", disabled: loading, onClick: () => void lookup(), children: loading ? "Checking profiles…" : "Use my work name" }),
@@ -1277,6 +1294,7 @@ function useRegistrationName() {
     setName,
     picker,
     loading,
+    clearLookup,
     profileScope: page?.scope
   };
 }
@@ -1383,7 +1401,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }) {
   const [agents, setAgents] = reactExports.useState([]);
   const [agent, setAgent] = reactExports.useState(initialAgent ?? "");
   const [network, setNetwork] = reactExports.useState(scope ?? (networks.length === 1 ? networks[0].network_id : ""));
-  const { name, setName, picker: workName, loading, profileScope } = useRegistrationName();
+  const { name, setName, picker: workName, loading, profileScope, clearLookup } = useRegistrationName();
   const [quote, setQuote] = reactExports.useState();
   const [saved, setSaved] = reactExports.useState();
   const previewEpoch = reactExports.useRef(0);
@@ -1525,7 +1543,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }) {
     return () => window.removeEventListener("focus", recheck);
   }, [saved, connected]);
   function reload() {
-    if (profileScope || loading) setName("");
+    clearLookup();
     setChecking(true);
     setConnected(false);
     setNeedsConsent(false);
