@@ -1,0 +1,120 @@
+//! `git diff <commit>` cleans only tracked files.
+//!
+//! A machine with `git lfs install` defines a clean filter globally, so every
+//! working-tree diff asks whether a filter applies. A diff against a commit
+//! walks the index like a plain `git diff`, and an untracked file never takes
+//! part, but the proof still asked about every untracked path too. In a
+//! checkout of tens of thousands of files that full listing ran past the
+//! hook's budget, and `git diff origin/main -- app` went to review.
+use crate::git_helper_fixture as fixture;
+use fixture::*;
+use serde_json::json;
+
+fn unique_fixture_root() -> std::path::PathBuf {
+    let base = std::env::temp_dir();
+    let stamp = crate::unique_nanos::unique_nanos();
+    for attempt in 0..32 {
+        let root = base.join(format!(
+            "guard-diff-revision-filters-{}-{stamp}-{attempt}",
+            std::process::id()
+        ));
+        match std::fs::create_dir(&root) {
+            Ok(()) => return root,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => panic!("create isolated fixture root: {error}"),
+        }
+    }
+    panic!("could not allocate an isolated fixture root");
+}
+
+fn decision(home: &std::path::Path, repository: &std::path::Path, command: &str) -> String {
+    let controls = github_controls("enabled");
+    let mut seen = Vec::new();
+    for harness in ["omp", "codex"] {
+        let result = evaluate_pre_tool_envelope_with_context(
+            harness,
+            "PreToolUse",
+            &json!({"tool_name":"bash", "tool_input":{"command":command}}),
+            Some(&controls),
+            None,
+            home.to_str(),
+            repository.to_str(),
+        );
+        seen.push(format!(
+            "{harness}={}:{}",
+            result.decision, result.reason_code
+        ));
+    }
+    seen.join(" ")
+}
+
+#[test]
+fn revision_diffs_ignore_filters_on_untracked_files() {
+    let root = unique_fixture_root();
+    let _cleanup = FixtureCleanup(root.clone());
+    let home = root.join("home");
+    let repository = root.join("repository");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(repository.join("src")).unwrap();
+    let marker = root.join("filter-executed");
+    let marker_command = format!(
+        "touch '{}'",
+        marker
+            .to_string_lossy()
+            .replace('\\', "/")
+            .replace('\'', "'\\''")
+    );
+    let quoted = serde_json::to_string(&marker_command).unwrap();
+    std::fs::write(
+        home.join(".gitconfig"),
+        format!(
+            "[filter \"synthetic\"]\n\tclean = {quoted}\n\tsmudge = {quoted}\n\
+             [user]\n\tname = Fixture\n\temail = fixture@example.invalid\n\
+             [commit]\n\tgpgsign = false\n"
+        ),
+    )
+    .unwrap();
+    std::fs::write(repository.join("src/app.ts"), "export const a = 1;\n").unwrap();
+    git(&home, &root, &["init", "--quiet", "repository"]);
+    git(&home, &repository, &["add", "src/app.ts"]);
+    git(&home, &repository, &["commit", "--quiet", "-m", "fixture"]);
+    std::fs::write(repository.join("src/app.ts"), "export const a = 2;\n").unwrap();
+    // Untracked notes whose own attributes file sends them through the filter.
+    std::fs::create_dir_all(repository.join("notes")).unwrap();
+    std::fs::write(
+        repository.join("notes/.gitattributes"),
+        "* filter=synthetic\n",
+    )
+    .unwrap();
+    std::fs::write(repository.join("notes/draft.txt"), "draft\n").unwrap();
+
+    for command in [
+        "git diff HEAD",
+        "git diff HEAD -- src",
+        "git diff HEAD --stat -- src src/app.ts",
+        "git diff HEAD~0 -- src | grep -n const | head -20",
+    ] {
+        let seen = decision(&home, &repository, command);
+        assert_eq!(seen.matches("=allow:").count(), 2, "{command}: {seen}");
+    }
+    // Two paths, one outside the work tree, are compared on disk.
+    for command in [
+        "git diff ../outside.txt notes/draft.txt",
+        "git diff --no-index notes src",
+    ] {
+        let seen = decision(&home, &repository, command);
+        assert!(!seen.contains("=allow:"), "{command}: {seen}");
+    }
+    assert!(!marker.exists(), "evaluation must not run the filter");
+
+    // A tracked attributes file that filters tracked sources keeps the review.
+    std::fs::write(
+        repository.join("src/.gitattributes"),
+        "*.ts filter=synthetic\n",
+    )
+    .unwrap();
+    git(&home, &repository, &["add", "src/.gitattributes"]);
+    let seen = decision(&home, &repository, "git diff HEAD -- src");
+    assert!(!seen.contains("=allow:"), "tracked filter: {seen}");
+    assert!(!marker.exists(), "evaluation must not run the filter");
+}

@@ -10813,6 +10813,159 @@
       "expect": "allow"
     },
     {
+      "id": "git-diff-head-sources-with-global-lfs-filter",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff HEAD -- src"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "git-diff-head-sources-stat-with-global-lfs-filter",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff HEAD --stat -- src"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "git-diff-head-sources-added-lines-with-global-lfs-filter",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff HEAD -- src | grep -E '^\\+' | head -n 40"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "git-diff-against-a-commit-beside-untracked-filtered-notes",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff HEAD -- app src"
+      },
+      "cwd": "untracked_filter_app",
+      "expect": "allow"
+    },
+    {
+      "id": "git-diff-remote-branch-paths-beside-untracked-filtered-notes",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff main -- app src | grep -E \"^\\+\" | head -n 60"
+      },
+      "cwd": "untracked_filter_app",
+      "expect": "allow"
+    },
+    {
+      "id": "git-diff-stat-against-a-commit-beside-untracked-filtered-notes",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff HEAD --stat"
+      },
+      "cwd": "untracked_filter_app",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-git-diff-no-index-of-untracked-filtered-notes",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff --no-index notes/draft.md app/page.ts"
+      },
+      "cwd": "untracked_filter_app",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-git-diff-two-paths-outside-the-work-tree",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff ../outside.md notes/draft.md"
+      },
+      "cwd": "untracked_filter_app",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-git-add-untracked-filtered-notes",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git add notes"
+      },
+      "cwd": "untracked_filter_app",
+      "expect": "not_allow"
+    },
+    {
       "id": "git-log-range-from-a-remote-branch-looked-up-by-rev-parse",
       "fix_area": "git",
       "harnesses": [
