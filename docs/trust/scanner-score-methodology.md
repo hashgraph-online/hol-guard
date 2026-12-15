@@ -2,6 +2,21 @@
 
 Run `plugin-scanner scan . --format json` and find `universal.decision` in the result. Start with `safetyGate`, `freshness`, and `confidence`. Use `weightedScore` to compare runs with the same `scoreVersion` and comparable evidence. The report lists check coverage under `universal.coverage` and records when each piece of evidence expires under `universal.evidence`.
 
+## Reading evidence for one score
+
+Match each key in `universal.decision.scoreDimensions` to `universal.dimensionEvidence`. Look up its
+`evidenceHash` in `universal.evidence` to see the producer and checks. Compare `expiresAt` with the
+current time before relying on the result. Local discovery can expire before static checks do.
+
+- `complete` means the scanner collected the inputs for that dimension. A completed check can still fail.
+  Confidence cannot exceed the overall decision and falls to low when freshness is stale or unknown.
+- `partial` means limited support with low confidence. Examples include incomplete discovery, missing
+  analyzers and a supplied package digest without independent release proof.
+- `missing` has unknown confidence and no hash or dates. An HTTP response alone leaves local runtime
+  behavior missing. A zero for maintenance means the scanner lacks verified history.
+
+Older reports may omit the index. Treat the support for each dimension as unknown in that case.
+
 ## Security score v4
 
 The scanner multiplies each dimension's score by its weight and rounds the total. `scoreDimensions` includes the inputs and their evidence labels.

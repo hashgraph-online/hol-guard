@@ -9,7 +9,7 @@ from pathlib import Path
 
 from ..native_restricted_pytest import contained_target
 from . import restricted_git, restricted_node_test, restricted_node_tool, restricted_vitest
-from .contained_authority import asked_again_as_wrapped, carried_receipt, settled_authority
+from .contained_authority import carried_receipt, settled_authority
 from .contained_command_prefix import (
     _assignments_applied,
     _peel_for_receipt,
@@ -20,7 +20,7 @@ from .contained_command_prefix import (
 )
 from .contained_command_prefix import _split_command_prefix as _split_command_prefix
 from .contained_run_directory import as_directory_change, as_run_root
-from .contained_test_request import _contained_receipt, _names_pytest, _reject, contained_expectation
+from .contained_test_request import _contained_receipt, _names_pytest, _reject, check_receipt
 from .contained_test_request import read_contained_test_request as read_contained_test_request
 from .contained_wrapper import (
     anchored_sibling_root,
@@ -30,16 +30,11 @@ from .contained_wrapper import (
     sibling_project_root,
 )
 from .restricted_inline_eval import prepare_restricted_inline_eval, run_restricted_inline_eval
-from .restricted_package_test import (
-    PACKAGE_TEST_PROFILE,
-    PACKAGE_TEST_REASON,
-    resolve_package_test,
-)
+from .restricted_package_test import resolve_package_test
 from .restricted_pytest import RestrictedPytestError, prepare_restricted_pytest, run_restricted_pytest
 from .restricted_pytest_model import (
     NODE_BUILD_OUTPUT_PROFILE_VERSION,
     PYTEST_INVALID_COMMAND_REASON_CODE,
-    VITEST_READ_ONLY_PROFILE_VERSION,
 )
 from .restricted_pytest_validation import _path_is_within
 from .restricted_workspace import receipt_matches, run_workspace_contained
@@ -437,30 +432,21 @@ def run_authorized_contained_test(
         kind, plan_profile = "node_test", None
     else:
         kind, plan_profile = "pytest", None
-    reason, profile = contained_expectation(kind, plan_profile, command)
 
-    def required(response: object, *, expected_reason: str = reason, expected_profile: str = profile) -> bool:
-        return (
-            isinstance(response, Mapping)
-            and response.get("decision") == "deny"
-            and response.get("policy_action") == "sandbox-required"
-            and response.get("reason_code") == expected_reason
-            and response.get("required_execution_profile") == expected_profile
-            and response.get("observe_mode") is not True
-        )
+    def check(response: object, role: str = "planned") -> str:
+        return check_receipt(kind, plan_profile, command, response, role=role)
 
-    expected = {
-        "expected_reason": PACKAGE_TEST_REASON if package_test else reason,
-        "expected_profile": PACKAGE_TEST_PROFILE if package_test else profile,
-    }
-    if wrapped is not None and not required(receipt, **expected) and asked_again_as_wrapped(receipt):
+    role = "package" if package_test else "planned"
+    outcome = check(receipt, role)
+    if wrapped is not None and outcome == "retry_wrapped":
         receipt = settled_authority(authorize, dict(wrapped))
-    if not required(receipt, **expected):
+        outcome = check(receipt, role)
+    if outcome != "accept":
         raise _reject(receipt)
     if package_test:
         underlying = {**payload, "tool_input": {**tool_input, "command": shlex.join(command)}}
         underlying_receipt = settled_authority(authorize, underlying)
-        if not required(underlying_receipt):
+        if check(underlying_receipt) != "accept":
             raise _reject(underlying_receipt)
 
     def authorize_capability(argv: tuple[str, ...]) -> None:
@@ -471,24 +457,7 @@ def run_authorized_contained_test(
         contexts = (workspace, cwd, *((transform_plan.cwd,) if transform_plan is not None else ()))
         for directory in dict.fromkeys(contexts):
             response = settled_authority(authorize, {**capability, "cwd": str(directory)})
-            if (
-                not isinstance(response, Mapping)
-                or not (
-                    (response.get("decision") == "allow" and response.get("policy_action") == "allow")
-                    # Native classifies the transform image as a read-only
-                    # Vitest capability; it runs inside the Vitest run's or the
-                    # Vite build's own profile.
-                    or (
-                        transform_plan is not None
-                        and required(
-                            response,
-                            expected_reason="native_vitest_readonly_containment_required",
-                            expected_profile=VITEST_READ_ONLY_PROFILE_VERSION,
-                        )
-                    )
-                )
-                or response.get("observe_mode") is True
-            ):
+            if check(response, "capability") != "accept":
                 raise _reject(response)
 
     # No shell and no unsandboxed retry: the required profile is the actual sink.
@@ -496,7 +465,7 @@ def run_authorized_contained_test(
         routed = shlex.join(planned_route_argv(inline_plan.command))
         underlying = {**payload, "tool_input": {**tool_input, "command": routed}}
         underlying_receipt = carried_receipt(settled_authority(authorize, underlying), issued)
-        if not required(underlying_receipt):
+        if check(underlying_receipt) != "accept":
             raise _reject(underlying_receipt)
         return run_restricted_inline_eval(
             inline_plan,
@@ -508,7 +477,8 @@ def run_authorized_contained_test(
         planned = shlex.join(node_tool_plan.command)
         underlying = {**payload, "tool_input": {**tool_input, "command": planned}}
         underlying_receipt = settled_authority(authorize, underlying)
-        if wrapped is not None and not required(underlying_receipt) and asked_again_as_wrapped(underlying_receipt):
+        outcome = check(underlying_receipt)
+        if wrapped is not None and outcome == "retry_wrapped":
             # Asked from the session folder, so each relative operand is
             # spelled from the folder the run starts in: the answer then
             # reads the same entry and configuration the run uses.
@@ -518,7 +488,8 @@ def run_authorized_contained_test(
                 underlying_receipt = settled_authority(
                     authorize, {**wrapped, "tool_input": {**issued_input, "command": anchored}}
                 )
-        if not required(underlying_receipt):
+                outcome = check(underlying_receipt)
+        if outcome != "accept":
             raise _reject(underlying_receipt)
         return restricted_node_tool.run_restricted_node_tool(
             node_tool_plan,
@@ -535,7 +506,7 @@ def run_authorized_contained_test(
         # Selecting another directory cannot shed the original project's denies.
         for directory in dict.fromkeys((workspace, cwd, vitest_plan.cwd)):
             directory_receipt = settled_authority(authorize, {**underlying, "cwd": str(directory)})
-            if not required(directory_receipt):
+            if check(directory_receipt) != "accept":
                 raise _reject(directory_receipt)
         return restricted_vitest.run_restricted_vitest(
             command,
@@ -550,7 +521,7 @@ def run_authorized_contained_test(
         routed = shlex.join(planned_route_argv(node_test_plan.command))
         underlying = {**payload, "tool_input": {**tool_input, "command": routed}}
         underlying_receipt = settled_authority(authorize, underlying)
-        if not required(underlying_receipt):
+        if check(underlying_receipt) != "accept":
             raise _reject(underlying_receipt)
         return restricted_node_test.run_restricted_node_test(
             command,
