@@ -57,6 +57,7 @@ export async function profileDevices(scope: string, profile_id: string, input: D
 export async function deviceProfiles(input: ProfileAction) {
   const result = await enrollmentRequest<DeviceProfilePage>("pair", { profile_version: 1, ...input });
   if (!Array.isArray(result.profiles) || !result.account || !result.scope ||
+      (input.action === "setup" && (!result.profiles[0]?.isDefault || !result.profiles[0].thisDevice)) ||
       (input.action !== "list" && result.scope !== input.scope)) throw new NetworkSelectionChanged();
   return result;
 }
