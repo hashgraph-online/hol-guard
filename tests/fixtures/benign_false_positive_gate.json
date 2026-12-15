@@ -285,6 +285,88 @@
       "expect": "allow"
     },
     {
+      "id": "loop-count-per-quoted-apostrophe-word-after-cd",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd src && for m in \"events'\" export; do n=$(rg -l --fixed-strings \"$m\" . -g '*.ts' | wc -l | tr -d ' '); echo \"$n  $m\"; done"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "capture-printed-past-cd-and-list",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd src && n=$(rg -l export . | wc -l); echo \"$n\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "loop-quoted-apostrophe-word-search",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for m in \"it's\" export; do rg -l -F \"$m\" src; done"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-loop-apostrophe-word-home-delete",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for m in \"it's\" notes; do rm -rf ~/$m; done"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-capture-past-cd-and-list-piped-to-shell",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd src && n=$(rg -l export .); echo $n | sh"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "loop-label-jq-quoted-space",
       "fix_area": "shell",
       "harnesses": [
@@ -50891,6 +50973,51 @@
       "expect": "allow"
     },
     {
+      "id": "shell-cd-subfolder-count-per-apostrophe-word",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd src && for m in \"retryLimit'\" timeoutSeconds export; do n=$(grep -rl -F \"$m\" . | wc -l | tr -d ' '); echo \"$n  $m\"; done"
+      },
+      "cwd": "parent",
+      "expect": "allow"
+    },
+    {
+      "id": "shell-cd-subfolder-count-printed-past-list",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd src && n=$(grep -rl export . | wc -l); echo \"$n files\""
+      },
+      "cwd": "parent",
+      "expect": "allow"
+    },
+    {
+      "id": "shell-loop-apostrophe-word-fixed-string-grep",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for m in \"it's\" retryLimit; do grep -n -F \"$m\" src/settings.ts | head -1; done"
+      },
+      "cwd": "parent",
+      "expect": "allow"
+    },
+    {
       "id": "shell-cd-subfolder-then-thirteen-reads",
       "fix_area": "shell",
       "harnesses": [
@@ -52172,6 +52299,84 @@
       },
       "cwd": "worktree",
       "expect": "allow"
+    },
+    {
+      "id": "grep-recursive-linked-home-skill-folder",
+      "fix_area": "shell",
+      "harnesses": ["codex", "zcode", "claude-code", "qoder", "omp", "cursor"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "grep -rn echo ${HOME}/.review-cli/skills/review-loop/scripts"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "grep-recursive-linked-home-skill-root",
+      "fix_area": "shell",
+      "harnesses": ["codex", "zcode", "claude-code", "qoder", "omp", "cursor"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "grep -rl check ${HOME}/.review-cli/skills/review-loop"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "ls-linked-home-skills-folder",
+      "fix_area": "shell",
+      "harnesses": ["codex", "zcode", "claude-code", "qoder", "omp", "cursor"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ls ${HOME}/.review-cli/skills"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "grep-tool-linked-home-skill-folder",
+      "fix_area": "shell",
+      "harnesses": ["claude-code", "qoder", "omp"],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "check",
+        "path": "${HOME}/.review-cli/skills/review-loop"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-grep-recursive-linked-skill-folder-to-notes",
+      "fix_area": "shell",
+      "harnesses": ["codex", "zcode", "claude-code", "qoder", "omp", "cursor"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "grep -rn note ${HOME}/.review-cli/skills/loose-notes"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "grep-recursive-home-skill-folder-with-tooling-files",
+      "fix_area": "shell",
+      "harnesses": ["codex", "zcode", "claude-code", "qoder", "omp", "cursor"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "grep -rn check ${HOME}/.agents/skills/review-loop"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-grep-recursive-home-skill-folder-with-settings-file",
+      "fix_area": "shell",
+      "harnesses": ["codex", "zcode", "claude-code", "qoder", "omp", "cursor"],
+      "tool": "shell",
+      "tool_input": {
+        "command": "grep -rn check ${HOME}/.agents/skills/stray-config"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
     },
     {
       "id": "glob-claude-home-skill-folder",

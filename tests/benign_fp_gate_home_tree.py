@@ -95,6 +95,7 @@ def write_home_tree(home: Path) -> None:
         home / ".web-client" / "skills" / "usage-rollup" / "scripts" / "collect.sh",
         "#!/bin/sh\necho fixture\n",
     )
+    _linked_skill_folders(home)
     _write(home / ".web-client" / "artifacts" / "2026-10" / "run.log", "inert run log\n")
     _write(
         home / ".report-lane" / "usage-rollup" / "2026-10" / "web-client-summary.md",
@@ -191,6 +192,41 @@ def write_home_tree(home: Path) -> None:
     # Installed after the baseline commit, as an untracked `npm install` leaves it.
     _sibling_test_runner(home / "other-project")
     _uv_venv_checkout(home)
+
+
+def _linked_skill_folders(home: Path) -> None:
+    """A skill installed once under `~/.agents/skills` and linked into another
+    tool's skills folder, the layout skill installers write per harness, plus
+    a link in the same place that lands on ordinary notes instead.
+
+    The shared copy also holds what its tooling leaves behind: Finder's
+    `.DS_Store`, Python's compiled helper, Codex's `agents/openai.yaml` and an
+    extensionless helper run by name. `stray-config` holds a settings file in
+    none of those shapes, so a search of it still asks."""
+    shared = home / ".agents" / "skills" / "review-loop"
+    _write(shared / "SKILL.md", "---\nname: review-loop\n---\nRun scripts/check.sh first.\n")
+    _write(shared / "scripts" / "check.sh", "#!/bin/sh\necho check\n")
+    _write(shared / ".DS_Store", "inert finder check state\n")
+    _write(shared / "scripts" / "lint.py", "print('check')\n")
+    _write(shared / "scripts" / "__pycache__" / "lint.cpython-312.pyc", "inert compiled check\n")
+    _write(shared / "agents" / "openai.yaml", "interface:\n  display_name: Review check\n")
+    _write(shared / "scripts" / "review", "#!/bin/sh\necho check\n")
+    stray = home / ".agents" / "skills" / "stray-config"
+    _write(stray / "SKILL.md", "---\nname: stray-config\n---\nRun the check.\n")
+    _write(stray / "agents" / "settings.yaml", "check: inert-fixture-value\n")
+    _write(home / "loose-notes" / "todo.txt", "inert note text\n")
+    linked = home / ".review-cli" / "skills"
+    linked.mkdir(parents=True, exist_ok=True)
+    (linked / "review-loop").symlink_to(shared, target_is_directory=True)
+    (linked / "loose-notes").symlink_to(home / "loose-notes", target_is_directory=True)
+    # Guard follows a skill link only when nobody else may change a folder on
+    # either path; clear group and other write so the runner's umask cannot
+    # decide the case.
+    for folder in (shared, linked):
+        current = home
+        for part in (".", *folder.relative_to(home).parts):
+            current = current / part
+            current.chmod(current.stat().st_mode & 0o7755)
 
 
 def uv_venv_checkout_path(home: Path) -> Path:
