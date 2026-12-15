@@ -218,7 +218,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
-      - uses: hashgraph-online/ai-plugin-scanner-action@66a786b6ae4d10838e8e019102e2313e59909e28 # v1.2.824
+        with:
+          persist-credentials: false
+      - uses: hashgraph-online/ai-plugin-scanner-action@5dcda50129c310b1c3c6865e57c1904e45d5cd14 # v1.2.827
         with:
           plugin_dir: "."
           fail_on_severity: high
