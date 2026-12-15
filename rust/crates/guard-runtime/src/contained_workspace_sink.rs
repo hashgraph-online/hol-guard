@@ -338,16 +338,7 @@ impl Authority<'_> {
     }
 }
 
-/// Whether `receipt` is a live workspace-sandbox requirement.
-fn receipt_matches(receipt: &Map<String, Value>) -> bool {
-    let text = |name: &str| receipt.get(name).and_then(Value::as_str);
-    text("decision") == Some("deny")
-        && text("policy_action") == Some("sandbox-required")
-        && text("reason_code") == Some(WORKSPACE_REASON)
-        && text("required_execution_profile") == Some(WORKSPACE_PROFILE)
-        && receipt.get("observe_mode") != Some(&Value::Bool(true))
-        && text("command_binding_digest").is_some()
-}
+use guard_command::contained_expectation::workspace_receipt as receipt_matches;
 
 fn run_workspace_contained(
     payload: &Map<String, Value>,

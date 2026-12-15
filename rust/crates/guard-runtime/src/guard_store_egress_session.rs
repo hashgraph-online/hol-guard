@@ -25,8 +25,8 @@ use std::time::{Duration, Instant};
 
 use guard_contracts::CredentialFamilyV1;
 use guard_egress_broker::{
-    custody, discover, gate, Broker, Config, Context, FileAudit, NoAudit, Parts, Pins, Profile,
-    Session, SystemResolver,
+    code_host, custody, discover, gate, Broker, Config, Context, FileAudit, Host, NoAudit, Parts,
+    Pins, Profile, Session, SystemResolver,
 };
 use rusqlite::Connection;
 use serde_json::{json, Value};
@@ -68,8 +68,13 @@ struct Entry {
     profile: Profile,
     development_ports: Vec<u16>,
     families: BTreeSet<CredentialFamilyV1>,
+    /// The protected ref patterns the outbox was built with. A session
+    /// whose outbox holds older patterns is rebuilt, not reused.
+    protected_refs: BTreeSet<String>,
     /// SSH remote hosts the box's git reaches over HTTPS instead.
     git_ssh_hosts: Vec<String>,
+    /// Each local remote's outbox id and the text the workspace names it by.
+    outbox_remotes: Vec<(String, String)>,
 }
 
 struct Hub {
@@ -123,6 +128,7 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
         entry.profile == profile
             && entry.development_ports == development_ports
             && entry.families == families
+            && entry.protected_refs == gate.protected_refs
             && (families.is_empty() || now.duration_since(entry.opened) < LENDING_TTL)
     };
     {
@@ -140,15 +146,24 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
     // Discovery reads the workspace and lending runs the person's Git
     // credential helpers, each under its own deadline. Both run with the hub
     // unlocked, so a slow helper holds up no other run's session.
-    let inputs = discover::pin_inputs(
+    let mut inputs = discover::pin_inputs(
         Path::new(workspace),
         Path::new(home),
         harness,
         &development_ports,
     );
+    // A token comes only from the home `.npmrc`, so a registry either
+    // configuration pins may carry the one the person already holds.
+    let registries: Vec<String> = inputs
+        .user_registries
+        .iter()
+        .chain(&inputs.project_registries)
+        .cloned()
+        .collect();
     let credentials = crate::guard_store_egress_credentials::lend(
         &families,
         &inputs.remotes,
+        &registries,
         Path::new(home),
         Path::new(workspace),
     );
@@ -157,6 +172,16 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
     } else {
         Vec::new()
     };
+    // The outbox serves the repository's own remotes, not the API host.
+    let repository_remotes = inputs.remotes.clone();
+    // The API host is pinned only while its token is lent: the
+    // credential route runs on a pinned host alone.
+    let api = Host::parse(code_host::API_HOST);
+    if api.as_ref().is_some_and(|api| credentials.lends_for(api)) {
+        inputs
+            .remotes
+            .push(format!("https://{}/", code_host::API_HOST));
+    }
     let reserved = reserved_ports(guard_home);
     let mut slot = cell.lock().map_err(|_| UNAVAILABLE)?;
     let hub = slot.as_mut().ok_or(UNAVAILABLE)?;
@@ -165,14 +190,23 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
     // Another run of the same session may have opened it meanwhile.
     if !hub.sessions.get(&key).is_some_and(|entry| fits(entry, now)) {
         if let Some(stale) = hub.sessions.remove(&key) {
-            hub.broker.close(&stale.session);
+            close(&hub.broker, stale);
         }
         hub.make_room();
+        let outbox = crate::guard_store_egress_outbox::build(
+            guard_home,
+            &key,
+            Path::new(workspace),
+            &repository_remotes,
+            &git_ssh_hosts,
+            gate.protected_refs.iter().cloned().collect(),
+        );
         let context = Context {
             profile,
             pins: Pins::derive(&inputs),
             credentials,
             reserved_ports: reserved,
+            outbox: outbox.as_ref().map(|built| built.outbox.clone()),
         };
         let session = Session::new(context, WEB_READ_BUDGET).map_err(|_| UNAVAILABLE)?;
         let session = hub.broker.open(session);
@@ -184,7 +218,9 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
                 profile,
                 development_ports: development_ports.clone(),
                 families: families.clone(),
+                protected_refs: gate.protected_refs.clone(),
                 git_ssh_hosts,
+                outbox_remotes: outbox.map(|built| built.local).unwrap_or_default(),
             },
         );
     }
@@ -205,7 +241,26 @@ fn answer(hub: &Hub, key: &[u8; 32], profile: Profile, pinned_local: bool) -> St
         "pinned_local": pinned_local,
         "lent": entry.session.context.credentials.hosts().count(),
         "git_ssh_hosts": entry.git_ssh_hosts,
+        "code_host_token": Host::parse(code_host::API_HOST)
+            .is_some_and(|api| entry.session.context.credentials.lends_for(&api)),
+        "registry_tokens": registry_tokens(&entry.session.context.credentials),
+        "outbox": entry.session.context.outbox.is_some(),
+        "outbox_remotes": entry
+            .outbox_remotes
+            .iter()
+            .map(|(id, url)| json!({"id": id, "url": url}))
+            .collect::<Vec<_>>(),
     }))
+}
+
+/// The npm configuration key, `//host/path/`, of each registry the session
+/// lends a token to. The box sets a placeholder under each, so npm sends
+/// that instead of the person's own token.
+fn registry_tokens(credentials: &guard_egress_broker::Credentials) -> Vec<String> {
+    credentials
+        .registries()
+        .map(|(host, prefix)| format!("//{host}{prefix}"))
+        .collect()
 }
 
 impl Hub {
@@ -219,7 +274,7 @@ impl Hub {
             .collect();
         for key in expired {
             if let Some(entry) = self.sessions.remove(&key) {
-                self.broker.close(&entry.session);
+                close(&self.broker, entry);
             }
         }
     }
@@ -238,14 +293,22 @@ impl Hub {
                 break;
             };
             if let Some(entry) = self.sessions.remove(&oldest) {
-                self.broker.close(&entry.session);
+                close(&self.broker, entry);
             }
         }
     }
 }
 
+/// Close a session. Its outbox removes what it staged once the last
+/// connection still using it has ended, so a connection the broker lets
+/// finish never loses its staging part way through.
+fn close(broker: &Broker, entry: Entry) {
+    broker.close(&entry.session);
+}
+
 /// Start the broker with the stored authority.
 fn start(guard_home: &Path) -> Option<Hub> {
+    crate::guard_store_egress_outbox::clear(guard_home);
     let authority = custody::load_or_create(guard_home).ok()?;
     let certificate_pem = authority.certificate_pem();
     let broker = Broker::start(Parts {

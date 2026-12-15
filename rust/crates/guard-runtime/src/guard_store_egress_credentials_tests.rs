@@ -52,10 +52,35 @@ fn nothing_is_lent_unless_the_gate_names_the_family() {
     let credentials = lend(
         &BTreeSet::new(),
         &remotes,
+        &[],
         Path::new("/nonexistent-home"),
         Path::new("/nonexistent-work"),
     );
     assert_eq!(credentials.hosts().count(), 0);
+}
+
+#[test]
+fn a_registry_token_is_lent_without_git_and_never_from_a_box_written_home() {
+    let home = tempfile::tempdir().unwrap();
+    let work = tempfile::tempdir().unwrap();
+    std::fs::write(
+        home.path().join(".npmrc"),
+        "//registry.packages.example.test/:_authToken=synthetic-registry-token\n",
+    )
+    .unwrap();
+    let families = BTreeSet::from([CredentialFamilyV1::PackageRegistry]);
+    let registries = vec!["https://registry.packages.example.test/".to_owned()];
+    let credentials = lend(&families, &[], &registries, home.path(), work.path());
+    let lent: Vec<(String, String)> = credentials
+        .registries()
+        .map(|(host, prefix)| (host.to_string(), prefix.to_owned()))
+        .collect();
+    assert_eq!(
+        lent,
+        [("registry.packages.example.test".to_owned(), "/".to_owned())]
+    );
+    let inside = lend(&families, &[], &registries, home.path(), home.path());
+    assert_eq!(inside.hosts().count(), 0);
 }
 
 #[test]
