@@ -20,7 +20,7 @@ DIRECT_EVAL_RE = re.compile(r"(?<![\w$.#])eval\s*(?:\?\.)?\s*\((?!\?:)")
 # could mistake a closing quote for the start of a label.
 STATIC_LABEL_RE = re.compile(
     r"(?:[\w \t$={:]{0,160}[=:\[])?[ \t]{0,40}"
-    r"""(?P<quote>['"])(?:[\w ,-]|\(\)){0,240}(?P=quote)"""
+    r"""(?P<quote>['"])(?:[\w ,./-]|\(\)){0,240}(?P=quote)"""
     r"[ \t}\]]{0,40}(?:[,;]|\r?$)"
 )
 EXPLICIT_GLOBAL_EVAL_RE = re.compile(
@@ -177,18 +177,25 @@ def _is_member_access_eval(content: str, match: re.Match[str]) -> bool:
     return index > 0 and content[index - 1] == "."
 
 
-def _mask_eval_labels(content: str) -> str:
+def _mask_dynamic_call_labels(content: str, *, script_comments: bool) -> str:
+    if "eval" not in content and "new Function()" not in content:
+        return content
     lines = content.split("\n")
     continued = False
     for index, line in enumerate(lines):
         skip = continued
         continued = line.removesuffix("\r").endswith("\\")
-        if skip or "eval()" not in line:
+        # Only plain prose on a standalone script comment line. Delimiters can
+        # end a block comment or begin executable code in a template literal.
+        if script_comments and not skip and "eval" in line and re.fullmatch(r"[ \t]*//[\w \t#:,().—-]{1,300}", line):
+            lines[index] = line.replace("eval", "    ")
+            continue
+        if skip or ("eval()" not in line and "new Function()" not in line):
             continue
         parts: list[str] = []
         offset = 0
         while match := STATIC_LABEL_RE.match(line, offset):
-            parts.append(match[0].replace("eval()", "      "))
+            parts.append(match[0].replace("eval()", "      ").replace("new Function()", " " * len("new Function()")))
             offset = match.end()
         if parts:
             lines[index] = "".join(parts) + line[offset:]
@@ -196,8 +203,6 @@ def _mask_eval_labels(content: str) -> str:
 
 
 def _has_direct_eval_call(content: str) -> bool:
-    if "eval()" in content:
-        content = _mask_eval_labels(content)
     for match in DIRECT_EVAL_RE.finditer(content):
         if _is_member_access_eval(content, match):
             continue
@@ -213,6 +218,7 @@ def check_no_eval(plugin_dir: Path, files: tuple[Path, ...] | None = None) -> Ch
             content = fpath.read_text(encoding="utf-8", errors="ignore")
         except OSError:
             continue
+        content = _mask_dynamic_call_labels(content, script_comments=fpath.suffix != ".py")
         if _has_direct_eval_call(content):
             findings.append(f"{fpath.relative_to(plugin_dir)}: eval()")
         if FUNCTION_RE.search(content):
