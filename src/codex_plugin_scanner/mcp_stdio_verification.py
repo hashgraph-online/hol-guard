@@ -182,9 +182,13 @@ def probe_mcp_stdio_server(
     if inventory and inventory[1]:
         counts = ", ".join(f"{label}: {count}" for label, count in sorted(inventory[1].items()))
         side_effects += f". Server hints ({counts}). No tools were called."
-    stderr_digest = hashlib.sha256(result.stderr.encode()).hexdigest()
-    redacted_stderr = f"[stderr redacted; {len(result.stderr.encode())} bytes; sha256={stderr_digest}]"
+    # Count the bounded capture from this attempt, before escaping invalid diagnostic bytes.
+    stdout_size = len(result.stdout_bytes) if result.stdout_bytes is not None else len(result.stdout.encode())
+    stderr = result.stderr_bytes if result.stderr_bytes is not None else result.stderr.encode()
+    stderr_digest = hashlib.sha256(stderr).hexdigest()
+    redacted_stderr = f"[stderr redacted; {len(stderr)} bytes; sha256={stderr_digest}]"
     digest = hashlib.sha256(f"{summary}\n{stderr_digest}\n{discovery_complete}".encode())
+    digest.update(f"\nstdio-capture.v1:{stdout_size}:{len(stderr)}".encode("ascii"))
     inventory_hash = None
     if inventory is not None:
         binding = json.dumps(["mcp-server-tools.v1", name, inventory[0]], separators=(",", ":"))
@@ -223,6 +227,8 @@ def probe_mcp_stdio_server(
         evidence_hash=digest.hexdigest(),
         skill_manifest_sha256=manifest_hash,
         tool_inventory_sha256=inventory_hash,
+        captured_stdout_bytes=stdout_size,
+        captured_stderr_bytes=len(stderr),
     )
     cases = [
         VerificationCase(

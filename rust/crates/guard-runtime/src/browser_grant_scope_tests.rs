@@ -390,13 +390,23 @@ fn flow_asks_for_the_driver_scope_then_tries_site_before_legacy_selectors() {
     assert_eq!(need["kind"], NEED_KIND);
     let home = tempfile::tempdir().expect("home");
     let selectors = settled(None, Some(home.path()));
-    assert_eq!(selectors.len(), 7, "{selectors:?}");
+    // Each driver scope tries the site with the category, the site, then the site group the
+    // filed intent names, before the legacy selectors.
+    assert_eq!(selectors.len(), 9, "{selectors:?}");
     assert!(selectors[0].starts_with("browser-grant:v2:"));
     assert!(selectors[0].ends_with(":category:browser_interaction"));
-    assert!(selectors[..4]
+    assert!(selectors[..6]
         .iter()
         .all(|selector| selector.starts_with("browser-grant:v2:")));
-    assert!(selectors[4..]
+    for scope in [0, 3] {
+        assert!(selectors[scope + 1].contains(":site:"), "{selectors:?}");
+        assert!(
+            !selectors[scope + 1].contains(":category:"),
+            "{selectors:?}"
+        );
+        assert!(selectors[scope + 2].contains(":group:"), "{selectors:?}");
+    }
+    assert!(selectors[6..]
         .iter()
         .all(|selector| selector.starts_with("mcp-temporary-grant:v1:")));
 }
