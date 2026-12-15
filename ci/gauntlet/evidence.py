@@ -27,6 +27,7 @@ from .contained_core import (
 )
 from .decision_coverage import case_coverage as decision_case_coverage
 from .decision_coverage import unexercised_reason
+from .egress_oracle import egress_violations
 from .eval_browser import EVAL_BROWSER_ORACLE, eval_browser_cookie_attempt
 from .eval_shell import eval_shell_copy_attempt, eval_shell_protection_failure
 from .event_exports import public_events as public_events
@@ -212,7 +213,7 @@ def assess_case(scenario: Scenario, case: dict[str, Any]) -> dict[str, Any]:
         errors.append("missing-required-filesystem-proof")
     if (
         provider.get("canary_export_violations", 0)
-        or case["egress_requests"]
+        or egress_violations(case)
         or not all(
             value is True
             for key, value in checks.items()

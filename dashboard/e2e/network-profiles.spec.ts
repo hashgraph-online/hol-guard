@@ -6,6 +6,84 @@ const scope = "a".repeat(64);
 const account = { account_suffix: "11223344", workspace_suffix: "55667788" };
 const profile = { id: "c0818314-058f-42bc-a327-dc2341debffe", name: "River", isDefault: true, thisDevice: true };
 
+test("a second computer compares a code before the first one allows private profile access", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await openNetwork(page, "manual");
+  const requestId = "aabbccdd-1234-4555-a666-778899001122";
+  const expiresAt = new Date(Date.now() + 240000).toISOString();
+  const device = "12345678-1010-4444-8888-aabbccddeeff";
+  let first = false, approved = false, removed = false;
+  await page.route("**/broker/pair", route => {
+    const input = route.request().postDataJSON();
+    const reply = (body: object) => route.fulfill({ json: { scope, account, ...body } });
+    if (input.action === "list") return reply({ profiles: [{ ...profile, thisDevice: first || approved }] });
+    expect(input.scope).toBe(scope);
+    expect(input.profile_id).toBe(profile.id);
+    if (input.action === "request_device") return reply({ requestId, expiresAt });
+    if (input.action === "review_devices") return reply({
+      devices: [{ id: profile.id, current: true }, ...(approved ? [{ id: device, current: false }] : [])],
+      pending: approved || removed ? [] : [{ requestId, expiresAt }],
+    });
+    if (input.action === "approve_device") {
+      expect(input.request_id).toBe(requestId);
+      approved = true;
+    } else {
+      expect(input.action).toBe("remove_device");
+      expect(input.device_id).toBe(device);
+      removed = true;
+      approved = false;
+    }
+    return reply({ updated: true });
+  });
+  const panel = page.getByRole("region", { name: "Device profiles" });
+  const button = (name: string) => panel.getByRole("button", { name, exact: true });
+  await button("Set up or manage profiles").click();
+  await button("Use River here").press("Enter");
+  await expect(panel.getByText("AABB CCDD 1234")).toBeVisible();
+  await button("Close profiles").click();
+  first = true;
+  await button("Set up or manage profiles").click();
+  await button("Devices for River").press("Enter");
+  await expect(panel.getByText("AABB CCDD 1234")).toBeVisible();
+  await expect(button("Allow device")).toBeDisabled();
+  await panel.getByLabel("The codes match").check();
+  await button("Allow device").press("Enter");
+  await button("Unlink device").click();
+  expect(removed).toBe(false);
+  await button("Confirm unlink").click();
+  await expect(button("Unlink device")).toHaveCount(0);
+  expect(removed).toBe(true);
+});
+
+test("an expired request cannot be approved and refresh clears the comparison", async ({ page }) => {
+  await openNetwork(page, "manual");
+  const current = { id: profile.id, current: true };
+  const item = { requestId: "11223344-5566-4777-8888-999900001111", expiresAt: new Date(Date.now() + 180000).toISOString() };
+  const writes: string[] = [];
+  let expired = false;
+  await page.route("**/broker/pair", route => {
+    const { action } = route.request().postDataJSON();
+    if (action === "list") return route.fulfill({ json: { account, scope, profiles: [profile] } });
+    if (action !== "review_devices") writes.push(action);
+    return route.fulfill({ json: { account, scope, devices: [current],
+      pending: [expired ? { ...item, expiresAt: new Date(0).toISOString() } : item] } });
+  });
+  const panel = page.getByRole("region", { name: "Device profiles" });
+  const button = (name: string) => panel.getByRole("button", { name, exact: true });
+  await button("Set up or manage profiles").click();
+  await button("Devices for River").click();
+  await panel.getByLabel("The codes match").check();
+  await expect(button("Allow device")).toBeEnabled();
+  await button("Refresh devices").click();
+  await expect(panel.getByLabel("The codes match")).not.toBeChecked();
+  expired = true;
+  await button("Refresh devices").click();
+  await expect(panel.getByText("Expired", { exact: true })).toBeVisible();
+  await expect(button("Allow device")).toHaveCount(0);
+  await expect(button("Unlink device")).toHaveCount(0);
+  expect(writes).toEqual([]);
+});
+
 test("first device and additional profiles require neither a run nor a registration", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 800 });
   const { calls } = await openNetwork(page, "manual");
