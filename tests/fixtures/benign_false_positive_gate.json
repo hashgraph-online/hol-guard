@@ -28514,6 +28514,96 @@
       "expect": "allow"
     },
     {
+      "id": "grep-home-skill-scripts-pattern",
+      "fix_area": "home-skill-glob-read",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "grep -n draft ${HOME}/.agents/skills/x/scripts/*.sh"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "cat-home-skill-scripts-prefix-pattern-beside-worktree-file",
+      "fix_area": "home-skill-glob-read",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat README.md ${HOME}/.agents/skills/x/scripts/d*.sh | head -20"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "grep-home-agent-skill-helpers-pattern",
+      "fix_area": "home-skill-glob-read",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "grep -n echo ${HOME}/.agent/skills/x/scripts/*.sh"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "cat-home-agent-skill-helper-prefix-pattern",
+      "fix_area": "home-skill-glob-read",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat ${HOME}/.agent/skills/x/scripts/r*.sh"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "wc-home-agent-skill-documents-pattern",
+      "fix_area": "home-skill-glob-read",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "wc -l ${HOME}/.agent/skills/x/*.md"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "cat-home-skill-json-pattern-reaching-credential-file",
+      "fix_area": "home-skill-glob-read",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat ${HOME}/.agents/skills/x/*.json"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "ls-home-config-dir",
       "fix_area": "home-dotdir-list",
       "harnesses": [
