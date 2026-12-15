@@ -2535,6 +2535,7 @@ export async function fetchSettings(init?: Pick<RequestInit, "signal">): Promise
 export type AgentNetworkContextRecipient = { key_id: string; uaid: string };
 export type AgentNetworkContextApproval = Record<string, unknown> & { effect_digest: string };
 export type AgentNetworkPendingContextSend = {
+  can_cancel?: boolean;
   message_id: string;
   expires_at?: string;
   state: "approved" | "accepted";
