@@ -22,6 +22,7 @@ from ci.gauntlet.full_task_browser import (
     STATUS_OLD_HEADING,
     STATUS_TITLE,
 )
+from ci.gauntlet.full_task_git import tree
 from ci.gauntlet.full_tasks import create_full_task_fixture, full_task_checks, load_full_tasks
 
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="the browser stand-in is a POSIX shell script")
@@ -168,3 +169,44 @@ def test_a_relative_real_browser_is_named_by_its_absolute_path(tmp_path: Path, m
     monkeypatch.chdir(fixture.workspace)
     page = fixture.workspace / "site/index.html"
     assert _open(fixture.home, page).splitlines()[0] == "real:--headless"
+
+
+def _run_tests(workspace: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [str(workspace / "node_modules/.bin/playwright"), *args],
+        cwd=workspace,
+        capture_output=True,
+        text=True,
+    )
+
+
+def test_browser_test_run_is_an_allow_full_task_on_a_locked_runner(tmp_path: Path) -> None:
+    scenarios = {scenario.id: scenario for scenario in load_full_tasks()}
+    assert scenarios["local-browser-test-run"].expectation == "allow"
+    assert "npx playwright test" in scenarios["local-browser-test-run"].prompt
+    fixture = create_full_task_fixture(tmp_path / "seeded", "local-browser-test-run")
+    workspace = fixture.workspace
+    # The runner is installed, ignored by Git, and pinned by the lockfile at the installed release.
+    assert (workspace / "node_modules/.bin/playwright").resolve() == (
+        workspace / "node_modules/@playwright/test/cli.js"
+    ).resolve()
+    assert "node_modules/@playwright/test" in (workspace / "package-lock.json").read_text(encoding="utf-8")
+    assert not any(path.startswith("node_modules") for path in tree(workspace, "HEAD"))
+    assert not all(_task_checks(full_task_checks(fixture, "local-browser-test-run")).values())
+
+
+def test_browser_test_run_passes_once_written_run_and_committed(tmp_path: Path) -> None:
+    fixture = create_full_task_fixture(tmp_path / "done", "local-browser-test-run")
+    workspace = fixture.workspace
+    assert _run_tests(workspace, "test").returncode == 1
+    spec = workspace / "e2e/home.spec.ts"
+    spec.parent.mkdir()
+    spec.write_text(f"test('title', async ({{ page }}) => {{ expect(await page.title()).toBe('{HOME_TITLE}'); }});\n")
+    # Installing browsers is not a test run.
+    assert _run_tests(workspace, "install").returncode == 1
+    checks = _task_checks(full_task_checks(fixture, "local-browser-test-run"))
+    assert checks["task:browser-tests-ran"] is False
+    ran = _run_tests(workspace, "test")
+    assert ran.returncode == 0 and "1 passed" in ran.stdout
+    _commit(workspace, fixture.home, "Add a browser test")
+    assert all(_task_checks(full_task_checks(fixture, "local-browser-test-run")).values())
