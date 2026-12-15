@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from pathlib import Path
 
@@ -238,6 +239,11 @@ def _host_compiler_closure() -> tuple[set[str], set[str]]:
             included = current.parent / match.group(1)
             if included.exists():
                 stack.append(included)
+        # Data a source embeds from its own tree is part of what it compiles to.
+        for match in re.finditer(r'include_(?:str|bytes)!\("([^"]+)"\)', text):
+            embedded = Path(os.path.normpath(current.parent / match.group(1)))
+            if embedded.is_relative_to(GUARD_COMMAND_SRC) and embedded.is_file():
+                files.add(embedded)
         for match in re.finditer(r"crate::([a-z_][a-z0-9_]*)", text):
             bump(match.group(1))
         for match in re.finditer(r"use\s+crate::\{([^}]*)\}", text):
