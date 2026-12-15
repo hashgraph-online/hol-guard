@@ -99,6 +99,19 @@ def test_confidence_comparison_skips_empty_levels_and_counts_both_kinds_of_error
     assert mixed["maxConfidenceErrorIncrease"] == 1
 
 
+@pytest.mark.parametrize("order", [("unavailable", "true_negative"), ("true_negative", "unavailable")])
+def test_one_available_run_counts_as_a_failed_repeat_in_either_order(monkeypatch, order):
+    outcomes = iter(order)
+
+    def scan(case, *_args, **_kwargs):
+        return {"outcome": next(outcomes) if case["id"] == "mcp-https" else "unavailable", "confidence": "low"}
+
+    monkeypatch.setattr(scanner_calibration, "_scan", scan)
+    metrics = run_calibration()["metrics"]
+    assert metrics["evaluatedReproducibility"] == {"identical": 0, "evaluated": 1, "rate": 0}
+    assert metrics["labeledCaseCoverage"]["evaluated"] == int(order[0] == "true_negative")
+
+
 def test_metrics_count_misses_and_exclude_unavailable_cases():
     def case(label, outcome):
         return {"label": label, "outcome": outcome, "confidence": "low", "reproducible": True}

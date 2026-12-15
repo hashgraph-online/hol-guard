@@ -114,7 +114,10 @@ def summarize(cases: list[dict[str, Any]]) -> dict[str, Any]:
     vulnerable = outcomes["true_positive"] + outcomes["false_negative"]
     labeled_total = sum(case["label"] in LABELED_CASES for case in cases)
     evaluated = benign + vulnerable
-    identical = sum(case["reproducible"] for case in cases if case["outcome"] in LABELED_OUTCOMES)
+    repeat_cases = [
+        case for case in cases if case["outcome"] in LABELED_OUTCOMES or case.get("repeatOutcome") in LABELED_OUTCOMES
+    ]
+    identical = sum(case["reproducible"] for case in repeat_cases)
     error_rates = {
         level: (counts["labeled"] - counts["correct"]) / counts["labeled"] if counts["labeled"] else None
         for level, counts in by_confidence.items()
@@ -142,8 +145,8 @@ def summarize(cases: list[dict[str, Any]]) -> dict[str, Any]:
         "maxConfidenceErrorIncrease": max(increases, default=None),
         "evaluatedReproducibility": {
             "identical": identical,
-            "evaluated": evaluated,
-            "rate": identical / evaluated if evaluated else None,
+            "evaluated": len(repeat_cases),
+            "rate": identical / len(repeat_cases) if repeat_cases else None,
         },
         "reproducibleCases": sum(case["reproducible"] for case in cases),
     }
@@ -235,6 +238,7 @@ def run_calibration(*, include_behavior: bool = False) -> dict[str, Any]:
                 "expectedCheck": case.get("check"),
                 "expectedSurface": case["surface"],
                 **runs[0],
+                **({"repeatOutcome": runs[1]["outcome"]} if runs[0]["outcome"] != runs[1]["outcome"] else {}),
                 "reproducible": runs[0] == runs[1],
             }
         )

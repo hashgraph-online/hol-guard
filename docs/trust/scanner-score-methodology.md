@@ -149,9 +149,10 @@ Check the rule and integration breakdown before drawing conclusions because the
 levels can contain different kinds of fixtures.
 
 `evaluatedReproducibility` shows how often both runs returned identical measurements
-for cases with a labeled outcome on the first run. A failed repeat counts as a
-difference. A fixture that was unavailable on both runs cannot improve this rate.
-Use `labeledCaseCoverage` to see how much of the corpus was evaluated.
+for cases with a labeled outcome on either run. If only one run was available,
+the pair counts as a difference in either order. The report includes `repeatOutcome`
+when the second outcome changed. Cases unavailable on both runs stay outside this rate.
+Accuracy and `labeledCaseCoverage` use the first run only.
 
 Each fixture runs twice in separate temporary directories with a fixed observation time. The report counts false positives and negatives against the designated rule, reports unavailable scans separately, and shows how many labeled cases were correct at each confidence level. Ambiguous and incomplete fixtures stay outside the error-rate denominators. The report contains rule IDs and decision fields. Both modes use local fixtures with reserved domains.
 
