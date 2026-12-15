@@ -285,6 +285,88 @@
       "expect": "allow"
     },
     {
+      "id": "loop-count-per-quoted-apostrophe-word-after-cd",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd src && for m in \"events'\" export; do n=$(rg -l --fixed-strings \"$m\" . -g '*.ts' | wc -l | tr -d ' '); echo \"$n  $m\"; done"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "capture-printed-past-cd-and-list",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd src && n=$(rg -l export . | wc -l); echo \"$n\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "loop-quoted-apostrophe-word-search",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for m in \"it's\" export; do rg -l -F \"$m\" src; done"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-loop-apostrophe-word-home-delete",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for m in \"it's\" notes; do rm -rf ~/$m; done"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-capture-past-cd-and-list-piped-to-shell",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd src && n=$(rg -l export .); echo $n | sh"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "loop-label-jq-quoted-space",
       "fix_area": "shell",
       "harnesses": [
@@ -50886,6 +50968,51 @@
       "tool": "shell",
       "tool_input": {
         "command": "cd src && for k in retryLimit timeoutSeconds settings; do printf '%s: ' $k; grep -oE \"$k: [0-9]+\" settings.ts | sed \"s/$k: //\" | tr '\\n' ' ' | cut -c1-40; echo; done"
+      },
+      "cwd": "parent",
+      "expect": "allow"
+    },
+    {
+      "id": "shell-cd-subfolder-count-per-apostrophe-word",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd src && for m in \"retryLimit'\" timeoutSeconds export; do n=$(grep -rl -F \"$m\" . | wc -l | tr -d ' '); echo \"$n  $m\"; done"
+      },
+      "cwd": "parent",
+      "expect": "allow"
+    },
+    {
+      "id": "shell-cd-subfolder-count-printed-past-list",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd src && n=$(grep -rl export . | wc -l); echo \"$n files\""
+      },
+      "cwd": "parent",
+      "expect": "allow"
+    },
+    {
+      "id": "shell-loop-apostrophe-word-fixed-string-grep",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for m in \"it's\" retryLimit; do grep -n -F \"$m\" src/settings.ts | head -1; done"
       },
       "cwd": "parent",
       "expect": "allow"
