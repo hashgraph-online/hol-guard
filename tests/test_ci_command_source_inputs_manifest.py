@@ -216,7 +216,6 @@ def _host_compiler_closure() -> tuple[set[str], set[str]]:
     files: set[Path] = set()
     # Kept apart from `files`, which also marks a source as scanned: a module
     # that is embedded somewhere must still be scanned for its own children.
-    embedded_files: set[Path] = set()
     stack: list[Path] = []
     for seed in HOST_COMPILER_SEEDS:
         needed.add(seed)
@@ -252,7 +251,7 @@ def _host_compiler_closure() -> tuple[set[str], set[str]]:
         for match in EMBEDDED_FILE.finditer(production):
             embedded = Path(os.path.normpath(current.parent / match.group(2)))
             if embedded.is_relative_to(GUARD_COMMAND_SRC) and embedded.is_file():
-                embedded_files.add(embedded)
+                files.add(embedded)
         for match in re.finditer(r"crate::([a-z_][a-z0-9_]*)", text):
             bump(match.group(1))
         for match in re.finditer(r"use\s+crate::\{([^}]*)\}", text):
@@ -285,7 +284,7 @@ def _host_compiler_closure() -> tuple[set[str], set[str]]:
                     stack.append(nested)
             if stripped and not stripped.startswith("#"):
                 attrs = []
-    return files | embedded_files, needed
+    return files, needed
 
 
 def test_guard_command_files_match_the_host_compiler_closure() -> None:

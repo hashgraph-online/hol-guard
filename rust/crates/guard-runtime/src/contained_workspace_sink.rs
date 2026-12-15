@@ -26,6 +26,8 @@ mod daemon;
 mod directory;
 #[path = "contained_workspace_sink_egress.rs"]
 mod egress;
+#[path = "contained_workspace_sink_entry_check.rs"]
+mod entry_check;
 #[path = "contained_esbuild_image.rs"]
 mod esbuild_image;
 #[path = "contained_workspace_sink_failure_record.rs"]
@@ -336,16 +338,7 @@ impl Authority<'_> {
     }
 }
 
-/// Whether `receipt` is a live workspace-sandbox requirement.
-fn receipt_matches(receipt: &Map<String, Value>) -> bool {
-    let text = |name: &str| receipt.get(name).and_then(Value::as_str);
-    text("decision") == Some("deny")
-        && text("policy_action") == Some("sandbox-required")
-        && text("reason_code") == Some(WORKSPACE_REASON)
-        && text("required_execution_profile") == Some(WORKSPACE_PROFILE)
-        && receipt.get("observe_mode") != Some(&Value::Bool(true))
-        && text("command_binding_digest").is_some()
-}
+use guard_command::contained_expectation::workspace_receipt as receipt_matches;
 
 fn run_workspace_contained(
     payload: &Map<String, Value>,
@@ -417,7 +410,8 @@ fn run_workspace_contained(
         .ok_or_else(|| {
             Failure::invalid("Guard could not re-authorize this workspace sandbox execution.")
         })?;
-    if second.get("command_binding_digest") != first_receipt.get("command_binding_digest")
+    entry_check::finished(&second)?;
+    if entry_check::evidence_changed(first_receipt, &second)
         || publishes(second.get("reason")) != publish
         || host_split(second.get("reason"))
     {

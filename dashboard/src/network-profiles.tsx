@@ -4,6 +4,7 @@ import { HiMiniComputerDesktop } from "react-icons/hi2";
 import { ActionButton } from "./approval-center-primitives";
 import { ConnectGuardCloudButton } from "./connect-guard-cloud-button";
 import { ProfileDevices } from "./network-profile-devices";
+import { profileLabels } from "./network-choice-labels";
 import { deviceProfiles, NetworkAlphaAccessRequired, NetworkAuthorizationUnavailable, NetworkConsentRequired,
   type DeviceProfilePage, type ProfileAction } from "./network-enrollment-api";
 
@@ -45,6 +46,7 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: 
   const editor = useRef<HTMLFormElement>(null);
   const hint = useId();
   const current = page?.profiles[0];
+  const profileLabel = profileLabels(page?.profiles);
   const suggestion = cloudProfile?.display_name?.trim() ?? "";
   const target = edit && "rename" in edit ? page?.profiles.find(p => p.id === edit.rename) : undefined;
   const name = draft ?? target?.name ?? (!current && suggestion.length <= 80 && !suggestion.includes("@") ? suggestion : "");
@@ -187,21 +189,21 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: 
           <p>Workspace ending in {page.account.workspace_suffix}</p>
         </details>
         {page.profiles.filter(p => !devices || p.id === devices).map(profile => <div key={profile.id} className="flex flex-wrap items-center gap-2">
-          <bdi className="min-w-0 break-all font-semibold">{profile.name}</bdi>
+          <bdi className="min-w-0 break-all font-semibold">{profileLabel(profile)}</bdi>
           {profile.isDefault && <span className="rounded-full bg-slate-100 px-2 py-1">Default</span>}
           {!profile.thisDevice && <span>On another device</span>}
-          {devices ? <ProfileDevices scope={page.scope} profile={profile} refresh={() => void run()} /> :
+          {devices ? <ProfileDevices scope={page.scope} profile={{ ...profile, name: profileLabel(profile) }} refresh={() => void run()} /> :
             <ActionButton variant="quiet" disabled={pending || !!edit}
-              aria-label={profile.thisDevice ? `Devices for ${profile.name}` : `Use ${profile.name} here`}
+              aria-label={profile.thisDevice ? `Devices for ${profileLabel(profile)}` : `Use ${profileLabel(profile)} here`}
               onClick={() => { setDevices(profile.id); setNotice(""); }}>
               {profile.thisDevice ? "Devices" : "Use here"}
             </ActionButton>}
           {!devices && profile.thisDevice && <ActionButton variant="quiet" disabled={pending || !!edit}
             ref={button => { if (button && target?.id === profile.id) returnFocus.current = button; }}
-            aria-label={`Rename ${profile.name}`}
+            aria-label={`Rename ${profileLabel(profile)}`}
             onClick={() => { setEdit({ rename: profile.id }); setNotice(""); }}>Rename</ActionButton>}
           {!devices && !profile.isDefault && profile.thisDevice && <ActionButton variant="quiet" disabled={pending || !!edit}
-            aria-label={`Make ${profile.name} the default`}
+            aria-label={`Make ${profileLabel(profile)} the default`}
             onClick={() => void run({ action: "default", scope: page.scope, profile_id: profile.id })}>Make default</ActionButton>}
         </div>)}
         {current && !current.thisDevice && !devices && <p>Choose your profile, then approve this computer on a linked device.</p>}

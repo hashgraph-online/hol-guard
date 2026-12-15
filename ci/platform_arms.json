@@ -816,7 +816,7 @@
    "file": "rust/crates/guard-command/src/pretool/workspace_contained_entry.rs",
    "item": "fn admit -- cfg! expression",
    "cfg": "unix",
-   "body": "32fa95562992"
+   "body": "a67a951042ad"
   },
   {
    "file": "rust/crates/guard-command/src/pretool/workspace_contained_launch.rs",
@@ -1081,6 +1081,14 @@
    "item": "fn capture -- non-Unix block",
    "cfg": "not(any(unix, windows))",
    "body": "4183089b80f8"
+  },
+  {
+   "file": "rust/crates/guard-egress-broker/src/outbox_staging.rs",
+   "item": "fn create_private(dir: &Path) -> io::Result<()>",
+   "verdict": "windows-permissive",
+   "note": "Windows creates the outbox staging directory with the ACL it inherits from the Guard home instead of an owner-only mode. The egress broker has no route on Windows, so the outbox never stages a push there; the Unix arm is covered by the outbox staging tests.",
+   "cfg": "not(unix)",
+   "body": "1883bdc47ff2"
   },
   {
    "verdict": "other-platform",
