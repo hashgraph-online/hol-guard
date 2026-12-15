@@ -5,6 +5,10 @@
 //! the root after the run and drops every entry the run left alone, judged
 //! by inode and change time: user space cannot set a change time back, so a
 //! file that kept both was not written. What is left is the run's record.
+//!
+//! The full snapshot is published before the run starts, so what it kept
+//! stays restorable if the run's process dies or settling fails. Settling
+//! then replaces it with the trimmed record.
 
 use std::collections::{HashMap, HashSet};
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
@@ -79,7 +83,12 @@ impl Snapshot {
                         Kind::Dir => Prior::Dir {
                             mode: at::mode(stat),
                         },
-                        Kind::Other => return Ok(false),
+                        // A socket or a pipe has no contents to keep, but it
+                        // is marked, so settling never takes it for new.
+                        Kind::Other => {
+                            marks.insert(path.to_vec(), Mark::of(stat, kind));
+                            return Ok(false);
+                        }
                     };
                     capture.writer.keep(path, prior);
                     marks.insert(path.to_vec(), Mark::of(stat, kind));
@@ -87,6 +96,7 @@ impl Snapshot {
                 };
             walk(root, root_fd, &[], &mut visit)?;
         }
+        writer.publish()?;
         Ok(Snapshot {
             writer,
             root: root.to_path_buf(),
@@ -101,7 +111,7 @@ impl Snapshot {
     /// Compares the root with the snapshot and publishes the record of what
     /// the run changed. `None` when it changed nothing. Settling never holds:
     /// the run has already happened, so an entry this walk cannot judge is
-    /// kept.
+    /// kept. When settling fails, the full snapshot stays published.
     pub fn settle(mut self) -> Result<Option<String>> {
         let now = self.current()?;
         let mut unchanged = HashSet::new();
@@ -119,9 +129,10 @@ impl Snapshot {
             }
             keep
         });
-        for blob in drop_blobs {
-            let _ = std::fs::remove_file(self.writer.blob_path(&blob));
-        }
+        let drop_blobs: Vec<PathBuf> = drop_blobs
+            .iter()
+            .map(|blob| self.writer.blob_path(blob))
+            .collect();
         let mut created: Vec<&Vec<u8>> = now
             .keys()
             .filter(|path| !self.marks.contains_key(*path) && self.parent_was_kept(path))
@@ -130,7 +141,16 @@ impl Snapshot {
         for path in created {
             self.writer.keep(path, Prior::Absent);
         }
-        self.writer.commit()
+        let Snapshot { writer, .. } = self;
+        let call = writer.commit()?;
+        if call.is_some() {
+            // Only once the trimmed record is in place: until then the full
+            // snapshot names these copies.
+            for blob in drop_blobs {
+                let _ = std::fs::remove_file(blob);
+            }
+        }
+        Ok(call)
     }
 
     fn parent_was_kept(&self, path: &[u8]) -> bool {

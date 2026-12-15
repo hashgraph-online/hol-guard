@@ -4,6 +4,10 @@
 //! than the size limit, the oldest session expires whole. When the journal's
 //! volume runs short of free space, capture keeps nothing new until expiry
 //! has made room; a change that still cannot be kept is held.
+//!
+//! Expiry yields to every run and restore in progress: it removes nothing
+//! while one holds a pin on the journal. With no pin held, it also removes
+//! the staging directories writers that died left behind.
 
 use std::time::Duration;
 
@@ -43,6 +47,10 @@ pub fn expire(journal: &Journal, retention: Retention) -> Result<Expired> {
 
 pub(crate) fn expire_at(journal: &Journal, retention: Retention, now: u64) -> Result<Expired> {
     let mut expired = Expired::default();
+    let Some(sweep) = journal.try_sweep()? else {
+        return Ok(expired);
+    };
+    journal.remove_staging(&sweep)?;
     let cutoff = now.saturating_sub(retention.max_age.as_secs());
     let mut kept = Vec::new();
     for session in journal.sessions()? {

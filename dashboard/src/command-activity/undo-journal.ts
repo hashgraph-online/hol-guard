@@ -64,23 +64,27 @@ function undoCall(value: unknown): UndoCall | null {
   };
 }
 
-/** Keeps the session and call counts the panel renders, newest first. */
+/**
+ * Keeps the session and call counts the panel renders, newest first. The
+ * daemon lists oldest first, so the limits apply only after sorting: they
+ * drop the oldest records, never the newest.
+ */
 export function normalizeUndoSessions(value: unknown): UndoSession[] {
   const rows = answer(value).sessions;
   if (!Array.isArray(rows)) throw new Error("Invalid undo journal sessions");
   const sessions: UndoSession[] = [];
-  for (const item of rows.slice(0, MAX_SESSIONS)) {
+  for (const item of rows) {
     const row = record(item, "session");
     const session = journalId(row.session);
     if (session === null) continue;
     const calls = (Array.isArray(row.calls) ? row.calls : [])
-      .slice(0, MAX_CALLS)
       .map(undoCall)
       .filter((call): call is UndoCall => call !== null)
-      .sort((a, b) => b.createdAtUnix - a.createdAtUnix);
+      .sort((a, b) => b.createdAtUnix - a.createdAtUnix)
+      .slice(0, MAX_CALLS);
     if (calls.length > 0) sessions.push({ session, calls });
   }
-  return sessions.sort((a, b) => b.calls[0].createdAtUnix - a.calls[0].createdAtUnix);
+  return sessions.sort((a, b) => b.calls[0].createdAtUnix - a.calls[0].createdAtUnix).slice(0, MAX_SESSIONS);
 }
 
 export function normalizeUndoRestore(value: unknown): UndoRestoreResult {

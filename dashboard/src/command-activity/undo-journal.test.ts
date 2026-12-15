@@ -45,6 +45,27 @@ assert(calls.length === 2, "unsafe ids and unknown origins are dropped");
 assert(calls[0].call === RUN_CALL && calls[1].call === OLD_CALL, "newest call first");
 assert(calls[0].bytes === 2048 && calls[0].paths === 1, "counts kept");
 
+// The daemon lists oldest first: the limits keep the newest records.
+const many = {
+  schema: "guard-undo-cli.v1",
+  status: "ok",
+  sessions: Array.from({ length: 205 }, (_, index) => ({
+    session: index.toString(16).padStart(32, "0"),
+    calls: Array.from({ length: index === 204 ? 520 : 1 }, (_, call) => ({
+      call: `${String(index * 1000 + call).padStart(20, "0")}-abcdef00`,
+      created_at: index * 1000 + call,
+      origin: "run",
+      paths: 1,
+      bytes: 1,
+    })),
+  })),
+};
+const limited = normalizeUndoSessions(many);
+assert(limited.length === 200, `at most 200 sessions, got ${limited.length}`);
+assert(limited[0].session === (204).toString(16).padStart(32, "0"), "the newest session survives the limit");
+assert(limited[199].session === (5).toString(16).padStart(32, "0"), "the oldest sessions are the ones dropped");
+assert(limited[0].calls.length === 500 && limited[0].calls[0].createdAtUnix === 204 * 1000 + 519, "the newest calls survive the limit");
+
 for (const bad of [
   { ...listing(), schema: "other.v1" },
   { ...listing(), status: "error" },

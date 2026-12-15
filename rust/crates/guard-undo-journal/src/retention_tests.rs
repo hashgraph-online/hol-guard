@@ -59,3 +59,31 @@ fn over_the_size_limit_the_oldest_session_goes_first() {
     assert_eq!(sessions.len(), 1);
     assert_eq!(sessions[0].digest, Journal::session_digest("second"));
 }
+
+#[test]
+fn expiry_waits_while_a_run_or_a_restore_holds_a_pin() {
+    let home = tempfile::tempdir().unwrap();
+    let journal = Journal::open(home.path()).unwrap();
+    call(&journal, "pinned");
+    let later = crate::store::now_secs() + 15 * 24 * 60 * 60;
+    let pin = journal.pin().unwrap();
+    let expired = expire_at(&journal, Retention::default(), later).unwrap();
+    assert_eq!(expired.calls, 0);
+    assert_eq!(journal.sessions().unwrap().len(), 1);
+    drop(pin);
+    let expired = expire_at(&journal, Retention::default(), later).unwrap();
+    assert_eq!(expired.calls, 1);
+}
+
+#[test]
+fn staging_a_dead_writer_left_is_swept() {
+    let home = tempfile::tempdir().unwrap();
+    let journal = Journal::open(home.path()).unwrap();
+    let session = journal.sessions_dir().join(Journal::session_digest("dead"));
+    let staging = session.join(".staging-00000000000000000001-0a0b0c0d");
+    std::fs::create_dir_all(staging.join("blobs")).unwrap();
+    std::fs::write(staging.join("blobs/0"), vec![0u8; 64]).unwrap();
+    expire_at(&journal, Retention::default(), crate::store::now_secs()).unwrap();
+    assert!(!staging.exists());
+    assert!(!session.exists());
+}

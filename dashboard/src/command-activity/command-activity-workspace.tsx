@@ -52,7 +52,7 @@ export function CommandActivityWorkspace(props: { harness?: string | null }) {
         onHealthRepaired={activity.retry}
       />
       <FrictionMetricsPanel harness={props.harness ?? null} />
-      {props.harness ? null : <UndoJournalPanel />}
+      {props.harness ? null : <UndoJournalPanel activityKey={activity.pageData?.items[0]?.activity_id ?? null} />}
       <p className="rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600">
         {commandExecutionEvidenceCopy(props.harness ?? null, hasPostProof)}
       </p>

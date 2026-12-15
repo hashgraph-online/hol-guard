@@ -22,6 +22,10 @@ pub struct CallRecord {
     /// What made this record: a contained run, or a restore keeping the
     /// state it was about to replace.
     pub origin: Origin,
+    /// Set on the records one restore writes, one per root, so undoing that
+    /// restore puts every root back together.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
     pub entries: Vec<Kept>,
 }
 
@@ -132,6 +136,7 @@ mod tests {
             root: encode(b"/work/example"),
             created_at: 1,
             origin: Origin::Run,
+            group: None,
             entries: vec![
                 Kept {
                     path: encode(b"notes.txt"),

@@ -4,6 +4,11 @@
 //! the same session, so a restore can itself be undone. It then writes
 //! through directory descriptors reached without following links, so it
 //! never writes outside the record's root.
+//!
+//! A restore pins the journal from planning to the last write, so expiry
+//! cannot remove a kept copy part way. A restore that touches several roots
+//! writes one record per root, tied by a group: undoing any of them undoes
+//! the whole restore.
 
 use std::collections::BTreeMap;
 use std::fs::File;
@@ -36,7 +41,8 @@ pub struct Restored {
     /// Paths that could not be put back: a missing blob, or a parent that is
     /// no longer a directory.
     pub skipped: usize,
-    /// The record keeping what the restore replaced.
+    /// A record keeping what the restore replaced. When the restore touched
+    /// several roots, restoring this call restores all of their records.
     pub undo: Option<String>,
 }
 
@@ -48,7 +54,9 @@ struct Target {
 
 /// Restores a selection.
 pub fn restore(journal: &Journal, selection: &Selection, budget: Budget) -> Result<Restored> {
+    let _pin = journal.pin()?;
     let (digest, plan) = plan(journal, selection)?;
+    let group = crate::store::new_call_id()?;
     let mut restored = Restored::default();
     for (root, targets) in plan {
         let named: Vec<Named> = targets
@@ -63,10 +71,11 @@ pub fn restore(journal: &Journal, selection: &Selection, budget: Budget) -> Resu
             })
             .collect();
         let mut writer = journal.begin_in(&digest, &root, Origin::Restore)?;
+        writer.set_group(&group);
         keep_named(&mut writer, &root, &named, budget)?;
         let undo = writer.commit()?;
         apply(&root, &targets, &mut restored)?;
-        restored.undo = undo.or(restored.undo.take());
+        restored.undo = restored.undo.take().or(undo);
     }
     Ok(restored)
 }
@@ -79,12 +88,22 @@ fn plan(journal: &Journal, selection: &Selection) -> Result<(String, Plan)> {
     let digest = match selection {
         Selection::Call(call) => {
             let (digest, record) = journal.find_call(call)?.ok_or(not_found)?;
-            add(journal, &digest, &record, &mut plan, |_| true);
+            match &record.group {
+                // One record of a restore's group: undo every root it wrote.
+                Some(group) => {
+                    for member in journal.calls_in(&digest)? {
+                        if member.group.as_ref() == Some(group) {
+                            add(journal, &digest, &member, &mut plan, |_, _| true);
+                        }
+                    }
+                }
+                None => add(journal, &digest, &record, &mut plan, |_, _| true),
+            }
             digest
         }
         Selection::Session(digest) => {
             for record in journal.calls_in(digest)? {
-                add(journal, digest, &record, &mut plan, |_| true);
+                add(journal, digest, &record, &mut plan, |_, _| true);
             }
             if plan.is_empty() {
                 return Err(not_found);
@@ -109,8 +128,14 @@ fn plan(journal: &Journal, selection: &Selection) -> Result<(String, Plan)> {
                 }
             }
             let (digest, record) = newest.ok_or(not_found)?;
-            add(journal, &digest, &record, &mut plan, |kept| {
+            // The path, and every directory above it the record kept, so a
+            // file a recursive delete removed comes back with its parents.
+            add(journal, &digest, &record, &mut plan, |kept, prior| {
                 kept == path.as_slice()
+                    || (matches!(prior, Prior::Dir { .. })
+                        && path.len() > kept.len()
+                        && path.starts_with(kept)
+                        && path[kept.len()] == b'/')
             });
             digest
         }
@@ -125,7 +150,7 @@ fn add(
     digest: &str,
     record: &CallRecord,
     plan: &mut Plan,
-    mut select: impl FnMut(&[u8]) -> bool,
+    mut select: impl FnMut(&[u8], &Prior) -> bool,
 ) {
     let Some(root) = decode(&record.root).map(|bytes| PathBuf::from(at::name(&bytes))) else {
         return;
@@ -135,7 +160,8 @@ fn add(
         let Some(path) = decode(&kept.path) else {
             continue;
         };
-        if components(&path).is_none() || !select(&path) || targets.contains_key(&path) {
+        if components(&path).is_none() || !select(&path, &kept.prior) || targets.contains_key(&path)
+        {
             continue;
         }
         let blob = match &kept.prior {
@@ -153,7 +179,10 @@ fn add(
 }
 
 /// Removes what should be absent, deepest first, then puts back the rest,
-/// shallowest first, so a directory exists before what goes in it.
+/// shallowest first, so a directory exists before what goes in it. A
+/// directory stays open to its owner until its contents are back; the kept
+/// modes are set last, deepest first, so a read-only directory is filled
+/// before it closes.
 fn apply(
     root: &std::path::Path,
     targets: &BTreeMap<Vec<u8>, Target>,
@@ -182,6 +211,7 @@ fn apply(
         .filter(|(_, target)| target.prior != Prior::Absent)
         .collect();
     present.sort_by_key(|(path, _)| depth(path));
+    let mut modes: Vec<(&Vec<u8>, u32)> = Vec::new();
     for (path, target) in present {
         let parts = components(path).unwrap_or_default();
         let parent = match at::open_parent(root_fd.as_fd(), &parts) {
@@ -193,7 +223,13 @@ fn apply(
         };
         let leaf = leaf_of(path);
         let done = match &target.prior {
-            Prior::Dir { mode } => at::ensure_dir(parent.as_fd(), leaf, *mode).is_ok(),
+            Prior::Dir { mode } => {
+                let made = at::ensure_dir(parent.as_fd(), leaf, *mode | 0o700).is_ok();
+                if made {
+                    modes.push((path, *mode));
+                }
+                made
+            }
             Prior::Link { target: link } => decode(link)
                 .is_some_and(|link| at::replace_link(parent.as_fd(), leaf, &link).is_ok()),
             Prior::File { mode, .. } => target
@@ -209,6 +245,13 @@ fn apply(
             restored.paths += 1;
         } else {
             restored.skipped += 1;
+        }
+    }
+    modes.sort_by_key(|(path, _)| std::cmp::Reverse(depth(path)));
+    for (path, mode) in modes {
+        let parts = components(path).unwrap_or_default();
+        if let Ok(Some(parent)) = at::open_parent(root_fd.as_fd(), &parts) {
+            let _ = at::ensure_dir(parent.as_fd(), leaf_of(path), mode);
         }
     }
     Ok(())

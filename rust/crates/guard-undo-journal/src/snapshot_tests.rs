@@ -110,3 +110,50 @@ fn a_snapshot_over_the_entry_budget_is_refused() {
     assert!(Snapshot::take(writer, root.path(), budget).is_err());
     assert!(journal.sessions().unwrap().is_empty());
 }
+
+#[test]
+fn an_untouched_socket_is_not_taken_for_new() {
+    let home = tempfile::tempdir().unwrap();
+    let root = workspace();
+    let journal = Journal::open(home.path()).unwrap();
+    let _listener = std::os::unix::net::UnixListener::bind(root.path().join("agent.sock")).unwrap();
+    let writer = journal.begin("s", root.path(), Origin::Run).unwrap();
+    let snapshot = Snapshot::take(writer, root.path(), Budget::default()).unwrap();
+    fs::write(root.path().join("README.md"), "changed\n").unwrap();
+    let call = snapshot.settle().unwrap().unwrap();
+    let kept: Vec<String> = kept_paths(&journal, &call)
+        .into_iter()
+        .map(|(path, _)| path)
+        .collect();
+    assert_eq!(kept, ["README.md"]);
+    crate::restore::restore(
+        &journal,
+        &crate::restore::Selection::Call(call),
+        Budget::default(),
+    )
+    .unwrap();
+    assert!(root.path().join("agent.sock").exists());
+}
+
+#[test]
+fn the_snapshot_is_restorable_before_it_settles() {
+    let home = tempfile::tempdir().unwrap();
+    let root = workspace();
+    let journal = Journal::open(home.path()).unwrap();
+    let writer = journal.begin("s", root.path(), Origin::Run).unwrap();
+    let snapshot = Snapshot::take(writer, root.path(), Budget::default()).unwrap();
+    let call = snapshot.call().to_owned();
+    fs::write(root.path().join("README.md"), "changed\n").unwrap();
+    // The run's process dies: the snapshot never settles.
+    drop(snapshot);
+    crate::restore::restore(
+        &journal,
+        &crate::restore::Selection::Call(call),
+        Budget::default(),
+    )
+    .unwrap();
+    assert_eq!(
+        fs::read_to_string(root.path().join("README.md")).unwrap(),
+        "readme\n"
+    );
+}

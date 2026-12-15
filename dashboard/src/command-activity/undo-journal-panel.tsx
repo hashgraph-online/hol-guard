@@ -64,8 +64,10 @@ function CallRow(props: { call: UndoCall; busy: boolean; onRestore: (call: UndoC
 /**
  * What the undo journal kept from sandboxed commands, and restoring it
  * (GSB-T134). Counts only: the journal never sends a path or contents here.
+ * It reloads whenever `activityKey` (the newest command activity) changes,
+ * and on Refresh.
  */
-export function UndoJournalPanel() {
+export function UndoJournalPanel(props: { activityKey?: string | null }) {
   const [state, setState] = useState<LoadState>({ kind: "loading", previous: null });
   const [restore, setRestore] = useState<RestoreState>({ kind: "idle" });
   const [showAll, setShowAll] = useState(false);
@@ -83,7 +85,9 @@ export function UndoJournalPanel() {
       },
     );
     return () => controller.abort();
-  }, [generation]);
+  }, [generation, props.activityKey]);
+
+  const reload = useCallback(() => setGeneration((value) => value + 1), []);
 
   const run = useCallback(
     async (target: UndoTarget, title: string, description: string) => {
@@ -119,18 +123,26 @@ export function UndoJournalPanel() {
 
   return (
     <section className="min-w-0 space-y-4 rounded-lg border border-slate-200 bg-white p-4" aria-labelledby="undo-journal-title">
-      <div>
-        <h2 id="undo-journal-title" className="font-mono text-[11px] font-semibold uppercase tracking-[0.22em] text-brand-blue">
-          Undo
-        </h2>
-        <p className="mt-1 text-xs text-slate-500">
-          Guard keeps the earlier state of everything a sandboxed command changes in your workspace, for 14 days.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 id="undo-journal-title" className="font-mono text-[11px] font-semibold uppercase tracking-[0.22em] text-brand-blue">
+            Undo
+          </h2>
+          <p className="mt-1 text-xs text-slate-500">
+            Guard keeps the earlier state of everything a sandboxed command changes in your workspace, for 14 days.
+          </p>
+        </div>
+        <ActionButton variant="outline" disabled={state.kind === "loading" || busy} onClick={reload}>
+          Refresh
+        </ActionButton>
       </div>
       {sessions === null && state.kind === "loading" ? <div className="guard-skeleton h-20 w-full" aria-label="Loading the undo journal" /> : null}
       {state.kind === "error" ? (
-        <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900" role="status">
-          {sessions ? "Refresh failed. Showing the last loaded journal." : "The undo journal is unavailable."}
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900" role="status">
+          <p>{sessions ? "Refresh failed. Showing the last loaded journal." : "The undo journal is unavailable."}</p>
+          <ActionButton variant="outline" onClick={reload}>
+            Try again
+          </ActionButton>
         </div>
       ) : null}
       <div aria-live="polite">

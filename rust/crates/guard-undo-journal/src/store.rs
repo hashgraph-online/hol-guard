@@ -4,6 +4,12 @@
 //! directory and renamed into place only once its record is complete, so a
 //! reader never sees half a call. Session directories are named by a digest
 //! of the session id; the id itself is not stored.
+//!
+//! Every writer and every restore holds a shared lock on the journal's lock
+//! file for as long as it uses kept records. Expiry runs only when it can
+//! take that lock exclusively, so it never removes a record a run or a
+//! restore is still using, and any staging directory it finds then belongs
+//! to a writer that is gone.
 
 use std::fs::{self, DirBuilder, File};
 use std::io::Write;
@@ -19,11 +25,26 @@ use crate::{unavailable, JournalError, Result};
 const RECORD: &str = "record.json";
 const BLOBS: &str = "blobs";
 const STAGING_PREFIX: &str = ".staging-";
+const LOCK: &str = "lock";
+const RECORD_SCRATCH: &str = ".record.json.new";
 
 /// An opened journal.
 #[derive(Clone, Debug)]
 pub struct Journal {
     sessions: PathBuf,
+    lock: PathBuf,
+}
+
+/// A shared hold on the journal: expiry waits until every pin is gone.
+#[derive(Debug)]
+pub(crate) struct Pin {
+    _file: File,
+}
+
+/// The exclusive hold expiry runs under.
+#[derive(Debug)]
+pub(crate) struct Sweep {
+    _file: File,
 }
 
 /// One session's calls, oldest first.
@@ -41,7 +62,73 @@ impl Journal {
             path.push(part);
             owner_only_dir(&path)?;
         }
-        Ok(Journal { sessions: path })
+        let lock = path.with_file_name(LOCK);
+        Ok(Journal {
+            sessions: path,
+            lock,
+        })
+    }
+
+    fn lock_file(&self) -> Result<File> {
+        File::options()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .mode(0o600)
+            .custom_flags(nix::libc::O_NOFOLLOW)
+            .open(&self.lock)
+            .map_err(unavailable("cannot open the journal's lock"))
+    }
+
+    /// Holds expiry off until the pin is dropped.
+    pub(crate) fn pin(&self) -> Result<Pin> {
+        let file = self.lock_file()?;
+        file.lock_shared()
+            .map_err(unavailable("cannot lock the journal"))?;
+        Ok(Pin { _file: file })
+    }
+
+    /// The exclusive hold expiry needs, or `None` while a run or a restore
+    /// holds a pin.
+    pub(crate) fn try_sweep(&self) -> Result<Option<Sweep>> {
+        let file = self.lock_file()?;
+        match file.try_lock() {
+            Ok(()) => Ok(Some(Sweep { _file: file })),
+            Err(std::fs::TryLockError::WouldBlock) => Ok(None),
+            Err(_) => Err(JournalError::Unavailable("cannot lock the journal")),
+        }
+    }
+
+    /// Removes the staging directories of writers that are gone. Only a
+    /// [`Sweep`] proves no writer is live, so it is required.
+    pub(crate) fn remove_staging(&self, _sweep: &Sweep) -> Result<usize> {
+        let mut removed = 0;
+        for entry in fs::read_dir(&self.sessions).map_err(unavailable("cannot read the journal"))? {
+            let entry = entry.map_err(unavailable("cannot read the journal"))?;
+            let Some(digest) = entry.file_name().to_str().map(str::to_owned) else {
+                continue;
+            };
+            if !is_digest(&digest) {
+                continue;
+            }
+            let session = self.sessions.join(&digest);
+            let Ok(listing) = fs::read_dir(&session) else {
+                continue;
+            };
+            for call in listing.flatten() {
+                let name = call.file_name();
+                let staged = name
+                    .to_str()
+                    .and_then(|name| name.strip_prefix(STAGING_PREFIX))
+                    .is_some_and(is_call_id);
+                if staged && fs::remove_dir_all(call.path()).is_ok() {
+                    removed += 1;
+                }
+            }
+            let _ = fs::remove_dir(session);
+        }
+        Ok(removed)
     }
 
     pub(crate) fn sessions_dir(&self) -> &Path {
@@ -62,6 +149,7 @@ impl Journal {
     }
 
     pub(crate) fn begin_in(&self, digest: &str, root: &Path, origin: Origin) -> Result<CallWriter> {
+        let pin = self.pin()?;
         let session = self.sessions.join(digest);
         owner_only_dir(&session)?;
         let call = new_call_id()?;
@@ -80,10 +168,13 @@ impl Journal {
                 root: encode(root.as_os_str().as_encoded_bytes()),
                 created_at: now_secs(),
                 origin,
+                group: None,
                 entries: Vec::new(),
             },
             next_blob: 0,
             committed: false,
+            published: false,
+            _pin: pin,
         };
         DirBuilder::new()
             .mode(0o700)
@@ -178,6 +269,9 @@ pub struct CallWriter {
     record: CallRecord,
     next_blob: u64,
     committed: bool,
+    /// Whether the record is already in place (see [`CallWriter::publish`]).
+    published: bool,
+    _pin: Pin,
 }
 
 impl CallWriter {
@@ -216,12 +310,54 @@ impl CallWriter {
         self.record.entries.retain(keep);
     }
 
+    /// Ties this record to the others one restore writes, so undoing any of
+    /// them undoes all.
+    pub(crate) fn set_group(&mut self, group: &str) {
+        self.record.group = Some(group.to_owned());
+    }
+
+    /// Publishes the record as it stands, before the run it guards, so what
+    /// it kept stays restorable even when the run's process dies. The writer
+    /// stays open: [`CallWriter::commit`] then replaces the record.
+    pub(crate) fn publish(&mut self) -> Result<()> {
+        self.write_record(&self.staging.join(RECORD))?;
+        fs::rename(&self.staging, &self.done).map_err(unavailable("cannot write a call record"))?;
+        self.published = true;
+        self.blobs = self.done.join(BLOBS);
+        Ok(())
+    }
+
     /// Writes the record and publishes the call. A call that kept nothing
-    /// leaves nothing behind and returns `None`.
+    /// leaves nothing behind and returns `None`. A published call that fails
+    /// here keeps the record [`CallWriter::publish`] wrote.
     pub fn commit(mut self) -> Result<Option<String>> {
         if self.record.entries.is_empty() {
+            if self.published {
+                self.committed = true;
+                fs::remove_dir_all(&self.done)
+                    .map_err(unavailable("cannot remove a call record"))?;
+                if let Some(session) = self.done.parent() {
+                    let _ = fs::remove_dir(session);
+                }
+            }
             return Ok(None);
         }
+        if self.published {
+            let scratch = self.done.join(RECORD_SCRATCH);
+            let _ = fs::remove_file(&scratch);
+            self.write_record(&scratch)?;
+            fs::rename(&scratch, self.done.join(RECORD))
+                .map_err(unavailable("cannot write a call record"))?;
+        } else {
+            self.write_record(&self.staging.join(RECORD))?;
+            fs::rename(&self.staging, &self.done)
+                .map_err(unavailable("cannot write a call record"))?;
+        }
+        self.committed = true;
+        Ok(Some(self.record.call.clone()))
+    }
+
+    fn write_record(&self, path: &Path) -> Result<()> {
         let text =
             serde_json::to_vec(&self.record).map_err(unavailable("cannot write a call record"))?;
         let mut file = File::options()
@@ -229,20 +365,17 @@ impl CallWriter {
             .create_new(true)
             .mode(0o600)
             .custom_flags(nix::libc::O_NOFOLLOW)
-            .open(self.staging.join(RECORD))
+            .open(path)
             .map_err(unavailable("cannot write a call record"))?;
         file.write_all(&text)
             .and_then(|()| file.sync_all())
-            .map_err(unavailable("cannot write a call record"))?;
-        fs::rename(&self.staging, &self.done).map_err(unavailable("cannot write a call record"))?;
-        self.committed = true;
-        Ok(Some(self.record.call.clone()))
+            .map_err(unavailable("cannot write a call record"))
     }
 }
 
 impl Drop for CallWriter {
     fn drop(&mut self) {
-        if !self.committed {
+        if !self.committed && !self.published {
             let _ = fs::remove_dir_all(&self.staging);
         }
     }
@@ -275,7 +408,7 @@ fn owner_only_dir(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn new_call_id() -> Result<String> {
+pub(crate) fn new_call_id() -> Result<String> {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(unavailable("the clock is before the epoch"))?

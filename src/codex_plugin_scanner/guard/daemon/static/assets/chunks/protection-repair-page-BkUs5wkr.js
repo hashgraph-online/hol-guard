@@ -1,4 +1,4 @@
-import { r as reactExports, dr as fetchEffectiveExtensionControls, bo as fetchResolvedApprovalGate, eV as recoverExtensionControlAuthority, j as jsxRuntimeExports, bp as ApprovalProofModal, dc as ExtensionControlApiError } from "../guard-dashboard.js";
+import { r as reactExports, dt as fetchEffectiveExtensionControls, bo as fetchResolvedApprovalGate, eX as recoverExtensionControlAuthority, j as jsxRuntimeExports, bp as ApprovalProofModal, de as ExtensionControlApiError } from "../guard-dashboard.js";
 const PROTECTION_REPAIR_ROUTE = "/protection/repair";
 const REPAIRABLE_HEALTH = /* @__PURE__ */ new Set(["tampered", "recovery-required"]);
 function protectionRepairView(health, gateReady) {

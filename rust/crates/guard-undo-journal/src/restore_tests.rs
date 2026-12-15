@@ -166,3 +166,78 @@ fn restoring_an_unknown_call_is_an_error() {
     )
     .is_err());
 }
+
+#[test]
+fn a_read_only_directory_is_filled_before_its_mode_comes_back() {
+    let home = tempfile::tempdir().unwrap();
+    let root = workspace();
+    let journal = Journal::open(home.path()).unwrap();
+    let base = root.path().to_path_buf();
+    let locked = base.join("locked");
+    fs::create_dir(&locked).unwrap();
+    fs::write(locked.join("kept.txt"), "kept\n").unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o555)).unwrap();
+    let call = run(&journal, "s", root.path(), || {
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::remove_file(locked.join("kept.txt")).unwrap();
+    });
+    let restored = restore(&journal, &Selection::Call(call), Budget::default()).unwrap();
+    assert_eq!(restored.skipped, 0);
+    assert_eq!(
+        fs::read_to_string(locked.join("kept.txt")).unwrap(),
+        "kept\n"
+    );
+    let mode = fs::metadata(&locked).unwrap().permissions().mode() & 0o777;
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(mode, 0o555);
+}
+
+#[test]
+fn restoring_one_path_brings_back_the_directories_above_it() {
+    let home = tempfile::tempdir().unwrap();
+    let root = workspace();
+    let journal = Journal::open(home.path()).unwrap();
+    let base = root.path().to_path_buf();
+    run(&journal, "s", root.path(), || {
+        fs::remove_dir_all(base.join("src")).unwrap();
+    });
+    let selection = Selection::Path {
+        root: base.clone(),
+        path: b"src/lib.rs".to_vec(),
+    };
+    let restored = restore(&journal, &selection, Budget::default()).unwrap();
+    assert_eq!(restored.skipped, 0);
+    assert_eq!(
+        fs::read_to_string(base.join("src/lib.rs")).unwrap(),
+        "fn a() {}\n"
+    );
+}
+
+#[test]
+fn undoing_a_restore_puts_every_root_back() {
+    let home = tempfile::tempdir().unwrap();
+    let (first, second) = (workspace(), workspace());
+    let journal = Journal::open(home.path()).unwrap();
+    for (root, text) in [(&first, "first run\n"), (&second, "second run\n")] {
+        let notes = root.path().join("notes.txt");
+        run(&journal, "s", root.path(), || {
+            fs::write(&notes, text).unwrap()
+        });
+    }
+    let digest = Journal::session_digest("s");
+    let restored = restore(&journal, &Selection::Session(digest), Budget::default()).unwrap();
+    for root in [&first, &second] {
+        assert_eq!(
+            fs::read_to_string(root.path().join("notes.txt")).unwrap(),
+            "draft\n"
+        );
+    }
+    let undo = Selection::Call(restored.undo.unwrap());
+    restore(&journal, &undo, Budget::default()).unwrap();
+    for (root, text) in [(&first, "first run\n"), (&second, "second run\n")] {
+        assert_eq!(
+            fs::read_to_string(root.path().join("notes.txt")).unwrap(),
+            text
+        );
+    }
+}

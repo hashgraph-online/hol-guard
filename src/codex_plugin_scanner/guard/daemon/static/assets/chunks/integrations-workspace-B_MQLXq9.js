@@ -1,108 +1,4 @@
-import { r as reactExports, j as jsxRuntimeExports, bI as GuardModalLayer, aU as HiMiniExclamationTriangle, bd as HiMiniWrenchScrewdriver, f1 as fetchBrowserProtectionApi, cC as guardAwareHref, f2 as loadCurrentDashboardBuild, f3 as isProviderId, f4 as DASHBOARD_LOCATION_EVENT, f5 as parseDiscoveryProjection, f6 as joinDiscoveryPlacements, i as HiMiniArrowPath, f7 as ProviderIntegrationApiError, f8 as safeHttpsUrl, f9 as previewProviderConnect, Q as SectionLabel, aO as HiMiniXMark, A as ActionButton, fa as connectProvider, bX as HiMiniArrowTopRightOnSquare, fb as undoProviderQuiet, fc as sponsoredProviderIds, fd as joinProviderPlacements, fe as fetchProviderDetail, eK as fetchDiscoveryPlacements, ff as fetchProviderList, aH as HiMiniShieldCheck, $ as HiMiniChevronRight, eo as sponsoredCardLabel, cn as HiMiniArrowLeft, fg as HiMiniCheckBadge } from "../guard-dashboard.js";
-function ConfirmDialogPanel(props) {
-  const tone = props.tone ?? "default";
-  const destructive = tone === "destructive";
-  const cancelLabel = props.cancelLabel ?? "Cancel";
-  const ToneIcon = destructive ? HiMiniExclamationTriangle : HiMiniWrenchScrewdriver;
-  const confirmButton = /* @__PURE__ */ jsxRuntimeExports.jsx(
-    "button",
-    {
-      type: "button",
-      autoFocus: !destructive,
-      onClick: props.onConfirm,
-      className: `inline-flex min-h-11 items-center rounded-lg px-4 text-sm font-semibold text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue/40 focus-visible:ring-offset-2 ${destructive ? "bg-brand-attention hover:bg-brand-attention/90" : "bg-brand-blue hover:bg-brand-blue/90"}`,
-      children: props.confirmLabel
-    }
-  );
-  const cancelButton = /* @__PURE__ */ jsxRuntimeExports.jsx(
-    "button",
-    {
-      type: "button",
-      autoFocus: destructive,
-      onClick: props.onCancel,
-      className: "inline-flex min-h-11 items-center rounded-lg border border-slate-200 bg-white px-4 text-sm font-medium text-brand-dark transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue/40 focus-visible:ring-offset-2",
-      children: cancelLabel
-    }
-  );
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs(
-    "div",
-    {
-      className: `rounded-2xl border bg-white p-6 shadow-xl ${destructive ? "border-brand-attention/15" : "border-brand-blue/15"}`,
-      children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-start gap-3", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx(
-            "span",
-            {
-              className: `inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${destructive ? "bg-brand-attention/10" : "bg-brand-blue/10"}`,
-              children: /* @__PURE__ */ jsxRuntimeExports.jsx(
-                ToneIcon,
-                {
-                  className: `h-5 w-5 ${destructive ? "text-brand-attention" : "text-brand-blue"}`,
-                  "aria-hidden": "true"
-                }
-              )
-            }
-          ),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { className: "text-base font-semibold text-brand-dark", children: props.title }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("p", { id: props.descriptionId, className: "mt-2 text-sm text-slate-500", children: props.description })
-          ] })
-        ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-6 flex flex-wrap gap-2", children: destructive ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-          cancelButton,
-          confirmButton
-        ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-          confirmButton,
-          cancelButton
-        ] }) })
-      ]
-    }
-  );
-}
-function ConfirmDialog(props) {
-  const descriptionId = reactExports.useId();
-  return /* @__PURE__ */ jsxRuntimeExports.jsx(
-    GuardModalLayer,
-    {
-      ariaLabel: props.title,
-      ariaDescribedBy: descriptionId,
-      onClose: props.onCancel,
-      panelClassName: "w-full max-w-sm",
-      children: /* @__PURE__ */ jsxRuntimeExports.jsx(ConfirmDialogPanel, { ...props, descriptionId })
-    }
-  );
-}
-function useConfirmDialog() {
-  const [pending, setPending] = reactExports.useState(null);
-  const pendingRef = reactExports.useRef(null);
-  const confirm = reactExports.useCallback((options) => {
-    return new Promise((resolve) => {
-      pendingRef.current?.resolve(false);
-      const next = { options, resolve };
-      pendingRef.current = next;
-      setPending(next);
-    });
-  }, []);
-  const settle = reactExports.useCallback((value) => {
-    pendingRef.current?.resolve(value);
-    pendingRef.current = null;
-    setPending(null);
-  }, []);
-  reactExports.useEffect(() => {
-    return () => {
-      pendingRef.current?.resolve(false);
-    };
-  }, []);
-  const dialog = pending !== null ? /* @__PURE__ */ jsxRuntimeExports.jsx(
-    ConfirmDialog,
-    {
-      ...pending.options,
-      onConfirm: () => settle(true),
-      onCancel: () => settle(false)
-    }
-  ) : null;
-  return { confirm, dialog };
-}
+import { j as jsxRuntimeExports, f3 as fetchBrowserProtectionApi, cC as guardAwareHref, f4 as loadCurrentDashboardBuild, f5 as isProviderId, f6 as DASHBOARD_LOCATION_EVENT, r as reactExports, f7 as parseDiscoveryProjection, f8 as joinDiscoveryPlacements, i as HiMiniArrowPath, f9 as ProviderIntegrationApiError, fa as safeHttpsUrl, fb as previewProviderConnect, bI as GuardModalLayer, Q as SectionLabel, aO as HiMiniXMark, A as ActionButton, fc as connectProvider, bX as HiMiniArrowTopRightOnSquare, fd as undoProviderQuiet, fe as sponsoredProviderIds, ff as joinProviderPlacements, fg as fetchProviderDetail, eM as fetchDiscoveryPlacements, fh as fetchProviderList, aH as HiMiniShieldCheck, $ as HiMiniChevronRight, eq as sponsoredCardLabel, cn as HiMiniArrowLeft, fi as HiMiniCheckBadge } from "../guard-dashboard.js";
 const PULSE_SITE_URL = "https://pulse.yanez.ai/?referrer_id=holguard";
 const PULSE_LABEL_CLASS = "text-xs font-semibold uppercase tracking-[0.18em] text-slate-500";
 const PULSE_INPUT_CLASS = "mt-2 min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-brand-dark focus:border-brand-blue focus:outline-none focus:ring-2 focus:ring-brand-blue/20";
@@ -1372,40 +1268,38 @@ function IntegrationsWorkspace(props) {
   return props.route.kind === "integrations" ? /* @__PURE__ */ jsxRuntimeExports.jsx(MovedToBrowserSettings, {}) : /* @__PURE__ */ jsxRuntimeExports.jsx(ProviderDetailPage, { providerId: props.route.providerId }, props.route.providerId);
 }
 export {
-  fetchBrowserArea as $,
+  siteSections as $,
   ACTION as A,
   BROWSER_AREA_HREF as B,
-  ConfirmDialog as C,
-  previewRevoke as D,
+  previewForget as C,
+  previewBlock as D,
   ErrorNote as E,
   Field as F,
-  previewForget as G,
-  previewBlock as H,
+  Empty as G,
+  Row as H,
   IconTile as I,
-  Empty as J,
-  Row as K,
-  sessionHeadline as L,
-  profileModeLabel as M,
-  profileModeDetail as N,
-  Details as O,
+  sessionHeadline as J,
+  profileModeLabel as K,
+  profileModeDetail as L,
+  Details as M,
+  Identifier as N,
+  targetLabel as O,
   PULSE_INPUT_CLASS as P,
-  Identifier as Q,
+  remainingLabel as Q,
   RowList as R,
   Section as S,
-  targetLabel as T,
-  remainingLabel as U,
-  shortHash as V,
-  Group as W,
-  promptCountText as X,
-  SITE_GRANT_SUGGESTION as Y,
-  siteRowLabel as Z,
-  hiddenSitesNote as _,
+  shortHash as T,
+  Group as U,
+  promptCountText as V,
+  SITE_GRANT_SUGGESTION as W,
+  siteRowLabel as X,
+  hiddenSitesNote as Y,
+  fetchBrowserArea as Z,
+  browserHeroSummary as _,
   PULSE_SITE_URL as a,
-  browserHeroSummary as a0,
-  siteSections as a1,
-  isBrowserAreaPath as a2,
-  parseIntegrationsRoute as a3,
-  IntegrationsWorkspace as a4,
+  isBrowserAreaPath as a0,
+  parseIntegrationsRoute as a1,
+  IntegrationsWorkspace as a2,
   PULSE_LABEL_CLASS as b,
   ProviderListPanel as c,
   fetchBrowserDrivers as d,
@@ -1418,17 +1312,17 @@ export {
   ExtensionsLoadingState as k,
   ExtensionsLoadError as l,
   providerHref as m,
-  useDiscoveryFeed as n,
-  useJoinedDiscovery as o,
+  useJoinedDiscovery as n,
+  pushExtensionHistory as o,
   pulseCooldownLabel as p,
-  pushExtensionHistory as q,
+  ExtensionsNotFound as q,
   replaceExtensionHistory as r,
-  ExtensionsNotFound as s,
-  BROWSER_SETTINGS_HREF as t,
-  useConfirmDialog as u,
-  BROWSER_AREA_DENSITIES as v,
-  densityLabel as w,
-  settledMessage as x,
-  applyBrowserChange as y,
-  previewQuestion as z
+  BROWSER_SETTINGS_HREF as s,
+  BROWSER_AREA_DENSITIES as t,
+  useDiscoveryFeed as u,
+  densityLabel as v,
+  settledMessage as w,
+  applyBrowserChange as x,
+  previewQuestion as y,
+  previewRevoke as z
 };
