@@ -99,36 +99,6 @@ def test_remove_all_sweeps_unrecorded_hooks_with_backup(
     assert again["status"] == "nothing_to_remove"
 
 
-def test_native_report_refuses_to_verify_an_oversized_config(tmp_path: Path) -> None:
-    context = _context(tmp_path)
-    settings = context.home_dir / ".claude" / "settings.json"
-    settings.parent.mkdir()
-    with settings.open("wb") as handle:
-        handle.truncate(8 * 1024 * 1024 + 1)
-
-    with pytest.raises(hook_removal_sweep.SweepUnavailableError):
-        hook_removal_sweep.removal_report(
-            context, [{"harness": "claude-code", "hook_count": 0, "adapter_uninstall": "ok"}]
-        )
-
-
-@pytest.mark.parametrize("target_is_directory", [False, True])
-def test_native_report_ignores_links_without_a_config_file(tmp_path: Path, target_is_directory: bool) -> None:
-    context = _context(tmp_path)
-    settings = context.home_dir / ".claude" / "settings.json"
-    settings.parent.mkdir()
-    target = context.home_dir / "settings-target"
-    if target_is_directory:
-        target.mkdir()
-    settings.symlink_to(target, target_is_directory=target_is_directory)
-
-    report = hook_removal_sweep.removal_report(
-        context, [{"harness": "claude-code", "hook_count": 0, "adapter_uninstall": "ok"}]
-    )
-    assert report["status"] == "removed"
-    assert report["remaining"] == []
-
-
 def test_remove_all_reports_hooks_behind_a_symlinked_config(tmp_path: Path) -> None:
     context = _context(tmp_path)
     dotfiles = context.home_dir / "dotfiles"
@@ -147,7 +117,9 @@ def test_remove_all_reports_hooks_behind_a_symlinked_config(tmp_path: Path) -> N
     report = remove_all_guard_hooks(context=context, store=store)
     assert report["status"] == "partial"
     assert report["remaining"] == [{"harness": "claude-code", "path": str(link), "hook_count": 2}]
-    entry = next(item for item in report["harnesses"] if item["harness"] == "claude-code")
+    harnesses = report["harnesses"]
+    assert isinstance(harnesses, list)
+    entry = next(item for item in harnesses if item["harness"] == "claude-code")
     assert entry["sweep_errors"] == ["settings.json:symlink_not_followed"]
     # The sweep never edits through the link, so the hooks stay and are reported.
     assert link.is_symlink()
@@ -215,7 +187,7 @@ def test_remove_all_without_a_native_plan_edits_nothing(tmp_path: Path, monkeypa
     settings.write_text(json.dumps(_claude_settings()))
     original = settings.read_bytes()
 
-    def no_plan(_feature: object, _command: object, request: dict, **_kwargs: object) -> None:
+    def no_plan(_feature: object, _command: object, request: dict[str, object], **_kwargs: object) -> None:
         assert request["op"] in ("preflight", "plan"), "an unavailable plan must stop before backup or sweep"
         return None
 

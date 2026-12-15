@@ -41,6 +41,7 @@ function normalizeHarnessRows(value) {
     return [
       {
         harness: item.harness,
+        scan_unavailable: Array.isArray(item.reasons) && item.reasons.includes("hook_scan_unavailable"),
         hook_count: typeof item.hook_count === "number" ? item.hook_count : void 0,
         files_with_hooks: Array.isArray(item.files_with_hooks) ? item.files_with_hooks.filter((entry) => typeof entry === "string") : void 0,
         adapter_uninstall: typeof item.adapter_uninstall === "string" ? item.adapter_uninstall : void 0,
@@ -54,7 +55,7 @@ function normalizeHookRemovalReport(payload) {
     throw new GuardRepairRequestError(502, "invalid_response", "Guard returned an invalid removal result.");
   }
   const postState = isRecord(payload.post_state) ? {
-    clean: payload.post_state.clean === true,
+    clean: payload.post_state.clean === true && Array.isArray(payload.post_state.remaining_harnesses) && payload.post_state.remaining_harnesses.length === 0,
     remaining_harnesses: normalizeHarnessRows(payload.post_state.remaining_harnesses)
   } : void 0;
   return {

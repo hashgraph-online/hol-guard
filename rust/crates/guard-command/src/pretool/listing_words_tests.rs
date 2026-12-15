@@ -85,3 +85,24 @@ fn zsh_extended_glob_operators_make_the_word_a_glob() {
     let words = quoted_words("ls ~/site").expect("words");
     assert!(!words[1].unquoted_glob);
 }
+
+/// The parser keeps the backslash of a double-quoted `\$` or `` \` ``, so a
+/// quoted bracket class around either one is still a literal word under the
+/// spelling callers match against.
+#[test]
+fn an_escaped_substitution_character_is_literal_in_the_parser_spelling() {
+    let words = literal_words(r#"grep -nE "['\"\`]/(api|docs)/[A-Za-z]" README.md"#);
+    assert!(words.contains(&r#"['"`]/(api|docs)/[A-Za-z]"#.to_owned()));
+    assert!(words.contains(&r#"['"\`]/(api|docs)/[A-Za-z]"#.to_owned()));
+    let words = literal_words(r#"grep -nE "[\$]x" README.md"#);
+    assert!(words.contains(&r"[\$]x".to_owned()));
+}
+
+/// A glob whose escaped half is quoted shares its parser spelling with a fully
+/// quoted pattern, so neither spelling of that pattern may be listed literal.
+#[test]
+fn a_parser_spelling_shared_with_an_unquoted_glob_is_not_literal() {
+    let words = literal_words(r#"grep -e "." -e ".env.[\$]*" -e .env."[\$]"* README.md"#);
+    assert!(!words.contains(&r".env.[\$]*".to_owned()));
+    assert!(!words.contains(&r".env.[$]*".to_owned()));
+}
