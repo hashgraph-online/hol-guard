@@ -171,13 +171,13 @@ fn option_value(word: &str) -> Option<(Option<&str>, ValueCheck)> {
 /// an option word, which would leave the option after it unchecked.
 fn plain_browser_name(name: &str) -> bool {
     let bytes = name.as_bytes();
-    !name.is_empty()
-        && !name.starts_with('-')
-        && name.len() <= 32
-        && !(bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':')
-        && bytes
-            .iter()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b':' | b'_'))
+    let drive_prefix = bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':';
+    if name.is_empty() || name.starts_with('-') || name.len() > 32 || drive_prefix {
+        return false;
+    }
+    bytes
+        .iter()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b':' | b'_'))
 }
 
 /// Whether every address in one word is loopback. An address starts after `://`, or after a
