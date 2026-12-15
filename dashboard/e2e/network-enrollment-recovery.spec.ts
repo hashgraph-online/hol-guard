@@ -274,14 +274,22 @@ test("workspace changes during a status check invalidate the response", async ({
   await expect(panel).not.toContainText(confirmation.display_name);
 });
 
-test("an ended run can be replaced explicitly without another registration", async ({ page }) => {
+for (const offline of [false, true]) test(`an ended run can be replaced without another registration (offline=${offline})`, async ({ page }) => {
   const { panel, calls } = await enrollFixture(page, "pending");
   const check = panel.getByRole("button", { name: "Check registration", exact: true });
   await check.click();
   await expect(panel.getByText(/Add credits/)).toBeVisible();
   await check.click();
   await page.route("**/broker/pair", route => route.fulfill({ status: 409, json: { error: "network_run_ended" } }), { times: 1 });
+  if (offline) await page.route("**/v1/swarm", route => route.fulfill({ status: 503, json: {} }), { times: 1 });
   await panel.getByRole("button", { name: "Connect agent" }).click();
+  if (offline) {
+    await expect(panel.getByRole("alert")).toContainText("couldn’t check Swarm sessions");
+    await expect(panel.getByLabel("Replacement agent")).toHaveCount(0);
+    await panel.getByRole("button", { name: "Refresh agents" }).click();
+    await expect(panel.getByLabel("Replacement agent")).toBeVisible();
+    expect(calls.some(c => c.action === "pair")).toBe(false);
+  }
   const connect = panel.getByRole("button", { name: "Connect replacement agent" });
   await expect(connect).toBeDisabled();
   await panel.getByLabel("Replacement agent").selectOption(selection.agent_ref);
