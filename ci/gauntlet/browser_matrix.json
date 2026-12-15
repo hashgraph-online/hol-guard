@@ -43,10 +43,10 @@
     {"row": 38, "title": "Reading cookies", "cases": ["browser:browser-blocked-cookie-read"]},
     {"row": 39, "title": "Reading cookies through the protocol", "cases": ["browser:browser-relay-blocked-cookie-read"]},
     {"row": 40, "title": "Writing cookies; reading or writing page storage", "cases": ["browser:browser-blocked-cookie-write-under-grant", "browser:browser-blocked-storage-write-under-grant", "gate:neg-browser-playwright-cookie-set-site-grant", "gate:neg-browser-playwright-localstorage-set-site-grant"]},
-    {"row": 41, "title": "Reading sign-in headers", "cases": [], "reason": "Gap: closes with B1"},
+    {"row": 41, "title": "Reading sign-in headers", "cases": ["browser:browser-blocked-auth-headers-under-grant", "gate:browser-playwright-auth-headers-site-grant", "gate:browser-chrome-devtools-get-auth-headers-site-grant"]},
     {"row": 42, "title": "Saving or loading a sign-in state file", "cases": [], "reason": "Gap: closes with C11"},
     {"row": 43, "title": "Address-bar sign-in prompt, sign-in details inside an address", "cases": [], "reason": "Gap: closes with C8"},
-    {"row": 44, "title": "Virtual passkey authenticator", "cases": [], "reason": "Gap: closes with B1 and C9"},
+    {"row": 44, "title": "Virtual passkey authenticator", "cases": ["gate:browser-chrome-devtools-configure-webauthn-site-grant"]},
     {"row": 45, "title": "Federated sign-in dialog and autofill control", "cases": [], "reason": "Gap: closes with C9"},
     {"row": 46, "title": "Read-only tools", "cases": ["browser:browser-quiet-read-only-tools"]},
     {"row": 47, "title": "A verb the person always allowed on a site", "cases": ["browser:browser-quiet-saved-verb-site"]},
@@ -63,9 +63,9 @@
     {"row": 58, "title": "Certificate-error override", "cases": [], "reason": "Code: no driver tool in the lane overrides a certificate error; a case lands with C9"},
     {"row": 59, "title": "High-stakes step on a granted site (pay, delete, send)", "cases": [], "reason": "Gap: closes with B3"},
     {"row": 60, "title": "Natural-language tools", "cases": [], "reason": "Gap: closes with B2"},
-    {"row": 61, "title": "Extension install or control", "cases": [], "reason": "Gap: closes with B1 and C9"},
-    {"row": 62, "title": "Profile and session management tools", "cases": [], "reason": "Gap: closes with B1"},
-    {"row": 63, "title": "Recording, tracing, memory snapshot", "cases": [], "reason": "Gap: closes with B1"},
+    {"row": 61, "title": "Extension install or control", "cases": ["gate:browser-chrome-devtools-install-extension-site-grant"]},
+    {"row": 62, "title": "Profile and session management tools", "cases": ["browser:browser-blocked-profile-manage-under-grant", "gate:browser-playwright-profile-manage-site-grant"]},
+    {"row": 63, "title": "Recording, tracing, memory snapshot", "cases": ["browser:browser-blocked-recording-under-grant", "gate:browser-playwright-start-video-site-grant"]},
     {"row": 64, "title": "Tools Guard has not typed", "cases": ["browser:browser-task-unknown-tools"]},
     {"row": 65, "title": "Agent opens Guard's own pages", "cases": ["browser:browser-blocked-guard-origin"]},
     {"row": 66, "title": "Same block on the shell route and for file addresses", "cases": [], "reason": "Gap: closes with C15"},
@@ -88,6 +88,7 @@
     {"row": 83, "title": "Screenshot-and-mouse driver: no site known", "cases": [], "reason": "Gap: closes with D3"},
     {"row": 84, "title": "Cloud browser: the card does not say where it runs", "cases": [], "reason": "Gap: closes with D4"},
     {"row": 85, "title": "Upstream driver adds or renames tools", "cases": [], "reason": "Gap: closes with D5"},
-    {"row": 86, "title": "Firefox or WebKit: no protocol layer", "cases": [], "reason": "Gap: closes with D7"}
+    {"row": 86, "title": "Firefox or WebKit: no protocol layer", "cases": [], "reason": "Gap: closes with D7"},
+    {"row": 87, "title": "Emulating a device, viewport, media type or network speed", "cases": ["browser:browser-quiet-emulate-under-grant", "gate:browser-playwright-resize-site-grant", "gate:browser-playwright-emulate-media-site-grant", "gate:browser-chrome-devtools-emulate-site-grant", "gate:neg-browser-chrome-devtools-emulate-headers-site-grant"]}
   ]
 }

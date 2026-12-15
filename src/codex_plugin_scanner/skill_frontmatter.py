@@ -18,6 +18,21 @@ class _SkillLoader(yaml.SafeLoader):
         super().flatten_mapping(node)
 
 
+class _VerificationLoader(_SkillLoader):
+    def get_single_node(self) -> yaml.Node | None:
+        node = super().get_single_node()
+        if isinstance(node, MappingNode):
+            seen: set[str] = set()
+            for key, _ in node.value:
+                if not isinstance(key, yaml.ScalarNode) or key.tag != "tag:yaml.org,2002:str":
+                    raise yaml.YAMLError("Skill field names must be plain string keys")
+                if key.value in ("name", "description"):
+                    if key.value in seen:
+                        raise yaml.YAMLError("Duplicate required skill field")
+                    seen.add(key.value)
+        return node
+
+
 def resolve_skill_files(root: Path, skills_dir: Path) -> tuple[tuple[Path, ...], bool]:
     """List in-root skill files and report entries that resolve outside the package."""
     if not resolves_within_root(root, skills_dir, require_exists=True):
@@ -46,7 +61,7 @@ def read_skill_metadata(root: Path, skill_file: Path) -> dict[str, object] | Non
     return parse_skill_metadata(read_text_file_within_root(root, skill_file))
 
 
-def parse_skill_metadata(content: str) -> dict[str, object] | None:
+def parse_skill_metadata(content: str, *, verify: bool = False) -> dict[str, object] | None:
     """Parse the frontmatter of an in-memory skill document."""
     lines = content.splitlines()
     closing = skill_frontmatter_end(lines)
@@ -56,7 +71,7 @@ def parse_skill_metadata(content: str) -> dict[str, object] | None:
     if len(frontmatter) > 32_768:
         return None
     try:
-        parsed: object = yaml.load(frontmatter, Loader=_SkillLoader)
-    except (AttributeError, KeyError, RecursionError, ValueError, yaml.YAMLError):
+        parsed: object = yaml.load(frontmatter, Loader=_VerificationLoader if verify else _SkillLoader)
+    except (AttributeError, KeyError, OverflowError, RecursionError, ValueError, yaml.YAMLError):
         return None
     return cast("dict[str, object]", parsed) if isinstance(parsed, dict) else None
