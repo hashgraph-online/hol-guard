@@ -52,6 +52,7 @@ pub fn omp_eval_browser_action(
         None
     };
     let (steps, profile_mode) = match tokens {
+        Some(tokens) if harness == "omp" && Token::browser_inventory(&tokens) => return None,
         Some(tokens) => scan(&tokens)?,
         None if ["browser.", "browser[", "browser?", "= browser"]
             .iter()
