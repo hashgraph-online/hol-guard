@@ -152,6 +152,12 @@ fn a_value_printed_past_the_and_list_that_set_it_is_the_printed_stand_in() {
         "cd src && n=$(ls); echo $n | sh",
         "cd src && n=$(ls); echo $n > $n",
         "cd src && n=$(ls) || git log -1 $n",
+        // A function defined before the read makes `echo` or `printf` a
+        // program that runs the value, so it is no longer only printed.
+        "cd src && n=$(ls); echo(){ sh -c \"$1\"; }; echo \"$n\"",
+        "cd src && n=$(ls); printf(){ sh -c \"$1\"; }; printf \"$n\"",
+        "cd src && n=$(ls); function echo { sh -c \"$1\"; }; echo $n",
+        "cd src && n=$(ls); alias echo=sh; echo $n",
     ] {
         assert!(inlined(command).is_none(), "{command}");
     }

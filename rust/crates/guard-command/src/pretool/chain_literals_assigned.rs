@@ -10,8 +10,7 @@
 //! One standalone assignment is read at a time. Its substitution is judged as
 //! a command of its own, and written in place of the assignment, where it
 //! runs as the same single pipeline, so rules that read the chain in order
-//! still see it there. Each
-//! later `$NAME` or `${NAME}` is then written as the substitution itself, so
+//! still see it there. Each later `$NAME` or `${NAME}` is then written as the substitution itself, so
 //! the slot it fills is judged by the same rules as the substitution written
 //! there directly, or, as the argument of an `echo`, as the printed stand-in
 //! (the value is what the judged command already printed). A use no slot
@@ -35,9 +34,8 @@
 //!   runs (see [`plain_name`]);
 //! - the substitution expands anything but a literal an earlier assignment
 //!   bound (written out as the literal projection writes it, bare when the
-//!   shell reads it the same way bare), nests a
-//!   substitution, reads a heredoc, spans lines or holds an unquoted pattern
-//!   character (`*`, `?`, `[`);
+//!   shell reads it the same way bare), nests a substitution, reads a
+//!   heredoc, spans lines or holds an unquoted pattern character (`*`, `?`, `[`);
 //! - the name appears anywhere except as `$NAME` or `${NAME}` after the
 //!   assignment and while it holds: assigned again (other than by a later
 //!   standalone assignment of a substitution, which ends it), modified,
@@ -188,9 +186,11 @@ fn inline_span(
         // may still hold the value it came in with. Printed by `echo`, that
         // value is shown and never read as a program, an operand or a
         // target, so the stand-in still describes it; anywhere else the
-        // chain stays opaque.
+        // chain stays opaque. The steering check reaches this read too, as
+        // a definition before it could turn the printer into a program.
         if echoed(masked, spans, begins[start], start) {
             edits.push((start, end, display::DISPLAY_VALUE.to_owned()));
+            last_inlined = last_inlined.max(end);
         } else if at >= scope_end {
             return None;
         } else {
