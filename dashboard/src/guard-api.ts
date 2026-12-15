@@ -1320,6 +1320,14 @@ export async function fetchBrowserProtectionApi(input: string, init?: RequestIni
   return fetchWithGuardAuth(input, init);
 }
 
+/** The undo journal routes (GSB-T134): the counts list and a call or session restore. */
+export async function fetchUndoJournalApi(input: RequestInfo, init?: RequestInit): Promise<Response> {
+  if (input !== "/v1/undo" && input !== "/v1/undo/restore") {
+    throw new Error("Invalid undo journal API path");
+  }
+  return fetchWithGuardAuth(input, init);
+}
+
 export async function fetchPluginUpdatesApi(input: RequestInfo, init?: RequestInit): Promise<Response> {
   if (input !== "/v1/plugins/updates" && input !== "/v1/plugins/updates/dismiss") {
     throw new Error("Invalid plugin updates API path");

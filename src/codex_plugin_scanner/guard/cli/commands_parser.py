@@ -106,6 +106,14 @@ def _configure_guard_parser(guard_parser: argparse.ArgumentParser) -> None:
         value_flags=("--harness",),
         schema="guard-contained-entry-cli.v1",
     )
+    configure_forward(
+        guard_subparsers,
+        "undo",
+        "List and restore the changes sandboxed commands made in the workspace",
+        needs_resident=False,
+        value_flags=("--call", "--session", "--path"),
+        schema="guard-undo-cli.v1",
+    )
 
 __all__ = [
     "_add_aibom_cli_args",
