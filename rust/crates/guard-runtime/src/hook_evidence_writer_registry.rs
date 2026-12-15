@@ -18,6 +18,9 @@ use crate::hook_evidence_composio::NativeComposio;
 use crate::hook_evidence_store::{NativeEvidenceStore, PolicyBarrierApi, StoreFatalSignal};
 use crate::hook_evidence_store_timeout::NativeSqliteTimeout;
 
+#[path = "hook_evidence_run_watch.rs"]
+mod run_watch;
+
 /// `RuntimeHookEvidenceWriter.__init__` defaults (:88-92).
 const MAX_RECORDS: usize = 2_000;
 const MAX_BYTES: usize = 16 * 1024 * 1024;
@@ -170,6 +173,7 @@ pub(super) fn with_writer<T>(
     let resident = held.as_ref().expect("the writer was just built");
     let acted = act(resident);
     super::contained_failure::spool::drain_due(guard_home, resident.writer.as_ref());
+    run_watch::ensure_watching(guard_home);
     Ok(acted)
 }
 
@@ -205,6 +209,7 @@ fn with_live<T>(guard_home: &Path, act: impl FnOnce(&ResidentWriter) -> T) -> Op
     let acted = act(resident);
     // Contained-run failures the sink saved while no writer took them.
     super::contained_failure::spool::drain_due(&home, resident.writer.as_ref());
+    run_watch::ensure_watching(&home);
     Some(acted)
 }
 

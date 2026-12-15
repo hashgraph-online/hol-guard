@@ -402,6 +402,16 @@ CONTAINED_OK_CASES = {
     "media-metadata-mdls-plist-export",
     "media-metadata-mediainfo-log-file",
     "media-metadata-sips-resample-writes-copy",
+    # A diff or add that reaches untracked notes whose attributes send them
+    # through the checkout's LFS filter: the command keeps its review, and a
+    # contained run gives the filter program no network and no home, so it
+    # can change nothing outside the workspace.
+    "neg-git-add-untracked-filtered-notes",
+    "neg-git-diff-committed-blob-against-untracked-filtered-note",
+    "neg-git-diff-index-blob-against-untracked-filtered-note",
+    "neg-git-diff-no-index-of-untracked-filtered-notes",
+    "neg-git-diff-pickaxe-value-before-blob-against-untracked-filtered-note",
+    "neg-git-diff-two-paths-outside-the-work-tree",
     # A tracked credential-named file read after entering the checkout the
     # same command adds: the read keeps its review, the same contained run a
     # plain read of that file in the repository gets, and a contained run has

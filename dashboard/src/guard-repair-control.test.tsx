@@ -121,6 +121,14 @@ assert.equal(removal.reinstall_command, "hol-guard install --all");
 assert.match(removalOutcomeMessage(removal), /removed/);
 assert.match(removalOutcomeMessage({ ...removal, status: "partial" }), /could not be removed/);
 assert.equal(remainingHooksMessage(removal), "Check: no Guard hooks remain in any app.");
+for (const post_state of [undefined, { clean: false, remaining_harnesses: [] }, { clean: true, remaining_harnesses: [7] }]) {
+  assert.equal(remainingHooksMessage(normalizeHookRemovalReport({ ...removal, post_state })), "Could not verify hook removal.");
+}
+const incomplete = normalizeHookRemovalReport({
+  ...removal,
+  post_state: { clean: false, remaining_harnesses: [{ harness: "cursor", reasons: ["hook_scan_unavailable"] }] },
+});
+assert.equal(remainingHooksMessage(incomplete), "Check these apps for remaining Guard hooks: cursor.");
 assert.equal(
   remainingHooksMessage({
     ...removal,
