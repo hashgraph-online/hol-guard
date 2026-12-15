@@ -158,7 +158,10 @@ def test_alpha_dispatch_is_maintainer_only_and_targets_main() -> None:
     step = next(s for s in dispatch["steps"] if s.get("name") == "Dispatch an alpha of the current main commit")
     run = step["run"]
 
-    assert dispatch["if"] == "github.repository == 'hashgraph-online/hol-guard' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'"
+    assert dispatch["if"] == (
+        "github.repository == 'hashgraph-online/hol-guard' && "
+        "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'"
+    )
     assert "needs" not in dispatch
     assert dispatch["permissions"] == {"actions": "write", "contents": "read"}
     assert step["env"]["ACTOR_ID"] == "${{ github.actor_id }}"
