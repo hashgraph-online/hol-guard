@@ -89,7 +89,7 @@ def test_posix_lockdown_executes_only_the_validated_absolute_executable(monkeypa
     data = "; still one argument"
     monkeypatch.setattr(scanner_subprocess_module.sys, "argv", ["bootstrap", json.dumps([executable, data])])
     monkeypatch.setattr(scanner_subprocess_module.sys, "platform", "linux")
-    monkeypatch.setattr(scanner_subprocess_module, "_install_linux_process_group_lockdown", lambda: None)
+    monkeypatch.setattr(scanner_subprocess_module, "_install_linux_process_group_lockdown", lambda **kw: None)
     observed: dict[str, object] = {}
 
     class ExecveCalledError(Exception):
@@ -242,23 +242,55 @@ def test_linux_mcp_lockdown_denies_network_syscalls() -> None:
     instructions = scanner_subprocess_module._linux_process_group_lockdown_instructions("x86_64", deny_network=True)
     encoded = [(item.code, item.jt, item.jf, item.k) for item in instructions]
 
-    denied_syscalls = {entry[3] for entry in encoded if entry[0] == 0x15}
-    assert {41, 42, 44, 46, 49, 50, 288}.issubset(denied_syscalls)
+    checked_syscalls = {entry[3] for entry in encoded if entry[0] == 0x15}
+    assert {41, 42, 44, 46, 49, 50, 288}.issubset(checked_syscalls)
     assert {76, 82, 83, 87, 101, 132, 133, 188, 197, 235, 310, 311, 425, 426, 427, 452, 463, 466}.issubset(
-        denied_syscalls
+        checked_syscalls
     )
-    assert 56 not in denied_syscalls
+    assert {56, 57, 58, 435}.issubset(checked_syscalls)
 
 
 def test_linux_arm_mcp_lockdown_denies_network_syscalls() -> None:
     instructions = scanner_subprocess_module._linux_process_group_lockdown_instructions("aarch64", deny_network=True)
     encoded = [(item.code, item.jt, item.jf, item.k) for item in instructions]
 
-    denied_syscalls = {entry[3] for entry in encoded if entry[0] == 0x15}
-    assert {5, 7, 14, 16, 52, 55, 88, 117, 198, 203, 206, 211, 242, 270, 271, 452, 463, 466}.issubset(denied_syscalls)
-    assert not ({8, 9, 10} & denied_syscalls)
-    assert 199 not in denied_syscalls
-    assert 220 not in denied_syscalls
+    checked_syscalls = {entry[3] for entry in encoded if entry[0] == 0x15}
+    assert {5, 7, 14, 16, 52, 55, 88, 117, 198, 203, 206, 211, 242, 270, 271, 452, 463, 466}.issubset(checked_syscalls)
+    assert not ({8, 9, 10} & checked_syscalls)
+    assert 199 not in checked_syscalls
+    assert {220, 435}.issubset(checked_syscalls)
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Requires Linux seccomp")
+def test_linux_probe_allows_threads_but_cannot_start_another_process() -> None:
+    result = run_bounded_scanner_process(
+        [
+            sys.executable,
+            "-c",
+            """
+import os
+import threading
+
+try:
+    child = os.fork()
+except PermissionError:
+    print("fork denied")
+else:
+    if child == 0:
+        os._exit(0)
+    os.waitpid(child, 0)
+    raise SystemExit("unexpected child")
+thread = threading.Thread(target=lambda: print("thread ran"))
+thread.start()
+thread.join()
+""",
+        ],
+        env=scrubbed_scanner_env(),
+        timeout_seconds=10,
+        deny_network=True,
+    )
+    assert result.returncode == 0
+    assert result.stdout.splitlines() == ["fork denied", "thread ran"]
 
 
 @pytest.mark.skipif(os.name != "posix", reason="Requires POSIX resource APIs")
