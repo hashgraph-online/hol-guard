@@ -61,7 +61,7 @@ function subscribeSetup(listener: () => void) {
 
 const emptyAgentForm = { agent_id: "", display_name: "", provider: "api", fingerprint_sha256: "", capability_digest: "", public_key: "" };
 
-export function NetworkWorkspace(props: { localApps?: LocalApps; cloudProfile?: GuardCloudUserProfile | null; enrollmentAgent?: string; alphaEligible: boolean; enabled: boolean; route?: string; onNavigate: (path: string) => void }) {
+export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (harness: string) => void; cloudProfile?: GuardCloudUserProfile | null; enrollmentAgent?: string; alphaEligible: boolean; enabled: boolean; route?: string; onNavigate: (path: string) => void }) {
   const [status, setStatus] = useState<AgentNetworkLocalStatus | null>(null);
   const [name, setName] = useState("");
   const [creating, setCreating] = useState(false);
@@ -467,7 +467,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; cloudProfile?: 
     )}
     {activeTab === 'agents' && status?.enabled && !status.recovery_required && (!routeNetworkId || savedNetwork)
       ? <div hidden={statusUnavailable} inert={statusUnavailable}>
-          {status.enrollment_auth === "cloud_dpop_v1" && <NetworkAppChecks apps={props.localApps} navigate={props.onNavigate} />}
+          {status.enrollment_auth === "cloud_dpop_v1" && props.onCheckApp && <NetworkAppChecks apps={props.localApps} onCheck={props.onCheckApp} />}
           <NetworkEnrollmentPanel initialAgent={props.enrollmentAgent} scope={routeNetworkId ?? undefined} status={status} openSwarm={() => props.onNavigate("/swarm")} />
         </div> : null}
     {activeTab === 'agents' && rosterState === 'failed' && <p role="status">Guard could not read the live agent roster.</p>}

@@ -9,7 +9,7 @@ function localName(harness: string, label: string) {
   return label;
 }
 
-export function NetworkAppChecks({ apps, navigate }: { apps?: LocalApps; navigate: (path: string) => void }) {
+export function NetworkAppChecks({ apps, onCheck }: { apps?: LocalApps; onCheck: (harness: string) => void }) {
   if (!apps?.length) return null;
   return <section aria-label="Local app checks" className="mb-4 space-y-2 rounded-2xl border border-slate-200 bg-white p-5 text-sm">
     <h3 className="font-semibold text-brand-dark">Apps on this device</h3>
@@ -22,7 +22,7 @@ export function NetworkAppChecks({ apps, navigate }: { apps?: LocalApps; navigat
           <span className="flex-1 font-medium">{name}</span>
           <Badge tone={protectedApp ? "success" : "warning"}>{protectedApp ? "Protected" : "Check setup"}</Badge>
           <ActionButton variant="quiet" aria-label={`Check ${name} setup`}
-            onClick={() => navigate("/apps/" + encodeURIComponent(harness))}>View setup</ActionButton>
+            onClick={() => onCheck(harness)}>View setup</ActionButton>
         </li>;
       })}
     </ul>

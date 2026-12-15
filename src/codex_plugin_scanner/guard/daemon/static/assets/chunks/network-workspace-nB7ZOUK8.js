@@ -2947,7 +2947,7 @@ function localName(harness, label2) {
   if (harness === "grok") return "Grok CLI";
   return label2;
 }
-function NetworkAppChecks({ apps, navigate }) {
+function NetworkAppChecks({ apps, onCheck }) {
   if (!apps?.length) return null;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "aria-label": "Local app checks", className: "mb-4 space-y-2 rounded-2xl border border-slate-200 bg-white p-5 text-sm", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { className: "font-semibold text-brand-dark", children: "Apps on this device" }),
@@ -2963,7 +2963,7 @@ function NetworkAppChecks({ apps, navigate }) {
           {
             variant: "quiet",
             "aria-label": `Check ${name} setup`,
-            onClick: () => navigate("/apps/" + encodeURIComponent(harness)),
+            onClick: () => onCheck(harness),
             children: "View setup"
           }
         )
@@ -3420,7 +3420,7 @@ function NetworkWorkspace(props) {
       /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkWorkPanel, { networkId: routeNetworkId, onNavigate: props.onNavigate, active: activeTab === "work" && (!routeNetworkId || !!selectedNetwork) }, routeNetworkId ?? "")
     ] }),
     activeTab === "agents" && status?.enabled && !status.recovery_required && (!routeNetworkId || savedNetwork) ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { hidden: statusUnavailable, inert: statusUnavailable, children: [
-      status.enrollment_auth === "cloud_dpop_v1" && /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkAppChecks, { apps: props.localApps, navigate: props.onNavigate }),
+      status.enrollment_auth === "cloud_dpop_v1" && props.onCheckApp && /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkAppChecks, { apps: props.localApps, onCheck: props.onCheckApp }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkEnrollmentPanel, { initialAgent: props.enrollmentAgent, scope: routeNetworkId ?? void 0, status, openSwarm: () => props.onNavigate("/swarm") })
     ] }) : null,
     activeTab === "agents" && rosterState === "failed" && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Guard could not read the live agent roster." }),

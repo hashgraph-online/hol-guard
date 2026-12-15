@@ -23,6 +23,7 @@ test("local hook checks stay separate from cloud access", async ({ page }) => {
   await expect(panel).toContainText("Grok Bot");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
   await panel.getByRole("button", { name: "Check Grok CLI setup" }).click();
-  await expect(page).toHaveURL(/\/apps\/grok(?:\?|$)/);
+  await expect(page.getByRole("tab", { name: "Settings", selected: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/apps\/grok\?tab=settings/);
   expect(calls).toEqual([]);
 });
