@@ -47,9 +47,9 @@ class _HtmlProse(HTMLParser):
         ]
     )
 
-    def __init__(self) -> None:
+    def __init__(self, hidden: list[str]) -> None:
         super().__init__()
-        self.hidden: list[str] = []
+        self.hidden = hidden
         self.parts: list[str] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
@@ -68,7 +68,7 @@ class _HtmlProse(HTMLParser):
 
     def handle_data(self, data: str) -> None:
         if not self.hidden:
-            self.parts.append(data.replace("\n", " "))
+            self.parts.append(re.sub(r"\s+", " ", data))
 
 
 def _requests_secret(paragraph: str) -> bool:
@@ -86,6 +86,9 @@ def check_chat_disclosure(content: str) -> tuple[bool, bool]:
     if len(body.encode("utf-8")) > 64 * 1024:
         return False, False
     quote_depth = 0
+    # Markdown splits raw HTML at blank lines. Carry open containers across
+    # blocks without carrying incomplete HTML tokens into the next paragraph.
+    hidden: list[str] = []
     found = False
     complete = True
     for block in _MARKDOWN.parse(body):
@@ -95,24 +98,23 @@ def check_chat_disclosure(content: str) -> tuple[bool, bool]:
             quote_depth += 1
         elif block.type == "blockquote_close":
             quote_depth -= 1
-        elif block.type == "html_block" and not quote_depth:
-            prose = _HtmlProse()
+        elif block.type in {"html_block", "inline"} and not quote_depth:
+            prose = _HtmlProse(hidden)
             try:
-                prose.feed(block.content)
+                if block.type == "html_block":
+                    prose.feed(block.content)
+                else:
+                    for token in block.children or ():
+                        if token.type == "html_inline":
+                            prose.feed(token.content)
+                        elif token.type in {"text", "code_inline"}:
+                            prose.handle_data(token.content)
+                        elif token.type in {"softbreak", "hardbreak"}:
+                            prose.handle_data(" ")
                 prose.close()
             except (AssertionError, ValueError):
                 complete = False
                 continue
-            if prose.hidden:
-                complete = False
             if any(_requests_secret(line) for line in "".join(prose.parts).splitlines()):
                 found = True
-        elif block.type == "inline" and not quote_depth:
-            paragraph = "".join(
-                " " if token.type in {"softbreak", "hardbreak"} else token.content
-                for token in block.children or ()
-                if token.type in {"text", "code_inline", "softbreak", "hardbreak"}
-            )
-            if _requests_secret(paragraph):
-                found = True
-    return found, complete
+    return found, complete and not hidden
