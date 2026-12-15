@@ -18,8 +18,10 @@ pub(super) struct IgnoreProbe<'a> {
     /// One probe for each repository a `find` walk reaches inside the
     /// workspace, routed there with `-C`.
     nested: Vec<(std::path::PathBuf, Option<Probe>)>,
-    /// Go build caches already walked for this command.
-    go_caches: go_cache::GoCaches,
+    /// Go build caches already walked for this command, when the command is a
+    /// removal. A copy keeps the review: an earlier copy in the same command
+    /// can plant a link inside the cache that a later one follows.
+    go_caches: Option<go_cache::GoCaches>,
 }
 
 impl<'a> IgnoreProbe<'a> {
@@ -32,7 +34,19 @@ impl<'a> IgnoreProbe<'a> {
             execution_environment,
             probe: None,
             nested: Vec::new(),
-            go_caches: go_cache::GoCaches::default(),
+            go_caches: None,
+        }
+    }
+
+    /// A probe for removals, which also count a Go build cache as holding
+    /// no work.
+    pub(super) fn for_removal(
+        context: PathContext<'a>,
+        execution_environment: Option<&'a GuardExecutionEnvironmentV1>,
+    ) -> Self {
+        Self {
+            go_caches: Some(go_cache::GoCaches::default()),
+            ..Self::new(context, execution_environment)
         }
     }
 
@@ -69,8 +83,9 @@ impl<'a> IgnoreProbe<'a> {
     /// holds nothing Git would keep, so it counts when Git lists no untracked
     /// file beneath it that its ignore rules leave visible.
     ///
-    /// Go's build cache, which agents place in the project when `$HOME` is
-    /// read-only, is recognized by the layout Go writes (see `go_cache`).
+    /// For a removal, Go's build cache, which agents place in the project
+    /// when `$HOME` is read-only, is recognized by the layout Go writes (see
+    /// `go_cache`).
     ///
     /// Git also lists nothing for paths it never looks into: `.git`, and
     /// anything inside a nested repository or submodule. So the listing is
@@ -89,7 +104,9 @@ impl<'a> IgnoreProbe<'a> {
         let go_caches = &mut self.go_caches;
         let literal = format!(":(literal){operand}");
         let ignored = probe.text(&["check-ignore", "--", operand]).is_some()
-            || cwd.is_some_and(|cwd| go_caches.contain(cwd, operand))
+            || cwd
+                .zip(go_caches.as_mut())
+                .is_some_and(|(cwd, caches)| caches.contain(cwd, operand))
             || (cwd.is_some_and(|cwd| inside_a_self_ignoring_directory(cwd, operand))
                 && probe
                     .output(&[

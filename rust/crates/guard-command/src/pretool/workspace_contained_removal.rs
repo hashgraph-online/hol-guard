@@ -289,7 +289,7 @@ pub(super) fn loses_work(
     else {
         return true;
     };
-    let mut ignore = IgnoreProbe::new(context, execution_environment);
+    let mut ignore = IgnoreProbe::for_removal(context, execution_environment);
     removals.iter().any(|(index, operands)| {
         let Some(directories) = locations.get(*index).filter(|found| !found.is_empty()) else {
             return true;

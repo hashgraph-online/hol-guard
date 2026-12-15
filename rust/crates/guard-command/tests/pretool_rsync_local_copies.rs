@@ -73,6 +73,10 @@ See golang.org to learn more about Go.\n",
     for command in [
         "rsync -a src/ .gocache/../notes/",
         "rsync -a src/ ./.gocache/ec/../../notes",
+        // The cache counts as holding no work only for a removal: an earlier
+        // copy could plant a link there that a later copy follows.
+        "rsync -a src/ .gocache/",
+        "rsync -a src/ .gocache/ && rsync -a src/ .gocache/alias/",
     ] {
         assert_stays_reviewed(&session, command);
     }

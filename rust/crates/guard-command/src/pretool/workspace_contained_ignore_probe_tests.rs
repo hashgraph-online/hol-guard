@@ -114,8 +114,11 @@ fn an_untracked_go_build_cache_holds_no_work() {
         cwd: repo.to_str(),
         ..Default::default()
     };
-    let ignores = |operand: &str| IgnoreProbe::new(context, Some(&environment)).ignores(operand);
+    let ignores =
+        |operand: &str| IgnoreProbe::for_removal(context, Some(&environment)).ignores(operand);
     assert!(ignores(".gocache"));
+    // Only a removal reads the layout; a copy into the cache keeps the review.
+    assert!(!IgnoreProbe::new(context, Some(&environment)).ignores(".gocache"));
     git(&repo, &["add", "--force", ".gocache/trim.txt"]);
     assert!(!ignores(".gocache"));
 }
