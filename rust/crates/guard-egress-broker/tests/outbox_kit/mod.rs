@@ -137,7 +137,7 @@ impl Fixture {
         git_in(dir, &self.home, &refs)
     }
 
-    pub fn commit(&self, path: &str, text: &str) -> String {
+    pub fn commit(&self, path: &str, text: impl AsRef<[u8]>) -> String {
         let file = self.work.join(path);
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(&file, text).unwrap();
