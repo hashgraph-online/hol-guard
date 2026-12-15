@@ -12,12 +12,12 @@ use std::collections::BTreeSet;
 
 use guard_contracts::BrowserIntentV1;
 use guard_contracts::BrowserVerbV1::{
-    self, AppInstall, AuthenticatorManage, CookieRead, Delegate, Download, Emulate, Evaluate,
-    ExtensionManage, Intercept, Other, Permission, ProfileManage, Record, TabControl,
+    self, AppInstall, AuthenticatorManage, Click, CookieRead, Delegate, Download, Emulate,
+    Evaluate, ExtensionManage, Intercept, Other, Permission, ProfileManage, Record, TabControl,
 };
 
 use crate::browser_cdp_methods::cdp_method_verb;
-use crate::browser_driver_compile::CompiledBrowserToolV1;
+use crate::browser_driver_compile::{browser_verb_intent, CompiledBrowserToolV1};
 use crate::browser_first_party_drivers::first_party_browser_drivers;
 
 /// Protocol methods the browser-change strict class names (PRD C9), with today's verb.
@@ -52,14 +52,13 @@ const METHOD_TABLE: &[(&str, BrowserVerbV1, &str)] = &[
 /// `profile tool#case` for one case of a discriminated tool, with the slice that types them. A
 /// tool stays here only when it cannot change state, move a secret or change the browser.
 const OTHER_TOOLS: &[(&str, &str)] = &[
-    // Accepting or dismissing a page dialog: the headline and class land with BPN-T039.
-    ("harness-builtins browser#dialog", "BPN-T039"),
     // A message to the driver's publisher: no verb names it, and it stays privileged.
     ("browser-use browser_feedback", "BPN-T036"),
 ];
 
-/// First-party profile tools typed by BPN-T034..T036, with the verb each ships. Every one stays
-/// privileged, so typing a tool changes its card text and never what Guard decides.
+/// First-party profile tools typed by BPN-T034..T036 and T039, with the verb each ships. Typing a
+/// tool changes its card text. Only emulation and answering a page dialog are routine, so a site
+/// grant covers them (BPN-T039); every other typed tool stays privileged.
 const TYPED_TOOLS: &[(&str, BrowserVerbV1)] = &[
     ("playwright-mcp browser_auth_headers", CookieRead),
     ("playwright-mcp browser_context_manage", ProfileManage),
@@ -82,6 +81,7 @@ const TYPED_TOOLS: &[(&str, BrowserVerbV1)] = &[
         "chrome-devtools-mcp configure_webauthn",
         AuthenticatorManage,
     ),
+    ("chrome-devtools-mcp emulate", Emulate),
     ("chrome-devtools-mcp get_auth_headers", CookieRead),
     ("chrome-devtools-mcp get_network_request", Intercept),
     ("chrome-devtools-mcp install_extension", ExtensionManage),
@@ -90,6 +90,7 @@ const TYPED_TOOLS: &[(&str, BrowserVerbV1)] = &[
     ("chrome-devtools-mcp manage_profile", ProfileManage),
     ("chrome-devtools-mcp manage_session", ProfileManage),
     ("chrome-devtools-mcp reload_extension", ExtensionManage),
+    ("chrome-devtools-mcp resize_page", Emulate),
     ("chrome-devtools-mcp take_heapsnapshot", Record),
     (
         "chrome-devtools-mcp trigger_extension_action",
@@ -110,6 +111,7 @@ const TYPED_TOOLS: &[(&str, BrowserVerbV1)] = &[
     ("browserbase observe", Delegate),
     ("browsermcp browser", Evaluate),
     ("harness-builtins browser#act", Delegate),
+    ("harness-builtins browser#dialog", Click),
     ("harness-builtins browser_action#resize", Emulate),
 ];
 
@@ -205,7 +207,7 @@ fn every_pinned_row_names_the_plan_item_that_changes_it() {
 }
 
 #[test]
-fn every_typed_tool_ships_its_verb_and_stays_privileged() {
+fn every_typed_tool_ships_its_verb_and_intent() {
     let shipped = shipped_tools();
     let typed: BTreeSet<&str> = TYPED_TOOLS.iter().map(|(tool, _)| *tool).collect();
     assert_eq!(typed.len(), TYPED_TOOLS.len(), "a tool is listed twice");
@@ -214,6 +216,12 @@ fn every_typed_tool_ships_its_verb_and_stays_privileged() {
             panic!("{tool} is no longer shipped");
         };
         assert_eq!(found, verb, "{tool}");
-        assert_eq!(*intent, BrowserIntentV1::Privileged, "{tool}");
+        assert_eq!(*intent, browser_verb_intent(*verb), "{tool}");
+        let routine = matches!(verb, Emulate | Click);
+        assert_eq!(
+            *intent == BrowserIntentV1::Privileged,
+            !routine,
+            "{tool}: only emulation and dialog answers are routine among the typed verbs"
+        );
     }
 }

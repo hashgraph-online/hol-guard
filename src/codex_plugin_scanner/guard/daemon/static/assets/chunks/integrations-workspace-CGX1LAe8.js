@@ -139,7 +139,24 @@ function normalizePromptCounts(payload) {
       raised,
       allowed: Math.max(0, whole(row.allowed) ?? 0),
       denied: Math.max(0, whole(row.denied) ?? 0),
+      expired: Math.max(0, whole(row.expired) ?? 0),
       suggestSiteGrant: row.suggest_site_grant === true
+    };
+  });
+}
+function normalizeExpiredAsks(payload) {
+  if (!isRecord(payload) || !Array.isArray(payload.asks)) return [];
+  return rows(payload, "asks", (row) => {
+    const requestId = text(row.request_id);
+    const intent = text(row.intent);
+    if (requestId === null || intent === null) return null;
+    return {
+      requestId,
+      harness: text(row.harness) ?? "an agent",
+      intent,
+      site: text(row.site),
+      expiredAt: text(row.expired_at),
+      canAskAgain: row.can_ask_again === true
     };
   });
 }
@@ -164,20 +181,34 @@ async function post(path, body) {
   if (!isRecord(payload)) throw new BrowserProtectionApiError("browser_answer_invalid", response.status);
   return payload;
 }
+async function getExpiredAsks() {
+  try {
+    return { payload: await get("/v1/browser/asks/expired"), error: null };
+  } catch (failure) {
+    if (failure instanceof BrowserProtectionApiError && failure.status === 404) return { payload: null, error: null };
+    return { payload: null, error: failure instanceof BrowserProtectionApiError ? failure.code : "browser_request_failed" };
+  }
+}
 async function fetchBrowserArea() {
-  const [sessions, grants, sites, drivers] = await Promise.all([
+  const [sessions, grants, sites, drivers, expiredAsks] = await Promise.all([
     get("/v1/browser/sessions"),
     get("/v1/browser/grants"),
     get("/v1/browser/sites"),
-    get("/v1/browser/drivers")
+    get("/v1/browser/drivers"),
+    getExpiredAsks()
   ]);
   return {
     sessions: normalizeSessions(sessions),
     grants: normalizeGrants(grants),
     sites: normalizeSites(sites),
     drivers: normalizeDrivers(drivers),
-    promptCounts: normalizePromptCounts(sites)
+    promptCounts: normalizePromptCounts(sites),
+    expiredAsks: normalizeExpiredAsks(expiredAsks.payload),
+    expiredAsksError: expiredAsks.error
   };
+}
+async function askAgain(requestId) {
+  await post("/v1/browser/asks/again", { request_id: requestId });
 }
 async function fetchBrowserDrivers() {
   return normalizeDrivers(await get("/v1/browser/drivers"));
@@ -339,7 +370,9 @@ function hiddenSitesNote(count, decision) {
 }
 function promptCountText(count) {
   const times = count.raised === 1 ? "once" : `${count.raised} times`;
-  return `Guard asked ${times} on this site. You allowed ${count.allowed} and denied ${count.denied}.`;
+  const asked = `Guard asked ${times} on this site. You allowed ${count.allowed} and denied ${count.denied}.`;
+  if (count.expired === 0) return asked;
+  return `${asked} ${count.expired === 1 ? "1 card" : `${count.expired} cards`} expired with no answer.`;
 }
 const SITE_GRANT_SUGGESTION = "You allowed every ask here. To stop them, choose Allow on this site the next time a card asks.";
 function siteRowLabel(row) {
@@ -372,8 +405,20 @@ const ERROR_COPY = {
   browser_grant_not_found: "That grant has already ended.",
   browser_store_unavailable: "Guard could not read its browser records. Try again in a moment.",
   browser_site_group_not_registrable: "Name the site group by its registrable domain, for example example.test.",
-  invalid_request: "Guard could not read that site. Use a full origin such as https://shop.example.test."
+  invalid_request: "Guard could not read that site. Use a full origin such as https://shop.example.test.",
+  browser_ask_not_found: "That card is no longer waiting. It was answered or asked again already.",
+  browser_ask_already_asked_again: "Guard already asked again once. Ask the agent to try the action again."
 };
+const INTENT_LABEL = {
+  "browser.navigation": "Open a page",
+  "browser.interact": "Click or type on a page",
+  "browser.inspect": "Read a page",
+  "browser.transfer": "Download or upload a file",
+  "browser.privileged": "Run a privileged browser action"
+};
+function intentLabel(intent) {
+  return INTENT_LABEL[intent] ?? intent;
+}
 function browserErrorMessage(code) {
   return ERROR_COPY[code] ?? "Guard could not finish that. Try again.";
 }
@@ -1268,38 +1313,40 @@ function IntegrationsWorkspace(props) {
   return props.route.kind === "integrations" ? /* @__PURE__ */ jsxRuntimeExports.jsx(MovedToBrowserSettings, {}) : /* @__PURE__ */ jsxRuntimeExports.jsx(ProviderDetailPage, { providerId: props.route.providerId }, props.route.providerId);
 }
 export {
-  siteSections as $,
+  fetchBrowserArea as $,
   ACTION as A,
   BROWSER_AREA_HREF as B,
   previewForget as C,
   previewBlock as D,
   ErrorNote as E,
   Field as F,
-  Empty as G,
+  askAgain as G,
   Row as H,
   IconTile as I,
-  sessionHeadline as J,
-  profileModeLabel as K,
-  profileModeDetail as L,
-  Details as M,
-  Identifier as N,
-  targetLabel as O,
+  intentLabel as J,
+  Identifier as K,
+  Details as L,
+  Empty as M,
+  sessionHeadline as N,
+  profileModeLabel as O,
   PULSE_INPUT_CLASS as P,
-  remainingLabel as Q,
+  profileModeDetail as Q,
   RowList as R,
   Section as S,
-  shortHash as T,
-  Group as U,
-  promptCountText as V,
-  SITE_GRANT_SUGGESTION as W,
-  siteRowLabel as X,
-  hiddenSitesNote as Y,
-  fetchBrowserArea as Z,
-  browserHeroSummary as _,
+  targetLabel as T,
+  remainingLabel as U,
+  shortHash as V,
+  Group as W,
+  promptCountText as X,
+  SITE_GRANT_SUGGESTION as Y,
+  siteRowLabel as Z,
+  hiddenSitesNote as _,
   PULSE_SITE_URL as a,
-  isBrowserAreaPath as a0,
-  parseIntegrationsRoute as a1,
-  IntegrationsWorkspace as a2,
+  browserHeroSummary as a0,
+  siteSections as a1,
+  isBrowserAreaPath as a2,
+  parseIntegrationsRoute as a3,
+  IntegrationsWorkspace as a4,
   PULSE_LABEL_CLASS as b,
   ProviderListPanel as c,
   fetchBrowserDrivers as d,
