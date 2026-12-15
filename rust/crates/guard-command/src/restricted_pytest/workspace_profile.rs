@@ -363,10 +363,39 @@ pub(super) fn compose_with(
     ]));
     extra_reads.extend(input.exec_roots.iter().cloned());
     extra_reads.extend(input.read_only_roots.iter().cloned());
+    // The session's shared `$TMPDIR`, when the caller names one, must be the
+    // closed directory the session module made; anything else refuses.
+    let session_tmp = input
+        .session_tmp
+        .as_deref()
+        .map(|tmp| crate::contained_session_tmp::checked(tmp).ok_or_else(invalid))
+        .transpose()?;
     let mut writable = vec![workspace.clone(), input.private_root.clone()];
     writable.extend(grant.writes.iter().cloned());
+    writable.extend(session_tmp.clone());
+    let session_tmp_exec = session_tmp.clone();
+    let session_tmp_rules = session_tmp.clone();
     let mut roots = vec![workspace.clone(), input.private_root.clone()];
+    roots.extend(session_tmp);
     roots.extend(linked.map(|linked| linked.checkout().to_path_buf()));
+    // With contained entry on, the sibling checkouts the workspace's own
+    // manifests depend on by path, read-only; the credential denials below
+    // still cover what they hold.
+    if input.derive_roots {
+        roots.extend(super::super::derived_roots::declared(
+            workspace,
+            input.home.as_deref(),
+            input.guard_home.as_deref(),
+        ));
+    }
+    // What the user's own prompts named this session, read-only, under the
+    // same credential denials.
+    roots.extend(crate::contained_prompt_reads::rechecked(
+        &input.session_reads,
+        workspace,
+        input.home.as_deref(),
+        input.guard_home.as_deref(),
+    ));
     roots.extend_from_slice(system_roots);
     roots.extend(extra_reads.iter().cloned());
     let mut metadata = vec![PathBuf::from("/")];
@@ -391,8 +420,11 @@ pub(super) fn compose_with(
     // the plan gives the run for temporary files. That directory is the run's
     // own and already writable, as the workspace is, and the workspace is
     // executable too, so running what this command itself just built reaches
-    // nothing the command could not already run.
+    // nothing the command could not already run. With contained entry on,
+    // `$TMPDIR` is the session's shared directory instead, writable for the
+    // same reason, so a program built there runs too.
     let mut executable = vec![workspace.clone(), input.private_root.clone()];
+    executable.extend(session_tmp_exec);
     executable.extend(linked.map(|linked| linked.checkout().to_path_buf()));
     // The same sealed directories the reachability check names, so a command
     // judged containable is one the profile can actually run. The tools that
@@ -453,6 +485,7 @@ pub(super) fn compose_with(
         ),
     ];
     let mut repositories: Vec<&Path> = vec![workspace, &input.private_root];
+    repositories.extend(session_tmp_rules.as_deref());
     if let Some(linked) = linked {
         // A linked worktree's objects, refs and reflogs live in the main
         // checkout's `.git`, which its rules below cover as well.
@@ -469,8 +502,11 @@ pub(super) fn compose_with(
         repositories.push(linked.checkout());
     }
     // Seatbelt checks only the paths an operation names, so a repository or
-    // protected file built or edited in the private root could be moved into
-    // the workspace. Both roots therefore get the same rules.
+    // protected file built or edited in the private root, or in the session's
+    // shared `$TMPDIR`, could be moved into the workspace inside a directory
+    // whose own name is harmless. Every writable root therefore gets the same
+    // rules, so such a file can never be created or named there to be moved.
+    // The session's `$TMPDIR` takes the rules the private one it replaces had.
     for root in repositories {
         lines.push(regex_rule("file-write*", &git_exec_pattern(root)?));
         lines.push(regex_rule("file-write*", &bare_head_pattern(root)?));
@@ -571,6 +607,18 @@ pub(super) fn compose_with(
                 ));
             }
         }
+    }
+    // Last of all: a Guard home inside the workspace is never read or written,
+    // whatever an earlier rule reopened. The sink denies writes above it.
+    if let Some(guard_home) = input
+        .guard_home
+        .as_deref()
+        .and_then(|guard_home| crate::contained_entry::guard_home_within(workspace, guard_home))
+    {
+        lines.push(format!(
+            "(deny file-read* file-write* {})",
+            filter(&[guard_home], "subpath")
+        ));
     }
     let profile = super::super::denial_tag::tagged(lines, input.denial_tag.as_deref())?.join("\n");
     // The self-check before each run (GSB-T066): whatever composed the
