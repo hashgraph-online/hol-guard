@@ -1911,6 +1911,7 @@ dependencies = [
  "guard-seatbelt",
  "guard-secure-fs",
  "guard-swarm",
+ "guard-undo-journal",
  "guard-yanez-pulse",
  "hex",
  "hmac 0.12.1",

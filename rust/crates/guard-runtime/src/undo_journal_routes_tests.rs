@@ -1,0 +1,108 @@
+use super::*;
+
+#[test]
+fn owns_only_its_two_routes() {
+    assert!(owns("GET", "/v1/undo"));
+    assert!(owns("POST", "/v1/undo/restore"));
+    for (method, path) in [
+        ("POST", "/v1/undo"),
+        ("GET", "/v1/undo/restore"),
+        ("GET", "/v1/undo/"),
+        ("DELETE", "/v1/undo"),
+    ] {
+        assert!(!owns(method, path), "{method} {path}");
+    }
+}
+
+#[test]
+fn a_restore_names_exactly_one_call_or_session() {
+    assert_eq!(
+        target(br#"{"call":"00000000000000000001-abcdef01"}"#),
+        Some(Target::Call("00000000000000000001-abcdef01".into()))
+    );
+    assert_eq!(
+        target(br#"{"session":"0123abcd"}"#),
+        Some(Target::Session("0123abcd".into()))
+    );
+    let long = format!(r#"{{"call":"{}"}}"#, "a".repeat(MAX_ID_CHARS + 1));
+    for bad in [
+        &b""[..],
+        b"[]",
+        b"{}",
+        br#"{"path":"notes.txt"}"#,
+        br#"{"call":"a","session":"b"}"#,
+        br#"{"call":""}"#,
+        br#"{"call":7}"#,
+        br#"{"call":"../outside"}"#,
+        br#"{"session":"a/b"}"#,
+        long.as_bytes(),
+    ] {
+        assert_eq!(target(bad), None, "{}", String::from_utf8_lossy(bad));
+    }
+}
+
+#[test]
+fn an_invalid_body_is_a_bad_request() {
+    let home = tempfile::tempdir().unwrap();
+    let (status, answer) = serve(home.path(), "POST", RESTORE, br#"{"path":"notes.txt"}"#);
+    assert_eq!(status, 400);
+    assert_eq!(answer["code"], "invalid_request");
+}
+
+#[cfg(unix)]
+mod journal_backed {
+    use std::fs;
+
+    use guard_undo_journal::capture::{keep_named, Depth, Named};
+    use guard_undo_journal::record::Origin;
+    use guard_undo_journal::store::Journal;
+    use guard_undo_journal::Budget;
+
+    use super::*;
+
+    #[test]
+    fn lists_counts_and_restores_a_call() {
+        let home = tempfile::tempdir().unwrap();
+        let workspace = tempfile::tempdir().unwrap();
+        let root = workspace.path().canonicalize().unwrap();
+        fs::write(root.join("notes-synthetic.txt"), b"old").unwrap();
+        let journal = Journal::open(home.path()).unwrap();
+        let mut writer = journal.begin("session-x", &root, Origin::Run).unwrap();
+        let named = [Named {
+            path: b"notes-synthetic.txt".to_vec(),
+            depth: Depth::Tree,
+        }];
+        keep_named(&mut writer, &root, &named, Budget::default()).unwrap();
+        let call = writer.commit().unwrap().unwrap();
+        fs::remove_file(root.join("notes-synthetic.txt")).unwrap();
+
+        let (status, listed) = serve(home.path(), "GET", LIST, b"");
+        assert_eq!(status, 200);
+        assert_eq!(listed["sessions"][0]["calls"][0]["call"], call.as_str());
+        assert_eq!(listed["sessions"][0]["calls"][0]["paths"], 1);
+        assert!(!listed.to_string().contains("notes-synthetic"));
+
+        let body = json!({"call": call}).to_string();
+        let (status, restored) = serve(home.path(), "POST", RESTORE, body.as_bytes());
+        assert_eq!(status, 200, "{restored}");
+        assert_eq!(restored["restored"], 1);
+        assert!(!restored.to_string().contains("notes-synthetic"));
+        assert_eq!(fs::read(root.join("notes-synthetic.txt")).unwrap(), b"old");
+    }
+
+    #[test]
+    fn an_unknown_call_or_session_is_not_found() {
+        let home = tempfile::tempdir().unwrap();
+        for body in [
+            &br#"{"call":"00000000000000000001-abcdef01"}"#[..],
+            br#"{"session":"0123"}"#,
+        ] {
+            let (status, answer) = serve(home.path(), "POST", RESTORE, body);
+            assert_eq!(status, 404);
+            assert_eq!(answer["code"], "undo_not_found");
+        }
+        let (status, listed) = serve(home.path(), "GET", LIST, b"");
+        assert_eq!(status, 200);
+        assert_eq!(listed["sessions"], json!([]));
+    }
+}

@@ -29,6 +29,8 @@ mod at;
 #[cfg(unix)]
 pub mod capture;
 #[cfg(unix)]
+pub mod locate;
+#[cfg(unix)]
 pub mod restore;
 #[cfg(unix)]
 pub mod retention;

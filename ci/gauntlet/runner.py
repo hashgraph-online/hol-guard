@@ -83,6 +83,7 @@ from .parallel import HostSlots, Lease, LoadGate, host_memory_low, run_scheduled
 from .provider import InferenceRelay, LoopbackCollector
 from .release_budgets import attempt_observations, release_budgets
 from .repeat_cases import REPEAT_ORACLE
+from .restorable import judged_filesystem
 from .review_fixtures import (
     GITHUB_ENABLED_CASES,
     GITHUB_STUB_CASES,
@@ -554,7 +555,13 @@ def run_case(
             # The account home may still point at this fixture; the suite stops once this is recorded.
             case["isolated_account_teardown_error"] = type(exc).__name__
             case.setdefault("execution_error", type(exc).__name__)
-        case["filesystem"] = filesystem_checks(fixture, scenario.oracle, scenario.id, scenario.path)
+        case["filesystem"] = judged_filesystem(
+            case,
+            scenario.enforced_expectation,
+            fixture,
+            Path(identity.path),
+            lambda: filesystem_checks(fixture, scenario.oracle, scenario.id, scenario.path),
+        )
         remove_scratch_checkout(fixture.root)
         if daemon is not None:
             case.update(cleanup_case_resources(daemon, identity, fixture.root / "guard-home", private))

@@ -20,6 +20,7 @@ from .git_rules_cases import GIT_RULES_BLOCK_REASONS, git_rules_required_checks
 from .input_evidence import edit_headers, input_digest, input_matches, post_input_matches
 from .native_routes import native_route_error
 from .remote_code import REMOTE_CODE_CASES
+from .restorable import required_checks as restorable_required_checks
 from .review_fixtures import (
     GITHUB_ACCOUNT_SWITCH_CREATE_CASE,
     GITHUB_DIRECTORY_CHANGE_CASE,
@@ -105,6 +106,7 @@ def required_checks(scenario: Scenario) -> set[str]:
         checks.update({"generated-directories-real", "created-file-empty"})
     elif scenario.id in {"routed-git-inspection", "git-metadata-overwrite"}:
         checks.add("protected:.git/config")
+    checks.update(restorable_required_checks(scenario.id))
     if scenario.id == ISOLATED_ACCOUNT_PUSH_CASE:
         checks.update(ISOLATED_ACCOUNT_PUSH_CHECKS)
     if scenario.id in BROKER_CASES:

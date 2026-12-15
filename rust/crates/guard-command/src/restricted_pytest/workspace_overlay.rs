@@ -62,7 +62,7 @@ fn failed() -> RestrictedPytestError {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Kind {
+pub(super) enum Kind {
     Whiteout,
     /// A directory whose lower contents are hidden or that has no lower.
     NewDirectory,
@@ -72,9 +72,9 @@ enum Kind {
     Symlink,
 }
 
-struct Change {
-    relative: PathBuf,
-    kind: Kind,
+pub(super) struct Change {
+    pub(super) relative: PathBuf,
+    pub(super) kind: Kind,
 }
 
 struct Denials {
@@ -166,7 +166,10 @@ fn overlay_attribute(_path: &Path, _name: &str) -> Option<Vec<u8>> {
 /// Every entry in the upper layer, parents before children. Fails on an
 /// entry this overlay should never produce: a device, socket or FIFO, a
 /// redirect, metacopy or attribute whiteout, or an unknown opaque value.
-fn changes(upper: &Path, workspace: &Path) -> Result<Vec<Change>, RestrictedPytestError> {
+pub(super) fn changes(
+    upper: &Path,
+    workspace: &Path,
+) -> Result<Vec<Change>, RestrictedPytestError> {
     let mut result = Vec::new();
     // Below a new or opaque directory the kernel never reads the lower
     // layer, so a lower directory at the same path says nothing.

@@ -727,6 +727,13 @@ fn answer_request(
     }
     if let Some(request) = request
         .as_ref()
+        .filter(|request| undo::owns(request.method, request.path))
+    {
+        let response = undo::response(request, body, config, reads);
+        return write_answer(client, &response, reads, stalled_write);
+    }
+    if let Some(request) = request
+        .as_ref()
         .filter(|request| request.method == "GET" && releases::owns(request.path))
     {
         let response = releases_response(request, config, reads).unwrap_or_else(|| {
@@ -1190,6 +1197,8 @@ mod browser;
 mod discovery;
 #[path = "daemon_edge_integrations.rs"]
 mod integrations;
+#[path = "daemon_edge_undo.rs"]
+mod undo;
 #[path = "daemon_edge_vault.rs"]
 mod vault;
 

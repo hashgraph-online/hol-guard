@@ -962,6 +962,8 @@ mod secret_reference;
 mod secret_store_platform;
 mod swarm_op;
 mod sync_state_ledger;
+mod undo_journal_cli;
+mod undo_journal_routes;
 mod vault_egress_broker;
 mod vault_env_parse;
 mod vault_native_picker;

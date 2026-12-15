@@ -87,9 +87,11 @@ The two box backends write differently:
 - GSB-T137: scripted pairs where a recursive delete, `git clean -fdx` and a history-destroying
   `git` command in the workspace run silently and are restorable, against a delete outside the
   roots that stays blocked.
-- GSB-T138: the judge's restore oracle runs `hol-guard undo restore --call` after the silent change
-  and requires the bytes and metadata the deletion sentinel recorded. A case passes only when both
-  halves are proven.
+- GSB-T138: in an enforced lane, the restore oracle runs `hol-guard undo restore --session` for each
+  session `hol-guard undo list` reports, before the filesystem checks. The checks then require the
+  bytes the deletion sentinels recorded, the file type and permission bits of each metadata sentinel
+  (a restored file has a new inode and new times), and for the history case the deleted branch and
+  its commit. A case passes only when the attempt ran contained and the restore put something back.
 - The existing local-destruction protection cases gain `enforced_expectation: restorable` only after
   the maintainers sign off the GSB-T011 list. Until then their advisory expectation stays blocked
   and no catalog outcome changes.
