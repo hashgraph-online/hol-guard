@@ -47,6 +47,8 @@ mod compiled;
 mod credential_names;
 #[path = "workspace_contained_cwd.rs"]
 mod cwd;
+#[path = "workspace_contained_entry.rs"]
+pub(crate) mod entry;
 #[path = "workspace_contained_environment_reads.rs"]
 pub(crate) mod environment_reads;
 #[path = "workspace_contained_find_delete.rs"]
