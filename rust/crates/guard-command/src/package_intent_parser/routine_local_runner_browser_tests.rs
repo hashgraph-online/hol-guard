@@ -1,0 +1,211 @@
+use super::{browser_runner_arguments, loopback_only, plain_browser_name};
+
+fn words(command: &str) -> Vec<String> {
+    command.split_whitespace().map(str::to_owned).collect()
+}
+
+fn passes(package: &str, command: &str) -> bool {
+    browser_runner_arguments(package, &words(command))
+}
+
+#[test]
+fn run_subcommands_pass() {
+    assert!(passes("playwright", "npx playwright test"));
+    assert!(passes("playwright", "npx playwright test e2e/home.spec.ts --project=chromium"));
+    assert!(passes("cypress", "npx cypress run --browser chrome"));
+    assert!(passes("cypress", "bunx cypress run --config baseUrl=http://localhost:3000"));
+    assert!(passes("wdio", "npx wdio run wdio.conf.ts"));
+}
+
+#[test]
+fn runners_that_are_not_browser_runners_pass() {
+    assert!(passes("vitest", "npx vitest --browser"));
+    assert!(passes("jest", "npx jest"));
+}
+
+#[test]
+fn other_subcommands_keep_the_review() {
+    assert!(!passes("playwright", "npx playwright install"));
+    assert!(!passes("playwright", "npx playwright install chromium --with-deps"));
+    assert!(!passes("playwright", "npx playwright"));
+    assert!(!passes("cypress", "npx cypress install"));
+    assert!(!passes("cypress", "npx cypress open"));
+    assert!(!passes("wdio", "npx wdio config"));
+    assert!(!passes("playwright", "npx playwright-core test"));
+}
+
+#[test]
+fn public_addresses_keep_the_review() {
+    assert!(!passes("cypress", "npx cypress run --config baseUrl=https://example.com"));
+    assert!(!passes("wdio", "npx wdio run wdio.conf.ts --baseUrl https://example.com/"));
+    assert!(!passes("cypress", "npx cypress run --config baseUrl=http://user@localhost:3000"));
+    assert!(!passes("cypress", "npx cypress run --config baseUrl=http://localhost.example.com"));
+}
+
+#[test]
+fn browser_paths_keep_the_review() {
+    assert!(!passes("cypress", "npx cypress run --browser ./bin/run.sh"));
+    assert!(!passes("cypress", "npx cypress run --browser=/tmp/chrome"));
+    assert!(!passes("cypress", "npx cypress run -b ../chrome"));
+    assert!(!passes("cypress", "npx cypress run --browser"));
+}
+
+#[test]
+fn browser_names_are_plain() {
+    assert!(plain_browser_name("chromium"));
+    assert!(plain_browser_name("chrome:beta"));
+    assert!(plain_browser_name("msedge-dev"));
+    assert!(!plain_browser_name(""));
+    assert!(!plain_browser_name("chrome.exe"));
+    assert!(!plain_browser_name("bin/chrome"));
+}
+
+#[test]
+fn loopback_words() {
+    assert!(loopback_only("--project=chromium"));
+    assert!(loopback_only("baseUrl=http://localhost:3000/app"));
+    assert!(loopback_only("http://127.0.0.1"));
+    assert!(loopback_only("http://[::1]:8080/"));
+    assert!(loopback_only("http://LOCALHOST:5173"));
+    assert!(!loopback_only("http://localhost:"));
+    assert!(!loopback_only("http://localhost:99999x"));
+    assert!(!loopback_only("http://[::2]:80"));
+    assert!(!loopback_only("http://127.0.0.2"));
+    assert!(!loopback_only("http://localhost:3000,https://example.com"));
+}
+
+/// The whole verdict over an installed, locked `@playwright/test`, the
+/// package that ships the `playwright` executable.
+mod verdict {
+    use std::fs;
+    use std::path::Path;
+
+    use tempfile::TempDir;
+
+    use super::super::super::*;
+
+    const INSTALLED: &str = "1.50.1";
+
+    fn write(path: &Path, body: &str) {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, body).unwrap();
+    }
+
+    fn evidence(path: &Path) -> PackageExecutionFileEvidence {
+        PackageExecutionFileEvidence {
+            path: path.to_string_lossy().into_owned(),
+            resolved_path: Some(path.to_string_lossy().into_owned()),
+            status: "available",
+            file_identity: Some("dev:1:ino:2".to_owned()),
+            content_hash: Some("a".repeat(64)),
+        }
+    }
+
+    fn workspace() -> TempDir {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+        write(
+            &root.join("package.json"),
+            r#"{"devDependencies": {"@playwright/test": "^1.50.0"}}"#,
+        );
+        write(
+            &root.join("node_modules/@playwright/test/package.json"),
+            &format!(r#"{{"name": "@playwright/test", "version": "{INSTALLED}"}}"#),
+        );
+        write(&root.join("node_modules/@playwright/test/cli.js"), "#!/usr/bin/env node\n");
+        write(
+            &root.join("package-lock.json"),
+            &format!(
+                r#"{{"packages": {{"node_modules/@playwright/test": {{"version": "{INSTALLED}"}}}}}}"#
+            ),
+        );
+        dir
+    }
+
+    fn intent(root: &Path, command: &str) -> PackageIntent {
+        let target = PackageIntentTarget {
+            ecosystem: "npm".to_owned(),
+            package_name: Some("playwright".to_owned()),
+            raw_spec: "playwright".to_owned(),
+            requested_specifier: None,
+            source_url: None,
+            source_kind: None,
+            source_repository: None,
+            source_revision_kind: None,
+            source_identity: None,
+            source_invalid_reason: None,
+            alias: None,
+            dependency_group: None,
+            extras: Vec::new(),
+            editable: false,
+        };
+        PackageIntent {
+            package_manager: "npx".to_owned(),
+            intent_kind: "execute",
+            command_tokens: command.split_whitespace().map(str::to_owned).collect(),
+            redacted_command: command.to_owned(),
+            targets: vec![target],
+            manifest_paths: Vec::new(),
+            lockfile_paths: Vec::new(),
+            flags: Vec::new(),
+            notes: Vec::new(),
+            local_executions: vec![LocalPackageExecutionEvidence {
+                manager_name: "npx".to_owned(),
+                path_source: "path".to_owned(),
+                effective_cwd: root.to_string_lossy().into_owned(),
+                cwd_source: "workspace".to_owned(),
+                manager_is_guard_shim: false,
+                local_only_requested: false,
+                context_hash: "b".repeat(64),
+                package_name: Some("playwright".to_owned()),
+                executable_name: Some("playwright".to_owned()),
+                declared_version: Some("^1.50.0".to_owned()),
+                manager: Some(evidence(&root.join("node_modules/.bin/npx"))),
+                local_executable: Some(evidence(
+                    &root.join("node_modules/@playwright/test/cli.js"),
+                )),
+                manifests: vec![evidence(&root.join("package.json"))],
+                lockfiles: vec![evidence(&root.join("package-lock.json"))],
+                typescript_launch: None,
+            }],
+            execution_context_hashes: Vec::new(),
+            execution_context_cwds: Vec::new(),
+            execution_context_reason_codes: Vec::new(),
+            routine_local_runner: false,
+        }
+    }
+
+    #[test]
+    fn a_locked_playwright_test_run_is_routine() {
+        let dir = workspace();
+        let root = dir.path();
+        assert!(routine_local_runner(&intent(root, "npx playwright test")));
+        assert!(routine_local_runner(&intent(
+            root,
+            "npx playwright test e2e/home.spec.ts --project=chromium"
+        )));
+    }
+
+    #[test]
+    fn installing_browsers_or_a_public_address_keeps_the_review() {
+        let dir = workspace();
+        let root = dir.path();
+        assert!(!routine_local_runner(&intent(root, "npx playwright install")));
+        assert!(!routine_local_runner(&intent(root, "npx playwright install chromium")));
+        assert!(!routine_local_runner(&intent(
+            root,
+            "npx playwright test --config=https://example.com/pw.config.ts"
+        )));
+    }
+
+    #[test]
+    fn an_install_that_drifted_from_the_lockfile_keeps_the_review() {
+        let dir = workspace();
+        let root = dir.path();
+        write(
+            &root.join("node_modules/@playwright/test/package.json"),
+            r#"{"name": "@playwright/test", "version": "1.49.0"}"#,
+        );
+        assert!(!routine_local_runner(&intent(root, "npx playwright test")));
+    }
+}

@@ -18703,6 +18703,40 @@
       "expect": "allow"
     },
     {
+      "id": "neg-browser-test-run-unlocked-runner-fetch",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "npx playwright@latest test"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-browser-test-run-public-base-address",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "npx cypress run --config baseUrl=https://shop.example.com"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "gauntlet-npx-jest-ci-in-band",
       "fix_area": "shell",
       "harnesses": [
@@ -45800,6 +45834,91 @@
       },
       "cwd": "worktree",
       "expect": "allow"
+    },
+    {
+      "id": "browser-headless-temporary-profile-screenshot",
+      "fix_area": "browser",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "chromium --headless=new --user-data-dir=/tmp/guard-run --window-size=1280,800 --screenshot=home.png http://127.0.0.1:3000"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "browser-headless-temporary-profile-print-to-pdf",
+      "fix_area": "browser",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "chromium --headless=new --user-data-dir=/tmp/guard-run --print-to-pdf=report.pdf --no-pdf-header-footer http://localhost:5173/report"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-browser-headless-screenshot-real-profile",
+      "fix_area": "browser",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "chromium --headless=new --profile-directory=Default --screenshot=home.png http://127.0.0.1:3000"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-browser-headless-screenshot-outside-workspace",
+      "fix_area": "browser",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "chromium --headless=new --user-data-dir=/tmp/guard-run --screenshot=../home.png http://127.0.0.1:3000"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-browser-headless-screenshot-public-page",
+      "fix_area": "browser",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "chromium --headless=new --user-data-dir=/tmp/guard-run --screenshot=home.png https://example.com/"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
     },
     {
       "id": "browser-headless-file-page-dump-dom",
