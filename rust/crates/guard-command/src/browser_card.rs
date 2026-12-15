@@ -261,6 +261,13 @@ pub fn browser_card(request: &BrowserCardRequestV1) -> Result<BrowserCardV1, &'s
             address_flags,
             looks_like,
             address_class: action.target.address_class,
+            address: origin.as_deref().and_then(|shown| {
+                action
+                    .target
+                    .url_redacted
+                    .as_deref()
+                    .and_then(|url| crate::browser_address::card_address(shown, url))
+            }),
         },
         profile_line: action.session.profile_mode.into(),
         detail: detail(action),

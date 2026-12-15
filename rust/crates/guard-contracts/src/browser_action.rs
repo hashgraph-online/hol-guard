@@ -368,6 +368,11 @@ pub struct BrowserCardSiteV1 {
     /// PRD B6: the class of an address that is not an ordinary web page, named on its own line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address_class: Option<crate::BrowserAddressClassV1>,
+    /// PRD B6: the page address with query values redacted and direction controls removed, when
+    /// it says more than the origin. The card shows the path and keeps the query behind
+    /// "Show full address".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
 }
 
 /// "What exactly" block. Input preview comes from the live pending request only.

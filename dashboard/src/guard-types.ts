@@ -1446,6 +1446,8 @@ export type GuardBrowserCardV1 = {
     looks_like?: string | null;
     /** The kind of address when it is not an ordinary web page; absent for a web page. */
     address_class?: GuardBrowserAddressClassV1 | null;
+    /** The page address with query values redacted, when it says more than the origin. */
+    address?: string | null;
   };
   profile_line: GuardBrowserProfileLineV1;
   detail: {

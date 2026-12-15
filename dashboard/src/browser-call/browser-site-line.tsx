@@ -12,6 +12,25 @@ function asciiHost(host: string): string {
   }
 }
 
+/** Longest host shown whole; a 360 px card fits about this many monospace characters. */
+const HOST_SHOWN_MAX = 32;
+
+/**
+ * A long host cut from the left at a label boundary, so the end that names the owner stays in view.
+ * The owner's domain is always kept whole, however long it is.
+ */
+export function cutHostLeft(host: string, keep: string | null): string {
+  if (host.length <= HOST_SHOWN_MAX) return host;
+  const labels = host.split(".");
+  let tail = keep !== null && host.endsWith(`.${keep}`) ? keep : (labels.at(-1) ?? host);
+  for (let index = labels.length - tail.split(".").length - 1; index >= 0; index -= 1) {
+    const next = `${labels[index]}.${tail}`;
+    if (next.length + 2 > HOST_SHOWN_MAX) break;
+    tail = next;
+  }
+  return tail === host ? host : `\u2026.${tail}`;
+}
+
 /**
  * The full host, with its registrable domain (who owns the site) set apart, so a long host such as
  * `login.example.com.other.test` reads as `other.test`, not as the name at its start.
@@ -23,6 +42,7 @@ function SiteName({ label, domain }: { label: string; domain: string | null }) {
   const owned = domain !== null && asciiHost(host).endsWith(`.${domain}`);
   // A Unicode host matches its owner only in ASCII form, so name the owner without marking letters in it.
   const marked = owned && host.toLowerCase().endsWith(`.${domain}`);
+  const shownHost = cutHostLeft(host, marked ? domain : null);
   return (
     <>
       {owned && (
@@ -36,12 +56,12 @@ function SiteName({ label, domain }: { label: string; domain: string | null }) {
       >
         {marked ? (
           <>
-            {host.slice(0, host.length - domain.length)}
-            <strong className="font-semibold text-brand-dark">{domain}</strong>
+            {shownHost.slice(0, shownHost.length - domain.length)}
+            <strong className="font-semibold text-brand-dark">{shownHost.slice(shownHost.length - domain.length)}</strong>
             {label.slice(host.length)}
           </>
         ) : (
-          label
+          `${shownHost}${label.slice(host.length)}`
         )}
       </span>
     </>
@@ -73,6 +93,34 @@ export function isLoopbackOrigin(origin: string): boolean {
   );
 }
 
+/**
+ * The page the step acts on, under its site: the path in view, and the query (values already
+ * redacted by Core) only behind "Show full address", so a long query cannot push the site off a narrow card.
+ */
+function PageAddress({ address, origin }: { address: string; origin: string }) {
+  if (!address.startsWith(origin) || !/^[/?#]/.test(address.slice(origin.length))) return null;
+  const end = address.search(/[?#]/);
+  const page = end === -1 ? address : address.slice(0, end);
+  const path = page.slice(origin.length);
+  return (
+    <span className="mt-1 block min-w-0">
+      {path.length > 0 && path !== "/" && (
+        <span data-browser-page-path="" className="block break-all font-mono text-xs text-brand-dark/70">
+          {path}
+        </span>
+      )}
+      {end !== -1 && (
+        <details className="mt-0.5 text-xs text-brand-dark/70">
+          <summary className="cursor-pointer select-none">Show full address</summary>
+          <span data-browser-full-address="" className="block break-all font-mono">
+            {address}
+          </span>
+        </details>
+      )}
+    </span>
+  );
+}
+
 /** The site the step acts on, who owns it, and anything about its address worth a second look. */
 export function BrowserSiteLine({ site }: { site: GuardBrowserCardV1["site"] }) {
   const label = browserSiteLabel(site.origin);
@@ -90,7 +138,10 @@ export function BrowserSiteLine({ site }: { site: GuardBrowserCardV1["site"] }) 
   return (
     <CardRow icon={HiMiniGlobeAlt} label="Site">
       {label !== null ? (
-        <SiteName label={label} domain={site.registrable_domain ?? null} />
+        <>
+          <SiteName label={label} domain={site.registrable_domain ?? null} />
+          {site.address && site.origin !== null && <PageAddress address={site.address} origin={site.origin} />}
+        </>
       ) : site.address_class ? (
         <span className="font-semibold text-brand-dark" data-browser-address-class={site.address_class}>
           {browserAddressClassLabel(site.address_class)}

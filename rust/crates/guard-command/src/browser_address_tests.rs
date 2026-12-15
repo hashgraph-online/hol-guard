@@ -94,3 +94,26 @@ fn ordinary_addresses_stay_routine() {
         assert!(!risk(url), "{url}");
     }
 }
+
+#[test]
+fn the_card_address_adds_the_path_and_drops_direction_controls() {
+    let origin = "https://docs.example.test";
+    assert_eq!(card_address(origin, "https://docs.example.test/"), None);
+    assert_eq!(card_address(origin, "https://docs.example.test"), None);
+    assert_eq!(
+        card_address(origin, "https://docs.example.test/guide?q=[redacted]").as_deref(),
+        Some("https://docs.example.test/guide?q=[redacted]")
+    );
+    assert_eq!(
+        card_address(origin, "https://docs.example.test/a\u{202e}fdp.exe").as_deref(),
+        Some("https://docs.example.test/afdp.exe")
+    );
+    assert_eq!(
+        card_address(origin, "https://docs.example.test/a\u{7}b"),
+        None
+    );
+    assert_eq!(
+        card_address(origin, "https://other.example.test/guide"),
+        None
+    );
+}

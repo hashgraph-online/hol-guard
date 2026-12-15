@@ -122,6 +122,19 @@ function lengthOrNull(value: unknown): number | null {
   return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : null;
 }
 
+/**
+ * The page address under the site, kept only when it extends the shown origin and holds no control
+ * or direction-control character.
+ */
+function addressOrNull(value: unknown, origin: string | null): string | null {
+  if (typeof value !== "string" || origin === null || !value.startsWith(origin)) return null;
+  const rest = value.slice(origin.length);
+  if (rest !== "" && !/^[/?#]/.test(rest)) return null;
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/.test(value)) return null;
+  return rest === "" || rest === "/" ? null : value;
+}
+
 /** The card Core attached, or null when the value is not a well-formed card. */
 export function parseBrowserCard(value: unknown): GuardBrowserCardV1 | null {
   if (!isRecord(value) || typeof value.headline !== "string" || value.headline.trim().length === 0) return null;
@@ -148,6 +161,7 @@ export function parseBrowserCard(value: unknown): GuardBrowserCardV1 | null {
         typeof site.address_class === "string" && Object.hasOwn(ADDRESS_CLASSES, site.address_class)
           ? (site.address_class as GuardBrowserAddressClassV1)
           : null,
+      address: addressOrNull(site.address, stringOrNull(site.origin)),
       address_flags: Array.isArray(site.address_flags)
         ? [...new Set(site.address_flags.filter((flag): flag is GuardBrowserSiteAddressFlagV1 =>
             typeof flag === "string" && Object.hasOwn(ADDRESS_FLAGS, flag)))]

@@ -540,3 +540,55 @@ import { assert, card, item, render } from "./browser-call-fixtures";
   );
   assert(!unknown.includes("data-browser-address-class"), "T-BCC-89: an unknown address class is dropped");
 }
+
+// The page path stays in view, the query waits behind "Show full address", and a long host is cut from the left (PRD B6).
+{
+  const page = render(
+    item(
+      "page_open",
+      { url: "https://docs.example.test/guide/setup?q=[redacted]" },
+      card({
+        site: {
+          origin: "https://docs.example.test",
+          first_visit_in_task: false,
+          left_granted_site: false,
+          registrable_domain: "example.test",
+          address: "https://docs.example.test/guide/setup?q=[redacted]",
+        },
+      }),
+    ),
+  );
+  assert(page.includes("data-browser-page-path") && page.includes(">/guide/setup</span>"), "T-BCC-90: the page path is shown under the site");
+  assert(page.includes("<summary") && page.includes("Show full address"), "T-BCC-91: the query waits behind Show full address");
+  assert(page.includes("https://docs.example.test/guide/setup?q=[redacted]"), "T-BCC-92: the full address is inside the disclosure");
+  const plain = render(
+    item(
+      "page_open",
+      { url: "https://docs.example.test/guide" },
+      card({
+        site: {
+          origin: "https://docs.example.test",
+          first_visit_in_task: false,
+          left_granted_site: false,
+          address: "https://other.example.test/guide",
+        },
+      }),
+    ),
+  );
+  assert(!plain.includes("data-browser-page-path"), "T-BCC-93: an address that does not extend the origin is dropped");
+  assert(!plain.includes("Show full address"), "T-BCC-94: no disclosure without a query");
+  const long = "https://login.accounts.example.com.secure-session-check.example.test";
+  const cut = render(
+    item(
+      "page_open",
+      { url: `${long}/` },
+      card({
+        site: { origin: long, first_visit_in_task: false, left_granted_site: false, registrable_domain: "example.test" },
+      }),
+    ),
+  );
+  assert(cut.includes("…."), "T-BCC-95: a long host is cut from the left");
+  assert(cut.includes(">example.test</strong>"), "T-BCC-96: the cut keeps the owner domain whole and emphasised");
+  assert(!cut.includes(">login.accounts"), "T-BCC-97: the start of a long host is not what the card leads with");
+  assert(cut.includes(`title="${long.slice("https://".length)}"`), "T-BCC-98: the whole host stays in the title");
+}

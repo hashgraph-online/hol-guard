@@ -44,6 +44,20 @@ fn is_direction_control(character: char) -> bool {
     )
 }
 
+/// The address the review card shows under its site: the redacted page address with direction
+/// controls removed, or None when it adds nothing to the origin or still holds a control character.
+pub(crate) fn card_address(origin: &str, url_redacted: &str) -> Option<String> {
+    let address: String = url_redacted
+        .chars()
+        .filter(|character| !is_direction_control(*character))
+        .collect();
+    if address.chars().any(char::is_control) {
+        return None;
+    }
+    let rest = address.strip_prefix(origin)?;
+    (!rest.is_empty() && rest != "/").then_some(address)
+}
+
 /// The address as a browser reads it: leading C0 controls and spaces dropped, ASCII tab and
 /// newline removed wherever they appear.
 fn browser_read(url: &str) -> String {
