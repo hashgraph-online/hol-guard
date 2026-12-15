@@ -317,6 +317,7 @@ fn connect_reads_the_driver_and_harness() {
         Action::Connect {
             driver: "playwright".to_owned(),
             harness: "codex".to_owned(),
+            pin: None,
         }
     );
     let (code, _, err) = run(&["connect", "playwright"]);
@@ -387,12 +388,16 @@ fn connect_json_names_why_no_link_was_made() {
     };
     let mut out = Vec::new();
     let mut err = Vec::new();
+    let request = crate::browser_connect_cli::Request {
+        driver: "playwright",
+        harness: "codex",
+        pin: None,
+    };
     let code = crate::browser_connect_cli::run_in(
         Some(home),
-        "playwright",
-        "codex",
+        &request,
         true,
-        Some(environment),
+        (Some(environment), &|_| None),
         &mut out,
         &mut err,
     );
@@ -407,4 +412,70 @@ fn connect_json_names_why_no_link_was_made() {
     let message = answer["confirm_link_error"]["message"].as_str().unwrap();
     assert!(message.contains("--guard-home"), "{message}");
     assert!(message.contains("hol-guard daemon ensure"), "{message}");
+}
+
+#[test]
+fn connect_pins_a_version_by_hand_with_its_card() {
+    let parsed = parse(&words(&[
+        "connect",
+        "playwright",
+        "--harness",
+        "codex",
+        "--pin",
+        "99.0.0",
+    ]));
+    let Ok(Parsed::Run(command)) = parsed else {
+        panic!("{parsed:?}");
+    };
+    let Action::Connect { pin, .. } = &command.action else {
+        panic!("{command:?}");
+    };
+    assert_eq!(pin.as_deref(), Some("99.0.0"));
+    let guard_home = tempfile::tempdir().unwrap();
+    let user_home = tempfile::tempdir().unwrap();
+    let home = guard_home.path().to_str().unwrap();
+    let environment = || crate::browser_driver_connect::Environment {
+        home: user_home.path().to_path_buf(),
+        variables: std::collections::HashMap::new(),
+    };
+    let driver = crate::browser_driver_connect::driver("playwright").unwrap();
+    let document = serde_json::json!({
+        "versions": {"99.0.0": {"_npmUser": {"name": "someone-else"},
+                                "dist": {"integrity": "sha512-chosen"}}},
+        "time": {"99.0.0": "2026-02-01T00:00:00Z"},
+    });
+    let registry = |_: &crate::browser_driver_connect::Driver| document.as_object().cloned();
+    let run_pinned = |version: &str| {
+        let request = crate::browser_connect_cli::Request {
+            driver: driver.id,
+            harness: "codex",
+            pin: Some(version),
+        };
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let code = crate::browser_connect_cli::run_in(
+            Some(home),
+            &request,
+            true,
+            (Some(environment()), &registry),
+            &mut out,
+            &mut err,
+        );
+        let answer: serde_json::Value = serde_json::from_slice(&out).unwrap();
+        (code, answer)
+    };
+    let (code, answer) = run_pinned("99.0.0");
+    assert_eq!(code, 0, "{answer}");
+    assert_eq!(answer["pin"]["version"], "99.0.0");
+    assert_eq!(answer["pin"]["integrity"], "sha512-chosen");
+    assert_eq!(answer["written"], false);
+    assert!(answer["entry"]
+        .to_string()
+        .contains("@playwright/mcp@99.0.0"));
+    // The shipped version's publisher is unknown here, so the card says so.
+    assert!(answer["pin"]["warnings"]
+        .to_string()
+        .contains("does not say who"));
+    let (code, answer) = run_pinned("latest");
+    assert_eq!(code, 2);
+    assert_eq!(answer["error"]["code"], "version_invalid");
 }

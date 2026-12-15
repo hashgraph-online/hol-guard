@@ -8,8 +8,10 @@ import {
   BrowserConnectError,
   confirmBrowserConnect,
   normalizePreview,
+  normalizeUpdates,
   parseBrowserConnectPath,
 } from "./browser-connect-api";
+import { DriverUpdateCards, offeredUpdates } from "../browser-area/browser-area-updates";
 import { BrowserConnectPage, connectFailureMessage, ReadyBody } from "./browser-connect-page";
 import { dashboardSessionScope, sessionScopeCanDecide } from "../dashboard-session-scope";
 
@@ -29,6 +31,20 @@ for (const other of [
   assert.equal(parseBrowserConnectPath(other), null, other);
 }
 assert.equal(browserConnectPath({ driver: "playwright", harness: "cursor" }), "/extensions/browser/connect/playwright/cursor");
+
+// A third segment pins an exact stable version, and only that.
+assert.deepEqual(parseBrowserConnectPath("/extensions/browser/connect/playwright/codex/1.2.3"), {
+  driver: "playwright",
+  harness: "codex",
+  version: "1.2.3",
+});
+for (const version of ["latest", "1.2", "1.2.3-beta.1", "01.2.3", "1.2.3.4", ""]) {
+  assert.equal(parseBrowserConnectPath(`/extensions/browser/connect/playwright/codex/${version}`), null, version);
+}
+assert.equal(
+  browserConnectPath({ driver: "playwright", harness: "codex", version: "1.2.3" }),
+  "/extensions/browser/connect/playwright/codex/1.2.3",
+);
 
 const answer = {
   driver: { id: "browser.playwright-mcp", label: "Playwright MCP" },
@@ -182,6 +198,91 @@ for (const path of ["/v1/browser/drivers/connect/apply", "/v1/browser/drivers/co
     assert.ok(refused instanceof BrowserConnectError);
     assert.equal(refused.code, "driver_not_recorded");
     assert.equal(connectFailureMessage(refused), "Guard could not record the driver version. Try again in a moment.");
+  } finally {
+    globalThis.fetch = previousFetch;
+    if (hadWindow) Object.defineProperty(globalThis, "window", { configurable: true, value: previousWindow });
+    else delete (globalThis as { window?: unknown }).window;
+  }
+}
+
+// A version chosen by hand shows its card and its warnings before Connect,
+// and a re-pin says it changes the version rather than adding an entry.
+{
+  const pinned = normalizePreview({
+    ...answer,
+    action: "repin",
+    pin: {
+      version: "99.0.0",
+      shipped: false,
+      published_at: "2026-02-01T00:00:00+00:00",
+      same_publisher: false,
+      warnings: ["A different account published 99.0.0 than the version Guard ships."],
+    },
+  });
+  assert.equal(pinned.action, "repin");
+  assert.deepEqual(pinned.pin, {
+    version: "99.0.0",
+    shipped: false,
+    publishedAt: "2026-02-01T00:00:00+00:00",
+    samePublisher: false,
+    warnings: ["A different account published 99.0.0 than the version Guard ships."],
+  });
+  const html = render(pinned, null, false);
+  assert.match(html, /changes the version its Playwright MCP entry starts/);
+  assert.match(html, /chosen by hand/);
+  assert.match(html, /Published 2026-02-01/);
+  assert.match(html, /Check this version before you connect it/);
+  assert.match(html, /A different account published 99\.0\.0/);
+  assert.match(html, /Pin version 99\.0\.0/);
+  assert.equal(normalizePreview(answer).pin, null);
+}
+
+// The update check offers only a version past the cool-down, for the AI tools
+// that already start the driver, and each button opens a version-bound page.
+{
+  const updates = normalizeUpdates({
+    updates: [
+      { driver: "browser.playwright-mcp", label: "Playwright MCP", pinned_version: "0.0.86", harnesses: ["codex", "cursor"],
+        update: { state: "available", version: "0.0.90", same_publisher: true } },
+      { driver: "browser.chrome-devtools-mcp", label: "Chrome DevTools MCP", pinned_version: "1.0.0", harnesses: ["codex"],
+        update: { state: "waiting", version: "1.1.0", offered_after: "2026-03-08T00:00:00+00:00" } },
+    ],
+  });
+  assert.equal(updates.length, 2);
+  assert.deepEqual(offeredUpdates(updates).map((row) => row.driver), ["browser.playwright-mcp"]);
+  const html = renderToStaticMarkup(createElement(DriverUpdateCards, { updates }));
+  assert.match(html, /Update available: Playwright MCP 0\.0\.86 to 0\.0\.90, same publisher/);
+  assert.match(html, /href="\/extensions\/browser\/connect\/browser\.playwright-mcp\/codex\/0\.0\.90"/);
+  assert.match(html, /Update in Cursor/);
+  assert.doesNotMatch(html, /Chrome DevTools/);
+  const changed = [{ ...updates[0], state: "publisher_changed" as const }];
+  assert.match(renderToStaticMarkup(createElement(DriverUpdateCards, { updates: changed })), /from a different publisher/);
+  assert.equal(renderToStaticMarkup(createElement(DriverUpdateCards, { updates: [] })), "");
+  assert.deepEqual(normalizeUpdates({ updates: "nope" }), []);
+}
+
+// A confirmation for a hand-pinned version names that version, so the
+// session bound to it can match; the shipped version sends none.
+{
+  const storage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
+  const hadWindow = "window" in globalThis;
+  const previousWindow = (globalThis as { window?: unknown }).window;
+  Object.defineProperty(globalThis, "window", { configurable: true, value: {
+    location: { origin: "http://localhost:4174", pathname: "/", search: "", hash: "" },
+    sessionStorage: storage, localStorage: storage,
+  } });
+  const previousFetch = globalThis.fetch;
+  const bodies: Record<string, unknown>[] = [];
+  try {
+    globalThis.fetch = async (_input, init) => {
+      bodies.push(JSON.parse(String(init?.body)));
+      return new Response(JSON.stringify({ connected: true, driver_recorded: true }), { status: 200 });
+    };
+    const pin = { version: "99.0.0", shipped: false, publishedAt: null, samePublisher: true, warnings: [] };
+    await confirmBrowserConnect({ ...preview, pin });
+    await confirmBrowserConnect({ ...preview, pin: { ...pin, version: "0.0.86", shipped: true } });
+    assert.equal(bodies[0].version, "99.0.0");
+    assert.equal("version" in bodies[1], false);
   } finally {
     globalThis.fetch = previousFetch;
     if (hadWindow) Object.defineProperty(globalThis, "window", { configurable: true, value: previousWindow });

@@ -16,14 +16,20 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Map, Value};
 
+use crate::browser_driver_pin::Pin;
 use crate::cloud_actions_host_apply::files::sha256_hex;
-use crate::cloud_actions_host_config::{entry_turned_off, plan_server_text, ServerPlan};
+use crate::cloud_actions_host_config::{
+    entry_turned_off, plan_server_replace, plan_server_text, ServerPlan,
+};
 
 #[cfg(test)]
 #[path = "browser_driver_connect_tests.rs"]
 mod tests;
 #[path = "browser_driver_connect_write.rs"]
 mod write;
+
+#[path = "browser_driver_launch.rs"]
+mod launch;
 
 pub(crate) use self::write::Failure;
 
@@ -112,142 +118,6 @@ pub(crate) fn harness_label(slug: &str) -> Option<&'static str> {
         .map(|(_, label)| *label)
 }
 
-impl Driver {
-    pub(crate) fn args(&self) -> Vec<String> {
-        ["-y", self.pinned]
-            .iter()
-            .chain(self.options)
-            .map(|arg| (*arg).to_owned())
-            .collect()
-    }
-
-    /// The exact package version the entry starts, such as `0.0.86`.
-    pub(crate) fn version(&self) -> &'static str {
-        let name = package_name(self.pinned);
-        self.pinned.get(name.len() + 1..).unwrap_or_default()
-    }
-
-    /// The npm package the entry starts, such as `@playwright/mcp`.
-    pub(crate) fn package(&self) -> &'static str {
-        package_name(self.pinned)
-    }
-
-    /// The registry integrity value of the pinned version.
-    pub(crate) fn integrity(&self) -> &'static str {
-        self.integrity
-    }
-
-    /// Whether an existing entry already runs this driver, by what it runs
-    /// and never by its name: an entry under the driver's name that runs
-    /// something else is a conflict, not a connected driver. Only the program
-    /// that runs counts: the driver's own program, or its package handed to a
-    /// package runner (`npx`, `bunx`, `pnpm dlx`, `npm exec`, behind `cmd /c`
-    /// on Windows). A driver name among another program's arguments does not.
-    fn launches(&self, entry: &Map<String, Value>) -> bool {
-        self.launch_of(entry).is_some()
-    }
-
-    /// Whether an entry starts the exact pinned package through a package
-    /// runner. An installed program has no version Guard could vouch for.
-    pub(crate) fn pins(&self, entry: &Map<String, Value>) -> bool {
-        matches!(self.launch_of(entry), Some(Launch::Package(spec)) if spec == self.pinned)
-    }
-
-    /// Whether an entry that runs this driver lets the version float: it
-    /// hands the package runner a spec other than the exact pin, such as
-    /// `@playwright/mcp@latest` or a bare `@playwright/mcp`. Each launch of
-    /// such an entry may run a version nobody connected, so Guard's package
-    /// policy keeps reviewing it. An entry that runs an installed program has
-    /// no spec Guard could pin and is not reported.
-    pub(crate) fn floats(&self, entry: &Map<String, Value>) -> bool {
-        matches!(self.launch_of(entry), Some(Launch::Package(spec)) if spec != self.pinned)
-    }
-
-    fn launch_of(&self, entry: &Map<String, Value>) -> Option<Launch> {
-        let command = entry.get("command").and_then(Value::as_str)?;
-        let args: Vec<&str> = entry
-            .get("args")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .collect();
-        self.runs(command, &args)
-    }
-
-    fn runs(&self, command: &str, args: &[&str]) -> Option<Launch> {
-        let program = program_name(command);
-        if self.programs.contains(&program.as_str()) {
-            return Some(Launch::Program);
-        }
-        let launched = match (program.as_str(), args.first().copied()) {
-            ("cmd", Some(flag)) if flag.eq_ignore_ascii_case("/c") => {
-                return args.get(1).and_then(|inner| self.runs(inner, &args[2..]));
-            }
-            ("npx" | "bunx" | "pnpx", _) => args,
-            ("npm" | "pnpm" | "yarn" | "bun", Some("exec" | "dlx" | "x")) => &args[1..],
-            _ => return None,
-        };
-        self.runner_starts(launched)
-    }
-
-    /// What a package runner given `args` starts of this driver: a
-    /// `--package` value or the first word that is not an option.
-    fn runner_starts(&self, args: &[&str]) -> Option<Launch> {
-        let mut words = args.iter().copied();
-        while let Some(word) = words.next() {
-            let package = match word {
-                "-p" | "--package" => words.next(),
-                "--" => continue,
-                _ => match word.strip_prefix("--package=") {
-                    Some(value) => Some(value),
-                    None if word.starts_with('-') => continue,
-                    None if self.packages.contains(&package_name(word)) => {
-                        return Some(Launch::Package(word.to_owned()));
-                    }
-                    None if self.programs.contains(&program_name(word).as_str()) => {
-                        return Some(Launch::Program);
-                    }
-                    None => return None,
-                },
-            };
-            if let Some(package) =
-                package.filter(|package| self.packages.contains(&package_name(package)))
-            {
-                return Some(Launch::Package(package.to_owned()));
-            }
-        }
-        None
-    }
-}
-
-/// How an entry starts a driver.
-enum Launch {
-    /// The driver's own installed program.
-    Program,
-    /// The driver's package spec handed to a package runner.
-    Package(String),
-}
-
-/// `/usr/bin/npx`, `npx.cmd` and `NPX.EXE` read as `npx`.
-fn program_name(word: &str) -> String {
-    let file = word.rsplit(['/', '\\']).next().unwrap_or(word);
-    let lower = file.to_ascii_lowercase();
-    [".cmd", ".exe", ".bat", ".ps1"]
-        .iter()
-        .find_map(|suffix| lower.strip_suffix(suffix))
-        .map_or_else(|| lower.clone(), str::to_owned)
-}
-
-/// `@scope/name@1.2` and `name@latest` read as the package name.
-fn package_name(word: &str) -> &str {
-    let start = usize::from(word.starts_with('@'));
-    match word[start..].find('@') {
-        Some(at) => &word[..start + at],
-        None => word,
-    }
-}
-
 /// Where the AI tool keeps its settings, and what it reads them from.
 #[derive(Debug, Clone)]
 pub(crate) struct Environment {
@@ -293,8 +163,11 @@ pub(crate) struct Plan {
     pub(crate) before: Option<Vec<u8>>,
     /// Entries that run this driver at a floating version, by server name.
     pub(crate) floating: Vec<String>,
-    /// Whether an active entry starts the exact pinned package.
-    pub(crate) pinned_launch: bool,
+    /// The exact version an active entry starts, when one does.
+    pub(crate) pinned_launch: Option<String>,
+    /// The version this plan pins: the shipped one unless the person chose
+    /// another.
+    pub(crate) pin: Pin,
 }
 
 impl Plan {
@@ -304,16 +177,16 @@ impl Plan {
 
     /// Whether confirming this plan writes anything.
     pub(crate) fn writes(&self) -> bool {
-        matches!(self.server.action, "create_file" | "add")
+        matches!(self.server.action, "create_file" | "add" | "repin")
     }
 
-    /// An entry already starts the exact pinned version, but Guard has not
-    /// recorded that version: confirming records it and writes nothing.
+    /// An entry already starts the version this plan pins, but Guard has
+    /// not recorded that version: confirming records it and writes nothing.
     pub(crate) fn records_only(&self, guard_home: &Path) -> bool {
         self.server.action == "already_connected"
             && self.floating.is_empty()
-            && self.pinned_launch
-            && !crate::browser_driver_record::is_recorded(guard_home, self.driver)
+            && self.pinned_launch.as_deref() == Some(self.pin.version.as_str())
+            && !crate::browser_driver_record::is_recorded(guard_home, self.driver, &self.pin)
     }
 
     /// The plan as the CLI and the dashboard show it.
@@ -328,7 +201,9 @@ impl Plan {
             "connected_as": self.server.connected_as,
             "problem": self.server.problem,
             "isolated_profile": self.driver.isolated(),
-            "pinned_version": self.driver.version(),
+            "pinned_version": self.pin.version,
+            "shipped_version": self.driver.version(),
+            "pin": self.pin.to_json(self.driver, chrono::Utc::now()),
             "floating_entries": self.floating,
             "pin_note": (!self.floating.is_empty()).then(|| pin_note(self.driver)),
             "before_sha256": self.before_sha256(),
@@ -341,10 +216,10 @@ impl Plan {
 /// What to change in an entry that lets the driver's version float.
 pub(crate) fn pin_note(driver: &Driver) -> String {
     format!(
-        "This entry does not start {pinned}, the version Guard connects. A tag such as \
-         `@latest` or a bare package name can start a version you never connected, so \
-         Guard asks each time it starts. To pin it, change {package} to `{pinned}` in the \
-         entry's arguments, then connect again so Guard records that version.",
+        "This entry starts {package} without an exact version. A tag such as `@latest` or a \
+         bare package name can start a version you never connected, so Guard asks each time \
+         it starts. To pin it, change {package} to `{pinned}` (or another exact version) in \
+         the entry's arguments, then connect again so Guard records that version.",
         package = driver.package(),
         pinned = driver.pinned
     )
@@ -364,6 +239,18 @@ pub(crate) fn plan(
     driver_name: &str,
     harness: &str,
     environment: &Environment,
+) -> Result<Plan, Failure> {
+    plan_pinned(driver_name, harness, environment, None)
+}
+
+/// [`plan`] pinning `pin` instead of the shipped version. An entry Guard
+/// wrote under the driver's name at another version is re-pinned; an entry
+/// the person wrote under another name is left for them to change.
+pub(crate) fn plan_pinned(
+    driver_name: &str,
+    harness: &str,
+    environment: &Environment,
+    pin: Option<Pin>,
 ) -> Result<Plan, Failure> {
     let driver = driver(driver_name).ok_or_else(|| {
         Failure::new(
@@ -394,27 +281,47 @@ pub(crate) fn plan(
         Some(Ok(text)) => Some(text),
         None => None,
     };
+    let chosen = pin.is_some();
+    let pin = pin.unwrap_or_else(|| Pin::shipped(driver));
+    let args = driver.args_for(&pin.version);
     let floating = std::cell::RefCell::new(Vec::<String>::new());
-    let pinned_launch = std::cell::Cell::new(false);
-    let server = plan_server_text(
-        harness,
-        text,
-        driver.server,
-        driver.command,
-        &driver.args(),
-        &|name, entry| {
-            let floats = driver.floats(entry) && !entry_turned_off(entry);
-            if driver.pins(entry) && !entry_turned_off(entry) {
-                pinned_launch.set(true);
-            }
-            let mut floating = floating.borrow_mut();
-            if floats && !floating.iter().any(|known| known == name) {
-                floating.push(name.to_owned());
-            }
-            driver.launches(entry)
-        },
-    )
-    .ok_or_else(|| Failure::new("harness_unknown", "Guard does not edit this AI tool."))?;
+    let pinned_launch = std::cell::RefCell::new(None::<String>);
+    let repin = text.filter(|_| chosen).and_then(|text| {
+        plan_server_replace(
+            harness,
+            text,
+            driver.server,
+            driver.command,
+            &args,
+            &|entry| driver.runs_package(entry) && !entry_turned_off(entry),
+        )
+    });
+    let server = repin
+        .or_else(|| {
+            plan_server_text(
+                harness,
+                text,
+                driver.server,
+                driver.command,
+                &args,
+                &|name, entry| {
+                    let floats = driver.floats(entry) && !entry_turned_off(entry);
+                    if !entry_turned_off(entry) {
+                        if let Some(version) = driver.pins(entry) {
+                            pinned_launch.replace(Some(version));
+                        }
+                    }
+                    let mut floating = floating.borrow_mut();
+                    if floats && !floating.iter().any(|known| known == name) {
+                        floating.push(name.to_owned());
+                    }
+                    driver.launches(entry)
+                },
+            )
+        })
+        .ok_or_else(|| Failure::new("harness_unknown", "Guard does not edit this AI tool."))?;
+    let pinned_launch = pinned_launch.into_inner();
+    let server = held_elsewhere(server, chosen, pinned_launch.as_deref(), &pin, driver);
     Ok(Plan {
         driver,
         harness,
@@ -422,8 +329,37 @@ pub(crate) fn plan(
         server,
         before,
         floating: floating.into_inner(),
-        pinned_launch: pinned_launch.get(),
+        pinned_launch,
+        pin,
     })
+}
+
+/// A version chosen by hand that an entry Guard did not write already starts
+/// at another version. Guard re-pins only its own entry, so the person
+/// changes that entry by hand instead of Guard rewriting it.
+fn held_elsewhere(
+    server: ServerPlan,
+    chosen: bool,
+    pinned_launch: Option<&str>,
+    pin: &Pin,
+    driver: &Driver,
+) -> ServerPlan {
+    if !chosen || server.action != "already_connected" || pinned_launch == Some(&pin.version) {
+        return server;
+    }
+    let names = server.connected_as.join(", ");
+    ServerPlan {
+        action: "conflict",
+        problem: Some(format!(
+            "{names} already starts {} at another version. Change that entry to {}@{}, or \
+             remove it and connect again.",
+            driver.package(),
+            driver.package(),
+            pin.version
+        )),
+        after: None,
+        ..server
+    }
 }
 
 /// Re-read the settings and write the entry, only while the file still holds
@@ -435,8 +371,9 @@ pub(crate) fn connect(
     environment: &Environment,
     guard_home: &Path,
     before_sha256: Option<&str>,
+    pin: Option<Pin>,
 ) -> Result<Value, Failure> {
-    let plan = plan(driver_name, harness, environment)?;
+    let plan = plan_pinned(driver_name, harness, environment, pin)?;
     let records_only = plan.records_only(guard_home);
     if plan.before_sha256().as_deref() != before_sha256 {
         return Err(Failure::new(
@@ -468,9 +405,10 @@ pub(crate) fn connect(
     // entry Guard did not write and does not pin is not recorded.
     let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Micros, true);
     let recorded = if plan.writes() || records_only {
-        crate::browser_driver_record::record(guard_home, plan.driver, &now).unwrap_or(false)
+        crate::browser_driver_record::record(guard_home, plan.driver, &plan.pin, &now)
+            .unwrap_or(false)
     } else {
-        crate::browser_driver_record::is_recorded(guard_home, plan.driver)
+        crate::browser_driver_record::is_recorded(guard_home, plan.driver, &plan.pin)
     };
     if records_only && !recorded {
         return Err(Failure::new(
@@ -486,8 +424,16 @@ pub(crate) fn connect(
 }
 
 /// The dashboard page where the person confirms connecting `driver` to `harness`.
-pub(crate) fn connect_page_path(driver: &Driver, harness: &str) -> String {
-    format!("/extensions/browser/connect/{}/{harness}", driver.id)
+pub(crate) fn connect_page_path(driver: &Driver, harness: &str, version: Option<&str>) -> String {
+    match version {
+        Some(version) => format!(
+            "/extensions/browser/connect/{}/{harness}/{version}",
+            driver.id
+        ),
+        None => format!("/extensions/browser/connect/{}/{harness}", driver.id),
+    }
 }
 
-pub(crate) use crate::browser_connect_link::{connect_link, locator_connect_link};
+pub(crate) use crate::browser_connect_link::{
+    connect_link, locator_connect_link, pinned_connect_link,
+};

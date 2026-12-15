@@ -106,6 +106,7 @@ function ChangeFacts(props: { preview: BrowserConnectPreview }) {
         {preview.action === "create_file" ? <span className="ml-2 text-brand-dark/70">(new file)</span> : null}
       </Fact>
       <Fact label="Server name"><code className="font-mono text-[0.8125rem]">{preview.serverName}</code></Fact>
+      {preview.pin ? <Fact label="Version"><PinFact pin={preview.pin} /></Fact> : null}
       <Fact label="Browser profile">
         {preview.isolatedProfile ? (
           <span className="inline-flex items-start gap-1.5">
@@ -115,6 +116,37 @@ function ChangeFacts(props: { preview: BrowserConnectPreview }) {
         ) : "Uses the driver's default profile."}
       </Fact>
     </dl>
+  );
+}
+
+function PinFact(props: { pin: NonNullable<BrowserConnectPreview["pin"]> }) {
+  const { pin } = props;
+  const published = pin.publishedAt ? new Date(pin.publishedAt) : null;
+  return (
+    <span>
+      <code className="font-mono text-[0.8125rem]">{pin.version}</code>
+      <span className="ml-2 text-brand-dark/70">
+        {pin.shipped ? "(the version this Guard release ships)" : "(chosen by hand)"}
+      </span>
+      {published && !Number.isNaN(published.getTime()) ? (
+        <span className="block text-brand-dark/70">Published {published.toISOString().slice(0, 10)}</span>
+      ) : null}
+      {pin.samePublisher === true && !pin.shipped ? (
+        <span className="block text-brand-dark/70">Same publisher as the version Guard ships.</span>
+      ) : null}
+    </span>
+  );
+}
+
+/** Reasons to look twice at a version chosen by hand, shown before Connect. */
+function PinWarnings(props: { preview: BrowserConnectPreview }) {
+  const warnings = props.preview.pin?.warnings ?? [];
+  if (warnings.length === 0) return null;
+  return (
+    <Notice tone="attention" role="status">
+      <p className="font-semibold">Check this version before you connect it.</p>
+      {warnings.map((warning) => <p key={warning}>{warning}</p>)}
+    </Notice>
   );
 }
 
@@ -144,7 +176,7 @@ function Notice(props: { tone: "safe" | "attention"; children: ReactNode; role?:
 export function BrowserConnectPage(props: { target: BrowserConnectTarget; onNavigate: (pathname: string) => void; bound?: boolean }) {
   const { target, onNavigate } = props;
   const [bound] = useState(() => props.bound ?? connectLinkBound());
-  const { driver, harness } = target;
+  const { driver, harness, version } = target;
   const [page, setPage] = useState<PageState>({ kind: "loading" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -161,12 +193,12 @@ export function BrowserConnectPage(props: { target: BrowserConnectTarget; onNavi
     setError(null);
     setConfirmFailed(false);
     try {
-      const preview = await previewBrowserConnect({ driver, harness });
+      const preview = await previewBrowserConnect({ driver, harness, version });
       if (request === latest.current) setPage({ kind: "ready", preview });
     } catch (caught) {
       if (request === latest.current) setPage({ kind: "failed", message: connectFailureMessage(caught) });
     }
-  }, [driver, harness]);
+  }, [driver, harness, version]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -293,13 +325,18 @@ export function ReadyBody(props: {
       </>
     );
   }
+  const repin = preview.action === "repin";
   return (
     <>
       <p className="mt-6 max-w-prose text-base leading-7 text-brand-dark/80">
-        Guard adds one MCP server entry to {preview.harnessLabel}'s settings. Other settings stay as they are, and Guard keeps a copy of the old file.
+        {repin
+          ? `Guard changes the version its ${preview.driverLabel} entry starts in ${preview.harnessLabel}'s settings, and records the new version.`
+          : `Guard adds one MCP server entry to ${preview.harnessLabel}'s settings.`}{" "}
+        Other settings stay as they are, and Guard keeps a copy of the old file.
       </p>
       <ChangeFacts preview={preview} />
-      <EntryPreview preview={preview} caption="Entry to add" />
+      <PinWarnings preview={preview} />
+      <EntryPreview preview={preview} caption={repin ? "Entry after the change" : "Entry to add"} />
       <p className="mt-6 text-sm leading-6 text-brand-dark/75">{preview.restartNote}</p>
       {props.error ? <Notice tone="attention" role="alert">{props.error}</Notice> : null}
       <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row">
@@ -308,7 +345,7 @@ export function ReadyBody(props: {
           <button type="button" className={PRIMARY} disabled={props.busy} onClick={() => { void props.onReload(); }}>Review again</button>
         ) : (
           <button type="button" className={PRIMARY} disabled={props.busy || preview.challenge === null} onClick={() => { void props.onConfirm(preview); }}>
-            {props.busy ? "Connecting…" : `Connect ${preview.driverLabel}`}
+            {props.busy ? (repin ? "Pinning…" : "Connecting…") : repin ? `Pin version ${preview.pin?.version ?? ""}`.trim() : `Connect ${preview.driverLabel}`}
           </button>
         )}
       </div>

@@ -49,6 +49,7 @@ fn connect_answer(config: &ReadConfig, now_ms: u64, path: &str, body: &[u8]) -> 
         environment: environment.as_ref(),
         guard_home: Path::new(&config.guard_home),
         now_ms,
+        registry: &crate::browser_driver_pin::registry_document,
     };
     connect_routes::answer(&mut ledger, &context, path, body)
 }
@@ -64,6 +65,9 @@ fn connect_target(body: &[u8]) -> serde_json::Map<String, Value> {
     }
     if let Some(harness) = fields.get("harness").and_then(Value::as_str) {
         target.insert("harness".to_owned(), Value::from(harness));
+    }
+    if let Some(version) = fields.get("version").and_then(Value::as_str) {
+        target.insert("version".to_owned(), Value::from(version));
     }
     target
 }

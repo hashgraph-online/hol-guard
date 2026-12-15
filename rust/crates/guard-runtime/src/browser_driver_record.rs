@@ -15,6 +15,7 @@ use rusqlite::Connection;
 use serde_json::{json, Value};
 
 use crate::browser_driver_connect::Driver;
+use crate::browser_driver_pin::Pin;
 use crate::sync_state_ledger::{read_payload, write_payload, LedgerCodes, SyncStateLedger};
 
 /// The `sync_state` key; the same text as the package policy's constant.
@@ -24,9 +25,14 @@ pub(crate) const CONNECTED_BROWSER_DRIVERS_KEY: &str =
 const BUSY: &str = "store_busy";
 const UNAVAILABLE: &str = "store_unavailable";
 
-/// Record `driver` at its pinned version. Returns `false` when the Guard
-/// store does not exist yet, so nothing is created on the side.
-pub(crate) fn record(guard_home: &Path, driver: &Driver, now: &str) -> Result<bool, String> {
+/// Record `driver` at `pin`. Returns `false` when the Guard store does not
+/// exist yet, so nothing is created on the side.
+pub(crate) fn record(
+    guard_home: &Path,
+    driver: &Driver,
+    pin: &Pin,
+    now: &str,
+) -> Result<bool, String> {
     let ledger = SyncStateLedger::new(
         guard_home,
         LedgerCodes {
@@ -37,14 +43,39 @@ pub(crate) fn record(guard_home: &Path, driver: &Driver, now: &str) -> Result<bo
     if !ledger.store_exists() {
         return Ok(false);
     }
-    ledger.transact(|conn| save(conn, driver, now))?;
+    ledger.transact(|conn| save(conn, driver, pin, now))?;
     Ok(true)
 }
 
-/// Whether the store already holds `driver` at its pinned version. A missing
-/// or unreadable store counts as not recorded, so connecting offers to record
-/// it rather than hiding the choice.
-pub(crate) fn is_recorded(guard_home: &Path, driver: &Driver) -> bool {
+/// Whether the store already holds `driver` at `pin`. A missing or
+/// unreadable store counts as not recorded, so connecting offers to record it
+/// rather than hiding the choice.
+pub(crate) fn is_recorded(guard_home: &Path, driver: &Driver, pin: &Pin) -> bool {
+    saved_drivers(guard_home)
+        .iter()
+        .any(|saved| same_record(saved, driver.package(), &pin.version))
+}
+
+/// The version of `driver` Guard recorded last, which is the version its
+/// newest connect pinned; `None` when Guard never recorded it.
+pub(crate) fn recorded_version(guard_home: &Path, driver: &Driver) -> Option<String> {
+    saved_drivers(guard_home)
+        .iter()
+        .filter(|saved| {
+            saved.get("driver").and_then(Value::as_str) == Some(driver.id)
+                && saved.get("package").and_then(Value::as_str) == Some(driver.package())
+        })
+        .filter_map(|saved| {
+            let at = saved.get("connected_at").and_then(Value::as_str)?;
+            let version = saved.get("version").and_then(Value::as_str)?;
+            Some((at.to_owned(), version.to_owned()))
+        })
+        .max()
+        .map(|(_, version)| version)
+}
+
+/// The saved driver records; empty for a missing or unreadable store.
+fn saved_drivers(guard_home: &Path) -> Vec<Value> {
     let ledger = SyncStateLedger::new(
         guard_home,
         LedgerCodes {
@@ -53,7 +84,7 @@ pub(crate) fn is_recorded(guard_home: &Path, driver: &Driver) -> bool {
         },
     );
     if !ledger.store_exists() {
-        return false;
+        return Vec::new();
     }
     ledger
         .transact(|conn| {
@@ -63,16 +94,12 @@ pub(crate) fn is_recorded(guard_home: &Path, driver: &Driver) -> bool {
         .flatten()
         .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
         .and_then(|value| value.get("drivers").and_then(Value::as_array).cloned())
-        .is_some_and(|saved| {
-            saved
-                .iter()
-                .any(|saved| same_record(saved, driver.package(), driver.version()))
-        })
+        .unwrap_or_default()
 }
 
-fn save(conn: &Connection, driver: &Driver, now: &str) -> Result<(), String> {
+fn save(conn: &Connection, driver: &Driver, pin: &Pin, now: &str) -> Result<(), String> {
     let raw = read_payload(conn, CONNECTED_BROWSER_DRIVERS_KEY).map_err(|()| UNAVAILABLE)?;
-    let payload = merged(raw.as_deref(), driver, now);
+    let payload = merged(raw.as_deref(), driver, pin, now);
     write_payload(conn, CONNECTED_BROWSER_DRIVERS_KEY, &payload, now)
         .map_err(|()| UNAVAILABLE.to_owned())
 }
@@ -82,9 +109,9 @@ fn save(conn: &Connection, driver: &Driver, now: &str) -> Result<(), String> {
 /// launch still pinned to a version connected earlier keeps its allow. A
 /// saved value that is not the expected shape starts over, which only ever
 /// drops records and so only brings reviews back.
-pub(crate) fn merged(raw: Option<&str>, driver: &Driver, now: &str) -> Value {
+pub(crate) fn merged(raw: Option<&str>, driver: &Driver, pin: &Pin, now: &str) -> Value {
     let package = driver.package();
-    let version = driver.version();
+    let version = pin.version.as_str();
     let mut drivers: Vec<Value> = raw
         .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
         .and_then(|value| value.get("drivers").and_then(Value::as_array).cloned())
@@ -96,7 +123,7 @@ pub(crate) fn merged(raw: Option<&str>, driver: &Driver, now: &str) -> Value {
         "ecosystem": "npm",
         "package": package,
         "version": version,
-        "integrity": driver.integrity(),
+        "integrity": pin.integrity,
         "driver": driver.id,
         "connected_at": now,
     }));

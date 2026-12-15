@@ -1,6 +1,8 @@
-//! `hol-guard browser connect DRIVER --harness HARNESS`: preview the MCP entry
-//! that connects a browser driver to an AI tool and print the signed HOL Guard
-//! link where the user confirms it.
+//! `hol-guard browser connect DRIVER --harness HARNESS [--pin VERSION]`:
+//! preview the MCP entry that connects a browser driver to an AI tool and
+//! print the signed HOL Guard link where the user confirms it. `--pin` names
+//! an exact version in place of the one Guard ships with; the preview reads
+//! it from the public registry and the link can pin only that version.
 //!
 //! Like `browser sites allow`, nothing is changed from the terminal: an agent
 //! that runs this gets the link to hand to the user, never a connected driver.
@@ -11,37 +13,40 @@ use std::path::Path;
 use serde_json::{json, Value};
 
 use crate::browser_driver_connect::{self as connect, Environment, Plan};
+use crate::browser_driver_pin::{self as pin, Registry};
+
+/// What the command line asks to connect.
+pub(crate) struct Request<'a> {
+    pub(crate) driver: &'a str,
+    pub(crate) harness: &'a str,
+    /// An exact version to pin instead of the one Guard ships with.
+    pub(crate) pin: Option<&'a str>,
+}
 
 /// Run the command; the process exit code.
 pub(crate) fn run(
     guard_home: Option<&str>,
-    driver: &str,
-    harness: &str,
+    request: &Request<'_>,
     as_json: bool,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> i32 {
-    run_in(
-        guard_home,
-        driver,
-        harness,
-        as_json,
-        Environment::current(),
-        out,
-        err,
-    )
+    let sources: (Option<Environment>, Registry<'_>) =
+        (Environment::current(), &pin::registry_document);
+    run_in(guard_home, request, as_json, sources, out, err)
 }
 
-/// [`run`] with the settings files read from `environment`.
+/// [`run`] with the settings files read from the environment and the
+/// package documents read from the registry function in `sources`.
 pub(crate) fn run_in(
     guard_home: Option<&str>,
-    driver: &str,
-    harness: &str,
+    request: &Request<'_>,
     as_json: bool,
-    environment: Option<Environment>,
+    sources: (Option<Environment>, Registry<'_>),
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> i32 {
+    let (environment, registry) = sources;
     let fail = |code: &str, message: &str, out: &mut dyn Write, err: &mut dyn Write| {
         if as_json {
             let error = json!({"code": code, "message": message});
@@ -62,14 +67,22 @@ pub(crate) fn run_in(
             err,
         );
     };
-    let plan = match connect::plan(driver, harness, &environment) {
+    let planned = pin::requested(request.driver, request.pin, registry)
+        .and_then(|pin| connect::plan_pinned(request.driver, request.harness, &environment, pin));
+    let plan = match planned {
         Ok(plan) => plan,
         Err(failure) => return fail(failure.code, &failure.message, out, err),
     };
+    let pinned = (!plan.pin.is_shipped(plan.driver)).then_some(plan.pin.version.as_str());
     let home = Path::new(guard_home);
     let records_only = plan.records_only(home);
     let link = if plan.writes() || records_only {
-        Some(connect::connect_link(home, plan.driver, plan.harness))
+        Some(connect::pinned_connect_link(
+            home,
+            plan.driver,
+            plan.harness,
+            pinned,
+        ))
     } else {
         None
     };

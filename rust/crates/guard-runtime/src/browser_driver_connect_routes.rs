@@ -6,6 +6,13 @@
 //! | `/v1/browser/drivers/connections`       | GET    | each driver's state in each AI tool        |
 //! | `/v1/browser/drivers/connect/preview`   | POST   | the exact entry and file, one-use challenge |
 //! | `/v1/browser/drivers/connect`           | POST   | writes it when the challenge matches       |
+//! | `/v1/browser/drivers/updates`           | GET    | a newer version each recorded driver may take |
+//!
+//! Preview and connect take an optional exact `version`. Without one the
+//! version Guard ships with is pinned; with one, Guard reads that version's
+//! integrity, publish time and publisher from the public registry, shows
+//! them on the card, and re-pins the entry Guard wrote. The updates route
+//! never moves a pin: it only says what the Browser area may offer.
 //!
 //! An entry that already starts the pinned version, whose version Guard has
 //! not recorded, gets a challenge too: confirming it records the version and
@@ -21,6 +28,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use crate::browser_driver_connect::{self as connect, Environment, Failure, DRIVERS, HARNESSES};
+use crate::browser_driver_pin::{self as pin, Registry};
 use crate::browser_routes::{error, ok, read_body, INVALID_REQUEST, PROOF_INVALID};
 use crate::provider_integration_proof::{ProofAction, ProofLedger};
 use crate::provider_integration_routes::RouteAnswer;
@@ -28,11 +36,12 @@ use crate::provider_integration_routes::RouteAnswer;
 pub(crate) const CONNECTIONS: &str = "/v1/browser/drivers/connections";
 pub(crate) const CONNECT_PREVIEW: &str = "/v1/browser/drivers/connect/preview";
 pub(crate) const CONNECT: &str = "/v1/browser/drivers/connect";
+pub(crate) const UPDATES: &str = "/v1/browser/drivers/updates";
 
 pub(crate) fn owns(method: &str, path: &str) -> bool {
     matches!(
         (method, path),
-        ("GET", CONNECTIONS) | ("POST", CONNECT_PREVIEW | CONNECT)
+        ("GET", CONNECTIONS | UPDATES) | ("POST", CONNECT_PREVIEW | CONNECT)
     )
 }
 
@@ -41,6 +50,8 @@ pub(crate) struct ConnectContext<'a> {
     pub(crate) environment: Option<&'a Environment>,
     pub(crate) guard_home: &'a std::path::Path,
     pub(crate) now_ms: u64,
+    /// The full public registry document of a driver's package.
+    pub(crate) registry: Registry<'a>,
 }
 
 pub(crate) fn answer(
@@ -54,6 +65,7 @@ pub(crate) fn answer(
     };
     let answered = match path {
         CONNECTIONS => Ok(connections(environment)),
+        UPDATES => Ok(updates(context, environment)),
         CONNECT_PREVIEW => preview(ledger, context, environment, body),
         _ => write(ledger, context, environment, body),
     };
@@ -97,7 +109,10 @@ fn connections(environment: &Environment) -> RouteAnswer {
     ok(json!({ "connections": rows }))
 }
 
-fn target(fields: &serde_json::Map<String, Value>) -> Result<(String, String), RouteAnswer> {
+/// The driver, the AI tool and the exact version a request names.
+type Target = (String, String, Option<String>);
+
+fn target(fields: &serde_json::Map<String, Value>) -> Result<Target, RouteAnswer> {
     let text = |key: &str| {
         fields
             .get(key)
@@ -106,16 +121,60 @@ fn target(fields: &serde_json::Map<String, Value>) -> Result<(String, String), R
             .map(str::to_owned)
             .ok_or_else(|| error(400, INVALID_REQUEST))
     };
-    Ok((text("driver")?, text("harness")?))
+    let version = match fields.get("version") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(version)) if version.len() <= 32 => Some(version.clone()),
+        Some(_) => return Err(error(400, INVALID_REQUEST)),
+    };
+    Ok((text("driver")?, text("harness")?, version))
+}
+
+/// What the Browser area may offer for each driver Guard recorded, and the AI
+/// tools whose settings already start it, so one click re-pins the right
+/// entry. A driver whose registry document cannot be read says so and offers
+/// nothing.
+fn updates(context: &ConnectContext<'_>, environment: &Environment) -> RouteAnswer {
+    let now = chrono::Utc::now();
+    let rows: Vec<Value> = DRIVERS
+        .iter()
+        .filter_map(|driver| {
+            let pinned =
+                crate::browser_driver_record::recorded_version(context.guard_home, driver)?;
+            let check = (context.registry)(driver).map(|document| {
+                crate::browser_driver_update::check(
+                    &pinned,
+                    &crate::browser_driver_update::releases(&document),
+                    now,
+                )
+                .to_json()
+            });
+            let harnesses: Vec<&str> = HARNESSES
+                .iter()
+                .map(|(harness, _)| *harness)
+                .filter(|harness| {
+                    connect::plan(driver.id, harness, environment)
+                        .is_ok_and(|plan| plan.server.action == "already_connected")
+                })
+                .collect();
+            Some(json!({
+                "driver": driver.id,
+                "label": driver.label,
+                "pinned_version": pinned,
+                "harnesses": harnesses,
+                "update": check.unwrap_or_else(|| json!({"state": "unknown"})),
+            }))
+        })
+        .collect();
+    ok(json!({ "updates": rows }))
 }
 
 fn subject(driver: &str, harness: &str) -> String {
     format!("browser-driver-connect:{driver}:{harness}")
 }
 
-/// The previewed file and entry the challenge is bound to.
-fn digest(before_sha256: Option<&str>, entry: &Value) -> [u8; 32] {
-    let bound = json!({"before_sha256": before_sha256, "entry": entry});
+/// The previewed file, entry and recorded integrity the challenge is bound to.
+fn digest(before_sha256: Option<&str>, entry: &Value, integrity: &str) -> [u8; 32] {
+    let bound = json!({"before_sha256": before_sha256, "entry": entry, "integrity": integrity});
     Sha256::digest(bound.to_string().as_bytes()).into()
 }
 
@@ -125,8 +184,11 @@ fn preview(
     environment: &Environment,
     body: &[u8],
 ) -> Result<RouteAnswer, RouteAnswer> {
-    let (driver, harness) = target(&read_body(body)?)?;
-    let plan = connect::plan(&driver, &harness, environment).map_err(|f| refusal(400, &f))?;
+    let (driver, harness, version) = target(&read_body(body)?)?;
+    let pin = pin::requested(&driver, version.as_deref(), context.registry)
+        .map_err(|f| refusal(400, &f))?;
+    let plan =
+        connect::plan_pinned(&driver, &harness, environment, pin).map_err(|f| refusal(400, &f))?;
     let mut answer = plan.to_json();
     answer["challenge"] = Value::Null;
     answer["expires_at_ms"] = Value::Null;
@@ -138,7 +200,7 @@ fn preview(
             .issue(
                 &subject(plan.driver.id, plan.harness),
                 ProofAction::BrowserDriverConnect,
-                digest(before.as_deref(), &plan.server.entry),
+                digest(before.as_deref(), &plan.server.entry, &plan.pin.integrity),
                 context.now_ms,
             )
             .ok_or_else(|| error(503, "browser_connect_unavailable"))?;
@@ -158,7 +220,7 @@ fn write(
 ) -> Result<RouteAnswer, RouteAnswer> {
     let fields = read_body(body)?;
     let proof = fields.get("proof").and_then(Value::as_str);
-    let (driver_name, harness) = match target(&fields) {
+    let (driver_name, harness, version) = match target(&fields) {
         Ok(target) => target,
         Err(refused) => {
             if let Some(proof) = proof {
@@ -179,17 +241,20 @@ fn write(
         .map(|(slug, _)| *slug)
         .find(|slug| *slug == harness)
         .ok_or_else(|| error(400, INVALID_REQUEST))?;
-    let entry = connect::plan(driver.id, harness, environment)
-        .map(|plan| plan.server.entry)
-        .map_err(|failure| {
-            ledger.discard(proof);
-            refusal(400, &failure)
-        })?;
+    let spend_refused = |ledger: &mut ProofLedger, failure: &Failure| {
+        ledger.discard(proof);
+        refusal(400, failure)
+    };
+    let pin = pin::requested(driver.id, version.as_deref(), context.registry)
+        .map_err(|failure| spend_refused(ledger, &failure))?;
+    let (entry, integrity) = connect::plan_pinned(driver.id, harness, environment, pin.clone())
+        .map(|plan| (plan.server.entry, plan.pin.integrity))
+        .map_err(|failure| spend_refused(ledger, &failure))?;
     if !ledger.spend(
         proof,
         &subject(driver.id, harness),
         ProofAction::BrowserDriverConnect,
-        digest(before_sha256, &entry),
+        digest(before_sha256, &entry, &integrity),
         context.now_ms,
     ) {
         return Err(error(403, PROOF_INVALID));
@@ -200,6 +265,7 @@ fn write(
         environment,
         context.guard_home,
         before_sha256,
+        pin,
     )
     .map(ok)
     .map_err(|failure| {

@@ -1,6 +1,10 @@
 import { fetchBrowserProtectionApi } from "../guard-api";
 
-/** The connect page's address: `/extensions/browser/connect/<driver>/<harness>`. */
+/**
+ * The connect page's address: `/extensions/browser/connect/<driver>/<harness>`,
+ * with a third `/<version>` segment when the link pins a version other than
+ * the one Guard ships.
+ */
 export const BROWSER_CONNECT_PREFIX = "/extensions/browser/connect/";
 
 export const CONNECT_HARNESSES: readonly { id: string; label: string }[] = [
@@ -9,22 +13,38 @@ export const CONNECT_HARNESSES: readonly { id: string; label: string }[] = [
   { id: "cursor", label: "Cursor" },
 ];
 
-export type BrowserConnectTarget = { driver: string; harness: string };
+export type BrowserConnectTarget = { driver: string; harness: string; version?: string };
+
+const SEGMENT = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+/** An exact stable version, the only kind Guard pins. */
+const VERSION = /^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/;
 
 /** The driver and AI tool a connect page address names, `null` for any other address. */
 export function parseBrowserConnectPath(pathname: string): BrowserConnectTarget | null {
   if (!pathname.startsWith(BROWSER_CONNECT_PREFIX)) return null;
   const parts = pathname.slice(BROWSER_CONNECT_PREFIX.length).split("/");
-  if (parts.length !== 2 || parts.some((part) => !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(part))) return null;
-  return { driver: parts[0], harness: parts[1] };
+  if (parts.length < 2 || parts.length > 3 || !SEGMENT.test(parts[0]) || !SEGMENT.test(parts[1])) return null;
+  if (parts.length === 3 && !VERSION.test(parts[2])) return null;
+  return parts.length === 3 ? { driver: parts[0], harness: parts[1], version: parts[2] } : { driver: parts[0], harness: parts[1] };
 }
 
 export function browserConnectPath(target: BrowserConnectTarget): string {
-  return `${BROWSER_CONNECT_PREFIX}${target.driver}/${target.harness}`;
+  const version = target.version ? `/${target.version}` : "";
+  return `${BROWSER_CONNECT_PREFIX}${target.driver}/${target.harness}${version}`;
 }
 
 /** Mirrors `ServerPlan.action` in `cloud_actions_host_config_server.rs`. */
-export type BrowserConnectAction = "create_file" | "add" | "already_connected" | "conflict" | "unreadable";
+export type BrowserConnectAction = "create_file" | "add" | "repin" | "already_connected" | "conflict" | "unreadable";
+
+/** The version the entry starts, and what Guard knows about who published it. */
+export type BrowserDriverPin = {
+  version: string;
+  shipped: boolean;
+  publishedAt: string | null;
+  /** `null` when Guard cannot say who published the version it ships. */
+  samePublisher: boolean | null;
+  warnings: string[];
+};
 
 export type BrowserConnectPreview = {
   driverId: string;
@@ -46,6 +66,7 @@ export type BrowserConnectPreview = {
   pinNote: string | null;
   /** The entry already starts the pinned version; confirming only records it. */
   recordsOnly: boolean;
+  pin: BrowserDriverPin | null;
   challenge: string | null;
 };
 
@@ -71,7 +92,24 @@ function text(value: unknown): string | null {
   return typeof value === "string" && value.trim() !== "" ? value : null;
 }
 
-const ACTIONS: readonly BrowserConnectAction[] = ["create_file", "add", "already_connected", "conflict", "unreadable"];
+const ACTIONS: readonly BrowserConnectAction[] = ["create_file", "add", "repin", "already_connected", "conflict", "unreadable"];
+
+function texts(value: unknown): string[] {
+  return Array.isArray(value) ? value.flatMap((item) => (text(item) === null ? [] : [item as string])) : [];
+}
+
+function normalizePin(value: unknown): BrowserDriverPin | null {
+  if (!isRecord(value)) return null;
+  const version = text(value.version);
+  if (version === null) return null;
+  return {
+    version,
+    shipped: value.shipped === true,
+    publishedAt: text(value.published_at),
+    samePublisher: typeof value.same_publisher === "boolean" ? value.same_publisher : null,
+    warnings: texts(value.warnings),
+  };
+}
 
 export function normalizePreview(payload: unknown): BrowserConnectPreview {
   if (!isRecord(payload)) throw new BrowserConnectError("browser_answer_invalid", 200);
@@ -93,16 +131,15 @@ export function normalizePreview(payload: unknown): BrowserConnectPreview {
     serverName: text(payload.server_name) ?? "",
     entry: payload.entry ?? null,
     action,
-    connectedAs: Array.isArray(payload.connected_as) ? payload.connected_as.flatMap((name) => (text(name) === null ? [] : [name as string])) : [],
+    connectedAs: texts(payload.connected_as),
     problem: text(payload.problem),
     isolatedProfile: payload.isolated_profile === true,
     beforeSha256: text(payload.before_sha256),
     restartNote: text(payload.restart_note) ?? "Restart the AI tool to load the browser tools.",
-    floatingEntries: Array.isArray(payload.floating_entries)
-      ? payload.floating_entries.flatMap((name) => (text(name) === null ? [] : [name as string]))
-      : [],
+    floatingEntries: texts(payload.floating_entries),
     pinNote: text(payload.pin_note),
     recordsOnly: payload.records_only === true,
+    pin: normalizePin(payload.pin),
     challenge: text(payload.challenge),
   };
 }
@@ -124,7 +161,8 @@ async function post(path: string, body: Json): Promise<Json> {
 
 /** Reads the AI tool's settings and shows the exact entry; writes nothing. */
 export async function previewBrowserConnect(target: BrowserConnectTarget): Promise<BrowserConnectPreview> {
-  return normalizePreview(await post("/v1/browser/drivers/connect/preview", { ...target }));
+  const { driver, harness, version } = target;
+  return normalizePreview(await post("/v1/browser/drivers/connect/preview", version ? { driver, harness, version } : { driver, harness }));
 }
 
 /**
@@ -140,6 +178,49 @@ export async function confirmBrowserConnect(preview: BrowserConnectPreview): Pro
     harness: preview.harness,
     before_sha256: preview.beforeSha256,
     proof: preview.challenge,
+    ...(preview.pin && !preview.pin.shipped ? { version: preview.pin.version } : {}),
   });
   return { driverRecorded: answer.driver_recorded === true };
+}
+
+/** Where a connected driver stands against newer published versions. */
+export type BrowserDriverUpdate = {
+  driver: string;
+  label: string;
+  pinnedVersion: string | null;
+  /** AI tools whose settings already start this driver. */
+  harnesses: string[];
+  /** `waiting` is younger than the cool-down and is not offered yet. */
+  state: "current" | "waiting" | "available" | "publisher_changed" | "unknown";
+  version: string | null;
+  offeredAfter: string | null;
+};
+
+const UPDATE_STATES: readonly BrowserDriverUpdate["state"][] = ["current", "waiting", "available", "publisher_changed", "unknown"];
+
+export function normalizeUpdates(payload: unknown): BrowserDriverUpdate[] {
+  if (!isRecord(payload) || !Array.isArray(payload.updates)) return [];
+  return payload.updates.flatMap((row) => {
+    if (!isRecord(row)) return [];
+    const driver = text(row.driver);
+    const update = isRecord(row.update) ? row.update : {};
+    const state = UPDATE_STATES.find((candidate) => candidate === update.state) ?? "unknown";
+    if (driver === null) return [];
+    return [{
+      driver,
+      label: text(row.label) ?? driver,
+      pinnedVersion: text(row.pinned_version),
+      harnesses: texts(row.harnesses),
+      state,
+      version: text(update.version),
+      offeredAfter: text(update.offered_after),
+    }];
+  });
+}
+
+/** Asks the registry for newer versions of each connected driver. Never moves a pin. */
+export async function fetchBrowserDriverUpdates(): Promise<BrowserDriverUpdate[]> {
+  const response = await fetchBrowserProtectionApi("/v1/browser/drivers/updates");
+  if (!response.ok) return [];
+  return normalizeUpdates(await response.json().catch(() => null));
 }

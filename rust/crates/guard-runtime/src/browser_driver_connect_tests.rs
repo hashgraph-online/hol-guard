@@ -3,7 +3,9 @@ use std::fs;
 
 use serde_json::Value;
 
-use super::{connect, driver, package_name, plan, Environment};
+use super::launch::package_name;
+use super::{connect, driver, plan, plan_pinned, Environment};
+use crate::browser_driver_pin::Pin;
 
 fn environment(home: &std::path::Path) -> Environment {
     Environment {
@@ -57,6 +59,7 @@ fn every_harness_gets_an_isolated_entry_in_its_own_file() {
             harness,
             &environment,
             &guard_home,
+            None,
             None,
         )
         .unwrap();
@@ -138,7 +141,7 @@ fn only_the_program_that_runs_counts_as_the_driver() {
 }
 
 #[test]
-fn a_connected_entry_without_the_exact_pin_is_reported_as_floating() {
+fn a_connected_entry_without_an_exact_version_is_reported_as_floating() {
     let home = tempfile::tempdir().unwrap();
     let environment = environment(home.path());
     let settings = home.path().join(".cursor/mcp.json");
@@ -167,7 +170,6 @@ fn a_connected_entry_without_the_exact_pin_is_reported_as_floating() {
     for floats in [
         r#"{"command": "npx", "args": ["-y", "@playwright/mcp@latest", "--isolated"]}"#,
         r#"{"command": "npx", "args": ["-y", "@playwright/mcp"]}"#,
-        r#"{"command": "npx", "args": ["-y", "@playwright/mcp@0.0.80"]}"#,
         r#"{"command": "npx", "args": ["--package=@playwright/mcp@^0.0.86", "run"]}"#,
         r#"{"command": "cmd", "args": ["/c", "npx", "-y", "@playwright/mcp@next"]}"#,
     ] {
@@ -175,6 +177,9 @@ fn a_connected_entry_without_the_exact_pin_is_reported_as_floating() {
     }
     for pinned in [
         r#"{"command": "npx", "args": ["-y", "@playwright/mcp@0.0.86", "--isolated"]}"#,
+        // An exact version a person pinned by hand does not float; Guard
+        // keeps asking about it only until that version is recorded.
+        r#"{"command": "npx", "args": ["-y", "@playwright/mcp@0.0.80"]}"#,
         r#"{"command": "/opt/tools/bin/mcp-server-playwright"}"#,
     ] {
         assert!(floating(pinned).is_empty(), "{pinned}");
@@ -239,6 +244,7 @@ fn a_file_changed_after_the_preview_is_not_written() {
         &environment,
         &home.path().join("guard"),
         seen.as_deref(),
+        None,
     )
     .unwrap_err();
     assert_eq!(refused.code, "settings_changed");
@@ -259,6 +265,7 @@ fn the_earlier_file_is_kept_in_the_guard_home() {
         &environment,
         &guard_home,
         preview.before_sha256().as_deref(),
+        None,
     )
     .unwrap();
     let backups = super::write::backups_dir(&guard_home, "claude-code");
@@ -326,4 +333,41 @@ fn the_playwright_pin_matches_the_gauntlet_reference_driver() {
         playwright.version(),
         "browser connect and the Gauntlet real-browser lane must run the same driver version"
     );
+}
+
+fn hand_pin(version: &str) -> Pin {
+    Pin {
+        version: version.to_owned(),
+        integrity: "sha512-chosen".to_owned(),
+        published: None,
+        same_publisher: Some(true),
+    }
+}
+
+#[test]
+fn a_hand_pin_re_pins_only_the_entry_guard_wrote() {
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path().join(".claude.json");
+    // Another entry starts the driver: Guard leaves it to the person.
+    let foreign =
+        r#"{"mcpServers": {"pw": {"command": "npx", "args": ["-y", "@playwright/mcp@0.0.86"]}}}"#;
+    fs::write(&path, foreign).unwrap();
+    let env = environment(home.path());
+    let held = plan_pinned("playwright", "claude-code", &env, Some(hand_pin("99.0.0"))).unwrap();
+    assert_eq!(held.server.action, "conflict");
+    let problem = held.server.problem.unwrap();
+    assert!(
+        problem.contains("pw already starts @playwright/mcp"),
+        "{problem}"
+    );
+    assert!(problem.contains("@playwright/mcp@99.0.0"), "{problem}");
+    // The entry Guard wrote is re-pinned in place.
+    fs::remove_file(&path).unwrap();
+    let first = plan("playwright", "claude-code", &env).unwrap();
+    fs::write(&path, first.server.after.unwrap()).unwrap();
+    let repin = plan_pinned("playwright", "claude-code", &env, Some(hand_pin("99.0.0"))).unwrap();
+    assert_eq!(repin.server.action, "repin");
+    let after = repin.server.after.unwrap();
+    assert!(after.contains("@playwright/mcp@99.0.0"), "{after}");
+    assert!(!after.contains("@playwright/mcp@0.0.86"), "{after}");
 }

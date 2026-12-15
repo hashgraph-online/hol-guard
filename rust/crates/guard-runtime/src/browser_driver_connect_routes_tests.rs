@@ -3,7 +3,7 @@ use std::fs;
 
 use serde_json::{json, Value};
 
-use super::{answer, owns, ConnectContext, CONNECT, CONNECTIONS, CONNECT_PREVIEW};
+use super::{answer, owns, ConnectContext, CONNECT, CONNECTIONS, CONNECT_PREVIEW, UPDATES};
 use crate::browser_driver_connect::Environment;
 use crate::daemon_route_paths::browser_connect_session_allowed;
 use crate::provider_integration_proof::ProofLedger;
@@ -12,6 +12,8 @@ struct Rig {
     home: tempfile::TempDir,
     environment: Environment,
     ledger: ProofLedger,
+    /// What the fake public registry answers.
+    registry: Option<serde_json::Map<String, Value>>,
 }
 
 impl Rig {
@@ -25,6 +27,7 @@ impl Rig {
             home,
             environment,
             ledger: ProofLedger::new(),
+            registry: None,
         }
     }
 
@@ -34,6 +37,7 @@ impl Rig {
             environment: Some(&self.environment),
             guard_home: &guard_home,
             now_ms: 1_000,
+            registry: &|_| self.registry.clone(),
         };
         let reply = answer(
             &mut self.ledger,
@@ -48,6 +52,7 @@ impl Rig {
 #[test]
 fn owns_only_the_connect_routes() {
     assert!(owns("GET", CONNECTIONS));
+    assert!(owns("GET", UPDATES));
     assert!(owns("POST", CONNECT_PREVIEW));
     assert!(owns("POST", CONNECT));
     assert!(!owns("GET", CONNECT));
@@ -283,4 +288,112 @@ fn a_connect_link_session_reaches_only_the_connect_page() {
     ] {
         assert!(!browser_connect_session_allowed(method, path), "{path}");
     }
+}
+
+/// A Guard store, so connecting records the pinned version.
+fn with_store(rig: &Rig) {
+    let guard_home = rig.home.path().join("guard");
+    fs::create_dir_all(&guard_home).unwrap();
+    rusqlite::Connection::open(guard_home.join("guard.db"))
+        .unwrap()
+        .execute_batch(
+            "CREATE TABLE sync_state (state_key TEXT PRIMARY KEY, payload_json TEXT NOT NULL, \
+             updated_at TEXT NOT NULL);",
+        )
+        .unwrap();
+}
+
+/// A registry with the shipped Playwright version and a newer one published
+/// well past the cool-down by `publisher`.
+fn registry_with_newer(publisher: &str) -> serde_json::Map<String, Value> {
+    let shipped = crate::browser_driver_connect::driver("playwright").unwrap();
+    let release = |name: &str, integrity: &str| json!({"_npmUser": {"name": name}, "dist": {"integrity": integrity}});
+    let mut versions = serde_json::Map::new();
+    versions.insert(
+        shipped.version().to_owned(),
+        release("maintainer", shipped.integrity()),
+    );
+    versions.insert("99.0.0".to_owned(), release(publisher, "sha512-newer"));
+    let mut time = serde_json::Map::new();
+    time.insert(shipped.version().to_owned(), json!("2026-01-01T00:00:00Z"));
+    time.insert("99.0.0".to_owned(), json!("2026-02-01T00:00:00Z"));
+    let document = json!({"versions": versions, "time": time});
+    document.as_object().cloned().unwrap()
+}
+
+fn confirmed(rig: &mut Rig, target: &Value) -> Value {
+    let (status, preview) = rig.call(CONNECT_PREVIEW, target);
+    assert_eq!(status, 200, "{preview}");
+    let mut confirm = target.clone();
+    confirm["proof"] = preview["challenge"].clone();
+    confirm["before_sha256"] = preview["before_sha256"].clone();
+    let (status, done) = rig.call(CONNECT, &confirm);
+    assert_eq!(status, 200, "{done}");
+    preview
+}
+
+#[test]
+fn an_offered_update_re_pins_only_after_the_person_confirms() {
+    let mut rig = Rig::new();
+    with_store(&rig);
+    let shipped = json!({"driver": "playwright", "harness": "codex"});
+    confirmed(&mut rig, &shipped);
+    rig.registry = Some(registry_with_newer("maintainer"));
+    let (status, updates) = rig.call(UPDATES, &json!({}));
+    assert_eq!(status, 200, "{updates}");
+    let row = &updates["updates"][0];
+    assert_eq!(row["driver"], "browser.playwright-mcp");
+    assert_eq!(row["update"]["state"], "available", "{updates}");
+    assert_eq!(row["update"]["version"], "99.0.0");
+    assert_eq!(row["harnesses"], json!(["codex"]), "{updates}");
+    // The check never moves the pin.
+    let config = rig.home.path().join(".codex/config.toml");
+    assert!(!fs::read_to_string(&config).unwrap().contains("99.0.0"));
+
+    let pinned = json!({"driver": "playwright", "harness": "codex", "version": "99.0.0"});
+    let preview = confirmed(&mut rig, &pinned);
+    assert_eq!(preview["action"], "repin", "{preview}");
+    assert_eq!(preview["pin"]["version"], "99.0.0");
+    assert_eq!(preview["pin"]["integrity"], "sha512-newer");
+    let written = fs::read_to_string(&config).unwrap();
+    assert!(written.contains("@playwright/mcp@99.0.0"), "{written}");
+    assert!(!written.contains("@0.0.86"), "{written}");
+    let (_, updates) = rig.call(UPDATES, &json!({}));
+    assert_eq!(updates["updates"][0]["pinned_version"], "99.0.0");
+    assert_eq!(updates["updates"][0]["update"]["state"], "current");
+}
+
+#[test]
+fn a_challenge_for_one_version_does_not_pin_another() {
+    let mut rig = Rig::new();
+    rig.registry = Some(registry_with_newer("maintainer"));
+    let pinned = json!({"driver": "playwright", "harness": "codex", "version": "99.0.0"});
+    let (_, preview) = rig.call(CONNECT_PREVIEW, &pinned);
+    let confirm = json!({
+        "driver": "playwright",
+        "harness": "codex",
+        "proof": preview["challenge"],
+        "before_sha256": null,
+    });
+    let (status, _) = rig.call(CONNECT, &confirm);
+    assert_eq!(status, 403);
+    assert!(!rig.home.path().join(".codex/config.toml").exists());
+}
+
+#[test]
+fn a_hand_pin_from_another_publisher_says_so_on_the_card() {
+    let mut rig = Rig::new();
+    rig.registry = Some(registry_with_newer("someone-else"));
+    let pinned = json!({"driver": "playwright", "harness": "codex", "version": "99.0.0"});
+    let (status, preview) = rig.call(CONNECT_PREVIEW, &pinned);
+    assert_eq!(status, 200, "{preview}");
+    assert_eq!(preview["pin"]["same_publisher"], false);
+    let warnings = preview["pin"]["warnings"].to_string();
+    assert!(warnings.contains("different npm account"), "{warnings}");
+    let (status, refused) = rig.call(
+        CONNECT_PREVIEW,
+        &json!({"driver": "playwright", "harness": "codex", "version": "latest"}),
+    );
+    assert_eq!(status, 400);
+    assert_eq!(refused["error"], "version_invalid", "{refused}");
 }
