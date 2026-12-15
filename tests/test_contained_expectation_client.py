@@ -132,7 +132,7 @@ def test_chain_evidence_projection_and_unusable_replies(monkeypatch: pytest.Monk
     asked = _answer(monkeypatch, {"evidence": "reject"})
     assert workspace_evidence("host", {"reason": "private", "approval_resume": {"id": "private"}}) == "reject"
     assert "private" not in repr(asked)
-    for reply in ({"route": "plain"}, {"evidence": True}, {"evidence": "allow", "extra": True}):
+    for reply in ({"route": "plain"}, {"evidence": True}, {"evidence": "same"}, {"evidence": "allow", "extra": True}):
         _answer(monkeypatch, reply)
         with pytest.raises(RestrictedPytestError, match="could not verify"):
             workspace_evidence("host", {"decision": "allow"})

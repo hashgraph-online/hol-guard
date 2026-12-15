@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
@@ -93,6 +94,23 @@ def test_checks_run_contained_then_the_proven_git_steps_run(monkeypatch: pytest.
     # The Git steps are proven again on their own after the checks ran.
     assert asked == [PUBLISH_COMMAND, PUBLISH_SUFFIX]
     assert (tmp_path / ".git").is_dir()
+
+
+def test_lost_verification_after_checks_reports_unrun_git_steps(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    original = workspace_sink.workspace_evidence
+
+    def evidence(role: str, response: object, *, first: Mapping[str, object] | None = None) -> str:
+        if role == "host":
+            raise RestrictedPytestError("contained_run_authorization_failed", "No answer.")
+        return original(role, response, first=first)
+
+    monkeypatch.setattr(workspace_sink, "workspace_evidence", evidence)
+    published = plan(tmp_path, "npm test", native_suffix=PUBLISH_SUFFIX)
+    with pytest.raises(RestrictedPytestError, match="after the checks ran; they did not run"):
+        run_publish(monkeypatch, tmp_path, published)
+    assert not (tmp_path / ".git").exists()
 
 
 def test_failed_checks_never_reach_the_git_steps(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

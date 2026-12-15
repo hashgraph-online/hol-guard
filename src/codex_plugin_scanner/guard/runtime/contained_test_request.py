@@ -155,15 +155,13 @@ def workspace_evidence(role: str, response: object, *, first: Mapping[str, objec
         raise _verification_failure(response) from error
     if isinstance(answer, dict) and set(answer) == {"evidence"}:
         result = answer["evidence"]
-        if isinstance(result, str) and result in (
-            "reject",
-            "changed",
-            "same",
-            "allow",
-            "sandbox",
-            "worktree",
-            "publish",
-        ):
+        expected = {
+            "chain": ("reject", "sandbox", "worktree", "publish"),
+            "recheck": ("reject", "changed", "same"),
+            "host": ("reject", "allow"),
+            "windows_reader": ("reject", "allow"),
+        }
+        if isinstance(result, str) and result in expected.get(role, ()):
             return result
     raise _verification_failure(response)
 

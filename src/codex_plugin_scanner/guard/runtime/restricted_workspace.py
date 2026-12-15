@@ -386,9 +386,14 @@ def _run_publish_steps(
     tool_input = payload["tool_input"]
     if not isinstance(tool_input, dict):
         raise _reject("Invalid workspace sandbox request.")
-    response = settled_authority(authorize, {**payload, "tool_input": {**tool_input, "command": suffix}})
-    if workspace_evidence("host", response) != "allow":
-        raise _reject("Guard could not prove the Git steps again after the checks ran; they did not run.")
+    refusal = "Guard could not prove the Git steps again after the checks ran; they did not run."
+    try:
+        response = settled_authority(authorize, {**payload, "tool_input": {**tool_input, "command": suffix}})
+        result = workspace_evidence("host", response)
+    except RestrictedPytestError as error:
+        raise RestrictedPytestError(error.reason_code, f"{error} {refusal}", exit_code=error.exit_code) from error
+    if result != "allow":
+        raise _reject(refusal)
     return run_on_host(
         suffix,
         cwd=workspace,

@@ -89,20 +89,20 @@ def run_worktree_add(
     if exit_code != 0:
         return exit_code
     rest = {**payload, "tool_input": {**tool_input, "command": entered}}
-    if workspace_evidence("host", settled_authority(authorize, rest)) == "allow":
-        return run_on_host(
-            entered,
-            cwd=workspace,
-            workspace=workspace,
-            timeout_seconds=timeout_seconds,
-            merge_stderr=merge_stderr,
-            label="The rest of the command",
-            excluded=(checkout,),
-        )
-    # Imported here: the contained route imports the sink that calls this.
-    from .contained_test_hook import run_authorized_contained_test
-
     try:
+        if workspace_evidence("host", settled_authority(authorize, rest)) == "allow":
+            return run_on_host(
+                entered,
+                cwd=workspace,
+                workspace=workspace,
+                timeout_seconds=timeout_seconds,
+                merge_stderr=merge_stderr,
+                label="The rest of the command",
+                excluded=(checkout,),
+            )
+        # Imported here: the contained route imports the sink that calls this.
+        from .contained_test_hook import run_authorized_contained_test
+
         return run_authorized_contained_test(
             rest,
             workspace=workspace,

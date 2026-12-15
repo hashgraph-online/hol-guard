@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
@@ -179,6 +180,26 @@ def test_a_rest_that_is_refused_says_the_worktree_exists(monkeypatch: pytest.Mon
     assert caught.value.reason_code == "contained_run_authorization_failed"
     assert "worktree was created" in str(caught.value)
     assert ENTERED in str(caught.value)
+
+
+def test_after_creation_a_lost_host_answer_reports_only_the_remaining_command(
+    monkeypatch: pytest.MonkeyPatch, repository: Path
+) -> None:
+    checkout = repository.parent / "app-fix"
+    original = contained_worktree_add.workspace_evidence
+
+    def evidence(role: str, response: object, *, first: Mapping[str, object] | None = None) -> str:
+        if role == "host" and checkout.is_dir():
+            raise RestrictedPytestError("contained_run_authorization_failed", "No answer.", exit_code=126)
+        return original(role, response, first=first)
+
+    monkeypatch.setattr(contained_worktree_add, "workspace_evidence", evidence)
+    with pytest.raises(RestrictedPytestError, match="worktree was created") as caught:
+        run_chain(monkeypatch, repository)
+    assert checkout.is_dir()
+    assert caught.value.exit_code == 126
+    assert ENTERED in str(caught.value)
+    assert ADD not in str(caught.value)
 
 
 def test_the_checkout_comes_from_the_native_answer(monkeypatch: pytest.MonkeyPatch, repository: Path) -> None:
