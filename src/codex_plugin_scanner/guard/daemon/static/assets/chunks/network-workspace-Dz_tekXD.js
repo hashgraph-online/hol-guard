@@ -996,6 +996,11 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
     )
   ] });
 }
+async function deviceProfiles(input) {
+  const result = await enrollmentRequest("pair", { profile_version: 1, ...input });
+  if (!Array.isArray(result.profiles) || !result.account || !result.scope || input.action !== "list" && result.scope !== input.scope) throw new NetworkSelectionChanged();
+  return result;
+}
 class AgentNetworkEnrollmentConflictError extends Error {
 }
 class NetworkConsentRequired extends Error {
@@ -2473,6 +2478,232 @@ function NetworkSwarm({ agents, loading, unavailable }) {
     ] }, current.agent_id)
   ] });
 }
+function NetworkProfiles({ cloudProfile }) {
+  const [open, setOpen] = reactExports.useState(false);
+  const [page, setPage] = reactExports.useState();
+  const [draft, setName] = reactExports.useState();
+  const account = reactExports.useRef(cloudProfile?.email);
+  const resume = reactExports.useRef(void 0);
+  const [edit, setEdit] = reactExports.useState();
+  const returnFocus = reactExports.useRef(null);
+  const [pending, setPending] = reactExports.useState(false);
+  const [error, setError] = reactExports.useState("");
+  const [consent, setConsent] = reactExports.useState(false);
+  const [notice, setNotice] = reactExports.useState("");
+  const generation = reactExports.useRef(0);
+  const active = reactExports.useRef(false);
+  const editor = reactExports.useRef(null);
+  const current = page?.profiles[0];
+  const suggestion = cloudProfile?.display_name?.trim() ?? "";
+  const target = edit && "rename" in edit ? page?.profiles.find((p) => p.id === edit.rename) : void 0;
+  const name = draft ?? target?.name ?? (!current && suggestion.length <= 80 && !suggestion.includes("@") ? suggestion : "");
+  const duplicate = page?.profiles.some((p) => p.id !== target?.id && p.name.normalize("NFC") === name.trim().normalize("NFC"));
+  const canSave = !pending && !!name.trim() && !duplicate && name.trim() !== target?.name;
+  reactExports.useEffect(() => {
+    const form = editor.current;
+    if (!form) {
+      returnFocus.current?.focus();
+      returnFocus.current = null;
+      return;
+    }
+    form.scrollIntoView({ block: "center" });
+    form.querySelector("input")?.focus({ preventScroll: true });
+  }, [page, edit]);
+  function close() {
+    generation.current++;
+    active.current = false;
+    resume.current = void 0;
+    setOpen(false);
+    setPage(void 0);
+    setName(void 0);
+    setEdit(void 0);
+    setConsent(false);
+    setPending(false);
+    setNotice("");
+    setError("");
+  }
+  reactExports.useLayoutEffect(() => {
+    if (cloudProfile === void 0) return;
+    if (account.current && account.current !== cloudProfile?.email) close();
+    account.current = cloudProfile?.email;
+  }, [cloudProfile]);
+  reactExports.useEffect(() => () => {
+    generation.current++;
+  }, []);
+  reactExports.useEffect(() => {
+    if (consent) return;
+    const hide = () => {
+      if (document.hidden) close();
+    };
+    document.addEventListener("visibilitychange", hide);
+    return () => document.removeEventListener("visibilitychange", hide);
+  }, [consent]);
+  async function run(input = { action: "list" }) {
+    if (active.current) return;
+    active.current = true;
+    const ticket = ++generation.current;
+    setOpen(true);
+    setPending(true);
+    setConsent(false);
+    setError("");
+    setNotice("");
+    try {
+      const result = await deviceProfiles(input);
+      if (ticket !== generation.current) return;
+      setPage(result);
+      const saved = resume.current;
+      resume.current = void 0;
+      const restore = saved && saved.scope === result.scope && (saved.action === "setup" && !result.profiles.length || saved.action === "create" && result.profiles[0]?.thisDevice || saved.action === "rename" && result.profiles.some((p) => p.thisDevice && p.id === saved.profile_id && p.name === saved.expected_name));
+      if (restore && "name" in saved) {
+        setName(saved.name);
+        setNotice("Review your work name and save again to finish.");
+      } else {
+        setEdit(void 0);
+        setName(void 0);
+      }
+      if (input.action === "setup") setNotice("Device connected. Choose a Network to join or create your own.");
+      if (input.action === "create") setNotice("Profile added. Your default is unchanged.");
+      if (input.action === "rename") setNotice("Private profile renamed. Your default is unchanged.");
+      if (input.action === "default") setNotice("Default updated. Existing work stays with its original profile.");
+    } catch (reason) {
+      if (ticket !== generation.current) return;
+      setPage(void 0);
+      if (reason instanceof NetworkConsentRequired) {
+        if (input.action !== "list") resume.current = input;
+        setConsent(true);
+        return;
+      }
+      if (!resume.current) {
+        setEdit(void 0);
+        setName(void 0);
+      }
+      if (reason instanceof NetworkAlphaAccessRequired) setError("Device profiles need a verified alpha build.");
+      else setError("We couldn’t confirm your profiles. Check your account and refresh before making changes.");
+    } finally {
+      if (ticket === generation.current) {
+        active.current = false;
+        setPending(false);
+      }
+    }
+  }
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "aria-label": "Device profiles", className: "rounded-2xl border border-brand-dark/15 bg-white p-5 text-sm text-brand-dark", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-3", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniComputerDesktop, { "aria-hidden": "true", className: "size-6" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0 flex-1 basis-48", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "font-semibold", children: "This device" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-slate-600", children: "Use one work profile across your local apps. You can set it up before opening them." })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", "aria-expanded": open, onClick: () => open ? close() : void run(), children: open ? "Close profiles" : "Set up or manage profiles" })
+    ] }),
+    open && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-4 space-y-3 border-t border-slate-200 pt-4", children: [
+      pending && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Checking your device and profiles…" }),
+      notice && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: notice }),
+      consent && /* @__PURE__ */ jsxRuntimeExports.jsx(ConnectGuardCloudButton, { networkEnrollment: true, label: "Continue with Guard Cloud", onConnected: () => void run() }),
+      error && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: error }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => void run(), children: "Refresh profiles" })
+      ] }),
+      page && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "text-slate-600", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer", children: "Guard Cloud account details" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
+            "Account ending in ",
+            page.account.account_suffix
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
+            "Workspace ending in ",
+            page.account.workspace_suffix
+          ] })
+        ] }),
+        page.profiles.map((profile) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-2", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { className: "min-w-0 break-all font-semibold", children: profile.name }),
+          profile.isDefault && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "rounded-full bg-slate-100 px-2 py-1", children: "Default" }),
+          !profile.thisDevice && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "On another device" }),
+          profile.thisDevice && /* @__PURE__ */ jsxRuntimeExports.jsx(
+            ActionButton,
+            {
+              variant: "quiet",
+              disabled: pending || !!edit,
+              ref: (button) => {
+                if (button && target?.id === profile.id) returnFocus.current = button;
+              },
+              "aria-label": `Rename ${profile.name}`,
+              onClick: () => {
+                setEdit({ rename: profile.id });
+                setNotice("");
+              },
+              children: "Rename"
+            }
+          ),
+          !profile.isDefault && profile.thisDevice && /* @__PURE__ */ jsxRuntimeExports.jsx(
+            ActionButton,
+            {
+              variant: "quiet",
+              disabled: pending || !!edit,
+              "aria-label": `Make ${profile.name} the default`,
+              onClick: () => void run({ action: "default", scope: page.scope, profile_id: profile.id }),
+              children: "Make default"
+            }
+          )
+        ] }, profile.id)),
+        current && !current.thisDevice && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Use the device that set up this profile. Nothing has been transferred." }),
+        current?.thisDevice && !edit && /* @__PURE__ */ jsxRuntimeExports.jsx(
+          ActionButton,
+          {
+            variant: "quiet",
+            disabled: pending,
+            onClick: () => {
+              setEdit({ create: crypto.randomUUID() });
+              setNotice("");
+            },
+            children: "Add another profile"
+          }
+        ),
+        (!current || edit) && /* @__PURE__ */ jsxRuntimeExports.jsxs("form", { ref: editor, className: "max-w-md space-y-3", onSubmit: (event) => {
+          event.preventDefault();
+          if (!canSave) return;
+          const identity = { name: name.trim(), scope: page.scope };
+          if (target) void run({ ...identity, action: "rename", profile_id: target.id, expected_name: target.name });
+          else if (edit && "create" in edit) void run({ ...identity, action: "create", request_id: edit.create });
+          else if (!current) void run({ ...identity, action: "setup" });
+        }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "block font-medium", children: [
+            "Work name",
+            /* @__PURE__ */ jsxRuntimeExports.jsx(
+              "input",
+              {
+                className: "mt-1 block min-h-11 w-full rounded-lg border border-slate-300 px-3 text-base",
+                value: name,
+                placeholder: "Your name or work username",
+                "aria-invalid": duplicate,
+                onChange: (event) => setName(event.target.value),
+                required: true,
+                maxLength: 80,
+                disabled: pending
+              }
+            )
+          ] }),
+          duplicate && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: "You already have a profile with this name. Choose a different name." }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Guard Cloud saves your name and device connection privately. Setup is free. You choose when to join a Network." }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "submit", disabled: !canSave, children: target ? "Save name" : edit ? "Save profile" : "Set up this device" }),
+          edit && /* @__PURE__ */ jsxRuntimeExports.jsx(
+            ActionButton,
+            {
+              type: "button",
+              variant: "quiet",
+              disabled: pending,
+              onClick: () => {
+                setName(void 0);
+                setEdit(void 0);
+              },
+              children: "Cancel"
+            }
+          )
+        ] })
+      ] })
+    ] })
+  ] });
+}
 function focusNetworkName(input) {
   if (!input) return;
   window.setTimeout(() => {
@@ -2883,6 +3114,7 @@ function NetworkWorkspace(props) {
         ] })
       }
     ),
+    !routeNetworkId && !statusUnavailable && status?.enabled && !status.recovery_required && status.enrollment_auth === "cloud_dpop_v1" && /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkProfiles, { cloudProfile: props.cloudProfile }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("nav", { className: "flex flex-wrap gap-1 sm:gap-2 border-b border-slate-200", "aria-label": "Network sections", children: tabs.map(([value, label2]) => /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: () => {
       setSection({ route, tab: value });
       if (value === "context") refreshNetworkStatus();
