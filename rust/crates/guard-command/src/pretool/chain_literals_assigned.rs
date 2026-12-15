@@ -42,6 +42,8 @@
 //!   assignment and while it holds: assigned again (other than by a later
 //!   standalone assignment of a substitution, which ends it), modified,
 //!   sliced, escaped, inside another substitution or a heredoc body;
+//! - after `&&` ran it, the name is read past the end of that list by
+//!   anything but `echo`, as `cd src && P=$(ls); cat $P`;
 //! - the text has a comment or `$'...'` quoting, whose quotes this scan does
 //!   not read as the shell does.
 
@@ -144,7 +146,7 @@ fn inline_span(
     // round reads out in turn.
     let rebound = spans
         .iter()
-        .filter(|other| other.start > assignment.value_end && other.start < scope_end)
+        .filter(|other| other.start > assignment.value_end)
         .filter_map(|other| self::assignment(chars, masked, spans, other))
         .find(|other| other.name == assignment.name)
         .map(|other| other.name_start);
@@ -176,15 +178,21 @@ fn inline_span(
             continue;
         }
         if at <= assignment.value_end
-            || at >= scope_end
             || spans.iter().any(|span| span.start <= at && at < span.end)
             || literal[at]
         {
             return None;
         }
         let (start, end) = expansion(chars, at, assignment.name.len())?;
+        // Past the `&&` list the assignment may not have run, so the name
+        // may still hold the value it came in with. Printed by `echo`, that
+        // value is shown and never read as a program, an operand or a
+        // target, so the stand-in still describes it; anywhere else the
+        // chain stays opaque.
         if echoed(masked, spans, begins[start], start) {
             edits.push((start, end, display::DISPLAY_VALUE.to_owned()));
+        } else if at >= scope_end {
+            return None;
         } else {
             edits.push((start, end, substitution.clone()));
             last_inlined = last_inlined.max(end);

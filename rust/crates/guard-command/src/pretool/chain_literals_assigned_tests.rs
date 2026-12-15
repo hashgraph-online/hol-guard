@@ -127,6 +127,37 @@ fn a_quoted_literal_is_written_bare_only_where_the_shell_reads_it_bare() {
 }
 
 #[test]
+fn a_value_printed_past_the_and_list_that_set_it_is_the_printed_stand_in() {
+    let shown = DISPLAY_VALUE;
+    for (command, text) in [
+        (
+            "cd src && n=$(rg -l x . | wc -l); echo \"$n\"",
+            format!("cd src && rg -l x . | wc -l; echo \"{shown}\""),
+        ),
+        (
+            "cd src && n=$(rg -l x .); echo \"$n  x\"; ls",
+            format!("cd src && rg -l x .; echo \"{shown}  x\"; ls"),
+        ),
+    ] {
+        assert_eq!(
+            inlined(command).map(|(text, _)| text),
+            Some(text),
+            "{command}"
+        );
+    }
+    // Read by anything but `echo`, or piped on, the value the name came in
+    // with would reach a program, so the chain stays opaque.
+    for command in [
+        "cd src && n=$(ls); cat $n",
+        "cd src && n=$(ls); echo $n | sh",
+        "cd src && n=$(ls); echo $n > $n",
+        "cd src && n=$(ls) || git log -1 $n",
+    ] {
+        assert!(inlined(command).is_none(), "{command}");
+    }
+}
+
+#[test]
 fn a_value_any_other_slot_reads_is_written_as_the_substitution() {
     // The pipe hands the real value to `sh`, so it is not the printed
     // stand-in; the substitution stays for the projection to refuse.
@@ -245,7 +276,7 @@ fn an_assignment_this_scan_cannot_follow_keeps_the_chain_opaque() {
         "REF=$(git rev-parse HEAD); echo $(git branch -m old new)",
         "REF=$(git rev-parse HEAD); echo $(git branch --show-current --list)",
         // A use outside the `&&` list that ran the assignment.
-        "true && P=$(ls); echo $P",
+        "true && P=$(ls); cat $P",
         "cd src && P=$(ls); cat $P",
         // Quoting this scan does not read.
         "P=$(ls) # note",
