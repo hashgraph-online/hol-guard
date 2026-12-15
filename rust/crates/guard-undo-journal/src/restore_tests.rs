@@ -339,3 +339,86 @@ fn restore_refuses_a_root_reached_through_a_link_above_it() {
         "other\n"
     );
 }
+
+#[test]
+fn a_directory_a_later_call_found_as_a_file_is_replaced_whole() {
+    let home = tempfile::tempdir().unwrap();
+    let root = workspace();
+    let journal = Journal::open(home.path()).unwrap();
+    let base = root.path().to_path_buf();
+    run(&journal, "s", root.path(), || {
+        fs::remove_dir_all(base.join("src")).unwrap();
+        fs::write(base.join("src"), "a file now\n").unwrap();
+    });
+    run(&journal, "s", root.path(), || {
+        fs::remove_file(base.join("src")).unwrap();
+        fs::create_dir(base.join("src")).unwrap();
+        fs::write(base.join("src/new.rs"), "// new\n").unwrap();
+    });
+    let digest = Journal::session_digest("s");
+    restore(&journal, &Selection::Session(digest), Budget::default()).unwrap();
+    assert_eq!(
+        fs::read_to_string(base.join("src/lib.rs")).unwrap(),
+        "fn a() {}\n"
+    );
+    assert!(!base.join("src/new.rs").exists());
+}
+
+#[test]
+fn a_file_first_kept_in_a_recreated_directory_does_not_come_back() {
+    let home = tempfile::tempdir().unwrap();
+    let root = workspace();
+    let journal = Journal::open(home.path()).unwrap();
+    let base = root.path().to_path_buf();
+    run(&journal, "s", root.path(), || {
+        fs::remove_dir_all(base.join("src")).unwrap();
+    });
+    run(&journal, "s", root.path(), || {
+        fs::create_dir(base.join("src")).unwrap();
+        fs::write(base.join("src/generated.rs"), "// new\n").unwrap();
+    });
+    run(&journal, "s", root.path(), || {
+        fs::write(base.join("src/generated.rs"), "// edited\n").unwrap();
+    });
+    let digest = Journal::session_digest("s");
+    restore(&journal, &Selection::Session(digest), Budget::default()).unwrap();
+    assert_eq!(
+        fs::read_to_string(base.join("src/lib.rs")).unwrap(),
+        "fn a() {}\n"
+    );
+    assert!(!base.join("src/generated.rs").exists());
+}
+
+#[test]
+fn a_root_that_cannot_be_kept_leaves_every_root_unchanged() {
+    let home = tempfile::tempdir().unwrap();
+    let (first, second) = (workspace(), workspace());
+    let journal = Journal::open(home.path()).unwrap();
+    for root in [&first, &second] {
+        let notes = root.path().join("notes.txt");
+        run(&journal, "s", root.path(), || {
+            fs::write(&notes, "run\n").unwrap()
+        });
+    }
+    let gone = second.path().to_path_buf();
+    drop(second);
+    assert!(!gone.exists());
+    let digest = Journal::session_digest("s");
+    assert!(restore(
+        &journal,
+        &Selection::Session(digest.clone()),
+        Budget::default()
+    )
+    .is_err());
+    assert_eq!(
+        fs::read_to_string(first.path().join("notes.txt")).unwrap(),
+        "run\n"
+    );
+    let restores = journal
+        .calls_in(&digest)
+        .unwrap()
+        .into_iter()
+        .filter(|record| record.origin == Origin::Restore)
+        .count();
+    assert_eq!(restores, 0, "a failed restore leaves no record");
+}

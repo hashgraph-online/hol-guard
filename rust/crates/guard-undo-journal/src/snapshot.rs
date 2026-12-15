@@ -69,6 +69,9 @@ pub struct Snapshot {
     excluded: HashSet<Vec<u8>>,
     /// The named paths of a scoped snapshot, or `None` for the whole root.
     scope: Option<Vec<Vec<u8>>>,
+    /// Whether rebuildable directories are left out (see
+    /// [`Snapshot::take_metadata`]).
+    exclusions: bool,
 }
 
 /// Where a path sits against a scope.
@@ -105,7 +108,7 @@ impl Snapshot {
     /// Keeps every entry under the writer's root outside rebuildable
     /// directories.
     pub fn take(writer: CallWriter, budget: Budget) -> Result<Snapshot> {
-        Self::capture(writer, None, budget)
+        Self::capture(writer, None, budget, true)
     }
 
     /// Keeps each of `scope`, paths relative to the writer's root, with
@@ -116,13 +119,31 @@ impl Snapshot {
         scope: Vec<Vec<u8>>,
         budget: Budget,
     ) -> Result<Snapshot> {
-        Self::capture(writer, Some(scope), budget)
+        Self::capture(writer, Some(scope), budget, true)
+    }
+
+    /// [`Snapshot::take_scoped`] for Git metadata: nothing in it is a
+    /// rebuildable cache, even where a name matches one. A linked worktree
+    /// named `node_modules` keeps its admin entry at
+    /// `.git/worktrees/node_modules`, and its index must still be kept.
+    pub fn take_metadata(
+        writer: CallWriter,
+        scope: Vec<Vec<u8>>,
+        budget: Budget,
+    ) -> Result<Snapshot> {
+        Self::capture(writer, Some(scope), budget, false)
+    }
+
+    /// Removes the published snapshot of a run that never started.
+    pub fn discard(self) -> Result<()> {
+        self.writer.discard()
     }
 
     fn capture(
         mut writer: CallWriter,
         scope: Option<Vec<Vec<u8>>>,
         budget: Budget,
+        exclusions: bool,
     ) -> Result<Snapshot> {
         let root = writer.root().to_path_buf();
         let root_fd = at::open_root(&root).map_err(unavailable("cannot open a writable root"))?;
@@ -162,7 +183,10 @@ impl Snapshot {
                     marks.insert(path.to_vec(), Mark::of(stat, kind));
                     Ok(kind == Kind::Dir)
                 };
-            walk(&root, root_fd, &[], &mut visit, &mut excluded)?;
+            let mut skip = |parent: &Path, name: &[u8]| {
+                exclusions && Catalog::shipped().rebuildable(parent, at::name(name))
+            };
+            walk(&root, root_fd, &[], &mut visit, &mut skip, &mut excluded)?;
         }
         writer.publish()?;
         Ok(Snapshot {
@@ -171,6 +195,7 @@ impl Snapshot {
             marks,
             excluded,
             scope,
+            exclusions,
         })
     }
 
@@ -256,7 +281,18 @@ impl Snapshot {
                 Ok(kind == Kind::Dir && marks.get(path).is_some_and(|mark| mark.kind == Kind::Dir))
             };
         // A walk that fails part way leaves the rest unjudged, which keeps it.
-        let _ = walk(&self.root, root_fd, &[], &mut visit, &mut HashSet::new());
+        let exclusions = self.exclusions;
+        let mut skip = |parent: &Path, name: &[u8]| {
+            exclusions && Catalog::shipped().rebuildable(parent, at::name(name))
+        };
+        let _ = walk(
+            &self.root,
+            root_fd,
+            &[],
+            &mut visit,
+            &mut skip,
+            &mut HashSet::new(),
+        );
         Ok(now)
     }
 }
@@ -265,13 +301,14 @@ type Visit<'v> = dyn FnMut(BorrowedFd<'_>, &[u8], &FileStat, Kind) -> Result<boo
 
 /// Walks `dir` (the root, or the directory at `prefix` under it) depth
 /// first, in name order, never following a link and never entering a
-/// rebuildable directory, whose path goes into `excluded`. `visit` says
-/// whether to enter a directory.
+/// rebuildable directory (one `skip` names), whose path goes into
+/// `excluded`. `visit` says whether to enter a directory.
 fn walk(
     root: &Path,
     dir: OwnedFd,
     prefix: &[u8],
     visit: &mut Visit<'_>,
+    skip: &mut dyn FnMut(&Path, &[u8]) -> bool,
     excluded: &mut HashSet<Vec<u8>>,
 ) -> Result<()> {
     let parent_path = root.join(at::name(prefix));
@@ -287,13 +324,13 @@ fn walk(
             continue;
         };
         let kind = at::kind(&stat);
-        if kind == Kind::Dir && Catalog::shipped().rebuildable(&parent_path, at::name(&name)) {
+        if kind == Kind::Dir && skip(&parent_path, &name) {
             excluded.insert(path);
             continue;
         }
         if visit(dir.as_fd(), &path, &stat, kind)? {
             match at::open_dir(dir.as_fd(), &name) {
-                Ok(child) => walk(root, child, &path, visit, excluded)?,
+                Ok(child) => walk(root, child, &path, visit, skip, excluded)?,
                 Err(_) => return Err(JournalError::Unavailable("cannot read a writable root")),
             }
         }

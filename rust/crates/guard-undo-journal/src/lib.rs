@@ -29,6 +29,8 @@ mod at;
 #[cfg(unix)]
 pub mod capture;
 #[cfg(unix)]
+mod expiring;
+#[cfg(unix)]
 pub mod locate;
 #[cfg(unix)]
 mod locks;

@@ -152,3 +152,24 @@ fn a_capture_over_the_byte_budget_is_refused() {
     let error = keep_named(&mut writer, &[named("big", Depth::Entry)], budget).unwrap_err();
     assert!(matches!(error, JournalError::OverBudget(Limit::Bytes)));
 }
+
+#[test]
+fn metadata_capture_keeps_a_path_under_a_cache_named_directory() {
+    let home = tempfile::tempdir().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    fs::create_dir_all(root.path().join("worktrees/node_modules")).unwrap();
+    fs::write(root.path().join("worktrees/node_modules/index"), "before\n").unwrap();
+    let journal = Journal::open(home.path()).unwrap();
+    let wanted = [named("worktrees/node_modules/index", Depth::Entry)];
+    let mut writer = journal.begin("s", root.path(), Origin::Run).unwrap();
+    keep_named(&mut writer, &wanted, Budget::default()).unwrap();
+    assert!(writer.commit().unwrap().is_none());
+    let mut writer = journal.begin("s", root.path(), Origin::Run).unwrap();
+    super::keep_metadata(&mut writer, &wanted, Budget::default()).unwrap();
+    let call = writer.commit().unwrap().unwrap();
+    let kept: Vec<String> = priors(&journal, &call)
+        .into_iter()
+        .map(|(path, _)| path)
+        .collect();
+    assert_eq!(kept, ["worktrees/node_modules/index"]);
+}

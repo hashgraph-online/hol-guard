@@ -11,6 +11,7 @@
 //! restore is still using, and any staging directory it finds then belongs
 //! to a writer that is gone.
 
+use std::collections::HashSet;
 use std::fs::{self, DirBuilder, File};
 use std::io::Write;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
@@ -19,7 +20,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use sha2::{Digest, Sha256};
 
-pub(crate) use crate::locks::{Pin, RestoreGate, Sweep};
+pub use crate::locks::Pin;
+pub(crate) use crate::locks::{RestoreGate, Sweep};
 use crate::record::{encode, CallRecord, Kept, Origin, Prior, CALL_SCHEMA};
 use crate::{unavailable, JournalError, Result};
 
@@ -69,8 +71,11 @@ impl Journal {
         RestoreGate::take(&self.restore_lock)
     }
 
-    /// Holds expiry off until the pin is dropped.
-    pub(crate) fn pin(&self) -> Result<Pin> {
+    /// Holds expiry off until the pin is dropped. A command that writes
+    /// several records of one group holds a pin from before the first until
+    /// after the last, so expiry never removes one member before the rest
+    /// exist.
+    pub fn pin(&self) -> Result<Pin> {
         Pin::take(&self.lock)
     }
 
@@ -169,8 +174,15 @@ impl Journal {
     }
 
     /// Every session, each with its calls oldest first. A call whose record
-    /// does not parse is skipped, never guessed at.
+    /// does not parse is skipped, never guessed at, and so is every member of
+    /// a group expiry has begun to remove.
     pub fn sessions(&self) -> Result<Vec<Session>> {
+        self.sessions_with(&self.expired_groups()?)
+    }
+
+    /// Every session, with the members of groups whose markers are in
+    /// `hidden` left out.
+    pub(crate) fn sessions_with(&self, hidden: &HashSet<String>) -> Result<Vec<Session>> {
         let mut sessions = Vec::new();
         for entry in fs::read_dir(&self.sessions).map_err(unavailable("cannot read the journal"))? {
             let entry = entry.map_err(unavailable("cannot read the journal"))?;
@@ -180,7 +192,7 @@ impl Journal {
             if !is_digest(&digest) {
                 continue;
             }
-            let calls = self.calls_in(&digest)?;
+            let calls = self.records_in(&digest, hidden)?;
             if !calls.is_empty() {
                 sessions.push(Session { digest, calls });
             }
@@ -190,6 +202,10 @@ impl Journal {
     }
 
     pub(crate) fn calls_in(&self, digest: &str) -> Result<Vec<CallRecord>> {
+        self.records_in(digest, &self.expired_groups()?)
+    }
+
+    fn records_in(&self, digest: &str, hidden: &HashSet<String>) -> Result<Vec<CallRecord>> {
         let dir = self.sessions.join(digest);
         let mut calls = Vec::new();
         let listing = match fs::read_dir(&dir) {
@@ -205,7 +221,11 @@ impl Journal {
                 continue;
             }
             if let Some(record) = read_record(&dir.join(name)) {
-                if record.call == name {
+                let expiring = record
+                    .group
+                    .as_ref()
+                    .is_some_and(|group| hidden.contains(&crate::expiring::marker(group)));
+                if record.call == name && !expiring {
                     calls.push(record);
                 }
             }
@@ -363,6 +383,22 @@ impl CallWriter {
         Ok(Some(self.record.call.clone()))
     }
 
+    /// Removes the call, published or not: the run it guarded never
+    /// started, so its record would only restore over later edits.
+    pub(crate) fn discard(mut self) -> Result<()> {
+        self.committed = true;
+        let dir = if self.published {
+            &self.done
+        } else {
+            &self.staging
+        };
+        fs::remove_dir_all(dir).map_err(unavailable("cannot remove a call record"))?;
+        if let Some(session) = self.done.parent() {
+            let _ = fs::remove_dir(session);
+        }
+        Ok(())
+    }
+
     fn write_record(&self, path: &Path) -> Result<()> {
         let text =
             serde_json::to_vec(&self.record).map_err(unavailable("cannot write a call record"))?;
@@ -395,7 +431,7 @@ fn read_record(dir: &Path) -> Option<CallRecord> {
 
 /// Creates `path` owner-only, or checks an existing one is a directory this
 /// user owns, and narrows it to owner-only.
-fn owner_only_dir(path: &Path) -> Result<()> {
+pub(crate) fn owner_only_dir(path: &Path) -> Result<()> {
     match DirBuilder::new().mode(0o700).create(path) {
         Ok(()) => {}
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}

@@ -8,6 +8,17 @@ use guard_undo_journal::Budget;
 
 use super::*;
 
+/// Keeps `changes` under `root` and commits the record, as a launch does
+/// once every layer is kept.
+fn keep(keeper: &Keeper, root: &std::path::Path, changes: &[OverlayChange]) {
+    if let Some(writer) = keeper
+        .keep_overlay(root, changes, false, NOT_APPLIED)
+        .unwrap()
+    {
+        writer.commit().unwrap();
+    }
+}
+
 fn change(path: &str, whole: bool) -> OverlayChange {
     OverlayChange {
         path: PathBuf::from(path),
@@ -42,13 +53,11 @@ fn overlay_paths_are_kept_before_they_are_applied() {
     fs::create_dir(workspace.path().join("docs")).unwrap();
     fs::write(workspace.path().join("docs/guide.txt"), b"old").unwrap();
     let keeper = Keeper::open(home.path(), "session-b").unwrap();
-    keeper
-        .keep_overlay(
-            workspace.path(),
-            &[change("docs", false), change("docs/guide.txt", true)],
-            NOT_APPLIED,
-        )
-        .unwrap();
+    keep(
+        &keeper,
+        workspace.path(),
+        &[change("docs", false), change("docs/guide.txt", true)],
+    );
     fs::write(workspace.path().join("docs/guide.txt"), b"new").unwrap();
 
     let journal = Journal::open(home.path()).unwrap();
@@ -65,9 +74,10 @@ fn an_empty_overlay_keeps_nothing() {
     let home = tempfile::tempdir().unwrap();
     let workspace = tempfile::tempdir().unwrap();
     let keeper = Keeper::open(home.path(), "session-c").unwrap();
-    keeper
-        .keep_overlay(workspace.path(), &[], NOT_APPLIED)
-        .unwrap();
+    assert!(keeper
+        .keep_overlay(workspace.path(), &[], false, NOT_APPLIED)
+        .unwrap()
+        .is_none());
     let journal = Journal::open(home.path()).unwrap();
     assert!(journal.sessions().unwrap().is_empty());
 }
@@ -78,8 +88,14 @@ fn a_change_the_journal_cannot_keep_is_held() {
     let workspace = tempfile::tempdir().unwrap();
     let keeper = Keeper::open(home.path(), "session-d").unwrap();
     let failure = keeper
-        .keep_overlay(workspace.path(), &[change("../outside", true)], NOT_APPLIED)
-        .unwrap_err();
+        .keep_overlay(
+            workspace.path(),
+            &[change("../outside", true)],
+            false,
+            NOT_APPLIED,
+        )
+        .err()
+        .unwrap();
     assert_eq!(failure.reason, UNDO_JOURNAL_HELD);
     assert_eq!(failure.exit_code, 126);
     assert!(!failure.message.contains("outside"));
@@ -104,16 +120,8 @@ fn restoring_one_record_of_a_command_restores_every_root_it_changed() {
     fs::create_dir_all(shared.path().join("refs/heads")).unwrap();
     fs::write(shared.path().join("refs/heads/main"), b"old ref").unwrap();
     let keeper = Keeper::open(home.path(), "session-f").unwrap();
-    keeper
-        .keep_overlay(workspace.path(), &[change("notes.txt", true)], NOT_APPLIED)
-        .unwrap();
-    keeper
-        .keep_overlay(
-            shared.path(),
-            &[change("refs/heads/main", true)],
-            NOT_APPLIED,
-        )
-        .unwrap();
+    keep(&keeper, workspace.path(), &[change("notes.txt", true)]);
+    keep(&keeper, shared.path(), &[change("refs/heads/main", true)]);
     fs::write(workspace.path().join("notes.txt"), b"new notes").unwrap();
     fs::write(shared.path().join("refs/heads/main"), b"new ref").unwrap();
 
@@ -166,4 +174,92 @@ fn an_in_place_run_in_a_linked_worktree_keeps_the_shared_git_changes() {
     );
     assert_eq!(fs::read(admin.join("index")).unwrap(), b"old index");
     assert!(!workspace.path().join("notes.txt").exists());
+}
+
+#[test]
+fn a_record_written_without_a_layer_commit_is_not_offered() {
+    let home = tempfile::tempdir().unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    fs::write(workspace.path().join("notes.txt"), b"old").unwrap();
+    let keeper = Keeper::open(home.path(), "session-h").unwrap();
+    let writer = keeper
+        .keep_overlay(
+            workspace.path(),
+            &[change("notes.txt", true)],
+            false,
+            NOT_APPLIED,
+        )
+        .unwrap();
+    assert!(writer.is_some());
+    // A later layer failed: the earlier one is dropped uncommitted.
+    drop(writer);
+    let journal = Journal::open(home.path()).unwrap();
+    assert!(journal.sessions().unwrap().is_empty());
+}
+
+#[test]
+fn shared_git_metadata_under_a_cache_named_worktree_is_kept() {
+    let home = tempfile::tempdir().unwrap();
+    let common = tempfile::tempdir().unwrap();
+    let admin = common.path().join("worktrees/node_modules");
+    fs::create_dir_all(&admin).unwrap();
+    fs::write(admin.join("index"), b"old index").unwrap();
+    let keeper = Keeper::open(home.path(), "session-i").unwrap();
+    let writer = keeper
+        .keep_overlay(
+            common.path(),
+            &[change("worktrees/node_modules/index", true)],
+            true,
+            NOT_APPLIED,
+        )
+        .unwrap()
+        .unwrap();
+    writer.commit().unwrap();
+    fs::write(admin.join("index"), b"new index").unwrap();
+    let journal = Journal::open(home.path()).unwrap();
+    let session = Journal::session_digest("session-i");
+    restore(&journal, &Selection::Session(session), Budget::default()).unwrap();
+    assert_eq!(fs::read(admin.join("index")).unwrap(), b"old index");
+}
+
+#[test]
+fn the_keeper_holds_expiry_off_until_it_is_dropped() {
+    let home = tempfile::tempdir().unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    fs::write(workspace.path().join("notes.txt"), b"old").unwrap();
+    let keeper = Keeper::open(home.path(), "session-j").unwrap();
+    keep(&keeper, workspace.path(), &[change("notes.txt", true)]);
+    let journal = Journal::open(home.path()).unwrap();
+    let everything = guard_undo_journal::retention::Retention {
+        max_bytes: 0,
+        max_age: std::time::Duration::ZERO,
+        ..guard_undo_journal::retention::Retention::default()
+    };
+    let expired = guard_undo_journal::retention::expire(&journal, everything).unwrap();
+    assert_eq!(expired.calls, 0);
+    drop(keeper);
+    let expired = guard_undo_journal::retention::expire(&journal, everything).unwrap();
+    assert_eq!(expired.calls, 1);
+}
+
+#[cfg(not(target_os = "linux"))]
+#[test]
+fn a_held_shared_snapshot_discards_the_workspace_snapshot() {
+    let home = tempfile::tempdir().unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    fs::write(workspace.path().join("notes.txt"), b"old").unwrap();
+    let missing = tempfile::tempdir().unwrap().path().join("gone/.git");
+    let linked = serde_json::json!({"common": missing, "admin": missing.join("worktrees/feature")});
+    let keeper = Keeper::open(home.path(), "session-k").unwrap();
+    let mut ran = false;
+    let failure = around(Some(&keeper), workspace.path(), &linked, || {
+        ran = true;
+        Ok(())
+    })
+    .err()
+    .unwrap();
+    assert_eq!(failure.reason, UNDO_JOURNAL_HELD);
+    assert!(!ran);
+    let journal = Journal::open(home.path()).unwrap();
+    assert!(journal.sessions().unwrap().is_empty());
 }

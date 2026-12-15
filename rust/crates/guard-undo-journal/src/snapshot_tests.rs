@@ -229,3 +229,41 @@ fn settling_waits_for_a_restore_that_may_have_planned_from_the_full_snapshot() {
         assert_eq!(kept, ["README.md"]);
     });
 }
+
+#[test]
+fn a_metadata_snapshot_keeps_the_admin_entry_of_a_worktree_named_like_a_cache() {
+    let home = tempfile::tempdir().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    fs::create_dir_all(root.path().join("worktrees/node_modules")).unwrap();
+    fs::write(root.path().join("worktrees/node_modules/index"), "before\n").unwrap();
+    let journal = Journal::open(home.path()).unwrap();
+    let scope = vec![b"worktrees/node_modules".to_vec()];
+    let writer = journal.begin("s", root.path(), Origin::Run).unwrap();
+    let snapshot = Snapshot::take_metadata(writer, scope.clone(), Budget::default()).unwrap();
+    fs::write(root.path().join("worktrees/node_modules/index"), "after\n").unwrap();
+    let call = snapshot.settle().unwrap().unwrap();
+    let paths: Vec<String> = kept_paths(&journal, &call)
+        .into_iter()
+        .map(|(path, _)| path)
+        .collect();
+    assert!(paths.contains(&"worktrees/node_modules/index".to_owned()));
+    // An ordinary scoped snapshot still skips the cache-named directory.
+    let writer = journal.begin("s", root.path(), Origin::Run).unwrap();
+    let snapshot = Snapshot::take_scoped(writer, scope, Budget::default()).unwrap();
+    fs::write(root.path().join("worktrees/node_modules/index"), "again\n").unwrap();
+    assert_eq!(snapshot.settle().unwrap(), None);
+}
+
+#[test]
+fn a_discarded_snapshot_leaves_no_record() {
+    let home = tempfile::tempdir().unwrap();
+    let root = workspace();
+    let journal = Journal::open(home.path()).unwrap();
+    let writer = journal.begin("s", root.path(), Origin::Run).unwrap();
+    let snapshot = Snapshot::take(writer, Budget::default()).unwrap();
+    let call = snapshot.call().to_owned();
+    assert!(journal.find_call(&call).unwrap().is_some());
+    snapshot.discard().unwrap();
+    assert!(journal.find_call(&call).unwrap().is_none());
+    assert!(journal.sessions().unwrap().is_empty());
+}

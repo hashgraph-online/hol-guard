@@ -241,6 +241,7 @@ mod workspace_grant_launch;
 mod workspace_linked;
 mod workspace_linux;
 mod workspace_overlay;
+mod workspace_overlay_op;
 mod workspace_overlay_paths;
 pub use workspace_linked::linked_git_journal_scope;
 pub use workspace_overlay_paths::{overlay_changes, OverlayChange};

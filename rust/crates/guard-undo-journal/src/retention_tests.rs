@@ -113,3 +113,61 @@ fn the_records_of_one_group_expire_together() {
     assert_eq!(sessions.len(), 1);
     assert_eq!(sessions[0].digest, Journal::session_digest("other"));
 }
+
+#[test]
+fn a_group_expiry_began_on_stays_hidden_until_the_next_expiry_removes_it() {
+    let home = tempfile::tempdir().unwrap();
+    let journal = Journal::open(home.path()).unwrap();
+    let root = std::env::temp_dir();
+    let mut members = Vec::new();
+    for session in ["first", "second"] {
+        let mut writer = journal.begin(session, &root, Origin::Run).unwrap();
+        writer.set_group("group-b");
+        writer.keep(b"notes.txt", Prior::Absent);
+        members.push((session, writer.commit().unwrap().unwrap()));
+    }
+    call(&journal, "other");
+    // An expiry marks the group, removes one member, then stops.
+    let sweep = journal.try_sweep().unwrap().unwrap();
+    journal.expire_group(&sweep, "group-b").unwrap();
+    drop(sweep);
+    let (session, first) = &members[0];
+    journal
+        .remove_call(&Journal::session_digest(session), first)
+        .unwrap();
+    // The surviving member is not offered, so it cannot restore half the group.
+    assert!(journal.find_call(&members[1].1).unwrap().is_none());
+    let sessions = journal.sessions().unwrap();
+    assert_eq!(sessions.len(), 1);
+    assert_eq!(sessions[0].digest, Journal::session_digest("other"));
+    let expired = expire_at(&journal, Retention::default(), crate::store::now_secs()).unwrap();
+    assert_eq!(expired.calls, 1);
+    assert!(journal.expired_groups().unwrap().is_empty());
+    assert_eq!(journal.sessions().unwrap().len(), 1);
+}
+
+#[test]
+fn size_expiry_marks_a_group_before_removing_its_members() {
+    let home = tempfile::tempdir().unwrap();
+    let journal = Journal::open(home.path()).unwrap();
+    let root = tempfile::tempdir().unwrap();
+    std::fs::write(root.path().join("big"), vec![0u8; 100]).unwrap();
+    for session in ["first", "second"] {
+        let mut writer = journal.begin(session, root.path(), Origin::Run).unwrap();
+        writer.set_group("group-c");
+        let named = [crate::capture::Named {
+            path: b"big".to_vec(),
+            depth: crate::capture::Depth::Entry,
+        }];
+        crate::capture::keep_named(&mut writer, &named, crate::Budget::default()).unwrap();
+        writer.commit().unwrap();
+    }
+    // Only the first session is over the limit; its group takes the second.
+    let retention = Retention {
+        max_bytes: 150,
+        ..Retention::default()
+    };
+    expire_at(&journal, retention, crate::store::now_secs()).unwrap();
+    assert!(journal.sessions().unwrap().is_empty());
+    assert!(journal.expired_groups().unwrap().is_empty());
+}

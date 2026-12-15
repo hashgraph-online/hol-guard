@@ -43,7 +43,13 @@ pub struct Named {
 /// ancestor that is not a directory is skipped too: that ancestor's own
 /// record restores it.
 pub fn keep_named(writer: &mut CallWriter, named: &[Named], budget: Budget) -> Result<()> {
-    keep_each(writer, named, budget, false)
+    keep_each(writer, named, budget, false, true)
+}
+
+/// [`keep_named`] for Git metadata: nothing under it is a rebuildable
+/// cache, even where a name matches one, so no path is skipped for its name.
+pub fn keep_metadata(writer: &mut CallWriter, named: &[Named], budget: Budget) -> Result<()> {
+    keep_each(writer, named, budget, false, false)
 }
 
 /// Keeps every path a restore is about to overwrite or remove, even one
@@ -56,7 +62,7 @@ pub(crate) fn keep_for_restore(
     named: &[Named],
     budget: Budget,
 ) -> Result<()> {
-    keep_each(writer, named, budget, true)
+    keep_each(writer, named, budget, true, true)
 }
 
 fn keep_each(
@@ -64,10 +70,12 @@ fn keep_each(
     named: &[Named],
     budget: Budget,
     every_named: bool,
+    exclusions: bool,
 ) -> Result<()> {
     let root = writer.root().to_path_buf();
     let root_fd = at::open_root(&root).map_err(unavailable("cannot open a writable root"))?;
     let mut capture = Capture::new(writer, &root, budget)?;
+    capture.exclusions = exclusions;
     let mut seen = HashSet::new();
     for item in named {
         let parts = components(&item.path)
@@ -95,6 +103,8 @@ pub(crate) struct Capture<'a> {
     entries: usize,
     bytes: u64,
     clones: bool,
+    /// Whether rebuildable directories are left out.
+    exclusions: bool,
 }
 
 impl<'a> Capture<'a> {
@@ -112,6 +122,7 @@ impl<'a> Capture<'a> {
             entries: 0,
             bytes: 0,
             clones,
+            exclusions: true,
         })
     }
 
@@ -127,6 +138,9 @@ impl<'a> Capture<'a> {
     }
 
     pub(crate) fn rebuildable_ancestor(&self, parts: &[&[u8]]) -> bool {
+        if !self.exclusions {
+            return false;
+        }
         let mut parent = self.root.clone();
         for part in &parts[..parts.len().saturating_sub(1)] {
             if Catalog::shipped().rebuildable(&parent, at::name(part)) {
@@ -138,6 +152,9 @@ impl<'a> Capture<'a> {
     }
 
     fn rebuildable_dir(&self, path: &[u8]) -> bool {
+        if !self.exclusions {
+            return false;
+        }
         let full = self.root.join(at::name(path));
         match (full.parent(), full.file_name()) {
             (Some(parent), Some(leaf)) => Catalog::shipped().rebuildable(parent, leaf),
@@ -234,8 +251,7 @@ impl<'a> Capture<'a> {
         }
         let len = meta.len();
         let (blob, target) = self.writer.new_blob();
-        let cloned =
-            self.clones && clone_file(&self.root.join(at::name(path)), &target, meta.ino());
+        let cloned = self.clones && clone_file(&source, &target);
         if !cloned {
             self.bytes = self.bytes.saturating_add(len);
             if self.bytes > self.budget.bytes {
@@ -253,16 +269,24 @@ impl<'a> Capture<'a> {
     }
 }
 
-/// Clones `source` to `target` when it is still the file with inode `ino`.
-/// `false` leaves `target` absent, for the copy to take over.
-fn clone_file(source: &Path, target: &Path, ino: u64) -> bool {
-    let cloned = std::fs::copy(source, target).is_ok();
-    let same =
-        std::fs::symlink_metadata(source).is_ok_and(|meta| meta.is_file() && meta.ino() == ino);
-    if cloned && same {
-        return true;
-    }
-    let _ = std::fs::remove_file(target);
+/// Clones the file the capture opened and checked to `target`. The clone
+/// reads that open file, never a path that could since name another, and
+/// only a real clone shares storage: a volume that cannot clone it fails the
+/// call, so its bytes go through the bounded copy instead. `false` leaves
+/// `target` absent.
+#[cfg(target_os = "macos")]
+fn clone_file(source: &File, target: &Path) -> bool {
+    rustix::fs::fclonefileat(
+        source,
+        rustix::fs::CWD,
+        target,
+        rustix::fs::CloneFlags::empty(),
+    )
+    .is_ok()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn clone_file(_source: &File, _target: &Path) -> bool {
     false
 }
 

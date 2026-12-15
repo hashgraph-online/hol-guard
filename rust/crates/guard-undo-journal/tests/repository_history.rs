@@ -15,8 +15,22 @@ use guard_undo_journal::snapshot::Snapshot;
 use guard_undo_journal::store::Journal;
 use guard_undo_journal::Budget;
 
-fn git(root: &Path, args: &[&str]) -> String {
-    let output = Command::new("git")
+/// Environment that would point Git at a repository other than the fixture.
+const SELECTORS: [&str; 7] = [
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_COMMON_DIR",
+    "GIT_NAMESPACE",
+];
+
+/// Every Git call the test makes, bound to the fixture: inherited repository
+/// and index selectors are cleared, so a call can only reach `root`.
+fn git_command(root: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new("git");
+    command
         .args([
             "-c",
             "user.name=Example",
@@ -33,8 +47,15 @@ fn git(root: &Path, args: &[&str]) -> String {
         .current_dir(root)
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_NOSYSTEM", "1")
-        .output()
-        .expect("git runs");
+        .env("GIT_CEILING_DIRECTORIES", root.parent().unwrap_or(root));
+    for name in SELECTORS {
+        command.env_remove(name);
+    }
+    command
+}
+
+fn git(root: &Path, args: &[&str]) -> String {
+    let output = git_command(root, args).output().expect("git runs");
     assert!(output.status.success(), "git {args:?} failed");
     String::from_utf8(output.stdout).unwrap()
 }
@@ -43,6 +64,12 @@ fn repository() -> tempfile::TempDir {
     let root = tempfile::tempdir().unwrap();
     let path = root.path();
     git(path, &["init", "-q"]);
+    let git_dir = git(path, &["rev-parse", "--absolute-git-dir"]);
+    assert_eq!(
+        Path::new(git_dir.trim()),
+        fs::canonicalize(path.join(".git")).unwrap(),
+        "every Git call reaches the fixture's own repository"
+    );
     fs::write(path.join("notes.txt"), "first\n").unwrap();
     git(path, &["add", "notes.txt"]);
     git(path, &["commit", "-q", "-m", "first"]);
@@ -67,9 +94,7 @@ fn destroyed_history_is_restored() {
     git(path, &["stash", "clear"]);
     git(path, &["reflog", "expire", "--expire=now", "--all"]);
     git(path, &["gc", "-q", "--prune=now"]);
-    let pruned = Command::new("git")
-        .args(["cat-file", "-e", stash.trim()])
-        .current_dir(path)
+    let pruned = git_command(path, &["cat-file", "-e", stash.trim()])
         .status()
         .unwrap();
     assert!(!pruned.success(), "the prune removed the stash commit");

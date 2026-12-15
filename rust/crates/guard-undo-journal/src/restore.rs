@@ -9,17 +9,18 @@
 //! cannot remove a kept copy part way, and holds the restore gate as long,
 //! so two restores never interleave. A restore that touches several roots
 //! writes one record per root, tied by a group: undoing any of them undoes
-//! the whole restore.
+//! the whole restore. Every root is opened and kept before any is written,
+//! so a root that cannot be kept leaves all of them as they are.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
-use std::os::fd::AsFd;
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::path::PathBuf;
 
 use crate::at;
 use crate::capture::{keep_for_restore, leaf_of, Depth, Named};
 use crate::record::{components, decode, CallRecord, Origin, Prior};
-use crate::store::Journal;
+use crate::store::{CallWriter, Journal};
 use crate::{Budget, JournalError, Result};
 
 /// What to restore.
@@ -63,27 +64,59 @@ pub fn restore(journal: &Journal, selection: &Selection, budget: Budget) -> Resu
     let _pin = journal.pin()?;
     let (digest, plan) = plan(journal, selection)?;
     let group = crate::store::new_call_id()?;
-    let mut restored = Restored::default();
-    for (root, targets) in plan {
-        let named: Vec<Named> = targets
-            .iter()
-            .map(|(path, target)| Named {
-                path: path.clone(),
-                depth: if matches!(target.prior, Prior::Dir { .. }) && !target.replace {
-                    Depth::Entry
-                } else {
-                    Depth::Tree
-                },
-            })
-            .collect();
-        let mut writer = journal.begin_in(&digest, &root, Origin::Restore)?;
+    // Open and keep every root before writing any. A writer dropped before
+    // its commit leaves nothing behind, so a root that cannot be opened or
+    // kept fails the restore with every root unchanged.
+    let mut prepared: Vec<(OwnedFd, CallWriter)> = Vec::with_capacity(plan.len());
+    for (root, targets) in &plan {
+        let root_fd =
+            at::open_root(root).map_err(crate::unavailable("cannot open a writable root"))?;
+        let mut writer = journal.begin_in(&digest, root, Origin::Restore)?;
         writer.set_group(&group);
-        keep_for_restore(&mut writer, &named, budget)?;
-        let undo = writer.commit()?;
-        apply(&root, &targets, &mut restored)?;
-        restored.undo = restored.undo.take().or(undo);
+        keep_for_restore(&mut writer, &named(targets), budget)?;
+        prepared.push((root_fd, writer));
+    }
+    let mut roots = Vec::with_capacity(prepared.len());
+    let mut kept: Vec<String> = Vec::new();
+    for (root_fd, writer) in prepared {
+        match writer.commit() {
+            Ok(call) => kept.extend(call),
+            Err(error) => {
+                // Nothing is written yet, so the records already committed
+                // keep only the state as it stands: remove them with the
+                // restore they were for.
+                for call in &kept {
+                    let _ = journal.remove_call(&digest, call);
+                }
+                return Err(error);
+            }
+        }
+        roots.push(root_fd);
+    }
+    let mut restored = Restored {
+        undo: kept.first().cloned(),
+        ..Restored::default()
+    };
+    for (root_fd, targets) in roots.iter().zip(plan.values()) {
+        apply(root_fd.as_fd(), targets, &mut restored);
     }
     Ok(restored)
+}
+
+/// The paths to keep before a root is written: a directory merged into
+/// keeps its own entry, and anything replaced keeps its whole tree.
+fn named(targets: &BTreeMap<Vec<u8>, Target>) -> Vec<Named> {
+    targets
+        .iter()
+        .map(|(path, target)| Named {
+            path: path.clone(),
+            depth: if matches!(target.prior, Prior::Dir { .. }) && !target.replace {
+                Depth::Entry
+            } else {
+                Depth::Tree
+            },
+        })
+        .collect()
 }
 
 type Plan = BTreeMap<PathBuf, BTreeMap<Vec<u8>, Target>>;
@@ -153,7 +186,10 @@ fn plan(journal: &Journal, selection: &Selection) -> Result<(String, Plan)> {
 
 /// Adds a record's entries the filter selects, keeping the earliest state
 /// of each path: records arrive oldest first. A later record that found a
-/// kept directory missing and recorded it as created marks it replaced.
+/// kept directory missing, or found something other than a directory there,
+/// marks it replaced. A path first recorded below a replaced directory was
+/// first seen in the later tree, which the earliest state does not hold, so
+/// it is left out: restoring the replaced directory removes it.
 fn add(
     journal: &Journal,
     digest: &str,
@@ -165,32 +201,51 @@ fn add(
         return;
     };
     let targets = plan.entry(root).or_default();
-    for kept in &record.entries {
-        let Some(path) = decode(&kept.path) else {
-            continue;
-        };
-        if components(&path).is_none() || !select(&path, &kept.prior) {
-            continue;
-        }
-        if let Some(earlier) = targets.get_mut(&path) {
-            if kept.prior == Prior::Absent && matches!(earlier.prior, Prior::Dir { .. }) {
+    let entries: Vec<(Vec<u8>, &Prior)> = record
+        .entries
+        .iter()
+        .filter_map(|kept| {
+            let path = decode(&kept.path)?;
+            (components(&path).is_some() && select(&path, &kept.prior))
+                .then_some((path, &kept.prior))
+        })
+        .collect();
+    for (path, prior) in &entries {
+        if let Some(earlier) = targets.get_mut(path) {
+            if !matches!(prior, Prior::Dir { .. }) && matches!(earlier.prior, Prior::Dir { .. }) {
                 earlier.replace = true;
             }
+        }
+    }
+    for (path, prior) in entries {
+        if targets.contains_key(&path) || below_replaced(targets, &path) {
             continue;
         }
-        let blob = match &kept.prior {
+        let blob = match prior {
             Prior::File { blob, .. } => journal.blob(digest, &record.call, blob),
             _ => None,
         };
         targets.insert(
             path,
             Target {
-                prior: kept.prior.clone(),
+                prior: prior.clone(),
                 blob,
                 replace: false,
             },
         );
     }
+}
+
+/// Whether a directory above `path` is replaced.
+fn below_replaced(targets: &BTreeMap<Vec<u8>, Target>, path: &[u8]) -> bool {
+    path.iter()
+        .enumerate()
+        .filter(|(_, byte)| **byte == b'/')
+        .any(|(cut, _)| {
+            targets
+                .get(&path[..cut])
+                .is_some_and(|target| target.replace)
+        })
 }
 
 /// Removes what should be absent, and each replaced directory, deepest
@@ -200,12 +255,7 @@ fn add(
 /// read-only directory is filled before it closes. A parent the selection
 /// does not name, left read-only, is opened to its owner the same way and
 /// given its mode back at the end.
-fn apply(
-    root: &std::path::Path,
-    targets: &BTreeMap<Vec<u8>, Target>,
-    restored: &mut Restored,
-) -> Result<()> {
-    let root_fd = at::open_root(root).map_err(crate::unavailable("cannot open a writable root"))?;
+fn apply(root_fd: BorrowedFd<'_>, targets: &BTreeMap<Vec<u8>, Target>, restored: &mut Restored) {
     let depth = |path: &[u8]| path.iter().filter(|byte| **byte == b'/').count();
     let mut absent: Vec<&Vec<u8>> = targets
         .iter()
@@ -217,7 +267,7 @@ fn apply(
     for path in absent {
         let parts = components(path).unwrap_or_default();
         let replace = targets.get(path).is_some_and(|target| target.replace);
-        match opened.parent(root_fd.as_fd(), path, &parts) {
+        match opened.parent(root_fd, path, &parts) {
             Ok(Some(parent)) if at::remove_tree(parent.as_fd(), leaf_of(path)).is_ok() => {
                 if !replace {
                     restored.paths += 1
@@ -239,7 +289,7 @@ fn apply(
     let mut modes: Vec<(&Vec<u8>, u32)> = Vec::new();
     for (path, target) in present {
         let parts = components(path).unwrap_or_default();
-        let parent = match opened.parent(root_fd.as_fd(), path, &parts) {
+        let parent = match opened.parent(root_fd, path, &parts) {
             Ok(Some(parent)) => parent,
             _ => {
                 restored.skipped += 1;
@@ -286,16 +336,26 @@ fn apply(
         .collect();
     modes.sort_by_key(|(path, _)| std::cmp::Reverse(depth(path)));
     for (path, mode) in modes {
-        if path.is_empty() {
-            let _ = nix::sys::stat::fchmod(root_fd.as_fd(), at::perm(mode));
-            continue;
-        }
-        let parts = components(path).unwrap_or_default();
-        if let Ok(Some(parent)) = at::open_parent(root_fd.as_fd(), &parts) {
-            let _ = at::ensure_dir(parent.as_fd(), leaf_of(path), mode);
+        if !set_mode(root_fd, path, mode) {
+            restored.skipped += 1;
         }
     }
-    Ok(())
+}
+
+/// Gives a directory its mode back on the directory itself, never creating
+/// or replacing a path, so it cannot undo what this restore put back.
+/// `false` when the path is gone or is no longer a directory.
+fn set_mode(root: BorrowedFd<'_>, path: &[u8], mode: u32) -> bool {
+    if path.is_empty() {
+        return nix::sys::stat::fchmod(root, at::perm(mode)).is_ok();
+    }
+    let parts = components(path).unwrap_or_default();
+    let Ok(Some(parent)) = at::open_parent(root, &parts) else {
+        return false;
+    };
+    at::open_dir(parent.as_fd(), leaf_of(path))
+        .and_then(|dir| nix::sys::stat::fchmod(dir.as_fd(), at::perm(mode)))
+        .is_ok()
 }
 
 /// The parents a restore opened, and the modes of those it had to open to

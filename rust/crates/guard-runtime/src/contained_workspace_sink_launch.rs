@@ -278,8 +278,13 @@ impl Launch<'_> {
         if let Some(common) = self.plan.linked_git.get("common").and_then(Value::as_str) {
             layers.push((overlay.shared_upper(), PathBuf::from(common)));
         }
-        super::journal::keep_layers(journal, &layers)?;
         let outage = ran.is_err();
+        // Check every layer before keeping its undo record, so a change the
+        // copy back refuses leaves no record that would restore over later
+        // edits. The apply below checks again and applies.
+        native("check_workspace_overlay", applied.clone())
+            .map_err(|copy| super::overlay::copy_back_failure(copy, outage))?;
+        super::journal::keep_layers(journal, &layers)?;
         native("apply_workspace_overlay", applied)
             .map_err(|copy| super::overlay::copy_back_failure(copy, outage))?;
         // Its writes were kept, so the outage cannot claim it never ran.

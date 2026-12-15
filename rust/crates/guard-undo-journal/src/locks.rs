@@ -12,7 +12,7 @@ use crate::{unavailable, JournalError, Result};
 
 /// A shared hold on the journal: expiry waits until every pin is gone.
 #[derive(Debug)]
-pub(crate) struct Pin {
+pub struct Pin {
     _file: File,
 }
 

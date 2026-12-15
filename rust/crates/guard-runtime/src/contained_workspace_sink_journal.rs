@@ -12,11 +12,11 @@
 
 use std::path::Path;
 
-use guard_undo_journal::capture::{keep_named, Depth, Named};
+use guard_undo_journal::capture::{keep_metadata, keep_named, Depth, Named};
 use guard_undo_journal::record::Origin;
 use guard_undo_journal::retention::{prepare, Retention};
 use guard_undo_journal::snapshot::Snapshot;
-use guard_undo_journal::store::{new_call_id, CallWriter, Journal};
+use guard_undo_journal::store::{new_call_id, CallWriter, Journal, Pin};
 use guard_undo_journal::{Budget, JournalError};
 
 use super::Failure;
@@ -32,11 +32,14 @@ const NOT_SETTLED: &str = "The command ran, but Guard could not finish its undo 
 
 /// The journal one contained call writes to. Every record the call writes,
 /// for each root and for each of its launches, carries the call's group, so
-/// restoring any of them restores everything the command changed.
+/// restoring any of them restores everything the command changed. The keeper
+/// pins the journal for as long as it lives, so expiry never removes one of
+/// the call's records before the others are written.
 pub(super) struct Keeper {
     journal: Journal,
     session: String,
     group: String,
+    _pin: Pin,
 }
 
 impl Keeper {
@@ -46,10 +49,12 @@ impl Keeper {
         let journal = Journal::open(guard_home).map_err(|error| held(&error, NOT_RUN))?;
         prepare(&journal, Retention::default()).map_err(|error| held(&error, NOT_RUN))?;
         let group = new_call_id().map_err(|error| held(&error, NOT_RUN))?;
+        let pin = journal.pin().map_err(|error| held(&error, NOT_RUN))?;
         Ok(Keeper {
             journal,
             session: session.to_owned(),
             group,
+            _pin: pin,
         })
     }
 
@@ -69,10 +74,11 @@ impl Keeper {
         Snapshot::take(writer, Budget::default()).map_err(|error| held(&error, NOT_RUN))
     }
 
-    /// Snapshots the paths of `scope`, relative to `root`, before a run that
-    /// may write them in place.
+    /// Snapshots the paths of `scope`, relative to `root`, a shared Git
+    /// directory, before a run that may write them in place. Nothing in Git
+    /// metadata is a rebuildable cache, whatever its name.
     #[cfg_attr(target_os = "linux", allow(dead_code))]
-    pub(super) fn snapshot_scoped(
+    pub(super) fn snapshot_metadata(
         &self,
         root: &Path,
         scope: &[std::path::PathBuf],
@@ -83,7 +89,7 @@ impl Keeper {
             .iter()
             .map(|path| path.as_os_str().as_bytes().to_vec())
             .collect();
-        Snapshot::take_scoped(writer, scope, Budget::default())
+        Snapshot::take_metadata(writer, scope, Budget::default())
             .map_err(|error| held(&error, NOT_RUN))
     }
 
@@ -98,14 +104,17 @@ impl Keeper {
     }
 
     /// Keeps every path `changes` names under `root`, before an overlay
-    /// applies them. An empty change list keeps nothing.
+    /// applies them, in a record not yet committed. `metadata` marks a
+    /// shared Git directory, where no name is a rebuildable cache. An empty
+    /// change list keeps nothing.
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub(super) fn keep_overlay(
         &self,
         root: &Path,
         changes: &[guard_command::restricted_pytest::OverlayChange],
+        metadata: bool,
         message: &'static str,
-    ) -> Result<(), Failure> {
+    ) -> Result<Option<CallWriter>, Failure> {
         use std::os::unix::ffi::OsStrExt;
         let named: Vec<Named> = changes
             .iter()
@@ -119,15 +128,12 @@ impl Keeper {
             })
             .collect();
         if named.is_empty() {
-            return Ok(());
+            return Ok(None);
         }
         let mut writer = self.begin(root, message)?;
-        keep_named(&mut writer, &named, Budget::default())
-            .map_err(|error| held(&error, message))?;
-        writer
-            .commit()
-            .map(|_| ())
-            .map_err(|error| held(&error, message))
+        let keep = if metadata { keep_metadata } else { keep_named };
+        keep(&mut writer, &named, Budget::default()).map_err(|error| held(&error, message))?;
+        Ok(Some(writer))
     }
 }
 
@@ -150,7 +156,17 @@ pub(super) fn around<T>(
     if let Some((common, scope)) =
         guard_command::restricted_pytest::linked_git_journal_scope(linked_git)
     {
-        snapshots.push(keeper.snapshot_scoped(&common, &scope)?);
+        match keeper.snapshot_metadata(&common, &scope) {
+            Ok(snapshot) => snapshots.push(snapshot),
+            Err(failure) => {
+                // The command never starts, so the workspace snapshot would
+                // only restore over edits made after this held request.
+                for snapshot in snapshots {
+                    let _ = snapshot.discard();
+                }
+                return Err(failure);
+            }
+        }
     }
     let ran = run();
     let mut settled = Ok(());
@@ -165,8 +181,10 @@ pub(super) fn around<T>(
 }
 
 /// Keeps the paths the overlay's upper layers name: the workspace's, and a
-/// linked worktree's shared Git directory's. A layer the copy back refuses
-/// keeps nothing: the copy back then fails on its own and applies nothing.
+/// linked worktree's shared Git directory's, which comes after it. The copy
+/// back has already checked every layer. No record is committed until every
+/// layer is kept, so a layer that cannot be kept leaves no record of the
+/// others: none of the changes is applied, and none would be restored.
 #[cfg(target_os = "linux")]
 pub(super) fn keep_layers(
     keeper: Option<&Keeper>,
@@ -175,11 +193,14 @@ pub(super) fn keep_layers(
     let Some(keeper) = keeper else {
         return Ok(());
     };
-    for (upper, root) in layers {
-        let Some(changes) = guard_command::restricted_pytest::overlay_changes(upper, root) else {
-            return Ok(());
-        };
-        keeper.keep_overlay(root, &changes, NOT_APPLIED)?;
+    let mut writers = Vec::new();
+    for (index, (upper, root)) in layers.iter().enumerate() {
+        let changes = guard_command::restricted_pytest::overlay_changes(upper, root)
+            .ok_or_else(|| Failure::new(UNDO_JOURNAL_HELD, NOT_APPLIED))?;
+        writers.extend(keeper.keep_overlay(root, &changes, index > 0, NOT_APPLIED)?);
+    }
+    for writer in writers {
+        writer.commit().map_err(|error| held(&error, NOT_APPLIED))?;
     }
     Ok(())
 }

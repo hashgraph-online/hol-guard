@@ -55,15 +55,24 @@ pub(crate) fn expire_at(journal: &Journal, retention: Retention, now: u64) -> Re
     };
     journal.remove_staging(&sweep)?;
     let cutoff = now.saturating_sub(retention.max_age.as_secs());
-    let sessions = journal.sessions()?;
+    let marked = journal.expired_groups()?;
+    let sessions = journal.sessions_with(&HashSet::new())?;
     // The records one restore or one contained command writes share a group
     // and expire together, so a surviving member never restores only part
-    // of what the group changed.
+    // of what the group changed. A group is marked before any member goes,
+    // and readers leave a marked group out, so a removal that stops part
+    // way hides the rest of the group until the next expiry removes it.
     let mut gone: HashSet<&str> = HashSet::new();
     for record in sessions.iter().flat_map(|session| &session.calls) {
-        if record.created_at < cutoff {
-            gone.extend(record.group.as_deref());
+        let Some(group) = record.group.as_deref() else {
+            continue;
+        };
+        if record.created_at < cutoff || marked.contains(&crate::expiring::marker(group)) {
+            gone.insert(group);
         }
+    }
+    for group in &gone {
+        journal.expire_group(&sweep, group)?;
     }
     let mut kept = Vec::new();
     for session in &sessions {
@@ -92,9 +101,13 @@ pub(crate) fn expire_at(journal: &Journal, retention: Retention, now: u64) -> Re
             continue;
         }
         for record in calls {
+            if let Some(group) = record.group.as_deref() {
+                if shed.insert(group) {
+                    journal.expire_group(&sweep, group)?;
+                }
+            }
             remove(journal, digest, record, &mut expired)?;
             total = total.saturating_sub(record.total_bytes());
-            shed.extend(record.group.as_deref());
         }
     }
     // A group can span sessions: the rest of a shed group goes with it.
@@ -103,6 +116,12 @@ pub(crate) fn expire_at(journal: &Journal, retention: Retention, now: u64) -> Re
             remove(journal, digest, record, &mut expired)?;
         }
     }
+    // Every member of a marked group is gone now, so its marker can go. A
+    // marker whose group has no record left goes too.
+    for group in gone.iter().chain(&shed) {
+        journal.forget_group(&sweep, group);
+    }
+    journal.forget_orphan_markers(&sweep, &marked, &gone);
     Ok(expired)
 }
 
