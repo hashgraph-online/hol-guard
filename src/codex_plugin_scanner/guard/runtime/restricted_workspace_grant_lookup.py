@@ -47,6 +47,12 @@ def grant_store(store: GuardStore) -> Iterator[None]:
         _STORE.reset(token)
 
 
+def contained_guard_home() -> Path | None:
+    """The Guard home of the store this run is inside, which no contained run may read or write."""
+    guard_home = getattr(_STORE.get(), "guard_home", None)
+    return None if guard_home is None else Path(guard_home).resolve()
+
+
 def decided_grant(command: str, *, workspace: Path, home: Path) -> ContainedGrant | None:
     """The grant the store decides for a sandbox-required `command` now."""
     store = _STORE.get()
