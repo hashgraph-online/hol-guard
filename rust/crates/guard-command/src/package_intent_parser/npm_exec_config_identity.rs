@@ -384,50 +384,47 @@ fn environment_after_wrappers(
         return None;
     }
     let mut env = environment.clone();
-    let mut index = 0;
-    while index < raw.len() && env_assignment_token(&raw[index]) {
-        if !apply_assignment(&mut env, &raw[index]) {
-            return None;
-        }
-        index += 1;
-    }
-    while index < raw.len() && matches!(launch_name(&raw[index]), "sudo" | "command" | "time") {
-        if launch_name(&raw[index]) == "sudo" {
-            index = skip_sudo(raw, index + 1)?;
-        } else {
-            index += 1;
-            while index < raw.len() && raw[index].starts_with('-') {
-                index += 1;
-            }
-        }
-        while index < raw.len() && env_assignment_token(&raw[index]) {
-            if !apply_assignment(&mut env, &raw[index]) {
+    let mut ignored_environment = false;
+    let mut rest = raw.to_vec();
+    // Wrappers nest in any order, and each one runs the next: `env A=1 command
+    // env HOME=/x npx` changes HOME, and `env FOO=1 env npm_config_package=left-pad
+    // npx tsx` installs left-pad. Every pass consumes at least one word.
+    loop {
+        let mut index = 0;
+        while index < rest.len() && env_assignment_token(&rest[index]) {
+            if !apply_assignment(&mut env, &rest[index]) {
                 return None;
             }
             index += 1;
         }
-    }
-    // Each `env` runs the next command, and that command may be `env` again.
-    // `env FOO=1 env npm_config_package=left-pad npx tsx` installs left-pad.
-    let mut ignored_environment = false;
-    let mut rest = raw[index..].to_vec();
-    while rest
-        .first()
-        .is_some_and(|token| launch_name(token) == "env")
-    {
-        let parsed = parse_env_wrapper(&rest[1..], Some(&env), None);
-        if !parsed.complete || parsed.error.is_some() {
-            return None;
+        let Some(word) = rest.get(index) else { break };
+        match launch_name(word) {
+            "sudo" => index = skip_sudo(&rest, index + 1)?,
+            "command" | "time" => {
+                index += 1;
+                while index < rest.len() && rest[index].starts_with('-') {
+                    index += 1;
+                }
+            }
+            "env" => {
+                let parsed = parse_env_wrapper(&rest[index + 1..], Some(&env), None);
+                if !parsed.complete || parsed.error.is_some() {
+                    return None;
+                }
+                if let Some(pairs) = parsed.effective_environment {
+                    env = pairs.into_iter().collect();
+                }
+                ignored_environment |= parsed.option_effects.ignore_environment;
+                // `executable_argv` is a suffix of `rest` after this `env`.
+                if parsed.executable_argv.len() >= rest.len() - index {
+                    return None;
+                }
+                rest = parsed.executable_argv;
+                continue;
+            }
+            _ => break,
         }
-        if let Some(pairs) = parsed.effective_environment {
-            env = pairs.into_iter().collect();
-        }
-        ignored_environment |= parsed.option_effects.ignore_environment;
-        // `executable_argv` is a suffix of `rest` with this `env` removed.
-        if parsed.executable_argv.len() >= rest.len() {
-            return None;
-        }
-        rest = parsed.executable_argv;
+        rest = rest.get(index..)?.to_vec();
     }
     if ignored_environment && !environment_settings(&env).contains_key("package") {
         // npm's home, and so its user config, is no longer the launch home.

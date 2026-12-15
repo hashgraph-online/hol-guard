@@ -97,3 +97,20 @@ fn an_npx_named_by_path_keeps_the_review() {
         Some("allow")
     );
 }
+
+#[test]
+fn a_setting_after_a_nested_wrapper_chain_keeps_the_review() {
+    for command in [
+        "env A=1 command env HOME=/tmp/x npx -y @playwright/mcp@0.0.86 --isolated",
+        "env A=1 time env NODE_OPTIONS=--require=./p.cjs npx -y @playwright/mcp@0.0.86",
+        "command env A=1 command env npm_config_registry=https://registry.example.test npx -y @playwright/mcp@0.0.86",
+    ] {
+        let artifact = launch(command);
+        let mut result = held(&artifact);
+        assert_eq!(
+            settle_connected_drivers(&drivers(), &artifact, &public(), &mut result),
+            None,
+            "{command}"
+        );
+    }
+}
