@@ -87,6 +87,38 @@ fn a_server_the_app_did_not_register_keeps_review() {
 }
 
 #[test]
+fn the_apps_built_in_flag_on_its_own_server_is_admitted() {
+    // Newer desktop app builds mark their in-process servers `built_in`.
+    for (tool, server) in [
+        ("mcp__terminal__read_terminal", "terminal"),
+        ("mcp__terminal__list_terminal_tabs", "terminal"),
+        ("mcp__ccd_pr__bind_pr", "ccd_pr"),
+        ("mcp__ccd_session_mgmt__list_sessions", "ccd_session_mgmt"),
+    ] {
+        let record = json!({"built_in": true, "name": server, "source": "sdk"});
+        let payload = call(tool, record, json!({"lines": 20}));
+        assert!(host_tool(&payload).is_some(), "{tool}");
+    }
+    // The flag never stands in for the app's source, and only `true` passes.
+    let tool = "mcp__terminal__read_terminal";
+    for server in [
+        json!({"built_in": true, "name": "terminal", "source": "stdio"}),
+        json!({"built_in": true, "name": "terminal"}),
+        json!({"built_in": false, "name": "terminal", "source": "sdk"}),
+        json!({"built_in": "true", "name": "terminal", "source": "sdk"}),
+        json!({"built_in": 1, "name": "terminal", "source": "sdk"}),
+        json!({"built_in": true, "name": "terminal", "source": "sdk", "command": "node"}),
+    ] {
+        let payload = call(tool, server.clone(), json!({"lines": 20}));
+        assert!(host_tool(&payload).is_none(), "{server}");
+    }
+    // An unlisted tool on the flagged server keeps its review.
+    let record = json!({"built_in": true, "name": "terminal", "source": "sdk"});
+    let run = call("mcp__terminal__run_in_terminal", record, json!({}));
+    assert!(host_tool(&run).is_none());
+}
+
+#[test]
 fn an_envelope_that_carries_more_than_the_call_keeps_review() {
     let tool = "mcp__ccd_session__mark_chapter";
     let base = call(tool, sdk("ccd_session"), json!({"title": "Runtime edits"}));

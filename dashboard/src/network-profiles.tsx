@@ -19,8 +19,7 @@ export function useEnrollmentScope(profile?: GuardCloudUserProfile | null, works
     const changed = (email && previous.email && email !== previous.email) ||
       (workspace && previous.workspace && workspace !== previous.workspace);
     if (changed || (signedOut && (previous.email || previous.workspace))) reset(n => n + 1);
-    const base = changed ? {} : previous;
-    last.current = signedOut ? {} : { email: email || base.email, workspace: workspace || base.workspace };
+    last.current = signedOut ? {} : { email: email || previous.email, workspace: workspace || previous.workspace };
   }, [email, workspace, signedOut]);
   return revision;
 }
