@@ -43,7 +43,6 @@ def main_from_argv(argv: Sequence[str]) -> int:
     """
 
     started = time.monotonic_ns()
-    from .native_hook_bridge import native_hook_bridge_executable
 
     # The parent needs a watchdog deadline and the frozen runtime location.
     # Rust receives the original config and charges time spent finding it.
@@ -66,8 +65,29 @@ def main_from_argv(argv: Sequence[str]) -> int:
                 return _refuse("unknown")
             if len(argv) != 1 and tuple(argv[1:]) != ("#", "HOL_GUARD_MANAGED_ZCODE"):
                 return _refuse("unknown")
+    except (IndexError, OSError, OverflowError, RuntimeError, ValueError):
+        return _refuse("unknown")
+    return forward_native(argv, _FORWARD_FEATURE, "--forward", timeout, started=started, guard_home=guard_home)
+
+
+def forward_native(
+    argv: Sequence[str],
+    feature: str,
+    mode: str,
+    timeout: float,
+    *,
+    started: int | None = None,
+    guard_home: Path | None = None,
+) -> int:
+    """Run a native forwarding mode under the parent watchdog with inherited stdin."""
+
+    if started is None:
+        started = time.monotonic_ns()
+    from .native_hook_bridge import native_hook_bridge_executable
+
+    try:
         native = native_hook_bridge_executable(
-            _FORWARD_FEATURE, guard_home=guard_home, deadline_monotonic=started / 1e9 + timeout
+            feature, guard_home=guard_home, deadline_monotonic=started / 1e9 + timeout
         )
         sys.stdout.flush()
         elapsed = time.monotonic_ns() - started
@@ -75,7 +95,7 @@ def main_from_argv(argv: Sequence[str]) -> int:
         if native is None or remaining <= 0:
             return _refuse("unknown")
         completed = subprocess.run(
-            [str(native), NATIVE_BOUNDED_HOOK_COMMAND, "--forward", str(elapsed), *argv],
+            [str(native), NATIVE_BOUNDED_HOOK_COMMAND, mode, str(elapsed), *argv],
             timeout=remaining + _NATIVE_EXIT_GRACE_SECONDS,
             check=False,
         )
@@ -89,5 +109,6 @@ __all__ = [
     "NATIVE_BOUNDED_HOOK_FEATURE",
     "NATIVE_MUSE_HOOK_FEATURE",
     "RUNTIME_MISSING",
+    "forward_native",
     "main_from_argv",
 ]
