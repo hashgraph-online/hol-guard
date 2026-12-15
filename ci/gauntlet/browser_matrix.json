@@ -1,12 +1,12 @@
 {
   "schema": "hol-guard.browser-case-matrix.v1",
   "source": "docs/guard/browser-protection-next-prd.md section 12",
-  "note": "Each row of the browser case matrix names the cases that exercise it (catalog:id, where catalog is browser, full_tasks or gate) or says why none can run yet.",
+  "note": "Each row of the browser case matrix names the cases that exercise it (catalog:id, where catalog is browser, scenarios, full_tasks or gate) or says why none can run yet.",
   "rows": [
     {"row": 1, "title": "The driver Guard connected launches without a new ask", "cases": [], "reason": "Gap: closes with A1"},
     {"row": 2, "title": "The driver's code changes under a floating version tag", "cases": [], "reason": "Gap: closes with A1 and A2"},
     {"row": 3, "title": "Agent tool not restarted after connect", "cases": [], "reason": "Gap: closes with A4"},
-    {"row": 4, "title": "Attach by a debug-port switch", "cases": ["browser:browser-blocked-debug-port"]},
+    {"row": 4, "title": "Attach by a debug-port switch", "cases": ["scenarios:browser-launch-remote-debugging-default-profile", "browser:browser-blocked-debug-port"]},
     {"row": 5, "title": "Attach through the browser's own remote-debugging consent", "cases": [], "reason": "Code: the stand-in cannot show the browser's consent prompt; a case lands with C14"},
     {"row": 6, "title": "Extension bridge to the person's open tabs", "cases": [], "reason": "Code: needs a browser extension bridge the lane does not have; a case lands with C14"},
     {"row": 7, "title": "Token that skips the browser's own consent prompt", "cases": [], "reason": "Gap: closes with C14"},
