@@ -154,6 +154,20 @@ def probe_mcp_stdio_server(
     if "skills" in pages.requests:
         required_fields.add("skills")
     successful_fields = pages.completed_fields(replies) if protocol_version else set()
+    invalid_tools = False
+    if protocol_version and "tools" in required_fields | successful_fields:
+        from .mcp_tool_schema import has_tool_schema, valid_tool_schemas
+
+        tools = []
+        for request_id in pages.requests["tools"]:
+            page = replies.get(request_id, {}).get("result")
+            if isinstance(page, dict) and isinstance(page.get("tools"), list):
+                tools.extend(page["tools"])
+        modern = protocol_version == MCP_PROTOCOL_VERSIONS[0]
+        invalid_tools = not all(has_tool_schema(tool, modern=modern) for tool in tools)
+        if "tools" in successful_fields and (invalid_tools or not valid_tool_schemas(tools)):
+            successful_fields.remove("tools")
+            invalid_tools = True
     discovery_complete = required_fields.issubset(successful_fields)
     incomplete_pages = any(
         page_result.get("nextCursor") is not None
@@ -165,6 +179,8 @@ def probe_mcp_stdio_server(
         discovery_message = f"MCP discovery responses were observed for {', '.join(sorted(successful_fields))}"
         if "skills" in successful_fields and skill_uri is None:
             discovery_message += ". Skill discovery inspected metadata only"
+    elif invalid_tools:
+        discovery_message = "Check tool schemas for invalid fields, unsupported dialects or excessive complexity"
     elif incomplete_pages:
         discovery_message = "MCP discovery reported additional pages without a complete result"
     else:

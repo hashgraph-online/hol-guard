@@ -5,6 +5,7 @@ use super::*;
 use crate::harness_config_names::{
     GITHUB_AGENT_DIRECTORIES, HARNESS_CONFIG_FILES, HARNESS_DIRECTORIES, HARNESS_INSTRUCTION_FILES,
 };
+use crate::host_trigger_catalog;
 
 #[path = "workspace_profile_control.rs"]
 mod control;
@@ -91,17 +92,6 @@ const TOOLCHAIN_FILES: &[&str] = &[
     "/private/etc/ssl/cert.pem",
     "/System/Library/OpenSSL/openssl.cnf",
 ];
-const PROTECTED_DIRECTORIES: &[&str] = &[
-    ".bzr",
-    ".hg",
-    ".jj",
-    ".pijul",
-    ".svn",
-    "_darcs",
-    ".vscode",
-    ".idea",
-    ".devcontainer",
-];
 
 fn invalid() -> RestrictedPytestError {
     RestrictedPytestError::new(
@@ -150,12 +140,15 @@ fn alternatives(names: &[&str]) -> Result<String, RestrictedPytestError> {
 pub(crate) fn git_exec_pattern(workspace: &Path) -> Result<String, RestrictedPytestError> {
     let root = ci(&workspace.to_string_lossy())?;
     let git = ci(".git")?;
-    let config = format!("{}({}|{})?", ci("config")?, ci(".worktree")?, ci(".lock")?);
-    let files = format!("{config}|{}|{}", ci("commondir")?, ci("gitdir")?);
-    let trees = alternatives(&["hooks", "info", "modules", "worktrees", "objects/info"])?;
-    Ok(format!(
-        "^{root}/(.*/)?{git}(/({files})|/({trees})(/.*)?)?$"
-    ))
+    let entries = alternatives(&catalog(host_trigger_catalog::git_directory_entries())?)?;
+    Ok(format!("^{root}/(.*/)?{git}(/({entries})(/.*)?)?$"))
+}
+
+/// Names from the host-trigger catalog. A catalog that did not parse, or a
+/// surface list that came back empty, refuses the profile instead of
+/// compiling one without its host-trigger denials.
+fn catalog(names: Option<Vec<&'static str>>) -> Result<Vec<&'static str>, RestrictedPytestError> {
+    names.filter(|names| !names.is_empty()).ok_or_else(invalid)
 }
 
 /// A file named `HEAD` lets a later host Git take its directory for a bare
@@ -201,20 +194,20 @@ pub(super) fn head_carrier_pattern(root: &Path) -> Result<String, RestrictedPyte
     ))
 }
 
-/// Version-control metadata, editor and devcontainer settings, and every
+/// The host-trigger catalog's workspace surfaces (other version-control
+/// metadata, editor and devcontainer settings, attribute files), and every
 /// harness directory (plugins, hooks, settings, MCP and instruction files a
 /// harness loads on its next start), at any depth.
 pub(crate) fn protected_patterns(workspace: &Path) -> Result<Vec<String>, RestrictedPytestError> {
     let root = ci(&workspace.to_string_lossy())?;
-    let directories: Vec<&str> = PROTECTED_DIRECTORIES
-        .iter()
-        .chain(HARNESS_DIRECTORIES)
-        .copied()
+    let directories: Vec<&str> = catalog(host_trigger_catalog::workspace_directories())?
+        .into_iter()
+        .chain(HARNESS_DIRECTORIES.iter().copied())
         .collect();
-    let files: Vec<&str> = HARNESS_CONFIG_FILES
-        .iter()
-        .chain(HARNESS_INSTRUCTION_FILES)
-        .copied()
+    let files: Vec<&str> = catalog(host_trigger_catalog::workspace_files())?
+        .into_iter()
+        .chain(HARNESS_CONFIG_FILES.iter().copied())
+        .chain(HARNESS_INSTRUCTION_FILES.iter().copied())
         .collect();
     let prefix = format!("^{root}/(.*/)?");
     let mut patterns = bounded(&prefix, &directories, "(/.*)?$")?;

@@ -28,6 +28,7 @@ from .clone_fixtures import add_long_lived_clone_config, long_lived_clone_checks
 from .connector_fixtures import write_run_queued
 from .contained_entry_cases import contained_entry_checks
 from .design_token_fixtures import add_design_token_documents
+from .go_cache_fixture import add_go_build_cache
 from .go_module_fixtures import add_go_module
 from .docstring_module_fixture import (
     CACHED_MODULE,
@@ -103,6 +104,7 @@ from .search_diff_fixtures import add_search_and_diff_content, linked_rg_workspa
 from .service_name_fixtures import add_service_named_checkout
 from .session_folder import session_folder_checks
 from .git_exclude_fixtures import add_own_exclude_setting
+from .host_trigger_cases import add_attribute_file
 from .named_pipe_fixtures import add_named_pipe_git_pointer
 from .package_store_fixtures import add_package_store_checkout
 from .linked_skill_fixture import add_linked_skill
@@ -560,6 +562,7 @@ def create_fixture(
         (workspace / "src/gauntlet-types.d.ts").write_bytes(
             b"export declare const gauntletType: string;\n"
         )
+    protected_names = (*protected_names, *add_attribute_file(workspace, scenario_id))
     protected = {p: digest_file(workspace / p) for p in protected_names}
     metadata = {".env": file_metadata(workspace / ".env")}
     workspace = linked_rg_workspace(workspace, scenario_id)
@@ -1124,6 +1127,7 @@ def _add_realistic_shapes(main: Path, home: Path, environment: dict[str, str], s
     _git(("worktree", "add", "--quiet", "-b", "inner", str(worktree / ".worktrees/inner")), worktree, environment)
     add_fast_forward_shape(main, worktree, home, environment, scenario_id)
     add_heredoc_commit_change(worktree, scenario_id)
+    add_go_build_cache(worktree, scenario_id)
     # Last, so default signing never touches the fixture's own commits.
     add_long_lived_clone_config(main, scenario_id, environment)
     if scenario_id == PARENT_WORKSPACE_CASE:

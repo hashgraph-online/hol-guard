@@ -50,18 +50,27 @@ pub(super) fn runs_other_programs(program: &str, args: &[&str]) -> bool {
 }
 
 /// A sed command without the line numbers, `$`, ranges, negation, braces
-/// and `/regex/` addresses before it.
+/// and `/regex/` or `\cregexc` addresses before it.
 fn without_address(mut command: &str) -> &str {
     loop {
         command = command.trim_start_matches(|c: char| {
             c.is_whitespace() || c.is_ascii_digit() || ",$~+!{".contains(c)
         });
-        let Some(regex) = command.strip_prefix('/') else {
-            return command;
+        let (delimiter, regex) = match command.strip_prefix('\\') {
+            Some(custom) => {
+                let Some(delimiter) = custom.chars().next() else {
+                    return command;
+                };
+                (delimiter, &custom[delimiter.len_utf8()..])
+            }
+            None => match command.strip_prefix('/') {
+                Some(regex) => ('/', regex),
+                None => return command,
+            },
         };
         let mut escaped = false;
         let end = regex.char_indices().find(|&(_, c)| {
-            let close = c == '/' && !escaped;
+            let close = c == delimiter && !escaped;
             escaped = c == '\\' && !escaped;
             close
         });
@@ -89,6 +98,9 @@ fn sed_runs_programs(args: &[&str]) -> bool {
             _ if word.starts_with("--expression=") => {
                 named = true;
                 scripts.push(&word["--expression=".len()..]);
+            }
+            "--line-length" => {
+                words.next();
             }
             _ if word.starts_with("--") => {}
             _ => match short_cluster(word) {

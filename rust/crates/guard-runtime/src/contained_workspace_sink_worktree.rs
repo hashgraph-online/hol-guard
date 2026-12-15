@@ -98,19 +98,6 @@ pub(super) fn run(
         })
 }
 
-/// Whether `receipt` is still the worktree chain's own sandbox requirement,
-/// bound to the evidence `first` was.
-fn same_chain(receipt: &Map<String, Value>, first: &Map<String, Value>) -> bool {
-    let text = |name: &str| receipt.get(name).and_then(Value::as_str);
-    text("decision") == Some("deny")
-        && text("policy_action") == Some("sandbox-required")
-        && host_split(receipt.get("reason"))
-        && receipt.get("observe_mode") != Some(&Value::Bool(true))
-        && text("command_binding_digest").is_some_and(|digest| {
-            first.get("command_binding_digest").and_then(Value::as_str) == Some(digest)
-        })
-}
-
 #[cfg(test)]
 #[path = "contained_workspace_sink_worktree_tests.rs"]
 mod tests;

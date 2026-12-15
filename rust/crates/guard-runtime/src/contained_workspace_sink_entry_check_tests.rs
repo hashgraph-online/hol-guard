@@ -1,6 +1,7 @@
 use serde_json::{json, Map, Value};
 
 use super::*;
+use guard_command::contained_expectation::evidence_changed;
 
 fn receipt(reason: &str, digest: &str) -> Map<String, Value> {
     let Value::Object(map) = json!({
