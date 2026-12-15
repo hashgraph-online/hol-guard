@@ -116,6 +116,22 @@ under ADR 0023 until a workspace-write box ships.
    and the sink's own request check. Where the harness ignores the rule, the box refuses to start
    and the call fails closed. Codex keeps its deferral to its own sandbox as the harness-contained
    fallback.
+6. **A box call's processes end with the call** (GSB-T051). The sink kills the run's process group
+   when the command exits or times out. On macOS a process that left the group with `setsid` would
+   otherwise keep running in the box and write to the workspace after the call returned. Each run's
+   profile may read one marker file and may not read its sibling sentinel, both under the Guard
+   home, and after the run the sink asks every process of the user's for both and kills each one
+   that answers with this profile. The sink checks its own answers before and after, so a missing
+   sentinel cannot make every process look boxed. On Linux the box's PID namespace already ends
+   every process with the call. A harness background task keeps its call open, so a dev server
+   started that way runs until the task stops.
+
+   Two parts stay as they are. The box gets no terminal: Seatbelt cannot tell the box's own
+   terminal from another session's, and opening another one would expose its keystrokes, so an
+   interactive command fails with a note to use its non-interactive form. Loopback stays
+   port-scoped: a box may reach the ports its own command names and, after the user allows it once,
+   any port on this machine. A default listener grant would let a box take the daemon's port before
+   the daemon starts.
 
 ## Open checks
 
@@ -182,3 +198,6 @@ Each is a local check against an installed harness, recorded in the harness prof
 - OpenCode moves off receipt and re-issue through its plugin's rewrite, and Devin through its own
   hook. Gemini CLI moves once Guard installs a `BeforeTool` hook for it.
 - A person who turns on Claude Code's sandbox keeps it for every call Guard does not box.
+- A command that starts a daemon of its own and returns loses that daemon when the call ends.
+  The sink tells the agent so and points it at a background task.
+- Output reaches the agent when the call ends, not as it is written.

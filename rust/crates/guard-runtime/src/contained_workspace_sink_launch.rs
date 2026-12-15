@@ -8,6 +8,9 @@ use std::os::unix::fs::DirBuilderExt;
 use super::overlay::OverlayRoot;
 use super::plan_check::Plan;
 use super::*;
+#[cfg(not(target_os = "linux"))]
+#[path = "contained_workspace_sink_box_marks.rs"]
+mod box_marks;
 #[path = "contained_workspace_sink_environment.rs"]
 mod environment_setup;
 pub(super) use environment_setup::{restricted_environment, session_environment};
@@ -120,6 +123,8 @@ impl Launch<'_> {
         exec_roots: &[String],
         journal: Option<&super::journal::Keeper>,
     ) -> Outcome<i32> {
+        // Every process the box holds ends with the run (GSB-T051).
+        let marks = box_marks::Marks::for_run(self.guard_home)?;
         let profile = native(
             "macos_profile",
             json!({
@@ -146,6 +151,8 @@ impl Launch<'_> {
                     "{}{id}",
                     guard_command::restricted_pytest::DENIAL_TAG_PREFIX
                 )),
+                "box_marker": marks.marker(),
+                "box_sentinel": marks.sentinel(),
             }),
         )?;
         let Value::String(profile) = profile else {
@@ -159,7 +166,7 @@ impl Launch<'_> {
         ];
         backend.extend(argv.iter().cloned());
         super::journal::around(journal, self.workspace, &self.plan.linked_git, || {
-            process::run_backend(
+            let code = process::run_backend(
                 &backend,
                 environment,
                 self.workspace,
@@ -168,7 +175,10 @@ impl Launch<'_> {
                 RUN_TIMEOUT_SECONDS,
                 process::Notes::Workspace(&|| self.loopback.keep()),
                 self.run_id.is_some(),
-            )
+            );
+            // Before the journal closes, so nothing left running writes after.
+            marks.end_all(&self.signals.output);
+            code
         })
     }
 
