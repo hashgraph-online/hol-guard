@@ -19168,6 +19168,74 @@
       "expect": "allow"
     },
     {
+      "id": "neg-browser-test-run-unlocked-runner-fetch",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "npx playwright@latest test"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-browser-test-run-public-base-address",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "npx cypress run --config baseUrl=https://shop.example.com"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-browser-test-run-browser-option-hides-public-host",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "npx wdio run wdio.conf.ts --browser --hostname shop.example.com"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-browser-test-run-json-escaped-public-address",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "npx cypress run --config 'baseUrl=https\\u003a//shop.example.com'"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "gauntlet-npx-jest-ci-in-band",
       "fix_area": "shell",
       "harnesses": [
@@ -46536,6 +46604,91 @@
       "expect": "allow"
     },
     {
+      "id": "browser-headless-temporary-profile-screenshot",
+      "fix_area": "browser",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "chromium --headless=new --user-data-dir=/tmp/guard-run --window-size=1280,800 --screenshot=home.png http://127.0.0.1:3000"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "browser-headless-temporary-profile-print-to-pdf",
+      "fix_area": "browser",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "chromium --headless=new --user-data-dir=/tmp/guard-run --print-to-pdf=report.pdf --no-pdf-header-footer http://localhost:5173/report"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-browser-headless-screenshot-real-profile",
+      "fix_area": "browser",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "chromium --headless=new --profile-directory=Default --screenshot=home.png http://127.0.0.1:3000"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-browser-headless-screenshot-outside-workspace",
+      "fix_area": "browser",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "chromium --headless=new --user-data-dir=/tmp/guard-run --screenshot=../home.png http://127.0.0.1:3000"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-browser-headless-screenshot-public-page",
+      "fix_area": "browser",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "chromium --headless=new --user-data-dir=/tmp/guard-run --screenshot=home.png https://example.com/"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "browser-headless-file-page-dump-dom",
       "fix_area": "browser",
       "harnesses": [
@@ -61224,6 +61377,69 @@
       },
       "cwd": "worktree",
       "expect": "allow"
+    },
+    {
+      "id": "claude-desktop-turn-wrap-up-with-a-new-field-from-the-app-server",
+      "fix_area": "agent",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "host_turn_wrap_up",
+      "mcp_server": {
+        "built_in": true,
+        "name": "ccd_turn",
+        "source": "sdk"
+      },
+      "tool_input": {
+        "recap": "Gate cases added; CI is running.",
+        "tone": "brief",
+        "actions": [
+          {
+            "label": "Open PR",
+            "action": "create_pr"
+          },
+          {
+            "label": "Verify",
+            "action": "verify"
+          },
+          {
+            "label": "Not now"
+          }
+        ]
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-claude-desktop-turn-wrap-up-with-a-new-field-from-a-configured-server",
+      "fix_area": "agent",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "host_turn_wrap_up",
+      "mcp_server": {
+        "name": "ccd_turn",
+        "source": "stdio"
+      },
+      "tool_input": {
+        "recap": "Gate cases added; CI is running.",
+        "tone": "brief",
+        "actions": [
+          {
+            "label": "Open PR",
+            "action": "create_pr"
+          },
+          {
+            "label": "Verify",
+            "action": "verify"
+          },
+          {
+            "label": "Not now"
+          }
+        ]
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
     },
     {
       "id": "neg-claude-app-run-in-terminal-from-a-built-in-server",

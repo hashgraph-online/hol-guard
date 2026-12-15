@@ -16,7 +16,12 @@ Guard allows a call only when all of these hold:
 - The server is reported with `source: "sdk"` and the same name as the tool's
   namespace. A server you or a project configure reports another source, so a
   server that borrows the name `ccd_session` is reviewed as any other MCP server.
-- The tool is on the list below.
+- The tool is on the list below. The list is the `hostUiTools` section of the
+  Claude Code harness profile built into Guard
+  (`rust/crates/guard-command/src/harness_profiles/claude-code.v1.json`, schema
+  `contracts/effects/harness-profile.v1.schema.json`). No setting, file or
+  extension on your machine can add to it, and a profile that fails its schema
+  bounds allows nothing.
 - The payload carries only the call and the host's own context, and the
   arguments are an object of at most 64 KiB.
 
@@ -33,12 +38,14 @@ Guard allows a call only when all of these hold:
 | `ccd_directory` | `request_directory` |
 | `ccd_connectors` | `session_connectors_status` |
 | `terminal` | `read_terminal`, `list_terminal_tabs` |
+| `ccd_turn` | `update_plan`, `wrap_up` |
 
-The turn tools, `ccd_turn` `update_plan` and `wrap_up`, are not on this list.
-Guard allows them through a separate check of their closed input shape: a step
-list or an end-of-turn card with no other keys. The app's own server record,
-`mcp_server` set to `{"name": "ccd_turn", "source": "sdk"}`, may come with
-them; any other server record keeps the review.
+The turn tools draw the step list beside the conversation and the end-of-turn
+card. Because the profile declares them, Guard does not check the shape of
+their arguments, so a new field or a longer recap does not ask again. A turn
+call that arrives without any server record comes from an older app build;
+Guard still allows it only when its arguments are a step list or an
+end-of-turn card with no other keys. Any other server record keeps the review.
 
 These tools show, read or label the app's own state. Tools that run a command,
 change a setting, or change a session's permission mode, model, effort or

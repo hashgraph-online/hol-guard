@@ -250,6 +250,25 @@ pub struct BuiltInToolV1 {
     pub fields: BuiltInToolFieldsV1,
 }
 
+/// The source a harness stamps on a tool server it runs in its own process.
+/// Only in-process servers can carry host UI tools: a server a user or
+/// project configures reports its own source.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum HostUiServerSource {
+    Sdk,
+}
+
+/// One in-process server and the tools on it that only show, read or label
+/// the harness's own state.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HostUiServerV1 {
+    pub server: String,
+    pub source: HostUiServerSource,
+    pub tools: Vec<String>,
+}
+
 /// A harness profile (`harness-profile.v1`): evidence for the conformance kit.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -264,6 +283,10 @@ pub struct HarnessProfileV1 {
     pub provider_hosts: Vec<String>,
     pub own_sandbox: HarnessOwnSandboxV1,
     pub built_in_tools: Vec<BuiltInToolV1>,
+    /// Host UI tools (GSB-T057). Guard reads them only from the profiles
+    /// built into it, never from a profile a user supplies.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub host_ui_tools: Vec<HostUiServerV1>,
 }
 
 impl HarnessProfileV1 {
