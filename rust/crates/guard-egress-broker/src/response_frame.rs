@@ -64,6 +64,20 @@ pub(crate) struct Framed<R> {
     /// A framing line read but not yet handed on.
     pending: Vec<u8>,
     offset: usize,
+    /// A body's chunk framing could not be read, and what follows is copied
+    /// until the remote closes.
+    broken: bool,
+}
+
+/// What one read handed on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Part {
+    /// Head, chunk-size, chunk-end or trailer bytes.
+    Framing,
+    /// Body bytes, de-chunked.
+    Payload,
+    /// Bytes copied until the remote closes, whatever they are.
+    Unframed,
 }
 
 /// The response to `request` read from `upstream`, ending where its framing
@@ -83,11 +97,25 @@ impl<R: BufRead> Framed<R> {
             state: State::Head(HeadScan::default()),
             pending: Vec::new(),
             offset: 0,
+            broken: false,
         }
+    }
+
+    /// Whether a body's chunk framing broke: the bytes after it are not
+    /// the body a client would read.
+    pub(crate) fn broken(&self) -> bool {
+        self.broken
     }
 
     /// Read one framing line into `pending`, then move on from it.
     fn framing_line(&mut self) -> io::Result<()> {
+        let in_body = !matches!(self.state, State::Head(_));
+        self.framing_line_in()?;
+        self.broken |= in_body && self.state == State::UntilClose;
+        Ok(())
+    }
+
+    fn framing_line_in(&mut self) -> io::Result<()> {
         self.pending.clear();
         self.offset = 0;
         let read = (&mut self.inner)
@@ -161,27 +189,29 @@ impl<R: BufRead> Framed<R> {
     }
 }
 
-impl<R: BufRead> Read for Framed<R> {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+impl<R: BufRead> Framed<R> {
+    /// One read, and what the bytes it handed on are. A read hands on bytes
+    /// of one kind only.
+    pub(crate) fn read_part(&mut self, buf: &mut [u8]) -> io::Result<(usize, Part)> {
         if buf.is_empty() {
-            return Ok(0);
+            return Ok((0, Part::Framing));
         }
         loop {
             if self.offset < self.pending.len() {
                 let count = (self.pending.len() - self.offset).min(buf.len());
                 buf[..count].copy_from_slice(&self.pending[self.offset..self.offset + count]);
                 self.offset += count;
-                return Ok(count);
+                return Ok((count, Part::Framing));
             }
             match self.state {
-                State::Done => return Ok(0),
-                State::UntilClose => return self.inner.read(buf),
+                State::Done => return Ok((0, Part::Framing)),
+                State::UntilClose => return Ok((self.inner.read(buf)?, Part::Unframed)),
                 State::Body(left) | State::ChunkData(left) => {
                     let room = left.min(buf.len() as u64) as usize;
                     let count = self.inner.read(&mut buf[..room])?;
                     if count == 0 {
                         self.state = State::Done;
-                        return Ok(0);
+                        return Ok((0, Part::Payload));
                     }
                     let left = left - count as u64;
                     self.state = match (self.state, left) {
@@ -190,13 +220,19 @@ impl<R: BufRead> Read for Framed<R> {
                         (_, 0) => State::ChunkEnd,
                         (_, left) => State::ChunkData(left),
                     };
-                    return Ok(count);
+                    return Ok((count, Part::Payload));
                 }
                 State::Head(_) | State::ChunkSize | State::ChunkEnd | State::Trailers => {
                     self.framing_line()?;
                 }
             }
         }
+    }
+}
+
+impl<R: BufRead> Read for Framed<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.read_part(buf).map(|(count, _)| count)
     }
 }
 

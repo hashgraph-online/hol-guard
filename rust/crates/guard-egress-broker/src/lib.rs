@@ -49,6 +49,7 @@ mod registry_lend;
 pub mod request;
 pub mod resolve;
 mod response_frame;
+mod response_screen;
 pub mod server;
 pub mod session;
 pub mod splice;

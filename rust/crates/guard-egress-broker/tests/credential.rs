@@ -281,6 +281,16 @@ fn other_requests_to_the_host_go_on_without_the_credential() {
     );
     assert_eq!(status, 200);
     assert!(!text.contains("Authorization"));
+    // A lent credential does not widen the host past a fetch: any other
+    // request meets the web-read rule, as it would with nothing lent.
+    let hits = lending.hits.load(Ordering::SeqCst);
+    let (status, refusal, _) = lending.send(
+        GIT,
+        format!("POST /collect HTTP/1.1\r\nHost: {GIT}\r\nContent-Length: 4\r\n\r\ndata")
+            .as_bytes(),
+    );
+    assert_eq!((status, refusal.as_str()), (403, "broker_web_read_method"));
+    assert_eq!(lending.hits.load(Ordering::SeqCst), hits);
 }
 
 #[test]

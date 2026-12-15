@@ -148,6 +148,22 @@ fn a_protected_branch_is_held() {
 }
 
 #[test]
+fn a_protected_pattern_spelled_as_a_full_ref_holds_its_branch() {
+    let fixture = Fixture::local();
+    ok(&git_in(
+        &fixture.work,
+        &fixture.home,
+        &["checkout", "-q", "-b", "hotfix/one"],
+    ));
+    fixture.commit("src/hotfix.txt", "hotfix\n");
+    assert_held(
+        &fixture,
+        &["push", "-q", "origin", "hotfix/one"],
+        "git.push.protected",
+    );
+}
+
+#[test]
 fn a_push_the_full_queue_cannot_hold_is_refused_without_an_approval() {
     let fixture = Fixture::local();
     fixture.commit("src/release.txt", "release\n");

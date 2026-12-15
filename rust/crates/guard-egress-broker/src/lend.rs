@@ -6,7 +6,8 @@
 //! - a request the family lends to (a git fetch) goes upstream with every
 //!   credential header the box sent removed and the broker's own added;
 //! - a held effect (a git push) is refused in the box;
-//! - anything else goes upstream as the box sent it, with no credential.
+//! - anything else goes upstream as the box sent it, with no credential;
+//!   on a repository host it meets the web-read rule and its bound first.
 //!
 //! The body is read whole, up to a bound, so the known-secret filter sees it
 //! before any byte leaves, and it is sent on with a fresh `Content-Length`
@@ -30,6 +31,7 @@ use crate::outbox_serve::{self, Call};
 use crate::policy::{Refusal, Route};
 use crate::request::Head;
 use crate::response_frame;
+use crate::response_screen;
 use crate::server::{respond, Shared};
 use crate::session::Session;
 use crate::splice::copy_bounded;
@@ -43,8 +45,6 @@ const MAX_DECODED: u64 = 64 * 1024 * 1024;
 /// The most wire bytes a chunked body may take, framing included: size
 /// lines, extensions, line ends and trailers on top of the payload.
 const MAX_CHUNKED_WIRE: usize = MAX_BODY + MAX_BODY / 8;
-/// The most bytes of response heads read before a lent response streams.
-const MAX_RESPONSE_HEADS: usize = 64 * 1024;
 const MAX_LINE: usize = 1024;
 const MAX_TRAILERS: usize = 32;
 /// Headers the broker never forwards on this route: the box's framing,
@@ -99,9 +99,11 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
     if early == Some(Use::Held) {
         return deny(box_tls, 403, Refusal::HeldEffect);
     }
-    // With nothing lent, a remote is trusted with a git fetch and no more:
-    // any other request meets the web-read rule an unknown host would.
-    if lent.is_none() && early == Some(Use::Pass) {
+    // A repository remote is trusted with a git fetch and no more, lent or
+    // not: any other request meets the web-read rule an unknown host would.
+    let web = early == Some(Use::Pass)
+        && lent.is_none_or(|lent| lent.family() == CredentialFamilyV1::GitHttps);
+    if web {
         if let Err(refusal) = terminate::admit_web_read(session, head, request.name) {
             return deny(box_tls, 403, refusal);
         }
@@ -171,12 +173,9 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
         return deny(box_tls, 502, Refusal::Upstream);
     }
     drop(outgoing);
-    // A response to a request the broker lent a credential to is screened:
-    // a remote that echoes the request's `Authorization` must not hand the
-    // credential to the box. The copy stops before a lent value passes. The
-    // screen reads raw bytes, so a response in a coding it cannot read is
-    // refused before any of it reaches the box.
-    // A screen that stops the copy has already sent the box part of the
+    // A response to a request the broker lent a credential to, or reads to
+    // learn from, is screened as it streams (`response_screen.rs`). A
+    // screen that stops the copy has already sent the box part of the
     // response, so no second status is written; the audit records the stop.
     let learn = |learning: &code_host_lend::Learning, body: &[u8]| {
         let mut scope = credentials
@@ -185,30 +184,23 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
             .unwrap_or_else(|e| e.into_inner());
         code_host_lend::learn(&mut scope, learning, body);
     };
-    let mut framed = response_frame::response(&mut upstream.tls, head);
-    let (received, stopped) = if authorization.is_some() {
-        let mut reader = BufReader::new(&mut framed);
-        let heads = match checked_heads(&mut reader) {
-            Ok(heads) => heads,
+    let framed = response_frame::response(&mut upstream.tls, head);
+    let (received, stopped) = if authorization.is_some() || learning.is_some() {
+        let learned = learning.map(|learning| move |body: &[u8]| learn(&learning, body));
+        let known = credentials.known();
+        match response_screen::relay(framed, box_tls, known, authorization.is_some(), learned) {
+            Ok(copied) => copied,
             Err(refusal) => return deny(box_tls, 502, refusal),
-        };
-        let mut checked = io::Cursor::new(heads).chain(reader);
-        match learning {
-            Some(learning) => {
-                code_host_lend::relay(&mut checked, box_tls, credentials.known(), |body| {
-                    learn(&learning, body)
-                })
-            }
-            None => credentials.known().screened_copy(&mut checked, box_tls),
         }
-    } else if let Some(learning) = learning {
-        code_host_lend::relay(&mut framed, box_tls, credentials.known(), |body| {
-            learn(&learning, body)
-        })
     } else {
-        (copy_bounded(&mut framed, box_tls, u64::MAX).0, false)
+        // A web read keeps the web-read bound; a family's own pass does not.
+        let limit = if web {
+            request.shared.config.max_web_read_response
+        } else {
+            u64::MAX
+        };
+        (copy_bounded(&mut { framed }, box_tls, limit).0, false)
     };
-    drop(framed);
     Event {
         sent: (head.size + body.len()) as u64,
         received,
@@ -223,64 +215,6 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
 /// leave, lent or not.
 fn placeholder(family: CredentialFamilyV1) -> bool {
     family != CredentialFamilyV1::GitHttps
-}
-
-/// A lent request's response heads, through the final one. Refused when a
-/// head names a content coding, or a transfer coding besides `chunked`,
-/// that the screen cannot read, or when the heads do not end in bounds.
-pub(crate) fn checked_heads(reader: &mut impl BufRead) -> Result<Vec<u8>, Refusal> {
-    let mut heads = Vec::new();
-    loop {
-        let start = heads.len();
-        response_head(reader, &mut heads).ok_or(Refusal::Upstream)?;
-        let text = String::from_utf8_lossy(&heads[start..]);
-        let mut lines = text.lines();
-        let status = lines.next().unwrap_or_default();
-        let interim = status
-            .split(' ')
-            .nth(1)
-            .is_some_and(|code| code.len() == 3 && code.starts_with('1') && code != "101");
-        for line in lines {
-            let Some((name, value)) = line.split_once(':') else {
-                continue;
-            };
-            let readable: &[&str] = match name.trim().to_ascii_lowercase().as_str() {
-                "content-encoding" => &["identity"],
-                "transfer-encoding" => &["chunked", "identity"],
-                _ => continue,
-            };
-            let unreadable = value
-                .split(',')
-                .map(|token| token.trim().to_ascii_lowercase())
-                .any(|token| !token.is_empty() && !readable.contains(&token.as_str()));
-            if unreadable {
-                return Err(Refusal::Upstream);
-            }
-        }
-        if !interim {
-            return Ok(heads);
-        }
-    }
-}
-
-/// Append one response head, through its blank line, to `heads`. `None`
-/// when the stream ends first or the heads outgrow their bound.
-fn response_head(reader: &mut impl BufRead, heads: &mut Vec<u8>) -> Option<()> {
-    loop {
-        let before = heads.len();
-        let room = MAX_RESPONSE_HEADS.checked_sub(before)?;
-        (&mut *reader)
-            .take(room as u64)
-            .read_until(b'\n', heads)
-            .ok()?;
-        let line = &heads[before..];
-        if !line.ends_with(b"\n") {
-            return None;
-        }
-        if line == b"\r\n" || line == b"\n" {
-            return Some(());
-        }
-    }
 }
 
 pub(crate) fn expects_continue(head: &Head) -> bool {

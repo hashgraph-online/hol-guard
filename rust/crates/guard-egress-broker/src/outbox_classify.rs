@@ -272,25 +272,47 @@ fn tree_names(body: &[u8], hash_len: usize) -> impl Iterator<Item = &[u8]> {
     })
 }
 
+/// The longest branch name the matcher reads. A longer one is treated as
+/// matching every pattern, so it is held rather than matched partly.
+const MAX_MATCHED_NAME: usize = 4096;
+
 /// Whether `name` matches a protected-ref pattern. `*` stands for any run
-/// of characters within one path segment and `**` for any run at all.
+/// of characters within one path segment and `**` for any run at all. A
+/// pattern or a name may be spelled as a full `refs/heads/` ref or as the
+/// bare branch name; both mean the branch.
+///
+/// The match fills one table over pattern and name offsets, so its work is
+/// bounded by their product however many wildcards the pattern has.
 pub(crate) fn pattern_matches(pattern: &str, name: &str) -> bool {
-    fn matches(pattern: &[u8], name: &[u8]) -> bool {
-        match pattern.split_first() {
-            None => name.is_empty(),
-            Some((b'*', rest)) => {
-                let (any, rest) = match rest.split_first() {
-                    Some((b'*', after)) => (true, after),
-                    _ => (false, rest),
-                };
-                (0..=name.len())
-                    .take_while(|&i| any || !name[..i].contains(&b'/'))
-                    .any(|i| matches(rest, &name[i..]))
-            }
-            Some((head, rest)) => name.first() == Some(head) && matches(rest, &name[1..]),
+    let pattern = pattern.strip_prefix("refs/heads/").unwrap_or(pattern);
+    let name = name.strip_prefix("refs/heads/").unwrap_or(name);
+    if pattern.len() > 255 {
+        return false;
+    }
+    if name.len() > MAX_MATCHED_NAME {
+        return true;
+    }
+    let (pattern, name) = (pattern.as_bytes(), name.as_bytes());
+    let width = name.len() + 1;
+    // `done[i * width + j]`: the pattern from `i` matches the name from `j`.
+    let mut done = vec![false; (pattern.len() + 1) * width];
+    done[pattern.len() * width + name.len()] = true;
+    for i in (0..pattern.len()).rev() {
+        for j in (0..=name.len()).rev() {
+            let next = name.get(j).copied();
+            done[i * width + j] = match pattern[i] {
+                b'*' if pattern.get(i + 1) == Some(&b'*') => {
+                    done[(i + 2) * width + j] || (next.is_some() && done[i * width + j + 1])
+                }
+                b'*' => {
+                    done[(i + 1) * width + j]
+                        || (next.is_some_and(|b| b != b'/') && done[i * width + j + 1])
+                }
+                head => next == Some(head) && done[(i + 1) * width + j + 1],
+            };
         }
     }
-    pattern.len() <= 255 && matches(pattern.as_bytes(), name.as_bytes())
+    done[0]
 }
 
 #[cfg(test)]
