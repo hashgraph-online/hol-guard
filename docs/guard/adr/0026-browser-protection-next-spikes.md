@@ -20,11 +20,17 @@ Read in code:
   script redirect.
 
 Design constraint for the pause: `Fetch.enable` is per session, and a driver that routes requests
-(Playwright's `route`, a DevTools `Fetch.enable` of its own) has its own patterns. If the relay
-enables `Fetch` on a session the driver also intercepts, both see `Fetch.requestPaused`, and one
-`continueRequest` from either side resumes the request. The relay must therefore filter to
-`resourceType: Document` on the top frame, and must not answer a paused event the driver's own
-patterns also match.
+(Playwright's `route`, a DevTools `Fetch.enable` of its own) sets its own patterns. In Chromium's
+source, each `Fetch.enable` on a session replaces the patterns set before it; the two sides do not
+share one pattern set. Because the relay forwards the driver's commands on the same session, a
+driver `Fetch.enable` would silently drop the relay's top-level `Document` pattern, and a relay
+`Fetch.enable` would drop the driver's. The relay must therefore own the session's pattern list:
+it adds its top-frame `resourceType: Document` pattern to every `Fetch.enable` the driver sends,
+re-enables its own pattern after a driver `Fetch.disable`, answers only paused events that match
+its pattern alone, and passes every other paused event to the driver unanswered.
+
+Unverified: that the replace behavior holds on every browser release Guard supports. It was read
+in Chromium's main branch only; the bench below must confirm it per supported release.
 
 Unverified: the latency numbers and the go or no-go. No bench has run. The PRD C2 relay gate stays
 blocked until a bench records the added time per page load with both drivers, with and without
@@ -35,8 +41,11 @@ driver interception, on one host. BPN-T006 stays open.
 Read in code:
 
 - `guard-contracts/src/browser_secret_input.rs` defines the request: it names the approved secret
-  reference, the session, the origin and the field by digest, is one use, and lives at most
-  fifteen minutes. The secret value never enters the request or a card.
+  reference, the session and the field by digest, and the origin as a plain field. It must carry
+  `one_use: true` and lives at most fifteen minutes. The secret value never enters the request or a
+  card.
+- `one_use` is a flag the validator requires, not replay protection. Nothing records a spent
+  request yet, so the slice that wires the swap must also refuse a second use of the same request.
 - No driver is wired to it yet. There is no code that types a secret into a page for any driver.
 
 Proposed swap points, unverified against a running driver:
@@ -58,7 +67,9 @@ Pinned by `rust/crates/guard-contracts/tests/browser_action_tolerance.rs`:
   objects (`deny_unknown_fields` on every struct).
 - A reader refuses a newer `version` through `validate_shape`.
 - The current reader decodes an action stored today and writes it back byte for byte.
-- Every verb keeps its wire name. Adding a verb fails to compile until it gets a row.
+- Every verb keeps its wire name. Adding a verb fails to compile until it gets an arm in
+  `pinned_wire_name`. The row in the wire-name table and the verb count are updated by hand in the
+  same change; a verb with an arm but no row would pass the table tests untested.
 
 Also read in code: the policy bundle validator (`guard-policy-bundle`, `is_browser_verb`) checks
 each browser verb in a rule against the verb list, and a bundle is valid only when every rule is.
@@ -81,8 +92,8 @@ Versioning rule that follows:
 `rust/crates/guard-command/src/browser_class_table_tests.rs` pins:
 
 - The verb of every DevTools method named in the browser-change strict class (PRD C9).
-- The exact list of first-party profile tools still typed `other` (PRD B1), including the three
-  cases of the built-in `browser` tool.
+- The exact list of first-party profile tools still typed `other` (PRD B1), including three
+  built-in cases: `browser#act`, `browser#dialog` and `browser_action#resize`.
 
 Every row names the plan item that changes it (BPN-T034 to BPN-T037, BPN-T065). The table asserts
 today's values so CI stays green; the slice that retypes a tool updates its row in the same PR.
