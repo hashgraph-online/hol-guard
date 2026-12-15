@@ -60,23 +60,6 @@ def settled_authority(
     return response
 
 
-def asked_again_as_wrapped(response: object) -> bool:
-    """Whether a peeled core's answer may be re-asked as the wrapped call.
-
-    Only a review, or a containment answer naming another route, is re-read;
-    the wrapped answer must still name the planned route. A harness with no
-    approval prompt of its own gets a review as a block that carries the
-    approval it is waiting on, so that block is a review too. A block with no
-    approval to wait on, or a Watch-mode answer, for the core stands.
-    """
-    if not isinstance(response, Mapping) or response.get("observe_mode") is True:
-        return False
-    action = response.get("policy_action")
-    return action in ("review", "sandbox-required") or (
-        action == "block" and isinstance(response.get("approval_resume"), Mapping)
-    )
-
-
 def carried_receipt(response: object, issued: Mapping[str, object] | None) -> object:
     """The receipt a peeled core runs under when native authority plainly allows it.
 

@@ -9,6 +9,8 @@
 use super::read_paths::hidden_listing;
 use super::{safe_reads, search};
 
+#[path = "du_quiet_summary.rs"]
+pub(super) mod du_quiet;
 #[path = "listing_glob_matches.rs"]
 mod glob_matches;
 #[path = "listing_leaf_glob.rs"]

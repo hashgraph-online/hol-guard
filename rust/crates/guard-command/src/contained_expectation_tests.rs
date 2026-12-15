@@ -178,3 +178,51 @@ fn the_operation_answers_through_the_contained_argv_evaluator() {
         json!("contained_expectation_invalid")
     );
 }
+
+#[test]
+fn a_receipt_is_bound_to_the_role_and_the_actual_planner() {
+    let mut input = json!({
+        "kind":"pytest", "command":["pytest"], "check":{"role":"planned","receipt":{
+            "decision":"deny","policy_action":"sandbox-required",
+            "reason_code":"native_pytest_readonly_containment_required",
+            "required_execution_profile":"pytest-readonly-v2"
+        }}
+    });
+    let outcome = |input: &Value| expectation(input).expect("reply")["outcome"].clone();
+    assert_eq!(outcome(&input), "accept");
+    input["check"]["role"] = json!("package");
+    assert_eq!(outcome(&input), "retry_wrapped");
+    input["check"]["receipt"]["reason_code"] =
+        json!("native_package_test_readonly_containment_required");
+    assert_eq!(outcome(&input), "retry_wrapped");
+    input["check"]["receipt"]["required_execution_profile"] = json!("package-test-readonly-v1");
+    assert_eq!(outcome(&input), "accept");
+    input["check"]["receipt"]["observe_mode"] = json!(true);
+    assert_eq!(outcome(&input), "reject");
+    input["check"]["role"] = json!("capability");
+    input["check"]["receipt"] = json!({"decision":"deny","policy_action":"sandbox-required",
+        "reason_code":"native_vitest_readonly_containment_required","required_execution_profile":"vitest-readonly-v1"});
+    assert_eq!(outcome(&input), "reject");
+    input["kind"] = json!("node_tool");
+    input["plan_profile"] = json!("node-build-output-v1");
+    assert_eq!(outcome(&input), "accept");
+    input["plan_profile"] = json!("node-tool-readonly-v1");
+    assert_eq!(outcome(&input), "reject");
+    input["check"]["receipt"] = json!({"decision":"allow","policy_action":"allow"});
+    assert_eq!(outcome(&input), "accept");
+    input["check"]["role"] = json!("planned");
+    assert_eq!(outcome(&input), "reject");
+    input["check"]["receipt"] =
+        json!({"decision":"deny","policy_action":"block","approval_resume":{}});
+    assert_eq!(outcome(&input), "retry_wrapped");
+    for resume in [json!("r1"), Value::Null] {
+        input["check"]["receipt"]["approval_resume"] = resume;
+        assert_eq!(outcome(&input), "reject");
+    }
+    input["check"]["receipt"] = json!({"decision":"deny", "policy_action":"review"});
+    assert_eq!(outcome(&input), "retry_wrapped");
+    input["check"]["receipt"]["observe_mode"] = json!("false");
+    assert_eq!(outcome(&input), "reject");
+    input["check"]["role"] = json!("unknown");
+    assert!(refused(input));
+}

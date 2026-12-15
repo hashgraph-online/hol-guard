@@ -146,6 +146,8 @@ mod browser_site_deny;
 mod browser_site_grant;
 mod browser_sites_routes;
 mod browser_state_cli;
+mod browser_why_command;
+mod browser_why_text;
 #[cfg(test)]
 mod bundle_parse_reuse_tests;
 mod business_document_compile;
@@ -376,6 +378,7 @@ mod contained_prompt_grants;
 mod contained_quiet_pytest;
 #[cfg(unix)]
 mod contained_root_grant;
+mod contained_run_directory;
 mod contained_test_request;
 #[cfg(unix)]
 mod contained_workspace_grant_plan;
