@@ -64,6 +64,7 @@ from ci.gauntlet.docstring_module_fixture import (
     QUOTING_MODULE_PATH,
 )
 from ci.gauntlet.edge_clone_fixtures import write_ci_checkout, write_edge_clone
+from ci.gauntlet.go_cache_fixture import GO_CACHE_README
 from ci.gauntlet.fixtures import BENCH_CHECKOUT, BENCH_FILES
 from ci.gauntlet.library_probe_fixture import LIBRARY_PROBE_MODULES
 from ci.gauntlet.project_skill_case import write_project_skill
@@ -410,6 +411,11 @@ def build_fixture(root: Path) -> BenignFixture:
     # ignore rule outside it names the folder.
     _write(worktree / ".pytest_cache" / ".gitignore", "# Created by pytest automatically.\n*\n")
     _write(worktree / ".pytest_cache" / "v" / "cache" / "lastfailed", "{}\n")
+    # The Go build cache an agent's `go test` leaves when GOCACHE points into
+    # the project: Go's own README, trim.txt and hashed entries, untracked.
+    _write(worktree / ".gocache" / "README", GO_CACHE_README)
+    _write(worktree / ".gocache" / "trim.txt", "1765790000")
+    _write(worktree / ".gocache" / "ec" / ("ec" + "b9" * 31 + "-a"), "x")
     # The live Gauntlet's token-handling sources (redirect route, link worker, HMAC
     # helper) and its Python link helper.
     for relative, text in {**TOKEN_SOURCES, **FALLBACK_SOURCES}.items():

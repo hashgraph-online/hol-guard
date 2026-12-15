@@ -165,7 +165,10 @@ fn truncate_targets(arguments: &[String]) -> Option<Vec<&str>> {
 }
 
 /// Whether `sed` runs with `-i` (GNU or BSD spelling) and only the options
-/// both document. The script and file operands are left as they are.
+/// both document. The script and file operands are left as they are. A
+/// backup suffix holding `/` or `*` is refused: GNU sed then writes the
+/// original elsewhere (`--in-place='.gocache/*'` moves it into `.gocache`),
+/// where a later removal in the same command would take it.
 fn in_place_edit(arguments: &[String]) -> bool {
     let mut in_place = false;
     let mut words = arguments.iter();
@@ -179,7 +182,7 @@ fn in_place_edit(arguments: &[String]) -> bool {
                 .split_once('=')
                 .map_or((long, None), |(name, value)| (name, Some(value)));
             match name {
-                "in-place" => in_place = true,
+                "in-place" if value.is_none_or(backup_stays_beside) => in_place = true,
                 "expression" | "file" | "line-length" => {
                     if value.is_none() && words.next().is_none() {
                         return false;
@@ -199,6 +202,9 @@ fn in_place_edit(arguments: &[String]) -> bool {
             match flag {
                 // The rest of the word is a backup suffix.
                 'i' => {
+                    if !backup_stays_beside(&flags[position + 1..]) {
+                        return false;
+                    }
                     in_place = true;
                     break;
                 }
@@ -215,6 +221,11 @@ fn in_place_edit(arguments: &[String]) -> bool {
         }
     }
     in_place
+}
+
+/// Whether a GNU backup suffix names a file beside the one edited.
+fn backup_stays_beside(suffix: &str) -> bool {
+    !suffix.contains(['/', '*'])
 }
 
 /// Whether `observation` is the destructive-shell match on plain removals and
@@ -289,7 +300,16 @@ pub(super) fn loses_work(
     else {
         return true;
     };
-    let mut ignore = IgnoreProbe::new(context, execution_environment);
+    // Go's cache layout is trusted only when nothing in the command edits
+    // files: a `sed` script can write (`w .gocache/saved`) into the cache the
+    // removal takes, earlier in a list or alongside it in a pipeline.
+    let edits_files =
+        (0..model.segments.len()).any(|index| matches!(removal(model, index), Some((false, _))));
+    let mut ignore = if edits_files {
+        IgnoreProbe::new(context, execution_environment)
+    } else {
+        IgnoreProbe::for_removal(context, execution_environment)
+    };
     removals.iter().any(|(index, operands)| {
         let Some(directories) = locations.get(*index).filter(|found| !found.is_empty()) else {
             return true;

@@ -136,7 +136,7 @@ fn harness_built_in_browser_tools_project_a_browser_action() {
             (
                 "browser",
                 json!({"action": "act", "request": {"kind": "click", "ref": "e1"}}),
-                BrowserVerbV1::Other,
+                BrowserVerbV1::Delegate,
                 BrowserIntentV1::Privileged,
             ),
         ] {
