@@ -131,6 +131,8 @@ impl Snapshot {
         scope: Vec<Vec<u8>>,
         budget: Budget,
     ) -> Result<Snapshot> {
+        let mut writer = writer;
+        writer.mark_metadata();
         Self::capture(writer, Some(scope), budget, false)
     }
 

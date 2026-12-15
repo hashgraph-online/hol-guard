@@ -6,6 +6,8 @@ export interface UndoCall {
   createdAtUnix: number;
   origin: "run" | "restore";
   paths: number;
+  /** Paths a restore of this call puts back: its whole group's, when it has one. */
+  restorePaths: number;
   bytes: number;
 }
 
@@ -66,6 +68,7 @@ function undoCall(value: unknown): UndoCall | null {
     createdAtUnix: count(row.created_at, "time"),
     origin: row.origin,
     paths: count(row.paths, "path count"),
+    restorePaths: total(row, "restore_paths", count(row.paths, "path count")),
     bytes: count(row.bytes, "byte count"),
   };
 }

@@ -25,7 +25,7 @@ function listing(): Record<string, unknown> {
         session: "0123456789abcdef0123456789abcdef",
         calls: [
           { call: OLD_CALL, created_at: 100, origin: "run", paths: 2, bytes: 10 },
-          { call: RUN_CALL, created_at: 200, origin: "run", paths: 1, bytes: 2048 },
+          { call: RUN_CALL, created_at: 200, origin: "run", paths: 1, restore_paths: 4, bytes: 2048 },
           { call: "../outside", created_at: 300, origin: "run", paths: 1, bytes: 1 },
           { call: RESTORE_CALL, created_at: 400, origin: "unknown", paths: 1, bytes: 1 },
         ],
@@ -45,6 +45,8 @@ const calls = sessions[1].calls;
 assert(calls.length === 2, "unsafe ids and unknown origins are dropped");
 assert(calls[0].call === RUN_CALL && calls[1].call === OLD_CALL, "newest call first");
 assert(calls[0].bytes === 2048 && calls[0].paths === 1, "counts kept");
+assert(calls[0].restorePaths === 4, "a restore counts the whole group's paths");
+assert(calls[1].restorePaths === 2, "a call without a group total restores its own paths");
 
 // The daemon lists oldest first: the limits keep the newest records.
 const many = {

@@ -422,3 +422,48 @@ fn a_root_that_cannot_be_kept_leaves_every_root_unchanged() {
         .count();
     assert_eq!(restores, 0, "a failed restore leaves no record");
 }
+
+#[test]
+fn a_file_edited_inside_a_directory_the_session_made_goes_with_it() {
+    let home = tempfile::tempdir().unwrap();
+    let root = workspace();
+    let journal = Journal::open(home.path()).unwrap();
+    let base = root.path().to_path_buf();
+    run(&journal, "s", root.path(), || {
+        fs::create_dir(base.join("made")).unwrap();
+        fs::write(base.join("made/draft.txt"), "first\n").unwrap();
+    });
+    run(&journal, "s", root.path(), || {
+        fs::write(base.join("made/draft.txt"), "second\n").unwrap();
+    });
+    let digest = Journal::session_digest("s");
+    let restored = restore(&journal, &Selection::Session(digest), Budget::default()).unwrap();
+    assert_eq!(restored.skipped, 0);
+    assert!(!base.join("made").exists());
+}
+
+#[test]
+fn restoring_git_metadata_keeps_a_replaced_tree_under_a_cache_name() {
+    let home = tempfile::tempdir().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let journal = Journal::open(home.path()).unwrap();
+    let base = root.path().to_path_buf();
+    let reference = base.join("refs/heads/cache/node_modules");
+    fs::create_dir_all(reference.parent().unwrap()).unwrap();
+    fs::write(&reference, "saved\n").unwrap();
+    let wanted = [crate::capture::Named {
+        path: b"refs/heads/cache/node_modules".to_vec(),
+        depth: crate::capture::Depth::Tree,
+    }];
+    let mut writer = journal.begin("s", root.path(), Origin::Run).unwrap();
+    crate::capture::keep_metadata(&mut writer, &wanted, Budget::default()).unwrap();
+    let call = writer.commit().unwrap().unwrap();
+    fs::remove_file(&reference).unwrap();
+    fs::create_dir(&reference).unwrap();
+    fs::write(reference.join("new"), "later\n").unwrap();
+    let restored = restore(&journal, &Selection::Call(call), Budget::default()).unwrap();
+    assert_eq!(fs::read_to_string(&reference).unwrap(), "saved\n");
+    let undo = restored.undo.expect("an undo record");
+    restore(&journal, &Selection::Call(undo), Budget::default()).unwrap();
+    assert_eq!(fs::read_to_string(reference.join("new")).unwrap(), "later\n");
+}

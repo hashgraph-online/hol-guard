@@ -91,6 +91,40 @@ mod journal_backed {
     }
 
     #[test]
+    fn a_grouped_call_counts_every_path_its_restore_puts_back() {
+        let home = tempfile::tempdir().unwrap();
+        let (workspace, metadata) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let journal = Journal::open(home.path()).unwrap();
+        for (root, names) in [
+            (&workspace, &["a-synthetic.txt", "b-synthetic.txt"][..]),
+            (&metadata, &["index"][..]),
+        ] {
+            let root = root.path().canonicalize().unwrap();
+            let mut writer = journal.begin("session-x", &root, Origin::Run).unwrap();
+            writer.set_group("group-x");
+            let named: Vec<Named> = names
+                .iter()
+                .map(|name| {
+                    fs::write(root.join(name), b"old").unwrap();
+                    Named {
+                        path: name.as_bytes().to_vec(),
+                        depth: Depth::Tree,
+                    }
+                })
+                .collect();
+            keep_named(&mut writer, &named, Budget::default()).unwrap();
+            writer.commit().unwrap().unwrap();
+        }
+        let (status, listed) = serve(home.path(), "GET", LIST, b"");
+        assert_eq!(status, 200);
+        let calls = listed["sessions"][0]["calls"].as_array().unwrap();
+        assert_eq!(calls.len(), 2);
+        for call in calls {
+            assert_eq!(call["restore_paths"], 3, "{call}");
+        }
+    }
+
+    #[test]
     fn an_unknown_call_or_session_is_not_found() {
         let home = tempfile::tempdir().unwrap();
         for body in [

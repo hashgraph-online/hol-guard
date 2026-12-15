@@ -49,20 +49,25 @@ pub fn keep_named(writer: &mut CallWriter, named: &[Named], budget: Budget) -> R
 /// [`keep_named`] for Git metadata: nothing under it is a rebuildable
 /// cache, even where a name matches one, so no path is skipped for its name.
 pub fn keep_metadata(writer: &mut CallWriter, named: &[Named], budget: Budget) -> Result<()> {
+    writer.mark_metadata();
     keep_each(writer, named, budget, false, false)
 }
 
 /// Keeps every path a restore is about to overwrite or remove, even one
 /// under a rebuildable directory: the restore writes it, so its undo record
 /// must hold it. Rebuildable directories found below a named tree are still
-/// left out, as everywhere. A backup over budget fails before the restore
-/// writes anything.
+/// left out, as everywhere, except in Git metadata, which holds none. A
+/// backup over budget fails before the restore writes anything.
 pub(crate) fn keep_for_restore(
     writer: &mut CallWriter,
     named: &[Named],
     budget: Budget,
+    metadata: bool,
 ) -> Result<()> {
-    keep_each(writer, named, budget, true, true)
+    if metadata {
+        writer.mark_metadata();
+    }
+    keep_each(writer, named, budget, true, !metadata)
 }
 
 fn keep_each(

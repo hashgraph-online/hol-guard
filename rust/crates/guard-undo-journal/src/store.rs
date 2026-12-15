@@ -158,6 +158,7 @@ impl Journal {
                 created_at: now_secs(),
                 origin,
                 group: None,
+                metadata: false,
                 entries: Vec::new(),
             },
             next_blob: 0,
@@ -340,6 +341,11 @@ impl CallWriter {
     /// command, writes, so restoring any of them restores all.
     pub fn set_group(&mut self, group: &str) {
         self.record.group = Some(group.to_owned());
+    }
+
+    /// Marks the root as Git metadata (see [`CallRecord::metadata`]).
+    pub(crate) fn mark_metadata(&mut self) {
+        self.record.metadata = true;
     }
 
     /// Publishes the record as it stands, before the run it guards, so what

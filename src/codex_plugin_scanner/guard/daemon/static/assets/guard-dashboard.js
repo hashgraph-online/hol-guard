@@ -33947,6 +33947,7 @@ function undoCall(value) {
     createdAtUnix: count(row.created_at, "time"),
     origin: row.origin,
     paths: count(row.paths, "path count"),
+    restorePaths: total(row, "restore_paths", count(row.paths, "path count")),
     bytes: count(row.bytes, "byte count")
   };
 }
@@ -34173,7 +34174,7 @@ function UndoJournalPanel(props) {
   const restoreCall = (call) => void run(
     { kind: "call", id: call.call },
     call.origin === "run" ? "Restore what this command changed?" : "Undo this restore?",
-    `Guard puts back ${pathCountText(call.paths)} as they were before. It keeps what it replaces first, so you can undo this too.`
+    `Guard puts back ${pathCountText(call.restorePaths)} as they were before. It keeps what it replaces first, so you can undo this too.`
   );
   const restoreSession = (session) => void run(
     { kind: "session", id: session.session },

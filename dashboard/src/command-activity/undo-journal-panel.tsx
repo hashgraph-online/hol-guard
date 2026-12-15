@@ -103,7 +103,7 @@ export function UndoJournalPanel(props: { activityKey?: string | null }) {
     void run(
       { kind: "call", id: call.call },
       call.origin === "run" ? "Restore what this command changed?" : "Undo this restore?",
-      `Guard puts back ${pathCountText(call.paths)} as they were before. It keeps what it replaces first, so you can undo this too.`,
+      `Guard puts back ${pathCountText(call.restorePaths)} as they were before. It keeps what it replaces first, so you can undo this too.`,
     );
   const restoreSession = (session: UndoSession) =>
     void run(

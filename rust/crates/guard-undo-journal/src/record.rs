@@ -26,6 +26,10 @@ pub struct CallRecord {
     /// restore puts every root back together.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
+    /// Set when the root is Git metadata, where no name marks a rebuildable
+    /// cache, so a restore keeps what it replaces there without exclusions.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub metadata: bool,
     pub entries: Vec<Kept>,
 }
 
@@ -137,6 +141,7 @@ mod tests {
             created_at: 1,
             origin: Origin::Run,
             group: None,
+            metadata: false,
             entries: vec![
                 Kept {
                     path: encode(b"notes.txt"),

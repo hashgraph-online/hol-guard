@@ -256,11 +256,25 @@ pub(crate) mod journal {
                     .calls
                     .iter()
                     .filter(|record| record.origin == Origin::Run);
+                // Restoring one record of a group restores all of it, so a
+                // confirmation counts the group's paths, not the record's.
+                let mut grouped: std::collections::HashMap<&str, usize> =
+                    std::collections::HashMap::new();
+                for record in &session.calls {
+                    if let Some(group) = &record.group {
+                        *grouped.entry(group.as_str()).or_default() += record.entries.len();
+                    }
+                }
                 let calls: Vec<Value> = session
                     .calls
                     .iter()
                     .take(max_calls)
                     .map(|record| {
+                        let restore_paths = record
+                            .group
+                            .as_deref()
+                            .and_then(|group| grouped.get(group).copied())
+                            .unwrap_or(record.entries.len());
                         json!({
                             "call": record.call,
                             "created_at": record.created_at,
@@ -269,6 +283,7 @@ pub(crate) mod journal {
                                 Origin::Restore => "restore",
                             },
                             "paths": record.entries.len(),
+                            "restore_paths": restore_paths,
                             "bytes": record.total_bytes(),
                         })
                     })

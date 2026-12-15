@@ -68,12 +68,12 @@ pub fn restore(journal: &Journal, selection: &Selection, budget: Budget) -> Resu
     // its commit leaves nothing behind, so a root that cannot be opened or
     // kept fails the restore with every root unchanged.
     let mut prepared: Vec<(OwnedFd, CallWriter)> = Vec::with_capacity(plan.len());
-    for (root, targets) in &plan {
+    for (root, RootPlan { metadata, targets }) in &plan {
         let root_fd =
             at::open_root(root).map_err(crate::unavailable("cannot open a writable root"))?;
         let mut writer = journal.begin_in(&digest, root, Origin::Restore)?;
         writer.set_group(&group);
-        keep_for_restore(&mut writer, &named(targets), budget)?;
+        keep_for_restore(&mut writer, &named(targets), budget, *metadata)?;
         prepared.push((root_fd, writer));
     }
     let mut roots = Vec::with_capacity(prepared.len());
@@ -97,8 +97,8 @@ pub fn restore(journal: &Journal, selection: &Selection, budget: Budget) -> Resu
         undo: kept.first().cloned(),
         ..Restored::default()
     };
-    for (root_fd, targets) in roots.iter().zip(plan.values()) {
-        apply(root_fd.as_fd(), targets, &mut restored);
+    for (root_fd, root_plan) in roots.iter().zip(plan.values()) {
+        apply(root_fd.as_fd(), &root_plan.targets, &mut restored);
     }
     Ok(restored)
 }
@@ -119,7 +119,15 @@ fn named(targets: &BTreeMap<Vec<u8>, Target>) -> Vec<Named> {
         .collect()
 }
 
-type Plan = BTreeMap<PathBuf, BTreeMap<Vec<u8>, Target>>;
+/// What a restore writes under one root.
+#[derive(Default)]
+struct RootPlan {
+    /// Whether any selected record kept this root as Git metadata.
+    metadata: bool,
+    targets: BTreeMap<Vec<u8>, Target>,
+}
+
+type Plan = BTreeMap<PathBuf, RootPlan>;
 
 fn plan(journal: &Journal, selection: &Selection) -> Result<(String, Plan)> {
     let mut plan = Plan::new();
@@ -200,7 +208,9 @@ fn add(
     let Some(root) = decode(&record.root).map(|bytes| PathBuf::from(at::name(&bytes))) else {
         return;
     };
-    let targets = plan.entry(root).or_default();
+    let root_plan = plan.entry(root).or_default();
+    root_plan.metadata |= record.metadata;
+    let targets = &mut root_plan.targets;
     let entries: Vec<(Vec<u8>, &Prior)> = record
         .entries
         .iter()
@@ -236,7 +246,8 @@ fn add(
     }
 }
 
-/// Whether a directory above `path` is replaced.
+/// Whether a directory above `path` is replaced, or was absent in the
+/// earliest state: restoring it removes the whole tree, `path` included.
 fn below_replaced(targets: &BTreeMap<Vec<u8>, Target>, path: &[u8]) -> bool {
     path.iter()
         .enumerate()
@@ -244,7 +255,7 @@ fn below_replaced(targets: &BTreeMap<Vec<u8>, Target>, path: &[u8]) -> bool {
         .any(|(cut, _)| {
             targets
                 .get(&path[..cut])
-                .is_some_and(|target| target.replace)
+                .is_some_and(|target| target.replace || target.prior == Prior::Absent)
         })
 }
 
