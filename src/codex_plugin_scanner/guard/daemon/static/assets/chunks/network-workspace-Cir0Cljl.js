@@ -1,5 +1,5 @@
 const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-uE3nkyWS.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-DMCoAkJ6.js","assets/chunks/composer-CC-CjPgG.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js"])))=>i.map(i=>d[i]);
-import { j as jsxRuntimeExports, n as HiMiniLockClosed, A as ActionButton, r as reactExports, o as fetchAgentNetworkWork, _ as __vitePreload, T as Tag, u as updateAgentNetworkWork, B as Badge, S as SettingsSaveProofModal, p as prepareAgentNetworkContext, q as ask, s as submitAgentNetworkHookEffect, t as AgentNetworkContextApprovalStaleError, v as fetchWithGuardAuth, l as listContextWorkspaces, w as fetchSettings, x as previewAgentNetworkContext, y as updateAgentNetworkContextProposal, e as HiMiniComputerDesktop, z as createAgentNetworkJoinRequest, C as joinAgentNetwork, D as prepareAgentNetworkInvite, E as refreshAgentNetworkKeys, F as listAgentNetworkMembershipUpdates, G as applyAgentNetworkMembershipUpdate, I as connectAgentNetworkRelay, a as HiMiniCommandLine, J as fetchAgentNetworkStatus, K as fetchAgentNetworkContextProposals, L as fetchAgentNetworkAgents, M as fetchAgentNetworkAudit, N as fetchAgentNetworkRecovery, O as NetworkUnavailable, W as WorkspacePageHeader, P as HiMiniBeaker, Q as SectionLabel, R as acknowledgeAgentNetworkRecovery, U as createAgentNetwork, V as registerAgentNetworkAgent, X as updateAgentNetworkAgent } from "../guard-dashboard.js";
+import { j as jsxRuntimeExports, n as HiMiniLockClosed, A as ActionButton, r as reactExports, B as Badge, o as fetchAgentNetworkWork, _ as __vitePreload, T as Tag, u as updateAgentNetworkWork, S as SettingsSaveProofModal, p as prepareAgentNetworkContext, q as ask, s as submitAgentNetworkHookEffect, t as AgentNetworkContextApprovalStaleError, v as fetchWithGuardAuth, l as listContextWorkspaces, w as fetchSettings, x as previewAgentNetworkContext, y as updateAgentNetworkContextProposal, e as HiMiniComputerDesktop, z as createAgentNetworkJoinRequest, C as joinAgentNetwork, D as prepareAgentNetworkInvite, E as refreshAgentNetworkKeys, F as listAgentNetworkMembershipUpdates, G as applyAgentNetworkMembershipUpdate, I as connectAgentNetworkRelay, a as HiMiniCommandLine, J as fetchAgentNetworkStatus, K as fetchAgentNetworkContextProposals, L as fetchAgentNetworkAgents, M as fetchAgentNetworkAudit, N as fetchAgentNetworkRecovery, O as NetworkUnavailable, W as WorkspacePageHeader, P as HiMiniBeaker, Q as SectionLabel, R as acknowledgeAgentNetworkRecovery, U as createAgentNetwork, V as registerAgentNetworkAgent, X as updateAgentNetworkAgent } from "../guard-dashboard.js";
 import { Q as QRCode } from "./index-so4A_ymv.js";
 import { C as ConnectGuardCloudButton } from "./connect-guard-cloud-button-B_McoW2A.js";
 import { r as readSwarm, e as enrollmentRef } from "./api-DMCoAkJ6.js";
@@ -48,6 +48,68 @@ function NetworkStart({ navigate }) {
         /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => navigate("/networks/join"), children: "Join a Network" })
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-4 max-w-md text-sm leading-6 text-slate-600", children: "Messages are encrypted end to end. The relay can see delivery details, but can’t read your messages." })
+    ] })
+  ] });
+}
+function NetworkAgentRecord({ agent, change }) {
+  const [fingerprint, setFingerprint] = reactExports.useState("");
+  const [busy, setBusy] = reactExports.useState(false);
+  const paused = agent.state === "paused";
+  const review = paused || agent.state === "pending_pairing";
+  const key = fingerprint.trim().toLowerCase();
+  const valid = /^[a-f0-9]{64}$/.test(key) && key.startsWith(agent.fingerprint_prefix);
+  async function update(action) {
+    if (busy || action === "approve" && (!review || !valid)) return;
+    setBusy(true);
+    setFingerprint("");
+    try {
+      await change(agent.agent_id, action, action === "approve" ? {
+        network_id: agent.network_id,
+        expected_state: agent.state,
+        expected_last_seen_at: agent.last_seen_at,
+        fingerprint_sha256: key
+      } : void 0);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { disabled: busy, className: "min-w-0 space-y-3 rounded-xl border border-slate-200 p-4 text-sm", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("legend", { className: "px-1 font-semibold break-all", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { children: agent.display_name }),
+      " · ",
+      /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { children: agent.provider })
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "break-all", children: [
+      agent.network_id,
+      " · ",
+      agent.agent_id,
+      " · Key ",
+      agent.fingerprint_prefix,
+      "…"
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone: agent.state === "paired" ? "success" : "info", children: agent.state === "paired" ? "Key paired" : agent.state === "pending_pairing" ? "Check key" : agent.state }),
+    review && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Get the fingerprint from the agent through a trusted channel. Pairing lets Guard accept messages signed by this key. It doesn’t verify who owns the agent or grant access to your tools." }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "grid gap-1 font-medium", children: [
+        "Full fingerprint from the agent",
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          "input",
+          {
+            autoComplete: "off",
+            spellCheck: false,
+            value: fingerprint,
+            placeholder: "64 hexadecimal characters",
+            onChange: (event) => setFingerprint(event.target.value),
+            className: "min-h-11 min-w-0 rounded-lg border px-3 font-mono"
+          }
+        )
+      ] }),
+      key && !valid && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: /^[a-f0-9]{64}$/.test(key) ? "The key prefix doesn’t match. Check which agent you selected." : "Enter all 64 hexadecimal characters." })
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap gap-2", children: [
+      review && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: !valid || busy, onClick: () => void update("approve"), children: paused ? "Resume pairing" : "Pair key" }),
+      agent.state === "paired" && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => void update("pause"), children: "Pause" }),
+      agent.state !== "revoked" && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => void update("revoke"), children: "Revoke" })
     ] })
   ] });
 }
@@ -2978,11 +3040,11 @@ function rosterLabels(members) {
 }
 function pairingLabel(agent) {
   if (agent.state === "paused") return "Paused";
-  if (agent.state === "paired" && agent.capability_state === "verified") return "Paired · capabilities verified";
+  if (agent.state === "paired") return "Key paired";
   return "Verification pending";
 }
 function Connection({ agent, label: label2 }) {
-  const paired = agent.state === "paired" && agent.capability_state === "verified";
+  const paired = agent.state === "paired";
   const endpoint = "mx-auto grid size-14 place-items-center rounded-2xl border-2 border-blue-700 bg-white text-2xl text-blue-700 shadow-[0_5px_0_#c9dcff]";
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "relative rounded-2xl border border-blue-100 bg-blue-50 px-3 py-7 text-center text-brand-dark", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("div", { "aria-hidden": "true", className: "pointer-events-none absolute inset-0 bg-[radial-gradient(#b9d0f3_1px,transparent_1px)] bg-size-[16px_16px] opacity-50" }),
@@ -3094,11 +3156,9 @@ function NetworkSwarm({ agents, loading, unavailable }) {
         /* @__PURE__ */ jsxRuntimeExports.jsx("dt", { children: "Provider" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("dd", { children: current.provider }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("dt", { children: "Key prefix" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("dd", { children: current.fingerprint_prefix }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("dt", { children: "Capabilities" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("dd", { children: current.capability_state === "verified" ? "Verified" : "Pending" })
+        /* @__PURE__ */ jsxRuntimeExports.jsx("dd", { children: current.fingerprint_prefix })
       ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-3 text-slate-700", children: "Names and providers are labels. Compare the full fingerprint before trusting an agent." })
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-3 text-slate-700", children: "Capabilities not checked. Pairing confirms the key only. Names and providers are labels." })
     ] }, current.agent_id + ":" + current.fingerprint_prefix)
   ] });
 }
@@ -3364,13 +3424,14 @@ function NetworkWorkspace(props) {
       setRosterRevision((value) => value + 1);
     }
   }
-  const changeAgent = async (agentId, action) => {
+  const changeAgent = async (agentId, action, body) => {
     const updateError = "Guard could not confirm the update. Check the refreshed roster.";
-    setMessage((current) => current === updateError ? null : current);
+    const mismatch = "The fingerprint doesn’t match. Check the agent and get its current fingerprint before trying again.";
+    setMessage((current) => current === updateError || current === mismatch ? null : current);
     try {
-      await updateAgentNetworkAgent(agentId, action);
-    } catch {
-      setMessage(updateError);
+      await updateAgentNetworkAgent(agentId, action, body);
+    } catch (error) {
+      setMessage(error instanceof Error && error.message === "fingerprint_mismatch (409)" ? mismatch : updateError);
     } finally {
       collectionRequests.current.agents++;
       setRosterRevision((value) => value + 1);
@@ -3612,25 +3673,14 @@ function NetworkWorkspace(props) {
           /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "sm:col-span-2 flex justify-end", children: /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: !canRegister || Object.values(agentForm).some((value) => !value.trim()), onClick: pairAgent, children: pairing ? "Registering…" : "Register securely" }) })
         ] }) : null
       ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-4 space-y-3", children: rosterState === "loading" ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Loading registered runtimes…" }) : rosterState !== "ready" ? null : roster.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-500", children: routeNetworkId ? "No registered agents in this Network." : "No runtimes are registered on this device." }) : roster.map((agent) => /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "rounded-xl border border-slate-200 p-4", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "font-medium text-brand-dark", children: agent.display_name }),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-1 text-xs text-slate-500", children: [
-            agent.provider,
-            " · fingerprint ",
-            agent.fingerprint_prefix,
-            "… · ",
-            agent.capability_state,
-            " capability"
-          ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone: agent.state === "paired" ? "success" : agent.state === "revoked" ? "info" : "warning", children: agent.state })
-        ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex gap-2", children: [
-          agent.state === "pending_pairing" ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-xs text-slate-500", children: "Compare the full fingerprint locally before approval." }) : null,
-          agent.state === "paused" ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-xs text-slate-500", children: "Resume requires full fingerprint confirmation." }) : agent.state !== "revoked" ? /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => void changeAgent(agent.agent_id, "pause"), children: "Pause" }) : null,
-          agent.state !== "revoked" ? /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => void changeAgent(agent.agent_id, "revoke"), children: "Revoke" }) : null
-        ] })
-      ] }) }, agent.agent_id)) })
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-4 space-y-3", children: rosterState === "loading" ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Loading registered runtimes…" }) : rosterState !== "ready" ? null : roster.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-500", children: routeNetworkId ? "No registered agents in this Network." : "No runtimes are registered on this device." }) : roster.map((agent) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+        NetworkAgentRecord,
+        {
+          agent,
+          change: changeAgent
+        },
+        JSON.stringify([agent.network_id, agent.agent_id, agent.fingerprint_prefix, agent.state])
+      )) })
     ] }) : null,
     activeTab === "audit" ? /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "rounded-2xl border border-brand-dark/10 bg-white p-6", "aria-live": "polite", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "space-y-3", children: audit.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-500", children: "No local Network audit events yet." }) : audit.map((event) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-xl border border-slate-200 p-4", children: [

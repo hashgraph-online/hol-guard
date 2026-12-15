@@ -17,7 +17,7 @@ for (const count of [0, 1, 8, 100]) {
           network_id: "team", agent_id: "member-" + i,
           display_name: i === 7 ? "W".repeat(120) : "Planner",
           provider: "api", fingerprint_prefix: "key-" + i,
-          state: removed && i === count - 1 ? "revoked" : i % 2 ? "paused" : "paired",
+          state: removed && i === count - 1 ? "revoked" : i % 2 ? "paused" : pending ? "pending_pairing" : "paired",
           capability_state: pending ? "pending" : "verified",
         })),
       } });
@@ -66,7 +66,9 @@ for (const count of [0, 1, 8, 100]) {
       expect(reads).toBe(1);
       await expect(swarm).toContainText("Online status is unknown");
       if (count === 1) {
-        await expect(swarm).toContainText("Paired · capabilities verified");
+        await expect(swarm).toContainText("Key paired");
+        await expect(swarm).not.toContainText("capabilities verified");
+        await expect(swarm).toContainText("Capabilities not checked");
         pending = true;
         await page.evaluate(() => window.dispatchEvent(new Event("focus")));
         await expect(swarm).toContainText("Verification pending");

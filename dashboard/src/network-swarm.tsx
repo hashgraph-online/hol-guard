@@ -25,12 +25,12 @@ function rosterLabels(members: AgentNetworkAgent[]) {
 
 function pairingLabel(agent: AgentNetworkAgent) {
   if (agent.state === "paused") return "Paused";
-  if (agent.state === "paired" && agent.capability_state === "verified") return "Paired · capabilities verified";
+  if (agent.state === "paired") return "Key paired";
   return "Verification pending";
 }
 
 function Connection({ agent, label }: { agent: AgentNetworkAgent; label: string }) {
-  const paired = agent.state === "paired" && agent.capability_state === "verified";
+  const paired = agent.state === "paired";
   const endpoint = "mx-auto grid size-14 place-items-center rounded-2xl border-2 border-blue-700 bg-white text-2xl text-blue-700 shadow-[0_5px_0_#c9dcff]";
   return <div className="relative rounded-2xl border border-blue-100 bg-blue-50 px-3 py-7 text-center text-brand-dark">
     <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[radial-gradient(#b9d0f3_1px,transparent_1px)] bg-size-[16px_16px] opacity-50" />
@@ -106,9 +106,8 @@ export function NetworkSwarm({ agents, loading, unavailable }: {
         <dt>Agent ID</dt><dd>{current.agent_id}</dd>
         <dt>Provider</dt><dd>{current.provider}</dd>
         <dt>Key prefix</dt><dd>{current.fingerprint_prefix}</dd>
-        <dt>Capabilities</dt><dd>{current.capability_state === "verified" ? "Verified" : "Pending"}</dd>
       </dl>
-      <p className="mt-3 text-slate-700">Names and providers are labels. Compare the full fingerprint before trusting an agent.</p>
+      <p className="mt-3 text-slate-700">Capabilities not checked. Pairing confirms the key only. Names and providers are labels.</p>
     </details>
   </>;
 }
