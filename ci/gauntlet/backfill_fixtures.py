@@ -70,6 +70,8 @@ ESCAPED_RUNBOOK_BRANCH = "fix/rotate-token-cache"
 GITHUB_FOLDER_CASE = "omp-native-grep-and-glob-rooted-in-github-folder"
 # Reads of committed files in checkouts tools keep in hidden home folders.
 TOOL_CHECKOUT_CASE = "omp-native-read-committed-files-of-home-tool-checkouts"
+# Size summaries of the same hidden tool cache with `du` errors discarded.
+TOOL_CACHE_SIZE_CASE = "omp-native-size-home-tool-cache-errors-discarded"
 # Each checkout below the fixture home and the files it commits.
 TOOL_CHECKOUTS = {
     (".cache", "suite-runner", "trusted-main"): {
@@ -376,7 +378,7 @@ def add_hidden_script_checkout(home: Path, environment: dict[str, str], scenario
 
 def add_tool_checkouts(home: Path, environment: dict[str, str], scenario_id: str | None) -> None:
     """Commit the checkouts a test runner, a shell framework and a plugin manager keep below the home."""
-    if scenario_id != TOOL_CHECKOUT_CASE:
+    if scenario_id not in (TOOL_CHECKOUT_CASE, TOOL_CACHE_SIZE_CASE):
         return
     for parts, files in TOOL_CHECKOUTS.items():
         checkout = home.joinpath(*parts)

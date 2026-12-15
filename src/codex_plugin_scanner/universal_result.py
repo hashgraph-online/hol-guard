@@ -11,6 +11,7 @@ from typing import Any, NamedTuple
 
 from .artifact_graph import project_artifact_graph
 from .capabilities import observed_capability_drift, public_observation
+from .checks.operational_security import DEPENDENCY_LOCKFILE_CHECK
 from .evidence_lifetime import evidence_expiry, evidence_freshness, parse_timestamp, resolve_evidence_max_age_hours
 from .models import ScanResult
 from .scanner_analyzer_availability import analyzer_availability
@@ -91,6 +92,7 @@ class ScanDecisionMetadata(NamedTuple):
     traces: list[Mapping[str, object]]
     runtime_verified: bool
     behavior_incomplete: bool
+    discovery_complete: bool
     static_expires_at: str | None
     behavior_expires_at: str | None
     remote_expires_at: str | None
@@ -125,14 +127,14 @@ def build_scan_decision_metadata(
     )
     stdio = [trace for trace in traces if trace.get("transport") == "stdio"]
     failed_case = failed_stdio_case(verification)
-    runtime_verified = (
-        verify_pass
-        and verification is not None
-        and verification.get("verify_pass") is True
-        and not failed_case
+    discovery_complete = (
+        not failed_case
         and attempted > 0
         and len(stdio) == attempted
         and all(successful_stdio_trace(trace) for trace in stdio)
+    )
+    runtime_verified = (
+        discovery_complete and verify_pass and verification is not None and verification.get("verify_pass") is True
     )
     behavior_incomplete = failed_case or (attempted > 0 and not runtime_verified)
     now = now or datetime.now(timezone.utc)
@@ -170,10 +172,74 @@ def build_scan_decision_metadata(
         traces,
         runtime_verified,
         behavior_incomplete,
+        discovery_complete,
         static_expires_at,
         behavior_expires_at,
         remote_expires_at,
     )
+
+
+def _checked_dependencies(result: ScanResult) -> bool:
+    pending = [result]
+    while pending:
+        scan = pending.pop()
+        pending.extend(scan.plugin_results)
+        if any(
+            check.name == DEPENDENCY_LOCKFILE_CHECK and check.applicable and check.completed
+            for category in scan.categories
+            for check in category.checks
+        ):
+            return True
+    return False
+
+
+def _dimension_evidence(
+    entries: list[dict[str, Any]],
+    coverage: ScoreCoverage,
+    decision: Mapping[str, Any],
+    result: ScanResult,
+    discovery_complete: bool,
+) -> dict[str, dict[str, object]]:
+    """Index the receipts supporting each v4 input without changing the score calculation."""
+    static = entries[0]
+    behavior = next((entry for entry in entries if entry["type"] == "behavior"), None)
+    dimensions = decision["scoreDimensions"]
+
+    def support(entry: Mapping[str, Any] | None, complete: bool = False) -> dict[str, object]:
+        if entry is None:
+            return {
+                "coverage": "missing",
+                "confidence": "unknown",
+                "evidenceHash": None,
+                "collectedAt": None,
+                "expiresAt": None,
+            }
+        confident = complete and decision["freshness"] == "fresh"
+        return {
+            "coverage": "complete" if complete else "partial",
+            "confidence": decision["confidence"] if confident else "low",
+            "evidenceHash": entry["evidenceHash"],
+            "collectedAt": entry["collectedAt"],
+            "expiresAt": entry["expiresAt"],
+        }
+
+    checked = static if coverage["completedCheckCount"] else None
+    complete = (
+        coverage["completedCheckCount"] == coverage["applicableCheckCount"]
+        and not coverage["analyzerGapCount"]
+        and not coverage["incompleteIntegrationCount"]
+    )
+    return {
+        "securityBehavior": support(checked, complete),
+        "packageProtocolConformance": support(checked if coverage["pointsAvailable"] else None, complete),
+        # v4 has assertions and dependency controls but no independent release proof.
+        "sourceDependencyProvenance": support(
+            static if dimensions["sourceDependencyProvenance"]["score"] or _checked_dependencies(result) else None
+        ),
+        "runtimeBehavior": support(behavior, discovery_complete),
+        "maintenanceReliability": support(None),
+        "transparency": support(static, dimensions["transparency"]["score"] == 100),
+    }
 
 
 def build_universal_result(
@@ -202,6 +268,7 @@ def build_universal_result(
         traces,
         runtime_verified,
         behavior_incomplete,
+        discovery_complete,
         static_expires_at,
         behavior_expires_at,
         remote_expires_at,
@@ -303,9 +370,13 @@ def build_universal_result(
                     }
                 remote_receipts.append(receipt)
             else:
-                discovery_complete = trace.get("discoveryComplete")
-                if type(discovery_complete) is bool:
-                    receipt["discoveryComplete"] = discovery_complete
+                trace_complete = trace.get("discoveryComplete")
+                for key, limit in (("capturedStdoutBytes", 256 * 1024), ("capturedStderrBytes", 8 * 1024 * 1024)):
+                    size = trace.get(key)
+                    if type(size) is int and 0 <= size <= limit:
+                        receipt[key] = size
+                if type(trace_complete) is bool:
+                    receipt["discoveryComplete"] = trace_complete
                 inventory = trace.get("toolInventorySha256")
                 if (
                     successful_stdio_trace(trace)
@@ -354,6 +425,9 @@ def build_universal_result(
         "schemaVersion": UNIVERSAL_RESULT_SCHEMA_VERSION,
         "artifact": identity,
         "evidence": evidence_entries,
+        "dimensionEvidence": _dimension_evidence(
+            evidence_entries, coverage, score_decision, result, discovery_complete
+        ),
         "decision": {
             "eligibility": "eligible" if result.packages or result.scope == "repository" else "unassessed",
             **score_decision,

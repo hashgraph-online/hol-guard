@@ -122,6 +122,7 @@ pub mod pretool_docker_start;
 pub mod pretool_doctl_reads;
 pub mod pretool_du_display_units;
 pub mod pretool_du_hidden_home;
+pub mod pretool_du_quiet_summary;
 pub mod pretool_du_sibling_reads;
 pub mod pretool_empty_read_request;
 pub mod pretool_env_prefix_controls;
