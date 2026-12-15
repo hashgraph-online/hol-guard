@@ -52,6 +52,15 @@ def _runtime(
     return answer
 
 
+def removal_control(**control: object) -> dict[str, object]:
+    """Send only removal control fields, never proof material or the report."""
+    return _runtime(
+        {"op": "control", "control": control},
+        feature="native-hook-removal-control-v1",
+        timeout_seconds=5.0,
+    )
+
+
 def removal_summary(report: Mapping[str, object]) -> str:
     answer = _runtime(
         {"op": "render-summary", "summary": report},
