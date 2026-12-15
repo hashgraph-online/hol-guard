@@ -11,6 +11,7 @@ import { BrowserProtectionApiError, fetchBrowserArea, type BrowserAreaData } fro
 import { BrowserHero, BrowserSettingsAction, DensityControl } from "./browser-area-chrome";
 import { BrowserChangePanel, useBrowserChange, type ChangeRequest } from "./browser-area-change";
 import { browserErrorMessage, browserHeroSummary, siteSections, type BrowserAreaDensity } from "./browser-area-model";
+import { ExpiredAsksSection, useAskAgain } from "./browser-area-asks";
 import { GrantsSection, SessionsSection } from "./browser-area-live-sections";
 import { SitesSection } from "./browser-area-site-sections";
 
@@ -28,6 +29,7 @@ export function BrowserAreaWorkspace() {
   const [density, setDensity] = useState<BrowserAreaDensity>("simple");
   const reload = useCallback(() => setAttempt((value) => value + 1), []);
   const change = useBrowserChange(reload);
+  const asks = useAskAgain(reload);
 
   useEffect(() => {
     let live = true;
@@ -73,6 +75,7 @@ export function BrowserAreaWorkspace() {
           </div>
           <div className="space-y-10">
             <SessionsSection sessions={load.data.sessions} density={density} />
+            <ExpiredAsksSection asks={load.data.expiredAsks} density={density} state={asks} />
             <GrantsSection grants={load.data.grants} density={density} busy={change.busy} onChange={onChange} />
             <SitesSection
               sections={siteSections(load.data)}

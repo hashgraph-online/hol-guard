@@ -7,11 +7,13 @@ import {
   applyBrowserChange,
   BrowserProtectionApiError,
   normalizeDrivers,
+  normalizeExpiredAsks,
   normalizeGrants,
   normalizePromptCounts,
   normalizeSessions,
   normalizeSites,
 } from "./browser-area-api";
+import { ExpiredAsksSection, type AskAgainState } from "./browser-area-asks";
 import { BrowserHero, DensityControl } from "./browser-area-chrome";
 import { GrantsSection, SessionsSection } from "./browser-area-live-sections";
 import {
@@ -136,7 +138,7 @@ for (const other of ["/extensions", "/extensions/browser/x", "/extensions/browse
 }
 
 // The fetch allowlist refuses any path outside the browser routes before a request is made.
-for (const path of ["/v1/browser/sessions?x=1", "/v1/browser/../settings", "/v1/browser/grants/revoke/apply", "/v1/browser/sites/allow"]) {
+for (const path of ["/v1/browser/sessions?x=1", "/v1/browser/../settings", "/v1/browser/grants/revoke/apply", "/v1/browser/sites/allow", "/v1/browser/asks/again/preview", "/v1/browser/asks"]) {
   await assert.rejects(fetchBrowserProtectionApi(path), /Invalid browser protection API path/, path);
 }
 
@@ -201,6 +203,44 @@ const unsuggestedMarkup = renderToStaticMarkup(
 );
 assert.match(unsuggestedMarkup, /Guard asked once on this site/);
 assert.doesNotMatch(unsuggestedMarkup, /data-site-grant-suggestion/);
+assert.doesNotMatch(unsuggestedMarkup, /expired with no answer/);
+
+// BPN-T031: an expired card is counted under its site and listed with one Ask again.
+const expiredCount = normalizePromptCounts({
+  prompt_counts: [{ site: "https://shop.example.test", raised: 3, allowed: 1, denied: 0, expired: 2 }],
+});
+assert.equal(expiredCount[0]?.expired, 2);
+assert.match(
+  renderToStaticMarkup(createElement(SitesSection, { sections, promptCounts: expiredCount, density: "simple", busy: false, onChange: noop })),
+  /You allowed 1 and denied 0\. 2 cards expired with no answer\./,
+);
+assert.deepEqual(normalizeExpiredAsks(null), [], "a Core without the route lists nothing");
+const expiredAsks = normalizeExpiredAsks({
+  asks: [
+    { request_id: "req-1", harness: "claude-code", intent: "browser.navigation", site: "https://shop.example.test", expired_at: "2026-12-14T09:00:00+00:00", can_ask_again: true },
+    { request_id: "req-2", harness: "codex", intent: "browser.transfer", site: null, expired_at: null, can_ask_again: false },
+    { harness: "codex", intent: "browser.inspect" },
+  ],
+});
+assert.equal(expiredAsks.length, 2, "a row with no request id is dropped");
+const idleAsks: AskAgainState = { busy: null, error: null, askAgain: async () => undefined };
+assert.equal(renderToStaticMarkup(createElement(ExpiredAsksSection, { asks: [], density: "simple", state: idleAsks })), "");
+const asksMarkup = renderToStaticMarkup(createElement(ExpiredAsksSection, { asks: expiredAsks, density: "simple", state: idleAsks }));
+assert.match(asksMarkup, /Expired asks/);
+assert.match(asksMarkup, /Open a page/);
+assert.match(asksMarkup, /aria-label="Ask again: Open a page on https:\/\/shop\.example\.test"/);
+assert.match(asksMarkup, /Already asked again/);
+assert.equal((asksMarkup.match(/<button[^>]*>/g) ?? []).length, 1, "a card asked again once offers no second ask");
+assert.doesNotMatch(asksMarkup, /Allow/, "the list never allows anything");
+assert.doesNotMatch(asksMarkup, /req-1/, "request ids stay in Developer details");
+assert.match(renderToStaticMarkup(createElement(ExpiredAsksSection, { asks: expiredAsks, density: "developer", state: idleAsks })), /req-1/);
+const failedMarkup = renderToStaticMarkup(
+  createElement(ExpiredAsksSection, { asks: expiredAsks, density: "simple", state: { ...idleAsks, error: "browser_ask_already_asked_again" } }),
+);
+assert.match(failedMarkup, /role="alert"[^>]*>Guard already asked again once\./);
+const busyMarkup = renderToStaticMarkup(createElement(ExpiredAsksSection, { asks: expiredAsks, density: "simple", state: { ...idleAsks, busy: "req-1" } }));
+assert.match(busyMarkup, /disabled=""/);
+assert.match(busyMarkup, /Asking…/);
 
 // Setup moved to Settings > Browser: providers and driver profiles render there, never on this page.
 assert.equal(BROWSER_SETTINGS_HREF, "/settings?section=browser");
