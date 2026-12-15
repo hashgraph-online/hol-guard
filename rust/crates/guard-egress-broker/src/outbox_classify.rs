@@ -229,8 +229,9 @@ fn content(push: &Push<'_>, facts: &Facts<'_>) -> PushClass {
         }
         known |= facts.known.found_in(object.body);
         if object.kind == "blob" && !literal {
-            if let (Some(screen), Ok(text)) = (facts.screen, std::str::from_utf8(object.body)) {
-                literal = screen(text);
+            // Read lossily: one invalid byte must not take a blob past the screen.
+            if let Some(screen) = facts.screen {
+                literal = screen(&String::from_utf8_lossy(object.body));
             }
         }
     });
