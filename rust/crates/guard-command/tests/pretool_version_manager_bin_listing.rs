@@ -136,6 +136,10 @@ fn a_version_managers_bin_lists_metadata_only() {
             "ls -la ~/.pyenv/versions/3.12.4/bin/python3.12",
             "ls -la ~/.volta/bin/volta-shim",
             "ls -la ~/.asdf/installs/ruby/3.3.0/bin/bundle",
+            // Not an installed version, but `ls -l` of a program prints what
+            // `stat` of it prints, and `stat` was already allowed.
+            "stat ~/.asdf/plugins/ruby/bin/install",
+            "ls -la ~/.asdf/plugins/ruby/bin/install",
         ] {
             assert_eq!(
                 decision(harness, allowed, &home),
@@ -148,7 +152,6 @@ fn a_version_managers_bin_lists_metadata_only() {
             "ls -laL ~/.nvm/versions/node/v24.1.0/bin/keys",
             "ls -la ~/.nvm/versions/node/v9.0.0/bin/tool",
             "ls -la ~/.nvm/.cache/bin/node",
-            "ls -la ~/.asdf/plugins/ruby/bin/install",
             "ls -la ~/.asdf/installs/.ruby/3.3.0/bin/bundle",
             "ls -la ~/.nvm/versions/node/v24.1.0/bin/../../../../../.ssh/id_rsa",
             "ls -la ~/.nvm/versions/node/.hidden/bin/node",

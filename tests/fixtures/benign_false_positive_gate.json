@@ -17666,6 +17666,81 @@
       "expect": "allow"
     },
     {
+      "id": "home-toolchain-ls-version-glob-program",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ls ~/.nvm/versions/node/*/bin/inert-pkg"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "home-toolchain-ls-long-program",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ls -l ~/.nvm/versions/node/v25.2.1/bin/inert-pkg"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-home-toolchain-ls-version-glob-every-program",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ls ~/.nvm/versions/node/*/bin/*"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-home-ls-glob-program-under-key-folder",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ls ~/.*/id_ed25519"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-home-toolchain-cat-version-glob-program",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat ~/.nvm/versions/node/*/bin/inert-pkg"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "neg-home-ls-glob-matching-key-folder",
       "fix_area": "shell",
       "harnesses": [

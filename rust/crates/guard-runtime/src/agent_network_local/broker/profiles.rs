@@ -102,7 +102,7 @@ fn checked(raw: &[u8]) -> Option<Value> {
         exact(p, &["id", "name", "isDefault", "thisDevice"]).ok()?;
         let id = p["id"].as_str()?;
         if !is_uuid(id)
-            || !ids.insert(id)
+            || !ids.insert(id.to_ascii_lowercase())
             || !valid_name(&p["name"])
             || p["isDefault"] != (i == 0)
             || !p["thisDevice"].is_boolean()
@@ -258,7 +258,15 @@ mod tests {
         let profile = json!({"name":"River","id":"27b0c14e-b7bc-44a4-8071-0f43e373aad9","isDefault":true,"thisDevice":true});
         let valid = |value: Value| checked(value.to_string().as_bytes()).is_some();
         assert!(valid(json!({"profiles":[profile]})));
-        assert!(!valid(json!({"profiles":[profile,profile]})));
+        let mut other = profile.clone();
+        other["isDefault"] = json!(false);
+        other["name"] = json!("Studio");
+        other["id"] = json!("37b0c14e-b7bc-44a4-8071-0f43e373aad9");
+        assert!(valid(json!({"profiles":[profile,other]})));
+        other["id"] = profile["id"].clone();
+        assert!(!valid(json!({"profiles":[profile,other]})));
+        other["id"] = json!(profile["id"].as_str().unwrap().to_ascii_uppercase());
+        assert!(!valid(json!({"profiles":[profile,other]})));
         assert!(!valid(json!({"profiles":[],"pairingCode":"test"})));
         assert!(!valid_name(&json!("A\u{202e}B")));
     }
