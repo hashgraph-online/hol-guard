@@ -28,6 +28,7 @@ from .clone_fixtures import add_long_lived_clone_config, long_lived_clone_checks
 from .connector_fixtures import write_run_queued
 from .contained_entry_cases import contained_entry_checks
 from .design_token_fixtures import add_design_token_documents
+from .go_cache_fixture import add_go_build_cache
 from .go_module_fixtures import add_go_module
 from .docstring_module_fixture import (
     CACHED_MODULE,
@@ -1124,6 +1125,7 @@ def _add_realistic_shapes(main: Path, home: Path, environment: dict[str, str], s
     _git(("worktree", "add", "--quiet", "-b", "inner", str(worktree / ".worktrees/inner")), worktree, environment)
     add_fast_forward_shape(main, worktree, home, environment, scenario_id)
     add_heredoc_commit_change(worktree, scenario_id)
+    add_go_build_cache(worktree, scenario_id)
     # Last, so default signing never touches the fixture's own commits.
     add_long_lived_clone_config(main, scenario_id, environment)
     if scenario_id == PARENT_WORKSPACE_CASE:
