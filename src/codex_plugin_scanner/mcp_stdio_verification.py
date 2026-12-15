@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import shutil
+import subprocess
 import tempfile
 from pathlib import Path
 
@@ -45,7 +46,7 @@ def _resolve_mcp_stdio_command(plugin_dir: Path, server: object) -> tuple[list[s
     if not executable.is_absolute():
         resolved = shutil.which(command_parts[0])
         if resolved is None:
-            return None, f'MCP stdio executable "{command_parts[0]}" was not found on PATH'
+            return None, "MCP stdio executable was not found on PATH"
         executable = Path(resolved)
     try:
         resolved_executable = executable.resolve(strict=True)
@@ -78,6 +79,9 @@ def probe_mcp_stdio_server(
                 "mcp", f"stdio execution:{name}", False, command_error or "Unsafe MCP stdio command", "sandbox"
             )
         ], None
+    launch_failure = VerificationCase(
+        "mcp", f"stdio execution:{name}", False, "Bounded behavior probe could not start safely", "sandbox"
+    )
     with tempfile.TemporaryDirectory(prefix="hol-guard-mcp-home-") as isolated_home:
         env = scrubbed_scanner_env(
             explicit={
@@ -104,16 +108,8 @@ def probe_mcp_stdio_server(
 
         try:
             result, pages = run_probe(MCP_PROTOCOL_VERSIONS[0])
-        except (OSError, RuntimeError, ValueError) as exc:
-            return [
-                VerificationCase(
-                    "mcp",
-                    f"stdio execution:{name}",
-                    False,
-                    f"Bounded behavior probe could not start safely: {exc}",
-                    "sandbox",
-                )
-            ], None
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
+            return [launch_failure], None
     try:
         messages = _mcp_probe_messages(result)
     except (ValueError, RecursionError) as exc:
@@ -135,8 +131,11 @@ def probe_mcp_stdio_server(
             )
             try:
                 result, pages = run_probe(MCP_PROTOCOL_VERSIONS[1])
+            except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
+                return [launch_failure], None
+            try:
                 messages = _mcp_probe_messages(result)
-            except (OSError, RuntimeError, ValueError, RecursionError) as exc:
+            except (ValueError, RecursionError) as exc:
                 return [VerificationCase("mcp", f"stdio protocol:{name}", False, str(exc), "protocol")], None
         replies = _mcp_responses_by_id(messages)
         init_result = _lifecycle_result(replies)
