@@ -15,12 +15,11 @@ runtime bytes, command contract, Guard home, or hook configuration changes.
 
 from __future__ import annotations
 
-import json
 import os
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
     from .native_daemon_manage import GuardDaemonHookFailureKind
@@ -39,16 +38,6 @@ _FROZEN_BRIDGE_ARG = FROZEN_CODEX_BRIDGE_ARG
 _FROZEN_DAEMON_RECOVER_ARG = FROZEN_DAEMON_RECOVER_ARG
 _FROZEN_DAEMON_SERVE_ARG = FROZEN_DAEMON_SERVE_ARG
 _STALE_BRIDGE_HOOK = "HOL Guard's Codex hook is out of date. Run `hol-guard repair` to restore protection."
-
-
-def _decode_private_payload(raw: str, *, label: str) -> dict[str, object]:
-    try:
-        payload = json.loads(raw)
-    except json.JSONDecodeError as exc:
-        raise ValueError(f"{label} payload must be valid JSON") from exc
-    if not isinstance(payload, dict):
-        raise ValueError(f"{label} payload must be a JSON object")
-    return {str(key): value for key, value in payload.items() if isinstance(key, str)}
 
 
 def install_frozen_codex_runtime(*, force: bool = False) -> bool:
@@ -130,43 +119,33 @@ def _run_frozen_daemon_serve(raw_payload: str) -> int:
 
 
 def _schedule_frozen_daemon_recovery(raw_payload: str) -> int:
-    payload = _decode_private_payload(raw_payload, label="Codex daemon recovery")
-    if set(payload) != {"guard_home", "home_dir"}:
-        raise ValueError("Codex daemon recovery payload has unexpected fields")
-    guard_home, home_dir = _frozen_recovery_paths(payload)
+    # Recovery must work while the resident is down. Use the standalone launcher.
+    from .codex_hook_launch_runtime import native_launcher_call
+
+    answer = native_launcher_call(
+        {
+            "op": "frozen_recovery",
+            "payload": raw_payload,
+            "failure_kind": os.environ.get("HOL_GUARD_HOOK_FAILURE_KIND"),
+        }
+    )
+    if answer is None or "error" in answer:
+        raise ValueError("Guard could not validate the frozen daemon recovery request")
+    guard_home = answer.get("guard_home")
+    home_dir = answer.get("home_dir")
+    kind = answer.get("failure_kind")
+    if not isinstance(guard_home, str) or not isinstance(home_dir, str) or not isinstance(kind, str):
+        raise ValueError("Invalid native daemon recovery response")
 
     from .native_daemon_manage import schedule_guard_daemon_recovery
 
     schedule_guard_daemon_recovery(
-        guard_home,
-        home_dir=home_dir,
-        failure_kind=_hook_failure_kind(),
+        Path(guard_home),
+        home_dir=Path(home_dir),
+        failure_kind=cast("GuardDaemonHookFailureKind", kind),
         executable=Path(sys.executable).expanduser().resolve(strict=True),
     )
     return 0
-
-
-def _frozen_recovery_paths(payload: Mapping[str, object]) -> tuple[Path, Path]:
-    guard_home_value = payload.get("guard_home")
-    home_dir_value = payload.get("home_dir")
-    if not isinstance(guard_home_value, str) or not isinstance(home_dir_value, str):
-        raise ValueError("Codex daemon recovery paths must be strings")
-    guard_home = Path(guard_home_value)
-    home_dir = Path(home_dir_value)
-    if not guard_home.is_absolute() or not home_dir.is_absolute():
-        raise ValueError("Codex daemon recovery paths must be absolute")
-    return guard_home, home_dir
-
-
-def _hook_failure_kind() -> GuardDaemonHookFailureKind:
-    failure_kind = os.environ.get("HOL_GUARD_HOOK_FAILURE_KIND", "transport-failure")
-    if failure_kind == "authenticated-control-plane-failure":
-        return "authenticated-control-plane-failure"
-    if failure_kind == "overload":
-        return "overload"
-    if failure_kind == "transport-failure":
-        return "transport-failure"
-    return "transport-failure"
 
 
 def _validate_frozen_codex_hook_launch(

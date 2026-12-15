@@ -73,7 +73,12 @@ for (const stage of ["encrypt", "workspace-grant"]) {
     await refresh(5_100);
     await expect(note).toHaveValue("");
     await expect(page.getByRole("combobox", { name: "Recipient" })).toHaveValue("");
-    if (stage === "workspace-grant") {
+    if (stage === "encrypt") {
+      await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+        enabled: true, networks: 1, local_networks: [{ network_id: "team", display_name: "Team", mls_epoch: 3,
+          context_recipients: [{ key_id: "peer", uaid: "uaid:aid:peer" }], mls_epoch_update_required: true }],
+      } }));
+    } else {
       await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
         enabled: true, networks: 1, local_networks: [{ network_id: "team", display_name: "Team", mls_epoch: 3,
           pending_context_sends: [{ message_id: "late", recipient_uaid: "uaid:aid:peer",
@@ -85,10 +90,37 @@ for (const stage of ["encrypt", "workspace-grant"]) {
       { schema: "guard-cigar-workspace-result.v1", data_role: true, result: { binding } } });
     await (await response).finished();
     if (stage === "workspace-grant") await expect(page.getByRole("button", { name: "Cancel send" })).toBeVisible();
+    else await expect(page.getByText("Update Network keys before preparing another send.")).toBeVisible();
     await refresh();
     expect(calls).toEqual([]);
   });
 }
+
+test("a new address during encryption needs fresh review even at the same epoch", async ({ page }) => {
+  const { calls, note, send, envelope } = await openDraft(page);
+  let hold!: (route: Route) => void;
+  const pending = new Promise<Route>(resolve => { hold = resolve; });
+  await page.route("**/agent-network/encrypt", hold);
+  await send.click();
+  const request = await pending;
+  let exhausted = false;
+  await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+    enabled: true, networks: 1, local_networks: [{ network_id: "team", display_name: "Team", mls_epoch: 3,
+      mls_epoch_update_required: exhausted,
+      context_recipients: [{ key_id: "peer", uaid: "uaid:aid:replacement" }] }],
+  } }));
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByRole("option", { name: "uaid:aid:replacement" })).toBeAttached();
+  exhausted = true;
+  await request.fulfill({ json: { envelope } });
+  await expect(page.getByText(/Recipient changed/)).toBeVisible();
+  await expect(note).toHaveValue("Edited check");
+  await expect(send).toBeDisabled();
+  await expect(page.getByText("Update Network keys before preparing another send.")).toBeVisible();
+  await page.getByRole("combobox", { name: "Recipient" }).selectOption("peer");
+  await expect(send).toBeDisabled();
+  expect(calls).toEqual([]);
+});
 
 async function openDraft(page: Page, outcome: "acknowledged" | "peer_verified" = "acknowledged") {
   await openEnabledNetworks(page);
@@ -103,7 +135,7 @@ async function openDraft(page: Page, outcome: "acknowledged" | "peer_verified" =
   await page.route("**/v1/context-assistance/workspace*", route => {
     const input = route.request().postDataJSON().input;
     if (input.action !== "list") {
-      expect(input).toEqual({ action: "approve_network_context_send", scope_id: "scope", envelope });
+      expect(input).toEqual({ action: "approve_network_context_send", scope_id: "scope", recipient_uaid: "uaid:aid:peer", envelope });
       if (!calls.includes("refused")) {
         calls.push("refused");
         return route.fulfill({ status: 403, json: { error: "approval_gate_required", message: "private-approval-canary" } });

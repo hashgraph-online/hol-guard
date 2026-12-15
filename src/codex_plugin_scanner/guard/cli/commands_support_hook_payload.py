@@ -11,6 +11,7 @@ import logging
 import sqlite3
 from typing import TYPE_CHECKING
 
+from ..approvals import approval_prompt_plan
 from ..native_runner_authority import NativeRunnerAuthorityError, native_runner_authority
 from ..native_hook_adapter import UnsupportedHarnessError
 from ..native_hook_render import native_evaluation_has_terminal_policy_action
@@ -47,7 +48,7 @@ if TYPE_CHECKING:
     from ..store import GuardStore
     from ._commands_shared import _GUARD_CLIENT_VERSION, _now
     from .commands_support_interaction import _attach_primary_approval_link, _preferred_approval_review_url
-    from .commands_support_runtime_policy import _approval_delivery_payload, _localize_pending_approval_copy
+    from .commands_support_runtime_policy import _localize_pending_approval_copy
 
 
 from ._commands_shared import *
@@ -81,6 +82,7 @@ def _headless_approval_resolver(
             return payload
         managed_install = _managed_install_for(store, args.harness)
         approval_flow = approval_prompt_flow(args.harness, managed_install=managed_install)
+        prompt = approval_prompt_plan(approval_flow, config.approval_surface_policy)
         approval_center_url = schedule_guard_daemon_ensure(
             context.guard_home,
             home_dir=context.home_dir,
@@ -100,7 +102,7 @@ def _headless_approval_resolver(
                 managed_install=managed_install if client is not None else None,
                 review_url=_preferred_approval_review_url(payload, harness=args.harness),
             )
-            payload["approval_delivery"] = _approval_delivery_payload(args.harness, managed_install=managed_install)
+            payload["approval_delivery"] = prompt.get("delivery", {})
             _localize_pending_approval_copy(payload, harness=args.harness)
             request_ids = [item.get("request_id") if isinstance(item, dict) else None for item in queued]
             request = {
@@ -203,10 +205,7 @@ def _headless_approval_resolver(
                 detection=detection.to_dict(),
                 evaluation=payload,
                 approval_center_url=approval_center_url,
-                approval_surface_policy=_approval_surface_policy_for_flow(
-                    config.approval_surface_policy,
-                    approval_flow,
-                ),
+                approval_surface_policy=_prompt_policy(prompt),
                 open_key=None,
                 redaction_level=config.receipt_redaction_level,
             )
@@ -288,11 +287,11 @@ def _public_approval_center_url(browser_url: str | None) -> str | None:
     return urllib.parse.urlunparse(parsed._replace(fragment=urllib.parse.urlencode(fragment_pairs)))
 
 def _approval_surface_policy_for_flow(config_policy: str, approval_flow: dict[str, object]) -> str:
-    if approval_flow.get("tier") != "approval-center":
-        return "notify-only"
-    if approval_flow.get("auto_open_browser") is False:
-        return "never-auto-open"
-    return config_policy
+    return _prompt_policy(approval_prompt_plan(approval_flow, config_policy))
+
+def _prompt_policy(prompt: dict[str, object]) -> str:
+    policy = prompt.get("policy")
+    return policy if isinstance(policy, str) else "notify-only"
 
 def _hook_action_envelope(
     *,

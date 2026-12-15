@@ -71,6 +71,27 @@ SCREEN_ROUTE_MAP_RE = re.compile(r"\bscreens\s*:\s*\{(?P<body>[^{}]{1,4096})\}")
 SCREEN_ROUTE_ENTRY_RE = re.compile(r"""\s*([A-Z][A-Za-z]*)\s*:\s*(["'])([a-z]+(?:-[a-z]+)*)\2\s*""")
 
 
+_TOKEN_KIND = r"""(?:'[a-z]{1,24}'|"[a-z]{1,24}")"""
+_TOKEN_INTERFACE = re.compile(
+    r"\s*(?:export\s+)?interface\s+[A-Za-z_$][\w$]{0,127}\s*\{\s*"
+    r"(?:readonly\s+)?token\s*:\s*"
+    rf"{_TOKEN_KIND}(?:\s*\|\s*{_TOKEN_KIND}){{1,15}}"
+    r"\s*(?:;\s*)?\}[ \t]*(?=\r?\n|\Z)"
+)
+
+
+def _token_union_spans(relative_path: Path, content: str) -> tuple[tuple[int, int], ...]:
+    """Only consume leading type declarations so a template string cannot qualify."""
+    if relative_path.suffix.lower() not in {".ts", ".tsx", ".mts", ".cts"}:
+        return ()
+    spans: list[tuple[int, int]] = []
+    offset = 0
+    while match := _TOKEN_INTERFACE.match(content, offset):
+        spans.append(match.span())
+        offset = match.end()
+    return tuple(spans)
+
+
 def _python_symbolic_reference_spans(relative_path: Path, content: str) -> frozenset[tuple[int, int]]:
     """Prove complete Python assignment values before allowing newline termination."""
     if relative_path.suffix.lower() != ".py" or "$ARGUMENTS" not in content or len(content) > 1_048_576:

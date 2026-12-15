@@ -24,8 +24,10 @@
 //! routed calls of other harnesses. The extension then starts this runtime's
 //! `contained-workspace-sink` in place of Guard's CLI. That sink asks the
 //! resident about the call again before anything runs, so the mark only
-//! picks the sink and never authorizes. A daemon's answer is never marked:
-//! the resident it would ask again did not answer.
+//! picks the sink and never authorizes. A daemon's answer is marked only when
+//! the Python launcher cannot run the call as the runtime's sink would: a
+//! scratch log, or a run whose only route out is the egress broker
+//! (`daemon_marked`).
 
 use std::io::{self, Write};
 use std::path::PathBuf;
@@ -171,7 +173,9 @@ fn reply_with_direct(
         }
     }
     let text = if status == 200 {
-        daemon_marked(&config.query, data, text, native_sink)
+        let brokered =
+            guard_egress_broker::gate::enabled(&config.guard_home, config.harness.name).is_some();
+        daemon_marked(&config.query, data, text, native_sink, brokered)
     } else {
         text
     };
@@ -302,8 +306,20 @@ fn marked(query: &str, data: &str, answer: String, native: NativeSink) -> String
 /// policy), and an unmarked answer goes to the Python launcher, which refuses
 /// a log-carrying plan. The sink asks the resident, then the daemon, for its
 /// own receipt before it runs anything, so the mark grants nothing by itself.
+/// A call is marked the same way when the egress broker serves this harness
+/// (`brokered`): only the runtime's sink opens a broker session, so on the
+/// Python launcher a run the broker should carry has no network at all.
 /// Every other daemon answer is relayed as sent.
-fn daemon_marked(query: &str, data: &str, answer: String, native: NativeSink) -> String {
+fn daemon_marked(
+    query: &str,
+    data: &str,
+    answer: String,
+    native: NativeSink,
+    brokered: bool,
+) -> String {
+    if brokered {
+        return marked(query, data, answer, native);
+    }
     let writes_log = || {
         let payload: Value = serde_json::from_str(data).ok()?;
         let command = payload.get("tool_input")?.get("command")?.as_str()?;

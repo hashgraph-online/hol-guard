@@ -382,7 +382,7 @@ function noteFitsRelay(text) {
 function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, pendingSends = [], workspaces, gate, onOutboxChange }) {
   const id = reactExports.useId();
   const composer = reactExports.useRef(null);
-  const [recipientKeyId, setRecipient] = reactExports.useState("");
+  const [recipient, setRecipient] = reactExports.useState();
   const [scopeId, setScope] = reactExports.useState("");
   const [text, setText] = reactExports.useState("");
   const [work, setWork] = reactExports.useState(null);
@@ -395,7 +395,17 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
   const [error, setError] = reactExports.useState(null);
   const [confirm, setConfirm] = reactExports.useState(false);
   const [busy, setBusy] = reactExports.useState(false);
-  const chosen = recipients.find((recipient) => recipient.key_id === recipientKeyId);
+  const chosen = recipients.find((r) => r.key_id === recipient?.key_id && r.uaid === recipient.uaid);
+  const recipientKeyId = chosen?.key_id ?? "";
+  const currentRecipient = reactExports.useRef(chosen);
+  reactExports.useLayoutEffect(() => {
+    currentRecipient.current = chosen;
+    if (!recipient || chosen || binding || busy) return;
+    setRecipient(void 0);
+    resetSend();
+    setConfirm(false);
+    setError("Recipient changed. Choose who should receive your draft again.");
+  }, [recipient, chosen, binding, busy]);
   const workspace = workspaces.find((scope) => scope.scope_id === scopeId);
   const size = encoder.encode(text).length;
   const fits = size <= noteByteLimit && noteFitsRelay(text);
@@ -447,7 +457,7 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
     }
   }
   async function send(proof) {
-    if (!canPrepare) return;
+    if (!canPrepare || !chosen) return;
     setCanceled(false);
     setBusy(true);
     setError(null);
@@ -466,7 +476,10 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
         };
         if (!composer.current) return;
         const draft = await prepareAgentNetworkContext({ networkId, recipientKeyId, ...content });
-        if (!composer.current) return;
+        if (!composer.current || currentRecipient.current?.uaid !== chosen.uaid) {
+          onOutboxChange?.();
+          return;
+        }
         packet = draft.envelope;
         if (currentEpoch.current !== epoch || epoch != null && packet.epoch !== epoch || packet.network_id !== networkId || packet.recipient_key_id !== recipientKeyId) {
           throw new DraftError("Network keys changed. Refresh the Network before sending.");
@@ -481,6 +494,7 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
       const approved = await ask("workspace-grant", {
         action: "approve_network_context_send",
         scope_id: scopeId,
+        recipient_uaid: chosen.uaid,
         envelope: packet
       }, proof).catch((failure) => {
         if (failure instanceof Error && "code" in failure && failure.code === "approval_gate_required") {
@@ -592,11 +606,14 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
             id: `${id}-recipient`,
             "aria-describedby": `${id}-privacy`,
             value: recipientKeyId,
-            onChange: (event) => setRecipient(event.target.value),
+            onChange: (event) => {
+              setRecipient(recipients.find((r) => r.key_id === event.target.value));
+              setError(null);
+            },
             className: "min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm",
             children: [
               /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "", children: "Choose a verified recipient" }),
-              recipients.map((recipient) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: recipient.key_id, children: recipient.uaid }, recipient.key_id))
+              recipients.map((recipient2) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: recipient2.key_id, children: recipient2.uaid }, recipient2.key_id))
             ]
           }
         )
@@ -2785,8 +2802,7 @@ function useEnrollmentScope(profile, workspace) {
     const previous = last.current;
     const changed = email && previous.email && email !== previous.email || workspace && previous.workspace && workspace !== previous.workspace;
     if (changed || signedOut && (previous.email || previous.workspace)) reset((n) => n + 1);
-    const base = changed ? {} : previous;
-    last.current = signedOut ? {} : { email: email || base.email, workspace: workspace || base.workspace };
+    last.current = signedOut ? {} : { email: email || previous.email, workspace: workspace || previous.workspace };
   }, [email, workspace, signedOut]);
   return revision;
 }
