@@ -211,7 +211,8 @@ def test_only_a_command_that_never_named_pytest_loses_the_planner_error(
         if operation == "contained_expectation":
             return contained_expectation_reply(fields)
         if operation == "pytest_command":
-            words: list[str] = fields["command"]  # type: ignore[assignment]
+            words = fields["command"]
+            assert isinstance(words, list)
             return any(tuple(words[: len(named)]) == named for named in names_pytest)
         if operation == "command_words":
             # The commands above are plain words, so the stand-in hands them
@@ -268,7 +269,9 @@ def test_a_later_contained_receipt_waits_for_the_resident(tmp_path: Path, monkey
         # The sink asks again for the argv the plan runs; a Node test plan
         # runs the argv it was routed for.
         if operation == "planned_route_argv":
-            return list(fields["command"])
+            command = fields["command"]
+            assert isinstance(command, list)
+            return list(command)
         return {
             "inline_eval": False,
             "node_test": True,
@@ -325,7 +328,7 @@ def test_a_later_contained_receipt_waits_for_the_resident(tmp_path: Path, monkey
 
 
 def test_a_core_review_shown_as_a_pending_approval_is_asked_again_as_wrapped() -> None:
-    from codex_plugin_scanner.guard.runtime.contained_authority import asked_again_as_wrapped
+    from codex_plugin_scanner.guard.runtime.contained_test_request import check_receipt
 
     pending = {
         "decision": "deny",
@@ -333,10 +336,13 @@ def test_a_core_review_shown_as_a_pending_approval_is_asked_again_as_wrapped() -
         "reason_code": "native_command_review_required",
         "approval_resume": {"request_id": "r1", "poll_path": "/v1/requests/r1"},
     }
-    assert asked_again_as_wrapped(pending)
-    assert asked_again_as_wrapped({"decision": "deny", "policy_action": "review"})
+    assert check_receipt("pytest", None, ["pytest"], pending) == "retry_wrapped"
+    assert check_receipt("pytest", None, ["pytest"], {"decision": "deny", "policy_action": "review"}) == "retry_wrapped"
     # A block with no approval to wait on, or a Watch-mode answer, stands.
-    assert not asked_again_as_wrapped({"decision": "deny", "policy_action": "block", "reason_code": "x"})
-    assert not asked_again_as_wrapped({**pending, "approval_resume": "r1"})
-    assert not asked_again_as_wrapped({**pending, "observe_mode": True})
-    assert not asked_again_as_wrapped(ALLOW)
+    assert (
+        check_receipt("pytest", None, ["pytest"], {"decision": "deny", "policy_action": "block", "reason_code": "x"})
+        == "reject"
+    )
+    assert check_receipt("pytest", None, ["pytest"], {**pending, "approval_resume": "r1"}) == "reject"
+    assert check_receipt("pytest", None, ["pytest"], {**pending, "observe_mode": True}) == "reject"
+    assert check_receipt("pytest", None, ["pytest"], ALLOW) == "reject"
