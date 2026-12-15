@@ -26279,7 +26279,9 @@ function useNavigationDrawerFocus(open, dialogRef, closeButtonRef, onClose) {
       document.querySelectorAll('[data-navigation-surface="persistent"], .guard-shell-content')
     );
     persistentSurfaces.forEach((surface) => surface.setAttribute("inert", ""));
-    const focusFrame = window.requestAnimationFrame(() => closeButtonRef.current?.focus());
+    const focusFrame = window.requestAnimationFrame(() => {
+      if (!dialogRef.current?.contains(document.activeElement)) closeButtonRef.current?.focus();
+    });
     const handleKeyDown = (event) => {
       if (event.key === "Escape") {
         if (Number(document.documentElement.dataset.guardModalOpen ?? 0) > 0) {
