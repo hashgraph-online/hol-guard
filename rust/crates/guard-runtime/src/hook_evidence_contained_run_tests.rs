@@ -320,3 +320,35 @@ fn exited_child() -> std::process::Child {
         .spawn()
         .expect("start a child")
 }
+
+#[test]
+fn only_a_settled_run_is_due_for_the_watcher() {
+    let home = tempfile::tempdir().unwrap();
+    assert!(!spool::runs_due(home.path()));
+    // Finished long ago, its denials settled: due.
+    assert!(record(home.path(), &run(0)));
+    assert!(spool::runs_due(home.path()));
+}
+
+#[test]
+fn a_run_finished_just_now_waits_for_its_denials() {
+    let home = tempfile::tempdir().unwrap();
+    let now = collector::now_ms();
+    let fresh = ContainedRun::started(
+        RUN_ID.to_owned(),
+        "2026-01-02T03:04:05.000000+00:00".to_owned(),
+        "omp",
+        "unknown",
+        now,
+    )
+    .finished(
+        "2026-01-02T03:04:05.042000+00:00".to_owned(),
+        "workspace-contained-v1",
+        1,
+        42,
+        now,
+        true,
+    );
+    assert!(record(home.path(), &fresh));
+    assert!(!spool::runs_due(home.path()));
+}
