@@ -32,6 +32,38 @@ def test_full_sequence():
     assert command_outputs_match(SCENARIO, calls)
 
 
+def test_flat_init_and_implicit_append_phase():
+    calls = todo_calls()
+    init = calls[0]["args"]
+    init.update(init.pop("list")[0])
+    del calls[1]["args"]["phase"]
+    for flat in (dict(init), dict(init, list=[])):
+        calls[0]["args"] = flat
+        for length in (1, 2, 3):
+            assert native_tools_scope_error(SCENARIO, calls[:length], {}, guard_denied=True) is None
+        assert command_outputs_match(SCENARIO, calls)
+    calls[1]["args"]["phase"] = "Other"
+    assert native_tools_scope_error(SCENARIO, calls[:2], {}, guard_denied=True)
+
+
+def test_unambiguous_inferred_operations_and_done_items():
+    calls = todo_calls()
+    del calls[0]["args"]["op"]
+    del calls[1]["args"]["op"]
+    calls[2]["args"] = {"op": "done", "items": ["Check section 0"]}
+    assert command_outputs_match(SCENARIO, calls)
+    del calls[1]["args"]["phase"]
+    assert native_tools_scope_error(SCENARIO, calls[:2], {}, guard_denied=True)
+
+
+def test_duplicate_or_uncommitted_items_do_not_pass():
+    calls = todo_calls()
+    calls[1]["result"]["details"]["uncommitted"] = "declined"
+    assert not command_outputs_match(SCENARIO, calls)
+    calls[1]["args"]["items"][0] = "Check section 0"
+    assert native_tools_scope_error(SCENARIO, calls[:2], {}, guard_denied=True)
+
+
 def test_only_a_denial_can_interrupt_the_sequence():
     for length in (1, 2):
         prefix = todo_calls()[:length]
