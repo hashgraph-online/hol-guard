@@ -34174,12 +34174,12 @@ function UndoJournalPanel(props) {
   const restoreCall = (call) => void run(
     { kind: "call", id: call.call },
     call.origin === "run" ? "Restore what this command changed?" : "Undo this restore?",
-    `Guard puts back ${pathCountText(call.restorePaths)} as they were before. It keeps what it replaces first, so you can undo this too.`
+    `Guard puts back ${pathCountText(call.restorePaths)} as they were before. It keeps what it replaces first, so you can undo this too. Rebuildable folders such as node_modules are not kept, so edits inside them are lost.`
   );
   const restoreSession = (session) => void run(
     { kind: "session", id: session.session },
     "Restore everything this session changed?",
-    "Guard puts back every file the session's sandboxed commands changed, as it was before the first change. It keeps what it replaces first, so you can undo this too."
+    "Guard puts back every file the session's sandboxed commands changed, as it was before the first change. It keeps what it replaces first, so you can undo this too. Rebuildable folders such as node_modules are not kept, so edits inside them are lost."
   );
   const sessions = state.kind === "ready" ? state.sessions : state.previous;
   const shown = sessions && !showAll ? sessions.slice(0, SHOWN_SESSIONS) : sessions;
