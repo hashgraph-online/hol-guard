@@ -435,13 +435,12 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }: { scope?: stri
     {checking ? <p role="status">Checking this device…</p> : <form className="mt-3 space-y-3 text-sm" aria-busy={busy}
       onSubmit={event => { event.preventDefault(); if (!busy && !locked && !connected && !failed && (saved || (validTarget && validEnrollmentName(name.trim())))) void submit(); }}>
       {!saved && !locked && !connected && <>
-        <p>Choose a running agent and where you want to use it. You’ll review everything before joining.</p>
-        {!agents.length && <div className="space-y-2">
-          <p role="status">Start an agent in Swarm, then choose Add to Network. Only agents started through Guard can connect here.</p>
+        {agents.length ? <p>Choose a running agent and where you want to use it. You’ll review everything before joining.</p> : <div className="space-y-2">
+          <p role="status">You can set up this device now in Networks under “This device”. To register an agent, start it in Swarm and choose “Add to Network”.</p>
           {openSwarm && <ActionButton type="button" variant="quiet" onClick={openSwarm}>Open Swarm</ActionButton>}
         </div>}
         {!networks.length && <p role="status">Create or join a Network to continue.</p>}
-        <fieldset disabled={busy || loading || !!quote || needsConsent} className="grid min-w-0 gap-3 sm:grid-cols-2">
+        {agents.length > 0 && <fieldset disabled={busy || loading || !!quote || needsConsent} className="grid min-w-0 gap-3 sm:grid-cols-2">
           {agent && !agents.some(a => a.ref === agent) && <p role="status">That run is no longer available. Choose another managed agent.</p>}
           <label className={label}>Managed agent<select className={field} value={agents.some(a => a.ref === agent) ? agent : ""} onChange={e => setAgent(e.target.value)}>
             <option value="">Choose an agent</option>{agents.map(a => <option key={a.ref} value={a.ref}>{a.label}</option>)}
@@ -454,7 +453,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }: { scope?: stri
           {(owned === undefined || choice) && <label className={label + " sm:col-span-2"}>Agent name<input className={field} maxLength={120} readOnly={!!profileScope} value={name} onChange={e => setName(e.target.value)}
             aria-invalid={invalidName || undefined} aria-describedby={invalidName ? id+"-error" : undefined} /></label>}
           {invalidName && <p id={id+"-error"}>Use up to 120 characters and remove any control characters.</p>}
-        </fieldset>
+        </fieldset>}
         {quote && selected && destination && <div role="status" className="space-y-1 break-words rounded-lg bg-slate-50 p-3">
           <p><strong>{link ? "" : "Bill "}Guard Cloud account …{quote.billing.account_suffix}</strong> · Workspace …{quote.billing.workspace_suffix}</p>
           <p>{fee} {fee === 1 ? "credit" : "credits"} · {link ? "Preview" : "Quote"} expires <time dateTime={quote.expires_at}>{new Date(quote.expires_at).toLocaleString()}</time></p>
@@ -488,7 +487,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }: { scope?: stri
       }}>Check earlier receipt</ActionButton>}
       {error && <p role="alert" className="text-amber-900">{error}</p>}
       <div className="flex flex-wrap gap-3">
-        {primaryAction()}
+        {(agents.length > 0 || saved || needsConsent || connected || failed) && primaryAction()}
         {needsConsent && !locked && <ActionButton type="button" variant="quiet" onClick={reload}>
           Back to agent selection
         </ActionButton>}

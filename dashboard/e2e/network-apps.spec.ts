@@ -3,6 +3,26 @@ import { freeStateSnapshot } from "./fixture-states";
 import { openNetwork } from "./network-enrollment-fixtures";
 import { PROTECTION_CHECK_IDS } from "../src/protection-health";
 
+test("a device can be set up before starting an app", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const { calls, openTab } = await openNetwork(page);
+  const empty = (route: import("@playwright/test").Route) => route.fulfill({ json: {
+    schema: "guard-swarm-snapshot.v1", epoch: "one", observed_at_ms: 1, adapters: [], agents: [],
+    discovery: { state: "ready", limited: false, detail: "" },
+  } });
+  await page.route("**/v1/swarm", empty);
+  await openTab("Agents");
+  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  await expect(panel.getByRole("button", { name: "Open Swarm" })).toBeVisible();
+  await expect(panel.getByLabel("Managed agent")).toHaveCount(0);
+  await expect(panel.getByText(/set up this device now/i)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Set up or manage profiles" })).toBeVisible();
+  await page.unroute("**/v1/swarm", empty);
+  await panel.getByRole("button", { name: "Refresh agents" }).press("Enter");
+  await expect(panel.getByLabel("Managed agent")).toBeVisible();
+  expect(calls).toEqual([]);
+});
+
 test("local hook checks stay separate from cloud access", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   const { calls, openTab } = await openNetwork(page);
