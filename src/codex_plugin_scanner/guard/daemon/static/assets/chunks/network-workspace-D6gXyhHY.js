@@ -1203,18 +1203,18 @@ function useRegistrationName() {
   const [consent, setConsent] = reactExports.useState(false);
   const generation = reactExports.useRef(0);
   const away = reactExports.useRef(false);
-  const setName = reactExports.useCallback((value) => {
+  const clearLookup = reactExports.useCallback(() => {
     generation.current++;
-    setManual(value);
-    setConsent(false);
     setPage(void 0);
     setMessage("");
     setLoading(false);
     select("");
   }, []);
-  const clearLookup = reactExports.useCallback(() => {
-    if (page || loading) setName(manual);
-  }, [page, loading, manual, setName]);
+  const setName = reactExports.useCallback((value) => {
+    clearLookup();
+    setConsent(false);
+    setManual(value);
+  }, [clearLookup]);
   reactExports.useEffect(() => {
     const blur = () => {
       away.current = true;

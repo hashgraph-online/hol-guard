@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { openNetwork, selection, confirmation, intent_id } from "./network-enrollment-fixtures";
+import { openNetwork, selection, confirmation, intent_id, runtimeId, uaid } from "./network-enrollment-fixtures";
 import { freeStateSnapshot } from "./fixture-states";
 
 const scope = "a".repeat(64);
@@ -93,6 +93,23 @@ test("work names stay private until a matching registration preview is confirmed
   await expect(name).toHaveValue("Draft");
   await expect(panel.getByText(/publish “River”/)).toHaveCount(0);
   expect(calls).toEqual([]);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await choose.click();
+  await expect(name).toHaveValue("River");
+  await quote.click();
+  await page.route("**/broker/register", route => route.fulfill({ json: {
+    runtime_id: runtimeId, registration: "registered", uaid, awaiting_credits: false,
+  } }));
+  await panel.getByRole("button", { name: "Register for 7 credits" }).click();
+  await page.route("**/broker/intent", route => route.fulfill({ json: {
+    runtime_id: runtimeId, confirmed: true, expired: false,
+  } }));
+  await page.route("**/broker/pair", route => route.fulfill({ json: {
+    runtime_id: runtimeId, state: "paired", relay_uaid: uaid,
+  } }));
+  await panel.getByRole("button", { name: "Connect agent" }).click();
+  await panel.getByRole("button", { name: "Register another agent" }).click();
+  await expect(name).toHaveValue("");
 });
 
 test("a second computer compares a code before the first one allows private profile access", async ({ page }) => {

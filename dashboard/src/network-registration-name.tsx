@@ -15,18 +15,18 @@ export function useRegistrationName() {
   const [consent, setConsent] = useState(false);
   const generation = useRef(0);
   const away = useRef(false);
-  const setName = useCallback((value: string) => {
+  const clearLookup = useCallback(() => {
     generation.current++;
-    setManual(value);
-    setConsent(false);
     setPage(undefined);
     setMessage("");
     setLoading(false);
     select("");
   }, []);
-  const clearLookup = useCallback(() => {
-    if (page || loading) setName(manual);
-  }, [page, loading, manual, setName]);
+  const setName = useCallback((value: string) => {
+    clearLookup();
+    setConsent(false);
+    setManual(value);
+  }, [clearLookup]);
   useEffect(() => {
     const blur = () => { away.current = true; clearLookup(); };
     const focus = () => { away.current = false; };
