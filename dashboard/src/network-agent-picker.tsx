@@ -21,10 +21,10 @@ export async function managedAgents(signal?: AbortSignal) {
     const tool = snapshot.adapters.find(adapter => adapter.id === a.harness)?.label || a.harness;
     const label = a.label && a.label !== tool ? a.label + " · " + tool : tool;
     labels.set(label, (labels.get(label) ?? 0) + 1);
-    return [{ ref, provider, label, id: a.id }];
+    return [{ ref, provider, label, id: a.id, harness: a.harness }];
   });
-  return agents.map(({ ref, provider, label, id }) => ({
-    ref, provider, label: labels.get(label) === 1 ? label : label + " · " + id,
+  return agents.map(({ ref, provider, label, id, harness }) => ({
+    ref, provider, harness, label: labels.get(label) === 1 ? label : label + " · " + id,
   }));
 }
 

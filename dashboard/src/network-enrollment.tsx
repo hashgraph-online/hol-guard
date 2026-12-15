@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { ConnectGuardCloudButton } from "./connect-guard-cloud-button";
+import { NetworkAppChecks, type AppChecks } from "./network-app-checks";
 import { field, label, managedAgents, useAgentPicker } from "./network-agent-picker";
 import type { AgentNetworkLocalStatus } from "./guard-api";
 import { checkEarlierEnrollment, NetworkAlphaAccessRequired, NetworkConsentRequired, NetworkQuoteUnspent, NetworkRunEnded, NetworkSelectionChanged, recoverNetworkIntent, linkNetworkIdentity } from "./network-enrollment-api";
@@ -107,17 +108,19 @@ function saveConfirmation(confirmation?: SavedConfirmation): boolean {
   }
 }
 
-export function NetworkEnrollmentPanel({ status, initialAgent, scope, openSwarm }: { scope?: string; initialAgent?: string; status?: AgentNetworkLocalStatus; openSwarm?: () => void }) {
+type EnrollmentProps = { scope?: string; initialAgent?: string; openSwarm?: () => void; checks?: AppChecks };
+export function NetworkEnrollmentPanel({ status, ...props }: EnrollmentProps & { status?: AgentNetworkLocalStatus }) {
   if (status?.enrollment_auth !== "cloud_dpop_v1") return <p role="status">Update Guard to register agents with Guard Cloud.</p>;
-  return <Enrollment key={scope} scope={scope} initialAgent={initialAgent} networks={status.local_networks ?? []} openSwarm={openSwarm} />;
+  return <Enrollment key={props.scope} {...props} networks={status.local_networks ?? []} />;
 }
 
-function Enrollment({ networks, initialAgent, scope, openSwarm }: { scope?: string; initialAgent?: string; networks: NonNullable<AgentNetworkLocalStatus["local_networks"]>; openSwarm?: () => void }) {
+function Enrollment({ networks, initialAgent, scope, openSwarm, checks }: EnrollmentProps & { networks: NonNullable<AgentNetworkLocalStatus["local_networks"]> }) {
   const id = useId();
   useEffect(() => {
     if (initialAgent) document.getElementById(id)?.focus();
   }, [id, initialAgent]);
-  const [agents, setAgents] = useState<Awaited<ReturnType<typeof managedAgents>>>([]);
+  const [sessions, setAgents] = useState<Awaited<ReturnType<typeof managedAgents>>>();
+  const agents = sessions ?? [];
   const [agent, setAgent] = useState(initialAgent ?? "");
   const [network, setNetwork] = useState(scope ?? (networks.length === 1 ? networks[0].network_id : ""));
   const { name, setName, picker: workName, loading, profileScope, clearLookup } = useRegistrationName();
@@ -149,7 +152,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }: { scope?: stri
   const selected = agents.find(a => a.ref === agent);
   const destination = networks.find(n => n.network_id === network);
   const { picker, owned, setOwned, choice } = useAgentPicker(
-    !checking && !saved && !locked && !connected && !needsConsent, refresh, setName, setError, failure);
+    !!sessions?.length && !checking && !saved && !locked && !connected && !needsConsent, refresh, setName, setError, failure);
   const validTarget = !!destination && !!selected && (owned === undefined || !!choice);
   const link = owned !== undefined && selected ? {
     link_existing_uaid: owned.trim(), display_name: name.trim(), declared_provider: selected.provider,
@@ -176,6 +179,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }: { scope?: stri
     const version = ++enrollmentVersion;
     const current = () => version === enrollmentVersion && !controller.signal.aborted;
     setChecking(true);
+    setAgents(undefined);
     setError("");
     setLocked(false);
     setReplacement(undefined);
@@ -212,8 +216,9 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }: { scope?: stri
         }
       }
       setRuntime(undefined);
-      const list = await managedAgents(controller.signal);
+      const list = await managedAgents(controller.signal).catch(() => undefined);
       if (current()) {
+        if (!list) return setError("Guard couldn’t check Swarm sessions. Choose Refresh agents to try again.");
         setAgents(list);
         if (list.length === 1) setAgent(previous => previous || list[0].ref);
       }
@@ -257,6 +262,15 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }: { scope?: stri
     setNeedsConsent(false);
     setRefresh(value => value + 1);
   }
+  async function findReplacement(version: number) {
+    const list = await managedAgents().catch(() => undefined);
+    if (version !== enrollmentVersion) return;
+    setAgents(list);
+    setReplacement("");
+    setError(!list ? "Guard couldn’t check Swarm sessions. Choose Refresh agents to try again."
+      : !list.length ? "Start a session in Swarm, then refresh agents to connect without paying again."
+      : "The original run is unavailable. Choose a managed agent to connect to this registration without paying again.");
+  }
   async function submit() {
     if (submitting.current || needsConsent || loading) return;
     submitting.current = true;
@@ -265,7 +279,10 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }: { scope?: stri
     setError("");
     try {
       if (runtime?.registration === "registered" && saved) {
-        if (replacement === "") return;
+        if (replacement === "") {
+          if (!agents.length) await findReplacement(version);
+          return;
+        }
         pairing.current = "sending";
         const verified = await recoverNetworkIntent(saved.intent_id, saved.quote_id);
         if (version !== enrollmentVersion || needsPairCheck()) return;
@@ -373,11 +390,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }: { scope?: stri
         return;
       }
       if (reason instanceof NetworkRunEnded && runtime?.registration === "registered") {
-        const list = await managedAgents().catch(() => []);
-        if (version !== enrollmentVersion) return;
-        setAgents(list);
-        setReplacement("");
-        setError("The original run is unavailable. Choose a managed agent to connect to this registration without paying again.");
+        await findReplacement(version);
         return;
       }
       const accessChanged = reason instanceof NetworkSelectionChanged || reason instanceof NetworkConsentRequired || reason instanceof NetworkAlphaAccessRequired;
@@ -404,7 +417,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }: { scope?: stri
   const failed = runtime?.registration === "failed";
   function actionLabel() {
     if (busy) return "Working…";
-    if (registered && replacement !== undefined) return "Connect replacement agent";
+    if (registered && replacement !== undefined) return agents.length ? "Connect replacement agent" : "Refresh agents";
     if (registered) return "Connect agent";
     if (saved?.runtime_id) return "Check registration";
     if (saved?.quote_id === null) return "Check link status";
@@ -421,19 +434,21 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }: { scope?: stri
     }}>
       {failed ? "Clear saved confirmation" : "Register another agent"}</ActionButton>;
     if (locked) return null;
-    return <ActionButton key="submit" type="submit" disabled={busy || loading || replacement === "" || (!saved && (!validTarget || !validEnrollmentName(name.trim())))}>{actionLabel()}</ActionButton>;
+    return <ActionButton key="submit" type="submit" disabled={busy || loading || (replacement === "" && agents.length > 0) || (!saved && (!validTarget || !validEnrollmentName(name.trim())))}>{actionLabel()}</ActionButton>;
   }
   function secondaryLabel() {
     if (quote) return "Edit details";
     if (saved || locked) return "Check saved registration";
     return "Refresh agents";
   }
-  return <section className="rounded-2xl border border-slate-200 bg-white p-5" aria-labelledby={id}>
+  return <>
+    {checks && <NetworkAppChecks {...checks} sessions={sessions} />}
+    <section className="rounded-2xl border border-slate-200 bg-white p-5" aria-labelledby={id}>
     <h3 data-enrollment-title tabIndex={-1} id={id} className="font-semibold text-brand-dark">Register an agent with Broker</h3>
     <EarlierReceipt />
     {checking ? <p role="status">Checking this device…</p> : <form className="mt-3 space-y-3 text-sm" aria-busy={busy}
       onSubmit={event => { event.preventDefault(); if (!busy && !locked && !connected && !failed && (saved || (validTarget && validEnrollmentName(name.trim())))) void submit(); }}>
-      {!saved && !locked && !connected && <>
+      {sessions && !saved && !locked && !connected && <>
         {agents.length ? <p>Choose a session you started in Swarm. You’ll review the agent and Network before registering.</p> : <div className="space-y-2">
           <p role="status">You can set up this device now with your apps closed. To add a local agent later, start it in Swarm and choose “Add to Network”.</p>
           {openSwarm && <ActionButton type="button" variant="quiet" onClick={openSwarm}>Open Swarm</ActionButton>}
@@ -467,7 +482,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }: { scope?: stri
       {runtime?.registration === "pending" && <p role="status">{runtime.awaiting_credits ? "Add credits to your Broker account. Registration will resume when the balance covers the quote." : "Registration is pending."}</p>}
       {(registered || connected) && <div role="status"><p>{connected ? "Agent connected. It can use the relay when it joins a Network." : "Agent registered. Connect it to Guard to use the relay."}</p>
         {runtime?.uaid && <p className="break-all select-all font-mono">{runtime.uaid}</p>}</div>}
-      {replacement !== undefined && !connected && <label className={label}>Replacement agent
+      {replacement !== undefined && agents.length > 0 && !connected && <label className={label}>Replacement agent
         <select className={field} disabled={busy} value={replacement} onChange={e => setReplacement(e.target.value)}>
           <option value="">Choose a managed agent</option>
           {agents.map(a => <option key={a.ref} value={a.ref}>{a.label}</option>)}
@@ -495,5 +510,6 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }: { scope?: stri
           {secondaryLabel()}</ActionButton>}
       </div>
     </form>}
-  </section>;
+    </section>
+  </>;
 }

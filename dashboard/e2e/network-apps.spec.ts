@@ -57,6 +57,30 @@ test("same-name sessions show the selected local tool before any purchase", asyn
   expect(calls).toEqual([{ action: "quote", body: { agent_ref: "sha256:" + "c".repeat(64), network_id: "alpha" } }]);
 });
 
+test("session lookup failure clears stale runs and retries without a registration", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const { calls, openTab } = await openNetwork(page);
+  await page.route("**/v1/runtime**", route => route.fulfill({ json: {
+    ...freeStateSnapshot, managed_installs: [{ harness: "codex", active: true }],
+  } }));
+  await page.reload();
+  await openTab("Agents");
+  const checks = page.getByRole("region", { name: "Local app checks" });
+  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  await expect(panel.getByLabel("Managed agent")).toBeVisible();
+  await page.route("**/v1/swarm", route => route.fulfill({ status: 503, json: {} }), { times: 1 });
+  await panel.getByRole("button", { name: "Refresh agents" }).click();
+  await expect(panel.getByRole("alert")).toContainText("couldn’t check Swarm sessions");
+  await expect(panel.getByLabel("Managed agent")).toHaveCount(0);
+  await expect(panel.getByText("Check saved registration")).toHaveCount(0);
+  await expect(checks).not.toContainText("1 managed session");
+  await panel.getByRole("button", { name: "Refresh agents" }).click();
+  await expect(checks).toContainText("1 managed session");
+  await expect(checks).not.toContainText("private");
+  await expect(panel.getByLabel("Managed agent")).toBeVisible();
+  expect(calls).toEqual([]);
+});
+
 test("local hook checks stay separate from cloud access", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   const { calls, openTab } = await openNetwork(page);
