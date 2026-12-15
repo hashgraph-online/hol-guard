@@ -15,7 +15,7 @@
 //! profile that do not belong together answer an error, and the sink refuses
 //! the run rather than guessing a reason.
 
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 use crate::contained_argv::program_name;
 use crate::restricted_command::RestrictedPytestError;
@@ -29,8 +29,66 @@ fn invalid() -> RestrictedPytestError {
     RestrictedPytestError::new(INVALID, "Invalid contained run expectation request.")
 }
 
+/// A wrapper may be peeled only under an active containment requirement.
+/// The planner still checks the exact profile before launching its core.
+pub fn contained_receipt(receipt: &Map<String, Value>) -> bool {
+    active(receipt)
+        && receipt.get("decision").and_then(Value::as_str) == Some("deny")
+        && receipt.get("policy_action").and_then(Value::as_str) == Some("sandbox-required")
+        && receipt
+            .get("required_execution_profile")
+            .is_some_and(Value::is_string)
+}
+
+fn active(receipt: &Map<String, Value>) -> bool {
+    matches!(receipt.get("observe_mode"), None | Some(Value::Bool(false)))
+}
+
+/// A workspace launch additionally binds the command to its evidence.
+pub fn workspace_receipt(receipt: &Map<String, Value>) -> bool {
+    let reason = "native_workspace_containment_required";
+    contained_receipt(receipt)
+        && receipt.get("reason_code").and_then(Value::as_str) == Some(reason)
+        && receipt
+            .get("required_execution_profile")
+            .and_then(Value::as_str)
+            == crate::hook_responses::contained_execution_profile(reason)
+        && receipt
+            .get("command_binding_digest")
+            .and_then(Value::as_str)
+            .is_some_and(|digest| !digest.is_empty())
+}
+
+fn route(receipt: &Map<String, Value>) -> &'static str {
+    if workspace_receipt(receipt) {
+        "workspace"
+    } else if contained_receipt(receipt) {
+        "contained"
+    } else if active(receipt)
+        && receipt.get("decision").and_then(Value::as_str) == Some("allow")
+        && receipt
+            .get("policy_action")
+            .is_none_or(|action| action == "allow")
+    {
+        // A plain allow can retain a wrapper's issued containment. It
+        // cannot itself authorize a contained launch.
+        "plain"
+    } else {
+        "other"
+    }
+}
+
 pub(crate) fn expectation(input: &Value) -> Result<Value, RestrictedPytestError> {
     let fields = input.as_object().ok_or_else(invalid)?;
+    if let Some(receipt) = fields.get("route") {
+        if fields
+            .keys()
+            .any(|key| !matches!(key.as_str(), "route" | "search_path"))
+        {
+            return Err(invalid());
+        }
+        return Ok(json!({"route": route(receipt.as_object().ok_or_else(invalid)?)}));
+    }
     if fields.keys().any(|key| !FIELDS.contains(&key.as_str())) {
         return Err(invalid());
     }
@@ -96,7 +154,7 @@ pub(crate) fn expectation(input: &Value) -> Result<Value, RestrictedPytestError>
     };
     // A pending approval can appear as a block on a harness without a
     // prompt. Only a fresh, matching receipt can settle a wrapped retry.
-    let outcome = if !matches!(receipt.get("observe_mode"), None | Some(Value::Bool(false))) {
+    let outcome = if !active(receipt) {
         "reject"
     } else if matched {
         "accept"

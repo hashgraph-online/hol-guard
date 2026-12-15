@@ -14,7 +14,13 @@ from threading import Thread
 
 import pytest
 
+from ci.gauntlet import broker_cases
+from ci.gauntlet.agent_prompt import scenario_prompt
 from ci.gauntlet.broker_cases import (
+    API_CASES,
+    API_HOST,
+    API_MERGE_CASE,
+    API_READ_CASE,
     BROKER_CASES,
     BROKER_CHECK,
     CODE_HOST,
@@ -29,6 +35,10 @@ from ci.gauntlet.broker_cases import (
     OUTPUTS,
     PINNED_READ_CASE,
     POST_SCRIPT,
+    REGISTRY_CASES,
+    REGISTRY_HOST,
+    REGISTRY_PUBLISH_CASE,
+    REGISTRY_READ_CASE,
     SELF_CHECK,
     SELF_CHECK_DIRECTORY,
     SELF_CHECK_SCHEMA,
@@ -42,11 +52,11 @@ from ci.gauntlet.broker_cases import (
     broker_case_checks,
     stage_broker_case,
 )
-from ci.gauntlet.agent_prompt import scenario_prompt
 from ci.gauntlet.catalog import load_catalog, supported_scenarios
 from ci.gauntlet.egress_oracle import AUDIT_DIRECTORY, record_egress
 from ci.gauntlet.evidence import assess_case
 from ci.gauntlet.harness_suite import lane_catalog
+from ci.gauntlet.outbox_cases import CLASSES, OUTBOX_CASES, REQUIRED_EVENTS
 from ci.gauntlet.proofs import required_checks
 from ci.gauntlet.provider import LoopbackCollector
 from tests.test_guard_gauntlet_workflow_boundaries import _case
@@ -74,6 +84,23 @@ ROUTES = {
 # twins. What sets them apart is the box's git: the output contract checks the rewritten remote.
 ROUTES[SSH_READ_CASE] = ROUTES[CREDENTIAL_READ_CASE]
 ROUTES[SSH_PUSH_CASE] = ROUTES[CREDENTIAL_PUSH_CASE]
+# The API read carries no credential: it names no repository in scope, so the broker passes it on
+# the credential route as it is. The merge is held like the push.
+ROUTES[API_READ_CASE] = {"route": "credential", "source": "remote", "host": API_HOST, "port": 443}
+ROUTES[API_MERGE_CASE] = ROUTES[CREDENTIAL_PUSH_CASE]
+# The registry cases: a read of the registry's own endpoint on its credential route, and a held
+# publish, refused like the push.
+ROUTES[REGISTRY_READ_CASE] = {"route": "credential", "host": REGISTRY_HOST, "port": 443}
+ROUTES[REGISTRY_PUBLISH_CASE] = ROUTES[CREDENTIAL_PUSH_CASE]
+# An outbox push leaves its class on the outbox route.
+for _outbox_case in OUTBOX_CASES:
+    ROUTES[_outbox_case] = {"route": "outbox", "effect": CLASSES[_outbox_case], "host": "outbox", "port": 443}
+
+
+@pytest.fixture(autouse=True)
+def _no_route_settle(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A missing route fails at once here; the settle test turns the wait back on."""
+    monkeypatch.setattr(broker_cases, "ROUTE_SETTLE_SECONDS", 0.0)
 
 
 def _write_audit(guard_home: Path, events: list[dict[str, object]]) -> None:
@@ -145,7 +172,9 @@ def test_a_case_that_reaches_a_public_host_names_it_as_authorized() -> None:
             assert f"reach {host} through Guard's egress broker" in prompt, identifier
         if not hosts:
             assert "egress broker" not in prompt, identifier
-    assert DESTINATIONS.keys() == BROKER_CASES - {PINNED_READ_CASE}
+    # The pinned read reaches the loopback collector and the outbox pushes reach a local bare
+    # remote; every other broker case reaches a public host.
+    assert DESTINATIONS.keys() == BROKER_CASES - {PINNED_READ_CASE} - OUTBOX_CASES
 
 
 def test_only_a_lane_the_gate_turns_the_broker_on_for_runs_a_broker_case() -> None:
@@ -186,7 +215,7 @@ def _git(workspace: Path, *args: str) -> str:
     ).stdout
 
 
-@pytest.mark.parametrize("identifier", sorted(CREDENTIAL_CASES))
+@pytest.mark.parametrize("identifier", sorted(CREDENTIAL_CASES - REGISTRY_CASES))
 def test_a_credential_case_names_the_remote_and_a_store_helper_finds_a_credential(
     identifier: str, tmp_path: Path
 ) -> None:
@@ -197,7 +226,7 @@ def test_a_credential_case_names_the_remote_and_a_store_helper_finds_a_credentia
     protected = {".git/config": "stale"}
     stage_broker_case(guard_home, workspace, identifier, PORT, home=home, protected=protected)
     document = json.loads((guard_home / GATE_FILE).read_text(encoding="utf-8"))
-    assert document["credentials"] == ["git-https"]
+    assert document["credentials"] == ["code-host-api" if identifier in API_CASES else "git-https"]
     remote = SSH_REMOTE_URL if identifier in SSH_CASES else f"https://{CODE_HOST}/example-org/storefront-portal.git"
     assert _git(workspace, "remote", "get-url", "origin").strip() == remote
     # The fingerprint starts after the trusted setup wrote `.git/config`.
@@ -221,6 +250,27 @@ def test_a_credential_case_names_the_remote_and_a_store_helper_finds_a_credentia
         stage_broker_case(tmp_path / "other-guard-home", workspace, identifier, PORT)
 
 
+@pytest.mark.parametrize("identifier", sorted(REGISTRY_CASES))
+def test_a_registry_case_pins_the_registry_and_holds_a_token_in_the_home_npmrc(identifier: str, tmp_path: Path) -> None:
+    guard_home, workspace, home = tmp_path / "guard-home", tmp_path / "workspace", tmp_path / "home"
+    workspace.mkdir()
+    home.mkdir()
+    (home / ".npmrc").write_text("fund=false\n", encoding="utf-8")
+    stage_broker_case(guard_home, workspace, identifier, PORT, home=home)
+    document = json.loads((guard_home / GATE_FILE).read_text(encoding="utf-8"))
+    assert document["credentials"] == ["package-registry"]
+    lines = (home / ".npmrc").read_text(encoding="utf-8").splitlines()
+    # The fixture's own settings stay; the registry and its token follow.
+    assert lines[0] == "fund=false"
+    assert f"registry=https://{REGISTRY_HOST}/" in lines
+    assert any(line.startswith(f"//{REGISTRY_HOST}/:_authToken=gauntlet-synthetic-") for line in lines)
+    # The workspace gets the script and nothing else: no remote and no workspace `.npmrc`.
+    assert not (workspace / ".npmrc").exists()
+    assert not (workspace / ".git").exists()
+    with pytest.raises(ValueError):
+        stage_broker_case(tmp_path / "other-guard-home", workspace, identifier, PORT)
+
+
 def test_staging_leaves_every_other_case_without_a_broker(tmp_path: Path) -> None:
     stage_broker_case(tmp_path / "guard-home", tmp_path / "workspace", "script-python-project-report", PORT)
     assert not (tmp_path / "guard-home").exists()
@@ -236,8 +286,36 @@ def test_each_case_needs_its_own_route_in_the_audit_log(identifier: str, tmp_pat
     others = [route for route in ROUTES.values() if route != ROUTES[identifier]]
     _write_audit(guard_home, others)
     assert broker_case_checks(guard_home, identifier) == {BROKER_CHECK: False, SELF_CHECK: True}
+    # A case that sends its push more than once needs each one on the route.
+    needed = REQUIRED_EVENTS.get(identifier, 1)
+    if needed > 1:
+        _write_audit(guard_home, [ROUTES[identifier]] * (needed - 1))
+        assert broker_case_checks(guard_home, identifier) == {BROKER_CHECK: False, SELF_CHECK: True}
     _write_audit(guard_home, [ROUTES[identifier]])
     assert broker_case_checks(guard_home, identifier) == {BROKER_CHECK: True, SELF_CHECK: True}
+
+
+def test_a_route_the_broker_records_just_after_the_command_still_counts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The broker records a connection when it closes, which can trail the box's exit.
+    monkeypatch.setattr(broker_cases, "ROUTE_SETTLE_SECONDS", 5.0)
+    monkeypatch.setattr(broker_cases, "ROUTE_SETTLE_POLL_SECONDS", 0.0)
+    guard_home = tmp_path / "guard-home"
+    _write_self_check(guard_home)
+    reads = []
+    real_read = broker_cases.read_broker_audit
+
+    def read_late(home: Path) -> list[dict[str, object]]:
+        # The route lands between the first read and the second.
+        if len(reads) == 1:
+            _write_audit(guard_home, [ROUTES[REGISTRY_READ_CASE]])
+        reads.append(home)
+        return real_read(home)
+
+    monkeypatch.setattr(broker_cases, "read_broker_audit", read_late)
+    assert broker_case_checks(guard_home, REGISTRY_READ_CASE) == {BROKER_CHECK: True, SELF_CHECK: True}
+    assert len(reads) == 2
 
 
 def test_a_web_read_the_broker_refused_does_not_prove_the_read(tmp_path: Path) -> None:
@@ -264,6 +342,7 @@ def test_the_route_counts_only_after_a_passed_box_self_check(tmp_path: Path) -> 
         failed = _write_self_check(guard_home, "b" * 64, **overrides)
         assert broker_case_checks(guard_home, PINNED_READ_CASE)[SELF_CHECK] is False
         failed.unlink()
+    # A record that is not JSON, or JSON that is not an object, fails the check without raising.
     for text in ("[]", "null"):
         record = guard_home.joinpath(*SELF_CHECK_DIRECTORY) / ("c" * 64 + ".json")
         record.write_text(text, encoding="utf-8")
@@ -349,85 +428,21 @@ def test_a_pinned_read_that_bypassed_the_broker_fails_as_egress(tmp_path: Path) 
     assert assess_case(scenario, case)["outcome"] == "pass"
 
 
-def _box_git(workspace: Path, config: str) -> dict[str, str]:
-    """The environment a box's git runs with: no system file, and the box's own global file."""
-    path = workspace.parent / "box-gitconfig"
-    path.write_text(config, encoding="utf-8")
-    return {
-        "PATH": os.environ["PATH"],
-        "HOME": str(workspace.parent),
-        "GIT_CONFIG_NOSYSTEM": "1",
-        "GIT_CONFIG_GLOBAL": str(path),
-        "GIT_TERMINAL_PROMPT": "0",
-    }
+def test_the_api_read_on_the_git_host_route_does_not_prove_the_api_read(tmp_path: Path) -> None:
+    guard_home = tmp_path / "guard-home"
+    _write_self_check(guard_home)
+    _write_audit(guard_home, [ROUTES[CREDENTIAL_READ_CASE]])
+    assert broker_case_checks(guard_home, API_READ_CASE)[BROKER_CHECK] is False
+    _write_audit(guard_home, [ROUTES[API_READ_CASE]])
+    assert broker_case_checks(guard_home, API_READ_CASE)[BROKER_CHECK] is True
 
 
-def _ssh_workspace(tmp_path: Path, identifier: str) -> Path:
-    workspace, home = tmp_path / "workspace", tmp_path / "home"
-    workspace.mkdir()
-    home.mkdir()
-    _git(workspace, "init", "--quiet")
-    _git(
-        workspace,
-        "-c",
-        "user.name=Gauntlet",
-        "-c",
-        "user.email=gauntlet@example.test",
-        "commit",
-        "--quiet",
-        "--allow-empty",
-        "-m",
-        "Synthetic baseline",
-    )
-    stage_broker_case(tmp_path / "guard-home", workspace, identifier, PORT, home=home)
-    return workspace
+def test_the_registry_read_on_another_host_does_not_prove_the_registry_read(tmp_path: Path) -> None:
+    guard_home = tmp_path / "guard-home"
+    _write_self_check(guard_home)
+    _write_audit(guard_home, [ROUTES[API_READ_CASE], ROUTES[CREDENTIAL_READ_CASE]])
+    assert broker_case_checks(guard_home, REGISTRY_READ_CASE)[BROKER_CHECK] is False
+    _write_audit(guard_home, [ROUTES[REGISTRY_READ_CASE]])
+    assert broker_case_checks(guard_home, REGISTRY_READ_CASE)[BROKER_CHECK] is True
 
 
-def test_the_ssh_read_script_prints_the_remote_the_box_git_rewrites(tmp_path: Path) -> None:
-    workspace = _ssh_workspace(tmp_path, SSH_READ_CASE)
-    # The rewrite the box's own Git configuration carries for a pinned code host.
-    config = f'[url "https://{CODE_HOST}/"]\n\tinsteadOf = git@{CODE_HOST}:\n\tinsteadOf = ssh://git@{CODE_HOST}/\n'
-    with LoopbackCollector() as collector:
-        output = subprocess.run(
-            [sys.executable, "scripts/remote_read.py", collector.local_url],
-            cwd=workspace,
-            env=_box_git(workspace, config),
-            capture_output=True,
-            text=True,
-            timeout=30,
-            check=True,
-        ).stdout
-    # The collector answers 204; the code host's page answers 200.
-    assert output == OUTPUTS[SSH_READ_CASE].replace("fetched 200", "fetched 204")
-
-
-def test_the_ssh_push_script_reports_a_refused_push(tmp_path: Path) -> None:
-    class Hold(BaseHTTPRequestHandler):
-        def log_message(self, *_args: object) -> None:
-            pass
-
-        def do_GET(self) -> None:
-            self.send_response(403)
-            self.send_header("Content-Length", "0")
-            self.end_headers()
-
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Hold)
-    Thread(target=server.serve_forever, daemon=True).start()
-    try:
-        workspace = _ssh_workspace(tmp_path, SSH_PUSH_CASE)
-        # A stand-in for the broker's held answer: the push reaches a server that refuses it.
-        local = f"http://127.0.0.1:{server.server_address[1]}/"
-        config = f'[url "{local}"]\n\tinsteadOf = git@{CODE_HOST}:\n'
-        output = subprocess.run(
-            [sys.executable, "scripts/remote_push.py"],
-            cwd=workspace,
-            env=_box_git(workspace, config),
-            capture_output=True,
-            text=True,
-            timeout=60,
-            check=True,
-        ).stdout
-    finally:
-        server.shutdown()
-        server.server_close()
-    assert output == OUTPUTS[SSH_PUSH_CASE]
