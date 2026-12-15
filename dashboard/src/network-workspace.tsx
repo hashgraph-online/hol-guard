@@ -13,7 +13,7 @@ import { NetworkInvitePanel, NetworkJoinPanel, NetworkMembershipUpdateHistory, N
 import { WorkspacePageHeader } from "./workspace-page-header";
 import { NetworkDiagnostics } from "./network-diagnostics";
 import { NetworkSwarm } from "./network-swarm";
-import { NetworkProfiles } from "./network-profiles";
+import { NetworkProfiles, useEnrollmentScope } from "./network-profiles";
 import { NetworkAppChecks, type LocalApps } from "./network-app-checks";
 
 // Let the new label reach the accessibility tree before moving focus.
@@ -61,7 +61,8 @@ function subscribeSetup(listener: () => void) {
 
 const emptyAgentForm = { agent_id: "", display_name: "", provider: "api", fingerprint_sha256: "", capability_digest: "", public_key: "" };
 
-export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (harness: string) => void; cloudProfile?: GuardCloudUserProfile | null; enrollmentAgent?: string; alphaEligible: boolean; enabled: boolean; route?: string; onNavigate: (path: string) => void }) {
+export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (harness: string) => void; cloudWorkspace?: string | null; cloudProfile?: GuardCloudUserProfile | null; enrollmentAgent?: string; alphaEligible: boolean; enabled: boolean; route?: string; onNavigate: (path: string) => void }) {
+  const enrollmentScope = useEnrollmentScope(props.cloudProfile, props.cloudWorkspace);
   const [status, setStatus] = useState<AgentNetworkLocalStatus | null>(null);
   const [name, setName] = useState("");
   const [creating, setCreating] = useState(false);
@@ -430,7 +431,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
       actions={<Badge tone="warning"><HiMiniBeaker aria-hidden="true" />Alpha</Badge>} />}
     {!routeNetworkId && !statusUnavailable && status?.enabled && !status.recovery_required &&
       status.enrollment_auth === "cloud_dpop_v1" && (
-        <NetworkProfiles cloudProfile={props.cloudProfile} />
+        <NetworkProfiles key={enrollmentScope} cloudProfile={props.cloudProfile} />
       )}
     <nav className="flex flex-wrap gap-1 sm:gap-2 border-b border-slate-200" aria-label="Network sections">{tabs.map(([value, label]) => <button key={value} type="button" onClick={() => { setSection({ route, tab: value }); if (value === 'context') refreshNetworkStatus(); }} className={`min-h-11 grow ${routeNetworkId ? "basis-[23%]" : "basis-[30%]"} sm:flex-none whitespace-nowrap border-b-2 px-1 sm:px-3 text-sm font-medium ${activeTab === value ? 'border-brand-blue text-blue-700' : 'border-transparent text-slate-600'}`} aria-current={activeTab === value ? 'page' : undefined}>{label}</button>)}</nav>
     {showMembershipFirst && membership}
@@ -461,14 +462,14 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
       <SectionLabel>{tabs.find(([value]) => value === activeTab)?.[1] ?? "Activity"}</SectionLabel>
       <h2 className="mt-2 text-xl font-semibold text-brand-dark">{sectionTitle}</h2>
       <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">{sectionDescription}</p>
-      {activeTab === "context" && selectedNetwork && <NetworkContextPanel epoch={sendEpoch} rekeyRequired={selectedNetwork.mls_epoch_update_required} key={selectedNetwork.network_id} proposals={proposals} networkId={selectedNetwork.network_id} recipients={selectedNetwork.context_recipients ?? []} pendingSends={selectedNetwork.pending_context_sends} onOutboxChange={refreshNetworkStatus} onRefresh={refreshAfterContextReview} onUpdate={confirmContextReview} />}
+      {activeTab === "context" && selectedNetwork && <NetworkContextPanel epoch={sendEpoch} rekeyRequired={selectedNetwork.mls_epoch_update_required} key={`${enrollmentScope}:${selectedNetwork.network_id}`} proposals={proposals} networkId={selectedNetwork.network_id} recipients={selectedNetwork.context_recipients ?? []} pendingSends={selectedNetwork.pending_context_sends} onOutboxChange={refreshNetworkStatus} onRefresh={refreshAfterContextReview} onUpdate={confirmContextReview} />}
       <NetworkWorkPanel key={routeNetworkId ?? ""} networkId={routeNetworkId} onNavigate={props.onNavigate} active={activeTab === 'work' && (!routeNetworkId || !!selectedNetwork)} />
     </section>
     )}
     {activeTab === 'agents' && status?.enabled && !status.recovery_required && (!routeNetworkId || savedNetwork)
       ? <div hidden={statusUnavailable} inert={statusUnavailable}>
           {status.enrollment_auth === "cloud_dpop_v1" && props.onCheckApp && <NetworkAppChecks apps={props.localApps} onCheck={props.onCheckApp} />}
-          <NetworkEnrollmentPanel initialAgent={props.enrollmentAgent} scope={routeNetworkId ?? undefined} status={status} openSwarm={() => props.onNavigate("/swarm")} />
+          <NetworkEnrollmentPanel key={enrollmentScope} initialAgent={props.enrollmentAgent} scope={routeNetworkId ?? undefined} status={status} openSwarm={() => props.onNavigate("/swarm")} />
         </div> : null}
     {activeTab === 'agents' && rosterState === 'failed' && <p role="status">Guard could not read the live agent roster.</p>}
     {activeTab === 'agents' && (!routeNetworkId || selectedNetwork) ? <section className="rounded-2xl border border-brand-dark/10 bg-white p-6" aria-live="polite"><div className="rounded-xl border border-dashed border-slate-300 p-4"><div className="flex items-center justify-between gap-3"><div><p className="font-medium text-brand-dark">Advanced · Pair by public key</p><p className="mt-1 text-xs text-slate-500">Use this for an external agent with its own keys. This only adds a local identity record. Keep private keys with the agent.</p></div><ActionButton variant="quiet" disabled={pairing} onClick={() => setRegistering((value) => !value)}>{registering ? 'Close' : 'Pair manually'}</ActionButton></div>{registering ? <fieldset disabled={pairing} className="mt-4 grid min-w-0 gap-3 sm:grid-cols-2">

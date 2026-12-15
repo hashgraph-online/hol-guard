@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { ActionButton, Badge } from "./approval-center-primitives";
 import { requestContextWorkspace, type ContextProof, type ContextWorkspaceScope } from "./context-assistance/workspaces-api";
 import { AgentNetworkContextApprovalStaleError, fetchWithGuardAuth, prepareAgentNetworkContext, submitAgentNetworkHookEffect, type AgentNetworkContextApproval, type AgentNetworkContextRecipient, type AgentNetworkPendingContextSend } from "./guard-api";
@@ -44,7 +44,10 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
   onOutboxChange?: () => void;
 }) {
   const id = useId();
-  const [recipientKeyId, setRecipient] = useState("");
+  // The panel is remounted on Network, account or workspace changes. A late
+  // reply from the old draft must never start another request.
+  const composer = useRef<HTMLDivElement>(null);
+  const [recipient, setRecipient] = useState<AgentNetworkContextRecipient>();
   const [scopeId, setScope] = useState("");
   const [text, setText] = useState("");
   const [work, setWork] = useState<typeof initialWork | null>(null);
@@ -57,7 +60,17 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
-  const chosen = recipients.find((recipient) => recipient.key_id === recipientKeyId);
+  const chosen = recipients.find(r => r.key_id === recipient?.key_id && r.uaid === recipient.uaid);
+  const recipientKeyId = chosen?.key_id ?? "";
+  const currentRecipient = useRef(chosen);
+  useLayoutEffect(() => {
+    currentRecipient.current = chosen;
+    if (!recipient || chosen || binding || busy) return;
+    setRecipient(undefined);
+    resetSend();
+    setConfirm(false);
+    setError("Recipient changed. Choose who should receive your draft again.");
+  }, [recipient, chosen, binding, busy]);
   const workspace = workspaces.find((scope) => scope.scope_id === scopeId);
   const size = encoder.encode(text).length;
   const fits = size <= noteByteLimit && noteFitsRelay(text);
@@ -117,7 +130,7 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
   }
 
   async function send(proof?: ContextProof) {
-    if (!canPrepare) return;
+    if (!canPrepare || !chosen) return;
     setCanceled(false);
     setBusy(true);
     setError(null);
@@ -133,7 +146,13 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
           packageId: crypto.randomUUID(),
           expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(), text,
         };
+        if (!composer.current) return;
         const draft = await prepareAgentNetworkContext({ networkId, recipientKeyId, ...content });
+        if (!composer.current || currentRecipient.current?.uaid !== chosen.uaid) {
+          // Encryption can consume the last send before a key update.
+          onOutboxChange?.();
+          return;
+        }
         packet = draft.envelope;
         if (currentEpoch.current !== epoch || (epoch != null && packet.epoch !== epoch) || packet.network_id !== networkId || packet.recipient_key_id !== recipientKeyId) {
           throw new DraftError("Network keys changed. Refresh the Network before sending.");
@@ -146,13 +165,18 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
         setExpiresAt(relayExpiry || content.expiresAt);
       }
       const approved = await requestContextWorkspace("workspace-grant", {
-        action: "approve_network_context_send", scope_id: scopeId, envelope: packet,
+        action: "approve_network_context_send", scope_id: scopeId, recipient_uaid: chosen.uaid, envelope: packet,
       }, proof).catch((failure: unknown) => {
         if (failure instanceof Error && "code" in failure && failure.code === "approval_gate_required") {
           throw new DraftError("Enter your current approval credentials and try again.");
         }
         throw new DraftError("Guard couldn’t confirm approval. Check the approval gate and try again.");
       });
+      if (!composer.current) {
+        // The approval can outlive this form. Refresh without starting delivery.
+        onOutboxChange?.();
+        return;
+      }
       const candidate = approved.binding as Partial<AgentNetworkContextApproval> | undefined;
       if (typeof candidate?.effect_digest !== "string") {
         throw new DraftError("Guard did not confirm the approval. Try again with this draft.");
@@ -224,7 +248,7 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
   let sendLabel = "Approve and send";
   if (busy) sendLabel = "Sending…";
   else if (envelope) sendLabel = "Retry approval";
-  return <div className="mt-5 space-y-3 rounded-xl border border-slate-200 p-4">
+  return <div ref={composer} className="mt-5 space-y-3 rounded-xl border border-slate-200 p-4">
     <h3 className="font-medium text-brand-dark">{work ? "Request work" : "Share a context note"}</h3>
     {!binding && recoverable.length > 0 && <ul aria-label="Pending context sends" className="space-y-2">
       {recoverable.map((send) => <li key={send.message_id} className="flex flex-wrap items-center gap-2 text-sm">
@@ -244,7 +268,10 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
     {!binding && recipients.length > 0 && <fieldset disabled={busy || confirm || envelope !== null} className="grid gap-3 sm:grid-cols-2">
       <label className="grid min-w-0 gap-1 text-sm font-medium text-brand-dark" htmlFor={`${id}-recipient`}>
         Recipient
-        <select id={`${id}-recipient`} aria-describedby={`${id}-privacy`} value={recipientKeyId} onChange={(event) => setRecipient(event.target.value)}
+        <select id={`${id}-recipient`} aria-describedby={`${id}-privacy`} value={recipientKeyId} onChange={(event) => {
+          setRecipient(recipients.find(r => r.key_id === event.target.value));
+          setError(null);
+        }}
           className="min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm">
           <option value="">Choose a verified recipient</option>
           {recipients.map((recipient) => <option key={recipient.key_id} value={recipient.key_id}>{recipient.uaid}</option>)}
