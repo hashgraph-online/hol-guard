@@ -8,7 +8,7 @@ use std::collections::HashSet;
 use std::fs::File;
 use std::io;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -300,7 +300,10 @@ fn clone_file(_source: &File, _target: &Path) -> bool {
 #[cfg(target_os = "macos")]
 fn clones_between(root: &Path, journal: &Path) -> bool {
     let same = match (std::fs::metadata(root), std::fs::metadata(journal)) {
-        (Ok(a), Ok(b)) => a.dev() == b.dev(),
+        (Ok(a), Ok(b)) => {
+            use std::os::unix::fs::MetadataExt;
+            a.dev() == b.dev()
+        }
         _ => false,
     };
     same && nix::sys::statfs::statfs(root).is_ok_and(|stat| stat.filesystem_type_name() == "apfs")
