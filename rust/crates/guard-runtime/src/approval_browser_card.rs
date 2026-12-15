@@ -177,6 +177,13 @@ pub(crate) fn approval_browser_card(
             .and_then(Value::as_str)
             .map(str::to_owned);
     }
+    // A click names no page address, so a consent page's step comes from the decision's intent.
+    if action.step_kind.is_none() {
+        action.step_kind = browser_intent
+            .get("step_kind")
+            .cloned()
+            .and_then(|kind| serde_json::from_value(kind).ok());
+    }
     let provider_findings = action
         .target
         .origin

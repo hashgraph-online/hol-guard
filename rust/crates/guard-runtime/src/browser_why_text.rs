@@ -16,7 +16,7 @@ const ROUTINE_QUIETER: &str = "Nothing to change for this part: under the defaul
      not ask on its own. When the call asked, another reason listed here caused it, or a browser \
      tool policy you set to review did.";
 
-const TEXTS: [(&str, WhyText); 9] = [
+const TEXTS: [(&str, WhyText); 10] = [
     (
         "browser_navigation",
         WhyText {
@@ -78,6 +78,16 @@ const TEXTS: [(&str, WhyText); 9] = [
             why: "The call touches a password, payment, cookie, storage or similar sensitive \
                  part of the page.",
             quieter: "No grant covers a sensitive surface. Answer each one on its card.",
+        },
+    ),
+    (
+        "browser_high_stakes_step",
+        WhyText {
+            why: "The step pays, deletes, sends or publishes, signs in, grants another app \
+                 access, changes a security setting or installs something. A site grant covers \
+                 routine steps only.",
+            quieter: "Choose Always allow on the card. It covers this kind of step on this site \
+                 only.",
         },
     ),
     (
