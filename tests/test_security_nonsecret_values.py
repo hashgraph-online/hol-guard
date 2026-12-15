@@ -19,6 +19,36 @@ FIELD_MAP = """const SUFFIX_BY_FIELD: Record<Field, string> = {
 };"""
 
 
+TOKEN_UNION = "export interface Input { readonly token: 'instance' | 'constant'; }"
+
+
+@pytest.mark.parametrize("extension", ["ts", "tsx", "mts", "cts"])
+def test_token_union_declares_types_without_assigning_a_value(extension: str) -> None:
+    source = TOKEN_UNION + '\r\ninterface Kind { token: "function" | "variable" }\r\n'
+    assert _first_hardcoded_secret_line(Path(f"input.{extension}"), source) is None
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "export const input = { token: 'instance' };",
+        "interface Input { token: 'instance'; }",
+        "interface Input { token: 'mixed-937' | 'other' }",
+        "interface Input { token: 'instance' | 'constant'; extraToken: 'literal-value' }",
+        "interface Input { token: 'instance' | 'constant'; } const value = 1;",
+    ],
+)
+def test_only_standalone_token_union_declarations_qualify(source: str) -> None:
+    assert _first_hardcoded_secret_line(Path("input.ts"), source) == 1
+
+
+def test_token_union_keeps_adjacent_assignments_and_non_typescript_matches() -> None:
+    source = TOKEN_UNION + "\nconst input = { token: 'instance' };"
+    assert _first_hardcoded_secret_line(Path("input.ts"), source) == 2
+    assert _first_hardcoded_secret_line(Path("input.js"), TOKEN_UNION) == 1
+    assert _first_hardcoded_secret_line(Path("input.ts"), f"const text = `\n{TOKEN_UNION}\n`;") == 2
+
+
 @pytest.mark.parametrize("path", ["scripts/start.sh", "src/config.py", "src/provider.ts"])
 @pytest.mark.parametrize(
     "content",
