@@ -52,6 +52,14 @@ pub(super) fn lists_like_its_matches(
     let Some(matches) = expand(value, context) else {
         return false;
     };
+    // A listed file is only a program a tool installed, whose metadata the
+    // program screen already proves; the typed-out listing is judged below.
+    if !matches.iter().all(|path| {
+        std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_dir())
+            || crate::pretool::home_program_metadata::home_program_metadata(path, context)
+    }) {
+        return false;
+    }
     let typed: Vec<String> = arguments
         .iter()
         .filter(|argument| argument.starts_with('-') && argument.as_str() != "--")
