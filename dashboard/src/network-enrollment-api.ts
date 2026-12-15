@@ -1,6 +1,7 @@
 import { fetchWithGuardAuth } from "./guard-api";
 
 export type AgentNetworkEnrollmentQuote = {
+  profile_scope?: string;
   billing: { account_suffix: string; workspace_suffix: string };
   intent_id: string;
   quote_id: string | null;

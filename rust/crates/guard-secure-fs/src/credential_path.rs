@@ -5,7 +5,7 @@ use super::{
     is_source_code_extension, sensitive_external_filename, wallet_key_named, win32_name,
     EXTERNAL_SENSITIVE_PARTS,
 };
-use crate::source_path::design_system_token;
+use crate::source_path::non_credential_token;
 use std::path::Path;
 
 pub fn credential_named_path(path: &Path) -> bool {
@@ -139,7 +139,7 @@ fn credential_directory(part: &str) -> bool {
     let words: Vec<&str> = words.split('_').collect();
     let marker = |at: usize, word: &str| match word {
         "secrets" | "credentials" => true,
-        "tokens" => !design_system_token(&words, at),
+        "tokens" => !non_credential_token(&words, at),
         _ => false,
     };
     // A compound that ends on a schema or policy belongs to a feature about
@@ -238,6 +238,22 @@ mod tests {
             // The compound still ends on a store marker.
             "ops/prod-secrets-schema-credentials/export.json",
             "ops/secrets-schema-api-tokens/export.json",
+            // A credential word keeps a usage-shaped name under review.
+            "reports/api-token-usage.json",
+            "notes/github-token-budget.md",
+            "ops/session-token-count.txt",
+            "reports/token-usage.session",
+            "reports/password-tokens-usage/summary.md",
+            "notes/authorization-token-budget.md",
+            // Any other sensitive name, compound or dotted, keeps it too.
+            "reports/token-usage.kubeconfig",
+            "reports/tokens-usage-kubeconfig/summary.json",
+            "reports/token-usage.id_rsa",
+            "reports/tokens-usage-id_rsa/summary.json",
+            "reports/token-usage-private-key.md",
+            "reports/token-usage.netrc",
+            // Usage must follow the marker directly.
+            "notes/burn-token.txt",
         ] {
             assert!(credential_named_path(Path::new(path)), "{path}");
         }
@@ -260,6 +276,11 @@ mod tests {
             "packages/ui/color-tokens/spacing.json",
             "guard/__pycache__/oauth_token_claims.cpython-312.pyc",
             "guard/runtime/command_tokens.py",
+            // A language model's token accounting, not an access token.
+            "plans/guard-token-burn-takeaway-2026-12-01.md",
+            "reports/agent-token-usage.json",
+            "notes/model_token_budget.md",
+            "bench/tokens-savings/summary.md",
             "docs/notes.md",
             // Migration scripts named for the column or feature they define.
             "db/0296_blog_preview_token.sql",
