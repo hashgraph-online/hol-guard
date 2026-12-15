@@ -65,13 +65,13 @@ pub(crate) use output::write_stdout;
 use output::{emit, fail};
 
 pub(crate) const BRIDGE_COMMAND: &str = "bounded-hook-bridge";
-pub(crate) const BRIDGE_FEATURE: &str = "bounded-hook-bridge-v1";
-pub(crate) const FORWARD_FEATURE: &str = "bounded-hook-bridge-forward-v1";
+pub(crate) const FEATURES: [&str; 3] = [
+    "bounded-hook-bridge-v1",
+    "bounded-hook-bridge-muse-v1",
+    "bounded-hook-bridge-forward-v1",
+];
 #[path = "bounded_hook_bridge_forward.rs"]
 mod forward;
-/// The bounded bridge also answers Muse. A runtime without it refuses a Muse
-/// config, so an install registers Muse natively only with this feature.
-pub(crate) const MUSE_BRIDGE_FEATURE: &str = "bounded-hook-bridge-muse-v1";
 
 pub(crate) const MAX_HOOK_INPUT_BYTES: usize = 1_000_000;
 const READ_CHUNK: usize = 65_536;
