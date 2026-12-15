@@ -222,3 +222,21 @@ fn a_user_part_longer_than_the_display_cut_is_still_removed() {
     );
     assert!(!reply.to_string().contains("qqqq"));
 }
+
+#[test]
+fn a_site_with_a_backslash_shows_no_site() {
+    let home = tempfile::tempdir().unwrap();
+    let connection = store(home.path());
+    let mut intent = interaction_intent();
+    let object = intent.as_object_mut().unwrap();
+    object.remove("target_domain");
+    object.insert(
+        "target_origin".to_owned(),
+        json!("https://evil.example.test\\@shop.example.test"),
+    );
+    insert(&connection, "req-1", "2026-12-01T10:00:00Z", Some(intent));
+    let reply = why(home.path(), "req-1");
+    let facts = reply["facts"].as_array().unwrap();
+    assert!(facts.iter().all(|fact| fact["name"] != "site"), "{facts:?}");
+    assert!(!reply.to_string().contains("shop.example.test"));
+}

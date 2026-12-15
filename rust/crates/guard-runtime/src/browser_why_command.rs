@@ -249,6 +249,9 @@ fn shown(text: Option<&str>) -> Value {
 /// the full text, so a long user part cannot outlast the display cut and lose its `@`.
 fn stored_fact(name: &str, stored: Option<&Value>) -> Option<Value> {
     match stored {
+        // A browser reads a backslash as a path separator, so a site holding one can name a
+        // different host than the text before `@` suggests. Show no site rather than guess.
+        Some(Value::String(text)) if name == "site" && text.contains('\\') => None,
         Some(Value::String(text)) if name == "site" => Some(Value::String(without_userinfo(text))),
         other => other.cloned(),
     }
