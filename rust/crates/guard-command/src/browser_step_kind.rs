@@ -171,7 +171,7 @@ pub fn browser_step_kind<'a>(
     let named = ELEMENT_NAME_KEYS
         .iter()
         .filter_map(|key| argument(key).and_then(Value::as_str))
-        .find_map(|name| name_step_kind(name));
+        .find_map(name_step_kind);
     if named.is_some() {
         return named;
     }
