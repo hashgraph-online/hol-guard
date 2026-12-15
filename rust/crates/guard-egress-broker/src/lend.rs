@@ -29,6 +29,7 @@ use crate::outbox_remote::Service;
 use crate::outbox_serve::{self, Call};
 use crate::policy::{Refusal, Route};
 use crate::request::Head;
+use crate::response_frame::Framed;
 use crate::server::{respond, Shared};
 use crate::session::Session;
 use crate::splice::copy_bounded;
@@ -184,8 +185,13 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
             .unwrap_or_else(|e| e.into_inner());
         code_host_lend::learn(&mut scope, learning, body);
     };
+    // The response ends where its framing says, not when the remote closes.
+    let mut framed = Framed::new(
+        BufReader::new(&mut upstream.tls),
+        head.method.eq_ignore_ascii_case("HEAD"),
+    );
     let (received, stopped) = if authorization.is_some() {
-        let mut reader = BufReader::new(&mut upstream.tls);
+        let mut reader = BufReader::new(&mut framed);
         let heads = match checked_heads(&mut reader) {
             Ok(heads) => heads,
             Err(refusal) => return deny(box_tls, 502, refusal),
@@ -200,12 +206,13 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
             None => credentials.known().screened_copy(&mut checked, box_tls),
         }
     } else if let Some(learning) = learning {
-        code_host_lend::relay(&mut upstream.tls, box_tls, credentials.known(), |body| {
+        code_host_lend::relay(&mut framed, box_tls, credentials.known(), |body| {
             learn(&learning, body)
         })
     } else {
-        (copy_bounded(&mut upstream.tls, box_tls, u64::MAX).0, false)
+        (copy_bounded(&mut framed, box_tls, u64::MAX).0, false)
     };
+    drop(framed);
     Event {
         sent: (head.size + body.len()) as u64,
         received,
