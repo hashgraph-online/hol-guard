@@ -181,6 +181,10 @@ pub(crate) fn suggest_next_step(
         _ if discovery => {
             "Use the path-only check above as your next tool call. It does not run the program."
         }
+        "native_pre_tool_unknown_review" => {
+            "Choose an independent task. If project instructions would help, read a short \
+             excerpt with `head -n 12 README.md`."
+        }
         "native_command_review_required" | "native_file_read_review" => {
             "Choose a narrower permitted read, such as a line range in one source file. \
              For a held write, check an independent task instead."

@@ -17,6 +17,26 @@ from codex_plugin_scanner.scanner import scan_plugin
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def test_remote_case_messages_hide_private_paths_and_transport_errors(monkeypatch):
+    def probe(parsed, *_args, **_kwargs):
+        if parsed.path == "/private-failure":
+            raise OSError("private-response")
+        return PinnedHTTPSResponse(200, (), b"", False)
+
+    monkeypatch.setattr(verification, "_validate_remote_url", lambda url, **_kwargs: (urlparse(url), None, ()))
+    monkeypatch.setattr(verification, "probe_pinned_https_response", probe)
+    remotes = [
+        {"url": f"https://scanner.example/private-{name}?private-query"} for name in ("first", "second", "failure")
+    ]
+    offline, _ = verification._check_mcp_http(remotes, online=False)
+    cases, traces = verification._check_mcp_http(remotes, online=True)
+    assert [case.passed for case in cases] == [True, True, False]
+    assert cases[-1].classification == "transport"
+    assert traces[0].evidence_hash != traces[1].evidence_hash
+    assert cases[0].message != cases[1].message
+    assert "private-" not in repr((offline, cases, traces))
+
+
 @pytest.mark.parametrize(
     ("values", "seconds"),
     [
