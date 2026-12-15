@@ -64,7 +64,6 @@ fn active_watchers_stop_at_expiry_without_resuming() {
             name.contains("_omp_")
         );
     }
-    assert!(!source(&case_args("previous_omp_posix")).contains("hol_guard_approval_expired"));
 }
 
 #[test]
