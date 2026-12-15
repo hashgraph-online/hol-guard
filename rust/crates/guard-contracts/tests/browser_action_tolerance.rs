@@ -71,8 +71,10 @@ fn an_older_reader_refuses_a_verb_it_does_not_know() {
 
 #[test]
 fn an_older_reader_refuses_a_field_it_does_not_know() {
+    // `step_kind` and `site_group` were added after the frozen record, so the test
+    // names a field no version of the contract has.
     let mut top = frozen();
-    top["step_kind"] = json!("sign_in");
+    top["future_step_detail"] = json!("sign_in");
     assert!(serde_json::from_value::<BrowserActionV2>(top).is_err());
 
     let mut nested = frozen();
