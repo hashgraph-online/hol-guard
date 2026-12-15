@@ -2389,7 +2389,7 @@
         "python3 - <<'EOF'\nimport json\nprint(json.dumps({'ok': True}), file=__import__('sys').stderr)\nEOF"
       ],
       "decision_paths": [
-        "native_python_eval_readonly_containment_required"
+        "native_workspace_containment_required"
       ]
     },
     {
