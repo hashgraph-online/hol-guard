@@ -1,11 +1,12 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { ConnectGuardCloudButton } from "./connect-guard-cloud-button";
-import { NetworkAppChecks, type AppChecks } from "./network-app-checks";
+import { DesktopAppHints, NetworkAppChecks, type AppChecks } from "./network-app-checks";
 import { field, label, managedAgents, useAgentPicker } from "./network-agent-picker";
 import type { AgentNetworkLocalStatus } from "./guard-api";
 import { NetworkAlphaAccessRequired, NetworkConsentRequired, NetworkQuoteUnspent, NetworkRunEnded, NetworkSelectionChanged, recoverNetworkIntent, linkNetworkIdentity } from "./network-enrollment-api";
 import { ActionButton } from "./approval-center-primitives";
 import { useRegistrationName } from "./network-registration-name";
+import { networkLabels } from "./network-choice-labels";
 import { AgentNetworkEnrollmentConflictError, checkAgentNetworkEnrollment, confirmAgentNetworkEnrollment, connectAgentNetworkEnrollment, quoteAgentNetworkEnrollment, type AgentNetworkEnrollment, type AgentNetworkEnrollmentQuote } from "./network-enrollment-api";
 import { EarlierReceipt, loadConfirmation, receiptSlot, runtimeIdPattern, saveConfirmation, switchReceipt, validEnrollmentName, type SavedConfirmation } from "./network-enrollment-receipts";
 
@@ -15,7 +16,10 @@ let enrollmentVersion = 0;
 type EnrollmentProps = { scope?: string; initialAgent?: string; openSwarm?: () => void; checks?: AppChecks };
 export function NetworkEnrollmentPanel({ status, ...props }: EnrollmentProps & { status?: AgentNetworkLocalStatus }) {
   if (status?.enrollment_auth !== "cloud_dpop_v1") return <p role="status">Update Guard to register agents with Guard Cloud.</p>;
-  return <Enrollment key={props.scope} {...props} networks={status.local_networks ?? []} />;
+  return <>
+    <DesktopAppHints apps={status.desktop_apps} />
+    <Enrollment key={props.scope} {...props} networks={status.local_networks ?? []} />
+  </>;
 }
 
 function Enrollment({ networks, initialAgent, scope, openSwarm, checks }: EnrollmentProps & { networks: NonNullable<AgentNetworkLocalStatus["local_networks"]> }) {
@@ -36,7 +40,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }: Enroll
   const agents = sessions ?? [];
   const [agent, setAgent] = useState(initialAgent ?? "");
   const [network, setNetwork] = useState(scope ?? (networks.length === 1 ? networks[0].network_id : ""));
-  const { name, setName, picker: workName, loading, profileScope, clearLookup } = useRegistrationName();
+  const { name, setName, picker: workName, loading, profileScope, clearLookup, recheckWorkName } = useRegistrationName();
   const [quote, setQuote] = useState<AgentNetworkEnrollmentQuote>();
   const [saved, setSaved] = useState<SavedConfirmation>();
   const previewEpoch = useRef(0);
@@ -64,6 +68,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }: Enroll
   const invalidName = !!name.trim() && !validEnrollmentName(name.trim());
   const selected = agents.find(a => a.ref === agent);
   const destination = networks.find(n => n.network_id === network);
+  const networkLabel = networkLabels(networks);
   const { picker, owned, setOwned, choice } = useAgentPicker(
     !!sessions?.length && !checking && !saved && !locked && !connected && !needsConsent, refresh, setName, setError, failure);
   const validTarget = !!destination && !!selected && (owned === undefined || !!choice);
@@ -237,6 +242,17 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }: Enroll
         setQuote(next);
         return;
       }
+      if (!saved && quote && profileScope) {
+        const epoch = previewEpoch.current;
+        const current = await recheckWorkName().catch(() => false);
+        if (version !== enrollmentVersion || epoch !== previewEpoch.current) return;
+        if (!current) {
+          setQuote(undefined);
+          clearLookup();
+          setError("Guard couldn’t confirm this profile on this device. Choose your work name again before getting a quote.");
+          return;
+        }
+      }
       if (!saved && quote && Date.parse(quote.expires_at) <= Date.now()) {
         setQuote(undefined);
         setError("That quote expired. Request a fresh quote.");
@@ -378,7 +394,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }: Enroll
             <option value="">Choose an agent</option>{agents.map(a => <option key={a.ref} value={a.ref}>{a.label}</option>)}
           </select></label>
           <label className={label}>Network for registration<select disabled={!!scope} className={field} value={destination ? network : ""} onChange={e => setNetwork(e.target.value)}>
-            <option value="">Choose a Network</option>{networks.map(n => <option key={n.network_id} value={n.network_id}>{n.display_name}{networks.some(other => other !== n && other.display_name === n.display_name) && " · " + n.network_id}</option>)}
+            <option value="">Choose a Network</option>{networks.map(n => <option key={n.network_id} value={n.network_id}>{networkLabel(n)}</option>)}
           </select></label>
           {picker}
           {owned === undefined && workName}
@@ -392,7 +408,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }: Enroll
           <p>{fee} {fee === 1 ? "credit" : "credits"} · {link ? "Preview" : "Quote"} expires <time dateTime={quote.expires_at}>{new Date(quote.expires_at).toLocaleString()}</time></p>
           <p>{link ? "Broker will verify ownership of the selected agent and receive" : "Broker will publish"} “{name.trim()}” with provider “{selected.provider}”. Task text, local paths and run history stay on this device.</p>
           {choice && <details><summary>Registration details</summary>{choice.uaid}</details>}
-          <p>Joining {destination.display_name} requires a separate confirmation. The agent’s provider may see messages you send to that agent.</p>
+          <p>Joining {networkLabel(destination)} requires a separate confirmation. The agent’s provider may see messages you send to that agent.</p>
         </div>}
       </>}
       {saved && !connected && <p><strong>{saved.display_name}</strong> · {saved.accepted_fee_credits} credits</p>}

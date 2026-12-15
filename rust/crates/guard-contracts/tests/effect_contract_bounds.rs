@@ -167,3 +167,36 @@ fn a_harness_profile_keeps_its_list_and_host_bounds() {
     bad_location.state_locations = vec!["{home}//double".to_string()];
     assert!(bad_location.check().is_err());
 }
+
+#[test]
+fn a_harness_profile_keeps_its_host_ui_tool_bounds() {
+    let base: HarnessProfileV1 = serde_json::from_str(PROFILE).expect("profile");
+    assert!(base.check().is_ok());
+    let mut none = base.clone();
+    none.host_ui_tools.clear();
+    assert!(none.check().is_ok());
+    let mut empty = base.clone();
+    empty.host_ui_tools[0].tools.clear();
+    assert!(empty.check().is_err());
+    let mut twice = base.clone();
+    let first = twice.host_ui_tools[0].tools[0].clone();
+    twice.host_ui_tools[0].tools.push(first);
+    assert!(twice.check().is_err());
+    let mut same_server = base.clone();
+    let server = same_server.host_ui_tools[0].clone();
+    same_server.host_ui_tools.push(server);
+    assert!(same_server.check().is_err());
+    for bad in ["Show_panel", "show-panel", "9panel", ""] {
+        let mut named = base.clone();
+        named.host_ui_tools[0].tools = vec![bad.to_string()];
+        assert!(named.check().is_err(), "{bad}");
+        let mut server = base.clone();
+        server.host_ui_tools[0].server = bad.to_string();
+        assert!(server.check().is_err(), "{bad}");
+    }
+    let mut many = base.clone();
+    many.host_ui_tools[0].tools = (0..33).map(|n| format!("tool_{n}")).collect();
+    assert!(many.check().is_err());
+    let unknown = PROFILE.replace("\"source\": \"sdk\"", "\"source\": \"stdio\"");
+    assert!(serde_json::from_str::<HarnessProfileV1>(&unknown).is_err());
+}
