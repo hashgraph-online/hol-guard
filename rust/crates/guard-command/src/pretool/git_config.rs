@@ -3,6 +3,8 @@ use std::path::Path;
 use std::process::Command;
 use std::time::Instant;
 
+#[path = "git_config_diff_tracked.rs"]
+mod diff_tracked;
 #[path = "git_config_filters.rs"]
 mod filters;
 #[path = "git_config_pager.rs"]
@@ -728,14 +730,7 @@ fn probe(
             deadline,
             hashed.as_deref().unwrap_or_default(),
             operation == "status",
-            // Status and the working-tree diffs clean only tracked files.
-            (matches!(operation, "status" | "diff-files" | "diff-index")
-                || (operation == "diff"
-                    && remaining[1..]
-                        .iter()
-                        .take_while(|argument| *argument != "--")
-                        .all(|argument| argument.starts_with('-'))))
-                && !remaining.iter().any(|argument| argument == "--no-index"),
+            diff_tracked::tracked_only(operation, &remaining[1..]).as_deref(),
         )?;
     // A child told to page with no program of its own reads `core.pager`
     // itself, so the setting is read before the loop takes the map.

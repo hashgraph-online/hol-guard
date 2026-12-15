@@ -1,5 +1,5 @@
-//! The arguments of `hol-guard browser explain|report-prompt|connect`: the subcommand first, then its
-//! options in any order. `--guard-home` and `-h/--help` go anywhere.
+//! The arguments of `hol-guard browser explain|report-prompt|why|connect`: the subcommand first,
+//! then its options in any order. `--guard-home` and `-h/--help` go anywhere.
 
 #[derive(Debug, PartialEq)]
 pub(super) enum Parsed {
@@ -25,6 +25,10 @@ pub(super) enum Action {
     ReportPrompt {
         request_id: String,
     },
+    Why {
+        /// A request id, or `last` for the newest stored browser approval.
+        request_id: String,
+    },
     Connect {
         driver: String,
         harness: String,
@@ -32,20 +36,22 @@ pub(super) enum Action {
 }
 
 const USAGE: &str =
-    "usage: hol-guard browser {explain,report-prompt,connect,status,sites,grants,relay} ...";
+    "usage: hol-guard browser {explain,report-prompt,why,connect,status,sites,grants,relay} ...";
 const EXPLAIN_USAGE: &str =
     "usage: hol-guard browser explain --driver DRIVER --tool TOOL [--args TOOL_ARGUMENTS] [--json]";
 const REPORT_USAGE: &str = "usage: hol-guard browser report-prompt REQUEST_ID [--json]";
+const WHY_USAGE: &str = "usage: hol-guard browser why {REQUEST_ID,last} [--json]";
 const CONNECT_USAGE: &str = "usage: hol-guard browser connect DRIVER --harness HARNESS [--json]";
 
 const HELP: &str =
-    "usage: hol-guard browser {explain,report-prompt,connect,status,sites,grants,relay} ...
+    "usage: hol-guard browser {explain,report-prompt,why,connect,status,sites,grants,relay} ...
 
 Inspect browser tool calls, sessions, remembered sites and grants.
 
 commands:
   explain        Show the browser action, default decision and grant eligibility for one tool call
   report-prompt  Print an anonymized case skeleton for a browser review that should not have asked
+  why            Explain why Guard asked about a browser call, and what would have kept it quiet
   connect        Preview connecting a browser driver to an AI tool and print the link to confirm it
   status         Show live browser sessions and how many grants are live
   sites          List, block or forget what Guard remembers for a site
@@ -76,6 +82,20 @@ value is a placeholder and every site is synthetic. Nothing is written or sent.
 
 positional arguments:
   REQUEST_ID  The approval request id from the approval card
+
+options:
+  -h, --help  show this help message and exit
+  --json      Print the native answer as JSON
+";
+
+const WHY_HELP: &str = "usage: hol-guard browser why {REQUEST_ID,last} [--json]
+
+Explain why Guard asked about one stored browser call: the rule's action, the facts it used and
+where each came from, and for every reason the smallest grant or setup change that would have kept
+it quiet. Nothing is written or sent.
+
+positional arguments:
+  REQUEST_ID  The approval request id from the approval card, or last for the newest browser review
 
 options:
   -h, --help  show this help message and exit
@@ -187,6 +207,7 @@ pub(super) fn parse(argv: &[String]) -> Result<Parsed, (&'static str, String)> {
         let text = match command.as_deref() {
             Some("explain") => EXPLAIN_HELP,
             Some("report-prompt") => REPORT_HELP,
+            Some("why") => WHY_HELP,
             Some("connect") => CONNECT_HELP,
             _ => HELP,
         };
@@ -199,6 +220,7 @@ pub(super) fn parse(argv: &[String]) -> Result<Parsed, (&'static str, String)> {
         )),
         Some("explain") => explain(seen),
         Some("report-prompt") => report(seen),
+        Some("why") => why(seen),
         Some("connect") => connect(seen),
         Some(other) => Err((
             USAGE,
@@ -211,6 +233,7 @@ fn usage(command: &str) -> &'static str {
     match command {
         "explain" => EXPLAIN_USAGE,
         "report-prompt" => REPORT_USAGE,
+        "why" => WHY_USAGE,
         "connect" => CONNECT_USAGE,
         _ => USAGE,
     }
@@ -256,6 +279,22 @@ fn report(mut seen: Seen) -> Result<Parsed, (&'static str, String)> {
         guard_home: seen.guard_home,
         json: seen.json,
         action: Action::ReportPrompt { request_id },
+    }))
+}
+
+fn why(mut seen: Seen) -> Result<Parsed, (&'static str, String)> {
+    if seen.positionals.len() > 1 {
+        let extra = seen.positionals[1..].join(" ");
+        return Err((WHY_USAGE, format!("unrecognized arguments: {extra}")));
+    }
+    let Some(request_id) = seen.positionals.pop() else {
+        let message = "the following arguments are required: request_id".to_owned();
+        return Err((WHY_USAGE, message));
+    };
+    Ok(Parsed::Run(Command {
+        guard_home: seen.guard_home,
+        json: seen.json,
+        action: Action::Why { request_id },
     }))
 }
 
