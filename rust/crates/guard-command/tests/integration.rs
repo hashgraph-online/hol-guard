@@ -355,6 +355,7 @@ pub mod pretool_omp_host_ref_windows;
 pub mod pretool_omp_intent_label_edits;
 pub mod pretool_omp_project_dotfiles;
 pub mod pretool_omp_read_path_colon;
+pub mod pretool_omp_reply_reads;
 pub mod pretool_omp_session_folder_worktree_writes;
 pub mod pretool_omp_tmp_alias_reads;
 pub mod pretool_omp_tools;

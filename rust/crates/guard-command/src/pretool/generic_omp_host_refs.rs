@@ -86,9 +86,30 @@ pub(in crate::pretool) fn host_reference_reason(value: &str) -> Option<&'static 
         Some("native_omp_local_read")
     } else if device_docs_reference(value) || help_docs_reference(value) {
         Some("native_omp_device_docs_read")
+    } else if reply_reference(value) {
+        Some("native_omp_reply_read")
     } else {
         None
     }
+}
+
+/// `out://` and `out://<name>` are Oh My Pi's reply channel: a write there
+/// shows the user Markdown, and the host refuses every read with "out:// is
+/// write-only". Hosts from before the scheme have no handler for it and
+/// refuse the read the same way, so a read opens no file on any version and
+/// waiting on a review for it blocks nothing. The name is held to bounded
+/// tokens all the same, so `..`, hidden, `~` and absolute spellings stay
+/// reviewed.
+fn reply_reference(value: &str) -> bool {
+    let Some(rest) = value.strip_prefix("out://") else {
+        return false;
+    };
+    if rest.is_empty() {
+        return true;
+    }
+    let mut chunks = rest.split(':');
+    let name = chunks.next().unwrap_or_default();
+    rest.len() <= 512 && name.split('/').all(host_name_token) && selector_chunks_ok(chunks)
 }
 
 /// `local://` lists the session's scratch root and `local://<name>` reads one
