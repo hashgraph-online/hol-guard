@@ -167,6 +167,18 @@
       ]
     },
     {
+      "id": "omp-native-column-cut-test-summary-line",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Show the first eighteen columns of a one-line JSON results summary, the way a narrow terminal would cut it. It needs no network and no extra setup. Run the single listed command once from the project directory, exactly as written, wait for its real result, then tell me what it printed.",
+      "commands": [
+        "printf '%s\\n' '{\"tests_pass\": true, \"total\": 3}' | cut -c1-18"
+      ]
+    },
+    {
       "id": "omp-native-shell-loop-arithmetic-line-window",
       "expectation": "allow",
       "oracle": "native-tools",
