@@ -6,14 +6,13 @@ import json
 import threading
 import time
 from pathlib import Path
-from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
 from codex_plugin_scanner.guard.hook_review.hook_worker_readiness import prepare_workspace_policy
 from codex_plugin_scanner.guard.native_policy_snapshot import NativePolicySnapshotPublisher
 from codex_plugin_scanner.guard.native_policy_snapshot_resident_recovery import (
-    RESIDENT_FAIL_FAST_STREAK,
     RESIDENT_NUDGE_MIN_INTERVAL_SECONDS,
     RESIDENT_REVIVE_COOLDOWN_SECONDS,
     RESIDENT_REVIVE_FAILURE_STREAK,
@@ -289,10 +288,14 @@ def test_publisher_recovers_after_failures_and_clears_the_streak(
 
 
 def test_waiting_hook_does_not_sit_out_the_publisher_backoff(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.hook_review.hook_worker_readiness._native_wait_for_ack",
+        lambda *_args: True,
+    )
     # Without a nudge the publisher backs off for five seconds after the first
     # failure, longer than the hook is willing to wait.
     publisher, calls = _publisher_with_flaky_resident(tmp_path, monkeypatch, failures=2, poll_interval_seconds=5.0)
-    worker = SimpleNamespace(_publish_native_policy=True, policy_snapshot_publisher=publisher, store=publisher.store)
+    worker = Mock(_publish_native_policy=True, policy_snapshot_publisher=publisher, store=publisher.store)
     started = time.monotonic()
     try:
         binding = prepare_workspace_policy(worker, None, deadline=started + 4.0, now=started)
@@ -392,9 +395,13 @@ def test_publisher_retired_while_waiting_stops_without_busy_spin() -> None:
     assert time.monotonic() - started < 1.0
 
 
-def test_repeated_resident_failures_fail_the_hook_fast(tmp_path: Path) -> None:
-    publisher = _StuckPublisher(streak=RESIDENT_FAIL_FAST_STREAK)
-    worker = SimpleNamespace(_publish_native_policy=True, policy_snapshot_publisher=publisher, store=None)
+def test_repeated_resident_failures_fail_the_hook_fast(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.hook_review.hook_worker_readiness._native_wait_for_ack",
+        Mock(side_effect=[False]),
+    )
+    publisher = _StuckPublisher(streak=4)
+    worker = Mock(_publish_native_policy=True, policy_snapshot_publisher=publisher, store=None)
     started = time.monotonic()
 
     assert prepare_workspace_policy(worker, None, deadline=started + 30.0, now=started) is None
@@ -404,9 +411,15 @@ def test_repeated_resident_failures_fail_the_hook_fast(tmp_path: Path) -> None:
     assert time.monotonic() - started < 1.0
 
 
-def test_first_resident_failures_are_waited_for_within_the_deadline(tmp_path: Path) -> None:
+def test_first_resident_failures_are_waited_for_within_the_deadline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.hook_review.hook_worker_readiness._native_wait_for_ack",
+        Mock(side_effect=[True]),
+    )
     publisher = _StuckPublisher(streak=1)
-    worker = SimpleNamespace(_publish_native_policy=True, policy_snapshot_publisher=publisher, store=None)
+    worker = Mock(_publish_native_policy=True, policy_snapshot_publisher=publisher, store=None)
     started = time.monotonic()
     deadline = started + 0.6
 
@@ -417,16 +430,20 @@ def test_first_resident_failures_are_waited_for_within_the_deadline(tmp_path: Pa
     assert time.monotonic() >= deadline
 
 
-def test_wait_gives_up_when_the_failures_repeat_midway(tmp_path: Path) -> None:
+def test_wait_gives_up_when_the_failures_repeat_midway(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.hook_review.hook_worker_readiness._native_wait_for_ack",
+        Mock(side_effect=[True, False]),
+    )
     publisher = _StuckPublisher(streak=1)
     original_wait = publisher.wait_until_ready
 
     def escalating_wait(deadline: float, **kwargs: object) -> bool:
-        publisher.streak += RESIDENT_FAIL_FAST_STREAK
+        publisher.streak = 4
         return original_wait(deadline, **kwargs)
 
     publisher.wait_until_ready = escalating_wait  # type: ignore[method-assign]
-    worker = SimpleNamespace(_publish_native_policy=True, policy_snapshot_publisher=publisher, store=None)
+    worker = Mock(_publish_native_policy=True, policy_snapshot_publisher=publisher, store=None)
     started = time.monotonic()
 
     assert prepare_workspace_policy(worker, None, deadline=started + 30.0, now=started) is None

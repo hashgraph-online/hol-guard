@@ -161,6 +161,24 @@ def test_missing_and_skipped_checks_do_not_inflate_benign_accuracy(
     assert scanner_calibration._scan(case, tmp_path, "a" * 64)["outcome"] == outcome
 
 
+def test_completed_checks_are_independent_of_points_earned(report):
+    cases = {case["id"]: case for case in report["cases"]}
+    secure, insecure = cases["mcp-https"], cases["mcp-http"]
+    assert secure["coveragePercent"] > insecure["coveragePercent"]
+    assert secure["checkCoveragePercent"] == insecure["checkCoveragePercent"]
+    assert secure["coverageFingerprint"] == insecure["coverageFingerprint"]
+    assert secure["completedCheckCount"] > 0
+    assert secure["applicableCheckCount"] >= secure["completedCheckCount"]
+
+
+def test_comparison_detects_changes_in_check_scope_even_at_equal_completion(report):
+    baseline = deepcopy(report)
+    baseline["cases"][0].update(coverageFingerprint="0" * 64, analyzerGapCount=99)
+    assert compare_reports(report, baseline) == {
+        "cases": [{"id": "mcp-https", "changedFields": ["analyzerGapCount", "coverageFingerprint"]}]
+    }
+
+
 def test_comparison_reports_score_version_changes_and_rejects_duplicate_cases(report):
     assert compare_reports(report, report) == {"cases": []}
     baseline = deepcopy(report)
@@ -177,6 +195,14 @@ def test_comparison_can_use_a_legacy_report_for_the_same_corpus(report):
     baseline = deepcopy(report)
     for case in baseline["cases"]:
         case.pop("caseDigest")
+        for field in (
+            "completedCheckCount",
+            "applicableCheckCount",
+            "checkCoveragePercent",
+            "coverageFingerprint",
+            "analyzerGapCount",
+        ):
+            case.pop(field)
 
     assert compare_reports(report, baseline) == {"cases": []}
 

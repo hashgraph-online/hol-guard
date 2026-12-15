@@ -6,23 +6,11 @@ import io
 import queue
 import select
 import threading
-from collections.abc import Mapping
 from contextlib import suppress
 from typing import Any, Protocol
 
 _PROXY_TERMINATION_TIMEOUT_SECONDS = 1.0
 _GUARD_PROXY_TIMEOUT_ERROR_CODE = -32800
-
-
-def _approval_surface_policy_for_browser(configured_policy: object, approval_flow: Mapping[str, object]) -> str:
-    if approval_flow.get("tier") != "approval-center":
-        return "notify-only"
-    if approval_flow.get("auto_open_browser") is False:
-        return "never-auto-open"
-    policy = str(configured_policy or "auto-open-once")
-    if policy == "native-only":
-        return "never-auto-open"
-    return policy
 
 
 class ProxyIoTimeoutError(TimeoutError):

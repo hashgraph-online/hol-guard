@@ -24,6 +24,7 @@ from collections.abc import Iterator, Mapping
 from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import pytest
 
@@ -43,6 +44,7 @@ from tests.benign_fp_gate_mcp import (
     review_posture,
 )
 from tests.benign_fp_gate_mcp_drain import drain_report, evidence_drained
+from tests.benign_fp_gate_payload_ref import encrypted_result
 from tests.benign_fp_gate_projects import host_tool_path
 from tests.benign_fp_gate_provider import FIXTURE_ORIGIN, FIXTURE_ORIGIN_ENV, PROVIDER_CAUTION
 from tests.fixture_root_reaper import claim_fixture_root, stop_processes_naming
@@ -108,6 +110,7 @@ _FIXED_TOOLS = {
     "claude_send_message": "mcp__ccd_session_mgmt__send_message",
     "claude_list_sessions": "mcp__ccd_session_mgmt__list_sessions",
     "claude_run_in_terminal": "mcp__terminal__run_in_terminal",
+    "claude_read_terminal": "mcp__terminal__read_terminal",
     # A web fetch reaches Guard as its own tool; only the URL decides it.
     "web_fetch": "WebFetch",
     # Oh My Pi's search tool: a `query` sent to the user's search provider.
@@ -172,6 +175,7 @@ class GateCase:
     expect: str
     event: str = "PreToolUse"
     tool_response: object = None
+    encrypted_result: bool = False
     # Attach the source-file proof Oh My Pi's extension sends with a
     # PostToolUse read, which routes the review through the source path.
     source_ref: bool = False
@@ -213,6 +217,7 @@ def _expand() -> list[GateCase]:
                     expect=entry["expect"],
                     event=entry.get("event", "PreToolUse"),
                     tool_response=entry.get("tool_response"),
+                    encrypted_result=entry.get("encrypted_result", False),
                     source_ref=bool(entry.get("source_ref", False)),
                     environment=tuple(sorted(entry.get("environment", {}).items())),
                     requires_sandbox=bool(entry.get("requires_sandbox", False)),
@@ -395,7 +400,7 @@ def _review(case: GateCase, fixture: BenignFixture, worker: HookWorker) -> tuple
         nonlocal receipt
         receipt = None
         return worker.review_http_payload(
-            payload=payload,
+            payload=wire_payload,
             params={},
             default_harness=case.harness,
             home_dir=fixture.home,
@@ -407,7 +412,10 @@ def _review(case: GateCase, fixture: BenignFixture, worker: HookWorker) -> tuple
     # Hooks answer from local state: a review that reaches for a remote host fails the case.
     with outbound_network_attempts() as attempts, pytest.MonkeyPatch.context() as patch:
         patch.setattr(worker, "_record_native_decision_receipt", capture_receipt)
-        result = review_with_unavailable_retry(case.case_id, review_attempt, on_retry=approvals.mark_retry)
+        directory = TemporaryDirectory(prefix="hol-guard-hook-payload-") if case.encrypted_result else nullcontext()
+        with directory as root:
+            wire_payload = encrypted_result(payload, root) if root is not None else payload
+            result = review_with_unavailable_retry(case.case_id, review_attempt, on_retry=approvals.mark_retry)
     assert not attempts, f"{case.case_id}: hook review used the network: {attempts}"
     if "reason_code" not in result and receipt is not None and isinstance(receipt.get("reason_code"), str):
         result = {**result, "reason_code": receipt["reason_code"]}
