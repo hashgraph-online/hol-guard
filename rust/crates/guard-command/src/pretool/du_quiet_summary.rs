@@ -82,11 +82,15 @@ fn quiet_hidden_summary(arguments: &[String], context: crate::pretool::PathConte
         && !operands.is_empty()
         && operands.len() <= MAX_OPERANDS
         && operands.iter().all(|operand| {
-            // A `~` reaches the declared home only when the shell's HOME is it.
-            // A backslash may be dropped by a POSIX shell on Windows, so the
-            // summarized folder would not be the one screened here.
+            // A `~` reaches the declared home only when the shell's HOME is it,
+            // and `~name` is another user's home. A backslash may be dropped by
+            // a POSIX shell on Windows, and the screen trims spaces, so either
+            // would summarize a folder other than the one screened here.
             !operand.contains(['*', '?', '[', '{', '\\'])
-                && (!operand.starts_with('~') || context.shell_home_matches)
+                && operand.trim() == *operand
+                && (!operand.starts_with('~')
+                    || ((*operand == "~" || operand.starts_with("~/"))
+                        && context.shell_home_matches))
                 && (home_hidden_directory(operand, context.home_dir, context.cwd)
                     || hidden_listing::repository_hidden_directory(
                         operand,
