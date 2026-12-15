@@ -56,8 +56,10 @@ fn diff_revisions(arguments: &[String]) -> Option<Vec<String>> {
     )
 }
 
-/// Whether every one of `words` that names an object peels to a tree, so no
-/// blob is compared with a file on disk. A word Git cannot resolve is a path.
+/// Whether every object `words` name peels to a tree, so no blob is compared
+/// with a file on disk. Git's own revision parser reads the words, so an
+/// exclusion (`^<blob>`), a range or a `:path` spelling resolves exactly as
+/// `git diff` would read it, and a word it reads as a path names nothing.
 pub(super) fn no_blob_named(
     query: &super::filters::GitQuery<'_>,
     words: &[String],
@@ -69,32 +71,44 @@ pub(super) fn no_blob_named(
     if words.len() > 64 || words.iter().any(|word| word.contains(['\n', '\r', '\0'])) {
         return false;
     }
+    let mut arguments = vec!["rev-parse", "--revs-only"];
+    arguments.extend(words.iter().map(String::as_str));
+    let Some(objects) = ask(query, &arguments, None, deadline) else {
+        return false;
+    };
     let mut batch = String::new();
-    for word in words {
-        batch.push_str(&format!("{word}\n{word}^{{tree}}\n"));
+    for line in objects.lines() {
+        let object = line.strip_prefix('^').unwrap_or(line);
+        if object.is_empty() || !object.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return false;
+        }
+        batch.push_str(&format!("{object}^{{tree}}\n"));
     }
-    let Some(output) = (Instant::now() < deadline)
-        .then(|| {
-            query(
-                &["cat-file", "--batch-check=%(objecttype)"],
-                Some(batch.into_bytes()),
-                None,
-            )
-        })
-        .flatten()
-    else {
+    if batch.is_empty() {
+        return true;
+    }
+    let expected = batch.lines().count();
+    let Some(types) = ask(
+        query,
+        &["cat-file", "--batch-check=%(objecttype)"],
+        Some(batch.into_bytes()),
+        deadline,
+    ) else {
         return false;
     };
-    let Ok(text) = String::from_utf8(output) else {
-        return false;
-    };
-    let lines: Vec<&str> = text.lines().collect();
-    lines.len() == words.len() * 2
-        && lines.chunks(2).all(|pair| match pair {
-            [object, _] if object.ends_with(" missing") => true,
-            [_, peeled] => *peeled == "tree",
-            _ => false,
-        })
+    types.lines().count() == expected && types.lines().all(|kind| kind == "tree")
+}
+
+fn ask(
+    query: &super::filters::GitQuery<'_>,
+    arguments: &[&str],
+    input: Option<Vec<u8>>,
+    deadline: Instant,
+) -> Option<String> {
+    if Instant::now() >= deadline {
+        return None;
+    }
+    String::from_utf8(query(arguments, input, None)?).ok()
 }
 
 /// A word that names a path below the caller's directory however Git reads
