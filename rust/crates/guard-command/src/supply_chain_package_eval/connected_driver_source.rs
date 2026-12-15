@@ -222,7 +222,7 @@ fn names_registry_option(option: &str) -> bool {
     // npm reads `--no-<setting>` as `--<setting>=false`, so `--no-strict-ssl` turns off
     // certificate checks the way `--strict-ssl=false` does.
     let name = name.strip_prefix("no-").unwrap_or(&name);
-    names_registry_setting(name) || names_download_setting(name)
+    names_registry_setting(name) || names_download_setting(name) || names_execution_setting(name)
 }
 
 /// A setting that picks the registry or loads another config file.
@@ -254,6 +254,16 @@ fn names_download_setting(name: &str) -> bool {
     )
 }
 
+/// A setting that runs other code when npm starts the driver: the shell it runs scripts
+/// with, options handed to every Node process, or a build tool it calls. The driver's
+/// approval covers the driver, not code these name.
+fn names_execution_setting(name: &str) -> bool {
+    matches!(
+        name,
+        "script-shell" | "shell" | "node-options" | "node-gyp" | "onload-script"
+    )
+}
+
 /// Whether the launch environment points npm elsewhere. `PREFIX` moves the
 /// global config file the way `npm_config_prefix` does.
 fn environment_names_registry(environment: &[(String, String)]) -> bool {
@@ -262,14 +272,17 @@ fn environment_names_registry(environment: &[(String, String)]) -> bool {
         if value.is_empty() {
             return false;
         }
-        if name == "prefix" {
+        // `NODE_OPTIONS` reaches the driver's Node process the way npm's `node-options` does.
+        if name == "prefix" || name == "node_options" {
             return true;
         }
         let Some(setting) = name.strip_prefix("npm_config_") else {
             return false;
         };
         let setting = setting.replace('_', "-");
-        names_registry_setting(&setting) || names_download_setting(&setting)
+        names_registry_setting(&setting)
+            || names_download_setting(&setting)
+            || names_execution_setting(&setting)
     })
 }
 
@@ -336,7 +349,7 @@ fn line_is_public(line: &str) -> bool {
     if name.contains("${") {
         return false;
     }
-    if names_download_setting(name) {
+    if names_download_setting(name) || names_execution_setting(name) {
         return false;
     }
     if !names_registry_setting(name) {

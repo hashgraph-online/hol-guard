@@ -243,6 +243,12 @@ fn a_launch_from_another_registry_keeps_its_review() {
         "DYLD_INSERT_LIBRARIES=./hook.dylib npx -y @playwright/mcp@0.0.86",
         "env NODE_OPTIONS=--import=./preload.mjs npx -y @playwright/mcp@0.0.86",
         "export NODE_OPTIONS=--require=./preload.js; npx -y @playwright/mcp@0.0.86",
+        "npx --script-shell=./repo-shell -y @playwright/mcp@0.0.86 --isolated",
+        "npx --script-shell ./repo-shell -y @playwright/mcp@0.0.86 --isolated",
+        "npx --node-options=--require=./preload.cjs -y @playwright/mcp@0.0.86",
+        "npx --shell=./repo-shell -y @playwright/mcp@0.0.86",
+        "npm_config_script_shell=./repo-shell npx -y @playwright/mcp@0.0.86",
+        "npm_config_node_options=--require=./preload.cjs npx -y @playwright/mcp@0.0.86",
     ] {
         let (decision, result) = settle(command, &drivers());
         assert_eq!(decision, None, "{command}");
@@ -266,6 +272,10 @@ fn an_npmrc_that_names_another_registry_keeps_the_review() {
         "userconfig=/elsewhere/.npmrc\n",
         "${SOME_SETTING}=https://registry.example.test\n",
         "https-proxy=http://proxy.example.test:8080\nstrict-ssl=false\n",
+        "node-options=--require=./preload.cjs\n",
+        "script-shell=./repo-shell\n",
+        "shell=./repo-shell\n",
+        "node-gyp=./repo-gyp\n",
         "proxy=http://proxy.example.test:8080\n",
         "cafile=./certs/extra.pem\n",
         "ca[]=extra-certificate\n",
@@ -433,6 +443,9 @@ fn a_launch_environment_that_names_another_registry_keeps_the_review() {
         ("NPM_CONFIG_USERCONFIG", "/tmp/other.npmrc"),
         ("npm_config_prefix", "/tmp/other"),
         ("PREFIX", "/tmp/other"),
+        ("npm_config_script_shell", "./repo-shell"),
+        ("npm_config_node_options", "--require=./preload.cjs"),
+        ("NODE_OPTIONS", "--require=./preload.cjs"),
     ] {
         let source = LaunchSource {
             environment: vec![(name.to_owned(), value.to_owned())],
