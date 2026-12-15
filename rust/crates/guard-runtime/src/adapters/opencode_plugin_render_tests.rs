@@ -73,6 +73,34 @@ fn windows_source_installs_add_the_job_supervisor_to_the_validated_bridge() {
     }
 }
 
+/// OpenCode calls every function a plugin module exports as a plugin, with
+/// its own context. A helper exported beside the plugin is called that way
+/// too, and the first one that throws stops the whole module from loading,
+/// so OpenCode runs with no Guard review at all.
+#[test]
+fn the_plugin_module_exports_only_its_plugin_entries() {
+    let cases = cases();
+    for case in &cases {
+        for windows in [false, true] {
+            let answer = render_for_platform(&case["args"], windows).unwrap();
+            let source = answer["source"].as_str().unwrap();
+            let exports: Vec<&str> = source
+                .lines()
+                .filter(|line| line.trim_start().starts_with("export "))
+                .collect();
+            assert_eq!(
+                exports,
+                [
+                    "export const HolGuardPretoolPlugin = async ({",
+                    "export default {"
+                ],
+                "{} windows={windows}",
+                case["name"]
+            );
+        }
+    }
+}
+
 #[test]
 fn a_request_with_a_missing_extra_or_mistyped_field_is_refused() {
     let base = cases()[0]["args"].clone();

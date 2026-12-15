@@ -379,6 +379,7 @@ mod contained_prompt_grants;
 mod contained_quiet_pytest;
 #[cfg(unix)]
 mod contained_root_grant;
+mod contained_run_directory;
 mod contained_test_request;
 #[cfg(unix)]
 mod contained_workspace_grant_plan;
