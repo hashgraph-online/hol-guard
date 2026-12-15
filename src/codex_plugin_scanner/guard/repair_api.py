@@ -30,7 +30,7 @@ from .approval_gate import (
     require_high_risk,
 )
 from .harness_context import HarnessContext
-from .hook_removal import HarnessPlan, plan_hook_removal, remove_all_guard_hooks
+from .hook_removal import removal_post_state, remove_all_guard_hooks
 from .repair_engine import run_repair
 
 if TYPE_CHECKING:
@@ -115,10 +115,6 @@ def repair_request(
     )
 
 
-def _harness_rows(plans: list[HarnessPlan]) -> list[dict[str, object]]:
-    return [plan.to_dict() for plan in plans]
-
-
 def removal_request(
     store: GuardStore,
     payload: Mapping[str, object],
@@ -140,11 +136,7 @@ def removal_request(
         raise RemovalConfirmationError(REMOVE_CONFIRMATION)
     _require_proof(guard_home, payload, action=REMOVE_ACTION, required=True)
     report = remove_all_guard_hooks(context=context, store=store, dry_run=False)
-    remaining = plan_hook_removal(context, store)
-    report["post_state"] = {
-        "remaining_harnesses": _harness_rows(remaining),
-        "clean": not remaining,
-    }
+    report["post_state"] = removal_post_state(context, store)
     return report
 
 
