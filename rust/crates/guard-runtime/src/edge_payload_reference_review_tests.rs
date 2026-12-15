@@ -50,6 +50,32 @@ fn reviews_a_large_tool_result_through_its_encrypted_reference() {
 
 #[cfg(unix)]
 #[test]
+fn large_task_results_reach_policy_through_an_encrypted_reference() {
+    use crate::policy_enforcement::tests::{policy, snapshot};
+
+    let policy = AdmittedPolicySnapshot::new(snapshot(policy("allow"))).unwrap();
+    let inner = serde_json::json!({
+        "hook_event_name": "PostToolUse",
+        "tool_name": "todo",
+        "tool_input": {"op": "list"},
+        "tool_response": [{"type": "text", "text": "Check documentation.\n".repeat(1300)}]
+    });
+    let (_directory, outer) = crate::edge_payload_reference::tests::written_reference(&inner);
+    let mut request = envelope("PostToolUse", outer);
+    request.harness = "omp".into();
+    let home = request.source.guard_home.clone();
+    let bytes = evaluate_validated_envelope(request, Some(&policy), None, (), false);
+    std::fs::remove_dir_all(home).unwrap();
+    let result: GuardHookEdgeResultV2 = serde_json::from_slice(&bytes.unwrap()).unwrap();
+    assert_eq!(
+        result.payload_kind,
+        GuardHookPayloadKindV2::EncryptedPayloadRef
+    );
+    assert_eq!(result.result["decision"], "allow", "{}", result.result);
+}
+
+#[cfg(unix)]
+#[test]
 fn refuses_a_reference_whose_payload_names_another_event() {
     let inner = serde_json::json!({
         "hook_event_name": "PreToolUse",
