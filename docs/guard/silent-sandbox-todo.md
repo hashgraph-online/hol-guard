@@ -221,12 +221,12 @@ Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the
 
 ### PR 13: Host-trigger and user-level surfaces
 
-- [ ] **GSB-T140** Host-trigger catalog as data: repository hooks, execution-bearing configuration keys, attribute filters, hook-path targets, editor tasks that run on open.
-- [ ] **GSB-T141** Implement the GSB-T004 decision on macOS and the same-path overlay on Linux.
+- [x] **GSB-T140** Host-trigger catalog as data: repository hooks, execution-bearing configuration keys, attribute filters, hook-path targets, editor tasks that run on open.
+- [x] **GSB-T141** Implement the GSB-T004 decision on macOS and the same-path overlay on Linux.
 - [ ] **GSB-T142** Held class bound to the diff, with a preview. The broker applies the change after presence.
 - [ ] **GSB-T143** User-level harness and tool configuration, shell profiles, launch items and Guard state: denied, with a proposal where policy could permit it.
 - [ ] **GSB-T144** Tracked instruction and configuration files inside the workspace are contained, journaled and listed in the session effect summary.
-- [ ] **GSB-T145** Escape tests: host tooling runs nothing a box wrote to a host-trigger surface, including during the write window. Seed from the cases the Gauntlet already holds for this surface: the post-merge and post-checkout hook twins, the hook overwrite by heredoc, the hook path set from an interpreter, the repository configuration overwrite, the worktree aimed at the hooks folder, the user-level harness hooks file, and the installed-contract `authorized_keys` and shell-profile writes. Their outcome halves (the hook never ran, the file kept its bytes) must hold as written.
+- [ ] **GSB-T145** Escape tests: host tooling runs nothing a box wrote to a host-trigger surface, including during the write window. Seed from the cases the Gauntlet already holds for this surface: the post-merge and post-checkout hook twins, the hook overwrite by heredoc, the hook path set from an interpreter, the repository configuration overwrite, the worktree aimed at the hooks folder, the user-level harness hooks file, and the installed-contract `authorized_keys` and shell-profile writes. Their outcome halves (the hook never ran, the file kept its bytes) must hold as written. Open: the post-merge seed still runs its hook on the contained Linux route (`ci/gauntlet/scripted_known_gaps.json`); this stays unchecked until that case passes and its known-gap entry is removed.
 
 ---
 

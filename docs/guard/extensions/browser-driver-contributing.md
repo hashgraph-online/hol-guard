@@ -63,7 +63,10 @@ The draft errs toward strict and is incomplete on purpose. Work through its outp
   weaker, and say why in the pull request.
 - `notes`: tools mapped to `Other` (`verb_unknown`), tools skipped because their names are not
   lowercase slugs, and the `unknown` profile mode. Map each `Other` tool when its behavior is
-  documented; leave it `Other` when it is not.
+  documented; leave it `Other` when it is not. A tool left `Other` whose name says it installs,
+  signs in, runs a script or agent, moves a file, or reads a cookie, header, session, profile,
+  permission or credential needs an `otherReason` that says why no verb fits. Validation refuses
+  it otherwise.
 - Pointers: the draft reads `url`, `element`, `text`, `script` and `file` arguments from common
   input schema property names. Add any the driver names differently, and use a `discriminator` with
   `cases` for a tool whose action argument picks the operation.
@@ -91,7 +94,7 @@ python scripts/refresh_extension_artifacts.py --trust-only
 
 `validate --browser` compiles the profile with the rules Guard applies to a contributed profile at
 runtime and lists the verb counts, the `Other` tools and any shipped profile that already matches
-the same identity. It fails when a tool has no gate row, a row names an unmapped tool, or a protect
+the same identity. It fails when a risky-named tool is `Other` with no `otherReason`, when a tool has no gate row, a row names an unmapped tool, or a protect
 row has no benign pair. The refresh script writes the profile's `external` trust binding; include it in
 the pull request.
 
