@@ -20153,7 +20153,7 @@ async function peekJson(response) {
     return null;
   }
 }
-function failure(code, message, status = 403) {
+function failure$1(code, message, status = 403) {
   return new Response(JSON.stringify({ error: code, message }), {
     status,
     headers: { "Content-Type": "application/json" }
@@ -20269,7 +20269,7 @@ async function sendWithPulseApproval(send, input, init, timing) {
   );
   if (outcome !== "approved") {
     const [code, message] = OUTCOME_ERRORS[outcome];
-    return failure(code, message, outcome === "error" ? 503 : 403);
+    return failure$1(code, message, outcome === "error" ? 503 : 403);
   }
   const { approval_gate_pulse: _defer, approval_password: _password, approval_totp_code: _code, ...rest } = body;
   timing?.onApproved?.();
@@ -45175,6 +45175,14 @@ const ANSWER_ERRORS = {
   approval_gate_recovery_required: "Restore local approval settings before answering this review.",
   approval_gate_locked: "Approval is temporarily locked. Wait before trying again.",
   approval_gate_required: "Fresh local approval proof is required.",
+  presence_required: "Confirm this answer on HOL Guard Desktop. Held effects need it.",
+  presence_device_missing: "Pair HOL Guard Desktop with this Guard before answering held effects.",
+  presence_device_unknown: "This device is no longer paired with Guard. Pair it again in HOL Guard Desktop.",
+  presence_challenge_unknown: "That confirmation was already used or has expired. Answer again.",
+  presence_expired: "That confirmation expired. Answer again.",
+  presence_mismatch: "That confirmation was for a different answer. Answer again.",
+  presence_signature: "Guard could not verify that confirmation. Nothing was released.",
+  presence_assertion_invalid: "Guard could not read that confirmation. Nothing was released.",
   effect_review_not_pending: "This review was already answered or is no longer waiting. Refresh to see the current list.",
   effect_request_invalid: "Guard could not read this answer. Refresh and try again."
 };
@@ -45216,6 +45224,31 @@ async function fetchEffectReviews() {
   }
   return payload.reviews.map(readEffectReview).filter((review) => review != null);
 }
+function failure(response, payload) {
+  const code = isRecord$2(payload) && typeof payload.error === "string" && Object.hasOwn(ANSWER_ERRORS, payload.error) ? payload.error : "effect_answer_failed";
+  return new GuardHarnessActionError(response.status, { error: code, message: ANSWER_ERRORS[code] ?? "Guard could not save this answer. Nothing was released." });
+}
+async function openEffectChallenge(input) {
+  const response = await fetchGuardApi("/v1/effects/reviews/challenge", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ review_id: input.reviewId, choice: input.choice })
+  });
+  const payload = await response.json().catch(() => null);
+  if (!response.ok) throw failure(response, payload);
+  const challenge = isRecord$2(payload) ? payload.challenge : null;
+  if (!isRecord$2(challenge) || typeof challenge.requestId !== "string" || challenge.requestId !== input.reviewId || typeof challenge.schema !== "string" || typeof challenge.purpose !== "string" || typeof challenge.subject !== "string" || typeof challenge.nonce !== "string" || typeof challenge.expiresAt !== "number") {
+    throw new Error("Guard did not issue a confirmation for this answer. Refresh and try again.");
+  }
+  return {
+    schema: challenge.schema,
+    requestId: challenge.requestId,
+    purpose: challenge.purpose,
+    subject: challenge.subject,
+    nonce: challenge.nonce,
+    expiresAt: challenge.expiresAt
+  };
+}
 async function answerEffectReview(input) {
   const response = await fetchGuardApi("/v1/effects/reviews/decision", {
     method: "POST",
@@ -45224,20 +45257,23 @@ async function answerEffectReview(input) {
       review_id: input.reviewId,
       choice: input.choice,
       approval_password: input.approval_password,
-      approval_totp_code: input.approval_totp_code
+      approval_totp_code: input.approval_totp_code,
+      presence: input.presence
     })
   });
   const payload = await response.json().catch(() => null);
-  if (!response.ok) {
-    const code = isRecord$2(payload) && typeof payload.error === "string" && Object.hasOwn(ANSWER_ERRORS, payload.error) ? payload.error : "effect_answer_failed";
-    throw new GuardHarnessActionError(response.status, { error: code, message: ANSWER_ERRORS[code] ?? "Guard could not save this answer. Nothing was released." });
-  }
+  if (!response.ok) throw failure(response, payload);
   const review = isRecord$2(payload) ? readEffectReview(payload.review) : null;
   if (!isRecord$2(payload) || payload.answered !== true || review == null || review.reviewId !== input.reviewId || typeof payload.released !== "boolean") {
     throw new Error("Guard did not confirm this answer. Refresh before trying again.");
   }
   return { released: payload.released, review };
 }
+function presenceSigner(host = globalThis) {
+  const sign = host?.holGuardPresence?.sign;
+  return typeof sign === "function" ? (challenge) => Promise.resolve(sign(challenge)) : null;
+}
+const DESKTOP_ONLY = "Held effects are answered in HOL Guard Desktop, which checks it is you before Guard releases anything. Open Desktop to answer this one.";
 const CHOICE_COPY = {
   "allow-once": {
     label: "Allow once",
@@ -45262,6 +45298,8 @@ function reviewSummary(review) {
 }
 function EffectReviewCard(props) {
   const { review } = props;
+  const signer = props.signer === void 0 ? presenceSigner() : props.signer;
+  const unsignable = review.presenceRequired && signer == null;
   const id2 = reactExports.useId();
   const [choice, setChoice] = reactExports.useState(review.preselected);
   const [password, setPassword] = reactExports.useState("");
@@ -45271,14 +45309,19 @@ function EffectReviewCard(props) {
   const [answered, setAnswered] = reactExports.useState(false);
   const gate = props.approvalGate ?? null;
   async function submit() {
-    if (busy || answered) return;
+    if (busy || answered || unsignable) return;
     const proof = buildApprovalProofCredentials(gate, { approvalPassword: password, approvalTotpCode: totp }, review.presenceRequired);
     setPassword("");
     setTotp("");
     setBusy(true);
     setMessage(null);
     try {
-      const result = await (props.answer ?? answerEffectReview)({ reviewId: review.reviewId, choice, ...proof });
+      let presence;
+      if (review.presenceRequired && signer != null) {
+        const challenge = await (props.challenge ?? openEffectChallenge)({ reviewId: review.reviewId, choice });
+        presence = await signer(challenge);
+      }
+      const result = await (props.answer ?? answerEffectReview)({ reviewId: review.reviewId, choice, ...proof, presence });
       setAnswered(true);
       if (review.kind === "proposal") setMessage("Saved. The next attempt goes through.");
       else if (result.released) setMessage("Saved and released.");
@@ -45290,7 +45333,7 @@ function EffectReviewCard(props) {
       setBusy(false);
     }
   }
-  const disabled = answered || isApprovalProofSubmitDisabled(
+  const disabled = answered || unsignable || isApprovalProofSubmitDisabled(
     gate,
     { approvalPassword: password, approvalTotpCode: totp },
     busy,
@@ -45335,7 +45378,7 @@ function EffectReviewCard(props) {
         ] })
       ] }, option))
     ] }),
-    answered ? null : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+    answered ? null : unsignable ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "max-w-prose text-sm leading-6 text-brand-dark", children: DESKTOP_ONLY }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(
         ApprovalProofFieldInputs,
         {
@@ -45377,7 +45420,9 @@ function EffectReviewsPanel(props) {
       {
         review,
         approvalGate: props.approvalGate,
-        answer: props.answer
+        answer: props.answer,
+        challenge: props.challenge,
+        signer: props.signer
       },
       review.reviewId
     ))

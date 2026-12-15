@@ -100,8 +100,9 @@ fn an_unanswered_effect_is_recorded_once_with_both_choices_narrowest_first() {
         release(&store.connection, &material(7), &effect.binding).unwrap(),
         Release::Ask
     );
-    record(&store.connection, &effect, NOW).unwrap();
-    record(&store.connection, &effect, NOW).unwrap();
+    assert!(record(&store.connection, &effect, NOW).unwrap());
+    // Held again while pending: the same review, and nobody is told twice.
+    assert!(!record(&store.connection, &effect, NOW).unwrap());
     let reviews = pending(&store.connection).unwrap();
     assert_eq!(reviews.len(), 1);
     let review = &reviews[0];

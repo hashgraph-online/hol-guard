@@ -49,7 +49,7 @@ import sys
 import time
 from pathlib import Path
 
-from .approval_retry_effects import REVIEW_CASES, stage_effect_case
+from .approval_retry_effects import REVIEW_CASES, UNATTENDED_CASES, stage_effect_case
 from .egress_oracle import LOCAL_HOSTS, read_broker_audit
 from .outbox_cases import FILES as OUTBOX_FILES
 from .outbox_cases import OUTBOX_CASES, SECRET_CASE, outbox_route_proved, stage_outbox_case
@@ -329,6 +329,9 @@ def stage_broker_case(
     if scenario_id in REVIEW_CASES and home is not None:
         staged = stage_effect_case(workspace, home, scenario_id)
         _renew_config_digest(workspace, protected)
+        # GSB-T125: nobody answers reviews on this host.
+        if scenario_id in UNATTENDED_CASES:
+            gate["unattended"] = True
     if scenario_id in OUTBOX_CASES and home is not None:
         gate.update(stage_outbox_case(workspace, home, scenario_id, SYNTHETIC_SECRET))
         # The known secret case makes the session lend the value its push carries.

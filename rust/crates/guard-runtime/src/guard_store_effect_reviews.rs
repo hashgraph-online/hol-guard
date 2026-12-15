@@ -241,8 +241,9 @@ pub(crate) fn release(
 }
 
 /// Record a review for `effect`. A digest already pending keeps its review;
-/// one answered before is asked again.
-pub(crate) fn record(connection: &Connection, effect: &HeldEffect, now: &str) -> StoreResult<()> {
+/// one answered before is asked again. `true` when the review is newly
+/// pending, so the person is told once per hold.
+pub(crate) fn record(connection: &Connection, effect: &HeldEffect, now: &str) -> StoreResult<bool> {
     // A tier that asks nobody has no review to show.
     if effect.tier.asks_nobody() {
         return Err(StoreError::Invalid("effect_review_tier"));
@@ -254,7 +255,7 @@ pub(crate) fn record(connection: &Connection, effect: &HeldEffect, now: &str) ->
         && legacy_reaches(connection, class, now);
     let preview = serde_json::to_string(&effect.preview)
         .map_err(|_| StoreError::Invalid("effect_review_invalid"))?;
-    connection.execute(
+    let changed = connection.execute(
         "insert into guard_effect_reviews (review_id, effect_digest, kind, effect_class, tier, \
          effect_key, preview, migrated, state, created_at) \
          values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'pending', ?9) \
@@ -273,7 +274,7 @@ pub(crate) fn record(connection: &Connection, effect: &HeldEffect, now: &str) ->
             now,
         ],
     )?;
-    Ok(())
+    Ok(changed > 0)
 }
 
 fn migration_done(connection: &Connection, class: &EffectClassId) -> StoreResult<bool> {
@@ -369,16 +370,8 @@ pub(crate) fn pending(connection: &Connection) -> StoreResult<Vec<EffectReviewV1
     Ok(reviews)
 }
 
-/// Answer the pending review `id` with `choice`: save the answer under the
-/// effect key, close the review, and end a migration it carried. The
-/// answered review, or `None` when nothing is pending under that id.
-pub(crate) fn answer(
-    connection: &Connection,
-    material: &PolicyIntegrityMaterial,
-    id: &str,
-    choice: EffectChoiceV1,
-    now: &str,
-) -> StoreResult<Option<EffectReviewV1>> {
+/// The review pending under `id`, if any.
+pub(crate) fn open(connection: &Connection, id: &str) -> StoreResult<Option<EffectReviewV1>> {
     ensure(connection)?;
     let found = connection
         .query_row(
@@ -390,10 +383,24 @@ pub(crate) fn answer(
             |row| Ok((review(row)?, row.get::<_, bool>(7)?)),
         )
         .optional()?;
-    let Some((fields, migrated)) = found else {
+    found
+        .map(|(fields, migrated)| build(fields, migrated))
+        .transpose()
+}
+
+/// Answer the pending review `id` with `choice`: save the answer under the
+/// effect key, close the review, and end a migration it carried. The
+/// answered review, or `None` when nothing is pending under that id.
+pub(crate) fn answer(
+    connection: &Connection,
+    material: &PolicyIntegrityMaterial,
+    id: &str,
+    choice: EffectChoiceV1,
+    now: &str,
+) -> StoreResult<Option<EffectReviewV1>> {
+    let Some(review) = open(connection, id)? else {
         return Ok(None);
     };
-    let review = build(fields, migrated)?;
     let decision = EffectDecisionV1 {
         choice,
         class: review.effect_class.clone(),

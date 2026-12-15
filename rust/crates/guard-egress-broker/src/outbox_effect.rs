@@ -7,14 +7,15 @@ use guard_contracts::{
 };
 use sha2::{Digest, Sha256};
 
-use crate::effect_release::{self, HeldEffect};
+use crate::effect_release::{self, HeldEffect, Release};
 use crate::outbox_classify::PushClass;
 use crate::outbox_queue::Entry;
 use crate::outbox_remote::{PinnedRemote, Remote, Transport};
 use crate::outbox_wire::{read_push, Push};
 
-/// Whether this push is released now: a saved answer covers it, or the
-/// review it raises is recorded and it stays held.
+/// Whether this push is released now: a saved answer or a grant covers it;
+/// the review it raises is recorded and it stays held; or, on an unattended
+/// host, it is refused.
 pub(crate) fn released(
     transport: &Transport<'_>,
     class: PushClass,
@@ -22,19 +23,21 @@ pub(crate) fn released(
     push: &Push<'_>,
     key: &str,
     digest: &str,
-) -> bool {
-    held_effect(transport, class, remote, push, key, digest).is_some_and(|effect| {
-        effect_release::check(transport.session.context.release.as_deref(), &effect).releases()
+) -> Release {
+    held_effect(transport, class, remote, push, key, digest).map_or(Release::Ask, |effect| {
+        effect_release::check(transport.session.context.release.as_deref(), &effect)
     })
 }
 
 /// Whether a saved answer now covers a push that is already held. Its review
-/// was recorded when it was held, so nothing is recorded again.
-pub(crate) fn answered_since(transport: &Transport<'_>, entry: &Entry, digest: &str) -> bool {
+/// was recorded when it was held, so nothing is recorded again. On an
+/// unattended host one nothing covers is [`Release::Refuse`]: nobody will
+/// answer the review it already has (GSB-T125).
+pub(crate) fn answered_since(transport: &Transport<'_>, entry: &Entry, digest: &str) -> Release {
     let Some(releaser) = transport.session.context.release.as_deref() else {
-        return false;
+        return Release::Ask;
     };
-    read_push(&entry.body)
+    let release = read_push(&entry.body)
         .and_then(|push| {
             held_effect(
                 transport,
@@ -45,7 +48,11 @@ pub(crate) fn answered_since(transport: &Transport<'_>, entry: &Entry, digest: &
                 digest,
             )
         })
-        .is_some_and(|effect| releaser.release(&effect).releases())
+        .map_or(Release::Ask, |effect| releaser.release(&effect));
+    if release == Release::Ask && releaser.unattended() {
+        return Release::Refuse;
+    }
+    release
 }
 
 /// The held push as the session's releaser sees it: its binding, and a
