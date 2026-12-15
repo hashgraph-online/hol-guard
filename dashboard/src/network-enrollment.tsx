@@ -3,110 +3,14 @@ import { ConnectGuardCloudButton } from "./connect-guard-cloud-button";
 import { NetworkAppChecks, type AppChecks } from "./network-app-checks";
 import { field, label, managedAgents, useAgentPicker } from "./network-agent-picker";
 import type { AgentNetworkLocalStatus } from "./guard-api";
-import { checkEarlierEnrollment, NetworkAlphaAccessRequired, NetworkConsentRequired, NetworkQuoteUnspent, NetworkRunEnded, NetworkSelectionChanged, recoverNetworkIntent, linkNetworkIdentity } from "./network-enrollment-api";
+import { NetworkAlphaAccessRequired, NetworkConsentRequired, NetworkQuoteUnspent, NetworkRunEnded, NetworkSelectionChanged, recoverNetworkIntent, linkNetworkIdentity } from "./network-enrollment-api";
 import { ActionButton } from "./approval-center-primitives";
 import { useRegistrationName } from "./network-registration-name";
-import { AgentNetworkEnrollmentConflictError, checkAgentNetworkEnrollment, confirmAgentNetworkEnrollment, connectAgentNetworkEnrollment, quoteAgentNetworkEnrollment, type AgentNetworkEnrollment, type AgentNetworkEnrollmentConfirmation, type AgentNetworkEnrollmentQuote } from "./network-enrollment-api";
-const runtimeIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const confirmationKey = "guard-network-enrollment-confirmation-v2";
-const parkedKey = confirmationKey + "-parked";
-
-function olderReference() {
-  try {
-    const receipt = JSON.parse(sessionStorage.getItem("guard-network-enrollment-confirmation-v1") ?? "{}");
-    if (typeof receipt.runtime_id === "string" && runtimeIdPattern.test(receipt.runtime_id)) return { runtime: receipt.runtime_id };
-    if (typeof receipt.quote_id === "string" && runtimeIdPattern.test(receipt.quote_id)) return { quote: receipt.quote_id };
-  } catch { /* A damaged receipt must never trigger a purchase. */ }
-}
-
-function EarlierReceipt() {
-  const [legacy] = useState(olderReference);
-  const [message, setMessage] = useState("");
-  const [busy, setBusy] = useState(false);
-  const generation = useRef(0);
-  useEffect(() => {
-    const clear = () => { generation.current++; setMessage(""); setBusy(false); };
-    window.addEventListener("blur", clear);
-    return () => { generation.current++; window.removeEventListener("blur", clear); };
-  }, []);
-  if (!legacy) return null;
-  async function check(id: string) {
-    const current = ++generation.current;
-    setBusy(true);
-    setMessage("");
-    try {
-      const result = await checkEarlierEnrollment(id);
-      if (current !== generation.current) return;
-      if (result.runtime_id !== id || !["pending", "registered", "failed"].includes(result.registration)) throw new Error();
-      setMessage("Earlier registration is " + result.registration + ".");
-    } catch {
-      if (current === generation.current) setMessage("Could not verify this receipt. Connect the original owner’s Cloud account and try again.");
-    } finally {
-      if (current === generation.current) setBusy(false);
-    }
-  }
-  const runtime = legacy.runtime;
-  return <details className="mt-3 text-sm"><summary>Earlier registration saved on this device</summary>
-    <p>Check this reference with the original Broker account before paying again.</p>
-    <code className="break-all">{runtime ? "Registration ID " + runtime : "Quote ID " + legacy.quote}</code>
-    {runtime && <ActionButton type="button" variant="quiet" disabled={busy} onClick={() => void check(runtime)}>Check earlier registration</ActionButton>}
-    {message && <p role="status">{message}</p>}
-  </details>;
-}
-
-function receiptSlot(other = false) {
-  const swapped = sessionStorage.getItem(confirmationKey + "-slot") === "second";
-  return swapped !== other ? parkedKey : confirmationKey;
-}
-
-function switchReceipt() {
-  try {
-    // One atomic pointer change. Neither receipt is copied or overwritten.
-    sessionStorage.setItem(confirmationKey + "-slot", receiptSlot() === confirmationKey ? "second" : "first");
-    return true;
-  } catch {
-    return false;
-  }
-}
+import { AgentNetworkEnrollmentConflictError, checkAgentNetworkEnrollment, confirmAgentNetworkEnrollment, connectAgentNetworkEnrollment, quoteAgentNetworkEnrollment, type AgentNetworkEnrollment, type AgentNetworkEnrollmentQuote } from "./network-enrollment-api";
+import { EarlierReceipt, loadConfirmation, receiptSlot, runtimeIdPattern, saveConfirmation, switchReceipt, validEnrollmentName, type SavedConfirmation } from "./network-enrollment-receipts";
 
 // The panel can unmount while an enrollment request is still in flight.
 let enrollmentVersion = 0;
-
-type SavedConfirmation = AgentNetworkEnrollmentConfirmation & { runtime_id?: string };
-
-function validEnrollmentName(name: string): boolean {
-  return name.length >= 1 && name.length <= 120 && !/\p{Cc}/u.test(name);
-}
-
-function loadConfirmation(): SavedConfirmation | undefined {
-  try {
-    const { intent_id, display_name, declared_provider, quote_id, accepted_fee_credits, runtime_id } = JSON.parse(
-      window.sessionStorage.getItem(receiptSlot()) ?? "{}",
-    );
-    if (typeof intent_id === "string" && /^[a-f0-9]{64}$/.test(intent_id)
-      && typeof display_name === "string" && validEnrollmentName(display_name.trim())
-      && typeof declared_provider === "string" && /^[a-z][a-z0-9_-]{0,31}$/.test(declared_provider)
-      && ((typeof quote_id === "string" && runtimeIdPattern.test(quote_id))
-        || (quote_id === null && accepted_fee_credits === 0))
-      && Number.isInteger(accepted_fee_credits) && accepted_fee_credits >= 0 && accepted_fee_credits <= 2147483647) {
-      const confirmation: SavedConfirmation = { intent_id, display_name, declared_provider, quote_id, accepted_fee_credits };
-      if (typeof runtime_id === "string" && runtimeIdPattern.test(runtime_id)) confirmation.runtime_id = runtime_id;
-      return confirmation;
-    }
-  } catch {
-    // A tab without storage can still recover while the form remains open.
-  }
-}
-
-function saveConfirmation(confirmation?: SavedConfirmation): boolean {
-  try {
-    if (confirmation) window.sessionStorage.setItem(receiptSlot(), JSON.stringify(confirmation));
-    else window.sessionStorage.removeItem(receiptSlot());
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 type EnrollmentProps = { scope?: string; initialAgent?: string; openSwarm?: () => void; checks?: AppChecks };
 export function NetworkEnrollmentPanel({ status, ...props }: EnrollmentProps & { status?: AgentNetworkLocalStatus }) {
@@ -120,6 +24,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }: Enroll
     if (initialAgent) document.getElementById(id)?.focus();
   }, [id, initialAgent]);
   const [sessions, setAgents] = useState<Awaited<ReturnType<typeof managedAgents>>>();
+  const rosterVersion = useRef(0);
   const agents = sessions ?? [];
   const [agent, setAgent] = useState(initialAgent ?? "");
   const [network, setNetwork] = useState(scope ?? (networks.length === 1 ? networks[0].network_id : ""));
@@ -189,6 +94,13 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }: Enroll
     setBusy(false);
     submitting.current = false;
     const previous = loadConfirmation() ?? fallback.current;
+    // Session counts are independent of the Cloud receipt. Never delay recovery
+    // or overwrite a newer replacement lookup with this snapshot.
+    const lookup = ++rosterVersion.current;
+    const roster = managedAgents(controller.signal).catch(() => undefined);
+    void roster.then(list => {
+      if (!controller.signal.aborted && lookup === rosterVersion.current) setAgents(list);
+    });
     async function load() {
       if (previous) {
         const verified = await recoverNetworkIntent(previous.intent_id, previous.quote_id);
@@ -216,10 +128,9 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }: Enroll
         }
       }
       setRuntime(undefined);
-      const list = await managedAgents(controller.signal).catch(() => undefined);
+      const list = await roster;
       if (current()) {
         if (!list) return setError("Guard couldn’t check Swarm sessions. Choose Refresh agents to try again.");
-        setAgents(list);
         if (list.length === 1) setAgent(previous => previous || list[0].ref);
       }
     }
@@ -263,13 +174,14 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }: Enroll
     setRefresh(value => value + 1);
   }
   async function findReplacement(version: number) {
+    rosterVersion.current++;
     const list = await managedAgents().catch(() => undefined);
     if (version !== enrollmentVersion) return;
     setAgents(list);
     setReplacement("");
-    setError(!list ? "Guard couldn’t check Swarm sessions. Choose Refresh agents to try again."
-      : !list.length ? "Start a session in Swarm, then refresh agents to connect without paying again."
-      : "The original run is unavailable. Choose a managed agent to connect to this registration without paying again.");
+    if (!list) setError("Guard couldn’t check Swarm sessions. Choose Refresh agents to try again.");
+    else if (!list.length) setError("Start a session in Swarm, then refresh agents to connect without paying again.");
+    else setError("The original run is unavailable. Choose a managed agent to connect to this registration without paying again.");
   }
   async function submit() {
     if (submitting.current || needsConsent || loading) return;

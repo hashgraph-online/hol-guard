@@ -3,6 +3,11 @@ import type { localAppStatus } from "./network-app-status";
 
 export type LocalApps = ReturnType<typeof localAppStatus>;
 
+function sessionCount(count: number) {
+  if (!count) return "No managed session";
+  return count === 1 ? "1 managed session" : count + " managed sessions";
+}
+
 function localName(harness: string, label: string) {
   if (harness === "muse") return "Muse Code";
   if (harness === "grok") return "Grok CLI";
@@ -24,7 +29,7 @@ export function NetworkAppChecks({ apps, onCheck, sessions }: AppChecks & { sess
         return <li key={harness} className="flex flex-wrap items-center gap-2 py-2">
           <span className="min-w-24 flex-1 font-medium">{name}
             {count !== undefined && <span className="block text-xs font-normal text-slate-600">
-              {count === 0 ? "No managed session" : count === 1 ? "1 managed session" : count + " managed sessions"}
+              {sessionCount(count)}
             </span>}
           </span>
           <Badge tone={protectedApp ? "success" : "warning"}>{protectedApp ? "Protected" : "Check setup"}</Badge>

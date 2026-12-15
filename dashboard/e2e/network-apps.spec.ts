@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { freeStateSnapshot } from "./fixture-states";
-import { openNetwork } from "./network-enrollment-fixtures";
+import { enrollFixture, openNetwork, runtimeId } from "./network-enrollment-fixtures";
 import { PROTECTION_CHECK_IDS } from "../src/protection-health";
 
 test("a device can be set up before starting an app", async ({ page }) => {
@@ -79,6 +79,24 @@ test("session lookup failure clears stale runs and retries without a registratio
   await expect(checks).not.toContainText("private");
   await expect(panel.getByLabel("Managed agent")).toBeVisible();
   expect(calls).toEqual([]);
+});
+
+test("restoring a paid receipt also refreshes local session counts", async ({ page }) => {
+  const { calls, openTab, panel } = await enrollFixture(page, "pending");
+  await expect(panel.getByLabel("Registration ID")).toHaveValue(runtimeId);
+  await page.route("**/v1/runtime**", route => route.fulfill({ json: {
+    ...freeStateSnapshot, managed_installs: [{ harness: "codex", active: true }],
+  } }));
+  await page.reload();
+  await openTab("Agents");
+  await expect(panel.getByLabel("Registration ID")).toHaveValue(runtimeId);
+  const checks = page.getByRole("region", { name: "Local app checks" });
+  await expect(checks).toContainText("1 managed session");
+  await page.route("**/v1/swarm", route => route.fulfill({ status: 503, json: {} }));
+  await panel.getByRole("button", { name: "Check saved registration" }).click();
+  await expect(panel.getByLabel("Registration ID")).toHaveValue(runtimeId);
+  await expect(checks).not.toContainText("1 managed session");
+  expect(calls.filter(c => c.action === "register")).toHaveLength(1);
 });
 
 test("local hook checks stay separate from cloud access", async ({ page }) => {

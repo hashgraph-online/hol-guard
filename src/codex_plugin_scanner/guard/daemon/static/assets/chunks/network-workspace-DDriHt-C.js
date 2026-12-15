@@ -1055,6 +1055,10 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
     )
   ] });
 }
+function sessionCount(count) {
+  if (!count) return "No managed session";
+  return count === 1 ? "1 managed session" : count + " managed sessions";
+}
 function localName(harness, label2) {
   if (harness === "muse") return "Muse Code";
   if (harness === "grok") return "Grok CLI";
@@ -1072,7 +1076,7 @@ function NetworkAppChecks({ apps, onCheck, sessions }) {
       return /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "flex flex-wrap items-center gap-2 py-2", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "min-w-24 flex-1 font-medium", children: [
           name,
-          count !== void 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "block text-xs font-normal text-slate-600", children: count === 0 ? "No managed session" : count === 1 ? "1 managed session" : count + " managed sessions" })
+          count !== void 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "block text-xs font-normal text-slate-600", children: sessionCount(count) })
         ] }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone: protectedApp ? "success" : "warning", children: protectedApp ? "Protected" : "Check setup" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -1449,7 +1453,6 @@ function switchReceipt() {
     return false;
   }
 }
-let enrollmentVersion = 0;
 function validEnrollmentName(name) {
   return name.length >= 1 && name.length <= 120 && !new RegExp("\\p{Cc}", "u").test(name);
 }
@@ -1475,6 +1478,7 @@ function saveConfirmation(confirmation) {
     return false;
   }
 }
+let enrollmentVersion = 0;
 function NetworkEnrollmentPanel({ status, ...props }) {
   if (status?.enrollment_auth !== "cloud_dpop_v1") return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Update Guard to register agents with Guard Cloud." });
   return /* @__PURE__ */ jsxRuntimeExports.jsx(Enrollment, { ...props, networks: status.local_networks ?? [] }, props.scope);
@@ -1485,6 +1489,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }) {
     if (initialAgent) document.getElementById(id)?.focus();
   }, [id, initialAgent]);
   const [sessions, setAgents] = reactExports.useState();
+  const rosterVersion = reactExports.useRef(0);
   const agents = sessions ?? [];
   const [agent, setAgent] = reactExports.useState(initialAgent ?? "");
   const [network, setNetwork] = reactExports.useState(scope ?? (networks.length === 1 ? networks[0].network_id : ""));
@@ -1562,6 +1567,11 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }) {
     setBusy(false);
     submitting.current = false;
     const previous = loadConfirmation() ?? fallback.current;
+    const lookup = ++rosterVersion.current;
+    const roster = managedAgents(controller.signal).catch(() => void 0);
+    void roster.then((list) => {
+      if (!controller.signal.aborted && lookup === rosterVersion.current) setAgents(list);
+    });
     async function load() {
       if (previous) {
         const verified = await recoverNetworkIntent(previous.intent_id, previous.quote_id);
@@ -1585,10 +1595,9 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }) {
         }
       }
       setRuntime(void 0);
-      const list = await managedAgents(controller.signal).catch(() => void 0);
+      const list = await roster;
       if (current()) {
         if (!list) return setError("Guard couldn’t check Swarm sessions. Choose Refresh agents to try again.");
-        setAgents(list);
         if (list.length === 1) setAgent((previous2) => previous2 || list[0].ref);
       }
     }
@@ -1639,11 +1648,14 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }) {
     setRefresh((value) => value + 1);
   }
   async function findReplacement(version) {
+    rosterVersion.current++;
     const list = await managedAgents().catch(() => void 0);
     if (version !== enrollmentVersion) return;
     setAgents(list);
     setReplacement("");
-    setError(!list ? "Guard couldn’t check Swarm sessions. Choose Refresh agents to try again." : !list.length ? "Start a session in Swarm, then refresh agents to connect without paying again." : "The original run is unavailable. Choose a managed agent to connect to this registration without paying again.");
+    if (!list) setError("Guard couldn’t check Swarm sessions. Choose Refresh agents to try again.");
+    else if (!list.length) setError("Start a session in Swarm, then refresh agents to connect without paying again.");
+    else setError("The original run is unavailable. Choose a managed agent to connect to this registration without paying again.");
   }
   async function submit() {
     if (submitting.current || needsConsent || loading) return;
