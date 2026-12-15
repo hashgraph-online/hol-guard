@@ -1177,12 +1177,15 @@ async function managedAgents(signal) {
     labels2.set(label2, (labels2.get(label2) ?? 0) + 1);
     return [{ ref, provider, label: label2, id: a.id, harness: a.harness }];
   });
-  return agents.map(({ ref, provider, label: label2, id, harness }) => ({
+  const sessions = agents.map(({ ref, provider, label: label2, id, harness }) => ({
     ref,
     provider,
     harness,
     label: labels2.get(label2) === 1 ? label2 : label2 + " · " + id
   }));
+  const tools = snapshot.adapters.filter((a) => a.installed && a.launch_supported).map((a) => a.label);
+  const guidance = tools.length ? "Start a session in Swarm with " + new Intl.ListFormat("en", { type: "disjunction" }).format(tools) + "." : "Swarm couldn’t find an app it can start. Check available tools in Swarm or link an app later.";
+  return { sessions, guidance };
 }
 function useAgentPicker(active, refresh, setName, setError, failure) {
   const id = reactExports.useId();
@@ -1488,7 +1491,8 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }) {
   reactExports.useEffect(() => {
     if (initialAgent) document.getElementById(id)?.focus();
   }, [id, initialAgent]);
-  const [sessions, setAgents] = reactExports.useState();
+  const [local, setAgents] = reactExports.useState();
+  const sessions = local?.sessions;
   const rosterVersion = reactExports.useRef(0);
   const agents = sessions ?? [];
   const [agent, setAgent] = reactExports.useState(initialAgent ?? "");
@@ -1598,7 +1602,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }) {
       const list = await roster;
       if (current()) {
         if (!list) return setError("Guard couldn’t check Swarm sessions. Choose Refresh agents to try again.");
-        if (list.length === 1) setAgent((previous2) => previous2 || list[0].ref);
+        if (list.sessions.length === 1) setAgent((previous2) => previous2 || list.sessions[0].ref);
       }
     }
     void load().catch((reason) => {
@@ -1655,7 +1659,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }) {
     setAgents(list);
     setReplacement("");
     if (!list) setError("Guard couldn’t check Swarm sessions. Choose Refresh agents to try again.");
-    else if (!list.length) setError("Start a session in Swarm, then refresh agents to connect without paying again.");
+    else if (!list.sessions.length) setError(list.guidance + " Refresh agents when a session is running to connect without paying again.");
     else setError("The original run is unavailable. Choose a managed agent to connect to this registration without paying again.");
   }
   async function submit() {
@@ -1849,7 +1853,10 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }) {
           children: [
             sessions && !saved && !locked && !connected && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
               agents.length ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Choose a session you started in Swarm. You’ll review the agent and Network before registering." }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2", children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "No local agent is ready to link. When you’re ready, start a session in Swarm and choose “Add to Network”." }),
+                /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", children: [
+                  "No local agent is ready to link. ",
+                  local?.guidance
+                ] }),
                 openSwarm && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", onClick: openSwarm, children: "Open Swarm" })
               ] }),
               !networks.length && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Create or join a Network to continue." }),

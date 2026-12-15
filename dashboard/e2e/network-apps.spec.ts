@@ -55,6 +55,27 @@ for (const save of [true, false]) test(`device ${save ? "setup" : "draft"} befor
   expect(calls).toEqual([]);
 });
 
+test("session guidance only suggests tools Swarm can start here", async ({ page }) => {
+  const { calls, openTab } = await openNetwork(page);
+  const adapters = [
+    { id: "grok", label: "Grok CLI", installed: true, launch_supported: false, detail: "" },
+    { id: "codex", label: "Codex", installed: false, launch_supported: true, detail: "" },
+  ];
+  await page.route("**/v1/swarm", route => route.fulfill({ json: {
+    schema: "guard-swarm-snapshot.v1", epoch: "one", observed_at_ms: 1, adapters, agents: [],
+    discovery: { state: "ready", limited: false, detail: "" },
+  } }));
+  await openTab("Agents");
+  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  await expect(panel).toContainText("Swarm couldn’t find an app it can start");
+  await expect(panel).not.toContainText("start a session");
+  adapters[1].installed = true;
+  await panel.getByRole("button", { name: "Refresh agents" }).click();
+  await expect(panel).toContainText("Start a session in Swarm with Codex");
+  await expect(panel).not.toContainText("Grok CLI");
+  expect(calls).toEqual([]);
+});
+
 test("returning to Guard drops a stopped session without losing the registration draft", async ({ page }) => {
   const { calls, openTab } = await openNetwork(page);
   await openTab("Agents");

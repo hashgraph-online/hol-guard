@@ -23,9 +23,14 @@ export async function managedAgents(signal?: AbortSignal) {
     labels.set(label, (labels.get(label) ?? 0) + 1);
     return [{ ref, provider, label, id: a.id, harness: a.harness }];
   });
-  return agents.map(({ ref, provider, label, id, harness }) => ({
+  const sessions = agents.map(({ ref, provider, label, id, harness }) => ({
     ref, provider, harness, label: labels.get(label) === 1 ? label : label + " · " + id,
   }));
+  const tools = snapshot.adapters.filter(a => a.installed && a.launch_supported).map(a => a.label);
+  const guidance = tools.length
+    ? "Start a session in Swarm with " + new Intl.ListFormat("en", { type: "disjunction" }).format(tools) + "."
+    : "Swarm couldn’t find an app it can start. Check available tools in Swarm or link an app later.";
+  return { sessions, guidance };
 }
 
 export function useAgentPicker(active: boolean, refresh: number, setName: (value: string) => void,

@@ -23,7 +23,8 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }: Enroll
   useEffect(() => {
     if (initialAgent) document.getElementById(id)?.focus();
   }, [id, initialAgent]);
-  const [sessions, setAgents] = useState<Awaited<ReturnType<typeof managedAgents>>>();
+  const [local, setAgents] = useState<Awaited<ReturnType<typeof managedAgents>>>();
+  const sessions = local?.sessions;
   const rosterVersion = useRef(0);
   const agents = sessions ?? [];
   const [agent, setAgent] = useState(initialAgent ?? "");
@@ -131,7 +132,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }: Enroll
       const list = await roster;
       if (current()) {
         if (!list) return setError("Guard couldn’t check Swarm sessions. Choose Refresh agents to try again.");
-        if (list.length === 1) setAgent(previous => previous || list[0].ref);
+        if (list.sessions.length === 1) setAgent(previous => previous || list.sessions[0].ref);
       }
     }
     void load().catch(reason => {
@@ -183,7 +184,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }: Enroll
     setAgents(list);
     setReplacement("");
     if (!list) setError("Guard couldn’t check Swarm sessions. Choose Refresh agents to try again.");
-    else if (!list.length) setError("Start a session in Swarm, then refresh agents to connect without paying again.");
+    else if (!list.sessions.length) setError(list.guidance + " Refresh agents when a session is running to connect without paying again.");
     else setError("The original run is unavailable. Choose a managed agent to connect to this registration without paying again.");
   }
   async function submit() {
@@ -365,7 +366,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }: Enroll
       onSubmit={event => { event.preventDefault(); if (!busy && !locked && !connected && !failed && (saved || (validTarget && validEnrollmentName(name.trim())))) void submit(); }}>
       {sessions && !saved && !locked && !connected && <>
         {agents.length ? <p>Choose a session you started in Swarm. You’ll review the agent and Network before registering.</p> : <div className="space-y-2">
-          <p role="status">No local agent is ready to link. When you’re ready, start a session in Swarm and choose “Add to Network”.</p>
+          <p role="status">No local agent is ready to link. {local?.guidance}</p>
           {openSwarm && <ActionButton type="button" variant="quiet" onClick={openSwarm}>Open Swarm</ActionButton>}
         </div>}
         {!networks.length && <p role="status">Create or join a Network to continue.</p>}
