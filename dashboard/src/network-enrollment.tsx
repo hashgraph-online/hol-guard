@@ -1,123 +1,39 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { ConnectGuardCloudButton } from "./connect-guard-cloud-button";
+import { NetworkAppChecks, type AppChecks } from "./network-app-checks";
 import { field, label, managedAgents, useAgentPicker } from "./network-agent-picker";
 import type { AgentNetworkLocalStatus } from "./guard-api";
-import { checkEarlierEnrollment, NetworkAlphaAccessRequired, NetworkConsentRequired, NetworkQuoteUnspent, NetworkRunEnded, NetworkSelectionChanged, recoverNetworkIntent, linkNetworkIdentity } from "./network-enrollment-api";
+import { NetworkAlphaAccessRequired, NetworkConsentRequired, NetworkQuoteUnspent, NetworkRunEnded, NetworkSelectionChanged, recoverNetworkIntent, linkNetworkIdentity } from "./network-enrollment-api";
 import { ActionButton } from "./approval-center-primitives";
 import { useRegistrationName } from "./network-registration-name";
-import { AgentNetworkEnrollmentConflictError, checkAgentNetworkEnrollment, confirmAgentNetworkEnrollment, connectAgentNetworkEnrollment, quoteAgentNetworkEnrollment, type AgentNetworkEnrollment, type AgentNetworkEnrollmentConfirmation, type AgentNetworkEnrollmentQuote } from "./network-enrollment-api";
-const runtimeIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const confirmationKey = "guard-network-enrollment-confirmation-v2";
-const parkedKey = confirmationKey + "-parked";
-
-function olderReference() {
-  try {
-    const receipt = JSON.parse(sessionStorage.getItem("guard-network-enrollment-confirmation-v1") ?? "{}");
-    if (typeof receipt.runtime_id === "string" && runtimeIdPattern.test(receipt.runtime_id)) return { runtime: receipt.runtime_id };
-    if (typeof receipt.quote_id === "string" && runtimeIdPattern.test(receipt.quote_id)) return { quote: receipt.quote_id };
-  } catch { /* A damaged receipt must never trigger a purchase. */ }
-}
-
-function EarlierReceipt() {
-  const [legacy] = useState(olderReference);
-  const [message, setMessage] = useState("");
-  const [busy, setBusy] = useState(false);
-  const generation = useRef(0);
-  useEffect(() => {
-    const clear = () => { generation.current++; setMessage(""); setBusy(false); };
-    window.addEventListener("blur", clear);
-    return () => { generation.current++; window.removeEventListener("blur", clear); };
-  }, []);
-  if (!legacy) return null;
-  async function check(id: string) {
-    const current = ++generation.current;
-    setBusy(true);
-    setMessage("");
-    try {
-      const result = await checkEarlierEnrollment(id);
-      if (current !== generation.current) return;
-      if (result.runtime_id !== id || !["pending", "registered", "failed"].includes(result.registration)) throw new Error();
-      setMessage("Earlier registration is " + result.registration + ".");
-    } catch {
-      if (current === generation.current) setMessage("Could not verify this receipt. Connect the original owner’s Cloud account and try again.");
-    } finally {
-      if (current === generation.current) setBusy(false);
-    }
-  }
-  const runtime = legacy.runtime;
-  return <details className="mt-3 text-sm"><summary>Earlier registration saved on this device</summary>
-    <p>Check this reference with the original Broker account before paying again.</p>
-    <code className="break-all">{runtime ? "Registration ID " + runtime : "Quote ID " + legacy.quote}</code>
-    {runtime && <ActionButton type="button" variant="quiet" disabled={busy} onClick={() => void check(runtime)}>Check earlier registration</ActionButton>}
-    {message && <p role="status">{message}</p>}
-  </details>;
-}
-
-function receiptSlot(other = false) {
-  const swapped = sessionStorage.getItem(confirmationKey + "-slot") === "second";
-  return swapped !== other ? parkedKey : confirmationKey;
-}
-
-function switchReceipt() {
-  try {
-    // One atomic pointer change. Neither receipt is copied or overwritten.
-    sessionStorage.setItem(confirmationKey + "-slot", receiptSlot() === confirmationKey ? "second" : "first");
-    return true;
-  } catch {
-    return false;
-  }
-}
+import { AgentNetworkEnrollmentConflictError, checkAgentNetworkEnrollment, confirmAgentNetworkEnrollment, connectAgentNetworkEnrollment, quoteAgentNetworkEnrollment, type AgentNetworkEnrollment, type AgentNetworkEnrollmentQuote } from "./network-enrollment-api";
+import { EarlierReceipt, loadConfirmation, receiptSlot, runtimeIdPattern, saveConfirmation, switchReceipt, validEnrollmentName, type SavedConfirmation } from "./network-enrollment-receipts";
 
 // The panel can unmount while an enrollment request is still in flight.
 let enrollmentVersion = 0;
 
-type SavedConfirmation = AgentNetworkEnrollmentConfirmation & { runtime_id?: string };
-
-function validEnrollmentName(name: string): boolean {
-  return name.length >= 1 && name.length <= 120 && !/\p{Cc}/u.test(name);
-}
-
-function loadConfirmation(): SavedConfirmation | undefined {
-  try {
-    const { intent_id, display_name, declared_provider, quote_id, accepted_fee_credits, runtime_id } = JSON.parse(
-      window.sessionStorage.getItem(receiptSlot()) ?? "{}",
-    );
-    if (typeof intent_id === "string" && /^[a-f0-9]{64}$/.test(intent_id)
-      && typeof display_name === "string" && validEnrollmentName(display_name.trim())
-      && typeof declared_provider === "string" && /^[a-z][a-z0-9_-]{0,31}$/.test(declared_provider)
-      && ((typeof quote_id === "string" && runtimeIdPattern.test(quote_id))
-        || (quote_id === null && accepted_fee_credits === 0))
-      && Number.isInteger(accepted_fee_credits) && accepted_fee_credits >= 0 && accepted_fee_credits <= 2147483647) {
-      const confirmation: SavedConfirmation = { intent_id, display_name, declared_provider, quote_id, accepted_fee_credits };
-      if (typeof runtime_id === "string" && runtimeIdPattern.test(runtime_id)) confirmation.runtime_id = runtime_id;
-      return confirmation;
-    }
-  } catch {
-    // A tab without storage can still recover while the form remains open.
-  }
-}
-
-function saveConfirmation(confirmation?: SavedConfirmation): boolean {
-  try {
-    if (confirmation) window.sessionStorage.setItem(receiptSlot(), JSON.stringify(confirmation));
-    else window.sessionStorage.removeItem(receiptSlot());
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-export function NetworkEnrollmentPanel({ status, initialAgent, scope, openSwarm }: { scope?: string; initialAgent?: string; status?: AgentNetworkLocalStatus; openSwarm?: () => void }) {
+type EnrollmentProps = { scope?: string; initialAgent?: string; openSwarm?: () => void; checks?: AppChecks };
+export function NetworkEnrollmentPanel({ status, ...props }: EnrollmentProps & { status?: AgentNetworkLocalStatus }) {
   if (status?.enrollment_auth !== "cloud_dpop_v1") return <p role="status">Update Guard to register agents with Guard Cloud.</p>;
-  return <Enrollment key={scope} scope={scope} initialAgent={initialAgent} networks={status.local_networks ?? []} openSwarm={openSwarm} />;
+  return <Enrollment key={props.scope} {...props} networks={status.local_networks ?? []} />;
 }
 
-function Enrollment({ networks, initialAgent, scope, openSwarm }: { scope?: string; initialAgent?: string; networks: NonNullable<AgentNetworkLocalStatus["local_networks"]>; openSwarm?: () => void }) {
+function Enrollment({ networks, initialAgent, scope, openSwarm, checks }: EnrollmentProps & { networks: NonNullable<AgentNetworkLocalStatus["local_networks"]> }) {
   const id = useId();
   useEffect(() => {
     if (initialAgent) document.getElementById(id)?.focus();
   }, [id, initialAgent]);
-  const [agents, setAgents] = useState<Awaited<ReturnType<typeof managedAgents>>>([]);
+  const [local, setAgents] = useState<Awaited<ReturnType<typeof managedAgents>> | null>();
+  const sessions = local?.sessions;
+  const rosterVersion = useRef(0);
+  async function refreshRoster(signal?: AbortSignal) {
+    const lookup = ++rosterVersion.current;
+    setAgents(undefined);
+    const list = await managedAgents(signal).catch(() => null);
+    if (!signal?.aborted && lookup === rosterVersion.current) setAgents(list);
+    return list;
+  }
+  const agents = sessions ?? [];
   const [agent, setAgent] = useState(initialAgent ?? "");
   const [network, setNetwork] = useState(scope ?? (networks.length === 1 ? networks[0].network_id : ""));
   const { name, setName, picker: workName, loading, profileScope, clearLookup } = useRegistrationName();
@@ -149,7 +65,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }: { scope?: stri
   const selected = agents.find(a => a.ref === agent);
   const destination = networks.find(n => n.network_id === network);
   const { picker, owned, setOwned, choice } = useAgentPicker(
-    !checking && !saved && !locked && !connected && !needsConsent, refresh, setName, setError, failure);
+    !!sessions?.length && !checking && !saved && !locked && !connected && !needsConsent, refresh, setName, setError, failure);
   const validTarget = !!destination && !!selected && (owned === undefined || !!choice);
   const link = owned !== undefined && selected ? {
     link_existing_uaid: owned.trim(), display_name: name.trim(), declared_provider: selected.provider,
@@ -185,6 +101,9 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }: { scope?: stri
     setBusy(false);
     submitting.current = false;
     const previous = loadConfirmation() ?? fallback.current;
+    // Session counts are independent of the Cloud receipt. Never delay recovery
+    // or overwrite a newer replacement lookup with this snapshot.
+    const roster = refreshRoster(controller.signal);
     async function load() {
       if (previous) {
         const verified = await recoverNetworkIntent(previous.intent_id, previous.quote_id);
@@ -212,10 +131,10 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }: { scope?: stri
         }
       }
       setRuntime(undefined);
-      const list = await managedAgents(controller.signal);
+      const list = await roster;
       if (current()) {
-        setAgents(list);
-        if (list.length === 1) setAgent(previous => previous || list[0].ref);
+        if (!list) return setError("Guard couldn’t check Swarm sessions. Choose Refresh agents to try again.");
+        if (list.sessions.length === 1) setAgent(previous => previous || list.sessions[0].ref);
       }
     }
     void load().catch(reason => {
@@ -235,8 +154,11 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }: { scope?: stri
   }, [saved]);
 
   useEffect(() => {
-    if (!saved || connected) return;
+    if (connected) return;
     const recheck = () => {
+      // A session can stop while the owner is in another app. Preserve drafts
+      // and never reset an in-flight confirmation or a recovery warning.
+      if (!saved && (submitting.current || checking || locked || needsConsent)) return;
       if (pairing.current !== "idle") {
         pairing.current = "recheck";
         setChecking(true);
@@ -249,13 +171,23 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }: { scope?: stri
     };
     window.addEventListener("focus", recheck);
     return () => window.removeEventListener("focus", recheck);
-  }, [saved, connected]);
+  }, [saved, connected, checking, locked, needsConsent]);
   function reload() {
     clearLookup();
     setChecking(true);
     setConnected(false);
     setNeedsConsent(false);
     setRefresh(value => value + 1);
+  }
+  async function findReplacement(version: number) {
+    rosterVersion.current++;
+    const list = await managedAgents().catch(() => undefined);
+    if (version !== enrollmentVersion) return;
+    setAgents(list);
+    setReplacement("");
+    if (!list) setError("Guard couldn’t check Swarm sessions. Choose Refresh agents to try again.");
+    else if (!list.sessions.length) setError(list.guidance + " Refresh agents when a session is running to connect without paying again.");
+    else setError("The original run is unavailable. Choose a managed agent to connect to this registration without paying again.");
   }
   async function submit() {
     if (submitting.current || needsConsent || loading) return;
@@ -265,7 +197,10 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }: { scope?: stri
     setError("");
     try {
       if (runtime?.registration === "registered" && saved) {
-        if (replacement === "") return;
+        if (replacement === "") {
+          if (!agents.length) await findReplacement(version);
+          return;
+        }
         pairing.current = "sending";
         const verified = await recoverNetworkIntent(saved.intent_id, saved.quote_id);
         if (version !== enrollmentVersion || needsPairCheck()) return;
@@ -373,11 +308,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }: { scope?: stri
         return;
       }
       if (reason instanceof NetworkRunEnded && runtime?.registration === "registered") {
-        const list = await managedAgents().catch(() => []);
-        if (version !== enrollmentVersion) return;
-        setAgents(list);
-        setReplacement("");
-        setError("The original run is unavailable. Choose a managed agent to connect to this registration without paying again.");
+        await findReplacement(version);
         return;
       }
       const accessChanged = reason instanceof NetworkSelectionChanged || reason instanceof NetworkConsentRequired || reason instanceof NetworkAlphaAccessRequired;
@@ -404,7 +335,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }: { scope?: stri
   const failed = runtime?.registration === "failed";
   function actionLabel() {
     if (busy) return "Working…";
-    if (registered && replacement !== undefined) return "Connect replacement agent";
+    if (registered && replacement !== undefined) return agents.length ? "Connect replacement agent" : "Refresh agents";
     if (registered) return "Connect agent";
     if (saved?.runtime_id) return "Check registration";
     if (saved?.quote_id === null) return "Check link status";
@@ -421,23 +352,23 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }: { scope?: stri
     }}>
       {failed ? "Clear saved confirmation" : "Register another agent"}</ActionButton>;
     if (locked) return null;
-    return <ActionButton key="submit" type="submit" disabled={busy || loading || replacement === "" || (!saved && (!validTarget || !validEnrollmentName(name.trim())))}>{actionLabel()}</ActionButton>;
+    return <ActionButton key="submit" type="submit" disabled={busy || loading || (replacement === "" && agents.length > 0) || (!saved && (!validTarget || !validEnrollmentName(name.trim())))}>{actionLabel()}</ActionButton>;
   }
   function secondaryLabel() {
     if (quote) return "Edit details";
     if (saved || locked) return "Check saved registration";
     return "Refresh agents";
   }
-  return <section className="rounded-2xl border border-slate-200 bg-white p-5" aria-labelledby={id}>
+  return <>
+    {checks && <NetworkAppChecks {...checks} sessions={sessions} />}
+    <section className="rounded-2xl border border-slate-200 bg-white p-5" aria-labelledby={id}>
     <h3 data-enrollment-title tabIndex={-1} id={id} className="font-semibold text-brand-dark">Register an agent with Broker</h3>
     <EarlierReceipt />
     {checking ? <p role="status">Checking this device…</p> : <form className="mt-3 space-y-3 text-sm" aria-busy={busy}
       onSubmit={event => { event.preventDefault(); if (!busy && !locked && !connected && !failed && (saved || (validTarget && validEnrollmentName(name.trim())))) void submit(); }}>
-      {!saved && !locked && !connected && <>
-        {agents.length ? <p>Choose a running agent and where you want to use it. You’ll review everything before joining.</p> : <div className="space-y-2">
-          <p role="status">{scope
-            ? "To set up this device, open “All Networks” and look for “This device”."
-            : "You can set up this device now under “This device”."} To register an agent, start it in Swarm and choose “Add to Network”.</p>
+      {sessions && !saved && !locked && !connected && <>
+        {agents.length ? <p>Choose a session you started in Swarm. You’ll review the agent and Network before registering.</p> : <div className="space-y-2">
+          <p role="status">No local agent is ready to link. {local?.guidance}</p>
           {openSwarm && <ActionButton type="button" variant="quiet" onClick={openSwarm}>Open Swarm</ActionButton>}
         </div>}
         {!networks.length && <p role="status">Create or join a Network to continue.</p>}
@@ -469,7 +400,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }: { scope?: stri
       {runtime?.registration === "pending" && <p role="status">{runtime.awaiting_credits ? "Add credits to your Broker account. Registration will resume when the balance covers the quote." : "Registration is pending."}</p>}
       {(registered || connected) && <div role="status"><p>{connected ? "Agent connected. It can use the relay when it joins a Network." : "Agent registered. Connect it to Guard to use the relay."}</p>
         {runtime?.uaid && <p className="break-all select-all font-mono">{runtime.uaid}</p>}</div>}
-      {replacement !== undefined && !connected && <label className={label}>Replacement agent
+      {replacement !== undefined && agents.length > 0 && !connected && <label className={label}>Replacement agent
         <select className={field} disabled={busy} value={replacement} onChange={e => setReplacement(e.target.value)}>
           <option value="">Choose a managed agent</option>
           {agents.map(a => <option key={a.ref} value={a.ref}>{a.label}</option>)}
@@ -488,6 +419,10 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }: { scope?: stri
         reload();
       }}>Check earlier receipt</ActionButton>}
       {error && <p role="alert" className="text-amber-900">{error}</p>}
+      {saved && !connected && !locked && replacement === undefined && local === null && <div>
+        <p role="status">Guard couldn’t check Swarm sessions. Your registration is still saved.</p>
+        <ActionButton type="button" variant="quiet" disabled={busy} onClick={() => void refreshRoster()}>Refresh agents</ActionButton>
+      </div>}
       <div className="flex flex-wrap gap-3">
         {(agents.length > 0 || saved || needsConsent || connected || failed) && primaryAction()}
         {needsConsent && !locked && <ActionButton type="button" variant="quiet" onClick={reload}>
@@ -497,5 +432,6 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }: { scope?: stri
           {secondaryLabel()}</ActionButton>}
       </div>
     </form>}
-  </section>;
+    </section>
+  </>;
 }

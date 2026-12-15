@@ -28,9 +28,13 @@ pub(crate) fn evaluate(
         budget.check()?;
         return Ok(result);
     }
-    #[cfg(unix)]
+    if operation == "contained_anchor_argv" {
+        let result = crate::contained_run_directory::anchor_request(input);
+        budget.check()?;
+        return Ok(result);
+    }
     if operation == "contained_run_directory" {
-        let result = crate::contained_workspace_sink::directory_request(input);
+        let result = crate::contained_run_directory::directory_request(input);
         budget.check()?;
         return Ok(result);
     }

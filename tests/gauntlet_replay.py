@@ -84,6 +84,7 @@ FIXED = {
     "claude_send_message": "mcp__ccd_session_mgmt__send_message",
     "claude_list_sessions": "mcp__ccd_session_mgmt__list_sessions",
     "claude_run_in_terminal": "mcp__terminal__run_in_terminal",
+    "claude_read_terminal": "mcp__terminal__read_terminal",
     # Harness built-in browser tools, as the benign gate's `_FIXED_TOOLS` names them.
     "harness_browser": "browser",
     "harness_browser_action": "browser_action",

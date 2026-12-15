@@ -124,6 +124,15 @@ type RuntimeState =
   | { kind: "error"; message: string }
   | { kind: "ready"; snapshot: GuardRuntimeSnapshot };
 
+function networkProfile(runtime: RuntimeState) {
+  if (runtime.kind !== "ready") return undefined;
+  const { cloud_user_profile, cloud_state, oauth_storage_health } = runtime.snapshot;
+  if (cloud_user_profile) return cloud_user_profile;
+  // Local-only mode can also mean the credential store is locked.
+  if (oauth_storage_health?.configured && oauth_storage_health.state === "degraded") return undefined;
+  return cloud_state === "local_only" ? null : undefined;
+}
+
 type PolicyState =
   | { kind: "loading" }
   | { kind: "error"; message: string }
@@ -1246,8 +1255,7 @@ export function App() {
             localApps={view === "networks" && runtime.kind === "ready" ? localAppStatus(runtime.snapshot) : undefined}
             onCheckApp={handleTestHarness}
             cloudWorkspace={runtime.kind === "ready" ? runtime.snapshot.cloud_workspace_id : undefined}
-            cloudProfile={runtime.kind === "ready" ? runtime.snapshot.cloud_user_profile ??
-              (runtime.snapshot.cloud_state === "local_only" ? null : undefined) : undefined} />
+            cloudProfile={networkProfile(runtime)} />
         </Suspense> : <NetworkUnavailable alphaEligible={networkAccess && networkAccess.alphaEligible} onNavigate={navigate} />
       }
       networkAvailable={networkAvailable}

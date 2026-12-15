@@ -100,6 +100,9 @@ pub fn omp_eval_browser_action(
             harness: harness.to_owned(),
             session_ref_digest: None,
             profile_mode,
+            place: None,
+            read_sites: Vec::new(),
+            act_sites: Vec::new(),
         },
         intent,
         operation: format!("eval.{}", shown.method).chars().take(64).collect(),
@@ -125,6 +128,7 @@ pub fn omp_eval_browser_action(
         sensitive_surface_flags: surfaces,
         cdp: None,
         volatile_fields_dropped: Vec::new(),
+        step_kind: None,
     })
 }
 

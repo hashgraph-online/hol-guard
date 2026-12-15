@@ -110,6 +110,7 @@ _FIXED_TOOLS = {
     "claude_send_message": "mcp__ccd_session_mgmt__send_message",
     "claude_list_sessions": "mcp__ccd_session_mgmt__list_sessions",
     "claude_run_in_terminal": "mcp__terminal__run_in_terminal",
+    "claude_read_terminal": "mcp__terminal__read_terminal",
     # A web fetch reaches Guard as its own tool; only the URL decides it.
     "web_fetch": "WebFetch",
     # Oh My Pi's search tool: a `query` sent to the user's search provider.

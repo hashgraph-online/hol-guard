@@ -263,6 +263,105 @@ async function mockConsent(page: Page) {
   });
 }
 
+async function refreshRuntime(page: Page) {
+  const response = page.waitForResponse(r => new URL(r.url()).pathname === "/v1/runtime");
+  await page.clock.fastForward(12_100);
+  await response;
+}
+
+for (const change of [false, true]) test(`a private invite survives first sign-in and device setup (switch workspace=${change})`, async ({ page }) => {
+  await page.clock.install();
+  await page.setViewportSize({ width: 375, height: 812 });
+  const { calls } = await openNetwork(page, "manual");
+  await mockConsent(page);
+  const joins: unknown[] = [];
+  const actions: unknown[] = [];
+  await page.route("**/agent-network/status", route => route.fulfill({ json: {
+    enabled: true, enrollment_auth: "cloud_dpop_v1", networks: joins.length,
+    local_networks: joins.length ? [{ network_id: "team", display_name: "Team" }] : [],
+  } }));
+  await page.route("**/v1/swarm", route => route.fulfill({ json: { agents: [] } }));
+  await page.route("**/broker/pair", route => {
+    const input = route.request().postDataJSON();
+    actions.push(input);
+    if (actions.length === 1) return route.fulfill({ status: 401, json: { error: "network_consent_required" } });
+    return route.fulfill({ json: { account, scope, profiles: input.action === "setup" ? [profile] : [] } });
+  });
+  await page.route("**/agent-network/join", route => {
+    joins.push(route.request().postDataJSON());
+    return route.fulfill({ json: { state: "joined", network_id: "team" } });
+  });
+  await page.reload();
+  await page.getByText("Browse Networks", { exact: true }).click();
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await button("Join a Network").press("Enter");
+  await button("I already have an invite").press("Enter");
+  await page.getByText("Paste text instead").click();
+  const invite = {
+    network_id: "team", display_name: "Team", invite_id: "fixture", owner_public_key: "fixture",
+    expires_at: "2099-01-01T00:00:00Z", owner_fingerprint_sha256: "a".repeat(64),
+    signature: "test", mls_welcome: "private-welcome", mls_ratchet_tree: "tree", mls_material_signature: "test",
+  };
+  const input = page.getByRole("textbox", { name: "Invite from the owner" });
+  await input.fill(JSON.stringify(invite));
+  const check = page.getByLabel("The full owner fingerprint matches.");
+  await check.check();
+  expect(actions).toEqual([]);
+  await button("Set up or manage profiles").press("Enter");
+  await button("Continue with Guard Cloud").press("Enter");
+  const workName = page.getByLabel("Work name");
+  await expect(workName).toBeVisible();
+  let workspace = "first";
+  await page.route("**/v1/runtime**", route => route.fulfill({ json: {
+    ...freeStateSnapshot, cloud_state: "paired_active", cloud_workspace_id: workspace,
+    cloud_user_profile: { display_name: "River", email: "same", avatar_url: "" },
+  } }));
+  await refreshRuntime(page);
+  await expect(workName).toHaveValue("River");
+  const preview = page.getByRole("group", { name: "Profile preview" });
+  await expect(preview.getByText("River", { exact: true })).toBeVisible();
+  await expect(workName).toHaveAccessibleDescription(/Nothing is published/);
+  await workName.fill("  " + "海".repeat(80) + "  ");
+  await expect(preview.getByText("海".repeat(80), { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+  await expect(input).toHaveValue(JSON.stringify(invite));
+  if (change) {
+    workspace = "second";
+    await refreshRuntime(page);
+    await expect(button("I already have an invite")).toBeVisible();
+    await expect(input).toHaveCount(0);
+    await expect(workName).toHaveCount(0);
+    await expect(preview).toHaveCount(0);
+    expect(joins).toEqual([]);
+    expect(calls).toEqual([]);
+    return;
+  }
+  const long = "R".repeat(81);
+  await workName.fill(long);
+  await expect(workName).toHaveValue(long);
+  await expect(workName).toHaveAccessibleDescription(/80/);
+  await expect(button("Set up this device")).toBeDisabled();
+  await workName.fill("Ri\u202ever");
+  await expect(workName).toHaveAccessibleDescription(/formatting/);
+  await expect(preview).not.toContainText("\u202e");
+  await workName.press("Enter");
+  await expect(button("Set up this device")).toBeDisabled();
+  await workName.fill("River");
+  await button("Set up this device").press("Enter");
+  await expect(page.getByRole("region", { name: "Device profiles" }).getByText("River", { exact: true })).toBeVisible();
+  await expect(input).toHaveValue(JSON.stringify(invite));
+  await expect(check).not.toBeChecked();
+  await expect(button("Join verified Network")).toBeDisabled();
+  expect(joins).toEqual([]);
+  const list = { action: "list", profile_version: 1 };
+  expect(actions).toEqual([list, list, { action: "setup", profile_version: 1, scope, name: "River" }]);
+  expect(await page.evaluate(() => JSON.stringify([location.href, history.state, localStorage, sessionStorage]))).not.toContain("private-welcome");
+  await check.press("Space");
+  await button("Join verified Network").press("Enter");
+  await expect.poll(() => joins).toEqual([{ ...invite, confirmed_owner_fingerprint_sha256: invite.owner_fingerprint_sha256 }]);
+  expect(calls).toEqual([]);
+});
+
 test("leaving for Cloud consent resumes the preview without creating a profile", async ({ page }) => {
   await openNetwork(page, "manual");
   const actions: string[] = [];
@@ -279,7 +378,8 @@ test("leaving for Cloud consent resumes the preview without creating a profile",
   expect(actions).toEqual(["list", "list"]);
 });
 
-for (const changed of [false, true]) test(`renewing consent rechecks a pending profile before resubmission (changed=${changed})`, async ({ page }) => {
+for (const retry of ["Refresh profiles", "Continue with Guard Cloud"])
+for (const changed of [false, true]) test(`${retry} rechecks a pending profile before resubmission (changed=${changed})`, async ({ page }) => {
   await openNetwork(page, "manual");
   await mockConsent(page);
   const writes: unknown[] = [];
@@ -287,6 +387,9 @@ for (const changed of [false, true]) test(`renewing consent rechecks a pending p
     const input = route.request().postDataJSON();
     if (input.action === "create") {
       writes.push(input);
+      if (writes.length === 1 && retry === "Refresh profiles") {
+        return route.fulfill({ status: 503, json: { error: "network_authorization_unavailable" } });
+      }
       if (writes.length === 1) return route.fulfill({ status: 401, json: { error: "network_consent_required" } });
     }
     return route.fulfill({ json: { account, scope: writes.length && changed ? "b".repeat(64) : scope,
@@ -300,7 +403,7 @@ for (const changed of [false, true]) test(`renewing consent rechecks a pending p
   const field = panel.getByLabel("Work name");
   await field.fill("Planning");
   await field.press("Enter");
-  await panel.getByRole("button", { name: "Continue with Guard Cloud" }).click();
+  await panel.getByRole("button", { name: retry }).click();
   await expect(panel.getByText("River")).toBeVisible();
   expect(writes).toHaveLength(1);
   if (changed) {
@@ -314,19 +417,33 @@ for (const changed of [false, true]) test(`renewing consent rechecks a pending p
   }
 });
 
+test("refreshing unavailable sign-in details reads profiles without restarting consent", async ({ page }) => {
+  await openNetwork(page, "manual");
+  let reads = 0;
+  await page.route("**/broker/pair", route => {
+    expect(route.request().postDataJSON()).toEqual({ action: "list", profile_version: 1 });
+    if (++reads === 1) return route.fulfill({ status: 503, json: { error: "network_authorization_unavailable" } });
+    return route.fulfill({ json: { account, scope, profiles: [profile] } });
+  });
+  const panel = page.getByRole("region", { name: "Device profiles" });
+  await panel.getByRole("button", { name: "Set up or manage profiles" }).click();
+  await expect(panel.getByRole("alert")).toContainText("unlock your device");
+  await expect(panel.getByRole("button", { name: "Continue with Guard Cloud" })).toHaveCount(0);
+  await panel.getByRole("button", { name: "Refresh profiles" }).press("Enter");
+  await expect(panel.getByRole("button", { name: "Rename River" })).toBeVisible();
+  expect(reads).toBe(2);
+});
+
 test("switching workspace clears private and public drafts under the same account", async ({ page }) => {
   await page.clock.install();
   const { openTab } = await openNetwork(page);
   let workspace = "first";
+  let email = "same";
   await page.route("**/v1/runtime**", route => route.fulfill({ json: {
     ...freeStateSnapshot, cloud_state: "paired_active", cloud_workspace_id: workspace,
-    cloud_user_profile: { display_name: "River", email: "same", avatar_url: "" },
+    cloud_user_profile: email ? { display_name: "River", email, avatar_url: "" } : null,
   } }));
-  const refresh = async () => {
-    const response = page.waitForResponse(r => new URL(r.url()).pathname === "/v1/runtime");
-    await page.clock.fastForward(12_100);
-    await response;
-  };
+  const refresh = () => refreshRuntime(page);
   await refresh();
   await page.route("**/broker/pair", route => route.fulfill({ json: { account, scope, profiles: [] } }));
   await openTab("Agents");
@@ -342,9 +459,14 @@ test("switching workspace clears private and public drafts under the same accoun
   await expect(draft).toHaveValue("Design");
   await expect(alias).toHaveValue("Private design");
   workspace = "second";
+  email = "";
   await refresh();
   await expect(draft).toHaveCount(0);
   await expect(alias).not.toHaveValue("Private design");
+  await alias.fill("Between snapshots");
+  email = "different";
+  await refresh();
+  await expect(alias).not.toHaveValue("Between snapshots");
 });
 
 test("late sign-in suggests a name only until edited and changing accounts clears the draft", async ({ page }) => {
@@ -353,8 +475,10 @@ test("late sign-in suggests a name only until edited and changing accounts clear
   let display = "";
   let accountKey = "first";
   let offline = false;
+  let storage = "healthy";
   await page.route("**/v1/runtime**", route => route.fulfill({ json: {
-    ...freeStateSnapshot, cloud_state: "paired_active",
+    ...freeStateSnapshot, cloud_state: storage === "healthy" ? "paired_active" : "local_only",
+    oauth_storage_health: { configured: storage !== "not_configured", state: storage },
     cloud_user_profile: display ? { display_name: display, email: accountKey, avatar_url: "" } : null,
   } }));
   await page.route("**/broker/pair", route => route.fulfill({ json: { account, scope, profiles: [] } }));
@@ -362,11 +486,7 @@ test("late sign-in suggests a name only until edited and changing accounts clear
   await panel.getByRole("button", { name: "Set up or manage profiles" }).click();
   const name = panel.getByLabel("Work name");
   await expect(name).toHaveValue("");
-  const refresh = async () => {
-    const refreshed = page.waitForResponse(response => new URL(response.url()).pathname === "/v1/runtime");
-    await page.clock.fastForward(12_100);
-    await refreshed;
-  };
+  const refresh = () => refreshRuntime(page);
   display = "River";
   await refresh();
   await expect(name).toHaveValue("River");
@@ -378,10 +498,20 @@ test("late sign-in suggests a name only until edited and changing accounts clear
   display = "";
   await refresh();
   await expect(name).toHaveValue("My work name");
+  storage = "degraded";
+  await refresh();
+  await expect(name).toHaveValue("My work name");
+  storage = "healthy";
   display = "New suggestion";
   await refresh();
   await expect(name).toHaveValue("My work name");
   accountKey = "second";
+  await refresh();
+  await expect(name).toHaveCount(0);
+  await panel.getByRole("button", { name: "Set up or manage profiles" }).click();
+  await name.fill("Second account");
+  display = "";
+  storage = "not_configured";
   await refresh();
   await expect(name).toHaveCount(0);
 });

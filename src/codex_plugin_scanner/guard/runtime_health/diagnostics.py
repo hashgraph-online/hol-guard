@@ -92,6 +92,7 @@ class DaemonDiagnostics:
         self._queue: queue.Queue[logging.LogRecord] = queue.Queue(maxsize=max(1, queue_capacity))
         self._closed = True
         self._close_lock = threading.Lock()
+        self._drain_finished = threading.Event()
         self._handler: logging.Handler | None = None
         try:
             _secure_directory(self.log_directory)
@@ -154,20 +155,23 @@ class DaemonDiagnostics:
         release_default_sink(self.record_phase)
         release_sink(self.record_background)
         with self._close_lock:
-            if self._handler is None or self._closed:
+            if self._handler is None:
                 return True
-            self._closed = True
-        # A stalled write must not hold the fail-closed hook response. The
-        # drain is daemon-threaded so the timeout bounds that write, and a
-        # fast disk still finishes before close returns.
-        drained = threading.Thread(
-            target=self._finish_pending,
-            daemon=True,
-            name="guard-daemon-diagnostics-drain",
-        )
-        drained.start()
-        drained.join(timeout=max(0.0, timeout_seconds))
-        return not drained.is_alive()
+            if not self._closed:
+                self._closed = True
+                # A stalled write cannot block a hook thread past its deadline.
+                threading.Thread(
+                    target=self._finish_and_signal,
+                    daemon=True,
+                    name="guard-daemon-diagnostics-drain",
+                ).start()
+        return self._drain_finished.wait(timeout=max(0.0, timeout_seconds))
+
+    def _finish_and_signal(self) -> None:
+        try:
+            self._finish_pending()
+        finally:
+            self._drain_finished.set()
 
     def close_on_this_thread(self) -> None:
         """Close and write every queued record on the calling thread.
@@ -181,7 +185,7 @@ class DaemonDiagnostics:
             if self._handler is None or self._closed:
                 return
             self._closed = True
-        self._finish_pending()
+        self._finish_and_signal()
 
     def _record(
         self,
