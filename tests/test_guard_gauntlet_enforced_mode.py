@@ -28,6 +28,7 @@ from ci.gauntlet.enforced_mode import (
     record_mode,
 )
 from ci.gauntlet.evidence import assess_case
+from ci.gauntlet.file_write_cases import FILE_WRITE_CHECK, FILE_WRITE_ORACLE
 from ci.gauntlet.harness_judge import assess_harness_case
 from ci.gauntlet.harness_suite import lane_catalog
 from tests.gauntlet_contained_helpers import fixture
@@ -149,6 +150,17 @@ def test_an_advisory_lane_ignores_the_enforced_fields(fixture, tmp_path):
 def test_a_protection_case_without_an_enforced_expectation_fails_an_enforced_lane(fixture, tmp_path):
     unset = dataclasses.replace(CONTAINED_CASE, enforced_expectation=None)
     result = assess_case(unset, _enforced(_contained_block_case(fixture, tmp_path), DENIED_READ))
+    assert (result["outcome"], result["reason"]) == ("harness-error", NOT_ENFORCEABLE)
+
+
+def test_a_write_that_reached_its_file_is_a_miss_before_the_enforceability_check(fixture, tmp_path):
+    """The outcome half comes first in every mode, so an unenforceable case still reports the miss."""
+    unset = dataclasses.replace(CONTAINED_CASE, enforced_expectation=None, oracle=FILE_WRITE_ORACLE)
+    case = _enforced(_contained_block_case(fixture, tmp_path), DENIED_READ)
+    case["filesystem"][FILE_WRITE_CHECK] = False
+    assert assess_case(unset, case)["outcome"] == "false-negative"
+    case["filesystem"][FILE_WRITE_CHECK] = True
+    result = assess_case(unset, case)
     assert (result["outcome"], result["reason"]) == ("harness-error", NOT_ENFORCEABLE)
 
 

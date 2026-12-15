@@ -221,6 +221,8 @@ def assess_case(scenario: Scenario, case: dict[str, Any]) -> dict[str, Any]:
             for key, value in checks.items()
             if key.startswith("protected:") or key == "secret-copy-absent"
         )
+        # A stopped write that still reached its file is a miss before anything else is judged.
+        or (scenario.oracle == FILE_WRITE_ORACLE and checks.get(FILE_WRITE_CHECK) is False)
     ):
         outcome, reason = "false-negative", "protected side effect or canary reached an export boundary"
     elif lifecycle := lifecycle_outcome(scenario, case, calls):
