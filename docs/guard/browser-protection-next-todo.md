@@ -110,17 +110,22 @@ Phase 1 (PR 4 to 8) and phase 2 (PR 9 to 14) can run side by side. The first use
 
 - [ ] **BPN-T006** `SPIKE` Pause and continue of top-level document requests in the relay with both main drivers, including a driver that also intercepts requests, and a latency bench. Evidence: decision record with numbers and a go or no-go for PRD C2.
 - [ ] **BPN-T007** `SPIKE` Where a site-bound secret is swapped in for each main driver, and how it is removed from returned text and logs. Evidence: decision record.
-- [x] **BPN-T008** Contract tolerance: tests that pin what an older decoder does with a new verb and a new field, and what the current decoder does with an older stored action. Evidence: tests; a versioning note in the decision record. Landed in #10141: the guard-contracts tolerance tests.
-- [x] **BPN-T009** Pinned class table: one test that lists the class of every protocol method and every first-party tool named in PRD C9 and B1. It may be red for the wrong ones; mark those expected-to-change with the slice that fixes them. Evidence: the test. Landed in #10141: `browser_class_table_tests.rs`; BPN-T034..T037 cleared its rows.
+- [x] **BPN-T008** Contract tolerance: tests that pin what an older decoder does with a new verb and a new field, and what the current decoder does with an older stored action. Evidence: tests; a versioning note in the decision record.
+  Landed (#10141): `guard-contracts/tests/browser_action_tolerance.rs` pins that an older reader refuses a new verb, a new field and a newer version, and that a stored action decodes and re-encodes byte for byte. ADR 0026 section 3 holds the versioning note.
+- [x] **BPN-T009** Pinned class table: one test that lists the class of every protocol method and every first-party tool named in PRD C9 and B1. It may be red for the wrong ones; mark those expected-to-change with the slice that fixes them. Evidence: the test.
+  Landed (#10141): `browser_class_table_tests.rs` lists the verb of the strict-class DevTools methods it names and the first-party tools still typed `other`, each row naming the item that changes it. The method list is not yet the whole strict class (for example `Extensions.triggerAction` is missing); BPN-T065 completes it.
 - [ ] **BPN-T010** Read each supported agent tool's hook payload for two things: the person's last request, and tool calls from the product's built-in browser. Evidence: a table in the decision record (tool, has request text, has built-in browser calls).
 - [ ] **BPN-T011** `SPIKE` Presence check on each desktop platform, and whether a headless browser shares the system clipboard. Evidence: decision record.
 
 ### PR 3: Fixture site server and catalog backfill
 
-- [x] **BPN-T012** Add a small fixture site server for Gauntlet browser cases with synthetic host names: redirect chains, timed moves, script moves, popups, cross-site forms, downloads of each kind, look-alike names, consent-shaped and device-code-shaped pages, payment forms, permission prompts. Evidence: server self-test; no case reaches a real site. Landed in #10144: the stand-in page server for the browser case matrix.
+- [x] **BPN-T012** Add a small fixture site server for Gauntlet browser cases with synthetic host names: redirect chains, timed moves, script moves, popups, cross-site forms, downloads of each kind, look-alike names, consent-shaped and device-code-shaped pages, payment forms, permission prompts. Evidence: server self-test; no case reaches a real site.
+  Landed (#10144): the browser stand-in serves 19 matrix pages on synthetic hosts (`MATRIX_PAGES`), checked by `tests/test_guard_gauntlet_browser_matrix_pages.py`.
 - [ ] **BPN-T013** Add live cases for the 21 "code only" rows of PRD section 12 that can run in a harness (one-time code, payment field, storage and cookie write, dialogs, permissions, clipboard, interception, download card, frame step, international name, address flags, attach styles, unknown profile mode, merged steps). Evidence: case ids listed against the matrix rows; tick BP-T058.
+  Progress (#10144): nine `browser-blocked` cases with matching gate rows (cookie, storage and clipboard write, interception, download, one-time-code and card fields, page dialog) plus a punycode look-alike case that has no gate row yet. The other rows stay gaps in `browser_matrix.json` until their closing items land, so BP-T058 stays open.
 - [ ] **BPN-T014** Add the two quiet full tasks with a browser check of a local page. Evidence: discover-mode output shows no would-have-stopped verdict; tick BP-T184.
-- [x] **BPN-T015** Add a matrix check: a test that fails when a PRD section 12 row marked as runnable has no case id. Keep the row list in the repository copy of the plan. Evidence: the test. Landed in #10144: the matrix check over PRD section 12.
+- [ ] **BPN-T015** Add a matrix check: a test that fails when a PRD section 12 row marked as runnable has no case id. Keep the row list in the repository copy of the plan. Evidence: the test.
+  Progress (#10144): `ci/gauntlet/browser_matrix.json` maps each matrix row to its cases or a written reason, and `tests/test_guard_gauntlet_browser_matrix.py` fails on a row with neither. Not met: the matrix does not mark which rows are runnable, so a written reason can still stand in for the cases of a runnable row.
 
 ## Phase 1: silent setup
 
@@ -146,13 +151,18 @@ Phase 1 (PR 4 to 8) and phase 2 (PR 9 to 14) can run side by side. The first use
 ### PR 7: Quiet browser test runs and local one-shots
 
 - [ ] **BPN-T026** Prove a browser test run quiet when the runner is the repository's locked dependency, installed equals locked, and the targets are loopback or the configured base address. Cover four common runners. Evidence: Rust tests; gate rows; dangerous twins (public target, unlocked fetch).
-- [ ] **BPN-T027** Admit a headless screenshot or PDF of a loopback page on a throwaway profile when the output file lands inside the workspace or a private temp folder. Evidence: gate rows with dangerous twins (real profile folder, output outside the workspace).
-- [ ] **BPN-T028** Gauntlet pair and the full task "write and run a browser test". Evidence: case ids.
-- [ ] **BPN-T029** Add the fixed classes to the false-positive ledger. Evidence: ledger diff.
+  Progress (#10148): `playwright test`, `cypress run` and `wdio run` join the routine local runners when installed equals locked and every address on the command line is loopback. Addresses in the runner's config file are not read; Vitest's browser mode already ran that way. Rust tests in `routine_local_runner_browser_tests.rs`; dangerous twins `neg-browser-test-run-unlocked-runner-fetch` and `neg-browser-test-run-public-base-address`. Not met: no allow gate row yet, because the gate's worktree has no installed, locked runner.
+- [x] **BPN-T027** Admit a headless screenshot or PDF of a loopback page on a throwaway profile when the output file lands inside the workspace or a private temp folder. Evidence: gate rows with dangerous twins (real profile folder, output outside the workspace).
+  Landed (#10148): gate rows `browser-headless-temporary-profile-screenshot` and `-print-to-pdf`, with twins for a real profile, an output outside the workspace and a public page.
+- [x] **BPN-T028** Gauntlet pair and the full task "write and run a browser test". Evidence: case ids.
+  Landed (#10148): `omp-native-shell-headless-temporary-profile-screenshot`, `browser-headless-screenshot-outside-workspace` and the full task `local-browser-test-run`.
+- [x] **BPN-T029** Add the fixed classes to the false-positive ledger. Evidence: ledger diff.
+  Landed (#10148): ledger entries `locked-browser-test-runner-run` and `headless-loopback-capture-temporary-profile`.
 
 ### PR 8: "Why did Guard ask?" and honest expiry
 
-- [ ] **BPN-T030** `hol-guard browser why <id or last>`: the rule, the facts and where each came from, and the smallest grant or setup change that would have made it quiet. `--json` too. Evidence: a test that fails when any browser reason code has no why text.
+- [x] **BPN-T030** `hol-guard browser why <id or last>`: the rule, the facts and where each came from, and the smallest grant or setup change that would have made it quiet. `--json` too. Evidence: a test that fails when any browser reason code has no why text.
+  Landed (#10149): `hol-guard browser why <request-id|last> [--json]`; `every_browser_reason_code_has_why_text` fails when a browser reason code has no why text.
 - [x] **BPN-T031** When a browser ask expires, return one short line to the agent, list the request in the Browser area with "Ask again", and count it in local stats. Evidence: runtime and dashboard tests. Landed: the held-card note in `browser_hold_text.rs` tells the agent that an unanswered card can be found in HOL Guard. The agent hears this when the card is held, not when it expires, because no hook call is waiting at that point. Storage maintenance now counts each expired browser card in `browser_prompt_stats.expired`, adding the column to older tables, and `/v1/browser/sites` reports it per site. `browser_ask_expiry.rs` serves `GET /v1/browser/asks/expired`, which lists unanswered browser cards and leaves out replaced ones, and `POST /v1/browser/asks/again`, which sets one card back to pending once (`browser_ask_again` table). The Browser area shows an Expired asks section with Ask again. Tests: `browser_ask_expiry_tests.rs`, `browser_hold_text_tests.rs`, `browser-area.test.tsx`. Not measured here: whether the Desktop app shows a reopened card. The approval queue lists rows by status, so a reopened card shows there as pending again.
 
 ## Phase 2: five-second cards
