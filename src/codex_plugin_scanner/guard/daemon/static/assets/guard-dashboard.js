@@ -45797,6 +45797,13 @@ const ProtectionRepairPage = lazyWorkspace(
 function LazyFallback() {
   return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex min-h-[200px] items-center justify-center", children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "guard-skeleton h-8 w-48" }) });
 }
+function networkProfile(runtime2) {
+  if (runtime2.kind !== "ready") return void 0;
+  const { cloud_user_profile, cloud_state, oauth_storage_health } = runtime2.snapshot;
+  if (cloud_user_profile) return cloud_user_profile;
+  if (oauth_storage_health?.configured && oauth_storage_health.state === "degraded") return void 0;
+  return cloud_state === "local_only" ? null : void 0;
+}
 function navigate(pathname) {
   commitDashboardLocation(guardAwareHref(pathname));
 }
@@ -46763,7 +46770,7 @@ function App() {
             localApps: view === "networks" && runtime2.kind === "ready" ? localAppStatus(runtime2.snapshot) : void 0,
             onCheckApp: handleTestHarness,
             cloudWorkspace: runtime2.kind === "ready" ? runtime2.snapshot.cloud_workspace_id : void 0,
-            cloudProfile: runtime2.kind === "ready" ? runtime2.snapshot.cloud_user_profile ?? (runtime2.snapshot.cloud_state === "local_only" ? null : void 0) : void 0
+            cloudProfile: networkProfile(runtime2)
           }
         ) }) : /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkUnavailable, { alphaEligible: networkAccess && networkAccess.alphaEligible, onNavigate: navigate }),
         networkAvailable,
