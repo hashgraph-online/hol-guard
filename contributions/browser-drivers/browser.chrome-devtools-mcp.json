@@ -107,7 +107,7 @@
     },
     {
       "name": "emulate",
-      "verb": "Click"
+      "verb": "Emulate"
     },
     {
       "name": "evaluate_script",
@@ -388,7 +388,7 @@
     },
     {
       "name": "resize_page",
-      "verb": "Click"
+      "verb": "Emulate"
     },
     {
       "name": "save_file",

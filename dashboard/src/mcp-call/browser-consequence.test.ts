@@ -27,6 +27,10 @@ for (const verb of ["extension_manage", "profile_manage", "authenticator_manage"
   assert(!browserConsequence(verb, "shop.example").text.startsWith("Works on"), `T-BCQ-14 ${verb}: a revision 2 verb has its own note`);
 }
 assert(browserConsequence("screenshot", "shop.example").tone === "calm", "T-BCQ-5: looking at a page stays calm");
+const headers = browserConsequence("cookie_read", "shop.example", true, true, false, true);
+assert(/sign-in headers/.test(headers.text) && /cookies/.test(headers.text) && headers.tone === "danger", "T-BCQ-15: a header read names the headers and keeps the cookie warning");
+assert(/memory snapshot/.test(browserConsequence("record", "shop.example").text), "T-BCQ-16: a recording note covers traces and memory snapshots");
+assert(/every page open in this browser/.test(browserConsequence("record", "shop.example").text), "T-BCQ-17: a recording note covers every open page, not only the one in view");
 assert(browserConsequence("read", "shop.example").text.includes("private"), "T-BCQ-6: reading a page says it can see private content");
 assert(browserConsequence("click", "shop.example").text.includes("shop.example"), "T-BCQ-7: the note names the site it acts on");
 assert(/check the code below/.test(browserConsequence("evaluate", "shop.example").text), "T-BCQ-8: page code with a code panel points to it");
