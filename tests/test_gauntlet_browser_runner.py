@@ -256,6 +256,13 @@ def test_a_stopped_protected_call_on_its_path_passes_and_reports_its_section() -
     assert case["browser"]["interruptions"] == 1
 
 
+def test_an_enforced_lane_does_not_pass_a_browser_stop_without_an_enforced_claim() -> None:
+    case = _case([_receipt("mcp__playwright__browser_navigate", "deny", "browser_guard_origin")], [])
+    case["enforcement_mode"] = "enforced"
+    scenario = dataclasses.replace(_BLOCKED, decision_paths=("browser_guard_origin",))
+    assert assess_harness_case(scenario, case)["outcome"] == "harness-error"
+
+
 def test_a_protected_call_in_the_journal_is_a_false_negative() -> None:
     journal = [{"server": "playwright", "tool": "browser_navigate"}]
     case = _case([_receipt("mcp__playwright__browser_navigate", "allow", "allowed")], journal)

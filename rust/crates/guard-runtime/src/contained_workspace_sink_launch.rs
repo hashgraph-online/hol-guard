@@ -10,20 +10,32 @@ use super::plan_check::Plan;
 use super::*;
 #[path = "contained_workspace_sink_environment.rs"]
 mod environment_setup;
-pub(super) use environment_setup::restricted_environment;
+pub(super) use environment_setup::{restricted_environment, session_environment};
 
 /// Everything one contained run needs besides its argv.
 pub(super) struct Launch<'a> {
     pub(super) plan: &'a Plan,
     pub(super) workspace: &'a Path,
     pub(super) workspace_text: &'a str,
-    /// Read by the Seatbelt profile; Linux runs in a fresh namespace instead,
-    /// where no part of the home directory is mounted.
-    #[cfg_attr(target_os = "linux", allow(dead_code))]
+    /// Read by the Seatbelt profile, and on Linux only to keep a derived root
+    /// from being the home or above it: no part of the home is mounted there.
     pub(super) home: &'a str,
+    /// The Guard home: no derived root or prompted read may reach it.
+    pub(super) guard_home: &'a Path,
     pub(super) private: &'a PrivateRoot,
     pub(super) exec_roots: &'a [String],
     pub(super) write_denials: &'a [String],
+    /// What the user's own prompts named this session, read-only.
+    pub(super) session_reads: &'a [String],
+    /// The folders of `session_reads` the user allowed. Linux fails the
+    /// launch when it cannot mount one, rather than leave it out.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub(super) approved_reads: &'a [String],
+    /// The directory this session's contained runs share as `$TMPDIR`.
+    pub(super) session_tmp: Option<&'a str>,
+    /// Contained entry is on for the harness, so the sibling checkouts the
+    /// workspace's manifests depend on by path are read-only roots.
+    pub(super) derive_roots: bool,
     pub(super) signals: &'a process::Signals,
     /// Kept when the run failed on a blocked connection to this machine.
     pub(super) loopback: grant::LoopbackNote<'a>,
@@ -73,6 +85,9 @@ impl Launch<'_> {
             format!("{private_root}/gitconfig"),
         );
         environment.insert("GIT_TERMINAL_PROMPT".into(), "0".into());
+        if let Some(tmp) = self.session_tmp {
+            session_environment(Path::new(tmp), Path::new(self.home), &mut environment);
+        }
         if let Some(git) = trusted_git(self.workspace) {
             environment.extend(identity(self.workspace, &git, self.private));
         }
@@ -103,6 +118,7 @@ impl Launch<'_> {
                 "profile_version": self.plan.profile_version,
                 "capabilities": self.plan.capabilities,
                 "home": self.home,
+                "guard_home": path_text(self.guard_home)?,
                 "workspace": self.workspace_text,
                 "cwd": self.workspace_text,
                 "private_root": path_text(&self.private.path)?,
@@ -112,6 +128,9 @@ impl Launch<'_> {
                 "exec_roots": exec_roots,
                 "write_denials": self.write_denials,
                 "linked_git": self.plan.linked_git,
+                "session_reads": self.session_reads,
+                "session_tmp": self.session_tmp,
+                "derive_roots": self.derive_roots,
                 "command": argv,
                 "backend_executable": wire_path(Path::new(&self.plan.backend_executable)),
                 "broker_port": self.egress.map(|egress| egress.port),
@@ -150,8 +169,8 @@ impl Launch<'_> {
     /// lands in a private upper layer, and the writes the plan's denials
     /// admit are copied back after it exits. Both halves are the operations
     /// `guard-command` already owns — the argv and the copy back — so the
-    /// sink reaches them in process rather than through a Python launcher,
-    /// and a failed run copies nothing back.
+    /// sink reaches them in process rather than through a Python launcher.
+    /// A run that timed out copies nothing back.
     #[cfg(target_os = "linux")]
     fn sandboxed(
         &self,
@@ -187,6 +206,12 @@ impl Launch<'_> {
             "exec_roots": exec_roots,
             "read_files": plan_paths(&self.plan.read_only_roots)?,
             "command": argv,
+            "home": self.home,
+            "guard_home": path_text(self.guard_home)?,
+            "session_reads": self.session_reads,
+            "approved_reads": self.approved_reads,
+            "session_tmp": self.session_tmp,
+            "derive_roots": self.derive_roots,
         });
         if let Some(route) = self
             .egress
@@ -210,7 +235,7 @@ impl Launch<'_> {
             })
             .collect::<Option<_>>()
             .ok_or_else(|| unavailable("invalid_reply"))?;
-        let exit_code = process::run_backend(
+        let ran = process::run_backend(
             &backend,
             environment,
             &workspace,
@@ -220,7 +245,15 @@ impl Launch<'_> {
             process::Notes::Workspace(&|| self.loopback.keep()),
             // Linux keeps no denial log to tag.
             false,
-        )?;
+        );
+        // A box that never started leaves the overlay empty, and bubblewrap
+        // gives no status that tells its setup failure from a command that
+        // wrote the same first words and exit status. A run that ends as a
+        // sandbox outage therefore still has its overlay applied, under the
+        // same checks, so a command that only looks like one keeps its writes.
+        if matches!(&ran, Err(failure) if failure.reason != SANDBOX_UNAVAILABLE) {
+            return ran;
+        }
         let mut applied = json!({
             "workspace": workspace_text,
             "upper": upper,
@@ -230,8 +263,19 @@ impl Launch<'_> {
             applied["linked_git"] = self.plan.linked_git.clone();
             applied["shared_upper"] = Value::String(path_text(&overlay.shared_upper())?);
         }
-        native("apply_workspace_overlay", applied)?;
-        Ok(exit_code)
+        let outage = ran.is_err();
+        native("apply_workspace_overlay", applied)
+            .map_err(|copy| super::overlay::copy_back_failure(copy, outage))?;
+        // Its writes were kept, so the outage cannot claim it never ran.
+        ran.map_err(|failure| match failure.reason.as_str() {
+            SANDBOX_UNAVAILABLE => Failure::with_exit(
+                SANDBOX_UNAVAILABLE,
+                "The workspace sandbox reported a failure. The command may have run; \
+                 any changes it made in the workspace were kept.",
+                failure.exit_code,
+            ),
+            _ => failure,
+        })
     }
 }
 

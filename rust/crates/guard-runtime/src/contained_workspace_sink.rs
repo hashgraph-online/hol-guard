@@ -54,6 +54,8 @@ mod program;
 mod pytest;
 #[path = "contained_readonly_sink.rs"]
 mod readonly;
+#[path = "contained_workspace_sink_roots.rs"]
+mod roots;
 #[path = "contained_workspace_sink_launch.rs"]
 mod runner;
 #[path = "contained_workspace_sink_self_check.rs"]
@@ -121,7 +123,7 @@ const PLAN_FIELDS: [&str; 20] = [
     "capabilities",
 ];
 /// The reasons a restricted-execution operation may fail with by name.
-const NATIVE_REASONS: [&str; 17] = [
+const NATIVE_REASONS: [&str; 18] = [
     "node_test_restricted_invalid_command",
     "node_test_restricted_sandbox_unavailable",
     "vitest_restricted_invalid_command",
@@ -139,6 +141,7 @@ const NATIVE_REASONS: [&str; 17] = [
     "node_tool_dependency_unavailable",
     "node_build_invalid_output",
     "package_test_invalid_command",
+    "workspace_contained_write_denied",
 ];
 const MAX_NATIVE_MESSAGE_CHARACTERS: usize = 4096;
 /// Preparing a run indexes the trees it may read; on a loaded host that can
@@ -376,6 +379,16 @@ fn run_workspace_contained(
     } else {
         grant::decided(&store)?
     };
+    let entry = guard_command::contained_entry::enabled(
+        Some(&authority.arguments.guard_home),
+        &authority.arguments.harness,
+    );
+    let (session_reads, session_tmp) = crate::contained_prompt_grants::session_inputs(
+        entry,
+        &authority.arguments.guard_home,
+        &authority.arguments.harness,
+        payload,
+    );
     let mut input = json!({
         "text": command,
         "workspace": root,
@@ -384,6 +397,9 @@ fn run_workspace_contained(
         "home": home,
         "git_environment": git_environment,
         "publish_suffix": publish,
+        // Read from the same Guard home the decision used; the second
+        // receipt below still has to bind this exact command.
+        "contained_entry": entry,
     });
     let expected = match &decided {
         Some(decided) => {
@@ -412,8 +428,25 @@ fn run_workspace_contained(
     if !publish {
         grant::unchanged(&decided, grant::decided(&store))?;
     }
+    let authorized = Path::new(&authority.workspace);
+    let granted_roots = roots::granted(
+        entry,
+        first_receipt,
+        &second,
+        authority.arguments,
+        authorized,
+    );
+    let session_reads = roots::read_roots(&granted_roots, session_reads);
     let exec_roots = plan_paths(&plan.exec_roots)?;
-    let write_denials = plan_paths(&plan.write_denials)?;
+    let mut write_denials = plan_paths(&plan.write_denials)?;
+    // A Guard home inside the workspace holds the contained-entry gate and the
+    // store, so no run may write it or rename a directory above it.
+    if let Some(inside) = guard_command::contained_entry::guard_home_within(
+        workspace,
+        &authority.arguments.guard_home,
+    ) {
+        write_denials.push(wire_path(&inside));
+    }
     let private = PrivateRoot::create().ok_or_else(|| {
         Failure::new(
             SANDBOX_UNAVAILABLE,
@@ -428,9 +461,14 @@ fn run_workspace_contained(
         workspace,
         workspace_text: &root,
         home: &home,
+        guard_home: &authority.arguments.guard_home,
         private: &private,
         exec_roots: &exec_roots,
         write_denials: &write_denials,
+        session_reads: &session_reads,
+        approved_reads: &granted_roots,
+        session_tmp: session_tmp.as_deref(),
+        derive_roots: entry,
         signals,
         loopback: grant::LoopbackNote::new(&store, decided.as_ref()),
         egress: egress.as_ref(),
@@ -468,6 +506,9 @@ fn run_workspace_contained(
         }
     }
     let exit_code = launch.contained(&plan.argv)?;
+    if entry && exit_code != 0 {
+        roots::propose(authority.arguments, authorized, command, &granted_roots);
+    }
     match &plan.suffix {
         Some(suffix) if exit_code == 0 => {
             split::run_publish_steps(payload, suffix, workspace, authority, signals)
