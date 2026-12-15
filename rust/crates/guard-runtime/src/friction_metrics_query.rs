@@ -97,6 +97,9 @@ pub(in crate::friction_metrics_cli) struct ContainedRuns {
     /// and by path class.
     pub(in crate::friction_metrics_cli) denials_by_operation: BTreeMap<String, u64>,
     pub(in crate::friction_metrics_cli) denials_by_path: BTreeMap<String, u64>,
+    /// Network denials of the box-induced runs, by the client that made the
+    /// connection: a tool that bypassed the box's proxy settings.
+    pub(in crate::friction_metrics_cli) box_induced_network_by_client: BTreeMap<String, u64>,
 }
 
 /// The most distinct classes one breakdown holds; the collector names far
@@ -402,7 +405,8 @@ pub(in crate::friction_metrics_cli) fn contained_runs(
                 json_extract(payload_json, '$.denial_capture'),
                 json_extract(payload_json, '$.denial_count'),
                 json_extract(payload_json, '$.denials_by_operation'),
-                json_extract(payload_json, '$.denials_by_path')
+                json_extract(payload_json, '$.denials_by_path'),
+                json_extract(payload_json, '$.network_denials_by_client')
          from guard_events
          where event_name = 'contained_run_finished' and occurred_at >= ?1 and occurred_at < ?2",
     )?;
@@ -438,6 +442,7 @@ pub(in crate::friction_metrics_cli) fn contained_runs(
                     runs.with_denials += 1;
                     if index != 0 {
                         runs.box_induced += 1;
+                        add_classes(&mut runs.box_induced_network_by_client, row.get(6)?);
                     }
                 }
             }

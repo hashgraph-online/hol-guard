@@ -40,7 +40,12 @@ hol-guard metrics --until 2026-12-13 --exclude-harness example-rig
   with at least one sandbox denial recorded for that same run. Its rate is taken over the runs whose
   denials were captured, so it is `null` on a platform that cannot capture them yet (Linux today),
   never a misleading zero. The captured denials are also counted by operation class (such as
-  `file-write` or `network`) and by path class (such as `home` or `temp`), largest first.
+  `file-write` or `network`) and by path class (such as `home` or `temp`), largest first. The
+  network denials of box-induced failures are also counted by the client that made the connection
+  (`boxInducedNetworkByClient`). A box routes its network through Guard's egress broker and sets the
+  proxy for the common clients, so a client here is one that bypassed those settings. Clients come
+  from a fixed list (`curl`, `git`, `node`, `python` and other common tools); every other program
+  is `other`, so the report never names the user's own programs.
 - **Ask families:** unproven command, package policy, secret-name screen, file tool review,
   persistence, Git context, sandbox cannot run, unreviewed MCP tool, other. Families are matched on
   Guard's own review summary text, so they are good for proportions, not exact counts.

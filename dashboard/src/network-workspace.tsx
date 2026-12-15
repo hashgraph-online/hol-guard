@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import QRCode from "react-qr-code";
+import type { GuardCloudUserProfile } from "./guard-types";
 import { HiMiniBeaker } from "react-icons/hi2";
 import { NetworkStart } from "./network-start";
 import { ActionButton, Badge, SectionLabel } from "./approval-center-primitives";
@@ -12,6 +13,7 @@ import { NetworkInvitePanel, NetworkJoinPanel, NetworkMembershipUpdateHistory, N
 import { WorkspacePageHeader } from "./workspace-page-header";
 import { NetworkDiagnostics } from "./network-diagnostics";
 import { NetworkSwarm } from "./network-swarm";
+import { NetworkProfiles } from "./network-profiles";
 
 // Let the new label reach the accessibility tree before moving focus.
 function focusNetworkName(input: HTMLInputElement | null) {
@@ -58,7 +60,7 @@ function subscribeSetup(listener: () => void) {
 
 const emptyAgentForm = { agent_id: "", display_name: "", provider: "api", fingerprint_sha256: "", capability_digest: "", public_key: "" };
 
-export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligible: boolean; enabled: boolean; route?: string; onNavigate: (path: string) => void }) {
+export function NetworkWorkspace(props: { cloudProfile?: GuardCloudUserProfile | null; enrollmentAgent?: string; alphaEligible: boolean; enabled: boolean; route?: string; onNavigate: (path: string) => void }) {
   const [status, setStatus] = useState<AgentNetworkLocalStatus | null>(null);
   const [name, setName] = useState("");
   const [creating, setCreating] = useState(false);
@@ -425,6 +427,10 @@ export function NetworkWorkspace(props: { enrollmentAgent?: string; alphaEligibl
     </> : <WorkspacePageHeader title={selectedNetwork?.display_name ?? (routeNetworkId ? "Network workspace" : "Networks")}
       description={routeNetworkId ? `Network ${routeNetworkId} · local membership record` : "Manage your private spaces and the agents that use them."}
       actions={<Badge tone="warning"><HiMiniBeaker aria-hidden="true" />Alpha</Badge>} />}
+    {!routeNetworkId && !statusUnavailable && status?.enabled && !status.recovery_required &&
+      status.enrollment_auth === "cloud_dpop_v1" && (
+        <NetworkProfiles cloudProfile={props.cloudProfile} />
+      )}
     <nav className="flex flex-wrap gap-1 sm:gap-2 border-b border-slate-200" aria-label="Network sections">{tabs.map(([value, label]) => <button key={value} type="button" onClick={() => { setSection({ route, tab: value }); if (value === 'context') refreshNetworkStatus(); }} className={`min-h-11 grow ${routeNetworkId ? "basis-[23%]" : "basis-[30%]"} sm:flex-none whitespace-nowrap border-b-2 px-1 sm:px-3 text-sm font-medium ${activeTab === value ? 'border-brand-blue text-blue-700' : 'border-transparent text-slate-600'}`} aria-current={activeTab === value ? 'page' : undefined}>{label}</button>)}</nav>
     {showMembershipFirst && membership}
     {routeNetworkId && !selectedNetwork && !statusUnavailable && !status?.recovery_required && <p role="status">
