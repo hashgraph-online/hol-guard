@@ -125,16 +125,24 @@ pub(crate) fn approve_context_envelope(
     home: &Path,
     workspace_id: &str,
     policy_generation: u64,
+    reviewed_recipient: &str,
     envelope: AgentNetworkCiphertextEnvelopeV1,
 ) -> Result<Value, &'static str> {
     gate(home).map_err(|_| "network_disabled")?;
-    approve_context_envelope_enabled(home, workspace_id, policy_generation, envelope)
+    approve_context_envelope_enabled(
+        home,
+        workspace_id,
+        policy_generation,
+        reviewed_recipient,
+        envelope,
+    )
 }
 
 fn approve_context_envelope_enabled(
     home: &Path,
     workspace_id: &str,
     policy_generation: u64,
+    reviewed_recipient: &str,
     envelope: AgentNetworkCiphertextEnvelopeV1,
 ) -> Result<Value, &'static str> {
     if envelope.validate().is_err()
@@ -163,6 +171,10 @@ fn approve_context_envelope_enabled(
     }
     let (runtime_id, recipient_uaid) =
         current_routing(&state, &envelope).ok_or("network_context_recipient_route_unavailable")?;
+    // A route can change without rotating the MLS key or advancing the epoch.
+    if reviewed_recipient != recipient_uaid {
+        return Err("network_context_approval_stale");
+    }
     let grant = load_grant(home, &json!({"runtime_id":runtime_id}))
         .map_err(|_| "network_context_grant_unavailable")?;
     let mut effect = Sha256::new();

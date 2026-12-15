@@ -14,7 +14,15 @@ EXCLUDED_DIRS = {"node_modules", ".git", "dist", ".next", "coverage", "__pycache
 # A direct eval call is dangerous.  The prior word-boundary matcher also
 # classified Puppeteer's $eval/$$eval and arbitrary member calls (client.eval)
 # as dynamic execution, although none invokes the global eval function.
-DIRECT_EVAL_RE = re.compile(r"(?<![\w$.#])eval\s*(?:\?\.)?\s*\(")
+# A noncapturing regex group cannot start a call argument.
+DIRECT_EVAL_RE = re.compile(r"(?<![\w$.#])eval\s*(?:\?\.)?\s*\((?!\?:)")
+# Advance only through complete labels. Searching from an arbitrary offset
+# could mistake a closing quote for the start of a label.
+STATIC_LABEL_RE = re.compile(
+    r"(?:[\w \t$={:]{0,160}[=:\[])?[ \t]{0,40}"
+    r"""(?P<quote>['"])(?:[\w ,-]|\(\)){0,240}(?P=quote)"""
+    r"[ \t}\]]{0,40}(?:[,;]|\r?$)"
+)
 EXPLICIT_GLOBAL_EVAL_RE = re.compile(
     r"(?<![\w$.#])(?:globalThis|window|global|builtins|__builtins__)"
     r"\s*(?:\?\.|\.)\s*eval\s*(?:\?\.)?\s*\("
@@ -169,7 +177,27 @@ def _is_member_access_eval(content: str, match: re.Match[str]) -> bool:
     return index > 0 and content[index - 1] == "."
 
 
+def _mask_eval_labels(content: str) -> str:
+    lines = content.split("\n")
+    continued = False
+    for index, line in enumerate(lines):
+        skip = continued
+        continued = line.removesuffix("\r").endswith("\\")
+        if skip or "eval()" not in line:
+            continue
+        parts: list[str] = []
+        offset = 0
+        while match := STATIC_LABEL_RE.match(line, offset):
+            parts.append(match[0].replace("eval()", "      "))
+            offset = match.end()
+        if parts:
+            lines[index] = "".join(parts) + line[offset:]
+    return "\n".join(lines)
+
+
 def _has_direct_eval_call(content: str) -> bool:
+    if "eval()" in content:
+        content = _mask_eval_labels(content)
     for match in DIRECT_EVAL_RE.finditer(content):
         if _is_member_access_eval(content, match):
             continue
