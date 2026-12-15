@@ -52,7 +52,12 @@ function AffectedList({ items, label }: { items: GuardHookRemovalHarness[]; labe
 
 export function remainingHooksMessage(report: GuardHookRemovalReport): string {
   const remaining = report.post_state?.remaining_harnesses ?? [];
-  if (remaining.length === 0) return "Check: no Guard hooks remain in any app.";
+  if (remaining.length === 0) {
+    return report.post_state?.clean ? "Check: no Guard hooks remain in any app." : "Could not verify hook removal.";
+  }
+  if (remaining.some((item) => item.scan_unavailable)) {
+    return `Check these apps for remaining Guard hooks: ${remaining.map((item) => item.harness).join(", ")}.`;
+  }
   return `Still has Guard hooks: ${remaining.map((item) => item.harness).join(", ")}.`;
 }
 

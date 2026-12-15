@@ -301,6 +301,22 @@ fn a_secret_literal_in_a_blob_that_is_not_utf8_is_held() {
 }
 
 #[test]
+fn a_secret_literal_in_a_commit_message_is_held() {
+    let fixture = Fixture::local();
+    let message = format!("value = {LITERAL}");
+    ok(&git_in(
+        &fixture.work,
+        &fixture.home,
+        &["commit", "-q", "--allow-empty", "-m", &message],
+    ));
+    assert_held(
+        &fixture,
+        &["push", "-q", "origin", "main"],
+        "git.push.secret-literal",
+    );
+}
+
+#[test]
 fn a_lent_value_in_content_is_blocked_and_never_queued() {
     let fixture = Fixture::local();
     let before = fixture.remote_ref("main");

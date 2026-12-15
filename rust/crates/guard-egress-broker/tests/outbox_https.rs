@@ -363,6 +363,9 @@ fn a_push_body_the_outbox_cannot_read_is_refused_as_held() {
     tls.flush().unwrap();
     let (status, _, _) = read_response(&mut tls);
     assert_eq!(status, 403);
+    // The broker records the refusal once the connection is done with.
+    drop(tls);
+    fixture.rig.audit.wait_for("deny");
     assert_eq!(held_refusals(fixture), 1);
     assert!(fixture.outbox.held().is_empty());
     let seen = hosted.seen.lock().unwrap().clone();

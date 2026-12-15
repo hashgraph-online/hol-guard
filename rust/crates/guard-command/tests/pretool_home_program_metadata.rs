@@ -56,8 +56,17 @@ fn home() -> PathBuf {
     symlink("../../.ssh/id_ed25519", home.join(".cargo/bin/sneaky")).unwrap();
     write(home.join(".claude/bin/helper"), "#!/bin/sh\n");
     write(home.join(".cargo/bin/.hidden"), "#!/bin/sh\n");
+    for toolchain in [STABLE, "nightly-aarch64-apple-darwin"] {
+        write(
+            home.join(format!(".rustup/toolchains/{toolchain}/bin/rustfmt")),
+            "\u{7f}ELF synthetic rustfmt\n",
+        );
+    }
+    write(home.join(".rustup/settings.toml"), "version = \"12\"\n");
     std::fs::canonicalize(home).unwrap()
 }
+
+const STABLE: &str = "stable-aarch64-apple-darwin";
 
 /// The decision each shell harness reaches when Guard's home is `home` and
 /// the stamped shell HOME is `shell_home`. The harness-stamped environment
@@ -207,4 +216,50 @@ fn a_tilde_path_under_another_shell_home_still_asks() {
     ] {
         assert_allowed(&home, &actual, &command);
     }
+}
+
+/// `ls -l` of an installed program prints what `stat` prints, and one `*` for
+/// the installed version asks the same of every install.
+#[test]
+fn program_listings_and_version_globs_proceed() {
+    let home = home();
+    for command in [
+        "ls ~/.rustup/toolchains/*/bin/rustfmt".to_owned(),
+        format!("ls -la ~/.rustup/toolchains/{STABLE}/bin/rustfmt"),
+        "ls -l ~/.cargo/bin/tool".to_owned(),
+        format!("stat ~/.rustup/toolchains/{STABLE}/bin/rustfmt"),
+        "ls -d ~/.rustup/toolchains/*".to_owned(),
+        "ls ~/.nvm/versions/node/*/bin/node".to_owned(),
+        format!("ls -l {}/.rustup/toolchains/*/bin/rustfmt", home.display()),
+    ] {
+        assert_allowed(&home, &home, &command);
+    }
+}
+
+/// Every match must pass, a wildcard must be a whole component, and the
+/// review stays for bytes, keys, stores and recursive listings.
+#[test]
+fn program_globs_reaching_a_store_still_ask() {
+    let home = home();
+    for command in [
+        "ls ~/.cargo/bin/*",
+        "ls -l ~/.cargo/bin/sneaky",
+        "ls ~/.ssh/*",
+        "ls ~/.ssh/id_ed25519",
+        "ls ~/.rustup/toolchains/*/bin/*",
+        "ls ~/.rustup/toolchains/*/bin/missing",
+        "ls -R ~/.rustup/toolchains/*",
+        "cat ~/.rustup/toolchains/*/bin/rustfmt",
+        "ls ~/*/id_ed25519",
+    ] {
+        assert_not_allowed(&home, &home, command);
+    }
+    std::fs::create_dir_all(home.join(".rustup/toolchains/planted/bin")).unwrap();
+    symlink(
+        "../../../../.ssh/id_ed25519",
+        home.join(".rustup/toolchains/planted/bin/rustfmt"),
+    )
+    .unwrap();
+    assert_not_allowed(&home, &home, "ls -lL ~/.rustup/toolchains/*/bin/rustfmt");
+    assert_not_allowed(&home, &home, "stat ~/.rustup/toolchains/*/bin/rustfmt");
 }

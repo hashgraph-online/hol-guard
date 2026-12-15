@@ -90,6 +90,10 @@ pub struct BrowserAutomationIntentV1 {
     pub mcp_schema_hash: Option<String>,
     pub sensitive_surface_flags: Vec<BrowserSensitiveSurfaceV1>,
     pub volatile_fields_dropped: Vec<String>,
+    /// The target's site group, so a grant made on another route can match the filed intent.
+    /// Left out when the target names no site.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub site_group: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
