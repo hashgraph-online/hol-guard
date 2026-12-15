@@ -22,6 +22,44 @@ FIELD_MAP = """const SUFFIX_BY_FIELD: Record<Field, string> = {
 TOKEN_UNION = "export interface Input { readonly token: 'instance' | 'constant'; }"
 
 
+@pytest.mark.parametrize(
+    ("step", "label", "token"),
+    [
+        ("syntax_check", "syntax_check", "syntax_check"),
+        ("reviewer", "reviewer", "reviewer"),
+        ("code_review_summary", "code_review summary", "codereview-summary"),
+        ("coverage_check", "coverage check", "COVERAGE CHECK"),
+        ("pre_commit_checklist", "pre-commit checklist", "PRE-COMMIT RULE"),
+        ("test_engineer_adversarial", "test_engineer adversarial", "ADVERSARIAL TEST STEP"),
+    ],
+)
+def test_documented_protocol_labels_preserve_adjacent_assignments(step, label, token):
+    row = f"{{ id: '{step}',\n docsLabel: '`{label}`', protocolToken: '{token}', }}"
+    source = f"export const steps = [\n{row},\n];"
+    path = Path("pipeline.ts")
+    assert _first_hardcoded_secret_line(path, source) is None
+    assert _first_hardcoded_secret_line(path, source + "\nconst token = 'literal-value';") == 5
+    assert _first_hardcoded_secret_line(Path("pipeline.py"), source) == 3
+
+
+@pytest.mark.parametrize(
+    "token",
+    ["literal-value", "syntax_check937", "syntax_check_extra", "UNRELATED TEST STEP", "SYNTAX-CHECK EXTRA RULE"],
+)
+def test_unrelated_protocol_values_remain_findings(token):
+    row = f"{{ id: 'syntax_check', docsLabel: '`syntax_check`', protocolToken: '{token}' }}"
+    assert _first_hardcoded_secret_line(Path("pipeline.ts"), row) == 1
+
+
+def test_protocol_labels_require_corroboration():
+    for row in (
+        "{ protocolToken: 'syntax_check' }",
+        "{ id: 'syntax_check', docsLabel: '`other`', protocolToken: 'syntax_check' }",
+        "{ id: 'syntax_check', docsLabel: '`syntax_check`', accessToken: 'syntax_check' }",
+    ):
+        assert _first_hardcoded_secret_line(Path("pipeline.ts"), row) == 1
+
+
 @pytest.mark.parametrize("extension", ["ts", "tsx", "mts", "cts"])
 def test_token_union_declares_types_without_assigning_a_value(extension: str) -> None:
     source = TOKEN_UNION + '\r\ninterface Kind { token: "function" | "variable" }\r\n'

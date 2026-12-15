@@ -80,6 +80,47 @@ _TOKEN_INTERFACE = re.compile(
 )
 
 
+_DOCUMENTED_STEP = re.compile(
+    r"""\{\s*id\s*:\s*(['"])([a-z_]{1,80})\1\s*,\s*"""
+    r"""docsLabel\s*:\s*(['"])`([a-z_ -]{1,80})`\3\s*,\s*"""
+    r"""(?P<field>protocolToken\s*:\s*(?P<quote>['"])(?P<label>[A-Za-z_ -]{1,80})(?P=quote))\s*(?:,\s*)?\}"""
+)
+
+
+def _documented_step_spans(relative_path: Path, content: str) -> tuple[tuple[int, int], ...]:
+    """Match only a step's token field when both public labels explain the value."""
+    if relative_path.suffix.lower() not in {".ts", ".tsx", ".mts", ".cts"}:
+        return ()
+    spans = []
+    for match in _DOCUMENTED_STEP.finditer(content):
+        words = match[2].split("_")
+        if "" in words or re.split(r"[_ -]", match[4]) != words:
+            continue
+        label = match["label"]
+        parts = re.split(r"[_ -]", label.lower())
+        if "" in parts or not (label.islower() or label.isupper()):
+            continue
+        # Separators can change or disappear only at existing word boundaries.
+        remaining = label.lower()
+        for word in words:
+            if not remaining.startswith(word):
+                break
+            remaining = remaining[len(word) :].lstrip("_ -")
+        else:
+            if not remaining:
+                spans.append(match.span("field"))
+                continue
+        if (
+            label.isupper()
+            and len(parts) >= 3
+            and parts[-1] in {"step", "rule"}
+            and len(set(parts[:-1])) == len(parts) - 1
+            and set(parts[:-1]).issubset(words)
+        ):
+            spans.append(match.span("field"))
+    return tuple(spans)
+
+
 def _token_union_spans(relative_path: Path, content: str) -> tuple[tuple[int, int], ...]:
     """Only consume leading type declarations so a template string cannot qualify."""
     if relative_path.suffix.lower() not in {".ts", ".tsx", ".mts", ".cts"}:
