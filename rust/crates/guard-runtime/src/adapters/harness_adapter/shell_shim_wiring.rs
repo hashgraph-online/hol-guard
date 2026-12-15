@@ -1,5 +1,5 @@
 //! Wires the shell shim into a harness whose shell is chosen through the
-//! `env` object of its settings file (GSB-T047, ADR 0027).
+//! `env` object of its settings file (GSB-T047, ADR 0028).
 //!
 //! The harness profile decides: install and repair set the variable and
 //! link the shim only when `harness_delivery::shim_selection` names the

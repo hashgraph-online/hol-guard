@@ -500,7 +500,7 @@ fn extensions_contain(
 ///
 /// Grok and Qoder apply a `PreToolUse` `updatedInput` on an allow, so their
 /// hooks reach the sink the same way Claude Code and ZCode do, as does Devin
-/// for its `exec` tool (ADR 0027). Muse is absent
+/// for its `exec` tool (ADR 0028). Muse is absent
 /// on purpose: it applies `updatedInput` only from an `onFailure` correction,
 /// so a requirement it cannot route would record a contained run it ran
 /// uncontained.

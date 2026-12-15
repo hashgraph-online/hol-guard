@@ -1,4 +1,4 @@
-# ADR 0027: Delivery per harness
+# ADR 0028: Delivery per harness
 
 Status: accepted as the GSB-T045 spike result. Part of the
 [silent sandbox program](../silent-sandbox-prd.md). It fills the delivery column of the harness

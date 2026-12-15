@@ -1683,7 +1683,7 @@ fn run() -> Result<(), String> {
 /// Launch the runtime binary: argument dispatch, panic hook, then `run`.
 pub fn launch() {
     // Installed as a harness's shell, the runtime is Guard's shell shim and
-    // nothing else (ADR 0027).
+    // nothing else (ADR 0028).
     #[cfg(unix)]
     if let Some(code) = shell_shim::from_invocation() {
         std::process::exit(code);

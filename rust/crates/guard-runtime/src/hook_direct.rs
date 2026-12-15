@@ -666,7 +666,7 @@ fn answer(
         snapshot.keep();
     }
     // The shell shim, where installed, runs on the host only what this
-    // allow names (ADR 0027).
+    // allow names (ADR 0028).
     #[cfg(unix)]
     if let Some(call) = host_receipt {
         let now = SystemTime::now()

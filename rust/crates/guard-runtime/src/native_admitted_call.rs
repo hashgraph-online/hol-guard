@@ -166,7 +166,7 @@ pub(crate) fn record_method(
     let recorded = record(connection, args)?;
     let first = recorded == json!(true) || args_key(args)?.is_none();
     // The shell shim, where installed, runs the approved call on the host,
-    // as the approval invariant requires (ADR 0027). A duplicate witness is
+    // as the approval invariant requires (ADR 0028). A duplicate witness is
     // an admission whose receipt was already issued.
     #[cfg(unix)]
     if first {

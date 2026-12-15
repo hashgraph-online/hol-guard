@@ -1,4 +1,4 @@
-//! Devin's route to the sink (ADR 0027): its `PreToolUse` hook applies an
+//! Devin's route to the sink (ADR 0028): its `PreToolUse` hook applies an
 //! `updatedInput` on an allow, and it sends shell work as `exec`.
 
 use guard_contracts::ContainmentSinkInputsV1;

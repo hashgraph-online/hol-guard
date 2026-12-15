@@ -1,6 +1,6 @@
 //! Devin's `PreToolUse` hook applies an `updatedInput` on an allow for its
 //! `exec` tool, so a call the box can run becomes a box requirement the edge
-//! rewrites, as it does for Claude Code (ADR 0027).
+//! rewrites, as it does for Claude Code (ADR 0028).
 use guard_command::pretool::evaluate_pre_tool_envelope_with_context;
 use serde_json::{json, Value};
 

@@ -45,7 +45,7 @@ const SHELL_TOOLS: [&str; 5] = [
 /// Cursor only by its silent `preToolUse` probe for `Shell`, whose
 /// `updated_input` Cursor applies before `beforeShellExecution` runs, and
 /// OpenCode only for a call Guard's plugin marks as one it rewrites itself.
-/// Devin applies `updatedInput` on an allow for its `exec` tool (ADR 0027).
+/// Devin applies `updatedInput` on an allow for its `exec` tool (ADR 0028).
 const ROUTED_HARNESSES: [&str; 5] = ["zcode", "claude-code", "grok", "qoder", "devin"];
 /// Devin's shell tool. Only Devin names it, so it is matched for Devin alone.
 const DEVIN_SHELL_TOOL: &str = "exec";

@@ -138,7 +138,7 @@ fn git_commit_with_safe_signingkey_uid_or_hex_id_allows_and_unsafe_values_review
                 "{harness} should not ask for review on `{command}`, got {result:?}"
             );
         }
-        // Muse cannot route a call into the box (ADR 0027), so its answer is
+        // Muse cannot route a call into the box (ADR 0028), so its answer is
         // the one `git_local_writes` settles on its own.
         let direct = f.eval("muse", "bash", json!({"command": command}));
         assert_eq!(

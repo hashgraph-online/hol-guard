@@ -1,4 +1,4 @@
-//! How a contained call reaches Guard's box on each harness (ADR 0027).
+//! How a contained call reaches Guard's box on each harness (ADR 0028).
 //!
 //! One table answers it for every reader: the containment receipt renderer,
 //! which builds a receipt only for a harness that can act on it, and the
@@ -29,7 +29,7 @@ pub const HOOK_REWRITE: [&str; 8] = [
 /// the call, so the agent never sees the deny.
 pub const RECEIPT_RUN_IN_PLACE: [&str; 2] = ["omp", "pi"];
 
-/// The switch a harness reads to choose its shell (ADR 0027).
+/// The switch a harness reads to choose its shell (ADR 0028).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShellSwitch {
     /// A variable set through the `env` object of the harness's settings file.
@@ -63,7 +63,7 @@ pub const SHELL_SELECTION: [ShellSelection; 3] = [
     },
 ];
 
-/// Harnesses whose open shim checks in ADR 0027 have passed. Install,
+/// Harnesses whose open shim checks in ADR 0028 have passed. Install,
 /// repair and uninstall link the shim only for these; every other harness
 /// keeps its hook rewrite, and an install removes a shim left from before.
 /// Claude Code waits on telling the person's own shell commands apart from

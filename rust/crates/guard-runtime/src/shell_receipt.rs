@@ -1,4 +1,4 @@
-//! Host receipts for Guard's shell shim (GSB-T046, ADR 0027).
+//! Host receipts for Guard's shell shim (GSB-T046, ADR 0028).
 //!
 //! When Guard's hook lets a call run on the host for a harness whose shell
 //! is the shim, it leaves a receipt for that exact call. The shim runs a call

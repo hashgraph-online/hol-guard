@@ -1,4 +1,4 @@
-//! The shell shim's links in Guard's home (ADR 0027, GSB-T047).
+//! The shell shim's links in Guard's home (ADR 0028, GSB-T047).
 //!
 //! The shim is this runtime, linked at `<guard home>/shell/<harness>/<shell>`.
 //! Install and repair point the links at the runtime that answers them;

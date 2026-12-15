@@ -272,7 +272,7 @@ fn recording_a_witness_prunes_expired_ones() {
 
 /// An approval the user gave a shell call leaves the shim a host receipt for
 /// that call, once, so the approved call runs on the host rather than in the
-/// box (ADR 0027).
+/// box (ADR 0028).
 #[cfg(unix)]
 #[test]
 fn an_approved_shell_call_leaves_the_shim_one_host_receipt() {

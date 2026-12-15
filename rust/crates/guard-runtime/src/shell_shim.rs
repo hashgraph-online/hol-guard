@@ -1,4 +1,4 @@
-//! Guard's shell shim (GSB-T046, ADR 0027 decision 2).
+//! Guard's shell shim (GSB-T046, ADR 0028 decision 2).
 //!
 //! Where a harness lets Guard choose its shell, install points it at a link
 //! to this runtime laid out as `<guard home>/shell/<harness>/bash`.
