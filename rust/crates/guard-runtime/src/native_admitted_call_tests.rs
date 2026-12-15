@@ -265,3 +265,41 @@ fn recording_a_witness_prunes_expired_ones() {
         json!(true)
     );
 }
+
+/// An approval the user gave a shell call leaves the shim a host receipt for
+/// that call, once, so the approved call runs on the host rather than in the
+/// box (ADR 0027).
+#[cfg(unix)]
+#[test]
+fn an_approved_shell_call_leaves_the_shim_one_host_receipt() {
+    let home = seeded_home("admitted-shell-receipt");
+    std::fs::create_dir_all(home.join("shell/omp")).unwrap();
+    let mut approved = payload("call-receipt", "make check");
+    approved.insert("cwd".to_owned(), json!(home.to_str().unwrap()));
+    let accepted = Some(json!("accepted"));
+    let take = || {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        crate::shell_receipt::take(&home, "omp", &home, "make check", now)
+    };
+    let declined = call_as(
+        &home,
+        "omp",
+        REVIEW_METHOD,
+        &approved,
+        AT,
+        Some(json!("denied")),
+    );
+    assert_ne!(declined, json!(true));
+    assert!(!take(), "a declined review leaves no receipt");
+    let recorded = call_as(&home, "omp", REVIEW_METHOD, &approved, AT, accepted.clone());
+    assert_eq!(recorded, json!(true));
+    assert!(take());
+    call_as(&home, "omp", REVIEW_METHOD, &approved, AT, accepted);
+    assert!(
+        !take(),
+        "a repeated admission of the same call issues no second receipt"
+    );
+}

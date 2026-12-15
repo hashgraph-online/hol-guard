@@ -72,9 +72,10 @@ under ADR 0023 until a workspace-write box ships.
    canonical working directory and the exact call text, lives two minutes and is removed by the
    first call that takes it; the hook does not pass a session id to the shell, so the session
    binding is that harness and directory. The hook issues one only for a plain allow it answers
-   itself, and only while the harness's shim folder exists. A saved approval and an allow the
-   daemon answers after the hook defers issue none yet, so no install enables a shim until they
-   do (the approval invariant). A call with no receipt goes through the contained sink in the
+   itself, and only while the harness's shim folder exists. An approval, saved or answered by the
+   daemon after the hook defers, issues one where the store records the call's admission, once
+   per call id; a harness with no call id shared by both hook events records no admission, so no
+   install enables a shim for it until it does (the approval invariant). A call with no receipt goes through the contained sink in the
    same process, so the sink's own authority check and box self-check run before it, and
    a passed-through rewrite must be the hook's exact quoting of this runtime's sink, run with no
    shell. Harness setup forms other than `-c` (a probe with positional arguments, a script file)

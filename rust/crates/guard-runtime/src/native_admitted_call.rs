@@ -164,13 +164,44 @@ pub(crate) fn record_method(
     args: &Args,
 ) -> StoreResult<Value> {
     let recorded = record(connection, args)?;
+    let first = recorded == json!(true) || args_key(args)?.is_none();
+    // The shell shim, where installed, runs the approved call on the host,
+    // as the approval invariant requires (ADR 0027). A duplicate witness is
+    // an admission whose receipt was already issued.
+    #[cfg(unix)]
+    if first {
+        issue_shell_receipt(guard_home, args);
+    }
     // A duplicate witness is an admission already recorded: handing it over again would replace a
     // relay row that call already spent with an unclaimed one. A call with no witness key has no
     // duplicate to tell apart.
-    if method == REVIEW_METHOD && (recorded == json!(true) || args_key(args)?.is_none()) {
+    if method == REVIEW_METHOD && first {
         let _ = crate::relay_approved_call::record_admitted(connection, guard_home, args.0);
     }
     Ok(recorded)
+}
+
+/// Leaves the shell shim a host receipt for an accepted call's shell command.
+/// Best effort: a call left without one runs in the box.
+#[cfg(unix)]
+fn issue_shell_receipt(guard_home: &str, args: &Args) {
+    let call = args
+        .0
+        .get("payload")
+        .and_then(Value::as_object)
+        .and_then(crate::shell_receipt::approved_call);
+    let (Some(call), Ok(harness)) = (call, args.str("harness")) else {
+        return;
+    };
+    if !accepted(args.0.get("approval_reuse_status"))
+        && args.0.contains_key("approval_reuse_status")
+    {
+        return;
+    }
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs());
+    let _ = crate::shell_receipt::issue_for_shim(Path::new(guard_home), harness, &call, now);
 }
 
 /// Deletes up to `PRUNE_BATCH` of the oldest witnesses that have left the

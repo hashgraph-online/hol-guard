@@ -90,6 +90,14 @@ pub(crate) fn allowed_call(
     if decision != "allow" {
         return None;
     }
+    approved_call(payload)
+}
+
+/// The shell call in `payload`, for an answer that already settled it runs
+/// on the host, such as an approval the user saved for it.
+pub(crate) fn approved_call(
+    payload: &serde_json::Map<String, serde_json::Value>,
+) -> Option<AllowedCall> {
     Some(AllowedCall {
         text: payload
             .get("tool_input")?
