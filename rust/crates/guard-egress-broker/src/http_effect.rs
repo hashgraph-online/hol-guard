@@ -172,7 +172,9 @@ pub fn credential(packs: &PackCatalog, request: &CredentialRequest<'_>) -> Class
     let built_in = built_in_class(request);
     let lent = request.usage == Use::Lend;
     let pack = packs.class(request.host, request.method, request.target, lent);
-    let crossing = Crossing::Pinned { credential: true };
+    let crossing = Crossing::Pinned {
+        credential: request.credential,
+    };
     stricter(built_in, pack, crossing)
 }
 
@@ -196,6 +198,10 @@ pub struct CredentialRequest<'a> {
     pub method: &'a str,
     pub target: &'a str,
     pub body: &'a [u8],
+    /// Whether a credential is lent for the host. A repository remote with
+    /// nothing lent is read on this route too, and an unknown request there
+    /// is denied, not held.
+    pub credential: bool,
 }
 
 fn stricter(built_in: &'static str, pack: Option<&'static str>, crossing: Crossing) -> Classified {

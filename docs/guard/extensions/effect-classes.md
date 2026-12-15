@@ -75,8 +75,10 @@ action's facts.
 
 A `draft`, `send` or `update` action whose reversibility fact is the constant
 `reversible`, sent to a target the pack does not mark as production, is
-`cloud.write.reversible` instead. Any other reversibility, and any environment
-that is not a fixed non-production value, keeps the held class.
+`cloud.write.reversible` instead, but only when the broker lends a credential
+for the request. Any other reversibility, any environment that is not a fixed
+non-production value, and a request the broker lends nothing for keeps the
+held class.
 
 A request to a pack host that matches no action is `unknown`, and is held. To
 make a request routine, describe it as a pack action with honest facts. Making a
@@ -96,6 +98,11 @@ becomes an **intent label** in the audit log and the preview, for example "this
 push came from `git push --force`". The class of the push itself comes from the
 outbox, which reads the real ref updates.
 
+A match becomes a label only when it is a review the extension names cleanly:
+a supported review reason, a named observation and an evaluation that finished
+without error. An evaluation error, an observation Guard could not settle, and
+a block keep the review they gave.
+
 Two things do not change:
 
 - A permission, extension or lockdown the person turned off still denies in
@@ -113,6 +120,9 @@ hol-guard command explain 'git push --force origin main'
 
 A program Guard has no model for, such as a project script, is listed as
 classified per request: the broker names the class of each request it sends.
+So is a program run from a path outside the system program folders, a wrapper
+or tool option Guard does not model, and a git command that can run repository
+hooks.
 The list is a label. It never decides anything; the broker and the outbox
 classify the real request.
 

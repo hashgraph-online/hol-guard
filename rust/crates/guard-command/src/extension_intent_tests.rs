@@ -140,6 +140,18 @@ fn an_extension_review_becomes_an_intent_label_only_in_enforced_mode() {
 }
 
 #[test]
+fn an_extension_block_under_the_review_reason_stays_a_block() {
+    let controls = controls(&[]);
+    let mut result = evaluate(&controls, "git push --force origin main");
+    result.decision = "deny".to_owned();
+    result.minimum_action = "block".to_owned();
+    let projected = project(EnforcementMode::Enforced, &result);
+    assert!(!projected.relabelled);
+    assert_eq!(projected.minimum_action, "block");
+    assert_eq!(projected.decision, "deny");
+}
+
+#[test]
 fn a_failed_or_uncertain_evaluation_is_never_relabelled() {
     let controls = controls(&[]);
     let mut failed = evaluate(&controls, "git push --force origin main");
