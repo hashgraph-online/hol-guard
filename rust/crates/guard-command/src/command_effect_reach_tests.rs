@@ -167,3 +167,37 @@ fn the_pack_tool_answers_a_reach_request() {
     let refused = crate::cloud_pack_cli::answer(br#"{"op":"reach"}"#);
     assert_eq!(refused["ok"], false, "{refused}");
 }
+
+#[test]
+fn a_local_program_that_starts_another_is_per_request() {
+    for command in [
+        "find . -exec curl https://example.test \\;",
+        "find . -execdir sh -c 'id' {} +",
+        "awk 'BEGIN { system(\"id\") }'",
+        "awk '{ print | \"sh\" }' notes.md",
+        "sed -e 's/a/b/e' notes.md",
+        "sed '1e id' notes.md",
+        "sed '/^x/,$e id' notes.md",
+        "sed -f script.sed notes.md",
+        "tar --to-command=sh -xf bundle.tar",
+        "tar -xf backup.example.test:bundle.tar",
+        "rg --pre ./decode needle",
+        "sort --compress-program=gzip notes.md",
+        "zip -TT ./check bundle.zip notes.md",
+    ] {
+        assert_eq!(reach(command)["per_request"], true, "{command}");
+    }
+    for command in [
+        "find . -name '*.md' -print",
+        "awk '{ print $1 }' notes.md",
+        "sed -n 's/east/west/gp' notes.md",
+        "sed -e 's/a/b/' -e '/^$/d' notes.md",
+        "sed '/e\\/x/d' notes.md",
+        "tar -xf bundle.tar",
+        "rg --hidden needle src",
+    ] {
+        let report = reach(command);
+        assert_eq!(report["per_request"], false, "{command}");
+        assert_eq!(classes(&report), Vec::<String>::new(), "{command}");
+    }
+}

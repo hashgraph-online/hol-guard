@@ -58,6 +58,37 @@ fn a_registry_the_repository_names_is_read_and_never_tunnelled() {
 }
 
 #[test]
+fn a_registry_the_repository_names_with_a_lent_token_takes_the_credential_rule() {
+    let lent = Lent::new(
+        CredentialFamilyV1::PackageRegistry,
+        "example-user".into(),
+        "synthetic-lent-secret-value".into(),
+    )
+    .unwrap();
+    let context = Context {
+        pins: Pins::derive(&PinInputs {
+            project_registries: vec!["https://registry.example.test/".into()],
+            ..PinInputs::default()
+        }),
+        credentials: Credentials::new(
+            [(Host::Name("registry.example.test".into()), lent)]
+                .into_iter()
+                .collect(),
+        ),
+        ..context(Profile::Strict)
+    };
+    assert_eq!(
+        route(&context, &at("registry.example.test:443")),
+        Route::Credential(PinSource::ProjectRegistry)
+    );
+    // Any other port stays a plain read: the broker cannot lend there.
+    assert_eq!(
+        route(&context, &at("registry.example.test:8443")),
+        Route::WebRead
+    );
+}
+
+#[test]
 fn a_credential_host_is_terminated() {
     let mut context = context(Profile::Standard);
     let lent = Lent::new(
