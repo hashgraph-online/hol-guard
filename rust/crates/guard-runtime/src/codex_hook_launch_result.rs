@@ -74,12 +74,12 @@ pub(crate) fn succeeded(args: &Map<String, Value>) -> KindResult {
         _ => Err(ERR_INVALID),
     };
     let exited_zero = args.get("returncode").and_then(Value::as_i64) == Some(0);
-    let success = clean_exit(
-        exited_zero,
-        flag("output_limit_exceeded")?,
-        flag("timed_out")?,
-        flag("containment_failed")?,
-    );
+    // Legacy callers can stop reporting once a failure is conclusive.
+    // A success still requires all three explicit false flags.
+    let exceeded = flag("output_limit_exceeded")?;
+    let timed_out = !exceeded && flag("timed_out")?;
+    let uncontained = !exceeded && !timed_out && flag("containment_failed")?;
+    let success = clean_exit(exited_zero, exceeded, timed_out, uncontained);
     Ok(json!({ "succeeded": success }))
 }
 
@@ -103,6 +103,18 @@ mod tests {
         }
         let missing = failure_kind(&Map::new()).unwrap();
         assert_eq!(missing["failure_kind"], json!("transport-failure"));
+    }
+
+    #[test]
+    fn partial_reports_can_confirm_failure_but_never_success() {
+        let mut report = map(json!({"returncode": 0}));
+        for name in ["output_limit_exceeded", "timed_out", "containment_failed"] {
+            assert!(succeeded(&report).is_err());
+            report.insert(name.into(), json!(true));
+            assert_eq!(succeeded(&report).unwrap(), json!({"succeeded": false}));
+            report.insert(name.into(), json!(false));
+        }
+        assert_eq!(succeeded(&report).unwrap(), json!({"succeeded": true}));
     }
 
     #[test]
