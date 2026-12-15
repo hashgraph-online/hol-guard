@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import threading
 import time
 from pathlib import Path
 
@@ -215,3 +216,25 @@ def test_releasing_the_default_sink_buffers_phases_for_the_next_daemon(clean_sta
     with startup_phase.timed_phase("store_open"):
         pass
     assert [detail.split()[0] for _event, detail in newer] == ["phase=import_modules", "phase=store_open"]
+
+
+
+def test_repeated_close_waits_for_the_original_diagnostics_drain(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    diagnostics = DaemonDiagnostics(tmp_path / "guard-home")
+    entered = threading.Event()
+    release = threading.Event()
+
+    def drain() -> None:
+        entered.set()
+        release.wait(2)
+
+    monkeypatch.setattr(diagnostics, "_finish_pending", drain)
+    try:
+        assert diagnostics.close(timeout_seconds=0) is False
+        assert entered.wait(1)
+        assert diagnostics.close(timeout_seconds=0) is False
+    finally:
+        release.set()
+    assert diagnostics.close(timeout_seconds=1) is True
