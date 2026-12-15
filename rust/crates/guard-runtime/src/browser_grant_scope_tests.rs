@@ -400,7 +400,10 @@ fn flow_asks_for_the_driver_scope_then_tries_site_before_legacy_selectors() {
         .all(|selector| selector.starts_with("browser-grant:v2:")));
     for scope in [0, 3] {
         assert!(selectors[scope + 1].contains(":site:"), "{selectors:?}");
-        assert!(!selectors[scope + 1].contains(":category:"), "{selectors:?}");
+        assert!(
+            !selectors[scope + 1].contains(":category:"),
+            "{selectors:?}"
+        );
         assert!(selectors[scope + 2].contains(":group:"), "{selectors:?}");
     }
     assert!(selectors[6..]
