@@ -907,20 +907,17 @@ def test_design_guard_tools_and_unknown_tool_review() -> None:
 
 
 def test_design_guard_local_opt_in_and_device_local_grant_precedence(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
 ) -> None:
     """Require local-admin opt-in, review unknown tools, and let device-local grants override in production."""
     from codex_plugin_scanner.guard.config import GuardConfig
     from codex_plugin_scanner.guard.local_cli_trust import utc_now
     from codex_plugin_scanner.guard.mcp_tool_calls import build_tool_call_hash, evaluate_tool_call
-    from codex_plugin_scanner.guard.runtime.command_extensions import BUILT_IN_COMMAND_EXTENSION_REGISTRY
-    from codex_plugin_scanner.guard.runtime.extension_control_authority import (
-        AuthorityHealth,
-        ExtensionControlAuthorityView,
-    )
     from codex_plugin_scanner.guard.runtime.local_cli_commands import LocalCliCommand
     from codex_plugin_scanner.guard.runtime.local_cli_identity import UnlistedCliIdentity
     from codex_plugin_scanner.guard.store import GuardStore
+
+    from .mcp_policy_catalog_fixture import admit_mcp_layers
 
     identity = build_mcp_server_identity(
         config_path=".mcp.json",
@@ -957,20 +954,10 @@ def test_design_guard_local_opt_in_and_device_local_grant_precedence(
         assert decision[:2] == ("review", "catalog-mcp-extension")
     assert apply_contributed_mcp_decision(enabled, check_art, "allow") is None
 
-    # Enable both catalog review and a device-local grant in the same store, then evaluate via production path.
+    # Admit the signed catalog into the same native policy home that will hold the device-local grant.
     store = GuardStore(tmp_path / "guard-home")
-    config = GuardConfig(guard_home=tmp_path / "guard-home", workspace=tmp_path)
-    view = ExtensionControlAuthorityView(
-        health=AuthorityHealth.PROTECTED,
-        revision=1,
-        catalog_digest=BUILT_IN_COMMAND_EXTENSION_REGISTRY.catalog_digest,
-        layers=layers,
-    )
-
-    def _read_authority(_registry: object, **_kwargs: object) -> ExtensionControlAuthorityView:
-        return view
-
-    monkeypatch.setattr(store, "read_extension_control_authority_for_registry", _read_authority)
+    admit_mcp_layers(store, layers)
+    config = GuardConfig(guard_home=store.guard_home, workspace=tmp_path)
 
     unlisted_args = {"input": "test"}
     unlisted_before = evaluate_tool_call(
