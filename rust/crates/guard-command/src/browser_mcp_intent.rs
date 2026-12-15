@@ -734,7 +734,7 @@ fn intent_for(
             intent,
             operation,
             |key| arguments.values.get(key),
-            target,
+            crate::browser_step_kind::step_page(target, &artifact.metadata),
         ),
     }
 }
@@ -922,7 +922,7 @@ pub(crate) fn browser_risk_facts(
             intent,
             operation,
             |key| values.get(key),
-            target,
+            crate::browser_step_kind::step_page(target, &artifact.metadata),
         )
     };
     let destination = argument_target

@@ -246,3 +246,25 @@ fn a_relayed_cursor_call_takes_its_server_from_the_filed_intent() {
     shell["raw_payload_redacted"]["cursor_source_hook_event"] = json!("beforeShellExecution");
     assert!(filed_card(&shell, "cursor", &intent).is_none());
 }
+
+/// A step read from the page the row was filed on names that page's site: its Always allow is
+/// bound to it. A call that names its own address keeps that address.
+#[test]
+fn a_step_taken_from_the_filed_page_names_its_site() {
+    let intent = json!({
+        "target_origin": "https://id.example.test",
+        "origin_source": "page",
+        "step_kind": "grant_access",
+    });
+    let click = hook_envelope("browser_click", json!({"element": "Allow", "ref": "e2"}));
+    let card = filed_card(&click, "claude-code", &intent).expect("card");
+    assert_eq!(card["step"]["kind"], "grant_access");
+    assert_eq!(card["site"]["origin"], "https://id.example.test");
+    assert_eq!(card["site"]["left_granted_site"], false);
+    let named = hook_envelope(
+        "browser_navigate",
+        json!({"url": "https://docs.example.test/"}),
+    );
+    let card = filed_card(&named, "claude-code", &intent).expect("card");
+    assert_eq!(card["site"]["origin"], "https://docs.example.test");
+}

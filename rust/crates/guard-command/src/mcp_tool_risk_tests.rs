@@ -135,12 +135,18 @@ fn a_high_stakes_click_adds_its_own_category() {
         "{categories:?}"
     );
     // On a loopback development origin the developer's own app stays quiet (D10).
-    let local = click_on("http://localhost:3000/items");
-    let categories = evaluate_tool_risk(&local, &delete).unwrap();
-    assert!(categories.iter().any(|name| name == step));
-    assert!(crate::mcp_tool_policy::loopback_dev_quiet_artifact(
-        &local,
-        &delete,
-        &categories
-    ));
+    let mut local = click_on("http://localhost:3000/items");
+    local
+        .metadata
+        .insert("args".to_owned(), serde_json::json!(["--isolated"]));
+    let home = crate::browser_guard_origin::tests::guard_home("risk-step-quiet", Some(51234));
+    crate::browser_guard_origin::tests::with_guard_home(&home.0, || {
+        let categories = evaluate_tool_risk(&local, &delete).unwrap();
+        assert!(categories.iter().any(|name| name == step));
+        assert!(crate::mcp_tool_policy::loopback_dev_quiet_artifact(
+            &local,
+            &delete,
+            &categories
+        ));
+    });
 }

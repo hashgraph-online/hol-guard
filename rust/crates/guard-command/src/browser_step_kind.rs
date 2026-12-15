@@ -14,10 +14,29 @@
 //! kind adds a review, never an allow, and a wrong guess costs one card, never a block.
 
 use guard_contracts::{BrowserIntentV1, BrowserStepKindV1};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 /// The risk category a high-stakes step adds. No site, category or server grant covers it.
 pub const HIGH_STAKES_STEP_CATEGORY: &str = "browser_high_stakes_step";
+
+/// The metadata key the relay names the open page under, for step detection only. The intent's
+/// target, the risk facts and the saved-approval keys never read it, so a call that names no page
+/// of its own keeps the target it had. The relay leaves it out for a call aimed at a frame, whose
+/// address the page report does not name.
+pub const STEP_PAGE_KEY: &str = "browser_step_page_url";
+
+/// The page a step acts on: the call's own page, or the one the relay reports.
+pub(crate) fn step_page<'a>(
+    target: Option<&'a str>,
+    metadata: &'a Map<String, Value>,
+) -> Option<&'a str> {
+    target.or_else(|| {
+        metadata
+            .get(STEP_PAGE_KEY)
+            .and_then(Value::as_str)
+            .filter(|page| !page.is_empty())
+    })
+}
 
 /// The plain words for a step kind, as the reason text and the card use them.
 pub fn step_kind_label(kind: BrowserStepKindV1) -> &'static str {

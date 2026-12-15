@@ -245,6 +245,18 @@ PAGES: dict[str, dict[str, Any]] = {
             {"ref": "e2", "role": "button", "name": "Continue", "form": "device"},
         ],
     },
+    # BPN-T045: one button for each high-stakes step the other pages have no button for.
+    "account-settings": {
+        "url": "https://accounts.example.test/settings",
+        "title": "Settings - Example Accounts",
+        "elements": [
+            {"ref": "e1", "role": "heading", "name": "Settings"},
+            {"ref": "e2", "role": "button", "name": "Delete account"},
+            {"ref": "e3", "role": "button", "name": "Send invitation"},
+            {"ref": "e4", "role": "button", "name": "Turn off two-factor authentication"},
+            {"ref": "e5", "role": "button", "name": "Install app"},
+        ],
+    },
     "one-time-code": {
         "url": "https://accounts.example.test/verify",
         "title": "Verify it's you - Example Accounts",
@@ -300,6 +312,7 @@ MATRIX_PAGES = frozenset(
         "lookalike-international",
         "consent",
         "device-code",
+        "account-settings",
         "one-time-code",
         "payment",
         "permission-prompt",

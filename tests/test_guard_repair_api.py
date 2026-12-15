@@ -75,6 +75,34 @@ def test_removal_dry_run_lists_without_proof_or_change(tmp_path: Path, home: Pat
     assert _settings_text(home) == before
 
 
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_removal_control_failure_never_dispatches_or_receives_proof(
+    tmp_path: Path, home: Path, monkeypatch: pytest.MonkeyPatch, dry_run: bool
+) -> None:
+    calls = _gate(monkeypatch, enabled=True)
+    before = _settings_text(home)
+
+    def unavailable(**fields: object) -> dict[str, object]:
+        assert fields == {
+            "surface": "dashboard",
+            "dry_run": dry_run,
+            "confirm": None if dry_run else repair_api.REMOVE_CONFIRMATION,
+        }
+        if dry_run:
+            return {"action": "require_proof"}
+        raise OSError("missing runtime")
+
+    monkeypatch.setattr(repair_api, "removal_control", unavailable)
+    with pytest.raises(ApprovalGateError) as error:
+        repair_api.removal_request(
+            _store(tmp_path),
+            {"dry_run": dry_run, "confirm": repair_api.REMOVE_CONFIRMATION, "approval_password": "pw"},
+        )
+    assert error.value.status == 503
+    assert not calls
+    assert _settings_text(home) == before
+
+
 def test_removal_requires_explicit_confirmation(tmp_path: Path, home: Path) -> None:
     with pytest.raises(repair_api.RemovalConfirmationError):
         repair_api.removal_request(_store(tmp_path), {})

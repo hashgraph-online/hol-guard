@@ -171,18 +171,20 @@ pub(crate) fn approval_browser_card(
     let flag = |name: &str| browser_intent.get(name).and_then(Value::as_bool) == Some(true);
     let left_granted_site = flag("left_granted_site");
     let first_visit_in_task = flag("first_visit_in_task");
-    if (left_granted_site || first_visit_in_task) && action.target.origin.is_none() {
-        action.target.origin = browser_intent
-            .get("target_origin")
-            .and_then(Value::as_str)
-            .map(str::to_owned);
-    }
     // A click names no page address, so a consent page's step comes from the decision's intent.
     if action.step_kind.is_none() {
         action.step_kind = browser_intent
             .get("step_kind")
             .cloned()
             .and_then(|kind| serde_json::from_value(kind).ok());
+    }
+    // A step's Always allow is bound to the site it was filed on, so its card names that site too.
+    let names_filed_site = left_granted_site || first_visit_in_task || action.step_kind.is_some();
+    if names_filed_site && action.target.origin.is_none() {
+        action.target.origin = browser_intent
+            .get("target_origin")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
     }
     let provider_findings = action
         .target

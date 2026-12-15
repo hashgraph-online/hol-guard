@@ -30,6 +30,11 @@ assert(!unnamed.text.includes("describes") && !unnamed.text.includes("null"), "T
 const long = parseBrowserStep({ kind: "pay", agent_named: "x".repeat(200) });
 assert(long !== null && long.agent_named !== null && long.agent_named.length === 80, "T-BST-9: a long name is cut");
 
+const hidden = parseBrowserStep({ kind: "pay", agent_named: "Pay\u202e \u200bnow\u2069" });
+assert(hidden?.agent_named === "Pay now", "T-BST-15: characters that reorder or hide text are dropped");
+assert(parseBrowserStep({ kind: "pay", agent_named: "\u202e\u200b" })?.agent_named === null, "T-BST-16: a name of only hidden characters is no name");
+assert(!named.text.includes("each time"), "T-BST-17: the note does not promise to ask again after an Always allow");
+
 const card = parseBrowserCard({
   headline: "The agent wants to click on repo.example",
   verb: "click",
