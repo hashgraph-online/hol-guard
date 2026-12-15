@@ -1848,7 +1848,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }) {
           children: [
             sessions && !saved && !locked && !connected && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
               agents.length ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Choose a session you started in Swarm. You’ll review the agent and Network before registering." }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2", children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "You can set up this device now with your apps closed. To add a local agent later, start it in Swarm and choose “Add to Network”." }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "No local agent is ready to link. When you’re ready, start a session in Swarm and choose “Add to Network”." }),
                 openSwarm && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", onClick: openSwarm, children: "Open Swarm" })
               ] }),
               !networks.length && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Create or join a Network to continue." }),
@@ -2359,7 +2359,7 @@ function NetworkProfiles({ cloudProfile, onInviteSetup }) {
       /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniComputerDesktop, { "aria-hidden": "true", className: "size-6" }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0 flex-1 basis-48", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "font-semibold", children: "This device" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-slate-600", children: onInviteSetup ? "Optional. Set up your work profile here. Your invite stays on this device and your work name stays out of the join request." : "Set up one work profile with your apps closed. To reply, an app needs an active session and your permission." })
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-slate-600", children: onInviteSetup ? "Optional. Set up your work profile here. Your invite stays on this device and your work name stays out of the join request." : "Your agent apps can stay closed while you set up this device and join a Network. An agent needs an active session and your permission to reply." })
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", "aria-expanded": open, onClick: () => {
         if (open) return close();

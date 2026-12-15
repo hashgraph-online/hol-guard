@@ -162,7 +162,7 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup }: {
         <h2 className="font-semibold">This device</h2>
         <p className="text-slate-600">{onInviteSetup
           ? "Optional. Set up your work profile here. Your invite stays on this device and your work name stays out of the join request."
-          : "Set up one work profile with your apps closed. To reply, an app needs an active session and your permission."}</p>
+          : "Your agent apps can stay closed while you set up this device and join a Network. An agent needs an active session and your permission to reply."}</p>
       </div>
       <ActionButton variant="quiet" aria-expanded={open} onClick={() => {
         if (open) return close();

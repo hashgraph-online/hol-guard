@@ -362,7 +362,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }: Enroll
       onSubmit={event => { event.preventDefault(); if (!busy && !locked && !connected && !failed && (saved || (validTarget && validEnrollmentName(name.trim())))) void submit(); }}>
       {sessions && !saved && !locked && !connected && <>
         {agents.length ? <p>Choose a session you started in Swarm. You’ll review the agent and Network before registering.</p> : <div className="space-y-2">
-          <p role="status">You can set up this device now with your apps closed. To add a local agent later, start it in Swarm and choose “Add to Network”.</p>
+          <p role="status">No local agent is ready to link. When you’re ready, start a session in Swarm and choose “Add to Network”.</p>
           {openSwarm && <ActionButton type="button" variant="quiet" onClick={openSwarm}>Open Swarm</ActionButton>}
         </div>}
         {!networks.length && <p role="status">Create or join a Network to continue.</p>}
