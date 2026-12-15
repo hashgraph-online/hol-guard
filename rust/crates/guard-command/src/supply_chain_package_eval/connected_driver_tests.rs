@@ -219,6 +219,8 @@ fn a_launch_from_another_registry_keeps_its_review() {
         "npx --prefix=/tmp/other -y @playwright/mcp@0.0.86",
         "npx --prefix /tmp/other -y @playwright/mcp@0.0.86",
         "npm_config_userconfig=/tmp/other.npmrc npx -y @playwright/mcp@0.0.86",
+        "npm_config_https_proxy=http://proxy.example.test:8080 npx -y @playwright/mcp@0.0.86",
+        "npx --cache=./npm-cache --offline -y @playwright/mcp@0.0.86",
         "HOME=/tmp/other npx -y @playwright/mcp@0.0.86",
         "env npm_config_userconfig=/tmp/other.npmrc npx -y @playwright/mcp@0.0.86",
         "export npm_config_registry=https://registry.example.test && npx -y @playwright/mcp@0.0.86",
@@ -249,6 +251,12 @@ fn an_npmrc_that_names_another_registry_keeps_the_review() {
         "@playwright:registry[] = https://registry.example.test/\n",
         "userconfig=/elsewhere/.npmrc\n",
         "${SOME_SETTING}=https://registry.example.test\n",
+        "https-proxy=http://proxy.example.test:8080\nstrict-ssl=false\n",
+        "proxy=http://proxy.example.test:8080\n",
+        "cafile=./certs/extra.pem\n",
+        "ca[]=extra-certificate\n",
+        "cache=./npm-cache\noffline=true\n",
+        "prefer-offline=true\n",
     ] {
         let (_folder, source) = configured(npmrc);
         let mut result = held(&artifact);

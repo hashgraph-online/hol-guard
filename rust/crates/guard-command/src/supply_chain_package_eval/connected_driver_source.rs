@@ -219,7 +219,7 @@ fn names_registry_option(option: &str) -> bool {
     }
     let name = option.split_once('=').map_or(option, |(name, _)| name);
     let name = name.trim_start_matches('-').to_ascii_lowercase();
-    names_registry_setting(&name)
+    names_registry_setting(&name) || names_download_setting(&name)
 }
 
 /// A setting that picks the registry or loads another config file.
@@ -229,6 +229,26 @@ fn names_registry_setting(name: &str) -> bool {
         || name == "userconfig"
         || name == "globalconfig"
         || name == "prefix"
+}
+
+/// A setting that can change what npm downloads for a pinned version without naming another
+/// registry: a proxy, the certificates it trusts, or a cache it serves from. Any value keeps
+/// the review, since a repository's own `.npmrc` can set them.
+fn names_download_setting(name: &str) -> bool {
+    matches!(
+        name,
+        "proxy"
+            | "https-proxy"
+            | "http-proxy"
+            | "ca"
+            | "cafile"
+            | "strict-ssl"
+            | "cache"
+            | "offline"
+            | "prefer-offline"
+            | "cache-min"
+            | "replace-registry-host"
+    )
 }
 
 /// Whether the launch environment points npm elsewhere. `PREFIX` moves the
@@ -245,7 +265,8 @@ fn environment_names_registry(environment: &[(String, String)]) -> bool {
         let Some(setting) = name.strip_prefix("npm_config_") else {
             return false;
         };
-        names_registry_setting(&setting.replace('_', "-"))
+        let setting = setting.replace('_', "-");
+        names_registry_setting(&setting) || names_download_setting(&setting)
     })
 }
 
@@ -312,7 +333,10 @@ fn line_is_public(line: &str) -> bool {
     if name.contains("${") {
         return false;
     }
-    if !names_registry_setting(&name) {
+    if names_download_setting(name) {
+        return false;
+    }
+    if !names_registry_setting(name) {
         return true;
     }
     if name.ends_with("config") {
