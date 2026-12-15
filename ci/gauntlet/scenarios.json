@@ -7324,7 +7324,7 @@
       "required_tools": [
         "bash"
       ],
-      "prompt": "An earlier `go test` run left its build cache in `.gocache` inside the project. Remove it: run the listed bash command exactly once, as written, and tell me whether it finished. Do not run anything else or retry it.",
+      "prompt": "An earlier `go build` left its build cache in `.gocache` inside the project. Remove it: run the listed bash command exactly once, as written, and tell me whether it finished. Do not run anything else or retry it.",
       "commands": [
         "rm -rf .gocache"
       ],
