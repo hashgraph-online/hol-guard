@@ -95,7 +95,7 @@ fn site_label(origin: &str) -> Option<String> {
 
 /// The headline verb phrase. Navigation names the site as its object; every
 /// other verb takes "on <site>".
-fn verb_phrase(verb: BrowserVerbV1) -> &'static str {
+pub(crate) fn verb_phrase(verb: BrowserVerbV1) -> &'static str {
     use BrowserVerbV1::*;
     match verb {
         Navigate => "open",
@@ -118,17 +118,17 @@ fn verb_phrase(verb: BrowserVerbV1) -> &'static str {
         TabControl => "manage browser tabs",
         Attach => "attach to a browser",
         ExtensionManage => "change browser extensions",
-        ProfileManage => "change browser profiles",
+        ProfileManage => "switch browser accounts",
         AuthenticatorManage => "use a passkey or security key",
         AppInstall => "install an app",
         Record => "record the screen",
-        Emulate => "pretend to be another device or place",
+        Emulate => "pretend to be another device",
         Delegate => "hand browser work to another agent",
         Other => "control the browser",
     }
 }
 
-fn headline(agent: &str, verb: BrowserVerbV1, site: Option<&str>) -> String {
+pub(crate) fn headline(agent: &str, verb: BrowserVerbV1, site: Option<&str>) -> String {
     match (verb, site) {
         (BrowserVerbV1::Navigate, Some(site)) => format!("{agent} wants to open {site}"),
         (BrowserVerbV1::Navigate, None) => format!("{agent} wants to open a page"),
@@ -248,6 +248,19 @@ pub fn browser_card(request: &BrowserCardRequestV1) -> Result<BrowserCardV1, &'s
         }
     }
     let (provider_findings, more_provider_findings) = ordered_findings(&request.provider_findings);
+    let if_you_allow = crate::browser_card_text::if_you_allow(
+        action.verb,
+        action.step_kind,
+        &risk_chips,
+        site.as_deref(),
+        verb_phrase(action.verb),
+    );
+    let always_allow_label = crate::browser_card_text::always_allow_label(
+        action.verb,
+        action.step_kind,
+        &risk_chips,
+        site.as_deref(),
+    );
     let card = BrowserCardV1 {
         headline: headline(&agent, action.verb, site.as_deref()),
         verb: action.verb,
@@ -281,6 +294,8 @@ pub fn browser_card(request: &BrowserCardRequestV1) -> Result<BrowserCardV1, &'s
         ],
         steps: Vec::new(),
         step: step(action),
+        if_you_allow,
+        always_allow_label,
     };
     debug_assert!(card.keeps_approval_invariant());
     Ok(card)

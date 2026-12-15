@@ -21,6 +21,8 @@ pub(super) enum Action {
         tool: String,
         /// The `--args` text as given; `{}` when it was not.
         arguments: String,
+        /// `--card`: print the approval card the call would get instead of the rule summary.
+        card: bool,
     },
     ReportPrompt {
         request_id: String,
@@ -38,7 +40,7 @@ pub(super) enum Action {
 const USAGE: &str =
     "usage: hol-guard browser {explain,report-prompt,why,connect,status,sites,grants,relay} ...";
 const EXPLAIN_USAGE: &str =
-    "usage: hol-guard browser explain --driver DRIVER --tool TOOL [--args TOOL_ARGUMENTS] [--json]";
+    "usage: hol-guard browser explain --driver DRIVER --tool TOOL [--args TOOL_ARGUMENTS] [--card] [--json]";
 const REPORT_USAGE: &str = "usage: hol-guard browser report-prompt REQUEST_ID [--json]";
 const WHY_USAGE: &str = "usage: hol-guard browser why {REQUEST_ID,last} [--json]";
 const CONNECT_USAGE: &str = "usage: hol-guard browser connect DRIVER --harness HARNESS [--json]";
@@ -62,7 +64,7 @@ Run hol-guard browser COMMAND --help for one command's options.
 ";
 
 const EXPLAIN_HELP: &str =
-    "usage: hol-guard browser explain --driver DRIVER --tool TOOL [--args TOOL_ARGUMENTS] [--json]
+    "usage: hol-guard browser explain --driver DRIVER --tool TOOL [--args TOOL_ARGUMENTS] [--card] [--json]
 
 Show the browser action, default decision and grant eligibility for one tool call. Nothing is
 written, and no saved approval, grant or setting is read.
@@ -72,6 +74,7 @@ options:
   --driver DRIVER       Driver profile id, for example browser.playwright-mcp
   --tool TOOL           Tool name as the driver lists it
   --args TOOL_ARGUMENTS Tool arguments as a JSON object
+  --card                Print the approval card the call would get, as plain text
   --json                Print the native answer as JSON
 ";
 
@@ -147,6 +150,7 @@ struct Seen {
     driver: Option<String>,
     tool: Option<String>,
     arguments: Option<String>,
+    card: bool,
     harness: Option<String>,
     positionals: Vec<String>,
 }
@@ -154,7 +158,7 @@ struct Seen {
 fn allowed(command: &str, option: &str) -> bool {
     match option {
         "--json" | "--guard-home" => true,
-        "--driver" | "--tool" | "--args" => command == "explain",
+        "--driver" | "--tool" | "--args" | "--card" => command == "explain",
         "--harness" => command == "connect",
         _ => false,
     }
@@ -196,6 +200,7 @@ pub(super) fn parse(argv: &[String]) -> Result<Parsed, (&'static str, String)> {
         let usage = usage(name);
         match option.as_str() {
             "--json" => seen.json = true,
+            "--card" => seen.card = true,
             "--guard-home" => seen.guard_home = Some(words.value(&option).map_err(|e| (usage, e))?),
             "--driver" => seen.driver = Some(words.value(&option).map_err(|e| (usage, e))?),
             "--tool" => seen.tool = Some(words.value(&option).map_err(|e| (usage, e))?),
@@ -262,6 +267,7 @@ fn explain(seen: Seen) -> Result<Parsed, (&'static str, String)> {
             driver: seen.driver.unwrap_or_default(),
             tool: seen.tool.unwrap_or_default(),
             arguments: seen.arguments.unwrap_or_else(|| "{}".to_owned()),
+            card: seen.card,
         },
     }))
 }

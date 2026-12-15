@@ -15339,6 +15339,11 @@ function addressOrNull(value, origin) {
   if (/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/.test(value)) return null;
   return rest === "" || rest === "/" ? null : value;
 }
+function cardLineOrNull(value, prefix) {
+  if (typeof value !== "string" || !value.startsWith(prefix) || value.length > 200) return null;
+  if (/[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/.test(value)) return null;
+  return value;
+}
 function parseBrowserCard(value) {
   if (!isRecord$e(value) || typeof value.headline !== "string" || value.headline.trim().length === 0) return null;
   const verb = value.verb;
@@ -15374,8 +15379,13 @@ function parseBrowserCard(value) {
     more_provider_findings: lengthOrNull(value.more_provider_findings) ?? 0,
     choices: Array.isArray(value.choices) ? value.choices.filter((choice) => typeof choice === "string") : [],
     steps: [],
-    step: parseBrowserStep(value.step)
+    step: parseBrowserStep(value.step),
+    if_you_allow: cardLineOrNull(value.if_you_allow, "If you allow: "),
+    always_allow_label: cardLineOrNull(value.always_allow_label, "Always allow ")
   };
+}
+function browserAlwaysAllowLabel(item) {
+  return parseBrowserCard(item.browser_card)?.always_allow_label ?? null;
 }
 function browserSurfaceLabel(surface) {
   return SURFACES[surface];
@@ -36296,8 +36306,8 @@ function McpDecisionChoice(props) {
         ChoiceCard,
         {
           checked: exact && props.rememberExactAction,
-          title: "Always allow this call",
-          body: "Lets the agent make exactly this call whenever it asks. A different call still asks you first.",
+          title: props.alwaysAllowLabel ?? "Always allow this call",
+          body: props.alwaysAllowLabel ? "Guard remembers this answer for this kind of step on this site. Other steps and other sites still ask you first." : "Lets the agent make exactly this call whenever it asks. A different call still asks you first.",
           onChoose: chooseAlways
         }
       )
@@ -36476,7 +36486,11 @@ function blockButtonLabel(scope) {
   }
   return "Block matching actions";
 }
-function ReviewDecisionControls({ simpleMcp, ...props }) {
+function ReviewDecisionControls({
+  simpleMcp,
+  alwaysAllowLabel,
+  ...props
+}) {
   if (!simpleMcp) return /* @__PURE__ */ jsxRuntimeExports.jsx(ReviewScopeControls, { ...props });
   const workspaceOnly = props.commonScopeOptions.filter((choice) => choice.value !== "artifact");
   return /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -36487,6 +36501,7 @@ function ReviewDecisionControls({ simpleMcp, ...props }) {
       retryWindowMinutes: props.retryWindowMinutes ?? 15,
       onAllowScopeChange: props.onAllowScopeChange,
       onRememberExactActionChange: props.onRememberExactActionChange,
+      alwaysAllowLabel,
       moreChoices: /* @__PURE__ */ jsxRuntimeExports.jsx(
         ReviewScopeControls,
         {
@@ -36508,13 +36523,16 @@ function decisionButtonLabels(input) {
   if (watchOnlyObservation) {
     allowLabel = "Keep allowing";
   } else if (input.simpleMcp && allowScope === "artifact") {
-    allowLabel = persistExactAllow ? "Always allow this call" : "Allow once";
+    allowLabel = persistExactAllow ? browserAlwaysAllowLabel(item) ?? "Always allow this call" : "Allow once";
   } else if (persistExactAllow && !versionBoundScript) {
     allowLabel = "Approve and remember";
   } else if (retryCannotReuseApproval(item)) {
     allowLabel = "Choose an available approval duration";
   }
-  const blockLabel = watchOnlyObservation || persistExactBlock ? "Stop this next time" : blockButtonLabel(blockScope);
+  let blockLabel = watchOnlyObservation || persistExactBlock ? "Stop this next time" : blockButtonLabel(blockScope);
+  if (!watchOnlyObservation && !persistExactBlock && blockScope === "artifact" && browserAlwaysAllowLabel(item) !== null) {
+    blockLabel = "Don't allow";
+  }
   return { persistExactAllow, persistExactBlock, allowLabel, blockLabel };
 }
 function resolvedActionCopy(item, action, persistedExactAction) {
@@ -37847,6 +37865,7 @@ function BrowserCallCard(props) {
           /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserInputPreview, { card, files }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserRiskChips, { chips })
         ] }),
+        card.if_you_allow && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { "data-browser-if-you-allow": true, className: "border-t border-slate-100 px-4 py-2.5 text-sm text-brand-dark sm:px-5", children: card.if_you_allow }),
         browserGateNeedsSetup(card.profile_line, props.approvalGate) && /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserGatePrompt, {}),
         /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserBurstSteps, { requestId: item.request_id }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserProviderFindings, { findings: card.provider_findings, more: card.more_provider_findings }),
@@ -41196,6 +41215,7 @@ function ReviewDecisionCard(props) {
         ReviewDecisionControls,
         {
           simpleMcp,
+          alwaysAllowLabel: browserAlwaysAllowLabel(item),
           commonScopeOptions,
           broaderScopeOptions,
           advancedScopeOptions,

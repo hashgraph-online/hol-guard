@@ -72,6 +72,7 @@ fn explain_reads_options_in_any_order_with_inline_values() {
             driver: PLAYWRIGHT.to_owned(),
             tool: "browser_snapshot".to_owned(),
             arguments: "{\"depth\": 2}".to_owned(),
+            card: false,
         }
     );
 }
