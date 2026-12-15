@@ -11,9 +11,15 @@ fn passes(package: &str, command: &str) -> bool {
 #[test]
 fn run_subcommands_pass() {
     assert!(passes("playwright", "npx playwright test"));
-    assert!(passes("playwright", "npx playwright test e2e/home.spec.ts --project=chromium"));
+    assert!(passes(
+        "playwright",
+        "npx playwright test e2e/home.spec.ts --project=chromium"
+    ));
     assert!(passes("cypress", "npx cypress run --browser chrome"));
-    assert!(passes("cypress", "bunx cypress run --config baseUrl=http://localhost:3000"));
+    assert!(passes(
+        "cypress",
+        "bunx cypress run --config baseUrl=http://localhost:3000"
+    ));
     assert!(passes("wdio", "npx wdio run wdio.conf.ts"));
 }
 
@@ -26,7 +32,10 @@ fn runners_that_are_not_browser_runners_pass() {
 #[test]
 fn other_subcommands_keep_the_review() {
     assert!(!passes("playwright", "npx playwright install"));
-    assert!(!passes("playwright", "npx playwright install chromium --with-deps"));
+    assert!(!passes(
+        "playwright",
+        "npx playwright install chromium --with-deps"
+    ));
     assert!(!passes("playwright", "npx playwright"));
     assert!(!passes("cypress", "npx cypress install"));
     assert!(!passes("cypress", "npx cypress open"));
@@ -36,10 +45,22 @@ fn other_subcommands_keep_the_review() {
 
 #[test]
 fn public_addresses_keep_the_review() {
-    assert!(!passes("cypress", "npx cypress run --config baseUrl=https://example.com"));
-    assert!(!passes("wdio", "npx wdio run wdio.conf.ts --baseUrl https://example.com/"));
-    assert!(!passes("cypress", "npx cypress run --config baseUrl=http://user@localhost:3000"));
-    assert!(!passes("cypress", "npx cypress run --config baseUrl=http://localhost.example.com"));
+    assert!(!passes(
+        "cypress",
+        "npx cypress run --config baseUrl=https://example.com"
+    ));
+    assert!(!passes(
+        "wdio",
+        "npx wdio run wdio.conf.ts --baseUrl https://example.com/"
+    ));
+    assert!(!passes(
+        "cypress",
+        "npx cypress run --config baseUrl=http://user@localhost:3000"
+    ));
+    assert!(!passes(
+        "cypress",
+        "npx cypress run --config baseUrl=http://localhost.example.com"
+    ));
 }
 
 #[test]
@@ -112,7 +133,10 @@ mod verdict {
             &root.join("node_modules/@playwright/test/package.json"),
             &format!(r#"{{"name": "@playwright/test", "version": "{INSTALLED}"}}"#),
         );
-        write(&root.join("node_modules/@playwright/test/cli.js"), "#!/usr/bin/env node\n");
+        write(
+            &root.join("node_modules/@playwright/test/cli.js"),
+            "#!/usr/bin/env node\n",
+        );
         write(
             &root.join("package-lock.json"),
             &format!(
@@ -190,8 +214,14 @@ mod verdict {
     fn installing_browsers_or_a_public_address_keeps_the_review() {
         let dir = workspace();
         let root = dir.path();
-        assert!(!routine_local_runner(&intent(root, "npx playwright install")));
-        assert!(!routine_local_runner(&intent(root, "npx playwright install chromium")));
+        assert!(!routine_local_runner(&intent(
+            root,
+            "npx playwright install"
+        )));
+        assert!(!routine_local_runner(&intent(
+            root,
+            "npx playwright install chromium"
+        )));
         assert!(!routine_local_runner(&intent(
             root,
             "npx playwright test --config=https://example.com/pw.config.ts"

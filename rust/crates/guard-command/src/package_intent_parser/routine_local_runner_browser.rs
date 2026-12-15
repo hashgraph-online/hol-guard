@@ -29,7 +29,11 @@ pub(super) fn browser_runner_arguments(package_name: &str, tokens: &[String]) ->
     else {
         return true;
     };
-    let Some(position) = tokens.iter().skip(1).position(|token| token == package_name) else {
+    let Some(position) = tokens
+        .iter()
+        .skip(1)
+        .position(|token| token == package_name)
+    else {
         return false;
     };
     let rest = &tokens[position + 2..];
@@ -49,7 +53,8 @@ fn browser_names(words: &[String]) -> bool {
             value_next = true;
             None
         } else {
-            word.strip_prefix("--browser=").or_else(|| word.strip_prefix("-b="))
+            word.strip_prefix("--browser=")
+                .or_else(|| word.strip_prefix("-b="))
         };
         if value.is_some_and(|name| !plain_browser_name(name)) {
             return false;

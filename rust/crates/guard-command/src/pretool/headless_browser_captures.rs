@@ -89,7 +89,27 @@ fn named_like(path: &str, extensions: &[&str]) -> bool {
 /// The workspace, a linked worktree, or a private temporary directory.
 fn output_target(path: &str, context: super::PathContext<'_>) -> bool {
     super::safe_writes::bounded_file_write_target(path, context.home_dir, context.cwd)
-        || super::safe_writes::bounded_temporary_copy_target(path, context)
+        || (private_parent(path)
+            && super::safe_writes::bounded_temporary_copy_target(path, context))
+}
+
+/// The folder the output lands in is not group- or world-writable. A file
+/// straight in a shared root such as `/tmp` is not private: another user can
+/// plant that name first.
+#[cfg(unix)]
+fn private_parent(path: &str) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    std::path::Path::new(path)
+        .parent()
+        .and_then(|parent| std::fs::canonicalize(parent).ok())
+        .and_then(|parent| parent.metadata().ok())
+        .is_some_and(|metadata| metadata.is_dir() && metadata.mode() & 0o022 == 0)
+}
+
+/// Windows temporary folders are per user; the temporary-copy check owns them.
+#[cfg(not(unix))]
+fn private_parent(_path: &str) -> bool {
+    true
 }
 
 #[cfg(test)]

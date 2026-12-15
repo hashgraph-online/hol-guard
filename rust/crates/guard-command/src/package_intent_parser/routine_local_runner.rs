@@ -24,12 +24,12 @@ use std::path::Path;
 use super::*;
 use crate::direct_vitest::semver_spec_matches;
 
+#[path = "routine_local_runner_browser.rs"]
+mod browser;
 #[path = "routine_local_runner_lockfiles.rs"]
 mod lockfiles;
 #[path = "routine_local_runner_platform.rs"]
 mod platform;
-#[path = "routine_local_runner_browser.rs"]
-mod browser;
 
 use lockfiles::locked_versions;
 

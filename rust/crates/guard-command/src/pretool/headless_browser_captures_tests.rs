@@ -11,7 +11,14 @@ fn an_image_or_pdf_name_is_read_in_any_letter_case() {
 
 #[test]
 fn a_bare_extension_or_another_kind_of_file_is_refused() {
-    for path in [".png", "shots/.png", "home.png.sh", "home.html", "home", "shots/"] {
+    for path in [
+        ".png",
+        "shots/.png",
+        "home.png.sh",
+        "home.html",
+        "home",
+        "shots/",
+    ] {
         assert!(!named_like(path, IMAGE_EXTENSIONS), "{path}");
     }
     assert!(!named_like("report.pdf.py", &[".pdf"]));
