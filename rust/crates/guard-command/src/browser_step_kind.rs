@@ -95,6 +95,9 @@ const PHRASES: &[(BrowserStepKindV1, &[&[&str]])] = &[
             &["new", "password"],
             &["two", "factor"],
             &["2fa"],
+            // `2FA` splits at the capital, as camel case does.
+            &["2", "fa"],
+            &["mfa"],
             &["two", "step"],
             &["authenticator", "app"],
             &["recovery", "email"],

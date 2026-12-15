@@ -393,6 +393,7 @@ fn a_consent_click_files_the_step_and_site_of_its_page() {
         );
         let mut artifact = artifact();
         artifact.name = "playwright:browser_click".to_owned();
+        artifact.command = Some("browser_click".to_owned());
         artifact.metadata = json!({
             "server_name": "playwright",
             "mcp_tool_identity": {"tool_name": "browser_click"},

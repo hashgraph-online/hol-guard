@@ -268,3 +268,21 @@ fn a_step_taken_from_the_filed_page_names_its_site() {
     let card = filed_card(&named, "claude-code", &intent).expect("card");
     assert_eq!(card["site"]["origin"], "https://docs.example.test");
 }
+
+/// The stored element name may be cut short, so the card names the step the decision filed, which
+/// is the one an Always allow binds. With no usable filed step it reads the stored name.
+#[test]
+fn the_filed_step_wins_over_the_stored_element_name() {
+    let click = hook_envelope(
+        "browser_click",
+        json!({"element": "Delete draft", "ref": "e2"}),
+    );
+    let kind = |step: Value| {
+        let intent = json!({"target_origin": "https://shop.example.test", "step_kind": step});
+        let card = filed_card(&click, "claude-code", &intent).expect("card");
+        card["step"]["kind"].clone()
+    };
+    assert_eq!(kind(json!("pay")), "pay");
+    assert_eq!(kind(json!("unknown_step")), "delete");
+    assert_eq!(kind(Value::Null), "delete");
+}
