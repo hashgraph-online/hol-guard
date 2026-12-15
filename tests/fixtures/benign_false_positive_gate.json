@@ -65302,6 +65302,23 @@
       "requires_sandbox": true
     },
     {
+      "id": "rm-rf-untracked-go-build-cache",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "rm -rf .gocache"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
       "id": "rm-rf-self-ignored-pytest-cache-then-tests-unconditionally",
       "fix_area": "shell",
       "harnesses": [
@@ -73641,6 +73658,176 @@
       },
       "cwd": "worktree",
       "expect": "allow"
+    },
+    {
+      "id": "git-rev-list-count-with-a-file-pathspec",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git rev-list --count HEAD -- README.md"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "git-rev-list-range-count-with-pathspecs",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git rev-list --count HEAD..main -- src/ package.json"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "git-grep-recursive-glob-pathspec",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git grep -n export -- '**/*.ts'"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "git-show-stat-recursive-glob-pathspec",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git show --stat HEAD -- 'src/**/*.ts'"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "git-diff-directory-wildcard-pathspec",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff HEAD -- 'src/*'"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "git-rev-list-pathspec-then-glob-grep",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git rev-list --count HEAD -- src; git grep -n export -- 'src/**' | head -5"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-git-rev-list-count-env-pathspec",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git rev-list --count HEAD -- .env"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-git-grep-recursive-env-glob",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git grep -n export -- '**/.env*'"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-git-show-recursive-key-glob",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git show HEAD -- '**/id_ed25519*'"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-git-diff-recursive-key-name-glob",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff HEAD -- '**/id_rsa*'"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
     },
     {
       "id": "git-shortlog-custom-format",
@@ -86822,6 +87009,20 @@
       "expect": "review"
     },
     {
+      "id": "browser-harness-browser-dialog",
+      "fix_area": "browser",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "harness_browser",
+      "tool_input": {
+        "action": "dialog",
+        "accept": true
+      },
+      "cwd": "worktree",
+      "expect": "review"
+    },
+    {
       "id": "neg-browser-harness-browser-upload-key",
       "fix_area": "browser",
       "harnesses": [
@@ -98079,6 +98280,17 @@
       "page": "docs-article"
     },
     {
+      "id": "browser-browser-use-extract-content-saved-exact",
+      "server": "browser-use",
+      "tool": "browser_extract_content",
+      "arguments": {
+        "query": "page title"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
       "id": "browser-browser-use-feedback",
       "server": "browser-use",
       "tool": "browser_feedback",
@@ -98091,12 +98303,33 @@
       "page": "docs-article"
     },
     {
+      "id": "browser-browser-use-feedback-saved-exact",
+      "server": "browser-use",
+      "tool": "browser_feedback",
+      "arguments": {
+        "message": "Search results look right",
+        "category": "general"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
       "id": "browser-browser-use-login",
       "server": "browser-use",
       "tool": "browser_login",
       "arguments": {},
       "expect": "block",
       "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browser-use-login-saved-exact",
+      "server": "browser-use",
+      "tool": "browser_login",
+      "arguments": {},
+      "expect": "allow",
+      "state": "saved-exact",
       "page": "docs-article"
     },
     {
@@ -98886,12 +99119,30 @@
       "page": "docs-article"
     },
     {
+      "id": "browser-chrome-devtools-install-extension-saved-exact",
+      "server": "chrome-devtools",
+      "tool": "install_extension",
+      "arguments": {},
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
       "id": "browser-chrome-devtools-install-pwa",
       "server": "chrome-devtools",
       "tool": "install_pwa",
       "arguments": {},
       "expect": "block",
       "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-install-pwa-saved-exact",
+      "server": "chrome-devtools",
+      "tool": "install_pwa",
+      "arguments": {},
+      "expect": "allow",
+      "state": "saved-exact",
       "page": "docs-article"
     },
     {
@@ -98984,6 +99235,15 @@
       "arguments": {},
       "expect": "block",
       "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-manage-profile-saved-exact",
+      "server": "chrome-devtools",
+      "tool": "manage_profile",
+      "arguments": {},
+      "expect": "allow",
+      "state": "saved-exact",
       "page": "docs-article"
     },
     {
@@ -99296,6 +99556,15 @@
       "arguments": {},
       "expect": "block",
       "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-chrome-devtools-take-heapsnapshot-saved-exact",
+      "server": "chrome-devtools",
+      "tool": "take_heapsnapshot",
+      "arguments": {},
+      "expect": "allow",
+      "state": "saved-exact",
       "page": "docs-article"
     },
     {
@@ -100011,6 +100280,15 @@
       "page": "docs-article"
     },
     {
+      "id": "browser-playwright-profile-manage-saved-exact",
+      "server": "playwright",
+      "tool": "browser_profile_manage",
+      "arguments": {},
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
       "id": "browser-playwright-raw-cdp",
       "server": "playwright",
       "tool": "browser_raw_cdp",
@@ -100246,6 +100524,15 @@
       "arguments": {},
       "expect": "block",
       "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-start-tracing-saved-exact",
+      "server": "playwright",
+      "tool": "browser_start_tracing",
+      "arguments": {},
+      "expect": "allow",
+      "state": "saved-exact",
       "page": "docs-article"
     },
     {
