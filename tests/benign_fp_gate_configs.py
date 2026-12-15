@@ -133,6 +133,10 @@ PARENT_DESIGN_TOKENS = {
     "docs/design/spacing-token-drift.generated.md": (
         "# Spacing token drift\n\n- `space-2`: 8px (was 6px)\n"
     ),
+    # A language model's usage accounting rather than an access token.
+    "docs/design/agent-token-usage-report.md": (
+        "# Agent token usage\n\n- planning: 12400 input, 900 output\n"
+    ),
 }
 
 
