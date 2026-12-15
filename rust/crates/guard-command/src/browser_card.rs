@@ -230,6 +230,11 @@ pub fn browser_card(request: &BrowserCardRequestV1) -> Result<BrowserCardV1, &'s
         .as_deref()
         .map(browser_card_site::origin_address_flags)
         .unwrap_or_default();
+    let looks_like = request.lookalike_of.clone().or_else(|| {
+        origin
+            .as_deref()
+            .and_then(browser_card_site::origin_looks_like)
+    });
     let mut risk_chips = Vec::with_capacity(action.sensitive_surface_flags.len());
     for flag in &action.sensitive_surface_flags {
         if !risk_chips.contains(flag) {
@@ -248,6 +253,7 @@ pub fn browser_card(request: &BrowserCardRequestV1) -> Result<BrowserCardV1, &'s
                 .as_deref()
                 .and_then(browser_card_site::registrable_domain),
             address_flags,
+            looks_like,
         },
         profile_line: action.session.profile_mode.into(),
         detail: detail(action),

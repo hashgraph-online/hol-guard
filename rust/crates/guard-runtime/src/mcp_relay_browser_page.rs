@@ -47,6 +47,9 @@ pub(crate) struct SentPage<'a> {
     pub(crate) reached_mid_task: bool,
     /// BP-T086: the confirmed page's script inventory, when the probe reported one.
     pub(crate) script_hashes: &'a [String],
+    /// The site a grant last covered in this session, so the resident can say when a call's site
+    /// imitates it (PRD B5).
+    pub(crate) granted_origin: Option<&'a str>,
 }
 
 /// What the relay knows about the session's page.
@@ -104,6 +107,7 @@ impl BrowserPage {
             left_granted_site,
             reached_mid_task,
             script_hashes,
+            granted_origin: self.granted_origin.as_deref(),
         })
     }
 

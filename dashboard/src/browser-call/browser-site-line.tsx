@@ -84,7 +84,9 @@ export function BrowserSiteLine({ site }: { site: GuardBrowserCardV1["site"] }) 
     /^http:\/\//i.test(site.origin) &&
     !addressFlags.includes("local_network") &&
     !isLoopbackOrigin(site.origin);
-  const showFlags = plaintext || site.first_visit_in_task || site.left_granted_site || addressFlags.length > 0;
+  const looksLike = site.looks_like ?? null;
+  const showFlags =
+    looksLike !== null || plaintext || site.first_visit_in_task || site.left_granted_site || addressFlags.length > 0;
   return (
     <CardRow icon={HiMiniGlobeAlt} label="Site">
       {label !== null ? (
@@ -94,6 +96,11 @@ export function BrowserSiteLine({ site }: { site: GuardBrowserCardV1["site"] }) 
       )}
       {showFlags && (
         <span className="mt-1.5 flex flex-wrap gap-1.5">
+          {looksLike !== null && (
+            <Flag tone="attention">
+              <span data-browser-looks-like="">Looks like {looksLike}, but is a different site</span>
+            </Flag>
+          )}
           {addressFlags.map((flag) => (
             <Flag key={flag} tone={flag === "ip_address" ? "note" : "attention"}>
               <span data-browser-address-flag={flag}>{browserAddressFlagLabel(flag)}</span>

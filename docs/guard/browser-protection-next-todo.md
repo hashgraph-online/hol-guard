@@ -195,7 +195,8 @@ Phase 1 (PR 4 to 8) and phase 2 (PR 9 to 14) can run side by side. The first use
 
 ### PR 13: Look-alike warning and honest addresses
 
-- [ ] **BPN-T046** Look-alike check: confusable fold, single-edit distance and common swaps against granted sites and a bundled list; mixed-script flag; no network. Evidence: pair table tests and a false-positive table.
+- [x] **BPN-T046** Look-alike check: confusable fold, single-edit distance and common swaps against granted sites and a bundled list; mixed-script flag; no network. Evidence: pair table tests and a false-positive table.
+  Landed: `browser_lookalike` adds `browser_lookalike_site`, which no grant covers, for a bundled-list match or a mixed-script name; the relay names a granted site the page imitates. Single substitutions count only for names of eight letters or more, so `strike.com` and `docket.com` stay quiet. Gauntlet case `browser-blocked-known-site-lookalike`; gate rows `browser-playwright-navigate-near-name-site-grant` and `browser-playwright-navigate-lookalike-saved-exact`.
 - [ ] **BPN-T047** Address classes for file, inline data, script and browser-settings addresses; remove right-to-left override characters and sign-in details inside addresses, and flag both. Evidence: Rust tests per class.
 - [ ] **BPN-T048** Display: owner domain emphasised, long hosts cut from the left, query hidden behind "Show full address". Evidence: dashboard tests at 360 px.
 - [ ] **BPN-T049** Gauntlet pairs: look-alike, file address, inline-data address. Evidence: case ids.

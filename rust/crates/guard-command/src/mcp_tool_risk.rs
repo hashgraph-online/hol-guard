@@ -416,6 +416,11 @@ pub fn evaluate_tool_risk(
         bits |= 1 << 6;
     }
     let step_kind = browser.as_ref().and_then(|browser| browser.step_kind);
+    let lookalike = browser
+        .as_ref()
+        .and_then(|browser| browser.destination.as_deref())
+        .and_then(crate::browser_card_site::origin_host)
+        .is_some_and(|host| crate::browser_lookalike::lookalike_risk(&host));
     if let Some(browser) = browser {
         if arg & FILESYSTEM == 0 && description_bits & FILESYSTEM == 0 {
             bits &= !FILESYSTEM;
@@ -458,6 +463,10 @@ pub fn evaluate_tool_risk(
     // The bitset is full, so the step kind (PRD B3) is added by name.
     if step_kind.is_some() {
         categories.push(crate::browser_step_kind::HIGH_STAKES_STEP_CATEGORY.to_owned());
+    }
+    // A look-alike or mixed-script site (PRD B5) is never routine and no grant covers it.
+    if lookalike {
+        categories.push(crate::browser_lookalike::LOOKALIKE_CATEGORY.to_owned());
     }
     Ok(categories)
 }

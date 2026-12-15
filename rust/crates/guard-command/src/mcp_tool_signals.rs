@@ -128,6 +128,9 @@ fn signal_for(category: &str, browser: Option<&BrowserSignalContext>) -> Option<
             "browser action touches sensitive surfaces: {}",
             browser.surfaces.join(", ")
         ),
+        "browser_lookalike_site" => format!(
+            "{target} looks like a known site but is a different site, or mixes letters of more than one script"
+        ),
         "browser_high_stakes_step" => format!(
             "browser step on {target} is high stakes: {}",
             browser

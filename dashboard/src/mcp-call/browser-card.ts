@@ -77,6 +77,7 @@ const SURFACES: Record<GuardBrowserSurfaceV1, string> = {
 
 const ADDRESS_FLAGS: Record<GuardBrowserSiteAddressFlagV1, string> = {
   international: "Uses international letters. Check the spelling",
+  mixed_script: "Mixes letters from different alphabets, as fake sites do",
   ip_address: "A bare IP address, not a site name",
   local_network: "On a private network, not the public web",
 };
@@ -128,6 +129,7 @@ export function parseBrowserCard(value: unknown): GuardBrowserCardV1 | null {
       first_visit_in_task: site.first_visit_in_task === true,
       left_granted_site: site.left_granted_site === true,
       registrable_domain: hostOrNull(site.registrable_domain),
+      looks_like: hostOrNull(site.looks_like),
       address_flags: Array.isArray(site.address_flags)
         ? [...new Set(site.address_flags.filter((flag): flag is GuardBrowserSiteAddressFlagV1 =>
             typeof flag === "string" && Object.hasOwn(ADDRESS_FLAGS, flag)))]

@@ -87,3 +87,18 @@ pub fn browser_session_sites_are_valid(sites: &[String]) -> bool {
             .enumerate()
             .all(|(index, site)| !sites[..index].contains(site))
 }
+
+/// Something about a site's address the person should notice before approving.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "snake_case")]
+pub enum BrowserSiteAddressFlagV1 {
+    /// A label is internationalized (`xn--`), so its letters can imitate another site's name.
+    International,
+    /// The address is a bare IP address, not a site name.
+    IpAddress,
+    /// The address is on a private, link-local or shared network, not the public internet.
+    LocalNetwork,
+    /// A label mixes letters of more than one script (Latin, Cyrillic, Greek), as a look-alike
+    /// name does (PRD B5).
+    MixedScript,
+}

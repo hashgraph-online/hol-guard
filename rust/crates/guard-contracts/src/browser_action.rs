@@ -342,18 +342,6 @@ impl From<BrowserProfileModeV1> for BrowserCardProfileLineV1 {
     }
 }
 
-/// Something about a site's address the person should notice before approving.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
-#[serde(rename_all = "snake_case")]
-pub enum BrowserSiteAddressFlagV1 {
-    /// A label is internationalized (`xn--`), so its letters can imitate another site's name.
-    International,
-    /// The address is a bare IP address, not a site name.
-    IpAddress,
-    /// The address is on a private, link-local or shared network, not the public internet.
-    LocalNetwork,
-}
-
 /// Site line on the card.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -367,7 +355,10 @@ pub struct BrowserCardSiteV1 {
     pub registrable_domain: Option<String>,
     /// Address facts to notice, in a fixed order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub address_flags: Vec<BrowserSiteAddressFlagV1>,
+    pub address_flags: Vec<crate::BrowserSiteAddressFlagV1>,
+    /// PRD B5: the known site this one imitates ("Looks like <site>, but is a different site").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub looks_like: Option<String>,
 }
 
 /// "What exactly" block. Input preview comes from the live pending request only.
@@ -405,6 +396,9 @@ pub struct BrowserCardRequestV1 {
     pub first_visit_in_task: bool,
     #[serde(default)]
     pub left_granted_site: bool,
+    /// The granted site this one imitates, when the relay compared them (PRD B5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lookalike_of: Option<String>,
     /// Rows already projected from fresh or expected provider signals. Empty when no provider is
     /// connected.
     #[serde(default)]

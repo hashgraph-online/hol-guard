@@ -469,3 +469,34 @@ import { assert, card, item, render } from "./browser-call-fixtures";
   const fresh = typing({ origin: "https://sign-in.example.invalid", first_visit_in_task: true, left_granted_site: false });
   assert(fresh.includes("Types into a password field on sign-in.example.invalid, a site this task only just reached"), "T-BCC-80: a password on a site first reached mid-task leads with that");
 }
+
+// A look-alike site names the site it imitates, ahead of every other flag (PRD B5).
+{
+  const markup = render(
+    item(
+      "page_open",
+      { url: "https://paypa1.com/signin" },
+      card({
+        headline: "Claude Code wants to open paypa1.com",
+        site: {
+          origin: "https://paypa1.com",
+          first_visit_in_task: true,
+          left_granted_site: false,
+          address_flags: ["mixed_script"],
+          looks_like: "paypal.com",
+        },
+      }),
+    ),
+  );
+  assert(markup.includes("Looks like paypal.com, but is a different site"), "T-BCC-81: a look-alike names the site it imitates");
+  assert(markup.indexOf("data-browser-looks-like") < markup.indexOf("First visit in this task"), "T-BCC-82: the look-alike line comes first");
+  assert(markup.includes("Mixes letters from different alphabets"), "T-BCC-83: a mixed-script name is said in words");
+  const hostile = render(
+    item(
+      "page_open",
+      { url: "https://shop.example.test/" },
+      card({ site: { origin: "https://shop.example.test", first_visit_in_task: false, left_granted_site: false, looks_like: "<b>x</b>" } }),
+    ),
+  );
+  assert(!hostile.includes("data-browser-looks-like"), "T-BCC-84: a looks-like value that is not a host name is dropped");
+}

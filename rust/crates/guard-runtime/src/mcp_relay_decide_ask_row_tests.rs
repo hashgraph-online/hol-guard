@@ -86,6 +86,7 @@ fn mark(found: &mut Projection, left_granted_site: bool, reached_mid_task: bool)
         left_granted_site,
         reached_mid_task,
         script_hashes: Vec::new(),
+        granted_origin: None,
     };
     if let Some(intent) = found.browser_intent.as_mut() {
         page.mark_intent(intent);
@@ -368,3 +369,24 @@ fn the_temporary_grant_hint_follows_the_intent_the_row_carries() {
 
 #[path = "mcp_relay_decide_ask_invariant_tests.rs"]
 mod invariant;
+
+#[test]
+fn an_intent_whose_site_imitates_the_granted_site_names_it() {
+    let page = crate::mcp_relay_decide::BrowserPageV1 {
+        url: "https://example.test/".to_owned(),
+        confirmed: false,
+        left_granted_site: false,
+        reached_mid_task: false,
+        script_hashes: Vec::new(),
+        granted_origin: Some("https://example.test".to_owned()),
+    };
+    let mut imitating =
+        json!({"target_origin": "https://examp1e.test", "origin_source": "argument"});
+    page.mark_intent(&mut imitating);
+    assert_eq!(imitating["lookalike_of"], "example.test");
+    for origin in ["https://docs.example.test", "https://unrelated.test"] {
+        let mut intent = json!({"target_origin": origin, "origin_source": "argument"});
+        page.mark_intent(&mut intent);
+        assert!(intent.get("lookalike_of").is_none(), "{origin}");
+    }
+}

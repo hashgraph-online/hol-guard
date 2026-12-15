@@ -118,6 +118,28 @@ fn click_on(page: &str) -> BrowserMcpArtifactV1 {
     }
 }
 
+/// BPN-T046: a navigation to a site imitating a well-known one adds the look-alike category,
+/// which no grant covers. The real site and an unrelated one add nothing.
+#[test]
+fn a_lookalike_destination_adds_its_own_category() {
+    let lookalike = crate::browser_lookalike::LOOKALIKE_CATEGORY;
+    for (url, expected) in [
+        ("https://paypa1.com/signin", true),
+        ("https://githbu.com/login", true),
+        ("https://paypal.com/signin", false),
+        ("https://shop.example.test/", false),
+    ] {
+        let page = click_on(url);
+        let click = serde_json::json!({"element": "Next page", "ref": "e8"});
+        let categories = evaluate_tool_risk(&page, &click).unwrap();
+        assert_eq!(
+            categories.iter().any(|name| name == lookalike),
+            expected,
+            "{url}: {categories:?}"
+        );
+    }
+}
+
 /// BPN-T042: a click the agent names as a high-stakes step adds its own category, which no site
 /// grant covers. A plain click on the same page adds nothing.
 #[test]

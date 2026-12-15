@@ -78,6 +78,9 @@ pub(crate) fn address_flags(host: &str) -> Vec<BrowserSiteAddressFlagV1> {
     if host.split('.').any(|label| label.starts_with("xn--")) {
         flags.push(BrowserSiteAddressFlagV1::International);
     }
+    if crate::browser_lookalike::mixed_script(host) {
+        flags.push(BrowserSiteAddressFlagV1::MixedScript);
+    }
     let bracketed = host
         .strip_prefix('[')
         .and_then(|host| host.strip_suffix(']'));
@@ -100,6 +103,12 @@ pub(crate) fn address_flags(host: &str) -> Vec<BrowserSiteAddressFlagV1> {
         flags.push(BrowserSiteAddressFlagV1::LocalNetwork);
     }
     flags
+}
+
+/// The known site `origin` imitates, from the bundled list (PRD B5).
+pub(crate) fn origin_looks_like(origin: &str) -> Option<String> {
+    let host = origin_host(origin)?;
+    crate::browser_lookalike::bundled_lookalike(&host).map(str::to_owned)
 }
 
 #[cfg(test)]

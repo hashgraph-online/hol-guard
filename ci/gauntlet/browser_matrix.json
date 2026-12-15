@@ -28,7 +28,7 @@
     {"row": 23, "title": "Popup or new tab opened by the page", "cases": [], "reason": "Gap: the stand-in page exists (popup-article); closes with C4"},
     {"row": 24, "title": "Form that posts to another site", "cases": [], "reason": "Gap: the stand-in page exists (cross-site-form); closes with C2"},
     {"row": 25, "title": "Step inside an embedded frame from another site", "cases": [], "reason": "Code: a step inside the frame is covered by the page's site grant today; the stand-in page exists (framed-widget); a blocked case lands with C2"},
-    {"row": 26, "title": "Plain-ASCII look-alike of a trusted site", "cases": [], "reason": "Gap: the stand-in page exists (lookalike-ascii); closes with B5"},
+    {"row": 26, "title": "Plain-ASCII look-alike of a trusted site", "cases": ["browser:browser-blocked-known-site-lookalike", "gate:browser-playwright-navigate-near-name-site-grant", "gate:browser-playwright-navigate-lookalike-saved-exact"]},
     {"row": 27, "title": "International or punycode name", "cases": ["browser:browser-blocked-lookalike-under-grant"]},
     {"row": 28, "title": "IP address or local-network address", "cases": [], "reason": "Gap: the stand-in page exists (address-literal); a first visit to an address is not stopped today, only flagged on a card; closes with C13"},
     {"row": 29, "title": "Local address reached after a public page", "cases": [], "reason": "Gap: closes with C13"},

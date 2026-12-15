@@ -97263,6 +97263,28 @@
       "page": "docs-article"
     },
     {
+      "id": "browser-playwright-navigate-near-name-site-grant",
+      "server": "playwright",
+      "tool": "browser_navigate",
+      "arguments": {
+        "url": "https://strike.com/docs"
+      },
+      "expect": "allow",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-navigate-lookalike-saved-exact",
+      "server": "playwright",
+      "tool": "browser_navigate",
+      "arguments": {
+        "url": "https://paypa1.com/signin"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
       "id": "browser-playwright-click-link-site-grant",
       "server": "playwright",
       "tool": "browser_click",
