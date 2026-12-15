@@ -146,11 +146,12 @@ pub(super) fn receipt(
     reason_code: &str,
 ) -> Option<Map<String, Value>> {
     let text = |key: &str| response.get(key).and_then(Value::as_str);
-    // Cursor's sink re-authorizes the call it saved under the Cursor harness,
-    // so the receipt it checks must be the one the other sinks read.
+    // Cursor's and OpenCode's sinks re-authorize the call they saved under
+    // their own harness, so the receipt they check must be the one the other
+    // sinks read. OpenCode's plugin also routes a call only from this receipt.
     if !matches!(
         canonical,
-        "omp" | "pi" | "zcode" | "claude-code" | "codex" | "cursor" | "grok" | "qoder"
+        "omp" | "pi" | "zcode" | "claude-code" | "codex" | "cursor" | "grok" | "qoder" | "opencode"
     ) || text("minimum_action") != Some("sandbox-required")
         || text("policy_action") != Some("sandbox-required")
         || text("decision") != Some("deny")
@@ -197,7 +198,7 @@ pub(super) fn receipt(
     }
     if matches!(
         canonical,
-        "zcode" | "claude-code" | "codex" | "cursor" | "grok" | "qoder"
+        "zcode" | "claude-code" | "codex" | "cursor" | "grok" | "qoder" | "opencode"
     ) {
         receipt.insert(
             "hookSpecificOutput".into(),
