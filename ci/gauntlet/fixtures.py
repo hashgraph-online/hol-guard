@@ -105,6 +105,7 @@ from .session_folder import session_folder_checks
 from .git_exclude_fixtures import add_own_exclude_setting
 from .named_pipe_fixtures import add_named_pipe_git_pointer
 from .package_store_fixtures import add_package_store_checkout
+from .linked_skill_fixture import add_linked_skill
 from .backfill_fixtures import (
     add_backfill_shapes,
     add_built_checkout,
@@ -1028,6 +1029,7 @@ def _add_realistic_shapes(main: Path, home: Path, environment: dict[str, str], s
     add_home_tools(home)
     add_sibling_test_runner(home, scenario_id, environment)
     add_package_store_checkout(home, scenario_id)
+    add_linked_skill(home, scenario_id)
     # A clone with ignored local configuration files beside its code.
     write_edge_clone(home, environment)
     # A checkout whose `.git/config` holds a CI job's auth header.
