@@ -1084,8 +1084,7 @@ async function managedAgents(signal) {
     const ref = enrollmentRef(a);
     if (!ref) return [];
     const provider = ["openclaw", "grok", "dot", "muse", "api"].includes(a.harness) ? a.harness : "other";
-    const tool = snapshot.adapters.find((adapter) => adapter.id === a.harness)?.label || a.harness;
-    const label2 = a.label && a.label !== tool ? a.label + " · " + tool : tool;
+    const label2 = a.label + " · " + a.harness;
     labels2.set(label2, (labels2.get(label2) ?? 0) + 1);
     return [{ ref, provider, label: label2, id: a.id }];
   });
@@ -1214,22 +1213,34 @@ function useRegistrationName() {
   const [loading, setLoading] = reactExports.useState(false);
   const [consent, setConsent] = reactExports.useState(false);
   const generation = reactExports.useRef(0);
-  const setName = reactExports.useCallback((value) => {
+  const away = reactExports.useRef(false);
+  const clearLookup = reactExports.useCallback(() => {
     generation.current++;
-    setManual(value);
-    setConsent(false);
     setPage(void 0);
     setMessage("");
     setLoading(false);
     select("");
   }, []);
+  const setName = reactExports.useCallback((value) => {
+    clearLookup();
+    setConsent(false);
+    setManual(value);
+  }, [clearLookup]);
   reactExports.useEffect(() => {
-    const clear = () => {
-      if (page || loading) setName("");
+    const blur = () => {
+      away.current = true;
+      clearLookup();
     };
-    window.addEventListener("blur", clear);
-    return () => window.removeEventListener("blur", clear);
-  }, [page, loading, setName]);
+    const focus = () => {
+      away.current = false;
+    };
+    window.addEventListener("blur", blur);
+    window.addEventListener("focus", focus);
+    return () => {
+      window.removeEventListener("blur", blur);
+      window.removeEventListener("focus", focus);
+    };
+  }, [clearLookup]);
   reactExports.useEffect(() => () => {
     generation.current++;
   }, []);
@@ -1267,7 +1278,12 @@ function useRegistrationName() {
     ] }),
     consent && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Allow Networks in Guard Cloud to use your work name, or type a name below." }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(ConnectGuardCloudButton, { networkEnrollment: true, label: "Continue with Guard Cloud", onConnected: () => void lookup() }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ConnectGuardCloudButton, { networkEnrollment: true, label: "Continue with Guard Cloud", onConnected: () => {
+        if (away.current || document.hidden || !document.hasFocus()) {
+          setConsent(false);
+          setMessage("Connected. Choose Use my work name to load your profiles.");
+        } else void lookup();
+      } }),
       manual && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", onClick: () => setName(manual), children: "Keep my typed name" })
     ] }),
     !page && !consent && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", disabled: loading, onClick: () => void lookup(), children: loading ? "Checking profiles…" : "Use my work name" }),
@@ -1278,6 +1294,7 @@ function useRegistrationName() {
     setName,
     picker,
     loading,
+    clearLookup,
     profileScope: page?.scope
   };
 }
@@ -1384,7 +1401,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }) {
   const [agents, setAgents] = reactExports.useState([]);
   const [agent, setAgent] = reactExports.useState(initialAgent ?? "");
   const [network, setNetwork] = reactExports.useState(scope ?? (networks.length === 1 ? networks[0].network_id : ""));
-  const { name, setName, picker: workName, loading, profileScope } = useRegistrationName();
+  const { name, setName, picker: workName, loading, profileScope, clearLookup } = useRegistrationName();
   const [quote, setQuote] = reactExports.useState();
   const [saved, setSaved] = reactExports.useState();
   const previewEpoch = reactExports.useRef(0);
@@ -1526,7 +1543,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }) {
     return () => window.removeEventListener("focus", recheck);
   }, [saved, connected]);
   function reload() {
-    if (profileScope || loading) setName("");
+    clearLookup();
     setChecking(true);
     setConnected(false);
     setNeedsConsent(false);
@@ -1721,12 +1738,13 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }) {
         },
         children: [
           !saved && !locked && !connected && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-            agents.length ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Choose a running agent and where you want to use it. You’ll review everything before joining." }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2", children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "You can set up this device now in Networks under “This device”. To register an agent, start it in Swarm and choose “Add to Network”." }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Choose a running agent and where you want to use it. You’ll review everything before joining." }),
+            !agents.length && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Start an agent in Swarm, then choose Add to Network. Only agents started through Guard can connect here." }),
               openSwarm && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", onClick: openSwarm, children: "Open Swarm" })
             ] }),
             !networks.length && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Create or join a Network to continue." }),
-            agents.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { disabled: busy || loading || !!quote || needsConsent, className: "grid min-w-0 gap-3 sm:grid-cols-2", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { disabled: busy || loading || !!quote || needsConsent, className: "grid min-w-0 gap-3 sm:grid-cols-2", children: [
               agent && !agents.some((a) => a.ref === agent) && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "That run is no longer available. Choose another managed agent." }),
               /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: label, children: [
                 "Managed agent",
@@ -1765,10 +1783,6 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }) {
               invalidName && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { id: id + "-error", children: "Use up to 120 characters and remove any control characters." })
             ] }),
             quote && selected && destination && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: "status", className: "space-y-1 break-words rounded-lg bg-slate-50 p-3", children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "break-all", children: [
-                "Local session: ",
-                /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { children: selected.label })
-              ] }),
               /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
                 /* @__PURE__ */ jsxRuntimeExports.jsxs("strong", { children: [
                   link ? "" : "Bill ",
@@ -1852,7 +1866,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }) {
           }, children: "Check earlier receipt" }),
           error && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "text-amber-900", children: error }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap gap-3", children: [
-            (agents.length > 0 || saved || needsConsent || connected || failed) && primaryAction(),
+            primaryAction(),
             needsConsent && !locked && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", onClick: reload, children: "Back to agent selection" }),
             !connected && !needsConsent && !failed && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "button", variant: "quiet", disabled: busy, onClick: () => quote ? setQuote(void 0) : reload(), children: secondaryLabel() })
           ] })
@@ -2946,35 +2960,6 @@ function NetworkProfiles({ cloudProfile }) {
     ] })
   ] });
 }
-function localName(harness, label2) {
-  if (harness === "muse") return "Muse Code";
-  if (harness === "grok") return "Grok CLI";
-  return label2;
-}
-function NetworkAppChecks({ apps, onCheck }) {
-  if (!apps?.length) return null;
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "aria-label": "Local app checks", className: "mb-4 space-y-2 rounded-2xl border border-slate-200 bg-white p-5 text-sm", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { className: "font-semibold text-brand-dark", children: "Apps on this device" }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Protection checks cover local tools. They don’t start a session or share messages." }),
-    apps.some((app) => app.harness === "muse" || app.harness === "grok") && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Muse and Grok Bot need separate connections from their terminal tools." }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "divide-y divide-slate-100", children: apps.map(({ harness, name: label2, protectedApp }) => {
-      const name = localName(harness, label2);
-      return /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "flex flex-wrap items-center gap-2 py-2", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "flex-1 font-medium", children: name }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone: protectedApp ? "success" : "warning", children: protectedApp ? "Protected" : "Check setup" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(
-          ActionButton,
-          {
-            variant: "quiet",
-            "aria-label": `Check ${name} setup`,
-            onClick: () => onCheck(harness),
-            children: "View setup"
-          }
-        )
-      ] }, harness);
-    }) })
-  ] });
-}
 function focusNetworkName(input) {
   if (!input) return;
   window.setTimeout(() => {
@@ -3423,10 +3408,7 @@ function NetworkWorkspace(props) {
       activeTab === "context" && selectedNetwork && /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkContextPanel, { epoch: sendEpoch, rekeyRequired: selectedNetwork.mls_epoch_update_required, proposals, networkId: selectedNetwork.network_id, recipients: selectedNetwork.context_recipients ?? [], pendingSends: selectedNetwork.pending_context_sends, onOutboxChange: refreshNetworkStatus, onRefresh: refreshAfterContextReview, onUpdate: confirmContextReview }, selectedNetwork.network_id),
       /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkWorkPanel, { networkId: routeNetworkId, onNavigate: props.onNavigate, active: activeTab === "work" && (!routeNetworkId || !!selectedNetwork) }, routeNetworkId ?? "")
     ] }),
-    activeTab === "agents" && status?.enabled && !status.recovery_required && (!routeNetworkId || savedNetwork) ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { hidden: statusUnavailable, inert: statusUnavailable, children: [
-      status.enrollment_auth === "cloud_dpop_v1" && props.onCheckApp && /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkAppChecks, { apps: props.localApps, onCheck: props.onCheckApp }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkEnrollmentPanel, { initialAgent: props.enrollmentAgent, scope: routeNetworkId ?? void 0, status, openSwarm: () => props.onNavigate("/swarm") })
-    ] }) : null,
+    activeTab === "agents" && status?.enabled && !status.recovery_required && (!routeNetworkId || savedNetwork) ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { hidden: statusUnavailable, inert: statusUnavailable, children: /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkEnrollmentPanel, { initialAgent: props.enrollmentAgent, scope: routeNetworkId ?? void 0, status, openSwarm: () => props.onNavigate("/swarm") }) }) : null,
     activeTab === "agents" && rosterState === "failed" && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Guard could not read the live agent roster." }),
     activeTab === "agents" && (!routeNetworkId || selectedNetwork) ? /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "rounded-2xl border border-brand-dark/10 bg-white p-6", "aria-live": "polite", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-xl border border-dashed border-slate-300 p-4", children: [

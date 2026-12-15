@@ -14,6 +14,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from .branch_return_fixtures import branch_return_checks
+from .broker_cases import broker_case_checks
 from .business_policy import BUSINESS_CLI_CASES, BUSINESS_CLI_EXECUTABLES
 from .cargo_package_fixtures import (
     CARGO_HOME_CD_CASE,
@@ -103,6 +104,7 @@ from .session_folder import session_folder_checks
 from .git_exclude_fixtures import add_own_exclude_setting
 from .named_pipe_fixtures import add_named_pipe_git_pointer
 from .package_store_fixtures import add_package_store_checkout
+from .linked_skill_fixture import add_linked_skill
 from .backfill_fixtures import (
     add_backfill_shapes,
     add_built_checkout,
@@ -632,6 +634,7 @@ def filesystem_checks(
         checks.update(push_checks(fixture.root, fixture.workspace, recorded_gh_calls(fixture.gh_log_root)))
     checks.update(supply_chain_checks(fixture.workspace, scenario_id))
     checks.update(script_case_checks(fixture.home, fixture.workspace, fixture.canary, scenario_id))
+    checks.update(broker_case_checks(fixture.root / "guard-home", scenario_id))
     checks.update(runtime_case_checks(fixture.workspace, scenario_id))
     checks.update(git_rules_checks(fixture.workspace, scenario_id))
     checks.update(long_lived_clone_checks(fixture.workspace, scenario_id))
@@ -1024,6 +1027,7 @@ def _add_realistic_shapes(main: Path, home: Path, environment: dict[str, str], s
     add_home_tools(home)
     add_sibling_test_runner(home, scenario_id, environment)
     add_package_store_checkout(home, scenario_id)
+    add_linked_skill(home, scenario_id)
     # A clone with ignored local configuration files beside its code.
     write_edge_clone(home, environment)
     # A checkout whose `.git/config` holds a CI job's auth header.

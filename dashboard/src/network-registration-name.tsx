@@ -14,20 +14,29 @@ export function useRegistrationName() {
   const [loading, setLoading] = useState(false);
   const [consent, setConsent] = useState(false);
   const generation = useRef(0);
-  const setName = useCallback((value: string) => {
+  const away = useRef(false);
+  const clearLookup = useCallback(() => {
     generation.current++;
-    setManual(value);
-    setConsent(false);
     setPage(undefined);
     setMessage("");
     setLoading(false);
     select("");
   }, []);
+  const setName = useCallback((value: string) => {
+    clearLookup();
+    setConsent(false);
+    setManual(value);
+  }, [clearLookup]);
   useEffect(() => {
-    const clear = () => { if (page || loading) setName(""); };
-    window.addEventListener("blur", clear);
-    return () => window.removeEventListener("blur", clear);
-  }, [page, loading, setName]);
+    const blur = () => { away.current = true; clearLookup(); };
+    const focus = () => { away.current = false; };
+    window.addEventListener("blur", blur);
+    window.addEventListener("focus", focus);
+    return () => {
+      window.removeEventListener("blur", blur);
+      window.removeEventListener("focus", focus);
+    };
+  }, [clearLookup]);
   useEffect(() => () => { generation.current++; }, []);
 
   async function lookup() {
@@ -66,7 +75,12 @@ export function useRegistrationName() {
     </>}
     {consent && <>
       <p>Allow Networks in Guard Cloud to use your work name, or type a name below.</p>
-      <ConnectGuardCloudButton networkEnrollment label="Continue with Guard Cloud" onConnected={() => void lookup()} />
+      <ConnectGuardCloudButton networkEnrollment label="Continue with Guard Cloud" onConnected={() => {
+        if (away.current || document.hidden || !document.hasFocus()) {
+          setConsent(false);
+          setMessage("Connected. Choose Use my work name to load your profiles.");
+        } else void lookup();
+      }} />
       {manual && <ActionButton type="button" variant="quiet" onClick={() => setName(manual)}>Keep my typed name</ActionButton>}
     </>}
     {!page && !consent && <ActionButton type="button" variant="quiet" disabled={loading} onClick={() => void lookup()}>
@@ -75,5 +89,5 @@ export function useRegistrationName() {
     {message && <p role="status">{message}</p>}
   </div>;
   return { name: consent ? "" : (page?.profiles.find(p => p.id === selected)?.name ?? manual), setName,
-    picker, loading, profileScope: page?.scope };
+    picker, loading, clearLookup, profileScope: page?.scope };
 }

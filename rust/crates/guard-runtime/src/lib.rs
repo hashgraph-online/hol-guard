@@ -362,6 +362,10 @@ mod contained_denial_collector;
 mod contained_denial_collector_relay;
 mod contained_denial_note;
 #[cfg(unix)]
+mod contained_egress_forward;
+#[cfg(unix)]
+mod contained_egress_self_check;
+#[cfg(unix)]
 mod contained_op;
 mod contained_output_match;
 #[cfg(windows)]
@@ -670,6 +674,8 @@ mod guard_store_connector_context;
 mod guard_store_continuity_write;
 mod guard_store_db;
 mod guard_store_devices;
+mod guard_store_egress_credentials;
+mod guard_store_egress_session;
 mod guard_store_evidence;
 mod guard_store_exact_cloud_apply;
 mod guard_store_exact_cloud_package;
@@ -992,6 +998,7 @@ mod hook_evidence_store_timeout;
 #[allow(dead_code)]
 mod hook_evidence_store_wire;
 mod hook_evidence_writer_op;
+mod hook_launch_approval;
 mod hook_launch_cli;
 mod hook_package_review_settlement;
 mod hook_path_rules;
@@ -1637,6 +1644,12 @@ fn write_bytes_response(response: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether the egress broker gate under `guard_home` lists `harness`.
+#[cfg(unix)]
+fn network_broker_serves(guard_home: &std::path::Path, harness: &str) -> bool {
+    guard_egress_broker::gate::enabled(guard_home, harness).is_some()
+}
+
 fn run() -> Result<(), String> {
     runtime_cli::run()
 }
@@ -1653,6 +1666,10 @@ pub fn launch() {
     guard_command::keychain_interaction::register_search_list_unlocked_probe(
         guard_seatbelt::search_list_unlocked,
     );
+    // A network script runs contained, not reviewed, only where the user has
+    // turned the egress broker on for its harness.
+    #[cfg(unix)]
+    guard_command::pretool::register_network_broker_probe(network_broker_serves);
     #[cfg(windows)]
     if windows_readonly::is_command(&arguments) {
         std::process::exit(windows_readonly::main(&arguments));
@@ -1664,6 +1681,17 @@ pub fn launch() {
     // local context needs no Python and no second binary.
     if guard_cigar_native::is_command(&arguments) {
         std::process::exit(guard_cigar_native::main(&arguments));
+    }
+    // A Linux box's relay to the egress broker runs as a private mode of this
+    // executable, bound read-only into the box.
+    #[cfg(unix)]
+    if contained_egress_forward::is_command(&arguments) {
+        std::process::exit(contained_egress_forward::main(&arguments));
+    }
+    // The box self-check's probe runs the same way, inside the box it checks.
+    #[cfg(unix)]
+    if contained_egress_self_check::is_command(&arguments) {
+        std::process::exit(contained_egress_self_check::main(&arguments));
     }
     // Neither the hook nor the error path may panic on a closed stderr: a
     // panic inside the panic hook aborts the process and loses the code.

@@ -120,7 +120,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }: { scope?: stri
   const [agents, setAgents] = useState<Awaited<ReturnType<typeof managedAgents>>>([]);
   const [agent, setAgent] = useState(initialAgent ?? "");
   const [network, setNetwork] = useState(scope ?? (networks.length === 1 ? networks[0].network_id : ""));
-  const { name, setName, picker: workName, loading, profileScope } = useRegistrationName();
+  const { name, setName, picker: workName, loading, profileScope, clearLookup } = useRegistrationName();
   const [quote, setQuote] = useState<AgentNetworkEnrollmentQuote>();
   const [saved, setSaved] = useState<SavedConfirmation>();
   const previewEpoch = useRef(0);
@@ -251,7 +251,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }: { scope?: stri
     return () => window.removeEventListener("focus", recheck);
   }, [saved, connected]);
   function reload() {
-    if (profileScope || loading) setName("");
+    clearLookup();
     setChecking(true);
     setConnected(false);
     setNeedsConsent(false);

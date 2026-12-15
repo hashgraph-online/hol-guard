@@ -17,3 +17,7 @@ pub fn is_secret_path(path: &str, cwd: Option<&Path>, home_dir: Option<&Path>) -
 pub fn is_request_secret_path(path: &str, cwd: Option<&Path>, home_dir: Option<&Path>) -> bool {
     classify_request_secret_path(path, cwd, home_dir).is_some()
 }
+
+#[cfg(test)]
+#[path = "secret_path_probe_adapter_tests.rs"]
+mod adapter_tests;

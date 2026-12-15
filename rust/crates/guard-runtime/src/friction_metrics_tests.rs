@@ -669,6 +669,7 @@ fn a_failure_with_a_denial_in_the_same_run_is_box_induced() {
             "boxInducedFailureRate": 0.4,
             "byOperation": {"file-write": 7},
             "byPath": {"home": 4, "temp": 3},
+            "boxInducedNetworkByClient": {},
         })
     );
     let text = render(&value);
@@ -709,6 +710,7 @@ fn the_health_details_carry_the_last_week_of_contained_runs() {
             "box_induced_failure_rate": 0.5,
             "denials_by_operation": {"file-write": 1},
             "denials_by_path": {"home": 0, "temp": 1},
+            "box_induced_network_denials_by_client": {},
         })
     );
     // A week later the same runs fall out of the window.
@@ -851,5 +853,49 @@ fn a_malformed_denial_breakdown_is_skipped() {
     assert_eq!(
         classes,
         [("file-write".to_owned(), 2)].into_iter().collect()
+    );
+}
+
+#[test]
+fn a_box_induced_failure_names_the_network_client_that_bypassed_the_proxy() {
+    let c = seeded();
+    let insert = |run: &str, class: &str, clients: serde_json::Value| {
+        let payload = serde_json::json!({
+            "run_id": run,
+            "harness": "harness-a",
+            "kind": "workspace-contained-v1",
+            "exit_code": if class == "success" { 0 } else { 1 },
+            "exit_class": class,
+            "duration_ms": 10,
+            "denial_capture": "macos_sandbox_log",
+            "denial_count": 2,
+            "denials_by_operation": {"network": 2},
+            "denials_by_path": {"none": 2},
+            "network_denials_by_client": clients,
+        });
+        c.execute(
+            "insert into guard_events (event_name, payload_json, occurred_at) values ('contained_run_finished', ?1, ?2)",
+            params![payload.to_string(), "2026-01-03T00:00:00+00:00"],
+        )
+        .expect("run");
+    };
+    insert("a", "failure", serde_json::json!({"curl": 2}));
+    insert("b", "failure", serde_json::json!({"curl": 1, "other": 1}));
+    // A run that succeeded despite its denials was not caused to fail.
+    insert("c", "success", serde_json::json!({"node": 2}));
+    // A class name the collector could not have written is ignored.
+    insert("d", "failure", serde_json::json!({"Deploy Tool": 2}));
+
+    let counts = collect_from(&c, &test_window()).expect("counts");
+    let value = report(&counts, &test_window(), &[]);
+    assert_eq!(
+        value["inWindow"]["containedRuns"]["denials"]["boxInducedNetworkByClient"],
+        serde_json::json!({"curl": 3, "other": 1})
+    );
+    assert!(
+        render(&value)
+            .contains("Network denials in box-induced failures, by client: curl 3, other 1\n"),
+        "{}",
+        render(&value)
     );
 }

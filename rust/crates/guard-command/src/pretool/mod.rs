@@ -129,6 +129,7 @@ mod http_reads;
 mod inert_environment;
 pub(crate) mod kubectl_reads;
 mod loopback_ports;
+pub use loopback_ports::guard_daemon_ports;
 pub(crate) use loopback_ports::{
     conventional_dev_port, daemon_env_port, daemon_state_port, GUARD_DAEMON_DEFAULT_PORT,
 };
@@ -315,6 +316,7 @@ mod safe_writes;
 pub(crate) use safe_writes::protected_checkout_destination;
 mod script_content;
 pub(crate) use script_content::{argv_script, ArgvScript};
+pub use script_content::{register_network_broker_probe, NetworkBrokerProbe};
 mod decompress_reads;
 mod dump_filter_options;
 mod name_pattern_text;
@@ -1901,6 +1903,9 @@ mod fixed_glob_option_boundary_tests;
 #[cfg(test)]
 #[path = "for_loop_bracket_word_tests.rs"]
 mod for_loop_bracket_word_tests;
+#[cfg(test)]
+#[path = "for_loop_counted_label_tests.rs"]
+mod for_loop_counted_label_tests;
 #[cfg(test)]
 #[path = "for_loop_sequence_tests.rs"]
 mod for_loop_sequence_tests;
