@@ -19,7 +19,10 @@ fn full_action() -> BrowserActionV2 {
         "session": {
             "harness": "example-harness",
             "session_ref_digest": "b".repeat(64),
-            "profile_mode": "isolated"
+            "profile_mode": "isolated",
+            "place": "this_computer",
+            "read_sites": ["example.test"],
+            "act_sites": ["example.test"]
         },
         "intent": "browser.interact",
         "operation": "browser_type",
@@ -48,7 +51,8 @@ fn full_action() -> BrowserActionV2 {
         },
         "sensitive_surface_flags": ["password_field"],
         "cdp": {"domain": "Input", "method": "dispatchKeyEvent", "classified": true},
-        "volatile_fields_dropped": ["ref"]
+        "volatile_fields_dropped": ["ref"],
+        "step_kind": "pay"
     }))
     .expect("the full action matches BrowserActionV2")
 }

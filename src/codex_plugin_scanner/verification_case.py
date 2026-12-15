@@ -48,6 +48,8 @@ class RuntimeTrace:
     discovery_complete: bool | None = None
     skill_manifest_sha256: str | None = None
     tool_inventory_sha256: str | None = None
+    captured_stdout_bytes: int | None = None
+    captured_stderr_bytes: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
