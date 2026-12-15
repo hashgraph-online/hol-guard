@@ -114,8 +114,11 @@ mod tests {
 
     #[test]
     fn every_browser_reason_code_has_why_text() {
+        // The bitset is full, so later categories are added by name (`mcp_tool_risk.rs`).
+        let by_name = [guard_command::browser_step_kind::HIGH_STAKES_STEP_CATEGORY];
         let browser = guard_command::mcp_tool_risk::risk_category_names()
             .iter()
+            .chain(by_name.iter())
             .filter(|name| name.starts_with("browser_"));
         let mut count = 0;
         for code in browser {
