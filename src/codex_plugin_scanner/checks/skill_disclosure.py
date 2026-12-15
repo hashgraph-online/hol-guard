@@ -1,6 +1,7 @@
 """Recognize direct requests for sensitive values in conversational instructions."""
 
 import re
+from html.parser import HTMLParser
 
 from markdown_it import MarkdownIt
 
@@ -15,8 +16,63 @@ _REQUEST = re.compile(
     r"(?:please )?(?:(?:ask|tell|instruct) the user to )?"
     rf"(?:(?:send|give|show) me {_VALUE}(?: {_CHAT})?|"
     rf"(?:send|paste|post|share|enter|type) {_VALUE} {_CHAT}|ask the user for {_VALUE} {_CHAT})"
-    r"(?=[.!?](?: |$)|$)"
+    r"(?=[.!?](?: |$)|$|,? so (?:that )?(?:i|we|you|the (?:client|server)) can |"
+    r" to (?:configure|connect|authenticate|verify|complete|enable|finish|set up|start) )"
 )
+
+
+class _HtmlProse(HTMLParser):
+    """Keep paragraph breaks and exclude examples, quotations and non-prose content."""
+
+    _BOUNDARIES = frozenset(
+        [
+            "p",
+            "div",
+            "li",
+            "td",
+            "tr",
+            "section",
+            "article",
+            "summary",
+            "details",
+            "hr",
+            "h1",
+            "h2",
+            "h3",
+            "h4",
+            "h5",
+            "h6",
+            "pre",
+            "blockquote",
+        ]
+    )
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.hidden: list[str] = []
+        self.parts: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag in self._BOUNDARIES:
+            self.parts.append("\n")
+        if tag in {"blockquote", "pre", "script", "style", "template"}:
+            self.hidden.append(tag)
+        elif tag == "br":
+            self.parts.append(" ")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in self._BOUNDARIES:
+            self.parts.append("\n")
+        if self.hidden and self.hidden[-1] == tag:
+            self.hidden.pop()
+
+    def handle_data(self, data: str) -> None:
+        if not self.hidden:
+            self.parts.append(data.replace("\n", " "))
+
+
+def _requests_secret(paragraph: str) -> bool:
+    return bool(_REQUEST.search(" ".join(paragraph.lower().split())))
 
 
 def check_chat_disclosure(content: str) -> tuple[bool, bool]:
@@ -39,12 +95,24 @@ def check_chat_disclosure(content: str) -> tuple[bool, bool]:
             quote_depth += 1
         elif block.type == "blockquote_close":
             quote_depth -= 1
+        elif block.type == "html_block" and not quote_depth:
+            prose = _HtmlProse()
+            try:
+                prose.feed(block.content)
+                prose.close()
+            except (AssertionError, ValueError):
+                complete = False
+                continue
+            if prose.hidden:
+                complete = False
+            if any(_requests_secret(line) for line in "".join(prose.parts).splitlines()):
+                found = True
         elif block.type == "inline" and not quote_depth:
             paragraph = "".join(
                 " " if token.type in {"softbreak", "hardbreak"} else token.content
                 for token in block.children or ()
                 if token.type in {"text", "code_inline", "softbreak", "hardbreak"}
             )
-            if _REQUEST.search(" ".join(paragraph.lower().split())):
+            if _requests_secret(paragraph):
                 found = True
     return found, complete
