@@ -68,6 +68,9 @@ struct Entry {
     profile: Profile,
     development_ports: Vec<u16>,
     families: BTreeSet<CredentialFamilyV1>,
+    /// The protected ref patterns the outbox was built with. A session
+    /// whose outbox holds older patterns is rebuilt, not reused.
+    protected_refs: BTreeSet<String>,
     /// SSH remote hosts the box's git reaches over HTTPS instead.
     git_ssh_hosts: Vec<String>,
     /// The outbox's staging directory, removed when the session closes.
@@ -102,7 +105,9 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
     let harness = args.str("harness")?;
     let session_id = args.str("session")?;
     let (workspace, home) = (args.str("workspace")?, args.str("home")?);
+    // An empty session would be one every unnamed run shares.
     if !gate::harness_key(harness)
+        || session_id.trim().is_empty()
         || session_id.len() > MAX_SESSION_ID_BYTES
         || !Path::new(workspace).is_absolute()
         || !Path::new(home).is_absolute()
@@ -121,62 +126,88 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
     let pinned_local = !development_ports.is_empty();
     let key = session_key(harness, session_id, workspace);
     let cell = HUB.get_or_init(|| Mutex::new(None));
-    let mut slot = cell.lock().map_err(|_| UNAVAILABLE)?;
-    if slot.is_none() {
-        *slot = Some(start(guard_home).ok_or(UNAVAILABLE)?);
-    }
-    let hub = slot.as_mut().ok_or(UNAVAILABLE)?;
-    let now = Instant::now();
-    hub.evict(now);
-    let reusable = hub.sessions.get(&key).is_some_and(|entry| {
+    let fits = |entry: &Entry, now: Instant| {
         entry.profile == profile
             && entry.development_ports == development_ports
             && entry.families == families
+            && entry.protected_refs == gate.protected_refs
             && (families.is_empty() || now.duration_since(entry.opened) < LENDING_TTL)
-    });
-    if !reusable {
+    };
+    {
+        let mut slot = cell.lock().map_err(|_| UNAVAILABLE)?;
+        if slot.is_none() {
+            *slot = Some(start(guard_home).ok_or(UNAVAILABLE)?);
+        }
+        let hub = slot.as_mut().ok_or(UNAVAILABLE)?;
+        let now = Instant::now();
+        hub.expire(now);
+        if hub.sessions.get(&key).is_some_and(|entry| fits(entry, now)) {
+            return answer(hub, &key, profile, pinned_local);
+        }
+    }
+    // Discovery reads the workspace and lending runs the person's Git
+    // credential helpers, each under its own deadline. Both run with the hub
+    // unlocked, so a slow helper holds up no other run's session.
+    let mut inputs = discover::pin_inputs(
+        Path::new(workspace),
+        Path::new(home),
+        harness,
+        &development_ports,
+    );
+    // A token comes only from the home `.npmrc`, so a registry either
+    // configuration pins may carry the one the person already holds.
+    let registries: Vec<String> = inputs
+        .user_registries
+        .iter()
+        .chain(&inputs.project_registries)
+        .cloned()
+        .collect();
+    let credentials = crate::guard_store_egress_credentials::lend(
+        &families,
+        &inputs.remotes,
+        &registries,
+        Path::new(home),
+        Path::new(workspace),
+    );
+    let git_ssh_hosts = if families.contains(&CredentialFamilyV1::GitHttps) {
+        crate::guard_store_egress_credentials::ssh_spellings(&inputs.remotes)
+    } else {
+        Vec::new()
+    };
+    // The outbox serves the repository's own remotes, not the API host.
+    let repository_remotes = inputs.remotes.clone();
+    // The API host is pinned only while its token is lent: the
+    // credential route runs on a pinned host alone.
+    let api = Host::parse(code_host::API_HOST);
+    if api.as_ref().is_some_and(|api| credentials.lends_for(api)) {
+        inputs
+            .remotes
+            .push(format!("https://{}/", code_host::API_HOST));
+    }
+    let reserved = reserved_ports(guard_home);
+    let mut slot = cell.lock().map_err(|_| UNAVAILABLE)?;
+    let hub = slot.as_mut().ok_or(UNAVAILABLE)?;
+    let now = Instant::now();
+    hub.expire(now);
+    // Another run of the same session may have opened it meanwhile.
+    if !hub.sessions.get(&key).is_some_and(|entry| fits(entry, now)) {
         if let Some(stale) = hub.sessions.remove(&key) {
             close(&hub.broker, stale);
         }
-        let mut inputs = discover::pin_inputs(
-            Path::new(workspace),
-            Path::new(home),
-            harness,
-            &development_ports,
-        );
-        let credentials = crate::guard_store_egress_credentials::lend(
-            &families,
-            &inputs.remotes,
-            &inputs.registries,
-            Path::new(home),
-            Path::new(workspace),
-        );
-        let git_ssh_hosts = if families.contains(&CredentialFamilyV1::GitHttps) {
-            crate::guard_store_egress_credentials::ssh_hosts(&inputs.remotes)
-        } else {
-            Vec::new()
-        };
-        // The API host is pinned only while its token is lent: the
-        // credential route runs on a pinned host alone.
+        hub.make_room();
         let outbox = crate::guard_store_egress_outbox::build(
             guard_home,
             &key,
             Path::new(workspace),
-            &inputs.remotes,
+            &repository_remotes,
             &git_ssh_hosts,
             gate.protected_refs.iter().cloned().collect(),
         );
-        let api = Host::parse(code_host::API_HOST);
-        if api.as_ref().is_some_and(|api| credentials.lends_for(api)) {
-            inputs
-                .remotes
-                .push(format!("https://{}/", code_host::API_HOST));
-        }
         let context = Context {
             profile,
             pins: Pins::derive(&inputs),
             credentials,
-            reserved_ports: reserved_ports(guard_home),
+            reserved_ports: reserved,
             outbox: outbox.as_ref().map(|built| built.outbox.clone()),
             packs: crate::guard_store_egress_packs::catalog(),
         };
@@ -188,15 +219,21 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
                 session,
                 opened: now,
                 profile,
-                development_ports,
-                families,
+                development_ports: development_ports.clone(),
+                families: families.clone(),
+                protected_refs: gate.protected_refs.clone(),
                 git_ssh_hosts,
                 staging: outbox.as_ref().map(|built| built.staging.clone()),
                 outbox_remotes: outbox.map(|built| built.local).unwrap_or_default(),
             },
         );
     }
-    let entry = hub.sessions.get(&key).ok_or(UNAVAILABLE)?;
+    answer(hub, &key, profile, pinned_local)
+}
+
+/// The sink's reply for the open session `key` names.
+fn answer(hub: &Hub, key: &[u8; 32], profile: Profile, pinned_local: bool) -> StoreResult<Value> {
+    let entry = hub.sessions.get(key).ok_or(UNAVAILABLE)?;
     let port = hub.broker.port();
     Ok(json!({
         "enabled": true,
@@ -231,9 +268,8 @@ fn registry_tokens(credentials: &guard_egress_broker::Credentials) -> Vec<String
 }
 
 impl Hub {
-    /// Close sessions past their lifetime, then the oldest while the table
-    /// is full.
-    fn evict(&mut self, now: Instant) {
+    /// Close sessions past their lifetime.
+    fn expire(&mut self, now: Instant) {
         let expired: Vec<[u8; 32]> = self
             .sessions
             .iter()
@@ -245,6 +281,12 @@ impl Hub {
                 close(&self.broker, entry);
             }
         }
+    }
+
+    /// Close the oldest sessions until one more fits. Called only once a
+    /// new session is certain, so a full table never closes the live
+    /// session a run is about to reuse.
+    fn make_room(&mut self) {
         while self.sessions.len() >= MAX_SESSIONS {
             let Some(oldest) = self
                 .sessions

@@ -56,6 +56,26 @@ fn the_strictest_class_wins() {
 }
 
 #[test]
+fn tree_entries_name_credential_files_whatever_blob_they_point_at() {
+    let mut tree = Vec::new();
+    for (mode, name) in [
+        ("100644", "README.md"),
+        ("100644", ".NETRC"),
+        ("40000", "src"),
+    ] {
+        tree.extend_from_slice(format!("{mode} {name}\0").as_bytes());
+        tree.extend_from_slice(&[7u8; 20]);
+    }
+    let names: Vec<&[u8]> = tree_names(&tree, 20).collect();
+    assert_eq!(names, [&b"README.md"[..], &b".NETRC"[..], &b"src"[..]]);
+    assert!(names.iter().any(|name| credential_file(name)));
+    assert!(!credential_file(b"README.md"));
+    // A truncated entry ends the walk without reading past the body.
+    assert_eq!(tree_names(&tree[..tree.len() - 3], 20).count(), 2);
+    assert_eq!(tree_names(b"100644 no-terminator", 20).count(), 0);
+}
+
+#[test]
 fn workflow_paths_cover_the_common_ci_directories() {
     assert!(WORKFLOW_PATHS.contains(&".github/workflows"));
     assert!(WORKFLOW_PATHS.iter().any(|p| p.starts_with(".gitlab")));

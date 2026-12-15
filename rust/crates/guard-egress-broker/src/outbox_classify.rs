@@ -120,6 +120,9 @@ pub(crate) struct Facts<'a> {
     pub staging: &'a Staging,
     /// The remote's default branch tip, the base a new branch compares to.
     pub head: Option<&'a str>,
+    /// Every object the pushed pack carries, whether a pushed tip reaches
+    /// it or not.
+    pub shipped: &'a [String],
     pub protection: &'a Protection<'a>,
     pub known: &'a KnownSecrets,
     pub screen: Option<&'a Screen>,
@@ -176,7 +179,9 @@ fn update_class(update: &Update, facts: &Facts<'_>) -> PushClass {
 }
 
 /// The class of what the push adds: every object reachable from a new tip
-/// and from nothing the remote already has.
+/// and from nothing the remote already has, and every object the pack
+/// carries besides. The bases are only what the remote advertised; an
+/// `old` id the client names is never trusted to exclude anything.
 fn content(push: &Push<'_>, facts: &Facts<'_>) -> PushClass {
     let news: Vec<&str> = push
         .updates
@@ -184,37 +189,42 @@ fn content(push: &Push<'_>, facts: &Facts<'_>) -> PushClass {
         .filter(|u| !u.deletes())
         .map(|u| u.new.as_str())
         .collect();
-    if news.is_empty() {
+    if news.is_empty() && facts.shipped.is_empty() {
         return PushClass::Routine;
     }
-    let mut bases: Vec<&str> = push
-        .updates
-        .iter()
-        .filter(|u| !u.creates())
-        .map(|u| u.old.as_str())
-        .chain(facts.head)
-        .filter(|id| facts.staging.has(id))
-        .collect();
     let kept = facts.staging.kept();
-    bases.extend(kept.iter().map(String::as_str));
-    let Some(objects) = facts.staging.new_objects(&news, &bases) else {
-        return PushClass::Unknown;
+    let bases: Vec<&str> = facts
+        .head
+        .into_iter()
+        .chain(kept.iter().map(String::as_str))
+        .collect();
+    let objects = if news.is_empty() {
+        Vec::new()
+    } else {
+        let Some(objects) = facts.staging.new_objects(&news, &bases) else {
+            return PushClass::Unknown;
+        };
+        objects
     };
     let mut class = PushClass::Routine;
     for (_, path) in &objects {
-        let name = path.rsplit('/').next().unwrap_or_default();
-        if CREDENTIAL_FILES
-            .iter()
-            .any(|file| name.eq_ignore_ascii_case(file))
-        {
+        if credential_file(path.rsplit('/').next().unwrap_or_default().as_bytes()) {
             class = class.max(PushClass::CredentialFile);
         }
     }
-    let ids: Vec<&str> = objects.iter().map(|(id, _)| id.as_str()).collect();
+    let mut ids: Vec<&str> = objects.iter().map(|(id, _)| id.as_str()).collect();
+    ids.extend(facts.shipped.iter().map(String::as_str));
+    ids.sort_unstable();
+    ids.dedup();
+    // A tree names its entries: a credential file name in any new tree is
+    // caught even when its blob is one the remote already holds.
+    let hash_len = ids.first().map_or(20, |id| id.len() / 2);
+    let mut named_credential = false;
     let mut known = false;
     let mut literal = false;
     let read = facts.staging.read_objects(&ids, SCAN_BUDGET, |object| {
         if object.kind == "tree" {
+            named_credential |= tree_names(object.body, hash_len).any(credential_file);
             return;
         }
         known |= facts.known.found_in(object.body);
@@ -227,6 +237,9 @@ fn content(push: &Push<'_>, facts: &Facts<'_>) -> PushClass {
     if known {
         return PushClass::KnownSecret;
     }
+    if named_credential {
+        class = class.max(PushClass::CredentialFile);
+    }
     if read.is_none() {
         return class.max(PushClass::Unknown);
     }
@@ -234,6 +247,28 @@ fn content(push: &Push<'_>, facts: &Facts<'_>) -> PushClass {
         class = class.max(PushClass::SecretLiteral);
     }
     class
+}
+
+fn credential_file(name: &[u8]) -> bool {
+    CREDENTIAL_FILES
+        .iter()
+        .any(|file| name.eq_ignore_ascii_case(file.as_bytes()))
+}
+
+/// The entry names of a tree object: each entry is `<mode> <name>\0`
+/// followed by a binary hash of `hash_len` bytes. A malformed tail ends the
+/// walk.
+fn tree_names(body: &[u8], hash_len: usize) -> impl Iterator<Item = &[u8]> {
+    let mut rest = body;
+    std::iter::from_fn(move || {
+        let space = rest.iter().position(|&b| b == b' ')?;
+        let after = &rest[space + 1..];
+        let nul = after.iter().position(|&b| b == 0)?;
+        let name = &after[..nul];
+        let next = nul + 1 + hash_len;
+        rest = after.get(next..)?;
+        Some(name)
+    })
 }
 
 /// Whether `name` matches a protected-ref pattern. `*` stands for any run

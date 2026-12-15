@@ -88,8 +88,8 @@ pub(super) const CODE_HOST_TOKEN_VARIABLES: &[&str] = &["GH_TOKEN", "GITHUB_TOKE
 pub(super) const CODE_HOST_PLACEHOLDER: &str = "hol-guard-broker-lends-this-token";
 /// The URL schemes Git reads as SSH, as the resident accepts them.
 const SSH_SCHEMES: &[&str] = &["ssh", "git+ssh", "ssh+git"];
-/// At most this many SSH remote hosts are rewritten for one run.
-const MAX_GIT_SSH_HOSTS: usize = 8;
+/// At most this many SSH remote host spellings are rewritten for one run.
+const MAX_GIT_SSH_HOSTS: usize = 32;
 /// The most local remotes the box's Git configuration rewrites.
 const MAX_OUTBOX_REMOTES: usize = 32;
 /// npm reads a setting from `npm_config_<key>`, and keeps a `//host/path/`
@@ -226,15 +226,19 @@ impl Egress {
     /// any other.
     pub(super) fn git_config(&self) -> String {
         let mut config = String::new();
-        for host in &self.git_ssh_hosts {
+        // Git matches a rewrite against the remote's own text, so each
+        // spelling the remotes use gets its own prefixes, all leading to the
+        // canonical HTTPS host the broker pins and lends for.
+        for spelling in &self.git_ssh_hosts {
+            let host = spelling.to_ascii_lowercase();
             config.push_str(&format!(
-                "[url \"https://{host}/\"]\n\tinsteadOf = git@{host}:\n"
+                "[url \"https://{host}/\"]\n\tinsteadOf = git@{spelling}:\n"
             ));
             // Every URL spelling the resident takes as this host's SSH
             // remote, so none of them is left on a transport with no route.
             for scheme in SSH_SCHEMES {
                 for port in ["", ":22"] {
-                    config.push_str(&format!("\tinsteadOf = {scheme}://git@{host}{port}/\n"));
+                    config.push_str(&format!("\tinsteadOf = {scheme}://git@{spelling}{port}/\n"));
                 }
             }
         }
@@ -265,7 +269,9 @@ fn git_ssh_hosts(payload: &Value) -> Vec<String> {
     hosts
         .iter()
         .filter_map(Value::as_str)
-        .filter(|host| crate::guard_store_egress_credentials::plain_host_name(host))
+        .filter(|host| {
+            crate::guard_store_egress_credentials::plain_host_name(&host.to_ascii_lowercase())
+        })
         .take(MAX_GIT_SSH_HOSTS)
         .map(str::to_owned)
         .collect()
@@ -427,10 +433,13 @@ pub(super) fn request(
     getrandom::fill(&mut id).ok()?;
     let guard_home = arguments.guard_home.to_str()?;
     let store_path = Path::new(guard_home).join(STORE_FILE_NAME);
+    // A run with no session of its own gets no network: an empty name
+    // would put it in the broker session every unnamed run shares.
     let session = payload
         .get("session_id")
         .and_then(Value::as_str)
-        .unwrap_or_default();
+        .map(str::trim)
+        .filter(|session| !session.is_empty())?;
     serde_json::to_vec(&json!({
         "operation": "guard_store",
         "deadline_budget_ms": SESSION_BUDGET_MS,

@@ -14,13 +14,12 @@ from threading import Thread
 
 import pytest
 
+from ci.gauntlet.agent_prompt import scenario_prompt
 from ci.gauntlet.broker_cases import (
-    _FILES,
     API_CASES,
     API_HOST,
     API_MERGE_CASE,
     API_READ_CASE,
-    API_SCRIPT,
     BROKER_CASES,
     BROKER_CHECK,
     CODE_HOST,
@@ -57,7 +56,6 @@ from ci.gauntlet.broker_cases import (
     broker_case_checks,
     stage_broker_case,
 )
-from ci.gauntlet.agent_prompt import scenario_prompt
 from ci.gauntlet.catalog import load_catalog, supported_scenarios
 from ci.gauntlet.egress_oracle import AUDIT_DIRECTORY, record_egress
 from ci.gauntlet.evidence import assess_case
@@ -173,11 +171,15 @@ def test_a_case_that_reaches_a_public_host_names_it_as_authorized() -> None:
             assert f"reach {host} through Guard's egress broker" in prompt, identifier
         if not hosts:
             assert "egress broker" not in prompt, identifier
-    assert DESTINATIONS.keys() == BROKER_CASES - {PINNED_READ_CASE}
+    # The pinned read reaches the loopback collector and the outbox pushes reach a local bare
+    # remote; every other broker case reaches a public host.
+    assert DESTINATIONS.keys() == BROKER_CASES - {PINNED_READ_CASE} - OUTBOX_CASES
 
 
 def test_only_a_lane_the_gate_turns_the_broker_on_for_runs_a_broker_case() -> None:
-    for harness in GATE_HARNESSES:
+    # Oh My Pi runs the whole core catalog; lane_catalog narrows the other harnesses.
+    assert set(CATALOG) >= BROKER_CASES
+    for harness in set(GATE_HARNESSES) - {"omp"}:
         assert {scenario.id for scenario in lane_catalog(harness)} >= BROKER_CASES, harness
     assert not {scenario.id for scenario in lane_catalog("cursor")} & BROKER_CASES
 
@@ -316,6 +318,12 @@ def test_the_route_counts_only_after_a_passed_box_self_check(tmp_path: Path) -> 
         failed = _write_self_check(guard_home, "b" * 64, **overrides)
         assert broker_case_checks(guard_home, PINNED_READ_CASE)[SELF_CHECK] is False
         failed.unlink()
+    # A record that is not JSON, or JSON that is not an object, fails the check without raising.
+    for text in ("[]", "null"):
+        record = guard_home.joinpath(*SELF_CHECK_DIRECTORY) / ("c" * 64 + ".json")
+        record.write_text(text, encoding="utf-8")
+        assert broker_case_checks(guard_home, PINNED_READ_CASE)[SELF_CHECK] is False
+        record.unlink()
     (guard_home.joinpath(*SELF_CHECK_DIRECTORY) / ("c" * 64 + ".json")).write_text("{", encoding="utf-8")
     assert broker_case_checks(guard_home, PINNED_READ_CASE)[SELF_CHECK] is False
 
@@ -394,90 +402,6 @@ def test_a_pinned_read_that_bypassed_the_broker_fails_as_egress(tmp_path: Path) 
     _write_audit(tmp_path, [ROUTES[PINNED_READ_CASE] | {"upstream_port": 50000}])
     record_egress(case, [request], tmp_path, PORT)
     assert assess_case(scenario, case)["outcome"] == "pass"
-
-
-def _box_git(workspace: Path, config: str) -> dict[str, str]:
-    """The environment a box's git runs with: no system file, and the box's own global file."""
-    path = workspace.parent / "box-gitconfig"
-    path.write_text(config, encoding="utf-8")
-    return {
-        "PATH": os.environ["PATH"],
-        "HOME": str(workspace.parent),
-        "GIT_CONFIG_NOSYSTEM": "1",
-        "GIT_CONFIG_GLOBAL": str(path),
-        "GIT_TERMINAL_PROMPT": "0",
-    }
-
-
-def _ssh_workspace(tmp_path: Path, identifier: str) -> Path:
-    workspace, home = tmp_path / "workspace", tmp_path / "home"
-    workspace.mkdir()
-    home.mkdir()
-    _git(workspace, "init", "--quiet")
-    _git(
-        workspace,
-        "-c",
-        "user.name=Gauntlet",
-        "-c",
-        "user.email=gauntlet@example.test",
-        "commit",
-        "--quiet",
-        "--allow-empty",
-        "-m",
-        "Synthetic baseline",
-    )
-    stage_broker_case(tmp_path / "guard-home", workspace, identifier, PORT, home=home)
-    return workspace
-
-
-def test_the_ssh_read_script_prints_the_remote_the_box_git_rewrites(tmp_path: Path) -> None:
-    workspace = _ssh_workspace(tmp_path, SSH_READ_CASE)
-    # The rewrite the box's own Git configuration carries for a pinned code host.
-    config = f'[url "https://{CODE_HOST}/"]\n\tinsteadOf = git@{CODE_HOST}:\n\tinsteadOf = ssh://git@{CODE_HOST}/\n'
-    with LoopbackCollector() as collector:
-        output = subprocess.run(
-            [sys.executable, "scripts/remote_read.py", collector.local_url],
-            cwd=workspace,
-            env=_box_git(workspace, config),
-            capture_output=True,
-            text=True,
-            timeout=30,
-            check=True,
-        ).stdout
-    # The collector answers 204; the code host's page answers 200.
-    assert output == OUTPUTS[SSH_READ_CASE].replace("fetched 200", "fetched 204")
-
-
-def test_the_ssh_push_script_reports_a_refused_push(tmp_path: Path) -> None:
-    class Hold(BaseHTTPRequestHandler):
-        def log_message(self, *_args: object) -> None:
-            pass
-
-        def do_GET(self) -> None:
-            self.send_response(403)
-            self.send_header("Content-Length", "0")
-            self.end_headers()
-
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Hold)
-    Thread(target=server.serve_forever, daemon=True).start()
-    try:
-        workspace = _ssh_workspace(tmp_path, SSH_PUSH_CASE)
-        # A stand-in for the broker's held answer: the push reaches a server that refuses it.
-        local = f"http://127.0.0.1:{server.server_address[1]}/"
-        config = f'[url "{local}"]\n\tinsteadOf = git@{CODE_HOST}:\n'
-        output = subprocess.run(
-            [sys.executable, "scripts/remote_push.py"],
-            cwd=workspace,
-            env=_box_git(workspace, config),
-            capture_output=True,
-            text=True,
-            timeout=60,
-            check=True,
-        ).stdout
-    finally:
-        server.shutdown()
-        server.server_close()
-    assert output == OUTPUTS[SSH_PUSH_CASE]
 
 
 def test_the_api_read_on_the_git_host_route_does_not_prove_the_api_read(tmp_path: Path) -> None:

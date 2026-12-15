@@ -56,6 +56,22 @@ impl Recorder {
     pub fn events(&self) -> Vec<Event> {
         self.0.lock().unwrap().clone()
     }
+
+    /// The first event on `route`, waiting up to five seconds for the
+    /// broker to record it after the connection closes.
+    pub fn wait_for(&self, route: &str) -> Event {
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            if let Some(event) = self.events().into_iter().find(|e| e.route == route) {
+                return event;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "no {route} event recorded"
+            );
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
 }
 
 /// A raw TCP echo server: whatever arrives goes back.
@@ -189,15 +205,15 @@ pub fn rig_with(
 }
 
 impl Rig {
-    /// The context every test starts from: the pinned remote and the
-    /// development port, nothing lent.
+    /// The context every test starts from: the pinned read host, `remotes`
+    /// and the development port, nothing lent. The pinned host is a catalog
+    /// read, not a remote, because a repository remote is never tunnelled.
     pub fn context(&self, profile: Profile, remotes: &[String]) -> Context {
-        let mut all = vec![format!("https://{PINNED}/example-org/app.git")];
-        all.extend_from_slice(remotes);
         Context {
             profile,
             pins: Pins::derive(&PinInputs {
-                remotes: all,
+                remotes: remotes.to_vec(),
+                catalog_hosts: vec![PINNED.to_owned()],
                 development_ports: vec![self.dev_port],
                 ..PinInputs::default()
             }),
@@ -240,13 +256,20 @@ pub fn authorization(session: &Session) -> String {
     )
 }
 
+/// Read one response to its end. The status is `0` unless the response is
+/// whole: a head through its blank line and, when it names a length, exactly
+/// that many body bytes. A cut response never reads as a success.
 pub fn read_response(stream: &mut impl Read) -> (u16, String, String) {
-    let mut text = Vec::new();
-    let _ = stream.read_to_end(&mut text);
-    let text = String::from_utf8_lossy(&text).into_owned();
+    let mut bytes = Vec::new();
+    // A TLS peer that closes without a close notice ends in an error; what
+    // arrived before it is judged by its framing below.
+    let _ = stream.read_to_end(&mut bytes);
+    let whole = framed(&bytes);
+    let text = String::from_utf8_lossy(&bytes).into_owned();
     let status = text
         .get(9..12)
         .and_then(|code| code.parse().ok())
+        .filter(|_| whole)
         .unwrap_or(0);
     let refusal = text
         .lines()
@@ -254,6 +277,22 @@ pub fn read_response(stream: &mut impl Read) -> (u16, String, String) {
         .unwrap_or_default()
         .to_owned();
     (status, refusal, text)
+}
+
+/// Whether `bytes` hold a whole head and, when the head names a length,
+/// exactly that many body bytes after it.
+fn framed(bytes: &[u8]) -> bool {
+    let Some(end) = bytes.windows(4).position(|w| w == b"\r\n\r\n") else {
+        return false;
+    };
+    let head = String::from_utf8_lossy(&bytes[..end]);
+    let length = head.lines().find_map(|line| {
+        let (name, value) = line.split_once(':')?;
+        name.trim()
+            .eq_ignore_ascii_case("content-length")
+            .then(|| value.trim().parse::<usize>().ok())?
+    });
+    length.is_none_or(|length| bytes.len() - (end + 4) == length)
 }
 
 /// Send a `CONNECT` and return the status line's code and the socket.
@@ -273,8 +312,14 @@ pub fn connect_to(rig: &Rig, session: &Session, authority: &str) -> (u16, String
             _ => break,
         }
     }
+    // A head cut before its blank line is no answer.
+    let whole = head.ends_with(b"\r\n\r\n");
     let head = String::from_utf8_lossy(&head).into_owned();
-    let status = head.get(9..12).and_then(|c| c.parse().ok()).unwrap_or(0);
+    let status = head
+        .get(9..12)
+        .and_then(|c| c.parse().ok())
+        .filter(|_| whole)
+        .unwrap_or(0);
     let refusal = head
         .lines()
         .find_map(|line| line.strip_prefix("X-Guard-Refusal: "))

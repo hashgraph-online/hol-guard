@@ -203,6 +203,12 @@ pub(crate) fn push(
     };
     let report = refusal_report(&parsed, &reason);
     if !class.blocked() {
+        // Written before the queue takes the body, which `parsed` borrows.
+        // Nothing holds a refused push, so nothing may offer to approve it.
+        let full = refusal_report(
+            &parsed,
+            &format!("refused by Guard: too many pushes await approval (effect {short})"),
+        );
         let entry = Entry::new(
             class,
             key,
@@ -211,7 +217,15 @@ pub(crate) fn push(
             Arc::new(body),
             State::Pending(report.clone()),
         );
-        outbox.queue().insert(digest.clone(), entry);
+        if !outbox.queue().insert(digest.clone(), entry) {
+            return Answer {
+                status: 200,
+                content_type: Some(RESULT_TYPE.to_owned()),
+                body: full,
+                class: Some(class),
+                digest: None,
+            };
+        }
     }
     Answer {
         status: 200,
@@ -264,7 +278,15 @@ fn stage_and_classify(
         return PushClass::Unknown;
     };
     let head = sync(&staging, transport, remote, push);
-    let indexed = push.pack.is_empty() || staging.index(&mut &push.pack[..]);
+    // Every object the pack carries is screened, reachable from a pushed
+    // tip or not: the remote stores them all.
+    let shipped = if push.pack.is_empty() {
+        Some(Vec::new())
+    } else {
+        staging.index_pushed(push.pack)
+    };
+    let indexed = shipped.is_some();
+    let shipped = shipped.unwrap_or_default();
     let head_id = head.as_ref().and_then(|h| h.clone());
     let protection = |branch: &str| -> Option<bool> {
         if outbox
@@ -281,6 +303,7 @@ fn stage_and_classify(
         pinned,
         staging: &staging,
         head: head_id.as_deref().filter(|id| staging.has(id)),
+        shipped: &shipped,
         protection: &protection,
         known,
         screen: outbox.screen.as_deref().map(|s| s as &Screen),

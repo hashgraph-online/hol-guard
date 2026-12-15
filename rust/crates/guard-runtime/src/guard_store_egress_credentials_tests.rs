@@ -198,6 +198,19 @@ printf 'protocol=https\nhost=%s\nusername=%s\npassword=cwd%s-dir%s-prompt%s-home
         .is_none());
         assert!(started.elapsed() < Duration::from_secs(10));
     }
+
+    #[test]
+    fn an_answer_past_the_output_cap_lends_nothing() {
+        let directory = tempfile::tempdir().unwrap();
+        // A synthetic password long enough that a capped read would cut it
+        // and still leave a `password=` line to parse.
+        let long = fake_git(
+            directory.path(),
+            "printf 'host=code.example.test\\nusername=user\\npassword='\nhead -c 70000 /dev/zero | tr '\\0' a\nprintf '\\n'",
+        );
+        let (home, work) = (Path::new("/h"), Path::new("/w"));
+        assert!(fill(&long, "code.example.test", None, home, work).is_none());
+    }
 }
 
 #[test]
@@ -217,6 +230,10 @@ fn ssh_remotes_of_the_git_user_are_reached_over_https() {
         "/srv/repos/app.git",
         "https://web.example.test/owner/app.git",
         "git@bad_name.example.test:owner/app.git",
+        // Spellings the box's rewrite would not match keep their transport
+        // too: a padded default port and an absolute path on the SSH host.
+        "ssh://git@padded.example.test:022/owner/app.git",
+        "git@absolute.example.test:/srv/app.git",
     ]
     .map(str::to_owned)
     .to_vec();
@@ -227,6 +244,29 @@ fn ssh_remotes_of_the_git_user_are_reached_over_https() {
             "mirror.example.test",
             "plus.example.test",
             "port.example.test",
+        ]
+    );
+}
+
+#[test]
+fn the_box_rewrites_each_spelling_an_ssh_remote_uses() {
+    let remotes: Vec<String> = [
+        "git@code.example.test:owner/app.git",
+        "git@Code.Example.Test:owner/tools.git",
+        "ssh://git@CODE.example.test/owner/docs",
+        "deploy@Other.Example.Test:owner/app.git",
+        "https://Web.Example.Test/owner/app.git",
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    // The credential and the pin key on the canonical host alone.
+    assert_eq!(ssh_hosts(&remotes), ["code.example.test"]);
+    assert_eq!(
+        ssh_spellings(&remotes),
+        [
+            "CODE.example.test",
+            "Code.Example.Test",
+            "code.example.test"
         ]
     );
 }

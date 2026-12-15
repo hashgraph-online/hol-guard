@@ -147,12 +147,13 @@ fn plain_node(node: &str) -> bool {
 /// whole first and, on a `200`, its body goes to `learned`. Every byte goes
 /// back through `known`'s screen, so a response that echoes a lent value
 /// stops before that value reaches the box, and nothing is learned from it.
+/// Returns the bytes sent and whether the screen stopped the copy.
 pub(crate) fn relay(
     upstream: &mut impl Read,
     to: &mut impl Write,
     known: &KnownSecrets,
     learned: impl FnOnce(&[u8]),
-) -> u64 {
+) -> (u64, bool) {
     let mut whole = Vec::new();
     let read = upstream
         .by_ref()
@@ -165,10 +166,10 @@ pub(crate) fn relay(
         }
     }
     if read.is_err() || complete {
-        return known.screened_copy(&mut io::Cursor::new(whole), to).0;
+        return known.screened_copy(&mut io::Cursor::new(whole), to);
     }
     let mut rest = io::Cursor::new(whole).chain(upstream);
-    known.screened_copy(&mut rest, to).0
+    known.screened_copy(&mut rest, to)
 }
 
 /// The body of a whole `200` response in identity coding, de-chunked.

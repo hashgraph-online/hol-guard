@@ -152,6 +152,9 @@ pub(crate) fn https_hosts(remotes: &[String]) -> Vec<(String, Option<String>)> {
 /// host list and the repository scope can never disagree.
 struct Eligible {
     host: String,
+    /// The host as the remote writes it. Git matches a URL rewrite against
+    /// the remote's own text, so the box's rewrite uses this spelling.
+    spelling: String,
     username: Option<String>,
     path: String,
     ssh: bool,
@@ -164,13 +167,18 @@ fn eligible(remote: &str) -> Option<Eligible> {
     let remote = remote.trim();
     if !remote.contains("://") {
         let (authority, path) = remote.split_once(':')?;
-        let host = authority.strip_prefix("git@")?.to_ascii_lowercase();
-        if path.starts_with("//") || !ssh_host(&host) {
+        let spelling = authority.strip_prefix("git@")?;
+        let host = spelling.to_ascii_lowercase();
+        // An absolute path (`git@host:/srv/app.git`) names a place on the
+        // SSH host, not a repository the code host serves over HTTPS, and
+        // the box's rewrite of `git@host:` would not reach it as written.
+        if path.starts_with('/') || !ssh_host(&host) {
             return None;
         }
         let path = format!("/{}", path.trim_start_matches('/'));
         return Some(Eligible {
             host,
+            spelling: spelling.to_owned(),
             username: None,
             path,
             ssh: true,
@@ -187,6 +195,7 @@ fn eligible(remote: &str) -> Option<Eligible> {
             };
             Some(Eligible {
                 host: host.to_ascii_lowercase(),
+                spelling: host.to_owned(),
                 username: (!url.username().is_empty()).then(|| url.username().to_owned()),
                 path: url.path().to_owned(),
                 ssh: false,
@@ -195,9 +204,16 @@ fn eligible(remote: &str) -> Option<Eligible> {
         "ssh" | "git+ssh" | "ssh+git"
             if url.username() == "git" && url.port().unwrap_or(22) == 22 =>
         {
-            let host = url.host_str()?.to_ascii_lowercase();
-            ssh_host(&host).then(|| Eligible {
+            let spelling = url.host_str()?;
+            let host = spelling.to_ascii_lowercase();
+            // The box rewrites only `scheme://git@spelling/` and the same with
+            // `:22`, so a remote written any other way (`:022`, a trailing
+            // dot) would keep its SSH transport: it gets no lent credential.
+            let written = |port: &str| format!("{}://git@{spelling}{port}/", url.scheme());
+            let rewritten = remote.starts_with(&written("")) || remote.starts_with(&written(":22"));
+            (rewritten && ssh_host(&host)).then(|| Eligible {
                 host,
+                spelling: spelling.to_owned(),
                 username: None,
                 path: url.path().to_owned(),
                 ssh: true,
@@ -225,6 +241,21 @@ pub(crate) fn ssh_hosts(remotes: &[String]) -> Vec<String> {
         .map(|remote| remote.host)
         .collect();
     seen.into_iter().take(MAX_HOSTS).collect()
+}
+
+/// Every spelling the workspace's SSH remotes give the hosts in
+/// [`ssh_hosts`], for the box's URL rewrites. Git compares a rewrite with
+/// the remote's own text, so `git@Code.Example.Test:` needs a rewrite of its
+/// own; the lent credential and the pin still key on the canonical host.
+pub(crate) fn ssh_spellings(remotes: &[String]) -> Vec<String> {
+    let hosts: BTreeSet<String> = ssh_hosts(remotes).into_iter().collect();
+    let seen: BTreeSet<String> = remotes
+        .iter()
+        .filter_map(|remote| eligible(remote))
+        .filter(|remote| remote.ssh && hosts.contains(&remote.host))
+        .map(|remote| remote.spelling)
+        .collect();
+    seen.into_iter().take(MAX_HOSTS * 4).collect()
 }
 
 /// The repository paths the workspace's eligible remotes name on `host`:
@@ -391,33 +422,45 @@ fn fill_within(
     let output = child.stdout.take()?;
     let (sender, receiver) = std::sync::mpsc::sync_channel(1);
     std::thread::spawn(move || {
+        // One byte past the cap tells a whole answer at the cap from a cut
+        // one. A failed or oversized read is no answer.
         let mut text = Zeroizing::new(Vec::new());
-        let _ = output.take(MAX_OUTPUT).read_to_end(&mut text);
-        let _ = sender.send(text);
+        let read = output.take(MAX_OUTPUT + 1).read_to_end(&mut text);
+        let whole = read.is_ok() && text.len() as u64 <= MAX_OUTPUT;
+        let _ = sender.send(whole.then_some(text));
     });
     let deadline = Instant::now() + limit;
+    // The output first, with Git left unreaped: until it is reaped its id,
+    // and so its process group's, cannot be reused, so a stop at the
+    // deadline reaches only Git and the helpers it started, including one
+    // that outlived Git and still holds the output open.
+    let text = loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        match receiver.recv_timeout(remaining.min(Duration::from_millis(20))) {
+            Ok(text) => break text,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) if !remaining.is_zero() => {}
+            Err(_) => {
+                stop(&mut child);
+                return None;
+            }
+        }
+    };
     let status = loop {
         match child.try_wait() {
-            Ok(Some(status)) => break Some(status),
+            Ok(Some(status)) => break status,
             Ok(None) if Instant::now() < deadline => {
                 std::thread::sleep(Duration::from_millis(20));
             }
             _ => {
                 stop(&mut child);
-                break None;
+                return None;
             }
         }
     };
-    // A helper that outlived Git may still hold the pipe open: the reader
-    // gets what is left of the deadline and is then left to finish alone.
-    status.as_ref()?;
-    let text = receiver
-        .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-        .ok()?;
-    if !written || !status?.success() {
+    if !written || !status.success() {
         return None;
     }
-    parse_fill(&text, host)
+    parse_fill(&text?, host)
 }
 
 /// Stop Git and, on Unix, everything in its process group. The group goes

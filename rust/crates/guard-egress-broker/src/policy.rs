@@ -92,7 +92,9 @@ pub enum Route {
     /// Bytes pass through untouched. The client verifies the host itself.
     Tunnel(PinSource),
     /// The broker terminates TLS with the box authority because it lends a
-    /// credential to this host and must see what it lends it to.
+    /// credential to this host and must see what it lends it to, or because
+    /// the host is a repository remote and a push to it must reach the
+    /// outbox even when nothing is lent.
     Credential(PinSource),
     /// An unknown host under the web-read rule: the broker terminates TLS and
     /// admits only bounded `GET` and `HEAD` requests with no body.
@@ -148,6 +150,17 @@ pub fn route(context: &Context, destination: &Destination) -> Route {
         }
         if destination.port == 443 && context.credentials.lends_for(&destination.host) {
             return Route::Credential(source);
+        }
+        if source == PinSource::RepositoryRemote {
+            // A push to a repository remote leaves through the outbox or
+            // not at all, whether or not a credential is lent: on 443 the
+            // broker reads each request, and any other port is a channel it
+            // cannot read, so it is refused.
+            return if destination.port == 443 {
+                Route::Credential(source)
+            } else {
+                Route::Deny(Refusal::HeldEffect)
+            };
         }
         return Route::Tunnel(source);
     }

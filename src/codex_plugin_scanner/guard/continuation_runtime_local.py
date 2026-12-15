@@ -24,26 +24,31 @@ def apply_local_approval_continuation(
     resolved_request = store.get_approval_request(request_id)
     if not isinstance(resolved_request, dict) or action not in {"allow", "block"}:
         return updated, copy
-    if harness != "codex":
-        continuation = continue_request_after_application(
-            store,
-            request_row=resolved_request,
-            action=action,
-            now=now(),
-            headless=False,
-        )
-        harness_resume = continuation.get("harnessResume")
-        if isinstance(harness_resume, dict):
-            updated["harnessResume"] = harness_resume
-        return updated, copy
+    try:
+        if harness != "codex":
+            continuation = continue_request_after_application(
+                store,
+                request_row=resolved_request,
+                action=action,
+                now=now(),
+                headless=False,
+            )
+            harness_resume = continuation.get("harnessResume")
+            if isinstance(harness_resume, dict):
+                updated["harnessResume"] = harness_resume
+            return updated, copy
 
-    codex_resume = _codex_continuation(
-        store=store,
-        request_id=request_id,
-        action=action,
-        request=resolved_request,
-        now=now,
-    )
+        codex_resume = _codex_continuation(
+            store=store,
+            request_id=request_id,
+            action=action,
+            request=resolved_request,
+            now=now,
+        )
+    except NativeRunnerAuthorityError:
+        # Saving the decision preceded admission. An unanswered claim must
+        # never make the HTTP route report that the decision was rejected.
+        return _display_unavailable(updated, harness=harness)
     if codex_resume is None:
         return updated, copy
     updated["codexResume"] = codex_resume
@@ -82,10 +87,16 @@ def apply_local_approval_continuation(
     return updated, {"title": projected_copy["title"], "body": display_body}
 
 
-def _display_unavailable(updated: dict[str, object]) -> tuple[dict[str, object], dict[str, str]]:
+def _display_unavailable(
+    updated: dict[str, object], *, harness: str = "codex"
+) -> tuple[dict[str, object], dict[str, str]]:
     # The decision and send may already have completed. Never reuse the pre-send retry hint.
-    logging.getLogger(__name__).warning("Codex continuation display unavailable")
+    logging.getLogger(__name__).warning(
+        "Codex continuation display unavailable" if harness == "codex" else "Continuation display unavailable"
+    )
     body = "Continuation details are unavailable. Check the original Codex chat for the outcome."
+    if harness != "codex":
+        body = "Continuation details are unavailable. Check the original session for the outcome."
     copy = {"title": "Decision saved.", "body": body}
     updated.update(resolution_summary=body, copy=copy, retry_hint=body)
     return updated, copy
