@@ -183,15 +183,16 @@ def _standalone_script_comment(line: str) -> bool:
     if any(marker in text for marker in ("`", "{", "}", "<", ">")):
         return False
     if text.startswith("//"):
-        return "*/" not in text
+        # These separators end a line comment but can also occur in a quoted string.
+        # Only mask the whole physical line when every segment is a comment.
+        segments = re.split(r"[\u2028\u2029]", text)
+        return "*/" not in text and all(part.lstrip(" \t").startswith("//") for part in segments)
     return text.startswith("/*") and text.endswith("*/") and text.find("*/") == len(text) - 2
 
 
 def _mask_dynamic_call_labels(content: str, *, script_comments: bool) -> str:
     if "eval" not in content and "Function" not in content:
         return content
-    if script_comments:
-        content = content.replace("\u2028", "\n").replace("\u2029", "\n")
     lines = content.split("\n")
     continued = False
     for index, line in enumerate(lines):

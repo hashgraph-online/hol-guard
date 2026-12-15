@@ -91,6 +91,13 @@ class TestEvalLiterals:
             path.write_text(source, encoding="utf-8")
             assert not check_no_eval(tmp_path).passed
 
+    @pytest.mark.parametrize("separator", ["\u2028", "\u2029"])
+    @pytest.mark.parametrize("call", ["eval(value)", "new Function(value)"])
+    def test_separator_inside_string_keeps_call(self, tmp_path: Path, separator: str, call: str):
+        source = f'const label = "heading{separator}//"; {call};'
+        (tmp_path / "example.ts").write_text(source, encoding="utf-8")
+        assert not check_no_eval(tmp_path).passed
+
     def test_python_floor_division_keeps_call(self, tmp_path: Path):
         (tmp_path / "example.py").write_text("count = (total\n  // eval(value))", encoding="utf-8")
         assert not check_no_eval(tmp_path).passed
