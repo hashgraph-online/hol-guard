@@ -362,7 +362,11 @@ pub(super) fn peel(
                     .chars()
                     .any(|character| CORE_ARGUMENT_REJECT.contains(character)))
     });
-    if !exact || tokens.is_empty() || rejected {
+    if !exact
+        || tokens.is_empty()
+        || rejected
+        || quoted_leading_assignment(tokens.iter().map(|(value, _)| value.as_str()))
+    {
         return Err("unsupported wrapper shape");
     }
     Ok(Some(ContainedWrapperCore {
@@ -451,22 +455,20 @@ pub(in crate::pretool) fn lex_globbed(
     lexer::lex_marked(command).map(|lexed| (lexed.tokens, lexed.exact, !lexed.inexact_beyond_globs))
 }
 
-/// A word as the shell would have to be given it back. A `NAME=value` word
-/// keeps its name bare, so a leading one stays an assignment.
+/// Whether a leading `NAME=value` word would need quotes to be given back.
+/// The lexer drops quotes, so `CI='a b'` (an assignment) and `'CI=a b'` (a
+/// command name) arrive as one word, and no quoting rebuilds both.
+fn quoted_leading_assignment<'a>(words: impl Iterator<Item = &'a str>) -> bool {
+    words
+        .take_while(|word| crate::parser_executables::assignment_name(word).is_some())
+        .any(|word| shell_quote(word) != word)
+}
+
+/// A word as the shell would have to be given it back.
 fn shell_quote(value: &str) -> String {
     if value.is_empty() {
         return "''".to_owned();
     }
-    if let Some(name) = crate::parser_executables::assignment_name(value) {
-        let rest = &value[name.len() + 1..];
-        if !rest.is_empty() {
-            return format!("{name}={}", shell_quote_plain(rest));
-        }
-    }
-    shell_quote_plain(value)
-}
-
-fn shell_quote_plain(value: &str) -> String {
     if value
         .chars()
         .all(|character| character.is_ascii_alphanumeric() || "_@%+=:,./-".contains(character))
@@ -761,6 +763,7 @@ fn plain_words(tokens: &[Token]) -> Option<String> {
                     .chars()
                     .any(|character| CORE_ARGUMENT_REJECT.contains(character))
         })
+        || quoted_leading_assignment(tokens.iter().map(|token| token.0.as_str()))
     {
         return None;
     }
