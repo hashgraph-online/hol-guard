@@ -36,6 +36,7 @@ pub(in crate::pretool) fn safe_du(
     crate::pretool::metadata_reads::safe_du_arguments(&segment.arguments, context)
         || (!merged
             && stderr_discarded(&segment.text)
+            && crate::pretool::directory_targets::home_targets_unquoted(segment)
             && quiet_hidden_summary(&segment.arguments, context))
 }
 
@@ -80,7 +81,9 @@ fn quiet_hidden_summary(arguments: &[String], context: crate::pretool::PathConte
         && !operands.is_empty()
         && operands.len() <= MAX_OPERANDS
         && operands.iter().all(|operand| {
+            // A `~` reaches the declared home only when the shell's HOME is it.
             !operand.contains(['*', '?', '[', '{'])
+                && (!operand.starts_with('~') || context.shell_home_matches)
                 && (home_hidden_directory(operand, context.home_dir, context.cwd)
                     || hidden_listing::repository_hidden_directory(
                         operand,
