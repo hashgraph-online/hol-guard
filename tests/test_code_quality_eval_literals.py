@@ -31,6 +31,8 @@ class TestEvalLiterals:
         [
             "const count = '1' - eval() - '2';",
             "const result = 'key' in eval() && 'other';",
+            "const result = 'prefix:' in eval() in 'other';",
+            "const result = 'prefix:' - eval() - 'other';",
             "const label = 'Unsafe ' + eval() + ' usage';",
             "const label = `Example ${eval(value)}`;",
             "const label = 'Unsafe eval(value) usage';",

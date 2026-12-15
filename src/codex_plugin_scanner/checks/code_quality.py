@@ -16,10 +16,13 @@ EXCLUDED_DIRS = {"node_modules", ".git", "dist", ".next", "coverage", "__pycache
 # as dynamic execution, although none invokes the global eval function.
 # A noncapturing regex group cannot start a call argument.
 DIRECT_EVAL_RE = re.compile(r"(?<![\w$.#])eval\s*(?:\?\.)?\s*\((?!\?:)")
-# Match only a plain quoted label containing the empty call spelling. Keep
-# arguments, escapes, templates and other expressions visible to the check.
+# Require a simple line prefix without earlier strings. A closing quote after
+# punctuation can otherwise look like the start of a label. Keep the prefix
+# intact and leave arguments, escapes and template expressions visible.
 EVAL_LABEL_RE = re.compile(
-    r"""(?:^|(?<=[=:\[,]))[ \t]{0,40}(?P<quote>['"])[\w ,-]{0,120}\beval\(\)(?:[\w ,-]|\(\)){0,120}(?P=quote)""",
+    r"^(?<!\\\n)(?<!\\\r\n)(?P<prefix>(?:[\w \t$={:]{0,160}[=:\[])?[ \t]{0,40})"
+    r"""(?P<quote>['"])[\w ,-]{0,120}\beval\(\)(?:[\w ,-]|\(\)){0,120}(?P=quote)"""
+    r"(?=[ \t]{0,40}(?:[,;}\]]|\r?$))",
     re.MULTILINE,
 )
 EXPLICIT_GLOBAL_EVAL_RE = re.compile(
@@ -178,7 +181,7 @@ def _is_member_access_eval(content: str, match: re.Match[str]) -> bool:
 
 def _has_direct_eval_call(content: str) -> bool:
     if "eval()" in content:
-        content = EVAL_LABEL_RE.sub("''", content)
+        content = EVAL_LABEL_RE.sub(r"\g<prefix>''", content)
     for match in DIRECT_EVAL_RE.finditer(content):
         if _is_member_access_eval(content, match):
             continue
