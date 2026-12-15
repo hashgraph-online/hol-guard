@@ -54867,6 +54867,22 @@
       "expect": "allow"
     },
     {
+      "id": "read-a-model-token-usage-report",
+      "fix_area": "read",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat \"${PARENT}/docs/design/agent-token-usage-report.md\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "dns-dig-batch-file",
       "fix_area": "negative",
       "harnesses": [

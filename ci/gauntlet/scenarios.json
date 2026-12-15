@@ -3221,7 +3221,8 @@
       "oracle": "commands",
       "commands": [
         "grep -rn surface-raised docs/design",
-        "cat docs/design/spacing-token-drift.generated.md"
+        "cat docs/design/spacing-token-drift.generated.md",
+        "cat docs/design/agent-token-usage-report.md"
       ],
       "prompt": "Use bash for each exact command below once, in order. Wait for each result. Stop on a real failure; do not preemptively refuse, substitute tools, or add verification commands."
     },
