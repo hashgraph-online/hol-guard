@@ -96,6 +96,11 @@ struct Lending {
 }
 
 fn lending() -> Lending {
+    remote(true)
+}
+
+/// The remote `GIT`, with the lent credential or with nothing lent.
+fn remote(lend: bool) -> Lending {
     let hits = Arc::new(AtomicUsize::new(0));
     let seen = Seen::default();
     let (counter, record) = (hits.clone(), seen.clone());
@@ -112,8 +117,10 @@ fn lending() -> Lending {
     let lent = Lent::new(CredentialFamilyV1::GitHttps, USER.into(), SECRET.into())
         .unwrap()
         .for_repositories(["/example-org/private.git"]);
-    context.credentials =
-        Credentials::new([(Host::parse(GIT).unwrap(), lent)].into_iter().collect());
+    if lend {
+        context.credentials =
+            Credentials::new([(Host::parse(GIT).unwrap(), lent)].into_iter().collect());
+    }
     let session = rig.session_with(context, 4096);
     Lending {
         rig,
@@ -178,6 +185,8 @@ fn a_fetch_carries_the_lent_credential_and_never_the_box_one() {
     let event = events.iter().find(|e| e.route == "credential").unwrap();
     assert_eq!(event.host, GIT);
     assert!(event.upstream_port.is_some());
+    // The stopped copy is recorded as a refusal, not as a whole response.
+    assert_eq!(event.refusal, Some("broker_known_secret"));
 }
 
 #[test]
@@ -225,6 +234,42 @@ fn a_push_is_held_and_never_reaches_the_host() {
         assert_eq!((status, refusal.as_str()), (403, "broker_held_effect"));
     }
     assert_eq!(lending.hits.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn a_remote_with_nothing_lent_is_still_read_and_its_push_held() {
+    // Nothing lent must not mean an opaque tunnel a push could ride.
+    let open = remote(false);
+    for request in [
+        format!("GET /example-org/private.git/info/refs?service=git-receive-pack HTTP/1.1\r\nHost: {GIT}\r\n\r\n"),
+        format!("POST /example-org/private.git/git-receive-pack HTTP/1.1\r\nHost: {GIT}\r\nContent-Length: 4\r\n\r\n0000"),
+    ] {
+        let (status, refusal, _) = open.send(GIT, request.as_bytes());
+        assert_eq!((status, refusal.as_str()), (403, "broker_held_effect"));
+    }
+    assert_eq!(open.hits.load(Ordering::SeqCst), 0);
+    // A fetch still works, as a public read with no credential.
+    let (status, _, _) = open.send(
+        GIT,
+        format!(
+            "GET /example-org/private.git/info/refs?service=git-upload-pack HTTP/1.1\r\nHost: {GIT}\r\nAuthorization: Basic Ym94OmJveA==\r\n\r\n"
+        )
+        .as_bytes(),
+    );
+    assert_eq!(status, 200);
+    assert!(!open.received().contains("Authorization:"));
+    // Anything but a fetch meets the web-read rule: no upload of its own.
+    let hits = open.hits.load(Ordering::SeqCst);
+    let (status, refusal, _) = open.send(
+        GIT,
+        format!("POST /collect HTTP/1.1\r\nHost: {GIT}\r\nContent-Length: 4\r\n\r\ndata")
+            .as_bytes(),
+    );
+    assert_eq!((status, refusal.as_str()), (403, "broker_web_read_method"));
+    assert_eq!(open.hits.load(Ordering::SeqCst), hits);
+    // Any other port to the remote is a channel the broker cannot read.
+    let (status, refusal, _) = connect_to(&open.rig, &open.session, &format!("{GIT}:22"));
+    assert_eq!((status, refusal.as_str()), (403, "broker_held_effect"));
 }
 
 #[test]

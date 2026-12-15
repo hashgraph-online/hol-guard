@@ -207,13 +207,20 @@ impl Completer {
 impl Drop for Broker {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
-        // Wake the blocking accept so the loop sees the flag.
-        let _ = TcpStream::connect_timeout(
+        // Wake the blocking accept so the loop sees the flag. A wake that
+        // reached the listener queues a connection accept returns, so the
+        // join is bounded. One that failed, as when no socket can be made,
+        // leaves the loop blocked: it is left to see the flag on the next
+        // connection rather than joined, so teardown never hangs.
+        let woken = TcpStream::connect_timeout(
             &SocketAddr::from((Ipv4Addr::LOCALHOST, self.shared.port)),
             Duration::from_millis(200),
-        );
+        )
+        .is_ok();
         if let Some(accept) = self.accept.take() {
-            let _ = accept.join();
+            if woken {
+                let _ = accept.join();
+            }
         }
     }
 }
@@ -242,14 +249,27 @@ fn accept_loop(listener: TcpListener, shared: Arc<Shared>, stop: Arc<AtomicBool>
                 worker_shared.active.fetch_sub(1, Ordering::SeqCst);
             });
         if spawned.is_err() {
+            // The connection closes unserved; it still leaves one record.
+            shared
+                .audit
+                .record(&audit::refusal_event("", Refusal::Busy, None));
             shared.active.fetch_sub(1, Ordering::SeqCst);
         }
     }
 }
 
+/// Serve one connection. Every way out records one audit event; a
+/// connection refused before it named its session records an anonymous one,
+/// and nothing it sent.
 fn serve(mut stream: TcpStream, shared: &Shared) {
+    let anonymous = |refusal| {
+        shared
+            .audit
+            .record(&audit::refusal_event("", refusal, None));
+    };
     let idle = Some(shared.config.idle);
     if stream.set_read_timeout(idle).is_err() || stream.set_write_timeout(idle).is_err() {
+        anonymous(Refusal::Busy);
         return;
     }
     // A connection that has not named its session yet holds a place in a
@@ -266,20 +286,20 @@ fn serve(mut stream: TcpStream, shared: &Shared) {
     ));
     drop(unidentified);
     if stream.set_read_timeout(idle).is_err() {
+        anonymous(Refusal::Busy);
         return;
     }
     let (head, rest) = match read {
         Ok(parsed) => parsed,
         Err(refusal) => {
             let _ = respond(&mut stream, 400, refusal);
+            anonymous(refusal);
             return;
         }
     };
     let Some(session) = identify(shared, &head) else {
         let _ = respond(&mut stream, 407, Refusal::ProxyIdentity);
-        shared
-            .audit
-            .record(&audit::refusal_event("", Refusal::ProxyIdentity, None));
+        anonymous(Refusal::ProxyIdentity);
         return;
     };
     let Some(_held) = Slot::take(&session.connections, shared.config.max_per_session) else {
@@ -405,8 +425,17 @@ pub(crate) fn open_upstream(
     destination: &Destination,
     route: &Route,
 ) -> Result<TcpStream, Refusal> {
+    // One deadline covers the lookup and every attempt: a name with many
+    // unreachable addresses holds its places for one connect timeout, not
+    // one per address.
+    let deadline = std::time::Instant::now() + shared.config.connect_timeout;
     let addresses: Vec<SocketAddr> = if destination.host.is_local() {
-        vec![SocketAddr::from((Ipv4Addr::LOCALHOST, destination.port))]
+        destination
+            .host
+            .loopback_addresses()
+            .into_iter()
+            .map(|address| SocketAddr::new(address, destination.port))
+            .collect()
     } else {
         if matches!(route, Route::WebRead) {
             // Each lookup of an unknown name spends budget: the name itself
@@ -420,21 +449,21 @@ pub(crate) fn open_upstream(
             .resolver
             .resolve(&destination.host, destination.port)?
     };
-    let mut last = Refusal::Upstream;
     for address in addresses {
-        match TcpStream::connect_timeout(&address, shared.config.connect_timeout) {
-            Ok(stream) => {
-                let idle = Some(shared.config.idle);
-                stream
-                    .set_read_timeout(idle)
-                    .and_then(|()| stream.set_write_timeout(idle))
-                    .map_err(|_| Refusal::Upstream)?;
-                return Ok(stream);
-            }
-            Err(_) => last = Refusal::Upstream,
+        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        if remaining.is_zero() {
+            break;
+        }
+        if let Ok(stream) = TcpStream::connect_timeout(&address, remaining) {
+            let idle = Some(shared.config.idle);
+            stream
+                .set_read_timeout(idle)
+                .and_then(|()| stream.set_write_timeout(idle))
+                .map_err(|_| Refusal::Upstream)?;
+            return Ok(stream);
         }
     }
-    Err(last)
+    Err(Refusal::Upstream)
 }
 
 /// The one-sentence answer a box client sees for a refusal. No link, no

@@ -98,6 +98,65 @@ fn staging_indexes_a_pack_and_answers_history_questions() {
     assert_eq!(staging.kept(), [first]);
 }
 
+/// A pack of exactly the objects named in `ids`, reachable or not.
+fn pack_of(dir: &Path, ids: &[String]) -> Vec<u8> {
+    let mut child = Command::new("git")
+        .args(["pack-objects", "--stdout", "-q"])
+        .current_dir(dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(format!("{}\n", ids.join("\n")).as_bytes())
+        .unwrap();
+    child.wait_with_output().unwrap().stdout
+}
+
+#[test]
+fn a_pushed_pack_names_every_object_it_carries() {
+    let root = tempfile::tempdir().unwrap();
+    let work = root.path().join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    git(&work, &["init", "-q", "-b", "main"]);
+    let first = commit(&work, "README.md", "one\n");
+    let second = commit(&work, "src/lib.rs", "two\n");
+    let stray = work.join("stray.txt");
+    std::fs::write(&stray, "an object no pushed tip reaches\n").unwrap();
+    let stray = String::from_utf8(git(&work, &["hash-object", "-w", "stray.txt"]).stdout)
+        .unwrap()
+        .trim()
+        .to_owned();
+    let staging = Staging::open(Path::new("git"), &root.path().join("staging")).unwrap();
+    assert!(staging.index(&mut &pack(&work, &first)[..]));
+    // A thin pack on top of what staging holds, plus the stray blob.
+    let listed = String::from_utf8(
+        git(
+            &work,
+            &["rev-list", "--objects", &second, &format!("^{first}")],
+        )
+        .stdout,
+    )
+    .unwrap();
+    let mut ids: Vec<String> = listed
+        .lines()
+        .map(|line| line.split(' ').next().unwrap().to_owned())
+        .collect();
+    ids.push(stray.clone());
+    let shipped = staging.index_pushed(&pack_of(&work, &ids)).unwrap();
+    let mut expected = ids.clone();
+    expected.sort();
+    let mut shipped_sorted = shipped.clone();
+    shipped_sorted.sort();
+    assert_eq!(shipped_sorted, expected);
+    assert!(shipped.contains(&stray));
+    assert!(!shipped.contains(&first));
+    assert!(staging.index_pushed(b"PACK\0\0\0\x02garbage").is_none());
+}
+
 #[test]
 fn a_broken_pack_is_not_indexed() {
     let root = tempfile::tempdir().unwrap();

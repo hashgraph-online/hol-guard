@@ -57,6 +57,8 @@ fn a_malformed_request_is_refused() {
     for map in [
         args("bad harness", "s1", &guard_home, &guard_home),
         args("codex", "s1", Path::new("relative"), &guard_home),
+        args("codex", "", &guard_home, &guard_home),
+        args("codex", " ", &guard_home, &guard_home),
         args(
             "codex",
             &"s".repeat(MAX_SESSION_ID_BYTES + 1),
@@ -122,6 +124,31 @@ fn a_session_is_reused_within_its_key_and_is_live_on_the_broker() {
     let mut reply = String::new();
     stream.read_to_string(&mut reply).unwrap();
     assert!(reply.starts_with("HTTP/1.1 403"), "{reply}");
+}
+
+#[test]
+fn a_newly_protected_branch_rebuilds_the_session() {
+    let guard_home = temp_home("egress-protected");
+    let workspace = guard_home.join("work");
+    std::fs::create_dir_all(&workspace).unwrap();
+    turn_on(&guard_home, "omp", Profile::Standard);
+    let open = || {
+        open_session(
+            &guard_home,
+            &Args(&args("omp", "a", &workspace, &guard_home)),
+        )
+        .unwrap()
+    };
+    let first = open();
+    assert_eq!(first["proxy_url"], open()["proxy_url"]);
+    let harnesses: BTreeSet<String> = ["omp".to_owned()].into_iter().collect();
+    let gate = gate::Gate::new(harnesses, Profile::Standard, BTreeSet::new())
+        .unwrap()
+        .with_protected_refs(["refs/heads/release/*".to_owned()].into_iter().collect())
+        .unwrap();
+    gate::write(&guard_home, &gate).unwrap();
+    // The old outbox holds the old patterns, so the session is not reused.
+    assert_ne!(first["proxy_url"], open()["proxy_url"]);
 }
 
 #[test]

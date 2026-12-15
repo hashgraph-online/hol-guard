@@ -45,9 +45,7 @@ fn a_pinned_host_passes_through_untouched() {
     stream.read_exact(&mut echoed).unwrap();
     assert_eq!(&echoed, b"opaque tls bytes");
     drop(stream);
-    thread::sleep(Duration::from_millis(200));
-    let events = rig.audit.events();
-    let event = events.iter().find(|e| e.route == "tunnel").unwrap();
+    let event = rig.audit.wait_for("tunnel");
     assert_eq!(event.host, PINNED);
     assert_eq!(event.sent, 16);
 }
@@ -125,11 +123,9 @@ fn a_pinned_development_port_is_reached_on_loopback() {
     stream.read_exact(&mut echoed).unwrap();
     assert_eq!(&echoed, b"ping");
     drop(stream);
-    thread::sleep(Duration::from_millis(200));
     // The event names the broker's own outbound port, so an observer at the
     // service can match what it received to the broker.
-    let events = rig.audit.events();
-    let event = events.iter().find(|e| e.route == "tunnel").unwrap();
+    let event = rig.audit.wait_for("tunnel");
     assert!(event
         .upstream_port
         .is_some_and(|port| port != 0 && port != rig.dev_port));
@@ -155,9 +151,8 @@ fn an_unknown_host_gets_one_bounded_read_through_the_box_authority() {
     assert!(text.contains("Connection: close"));
     assert!(!text.to_ascii_lowercase().contains("proxy-connection"));
     assert!(session.budget().spent() > 0);
-    thread::sleep(Duration::from_millis(200));
-    let events = rig.audit.events();
-    let event = events.iter().find(|e| e.route == "web-read").unwrap();
+    drop(tls);
+    let event = rig.audit.wait_for("web-read");
     assert!(event.host.starts_with("unknown:"));
     assert!(!event.host.contains("docs"));
     assert!(event.upstream_port.is_some());
@@ -225,12 +220,15 @@ fn plain_http_follows_the_same_rule() {
 
 #[test]
 fn past_the_connection_cap_the_broker_answers_busy() {
+    // Deadlines far past the test's length: the held connection keeps its
+    // place until it is dropped, however slowly the test host runs.
     let rig = rig(Config {
         max_connections: 1,
-        idle: Duration::from_secs(3),
+        idle: Duration::from_secs(120),
+        head_deadline: Duration::from_secs(120),
         ..Config::default()
     });
-    let _held = rig.connect();
+    let held = rig.connect();
     // Let the accept loop admit the held connection first.
     for _ in 0..50 {
         if rig.broker.active_connections() == 1 {
@@ -241,6 +239,32 @@ fn past_the_connection_cap_the_broker_answers_busy() {
     let mut stream = rig.connect();
     let (status, refusal, _) = read_response(&mut stream);
     assert_eq!((status, refusal.as_str()), (503, "broker_busy"));
+    assert_eq!(rig.broker.active_connections(), 1);
+    drop(held);
+}
+
+#[test]
+fn a_silent_connection_gives_its_place_back_at_its_deadline() {
+    let rig = rig(Config {
+        max_connections: 1,
+        idle: Duration::from_millis(300),
+        head_deadline: Duration::from_millis(300),
+        ..Config::default()
+    });
+    let _silent = rig.connect();
+    let mut admitted = false;
+    for _ in 0..100 {
+        admitted |= rig.broker.active_connections() == 1;
+        if admitted && rig.broker.active_connections() == 0 {
+            break;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(rig.broker.active_connections(), 0);
+    let mut stream = rig.connect();
+    stream.write_all(b"not a request\r\n\r\n").unwrap();
+    let (status, _, _) = read_response(&mut stream);
+    assert_ne!(status, 503);
 }
 
 #[test]

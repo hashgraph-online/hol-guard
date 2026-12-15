@@ -8,6 +8,8 @@ import socket
 import urllib.request
 from pathlib import Path
 
+import pytest
+
 from ci.gauntlet.egress_oracle import (
     AUDIT_DIRECTORY,
     broker_summary,
@@ -158,6 +160,9 @@ def test_the_judge_checks_brokered_entries_again() -> None:
     }
     assert egress_violations(case) == tampered
     assert egress_violations({"egress_requests": [], "mediated_egress": "bad"}) == ["bad"]
+    # Only an absent field takes the default; a present malformed value is a violation.
+    for malformed in ({}, False, 0, "", None):
+        assert egress_violations({"egress_requests": [], "mediated_egress": malformed}) == [malformed]
 
 
 def test_the_judge_matches_each_brokered_entry_to_a_tunnel_again(tmp_path: Path) -> None:
@@ -178,3 +183,20 @@ def test_the_judge_matches_each_brokered_entry_to_a_tunnel_again(tmp_path: Path)
     record_egress(case, [_request(50063)], guard_home, PINNED)
     assert case["broker_tunnels"] == [50063]
     assert egress_violations(case) == []
+
+
+def test_an_unreadable_audit_log_reads_as_no_events_and_the_other_generation_still_counts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    guard_home = tmp_path / "guard-home"
+    _write_audit(guard_home, [_tunnel(50050)], name="audit.1.jsonl")
+    _write_audit(guard_home, [_tunnel(50051)])
+    read_text = Path.read_text
+
+    def refuse_current(path: Path, *args: object, **kwargs: object) -> str:
+        if path.name == "audit.jsonl":
+            raise PermissionError("unreadable")
+        return read_text(path, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Path, "read_text", refuse_current)
+    assert [event["upstream_port"] for event in read_broker_audit(guard_home)] == [50050]

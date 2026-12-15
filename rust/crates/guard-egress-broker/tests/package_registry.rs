@@ -20,6 +20,8 @@ const REGISTRY: &str = "registry.packages.example.test";
 const PREFIX: &str = "/npm/private/";
 const SECRET: &str = "synthetic-registry-token-value";
 const PLACEHOLDER: &str = "synthetic-box-placeholder";
+/// What the upstream echoes in place of the lent value it received.
+const RECEIVED: &str = "<lent value received>";
 
 /// Answers every request with the head and body it received.
 fn registry_server(public: &Authority, hits: Arc<AtomicUsize>) -> SocketAddr {
@@ -59,6 +61,9 @@ fn registry_server(public: &Authority, hits: Arc<AtomicUsize>) -> SocketAddr {
                     return;
                 }
                 seen.extend_from_slice(&body);
+                // The broker stops a response that carries a lent value, so
+                // the upstream names what it received instead of echoing it.
+                let seen = String::from_utf8_lossy(&seen).replace(SECRET, RECEIVED).into_bytes();
                 let _ = write!(
                     tls,
                     "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
@@ -128,7 +133,7 @@ fn a_package_read_carries_the_token_and_never_the_placeholder() {
     ] {
         let (status, text) = registry.send("GET", target, "");
         assert_eq!(status, 200, "{target}");
-        assert!(text.contains(&format!("Authorization: Bearer {SECRET}\r\n")));
+        assert!(text.contains(&format!("Authorization: Bearer {RECEIVED}\r\n")));
         assert_eq!(text.matches("Authorization:").count(), 1);
         assert!(!text.contains(PLACEHOLDER));
     }
