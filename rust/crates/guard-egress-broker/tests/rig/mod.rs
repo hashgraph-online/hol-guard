@@ -205,20 +205,21 @@ pub fn rig_with(
 }
 
 impl Rig {
-    /// The context every test starts from: the pinned remote and the
-    /// development port, nothing lent.
+    /// The context every test starts from: the pinned read host, `remotes`
+    /// and the development port, nothing lent. The pinned host is a catalog
+    /// read, not a remote, because a repository remote is never tunnelled.
     pub fn context(&self, profile: Profile, remotes: &[String]) -> Context {
-        let mut all = vec![format!("https://{PINNED}/example-org/app.git")];
-        all.extend_from_slice(remotes);
         Context {
             profile,
             pins: Pins::derive(&PinInputs {
-                remotes: all,
+                remotes: remotes.to_vec(),
+                catalog_hosts: vec![PINNED.to_owned()],
                 development_ports: vec![self.dev_port],
                 ..PinInputs::default()
             }),
             credentials: Credentials::default(),
             reserved_ports: BTreeSet::new(),
+            outbox: None,
         }
     }
 

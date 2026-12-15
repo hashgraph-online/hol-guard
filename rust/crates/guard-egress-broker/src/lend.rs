@@ -6,7 +6,8 @@
 //! - a request the family lends to (a git fetch) goes upstream with every
 //!   credential header the box sent removed and the broker's own added;
 //! - a held effect (a git push) is refused in the box;
-//! - anything else goes upstream as the box sent it, with no credential.
+//! - anything else goes upstream as the box sent it, with no credential;
+//!   on a repository host it meets the web-read rule and its bound first.
 //!
 //! The body is read whole, up to a bound, so the known-secret filter sees it
 //! before any byte leaves, and it is sent on with a fresh `Content-Length`
@@ -16,14 +17,21 @@
 
 use std::io::{self, BufRead, BufReader, Read, Write};
 
+use guard_contracts::CredentialFamilyV1;
 use zeroize::Zeroizing;
 
 use crate::audit::{self, Event};
-use crate::credential::{family_use, Use};
+use crate::code_host;
+use crate::code_host_lend;
+use crate::credential::{family_use, git_use, Use};
 use crate::host::Destination;
 use crate::known_secret::KnownSecrets;
+use crate::outbox_remote::Service;
+use crate::outbox_serve::{self, Call};
 use crate::policy::{Refusal, Route};
 use crate::request::Head;
+use crate::response_frame;
+use crate::response_screen;
 use crate::server::{respond, Shared};
 use crate::session::Session;
 use crate::splice::copy_bounded;
@@ -37,8 +45,6 @@ const MAX_DECODED: u64 = 64 * 1024 * 1024;
 /// The most wire bytes a chunked body may take, framing included: size
 /// lines, extensions, line ends and trailers on top of the payload.
 const MAX_CHUNKED_WIRE: usize = MAX_BODY + MAX_BODY / 8;
-/// The most bytes of response heads read before a lent response streams.
-const MAX_RESPONSE_HEADS: usize = 64 * 1024;
 const MAX_LINE: usize = 1024;
 const MAX_TRAILERS: usize = 32;
 /// Headers the broker never forwards on this route: the box's framing,
@@ -68,12 +74,39 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
         audit::refusal_event(&session.id, refusal, Some(destination))
     };
     let credentials = &session.context.credentials;
-    let Some(lent) = credentials.lent(&destination.host) else {
-        return deny(box_tls, 502, Refusal::Upstream);
+    // A repository remote with nothing lent is read here too, under the git
+    // rule, so a push to it meets the outbox or the held-effect refusal.
+    let lent = credentials.lent(&destination.host);
+    let early = match lent {
+        Some(lent) => family_use(lent, &head.method, &head.target),
+        None => Some(git_use(&head.method, &head.target)),
     };
-    let usage = family_use(lent.family(), &head.method, &head.target);
-    if usage == Use::Held {
+    if lent.is_none_or(|lent| lent.family() == CredentialFamilyV1::GitHttps) {
+        if let Some(outbox) = session.context.outbox.as_deref() {
+            match outbox_serve::call(&head.method, &head.target) {
+                Some(Call::Rpc(repository, Service::ReceivePack)) => {
+                    return outbox_serve::https_push(box_tls, request, outbox, repository, rest);
+                }
+                // The refs a push starts from; the advertisement itself
+                // changes nothing.
+                Some(Call::Advertise(repository, Service::ReceivePack)) => {
+                    return outbox_serve::https_advertise(box_tls, request, outbox, repository);
+                }
+                _ => {}
+            }
+        }
+    }
+    if early == Some(Use::Held) {
         return deny(box_tls, 403, Refusal::HeldEffect);
+    }
+    // A repository remote is trusted with a git fetch and no more, lent or
+    // not: any other request meets the web-read rule an unknown host would.
+    let web = early == Some(Use::Pass)
+        && lent.is_none_or(|lent| lent.family() == CredentialFamilyV1::GitHttps);
+    if web {
+        if let Err(refusal) = terminate::admit_web_read(session, head, request.name) {
+            return deny(box_tls, 403, refusal);
+        }
     }
     let announced = match head.has_body() {
         Ok(announced) => announced,
@@ -91,17 +124,40 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
         Ok(true) => return deny(box_tls, 403, Refusal::KnownSecret),
         Err(refusal) => return deny(box_tls, 403, refusal),
     }
-    // A fetch of a repository the workspace's remotes do not name goes on
-    // with no credential, as a public read.
-    let authorization =
-        (usage == Use::Lend && lent.covers(&head.target)).then(|| lent.authorization());
+    // The API family decides on the whole request; its client credential
+    // headers never leave, lent or not, so the box's placeholder never does.
+    let (usage, learning, api) = match early {
+        Some(usage) => (usage, None, false),
+        None => {
+            let scope = credentials
+                .scope()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            let verdict = code_host_lend::verdict(&scope, &head.method, &head.target, &body);
+            (verdict.usage, verdict.learning, true)
+        }
+    };
+    if usage == Use::Held {
+        return deny(box_tls, 403, Refusal::HeldEffect);
+    }
+    // A git fetch of a repository the workspace's remotes do not name goes
+    // on with no credential, as a public read.
+    let authorization = lent
+        .filter(|lent| usage == Use::Lend && lent.covers(&head.target))
+        .map(|lent| lent.authorization());
     let host = terminate::host_header(destination, 443);
     let length = (announced || !body.is_empty()).then_some(body.len());
     let outgoing = lent_head(
         head,
-        &host,
-        authorization.as_deref().map(String::as_str),
-        length,
+        &Outgoing {
+            host: &host,
+            authorization: authorization.as_deref().map(String::as_str),
+            length,
+            strip_credentials: authorization.is_some()
+                || api
+                || lent.is_none_or(|lent| placeholder(lent.family())),
+            identity: learning.is_some(),
+        },
     );
     let mut upstream = match terminate::upstream(request) {
         Ok(upstream) => upstream,
@@ -117,24 +173,33 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
         return deny(box_tls, 502, Refusal::Upstream);
     }
     drop(outgoing);
-    // A response to a request the broker lent a credential to is screened:
-    // a remote that echoes the request's `Authorization` must not hand the
-    // credential to the box. The copy stops before a lent value passes. The
-    // screen reads raw bytes, so a response in a coding it cannot read is
-    // refused before any of it reaches the box.
-    // A screen that stops the copy has already sent the box part of the
+    // A response to a request the broker lent a credential to, or reads to
+    // learn from, is screened as it streams (`response_screen.rs`). A
+    // screen that stops the copy has already sent the box part of the
     // response, so no second status is written; the audit records the stop.
-    let (received, stopped) = if authorization.is_some() {
-        let mut reader = BufReader::new(&mut upstream.tls);
-        let heads = match checked_heads(&mut reader) {
-            Ok(heads) => heads,
+    let learn = |learning: &code_host_lend::Learning, body: &[u8]| {
+        let mut scope = credentials
+            .scope()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        code_host_lend::learn(&mut scope, learning, body);
+    };
+    let framed = response_frame::response(&mut upstream.tls, head);
+    let (received, stopped) = if authorization.is_some() || learning.is_some() {
+        let learned = learning.map(|learning| move |body: &[u8]| learn(&learning, body));
+        let known = credentials.known();
+        match response_screen::relay(framed, box_tls, known, authorization.is_some(), learned) {
+            Ok(copied) => copied,
             Err(refusal) => return deny(box_tls, 502, refusal),
-        };
-        credentials
-            .known()
-            .screened_copy(&mut io::Cursor::new(heads).chain(reader), box_tls)
+        }
     } else {
-        (copy_bounded(&mut upstream.tls, box_tls, u64::MAX).0, false)
+        // A web read keeps the web-read bound; a family's own pass does not.
+        let limit = if web {
+            request.shared.config.max_web_read_response
+        } else {
+            u64::MAX
+        };
+        (copy_bounded(&mut { framed }, box_tls, limit).0, false)
     };
     Event {
         sent: (head.size + body.len()) as u64,
@@ -146,92 +211,59 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
     }
 }
 
-/// A lent request's response heads, through the final one. Refused when a
-/// head names a content coding, or a transfer coding besides `chunked`,
-/// that the screen cannot read, or when the heads do not end in bounds.
-pub(crate) fn checked_heads(reader: &mut impl BufRead) -> Result<Vec<u8>, Refusal> {
-    let mut heads = Vec::new();
-    loop {
-        let start = heads.len();
-        response_head(reader, &mut heads).ok_or(Refusal::Upstream)?;
-        let text = String::from_utf8_lossy(&heads[start..]);
-        let mut lines = text.lines();
-        let status = lines.next().unwrap_or_default();
-        let interim = status
-            .split(' ')
-            .nth(1)
-            .is_some_and(|code| code.len() == 3 && code.starts_with('1') && code != "101");
-        for line in lines {
-            let Some((name, value)) = line.split_once(':') else {
-                continue;
-            };
-            let readable: &[&str] = match name.trim().to_ascii_lowercase().as_str() {
-                "content-encoding" => &["identity"],
-                "transfer-encoding" => &["chunked", "identity"],
-                _ => continue,
-            };
-            let unreadable = value
-                .split(',')
-                .map(|token| token.trim().to_ascii_lowercase())
-                .any(|token| !token.is_empty() && !readable.contains(&token.as_str()));
-            if unreadable {
-                return Err(Refusal::Upstream);
-            }
-        }
-        if !interim {
-            return Ok(heads);
-        }
-    }
+/// A family whose box holds a placeholder: its credential headers never
+/// leave, lent or not.
+fn placeholder(family: CredentialFamilyV1) -> bool {
+    family != CredentialFamilyV1::GitHttps
 }
 
-/// Append one response head, through its blank line, to `heads`. `None`
-/// when the stream ends first or the heads outgrow their bound.
-fn response_head(reader: &mut impl BufRead, heads: &mut Vec<u8>) -> Option<()> {
-    loop {
-        let before = heads.len();
-        let room = MAX_RESPONSE_HEADS.checked_sub(before)?;
-        (&mut *reader)
-            .take(room as u64)
-            .read_until(b'\n', heads)
-            .ok()?;
-        let line = &heads[before..];
-        if !line.ends_with(b"\n") {
-            return None;
-        }
-        if line == b"\r\n" || line == b"\n" {
-            return Some(());
-        }
-    }
-}
-
-fn expects_continue(head: &Head) -> bool {
+pub(crate) fn expects_continue(head: &Head) -> bool {
     head.values("expect")
         .any(|value| value.eq_ignore_ascii_case("100-continue"))
 }
 
-fn continue_box(box_tls: &mut BoxTls) -> io::Result<()> {
+pub(crate) fn continue_box(box_tls: &mut BoxTls) -> io::Result<()> {
     box_tls.write_all(b"HTTP/1.1 100 Continue\r\n\r\n")?;
     box_tls.flush()
 }
 
+/// What the broker changes in the head it sends upstream.
+pub(crate) struct Outgoing<'a> {
+    pub(crate) host: &'a str,
+    /// The broker's own `Authorization`, on a lent request.
+    pub(crate) authorization: Option<&'a str>,
+    /// The length of the body the broker read and sends.
+    pub(crate) length: Option<usize>,
+    /// Remove every credential header the box sent.
+    pub(crate) strip_credentials: bool,
+    /// Ask for an unencoded response, which the broker reads to learn from.
+    pub(crate) identity: bool,
+}
+
 /// The head sent upstream: the box's end-to-end headers less its framing,
-/// and on a lent request less its credentials, with the broker's
-/// `Authorization` and a `Content-Length` for the body it read.
-pub(crate) fn lent_head(
-    head: &Head,
-    host: &str,
-    authorization: Option<&str>,
-    length: Option<usize>,
-) -> Zeroizing<Vec<u8>> {
+/// and when asked less its credentials, with the broker's `Authorization`
+/// and a `Content-Length` for the body it read.
+pub(crate) fn lent_head(head: &Head, outgoing: &Outgoing<'_>) -> Zeroizing<Vec<u8>> {
+    let Outgoing {
+        host,
+        authorization,
+        length,
+        strip_credentials,
+        identity,
+    } = *outgoing;
+    // The response is read to learn from, or screened as it streams back to
+    // a lent request; both need it uncompressed.
+    let identity = identity || authorization.is_some();
     let mut out = Zeroizing::new(format!(
         "{} {} HTTP/1.1\r\nHost: {host}\r\n",
         head.method, head.target
     ));
     for (name, value) in head.forwarded_headers() {
         let lower = name.to_ascii_lowercase();
-        let lent = authorization.is_some()
-            && (CREDENTIAL_HEADERS.contains(&lower.as_str()) || lower == "accept-encoding");
-        if REFRAMED.contains(&lower.as_str()) || lent {
+        let credential = strip_credentials
+            && (CREDENTIAL_HEADERS.contains(&lower.as_str()) || code_host::drops_header(&lower));
+        let encoding = identity && lower == "accept-encoding";
+        if REFRAMED.contains(&lower.as_str()) || credential || encoding {
             continue;
         }
         out.push_str(&name);
@@ -243,8 +275,8 @@ pub(crate) fn lent_head(
         out.push_str("Authorization: ");
         out.push_str(authorization);
         out.push_str("\r\n");
-        // The response is screened as it streams back, which needs it
-        // uncompressed.
+    }
+    if identity {
         out.push_str("Accept-Encoding: identity\r\n");
     }
     if let Some(length) = length {
@@ -262,6 +294,17 @@ pub(crate) fn read_body(
     rest: &[u8],
     reader: &mut impl Read,
 ) -> Result<Vec<u8>, Refusal> {
+    read_body_within(head, announced, rest, reader, MAX_BODY)
+}
+
+/// [`read_body`] with its own bound.
+pub(crate) fn read_body_within(
+    head: &Head,
+    announced: bool,
+    rest: &[u8],
+    reader: &mut impl Read,
+    max: usize,
+) -> Result<Vec<u8>, Refusal> {
     if !announced {
         return Ok(Vec::new());
     }
@@ -271,7 +314,7 @@ pub(crate) fn read_body(
         [] => {
             let text = head.single("content-length")?.ok_or(Refusal::BadRequest)?;
             let length: usize = text.parse().map_err(|_| Refusal::BadRequest)?;
-            if length > MAX_BODY {
+            if length > max {
                 return Err(Refusal::RequestBody);
             }
             let mut body = vec![0u8; length];
@@ -280,7 +323,7 @@ pub(crate) fn read_body(
                 .map_err(|_| Refusal::BadRequest)?;
             Ok(body)
         }
-        [only] if only == "chunked" => de_chunk(&mut source),
+        [only] if only == "chunked" => de_chunk_within(&mut source, max),
         _ => Err(Refusal::RequestBody),
     }
 }
@@ -293,7 +336,11 @@ fn tokens(head: &Head, name: &str) -> Vec<String> {
         .collect()
 }
 
-fn de_chunk(reader: &mut impl BufRead) -> Result<Vec<u8>, Refusal> {
+pub(crate) fn de_chunk(reader: &mut impl BufRead) -> Result<Vec<u8>, Refusal> {
+    de_chunk_within(reader, MAX_BODY)
+}
+
+fn de_chunk_within(reader: &mut impl BufRead, max: usize) -> Result<Vec<u8>, Refusal> {
     let mut body = Vec::new();
     // Wire bytes read so far, checked before each read.
     let mut wire = 0usize;
@@ -323,7 +370,7 @@ fn de_chunk(reader: &mut impl BufRead) -> Result<Vec<u8>, Refusal> {
             }
             return Err(Refusal::BadRequest);
         }
-        if body.len() + size > MAX_BODY {
+        if body.len() + size > max {
             return Err(Refusal::RequestBody);
         }
         spend(size + 2)?;

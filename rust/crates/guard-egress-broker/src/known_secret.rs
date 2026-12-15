@@ -88,7 +88,7 @@ impl KnownSecrets {
     /// How many bytes of text one registered form can span, escaped: the
     /// window a reader keeps between reads so a form split across them is
     /// still found.
-    fn span(&self) -> usize {
+    pub(crate) fn span(&self) -> usize {
         self.forms.iter().map(|form| form.len()).max().unwrap_or(0) * 3
     }
 

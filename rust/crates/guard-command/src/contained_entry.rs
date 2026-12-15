@@ -29,6 +29,16 @@ pub const GATE_FILE: &str = "contained-entry-v1.json";
 pub const GATE_SCHEMA: &str = "guard.contained-entry.v1";
 const MAX_GATE_BYTES: u64 = 4096;
 
+/// The receipt sentence for a command whose check against the user's command
+/// rules ran out of time. The sandbox runs it only after a second check that
+/// finishes agrees, so the sink refuses a launch whose own receipt still
+/// carries this sentence.
+pub const UNFINISHED_ENTRY_REASON: &str = concat!(
+    "HOL Guard runs this command as issued in its workspace sandbox once it finishes ",
+    "checking it against your command rules, without network, home folder or credential files, ",
+    "so work outside the workspace fails there with an ordinary error.",
+);
+
 /// The harnesses whose hooks can route a call into the sandbox sink, by the
 /// harness key the hook reports. Only these can be named in the gate.
 pub const HARNESSES: [&str; 9] = [

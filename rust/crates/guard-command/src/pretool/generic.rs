@@ -1734,7 +1734,9 @@ fn evaluate_envelope(
     // its turn; what is still a generic review runs in the sandbox as issued
     // when the user turned contained entry on for this harness.
     {
-        let _entry_budget = super::search_scope_budget::begin_submission_budget(deadline);
+        let _entry_budget = super::search_scope_budget::begin_submission_budget(
+            super::workspace_contained::entry::screen_deadline(&result, deadline),
+        );
         super::workspace_contained::entry::admit(
             &mut result,
             &super::workspace_contained::entry::Call {

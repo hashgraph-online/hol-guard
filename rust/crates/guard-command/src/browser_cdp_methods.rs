@@ -18,8 +18,9 @@
 
 use guard_contracts::BrowserVerbV1;
 use BrowserVerbV1::{
-    Attach, Click, CookieRead, CookieWrite, Download, Evaluate, Intercept, Key, Navigate, Other,
-    Permission, Read, Screenshot, Scroll, StorageRead, StorageWrite, TabControl, Type, Upload,
+    AppInstall, Attach, AuthenticatorManage, Click, CookieRead, CookieWrite, Download, Evaluate,
+    ExtensionManage, Intercept, Key, Navigate, Other, Permission, ProfileManage, Read, Screenshot,
+    Scroll, StorageRead, StorageWrite, TabControl, Type, Upload,
 };
 
 /// How one protocol method resolved through the table.
@@ -63,7 +64,7 @@ pub(crate) const DOMAIN_ROWS: &[(&str, BrowserVerbV1)] = &[
     ("Ads", Other),
     ("Animation", Other),
     ("Audits", Other),
-    ("Autofill", Other),
+    ("Autofill", ProfileManage),
     ("BackgroundService", Other),
     ("BluetoothEmulation", Other),
     ("Browser", Other),
@@ -77,13 +78,13 @@ pub(crate) const DOMAIN_ROWS: &[(&str, BrowserVerbV1)] = &[
     ("DOMSnapshot", Other),
     ("DOMStorage", StorageWrite),
     ("Debugger", Evaluate),
-    ("DeviceAccess", Other),
+    ("DeviceAccess", Permission),
     ("DeviceOrientation", Other),
     ("DigitalCredentials", Other),
     ("Emulation", Other),
     ("EventBreakpoints", Evaluate),
-    ("Extensions", Other),
-    ("FedCm", Other),
+    ("Extensions", ExtensionManage),
+    ("FedCm", AuthenticatorManage),
     ("Fetch", Intercept),
     ("FileSystem", Other),
     ("FindInPage", Other),
@@ -99,7 +100,7 @@ pub(crate) const DOMAIN_ROWS: &[(&str, BrowserVerbV1)] = &[
     ("Memory", Other),
     ("Network", Other),
     ("Overlay", Other),
-    ("PWA", Other),
+    ("PWA", AppInstall),
     ("Page", Other),
     ("Performance", Other),
     ("PerformanceTimeline", Other),
@@ -108,7 +109,7 @@ pub(crate) const DOMAIN_ROWS: &[(&str, BrowserVerbV1)] = &[
     ("Runtime", Evaluate),
     ("Schema", Other),
     ("Security", Permission),
-    ("ServiceWorker", Other),
+    ("ServiceWorker", AppInstall),
     ("SmartCardEmulation", Other),
     ("Storage", StorageWrite),
     ("SystemInfo", Other),
@@ -116,7 +117,7 @@ pub(crate) const DOMAIN_ROWS: &[(&str, BrowserVerbV1)] = &[
     ("Tethering", Other),
     ("Tracing", Other),
     ("WebAudio", Other),
-    ("WebAuthn", Other),
+    ("WebAuthn", AuthenticatorManage),
     ("WebMCP", Other),
 ];
 
