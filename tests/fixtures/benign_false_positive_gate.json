@@ -27851,6 +27851,74 @@
       "expect": "allow"
     },
     {
+      "id": "session-du-home-cache-summary-errors-discarded",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "du -sh ~/.cache/suite-runner 2>/dev/null"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "session-du-home-cache-checkout-total-errors-discarded",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "du -s ~/.cache/suite-runner/trusted-main 2>/dev/null | tail -1"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-du-home-credential-store-errors-discarded",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "du -sh ~/.aws 2>/dev/null"
+      },
+      "cwd": "org",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-du-home-cache-follow-links-errors-discarded",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "du -shL ~/.cache/suite-runner 2>/dev/null"
+      },
+      "cwd": "org",
+      "expect": "not_allow"
+    },
+    {
       "id": "neg-du-home-gh-config",
       "fix_area": "negative",
       "harnesses": [
