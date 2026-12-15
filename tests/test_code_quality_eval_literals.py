@@ -33,8 +33,12 @@ class TestEvalLiterals:
         path.write_text(source, encoding="utf-8")
         assert check_no_eval(tmp_path).passed
         for call in ("eval(value)", "eval()", "globalThis.eval(value)", "new Function(value)", "new Function()"):
-            path.write_text(f"{source} {call};", encoding="utf-8")
-            assert not check_no_eval(tmp_path).passed
+            for separator in (" ", "\n"):
+                path.write_text(f"{source}{separator}{call};", encoding="utf-8")
+                result = check_no_eval(tmp_path)
+                assert not result.passed
+                expected = "new Function()" if call.startswith("new ") else "eval()"
+                assert result.message == f"Found: example.ts: {expected}"
 
     @pytest.mark.parametrize(
         "source",
@@ -57,6 +61,19 @@ class TestEvalLiterals:
         (tmp_path / "example.ts").write_text(source, encoding="utf-8")
         assert not check_no_eval(tmp_path).passed
 
+    @pytest.mark.parametrize(
+        "note",
+        [
+            "    // A previous eval (unresolved marker",
+            "// Don't use eval(value) or new Function()!",
+            "/** Never use new Function(input). */",
+            "// Avoid eval().\u2028// Avoid new Function().",
+        ],
+    )
+    def test_standalone_script_comments(self, tmp_path: Path, note: str):
+        (tmp_path / "example.ts").write_text(note, encoding="utf-8")
+        assert check_no_eval(tmp_path).passed
+
     def test_comment_prose_does_not_hide_executable_code(self, tmp_path: Path):
         path = tmp_path / "example.ts"
         note = "    // A previous eval (unresolved marker"
@@ -65,6 +82,8 @@ class TestEvalLiterals:
         for source in (
             note + "\neval(value);",
             note + "\u2028eval(value);",
+            note + "\u2029new Function(value);",
+            "/** example */ new Function(input); /* end */",
             "/* note\n// */ eval(value);",
             "const text = `\n// ${eval(value)}`;",
             "const count = 1; // note\nnew Function(value);",

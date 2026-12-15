@@ -177,20 +177,32 @@ def _is_member_access_eval(content: str, match: re.Match[str]) -> bool:
     return index > 0 and content[index - 1] == "."
 
 
+def _standalone_script_comment(line: str) -> bool:
+    text = line.strip(" \t\r")
+    # Do not hide a block terminator, template expression, or JSX boundary.
+    if any(marker in text for marker in ("`", "{", "}", "<", ">")):
+        return False
+    if text.startswith("//"):
+        return "*/" not in text
+    return text.startswith("/*") and text.endswith("*/") and text.find("*/") == len(text) - 2
+
+
 def _mask_dynamic_call_labels(content: str, *, script_comments: bool) -> str:
-    if "eval" not in content and "new Function()" not in content:
+    if "eval" not in content and "Function" not in content:
         return content
+    if script_comments:
+        content = content.replace("\u2028", "\n").replace("\u2029", "\n")
     lines = content.split("\n")
     continued = False
     for index, line in enumerate(lines):
         skip = continued
         continued = line.removesuffix("\r").endswith("\\")
-        # Only plain prose on a standalone script comment line. Delimiters can
-        # end a block comment or begin executable code in a template literal.
-        if script_comments and not skip and "eval" in line and re.fullmatch(r"[ \t]*//[\w \t#:,().—-]{1,300}", line):
-            lines[index] = line.replace("eval", "    ")
+        if skip or ("eval" not in line and "Function" not in line):
             continue
-        if skip or ("eval()" not in line and "new Function()" not in line):
+        if script_comments and _standalone_script_comment(line):
+            lines[index] = line.replace("eval", "    ").replace("Function", "        ")
+            continue
+        if "eval()" not in line and "new Function()" not in line:
             continue
         parts: list[str] = []
         offset = 0
