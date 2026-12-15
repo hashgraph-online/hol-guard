@@ -10,6 +10,7 @@ pub(super) mod context_dispatch;
 mod enrollment;
 pub(super) mod intent;
 mod link;
+mod profiles;
 pub(crate) use intent::broker_intent;
 use intent::Intent;
 use owner_access::{Action, Owner};
@@ -301,6 +302,10 @@ fn registration_identity(body: &Value) -> Result<(&str, String), (u16, Value)> {
 }
 
 pub(crate) fn broker_pair(home: &Path, body: &Value) -> (u16, Value) {
+    if body.get("profile_version").is_some() {
+        return profiles::manage(home, body)
+            .map_or_else(std::convert::identity, |value| (200, value));
+    }
     let result = if body.get("intent_id").is_some() {
         enrollment::pair_enrollment(home, body)
     } else {

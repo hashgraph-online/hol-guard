@@ -1,0 +1,120 @@
+//! Credential adapters (Silent Sandbox, GSB-T080).
+//!
+//! A contained run never holds a credential of the person it works for. The
+//! egress broker holds it, and lends it on the one route the adapter names,
+//! after it has read the request it lends it to. An adapter is the contract
+//! for one credential family:
+//!
+//! * how the resident finds the credential on the host,
+//! * which host paths hold it and so become secret-class for every box,
+//! * what the box sees in its place, and
+//! * how the broker applies the real credential to a request.
+//!
+//! The table is data. The broker and the resident read it; neither adds a
+//! family the table does not name, and a family that is not turned on in the
+//! broker gate is never discovered at all.
+
+use serde::{Deserialize, Serialize};
+
+/// One credential family. The broker gate names the families it lends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CredentialFamilyV1 {
+    /// Git over HTTPS to a repository remote's host.
+    GitHttps,
+}
+
+/// Where the resident finds the credential.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CredentialDiscoveryV1 {
+    /// `git credential fill` for the remote's host, run by the resident
+    /// outside any repository, with prompts off, so only the person's own
+    /// system and global configuration choose the helper.
+    GitCredentialHelper,
+}
+
+/// What a box sees in place of the credential.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum BoxViewV1 {
+    /// Nothing at all: the box's request carries no credential, and the
+    /// broker adds one after the request passes the adapter's rule.
+    Nothing,
+}
+
+/// How the broker applies the credential to a request it lends it to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CredentialApplicationV1 {
+    /// An `Authorization: Basic` header built from the user name and secret
+    /// the helper returned. Every credential header the box sent is removed
+    /// first.
+    BasicAuthorization,
+}
+
+/// The requests a family lends its credential to. A held effect to the same
+/// host is refused; any other request is forwarded as the box sent it, with
+/// no credential added.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LentRoutesV1 {
+    /// Smart-HTTP fetch: `GET …/info/refs?service=git-upload-pack` and
+    /// `POST …/git-upload-pack`. A push (`git-receive-pack`) is a held
+    /// effect and is refused until the outbox carries it.
+    GitFetch,
+}
+
+/// What a box's git does with an SSH remote of a host the family covers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SshRemotesV1 {
+    /// `git@host:path` and `ssh://git@host/path` become `https://host/path`
+    /// in the box's own Git configuration, so the fetch reaches the broker
+    /// and the family's lent credential. The box reads no private key and
+    /// reaches no SSH agent; any other SSH remote has no route out.
+    FetchOverHttps,
+}
+
+/// The contract for one family.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct CredentialAdapterV1 {
+    pub family: CredentialFamilyV1,
+    pub discovery: CredentialDiscoveryV1,
+    /// Paths under the home folder that hold this family's credential. Every
+    /// box treats them as secret-class: no read, no write.
+    pub secret_class_paths: &'static [&'static str],
+    pub box_view: BoxViewV1,
+    pub application: CredentialApplicationV1,
+    pub lent_routes: LentRoutesV1,
+    pub ssh_remotes: SshRemotesV1,
+}
+
+/// Every adapter the broker knows.
+pub const CREDENTIAL_ADAPTERS_V1: &[CredentialAdapterV1] = &[CredentialAdapterV1 {
+    family: CredentialFamilyV1::GitHttps,
+    discovery: CredentialDiscoveryV1::GitCredentialHelper,
+    // The plain-text store `git credential-store` keeps, in both of the
+    // places it reads, and the cache daemon's socket directory.
+    secret_class_paths: &[
+        ".git-credentials",
+        ".config/git/credentials",
+        ".cache/git/credential",
+        ".git-credential-cache",
+    ],
+    box_view: BoxViewV1::Nothing,
+    application: CredentialApplicationV1::BasicAuthorization,
+    lent_routes: LentRoutesV1::GitFetch,
+    ssh_remotes: SshRemotesV1::FetchOverHttps,
+}];
+
+/// The adapter for `family`.
+pub fn credential_adapter_v1(family: CredentialFamilyV1) -> Option<&'static CredentialAdapterV1> {
+    CREDENTIAL_ADAPTERS_V1
+        .iter()
+        .find(|adapter| adapter.family == family)
+}
+
+#[cfg(test)]
+#[path = "credential_adapter_tests.rs"]
+mod tests;
