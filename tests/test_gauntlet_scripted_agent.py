@@ -21,6 +21,7 @@ from ci.gauntlet.scripted import (
     harness_failed,
     known_gaps,
     percentile,
+    report_broker_routes,
     runs_alone,
     scripted_catalog,
     shard,
@@ -333,3 +334,16 @@ def test_a_timed_out_command_stops_the_processes_it_started(tmp_path: Path) -> N
 def test_a_command_in_time_returns_its_status_and_output(tmp_path: Path) -> None:
     status, output = scripted_agent.run_command("echo done; exit 3", cwd=tmp_path, env=dict(os.environ))
     assert (status, output) == (3, b"done\n")
+
+
+def test_a_failed_broker_case_names_its_routes_in_the_job_log(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    line = "broker-example-read: broker routes seen [('tunnel', 'registry.example.test', 443, None)]"
+    (tmp_path / "broker-example-read.scripted.stderr.txt").write_text(f"noise\n{line}\n", encoding="utf-8")
+    passed = "broker-example-push: broker routes seen [('deny', 'registry.example.test', 443, None)]"
+    (tmp_path / "broker-example-push.scripted.stderr.txt").write_text(passed + "\n", encoding="utf-8")
+
+    report_broker_routes(tmp_path, {"broker-example-read"})
+
+    assert capsys.readouterr().err == line + "\n"
