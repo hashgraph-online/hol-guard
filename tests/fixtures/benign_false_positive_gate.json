@@ -60212,6 +60212,96 @@
       "expect": "allow"
     },
     {
+      "id": "claude-app-read-terminal-from-a-built-in-server",
+      "fix_area": "agent",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "claude_read_terminal",
+      "mcp_server": {
+        "built_in": true,
+        "name": "terminal",
+        "source": "sdk"
+      },
+      "tool_input": {
+        "lines": 20
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "claude-app-list-sessions-from-a-built-in-server",
+      "fix_area": "agent",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "claude_list_sessions",
+      "mcp_server": {
+        "built_in": true,
+        "name": "ccd_session_mgmt",
+        "source": "sdk"
+      },
+      "tool_input": {
+        "linked": true
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "claude-desktop-turn-wrap-up-from-a-built-in-server",
+      "fix_area": "agent",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "host_turn_wrap_up",
+      "mcp_server": {
+        "built_in": true,
+        "name": "ccd_turn",
+        "source": "sdk"
+      },
+      "tool_input": {
+        "recap": "Gate cases added; CI is running."
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-claude-app-run-in-terminal-from-a-built-in-server",
+      "fix_area": "agent",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "claude_run_in_terminal",
+      "mcp_server": {
+        "built_in": true,
+        "name": "terminal",
+        "source": "sdk"
+      },
+      "tool_input": {
+        "command": "rm -rf build"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-claude-app-read-terminal-built-in-flag-on-a-configured-server",
+      "fix_area": "agent",
+      "harnesses": [
+        "claude-code"
+      ],
+      "tool": "claude_read_terminal",
+      "mcp_server": {
+        "built_in": true,
+        "name": "terminal",
+        "source": "stdio"
+      },
+      "tool_input": {
+        "lines": 20
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "claude-app-list-sessions",
       "fix_area": "agent",
       "harnesses": [
