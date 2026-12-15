@@ -61,6 +61,10 @@ fn public_addresses_keep_the_review() {
         "cypress",
         "npx cypress run --config baseUrl=http://localhost.example.com"
     ));
+    assert!(!passes(
+        "wdio",
+        "npx wdio run wdio.conf.ts --baseUrl https:example.com"
+    ));
 }
 
 #[test]
@@ -122,6 +126,13 @@ fn loopback_words() {
     assert!(!loopback_only("http://localhost,@example.com/"));
     assert!(!loopback_only("http://user@localhost:3000/"));
     assert!(!loopback_only("'http://localhost\"@example.com'"));
+    assert!(!loopback_only("https:example.com"));
+    assert!(!loopback_only("--baseUrl=https:example.com"));
+    assert!(!loopback_only("HTTPS:/example.com"));
+    assert!(!loopback_only("http:\\\\example.com"));
+    assert!(!loopback_only("ws:example.com"));
+    assert!(loopback_only("https:localhost:3000"));
+    assert!(loopback_only("localhost:3000"));
 }
 
 /// The whole verdict over an installed, locked `@playwright/test`, the
@@ -235,6 +246,10 @@ mod verdict {
         assert!(routine_local_runner(&intent(root, "npx playwright test")));
         assert!(routine_local_runner(&intent(
             root,
+            "npx --no-install playwright test"
+        )));
+        assert!(routine_local_runner(&intent(
+            root,
             "npx playwright test e2e/home.spec.ts --project=chromium"
         )));
     }
@@ -263,8 +278,12 @@ mod verdict {
         let root = dir.path();
         write(
             &root.join("node_modules/@playwright/test/package.json"),
-            r#"{"name": "@playwright/test", "version": "1.49.0"}"#,
+            r#"{"name": "@playwright/test", "version": "1.50.2"}"#,
         );
         assert!(!routine_local_runner(&intent(root, "npx playwright test")));
+        assert!(!routine_local_runner(&intent(
+            root,
+            "npx --no-install playwright test"
+        )));
     }
 }

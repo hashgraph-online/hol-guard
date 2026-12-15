@@ -43,6 +43,13 @@ pub(super) fn browser_runner_arguments(package_name: &str, tokens: &[String]) ->
         && option_values_hold(rest)
 }
 
+/// Whether a runner name is one of the browser runners.
+pub(super) fn is_browser_runner(package_name: &str) -> bool {
+    RUN_SUBCOMMANDS
+        .iter()
+        .any(|(name, _)| *name == package_name)
+}
+
 /// Checks one option value.
 type ValueCheck = fn(&str) -> bool;
 
@@ -113,21 +120,31 @@ fn plain_browser_name(name: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b':' | b'_'))
 }
 
-/// Whether every address in one word is loopback. A word with no `://`
-/// names no address. The authority runs to the next `/`, `?` or `#`, and any
-/// character a loopback authority cannot hold (a quote, a comma, `@` for a
-/// user) refuses the word rather than ending the authority early.
+/// Whether every address in one word is loopback. An address starts after `://`, or after a
+/// web scheme and its colon with any slashes left out (`https:example.test`), since the
+/// runners' URL parsers read both as the same site. The authority runs to the next `/`, `\\`,
+/// `?` or `#`, and any character a loopback authority cannot hold (a quote, a comma, `@` for
+/// a user) refuses the word rather than ending the authority early.
 fn loopback_only(word: &str) -> bool {
-    let mut remaining = word;
-    while let Some(at) = remaining.find("://") {
-        let after = &remaining[at + 3..];
-        let end = after.find(['/', '?', '#']).unwrap_or(after.len());
-        if !loopback_authority(&after[..end]) {
-            return false;
-        }
-        remaining = &after[end..];
-    }
-    true
+    address_starts(word).all(|start| {
+        let after = &word[start..];
+        let end = after.find(['/', '\\', '?', '#']).unwrap_or(after.len());
+        loopback_authority(&after[..end])
+    })
+}
+
+/// Byte offsets in `word` where an address authority starts.
+fn address_starts(word: &str) -> impl Iterator<Item = usize> + '_ {
+    word.match_indices(':').filter_map(move |(colon, _)| {
+        let scheme_start = word[..colon]
+            .rfind(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-')))
+            .map_or(0, |at| at + 1);
+        let scheme = word[scheme_start..colon].to_ascii_lowercase();
+        let rest = &word[colon + 1..];
+        let slashes = rest.len() - rest.trim_start_matches(['/', '\\']).len();
+        let web = matches!(scheme.as_str(), "http" | "https" | "ws" | "wss");
+        (web || rest.starts_with("//")).then_some(colon + 1 + slashes)
+    })
 }
 
 /// `localhost`, `127.0.0.1` or `[::1]`, with an optional port and no user.

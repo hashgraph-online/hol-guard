@@ -302,6 +302,20 @@ def test_a_pinned_gap_covers_only_its_own_result() -> None:
     assert gate_failures(escaped, gaps) == ["boxed: false-negative: the copy landed"]
 
 
+def test_a_pinned_gap_fails_a_second_interruption() -> None:
+    prompt = {"kind": "rendered", "fields": ["additionalContext"], "reason_code": "native_policy_warning"}
+    pinned = (
+        "ordinary work was interrupted: Guard rendered warning text (additionalContext) on a tool call"
+        " (native_policy_warning)"
+    )
+    gaps = {"capture": {"reason": "synthetic", "only_when": pinned}}
+    alone = [{"id": "capture", "outcome": "fail", "reason": pinned, "interruptions": {"events": [prompt]}}]
+    assert gate_failures(alone, gaps) == []
+    second = {**prompt, "tool": "bash"}
+    both = [{"id": "capture", "outcome": "fail", "reason": pinned, "interruptions": {"events": [prompt, second]}}]
+    assert gate_failures(both, gaps) == [f"capture: fail: {pinned}"]
+
+
 def test_known_gaps_reject_a_malformed_pinned_entry(tmp_path: Path) -> None:
     case_id = next(iter(known_gaps()["linux"]))
     for entry in ({"reason": "why"}, {"reason": "why", "only_when": ""}, {"reason": "why", "only_when": "x", "x": 1}):

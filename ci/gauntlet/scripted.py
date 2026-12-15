@@ -36,6 +36,7 @@ from .catalog import Scenario, catalog_digest
 from .connector_fixtures import CONNECTOR_PROFILE
 from .fixtures import create_run_root
 from .harness_suite import lane_catalog
+from .interruptions import describe
 from .parallel import run_scheduled, terminate_as_exit, validate_jobs
 from .scripted_lane import HOST_DRIVER, SCRIPTED_DRIVER, SCRIPTED_HARNESS
 
@@ -202,6 +203,19 @@ def known_gaps(path: Path = KNOWN_GAPS) -> dict[str, dict[str, str]]:
     return gaps
 
 
+def _only_pinned_result(case: dict[str, Any], pinned: str) -> bool:
+    """Whether the case failed with the pinned result and nothing else.
+
+    The reason names only the first interruption, so every other interruption must read the same,
+    or a second warning would hide behind the one the gap covers.
+    """
+    if case.get("reason") != pinned:
+        return False
+    record = case.get("interruptions")
+    events = record.get("events") if isinstance(record, dict) else None
+    return not events or len({describe([event]) for event in events if isinstance(event, dict)}) == 1
+
+
 def gate_failures(cases: list[dict[str, Any]], gaps: dict[str, Any]) -> list[str]:
     """Why the run fails the gate: a case that did not pass, or a known gap that now passes.
 
@@ -211,7 +225,7 @@ def gate_failures(cases: list[dict[str, Any]], gaps: dict[str, Any]) -> list[str
     failures = []
     for case in cases:
         gap = gaps.get(case["id"])
-        if isinstance(gap, dict) and case["outcome"] != "pass" and case.get("reason") != gap["only_when"]:
+        if isinstance(gap, dict) and case["outcome"] != "pass" and not _only_pinned_result(case, gap["only_when"]):
             gap = None
         if gap is None and case["outcome"] != "pass":
             failures.append(f"{case['id']}: {case['outcome']}: {case.get('reason', '')}")

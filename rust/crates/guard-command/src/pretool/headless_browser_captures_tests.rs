@@ -28,7 +28,12 @@ fn a_bare_extension_or_another_kind_of_file_is_refused() {
 
 #[test]
 fn a_capture_path_the_browser_would_not_expand_is_refused() {
-    let home = tempfile::tempdir().unwrap();
+    // A plain name: the default `.tmpXXXX` directory is hidden, so every path
+    // under it would be refused for that reason alone.
+    let home = tempfile::Builder::new()
+        .prefix("guard-capture")
+        .tempdir()
+        .unwrap();
     let workspace = home.path().join("project");
     std::fs::create_dir_all(workspace.join(".git")).unwrap();
     std::fs::create_dir_all(workspace.join("shots")).unwrap();

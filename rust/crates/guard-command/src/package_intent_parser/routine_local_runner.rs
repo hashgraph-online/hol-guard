@@ -136,7 +136,10 @@ pub(super) fn routine_local_runner(intent: &PackageIntent) -> bool {
         return false;
     }
 
-    let local_only = install_refused(&intent.package_manager, &intent.command_tokens);
+    // A browser runner still needs matching lockfiles when it cannot fetch: the browser
+    // build it drives came with the locked install, so drift keeps the review.
+    let local_only = install_refused(&intent.package_manager, &intent.command_tokens)
+        && !browser::is_browser_runner(package_name);
     if execution.manifests.is_empty() || (execution.lockfiles.is_empty() && !local_only) {
         return false;
     }
