@@ -10538,8 +10538,8 @@ function DriverUpdateCards(props) {
               samePublisher ? "same publisher" : "from a different publisher"
             ] })
           ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1", children: samePublisher ? "Guard keeps the current version until you choose. Updating re-pins and records the new version." : "The account that published this version is not the one that published the version you run. Check the release before you update." }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-3 flex flex-wrap gap-2", children: update.harnesses.map((harness) => {
+          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1", children: samePublisher ? "Guard keeps the current version until you choose. Updating re-pins and records the new version." : `The account that published this version is not the one that published the version you run. Guard offers no update button for it. Check the release, then pin it by hand with hol-guard browser connect ${update.driver} --harness <AI tool> --pin ${update.version}.` }),
+          samePublisher ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-3 flex flex-wrap gap-2", children: update.harnesses.map((harness) => {
             const path = browserConnectPath({ driver: update.driver, harness, version: update.version ?? void 0 });
             return /* @__PURE__ */ jsxRuntimeExports.jsxs(
               "a",
@@ -10558,10 +10558,10 @@ function DriverUpdateCards(props) {
               },
               harness
             );
-          }) })
+          }) }) : null
         ]
       },
-      update.driver
+      `${update.driver}:${update.pinnedVersion}`
     );
   }) });
 }

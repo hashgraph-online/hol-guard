@@ -87,9 +87,10 @@ pub struct DaemonSessionClaimsV1 {
     #[serde(default)]
     pub driver: Option<String>,
     /// The exact driver version that link session may pin; `None` keeps the
-    /// version Guard ships with.
+    /// version Guard ships with. Signed as `driver_version`: the session's own
+    /// `version` claim names the session format.
     #[serde(default)]
-    pub version: Option<String>,
+    pub driver_version: Option<String>,
 }
 
 /// The request-body fields a claim may be compared against.

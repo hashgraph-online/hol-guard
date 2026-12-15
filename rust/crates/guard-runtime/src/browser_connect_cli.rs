@@ -73,7 +73,9 @@ pub(crate) fn run_in(
         Ok(plan) => plan,
         Err(failure) => return fail(failure.code, &failure.message, out, err),
     };
-    let pinned = (!plan.pin.is_shipped(plan.driver)).then_some(plan.pin.version.as_str());
+    // Any version named on the command line stays in the link, the shipped
+    // one too: naming it is what moves an entry Guard pinned elsewhere back.
+    let pinned = request.pin.map(|_| plan.pin.version.as_str());
     let home = Path::new(guard_home);
     let records_only = plan.records_only(home);
     let link = if plan.writes() || records_only {

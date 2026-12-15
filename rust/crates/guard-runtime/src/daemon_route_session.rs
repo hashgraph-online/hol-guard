@@ -181,7 +181,7 @@ fn connect_target_matches(
     };
     payload.driver.as_deref() == Some(driver)
         && payload.harness.as_deref() == Some(harness)
-        && payload.version == claims.version
+        && payload.version == claims.driver_version
 }
 
 /// What a session opened from an agent-handed approval link may do.

@@ -41,7 +41,7 @@ fn link(version: Option<&str>) -> DaemonSessionClaimsV1 {
         surface: Some(BROWSER_CONNECT_SURFACE.to_owned()),
         driver: Some("browser.playwright-mcp".to_owned()),
         harness: Some("codex".to_owned()),
-        version: version.map(str::to_owned),
+        driver_version: version.map(str::to_owned),
         ..Default::default()
     }
 }

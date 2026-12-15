@@ -611,7 +611,7 @@ fn verified_claims(session: &str, token: &[u8], now: i128) -> Option<DaemonSessi
         managers: strings(&claims, "managers"),
         request_id: text(&claims, "request_id"),
         driver: text(&claims, "driver"),
-        version: text(&claims, "version"),
+        driver_version: text(&claims, "driver_version"),
     })
 }
 

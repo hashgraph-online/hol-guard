@@ -293,7 +293,7 @@ pub(crate) fn plan_pinned(
             driver.server,
             driver.command,
             &args,
-            &|entry| driver.runs_package(entry) && !entry_turned_off(entry),
+            &|entry| driver.has_guard_shape(entry) && !entry_turned_off(entry),
         )
     });
     let server = repin

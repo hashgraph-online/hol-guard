@@ -90,6 +90,11 @@ function PinFact(props) {
     pin.samePublisher === true && !pin.shipped ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "block text-brand-dark/70", children: "Same publisher as the version Guard ships." }) : null
   ] });
 }
+function confirmLabel(preview, repin, busy) {
+  if (busy) return repin ? "Pinning…" : "Connecting…";
+  if (repin) return `Pin version ${preview.pin?.version ?? ""}`.trim();
+  return `Connect ${preview.driverLabel}`;
+}
 function PinWarnings(props) {
   const warnings = props.preview.pin?.warnings ?? [];
   if (warnings.length === 0) return null;
@@ -140,7 +145,7 @@ function BrowserConnectPage(props) {
     setBusy(true);
     setError(null);
     try {
-      const { driverRecorded } = await confirmBrowserConnect(preview2);
+      const { driverRecorded } = await confirmBrowserConnect(preview2, version);
       setPage({ kind: "connected", preview: preview2, driverRecorded });
     } catch (caught) {
       setError(connectFailureMessage(caught));
@@ -148,7 +153,7 @@ function BrowserConnectPage(props) {
     } finally {
       setBusy(false);
     }
-  }, []);
+  }, [version]);
   const preview = page.kind === "ready" || page.kind === "connected" ? page.preview : null;
   const cancel = reactExports.useCallback(() => {
     if (bound) setPage({ kind: "cancelled" });
@@ -230,6 +235,8 @@ function ReadyBody(props) {
           ". Recording it changes no settings."
         ] })
       ] }),
+      preview.pin ? /* @__PURE__ */ jsxRuntimeExports.jsx("dl", { className: "mt-6 border-y border-brand-dark/10", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Fact, { label: "Version", children: /* @__PURE__ */ jsxRuntimeExports.jsx(PinFact, { pin: preview.pin }) }) }) : null,
+      /* @__PURE__ */ jsxRuntimeExports.jsx(PinWarnings, { preview }),
       props.error ? /* @__PURE__ */ jsxRuntimeExports.jsx(Notice, { tone: "attention", role: "alert", children: props.error }) : null,
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-6 flex flex-col-reverse gap-3 sm:flex-row", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: SECONDARY, disabled: props.busy, onClick: props.onCancel, children: "Cancel" }),
@@ -282,7 +289,7 @@ function ReadyBody(props) {
         void props.onReload();
       }, children: "Review again" }) : /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: PRIMARY, disabled: props.busy || preview.challenge === null, onClick: () => {
         void props.onConfirm(preview);
-      }, children: props.busy ? repin ? "Pinning…" : "Connecting…" : repin ? `Pin version ${preview.pin?.version ?? ""}`.trim() : `Connect ${preview.driverLabel}` })
+      }, children: confirmLabel(preview, repin, props.busy) })
     ] })
   ] });
 }

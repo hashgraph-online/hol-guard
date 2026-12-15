@@ -37,20 +37,36 @@ pub(super) fn owns(method: &str, path: &str) -> bool {
 }
 
 /// The driver connect routes read the AI tools' settings, not the store, so
-/// they run without the storage gate and keep a ledger of their own.
+/// they run without the storage gate and keep a ledger of their own. A
+/// registry document a preview or connect needs is read before the ledger
+/// lock, and the read-only routes never take it, so a slow registry never
+/// holds up another connect.
 fn connect_answer(config: &ReadConfig, now_ms: u64, path: &str, body: &[u8]) -> RouteAnswer {
     static LEDGER: OnceLock<Mutex<ProofLedger>> = OnceLock::new();
-    let mut ledger = LEDGER
-        .get_or_init(|| Mutex::new(ProofLedger::new()))
-        .lock()
-        .unwrap_or_else(|poison| poison.into_inner());
+    let prefetched = connect_routes::registry_driver(path, body).map(|driver| {
+        (
+            driver.id,
+            crate::browser_driver_pin::registry_document(driver),
+        )
+    });
+    let registry = |driver: &crate::browser_driver_connect::Driver| match &prefetched {
+        Some((id, document)) if *id == driver.id => document.clone(),
+        _ => crate::browser_driver_pin::registry_document(driver),
+    };
     let environment = Environment::current();
     let context = ConnectContext {
         environment: environment.as_ref(),
         guard_home: Path::new(&config.guard_home),
         now_ms,
-        registry: &crate::browser_driver_pin::registry_document,
+        registry: &registry,
     };
+    if !connect_routes::needs_ledger(path) {
+        return connect_routes::answer(&mut ProofLedger::new(), &context, path, body);
+    }
+    let mut ledger = LEDGER
+        .get_or_init(|| Mutex::new(ProofLedger::new()))
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner());
     connect_routes::answer(&mut ledger, &context, path, body)
 }
 

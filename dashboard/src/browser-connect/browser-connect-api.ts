@@ -169,16 +169,18 @@ export async function previewBrowserConnect(target: BrowserConnectTarget): Promi
  * Writes the previewed entry and answers whether Guard recorded the driver
  * version. A file changed since the preview answers `settings_changed` (409);
  * a confirmation that only records answers `driver_not_recorded` (503) when
- * the store cannot be written.
+ * the store cannot be written. `version` is the one the link named, sent
+ * even when it is the shipped version: naming it is what moves an entry Guard
+ * pinned at another version back.
  */
-export async function confirmBrowserConnect(preview: BrowserConnectPreview): Promise<{ driverRecorded: boolean }> {
+export async function confirmBrowserConnect(preview: BrowserConnectPreview, version?: string): Promise<{ driverRecorded: boolean }> {
   if (preview.challenge === null) throw new BrowserConnectError("browser_nothing_to_change", 400);
   const answer = await post("/v1/browser/drivers/connect", {
     driver: preview.driverId,
     harness: preview.harness,
     before_sha256: preview.beforeSha256,
     proof: preview.challenge,
-    ...(preview.pin && !preview.pin.shipped ? { version: preview.pin.version } : {}),
+    ...(version ? { version } : {}),
   });
   return { driverRecorded: answer.driver_recorded === true };
 }

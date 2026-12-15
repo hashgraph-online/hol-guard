@@ -76,6 +76,26 @@ pub(crate) fn answer(
     answered.unwrap_or_else(|refused| refused)
 }
 
+/// Whether a route spends or issues a challenge, so it needs the proof
+/// ledger. The read routes never touch it and run without its lock.
+pub(crate) fn needs_ledger(path: &str) -> bool {
+    matches!(path, CONNECT_PREVIEW | CONNECT)
+}
+
+/// The driver whose registry document a preview or connect will read: one
+/// that names a version other than the shipped one. The daemon reads it
+/// before it takes the ledger lock, so a slow registry never holds up
+/// another connect.
+pub(crate) fn registry_driver(path: &str, body: &[u8]) -> Option<&'static connect::Driver> {
+    if !needs_ledger(path) {
+        return None;
+    }
+    let fields: serde_json::Map<String, Value> = serde_json::from_slice(body).ok()?;
+    let driver = connect::driver(fields.get("driver")?.as_str()?)?;
+    let version = fields.get("version")?.as_str()?;
+    (version != driver.version()).then_some(driver)
+}
+
 fn refusal(status: u16, failure: &Failure) -> RouteAnswer {
     RouteAnswer {
         status,
@@ -133,42 +153,52 @@ fn target(fields: &serde_json::Map<String, Value>) -> Result<Target, RouteAnswer
     Ok((text("driver")?, text("harness")?, version))
 }
 
-/// What the Browser area may offer for each driver Guard recorded, and the AI
-/// tools whose settings already start it, so one click re-pins the right
-/// entry. A driver whose registry document cannot be read says so and offers
+/// What the Browser area may offer for each driver Guard recorded. Each AI
+/// tool is checked against the version its own entry starts, so a tool left
+/// behind after another moved on is still offered the update. Tools on the
+/// same version share a row, and one click re-pins only the entries named.
+/// A driver whose registry document cannot be read says so and offers
 /// nothing.
 fn updates(context: &ConnectContext<'_>, environment: &Environment) -> RouteAnswer {
     let now = chrono::Utc::now();
-    let rows: Vec<Value> = DRIVERS
-        .iter()
-        .filter_map(|driver| {
-            let pinned =
-                crate::browser_driver_record::recorded_version(context.guard_home, driver)?;
-            let check = (context.registry)(driver).map(|document| {
-                crate::browser_driver_update::check(
-                    &pinned,
-                    &crate::browser_driver_update::releases(&document),
-                    now,
-                )
-                .to_json()
+    let mut rows: Vec<Value> = Vec::new();
+    for driver in DRIVERS.iter() {
+        let Some(recorded) =
+            crate::browser_driver_record::recorded_version(context.guard_home, driver)
+        else {
+            continue;
+        };
+        let mut by_version: std::collections::BTreeMap<String, Vec<&str>> =
+            std::collections::BTreeMap::new();
+        for (harness, _) in HARNESSES.iter() {
+            let Ok(plan) = connect::plan(driver.id, harness, environment) else {
+                continue;
+            };
+            if plan.server.action != "already_connected" {
+                continue;
+            }
+            if let Some(version) = plan.pinned_launch {
+                by_version.entry(version).or_default().push(harness);
+            }
+        }
+        if by_version.is_empty() {
+            by_version.insert(recorded, Vec::new());
+        }
+        let releases = (context.registry)(driver)
+            .map(|document| crate::browser_driver_update::releases(&document));
+        for (pinned, harnesses) in by_version {
+            let check = releases.as_ref().map(|releases| {
+                crate::browser_driver_update::check(&pinned, releases, now).to_json()
             });
-            let harnesses: Vec<&str> = HARNESSES
-                .iter()
-                .map(|(harness, _)| *harness)
-                .filter(|harness| {
-                    connect::plan(driver.id, harness, environment)
-                        .is_ok_and(|plan| plan.server.action == "already_connected")
-                })
-                .collect();
-            Some(json!({
+            rows.push(json!({
                 "driver": driver.id,
                 "label": driver.label,
                 "pinned_version": pinned,
                 "harnesses": harnesses,
                 "update": check.unwrap_or_else(|| json!({"state": "unknown"})),
-            }))
-        })
-        .collect();
+            }));
+        }
+    }
     ok(json!({ "updates": rows }))
 }
 

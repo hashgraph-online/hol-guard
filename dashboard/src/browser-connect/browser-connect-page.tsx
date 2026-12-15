@@ -138,7 +138,14 @@ function PinFact(props: { pin: NonNullable<BrowserConnectPreview["pin"]> }) {
   );
 }
 
-/** Reasons to look twice at a version chosen by hand, shown before Connect. */
+/** The confirm button's words for a new entry or a re-pin, and while it runs. */
+function confirmLabel(preview: BrowserConnectPreview, repin: boolean, busy: boolean): string {
+  if (busy) return repin ? "Pinning…" : "Connecting…";
+  if (repin) return `Pin version ${preview.pin?.version ?? ""}`.trim();
+  return `Connect ${preview.driverLabel}`;
+}
+
+/** Reasons to look twice at a version chosen by hand, shown before Connect or Record. */
 function PinWarnings(props: { preview: BrowserConnectPreview }) {
   const warnings = props.preview.pin?.warnings ?? [];
   if (warnings.length === 0) return null;
@@ -206,7 +213,7 @@ export function BrowserConnectPage(props: { target: BrowserConnectTarget; onNavi
     setBusy(true);
     setError(null);
     try {
-      const { driverRecorded } = await confirmBrowserConnect(preview);
+      const { driverRecorded } = await confirmBrowserConnect(preview, version);
       setPage({ kind: "connected", preview, driverRecorded });
     } catch (caught) {
       setError(connectFailureMessage(caught));
@@ -214,7 +221,7 @@ export function BrowserConnectPage(props: { target: BrowserConnectTarget; onNavi
     } finally {
       setBusy(false);
     }
-  }, []);
+  }, [version]);
 
   const preview = page.kind === "ready" || page.kind === "connected" ? page.preview : null;
   const cancel = useCallback(() => {
@@ -291,6 +298,8 @@ export function ReadyBody(props: {
           <p className="font-semibold">Connected{preview.connectedAs.length ? ` as ${preview.connectedAs.join(", ")}` : ""}, but Guard has not recorded this version yet.</p>
           <p>Until it does, Guard asks each time {preview.harnessLabel} starts {preview.driverLabel}. Recording it changes no settings.</p>
         </Notice>
+        {preview.pin ? <dl className="mt-6 border-y border-brand-dark/10"><Fact label="Version"><PinFact pin={preview.pin} /></Fact></dl> : null}
+        <PinWarnings preview={preview} />
         {props.error ? <Notice tone="attention" role="alert">{props.error}</Notice> : null}
         <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row">
           <button type="button" className={SECONDARY} disabled={props.busy} onClick={props.onCancel}>Cancel</button>
@@ -345,7 +354,7 @@ export function ReadyBody(props: {
           <button type="button" className={PRIMARY} disabled={props.busy} onClick={() => { void props.onReload(); }}>Review again</button>
         ) : (
           <button type="button" className={PRIMARY} disabled={props.busy || preview.challenge === null} onClick={() => { void props.onConfirm(preview); }}>
-            {props.busy ? (repin ? "Pinning…" : "Connecting…") : repin ? `Pin version ${preview.pin?.version ?? ""}`.trim() : `Connect ${preview.driverLabel}`}
+            {confirmLabel(preview, repin, props.busy)}
           </button>
         )}
       </div>

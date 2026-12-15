@@ -235,6 +235,15 @@ for (const path of ["/v1/browser/drivers/connect/apply", "/v1/browser/drivers/co
   assert.match(html, /A different account published 99\.0\.0/);
   assert.match(html, /Pin version 99\.0\.0/);
   assert.equal(normalizePreview(answer).pin, null);
+  // Recording a hand-pinned version grants the same approval, so it shows the same facts first.
+  const recordOnly = render(normalizePreview({ ...answer, action: "already_connected", connected_as: ["web"], records_only: true, pin: pinned.pin && {
+    version: "99.0.0", shipped: false, published_at: "2026-02-01T00:00:00+00:00", same_publisher: false,
+    warnings: ["A different account published 99.0.0 than the version Guard ships."],
+  } }), null, false);
+  assert.match(recordOnly, /Record this version/);
+  assert.match(recordOnly, /chosen by hand/);
+  assert.match(recordOnly, /Check this version before you connect it/);
+  assert.match(recordOnly, /A different account published 99\.0\.0/);
 }
 
 // The update check offers only a version past the cool-down, for the AI tools
@@ -256,7 +265,10 @@ for (const path of ["/v1/browser/drivers/connect/apply", "/v1/browser/drivers/co
   assert.match(html, /Update in Cursor/);
   assert.doesNotMatch(html, /Chrome DevTools/);
   const changed = [{ ...updates[0], state: "publisher_changed" as const }];
-  assert.match(renderToStaticMarkup(createElement(DriverUpdateCards, { updates: changed })), /from a different publisher/);
+  const changedHtml = renderToStaticMarkup(createElement(DriverUpdateCards, { updates: changed }));
+  assert.match(changedHtml, /from a different publisher/);
+  assert.doesNotMatch(changedHtml, /<a /, "a publisher change offers no update link");
+  assert.match(changedHtml, /--pin 0\.0\.90/, "it says how to pin by hand");
   assert.equal(renderToStaticMarkup(createElement(DriverUpdateCards, { updates: [] })), "");
   assert.deepEqual(normalizeUpdates({ updates: "nope" }), []);
 }
@@ -279,10 +291,13 @@ for (const path of ["/v1/browser/drivers/connect/apply", "/v1/browser/drivers/co
       return new Response(JSON.stringify({ connected: true, driver_recorded: true }), { status: 200 });
     };
     const pin = { version: "99.0.0", shipped: false, publishedAt: null, samePublisher: true, warnings: [] };
-    await confirmBrowserConnect({ ...preview, pin });
-    await confirmBrowserConnect({ ...preview, pin: { ...pin, version: "0.0.86", shipped: true } });
+    await confirmBrowserConnect({ ...preview, pin }, "99.0.0");
+    const shipped = { ...preview, pin: { ...pin, version: "0.0.86", shipped: true } };
+    await confirmBrowserConnect(shipped, "0.0.86");
+    await confirmBrowserConnect(shipped);
     assert.equal(bodies[0].version, "99.0.0");
-    assert.equal("version" in bodies[1], false);
+    assert.equal(bodies[1].version, "0.0.86", "a link that names the shipped version keeps it, so the entry moves back");
+    assert.equal("version" in bodies[2], false, "a link without a version sends none");
   } finally {
     globalThis.fetch = previousFetch;
     if (hadWindow) Object.defineProperty(globalThis, "window", { configurable: true, value: previousWindow });

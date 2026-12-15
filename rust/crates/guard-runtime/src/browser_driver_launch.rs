@@ -68,10 +68,21 @@ impl Driver {
         matches!(self.launch_of(entry), Some(Launch::Package(spec)) if exact_version(&spec).is_none())
     }
 
-    /// Whether an entry hands this driver's package to a package runner, at
-    /// any version: the shape Guard writes, so a re-pin may replace it.
-    pub(crate) fn runs_package(&self, entry: &Map<String, Value>) -> bool {
-        matches!(self.launch_of(entry), Some(Launch::Package(_)))
+    /// Whether an entry is exactly what Guard writes for the version it
+    /// pins: the same command and the same arguments, nothing added. Only
+    /// such an entry is re-pinned; one the person changed, with an option or
+    /// an argument of their own, is left for them so an update never drops
+    /// what they set.
+    pub(crate) fn has_guard_shape(&self, entry: &Map<String, Value>) -> bool {
+        let Some(version) = self.pins(entry) else {
+            return false;
+        };
+        let args: Option<Vec<&str>> = entry
+            .get("args")
+            .and_then(Value::as_array)
+            .map(|args| args.iter().filter_map(Value::as_str).collect());
+        entry.get("command").and_then(Value::as_str) == Some(self.command)
+            && args.is_some_and(|args| args == self.args_for(&version))
     }
 
     fn launch_of(&self, entry: &Map<String, Value>) -> Option<Launch> {

@@ -167,7 +167,7 @@ fn pinned_link_for_service(
     let now = crate::native_review_link::now_micros().ok_or(LinkGap::Unsigned)?;
     let load = || Some(token.clone());
     let mut bindings = vec![("driver", driver.id), ("harness", harness)];
-    bindings.extend(version.map(|version| ("version", version)));
+    bindings.extend(version.map(|version| ("driver_version", version)));
     match signed_bound_page_url(&page, BROWSER_CONNECT_SURFACE, &bindings, load, now) {
         RepairPage::Signed(url) => Ok(url),
         RepairPage::Absent | RepairPage::Unreproducible => Err(LinkGap::Unsigned),

@@ -40,7 +40,7 @@ export function DriverUpdateCards(props: { updates: BrowserDriverUpdate[] }) {
         const samePublisher = update.state === "available";
         return (
           <div
-            key={update.driver}
+            key={`${update.driver}:${update.pinnedVersion}`}
             role="status"
             className={`rounded-xl border px-4 py-3 text-sm leading-6 ${samePublisher ? "border-brand-blue/20 bg-brand-blue/5 text-brand-dark" : "border-amber-200 bg-amber-50 text-amber-900"}`}
           >
@@ -54,8 +54,9 @@ export function DriverUpdateCards(props: { updates: BrowserDriverUpdate[] }) {
             <p className="mt-1">
               {samePublisher
                 ? "Guard keeps the current version until you choose. Updating re-pins and records the new version."
-                : "The account that published this version is not the one that published the version you run. Check the release before you update."}
+                : `The account that published this version is not the one that published the version you run. Guard offers no update button for it. Check the release, then pin it by hand with hol-guard browser connect ${update.driver} --harness <AI tool> --pin ${update.version}.`}
             </p>
+            {samePublisher ? (
             <div className="mt-3 flex flex-wrap gap-2">
               {update.harnesses.map((harness) => {
                 const path = browserConnectPath({ driver: update.driver, harness, version: update.version ?? undefined });
@@ -75,6 +76,7 @@ export function DriverUpdateCards(props: { updates: BrowserDriverUpdate[] }) {
                 );
               })}
             </div>
+            ) : null}
           </div>
         );
       })}
