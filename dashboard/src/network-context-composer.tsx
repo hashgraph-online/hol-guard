@@ -169,7 +169,11 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
         }
         throw new DraftError("Guard couldn’t confirm approval. Check the approval gate and try again.");
       });
-      if (!composer.current) return;
+      if (!composer.current) {
+        // The approval can outlive this form. Refresh without starting delivery.
+        onOutboxChange?.();
+        return;
+      }
       const candidate = approved.binding as Partial<AgentNetworkContextApproval> | undefined;
       if (typeof candidate?.effect_digest !== "string") {
         throw new DraftError("Guard did not confirm the approval. Try again with this draft.");
