@@ -103,15 +103,21 @@ test("a new address during encryption needs fresh review even at the same epoch"
   await page.route("**/agent-network/encrypt", hold);
   await send.click();
   const request = await pending;
+  let exhausted = false;
   await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
     enabled: true, networks: 1, local_networks: [{ network_id: "team", display_name: "Team", mls_epoch: 3,
+      mls_epoch_update_required: exhausted,
       context_recipients: [{ key_id: "peer", uaid: "uaid:aid:replacement" }] }],
   } }));
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(page.getByRole("option", { name: "uaid:aid:replacement" })).toBeAttached();
+  exhausted = true;
   await request.fulfill({ json: { envelope } });
   await expect(page.getByText(/Recipient changed/)).toBeVisible();
   await expect(note).toHaveValue("Edited check");
+  await expect(send).toBeDisabled();
+  await expect(page.getByText("Update Network keys before preparing another send.")).toBeVisible();
+  await page.getByRole("combobox", { name: "Recipient" }).selectOption("peer");
   await expect(send).toBeDisabled();
   expect(calls).toEqual([]);
 });

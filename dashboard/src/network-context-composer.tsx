@@ -148,7 +148,7 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
         };
         if (!composer.current) return;
         const draft = await prepareAgentNetworkContext({ networkId, recipientKeyId, ...content });
-        if (!composer.current) {
+        if (!composer.current || currentRecipient.current?.uaid !== chosen.uaid) {
           // Encryption can consume the last send before a key update.
           onOutboxChange?.();
           return;
@@ -164,7 +164,6 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
         setEnvelope(packet);
         setExpiresAt(relayExpiry || content.expiresAt);
       }
-      if (currentRecipient.current?.uaid !== chosen.uaid) return;
       const approved = await requestContextWorkspace("workspace-grant", {
         action: "approve_network_context_send", scope_id: scopeId, recipient_uaid: chosen.uaid, envelope: packet,
       }, proof).catch((failure: unknown) => {

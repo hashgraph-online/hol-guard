@@ -476,7 +476,7 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
         };
         if (!composer.current) return;
         const draft = await prepareAgentNetworkContext({ networkId, recipientKeyId, ...content });
-        if (!composer.current) {
+        if (!composer.current || currentRecipient.current?.uaid !== chosen.uaid) {
           onOutboxChange?.();
           return;
         }
@@ -491,7 +491,6 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
         setEnvelope(packet);
         setExpiresAt(relayExpiry || content.expiresAt);
       }
-      if (currentRecipient.current?.uaid !== chosen.uaid) return;
       const approved = await ask("workspace-grant", {
         action: "approve_network_context_send",
         scope_id: scopeId,
