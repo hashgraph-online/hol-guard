@@ -18,6 +18,7 @@ type EnrollmentMode = "recover" | "refuse" | "stale" | "stale-pending" | "manual
 export async function openNetwork(page: Page, mode: EnrollmentMode = "recover", secondTool?: string) {
   const calls: Array<{ action: string; body: unknown }> = [];
   let epoch = "one";
+  let stopped = false;
   const expiresAt = new Date(Date.now() + 60_000).toISOString();
   let registrationRequests = 0;
   let associated = false;
@@ -48,7 +49,8 @@ export async function openNetwork(page: Page, mode: EnrollmentMode = "recover", 
       agents: (secondTool ? ["managed", "observed", "second"] : ["managed", "observed"]).map(id => ({
         origin: id === "second" ? "managed" : id, id, label: "Local", harness: id === "second" ? secondTool : "codex",
         agent_ref: id === "second" ? "sha256:" + "c".repeat(64) : epoch === "one" ? selection.agent_ref : "sha256:" + "b".repeat(64),
-        state: "running", workspace: null, task: "private", model: null, pid: null, activity: null, detail: "", started_at_ms: 1,
+        state: stopped && id !== "observed" ? "stopped" : "running",
+        workspace: null, task: "private", model: null, pid: null, activity: null, detail: "", started_at_ms: 1,
         updated_at_ms: 1, revision: 1, queued: 0, context_calls: 0, input_tokens: 0, output_tokens: 0,
         controls: { message: false, stop: false, steer: false, interrupt: false } })),
     };
@@ -93,7 +95,8 @@ export async function openNetwork(page: Page, mode: EnrollmentMode = "recover", 
 
   const openTab = (name: "Agents" | "Activity" | "Work" | "Audit") => page.getByRole("navigation", { name: "Network sections" })
     .getByRole("button", { name, exact: true }).click();
-  return { calls, openTab, releaseFirst, restart: () => { epoch = "two"; } };
+  return { calls, openTab, releaseFirst, stopTools: () => { stopped = true; },
+    restart: () => { stopped = false; epoch = "two"; } };
 }
 
 export async function enrollFixture(page: Page, mode: EnrollmentMode = "recover") {

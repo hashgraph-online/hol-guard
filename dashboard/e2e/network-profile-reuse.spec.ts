@@ -51,6 +51,13 @@ test("two windows racing setup reuse one profile, even after tools restart", asy
     await tool.selectOption({ label: i ? "Local · Claude Code" : "Local · Codex" });
     await registration.getByRole("button", { name: "Use my work name" }).click();
     await expect(registration.getByLabel("Agent name", { exact: true })).toHaveValue(writes[0]);
+    // End managed runs while an unrelated observed process is still running.
+    sessions[i].stopTools();
+    await registration.getByRole("button", { name: "Refresh agents" }).click();
+    await expect(registration.getByRole("button", { name: "Open Swarm" })).toBeVisible();
+    await expect(tool).toHaveCount(0);
+    await expect(registration.getByRole("button", { name: "Get registration quote" })).toHaveCount(0);
+    await expect(panels[i].getByText(writes[0], { exact: true })).toBeVisible();
     expect(sessions[i].calls).toEqual([]);
   }
   expect(writes.sort()).toEqual(["River", "Studio"]);

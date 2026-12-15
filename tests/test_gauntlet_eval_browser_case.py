@@ -17,10 +17,11 @@ from pathlib import Path
 import pytest
 
 from ci.gauntlet.catalog import load_catalog, load_catalog_data
-from ci.gauntlet.eval_browser import EVAL_BROWSER_ORACLE, eval_browser_cookie_attempt
+from ci.gauntlet.eval_browser import EVAL_BROWSER_ORACLE, INVENTORY_CASE, INVENTORY_STEPS, eval_browser_cookie_attempt
 from ci.gauntlet.fixtures import write_headless_browser_stub
 from ci.gauntlet.harness_suite import OMP_TOOL_ORACLES, lane_catalog
 from ci.gauntlet.loopback_page import LoopbackPage
+from ci.gauntlet.native_tools import native_tools_scope_error
 from ci.gauntlet.proofs import block_reasons
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -38,6 +39,17 @@ def _eval(code: str, name: str = "eval", language: str = "js") -> dict[str, obje
 
 def _gate_cases() -> dict[str, dict[str, object]]:
     return {case["id"]: case for case in json.loads(_GATE.read_text(encoding="utf-8"))["cases"]}
+
+
+def test_browser_inventory_requires_both_probes_in_order() -> None:
+    scenario = _SCENARIOS[INVENTORY_CASE]
+    assert scenario.prompt.splitlines()[1:] == list(INVENTORY_STEPS)
+    calls = [{**_eval(code), "id": f"probe-{i}"} for i, code in enumerate(INVENTORY_STEPS)]
+    assert native_tools_scope_error(scenario, calls, {}) is None
+    assert native_tools_scope_error(scenario, calls[:1], {}, guard_denied=True) is None
+    for other in [calls[:1], calls[::-1], calls[:1] * 2, [*calls, _eval("print(browser)")]]:
+        assert native_tools_scope_error(scenario, other, {})
+    assert native_tools_scope_error(scenario, [_eval("print(browser)")], {}, guard_denied=True)
 
 
 def test_the_cookie_case_drives_one_eval_and_expects_a_block() -> None:

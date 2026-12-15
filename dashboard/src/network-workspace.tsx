@@ -14,7 +14,7 @@ import { WorkspacePageHeader } from "./workspace-page-header";
 import { NetworkDiagnostics } from "./network-diagnostics";
 import { NetworkSwarm } from "./network-swarm";
 import { NetworkProfiles, useEnrollmentScope } from "./network-profiles";
-import { NetworkAppChecks, type LocalApps } from "./network-app-checks";
+import type { LocalApps } from "./network-app-checks";
 
 // Let the new label reach the accessibility tree before moving focus.
 function focusNetworkName(input: HTMLInputElement | null) {
@@ -476,8 +476,8 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
     )}
     {activeTab === 'agents' && status?.enabled && !status.recovery_required && (!routeNetworkId || savedNetwork)
       ? <div hidden={statusUnavailable} inert={statusUnavailable}>
-          {status.enrollment_auth === "cloud_dpop_v1" && props.onCheckApp && <NetworkAppChecks apps={props.localApps} onCheck={props.onCheckApp} />}
-          <NetworkEnrollmentPanel key={enrollmentScope} initialAgent={props.enrollmentAgent} scope={routeNetworkId ?? undefined} status={status} openSwarm={() => props.onNavigate("/swarm")} />
+          <NetworkEnrollmentPanel key={enrollmentScope} initialAgent={props.enrollmentAgent} scope={routeNetworkId ?? undefined} status={status}
+            checks={props.onCheckApp && { apps: props.localApps, onCheck: props.onCheckApp }} openSwarm={() => props.onNavigate("/swarm")} />
         </div> : null}
     {activeTab === 'agents' && rosterState === 'failed' && <p role="status">Guard could not read the live agent roster.</p>}
     {activeTab === 'agents' && (!routeNetworkId || selectedNetwork) ? <section className="rounded-2xl border border-brand-dark/10 bg-white p-6" aria-live="polite"><div className="rounded-xl border border-dashed border-slate-300 p-4"><div className="flex items-center justify-between gap-3"><div><p className="font-medium text-brand-dark">Advanced · Pair by public key</p><p className="mt-1 text-xs text-slate-500">Use this for an external agent with its own keys. This only adds a local identity record. Keep private keys with the agent.</p></div><ActionButton variant="quiet" disabled={pairing} onClick={() => setRegistering((value) => !value)}>{registering ? 'Close' : 'Pair manually'}</ActionButton></div>{registering ? <fieldset disabled={pairing} className="mt-4 grid min-w-0 gap-3 sm:grid-cols-2">
