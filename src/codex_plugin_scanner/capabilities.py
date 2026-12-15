@@ -305,10 +305,12 @@ def extract_declared_capabilities(packages: Iterable[NormalizedPackage]) -> tupl
             _extract_manifest(manifest, values, state=state)
             if state["nodes"] >= _MAX_TRAVERSAL_NODES:
                 break
-        if state["nodes"] > _MAX_TRAVERSAL_NODES:
+        if state["nodes"] >= _MAX_TRAVERSAL_NODES:
             break
         if len(values) >= _MAX_CAPABILITIES:
-            break
+            non_path_count = sum(not item.startswith("file_paths:") for item in values)
+            if non_path_count >= _MAX_CAPABILITIES:
+                break
     return limit_capabilities(values)
 
 

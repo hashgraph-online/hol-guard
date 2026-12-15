@@ -357,6 +357,17 @@ def test_snapshot_keeps_package_relative_components_only(tmp_path: Path) -> None
         assert f"component:skills:{path}" not in str(universal.get("artifactGraph"))
 
 
+def test_local_targets_do_not_hide_later_packages() -> None:
+    targets = [str(i) for i in range(256)]
+    first = _package({"reads": targets, "writes": targets})
+    second = _package({"tools": ["later-tool"]})
+
+    claims = extract_declared_capabilities((first, second))
+    assert len(claims) == 512
+    assert "tools:later-tool" in claims
+    assert claims == extract_declared_capabilities((second, first))
+
+
 def test_cyclic_manifest_values_are_bounded() -> None:
     cyclic: list[object] = []
     cyclic.append(cyclic)
