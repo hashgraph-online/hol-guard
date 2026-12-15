@@ -267,6 +267,31 @@ def test_dependabot_accepts_single_quoted_github_actions_ecosystem():
         assert result.points == 3
 
 
+@pytest.mark.parametrize(
+    ("content", "pinned"),
+    [
+        ("sample==1.*", False),
+        ("sample==1.0,!=1.0.1", False),
+        ("sample==1.0\n-e ./local", False),
+        ("sample==1.0\n--requirement other.txt", False),
+        ("sample==1.0\n# note \\\nother>=1", False),
+        ("--no-index\n--find-links ./wheels\nsample==1.0", True),
+        ("--require-hashes\nsample==1.0 \\\n --hash=sha256:" + "a" * 64 + " \\\n --hash=sha512:" + "b" * 128, True),
+        ("--require-hashes\n# no packages", False),
+        ("sample @ file:./sample.whl", False),
+        ("sample==1.0 --hash=sha256:abc", False),
+        ("sample==1.0 --hash=sha256:" + "a" * 64, True),
+        ("sample[extra] == 1.0rc1 \\\n    --hash=sha256:" + "b" * 64 + "  # release", True),
+        ("sample==1.0 --hash=sha256:" + "c" * 64 + "\nother>=1", False),
+    ],
+)
+def test_requirement_pin_credit(tmp_path, content, pinned):
+    _write_file(tmp_path / "requirements.txt", content)
+    result = check_dependency_lockfiles(tmp_path)
+    assert result.passed is pinned
+    assert result.points == (3 if pinned else 0)
+
+
 def test_dependency_lockfiles_accept_pinned_requirements_with_pyproject():
     with tempfile.TemporaryDirectory() as tmpdir:
         plugin_dir = Path(tmpdir)

@@ -7,6 +7,8 @@ import re
 import stat
 from pathlib import Path
 
+from packaging.requirements import InvalidRequirement, Requirement
+
 from ..models import CheckResult, Finding, Severity
 from ..path_support import path_entry_exists, read_text_file_within_root
 from .npm_dependency_scripts import NPM_LOCKFILES, check_npm_dependency_scripts
@@ -19,7 +21,7 @@ UNTRUSTED_REF_RE = re.compile(
     re.MULTILINE,
 )
 SHA_PIN_RE = re.compile(r"^[0-9a-fA-F]{40}$")
-REQUIREMENTS_PIN_RE = re.compile(r"^[A-Za-z0-9_.-]+(?:\[[A-Za-z0-9_,.-]+\])?==[^=\s]+$")
+REQUIREMENT_HASH_RE = re.compile(r"--hash=(?:sha256:[a-fA-F0-9]{64}|sha384:[a-fA-F0-9]{96}|sha512:[a-fA-F0-9]{128})")
 DEPENDABOT_ECOSYSTEM_RE = re.compile(r'package-ecosystem:\s*["\']?github-actions["\']?', re.IGNORECASE)
 
 NODE_LOCKFILES = (*NPM_LOCKFILES, "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb")
@@ -66,21 +68,40 @@ def _dependency_surface(plugin_dir: Path) -> dict[str, bool]:
     return {name: _is_dependency_file(plugin_dir / name) for name in DEPENDENCY_MANIFESTS}
 
 
+def _exact_requirement(line: str) -> bool:
+    # Hash options describe allowed archives. Only the installer can verify their bytes.
+    requirement, *options = re.split(r"\s+(?=--)", line)
+    if any(not REQUIREMENT_HASH_RE.fullmatch(option) for option in options):
+        return False
+    if len(requirement) > 4096 or requirement.count("(") > 32:
+        return False
+    try:
+        specs = list(Requirement(requirement).specifier)
+    except InvalidRequirement:
+        return False
+    return len(specs) == 1 and specs[0].operator == "==" and "*" not in specs[0].version
+
+
 def _requirements_exactly_pinned(requirements_file: Path) -> bool:
     try:
-        lines = requirements_file.read_text(encoding="utf-8", errors="ignore").splitlines()
-    except OSError:
+        text = requirements_file.read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeError):
         return False
 
-    pinned: list[str] = []
-    for line in lines:
-        normalized = line.strip()
-        if not normalized or normalized.startswith("#") or normalized.startswith(("-e ", "--")):
+    found = False
+    lines = (line for line in text.splitlines() if not line.lstrip().startswith("#"))
+    for line in "\n".join(lines).replace("\\\n", "").splitlines():
+        normalized = re.split(r"(?<!\S)#", line, maxsplit=1)[0].strip()
+        if not normalized or normalized in {"--require-hashes", "--no-index", "--pre", "--prefer-binary"}:
             continue
-        if normalized.startswith(("git+", "http://", "https://")):
+        if re.fullmatch(
+            r"--(?:extra-index-url|index-url|find-links|trusted-host|only-binary|no-binary)(?:=|\s+)\S+", normalized
+        ):
+            continue
+        if not _exact_requirement(normalized):
             return False
-        pinned.append(normalized)
-    return bool(pinned) and all(REQUIREMENTS_PIN_RE.match(line) for line in pinned)
+        found = True
+    return found
 
 
 def _has_lockfiles(plugin_dir: Path, dependency_surface: dict[str, bool]) -> bool:
