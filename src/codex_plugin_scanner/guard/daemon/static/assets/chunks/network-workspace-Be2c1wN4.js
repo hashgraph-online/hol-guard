@@ -1,8 +1,8 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-Dqu_fhxM.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-DYtp0r05.js","assets/chunks/composer-DqOjEjA0.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js"])))=>i.map(i=>d[i]);
-import { j as jsxRuntimeExports, n as HiMiniLockClosed, A as ActionButton, r as reactExports, o as fetchAgentNetworkWork, _ as __vitePreload, T as Tag, u as updateAgentNetworkWork, B as Badge, S as SettingsSaveProofModal, p as prepareAgentNetworkContext, q as ask, s as submitAgentNetworkHookEffect, t as AgentNetworkContextApprovalStaleError, l as listContextWorkspaces, v as fetchSettings, w as previewAgentNetworkContext, x as updateAgentNetworkContextProposal, y as fetchWithGuardAuth, z as createAgentNetworkJoinRequest, C as joinAgentNetwork, D as prepareAgentNetworkInvite, E as refreshAgentNetworkKeys, F as listAgentNetworkMembershipUpdates, G as applyAgentNetworkMembershipUpdate, I as connectAgentNetworkRelay, e as HiMiniComputerDesktop, a as HiMiniCommandLine, J as fetchAgentNetworkStatus, K as fetchAgentNetworkContextProposals, L as fetchAgentNetworkAgents, M as fetchAgentNetworkAudit, N as fetchAgentNetworkRecovery, O as NetworkUnavailable, W as WorkspacePageHeader, P as HiMiniBeaker, Q as SectionLabel, R as acknowledgeAgentNetworkRecovery, U as createAgentNetwork, V as registerAgentNetworkAgent, X as updateAgentNetworkAgent } from "../guard-dashboard.js";
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-uE3nkyWS.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-DMCoAkJ6.js","assets/chunks/composer-CC-CjPgG.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js"])))=>i.map(i=>d[i]);
+import { j as jsxRuntimeExports, n as HiMiniLockClosed, A as ActionButton, r as reactExports, o as fetchAgentNetworkWork, _ as __vitePreload, T as Tag, u as updateAgentNetworkWork, B as Badge, S as SettingsSaveProofModal, p as prepareAgentNetworkContext, q as ask, s as submitAgentNetworkHookEffect, t as AgentNetworkContextApprovalStaleError, v as fetchWithGuardAuth, l as listContextWorkspaces, w as fetchSettings, x as previewAgentNetworkContext, y as updateAgentNetworkContextProposal, z as createAgentNetworkJoinRequest, C as joinAgentNetwork, D as prepareAgentNetworkInvite, E as refreshAgentNetworkKeys, F as listAgentNetworkMembershipUpdates, G as applyAgentNetworkMembershipUpdate, I as connectAgentNetworkRelay, e as HiMiniComputerDesktop, a as HiMiniCommandLine, J as fetchAgentNetworkStatus, K as fetchAgentNetworkContextProposals, L as fetchAgentNetworkAgents, M as fetchAgentNetworkAudit, N as fetchAgentNetworkRecovery, O as NetworkUnavailable, W as WorkspacePageHeader, P as HiMiniBeaker, Q as SectionLabel, R as acknowledgeAgentNetworkRecovery, U as createAgentNetwork, V as registerAgentNetworkAgent, X as updateAgentNetworkAgent } from "../guard-dashboard.js";
 import { Q as QRCode } from "./index-so4A_ymv.js";
 import { C as ConnectGuardCloudButton } from "./connect-guard-cloud-button-B_McoW2A.js";
-import { r as readSwarm, e as enrollmentRef } from "./api-DYtp0r05.js";
+import { r as readSwarm, e as enrollmentRef } from "./api-DMCoAkJ6.js";
 function NetworkStart({ navigate }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "grid items-center gap-4 py-3 sm:py-8 lg:grid-cols-2 lg:gap-8 lg:py-16", "aria-labelledby": "network-start", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mx-auto w-full max-w-[25rem] lg:order-last", "aria-hidden": "true", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("svg", { viewBox: "0 0 400 210", className: "w-full text-brand-blue", fill: "none", strokeLinejoin: "round", strokeLinecap: "round", children: [
@@ -51,7 +51,7 @@ function NetworkStart({ navigate }) {
     ] })
   ] });
 }
-const NetworkRun = reactExports.lazy(() => __vitePreload(() => import("./network-run-Dqu_fhxM.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8]) : void 0));
+const NetworkRun = reactExports.lazy(() => __vitePreload(() => import("./network-run-uE3nkyWS.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8]) : void 0));
 const controls = {
   awaiting_approval: ["cancel"],
   approved: ["cancel"],
@@ -389,6 +389,7 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
   const [expiresAt, setExpiresAt] = reactExports.useState("");
   const [binding, setBinding] = reactExports.useState(null);
   const [finished, setFinished] = reactExports.useState(() => /* @__PURE__ */ new Set());
+  const [canceled, setCanceled] = reactExports.useState(false);
   const [state, setState] = reactExports.useState(null);
   const [error, setError] = reactExports.useState(null);
   const [confirm, setConfirm] = reactExports.useState(false);
@@ -441,11 +442,12 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
     if (failure instanceof DraftError || failure instanceof AgentNetworkContextApprovalStaleError) {
       setError(failure.message);
     } else {
-      setError(approved ? "Guard couldn’t confirm the send. Check delivery before sending another note." : "Guard couldn’t prepare this message. Check your project and Network keys before trying again.");
+      setError(approved ? "Guard couldn’t confirm the send. Resuming delivery checks the relay and retries the same message if needed." : "Guard couldn’t prepare this message. Check your project and Network keys before trying again.");
     }
   }
   async function send(proof) {
     if (!canPrepare) return;
+    setCanceled(false);
     setBusy(true);
     setError(null);
     let exact = null;
@@ -506,6 +508,7 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
     }
   }
   async function checkDelivery(approved, clearDraft) {
+    setCanceled(false);
     setBusy(true);
     setError(null);
     try {
@@ -516,8 +519,43 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
       setBusy(false);
     }
   }
+  async function cancelSend(approved) {
+    const digest = approved.effect_digest;
+    setBusy(true);
+    setCanceled(false);
+    setError(null);
+    try {
+      if (!/^[a-f0-9]{64}$/.test(digest)) throw new Error();
+      const response = await fetchWithGuardAuth(`/v1/agent-network/hooks/effect/${digest}/cancel`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}"
+      });
+      const result = response.ok && await response.json();
+      if (result?.state !== "canceled" || result.effect_digest !== digest) throw new Error();
+      finish(approved);
+      if (binding) resetSend();
+      setCanceled(true);
+    } catch {
+      setError("Guard couldn’t confirm cancellation. Delivery may have started. A delivered copy can’t be recalled.");
+    } finally {
+      setBusy(false);
+      onOutboxChange?.();
+    }
+  }
   const recoverable = pendingSends.filter((send2) => !finished.has(send2.binding.effect_digest));
-  if (recipients.length === 0 && !binding && recoverable.length === 0 && !error) return null;
+  if (recipients.length === 0 && !binding && recoverable.length === 0 && !error && !canceled) return null;
+  function cancelButton(send2) {
+    return send2?.can_cancel === true && send2.state === "approved" && /* @__PURE__ */ jsxRuntimeExports.jsx(
+      ActionButton,
+      {
+        variant: "quiet",
+        disabled: busy || confirm || !binding && !!envelope,
+        onClick: () => void cancelSend(send2.binding),
+        children: "Cancel send"
+      }
+    );
+  }
   let message = binding ? "Waiting for relay confirmation" : null;
   if (state) message = deliveryLabels[state];
   let sendLabel = "Approve and send";
@@ -534,7 +572,8 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
         setExpiresAt(send2.expires_at ?? "");
         setState(send2.state === "accepted" ? "accepted" : null);
         void checkDelivery(send2.binding, false);
-      }, children: "Resume delivery" })
+      }, children: send2.state === "accepted" ? "Check delivery" : "Resume delivery" }),
+      cancelButton(send2)
     ] }, send2.message_id)) }),
     !binding && recipients.length > 0 && workspaces.length === 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-600", children: "Open a CIGAR project to approve a send." }),
     !binding && recipients.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { disabled: busy || confirm || envelope !== null, className: "grid gap-3 sm:grid-cols-2", children: [
@@ -618,6 +657,7 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
         /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-sm text-slate-600", children: "Review the note before sending. It requests a reply and gives no permission to run work." })
       ] })
     ] }),
+    canceled && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Send canceled before delivery started." }),
     error && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "text-sm text-amber-800", children: error }),
     message && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: "status", "aria-atomic": "true", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone: state === "peer_verified" ? "success" : "info", children: message }),
@@ -651,7 +691,8 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
         resetSend();
         setError(null);
       }, children: "Start over" }),
-      binding && (state === null || state === "accepted") && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => void checkDelivery(binding, envelope !== null), children: "Check delivery" }),
+      binding && (state === null || state === "accepted") && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => void checkDelivery(binding, envelope !== null), children: state === "accepted" ? "Check delivery" : "Resume delivery" }),
+      binding && state === null && cancelButton(recoverable.find((send2) => send2.binding.effect_digest === binding.effect_digest)),
       binding && state !== null && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => {
         if (envelope) {
           setText("");
