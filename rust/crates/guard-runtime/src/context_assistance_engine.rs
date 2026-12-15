@@ -279,8 +279,9 @@ impl Engine {
             | Request::LaunchNetworkWork { .. } => Err(RuntimeError::ScopeDenied),
             Request::List => {
                 for scope in self.scopes.values_mut().filter(|scope| !scope.revoked) {
-                    match policy_current(&self.home, scope, runtime) {
-                        Ok(()) | Err(RuntimeError::ScopeDenied) => {}
+                    // List only reads metadata after invalidated contexts have been cleared.
+                    match policy::refresh_scope(&self.home, scope, runtime) {
+                        Ok(_) | Err(RuntimeError::ScopeDenied) => {}
                         Err(error) => return Err(error),
                     }
                 }
