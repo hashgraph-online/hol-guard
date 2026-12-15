@@ -142,6 +142,7 @@ fn context_hooks_spend_only_the_exact_current_policy_approval() {
     assert_eq!(
         pending_sends(&restored, network),
         vec![json!({"message_id":envelope.message_id,"state":"approved",
+            "expires_at":envelope.expires_at,
             "recipient_uaid":"uaid:aid:peer","binding":binding})]
     );
     let no_send = |_: &PairedGrant, _: &ContextDispatch| panic!("approval should not be used");

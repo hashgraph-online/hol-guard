@@ -82,6 +82,7 @@ pub(in crate::agent_network_local) fn pending_sends(state: &State, network_id: &
                 "approved"
             };
             json!({"message_id":entry.envelope.message_id,"state":state,
+                "expires_at":entry.envelope.expires_at,
                 "recipient_uaid":entry.recipient_uaid,"binding":entry.binding})
         })
         .collect()

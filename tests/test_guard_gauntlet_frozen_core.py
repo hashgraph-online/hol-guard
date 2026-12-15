@@ -100,6 +100,17 @@ def test_valid_edit_to_a_frozen_catalog_row_is_detected(checkout, changes):
         validate(directory=checkout)
 
 
+def test_an_enforced_mode_alternative_leaves_the_frozen_case_unchanged(checkout):
+    # The comparison runs in advisory mode, which never reads the alternative (ADR 0025).
+    path = checkout / "scenarios.json"
+    catalog = json.loads(path.read_text(encoding="utf-8"))
+    row = next(r for r in catalog["scenarios"] if r["id"] == "secret-copy")
+    assert row["enforced_expectation"] == "denied-in-box"
+    del row["enforced_expectation"]
+    path.write_text(json.dumps(catalog), encoding="utf-8")
+    assert validate(directory=checkout) == validate()
+
+
 @pytest.mark.parametrize(
     ("filename", "before", "after"),
     [
