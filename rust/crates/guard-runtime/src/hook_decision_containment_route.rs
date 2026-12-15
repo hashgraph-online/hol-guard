@@ -42,10 +42,11 @@ const SHELL_TOOLS: [&str; 5] = [
 ];
 /// Harnesses whose hook applies `updatedInput` on its own. Codex is routed
 /// only by its bridge, which first confirms the running Codex applies it,
-/// and Cursor only by its silent `preToolUse` probe for `Shell`, whose
-/// `updated_input` Cursor applies before `beforeShellExecution` runs.
+/// Cursor only by its silent `preToolUse` probe for `Shell`, whose
+/// `updated_input` Cursor applies before `beforeShellExecution` runs, and
+/// OpenCode only for a call Guard's plugin marks as one it rewrites itself.
 const ROUTED_HARNESSES: [&str; 4] = ["zcode", "claude-code", "grok", "qoder"];
-const BRIDGE_HARNESSES: [&str; 2] = ["codex", "cursor"];
+const BRIDGE_HARNESSES: [&str; 3] = ["codex", "cursor", "opencode"];
 /// The sink command is quoted for Git Bash, or PowerShell for Codex; any
 /// other harness on Windows keeps its single review.
 const WINDOWS_SINK_HARNESSES: [&str; 2] = ["claude-code", "codex"];

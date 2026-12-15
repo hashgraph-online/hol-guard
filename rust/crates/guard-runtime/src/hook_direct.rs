@@ -44,7 +44,7 @@ use guard_contracts::{
 };
 pub(crate) use names::DIRECT_HARNESSES;
 use names::{
-    CLAUDE_CODE, CURSOR, EVENT_NAME_FIELDS, GROK, POST_TOOL_EVENT_NAMES, POST_TOOL_USE,
+    CLAUDE_CODE, CURSOR, EVENT_NAME_FIELDS, GROK, OPENCODE, POST_TOOL_EVENT_NAMES, POST_TOOL_USE,
     PRE_TOOL_EVENT_NAMES, PRE_TOOL_USE, QODER, USER_PROMPT_EVENT_NAMES, USER_PROMPT_SUBMIT, ZCODE,
 };
 use serde_json::{json, Value};
@@ -357,9 +357,12 @@ fn answer(
     });
     // Claude Code, ZCode, Grok and Qoder apply `updatedInput`, so the daemon
     // routes their sandbox requirements to contained execution with the sink
-    // command it binds.
-    let contained =
-        pre_tool && [CLAUDE_CODE, ZCODE, GROK, QODER].contains(&request.harness.as_str());
+    // command it binds. Guard's OpenCode plugin applies it for the calls it
+    // marks.
+    let contained = pre_tool
+        && ([CLAUDE_CODE, ZCODE, GROK, QODER].contains(&request.harness.as_str())
+            || (request.harness == OPENCODE
+                && crate::hook_payload_facts_op::applies_updated_input(&payload)));
     let sink_command = binding.contained_sink_command.clone().filter(|_| contained);
     let guard_home = request.guard_home.clone();
     // The daemon reads a reviewed `PreToolUse` against the exact-action

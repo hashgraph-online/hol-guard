@@ -42,7 +42,7 @@ Releases read: Claude Code 2.1.347, Codex 0.177.4, Oh My Pi 19.4.9, Grok 1.0.112
 | Qoder | `hook-rewrite` (code) | No switch found (release) | `hook-rewrite` |
 | ZCode | `hook-rewrite` (code) | Open | `hook-rewrite` |
 | Cursor | `hook-rewrite` through the hook bridge and its shell-execution probe (code) | No switch found; the release carries a managed egress mode of its own (release) | `hook-rewrite` |
-| OpenCode | `receipt-reissue` | The bash tool reads `SHELL` (release); a plugin's `tool.execute.before` can change the call's arguments (open) | `shell-interposition`, else `hook-rewrite` |
+| OpenCode | `receipt-reissue` | The bash tool reads `SHELL` (release); a plugin's `tool.execute.before` replaces the call's command (settled below) | `hook-rewrite` |
 | Gemini CLI | `receipt-reissue` | No switch found (release) | `hook-rewrite` if its before-tool hook can replace the input (open) |
 | GitHub Copilot CLI, Cline, Hermes, Kimi Code, OpenClaw, Antigravity, Devin | `receipt-reissue` | Open | Open; stays `receipt-reissue` until settled |
 
@@ -80,8 +80,7 @@ Each is a local check against an installed harness, recorded in the harness prof
   so the shim is not installed for Claude Code until the profile names a way to tell the two apart.
 - Oh My Pi and Grok: the argument form each passes its shell, so the shim recovers the call the hook
   saw.
-- OpenCode: whether `SHELL` alone selects the bash tool's shell, and whether a plugin can replace a
-  call's arguments.
+- OpenCode: whether `SHELL` alone selects the bash tool's shell. The hook rewrite does not need it.
 - Gemini CLI: whether a before-tool hook can replace the tool input.
 - The harnesses listed as open in the table: shell selection and hook rewrite support.
 
@@ -95,9 +94,17 @@ Each is a local check against an installed harness, recorded in the harness prof
   call. So the shim must pass a call without a receipt through to the real shell unchanged, and must
   find the call the hook saw inside the `-c` text rather than expect it alone.
 
+- OpenCode 1.18.31 (checked with a one-call `opencode run` and a project plugin). A plugin that
+  sets `output.args.command` in `tool.execute.before` changes the command the bash tool runs; the
+  session still records the command the model sent. A module shaped like Guard's (a named server
+  function and a default object with `server` and `setup`) is called through the named function.
+  The same check found that OpenCode calls every function a plugin module exports as a plugin, so
+  Guard's plugin, which exported its helpers, failed to load; that fix ships on its own.
+
 ## Consequences
 
 - Claude Code, Oh My Pi and Grok can drop the rewrite once the shim is installed for them, which
   removes the rewritten sink command from the transcript.
 - Codex, Cursor, Qoder, ZCode and Pi keep the rewrite. It is already direct delivery.
-- OpenCode and Gemini CLI move off receipt and re-issue only after their open checks pass.
+- OpenCode moves off receipt and re-issue through its plugin's rewrite. Gemini CLI moves only after
+  its open check passes.

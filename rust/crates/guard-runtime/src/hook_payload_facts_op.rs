@@ -329,6 +329,19 @@ pub(crate) fn receipt_only(payload: &Map<String, Value>) -> bool {
     payload.get("guard_containment_receipt_only") == Some(&Value::Bool(true))
 }
 
+/// The field Guard's OpenCode plugin sets on a `bash` call whose command it
+/// replaces with a routed `updatedInput`. OpenCode itself has no such hook
+/// contract, so a plugin from an older release, which would run the original
+/// command instead, never sets it and keeps the call's review.
+pub(crate) const APPLIES_UPDATED_INPUT_FIELD: &str = "guard_applies_updated_input";
+
+/// Whether the caller applies a routed `updatedInput` itself. A caller that
+/// sets the field without applying it gains nothing: the call it would then
+/// run is its own, outside any hook.
+pub(crate) fn applies_updated_input(payload: &Map<String, Value>) -> bool {
+    payload.get(APPLIES_UPDATED_INPUT_FIELD) == Some(&Value::Bool(true))
+}
+
 /// Edge reviews and claimed retries use the same artifact and launch identity.
 pub(crate) fn review_facts(
     payload: &Map<String, Value>,

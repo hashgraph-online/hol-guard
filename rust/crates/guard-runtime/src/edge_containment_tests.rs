@@ -452,3 +452,44 @@ fn only_a_sink_routed_cursor_probe_is_answered_as_one() {
         assert_eq!(response, Some(json!({})), "{harness} {route}");
     }
 }
+
+/// OpenCode runs the original command unless Guard's plugin rewrites it, so
+/// the edge routes only a call the plugin marks as one it rewrites.
+#[test]
+fn an_opencode_call_is_routed_only_when_its_plugin_rewrites_it() {
+    let workspace = tempfile::tempdir().expect("workspace");
+    let resolved = std::fs::canonicalize(workspace.path()).expect("resolved workspace");
+    for (marked, expected) in [(false, KEPT), (true, ROUTED)] {
+        let mut request = envelope(&resolved, true);
+        request.harness = "opencode".to_owned();
+        request.raw_payload["tool_name"] = json!("bash");
+        if marked {
+            request.raw_payload["guard_applies_updated_input"] = json!(true);
+        }
+        let mut response = Some(receipt());
+
+        let answer = rewrite(
+            &request,
+            "opencode",
+            "sink",
+            &sandbox_required(),
+            false,
+            &mut response,
+            no_native,
+        );
+
+        assert_eq!(answer, Some(expected), "marked={marked}");
+        let response = response.expect("a response");
+        if !marked {
+            assert_eq!(response, receipt());
+            continue;
+        }
+        assert_eq!(response["reason_code"], "native_contained_execution_routed");
+        let command = response["hookSpecificOutput"]["updatedInput"]["command"]
+            .as_str()
+            .expect("command is text");
+        let argv = crate::mcp_proxy_shlex::split(command).expect("the sink command is quoted");
+        assert_eq!(argument_after(&argv, "--harness"), "opencode");
+        discard(Path::new(argument_after(&argv, "--request-file")));
+    }
+}
