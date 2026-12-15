@@ -208,14 +208,14 @@ test("work requests send only bounded terms through the approved context hook", 
   await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
     enabled: true, networks: 1, local_networks: [{ network_id: "alpha", display_name: "Design", mls_epoch: epoch,
       mls_epoch_update_required: full,
-      context_recipients: [{ key_id: "peer-a", uaid: "uaid:aid:design" },
+      context_recipients: [{ key_id: "peer-a", uaid: epoch === 1 ? "uaid:aid:original" : "uaid:aid:design" },
         { key_id: "peer-" + epoch, uaid: full ? "uaid:aid:window-full" : "uaid:aid:new-" + epoch }] }],
   } }));
   await page.route("**/v1/agent-network/context/proposals", route => route.fulfill({ json: { items: [] } }));
   await page.route("**/v1/context-assistance/workspace*", async route => {
     const input = route.request().postDataJSON().input;
     if (input.action !== "list") {
-      expect(input).toEqual({ action: "approve_network_context_send", scope_id: "scope", envelope });
+      expect(input).toEqual({ action: "approve_network_context_send", scope_id: "scope", recipient_uaid: "uaid:aid:design", envelope });
       actions.push("approve");
       if (expireDuringApproval) await page.clock.setFixedTime(new Date(envelope.expires_at));
       else if (!full) return route.fulfill({ status: 503, json: { error: "busy" } });
@@ -257,6 +257,11 @@ test("work requests send only bounded terms through the approved context hook", 
   const note = page.getByRole("textbox", { name: /^Context/ });
   await note.fill("Keep this private draft");
   await refresh(2);
+  const recipient = page.getByRole("combobox", { name: "Recipient" });
+  await expect(recipient).toHaveValue("");
+  await expect(page.getByText(/Recipient changed/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Approve and send" })).toBeDisabled();
+  await recipient.selectOption("peer-a");
   await expect(note).toHaveValue("Keep this private draft");
   await page.getByRole("combobox", { name: "Send" }).selectOption("plan");
   await page.getByLabel("Capability pack", { exact: true }).setInputFiles({
