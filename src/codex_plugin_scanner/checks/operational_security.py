@@ -21,7 +21,13 @@ UNTRUSTED_REF_RE = re.compile(
     re.MULTILINE,
 )
 SHA_PIN_RE = re.compile(r"^[0-9a-fA-F]{40}$")
-REQUIREMENT_HASH_RE = re.compile(r"--hash=(?:sha256:[a-fA-F0-9]{64}|sha384:[a-fA-F0-9]{96}|sha512:[a-fA-F0-9]{128})")
+REQUIREMENT_HASH_RE = re.compile(
+    r"--hash(?:=|\s+)(?:sha256:[a-fA-F0-9]{64}|sha384:[a-fA-F0-9]{96}|sha512:[a-fA-F0-9]{128})"
+)
+REQUIREMENT_OPTION_RE = re.compile(
+    r"--(?:require-hashes|no-index|pre|prefer-binary)"
+    r"|--(?:extra-index-url|index-url|find-links|trusted-host|only-binary|no-binary)(?:=|\s+)(?!-)\S+"
+)
 DEPENDABOT_ECOSYSTEM_RE = re.compile(r'package-ecosystem:\s*["\']?github-actions["\']?', re.IGNORECASE)
 
 NODE_LOCKFILES = (*NPM_LOCKFILES, "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb")
@@ -70,8 +76,8 @@ def _dependency_surface(plugin_dir: Path) -> dict[str, bool]:
 
 def _exact_requirement(line: str) -> bool:
     # Hash options describe allowed archives. Only the installer can verify their bytes.
-    requirement, *options = re.split(r"\s+(?=--)", line)
-    if any(not REQUIREMENT_HASH_RE.fullmatch(option) for option in options):
+    requirement, *options = re.split(r"\s(?=--)", line)
+    if any(not REQUIREMENT_HASH_RE.fullmatch(option.rstrip()) for option in options):
         return False
     if len(requirement) > 4096 or requirement.count("(") > 32:
         return False
@@ -92,11 +98,11 @@ def _requirements_exactly_pinned(requirements_file: Path) -> bool:
     lines = (line for line in text.splitlines() if not line.lstrip().startswith("#"))
     for line in "\n".join(lines).replace("\\\n", "").splitlines():
         normalized = re.split(r"(?<!\S)#", line, maxsplit=1)[0].strip()
-        if not normalized or normalized in {"--require-hashes", "--no-index", "--pre", "--prefer-binary"}:
+        if not normalized:
             continue
-        if re.fullmatch(
-            r"--(?:extra-index-url|index-url|find-links|trusted-host|only-binary|no-binary)(?:=|\s+)\S+", normalized
-        ):
+        if normalized.startswith("--"):
+            if not all(REQUIREMENT_OPTION_RE.fullmatch(part.rstrip()) for part in re.split(r"\s(?=--)", normalized)):
+                return False
             continue
         if not _exact_requirement(normalized):
             return False
