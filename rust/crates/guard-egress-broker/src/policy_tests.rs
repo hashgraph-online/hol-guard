@@ -16,6 +16,7 @@ fn context(profile: Profile) -> Context {
         reserved_ports: [7000, 5474].into_iter().collect(),
         outbox: None,
         packs: Default::default(),
+        release: None,
     }
 }
 

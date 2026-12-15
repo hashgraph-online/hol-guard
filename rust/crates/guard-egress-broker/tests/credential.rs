@@ -12,7 +12,10 @@ use std::thread;
 
 use base64::Engine;
 use guard_contracts::CredentialFamilyV1;
-use guard_egress_broker::{Authority, Config, Credentials, Host, Lent, Profile, Session};
+use guard_egress_broker::{
+    Authority, Config, Credentials, EffectRelease, HeldEffect, Host, Lent, Profile, Release,
+    Session,
+};
 use rig::*;
 use rustls::{ServerConfig, ServerConnection, StreamOwned};
 
@@ -101,6 +104,22 @@ fn lending() -> Lending {
 
 /// The remote `GIT`, with the lent credential or with nothing lent.
 fn remote(lend: bool) -> Lending {
+    remote_with(lend, None)
+}
+
+/// An Always allow answer saved for every held effect.
+#[derive(Debug)]
+struct AlwaysAllow;
+
+impl EffectRelease for AlwaysAllow {
+    fn release(&self, _effect: &HeldEffect) -> Release {
+        Release::Always
+    }
+
+    fn ask(&self, _effect: &HeldEffect) {}
+}
+
+fn remote_with(lend: bool, release: Option<Arc<dyn EffectRelease>>) -> Lending {
     let hits = Arc::new(AtomicUsize::new(0));
     let seen = Seen::default();
     let (counter, record) = (hits.clone(), seen.clone());
@@ -121,6 +140,7 @@ fn remote(lend: bool) -> Lending {
         context.credentials =
             Credentials::new([(Host::parse(GIT).unwrap(), lent)].into_iter().collect());
     }
+    context.release = release;
     let session = rig.session_with(context, 4096);
     Lending {
         rig,
@@ -330,6 +350,26 @@ fn a_request_no_rule_names_on_the_credential_host_is_held() {
         .as_bytes(),
     );
     assert_eq!(status, 200);
+}
+
+#[test]
+fn a_request_a_saved_answer_releases_goes_on_with_its_body() {
+    // The answer was given for the request as it stands, body and all: the
+    // web-read rule does not refuse it a second time.
+    let lending = remote_with(true, Some(Arc::new(AlwaysAllow)));
+    let body = "title=draft";
+    let (status, _, _) = lending.send(
+        GIT,
+        format!(
+            "POST /example-org/private/settings HTTP/1.1\r\nHost: {GIT}\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        )
+        .as_bytes(),
+    );
+    assert_eq!(status, 200);
+    let received = lending.received();
+    assert!(received.ends_with(body));
+    assert!(!received.contains("Authorization:"));
 }
 
 #[test]

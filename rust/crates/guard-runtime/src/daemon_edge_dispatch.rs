@@ -38,6 +38,8 @@ const GET_ROUTES: &[&str] = &[
     "/v1/agent-network/agents",
     "/v1/agent-network/audit",
     "/v1/agent-network/recovery",
+    "/v1/effects/reviews",
+    "/v1/effects/decisions",
 ];
 
 /// Paths whose reply forbids revalidation as well as storage.

@@ -17,10 +17,10 @@ use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
-use guard_contracts::{compute_effect_digest, compute_effect_key, EffectClassId, Sha256Hex};
 use sha2::{Digest, Sha256};
 
 use crate::outbox_classify::{classify, pattern_matches, Facts, PushClass, Screen, Unscreened};
+use crate::outbox_effect::{self, answered_since, effect};
 use crate::outbox_queue::{Entry, Held, Queue, State, Stored};
 use crate::outbox_remote::{Failed, PinnedRemote, Remote, Transport};
 use crate::outbox_staging::{Staging, MAX_PACK};
@@ -155,6 +155,17 @@ impl Answer {
         }
     }
 
+    /// The report a held or blocked push gets, on every attempt.
+    fn held(report: Vec<u8>, class: PushClass, digest: String) -> Self {
+        Answer {
+            status: 200,
+            content_type: Some(RESULT_TYPE.to_owned()),
+            body: report,
+            class: Some(class),
+            digest: Some(digest),
+        }
+    }
+
     pub(crate) fn plain(status: u16, text: &str) -> Self {
         Answer {
             status,
@@ -175,6 +186,21 @@ pub(crate) fn push(
     body: Vec<u8>,
 ) -> Answer {
     let payload = hex::encode(Sha256::digest(&body));
+    // An answer saved since the push was held releases it on this attempt.
+    // A push that stays held, or that another request is sending, is
+    // answered by its claim below.
+    let pending = outbox
+        .queue()
+        .find(&remote.id, &payload)
+        .filter(|(_, entry)| matches!(entry.state, State::Pending(_)))
+        .map(|(d, e)| (d.to_owned(), e.clone()));
+    if let Some((digest, entry)) = pending {
+        if answered_since(transport, &entry, &digest) {
+            if let Some((class, stored)) = complete(outbox, transport, &digest) {
+                return Answer::stored(stored, class, &digest);
+            }
+        }
+    }
     let Some(parsed) = read_push(&body) else {
         return Answer::plain(400, "Guard could not read this push.\n");
     };
@@ -202,7 +228,11 @@ pub(crate) fn push(
         return Answer::plain(500, "Guard could not name this push.\n");
     };
     let short = &digest[..12];
-    if class == PushClass::Routine {
+    // A held push a saved answer covers goes on as a routine one does.
+    let released = !class.blocked()
+        && class != PushClass::Routine
+        && outbox_effect::released(transport, class, remote, &parsed, &key, &digest);
+    if class == PushClass::Routine || released {
         let (stored, sent) = replay(transport, remote, body.clone());
         if !sent {
             // Nothing reached the remote: the push may be sent again.
@@ -250,13 +280,7 @@ pub(crate) fn push(
             };
         }
     }
-    Answer {
-        status: 200,
-        content_type: Some(RESULT_TYPE.to_owned()),
-        body: report,
-        class: Some(class),
-        digest: Some(digest),
-    }
+    Answer::held(report, class, digest)
 }
 
 /// Replay a held push once it is authorized. `None` for a digest that is
@@ -379,33 +403,6 @@ fn replay(transport: &Transport<'_>, remote: &PinnedRemote, body: Vec<u8>) -> (S
         None => failed(),
     };
     (stored, true)
-}
-
-/// The push's effect key and digest. The target names the remote and the
-/// refs; the payload is the push itself.
-fn effect(
-    class: PushClass,
-    remote: &PinnedRemote,
-    push: &Push<'_>,
-    payload: &str,
-) -> Option<(String, String)> {
-    let class_id = EffectClassId::try_from(class.id().to_owned()).ok()?;
-    let mut refs: Vec<&str> = push.updates.iter().map(|u| u.name.as_str()).collect();
-    refs.sort_unstable();
-    let target = hash_hex(&format!("{}\n{}", remote.id, refs.join("\n")))?;
-    let credential = match &remote.remote {
-        Remote::Https { host, .. } => Some(hash_hex(&format!("git-https:{host}"))?),
-        Remote::Local { .. } => None,
-    };
-    let key =
-        compute_effect_key(&class_id, &target, credential.as_ref(), class.conditions()).ok()?;
-    let payload = Sha256Hex::try_from(payload.to_owned()).ok()?;
-    let digest = compute_effect_digest(&key, &payload).ok()?;
-    Some((key.as_str().to_owned(), digest.as_str().to_owned()))
-}
-
-fn hash_hex(text: &str) -> Option<Sha256Hex> {
-    Sha256Hex::try_from(hex::encode(Sha256::digest(text.as_bytes()))).ok()
 }
 
 #[cfg(test)]

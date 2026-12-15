@@ -5,7 +5,8 @@
 //!
 //! - a request the family lends to (a git fetch) goes upstream with every
 //!   credential header the box sent removed and the broker's own added;
-//! - a held effect (a git push) is refused in the box;
+//! - a held effect (a git push) is refused in the box, unless a saved answer
+//!   covers a class a pack or the unknown rule holds (GSB-T111);
 //! - anything else goes upstream as the box sent it, with no credential;
 //!   on a repository host it meets the web-read rule and its bound first.
 //!
@@ -28,6 +29,7 @@ use crate::audit::{self, Event};
 use crate::code_host;
 use crate::code_host_lend;
 use crate::credential::{family_use, git_use, Use};
+use crate::effect_release;
 use crate::host::Destination;
 use crate::http_effect::{self, CredentialRequest};
 use crate::known_secret::KnownSecrets;
@@ -161,13 +163,21 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
         }
     };
     let effect = classify(usage, &body);
-    if usage == Use::Held || !effect.passes() {
+    let family = lent.map_or(CredentialFamilyV1::GitHttps, |lent| lent.family());
+    if usage == Use::Held {
+        return held(box_tls, effect.id);
+    }
+    let answered = !effect.passes()
+        && effect_release::http_released(session, request.name, head, family, effect, &body);
+    if !effect.passes() && !answered {
         return held(box_tls, effect.id);
     }
     // A repository remote is trusted with a git fetch and no more, lent or
     // not: any other request the catalog lets pass still meets the web-read
-    // rule an unknown host would. One no rule names was held above.
+    // rule an unknown host would. One no rule names was held above, and one a
+    // saved answer released was reviewed as it stands.
     let web = early == Some(Use::Pass)
+        && !answered
         && effect.id != "git.fetch.pinned"
         && lent.is_none_or(|lent| lent.family() == CredentialFamilyV1::GitHttps);
     if web {

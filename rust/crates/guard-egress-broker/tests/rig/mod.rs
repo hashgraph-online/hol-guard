@@ -221,6 +221,7 @@ impl Rig {
             reserved_ports: BTreeSet::new(),
             outbox: None,
             packs: Default::default(),
+            release: None,
         }
     }
 

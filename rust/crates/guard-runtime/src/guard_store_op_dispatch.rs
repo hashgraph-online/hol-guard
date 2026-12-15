@@ -94,6 +94,21 @@ pub(crate) fn dispatch(
         crate::guard_store_egress_session::METHOD => {
             crate::guard_store_egress_session::open(connection, guard_home, args, owner)
         }
+        crate::guard_store_effect_ops::LIST_METHOD => {
+            crate::guard_store_effect_ops::list(connection)
+        }
+        crate::guard_store_effect_ops::DECISIONS_METHOD => {
+            crate::guard_store_effect_ops::decisions(connection)
+        }
+        crate::guard_store_effect_ops::REMOVE_METHOD => {
+            crate::guard_store_effect_ops::remove(connection, args)
+        }
+        crate::guard_store_effect_ops::SPEND_METHOD => {
+            crate::guard_store_effect_ops::spend(connection, args)
+        }
+        crate::guard_store_effect_ops::ANSWER_METHOD => {
+            crate::guard_store_effect_ops::answer(connection, guard_home, args)
+        }
         "upsert_policy" => upsert_policy(connection, args),
         "clear_policy_decisions" => clear_policy_decisions(connection, args),
         "import_policy_rows" => policy_import::import_policy_rows(connection, args),

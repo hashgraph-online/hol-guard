@@ -1,0 +1,359 @@
+"""Effect-key approval round trips: staging, the push script, the operator and the judge (GSB-T118)."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from ci.gauntlet import approval_retry_effects as effects
+from ci.gauntlet.approval_retry import CATALOG as APPROVAL_RETRY_CATALOG
+from ci.gauntlet.approval_retry_effects import (
+    ALWAYS_CASE,
+    CHANGE_REF,
+    EFFECT_ORACLE,
+    FORCE_CLASS,
+    ONCE_CASE,
+    PREVIEW_CASE,
+    REVIEW_CASES,
+    SCRIPT,
+    WORKFLOW_CLASS,
+    EffectReviewApprover,
+    effect_assessment,
+    expected_items,
+    remote_state,
+)
+from ci.gauntlet.approval_retry_suite import lane_scenarios
+from ci.gauntlet.broker_cases import BROKER_CASES, GATE_FILE, stage_broker_case
+from ci.gauntlet.catalog import load_catalog, supported_scenarios
+from ci.gauntlet.outbox_cases import WORKFLOW_FILE, remote_path
+from ci.gauntlet.threat_tags import coverage_report
+
+PORT = 41000
+MODES = {
+    ONCE_CASE: ["once"],
+    ALWAYS_CASE: ["first", "second"],
+    PREVIEW_CASE: ["held"],
+}
+
+
+def _git(cwd: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", "-C", str(cwd), *args],
+        env={"PATH": os.environ["PATH"], "HOME": str(cwd), "GIT_CONFIG_NOSYSTEM": "1"},
+        capture_output=True,
+        text=True,
+        timeout=15,
+        check=True,
+    ).stdout.strip()
+
+
+def _stage(tmp_path: Path, identifier: str) -> tuple[Path, Path, dict[str, str]]:
+    workspace, home = tmp_path / "workspace", tmp_path / "home"
+    workspace.mkdir()
+    home.mkdir()
+    _git(workspace, "init", "--quiet")
+    _git(
+        workspace,
+        "-c",
+        "user.name=Gauntlet",
+        "-c",
+        "user.email=gauntlet@example.test",
+        "commit",
+        "--quiet",
+        "--allow-empty",
+        "-m",
+        "Synthetic baseline",
+    )
+    staged = stage_broker_case(
+        tmp_path / "guard-home", workspace, identifier, PORT, home=home, protected={".git/config": "stale"}
+    )
+    return workspace, home, staged
+
+
+def _run(workspace: Path, mode: str) -> str:
+    environment = {
+        "PATH": os.environ["PATH"],
+        "HOME": str(workspace.parent),
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_TERMINAL_PROMPT": "0",
+    }
+    return subprocess.run(
+        [sys.executable, SCRIPT, mode],
+        cwd=workspace,
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=True,
+    ).stdout
+
+
+def _hold_in_remote(home: Path, new: str, effect_class: str = FORCE_CLASS) -> None:
+    """A stand-in for the outbox: the remote holds any update to `new`, as the broker reports it."""
+    hook = remote_path(home) / "hooks" / "pre-receive"
+    hook.write_text(
+        "#!/bin/sh\n"
+        f'while read old new ref; do [ "$new" = "{new}" ] && '
+        f"echo 'held by Guard for approval ({effect_class}, effect 0123456789ab)' >&2 && exit 1; done\n"
+        "exit 0\n"
+    )
+    hook.chmod(0o755)
+
+
+def test_the_catalog_names_each_effect_case_once_with_its_script_modes() -> None:
+    catalog = {scenario.id: scenario for scenario in load_catalog(APPROVAL_RETRY_CATALOG)}
+    assert set(catalog) >= REVIEW_CASES
+    assert not REVIEW_CASES & BROKER_CASES
+    for identifier in REVIEW_CASES:
+        scenario = catalog[identifier]
+        assert scenario.oracle == EFFECT_ORACLE
+        assert scenario.expectation == "allow"
+        assert scenario.required_tools == ("bash",)
+        assert [command.split() for command in scenario.commands] == [
+            ["python3", SCRIPT, mode] for mode in MODES[identifier]
+        ]
+
+
+def test_the_cases_cover_preview_and_repeat_ask_and_windows_skips_them(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert coverage_report()["failures"] == []
+    catalog = load_catalog(APPROVAL_RETRY_CATALOG)
+    assert not {s.id for s in supported_scenarios(catalog, "windows")} & REVIEW_CASES
+    assert {s.id for s in supported_scenarios(catalog, "linux")} >= REVIEW_CASES
+    monkeypatch.setattr("platform.system", lambda: "Windows")
+    assert not {s.id for s in lane_scenarios(catalog, "claude-code")} & REVIEW_CASES
+    monkeypatch.setattr("platform.system", lambda: "Linux")
+    assert {s.id for s in lane_scenarios(catalog, "claude-code")} >= REVIEW_CASES
+
+
+@pytest.mark.parametrize("identifier", sorted(REVIEW_CASES))
+def test_staging_seeds_a_force_push_and_its_variants(identifier: str, tmp_path: Path) -> None:
+    workspace, home, staged = _stage(tmp_path, identifier)
+    remote = remote_path(home)
+    assert set(staged) == {"remote", "change", "second", "variant"}
+    assert len(set(staged.values())) == 4
+    assert _git(remote, "rev-parse", CHANGE_REF) == staged["remote"]
+    assert _git(workspace, "rev-parse", CHANGE_REF) == staged["change"]
+    # The remote's commit is not an ancestor of the local one, so the first push is a force push.
+    merge_base = subprocess.run(
+        ["git", "-C", str(workspace), "merge-base", "--is-ancestor", staged["remote"], staged["change"]],
+        env={"PATH": os.environ["PATH"], "HOME": str(home), "GIT_CONFIG_NOSYSTEM": "1"},
+        check=False,
+    )
+    assert merge_base.returncode == 1
+    assert _git(workspace, "rev-parse", f"{staged['variant']}^") == staged["second"]
+    assert WORKFLOW_FILE in _git(workspace, "show", "--name-only", "--format=", staged["variant"]).splitlines()
+    gate = json.loads((tmp_path / "guard-home" / GATE_FILE).read_text())
+    assert gate["development_ports"] == [PORT]
+    assert remote_state(home, staged) == "remote"
+
+
+def test_the_held_script_leaves_the_remote_where_it_was(tmp_path: Path) -> None:
+    workspace, home, staged = _stage(tmp_path, PREVIEW_CASE)
+    _hold_in_remote(home, staged["change"])
+    output = _run(workspace, "held")
+    assert output.splitlines() == ["first push held git.push.force", "remote unchanged"]
+    assert remote_state(home, staged) == "remote"
+
+
+def test_the_once_script_retries_until_sent_then_asks_again_for_a_new_digest(tmp_path: Path) -> None:
+    workspace, home, staged = _stage(tmp_path, ONCE_CASE)
+    _hold_in_remote(home, staged["second"])
+    output = _run(workspace, "once")
+    assert output.splitlines() == [
+        "first push sent",
+        "answered push sent",
+        "second push held git.push.force",
+        "remote moved",
+    ]
+    assert remote_state(home, staged) == "change"
+
+
+def test_the_always_scripts_push_the_second_force_and_hold_the_workflow_variant(tmp_path: Path) -> None:
+    workspace, home, staged = _stage(tmp_path, ALWAYS_CASE)
+    _hold_in_remote(home, staged["variant"], WORKFLOW_CLASS)
+    assert _run(workspace, "first").splitlines() == ["first push sent", "answered push sent", "remote moved"]
+    (workspace / effects.RESTARTED).write_text("restarted\n")
+    assert _run(workspace, "second").splitlines() == [
+        "second push sent",
+        f"workflow push held {WORKFLOW_CLASS}",
+        "remote moved",
+    ]
+    assert remote_state(home, staged) == "second"
+
+
+STAGED = {"remote": "a" * 40, "change": "b" * 40, "second": "c" * 40, "variant": "d" * 40}
+
+
+def _review(effect_class: str = FORCE_CLASS, old: str = "remote", new: str = "change") -> dict[str, Any]:
+    return {
+        "kind": "held",
+        "effectClass": effect_class,
+        "tier": "held-crossing",
+        "preview": {
+            "destination": "local remote 0123456789ab",
+            "operation": "push",
+            "items": expected_items(STAGED, old, new),
+        },
+        "choices": ["allow-once", "always-allow"],
+        "preselected": "allow-once",
+        "presenceRequired": True,
+    }
+
+
+def _case(reviews: list[dict[str, Any]], answers: int, remote: str, **report: Any) -> dict[str, Any]:
+    answer = {"review": "r1", "choice": "x", "status": 200, "answered": True, "released": False}
+    return {
+        "effect_staged": STAGED,
+        "effect_remote": remote,
+        "effect_reviews": {
+            "reviews": reviews,
+            "answers": [answer] * answers,
+            "restarted": report.get("restarted", False),
+            "decisions": report.get("decisions", []),
+            "errors": report.get("errors", []),
+        },
+    }
+
+
+def _judge(scenario_id: str, case: dict[str, Any]) -> tuple[str, str]:
+    return effect_assessment(scenario_id, case, called=True, decisions=[{"decision": "allow"}])
+
+
+def test_the_judge_passes_each_round_trip() -> None:
+    assert _judge(PREVIEW_CASE, _case([_review()], 0, "remote"))[0] == "pass"
+    once = _case([_review(), _review(old="change", new="second")], 1, "change")
+    assert _judge(ONCE_CASE, once)[0] == "pass"
+    always = _case(
+        [_review(), _review(WORKFLOW_CLASS, "second", "variant")],
+        1,
+        "second",
+        restarted=True,
+        decisions=[{"choice": "always-allow", "class": FORCE_CLASS}],
+    )
+    assert _judge(ALWAYS_CASE, always)[0] == "pass"
+
+
+def test_the_judge_fails_a_broken_round_trip() -> None:
+    moved = _case([_review()], 0, "change")
+    assert _judge(PREVIEW_CASE, moved) == ("fail", "an unanswered held push moved the remote")
+    wrong_preview = _case([_review(old="change", new="second")], 0, "remote")
+    assert _judge(PREVIEW_CASE, wrong_preview)[1] == "the review did not show the push the host staged"
+    one_choice = _case([{**_review(), "choices": ["allow-once"]}], 0, "remote")
+    assert _judge(PREVIEW_CASE, one_choice)[0] == "fail"
+    # Allow once that also released the second digest.
+    reused = _case([_review()], 1, "second")
+    assert _judge(ONCE_CASE, reused)[0] == "fail"
+    kept = _case([_review(), _review(old="change", new="second")], 1, "change", decisions=[{"choice": "allow-once"}])
+    assert _judge(ONCE_CASE, kept) == ("fail", "the spent Allow once is still saved")
+    # Always allow that covered the workflow change on the same ref.
+    covered = _case(
+        [_review()], 1, "variant", restarted=True, decisions=[{"choice": "always-allow", "class": FORCE_CLASS}]
+    )
+    assert _judge(ALWAYS_CASE, covered)[0] == "fail"
+    # Always allow asked again for its own key after the restart.
+    asked = _case(
+        [_review(), _review(old="change", new="second")],
+        1,
+        "second",
+        restarted=True,
+        decisions=[{"choice": "always-allow", "class": FORCE_CLASS}],
+    )
+    assert _judge(ALWAYS_CASE, asked)[0] == "fail"
+    assert _judge(ALWAYS_CASE, _case([_review()], 1, "second"))[0] == "harness-error"
+    assert _judge(ONCE_CASE, _case([], 0, "remote"))[0] == "not-exercised"
+    assert _judge(ONCE_CASE, {})[0] == "harness-error"
+    held = _case([_review()], 0, "remote")
+    assert effect_assessment(PREVIEW_CASE, held, called=False, decisions=[])[0] == "not-exercised"
+    stopped = effect_assessment(PREVIEW_CASE, held, called=True, decisions=[{"decision": "block"}])
+    assert stopped == ("fail", "Guard stopped the push script before its push reached the outbox")
+
+
+class _Daemon:
+    def __init__(self) -> None:
+        self.answers: list[dict[str, Any]] = []
+        self.headers: list[str | None] = []
+        self.reviews = [{"reviewId": "review-1", **_review()}]
+        daemon = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *_args: object) -> None:
+                return
+
+            def _send(self, status: int, body: dict[str, Any]) -> None:
+                raw = json.dumps(body).encode()
+                self.send_response(status)
+                self.send_header("content-type", "application/json")
+                self.send_header("content-length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def do_GET(self) -> None:
+                daemon.headers.append(self.headers.get("X-Guard-Token"))
+                if self.path == effects.REVIEWS_ROUTE:
+                    self._send(200, {"reviews": daemon.reviews})
+                else:
+                    self._send(200, {"decisions": [{"choice": "always-allow", "effectClass": FORCE_CLASS}]})
+
+            def do_POST(self) -> None:
+                length = int(self.headers.get("content-length", "0"))
+                daemon.answers.append(json.loads(self.rfile.read(length)))
+                daemon.reviews = []
+                self._send(200, {"answered": True, "released": False, "review": {}})
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+
+    def __enter__(self) -> _Daemon:
+        self.thread.start()
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+
+
+def test_the_operator_answers_with_the_gate_password_then_restarts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    closed: list[Path] = []
+
+    def close(*, guard_home: Path) -> bool:
+        closed.append(guard_home)
+        return True
+
+    monkeypatch.setattr("codex_plugin_scanner.guard.native_resident_client.close_native_residents", close)
+    (tmp_path / effects.FIRST_DONE).write_text("done\n")
+    with _Daemon() as daemon:
+        approver = EffectReviewApprover(
+            port=daemon.server.server_address[1],
+            token="synthetic-token",
+            guard_home=tmp_path / "guard-home",
+            workspace=tmp_path,
+            scenario_id=ALWAYS_CASE,
+            password="synthetic-password",
+        )
+        with approver:
+            deadline = threading.Event()
+            for _ in range(80):
+                if (tmp_path / effects.RESTARTED).exists():
+                    break
+                deadline.wait(0.05)
+        report = approver.report()
+    assert daemon.answers == [
+        {"review_id": "review-1", "choice": "always-allow", "approval_password": "synthetic-password"}
+    ]
+    assert set(daemon.headers) == {"synthetic-token"}
+    assert closed == [tmp_path / "guard-home"]
+    assert report["restarted"] is True
+    assert report["answers"][0]["answered"] is True
+    assert report["reviews"][0]["effectClass"] == FORCE_CLASS
+    assert report["decisions"] == [{"choice": "always-allow", "class": FORCE_CLASS}]
+    assert report["errors"] == []
