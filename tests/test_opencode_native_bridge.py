@@ -6,11 +6,12 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard.bounded_cli_hook_native import NATIVE_BOUNDED_HOOK_FEATURE
+from codex_plugin_scanner.guard.bounded_cli_hook_bridge import NATIVE_BOUNDED_HOOK_FEATURE
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from tests.native_runtime_stamp import stamp_native_runtime
 from tests.opencode_test_support import pretool_plugin_test_module
@@ -77,12 +78,10 @@ def test_plugin_runs_the_native_bridge_with_the_workspace_argv(tmp_path: Path, m
     assert completed.stdout.strip() == "allowed"
     argv = (tmp_path / "argv.txt").read_text(encoding="utf-8").splitlines()
     assert argv[0] == "bounded-hook-bridge"
-    assert argv[2:4] == ["-I", "-c"]
-    assert "bounded_cli_hook_bridge" in argv[4]
-    config = json.loads(argv[5])
+    assert len(argv) == 2
+    config = json.loads(argv[1])
     assert config["harness"] == "opencode"
-    assert config["python_executable"] == argv[1]
-    assert Path(argv[1]).resolve() == Path(argv[1])
+    assert config["python_executable"] == str(Path(sys.executable).resolve())
     assert config["cli_args"][:2] == ["guard", "hook"]
     assert config["cli_args"][config["cli_args"].index("--workspace") + 1] == str(workspace)
     assert config["timeout_seconds"] == 25
