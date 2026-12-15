@@ -300,14 +300,12 @@ pub(super) fn loses_work(
     else {
         return true;
     };
-    // Go's cache layout is trusted only when nothing earlier in the command
-    // edits files: a `sed` script can write (`w .gocache/saved`) into the
-    // cache the removal then takes.
-    let edits_first = (0..model.segments.len()).any(|index| {
-        matches!(removal(model, index), Some((false, _)))
-            && removals.iter().any(|(removal, _)| index < *removal)
-    });
-    let mut ignore = if edits_first {
+    // Go's cache layout is trusted only when nothing in the command edits
+    // files: a `sed` script can write (`w .gocache/saved`) into the cache the
+    // removal takes, earlier in a list or alongside it in a pipeline.
+    let edits_files = (0..model.segments.len())
+        .any(|index| matches!(removal(model, index), Some((false, _))));
+    let mut ignore = if edits_files {
         IgnoreProbe::new(context, execution_environment)
     } else {
         IgnoreProbe::for_removal(context, execution_environment)

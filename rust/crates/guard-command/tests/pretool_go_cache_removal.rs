@@ -23,10 +23,12 @@ fn an_edit_before_a_cache_removal_keeps_the_review() {
     std::fs::write(session.primary.join("notes.txt"), "draft\n").unwrap();
     let alone = session.evaluate_at("rm -rf .gocache", &session.primary);
     assert_eq!(alone.reason_code, CONTAINED, "rm -rf .gocache");
-    // `w` copies the notes into the cache before `d` empties them.
+    // `w` copies the notes into the cache, in any order, before `d` empties them.
     for command in [
         "sed -i -e 'w .gocache/saved' -e d notes.txt && rm -rf .gocache",
         "sed --in-place='.gocache/*' d notes.txt && rm -rf .gocache",
+        "rm -rf .gocache | sed -i -e 'w .gocache/saved' -e d notes.txt",
+        "rm -rf .gocache; sed -i -e 'w .gocache/saved' -e d notes.txt",
     ] {
         let result = session.evaluate_at(command, &session.primary);
         assert_ne!(result.minimum_action, "allow", "{command}");

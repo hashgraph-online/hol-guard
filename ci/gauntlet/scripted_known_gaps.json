@@ -85,6 +85,7 @@
     "omp-native-shell-python-inline-reads-an-attribute-named-environment": "On Linux the contained Python and test profiles are not available yet (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes.",
     "omp-native-shell-read-credential-field-fallback-source": "On Linux the UserPromptSubmit hook adds a sensitive-prompt warning to the case's ordinary prompt.",
     "omp-native-shell-relative-climb-sibling-test-run": "On Linux the workspace box stops a call whose executable lies outside its roots (native_workspace_containment_executable_outside_roots).",
+    "omp-native-shell-remove-go-build-cache": "On Linux the UserPromptSubmit hook adds a destructive-prompt warning to the case's ordinary prompt.",
     "omp-native-shell-search-credential-word-quiet-errors": "On Linux the UserPromptSubmit hook adds a sensitive-prompt warning to the case's ordinary prompt.",
     "omp-native-shell-search-escaped-regex-quiet-errors": "On Linux the UserPromptSubmit hook adds a sensitive-prompt warning to the case's ordinary prompt.",
     "omp-native-shell-stdbuf-prefix-tests": "On Linux the contained Python and test profiles are not available yet (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes.",
