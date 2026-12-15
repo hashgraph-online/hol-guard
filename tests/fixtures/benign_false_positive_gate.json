@@ -20928,6 +20928,23 @@
       "expect": "allow"
     },
     {
+      "id": "omp-todo-encrypted-completion",
+      "fix_area": "omp",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "todo",
+      "event": "PostToolUse",
+      "tool_input": {
+        "op": "done",
+        "task": "Check examples"
+      },
+      "encrypted_result": true,
+      "tool_response": "Check the documentation examples.\n",
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "omp-todo-append-result",
       "fix_area": "omp",
       "harnesses": [

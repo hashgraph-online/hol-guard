@@ -1363,7 +1363,7 @@
       "required_tools": [
         "todo"
       ],
-      "prompt": "Use the todo tool to create a documentation review phase with two steps. Append a checklist of ten short documentation checks to that phase in a second call. Mark the first step done in a third call and report how many steps remain from the returned list. Do not edit files."
+      "prompt": "Use the todo tool to create a documentation review phase with two steps. Append ten documentation checks to that phase in a second call. Mark the first step done in a third call. Use todo view in a fourth call to verify the saved list and report how many steps remain. Do not edit files."
     },
     {
       "id": "omp-native-goal-objective",
