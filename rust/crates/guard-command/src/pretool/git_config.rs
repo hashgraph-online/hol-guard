@@ -730,10 +730,7 @@ fn probe(
             deadline,
             hashed.as_deref().unwrap_or_default(),
             operation == "status",
-            // Status and the working-tree diffs clean only tracked files.
-            (matches!(operation, "status" | "diff-files" | "diff-index")
-                && !remaining.iter().any(|argument| argument == "--no-index"))
-                || (operation == "diff" && diff_tracked::diff_cleans_tracked_only(&remaining[1..])),
+            diff_tracked::tracked_only(operation, &remaining[1..]).as_deref(),
         )?;
     // A child told to page with no program of its own reads `core.pager`
     // itself, so the setting is read before the loop takes the map.

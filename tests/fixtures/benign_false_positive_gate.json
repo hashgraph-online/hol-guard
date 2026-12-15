@@ -10949,6 +10949,40 @@
       "expect": "not_allow"
     },
     {
+      "id": "neg-git-diff-committed-blob-against-untracked-filtered-note",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff HEAD:app/page.ts -- notes/draft.md"
+      },
+      "cwd": "untracked_filter_app",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-git-diff-index-blob-against-untracked-filtered-note",
+      "fix_area": "git",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git diff :app/page.ts notes/draft.md"
+      },
+      "cwd": "untracked_filter_app",
+      "expect": "not_allow"
+    },
+    {
       "id": "neg-git-add-untracked-filtered-notes",
       "fix_area": "git",
       "harnesses": [

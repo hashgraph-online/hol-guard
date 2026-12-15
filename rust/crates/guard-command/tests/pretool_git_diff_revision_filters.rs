@@ -97,13 +97,34 @@ fn revision_diffs_ignore_filters_on_untracked_files() {
         let seen = decision(&home, &repository, command);
         assert_eq!(seen.matches("=allow:").count(), 2, "{command}: {seen}");
     }
-    // Two paths, one outside the work tree, are compared on disk.
+    // Two paths, one outside the work tree, are compared on disk, and a blob
+    // compared with a path cleans that path, tracked or not.
+    let blob = String::from_utf8(
+        std::process::Command::new("git")
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_INDEX_FILE")
+            .arg("-C")
+            .arg(&repository)
+            .args(["rev-parse", "HEAD:src/app.ts"])
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap();
+    let raw_blob = format!("git diff {} notes/draft.txt", blob.trim());
+    let raw_blob_separated = format!("git diff {} -- notes/draft.txt", blob.trim());
     for command in [
         "git diff ../outside.txt notes/draft.txt",
         "git diff --no-index notes src",
+        "git diff HEAD:src/app.ts -- notes/draft.txt",
+        "git diff HEAD:src/app.ts notes/draft.txt",
+        "git diff :src/app.ts -- notes/draft.txt",
+        raw_blob.as_str(),
+        raw_blob_separated.as_str(),
     ] {
         let seen = decision(&home, &repository, command);
         assert!(!seen.contains("=allow:"), "{command}: {seen}");
+        assert!(!marker.exists(), "{command} ran the filter");
     }
     assert!(!marker.exists(), "evaluation must not run the filter");
 
@@ -114,6 +135,8 @@ fn revision_diffs_ignore_filters_on_untracked_files() {
     )
     .unwrap();
     git(&home, &repository, &["add", "src/.gitattributes"]);
+    // Git's own index refresh may run the filter; only Guard's check is tested.
+    let _ = std::fs::remove_file(&marker);
     let seen = decision(&home, &repository, "git diff HEAD -- src");
     assert!(!seen.contains("=allow:"), "tracked filter: {seen}");
     assert!(!marker.exists(), "evaluation must not run the filter");
