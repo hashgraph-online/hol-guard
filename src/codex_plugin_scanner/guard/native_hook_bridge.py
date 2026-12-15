@@ -7,7 +7,11 @@ from pathlib import Path
 
 
 def native_hook_bridge_executable(
-    feature: str, *, guard_home: Path | None = None, deadline_monotonic: float | None = None
+    feature: str,
+    *,
+    guard_home: Path | None = None,
+    deadline_monotonic: float | None = None,
+    synchronous: bool = False,
 ) -> Path | None:
     """The validated native runtime when it advertises ``feature``.
 
@@ -16,10 +20,12 @@ def native_hook_bridge_executable(
     runtime can live in a per-launch extraction directory, so a frozen build
     names the verified copy under ``guard_home`` instead, and keeps its own
     launcher when no Guard home is given or the copy cannot be published.
+    A synchronous child that exits before its parent can use the verified
+    bundled executable directly, without publishing to a caller-selected home.
     """
 
     frozen = bool(getattr(sys, "frozen", False))
-    if frozen and guard_home is None:
+    if frozen and not synchronous and guard_home is None:
         return None
     from .native_runtime import native_runtime_status
 
@@ -34,6 +40,10 @@ def native_hook_bridge_executable(
         return None
     if not frozen:
         return status.identity.path
+    if synchronous:
+        from .native_runtime_durable import verified_bundled_runtime
+
+        return verified_bundled_runtime(status.identity)
     if guard_home is None:
         return None
     from .native_runtime_durable import durable_hook_runtime

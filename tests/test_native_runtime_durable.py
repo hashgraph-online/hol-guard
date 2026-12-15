@@ -189,6 +189,19 @@ def _offer(monkeypatch: pytest.MonkeyPatch, identity: NativeRuntimeIdentity) -> 
     monkeypatch.setattr(native_runtime, "native_runtime_status", lambda *, deadline_monotonic=None: status)
 
 
+def test_synchronous_frozen_launch_rechecks_bytes_without_publishing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    identity = _bundled_runtime(tmp_path)
+    _offer(monkeypatch, identity)
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    home = tmp_path / "guard-home"
+    assert native_hook_bridge_executable(_FEATURE, synchronous=True, guard_home=home) == identity.path
+    assert not home.exists()
+    identity.path.write_bytes(b"x" * identity.size)
+    assert native_hook_bridge_executable(_FEATURE, synchronous=True) is None
+
+
 def test_a_frozen_build_names_the_durable_copy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     identity = _bundled_runtime(tmp_path)
     _offer(monkeypatch, identity)

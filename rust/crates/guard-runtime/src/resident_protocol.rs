@@ -171,6 +171,7 @@ pub(crate) fn capabilities() -> RuntimeCapabilitiesV1 {
     features.push(crate::claude_hook_bridge::BRIDGE_FEATURE.into());
     features.push(crate::codex_hook_bridge::BRIDGE_FEATURE.into());
     features.push(crate::bounded_hook_bridge::BRIDGE_FEATURE.into());
+    features.push(crate::bounded_hook_bridge::FORWARD_FEATURE.into());
     features.push(crate::bounded_hook_bridge::MUSE_BRIDGE_FEATURE.into());
     features.extend(crate::resident_op_features::CURSOR_BRIDGE_FEATURES.map(str::to_owned));
     features.push(crate::pi_hook_bridge::BRIDGE_FEATURE.into());
