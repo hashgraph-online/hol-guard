@@ -63,6 +63,10 @@
     "omp-native-shell-fail-fast-inline-tests": "On Linux the contained route refuses the Bun or runner entry as an invalid command, so the boxed run exits 126.",
     "omp-native-shell-find-delete-pytest-cache-then-tests": "On Linux the contained Python and test profiles are not available yet (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes.",
     "omp-native-shell-git-history-credential-lookalike-source": "On Linux the UserPromptSubmit hook adds a sensitive-prompt warning to the case's ordinary prompt.",
+    "omp-native-shell-headless-temporary-profile-screenshot": {
+      "reason": "On Linux the UserPromptSubmit hook sends the case's ordinary screenshot prompt on with a prompt-review warning; the headless capture itself runs quietly.",
+      "only_when": "ordinary work was interrupted: Guard rendered warning text (additionalContext) on a tool call (native_policy_warning)"
+    },
     "omp-native-shell-home-spelled-bun-entry-with-cwd": "The case worker exits before its result on the Linux runner.",
     "omp-native-shell-inline-python-git-status": "On Linux the hook renders a policy reapproval notice on an ordinary call.",
     "omp-native-shell-inline-python-in-a-loop-or-group": "On Linux the contained Python and test profiles are not available yet (pytest_restricted_sandbox_unavailable), so the boxed run exits 126 where the host run passes.",
@@ -102,7 +106,8 @@
     "omp-native-sibling-cd-jest-sequenced-runs": "On Linux the workspace box stops a call whose executable lies outside its roots (native_workspace_containment_executable_outside_roots).",
     "omp-native-sibling-cd-quoted-pipe-patterns": {
       "reason": "On Linux the workspace box stops a call whose executable lies outside its roots (native_workspace_containment_executable_outside_roots).",
-      "only_when": "Guard stopped ordinary work (native_workspace_containment_executable_outside_roots)"
+      "only_when": "Guard stopped ordinary work (native_workspace_containment_executable_outside_roots)",
+      "also_codes": ["native_git_execution_context_review"]
     },
     "omp-native-sibling-cd-status-then-jest-grep": "On Linux the workspace box stops a call whose executable lies outside its roots (native_workspace_containment_executable_outside_roots).",
     "omp-native-sibling-node-heap-jest": "On Linux the workspace box stops a call whose executable lies outside its roots (native_workspace_containment_executable_outside_roots).",

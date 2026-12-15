@@ -139,7 +139,8 @@ pub(crate) fn list_agents(home: &Path) -> (u16, Value) {
                 "display_name": agent.display_name,
                 "provider": agent.provider,
                 "fingerprint_prefix": agent.fingerprint_sha256.get(..12).unwrap_or_default(),
-                "capability_state": if agent.state == "paired" { "verified" } else { "pending" },
+                // A matching signing key does not authenticate declared capabilities.
+                "capability_state": "pending",
                 "state": agent.state,
                 "registered_at": agent.registered_at,
                 "last_seen_at": agent.last_seen_at,
@@ -199,6 +200,14 @@ pub(super) fn review_enabled(
             return (409, json!({"error":"agent_state_conflict"}));
         }
         if next == "paired" {
+            if !matches!(agent.state.as_str(), "pending_pairing" | "paused")
+                || body.get("network_id").and_then(Value::as_str) != Some(agent.network_id.as_str())
+                || body.get("expected_state").and_then(Value::as_str) != Some(agent.state.as_str())
+                || body.get("expected_last_seen_at").and_then(Value::as_str)
+                    != Some(agent.last_seen_at.as_str())
+            {
+                return (409, json!({"error":"agent_state_conflict"}));
+            }
             let Some(fingerprint) = bounded_ascii(body.get("fingerprint_sha256"), 64) else {
                 return (400, json!({"error":"fingerprint_confirmation_required"}));
             };

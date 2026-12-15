@@ -134,6 +134,31 @@ def test_profile_state_locations_are_templates() -> None:
     assert _errors("harness-profile", value)
 
 
+BUILT_IN_PROFILES = ROOT / "rust" / "crates" / "guard-command" / "src" / "harness_profiles"
+
+
+@pytest.mark.parametrize("path", sorted(BUILT_IN_PROFILES.glob("*.json")), ids=lambda path: path.name)
+def test_built_in_harness_profiles_validate(path: Path) -> None:
+    assert _errors("harness-profile", json.loads(path.read_text(encoding="utf-8"))) == []
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        {"server": "example_ui", "source": "stdio", "tools": ["show_panel"]},
+        {"server": "example_ui", "source": "sdk", "tools": []},
+        {"server": "example_ui", "source": "sdk", "tools": ["show_panel", "show_panel"]},
+        {"server": "Example-UI", "source": "sdk", "tools": ["show_panel"]},
+        {"server": "example_ui", "source": "sdk", "tools": ["show panel"]},
+        {"server": "example_ui", "source": "sdk", "tools": ["show_panel"], "command": "node server.js"},
+    ],
+)
+def test_profile_host_ui_tools_are_bounded(entry: dict[str, Any]) -> None:
+    value = copy.deepcopy(PROFILE_EXAMPLE)
+    value["hostUiTools"] = [entry]
+    assert _errors("harness-profile", value)
+
+
 @pytest.mark.parametrize("class_id", ["secret", "host-trigger", "guard-state", "outside-root"])
 def test_protected_path_classes_are_always_denied(class_id: str) -> None:
     value = copy.deepcopy(PATHS_EXAMPLE)

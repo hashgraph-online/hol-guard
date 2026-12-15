@@ -1,15 +1,35 @@
 import { useState } from "react";
 import { HiMiniCommandLine, HiMiniComputerDesktop } from "react-icons/hi2";
 import type { AgentNetworkAgent } from "./guard-api";
+import { ambiguousLabels } from "./network-choice-labels";
+
+const providerLabels = new Map([
+  ["api", "API"], ["muse", "Muse"], ["grok", "Grok"], ["openclaw", "OpenClaw"], ["dot", "Dot"],
+]);
+
+function rosterLabels(members: AgentNetworkAgent[]) {
+  const labels = new Map<string, string>();
+  for (const agent of members) {
+    const provider = providerLabels.get(agent.provider) ?? agent.provider;
+    const label = agent.display_name + " · " + provider;
+    labels.set(agent.agent_id, label);
+  }
+  // Keep lookalikes distinct even when a search hides one of them.
+  const ambiguous = ambiguousLabels(labels.values());
+  for (const [id, label] of labels) {
+    if (ambiguous(label)) labels.set(id, label + " · " + id);
+  }
+  return labels;
+}
 
 function pairingLabel(agent: AgentNetworkAgent) {
   if (agent.state === "paused") return "Paused";
-  if (agent.state === "paired" && agent.capability_state === "verified") return "Paired · capabilities verified";
+  if (agent.state === "paired") return "Key paired";
   return "Verification pending";
 }
 
-function Connection({ agent }: { agent: AgentNetworkAgent }) {
-  const paired = agent.state === "paired" && agent.capability_state === "verified";
+function Connection({ agent, label }: { agent: AgentNetworkAgent; label: string }) {
+  const paired = agent.state === "paired";
   const endpoint = "mx-auto grid size-14 place-items-center rounded-2xl border-2 border-blue-700 bg-white text-2xl text-blue-700 shadow-[0_5px_0_#c9dcff]";
   return <div className="relative rounded-2xl border border-blue-100 bg-blue-50 px-3 py-7 text-center text-brand-dark">
     <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[radial-gradient(#b9d0f3_1px,transparent_1px)] bg-size-[16px_16px] opacity-50" />
@@ -25,9 +45,8 @@ function Connection({ agent }: { agent: AgentNetworkAgent }) {
     <div className="relative mt-4 grid grid-cols-3 items-start text-sm font-semibold">
       <span>This device</span>
       <span className="row-start-2 col-span-3 mt-4 justify-self-center rounded-full bg-white px-3 py-1 text-sm text-blue-900">{pairingLabel(agent)}</span>
-      <bdi className="col-start-3 row-start-1 break-all">{agent.display_name}</bdi>
+      <bdi className="col-start-3 row-start-1 [overflow-wrap:anywhere]">{label}</bdi>
     </div>
-    <p className="relative mt-2 break-all text-sm text-slate-700">{agent.provider} · {agent.agent_id} · {agent.fingerprint_prefix}</p>
   </div>;
 }
 
@@ -43,6 +62,8 @@ export function NetworkSwarm({ agents, loading, unavailable }: {
   if (!members.length) return <p role="status">No agents paired or pending in this Network. Open Agents to add one.</p>;
   const current = members.find(agent => agent.agent_id === selected) ?? members[0];
   if (!current) return null;
+  const labels = rosterLabels(members);
+  const label = labels.get(current.agent_id) ?? current.display_name;
   const term = query.trim().toLowerCase();
   const results = term ? members.filter(agent =>
     [agent.display_name, agent.agent_id, agent.provider].some(field => field.toLowerCase().includes(term))) : members;
@@ -51,7 +72,7 @@ export function NetworkSwarm({ agents, loading, unavailable }: {
       <label className="min-w-0 flex-1 font-semibold">Inspect agent
         <select className="mt-1 block min-h-11 w-full rounded-lg border border-slate-400 px-2 font-normal"
           value={current.agent_id} onChange={event => select(event.target.value)}>
-          {members.map(agent => <option key={agent.agent_id} value={agent.agent_id}>{agent.display_name} · {agent.agent_id}</option>)}
+          {members.map(agent => <option key={agent.agent_id} value={agent.agent_id}>{labels.get(agent.agent_id)}</option>)}
         </select>
       </label>
       <label className="font-semibold">View
@@ -72,20 +93,20 @@ export function NetworkSwarm({ agents, loading, unavailable }: {
       {results.map(agent => <li key={agent.agent_id} className="break-all">
         <button type="button" className="w-full rounded-lg px-3 py-3 text-left text-sm aria-pressed:bg-blue-50"
           aria-pressed={current.agent_id === agent.agent_id} onClick={() => select(agent.agent_id)}>
-          <strong>{agent.display_name}</strong> · {pairingLabel(agent)}
-          <span className="block text-slate-700">{agent.provider} · {agent.agent_id} · {agent.fingerprint_prefix}</span>
+          <strong><bdi>{labels.get(agent.agent_id)}</bdi></strong>
+          <span className="block text-slate-700">{pairingLabel(agent)}</span>
         </button>
       </li>)}
       </ul>
-    </> : <Connection agent={current} />}
-    <details key={current.agent_id} className="text-sm text-brand-dark">
-      <summary className="cursor-pointer break-all font-semibold">Pairing details for {current.display_name} · {current.agent_id}</summary>
+    </> : <Connection agent={current} label={label} />}
+    <details key={current.agent_id + ":" + current.fingerprint_prefix} className="text-sm text-brand-dark">
+      <summary className="cursor-pointer break-all font-semibold">Pairing details for <bdi>{label}</bdi></summary>
       <dl className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 break-all">
+        <dt>Agent ID</dt><dd>{current.agent_id}</dd>
         <dt>Provider</dt><dd>{current.provider}</dd>
         <dt>Key prefix</dt><dd>{current.fingerprint_prefix}</dd>
-        <dt>Capabilities</dt><dd>{current.capability_state === "verified" ? "Verified" : "Pending"}</dd>
       </dl>
-      <p className="mt-3 text-slate-700">A prefix helps identify a record. Compare the full fingerprint before trusting an agent.</p>
+      <p className="mt-3 text-slate-700">Capabilities not checked. Pairing confirms the key only. Names and providers are labels.</p>
     </details>
   </>;
 }
