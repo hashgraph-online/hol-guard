@@ -1,15 +1,17 @@
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import os
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
-
 from codex_plugin_scanner.guard.evaluation_cli import main
 from codex_plugin_scanner.guard.evaluation_contracts import EvaluationContractError
+
 from codex_plugin_scanner.guard.evaluation_evidence_package import (
     EvaluationEvidencePackageError,
     build_evaluation_evidence_package,
@@ -17,6 +19,95 @@ from codex_plugin_scanner.guard.evaluation_evidence_package import (
 )
 
 from .evaluation_cli_fixtures import _payload, _result, _write_profile
+
+
+def test_native_package_preserves_legacy_archive_bytes(tmp_path: Path) -> None:
+    _, _, profile = _write_profile(tmp_path)
+    result = _result(profile)
+
+    def legacy_json(value: dict[str, object]) -> bytes:
+        return (json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False) + "\n").encode()
+
+    records = {"profile.json": legacy_json(profile), "result.json": legacy_json(result)}
+    manifest = {
+        "schemaVersion": "guard.evaluation-evidence-package.v1",
+        "profileId": profile["profileId"],
+        "resultId": result["resultId"],
+        "proofBoundary": "caller_supplied_unverified",
+        "files": [
+            {
+                "path": name,
+                "sha256": hashlib.sha256(data).hexdigest(),
+                "sizeBytes": len(data),
+            }
+            for name, data in records.items()
+        ],
+    }
+    records["manifest.json"] = legacy_json(manifest)
+    output = io.BytesIO()
+    with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_STORED, allowZip64=False) as archive:
+        for name, data in records.items():
+            entry = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+            entry.create_system = 3
+            entry.external_attr = 0o600 << 16
+            archive.writestr(entry, data)
+
+    packaged = build_evaluation_evidence_package(profile, result)
+    assert packaged == output.getvalue()
+    assert verify_evaluation_evidence_package(packaged) == manifest
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["force-old", "failed-probe", "unbound-reply", "invalid-layout", "size-mismatch"],
+)
+def test_evidence_archive_only_falls_back_before_native_selection(tmp_path, monkeypatch, case):
+    from codex_plugin_scanner.guard.native_runner_authority import (
+        NativeRunnerAuthorityError,
+    )
+
+    from codex_plugin_scanner.guard import evaluation_evidence_package as module
+
+    _, _, profile = _write_profile(tmp_path)
+    result = _result(profile)
+    monkeypatch.setenv("HOL_GUARD_NATIVE", "force")
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.native_context._native_runtime_status_memo",
+        lambda: SimpleNamespace(
+            mode="force",
+            available=case != "failed-probe",
+            compatible=case != "failed-probe",
+            identity=object(),
+            capabilities=SimpleNamespace(
+                features=() if case in {"force-old", "failed-probe"} else ("evaluation-evidence-archive-v1",)
+            ),
+        ),
+    )
+    calls = []
+
+    def answer(*args, **kwargs):
+        calls.append(args)
+        if case == "unbound-reply":
+            raise NativeRunnerAuthorityError("synthetic request digest mismatch")
+        return {
+            "schema": "guard.evaluation-evidence-package.v1",
+            "profile": "invalid" if case == "invalid-layout" else "504b0304",
+            "result": "504b0304",
+            "suffix": "504b0304",
+            "size": 1,
+        }
+
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.native_runner_authority.native_runner_authority",
+        answer,
+    )
+    if case == "force-old":
+        assert module._package_bytes(profile, result).startswith(b"PK\x03\x04")
+        assert not calls
+    else:
+        with pytest.raises(EvaluationEvidencePackageError, match="unavailable"):
+            module._package_bytes(profile, result)
+        assert len(calls) == (0 if case == "failed-probe" else 1)
 
 
 def test_verify_evidence_reports_canonical_manifest(tmp_path: Path, capsys) -> None:
