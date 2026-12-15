@@ -109,7 +109,7 @@ The authority-isolation items GSB-T120 and GSB-T121 close an exposure that exist
 
 - [ ] **GSB-T055** Package verdict cache keyed by name, resolved version and integrity hash. First-party packages are known. A lockfile-pinned install with matching integrity is silent. This covers 135 of the 194 weekly package asks.
 - [ ] **GSB-T056** One verdict for both package routes: the hook route and the `PATH` shim route answer from the same cache.
-- [ ] **GSB-T057** Host UI tools (harness-internal tools with no effect outside the harness) are declared in the harness profile and not reviewed. Fixes one tool asking 14 times under 14 argument hashes.
+- [x] **GSB-T057** Host UI tools (harness-internal tools with no effect outside the harness) are declared in the harness profile and not reviewed. Fixes one tool asking 14 times under 14 argument hashes.
 - [ ] **GSB-T058** Local stdio MCP servers are launched in the box by launcher wrapping, so their tool calls are not reviewed one by one.
 - [ ] **GSB-T059** A decision that runs out of its time budget routes to the box where one is available, instead of an ask or a denial.
 - [ ] **GSB-T060** Gauntlet pair for each item above.
