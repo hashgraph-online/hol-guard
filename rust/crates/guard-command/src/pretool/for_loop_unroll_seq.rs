@@ -50,6 +50,52 @@ pub(super) fn seq_words(text: &str, limit: usize) -> Option<(Vec<String>, usize)
     Some((numbers, OPEN.len() + close + 1))
 }
 
+/// A brace sequence `{FIRST..LAST}` or `{FIRST..LAST..STEP}` of plain numbers
+/// standing as a whole word, as bash and zsh both expand it: every number from
+/// FIRST to LAST, counting down when LAST is smaller. It returns the numbers,
+/// up to `limit + 1` so a longer sequence still reads as too long to write out
+/// per word, and the length of the text it consumed.
+///
+/// A bound with a leading zero pads every number to its width and a signed
+/// bound counts through zero; neither is read here, so both keep the review,
+/// as does any other text in braces.
+pub(super) fn brace_sequence(text: &str, limit: usize) -> Option<(Vec<String>, usize)> {
+    let close = text.find('}')?;
+    let after = text[close + 1..].chars().next();
+    if !matches!(after, None | Some(' ' | '\t' | '\n' | ';')) {
+        return None;
+    }
+    let parts: Vec<&str> = text[1..close].split("..").collect();
+    let number = |part: &str| {
+        (!part.is_empty()
+            && part.len() <= MAX_SEQ_DIGITS
+            && part.bytes().all(|byte| byte.is_ascii_digit())
+            && (part == "0" || !part.starts_with('0')))
+        .then(|| part.parse::<u64>().ok())
+        .flatten()
+    };
+    let (first, last, step) = match parts.as_slice() {
+        [first, last] => (number(first)?, number(last)?, 1),
+        [first, last, step] => (number(first)?, number(last)?, number(step)?),
+        _ => return None,
+    };
+    if step == 0 {
+        return None;
+    }
+    let count = first.abs_diff(last) / step + 1;
+    let numbers = (0..count.min(limit as u64 + 1))
+        .map(|pass| {
+            if first <= last {
+                first + pass * step
+            } else {
+                first - pass * step
+            }
+            .to_string()
+        })
+        .collect();
+    Some((numbers, close + 1))
+}
+
 #[cfg(test)]
 #[path = "for_loop_unroll_seq_tests.rs"]
 mod tests;

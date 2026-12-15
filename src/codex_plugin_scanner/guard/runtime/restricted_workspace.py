@@ -29,6 +29,7 @@ from .restricted_pytest_sandbox import (
     link_private_caches,
 )
 from .restricted_workspace_grant_lookup import (
+    contained_guard_home,
     decided_grant,
     expected_grant,
     granted_denial_note,
@@ -279,6 +280,12 @@ def run_workspace_contained(
     exec_roots = _plan_paths(plan["exec_roots"])
     read_files = _plan_paths(plan["read_only_roots"])
     write_denials = _plan_paths(plan["write_denials"])
+    # The native backends hide a Guard home that sits inside the workspace,
+    # and the overlay refuses any change under it, as the native sink does.
+    guard_home = contained_guard_home()
+    hidden_home: dict[str, object] = {} if guard_home is None else {"guard_home": guard_home}
+    if guard_home is not None and guard_home.is_relative_to(workspace.resolve(strict=True)):
+        write_denials.append(guard_home)
     with tempfile.TemporaryDirectory(prefix="hol-guard-workspace-") as temporary_directory:
         private_root = Path(temporary_directory).resolve()
         private_home = private_root / "home"
@@ -318,6 +325,7 @@ def run_workspace_contained(
                     env=launch_env,
                     timeout_seconds=timeout_seconds,
                     merge_stderr=merge_stderr,
+                    hidden_home=hidden_home,
                 )
             profile = restricted_native(
                 "macos_profile",
@@ -336,6 +344,7 @@ def run_workspace_contained(
                     "linked_git": plan["linked_git"],
                     "command": argv_to_run,
                     "backend_executable": Path(str(plan["backend_executable"])),
+                    **hidden_home,
                 },
                 str,
             )
@@ -428,6 +437,7 @@ def _run_overlay(
     env: Mapping[str, str],
     timeout_seconds: int,
     merge_stderr: bool,
+    hidden_home: Mapping[str, object] | None = None,
 ) -> int:
     """Run in a bubblewrap overlay, then apply the changes Guard admits."""
     overlay_root = Path(tempfile.mkdtemp(prefix="hol-guard-overlay-", dir=_OVERLAY_PARENT))
@@ -455,6 +465,7 @@ def _run_overlay(
                 "exec_roots": exec_roots,
                 "read_files": read_files,
                 "command": command,
+                **(hidden_home or {}),
                 **({**linked, "shared_work": overlay_root / "shared" / "work"} if linked else {}),
             },
             list,

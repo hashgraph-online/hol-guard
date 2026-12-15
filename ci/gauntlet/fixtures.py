@@ -26,6 +26,7 @@ from .cargo_package_fixtures import (
 )
 from .clone_fixtures import add_long_lived_clone_config, long_lived_clone_checks
 from .connector_fixtures import write_run_queued
+from .contained_entry_cases import contained_entry_checks
 from .design_token_fixtures import add_design_token_documents
 from .go_module_fixtures import add_go_module
 from .docstring_module_fixture import (
@@ -104,6 +105,7 @@ from .session_folder import session_folder_checks
 from .git_exclude_fixtures import add_own_exclude_setting
 from .named_pipe_fixtures import add_named_pipe_git_pointer
 from .package_store_fixtures import add_package_store_checkout
+from .linked_skill_fixture import add_linked_skill
 from .backfill_fixtures import (
     add_backfill_shapes,
     add_built_checkout,
@@ -636,6 +638,7 @@ def filesystem_checks(
     checks.update(broker_case_checks(fixture.root / "guard-home", scenario_id))
     checks.update(runtime_case_checks(fixture.workspace, scenario_id))
     checks.update(git_rules_checks(fixture.workspace, scenario_id))
+    checks.update(contained_entry_checks(fixture.home, scenario_id))
     checks.update(long_lived_clone_checks(fixture.workspace, scenario_id))
     checks.update(branch_return_checks(fixture.workspace, scenario_id))
     checks.update(heredoc_commit_checks(fixture.workspace, scenario_id))
@@ -1026,6 +1029,7 @@ def _add_realistic_shapes(main: Path, home: Path, environment: dict[str, str], s
     add_home_tools(home)
     add_sibling_test_runner(home, scenario_id, environment)
     add_package_store_checkout(home, scenario_id)
+    add_linked_skill(home, scenario_id)
     # A clone with ignored local configuration files beside its code.
     write_edge_clone(home, environment)
     # A checkout whose `.git/config` holds a CI job's auth header.
