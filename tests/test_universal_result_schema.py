@@ -166,6 +166,15 @@ def test_quality_artifact_preserves_redacted_behavior_and_remote_receipts(valida
     envelope = json.loads((TESTS.parent / "schemas" / "scan-result.v1.json").read_text(encoding="utf-8"))
     embedded = Draft202012Validator({"$defs": envelope["$defs"], "$ref": "#/$defs/universalResult"})
     embedded.validate(universal)
+    support = universal.pop("dimensionEvidence")
+    for schema in (validator, embedded):
+        schema.validate(universal)
+        for invalid in (
+            {"maintenanceReliability": {**support["maintenanceReliability"], "confidence": "high"}},
+            {"runtimeBehavior": {**support["runtimeBehavior"], "evidenceHash": None}},
+            {"transparency": {**support["transparency"], "expiresAt": 123}},
+        ):
+            assert not schema.is_valid({**universal, "dimensionEvidence": {**support, **invalid}})
     assert universal["evidence"][1]["receipts"][0]["toolInventorySha256"] == "d" * 64
     assert universal["evidence"][2]["receipts"][0]["statusCode"] == 200
     digest = hashlib.sha256(b'["scanner-surfaces.v1",["mcp","skill"]]').hexdigest()
