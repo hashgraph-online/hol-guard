@@ -15423,9 +15423,9 @@ function browserConsequence(verb, site, hasCode = true, inputShown = true, runsC
     case "authenticator_manage":
       return { tone: "danger", text: `Uses or changes a passkey or security key, which can sign you in to ${site ?? "the site"}.` };
     case "app_install":
-      return { tone: "danger", text: `Installs an app from ${on} onto this computer.` };
+      return { tone: "danger", text: `Installs an app from ${on} onto the computer the browser runs on.` };
     case "record":
-      return { tone: "care", text: `Records ${on}, including anything private shown there.` };
+      return { tone: "care", text: `Records the browser, and maybe the whole screen, starting on ${on}. Anything private on screen can end up in the recording.` };
     case "emulate":
       return { tone: "care", text: `Makes the browser pretend to be another device or place, so ${site ?? "the site"} may treat you differently.` };
     case "delegate":
