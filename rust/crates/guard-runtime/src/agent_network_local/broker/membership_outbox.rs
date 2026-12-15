@@ -107,7 +107,7 @@ pub(in crate::agent_network_local) use routing::{
 };
 use routing::{configure, pending_removal};
 
-fn valid_peer_address(grant: &PairedGrant, uaid: &str) -> bool {
+pub(super) fn valid_peer_address(grant: &PairedGrant, uaid: &str) -> bool {
     valid_recipient_uaid(uaid) && grant.relay_uaid.as_deref() != Some(uaid)
 }
 
