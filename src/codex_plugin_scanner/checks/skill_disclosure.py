@@ -5,7 +5,7 @@ from collections.abc import Iterator
 
 from .skill_curl_context import _parse_fence_boundary
 
-_ITEM = re.compile(r"^(?:[-*+]|\d{1,9}[.)]|#{1,6})\s+")
+_ITEM = re.compile(r"^(?:[-*+]|\d{1,9}[.)])\s+")
 _VALUE = r"(?:your|their|the) (?:raw |full )?(?:api key|private key|access token|refresh token|client secret|password)"
 _CHAT = r"(?:here|(?:in|into) (?:this |the )?(?:chat|conversation))"
 _REQUEST = re.compile(
@@ -24,22 +24,23 @@ def _prose(content: str) -> Iterator[str]:
     fence = ""
     for raw in content.splitlines():
         line = raw.strip()
-        boundary = _parse_fence_boundary(line)
         if fence:
+            boundary = _parse_fence_boundary(line)
             if boundary and boundary[0].startswith(fence) and not boundary[1].strip():
                 fence = ""
             continue
+        item = _ITEM.match(line)
+        if item:
+            line = line[item.end() :]
+        boundary = _parse_fence_boundary(line)
+        skip = not line or line.startswith((">", "---", "#"))
+        if lines and (item or boundary or skip):
+            yield " ".join(lines)
+            lines.clear()
         if boundary:
             fence = boundary[0]
-        item = _ITEM.match(line)
-        if not line or item or boundary or line.startswith((">", "---", "#")):
-            if lines:
-                yield " ".join(lines)
-                lines.clear()
-            if not item:
-                continue
-        if not line.startswith("#"):
-            lines.append(line[item.end() :] if item else line)
+        elif not skip:
+            lines.append(line)
     if lines:
         yield " ".join(lines)
 
