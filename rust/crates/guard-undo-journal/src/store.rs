@@ -1,0 +1,316 @@
+//! Where records live: `<guard home>/journal/v1/sessions/<digest>/<call>/`.
+//!
+//! Every directory is owner-only. A call is written into a staging
+//! directory and renamed into place only once its record is complete, so a
+//! reader never sees half a call. Session directories are named by a digest
+//! of the session id; the id itself is not stored.
+
+use std::fs::{self, DirBuilder, File};
+use std::io::Write;
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use sha2::{Digest, Sha256};
+
+use crate::record::{encode, CallRecord, Kept, Origin, Prior, CALL_SCHEMA};
+use crate::{unavailable, JournalError, Result};
+
+const RECORD: &str = "record.json";
+const BLOBS: &str = "blobs";
+const STAGING_PREFIX: &str = ".staging-";
+
+/// An opened journal.
+#[derive(Clone, Debug)]
+pub struct Journal {
+    sessions: PathBuf,
+}
+
+/// One session's calls, oldest first.
+#[derive(Clone, Debug)]
+pub struct Session {
+    pub digest: String,
+    pub calls: Vec<CallRecord>,
+}
+
+impl Journal {
+    /// Opens, creating if needed, the journal under a Guard home.
+    pub fn open(guard_home: &Path) -> Result<Journal> {
+        let mut path = guard_home.to_path_buf();
+        for part in ["journal", "v1", "sessions"] {
+            path.push(part);
+            owner_only_dir(&path)?;
+        }
+        Ok(Journal { sessions: path })
+    }
+
+    pub(crate) fn sessions_dir(&self) -> &Path {
+        &self.sessions
+    }
+
+    /// The directory name a session id maps to.
+    pub fn session_digest(session_id: &str) -> String {
+        let mut hasher = Sha256::new();
+        hasher.update(b"guard-undo-session\0");
+        hasher.update(session_id.as_bytes());
+        hex::encode(&hasher.finalize()[..16])
+    }
+
+    /// Starts a call record for a session and a writable root.
+    pub fn begin(&self, session_id: &str, root: &Path, origin: Origin) -> Result<CallWriter> {
+        self.begin_in(&Self::session_digest(session_id), root, origin)
+    }
+
+    pub(crate) fn begin_in(&self, digest: &str, root: &Path, origin: Origin) -> Result<CallWriter> {
+        let session = self.sessions.join(digest);
+        owner_only_dir(&session)?;
+        let call = new_call_id()?;
+        let staging = session.join(format!("{STAGING_PREFIX}{call}"));
+        DirBuilder::new()
+            .mode(0o700)
+            .create(&staging)
+            .map_err(unavailable("cannot create a call record"))?;
+        let writer = CallWriter {
+            blobs: staging.join(BLOBS),
+            done: session.join(&call),
+            staging,
+            record: CallRecord {
+                schema: CALL_SCHEMA.to_owned(),
+                call,
+                root: encode(root.as_os_str().as_encoded_bytes()),
+                created_at: now_secs(),
+                origin,
+                entries: Vec::new(),
+            },
+            next_blob: 0,
+            committed: false,
+        };
+        DirBuilder::new()
+            .mode(0o700)
+            .create(&writer.blobs)
+            .map_err(unavailable("cannot create a call record"))?;
+        Ok(writer)
+    }
+
+    /// Every session, each with its calls oldest first. A call whose record
+    /// does not parse is skipped, never guessed at.
+    pub fn sessions(&self) -> Result<Vec<Session>> {
+        let mut sessions = Vec::new();
+        for entry in fs::read_dir(&self.sessions).map_err(unavailable("cannot read the journal"))? {
+            let entry = entry.map_err(unavailable("cannot read the journal"))?;
+            let Some(digest) = entry.file_name().to_str().map(str::to_owned) else {
+                continue;
+            };
+            if !is_digest(&digest) {
+                continue;
+            }
+            let calls = self.calls_in(&digest)?;
+            if !calls.is_empty() {
+                sessions.push(Session { digest, calls });
+            }
+        }
+        sessions.sort_by(|a, b| a.calls[0].call.cmp(&b.calls[0].call));
+        Ok(sessions)
+    }
+
+    pub(crate) fn calls_in(&self, digest: &str) -> Result<Vec<CallRecord>> {
+        let dir = self.sessions.join(digest);
+        let mut calls = Vec::new();
+        let listing = match fs::read_dir(&dir) {
+            Ok(listing) => listing,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(calls),
+            Err(_) => return Err(JournalError::Unavailable("cannot read the journal")),
+        };
+        for entry in listing {
+            let entry = entry.map_err(unavailable("cannot read the journal"))?;
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else { continue };
+            if name.starts_with('.') {
+                continue;
+            }
+            if let Some(record) = read_record(&dir.join(name)) {
+                if record.call == name {
+                    calls.push(record);
+                }
+            }
+        }
+        calls.sort_by(|a, b| a.call.cmp(&b.call));
+        Ok(calls)
+    }
+
+    /// The session digest and record of one call.
+    pub fn find_call(&self, call: &str) -> Result<Option<(String, CallRecord)>> {
+        Ok(self.sessions()?.into_iter().find_map(|session| {
+            let digest = session.digest;
+            session
+                .calls
+                .into_iter()
+                .find(|record| record.call == call)
+                .map(|record| (digest, record))
+        }))
+    }
+
+    /// The blob file of a kept regular file.
+    pub(crate) fn blob(&self, digest: &str, call: &str, blob: &str) -> Option<PathBuf> {
+        let plain = !blob.is_empty() && blob.bytes().all(|byte| byte.is_ascii_digit());
+        (plain && is_digest(digest) && is_call_id(call))
+            .then(|| self.sessions.join(digest).join(call).join(BLOBS).join(blob))
+    }
+
+    pub(crate) fn remove_call(&self, digest: &str, call: &str) -> Result<()> {
+        if !is_digest(digest) || !is_call_id(call) {
+            return Err(JournalError::Unavailable("cannot remove a call record"));
+        }
+        let session = self.sessions.join(digest);
+        fs::remove_dir_all(session.join(call))
+            .map_err(unavailable("cannot remove a call record"))?;
+        let _ = fs::remove_dir(session);
+        Ok(())
+    }
+}
+
+/// A call record being written.
+#[derive(Debug)]
+pub struct CallWriter {
+    staging: PathBuf,
+    blobs: PathBuf,
+    done: PathBuf,
+    record: CallRecord,
+    next_blob: u64,
+    committed: bool,
+}
+
+impl CallWriter {
+    pub fn call(&self) -> &str {
+        &self.record.call
+    }
+
+    pub fn entries(&self) -> &[Kept] {
+        &self.record.entries
+    }
+
+    pub(crate) fn keep(&mut self, path: &[u8], prior: Prior) {
+        self.record.entries.push(Kept {
+            path: encode(path),
+            prior,
+        });
+    }
+
+    /// A fresh blob name and the path to write it at.
+    pub(crate) fn new_blob(&mut self) -> (String, PathBuf) {
+        let name = self.next_blob.to_string();
+        self.next_blob += 1;
+        let path = self.blobs.join(&name);
+        (name, path)
+    }
+
+    pub(crate) fn blobs_dir(&self) -> &Path {
+        &self.blobs
+    }
+
+    pub(crate) fn blob_path(&self, name: &str) -> PathBuf {
+        self.blobs.join(name)
+    }
+
+    pub(crate) fn retain(&mut self, keep: impl FnMut(&Kept) -> bool) {
+        self.record.entries.retain(keep);
+    }
+
+    /// Writes the record and publishes the call. A call that kept nothing
+    /// leaves nothing behind and returns `None`.
+    pub fn commit(mut self) -> Result<Option<String>> {
+        if self.record.entries.is_empty() {
+            return Ok(None);
+        }
+        let text =
+            serde_json::to_vec(&self.record).map_err(unavailable("cannot write a call record"))?;
+        let mut file = File::options()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .custom_flags(nix::libc::O_NOFOLLOW)
+            .open(self.staging.join(RECORD))
+            .map_err(unavailable("cannot write a call record"))?;
+        file.write_all(&text)
+            .and_then(|()| file.sync_all())
+            .map_err(unavailable("cannot write a call record"))?;
+        fs::rename(&self.staging, &self.done).map_err(unavailable("cannot write a call record"))?;
+        self.committed = true;
+        Ok(Some(self.record.call.clone()))
+    }
+}
+
+impl Drop for CallWriter {
+    fn drop(&mut self) {
+        if !self.committed {
+            let _ = fs::remove_dir_all(&self.staging);
+        }
+    }
+}
+
+fn read_record(dir: &Path) -> Option<CallRecord> {
+    let text = fs::read(dir.join(RECORD)).ok()?;
+    let record: CallRecord = serde_json::from_slice(&text).ok()?;
+    (record.schema == CALL_SCHEMA).then_some(record)
+}
+
+/// Creates `path` owner-only, or checks an existing one is a directory this
+/// user owns, and narrows it to owner-only.
+fn owner_only_dir(path: &Path) -> Result<()> {
+    match DirBuilder::new().mode(0o700).create(path) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(_) => return Err(JournalError::Unavailable("cannot create the journal")),
+    }
+    let meta = fs::symlink_metadata(path).map_err(unavailable("cannot open the journal"))?;
+    if !meta.is_dir() || meta.uid() != nix::unistd::geteuid().as_raw() {
+        return Err(JournalError::Unavailable(
+            "the journal is not a directory this user owns",
+        ));
+    }
+    if meta.mode() & 0o077 != 0 {
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700))
+            .map_err(unavailable("cannot narrow the journal's permissions"))?;
+    }
+    Ok(())
+}
+
+fn new_call_id() -> Result<String> {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(unavailable("the clock is before the epoch"))?
+        .as_nanos();
+    let mut suffix = [0u8; 4];
+    getrandom::fill(&mut suffix).map_err(unavailable("no randomness for a call id"))?;
+    Ok(format!("{nanos:020}-{}", hex::encode(suffix)))
+}
+
+pub(crate) fn now_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_secs())
+        .unwrap_or(0)
+}
+
+fn is_digest(name: &str) -> bool {
+    name.len() == 32
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+}
+
+pub(crate) fn is_call_id(name: &str) -> bool {
+    let Some((nanos, suffix)) = name.split_once('-') else {
+        return false;
+    };
+    nanos.len() == 20
+        && nanos.bytes().all(|byte| byte.is_ascii_digit())
+        && suffix.len() == 8
+        && suffix
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+}
+
+#[cfg(test)]
+#[path = "store_tests.rs"]
+mod tests;
