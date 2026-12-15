@@ -192,7 +192,7 @@ fn a_credential_file_is_held() {
 #[test]
 fn a_secret_literal_is_held() {
     let fixture = Fixture::local();
-    fixture.commit("src/settings.txt", &format!("value = {LITERAL}\n"));
+    fixture.commit("src/settings.txt", format!("value = {LITERAL}\n"));
     assert_held(
         &fixture,
         &["push", "-q", "origin", "main"],
@@ -217,7 +217,7 @@ fn a_secret_literal_in_a_blob_that_is_not_utf8_is_held() {
 fn a_lent_value_in_content_is_blocked_and_never_queued() {
     let fixture = Fixture::local();
     let before = fixture.remote_ref("main");
-    fixture.commit("src/settings.txt", &format!("value = {SECRET}\n"));
+    fixture.commit("src/settings.txt", format!("value = {SECRET}\n"));
     let output = fixture.boxed(&["push", "-q", "origin", "main"]);
     assert!(!output.status.success());
     assert!(stderr(&output).contains("blocked by Guard (git.push.known-secret"));
