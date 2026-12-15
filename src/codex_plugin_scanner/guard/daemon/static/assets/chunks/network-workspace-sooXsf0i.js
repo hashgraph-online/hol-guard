@@ -1211,13 +1211,17 @@ function useRegistrationName() {
     setLoading(false);
     select("");
   }, []);
-  reactExports.useEffect(() => {
-    const clear = () => {
-      if (page || loading) setName("");
-    };
-    window.addEventListener("blur", clear);
-    return () => window.removeEventListener("blur", clear);
+  const clearLookup = reactExports.useCallback(() => {
+    if (page) setName("");
+    else if (loading) {
+      generation.current++;
+      setLoading(false);
+    }
   }, [page, loading, setName]);
+  reactExports.useEffect(() => {
+    window.addEventListener("blur", clearLookup);
+    return () => window.removeEventListener("blur", clearLookup);
+  }, [clearLookup]);
   reactExports.useEffect(() => () => {
     generation.current++;
   }, []);
@@ -1266,6 +1270,7 @@ function useRegistrationName() {
     setName,
     picker,
     loading,
+    clearLookup,
     profileScope: page?.scope
   };
 }
@@ -1372,7 +1377,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }) {
   const [agents, setAgents] = reactExports.useState([]);
   const [agent, setAgent] = reactExports.useState(initialAgent ?? "");
   const [network, setNetwork] = reactExports.useState(scope ?? (networks.length === 1 ? networks[0].network_id : ""));
-  const { name, setName, picker: workName, loading, profileScope } = useRegistrationName();
+  const { name, setName, picker: workName, loading, profileScope, clearLookup } = useRegistrationName();
   const [quote, setQuote] = reactExports.useState();
   const [saved, setSaved] = reactExports.useState();
   const previewEpoch = reactExports.useRef(0);
@@ -1514,7 +1519,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm }) {
     return () => window.removeEventListener("focus", recheck);
   }, [saved, connected]);
   function reload() {
-    if (profileScope || loading) setName("");
+    clearLookup();
     setChecking(true);
     setConnected(false);
     setNeedsConsent(false);

@@ -6,6 +6,24 @@ const scope = "a".repeat(64);
 const account = { account_suffix: "11223344", workspace_suffix: "55667788" };
 const profile = { id: "c0818314-058f-42bc-a327-dc2341debffe", name: "River", isDefault: true, thisDevice: true };
 
+test("leaving during a work name lookup keeps the typed draft and ignores late results", async ({ page }) => {
+  const { openTab, calls } = await openNetwork(page);
+  await openTab("Agents");
+  const panel = page.getByRole("region", { name: "Register an agent with Broker" });
+  const name = panel.getByLabel("Agent name", { exact: true });
+  await name.fill("Draft");
+  await page.route("**/broker/pair", async route => {
+    await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+    await route.fulfill({ json: { account, scope, profiles: [profile] } });
+  });
+  const response = page.waitForResponse("**/broker/pair");
+  await panel.getByRole("button", { name: "Use my work name" }).click();
+  await (await response).finished();
+  await expect(panel.getByRole("button", { name: "Use my work name" })).toBeEnabled();
+  await expect(name).toHaveValue("Draft");
+  expect(calls).toEqual([]);
+});
+
 test("work names resume after renewing consent without starting registration", async ({ page }) => {
   const { openTab, calls } = await openNetwork(page);
   await mockConsent(page);

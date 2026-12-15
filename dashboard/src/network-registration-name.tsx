@@ -23,11 +23,17 @@ export function useRegistrationName() {
     setLoading(false);
     select("");
   }, []);
-  useEffect(() => {
-    const clear = () => { if (page || loading) setName(""); };
-    window.addEventListener("blur", clear);
-    return () => window.removeEventListener("blur", clear);
+  const clearLookup = useCallback(() => {
+    if (page) setName("");
+    else if (loading) {
+      generation.current++;
+      setLoading(false);
+    }
   }, [page, loading, setName]);
+  useEffect(() => {
+    window.addEventListener("blur", clearLookup);
+    return () => window.removeEventListener("blur", clearLookup);
+  }, [clearLookup]);
   useEffect(() => () => { generation.current++; }, []);
 
   async function lookup() {
@@ -75,5 +81,5 @@ export function useRegistrationName() {
     {message && <p role="status">{message}</p>}
   </div>;
   return { name: consent ? "" : (page?.profiles.find(p => p.id === selected)?.name ?? manual), setName,
-    picker, loading, profileScope: page?.scope };
+    picker, loading, clearLookup, profileScope: page?.scope };
 }
