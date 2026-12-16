@@ -84,7 +84,14 @@ there. Absolute paths do not move:
 
 - A literal absolute path under a live root in the command text is found by the same parser that
   reads the command today. The command is not rewritten. The pair reports `box_path_outside_layer`
-  and the call takes the route it takes without a box.
+  and the call takes the route it takes without a box: in `advisory` mode that is today's review,
+  and in `enforced` mode it is an ordinary error to the agent, never host execution, as
+  [ADR 0023](0023-enforcement-modes.md) rule 2 requires for any failed box check.
+- The parser reads the POSIX shell grammar only. A `cmd.exe` or PowerShell command text gets an
+  uncertain parse, so no literal path in it can be ruled out. Such a call is treated as if it named
+  a live root: it reports `box_path_outside_layer` and takes the same route. The box runs those
+  shells only for a command whose text Guard did not have to read, such as a harness's own
+  launcher, until GSB-T203 adds a reader for each grammar with its quoting and path rules.
 - An absolute path a program builds at run time and that names a live root meets no grant in the
   box. The open fails with an access error, which reaches the agent as an error. It never writes the
   live root.
