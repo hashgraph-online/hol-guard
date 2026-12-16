@@ -108,7 +108,8 @@ Phase 1 (PR 4 to 8) and phase 2 (PR 9 to 14) can run side by side. The first use
 
 ### PR 2: Spikes, decision records and pinned tests
 
-- [ ] **BPN-T006** `SPIKE` Pause and continue of top-level document requests in the relay with both main drivers, including a driver that also intercepts requests, and a latency bench. Evidence: decision record with numbers and a go or no-go for PRD C2.
+- [x] **BPN-T006** `SPIKE` Pause and continue of top-level document requests in the relay with both main drivers, including a driver that also intercepts requests, and a latency bench. Evidence: decision record with numbers and a go or no-go for PRD C2.
+  Landed: ADR 0026 section 1 records a go for browsers Guard starts. Guard pauses loads on its own DevTools connection, so a driver that intercepts requests does not disturb it. Both drivers worked with every load paused, and the median added time was at most 11 ms on a busy host. `Target.createTarget` with an address escapes the pause, so the relay must refuse it.
 - [ ] **BPN-T007** `SPIKE` Where a site-bound secret is swapped in for each main driver, and how it is removed from returned text and logs. Evidence: decision record.
 - [x] **BPN-T008** Contract tolerance: tests that pin what an older decoder does with a new verb and a new field, and what the current decoder does with an older stored action. Evidence: tests; a versioning note in the decision record.
   Landed (#10141): `guard-contracts/tests/browser_action_tolerance.rs` pins that an older reader refuses a new verb, a new field and a newer version, and that a stored action decodes and re-encodes byte for byte. ADR 0026 section 3 holds the versioning note.
