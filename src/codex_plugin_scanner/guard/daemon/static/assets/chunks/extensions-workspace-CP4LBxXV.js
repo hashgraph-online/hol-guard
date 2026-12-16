@@ -1,5 +1,5 @@
-import { r as reactExports, dd as fetchExtensionCatalog, de as ExtensionControlApiError, df as normalizeExtensionCatalogSummary, dg as normalizeExtensionPermission, dh as ExtensionControlProtocolError, di as normalizeExtensionCatalogItem, dj as guardApiCacheScope, dk as fetchExtensionCatalogV2Api, dl as localPermissionDraftState, dm as setLocalPermissionDraftState, dn as extensionPolicyAuthorityUnchanged, dp as newExtensionPolicyDraftIdentity, dq as extensionPolicyDraftIsDirty, dr as setLocalPermissionDraftStates, ds as buildExtensionPolicyDraftMutation, dt as fetchEffectiveExtensionControls, du as previewExtensionMutation, dv as isCurrentExtensionPolicyDraft, dw as applyExtensionMutation, dx as fetchExtensionControlHistory, j as jsxRuntimeExports, dy as managedPermissionState, aN as HiMiniSparkles, ad as HiMiniCheckCircle, a7 as HiMiniNoSymbol, n as HiMiniLockClosed, aU as HiMiniExclamationTriangle, dz as controlProvenance, dA as treatmentLabel, bT as isApprovalProofSubmitDisabled, aO as HiMiniXMark, bS as ApprovalProofFieldInputs, dB as useResolvedApprovalGate, dC as groupPermissionsByFamily, i as HiMiniArrowPath, aH as HiMiniShieldCheck, dD as HiMiniInformationCircle, bU as buildApprovalProofCredentials, dE as LocalCliApiError, dF as hasSuggestedRules, dG as approvalProofRecentlySatisfied, g as HiMiniMagnifyingGlass, dH as StyledSelect, dI as bulkCommandState, $ as HiMiniChevronRight, dJ as fetchLocalCliApi, dK as ExtensionBrandMark, a5 as HiMiniChevronDown, dL as fetchMcpProviderActions, dM as connectorSetupReady, dN as shortIdentity, dO as customExtensionDisplayName, dP as previewLocalCliMutation, dQ as applyLocalCliMutation, dR as LOCAL_CLI_CAPABILITIES, dS as loadLocalCliCommands, dT as DiscoveryFailure, dU as readJson, cI as useConfirmDialog, dV as enrollablePackageScriptCommands, dW as seenSuggestionMeta, H as HiMiniPlus, dX as looksLikeProjectRelocatePaste, dY as packageScriptFilterNeedle, a6 as HiMiniCheck, dZ as initialAddCommand, d_ as suggestedPackageScriptExtensions, d$ as filterExtensionSuggestions, e0 as suggestedHarnessExtensions, e1 as suggestedSeenExtensions, e2 as keepsPackageScriptCatalog, e3 as prefillSuggestedStates, e4 as recognizeLocalCli, e5 as preferredPackageScriptExtension, e6 as looksLikePackageScriptPaste, e7 as enrollmentCommandStates, e8 as isBulkApproveGateReady, cn as HiMiniArrowLeft, e9 as fetchLocalCliList, ea as normalizeLocalCliList, eb as unreviewedToolChangeCount, ec as connectorSetupMatch, ed as refreshMcpInventory, ee as connectorGroupOutcome, ef as allowedEarlierVersion, eg as startGuardCloudConnect, eh as extensionEffectiveState, ei as permissionEffectiveState, bX as HiMiniArrowTopRightOnSquare, aR as HiMiniCloud, ej as fetchExtensionControlApi, ek as permissionForRule, el as refreshEffectiveExtensionControls, bm as HiMiniClipboardDocumentCheck, bn as HiMiniClipboard, bp as ApprovalProofModal, em as discoveryFamily, en as fetchExtensionDiscoveryApi, eo as discoveryMeasurementPath, ae as HiMiniArrowRight, ep as featuredWindowLabel, eq as sponsoredCardLabel, cc as HiMiniClock, er as useProviderPlacements, es as shelfCells, et as advertiseUrl, am as createCommandActivityClient, an as fetchCommandActivityApi, eu as startCancelableDiscoveryJob, ev as waitForMcpDiscoveryJob, ew as isLocalCliId, cC as guardAwareHref, ex as localCliHref, c6 as isGuardDemoMode, ey as fetchPluginUpdatesApi, ez as filterCodexHostApps, eA as connectorWorkspaceItems, eB as customExtensionNeedsReview, eC as profileSetupCommand, eD as customExtensionBadge, bO as HiMiniAdjustmentsHorizontal, eE as extensionDisplayName, eF as catalogRowSecondLine, eG as extensionStateLabel, bP as HiMiniGlobeAlt, eH as HiMiniFunnel, eI as discoveryFailureMessage, eJ as orderCatalogRows, eK as MIN_ORGANIC_ROWS_BEFORE_IN_FEED, eL as inFeedSlotIndexes, W as WorkspacePageHeader, eM as fetchDiscoveryPlacements, eN as refreshCodexHostInventory, eO as CODEX_HOST_FALLBACK, eP as CONFIGURED_CONNECTIONS_FALLBACK, eQ as readExtensionDetailUrlState, eR as parseProtectionRoute, eS as canonicalExtensionId, eT as extensionDetailHref, eU as DEFAULT_EXTENSION_DETAIL_URL_STATE, eV as addCustomExtensionPrefillHref, eW as acknowledgeDegradedExtensionControlAuthority, eX as recoverExtensionControlAuthority, eY as connectorSetupLinkFromSearch, eZ as addCustomExtensionHref, e_ as HiMiniCog6Tooth, e$ as HiMiniWindow, aS as HiMiniQuestionMarkCircle, f0 as HiMiniSignal, f1 as HiMiniUserCircle, dc as HiMiniKey, f2 as browserConnectPath, c7 as commitDashboardLocation } from "../guard-dashboard.js";
-import { h as EXTENSION_ROW_CLASS, i as EXTENSION_PANEL_CLASS, j as EXTENSION_CHIP_CLASS, k as ExtensionsLoadingState, l as ExtensionsLoadError, m as providerHref, f as followExtensionsLink, B as BROWSER_AREA_HREF, u as useDiscoveryFeed, n as useJoinedDiscovery, r as replaceExtensionHistory, o as pushExtensionHistory, q as ExtensionsNotFound, s as BROWSER_SETTINGS_HREF, t as BROWSER_AREA_DENSITIES, v as densityLabel, w as settledMessage, g as browserErrorMessage, x as applyBrowserChange, y as previewQuestion, z as previewRevoke, C as previewForget, D as previewBlock, e as BrowserProtectionApiError, G as askAgain, S as Section, A as ACTION, R as RowList, H as Row, J as intentLabel, K as Identifier, L as Details, M as Empty, N as sessionHeadline, O as profileModeLabel, Q as profileModeDetail, T as targetLabel, U as remainingLabel, V as shortHash, W as Group, X as promptCountText, Y as SITE_GRANT_SUGGESTION, Z as siteRowLabel, _ as hiddenSitesNote, $ as fetchBrowserArea, a0 as browserHeroSummary, a1 as siteSections, a2 as isBrowserAreaPath, a3 as parseIntegrationsRoute, a4 as IntegrationsWorkspace } from "./integrations-workspace-CGX1LAe8.js";
+import { r as reactExports, dd as fetchExtensionCatalog, de as ExtensionControlApiError, df as normalizeExtensionCatalogSummary, dg as normalizeExtensionPermission, dh as ExtensionControlProtocolError, di as normalizeExtensionCatalogItem, dj as guardApiCacheScope, dk as fetchExtensionCatalogV2Api, dl as localPermissionDraftState, dm as setLocalPermissionDraftState, dn as extensionPolicyAuthorityUnchanged, dp as newExtensionPolicyDraftIdentity, dq as extensionPolicyDraftIsDirty, dr as setLocalPermissionDraftStates, ds as buildExtensionPolicyDraftMutation, dt as fetchEffectiveExtensionControls, du as previewExtensionMutation, dv as isCurrentExtensionPolicyDraft, dw as applyExtensionMutation, dx as fetchExtensionControlHistory, j as jsxRuntimeExports, dy as managedPermissionState, aN as HiMiniSparkles, ad as HiMiniCheckCircle, a7 as HiMiniNoSymbol, n as HiMiniLockClosed, aU as HiMiniExclamationTriangle, dz as controlProvenance, dA as treatmentLabel, bT as isApprovalProofSubmitDisabled, aO as HiMiniXMark, bS as ApprovalProofFieldInputs, dB as useResolvedApprovalGate, dC as groupPermissionsByFamily, i as HiMiniArrowPath, aH as HiMiniShieldCheck, dD as HiMiniInformationCircle, bU as buildApprovalProofCredentials, dE as LocalCliApiError, dF as hasSuggestedRules, dG as approvalProofRecentlySatisfied, g as HiMiniMagnifyingGlass, dH as StyledSelect, dI as bulkCommandState, $ as HiMiniChevronRight, dJ as fetchLocalCliApi, dK as ExtensionBrandMark, a5 as HiMiniChevronDown, dL as fetchMcpProviderActions, dM as connectorSetupReady, dN as shortIdentity, dO as customExtensionDisplayName, dP as previewLocalCliMutation, dQ as applyLocalCliMutation, dR as LOCAL_CLI_CAPABILITIES, dS as loadLocalCliCommands, dT as DiscoveryFailure, dU as readJson, cI as useConfirmDialog, dV as enrollablePackageScriptCommands, dW as seenSuggestionMeta, H as HiMiniPlus, dX as looksLikeProjectRelocatePaste, dY as packageScriptFilterNeedle, a6 as HiMiniCheck, dZ as initialAddCommand, d_ as suggestedPackageScriptExtensions, d$ as filterExtensionSuggestions, e0 as suggestedHarnessExtensions, e1 as suggestedSeenExtensions, e2 as keepsPackageScriptCatalog, e3 as prefillSuggestedStates, e4 as recognizeLocalCli, e5 as preferredPackageScriptExtension, e6 as looksLikePackageScriptPaste, e7 as enrollmentCommandStates, e8 as isBulkApproveGateReady, cn as HiMiniArrowLeft, e9 as fetchLocalCliList, ea as normalizeLocalCliList, eb as unreviewedToolChangeCount, ec as connectorSetupMatch, ed as refreshMcpInventory, ee as connectorGroupOutcome, ef as allowedEarlierVersion, eg as startGuardCloudConnect, eh as extensionEffectiveState, ei as permissionEffectiveState, bX as HiMiniArrowTopRightOnSquare, aR as HiMiniCloud, ej as fetchExtensionControlApi, ek as permissionForRule, el as refreshEffectiveExtensionControls, bm as HiMiniClipboardDocumentCheck, bn as HiMiniClipboard, bp as ApprovalProofModal, em as discoveryFamily, en as fetchExtensionDiscoveryApi, eo as discoveryMeasurementPath, ae as HiMiniArrowRight, ep as featuredWindowLabel, eq as sponsoredCardLabel, cc as HiMiniClock, er as useProviderPlacements, es as shelfCells, et as advertiseUrl, am as createCommandActivityClient, an as fetchCommandActivityApi, eu as startCancelableDiscoveryJob, ev as waitForMcpDiscoveryJob, ew as isLocalCliId, cC as guardAwareHref, ex as localCliHref, c6 as isGuardDemoMode, ey as fetchPluginUpdatesApi, ez as filterCodexHostApps, eA as connectorWorkspaceItems, eB as customExtensionNeedsReview, eC as profileSetupCommand, eD as customExtensionBadge, bO as HiMiniAdjustmentsHorizontal, eE as extensionDisplayName, eF as catalogRowSecondLine, eG as extensionStateLabel, bP as HiMiniGlobeAlt, eH as HiMiniFunnel, eI as discoveryFailureMessage, eJ as orderCatalogRows, eK as MIN_ORGANIC_ROWS_BEFORE_IN_FEED, eL as inFeedSlotIndexes, W as WorkspacePageHeader, eM as fetchDiscoveryPlacements, eN as refreshCodexHostInventory, eO as CODEX_HOST_FALLBACK, eP as CONFIGURED_CONNECTIONS_FALLBACK, eQ as readExtensionDetailUrlState, eR as parseProtectionRoute, eS as canonicalExtensionId, eT as extensionDetailHref, eU as DEFAULT_EXTENSION_DETAIL_URL_STATE, eV as addCustomExtensionPrefillHref, eW as acknowledgeDegradedExtensionControlAuthority, eX as recoverExtensionControlAuthority, eY as connectorSetupLinkFromSearch, eZ as addCustomExtensionHref, e_ as HiMiniCog6Tooth, e$ as fetchBrowserDriverUpdates, f0 as HiMiniArrowUpCircle, f1 as browserConnectPath, c7 as commitDashboardLocation, f2 as CONNECT_HARNESSES, f3 as HiMiniWindow, aS as HiMiniQuestionMarkCircle, f4 as HiMiniSignal, f5 as HiMiniUserCircle, dc as HiMiniKey } from "../guard-dashboard.js";
+import { h as EXTENSION_ROW_CLASS, i as EXTENSION_PANEL_CLASS, j as EXTENSION_CHIP_CLASS, k as ExtensionsLoadingState, l as ExtensionsLoadError, m as providerHref, f as followExtensionsLink, B as BROWSER_AREA_HREF, u as useDiscoveryFeed, n as useJoinedDiscovery, r as replaceExtensionHistory, o as pushExtensionHistory, q as ExtensionsNotFound, s as BROWSER_SETTINGS_HREF, t as BROWSER_AREA_DENSITIES, v as densityLabel, w as settledMessage, g as browserErrorMessage, x as applyBrowserChange, y as previewQuestion, z as previewRevoke, C as previewForget, D as previewBlock, e as BrowserProtectionApiError, G as askAgain, S as Section, A as ACTION, R as RowList, H as Row, J as intentLabel, K as Identifier, L as Details, M as Empty, N as sessionHeadline, O as profileModeLabel, Q as profileModeDetail, T as targetLabel, U as remainingLabel, V as shortHash, W as Group, X as promptCountText, Y as SITE_GRANT_SUGGESTION, Z as siteRowLabel, _ as hiddenSitesNote, $ as fetchBrowserArea, a0 as browserHeroSummary, a1 as siteSections, a2 as isBrowserAreaPath, a3 as parseIntegrationsRoute, a4 as IntegrationsWorkspace } from "./integrations-workspace-Co6fIGa0.js";
 import { B as BrandHero, b as BrandHeroBadge, a as BrandHeroFacts } from "./brand-hero-COty1p6U.js";
 const FOCUSABLE_SELECTOR = [
   "a[href]",
@@ -10603,6 +10603,110 @@ function ExpiredAsksSection(props) {
     }
   );
 }
+const OFFERED_STATES = ["available", "publisher_changed", "publisher_unknown"];
+function offeredUpdates(updates) {
+  return updates.filter(
+    (update) => OFFERED_STATES.includes(update.state) && update.version !== null && update.pinnedVersion !== null && update.harnesses.length + update.manualHarnesses.length > 0
+  );
+}
+function harnessLabel(id) {
+  return CONNECT_HARNESSES.find((harness) => harness.id === id)?.label ?? id;
+}
+function publisherLabel(state) {
+  if (state === "available") return "same publisher";
+  if (state === "publisher_changed") return "from a different publisher";
+  return "publisher unknown";
+}
+function updateNote(update) {
+  if (update.state === "available") {
+    return "Guard keeps the current version until you choose. Updating re-pins and records the new version.";
+  }
+  const reason = update.state === "publisher_changed" ? "The account that published this version is not the one that published the version you run." : "The registry does not name the publisher of both versions, so Guard cannot compare them.";
+  return `${reason} Guard offers no update button for it. Check the release, then pin it by hand with hol-guard browser connect ${update.driver} --harness <AI tool> --pin ${update.version}.`;
+}
+function ManualUpdate(props) {
+  const { update } = props;
+  if (update.manualHarnesses.length === 0) return null;
+  const labels = update.manualHarnesses.map(harnessLabel).join(", ");
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-2", children: [
+    labels,
+    ": Guard does not change this entry because you wrote or edited it. Set its package version to ",
+    update.version,
+    ", then run hol-guard browser connect ",
+    update.driver,
+    " --harness ",
+    update.manualHarnesses.length === 1 ? update.manualHarnesses[0] : "<AI tool>",
+    " --pin ",
+    update.version,
+    " to record it."
+  ] });
+}
+function DriverUpdateCards(props) {
+  const offered = offeredUpdates(props.updates);
+  if (offered.length === 0) return null;
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-4 space-y-3", children: offered.map((update) => {
+    const samePublisher = update.state === "available";
+    return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+      "div",
+      {
+        role: "status",
+        className: `rounded-xl border px-4 py-3 text-sm leading-6 ${samePublisher ? "border-brand-blue/20 bg-brand-blue/5 text-brand-dark" : "border-amber-200 bg-amber-50 text-amber-900"}`,
+        children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "flex items-start gap-2 font-semibold", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniArrowUpCircle, { "aria-hidden": true, className: "mt-1 size-4 shrink-0" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
+              "Update available: ",
+              update.label,
+              " ",
+              update.pinnedVersion,
+              " to ",
+              update.version,
+              ",",
+              " ",
+              publisherLabel(update.state)
+            ] })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1", children: updateNote(update) }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(ManualUpdate, { update }),
+          samePublisher && update.harnesses.length > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-3 flex flex-wrap gap-2", children: update.harnesses.map((harness) => {
+            const path = browserConnectPath({ driver: update.driver, harness, version: update.version ?? void 0 });
+            return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+              "a",
+              {
+                className: ACTION,
+                href: typeof window === "undefined" ? path : guardAwareHref(path),
+                onClick: (event) => {
+                  if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+                  event.preventDefault();
+                  commitDashboardLocation(guardAwareHref(path));
+                },
+                children: [
+                  "Update in ",
+                  harnessLabel(harness)
+                ]
+              },
+              harness
+            );
+          }) }) : null
+        ]
+      },
+      `${update.driver}:${update.pinnedVersion}`
+    );
+  }) });
+}
+function DriverUpdates() {
+  const [updates, setUpdates] = reactExports.useState([]);
+  reactExports.useEffect(() => {
+    let live = true;
+    fetchBrowserDriverUpdates().then((rows) => {
+      if (live) setUpdates(rows);
+    }).catch(() => void 0);
+    return () => {
+      live = false;
+    };
+  }, []);
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(DriverUpdateCards, { updates });
+}
 const PROFILE_VISUAL = {
   isolated: { icon: HiMiniShieldCheck, tone: "safe" },
   dedicated: { icon: HiMiniUserCircle, tone: "safe" },
@@ -10645,6 +10749,7 @@ function SessionsSection(props) {
             )
           ] }, session.sessionDigest);
         }) }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(DriverUpdates, {}),
         /* @__PURE__ */ jsxRuntimeExports.jsx(ConnectDriverLink, {})
       ]
     }

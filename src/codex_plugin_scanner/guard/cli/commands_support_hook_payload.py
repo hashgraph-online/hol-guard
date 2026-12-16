@@ -13,27 +13,7 @@ from typing import TYPE_CHECKING
 
 from ..approvals import approval_prompt_plan
 from ..native_runner_authority import NativeRunnerAuthorityError, native_runner_authority
-from ..native_hook_adapter import UnsupportedHarnessError
 from ..native_hook_render import native_evaluation_has_terminal_policy_action
-
-
-def _coalesce_string(*values: object | None) -> str:
-    """Return the first non-empty display value during circular CLI imports."""
-
-    for value in values:
-        if isinstance(value, str) and value.strip():
-            return value.strip()
-    return "unknown-artifact"
-
-
-def _canonical_harness_name(value: str) -> str:
-    """Resolve harness aliases lazily to avoid the CLI support import cycle."""
-
-    from .commands_support_runtime_resolution import (
-        _canonical_harness_name as resolve_canonical_harness_name,
-    )
-
-    return resolve_canonical_harness_name(value)
 
 
 def _managed_install_for(store: GuardStore, harness: str) -> dict[str, object] | None:
@@ -293,36 +273,10 @@ def _prompt_policy(prompt: dict[str, object]) -> str:
     policy = prompt.get("policy")
     return policy if isinstance(policy, str) else "notify-only"
 
-def _hook_action_envelope(
-    *,
-    harness: str,
-    payload: dict[str, object],
-    home_dir: Path,
-    workspace: Path | None,
-    guard_home: Path | None = None,
-) -> GuardActionEnvelope | None:
-    try:
-        return normalize_harness_payload(
-            _canonical_harness_name(harness),
-            "PreToolUse",  # Default only. The native adapter reads all event aliases.
-            payload,
-            workspace=workspace,
-            home_dir=home_dir,
-            guard_home=guard_home,
-        )
-    except UnsupportedHarnessError:
-        # Which harnesses have an action adapter is the resident's registry.
-        # A second list here would quietly withhold the envelope from a
-        # harness the adapter had learned, so the answer comes from asking.
-        return None
-
-def _action_envelope_json(envelope: GuardActionEnvelope | None) -> dict[str, object] | None:
-    return envelope.to_dict() if envelope is not None else None
 
 __all__ = [
-    "_action_envelope_json",
     "_approval_center_browser_url",
-    "_approval_surface_policy_for_flow", "_browser_url_with_guard_params", "_coalesce_string",
-    "_headless_approval_resolver", "_hook_action_envelope",
+    "_approval_surface_policy_for_flow", "_browser_url_with_guard_params",
+    "_headless_approval_resolver",
     "_open_approval_center", "_public_approval_center_url",
 ]
