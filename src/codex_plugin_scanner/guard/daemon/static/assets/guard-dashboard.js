@@ -15123,6 +15123,36 @@ function siteText(sites, page) {
   const elsewhere = page !== null && sites.some((site) => !covers(site, page));
   return elsewhere ? `${text2}, not the open page's site` : text2;
 }
+const STEP_TEXT = {
+  pay: "pays for something or sends payment details",
+  delete: "deletes something you may not be able to get back",
+  send: "sends or publishes something other people will see",
+  sign_in: "signs you in",
+  grant_access: "gives another app access to your account",
+  security_setting: "changes a security setting, such as a password or second factor",
+  install: "installs software"
+};
+const MAX_NAME_CHARS = 80;
+const HIDDEN_CHARS = new RegExp("[\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u061c\\u180e\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2069\\ufeff]", "g");
+function parseBrowserStep(value) {
+  if (typeof value !== "object" || value === null) return null;
+  const record2 = value;
+  const kind = record2.kind;
+  if (typeof kind !== "string" || !Object.hasOwn(STEP_TEXT, kind)) return null;
+  const name = typeof record2.agent_named === "string" ? record2.agent_named.replace(HIDDEN_CHARS, "").trim() : "";
+  return {
+    kind,
+    agent_named: name.length > 0 ? [...name].slice(0, MAX_NAME_CHARS).join("") : null
+  };
+}
+function browserStepConsequence(step, site) {
+  const on = site ?? "the site";
+  const said = step.agent_named !== null ? ` The agent describes this button as "${step.agent_named}". Guard did not check that against the page.` : "";
+  return {
+    tone: "danger",
+    text: `This step on ${on} ${STEP_TEXT[step.kind]}. A site grant never covers it.${said}`
+  };
+}
 const URL_KEYS = ["targetUrl", "url", "uri", "href", "link"];
 const SHOWN_MAX = 160;
 const HOST_MAX = 48;
@@ -15322,7 +15352,8 @@ function parseBrowserCard(value) {
     provider_findings: parseProviderFindings(value.provider_findings),
     more_provider_findings: lengthOrNull(value.more_provider_findings) ?? 0,
     choices: Array.isArray(value.choices) ? value.choices.filter((choice) => typeof choice === "string") : [],
-    steps: []
+    steps: [],
+    step: parseBrowserStep(value.step)
   };
 }
 function browserSurfaceLabel(surface) {
@@ -15463,7 +15494,7 @@ function explainBrowserCard(card, context) {
   const facts = [
     ...fact$1("Web page", card.site.origin, "browser_site", "url"),
     ...localTargetFacts(card.verb, input, card.site.origin, harness, mcpServer),
-    ...fact$1("On", card.detail.element_preview, "browser_element"),
+    ...fact$1(card.step ? "The agent calls it" : "On", card.detail.element_preview, "browser_element"),
     ...cookieFacts(card.verb, input, card.site.origin, context.inputUnread === true, harness, mcpServer),
     ...fact$1(INPUT_FACT_LABELS[card.detail.input_kind ?? "text"], browserInputSummary(card), "browser_input"),
     ...fact$1("Browser", PROFILES[card.profile_line], "browser_profile"),
@@ -15480,7 +15511,7 @@ function explainBrowserCard(card, context) {
     aside: null,
     effect,
     effectBasis: BASIS,
-    consequence: browserConsequence(
+    consequence: card.step ? browserStepConsequence(card.step, site) : browserConsequence(
       card.verb,
       site,
       code !== null,
