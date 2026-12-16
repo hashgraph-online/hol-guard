@@ -464,6 +464,7 @@ pub mod pretool_sibling_sequence_reads;
 pub mod pretool_skill_listings;
 pub mod pretool_skill_roots;
 pub mod pretool_stat_missing_sibling;
+pub mod pretool_status_words;
 pub mod pretool_stdin_filters;
 pub mod pretool_tee_merged_stderr;
 pub mod pretool_temp_checkout_search;

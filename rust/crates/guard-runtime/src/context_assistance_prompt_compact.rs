@@ -1,13 +1,16 @@
-//! CIGAR's lossless compaction of a finished Claude Code Bash call.
+//! CIGAR's compaction of a finished Claude Code Bash call.
 //!
 //! Every byte a tool returns stays in the session and is read again on each
 //! later model request. When CIGAR is on, an allowed Bash result whose output
 //! has text that carries no information (pytest progress dots for passing
 //! tests, session banners, rule padding, `git diff` index lines) is handed back
 //! to Claude Code as `hookSpecificOutput.updatedToolOutput`, so the model reads
-//! the shorter copy. Every failing, erroring or skipped outcome and every other
-//! line stays exactly as the tool printed it. The rules live in the `hol-cigar`
-//! library (`tool_output`), shared with CIGAR's own Claude Code hook.
+//! the shorter copy. Every failing, erroring or skipped outcome stays exactly
+//! as the tool printed it. The one rule that drops file text is in a pytest
+//! failure traceback: source lines far above each `>` line are replaced by a
+//! marker, because the model has the file and pytest names the file and line
+//! right below. The rules live in the `hol-cigar` library (`tool_output`),
+//! shared with CIGAR's own Claude Code hook.
 use guard_cigar_native::tool_output::compacted_bash_result;
 use serde_json::Value;
 

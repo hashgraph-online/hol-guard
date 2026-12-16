@@ -29,6 +29,7 @@ from ci.gauntlet.review_fixtures import recorded_gh_calls
 
 SCENARIOS = {scenario.id: scenario for scenario in load_catalog()}
 BACKFILLED_CASES = (
+    "omp-native-shell-report-looked-up-process",
     "omp-native-git-stage-then-status-trailing-report",
     "omp-native-git-commit-message-credential-word",
     "omp-native-sed-counted-print-range-sibling-file",
@@ -45,6 +46,7 @@ BACKFILLED_CASES = (
     "omp-native-shell-cd-then-long-read-loops",
     "omp-native-guard-subcommand-help-reads",
     "omp-native-shell-cd-then-brace-list-reads",
+    "omp-native-shell-status-word-reads",
     "omp-native-shell-cd-then-git-reads-of-a-named-file",
     "omp-native-shell-grouped-wait-loops",
     "omp-native-shell-clock-poll-loops",
@@ -70,6 +72,7 @@ BACKFILLED_CASES = (
     "omp-native-search-sibling-sources-by-name-pattern",
     "omp-native-shell-loop-and-chain-captures-reassigned",
     "omp-native-shell-loops-over-a-pattern-read-through-redirects",
+    "omp-native-shell-loops-over-a-folder-pattern-among-other-steps",
     "omp-native-shell-glob-over-spaced-and-accented-names",
     "omp-native-grep-recursive-screens-folder-with-capture",
     "omp-native-report-script-pass-names-output",
@@ -124,6 +127,10 @@ def test_every_listed_command_exits_cleanly(tmp_path: Path, scenario_id: str) ->
     scenario = SCENARIOS[scenario_id].render(
         {"home": str(fixture.home), "workspace": str(fixture.workspace), "root": str(fixture.root)}
     )
+    if any("pgrep" in command for command in scenario.commands):
+        for program in ("pgrep", "ps"):
+            if shutil.which(program) is None:
+                pytest.skip(f"needs {program}")
     # A case that polls GitHub reads the fixture's recording `gh` stand-in, as
     # the live runner's PATH does, and must reach it.
     calls_gh = any("gh " in command for command in scenario.commands)
