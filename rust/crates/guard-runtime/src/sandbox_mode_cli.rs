@@ -194,13 +194,18 @@ pub(crate) fn label(guard_home: Option<&Path>, harness: &str) -> Option<ModeLabe
 }
 
 /// What the newest self-check record for `harness` says. A record that is
-/// missing, oversized, a link or malformed counts as no check at all.
+/// missing, oversized, a link or malformed counts as no check at all. A
+/// directory holding more records than one scan reads counts as no check
+/// too: entries come in no order, so the newest could be past the cut.
 pub(crate) fn latest_self_check(guard_home: &Path, harness: &str) -> SelfCheck {
     let Ok(entries) = std::fs::read_dir(guard_home.join(RECORD_DIRECTORY)) else {
         return SelfCheck::Unrun;
     };
     let mut newest: Option<(u64, bool)> = None;
-    for entry in entries.flatten().take(MAX_RECORDS_SCANNED) {
+    for (index, entry) in entries.flatten().enumerate() {
+        if index >= MAX_RECORDS_SCANNED {
+            return SelfCheck::Unrun;
+        }
         let path = entry.path();
         if path.extension().is_none_or(|extension| extension != "json") {
             continue;

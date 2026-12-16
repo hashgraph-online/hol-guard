@@ -135,3 +135,14 @@ fn bad_arguments_are_refused() {
     assert!(parse(&args(&["--guard-home", "x", "extra"])).is_err());
     assert!(parse(&args(&["-h"])).expect("help").help);
 }
+
+#[test]
+fn a_directory_past_the_scan_bound_counts_as_no_check() {
+    let home = tempfile::tempdir().expect("home");
+    write_record(home.path(), "newest.json", "codex", 1_000_000, false);
+    for index in 0..MAX_RECORDS_SCANNED {
+        write_record(home.path(), &format!("old-{index}.json"), "codex", 1, true);
+    }
+    // The newest record may sit past the cut, so no older pass is reported.
+    assert_eq!(latest_self_check(home.path(), "codex"), SelfCheck::Unrun);
+}

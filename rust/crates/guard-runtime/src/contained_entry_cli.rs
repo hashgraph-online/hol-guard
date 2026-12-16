@@ -51,8 +51,10 @@ struct Options {
 
 /// Run `sandbox` with the arguments after it; the process exit code.
 pub(crate) fn run(argv: &[String]) -> i32 {
-    if argv.first().is_some_and(|item| item == "mode") {
-        return crate::sandbox_mode_cli::run(&argv[1..]);
+    if let Some(index) = subcommand_index(argv).filter(|&index| argv[index] == "mode") {
+        let mut rest = argv.to_vec();
+        rest.remove(index);
+        return crate::sandbox_mode_cli::run(&rest);
     }
     let stdout = std::io::stdout();
     let stderr = std::io::stderr();
@@ -75,6 +77,20 @@ pub(crate) fn run(argv: &[String]) -> i32 {
             2
         }
     }
+}
+
+/// Where the first word that is not an option or an option's value sits.
+/// The public command puts `--guard-home DIR` ahead of the subcommand.
+fn subcommand_index(argv: &[String]) -> Option<usize> {
+    let mut index = 0;
+    while let Some(item) = argv.get(index) {
+        match item.as_str() {
+            "--guard-home" | "--harness" => index += 2,
+            option if option.starts_with('-') => index += 1,
+            _ => return Some(index),
+        }
+    }
+    None
 }
 
 fn parse(argv: &[String]) -> Result<Options, String> {
