@@ -433,7 +433,7 @@ fn the_element_name_drops_bidi_and_zero_width_characters() {
     request.action.step_kind = Some(BrowserStepKindV1::Pay);
     let mut element = vectors()
         .iter()
-        .map(|vector| self::request(vector))
+        .map(self::request)
         .find_map(|request| request.action.element)
         .expect("a vector with an element");
     element.name_preview = Some("Pay\u{202E} \u{200B}now\u{2069}".to_owned());
