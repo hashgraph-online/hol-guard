@@ -7,8 +7,7 @@
 
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
 use guard_contracts::CredentialFamilyV1;
@@ -18,14 +17,13 @@ use rustls::{ClientConnection, StreamOwned};
 
 use crate::audit::{self, Event};
 use crate::credential::Lent;
-use crate::database_statement::{classify, StatementClass};
+use crate::database_statement::StatementClass;
 use crate::database_wire::{self as wire, Scram};
 use crate::host::{Destination, Host};
-use crate::limits::Slot;
+use crate::limits::{Deadline, Slot};
 use crate::pins::PinSource;
 use crate::policy::{Refusal, Route};
 use crate::server::{open_upstream, session_by_token, Shared};
-use crate::session::Session;
 
 /// How long the upstream reader waits before it lets a writer have the
 /// connection.
@@ -54,6 +52,17 @@ impl std::fmt::Debug for Database {
     }
 }
 
+/// Whether a user or database name is one the box's client reads as a name:
+/// not empty, no control byte, and nothing libpq would take as a connection
+/// string in its place (an `=`, or a `postgres://` prefix).
+pub fn database_name_is_plain(text: &str) -> bool {
+    !text.is_empty()
+        && !text.chars().any(char::is_control)
+        && !text.contains('=')
+        && !text.starts_with("postgres://")
+        && !text.starts_with("postgresql://")
+}
+
 impl Database {
     /// A database on `host`, verified against `authority_pem` when the
     /// person keeps one for it, else against the public web roots. Refused
@@ -69,11 +78,13 @@ impl Database {
         if !matches!(host, Host::Name(_)) || host.is_local() || port == 0 {
             return None;
         }
-        let plain = |text: &str| !text.is_empty() && !text.bytes().any(|byte| byte == 0);
-        if !plain(&user) || !plain(&name) || password.len() < crate::known_secret::MIN_FORM {
+        if !database_name_is_plain(&user)
+            || !database_name_is_plain(&name)
+            || password.len() < crate::known_secret::MIN_FORM
+        {
             return None;
         }
-        let lent = Lent::token(CredentialFamilyV1::RemoteDatabase, password)?;
+        let lent = Lent::password(CredentialFamilyV1::RemoteDatabase, password)?;
         let roots = match authority_pem {
             Some(pem) => {
                 let mut store = rustls::RootCertStore::empty();
@@ -125,7 +136,7 @@ impl Database {
     }
 }
 
-type Upstream = StreamOwned<ClientConnection, TcpStream>;
+pub(crate) type Upstream = StreamOwned<ClientConnection, TcpStream>;
 
 /// Whether the box opened the database protocol: a length's zero first byte.
 pub(crate) fn opens(stream: &TcpStream, shared: &Shared) -> bool {
@@ -140,12 +151,11 @@ pub(crate) fn opens(stream: &TcpStream, shared: &Shared) -> bool {
 /// Serve one box connection that opened the database protocol. The box
 /// signs in with its session token as the password.
 pub(crate) fn serve(mut stream: TcpStream, shared: &Shared, unidentified: Slot<'_>) -> Event {
-    let deadline = Some(shared.config.head_deadline);
     let anonymous = |refusal| audit::refusal_event("", refusal, None);
-    if stream.set_read_timeout(deadline).is_err() {
-        return anonymous(Refusal::Busy);
-    }
-    let token = match sign_in(&mut stream) {
+    // The whole sign-in shares one deadline, so a box that trickles bytes
+    // cannot hold an unidentified slot past it.
+    let within = shared.config.head_deadline;
+    let token = match sign_in(&mut Deadline::new(&stream, within, within)) {
         Ok(Some(token)) => token,
         _ => return anonymous(Refusal::BadRequest),
     };
@@ -181,7 +191,7 @@ pub(crate) fn serve(mut stream: TcpStream, shared: &Shared, unidentified: Slot<'
     let route = Route::Credential(PinSource::DatabaseConfiguration);
     let upstream = open_upstream(shared, &session, &destination, &route)
         .and_then(|tcp| connect(tcp, database).map_err(|_| Refusal::Upstream));
-    let mut upstream = match upstream {
+    let upstream = match upstream {
         Ok(upstream) => upstream,
         Err(refusal) => {
             refuse(
@@ -199,14 +209,14 @@ pub(crate) fn serve(mut stream: TcpStream, shared: &Shared, unidentified: Slot<'
     {
         return audit::refusal_event(&session.id, Refusal::Upstream, Some(&destination));
     }
-    let (sent, received, held) = relay(stream, upstream, &session);
+    let (sent, received, held) = crate::database_relay::relay(stream, upstream, &session);
     let mut event = audit::event(&session.id, &route, Some(&destination), sent, received);
     event.effect = held.map(StatementClass::as_str);
     event
 }
 
 /// Read the startup message, ask for a password and return it.
-fn sign_in(stream: &mut TcpStream) -> io::Result<Option<Vec<u8>>> {
+fn sign_in(stream: &mut Deadline<'_>) -> io::Result<Option<Vec<u8>>> {
     let Some(parameters) = wire::read_startup(stream)? else {
         return Ok(None);
     };
@@ -284,174 +294,6 @@ fn connect(mut tcp: TcpStream, database: &Database) -> io::Result<Upstream> {
         };
         upstream.write_all(&wire::message(b'p', &reply))?;
         upstream.flush()?;
-    }
-}
-
-/// Pass statements one way and answers the other until either side ends
-/// or a statement is held. Returns the bytes each way and the held class.
-fn relay(
-    stream: TcpStream,
-    upstream: Upstream,
-    session: &Session,
-) -> (u64, u64, Option<StatementClass>) {
-    let Ok(box_writer) = stream.try_clone() else {
-        return (0, 0, None);
-    };
-    let upstream = Arc::new(Mutex::new(upstream));
-    let box_writer = Arc::new(Mutex::new(box_writer));
-    let stop = Arc::new(AtomicBool::new(false));
-    let answers = {
-        let (upstream, box_writer, stop) = (upstream.clone(), box_writer.clone(), stop.clone());
-        std::thread::spawn(move || {
-            let received = answer(&upstream, &box_writer, &stop);
-            // A database that hangs up ends the box's side too, unless the
-            // broker is about to write why it held a statement.
-            if !stop.load(Ordering::SeqCst) {
-                if let Ok(writer) = box_writer.lock() {
-                    let _ = writer.shutdown(Shutdown::Read);
-                }
-            }
-            received
-        })
-    };
-    let (sent, held) = statements(&stream, &upstream, session);
-    stop.store(true, Ordering::SeqCst);
-    let received = answers.join().unwrap_or(0);
-    if let (Some(class), Ok(mut writer)) = (held, box_writer.lock()) {
-        let text = format!(
-            "HOL Guard held this statement ({}): only reads reach this database from the sandbox.",
-            class.as_str()
-        );
-        let _ = writer.write_all(&wire::error("FATAL", "42501", &text));
-    }
-    let _ = stream.shutdown(Shutdown::Both);
-    if let Ok(mut upstream) = upstream.lock() {
-        upstream.conn.send_close_notify();
-        let _ = upstream.flush();
-        let _ = upstream.sock.shutdown(Shutdown::Both);
-    }
-    (sent, received, held)
-}
-
-/// Read the box's messages and pass on what may go.
-fn statements(
-    stream: &TcpStream,
-    upstream: &Mutex<Upstream>,
-    session: &Session,
-) -> (u64, Option<StatementClass>) {
-    let mut reader = stream;
-    let mut sent = 0u64;
-    loop {
-        let Ok((kind, body)) = wire::read_message(&mut reader, wire::MESSAGE_LIMIT) else {
-            return (sent, None);
-        };
-        if session.context.credentials.known().found_in(&body) {
-            return (sent, Some(StatementClass::Unknown));
-        }
-        let class = match kind {
-            b'Q' | b'P' => wire::statement(kind, &body).map_or(StatementClass::Unknown, classify),
-            b'B' | b'D' | b'E' | b'C' | b'H' | b'S' | b'X' => StatementClass::Read,
-            _ => StatementClass::Unknown,
-        };
-        if !class.lends() {
-            return (sent, Some(class));
-        }
-        let message = wire::message(kind, &body);
-        let Ok(mut upstream) = upstream.lock() else {
-            return (sent, None);
-        };
-        if upstream
-            .write_all(&message)
-            .and_then(|()| upstream.flush())
-            .is_err()
-        {
-            return (sent, None);
-        }
-        sent += message.len() as u64;
-        if kind == b'X' {
-            return (sent, None);
-        }
-    }
-}
-
-/// Pass the database's answers to the box, stopping on a message boundary
-/// once `stop` is set so an error the broker adds is read whole.
-fn answer(upstream: &Mutex<Upstream>, box_writer: &Mutex<TcpStream>, stop: &AtomicBool) -> u64 {
-    let mut frames = Frames::default();
-    let mut buffer = vec![0u8; 16 * 1024];
-    let mut received = 0u64;
-    loop {
-        if stop.load(Ordering::SeqCst) && frames.at_boundary() {
-            return received;
-        }
-        let read = match upstream.lock() {
-            Ok(mut upstream) => upstream.read(&mut buffer),
-            Err(_) => return received,
-        };
-        let count = match read {
-            Ok(0) => return received,
-            Ok(count) => count,
-            Err(error)
-                if matches!(
-                    error.kind(),
-                    io::ErrorKind::WouldBlock
-                        | io::ErrorKind::TimedOut
-                        | io::ErrorKind::Interrupted
-                ) =>
-            {
-                continue;
-            }
-            Err(_) => return received,
-        };
-        if frames.feed(&buffer[..count]).is_none() {
-            return received;
-        }
-        let Ok(mut writer) = box_writer.lock() else {
-            return received;
-        };
-        if writer.write_all(&buffer[..count]).is_err() {
-            return received;
-        }
-        received += count as u64;
-    }
-}
-
-/// Where the database's answer stream is between messages.
-#[derive(Default)]
-struct Frames {
-    header: [u8; 5],
-    have: usize,
-    remaining: usize,
-}
-
-impl Frames {
-    fn feed(&mut self, mut bytes: &[u8]) -> Option<()> {
-        while !bytes.is_empty() {
-            if self.remaining > 0 {
-                let take = self.remaining.min(bytes.len());
-                self.remaining -= take;
-                bytes = &bytes[take..];
-                continue;
-            }
-            self.header[self.have] = bytes[0];
-            self.have += 1;
-            bytes = &bytes[1..];
-            if self.have == 5 {
-                let length = u32::from_be_bytes([
-                    self.header[1],
-                    self.header[2],
-                    self.header[3],
-                    self.header[4],
-                ]) as usize;
-                self.remaining = length.checked_sub(4)?;
-                self.have = 0;
-            }
-        }
-        Some(())
-    }
-
-    fn at_boundary(&self) -> bool {
-        self.have == 0 && self.remaining == 0
     }
 }
 

@@ -1,4 +1,5 @@
 use super::*;
+use crate::database_relay::{Activity, Frames, Patient};
 
 const SERVER: &str = "db.example.test";
 const PASSWORD: &str = "synthetic-database-pass";
@@ -73,4 +74,60 @@ fn the_answer_stream_is_between_messages_only_on_a_boundary() {
     let mut bad = vec![b'Z'];
     bad.extend_from_slice(&2u32.to_be_bytes());
     assert!(Frames::default().feed(&bad).is_none());
+}
+
+#[test]
+fn a_passphrase_and_a_name_with_symbols_are_lent() {
+    let named = || Host::Name(SERVER.to_owned());
+    let passphrase = "correct horse battery staple";
+    let lent = database(named(), 5432, "app$prod", "orders db", passphrase).unwrap();
+    assert_eq!(lent.lent().key_pair().1, passphrase);
+    // A name the client would read as a connection string is not a name.
+    assert!(database(named(), 5432, "reader", "host=elsewhere", PASSWORD).is_none());
+    assert!(database(named(), 5432, "reader", "postgres://elsewhere", PASSWORD).is_none());
+    assert!(database(named(), 5432, "reader", "orders", "pass\nword-long").is_none());
+    assert!(database(named(), 5432, "reader", "orders", "pass\u{7}word-long").is_none());
+}
+
+#[test]
+fn the_box_side_waits_while_answers_are_still_flowing() {
+    use std::io::{Read, Write};
+    use std::net::{TcpListener, TcpStream};
+    use std::time::Duration;
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let (server, _) = listener.accept().unwrap();
+    server
+        .set_read_timeout(Some(Duration::from_millis(40)))
+        .unwrap();
+    let activity = std::sync::Arc::new(Activity::new());
+    let answering = {
+        let activity = activity.clone();
+        std::thread::spawn(move || {
+            // The database answers for longer than the idle limit while
+            // the box sends nothing, then the box speaks.
+            for _ in 0..12 {
+                activity.touch();
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            client.write_all(b"Q").unwrap();
+            client
+        })
+    };
+    let mut patient = Patient {
+        stream: &server,
+        activity: &activity,
+        idle: Duration::from_millis(150),
+    };
+    let mut byte = [0u8; 1];
+    assert_eq!(patient.read(&mut byte).unwrap(), 1);
+    let _client = answering.join().unwrap();
+
+    // Quiet both ways for the idle limit ends the connection.
+    let error = patient.read(&mut byte).unwrap_err();
+    assert!(matches!(
+        error.kind(),
+        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+    ));
 }

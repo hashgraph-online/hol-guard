@@ -5582,6 +5582,10 @@
     white-space: pre;
   }
 
+  .whitespace-pre-line {
+    white-space: pre-line;
+  }
+
   .whitespace-pre-wrap {
     white-space: pre-wrap;
   }
@@ -8022,6 +8026,10 @@
     .disabled\:hover\:bg-transparent:disabled:hover {
       background-color: #0000;
     }
+  }
+
+  .has-\[\:checked\]\:border-brand-blue:has(:checked) {
+    border-color: var(--brand-blue);
   }
 
   .has-\[\:checked\]\:border-brand-dark:has(:checked) {

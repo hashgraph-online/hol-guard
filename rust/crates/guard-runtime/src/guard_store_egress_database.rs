@@ -25,7 +25,14 @@ pub(crate) fn lend(home: &Path) -> Option<Database> {
         return None;
     }
     let text = Zeroizing::new(read_capped(&path)?);
-    let authority = read_capped(&home.join(AUTHORITY_FILE));
+    // An authority the person keeps but the broker cannot read lends
+    // nothing: the public roots are not a stand-in for it.
+    let authority_path = home.join(AUTHORITY_FILE);
+    let authority = match std::fs::symlink_metadata(&authority_path) {
+        Ok(_) => Some(read_capped(&authority_path)?),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(_) => return None,
+    };
     from_text(&text, authority.as_deref().map(str::as_bytes))
 }
 

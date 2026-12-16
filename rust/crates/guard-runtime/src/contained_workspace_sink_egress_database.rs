@@ -42,11 +42,11 @@ pub(super) fn from_payload(payload: &Value) -> Option<Database> {
     let server = payload.get("database_server")?;
     let field = |key: &str| {
         let value = server.get(key)?.as_str()?;
+        // Any name the broker lends, as libpq reads it from the environment:
+        // no control byte, and nothing it would take as a connection string.
         let plain = !value.is_empty()
             && value.len() <= MAX_FIELD
-            && value
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'));
+            && guard_egress_broker::database_name_is_plain(value);
         plain.then(|| value.to_owned())
     };
     let port = u16::try_from(payload.get("port")?.as_u64()?)
@@ -100,6 +100,20 @@ mod tests {
 
     fn reply(server: Value) -> Value {
         json!({"port": 4100, "proxy_url": PROXY, "database_server": server})
+    }
+
+    #[test]
+    fn a_name_the_broker_lends_reaches_the_box() {
+        let database =
+            from_payload(&reply(json!({"user": "app$prod", "name": "orders db"}))).expect("view");
+        let mut environment = std::collections::BTreeMap::new();
+        database.apply(&mut environment);
+        assert_eq!(environment["PGUSER"], "app$prod");
+        assert_eq!(environment["PGDATABASE"], "orders db");
+        assert!(
+            from_payload(&reply(json!({"user": "reader", "name": "host=elsewhere"}))).is_none()
+        );
+        assert!(from_payload(&reply(json!({"user": "re\nader", "name": "orders"}))).is_none());
     }
 
     #[test]

@@ -11,7 +11,8 @@ mod rig;
 use std::io::Write;
 use std::process::{Command, Stdio};
 
-use guard_egress_broker::{PinnedRemote, OUTBOX_HOST};
+use guard_contracts::EffectChoiceV1;
+use guard_egress_broker::{EffectRelease, PinnedRemote, Release, OUTBOX_HOST};
 use outbox_kit::*;
 use rig::*;
 
@@ -85,7 +86,11 @@ fn a_force_push_is_held_then_completed_after_authorization() {
     assert!(stderr(&retry).contains("held by Guard for approval (git.push.force"));
     assert_eq!(fixture.outbox.held().len(), 1);
     assert_eq!(
-        fixture.rig.broker.complete(&fixture.session, &digest),
+        fixture
+            .rig
+            .broker
+            .complete(&fixture.session, &digest)
+            .map(|r| r.status),
         Some(200)
     );
     assert_eq!(
@@ -97,6 +102,114 @@ fn a_force_push_is_held_then_completed_after_authorization() {
     // The box's retry now finds the remote where the push left it.
     let after = fixture.boxed(&["push", "-q", "-f", "origin", "main"]);
     assert!(after.status.success(), "{}", stderr(&after));
+}
+
+/// GSB-T111, T116, T117: a held push records a review; Always allow on its
+/// key releases the next push of that key without asking, and never covers
+/// another class on the same remote and refs.
+#[test]
+fn an_always_allowed_effect_key_is_honored_and_covers_no_other_class() {
+    let answers = std::sync::Arc::new(Answers::default());
+    let fixture = Fixture::local_with(Some(answers.clone()));
+    fixture.commit("src/app.txt", "first\n");
+    ok(&fixture.boxed(&["push", "-q", "origin", "main"]));
+    let amend = |text: &str| {
+        std::fs::write(fixture.work.join("src/app.txt"), text).unwrap();
+        ok(&git_in(
+            &fixture.work,
+            &fixture.home,
+            &["commit", "-q", "-a", "--amend", "--allow-empty", "-m", text],
+        ));
+        fixture.head()
+    };
+    amend("first rewrite\n");
+    let digest = assert_held(
+        &fixture,
+        &["push", "-q", "-f", "origin", "main"],
+        "git.push.force",
+    );
+    let asked = answers.asked();
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0].binding.class.as_str(), "git.push.force");
+    assert_eq!(asked[0].binding.digest.as_str(), digest);
+    assert_eq!(asked[0].preview.operation, "push");
+    assert!(asked[0].preview.items[0].starts_with("refs/heads/main "));
+    answers.answer(&asked[0], EffectChoiceV1::AlwaysAllow);
+    assert_eq!(
+        fixture
+            .rig
+            .broker
+            .complete(&fixture.session, &digest)
+            .map(|r| r.status),
+        Some(200)
+    );
+    // The next force push of the same key goes on and asks nothing.
+    let second = amend("second rewrite\n");
+    let output = fixture.boxed(&["push", "-q", "-f", "origin", "main"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(fixture.remote_ref("main").as_deref(), Some(second.as_str()));
+    assert_eq!(answers.asked().len(), 1);
+    // A ref delete on the same remote and ref is another class: held, asked.
+    assert_held(
+        &fixture,
+        &["push", "-q", "origin", ":main"],
+        "git.push.delete-ref",
+    );
+    let asked = answers.asked();
+    assert_eq!(asked.len(), 2);
+    assert_eq!(asked[1].binding.class.as_str(), "git.push.delete-ref");
+}
+
+/// GSB-T111: Allow once is spent by the one effect digest it names.
+#[test]
+fn allow_once_is_spent_by_one_effect_digest() {
+    let answers = std::sync::Arc::new(Answers::default());
+    let fixture = Fixture::local_with(Some(answers.clone()));
+    ok(&fixture.boxed(&["push", "-q", "origin", "main"]));
+    ok(&git_in(&fixture.work, &fixture.home, &["tag", "v1"]));
+    assert_held(&fixture, &["push", "-q", "origin", "v1"], "git.push.tag");
+    let asked = answers.asked();
+    answers.answer(&asked[0], EffectChoiceV1::AllowOnce);
+    // The agent's retry is the same push, so the same digest: the answer
+    // releases it, and is spent doing so.
+    ok(&fixture.boxed(&["push", "-q", "origin", "v1"]));
+    assert!(fixture.remote_ref("refs/tags/v1").is_some());
+    assert_eq!(answers.release(&asked[0]), Release::Ask);
+    assert_eq!(answers.asked().len(), 1);
+}
+
+/// GSB-T125: on an unattended host a held push nothing covers is refused. It
+/// asks nobody, is never queued and leaves the remote as it was. An answer
+/// saved for its digest still releases it.
+#[test]
+fn on_an_unattended_host_a_held_push_is_refused_unless_an_answer_covers_it() {
+    let answers = std::sync::Arc::new(Answers::default());
+    let fixture = Fixture::local_with(Some(answers.clone()));
+    ok(&fixture.boxed(&["push", "-q", "origin", "main"]));
+    ok(&git_in(&fixture.work, &fixture.home, &["tag", "v1"]));
+    // Attended, the tag push is held and asked about: that gives its binding.
+    assert_held(&fixture, &["push", "-q", "origin", "v1"], "git.push.tag");
+    let asked = answers.asked();
+    assert_eq!(asked.len(), 1);
+    let queued = fixture.outbox.held().len();
+    answers
+        .unattended
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let output = fixture.boxed(&["push", "-q", "origin", "v1"]);
+    let text = stderr(&output);
+    assert!(!output.status.success(), "{text}");
+    assert!(
+        text.contains("blocked by Guard (git.push.tag") && text.contains("nobody approves"),
+        "{text}"
+    );
+    // Nothing new is queued and nobody is asked.
+    assert!(fixture.remote_ref("refs/tags/v1").is_none());
+    assert_eq!(fixture.outbox.held().len(), queued);
+    assert_eq!(answers.asked().len(), 1);
+    // An answer saved ahead of time releases the same push.
+    answers.answer(&asked[0], EffectChoiceV1::AllowOnce);
+    ok(&fixture.boxed(&["push", "-q", "origin", "v1"]));
+    assert!(fixture.remote_ref("refs/tags/v1").is_some());
 }
 
 #[test]

@@ -6,7 +6,7 @@
 //! opens connections and trickles bytes therefore fills only its own share,
 //! and the head of each request must arrive within a fixed time.
 
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::net::TcpStream;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -59,6 +59,19 @@ impl Read for Deadline<'_> {
         self.stream.set_read_timeout(Some(left.min(self.idle)))?;
         let mut stream = self.stream;
         stream.read(buffer)
+    }
+}
+
+/// Writes go straight to the stream: only reads wait on the box.
+impl Write for Deadline<'_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let mut stream = self.stream;
+        stream.write(bytes)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        let mut stream = self.stream;
+        stream.flush()
     }
 }
 

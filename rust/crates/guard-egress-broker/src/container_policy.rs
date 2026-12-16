@@ -150,11 +150,9 @@ fn post(
             Some(_) => owned(Kind::Container, id),
             None => Decision::Held("container.unreadable"),
         },
-        ["containers", id, action] => match *action {
-            "start" | "stop" | "restart" | "kill" | "wait" | "pause" | "unpause" | "resize"
-            | "attach" | "rename" => owned(Kind::Container, id),
-            _ => Decision::Held("container.unknown"),
-        },
+        ["containers", id, "start" | "stop" | "restart" | "kill" | "wait" | "pause" | "unpause" | "resize"
+        | "attach" | "rename"] => owned(Kind::Container, id),
+        ["containers", _, _] => Decision::Held("container.unknown"),
         ["exec", _, "start"] | ["exec", _, "resize"] => Decision::Pass,
         ["images", "create"] => {
             // `fromSrc` makes the engine fetch or read an archive itself.

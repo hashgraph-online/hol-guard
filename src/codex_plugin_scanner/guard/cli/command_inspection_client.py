@@ -93,3 +93,29 @@ def inspect_through_daemon(
         except GuardDaemonRequestError:
             return unavailable("daemon_request_failed")
     return _with_readiness(payload, "native_review_unavailable", guard_home)
+
+
+def effect_reach(command_text: str) -> dict[str, object]:
+    """The effect classes the native runtime says a command can reach in enforced mode.
+
+    A label for ``command explain`` only; it never feeds a decision. An answer
+    the runtime does not give is reported as unavailable, never as "none".
+    """
+    from ..extension_builder.errors import BuilderError
+    from .extension_builder_cloud import native_pack_request
+
+    try:
+        reply = native_pack_request({"op": "reach", "command": command_text}, code="effect_reach")
+    except (BuilderError, OSError):
+        return {"status": "unavailable"}
+    classes = reply.get("classes")
+    programs = reply.get("programs")
+    if reply.get("ok") is not True or not isinstance(classes, list) or not isinstance(programs, list):
+        return {"status": "unavailable"}
+    return {
+        "status": "ok",
+        "mode": reply.get("mode"),
+        "classes": classes,
+        "programs": programs,
+        "per_request": reply.get("per_request") is True,
+    }
