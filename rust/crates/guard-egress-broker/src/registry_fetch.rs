@@ -210,7 +210,7 @@ pub(crate) fn outgoing_head(
         }
         match exchange {
             Some((exchanges, bound)) => {
-                out.push_str(&format!("{name}: {}\r\n", exchanges.swapped(bound, value)))
+                out.push_str(&format!("{name}: {}\r\n", exchanges.swapped(bound, &value)))
             }
             None => out.push_str(&format!("{name}: {value}\r\n")),
         }
