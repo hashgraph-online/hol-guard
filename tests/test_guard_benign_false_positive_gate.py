@@ -126,6 +126,15 @@ _FIXED_TOOLS = {
     "monitor": "Monitor",
     # Grok's keyword search over its configured integration (MCP) tools.
     "search_tool": "search_tool",
+    # Grok's own session tools: to-dos, questions, plan mode, schedules, task stop, subagents.
+    "grok_todo_write": "todo_write",
+    "grok_ask_user_question": "ask_user_question",
+    "enter_plan_mode": "enter_plan_mode",
+    "exit_plan_mode": "exit_plan_mode",
+    "scheduler_list": "scheduler_list",
+    "scheduler_create": "scheduler_create",
+    "kill_command_or_subagent": "kill_command_or_subagent",
+    "spawn_subagent": "spawn_subagent",
     # Grok's folder listing: a tree of entry names below `target_directory`.
     "list_dir": "list_dir",
     # Oh My Pi's hashline edit: one `input` patch plus the `path`/`paths` copies it derives.

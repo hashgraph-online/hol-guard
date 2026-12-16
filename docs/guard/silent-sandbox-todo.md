@@ -313,7 +313,7 @@ Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the
 
 ### PR 19 `[series: design, implementation, conformance]`: Windows workspace-write box
 
-- [ ] **GSB-T200** ADR: AppContainer workspace-write.
+- [x] **GSB-T200** ADR: AppContainer workspace-write. Done in [ADR 0031](adr/0031-windows-workspace-write-box.md): a plain AppContainer under the restricted token, a private layer (projected or staged copy) instead of live grants, the Linux journal path, and the broker as the only route after one elevated setup step.
 - [ ] **GSB-T201** Implementation, with the broker as the only network route.
 - [ ] **GSB-T202** Journal on the Windows filesystems, using block cloning where available.
 - [ ] **GSB-T203** Conformance on Windows. The platform stays advisory until it passes.
@@ -332,7 +332,7 @@ Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the
 ### PR 21 `[series: cloud CLIs, cluster API, database, container API]`: Adapter wave two
 
 - [x] **GSB-T220** Cloud CLI adapters with broker-side request signing. The SigV4 family (PR 21a): the box signs with a placeholder key pair, the broker reads each request to a provider API host, lends a single read action of a service that names its actions (object storage and REST services stay held) and holds every write or secret-minting read, then signs again with the static default-profile key. Bearer-token cloud CLIs are not covered yet.
-- [ ] **GSB-T221** Cluster API authenticating proxy.
+- [x] **GSB-T221** Cluster API authenticating proxy (PR 21b). The current context of the home folder's cluster client configuration lends a static token or an inline client certificate, only to a server named by host name and verified against the inline cluster authority; a context that runs a process, names a file, impersonates, skips verification or uses a proxy lends nothing. The box gets a configuration with the same server, the box authority and a placeholder token. The broker lends only GET and HEAD of the API's own paths, watches included, and holds secrets reads, exec, attach, port-forward, proxy, upgrades, impersonation headers and every write.
 - [ ] **GSB-T222** Database proxy with statement classification: drop, truncate, unbounded delete or update, unknown.
 - [ ] **GSB-T223** Container API proxy: mounts limited to roots, no privileged mode, no host namespaces.
 - [ ] **GSB-T224** Message and payment packs marked held by default.

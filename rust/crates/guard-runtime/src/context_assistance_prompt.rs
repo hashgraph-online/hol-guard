@@ -448,7 +448,7 @@ pub(crate) fn wake(harness: &str, store: &PolicySnapshotStore) {
 /// Every app whose prompts can carry CIGAR's note, by any route.
 pub(crate) fn warms_for(harness: &str) -> bool {
     PROMPT_CONTEXT_APPS.contains(&harness)
-        || matches!(harness, "pi" | "omp" | "opencode")
+        || matches!(harness, "pi" | "omp" | "opencode" | "gemini")
         || pretool::uses_handoff(harness)
 }
 

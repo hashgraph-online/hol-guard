@@ -1,4 +1,4 @@
-//! Devin and Muse: Guard's hook groups in the user settings file, with a
+//! Devin, Muse and Gemini: Guard's hook groups in the user settings file, with a
 //! backup and an install state under the Guard home. `harness_settings_file`
 //! reads and renders the settings; this module picks the paths, snapshots the
 //! files and builds the plan.
@@ -28,7 +28,15 @@ struct Layout {
 }
 
 fn layout(spec: &Spec) -> Layout {
-    if spec.harness == "muse" {
+    if spec.harness == "gemini" {
+        Layout {
+            config_file: "settings.json",
+            project_dir: ".gemini",
+            label: "Gemini",
+            unsafe_message:
+                "Gemini settings could not be parsed safely; Guard will not rewrite them.",
+        }
+    } else if spec.harness == "muse" {
         Layout {
             config_file: "settings.json",
             project_dir: ".muse",
@@ -46,6 +54,9 @@ fn layout(spec: &Spec) -> Layout {
 }
 
 fn config_dir(spec: &Spec, ctx: &Ctx) -> PathBuf {
+    if spec.harness == "gemini" {
+        return ctx.home.join(".gemini");
+    }
     let default = ctx.home.join(".config").join(spec.harness);
     if spec.harness == "muse" {
         // XDG_CONFIG_HOME only redirects the caller's own home.
@@ -236,6 +247,11 @@ pub(crate) fn dispatch(
     ctx: &Ctx,
     fields: &Map<String, Value>,
 ) -> Step<Value> {
+    if spec.harness == "gemini" && matches!(op, "policy_path" | "detect") {
+        // Gemini keeps the policy path and detection it had as a launcher-only
+        // install; the settings file now also carries its prompt hook.
+        return super::simple::dispatch(spec, op, ctx, fields);
+    }
     match op {
         "policy_path" => {
             let project = ctx

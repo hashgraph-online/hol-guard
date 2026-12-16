@@ -75,9 +75,9 @@ pub(crate) fn lend(
     let lends_git = families.contains(&CredentialFamilyV1::GitHttps);
     let lends_api = families.contains(&CredentialFamilyV1::CodeHostApi);
     let lends_registry = families.contains(&CredentialFamilyV1::PackageRegistry);
-    let lends_cloud = families.contains(&CredentialFamilyV1::CloudCli);
-    if !(lends_git || lends_api || lends_registry || lends_cloud)
-        || box_writes_home(home, workspace)
+    let lends_tool = families.contains(&CredentialFamilyV1::CloudCli)
+        || families.contains(&CredentialFamilyV1::ClusterApi);
+    if !(lends_git || lends_api || lends_registry || lends_tool) || box_writes_home(home, workspace)
     {
         return Credentials::default();
     }
@@ -98,13 +98,7 @@ pub(crate) fn lend(
         crate::guard_store_egress_registry::lend(registries, home, &mut lent);
     }
     let credentials = Credentials::new(lent).with_scope(scope);
-    match lends_cloud
-        .then(|| crate::guard_store_egress_cloud::lend(home))
-        .flatten()
-    {
-        Some(cloud) => credentials.with_cloud(cloud),
-        None => credentials,
-    }
+    crate::guard_store_egress_cluster::lend_tools(credentials, families, home)
 }
 
 fn lend_git(
