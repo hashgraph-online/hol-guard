@@ -48,6 +48,11 @@ fn an_indirect_or_ambiguous_profile_lends_nothing() {
     assert!(lend(home(Some(&doubled), None).path()).is_none());
     let role = "[default]\nrole_arn = arn:example\nsource_profile = other\n";
     assert!(lend(home(Some(pair), Some(role)).path()).is_none());
+    // The CLI reads `:` as it reads `=`, and a line it is neither lends nothing.
+    let colon = "[default]\nrole_arn: arn:example\nsource_profile: other\n";
+    assert!(lend(home(Some(pair), Some(colon)).path()).is_none());
+    let bare = "[default]\nregion = eu-west-2\nrole_arn\n";
+    assert!(lend(home(Some(pair), Some(bare)).path()).is_none());
     assert!(lend(home(Some(pair), Some("[default]\nregion = eu-west-2\n")).path()).is_some());
 }
 

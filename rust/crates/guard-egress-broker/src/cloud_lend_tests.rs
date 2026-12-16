@@ -231,10 +231,34 @@ fn reads_that_return_scripts_output_or_task_tokens_are_held() {
         "DescribeStateMachine",
         "DescribeStateMachineForExecution",
         "GetActivityTask",
+        "DescribeLaunchConfigurations",
+        "DescribeLaunchTemplateVersions",
+        "ListCommands",
+        "ListTargetsByRule",
+        "DescribeTasks",
+        "DescribeStacks",
+        "DescribeConnection",
+        "DescribeAutomationExecutions",
+        "GetMaintenanceWindowTask",
+        "DescribeAssociation",
+        "ListAssociationVersions",
+        "DescribeVpnConnections",
+        "GetVpnConnectionDeviceSampleConfiguration",
+        "DescribeSpotFleetRequests",
+        "DescribeSpotInstanceRequests",
+        "DescribeStackSet",
+        "DescribeChangeSet",
     ] {
         assert!(!read_action(action), "{action}");
     }
-    for action in ["DescribeInstances", "ListStateMachines", "ListDocuments"] {
+    for action in [
+        "DescribeInstances",
+        "ListStateMachines",
+        "ListDocuments",
+        "DescribeAutoScalingGroups",
+        "ListRules",
+        "DescribeServices",
+    ] {
         assert!(read_action(action), "{action}");
     }
 }
