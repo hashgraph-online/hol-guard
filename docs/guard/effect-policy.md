@@ -44,10 +44,12 @@ session the next time a run asks for one, as changing the broker gate does.
   - For a push the hashed text is the pinned remote's id, a newline, and the sorted names of the
     refs the push updates joined by newlines.
 
-  The digest is the target in the crossing's effect key, which a held review shows.
-- Among the rules that match a crossing, the tightest outcome wins. An outcome at or above the tier
-  default takes precedence over a relaxation, so when a `held` rule and a `silent` rule both match a
-  relaxable held class, `held` wins.
+  The effect key a held review shows is a different hash: it binds this digest with the class and
+  other fields, so it cannot be copied into `targetDigests`. Compute the digest from the bytes above.
+- Among the rules that match a crossing, an outcome at or above the tier default takes precedence
+  over a relaxation, and the tightest such outcome wins: when a `held` rule and a `silent` rule both
+  match a relaxable held class, `held` wins. When every matching rule relaxes, the most relaxed
+  outcome wins, so `silent` wins over `notify`.
 - A rule may relax a class below its default only when the class table marks the class
   `relaxable`. Today that is `cloud.draft.held`, `cloud.update.held` and `mcp.tool.held`. No push
   class relaxes: a push takes the strictest class of everything it carries, so relaxing one push
