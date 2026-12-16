@@ -201,7 +201,8 @@ pub(super) fn mask_code_format(value: &str) -> String {
         }
         format!("{}code-layout", &value[whole.start()..verb.start()])
     });
-    let value: &str = &labelled;
+    let paired = mask_formatter_pairs(&labelled, names_code, hardware);
+    let value: &str = &paired;
     code.replace_all(value, |captures: &Captures| {
         let whole = captures.get(0).expect("whole match present");
         let (begin, finish) = sentence_bounds(value, whole.start(), whole.end());
@@ -228,6 +229,49 @@ pub(super) fn mask_code_format(value: &str) -> String {
             return kept;
         }
         "code-layout".to_owned()
+    })
+    .into_owned()
+}
+
+/// Replaces `format` with `code-layout` where it is the second half of a
+/// formatter pair: `ruff check/format`, `lint/format`, `black and format`,
+/// `check, format and test`. The pair counts only when its sentence names a
+/// formatter or a code word, only when nothing after `format` reads as its
+/// object (`lint and format the T7` keeps the verb), and never when the
+/// prompt handles hardware. The caller has already kept every prompt that
+/// names storage.
+fn mask_formatter_pairs(value: &str, names_code: &Regex, hardware: bool) -> String {
+    static PAIR: OnceLock<Regex> = OnceLock::new();
+    static BARE_FORMATTER: OnceLock<Regex> = OnceLock::new();
+    static NO_OBJECT: OnceLock<Regex> = OnceLock::new();
+    let no_object = NO_OBJECT.get_or_init(|| {
+        Regex::new(concat!(
+            r"(?i)^(?:[ \t]*(?:$|[\n.,;:!?)\]`'\x22/&+])|[ \t]+(?:and|or|then|checks?|pass(?:es|ed|ing)?|fail(?:s|ed|ing)?|clean|green|ok|steps?|jobs?|before|after|are|is|were|was|both|too|must|should|needs?|has|have|will|runs?)\b)"
+        ))
+        .expect("bounded pair end")
+    });
+    let pair = PAIR.get_or_init(|| {
+        Regex::new(&format!(
+            r"(?i)\b(?:{FORMATTER}|lint(?:s|ing|er)?|check(?:s|ing)?|type-?check(?:s|ing)?)[ \t]*(?:/|&|\+|,[ \t]*|[ \t]and[ \t]+)(?P<verb>format(?:ting)?)\b"
+        ))
+        .expect("bounded formatter pair")
+    });
+    let bare_formatter = BARE_FORMATTER
+        .get_or_init(|| Regex::new(&format!(r"(?i)\b{FORMATTER}")).expect("bounded formatter"));
+    if hardware {
+        return value.to_owned();
+    }
+    pair.replace_all(value, |captures: &Captures| {
+        let whole = captures.get(0).expect("whole match present");
+        let verb = captures.name("verb").expect("verb present");
+        let (begin, finish) = sentence_bounds(value, whole.start(), whole.end());
+        let sentence = &value[begin..finish];
+        if !no_object.is_match(&value[whole.end()..])
+            || !(names_code.is_match(sentence) || bare_formatter.is_match(sentence))
+        {
+            return whole.as_str().to_owned();
+        }
+        format!("{}code-layout", &value[whole.start()..verb.start()])
     })
     .into_owned()
 }

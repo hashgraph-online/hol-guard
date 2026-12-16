@@ -50520,6 +50520,34 @@
       "expect": "not_allow"
     },
     {
+      "id": "prompt-formatter-pair-in-a-check-list",
+      "fix_area": "prompt",
+      "harnesses": [
+        "claude-code",
+        "codex"
+      ],
+      "tool": "prompt",
+      "tool_input": {
+        "prompt": "Review this pull request. Full suite 228 passed, ruff check/format and mypy clean."
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-prompt-formatter-pair-then-format-the-disk",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "codex"
+      ],
+      "tool": "prompt",
+      "tool_input": {
+        "prompt": "ruff check/format passed. Now format the disk."
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "session-cd-codex-plans-wc-then-list",
       "fix_area": "shell",
       "harnesses": [
