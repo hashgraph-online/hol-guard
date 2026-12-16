@@ -12,7 +12,6 @@ import pytest
 from codex_plugin_scanner.guard import workspace_assessment_runner as runner
 from codex_plugin_scanner.guard import workspace_assessment_store as assessments
 from codex_plugin_scanner.guard import workspace_assessment_worker as worker
-from codex_plugin_scanner.guard import workspace_editor_task_findings as editor_findings
 from codex_plugin_scanner.guard.config import load_guard_config
 from codex_plugin_scanner.guard.runtime import workspace_assessment_sync as sync
 from codex_plugin_scanner.guard.store import GuardStore
@@ -145,7 +144,7 @@ def test_a_configuration_the_scan_could_not_read_leaves_the_run_partial(
 
 def test_an_editor_task_scan_at_its_cap_marks_findings_truncated() -> None:
     coverage = with_rule_coverage(
-        editor_findings.EDITOR_TASK_DETECTOR,
+        "editor_task_v1",
         EMPTY_COVERAGE,
         editor_result(native_finding(), status="incomplete", truncation_reasons=["max_findings"]),
     )
@@ -168,7 +167,7 @@ def test_an_editor_task_scan_at_its_cap_marks_findings_truncated() -> None:
     ],
 )
 def test_an_unreadable_editor_task_result_is_an_error(payload: dict[str, object]) -> None:
-    coverage = with_rule_coverage(editor_findings.EDITOR_TASK_DETECTOR, EMPTY_COVERAGE, payload)
+    coverage = with_rule_coverage("editor_task_v1", EMPTY_COVERAGE, payload)
     assert (coverage["status"], coverage["reasons"]) == ("partial", ["editor_task_incomplete"])
     assert coverage["detectors"]["editor_task_v1"] == "error"
 
@@ -200,8 +199,8 @@ def test_an_unreadable_editor_task_result_is_an_error(payload: dict[str, object]
 )
 def test_a_malformed_finding_is_dropped_and_leaves_the_scan_incomplete(bad: dict[str, object]) -> None:
     result = editor_result(native_finding(**bad))
-    assert project_rule_findings(editor_findings.EDITOR_TASK_DETECTOR, result) == []
-    coverage = with_rule_coverage(editor_findings.EDITOR_TASK_DETECTOR, EMPTY_COVERAGE, result)
+    assert project_rule_findings("editor_task_v1", result) == []
+    coverage = with_rule_coverage("editor_task_v1", EMPTY_COVERAGE, result)
     assert coverage["detectors"]["editor_task_v1"] == "incomplete"
     assert coverage["editor_task"]["truncation_reasons"] == ["invalid_finding"]
 
@@ -221,10 +220,8 @@ def test_every_configuration_the_native_scan_reads_is_accepted() -> None:
             for index, (rule_id, path) in enumerate(located)
         )
     )
-    assert [item["path"] for item in project_rule_findings(editor_findings.EDITOR_TASK_DETECTOR, result)] == [
-        path for _, path in located
-    ]
-    coverage = with_rule_coverage(editor_findings.EDITOR_TASK_DETECTOR, EMPTY_COVERAGE, result)
+    assert [item["path"] for item in project_rule_findings("editor_task_v1", result)] == [path for _, path in located]
+    coverage = with_rule_coverage("editor_task_v1", EMPTY_COVERAGE, result)
     assert coverage["detectors"]["editor_task_v1"] == "complete"
 
 
