@@ -289,6 +289,7 @@ for (const change of [false, true]) test(`a private invite survives first sign-i
   await check.press("Space");
   await button("Join verified Network").press("Enter");
   await expect.poll(() => joins).toEqual([{ ...invite, confirmed_owner_fingerprint_sha256: invite.owner_fingerprint_sha256 }]);
+  await expect(button("Swarm · Team")).toBeFocused();
   expect(calls).toEqual([]);
 });
 
