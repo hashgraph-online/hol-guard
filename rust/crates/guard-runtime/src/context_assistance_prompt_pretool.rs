@@ -1,5 +1,9 @@
-//! Delivers CIGAR prompt context on the first allowed `PreToolUse` for
-//! harnesses whose allowing `UserPromptSubmit` hook discards stdout (Grok).
+//! Delivers CIGAR prompt context on the first allowed tool hook for harnesses
+//! whose allowing `UserPromptSubmit` hook discards stdout (Grok, Copilot CLI).
+//!
+//! Copilot CLI ignores everything but a decision on `preToolUse`, and appends
+//! a `postToolUse` hook's top-level `additionalContext` to the tool result the
+//! model reads, so its note waits for the turn's first allowed `PostToolUse`.
 //!
 //! Grok drops stdout and `additionalContext` on an allowing `UserPromptSubmit`,
 //! but delivers `hookSpecificOutput.additionalContext` on `PreToolUse` directly
@@ -26,12 +30,34 @@ use crate::context_assistance_savings as savings;
 
 const MAX_PENDING: usize = 64;
 const PENDING_TTL: Duration = Duration::from_secs(180);
+/// Copilot CLI's note waits for the first tool call to finish, which can be a
+/// long build or test run. Each new prompt still clears the turn's note.
+const POST_TOOL_PENDING_TTL: Duration = Duration::from_secs(30 * 60);
+
+/// How long a staged note for `harness` waits for its tool hook.
+fn pending_ttl(harness: &str) -> Duration {
+    if handoff_event(harness) == "PostToolUse" {
+        POST_TOOL_PENDING_TTL
+    } else {
+        PENDING_TTL
+    }
+}
 
 /// Harnesses whose allowing `UserPromptSubmit` discards `additionalContext`,
-/// so CIGAR stages the prompt note and delivers it on the first allowed
-/// `PreToolUse` of the turn instead.
-pub(super) fn uses_handoff(harness: &str) -> bool {
-    harness == "grok"
+/// so CIGAR stages the prompt note and delivers it on the first allowed tool
+/// hook of the turn instead.
+pub(crate) fn uses_handoff(harness: &str) -> bool {
+    matches!(harness, "grok" | "copilot")
+}
+
+/// The tool hook whose reply reaches the model for `harness`: Copilot CLI
+/// reads context only from `PostToolUse`, Grok from `PreToolUse`.
+pub(crate) fn handoff_event(harness: &str) -> &'static str {
+    if harness == "copilot" {
+        "PostToolUse"
+    } else {
+        "PreToolUse"
+    }
 }
 
 /// Synthetic allowed `UserPromptSubmit` response used to run CIGAR's prompt
@@ -61,6 +87,12 @@ pub(super) fn allows_pretool_context(response: &Value, recording_only: bool) -> 
         || response.get("continue").and_then(Value::as_bool) == Some(false);
     if blocked {
         return false;
+    }
+    if response.pointer("/hookSpecificOutput/hookEventName") == Some(&json!("PostToolUse")) {
+        // A completed call; only an allow or warn verdict lets the note ride
+        // along with the tool's result.
+        let action = response.get("policy_action").and_then(Value::as_str);
+        return matches!(action, Some("allow" | "warn")) || (recording_only && action.is_none());
     }
     let nested = response
         .pointer("/hookSpecificOutput/permissionDecision")
@@ -159,7 +191,9 @@ pub(super) fn savings_payload(raw: &Value) -> Value {
 }
 
 fn prune_expired(queue: &mut VecDeque<(PendingKey, PendingNote)>, now: Instant) {
-    queue.retain(|(_, note)| now.saturating_duration_since(note.staged_at) <= PENDING_TTL);
+    queue.retain(|(key, note)| {
+        now.saturating_duration_since(note.staged_at) <= pending_ttl(&key.harness)
+    });
 }
 
 /// Drops any unconsumed note for this session/workspace scope at the start of
@@ -383,7 +417,9 @@ fn attach_note(
     note: PendingNote,
     async_savings: bool,
 ) {
-    if response.get("hookSpecificOutput").is_none() {
+    if harness == "copilot" {
+        add_top_level_context(response, &note.text);
+    } else if response.get("hookSpecificOutput").is_none() {
         if let Some(object) = response.as_object_mut() {
             object.insert(
                 "hookSpecificOutput".to_owned(),
@@ -394,7 +430,9 @@ fn attach_note(
             );
         }
     }
-    add_context(response, &note.text);
+    if harness != "copilot" {
+        add_context(response, &note.text);
+    }
     if let Some(session) = note.context.session.as_ref() {
         seen::remember(session, &note.context.spans);
     }
@@ -418,6 +456,19 @@ fn attach_note(
     }
 }
 
+/// Copilot CLI reads a `postToolUse` hook's context from the top-level
+/// `additionalContext` field only.
+fn add_top_level_context(response: &mut Value, text: &str) {
+    let Some(object) = response.as_object_mut() else {
+        return;
+    };
+    let joined = match object.get("additionalContext").and_then(Value::as_str) {
+        Some(existing) if !existing.is_empty() => format!("{existing}\n\n{text}"),
+        _ => text.to_owned(),
+    };
+    object.insert("additionalContext".to_owned(), Value::String(joined));
+}
+
 /// Drops any staged note for `harness`'s session `id` when the session resets.
 pub(super) fn clear(harness: &str, id: &str) {
     if !uses_handoff(harness) || id.trim().is_empty() {
@@ -433,3 +484,7 @@ pub(super) fn clear(harness: &str, id: &str) {
 #[cfg(test)]
 #[path = "context_assistance_prompt_pretool_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "context_assistance_prompt_pretool_copilot_tests.rs"]
+mod copilot_tests;

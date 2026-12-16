@@ -2,7 +2,7 @@ use guard_command::hook_responses::pre_tool;
 use serde_json::{json, Map, Value};
 
 use super::*;
-use crate::native_review_link::{OPEN_GUARD, SIGNED_LINK_UNAVAILABLE};
+use crate::native_review_link::{native_review_reason, OPEN_GUARD, SIGNED_LINK_UNAVAILABLE};
 
 const URL: &str = "http://127.0.0.1:4781/requests/abc";
 const GUARD_HOME: &str = "/home/dev/.hol-guard";

@@ -442,11 +442,13 @@ fn an_untimed_watch_lasts_for_every_app_that_takes_cigar_context() {
     let response = run(
         &home,
         "settings",
-        r#"{"harness_postures": {"devin": "watch", "muse": "watch", "zcode": "watch", "kimi": "watch", "cline": "watch", "grok": "watch"}, "harness_watch_untimed": true}"#,
+        r#"{"harness_postures": {"devin": "watch", "muse": "watch", "zcode": "watch", "kimi": "watch", "cline": "watch", "grok": "watch", "copilot": "watch", "opencode": "watch"}, "harness_watch_untimed": true}"#,
     );
     assert_eq!(response["ok"], json!(true), "{response}");
     let saved = fs::read_to_string(&config).unwrap();
     assert!(saved.contains("grok = \"watch\""), "{saved}");
+    assert!(saved.contains("copilot = \"watch\""), "{saved}");
+    assert!(saved.contains("opencode = \"watch\""), "{saved}");
     assert!(saved.contains("kimi = \"watch\""), "{saved}");
     assert!(!saved.contains("harness_watch_entered_at"), "{saved}");
 

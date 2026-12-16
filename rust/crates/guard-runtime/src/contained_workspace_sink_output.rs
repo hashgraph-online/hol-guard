@@ -98,8 +98,8 @@ impl Shaping {
     /// Write a filter chain's result to standard output as display text,
     /// with the truncation notice when it, or the input `cut`, was cut.
     pub(super) fn show(&self, bytes: &[u8], cut: bool) {
-        let truncated = cut || bytes.len() > OUTPUT_LIMIT;
-        self.out(&shown(&bytes[..bytes.len().min(OUTPUT_LIMIT)], truncated));
+        let (bytes, more) = secrets::redacted_prefix(bytes, OUTPUT_LIMIT);
+        self.out(&shown(&bytes, cut || more));
     }
 
     /// Write held output to standard error as display text, cut at
@@ -107,8 +107,8 @@ impl Shaping {
     /// writes a filter chain's result. A scratch log that cannot be written
     /// sends its output here, so the terminal never takes the raw capture.
     pub(super) fn show_err(&self, bytes: &[u8], cut: bool) {
-        let truncated = cut || bytes.len() > OUTPUT_LIMIT;
-        self.err(&shown(&bytes[..bytes.len().min(OUTPUT_LIMIT)], truncated));
+        let (bytes, more) = secrets::redacted_prefix(bytes, OUTPUT_LIMIT);
+        self.err(&shown(&bytes, cut || more));
     }
 
     /// Write `bytes` to standard output.
@@ -192,28 +192,31 @@ fn write(stream: &mut impl Write, bytes: &[u8]) {
     let _ = stream.flush();
 }
 
-/// Up to `limit` bytes of `file`, and whether it held more.
+/// Up to `limit` bytes of `file`, and whether it held more. A leased
+/// workspace value is redacted in the file's own coordinates, reading the
+/// longest form of one value past the limit, so a value across the limit is never shown
+/// in part and a file longer than the limit is always marked as cut.
 fn read(mut file: File, limit: usize) -> (Vec<u8>, bool) {
     let mut raw = Vec::new();
     if file.seek(SeekFrom::Start(0)).is_ok() {
-        let bound = u64::try_from(limit).unwrap_or(u64::MAX);
+        let bound = u64::try_from(limit.saturating_add(secrets::MAX_VALUE_BYTES.saturating_mul(2)))
+            .unwrap_or(u64::MAX);
         let _ = (&mut file)
             .take(bound.saturating_add(1))
             .read_to_end(&mut raw);
     }
-    let truncated = raw.len() > limit;
-    raw.truncate(limit);
-    (raw, truncated)
+    secrets::redacted_prefix(&raw, limit)
 }
 
 fn shown(raw: &[u8], truncated: bool) -> Vec<u8> {
-    let mut text = display_text(raw);
+    let mut text = secrets::redacted_text(display_text(raw), display_text);
     if truncated {
         text.push_str(TRUNCATED);
     }
     text.into_bytes()
 }
 
+use super::secrets;
 use crate::restricted_backend::display_text;
 
 #[cfg(test)]
