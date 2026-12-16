@@ -374,9 +374,7 @@ pub(crate) fn update(
 ) -> Result<SettingsWrite, String> {
     if let Some(value) = incoming(payload, AGENT_NETWORKS_ENABLED) {
         if !network_alpha_eligible() {
-            return Err(invalid(
-                "Agent Clusters require an eligible alpha release.",
-            ));
+            return Err(invalid("Agent Clusters require an eligible alpha release."));
         }
         if matches!(value, PyVal::Bool(true)) && !agent_networks_allowed_by_managed_policy(managed)
         {
