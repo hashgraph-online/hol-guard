@@ -161,6 +161,7 @@ pub(crate) fn verdict(head: &Head, host: &Host, body: &[u8]) -> Use {
         .unwrap_or((head.target.as_str(), ""));
     let post = head.method == "POST";
     let mut actions: Vec<String> = Vec::new();
+    let targeted = head.values("x-amz-target").next().is_some();
     for target in head.values("x-amz-target") {
         if !post {
             return Use::Held;
@@ -176,6 +177,11 @@ pub(crate) fn verdict(head: &Head, host: &Host, body: &[u8]) -> Use {
             Ok(text) => actions.extend(parameters(text, "Action")),
             Err(_) => return Use::Held,
         }
+    } else if !body.is_empty() && !targeted {
+        // A body that is neither a form nor named by a target header has no
+        // action the rule can read, yet it is signed and sent: a provider
+        // that reads it anyway could act on it. It is held.
+        return Use::Held;
     }
     actions.sort();
     actions.dedup();

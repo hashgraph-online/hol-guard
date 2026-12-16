@@ -92,6 +92,20 @@ fn reads_are_lent_and_everything_else_is_held() {
         verdict(&mixed, &to, b"Action=TerminateInstances"),
         Use::Held
     );
+    // A body that is not a form cannot be read for its action, so a read
+    // named in the query does not lend it.
+    let (unlabelled, to) = at("POST /?Action=DescribeInstances", ec2, "");
+    assert_eq!(
+        verdict(&unlabelled, &to, b"Action=TerminateInstances"),
+        Use::Held
+    );
+    let text_type = "Content-Type: text/plain\r\n";
+    let (plain, to) = at("POST /?Action=DescribeInstances", ec2, text_type);
+    assert_eq!(
+        verdict(&plain, &to, b"Action=TerminateInstances"),
+        Use::Held
+    );
+    assert_eq!(verdict(&plain, &to, b""), Use::Lend);
     let json =
         |name: &str, target: &str| at("POST /", name, &format!("X-Amz-Target: {target}\r\n"));
     let secrets = "secretsmanager.eu-west-2.amazonaws.com";
