@@ -1,13 +1,8 @@
-"""Resident bridge for the ``supply_chain_bundle_verify`` op.
+"""Test oracle for the retired Python client of native bundle verification.
 
-Rust owns whether a signed supply-chain bundle holds: the canonical payload
-hash, rollback against the version already cached, freshness, the keyring the
-signing key must anchor to, that key's rotation state, and the RSA-PSS
-signature. This module ships the response as it was fetched or cached together
-with the caller's trusted keyring, binds the reply by ``request_id`` plus
-``request_sha256`` and re-raises the refusal class the resident named. Nothing
-is re-decided here, so a resident that cannot answer leaves the bundle
-unverified rather than accepted.
+Installed Guard delegates bundle sync to the native cloud-bundle-sync command.
+Keep this former transport only for the existing synthetic request-binding
+and reply-shape tests of the older wire operation.
 """
 
 from __future__ import annotations
@@ -19,10 +14,10 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from .native_context import _resolve_digest_home, ensure_resident_prerequisite
-from .native_execution import _resident_request
-from .native_store_policy import _payload
-from .runtime.supply_chain_bundle_base import (
+from codex_plugin_scanner.guard.native_context import _resolve_digest_home, ensure_resident_prerequisite
+from codex_plugin_scanner.guard.native_execution import _resident_request
+from codex_plugin_scanner.guard.native_store_policy import _payload
+from codex_plugin_scanner.guard.runtime.supply_chain_bundle_base import (
     SupplyChainBundleError,
     SupplyChainBundleExpiredError,
     SupplyChainBundleKeyringError,
@@ -31,7 +26,10 @@ from .runtime.supply_chain_bundle_base import (
     SupplyChainBundleRollbackError,
     SupplyChainBundleSignatureError,
 )
-from .runtime.supply_chain_verification_keys import SupplyChainVerificationKey, load_supply_chain_verification_keys
+from codex_plugin_scanner.guard.runtime.supply_chain_verification_keys import (
+    SupplyChainVerificationKey,
+    load_supply_chain_verification_keys,
+)
 
 SUPPLY_CHAIN_BUNDLE_VERIFY_FEATURE = "supply-chain-bundle-verify-v1"
 _REQUEST_SCHEMA = "guard-supply-chain-bundle-verify-request.v1"

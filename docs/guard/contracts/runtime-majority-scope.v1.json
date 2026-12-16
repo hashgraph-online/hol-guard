@@ -155,6 +155,7 @@
           "src/codex_plugin_scanner/_scanner_commands.py",
           "src/codex_plugin_scanner/ci_scaffold.py",
           "src/codex_plugin_scanner/verification.py",
+          "src/codex_plugin_scanner/hosted_plugin.py",
           "src/codex_plugin_scanner/release_provenance.py",
           "src/codex_plugin_scanner/reporting.py",
           "src/codex_plugin_scanner/trust_*.py",
@@ -747,12 +748,6 @@
           "src/codex_plugin_scanner/guard/synced_policy.py"
         ],
         "reason": "Reviewed: synced policy payload. The supply-chain posture and package policy resolution build the synced policy payload from it while resolving a runtime decision, so it is runtime policy resolution and stays counted. approvals.py used to pull it in eagerly; it is now reached only through that lazy runtime path."
-      },
-      {
-        "path": [
-          "src/codex_plugin_scanner/guard/managed_install_proof.py"
-        ],
-        "reason": "Reviewed: managed install proof binding and verification, now a thin client of the native harness_adapter kind. Approvals and install health checks call verify_managed_install_proof, so the verifier stays counted. Binding (bind_managed_install_proof) is reached only from the excluded install paths."
       },
       {
         "path": [
