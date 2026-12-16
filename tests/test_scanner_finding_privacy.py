@@ -7,7 +7,7 @@ import pytest
 
 from codex_plugin_scanner.action_scan_reports import render_action_scan_output
 from codex_plugin_scanner.github_reporting import build_scan_quality_signals
-from codex_plugin_scanner.integrations.cisco_mcp_scanner import _CISCO_MCP_RULE_NAMES, _normalize_finding
+from codex_plugin_scanner.integrations.cisco_mcp_report import _CISCO_MCP_RULE_NAMES, _normalize_finding
 from codex_plugin_scanner.integrations.cisco_skill_rule_ids import CISCO_SKILL_RULE_IDS
 from codex_plugin_scanner.integrations.cisco_skill_scanner import _to_local_finding
 from codex_plugin_scanner.models import CategoryResult, CheckResult, ScanResult, Severity
