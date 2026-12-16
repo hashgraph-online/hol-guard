@@ -22,19 +22,41 @@ fn lent(token: Option<&str>) -> Lent {
     .unwrap()
 }
 
+/// The box's signature header for `service`.
+fn signature(service: &str) -> String {
+    format!(
+        "Authorization: AWS4-HMAC-SHA256 \
+         Credential=GUARDPLACEHOLDERKEYID/20260101/eu-west-2/{service}/aws4_request, \
+         SignedHeaders=host;x-amz-date, Signature=00\r\n"
+    )
+}
+
+/// A request to `name`, signed by the box for the host's own service.
+fn at(method_target: &str, name: &str, extra: &str) -> (Head, Host) {
+    let service = name.split('.').next().unwrap();
+    let text = format!(
+        "{method_target} HTTP/1.1\r\nHost: {name}\r\n{}{extra}\r\n",
+        signature(service)
+    );
+    (head(&text), host(name))
+}
+
 #[test]
 fn only_the_provider_endpoints_are_api_hosts() {
     for name in [
         "sts.amazonaws.com",
         "ec2.eu-west-2.amazonaws.com",
-        "example-bucket.s3.amazonaws.com",
-        "example-bucket.s3.eu-west-2.amazonaws.com",
-        "s3.us-gov-west-1.amazonaws.com",
+        "dynamodb.us-gov-west-1.amazonaws.com",
     ] {
         assert!(api_host(&host(name)), "{name}");
     }
     for name in [
         "amazonaws.com",
+        "example-bucket.s3.amazonaws.com",
+        "example-bucket.s3.eu-west-2.amazonaws.com",
+        "s3.eu-west-2.amazonaws.com",
+        "apigateway.eu-west-2.amazonaws.com",
+        "lambda.eu-west-2.amazonaws.com",
         "example.execute-api.eu-west-2.amazonaws.com",
         "example-1.eu-west-2.elb.amazonaws.com",
         "search-example.eu-west-2.es.amazonaws.com",
@@ -48,56 +70,98 @@ fn only_the_provider_endpoints_are_api_hosts() {
 
 #[test]
 fn reads_are_lent_and_everything_else_is_held() {
-    let query = head("GET /?Action=DescribeInstances&Version=2016-11-15 HTTP/1.1\r\nHost: ec2.eu-west-2.amazonaws.com\r\n\r\n");
-    assert_eq!(verdict(&query, b""), Use::Lend);
-    let run =
-        head("GET /?Action=RunInstances HTTP/1.1\r\nHost: ec2.eu-west-2.amazonaws.com\r\n\r\n");
-    assert_eq!(verdict(&run, b""), Use::Held);
-    let form = head("POST / HTTP/1.1\r\nHost: sts.amazonaws.com\r\nContent-Type: application/x-www-form-urlencoded; charset=utf-8\r\nContent-Length: 43\r\n\r\n");
+    let ec2 = "ec2.eu-west-2.amazonaws.com";
+    let (query, to) = at("GET /?Action=DescribeInstances&Version=2016-11-15", ec2, "");
+    assert_eq!(verdict(&query, &to, b""), Use::Lend);
+    let (run, to) = at("GET /?Action=RunInstances", ec2, "");
+    assert_eq!(verdict(&run, &to, b""), Use::Held);
+    let form_type = "Content-Type: application/x-www-form-urlencoded; charset=utf-8\r\n";
+    let (form, sts) = at("POST /", "sts.amazonaws.com", form_type);
     assert_eq!(
-        verdict(&form, b"Action=GetCallerIdentity&Version=2011-06-15"),
+        verdict(&form, &sts, b"Action=GetCallerIdentity&Version=2011-06-15"),
         Use::Lend
     );
     assert_eq!(
-        verdict(&form, b"Action=AssumeRole&Version=2011-06-15"),
+        verdict(&form, &sts, b"Action=AssumeRole&Version=2011-06-15"),
         Use::Held
     );
-    assert_eq!(verdict(&form, b"Action=GetSessionToken"), Use::Held);
+    assert_eq!(verdict(&form, &sts, b"Action=GetSessionToken"), Use::Held);
     // Two different actions in one request are held.
-    let mixed = head("POST /?Action=DescribeInstances HTTP/1.1\r\nHost: ec2.eu-west-2.amazonaws.com\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 25\r\n\r\n");
-    assert_eq!(verdict(&mixed, b"Action=TerminateInstances"), Use::Held);
-    let json = |target: &str| {
-        head(&format!(
-            "POST / HTTP/1.1\r\nHost: secretsmanager.eu-west-2.amazonaws.com\r\nX-Amz-Target: {target}\r\nContent-Length: 2\r\n\r\n"
-        ))
-    };
+    let (mixed, to) = at("POST /?Action=DescribeInstances", ec2, form_type);
     assert_eq!(
-        verdict(&json("secretsmanager.ListSecrets"), b"{}"),
+        verdict(&mixed, &to, b"Action=TerminateInstances"),
         Use::Held
     );
-    assert_eq!(
-        verdict(&json("secretsmanager.GetSecretValue"), b"{}"),
-        Use::Held
-    );
-    assert_eq!(
-        verdict(&json("DynamoDB_20120810.GetItem"), b"{}"),
-        Use::Lend
-    );
-    assert_eq!(
-        verdict(&json("DynamoDB_20120810.DeleteTable"), b"{}"),
-        Use::Held
-    );
-    assert_eq!(verdict(&json("Logs_20140328.Listless"), b"{}"), Use::Held);
+    let json =
+        |name: &str, target: &str| at("POST /", name, &format!("X-Amz-Target: {target}\r\n"));
+    let secrets = "secretsmanager.eu-west-2.amazonaws.com";
+    let dynamodb = "dynamodb.eu-west-2.amazonaws.com";
+    for (name, target, usage) in [
+        (secrets, "secretsmanager.ListSecrets", Use::Held),
+        (secrets, "secretsmanager.GetSecretValue", Use::Held),
+        (dynamodb, "DynamoDB_20120810.GetItem", Use::Lend),
+        (dynamodb, "DynamoDB_20120810.DeleteTable", Use::Held),
+        (
+            "logs.eu-west-2.amazonaws.com",
+            "Logs_20140328.Listless",
+            Use::Held,
+        ),
+    ] {
+        let (request, to) = json(name, target);
+        assert_eq!(verdict(&request, &to, b"{}"), usage, "{target}");
+    }
 }
 
 #[test]
-fn rest_services_read_with_get_and_head_only() {
-    let get = head("GET /example-object HTTP/1.1\r\nHost: example-bucket.s3.amazonaws.com\r\n\r\n");
-    assert_eq!(verdict(&get, b""), Use::Lend);
-    let put = head("PUT /example-object HTTP/1.1\r\nHost: example-bucket.s3.amazonaws.com\r\nContent-Length: 2\r\n\r\n");
-    assert_eq!(verdict(&put, b"{}"), Use::Held);
-    let delete = head("POST /?delete HTTP/1.1\r\nHost: example-bucket.s3.amazonaws.com\r\nContent-Length: 2\r\n\r\n");
-    assert_eq!(verdict(&delete, b"{}"), Use::Held);
+fn reads_that_return_start_up_scripts_or_definitions_are_held() {
+    let ec2 = "ec2.eu-west-2.amazonaws.com";
+    for action in [
+        "DescribeInstanceAttribute",
+        "DescribeLaunchTemplateVersions",
+        "GetLaunchTemplateData",
+        "GetConsoleOutput",
+    ] {
+        let (request, to) = at(&format!("GET /?Action={action}"), ec2, "");
+        assert_eq!(verdict(&request, &to, b""), Use::Held, "{action}");
+    }
+    let (request, to) = at(
+        "POST /",
+        "ecs.eu-west-2.amazonaws.com",
+        "X-Amz-Target: AmazonEC2ContainerServiceV20141113.DescribeTaskDefinition\r\n",
+    );
+    assert_eq!(verdict(&request, &to, b"{}"), Use::Held);
+}
+
+#[test]
+fn a_read_named_on_a_write_method_or_another_service_is_held() {
+    let ec2 = "ec2.eu-west-2.amazonaws.com";
+    for method in ["PUT", "DELETE", "HEAD"] {
+        let (request, to) = at(&format!("{method} /?Action=DescribeInstances"), ec2, "");
+        assert_eq!(verdict(&request, &to, b""), Use::Held, "{method}");
+    }
+    let (target_on_get, to) = at(
+        "GET /",
+        "dynamodb.eu-west-2.amazonaws.com",
+        "X-Amz-Target: DynamoDB_20120810.GetItem\r\n",
+    );
+    assert_eq!(verdict(&target_on_get, &to, b""), Use::Held);
+    // The box signs for one service and sends to another.
+    let text = format!(
+        "GET /?Action=DescribeInstances HTTP/1.1\r\nHost: sts.amazonaws.com\r\n{}\r\n",
+        signature("ec2")
+    );
+    assert_eq!(
+        verdict(&head(&text), &host("sts.amazonaws.com"), b""),
+        Use::Held
+    );
+    // An unsigned request names no service.
+    let unsigned = head(
+        "GET /?Action=DescribeInstances HTTP/1.1\r\nHost: ec2.eu-west-2.amazonaws.com\r\n\r\n",
+    );
+    assert_eq!(verdict(&unsigned, &host(ec2), b""), Use::Held);
+    // A request that names no action is held, a plain GET included.
+    let (bare, to) = at("GET /example", ec2, "");
+    assert_eq!(verdict(&bare, &to, b""), Use::Held);
 }
 
 #[test]

@@ -6,11 +6,15 @@
 //! effect: a create, update, delete or run never leaves with the person's
 //! key, and neither does a read that returns or mints a secret.
 //!
-//! The provider names an action three ways, and the broker reads all three:
-//! an `X-Amz-Target` header (JSON services), an `Action` parameter in the
-//! query or a form body (query services), or the method alone (REST
-//! services, where `GET` and `HEAD` read). A request that names two
-//! different actions is held.
+//! Only services that name their action in the request are lent to: an
+//! `X-Amz-Target` header on a `POST` (JSON services), or an `Action`
+//! parameter in the query or a form body (query services). The service is
+//! the one the box's own signature names, and it must be the host's first
+//! label, or the provider would refuse the signature. A REST service, where
+//! the path is the operation, is never lent to, and neither is object
+//! storage: a bucket name is the box's choice, so a bucket host could be
+//! anyone's. A request that names no action, or two different ones, is
+//! held.
 
 use sha2::{Digest, Sha256};
 use time::OffsetDateTime;
@@ -22,14 +26,40 @@ use crate::host::Host;
 use crate::request::Head;
 
 /// The provider's API domain. Only its own regional and global endpoints
-/// are lent to; a customer's endpoint under it (a load balancer, an API
-/// gateway, a search domain) has more labels and is not.
+/// are lent to; a customer's endpoint under it (a bucket, a load balancer,
+/// an API gateway, a search domain) has more labels and is not.
 const DOMAIN: &str = ".amazonaws.com";
 /// Action name prefixes that read.
 const READS: &[&str] = &[
     "Describe", "List", "Get", "Head", "Lookup", "Search", "BatchGet", "Query", "Scan",
 ];
-/// Words that mark a read as one that returns or mints a secret.
+/// Services that name every action in the request.
+const ACTION_SERVICES: &[&str] = &[
+    "autoscaling",
+    "cloudformation",
+    "cloudtrail",
+    "dynamodb",
+    "ec2",
+    "ecs",
+    "elasticache",
+    "elasticloadbalancing",
+    "events",
+    "iam",
+    "kinesis",
+    "kms",
+    "logs",
+    "monitoring",
+    "rds",
+    "secretsmanager",
+    "sns",
+    "sqs",
+    "ssm",
+    "states",
+    "sts",
+];
+/// Words that mark a read as one that returns or mints a secret, or
+/// returns text a person often keeps one in: start-up scripts, console
+/// output, task and template definitions, environment settings.
 const SECRET_WORDS: &[&str] = &[
     "Secret",
     "Credential",
@@ -43,14 +73,21 @@ const SECRET_WORDS: &[&str] = &[
     "Login",
     "Session",
     "Export",
+    "Attribute",
+    "UserData",
+    "ConsoleOutput",
+    "ConsoleScreenshot",
+    "TaskDefinition",
+    "Environment",
+    "Template",
 ];
 /// Signing headers the box sent, replaced by the broker's own.
 const SIGNING_HEADERS: &[&str] = &["x-amz-date", "x-amz-security-token", "x-amz-content-sha256"];
 const MAX_NAME: usize = 64;
 
-/// Whether `host` is one of the provider's own API endpoints:
-/// `service`, `service.region`, `bucket.s3` or `bucket.s3.region` below the
-/// API domain.
+/// Whether `host` is one of the provider's own API endpoints for a service
+/// that names its actions: `service` or `service.region` below the API
+/// domain.
 pub(crate) fn api_host(host: &Host) -> bool {
     let Host::Name(name) = host else {
         return false;
@@ -63,9 +100,8 @@ pub(crate) fn api_host(host: &Host) -> bool {
         return false;
     }
     match labels.as_slice() {
-        [_service] => true,
-        [_, second] => region(second) || *second == "s3",
-        [_bucket, "s3", third] => region(third),
+        [service] => ACTION_SERVICES.contains(service),
+        [service, second] => ACTION_SERVICES.contains(service) && region(second),
         _ => false,
     }
 }
@@ -76,17 +112,36 @@ pub(crate) fn drops_header(lower: &str) -> bool {
 }
 
 /// The rule on the whole request.
-pub(crate) fn verdict(head: &Head, body: &[u8]) -> Use {
-    let (path, query) = head
+pub(crate) fn verdict(head: &Head, host: &Host, body: &[u8]) -> Use {
+    // The service the box signs for must be the host's own; an unsigned
+    // request names none and is held.
+    let service = box_scope(head).map(|(_, service)| service);
+    let own = match (host, &service) {
+        (Host::Name(name), Some(service)) => {
+            name.split('.').next() == Some(service.as_str()) && api_host(host)
+        }
+        _ => false,
+    };
+    if !own {
+        return Use::Held;
+    }
+    let (_, query) = head
         .target
         .split_once('?')
         .unwrap_or((head.target.as_str(), ""));
+    let post = head.method == "POST";
     let mut actions: Vec<String> = Vec::new();
     for target in head.values("x-amz-target") {
+        if !post {
+            return Use::Held;
+        }
         actions.push(target.rsplit('.').next().unwrap_or_default().to_owned());
     }
     actions.extend(parameters(query, "Action"));
     if form(head) {
+        if !post {
+            return Use::Held;
+        }
         match std::str::from_utf8(body) {
             Ok(text) => actions.extend(parameters(text, "Action")),
             Err(_) => return Use::Held,
@@ -94,10 +149,8 @@ pub(crate) fn verdict(head: &Head, body: &[u8]) -> Use {
     }
     actions.sort();
     actions.dedup();
-    let rest_read = matches!(head.method.as_str(), "GET" | "HEAD");
     match actions.as_slice() {
-        [] if rest_read && path.starts_with('/') => Use::Lend,
-        [action] if read_action(action) => Use::Lend,
+        [action] if (post || head.method == "GET") && read_action(action) => Use::Lend,
         _ => Use::Held,
     }
 }
@@ -128,12 +181,8 @@ pub(crate) fn sign(lent: &Lent, head: &Head, host: &str, body: &[u8]) -> Option<
         .split_once('?')
         .unwrap_or((head.target.as_str(), ""));
     let path = if path.is_empty() { "/" } else { path };
-    // Most services read the path encoded twice; storage reads it as sent.
-    let path = if service == "s3" {
-        path.to_owned()
-    } else {
-        cloud_sign::encode(path.as_bytes(), true)
-    };
+    // The services lent to read the path encoded twice.
+    let path = cloud_sign::encode(path.as_bytes(), true);
     let query = cloud_sign::canonical_query(query)?;
     let mut added: Vec<(&'static str, String)> = vec![
         ("X-Amz-Date", time.clone()),

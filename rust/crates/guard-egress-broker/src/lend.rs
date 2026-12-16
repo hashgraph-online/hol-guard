@@ -128,9 +128,11 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
     // headers never leave, lent or not, so the box's placeholder never does.
     let (usage, learning, api) = match early {
         Some(usage) => (usage, None, false),
-        None if lent.is_some_and(|lent| lent.family() == CredentialFamilyV1::CloudCli) => {
-            (crate::cloud_lend::verdict(head, &body), None, true)
-        }
+        None if lent.is_some_and(|lent| lent.family() == CredentialFamilyV1::CloudCli) => (
+            crate::cloud_lend::verdict(head, &destination.host, &body),
+            None,
+            true,
+        ),
         None => {
             let scope = credentials
                 .scope()

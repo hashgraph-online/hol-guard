@@ -34,21 +34,33 @@ const MAX_REGION: usize = 32;
 pub(crate) fn lend(home: &Path) -> Option<Lent> {
     let text = Zeroizing::new(read_capped(&home.join(CREDENTIALS_FILE))?);
     let entries = section(&text, DEFAULT);
+    // The CLI merges the default profile of both files, so a role or
+    // process named in the configuration file makes the key pair indirect
+    // as well. An unreadable configuration file names nothing.
+    let config = read_capped(&home.join(CONFIG_FILE)).map(Zeroizing::new);
+    let configured = config
+        .as_deref()
+        .map(|text| section(text, DEFAULT))
+        .unwrap_or_default();
     if entries
         .iter()
+        .chain(&configured)
         .any(|(key, _)| INDIRECT.contains(&key.as_str()))
     {
         return None;
     }
-    let value = |name: &str| {
-        let mut found = entries.iter().filter(|(key, _)| key == name);
-        let first = found.next().map(|(_, value)| value.as_str().to_owned());
-        // A key set twice is ambiguous: the CLI would take one of them.
-        found.next().is_none().then_some(first).flatten()
-    };
-    let access_key = value("aws_access_key_id")?;
-    let secret = value("aws_secret_access_key")?;
-    Lent::signing(access_key, secret, value("aws_session_token"))
+    let access_key = single(&entries, "aws_access_key_id")??;
+    let secret = single(&entries, "aws_secret_access_key")??;
+    // A repeated token is ambiguous, not absent: the profile lends nothing.
+    Lent::signing(access_key, secret, single(&entries, "aws_session_token")?)
+}
+
+/// `None` when `name` is set more than once (the CLI would take one of
+/// them), otherwise its only value, if any.
+fn single(entries: &[(String, Zeroizing<String>)], name: &str) -> Option<Option<String>> {
+    let mut found = entries.iter().filter(|(key, _)| key == name);
+    let first = found.next().map(|(_, value)| value.as_str().to_owned());
+    found.next().is_none().then_some(first)
 }
 
 /// The region of the default profile, when it is a plain region name.

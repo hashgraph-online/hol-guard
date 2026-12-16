@@ -65,12 +65,12 @@ impl Cloud {
         }
         environment.insert(KEY_ID.to_owned(), KEY_ID_PLACEHOLDER.to_owned());
         environment.insert(SECRET.to_owned(), CODE_HOST_PLACEHOLDER.to_owned());
-        // A region the run already chose stays.
-        if let Some(region) = &self.region {
+        // A region the run already chose, under either name, stays the only
+        // one: the host region fills in only when the run named none.
+        let chosen = REGIONS.iter().any(|name| environment.contains_key(*name));
+        if let (Some(region), false) = (&self.region, chosen) {
             for name in REGIONS {
-                environment
-                    .entry((*name).to_owned())
-                    .or_insert_with(|| region.clone());
+                environment.insert((*name).to_owned(), region.clone());
             }
         }
     }
@@ -99,8 +99,12 @@ mod tests {
         assert_eq!(environment[SECRET], CODE_HOST_PLACEHOLDER);
         assert!(!environment.contains_key("AWS_PROFILE"));
         assert!(!environment.contains_key("AWS_SESSION_TOKEN"));
-        assert_eq!(environment["AWS_REGION"], "eu-west-2");
+        assert!(!environment.contains_key("AWS_REGION"));
         assert_eq!(environment["AWS_DEFAULT_REGION"], "us-east-1");
+        let mut unset = BTreeMap::new();
+        cloud.apply(&mut unset);
+        assert_eq!(unset["AWS_REGION"], "eu-west-2");
+        assert_eq!(unset["AWS_DEFAULT_REGION"], "eu-west-2");
     }
 
     #[test]

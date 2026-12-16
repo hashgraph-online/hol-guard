@@ -43,6 +43,12 @@ fn an_indirect_or_ambiguous_profile_lends_nothing() {
         assert!(lend(home(Some(text), None).path()).is_none(), "{text}");
     }
     assert!(lend(home(None, None).path()).is_none());
+    let pair = "[default]\naws_access_key_id = K\naws_secret_access_key = s\n";
+    let doubled = format!("{pair}aws_session_token = t\naws_session_token = u\n");
+    assert!(lend(home(Some(&doubled), None).path()).is_none());
+    let role = "[default]\nrole_arn = arn:example\nsource_profile = other\n";
+    assert!(lend(home(Some(pair), Some(role)).path()).is_none());
+    assert!(lend(home(Some(pair), Some("[default]\nregion = eu-west-2\n")).path()).is_some());
 }
 
 #[test]
