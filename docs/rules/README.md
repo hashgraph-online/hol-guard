@@ -30,6 +30,11 @@ A local Markdown link or image in a standalone `SKILL.md` has an invalid path or
 Bundle the intended item with the skill and link to it as `references/guide.md` or another path relative to
 the skill directory. The scanner checks existence and containment without reading the target or fetching
 external links. The link check reports partial coverage when the Markdown body exceeds 64 KiB.
+
+The separate instruction check also reviews up to 16 local Markdown documents linked directly
+from each skill for requests to share secrets in chat. It reads up to 64 KiB per document and
+reports the source link in `SKILL.md`. It skips images and external URLs, never follows a second
+link, and marks the review incomplete if a document exceeds a limit or uses a symlink.
 [Agent Skills file references](https://agentskills.io/specification#file-references)
 
 ## Security

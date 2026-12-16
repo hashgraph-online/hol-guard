@@ -80,6 +80,46 @@ def _local_markdown_targets(blocks: list[Token], body_start: int) -> Iterator[tu
                 yield local, line, child.type == "image"
 
 
+def _markdown_body(content: str) -> tuple[str, int]:
+    lines = content.splitlines()
+    closing = skill_frontmatter_end(lines)
+    start = closing + 1 if closing is not None else 0
+    return "\n".join(lines[start:]), start
+
+
+def _parse_body(body: str) -> tuple[list[Token], bool]:
+    environment: dict[str, object] = {}
+    blocks = _MARKDOWN.parse(body, environment)
+    # MarkdownIt stops parsing the body of a container opened at its nesting limit.
+    return blocks, not environment.get(_INLINE_NESTING_LIMIT) and not any(
+        block.type in {"blockquote_open", "list_item_open"} and block.level + 1 >= _MARKDOWN.options.maxNesting
+        for block in blocks
+    )
+
+
+def linked_skill_documents(content: str) -> tuple[dict[Path, int | None], bool]:
+    """Select one hop of local Markdown links. Do not treat images as instructions."""
+    body, start = _markdown_body(content)
+    if "]" not in body:
+        return {}, True
+    if len(body.encode("utf-8")) > _MAX_MARKDOWN_BYTES:
+        return {}, False
+    blocks, complete = _parse_body(body)
+    documents: dict[Path, int | None] = {}
+    for target, line, image in _local_markdown_targets(blocks, start):
+        if image or not target or target.endswith("/") or "\x00" in target or "\\" in target:
+            continue
+        path = Path(target)
+        if path.suffix.lower() not in {".md", ".markdown"} or path == Path("SKILL.md"):
+            continue
+        if path.is_absolute() or PureWindowsPath(target).anchor:
+            continue
+        if len(documents) >= 16 and path not in documents:
+            return documents, False
+        documents.setdefault(path, line)
+    return documents, complete
+
+
 def _reference_issue(skill_root: Path, target: str, *, image: bool) -> str | None:
     if not target or "\0" in target:
         return "A Markdown reference has an invalid local path."
@@ -123,10 +163,7 @@ def check_skill_file_references(
 
     findings: list[Finding] = []
     seen: set[tuple[str, bool]] = set()
-    lines = content.splitlines()
-    closing = skill_frontmatter_end(lines)
-    body_start = closing + 1 if closing is not None else 0
-    body = "\n".join(lines[body_start:])
+    body, body_start = _markdown_body(content)
     if len(body.encode("utf-8")) > _MAX_MARKDOWN_BYTES:
         message = "Local file references could not be checked within the Markdown input limit."
         return (
@@ -134,14 +171,9 @@ def check_skill_file_references(
             IntegrationResult(name=analyzer_name, status="partial", message=message),
         )
 
-    environment: dict[str, object] = {}
-    blocks = _MARKDOWN.parse(body, environment)
+    blocks, complete = _parse_body(body)
     gap: IntegrationResult | None = None
-    # MarkdownIt stops parsing the body of a container opened at its nesting limit.
-    if environment.get(_INLINE_NESTING_LIMIT) or any(
-        block.type in {"blockquote_open", "list_item_open"} and block.level + 1 >= _MARKDOWN.options.maxNesting
-        for block in blocks
-    ):
+    if not complete:
         message = "Local file references may be incomplete because Markdown reached the nesting limit."
         gap = IntegrationResult(name=analyzer_name, status="partial", message=message)
 
