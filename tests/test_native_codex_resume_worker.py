@@ -7,6 +7,7 @@ import time
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -76,7 +77,9 @@ def test_legacy_worker_preparation_uses_adapter_deadline(tmp_path: Path, monkeyp
     assert result.reason == "continuation_adapter_timeout"
 
 
-def test_resident_settles_after_waiting_client_is_cancelled(tmp_path: Path) -> None:
+def test_resident_settles_after_waiting_client_is_cancelled(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from codex_plugin_scanner.guard import continuation_runtime
+
     store = GuardStore(tmp_path / "guard-home")
     now = "2026-05-19T10:00:00+00:00"
     store.add_approval_request(_request("cancel-worker"), now)
@@ -89,6 +92,14 @@ def test_resident_settles_after_waiting_client_is_cancelled(tmp_path: Path) -> N
         cancelled.set()
         assert release.wait(8)
 
+    authority = continuation_runtime.native_runner_authority
+
+    def guarded_authority(kind: str, *args: Any, **kwargs: Any) -> object:
+        if kind == "continuation_pending_claim" and cancelled.is_set() and not release.is_set():
+            pytest.fail("lost replies must not start another pending projection")
+        return authority(kind, *args, **kwargs)
+
+    monkeypatch.setattr(continuation_runtime, "native_runner_authority", guarded_authority)
     with codex_app_server(before_continue_reply=delay_reply) as server:
         _seed_codex_operation(
             store, request_id="cancel-worker", socket_path=server.socket_path, status="approval_wait_timeout"

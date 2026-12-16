@@ -49,12 +49,25 @@ fn completed_session(offer: &Value, args: &Value, prior: &Value) -> KindResult {
     Ok(json!({"offer":candidate,"result":replay["result"],"claim_id":null}))
 }
 
+// Allow more than the maximum acceptance, database and transport budgets.
+// An expired matching claim may report an unconfirmed attempt, never resend it.
+fn settlement_expired(args: &Value) -> bool {
+    let timestamp = |key: &str| {
+        args[key]
+            .as_str()
+            .and_then(guard_contracts::utc_timestamp_micros)
+    };
+    timestamp("now")
+        .zip(timestamp("last_attempt_at"))
+        .is_some_and(|(now, start)| now.saturating_sub(start) >= 120_000_000)
+}
+
 // A single resume row backs both probe outcomes. Serialize writers even
 // when their offer hashes differ, under the same immediate transaction.
 fn claim_session(connection: &Connection, args: &Value) -> StoreResult<Value> {
     // The resident can outlive the caller's lease. Even a matching owner
     // must wait for settlement rather than turn an in-flight send into failure.
-    if args["send_status"] == "in_progress" {
+    if args["send_status"] == "in_progress" && !settlement_expired(args) {
         return Ok(json!({"claim_id":null}));
     }
     let keys = [
@@ -69,7 +82,10 @@ fn claim_session(connection: &Connection, args: &Value) -> StoreResult<Value> {
     // Lease expiry alone cannot revoke that owner's right to finish. A matching
     // session can still recover its own lease and observe the existing send.
     if !competing.is_empty()
-        && matches!(args["send_status"].as_str(), Some("sent" | "already_sent"))
+        && matches!(
+            args["send_status"].as_str(),
+            Some("sent" | "already_sent" | "in_progress")
+        )
     {
         return Ok(json!({"claim_id":null}));
     }
@@ -142,6 +158,7 @@ pub(super) fn begin(connection: &Connection, args: &Value) -> StoreResult<Value>
         &json!({
             "request_id":request_id,"action":args["action"],"now":args["now"],
             "offer_hash":replay["offer_hash"],"lease_seconds":timing["lease_seconds"],
+            "last_attempt_at":prior.as_ref().and_then(|row| row.get("last_attempt_at")),
             "send_status":prior.as_ref().and_then(|row| row.get("status")),
         }),
     )?;
@@ -171,6 +188,7 @@ fn owner_dispatch(offer: &Value, args: &Value) -> KindResult {
         inputs["now"] = args["now"].clone();
         let worker = application::project(&inputs)?;
         if worker["retry"] == true {
+            plan["pending"] = crate::continuation_authority_op::public::pending_claim(&inputs)?;
             plan["worker"] = worker;
         } else {
             plan["result"] = worker["fallback"].clone();
@@ -214,6 +232,10 @@ mod tests {
             )
             .unwrap();
         assert_eq!(owner, "next");
+        args["last_attempt_at"] = json!("2026-10-01T00:00:31+00:00");
+        assert!(claim_session(&db, &args).unwrap()["claim_id"].is_null());
+        args["now"] = json!("2026-10-01T00:02:32+00:00");
+        assert_eq!(claim_session(&db, &args).unwrap()["claim_id"], "too-early");
         let count: i64 = db
             .query_row(
                 "select count(*) from guard_continuation_claims where claim_id='first'",
@@ -260,6 +282,7 @@ mod tests {
         let plan = owner_dispatch(&offer, &args).unwrap();
         assert!(plan["result"].is_null());
         assert_eq!(plan["worker"]["retry"], true);
+        assert_eq!(plan["pending"]["continuationStatus"], "waiting");
         let fallback = &plan["worker"]["fallback"];
         assert_eq!(fallback["reason"], "codex_app_server_failed");
         assert_eq!(fallback["correlation_id"], offer["correlation_id"]);

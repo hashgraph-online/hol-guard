@@ -108,6 +108,11 @@ def continue_request_after_application(
     if not isinstance(claim_id, str) or not claim_id:
         raise ValueError("continuation claim unavailable")
     dispatch = admission.get("dispatch")
+    # Earlier residents did not bundle the pending projection. Prepare it
+    # before handing off a worker so losing the reply needs no further I/O.
+    pending_response = dispatch.get("pending") if dispatch is not None else None
+    if pending_response is None and (dispatch is None or dispatch.get("result") is None):
+        pending_response = pending()
     notice = admission["notice"]
     coordinator = ContinuationCoordinator[object](
         record_attempt=lambda offer, action, result: _persist_attempt(
@@ -139,7 +144,9 @@ def continue_request_after_application(
         )
     except ContinuationPendingError:
         # Do not publish terminal evidence for a send whose answer was lost.
-        return pending()
+        if not isinstance(pending_response, dict):
+            raise ValueError("missing pending continuation projection") from None
+        return pending_response
     _, _, authoritative = _stored_continuation_replay(store, request_id, offer=offer, action=normalized_action)
     if authoritative is not None:
         return _payload(offer, authoritative, replayed=authoritative.evidence_id != result.evidence_id)

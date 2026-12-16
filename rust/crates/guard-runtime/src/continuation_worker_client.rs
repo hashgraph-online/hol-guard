@@ -68,8 +68,17 @@ fn evidence(request: &Request, reply: &[u8]) -> Option<Vec<u8>> {
         return None;
     }
     let payload = reply.payload?;
-    let result = payload.get("result")?;
     let offer = request.worker_offer.as_ref()?;
+    // Only a request-bound refusal from the worker is a definitive no-send.
+    if payload == json!({"error":"resume_not_supported"}) {
+        return serde_json::to_vec(&json!({
+            "correlation_id":offer["correlation_id"], "capability":offer["capability"],
+            "status":"failed", "reason":"codex_app_server_failed", "completed_at":request.now,
+            "evidence_id":crate::continuation_authority_op::public::evidence_id().ok()?,
+        }))
+        .ok();
+    }
+    let result = payload.get("result")?;
     crate::continuation_authority_op::application::validate_result(result).ok()?;
     if payload.as_object()?.len() != 1
         || result.as_object()?.len() != 6
@@ -154,6 +163,13 @@ mod tests {
             bad.pointer_mut(path).unwrap()["metadata"] = json!("private");
             assert!(extract(&bad).is_none());
         }
+        let mut refused = reply.clone();
+        refused["payload"] = json!({"error":"resume_not_supported"});
+        let failure = crate::strict_json_value(&extract(&refused).unwrap()).unwrap();
+        assert_eq!(failure["status"], "failed");
+        assert_eq!(failure["correlation_id"], result["correlation_id"]);
+        refused["request_id"] = json!("wrong");
+        assert!(extract(&refused).is_none());
         let mut bad = reply;
         bad["payload"]["result"]["reason"] = json!("x".repeat(129));
         assert!(extract(&bad).is_none());
