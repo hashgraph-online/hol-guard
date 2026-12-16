@@ -267,6 +267,11 @@ _GROUPS = {
         "Verify the binary digest and build provenance against the reviewed source.",
         "Trust a bundled executable based on its filename.",
     ),
+    ("SBOM_INVENTORY_INCOMPLETE",): PackageGuidance(
+        "dependency-inventory",
+        "Generate an inventory from the resolved release dependencies and check each version.",
+        "Reuse an old inventory or treat a package name alone as a verified version.",
+    ),
     ("PACKAGED_ARCHIVE_PATH",): PackageGuidance(
         "archive-inspection",
         "Bundle distinct regular files below one package directory.",

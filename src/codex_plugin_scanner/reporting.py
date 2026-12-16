@@ -12,6 +12,7 @@ from .guard_coverage_bridge import (
     build_guard_coverage_bridge,
     guard_coverage_markdown_lines,
 )
+from .host_formats import host_format_lines
 from .markdown_support import escape_markdown_text
 from .models import GRADE_LABELS, SEVERITY_ORDER, Finding, ScanResult, Severity
 from .models import should_fail_for_severity as should_fail_for_severity
@@ -198,6 +199,7 @@ def build_json_payload(
                 "manifestPath": package.manifest_path,
                 "name": package.name,
                 "version": package.version,
+                **({"hostFormat": package.host_format} if package.host_format else {}),
             }
             for package in result.packages
         ],
@@ -365,6 +367,7 @@ def format_markdown(result: ScanResult) -> str:
     for severity in Severity:
         lines.append(f"- {severity.value.title()}: {result.severity_counts.get(severity.value, 0)}")
 
+    lines += host_format_lines([(p.ecosystem, p.host_format) for p in result.packages if p.host_format])
     sources = dependency_source_counts(result)
     if sources:
         lines += [

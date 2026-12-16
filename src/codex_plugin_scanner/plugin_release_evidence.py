@@ -171,8 +171,51 @@ def launcher_identity(name: str, server: Mapping[str, object]) -> str | None:
     program = _command_name(command.strip())
     if not program or not (package := _package(program, args[:32])):
         return None
-    identity = json.dumps([name, program.lower(), package], separators=(",", ":"))
-    return hashlib.sha256(identity.encode()).hexdigest()
+    return _launch_digest(name, program.lower(), package)
+
+
+def _launch_digest(*parts: str) -> str:
+    return hashlib.sha256(json.dumps(parts, separators=(",", ":")).encode()).hexdigest()
+
+
+def registry_launch_identity(entry: Mapping[str, object]) -> str | None:
+    """Record only package coordinates. A package name cannot establish ownership."""
+    registry, identifier, version = (entry.get(key) for key in ("registryType", "identifier", "version"))
+    if not isinstance(registry, str) or registry not in {"npm", "pypi"}:
+        return None
+    if not isinstance(identifier, str) or len(identifier) > _MAX_TEXT or not _PACKAGE_RE.fullmatch(identifier):
+        return None
+    if not isinstance(version, str) or not _IDENTIFIER.fullmatch(version):
+        return None
+    if _CREDENTIAL.search(identifier) or _CREDENTIAL.search(version):
+        return None
+    return _launch_digest(registry, identifier, version)
+
+
+def server_binding(name: str, entry: Mapping[str, object]) -> str | None:
+    """Keep the relationship between server names and entry points when declarations trade places."""
+    command, args = entry.get("command"), entry.get("args")
+    if isinstance(command, str) and len(command) <= _MAX_TEXT and isinstance(args, list) and args:
+        program = (_command_name(command) or "").lower().removesuffix(".exe")
+        script = args[0]
+        if program in {"python", "python3"}:
+            for script in args[:8]:
+                if not isinstance(script, str) or script not in {"-I", "-B", "-S", "-s", "-E", "-u", "-O"}:
+                    break
+        if not isinstance(script, str) or len(script) > _MAX_TEXT or _CREDENTIAL.search(script):
+            return None
+        if not re.fullmatch(r"(?:\./)?(?:[a-zA-Z0-9_][a-zA-Z0-9_.-]*/)*[a-zA-Z0-9_][a-zA-Z0-9_.-]*", script):
+            return None
+        if (program in {"python", "python3"} and script.endswith(".py")) or (
+            program in {"node", "bun"} and script.endswith((".js", ".cjs", ".mjs", ".ts"))
+        ):
+            return _launch_digest(name, program, script.removeprefix("./"))
+    for key in ("httpUrl", "url", "endpoint"):
+        url = entry.get(key)
+        if isinstance(url, str) and len(url) <= 2048 and (host := public_http_host(url)):
+            parts = urlsplit(url)
+            return _launch_digest(name, parts.scheme, host, str(parts.port or (443 if parts.scheme == "https" else 80)))
+    return None
 
 
 def public_http_host(url: object) -> str | None:

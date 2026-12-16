@@ -23,6 +23,7 @@ from .checks.mcp_security import resolve_mcp_security_context, run_mcp_security_
 from .checks.npm_dependency_scripts import NPM_DEPENDENCY_SCRIPT_CHECK
 from .checks.opencode import run_opencode_checks
 from .checks.operational_security import NPM_INSTALL_SCRIPT_CHECK, run_operational_security_checks
+from .checks.sbom_inventory import SBOM_CHECK
 from .checks.security import run_mcp_static_checks, run_security_checks
 from .checks.skill_file_references import check_bundled_skill_references, check_skill_file_references
 from .checks.skill_resources import check_skill_resources
@@ -32,6 +33,7 @@ from .ecosystems.base import EcosystemAdapter
 from .ecosystems.detect import detect_packages
 from .ecosystems.registry import get_default_adapters, resolve_ecosystem
 from .ecosystems.types import Ecosystem, NormalizedPackage, PackageCandidate
+from .host_formats import host_format
 from .models import (
     CategoryResult,
     CheckResult,
@@ -153,6 +155,7 @@ def _summarize_package(package: NormalizedPackage) -> PackageSummary:
         dependencies=dependencies,
         dependencies_incomplete=dependencies_incomplete,
         dependency_sources=sources,
+        host_format=host_format(package),
     )
 
 
@@ -303,7 +306,8 @@ def _build_repository_categories(
                 checks = tuple(
                     check
                     for check in checks
-                    if check.applicable and check.name in (NPM_INSTALL_SCRIPT_CHECK, NPM_DEPENDENCY_SCRIPT_CHECK)
+                    if check.applicable
+                    and check.name in (NPM_INSTALL_SCRIPT_CHECK, NPM_DEPENDENCY_SCRIPT_CHECK, SBOM_CHECK)
                 )
                 if not checks:
                     continue

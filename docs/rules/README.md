@@ -157,6 +157,16 @@ Compare declared paths with the files in the release. Verify that each local ref
 the package and that the scanner could read it. For a skipped archive, review the contents separately
 and record the digest of the archive you inspected. A skipped file leaves a gap in scan coverage.
 
+### dependency-inventory
+The scanner counts declared component versions in CycloneDX 1.5–1.7 and
+SPDX 2.2–2.3 JSON. It checks `bom.json`, `sbom.json`, `sbom.cdx.json`,
+`sbom.spdx.json` and `hol-plugin-release-sbom.cdx.json` at the package root.
+Each file is limited to 1 MiB and 4,096 components. Missing versions,
+duplicate references and unreadable inventories leave coverage incomplete.
+Regenerate the inventory from the release lockfile. Verify its digest against
+the release attestation separately. This count gives no trust points and
+does not establish schema conformance, authenticity or completeness.
+
 ### archive-inspection
 For the first four bundled tar files (`.tar`, `.tgz`, `.tar.gz`) of up to
 6 MiB each, the scanner asks the native worker to inspect a read-only copy

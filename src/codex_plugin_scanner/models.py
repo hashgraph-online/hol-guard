@@ -126,6 +126,7 @@ class PackageSummary:
     dependencies: tuple[DependencyDeclaration, ...] = ()
     dependencies_incomplete: bool = False
     dependency_sources: tuple[str, ...] | None = None
+    host_format: dict[str, str | None] | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -477,6 +477,17 @@
         "rootPath": {"type": "string", "minLength": 1},
         "manifestPath": {"type": ["string", "null"]},
         "name": {"type": ["string", "null"]},
+        "hostFormat": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["reviewedOn", "declaredHostRange", "hostVersion", "specVersion"],
+          "properties": {
+            "reviewedOn": {"type": ["string", "null"], "format": "date"},
+            "declaredHostRange": {"type": ["string", "null"], "maxLength": 96},
+            "hostVersion": {"type": "null"},
+            "specVersion": {"type": ["string", "null"], "maxLength": 96}
+          }
+        },
         "version": {"type": ["string", "null"]}
       }
     },
