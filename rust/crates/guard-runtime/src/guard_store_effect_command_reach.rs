@@ -1,9 +1,9 @@
 //! Which saved command approvals reach a held effect class (GSB-T114).
 //!
-//! Before effect binding, an approval for `git push` let every later push
-//! through. With effect binding the push is held by what it would do, so
-//! the first held review for a class such an approval reached says it is
-//! the one re-ask that moves the approval onto the effect key.
+//! A command approval for `git push` answers the command, not what the push
+//! does: the push is held by its effect. The first held review for a class
+//! a saved command approval reaches says so, and that its answer is saved
+//! on the effect key.
 //!
 //! The check reads each simple command of the saved text: its program name
 //! and its first operand. It only decides a label on the review, never

@@ -55,7 +55,7 @@ pub(super) fn evaluate_signals(
         true,
         signals.sensitive_target && !benign_prompt,
     );
-    if let Some(refused) = guard_origin::refusal(&action, signals) {
+    if let Some(refused) = guard_origin::refusal(&action, signals, cwd) {
         return refused;
     }
     let command_proves_benign = command_decision

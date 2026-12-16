@@ -111,16 +111,16 @@ class ContinuationCoordinator(Generic[ExecutionPlan]):
     def __init__(
         self,
         *,
-        record_attempt: AttemptSink,
-        notify_manual_retry: FallbackNotifier,
+        record_attempt: AttemptSink | None = None,
+        notify_manual_retry: FallbackNotifier | None = None,
         store_plan: StoreContinuationPlan | None = None,
         isolated_plan: ExecutionPlan | None = None,
         isolated_runner: IsolatedRunner[ExecutionPlan] | None = None,
         attached_hook_waits: bool = False,
         now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
     ) -> None:
-        self._record_attempt: AttemptSink = record_attempt
-        self._notify_manual_retry: FallbackNotifier = notify_manual_retry
+        self._record_attempt = record_attempt
+        self._notify_manual_retry = notify_manual_retry
         self._store_plan = store_plan
         self._isolated_plan: ExecutionPlan | None = isolated_plan
         self._isolated_runner: IsolatedRunner[ExecutionPlan] | None = isolated_runner
@@ -135,24 +135,49 @@ class ContinuationCoordinator(Generic[ExecutionPlan]):
         action: ContinuationAction,
         timeout_seconds: float,
         cancelled: Callable[[], bool] = lambda: False,
-        _admitted_dispatch: dict[str, Any] | None = None,
     ) -> ContinuationResult:
+        if self._record_attempt is None or self._notify_manual_retry is None:
+            raise ValueError("standalone continuation requires attempt and notification handlers")
         if timeout_seconds <= 0:
             raise ValueError("continuation timeout must be positive")
-        # Standalone coordinators and earlier stores have no admission plan.
-        plan = _admitted_dispatch
-        if plan is None:
-            plan = application_projection(
-                "dispatch",
-                offer=offer_wire(offer),
-                action=action,
-                now=self._now().isoformat(),
-                attached_hook_waits=self._attached_hook_waits,
-            )
+        plan = self._dispatch(offer, action)
         key = (offer.correlation_id, action, plan["identity_hash"])
         previous = self._completed.get(key)
         if previous is not None:
             return previous
+        result = self.execute_admitted(
+            offer, action=action, timeout_seconds=timeout_seconds, cancelled=cancelled, dispatch=plan
+        )
+        effects = plan["effects"][result.status]
+        self._record_attempt(offer, action, result)
+        if effects["cache"]:
+            self._completed[key] = result
+        if effects["notify"]:
+            self._notify_manual_retry(offer, result)
+        return result
+
+    def _dispatch(self, offer: ContinuationOffer, action: ContinuationAction) -> dict[str, Any]:
+        return application_projection(
+            "dispatch",
+            offer=offer_wire(offer),
+            action=action,
+            now=self._now().isoformat(),
+            attached_hook_waits=self._attached_hook_waits,
+        )
+
+    def execute_admitted(
+        self,
+        offer: ContinuationOffer,
+        *,
+        action: ContinuationAction,
+        timeout_seconds: float,
+        cancelled: Callable[[], bool],
+        dispatch: dict[str, Any] | None,
+    ) -> ContinuationResult:
+        """Execute the plan. The admitting store owns persistence and publication."""
+        if timeout_seconds <= 0:
+            raise ValueError("continuation timeout must be positive")
+        plan = dispatch if dispatch is not None else self._dispatch(offer, action)
         interrupted = (plan["check_cancel"] and cancelled()) or (plan["recheck_cancel"] and cancelled())
         result = result_dto(plan["cancelled" if interrupted else "result"])
         adapter = result is None
@@ -169,11 +194,6 @@ class ContinuationCoordinator(Generic[ExecutionPlan]):
         effects = plan["effects"].get(result.status)
         if effects is None or (adapter and not effects["adapter"]):
             raise ValueError("continuation adapter returned a non-terminal status")
-        self._record_attempt(offer, action, result)
-        if effects["cache"]:
-            self._completed[key] = result
-        if effects["notify"]:
-            self._notify_manual_retry(offer, result)
         return result
 
     def _run_bounded_adapter(

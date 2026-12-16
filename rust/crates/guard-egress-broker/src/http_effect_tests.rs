@@ -497,3 +497,6 @@ fn an_unknown_request_to_a_remote_with_nothing_lent_is_denied() {
     assert_eq!(classified.id, UNKNOWN);
     assert_eq!(classified.tier, EffectTier::Denied);
 }
+
+#[path = "http_effect_policy_tests.rs"]
+mod policy;

@@ -236,6 +236,48 @@ fn a_local_remote_outside_the_workspace_is_named_in_the_outbox() {
 }
 
 #[test]
+fn a_stored_effect_policy_rebuilds_the_session_and_a_bad_one_opens_none() {
+    let guard_home = temp_home("egress-effect-policy");
+    let workspace = guard_home.join("work");
+    std::fs::create_dir_all(&workspace).unwrap();
+    turn_on(&guard_home, "omp", Profile::Standard);
+    let open = || {
+        open_session(
+            &guard_home,
+            &Args(&args("omp", "a", &workspace, &guard_home)),
+        )
+        .unwrap()
+    };
+    let first = open();
+    assert_eq!(first["enabled"], json!(true));
+    let policy = guard_contracts::EffectPolicyV1 {
+        schema_version: guard_contracts::EffectPolicySchemaVersion::V1,
+        id: "local.no-web-reads".to_owned(),
+        source: guard_contracts::EffectPolicySource::Local,
+        rules: vec![guard_contracts::EffectPolicyRuleV1 {
+            id: "deny-web-reads".to_owned(),
+            classes: vec!["web.read.bounded".to_owned()],
+            target_digests: None,
+            outcome: guard_contracts::EffectPolicyOutcome::Denied,
+        }],
+    };
+    effect_policy_file::write(
+        &guard_home,
+        &effect_policy_file::EffectPolicies::new(vec![policy]),
+    )
+    .unwrap();
+    // The old session holds the old rules, so it is not reused.
+    let governed = open();
+    assert_eq!(governed["enabled"], json!(true));
+    assert_ne!(first["proxy_url"], governed["proxy_url"]);
+    assert_eq!(governed["proxy_url"], open()["proxy_url"]);
+    // A policy file that does not load opens no broker, so the box keeps
+    // its deny-everything network instead of losing the rules.
+    std::fs::write(effect_policy_file::effect_policy_path(&guard_home), b"{").unwrap();
+    assert_eq!(open(), json!({"enabled": false}));
+}
+
+#[test]
 fn a_changed_default_region_rebuilds_the_session() {
     let guard_home = temp_home("egress-region");
     let workspace = guard_home.join("work");

@@ -247,13 +247,21 @@ def test_live_hook_completion_wins_over_inflight_waiting_owner(tmp_path: Path, m
         result: ContinuationResult,
         now: str,
         claim_id: str | None = None,
-    ) -> None:
+        notice: Mapping[str, str] | None = None,
+    ) -> dict[str, object]:
         assert result.status == "waiting"
         assert result.reason == "original_hook_waiting"
         started.set()
         assert release.wait(timeout=5.0)
-        _persist_attempt(
-            store, request_id=request_id, action=action, offer=offer, result=result, now=now, claim_id=claim_id
+        return _persist_attempt(
+            store,
+            request_id=request_id,
+            action=action,
+            offer=offer,
+            result=result,
+            now=now,
+            claim_id=claim_id,
+            notice=notice,
         )
 
     monkeypatch.setattr(

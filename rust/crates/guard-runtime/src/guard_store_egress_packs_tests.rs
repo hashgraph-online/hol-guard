@@ -33,3 +33,37 @@ fn shipped_code_host_actions_hold_what_the_pack_calls_irreversible() {
         Some("cloud.read")
     );
 }
+
+#[test]
+fn only_a_stated_non_production_environment_is_not_production() {
+    let mut pack = shipped_packs()
+        .iter()
+        .find(|pack| {
+            pack.actions
+                .iter()
+                .any(|action| matches!(action.executor, Executor::DeclarativeHttp { .. }))
+        })
+        .expect("a shipped declarative action")
+        .clone();
+    pack.actions
+        .retain(|action| matches!(action.executor, Executor::DeclarativeHttp { .. }));
+    pack.actions.truncate(1);
+    let production = |environment: Option<Extractor>| {
+        let mut pack = pack.clone();
+        pack.actions[0].facts.environment = environment;
+        routes(std::slice::from_ref(&pack))
+            .first()
+            .map(|route| route.production)
+    };
+    assert_eq!(production(None), Some(true));
+    assert_eq!(
+        production(Some(Extractor::Const(Value::String("production".into())))),
+        Some(true)
+    );
+    assert_eq!(
+        production(Some(Extractor::Const(Value::String(
+            "non-production".into()
+        )))),
+        Some(false)
+    );
+}
