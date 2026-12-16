@@ -70,6 +70,15 @@ impl Fixture {
 
     /// [`Fixture::local`], with saved answers checked before a push is held.
     pub fn local_with(release: Option<Arc<dyn EffectRelease>>) -> Fixture {
+        Fixture::governed(release, |_| Arc::default())
+    }
+
+    /// [`Fixture::local_with`], with the effect policy `policy` builds from
+    /// the pinned remote's id.
+    pub fn governed(
+        release: Option<Arc<dyn EffectRelease>>,
+        policy: impl FnOnce(&str) -> Arc<guard_contracts::EffectPolicySet>,
+    ) -> Fixture {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().canonicalize().unwrap();
         let home = root.join("home");
@@ -102,6 +111,7 @@ impl Fixture {
         context.credentials = lent_elsewhere();
         context.outbox = Some(outbox.clone());
         context.release = release;
+        context.effect_policy = policy(&remote.id);
         let session = rig.session_with(context, 1 << 20);
         let ca = root.join("box-ca.pem");
         std::fs::write(&ca, rig.box_authority.certificate_pem()).unwrap();

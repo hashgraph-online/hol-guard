@@ -29,6 +29,12 @@ function reviewHeading(review: EffectReview): string {
   return review.kind === "held" ? "Waiting for your answer" : "Guard refused this effect";
 }
 
+function savedMessage(review: EffectReview, released: boolean): string {
+  if (review.kind === "proposal") return "Saved. Guard uses your answer the next time the agent tries this, unless your policy refuses it.";
+  if (released) return "Saved and released.";
+  return "Saved. Guard uses your answer when the agent tries again, unless your policy refuses it.";
+}
+
 function reviewSummary(review: EffectReview): string {
   if (review.kind === "proposal") {
     return "Your policy could permit this. Nothing is waiting; your answer applies the next time the agent tries it.";
@@ -76,8 +82,7 @@ export function EffectReviewCard(props: {
       }
       const result = await (props.answer ?? answerEffectReview)({ reviewId: review.reviewId, choice, ...proof, presence });
       setAnswered(true);
-      const saved = review.kind === "proposal" ? "Saved. The next attempt goes through."
-        : result.released ? "Saved and released." : "Saved. Guard releases it on the agent's next attempt.";
+      const saved = savedMessage(review, result.released);
       setMessage(saved);
       props.onAnswered?.(review.reviewId, saved);
     } catch (error) {
@@ -128,7 +133,8 @@ export function EffectReviewCard(props: {
           </label>
         ))}
       </fieldset>
-      {answered ? null : unsignable ? <p className="max-w-prose text-sm leading-6 text-brand-dark">{DESKTOP_ONLY}</p> : <>
+      {!answered && unsignable ? <p className="max-w-prose text-sm leading-6 text-brand-dark">{DESKTOP_ONLY}</p> : null}
+      {!answered && !unsignable ? <>
         <ApprovalProofFieldInputs
           approvalGate={gate}
           approvalPassword={password}
@@ -141,7 +147,7 @@ export function EffectReviewCard(props: {
         <ActionButton onClick={() => void submit()} disabled={disabled}>
           {busy ? "Saving answer…" : `Save: ${CHOICE_COPY[choice].label}`}
         </ActionButton>
-      </>}
+      </> : null}
       {message ? <p role="status" aria-live="polite" className="text-sm leading-6 text-brand-dark">{message}</p> : null}
     </article>
   );
