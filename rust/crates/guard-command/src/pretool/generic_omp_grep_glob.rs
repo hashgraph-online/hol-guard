@@ -5,7 +5,7 @@
 use super::{contained_selector, GenericSignals};
 use crate::pretool::search_pattern_clearance::PatternClearance;
 use crate::pretool::search_scope::{
-    omp_glob_scope_proven, omp_grep_scope_proven, path_glob_grep_proven,
+    omp_glob_links_proven, omp_grep_scope_proven, path_glob_grep_proven,
 };
 use crate::pretool::search_scope_glob::expand_braces;
 use std::cell::RefCell;
@@ -173,7 +173,7 @@ impl EntryProofs {
         if !entry.contains(['*', '?', '[', '{']) {
             return false;
         }
-        let links_proven = |folder: &str| omp_glob_scope_proven(folder, home_dir, cwd, false);
+        let links_proven = |folder: &str| omp_glob_links_proven(folder, home_dir, cwd);
         glob_directory(entry).is_some_and(|folder| {
             self.remembered((folder.to_owned(), Vec::new()), |(folder, _)| {
                 omp_grep_scope_proven(folder, home_dir, cwd, false, clearance)

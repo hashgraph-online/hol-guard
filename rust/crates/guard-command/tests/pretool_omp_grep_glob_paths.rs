@@ -289,3 +289,56 @@ fn a_selector_that_could_leave_the_folder_keeps_review() {
         assert!(!allowed(&grep(&f, path)), "{path}");
     }
 }
+
+/// The gate's plugin kit lives in another checkout under the home, and the
+/// session folder is a different project. A glob that cannot name the
+/// environment file there is allowed even when the pattern occurs in that
+/// file. A glob that can name it, and a link out of the folder, stay reviewed.
+#[test]
+fn an_absolute_test_glob_beside_an_env_file_in_another_checkout_is_allowed() {
+    let f = fixture("plugin-kit");
+    let kit = f.home.join("Code/ignore-rules/plugin-kit");
+    write(
+        kit.join("__tests__/unit-stage.test.ts"),
+        "test('railStage', () => {});\n",
+    );
+    write(kit.join("src/stage.ts"), "export const railStage = 1;\n");
+    write(
+        kit.join("__tests__/fixtures/kit/.env.local"),
+        "KEY=SYNTHETIC_MARKER_ONLY\n",
+    );
+    let tests = kit.join("__tests__").display().to_string();
+    let src = kit.join("src").display().to_string();
+    let search = |pattern: &str, path: &str| {
+        evaluate_pre_tool_envelope_with_context(
+            "omp",
+            "PreToolUse",
+            &json!({"tool_name": "grep", "tool_input": {"pattern": pattern, "path": path}}),
+            None,
+            None,
+            f.home.to_str(),
+            f.project.to_str(),
+        )
+    };
+    for path in [
+        format!("{tests}/*.test.ts"),
+        format!("{tests}/*.test.ts;{src}/*.ts"),
+        format!("{tests}/*.test.ts,{src}/*.ts"),
+        format!("{tests}/*.test.ts {src}/*.ts"),
+        format!("{tests}/**/*{{.test.ts,.spec.ts}}"),
+    ] {
+        // `KEY` occurs in the environment file. The globs do not name it.
+        let result = search("KEY", &path);
+        assert!(
+            allowed(&result),
+            "{path}: {} {}",
+            result.reason_code,
+            result.reason
+        );
+    }
+    let named = format!("{tests}/**/*.local");
+    assert!(!allowed(&search("KEY", &named)), "{named}");
+    std::os::unix::fs::symlink(f.home.join("secret-dir"), kit.join("__tests__/linked")).unwrap();
+    let linked = format!("{tests}/*.test.ts");
+    assert!(!allowed(&search("KEY", &linked)), "link out of {linked}");
+}
