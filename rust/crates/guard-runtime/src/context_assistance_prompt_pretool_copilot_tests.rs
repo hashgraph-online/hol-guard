@@ -2,11 +2,16 @@
 //! decision from `preToolUse`, so its CIGAR note rides on the first allowed
 //! `postToolUse`, whose top-level `additionalContext` Copilot appends to the
 //! tool result the model sees.
+use std::collections::VecDeque;
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
-use super::{allows_pretool_context, deliver, handoff_event, stage, uses_handoff, StagedContext};
+use super::{
+    allows_pretool_context, deliver, handoff_event, prune_expired, stage, uses_handoff,
+    PendingKey, PendingNote, StagedContext,
+};
 
 const NOTE: &str = "HOL Guard CIGAR mapped this request";
 
@@ -89,4 +94,32 @@ fn existing_post_tool_context_is_kept_ahead_of_the_note() {
     reply["additionalContext"] = json!("earlier context");
     deliver(&mut reply, &raw(cwd), "copilot", home, Some(cwd), false, |_| true);
     assert_eq!(reply["additionalContext"], format!("earlier context\n\n{NOTE}"));
+}
+
+#[test]
+fn a_copilot_note_outlasts_a_long_first_tool_run_but_grok_keeps_its_short_wait() {
+    let staged_at = Instant::now();
+    let entry = |harness: &str| {
+        (
+            PendingKey {
+                guard_home: PathBuf::from("/guard-home"),
+                harness: harness.to_owned(),
+                scope: "cwd:/repo".to_owned(),
+            },
+            PendingNote {
+                generation: 1,
+                text: NOTE.to_owned(),
+                added: 30,
+                context: context("/repo"),
+                staged_at,
+            },
+        )
+    };
+    let mut queue: VecDeque<_> = [entry("copilot"), entry("grok")].into_iter().collect();
+    // A ten-minute build: Grok's note has expired, Copilot's still waits.
+    prune_expired(&mut queue, staged_at + Duration::from_secs(10 * 60));
+    let left: Vec<_> = queue.iter().map(|(key, _)| key.harness.as_str()).collect();
+    assert_eq!(left, ["copilot"]);
+    prune_expired(&mut queue, staged_at + Duration::from_secs(31 * 60));
+    assert!(queue.is_empty());
 }

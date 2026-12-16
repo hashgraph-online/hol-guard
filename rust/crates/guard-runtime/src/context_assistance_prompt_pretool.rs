@@ -30,6 +30,18 @@ use crate::context_assistance_savings as savings;
 
 const MAX_PENDING: usize = 64;
 const PENDING_TTL: Duration = Duration::from_secs(180);
+/// Copilot CLI's note waits for the first tool call to finish, which can be a
+/// long build or test run. Each new prompt still clears the turn's note.
+const POST_TOOL_PENDING_TTL: Duration = Duration::from_secs(30 * 60);
+
+/// How long a staged note for `harness` waits for its tool hook.
+fn pending_ttl(harness: &str) -> Duration {
+    if handoff_event(harness) == "PostToolUse" {
+        POST_TOOL_PENDING_TTL
+    } else {
+        PENDING_TTL
+    }
+}
 
 /// Harnesses whose allowing `UserPromptSubmit` discards `additionalContext`,
 /// so CIGAR stages the prompt note and delivers it on the first allowed tool
@@ -179,7 +191,9 @@ pub(super) fn savings_payload(raw: &Value) -> Value {
 }
 
 fn prune_expired(queue: &mut VecDeque<(PendingKey, PendingNote)>, now: Instant) {
-    queue.retain(|(_, note)| now.saturating_duration_since(note.staged_at) <= PENDING_TTL);
+    queue.retain(|(key, note)| {
+        now.saturating_duration_since(note.staged_at) <= pending_ttl(&key.harness)
+    });
 }
 
 /// Drops any unconsumed note for this session/workspace scope at the start of
