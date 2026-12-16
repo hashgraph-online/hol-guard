@@ -6,29 +6,41 @@
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::Arc;
 
+use crate::contained_workspace_sink::{unavailable, Outcome};
+
 /// `SIGINT` and `SIGTERM`, blocked in the calling thread and so in every
 /// thread it starts, and taken on a thread of their own. Called before the
 /// session starts any other thread, so neither signal can stop the launcher
 /// before it forwards the signal to the harness and runs the final sync.
 /// Once the harness runs, the signal thread passes each signal straight on,
 /// so a stop never waits for a sync in progress.
-pub(super) fn take_stop_signals() -> Arc<StopSignals> {
+pub(super) fn take_stop_signals() -> Outcome<Arc<StopSignals>> {
     use nix::sys::signal::{SigSet, Signal};
     let received = Arc::new(StopSignals::default());
     let mut set = SigSet::empty();
     set.add(Signal::SIGINT);
     set.add(Signal::SIGTERM);
-    if set.thread_block().is_ok() {
-        let shared = Arc::clone(&received);
-        let _ = std::thread::Builder::new()
-            .name("envelope-signals".to_owned())
-            .spawn(move || {
-                while let Ok(signal) = set.wait() {
-                    deliver(&shared, signal as i32);
-                }
-            });
+    let mut previous = SigSet::empty();
+    nix::sys::signal::pthread_sigmask(
+        nix::sys::signal::SigmaskHow::SIG_BLOCK,
+        Some(&set),
+        Some(&mut previous),
+    )
+    .map_err(|_| unavailable("stop_signals"))?;
+    let shared = Arc::clone(&received);
+    let started = std::thread::Builder::new()
+        .name("envelope-signals".to_owned())
+        .spawn(move || {
+            while let Ok(signal) = set.wait() {
+                deliver(&shared, signal as i32);
+            }
+        });
+    if started.is_err() {
+        // With no thread to take them, the signals must not stay blocked.
+        let _ = previous.thread_set_mask();
+        return Err(unavailable("stop_signals"));
     }
-    received
+    Ok(received)
 }
 
 /// Stop signals the launcher took, and the harness they go to.

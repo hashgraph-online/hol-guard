@@ -97,6 +97,41 @@ fn a_runtime_others_can_change_is_refused() {
 }
 
 #[test]
+fn a_runtime_directory_holding_the_home_or_inside_the_guard_home_is_refused() {
+    let root = temp("runtime-share");
+    for (directory, runtime) in [("home", "home"), ("guard", "home/.guard/runtime")] {
+        let at = root.join(runtime);
+        std::fs::create_dir_all(&at).unwrap();
+        let file = at.join(RUNTIME_NAME);
+        std::fs::write(&file, "").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut shared = options(&root);
+        shared.linux_runtime = Some(at);
+        assert!(
+            planned(&root, &shared, &root.join("home/ws")).is_err(),
+            "{directory}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_runtime_in_a_directory_others_can_change_is_refused() {
+    let root = temp("runtime-directory");
+    assert!(planned(&root, &options(&root), &root.join("home/ws")).is_ok());
+    // Another account could swap the runtime out of the directory.
+    let directory = root.join("runtime");
+    std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o777)).unwrap();
+    assert!(planned(&root, &options(&root), &root.join("home/ws")).is_err());
+    std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // And so could one above it.
+    std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o777)).unwrap();
+    assert!(planned(&root, &options(&root), &root.join("home/ws")).is_err());
+    std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
 fn an_instance_changed_outside_guard_is_refused() {
     let root = temp("instance");
     let plan = planned(&root, &options(&root), &root.join("home/ws")).unwrap();
@@ -106,7 +141,15 @@ fn an_instance_changed_outside_guard_is_refused() {
     // An instance with no record of Guard's configuration.
     assert_eq!(instance_state(&plan, &yaml), None);
     std::fs::write(record_path(&plan), &yaml).unwrap();
+    // The record matches, but the instance's own configuration is missing.
+    assert_eq!(instance_state(&plan, &yaml), None);
+    let live = plan.lima_home.join(&plan.name).join("lima.yaml");
+    std::fs::write(&live, &yaml).unwrap();
     assert_eq!(instance_state(&plan, &yaml), Some(true));
+    // An edit to the configuration the VM manager starts it from.
+    std::fs::write(&live, format!("{yaml}mounts: []\n")).unwrap();
+    assert_eq!(instance_state(&plan, &yaml), None);
+    std::fs::write(&live, &yaml).unwrap();
     std::fs::write(record_path(&plan), format!("{yaml}# changed\n")).unwrap();
     assert_eq!(instance_state(&plan, &yaml), None);
     let _ = std::fs::remove_dir_all(&root);

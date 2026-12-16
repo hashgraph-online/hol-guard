@@ -100,7 +100,14 @@ pub(super) fn plan(
         .as_deref()
         .and_then(|runtime| std::fs::canonicalize(runtime).ok())
         .filter(|runtime| runtime_file(&runtime.join(RUNTIME_NAME)))
-        .filter(|runtime| runtime.is_dir() && apart(runtime, workspace))
+        // The VM sees the runtime directory whole too, so the same rule
+        // holds for it.
+        .filter(|runtime| {
+            runtime.is_dir()
+                && apart(runtime, workspace)
+                && !home.starts_with(runtime)
+                && apart(runtime, guard_home)
+        })
         .ok_or_else(|| {
             refused(
                 "--linux-runtime names no directory with a Linux hol-guard-runtime that only \
@@ -125,12 +132,24 @@ fn apart(path: &Path, other: &Path) -> bool {
 }
 
 /// A runtime the VM may run as root: a regular file only its owner, the
-/// user or root, can change.
+/// user or root, can change, in a directory no one else can swap it out of.
+/// Every directory above it counts, since one another account can write
+/// could rename the whole chain below it.
 fn runtime_file(path: &Path) -> bool {
-    std::fs::symlink_metadata(path).is_ok_and(|metadata| {
-        metadata.file_type().is_file()
-            && metadata.mode() & 0o022 == 0
-            && (metadata.uid() == 0 || metadata.uid() == nix::unistd::getuid().as_raw())
+    let owned = |metadata: &std::fs::Metadata| {
+        metadata.uid() == 0 || metadata.uid() == nix::unistd::getuid().as_raw()
+    };
+    let file = std::fs::symlink_metadata(path).is_ok_and(|metadata| {
+        metadata.file_type().is_file() && metadata.mode() & 0o022 == 0 && owned(&metadata)
+    });
+    file && path.ancestors().skip(1).all(|directory| {
+        std::fs::symlink_metadata(directory).is_ok_and(|metadata| {
+            // A sticky directory others can write, such as the temporary
+            // directory, still lets no one rename an entry they do not own.
+            metadata.file_type().is_dir()
+                && owned(&metadata)
+                && (metadata.mode() & 0o022 == 0 || metadata.mode() & 0o1000 != 0)
+        })
     })
 }
 
@@ -181,13 +200,17 @@ pub(super) fn config(plan: &Plan) -> Outcome<String> {
 }
 
 /// Whether the instance may run: it exists with the configuration Guard
-/// recorded for it (`Some(true)`), or neither exists (`Some(false)`).
-/// Anything else, `None`, is refused.
+/// recorded for it, both in Guard's record and in the instance's own
+/// `lima.yaml` the VM manager starts it from (`Some(true)`), or neither
+/// exists (`Some(false)`). Anything else, `None`, is refused.
 pub(super) fn instance_state(plan: &Plan, config: &str) -> Option<bool> {
     let instance = plan.lima_home.join(&plan.name);
     let recorded = std::fs::read(record_path(plan)).ok();
     match (instance.exists(), recorded) {
-        (true, Some(recorded)) => (recorded == config.as_bytes()).then_some(true),
+        (true, Some(recorded)) => (recorded == config.as_bytes()
+            && std::fs::read(instance.join("lima.yaml"))
+                .is_ok_and(|live| live == config.as_bytes()))
+        .then_some(true),
         (false, _) => Some(false),
         (true, None) => None,
     }

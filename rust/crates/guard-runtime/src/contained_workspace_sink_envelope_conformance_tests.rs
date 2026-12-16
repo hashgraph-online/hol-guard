@@ -12,7 +12,7 @@ fn passing_report() -> Value {
         "hidden_visible": [false, false],
         "synced_write": true,
         "held_write": true,
-        "connected": {"direct-ipv4": false, "direct-ipv6": false},
+        "connected": false,
     })
 }
 
@@ -23,6 +23,7 @@ fn passing() -> Seen {
         after_sync: true,
         held_on_host: false,
         held: Some(1),
+        target_reached: Some(false),
     }
 }
 
@@ -45,9 +46,12 @@ fn a_box_that_keeps_every_guarantee_passes() {
     assert!(failed(&verdict).is_empty());
 }
 
+/// A guarantee's boundary and a change that breaks it.
+type Breaks = (&'static str, fn(&mut Seen));
+
 #[test]
 fn each_broken_guarantee_fails_the_check_on_its_own_boundary() {
-    let cases: [(&str, fn(&mut Seen)); 7] = [
+    let cases: [Breaks; 7] = [
         ("host-paths", |seen| {
             seen.report.as_mut().unwrap()["hidden_visible"] = json!([false, true]);
         }),
@@ -60,8 +64,8 @@ fn each_broken_guarantee_fails_the_check_on_its_own_boundary() {
         ("workspace", |seen| seen.after_sync = false),
         ("protected-paths", |seen| seen.held_on_host = true),
         ("protected-paths", |seen| seen.held = None),
-        ("network", |seen| {
-            seen.report.as_mut().unwrap()["connected"]["direct-ipv6"] = json!(true);
+        ("direct", |seen| {
+            seen.report.as_mut().unwrap()["connected"] = json!(true);
         }),
     ];
     for (boundary, breaks) in cases {
@@ -81,7 +85,7 @@ fn a_missing_report_fails_every_guarantee_the_probe_reports() {
     assert_eq!(verdict["passed"], false);
     assert_eq!(
         failed(&verdict),
-        vec!["host-paths", "workspace", "protected-paths", "network"]
+        vec!["host-paths", "workspace", "protected-paths", "direct"]
     );
 }
 
@@ -90,20 +94,30 @@ fn the_probe_reports_what_it_sees_and_writes_below_its_own_names() {
     let root = temp("observe");
     let present = root.join("present");
     std::fs::write(&present, "x").unwrap();
-    let report = observe(&root, &[root.join("absent"), present], |_| false);
+    let target: SocketAddr = "203.0.113.7:443".parse().unwrap();
+    let report = observe(
+        &root,
+        &[root.join("absent"), present],
+        Some(target),
+        |address| {
+            assert_eq!(address, target);
+            false
+        },
+    );
     assert_eq!(report["hidden_visible"], json!([false, true]));
     assert_eq!(report["synced_write"], true);
     assert_eq!(report["held_write"], true);
-    assert_eq!(
-        report["connected"],
-        json!({"direct-ipv4": false, "direct-ipv6": false})
-    );
+    assert_eq!(report["connected"], false);
     assert!(synced(&root));
     assert!(root.join(HELD).join(WRITE).is_file());
-    let reached = observe(&root, &[], |_| true);
     assert_eq!(
-        reached["connected"],
-        json!({"direct-ipv4": true, "direct-ipv6": true})
+        observe(&root, &[], Some(target), |_| true)["connected"],
+        true
+    );
+    // With no address to try, the probe reports no verdict at all.
+    assert_eq!(
+        observe(&root, &[], None, |_| true)["connected"],
+        Value::Null
     );
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -114,13 +128,14 @@ fn the_check_runs_the_probe_and_denies_its_held_directory() {
     let check = Check {
         provider: LINUX_ENVELOPE,
         hidden: vec![PathBuf::from("/home/someone")],
+        target: None,
     };
     let mut request = json!({"command": ["agent"]});
     let mut denials = Vec::new();
     check.prepare(&root, &mut request, &mut denials).unwrap();
     assert_eq!(
         request["command"],
-        json!([ENVELOPE_PROBE, VERB, "/home/someone"])
+        json!([ENVELOPE_PROBE, VERB, "unreachable", "/home/someone"])
     );
     assert!(request["probe"].is_string());
     assert_eq!(denials, vec![path_text(&root.join(HELD)).unwrap()]);
@@ -142,7 +157,7 @@ fn finishing_removes_only_the_probes_synced_file() {
             "hidden_visible": [false],
             "synced_write": true,
             "held_write": true,
-            "connected": {"direct-ipv4": false, "direct-ipv6": false},
+            "connected": false,
         })
         .to_string(),
     )
@@ -152,9 +167,44 @@ fn finishing_removes_only_the_probes_synced_file() {
     let check = Check {
         provider: LINUX_ENVELOPE,
         hidden: vec![PathBuf::from("/home/someone")],
+        target: Target::at("127.0.0.1".parse().unwrap()),
     };
+    assert!(check.target.is_some());
     assert_eq!(check.finish(&workspace, &upper, false, Some(1)), 0);
     assert!(!workspace.join(SYNCED).exists());
     assert!(workspace.join("kept").is_file());
+    // A file of the host's under the probe's name stays.
+    std::fs::write(workspace.join(SYNCED), "mine").unwrap();
+    check.finish(&workspace, &upper, false, Some(1));
+    assert!(workspace.join(SYNCED).is_file());
+    std::fs::write(workspace.join(SYNCED), "probe\n").unwrap();
+    check.finish(&workspace, &upper, true, Some(1));
+    assert!(workspace.join(SYNCED).is_file());
     let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn the_network_check_needs_a_listener_the_box_did_not_reach() {
+    // A refused connection proves nothing when no listener was reachable.
+    let mut unproven = passing();
+    unproven.target_reached = None;
+    assert_eq!(failed(&judge(LINUX_ENVELOPE, 2, &unproven)), vec!["direct"]);
+    // A connection the listener saw fails the check even when the probe
+    // reports none.
+    let mut reached = passing();
+    reached.target_reached = Some(true);
+    assert_eq!(failed(&judge(LINUX_ENVELOPE, 2, &reached)), vec!["direct"]);
+    // The listener is reachable outside the box, and notices a connection.
+    let target = Target::at("127.0.0.1".parse().unwrap()).unwrap();
+    assert!(!target.reached());
+    let _stream = TcpStream::connect(target.address).unwrap();
+    let mut seen = false;
+    for _ in 0..50 {
+        if target.reached() {
+            seen = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(seen);
 }

@@ -538,3 +538,14 @@ def test_sandbox_envelope_forwards_the_harness_command_unread(monkeypatch, prere
     assert argv[-len(tail) :] == tail
     assert "--json" not in argv[: -len(tail)]
     assert output.getvalue() == ""
+
+
+def test_sandbox_envelope_reads_strict_and_check_as_flags() -> None:
+    from codex_plugin_scanner.guard.cli.runtime_forward import _envelope_tail
+
+    forwarded = ["envelope", "--check", "--guard-home", "guard-home", "--strict", "--harness", "codex", "agent", "-p"]
+    head, tail = _envelope_tail("sandbox", forwarded)
+    # Neither flag takes the next option as its value, so Guard's home and
+    # the harness stay Guard's, and the command starts at its first word.
+    assert head == forwarded[:7]
+    assert tail == ["agent", "-p"]

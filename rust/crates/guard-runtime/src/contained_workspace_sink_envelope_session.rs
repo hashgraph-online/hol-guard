@@ -201,7 +201,7 @@ pub(super) fn run(options: &Options) -> Outcome<i32> {
         .map(PathBuf::from)
         .and_then(|home| home.canonicalize().ok())
         .ok_or_else(|| unavailable("home"))?;
-    let stop = take_stop_signals();
+    let stop = take_stop_signals()?;
     let mut session = SessionDir::create(&guard_home)?;
     let arguments = Arguments {
         harness: options.harness.clone(),
@@ -258,6 +258,7 @@ pub(super) fn run(options: &Options) -> Outcome<i32> {
         conformance::Check {
             provider: conformance::LINUX_ENVELOPE,
             hidden: conformance::hidden_paths(&home, &guard_home, &bound),
+            target: conformance::Target::open(),
         }
     });
     let launch = Launch {
@@ -355,7 +356,9 @@ pub(super) fn drive(
         // its own and the final sync still runs.
         forward_stop(&stop.received, child.id());
         let reported = events.recv_timeout(POLL).is_ok();
-        if reported || last.elapsed() >= QUIET {
+        // A check syncs only once the probe ends, so its file never
+        // reaches the host before the final sync.
+        if launch.check.is_none() && (reported || last.elapsed() >= QUIET) {
             while events.try_recv().is_ok() {}
             // A failed sync leaves every change in the upper layer; the
             // next one, or the final one, tries again.

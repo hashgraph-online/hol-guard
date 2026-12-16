@@ -85,11 +85,15 @@ def _guard_home_argument(forwarded: list[str], default: str | None) -> tuple[lis
     return rest, home
 
 
+_ENVELOPE_FLAGS = frozenset({"--strict", "--check"})
+
+
 def _envelope_tail(forward_command: str, forwarded: list[str]) -> tuple[list[str], list[str]]:
     """Split `sandbox envelope` arguments at the harness command.
 
-    Every envelope option takes a value, and the command starts after `--` or
-    at the first word that is no option, as the runtime reads it. The command
+    Every envelope option takes a value apart from the `--strict` and
+    `--check` flags, and the command starts after `--` or at the first word
+    that is no option, as the runtime reads it. The command
     and its arguments are forwarded unchanged: its own `--help`, `--json` or
     `--guard-home` is never read as Guard's.
     """
@@ -100,7 +104,7 @@ def _envelope_tail(forward_command: str, forwarded: list[str]) -> tuple[list[str
         item = forwarded[at]
         if item == "--" or not item.startswith("-"):
             break
-        at += 1 if "=" in item else 2
+        at += 1 if "=" in item or item in _ENVELOPE_FLAGS else 2
     return forwarded[:at], forwarded[at:]
 
 

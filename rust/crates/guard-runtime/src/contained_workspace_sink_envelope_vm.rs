@@ -151,7 +151,7 @@ pub(super) fn run(options: &Options) -> Outcome<i32> {
         .and_then(std::fs::canonicalize)
         .map_err(start)?;
     let launch_file = read_launch(&share)?;
-    let stop = take_stop_signals();
+    let stop = take_stop_signals()?;
     std::fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
@@ -218,6 +218,7 @@ pub(super) fn run(options: &Options) -> Outcome<i32> {
         check: options.check.then(|| conformance::Check {
             provider: conformance::STRICT_VM,
             hidden: launch_file.hidden,
+            target: conformance::Target::open(),
         }),
         result: Some(share.join(RESULT_FILE)),
     };

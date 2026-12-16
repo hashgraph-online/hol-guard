@@ -58,8 +58,13 @@ pub(in super::super) fn run(options: &Options) -> Outcome<i32> {
     let _lock = Flock::lock(lock, FlockArg::LockExclusiveNonblock).map_err(|_| {
         refused("Another strict session runs for this workspace. Nothing was started.")
     })?;
-    let stop = take_stop_signals();
+    let stop = take_stop_signals()?;
     start_vm(&limactl, &plan)?;
+    // From here on, every return stops the VM, a failed setup included.
+    let _running = Running {
+        limactl: &limactl,
+        plan: &plan,
+    };
     let mut id = [0u8; 16];
     getrandom::fill(&mut id).map_err(|_| unavailable("session_id"))?;
     let id = hex::encode(id);
@@ -97,10 +102,21 @@ pub(in super::super) fn run(options: &Options) -> Outcome<i32> {
     } else {
         let _ = std::fs::remove_dir_all(&share);
     }
-    let _ = lima(&limactl, &plan)
-        .args(["stop", plan.name.as_str()])
-        .status();
     code
+}
+
+/// A started VM, stopped when the session ends however it ends.
+struct Running<'a> {
+    limactl: &'a Path,
+    plan: &'a Plan,
+}
+
+impl Drop for Running<'_> {
+    fn drop(&mut self) {
+        let _ = lima(self.limactl, self.plan)
+            .args(["stop", self.plan.name.as_str()])
+            .status();
+    }
 }
 
 fn lima(limactl: &Path, plan: &Plan) -> Command {
