@@ -213,8 +213,10 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
             host: &host,
             authorization: authorization.as_deref().map(String::as_str),
             length,
+            // Answers bind no credential header: a released request sends none of the box's.
             strip_credentials: authorization.is_some()
                 || api
+                || answered
                 || lent.is_none_or(|lent| placeholder(lent.family())),
             identity: learning.is_some(),
         },

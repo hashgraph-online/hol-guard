@@ -191,20 +191,29 @@ pub fn verify(guard_home: &Path, cap: u64) -> Option<Verified> {
     Some(verified)
 }
 
-/// The logs checked with no key: the first that holds a chained record, or
-/// that exists but cannot be read, breaks the chain.
+/// The logs checked with no key: the first that holds a chained record, a
+/// line that is not a record, or that may exist but cannot be read, breaks
+/// the chain. Only a log that is plainly absent is skipped.
 fn keyless(directory: &Path, cap: u64) -> Option<Verified> {
     let (file, reason) = AUDIT_FILES.iter().find_map(|name| {
         let path = directory.join(name);
-        std::fs::symlink_metadata(&path).ok()?;
+        match std::fs::symlink_metadata(&path) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
+            Err(_) => return Some((*name, "unreadable")),
+            Ok(_) => {}
+        }
         let Some(bytes) = read_private_bytes(&path, cap) else {
             return Some((*name, "unreadable"));
         };
-        let chained = bytes.split(|byte| *byte == b'\n').any(|line| {
-            serde_json::from_slice::<Map<String, Value>>(line)
-                .is_ok_and(|record| record.contains_key("mac"))
-        });
-        chained.then_some((*name, "key"))
+        bytes
+            .split(|byte| *byte == b'\n')
+            .filter(|line| !line.is_empty())
+            .find_map(
+                |line| match serde_json::from_slice::<Map<String, Value>>(line) {
+                    Err(_) => Some((*name, "unreadable")),
+                    Ok(record) => record.contains_key("mac").then_some((*name, "key")),
+                },
+            )
     })?;
     Some(Verified {
         broken: Some(Break {

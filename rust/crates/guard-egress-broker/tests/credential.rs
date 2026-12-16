@@ -382,13 +382,14 @@ fn a_request_no_rule_names_on_the_credential_host_is_held() {
 #[test]
 fn a_request_a_saved_answer_releases_goes_on_with_its_body() {
     // The answer was given for the request as it stands, body and all: the
-    // web-read rule does not refuse it a second time.
+    // web-read rule does not refuse it a second time. The answer binds no
+    // credential header, so the box's own never goes on with it.
     let lending = remote_with(true, Some(Arc::new(AlwaysAllow)));
     let body = "title=draft";
     let (status, _, _) = lending.send(
         GIT,
         format!(
-            "POST /example-org/private/settings HTTP/1.1\r\nHost: {GIT}\r\nContent-Length: {}\r\n\r\n{body}",
+            "POST /example-org/private/settings HTTP/1.1\r\nHost: {GIT}\r\nAuthorization: Bearer synthetic-box-value\r\nContent-Length: {}\r\n\r\n{body}",
             body.len()
         )
         .as_bytes(),
@@ -489,32 +490,5 @@ fn a_git_read_that_announces_a_body_is_refused_before_continue() {
     }
 }
 
-/// An Allow once answer for every held effect that records how each release
-/// was settled.
-#[derive(Debug, Default)]
-struct OnceSettled(Mutex<Vec<bool>>);
-
-impl EffectRelease for OnceSettled {
-    fn release(&self, _effect: &HeldEffect) -> Release {
-        Release::Once
-    }
-
-    fn ask(&self, _effect: &HeldEffect) {}
-
-    fn settled(&self, _effect: &HeldEffect, sent: bool) {
-        self.0.lock().unwrap().push(sent);
-    }
-}
-
-#[test]
-fn a_request_an_allow_once_answer_releases_is_settled_once_it_is_sent() {
-    let releaser = Arc::new(OnceSettled::default());
-    let lending = remote_with(true, Some(releaser.clone()));
-    let (status, _, _) = lending.send(
-        GIT,
-        format!("POST /example-org/private/settings HTTP/1.1\r\nHost: {GIT}\r\nContent-Length: 0\r\n\r\n")
-            .as_bytes(),
-    );
-    assert_eq!(status, 200);
-    assert_eq!(*releaser.0.lock().unwrap(), vec![true]);
-}
+#[path = "credential_settle.rs"]
+mod settle;

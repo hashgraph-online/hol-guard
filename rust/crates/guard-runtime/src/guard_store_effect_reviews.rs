@@ -376,14 +376,14 @@ fn build(fields: [String; 7], migrated: bool) -> StoreResult<EffectReviewV1> {
 const COLUMNS: &str =
     "review_id, effect_digest, kind, effect_class, tier, effect_key, preview, migrated";
 
-/// The pending reviews, oldest first.
+/// The newest pending reviews, oldest first: holds nobody answered never hide a current one.
 pub(crate) fn pending(connection: &Connection) -> StoreResult<Vec<EffectReviewV1>> {
     if !exists(connection, "guard_effect_reviews")? {
         return Ok(Vec::new());
     }
     let mut statement = connection.prepare(&format!(
-        "select {COLUMNS} from guard_effect_reviews where state = 'pending' \
-         order by created_at, review_id limit ?1"
+        "select {COLUMNS} from (select {COLUMNS}, created_at from guard_effect_reviews where \
+         state = 'pending' order by created_at desc, review_id desc limit ?1) order by 9, 1"
     ))?;
     let rows = statement.query_map([MAX_LISTED], |row| {
         Ok((review(row)?, row.get::<_, bool>(7)?))

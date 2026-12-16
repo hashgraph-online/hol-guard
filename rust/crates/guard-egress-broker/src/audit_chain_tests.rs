@@ -122,3 +122,39 @@ fn chained_records_whose_key_is_gone_break_the_chain() {
     assert_eq!(verified.broken.map(|at| at.reason), Some("key"));
     assert_eq!(verified.records, 0);
 }
+
+#[test]
+fn a_keyless_log_with_a_line_that_is_not_a_record_breaks_the_chain() {
+    let (home, path) = written(1);
+    std::fs::remove_file(custody_directory(home.path()).join(KEY_FILE)).unwrap();
+    // Only unchained records, then one torn line: the torn line breaks it.
+    std::fs::write(&path, "{\"phase\":\"open\"}\n{\"phase\":\n").unwrap();
+    let verified = verify(home.path(), MAX_AUDIT_BYTES).unwrap();
+    assert_eq!(verified.broken.map(|at| at.reason), Some("unreadable"));
+    std::fs::write(&path, "{\"phase\":\"open\"}\n").unwrap();
+    assert_eq!(verify(home.path(), MAX_AUDIT_BYTES), None);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_keyless_log_that_cannot_be_inspected_breaks_the_chain() {
+    use std::os::unix::fs::PermissionsExt;
+    let (home, _) = written(1);
+    let directory = custody_directory(home.path());
+    std::fs::remove_file(directory.join(KEY_FILE)).unwrap();
+    // A directory nobody may search hides whether the log is there; that is
+    // not "absent", so the log is never skipped as if it were.
+    let mode = std::fs::metadata(&directory).unwrap().permissions().mode();
+    std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let verified = verify(home.path(), MAX_AUDIT_BYTES);
+    let searchable = std::fs::symlink_metadata(directory.join(AUDIT_FILE)).is_ok();
+    std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(mode)).unwrap();
+    if searchable {
+        // A privileged user searches any directory; nothing to show here.
+        return;
+    }
+    assert_eq!(
+        verified.and_then(|v| v.broken).map(|at| at.reason),
+        Some("unreadable")
+    );
+}

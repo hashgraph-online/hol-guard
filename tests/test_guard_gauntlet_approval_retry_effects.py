@@ -140,6 +140,8 @@ def test_the_cases_cover_preview_and_repeat_ask_and_windows_skips_them(monkeypat
     assert not {s.id for s in lane_scenarios(catalog, "claude-code")} & REVIEW_CASES
     monkeypatch.setattr("platform.system", lambda: "Linux")
     assert {s.id for s in lane_scenarios(catalog, "claude-code")} >= REVIEW_CASES
+    # A lane the broker gate does not start never gets a review case.
+    assert not {s.id for s in lane_scenarios(catalog, "cursor")} & REVIEW_CASES
 
 
 @pytest.mark.parametrize("identifier", sorted(REVIEW_CASES))

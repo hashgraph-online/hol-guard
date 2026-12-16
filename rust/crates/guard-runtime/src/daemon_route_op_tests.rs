@@ -323,3 +323,28 @@ fn an_unbound_approval_session_keeps_every_approval_center_route() {
         );
     }
 }
+
+#[test]
+fn the_effect_screens_are_session_paths() {
+    use crate::daemon_route_paths::session_path;
+    for path in [
+        "/v1/effects/reviews",
+        "/v1/effects/decisions",
+        "/v1/effects/grants",
+        "/v1/presence/devices",
+    ] {
+        assert!(session_path("GET", path), "{path}");
+        assert!(!session_path("POST", path), "{path}");
+    }
+    for path in [
+        "/v1/effects/reviews/decision",
+        "/v1/effects/reviews/challenge",
+        "/v1/effects/decisions/remove",
+        "/v1/effects/grants/issue",
+        "/v1/presence/devices/enroll",
+    ] {
+        assert!(session_path("POST", path), "{path}");
+        assert!(!session_path("GET", path), "{path}");
+    }
+    assert!(!session_path("POST", "/v1/effects/reviews/decision/extra"));
+}
