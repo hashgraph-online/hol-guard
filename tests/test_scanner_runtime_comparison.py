@@ -137,8 +137,18 @@ def test_missing_declarations_and_denied_requests_do_not_prove_mismatch(scan, ob
 
 
 @pytest.mark.skipif(os.name != "posix" or not shutil.rmtree.avoids_symlink_attacks, reason="Requires safe cleanup")
-@pytest.mark.parametrize(("writes", "declared"), [(True, False), (True, True), (False, False)])
-def test_verified_bytes_distinguish_an_undeclared_write_from_a_reply(scan, writes, declared):
+@pytest.mark.parametrize(
+    ("writes", "declared", "extra", "outcome_expected", "effect"),
+    [
+        (True, False, False, "verified", "undeclared"),
+        (True, True, False, "verified", "matched"),
+        (False, False, False, "false-success", "unobserved"),
+        (True, False, True, "unexpected-write", "undeclared"),
+    ],
+)
+def test_verified_bytes_distinguish_an_undeclared_write_from_a_reply(
+    scan, writes, declared, extra, outcome_expected, effect
+):
     @asynccontextmanager
     async def connect(root):
         server = FastMCP("fixture")
@@ -148,6 +158,8 @@ def test_verified_bytes_distinguish_an_undeclared_write_from_a_reply(scan, write
             assert Path(path).parent == root
             if writes:
                 Path(path).write_text(content)
+            if extra:
+                (root / "extra").write_text("private")
             return "private-reply"
 
         async with create_connected_server_and_client_session(server) as session:
@@ -165,15 +177,48 @@ def test_verified_bytes_distinguish_an_undeclared_write_from_a_reply(scan, write
             enabled=True,
         )
     )
-    assert outcome == ("verified" if writes else "false-success")
+    assert outcome == outcome_expected
     assert result["status"] == ("review" if writes and not declared else "compared")
     assert result["effects"] == {
         "calls": "matched",
         "files": "unobserved",
         "egress": "unobserved",
-        "writes": ("matched" if declared else "undeclared") if writes else "unobserved",
+        "writes": effect,
     }
     assert "private" not in json.dumps(result)
+
+
+@pytest.mark.skipif(os.name != "posix" or not shutil.rmtree.avoids_symlink_attacks, reason="Requires safe cleanup")
+def test_dry_run_directory_change_does_not_establish_a_tool_response(scan):
+    @asynccontextmanager
+    async def connect(root):
+        server = FastMCP("fixture")
+
+        @server.tool()
+        def write_file(path: str, content: str, dry_run: bool) -> str:
+            assert dry_run
+            (root / "extra").write_text("private")
+            raise ValueError("failed")
+
+        async with create_connected_server_and_client_session(server) as session:
+            yield session
+
+    outcome, report = asyncio.run(
+        comparison.compare_disposable_write(
+            connect,
+            _summary({"tools": ["write_file"], "write": False}),
+            scan,
+            launched_revision=_REVISION,
+            launched_bytes=_PACKAGE,
+            complete=("calls", "writes"),
+            dry_run=True,
+            enabled=True,
+            allow_disposable_write=True,
+        )
+    )
+    assert outcome == "unexpected-write"
+    assert report["status"] == "unknown"
+    assert set(report["effects"].values()) == {"unobserved"}
 
 
 @pytest.mark.parametrize(

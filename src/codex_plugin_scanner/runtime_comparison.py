@@ -73,7 +73,12 @@ def _checked_reply(answer: dict[str, object] | None) -> dict[str, object] | None
     states = tuple(fields.values())
     if any(value not in ("unknown", "unobserved", "matched", "undeclared") for value in states):
         return None
-    expected = "review" if "undeclared" in states else "compared" if "matched" in states else "unknown"
+    if "undeclared" in states:
+        expected = "review"
+    elif "matched" in states:
+        expected = "compared"
+    else:
+        expected = "unknown"
     return answer if answer["status"] == expected else None
 
 
@@ -145,11 +150,13 @@ async def compare_disposable_write(
     outcome = await verify_disposable_write(
         open_local_session, allow_disposable_write=allow_disposable_write, dry_run=dry_run
     )
-    # A failed transport or an unexpected directory change alone cannot prove
-    # which tool ran or what was written. Preserve the probe's own warning.
+    # Only normal mode confirms the challenge bytes before reporting extra
+    # entries. A dry run can report a change even after losing the response.
+    confirmed = outcome == "verified" or (outcome == "unexpected-write" and not dry_run)
+    replied = confirmed or outcome in {"observed-no-op", "false-success"}
     effects = ObservedEffects(
-        tool_responses=("write_file",) if outcome in {"verified", "observed-no-op", "false-success"} else (),
-        write_confirmed=outcome == "verified",
+        tool_responses=("write_file",) if replied else (),
+        write_confirmed=confirmed,
     )
     return outcome, compare_runtime_effects(
         package,
