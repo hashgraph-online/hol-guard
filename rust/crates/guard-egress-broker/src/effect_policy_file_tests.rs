@@ -77,13 +77,27 @@ fn a_damaged_file_does_not_load() {
         r#"{"schema": "guard.effect-policies.v1", "policies": [], "extra": 1}"#,
         r#"{"schema": "guard.other.v1", "policies": []}"#,
     ] {
-        std::fs::write(&path, text).unwrap();
+        write_private(&path, text.as_bytes());
         assert!(load(home.path()).is_err(), "{text}");
     }
     // A file another program wrote that relaxes a fixed class.
     let widening = EffectPolicies::new(vec![policy("unknown", EffectPolicyOutcome::Silent)]);
-    std::fs::write(&path, serde_json::to_vec(&widening).unwrap()).unwrap();
+    write_private(&path, &serde_json::to_vec(&widening).unwrap());
     assert_eq!(load(home.path()), Err("effect_policy_relaxes_fixed_class"));
+}
+
+/// Write `bytes` as an owner-only file, so the load reaches the check a
+/// test means instead of refusing a file the umask left shared.
+fn write_private(path: &std::path::Path, bytes: &[u8]) {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).unwrap();
+    }
+    std::fs::write(path, bytes).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
 }
 
 #[cfg(unix)]

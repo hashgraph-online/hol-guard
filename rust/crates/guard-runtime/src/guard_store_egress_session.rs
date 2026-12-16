@@ -79,6 +79,9 @@ struct Entry {
     effect_policy: Arc<EffectPolicySet>,
     /// SSH remote hosts the box's git reaches over HTTPS instead.
     git_ssh_hosts: Vec<String>,
+    /// Whether the gate turns git over HTTPS on, which is what rewrites SSH
+    /// remotes, lent or not.
+    git_https: bool,
     /// Each local remote's outbox id and the text the workspace names it by.
     outbox_remotes: Vec<(String, String)>,
     /// The gate's `unattended` flag the releaser was built with. A changed
@@ -165,6 +168,9 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
         return Ok(json!({"enabled": false}));
     };
     let effect_policy = Arc::new(effect_policy);
+    // SSH remotes are rewritten to HTTPS whenever the gate turns git over
+    // HTTPS on, so a strict run still reaches a public remote anonymously.
+    let git_https = gate.credentials.contains(&CredentialFamilyV1::GitHttps);
     // The strict profile lends nothing (GSB-T162): a run under it reaches a
     // code host or registry only as an anonymous read.
     let families = if profile == Profile::Strict {
@@ -181,6 +187,7 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
         entry.profile == profile
             && entry.development_ports == development_ports
             && entry.families == families
+            && entry.git_https == git_https
             && entry.protected_refs == gate.protected_refs
             && entry.unattended == gate.unattended
             && entry.package_verdicts == gate.package_verdicts
@@ -223,7 +230,7 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
         Path::new(home),
         Path::new(workspace),
     );
-    let git_ssh_hosts = if families.contains(&CredentialFamilyV1::GitHttps) {
+    let git_ssh_hosts = if git_https {
         crate::guard_store_egress_credentials::ssh_spellings(&inputs.remotes)
     } else {
         Vec::new()
@@ -287,6 +294,7 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
                 package_verdicts: gate.package_verdicts,
                 effect_policy,
                 git_ssh_hosts,
+                git_https,
                 outbox_remotes: outbox.map(|built| built.local).unwrap_or_default(),
                 unattended: gate.unattended,
             },

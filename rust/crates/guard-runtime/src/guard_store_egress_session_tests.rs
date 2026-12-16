@@ -275,3 +275,34 @@ fn a_stored_effect_policy_rebuilds_the_session_and_a_bad_one_opens_none() {
     std::fs::write(effect_policy_file::effect_policy_path(&guard_home), b"{").unwrap();
     assert_eq!(open(), json!({"enabled": false}));
 }
+
+#[test]
+fn a_strict_run_still_rewrites_ssh_remotes_without_lending() {
+    let guard_home = temp_home("egress-strict-ssh");
+    let workspace = guard_home.join("work");
+    let git = workspace.join(".git");
+    std::fs::create_dir_all(git.join("objects")).unwrap();
+    std::fs::create_dir_all(git.join("refs/heads")).unwrap();
+    std::fs::write(git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+    std::fs::write(
+        git.join("config"),
+        "[core]\n\trepositoryformatversion = 0\n\tbare = false\n\
+         [remote \"origin\"]\n\turl = git@github.com:example-org/public-repo.git\n",
+    )
+    .unwrap();
+    let harnesses: BTreeSet<String> = ["omp".to_owned()].into_iter().collect();
+    let gate = gate::Gate::new(harnesses, Profile::Strict, BTreeSet::new())
+        .unwrap()
+        .with_credentials([CredentialFamilyV1::GitHttps].into_iter().collect());
+    gate::write(&guard_home, &gate).unwrap();
+    let reply = open_session(
+        &guard_home,
+        &Args(&args("omp", "strict-ssh", &workspace, &guard_home)),
+    )
+    .unwrap();
+    assert_eq!(reply["enabled"], json!(true));
+    assert!(
+        !reply["git_ssh_hosts"].as_array().unwrap().is_empty(),
+        "{reply}"
+    );
+}

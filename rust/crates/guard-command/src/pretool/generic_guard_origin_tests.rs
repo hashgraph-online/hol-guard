@@ -208,3 +208,20 @@ fn a_guard_home_that_is_the_home_folder_leaves_tilde_writes_to_review() {
     });
     assert_ne!(result.reason_code, "native_guard_state_write", "{result:?}");
 }
+
+#[test]
+fn a_doubled_slash_after_tilde_stays_under_the_user_home() {
+    // `~//abs` and `~/abs` both name a folder inside the user home, not the
+    // Guard home that `abs` spells from the root.
+    for prefix in ["~/", "~//"] {
+        let result = evaluate_in("generic-write-tilde-slashes", "claude-code", |home| {
+            let rest = home.to_string_lossy().trim_start_matches('/').to_owned();
+            json!({"tool_name": "Write", "tool_input": {
+                "file_path": format!("{prefix}{rest}/note.txt"), "content": "x"}})
+        });
+        assert_ne!(
+            result.reason_code, "native_guard_state_write",
+            "{prefix}: {result:?}"
+        );
+    }
+}

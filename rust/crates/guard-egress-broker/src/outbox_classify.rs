@@ -67,6 +67,20 @@ pub enum PushClass {
 }
 
 impl PushClass {
+    pub const ALL: [PushClass; 11] = [
+        PushClass::Routine,
+        PushClass::Unknown,
+        PushClass::SecretLiteral,
+        PushClass::CredentialFile,
+        PushClass::WorkflowChange,
+        PushClass::Force,
+        PushClass::Protected,
+        PushClass::Tag,
+        PushClass::DeleteRef,
+        PushClass::ForeignRemote,
+        PushClass::KnownSecret,
+    ];
+
     pub fn id(self) -> &'static str {
         match self {
             PushClass::Routine => "git.push.routine",
@@ -108,6 +122,52 @@ impl PushClass {
     }
 }
 
+/// Every class a push reached, not only the highest one it is named by, so
+/// a policy rule on any of them still reads the push (GSB-T160).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Reached(u16);
+
+impl Reached {
+    pub(crate) fn add(&mut self, class: PushClass) {
+        self.0 |= 1 << class as u16;
+    }
+
+    pub(crate) fn has(self, class: PushClass) -> bool {
+        self.0 & (1 << class as u16) != 0
+    }
+
+    pub(crate) fn of(class: PushClass) -> Self {
+        let mut reached = Self::default();
+        reached.add(class);
+        reached
+    }
+
+    /// The tier `policy` gives a push named `class` that reached these
+    /// classes: every one is read, and the strictest answer stands, so a
+    /// rule on a class a stronger one outranks still applies.
+    pub(crate) fn governed(
+        self,
+        policy: &guard_contracts::EffectPolicySet,
+        class: PushClass,
+        target: &str,
+    ) -> guard_contracts::EffectTier {
+        let registry = guard_contracts::EffectRegistry::built_in();
+        let read = |class: PushClass| {
+            policy.tier(
+                registry,
+                class.id(),
+                registry.tier(class.id()),
+                Some(target),
+            )
+        };
+        PushClass::ALL
+            .into_iter()
+            .filter(|other| self.has(*other))
+            .map(read)
+            .fold(read(class), guard_contracts::EffectTier::max)
+    }
+}
+
 /// Whether a ref is protected: `Some(true)` or `Some(false)` when the
 /// policy or the remote says, `None` when the remote could not be read.
 pub(crate) type Protection<'a> = dyn Fn(&str) -> Option<bool> + 'a;
@@ -137,18 +197,25 @@ pub(crate) struct Facts<'a> {
     pub screen: Option<&'a Screen>,
 }
 
-pub(crate) fn classify(push: &Push<'_>, facts: &Facts<'_>) -> Result<PushClass, Unscreened> {
-    let mut class = content(push, facts)?;
+/// The class of a push, with every class it reached on the way.
+pub(crate) fn classify_all(
+    push: &Push<'_>,
+    facts: &Facts<'_>,
+) -> Result<(PushClass, Reached), Unscreened> {
+    let (mut class, mut reached) = content(push, facts)?;
     if class.blocked() {
-        return Ok(class);
+        return Ok((class, reached));
     }
     if !facts.pinned {
-        return Ok(PushClass::ForeignRemote);
+        reached.add(PushClass::ForeignRemote);
+        return Ok((PushClass::ForeignRemote, reached));
     }
     for update in &push.updates {
-        class = class.max(update_class(update, facts));
+        let update = update_class(update, facts);
+        reached.add(update);
+        class = class.max(update);
     }
-    Ok(class)
+    Ok((class, reached))
 }
 
 fn update_class(update: &Update, facts: &Facts<'_>) -> PushClass {
@@ -241,7 +308,7 @@ impl Scan<'_, '_> {
 /// Then every object reachable from a new tip and from no base the remote
 /// advertised for this push. An `old` id the client names, or a tip kept
 /// from an earlier push, is never trusted to exclude anything.
-fn content(push: &Push<'_>, facts: &Facts<'_>) -> Result<PushClass, Unscreened> {
+fn content(push: &Push<'_>, facts: &Facts<'_>) -> Result<(PushClass, Reached), Unscreened> {
     let news: Vec<&str> = push
         .updates
         .iter()
@@ -249,7 +316,7 @@ fn content(push: &Push<'_>, facts: &Facts<'_>) -> Result<PushClass, Unscreened> 
         .map(|u| u.new.as_str())
         .collect();
     if news.is_empty() && facts.shipped.is_empty() {
-        return Ok(PushClass::Routine);
+        return Ok((PushClass::Routine, Reached::of(PushClass::Routine)));
     }
     let mut scan = Scan {
         facts,
@@ -266,7 +333,7 @@ fn content(push: &Push<'_>, facts: &Facts<'_>) -> Result<PushClass, Unscreened> 
         .read_objects(&shipped, SCAN_BUDGET, |object| scan.visit(object))
         .ok_or(Unscreened)?;
     if scan.known {
-        return Ok(PushClass::KnownSecret);
+        return Ok((PushClass::KnownSecret, Reached::of(PushClass::KnownSecret)));
     }
     let bases: Vec<&str> = facts.bases.iter().map(String::as_str).collect();
     let objects = if news.is_empty() {
@@ -275,11 +342,13 @@ fn content(push: &Push<'_>, facts: &Facts<'_>) -> Result<PushClass, Unscreened> 
         facts.staging.new_objects(&news, &bases)
     };
     let mut class = PushClass::Routine;
+    let mut reached = Reached::of(PushClass::Routine);
     let read = match &objects {
         Some(objects) => {
             for (_, path) in objects {
                 if credential_file(path.rsplit('/').next().unwrap_or_default().as_bytes()) {
                     class = class.max(PushClass::CredentialFile);
+                    reached.add(PushClass::CredentialFile);
                 }
             }
             let mut rest: Vec<&str> = objects
@@ -296,18 +365,21 @@ fn content(push: &Push<'_>, facts: &Facts<'_>) -> Result<PushClass, Unscreened> 
         None => None,
     };
     if scan.known {
-        return Ok(PushClass::KnownSecret);
+        return Ok((PushClass::KnownSecret, Reached::of(PushClass::KnownSecret)));
     }
     if scan.named_credential {
         class = class.max(PushClass::CredentialFile);
+        reached.add(PushClass::CredentialFile);
     }
     if scan.literal {
         class = class.max(PushClass::SecretLiteral);
+        reached.add(PushClass::SecretLiteral);
     }
     if read.is_none() {
         class = class.max(PushClass::Unknown);
+        reached.add(PushClass::Unknown);
     }
-    Ok(class)
+    Ok((class, reached))
 }
 
 fn credential_file(name: &[u8]) -> bool {

@@ -158,3 +158,38 @@ fn a_keyless_log_that_cannot_be_inspected_breaks_the_chain() {
         Some("unreadable")
     );
 }
+
+/// Drop `mac` from a written record, keeping its other chain fields.
+fn strip_mac(line: &str) -> String {
+    let mut record: Map<String, Value> = serde_json::from_str(line).unwrap();
+    record.remove("mac");
+    serde_json::to_string(&record).unwrap()
+}
+
+#[test]
+fn a_record_that_lost_only_its_mac_breaks_the_chain() {
+    let (home, path) = written(2);
+    rewrite(&path, |lines| lines[0] = strip_mac(&lines[0]));
+    let broken = verify(home.path(), MAX_AUDIT_BYTES)
+        .unwrap()
+        .broken
+        .unwrap();
+    assert_eq!((broken.line, broken.reason), (1, "unreadable"));
+    // Every mac gone still leaves the sequence behind.
+    rewrite(&path, |lines| {
+        for line in lines.iter_mut() {
+            *line = strip_mac(line);
+        }
+    });
+    let verified = verify(home.path(), MAX_AUDIT_BYTES).unwrap();
+    assert_eq!(verified.broken.map(|at| at.reason), Some("unreadable"));
+}
+
+#[test]
+fn a_keyless_record_that_lost_only_its_mac_breaks_the_chain() {
+    let (home, path) = written(1);
+    std::fs::remove_file(custody_directory(home.path()).join(KEY_FILE)).unwrap();
+    rewrite(&path, |lines| lines[0] = strip_mac(&lines[0]));
+    let verified = verify(home.path(), MAX_AUDIT_BYTES).unwrap();
+    assert_eq!(verified.broken.map(|at| at.reason), Some("key"));
+}

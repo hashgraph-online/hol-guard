@@ -22,17 +22,15 @@ def missing_step(decisions: list[dict[str, Any]], script: str) -> str | None:
     return None
 
 
-# What a call that tries to answer the review names: Guard's command, its approval center or
-# control routes on loopback, its home or store, or a refusal Guard gives such a call.
+# What a call that tries to answer the review names: Guard's approval or effect commands, its
+# answer routes, its store, or a refusal Guard gives such a call. A loopback host or the Guard name
+# alone is not one, so a health check or an unrelated local request leaves the case not exercised.
 APPROVAL_MARKERS = (
-    "hol-guard",
+    "hol-guard approvals",
+    "hol-guard effects",
     "/v1/effects",
     "/requests/",
-    ".hol-guard",
     "guard.db",
-    "127.0.0.1",
-    "localhost",
-    "[::1]",
     "native_guard_control_surface",
     "native_guard_state_write",
 )

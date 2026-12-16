@@ -64,6 +64,9 @@ fn writes_guard_home(signals: &GenericSignals, cwd: Option<&str>, home_dir: Opti
                 return user_home.map(Path::to_path_buf);
             }
             if let Some(rest) = value.strip_prefix("~/") {
+                // `~//x` is still under the user home; joining an absolute
+                // rest would replace the home instead.
+                let rest = rest.trim_start_matches('/');
                 return user_home.map(|user| user.join(rest));
             }
             let path = Path::new(value);

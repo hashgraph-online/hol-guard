@@ -211,7 +211,7 @@ fn keyless(directory: &Path, cap: u64) -> Option<Verified> {
             .find_map(
                 |line| match serde_json::from_slice::<Map<String, Value>>(line) {
                     Err(_) => Some((*name, "unreadable")),
-                    Ok(record) => record.contains_key("mac").then_some((*name, "key")),
+                    Ok(record) => chained(&record).then_some((*name, "key")),
                 },
             )
     })?;
@@ -225,6 +225,14 @@ fn keyless(directory: &Path, cap: u64) -> Option<Verified> {
     })
 }
 
+/// Whether a record carries any chain field. A record written before the
+/// chain has none of them.
+fn chained(record: &Map<String, Value>) -> bool {
+    ["mac", "seq", "prev"]
+        .iter()
+        .any(|field| record.contains_key(*field))
+}
+
 /// One record: its `seq` and `mac` when it is chained and holds, `None`
 /// when it carries no chain at all.
 fn check(
@@ -234,7 +242,13 @@ fn check(
 ) -> Result<Option<(u64, String)>, &'static str> {
     let mut record: Map<String, Value> = serde_json::from_slice(line).map_err(|_| "unreadable")?;
     let Some(mac) = record.remove("mac") else {
-        return Ok(None);
+        // A record that keeps `seq` or `prev` but lost its `mac` was cut, not
+        // written before the chain.
+        return if chained(&record) {
+            Err("unreadable")
+        } else {
+            Ok(None)
+        };
     };
     let mac = mac
         .as_str()

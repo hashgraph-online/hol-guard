@@ -99,8 +99,7 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
                 Some(Call::Rpc(repository, Service::ReceivePack)) => {
                     return outbox_serve::https_push(box_tls, request, outbox, repository, rest);
                 }
-                // The refs a push starts from; the advertisement itself
-                // changes nothing.
+                // The refs a push starts from; the advertisement changes nothing.
                 Some(Call::Advertise(repository, Service::ReceivePack)) => {
                     return outbox_serve::https_advertise(box_tls, request, outbox, repository);
                 }
@@ -192,11 +191,12 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
     }
     // A large-file download batch with nothing lent is a POST the web-read
     // rule would refuse, so it pays the web-read budget for what it sends
-    // and keeps the web-read response bound.
+    // and keeps the web-read response bound. One refused never left.
     let batch = early == Some(Use::Pass) && effect.id == "git.fetch.pinned";
     if batch {
         let sent = (head.size + body.len() + request.name.len()) as u64;
         if let Err(refusal) = session.budget().charge(sent) {
+            settle(false);
             return deny(box_tls, 403, refusal);
         }
     }
