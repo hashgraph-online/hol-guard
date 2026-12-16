@@ -51,10 +51,29 @@ pub fn fetch_registry_metadata(url: &str, accept: &str) -> Option<RegistryDocume
     fetch_registry_metadata_with_pause(url, accept, REGISTRY_GATEWAY_PAUSE)
 }
 
+/// [`fetch_registry_metadata`] with a longer budget, for a full document that a
+/// person waits on (a browser driver's update check) rather than a hook.
+pub fn fetch_registry_metadata_within(
+    url: &str,
+    accept: &str,
+    timeout_seconds: f64,
+) -> Option<RegistryDocument> {
+    fetch_within(url, accept, REGISTRY_GATEWAY_PAUSE, timeout_seconds)
+}
+
 fn fetch_registry_metadata_with_pause(
     url: &str,
     accept: &str,
     gateway_pause: Duration,
+) -> Option<RegistryDocument> {
+    fetch_within(url, accept, gateway_pause, REGISTRY_TIMEOUT_SECONDS)
+}
+
+fn fetch_within(
+    url: &str,
+    accept: &str,
+    gateway_pause: Duration,
+    timeout_seconds: f64,
 ) -> Option<RegistryDocument> {
     let mut headers = BTreeMap::new();
     headers.insert("Accept".to_owned(), accept.to_owned());
@@ -72,7 +91,7 @@ fn fetch_registry_metadata_with_pause(
         match egress_broker::exchange(
             EgressClass::Registry,
             &request,
-            REGISTRY_TIMEOUT_SECONDS,
+            timeout_seconds,
             REGISTRY_REDIRECT_LIMIT,
             REGISTRY_MAX_BODY_BYTES,
         ) {
