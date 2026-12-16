@@ -28,6 +28,8 @@ pub enum PinSource {
     HarnessProvider,
     ReadCatalog,
     DevelopmentService,
+    /// A host the gate binds a workspace secret to (GSB-T192).
+    SecretDestination,
 }
 
 /// The pin set of one session.
