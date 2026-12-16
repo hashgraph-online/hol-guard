@@ -94,9 +94,18 @@ impl<'a> Routes<'a> {
         }
     }
 
-    /// Every directory the step may run in, where its bare operands resolve.
-    pub(super) fn run_in(&self) -> impl Iterator<Item = PathContext<'a>> {
-        [Some(self.entered), self.other].into_iter().flatten()
+    /// Every directory the step may read in, where its bare operands resolve.
+    /// One its route names nothing from is left out: Git stops there.
+    pub(super) fn run_in(&self, arguments: &[String]) -> impl Iterator<Item = PathContext<'a>> {
+        let stops =
+            |at: PathContext<'_>| routes_relative(arguments) && names_nothing(arguments, at);
+        match self.other {
+            Some(other) if stops(self.entered) => [Some(other), None],
+            Some(other) if stops(other) => [Some(self.entered), None],
+            other => [Some(self.entered), other],
+        }
+        .into_iter()
+        .flatten()
     }
 
     /// What `read` makes of `arguments` once their route is admitted from
@@ -109,13 +118,11 @@ impl<'a> Routes<'a> {
         if !routes_relative(arguments) {
             return read(arguments, self.started).or_else(|| read(arguments, self.entered));
         }
-        match self.other {
-            Some(other) if names_nothing(arguments, self.entered) => read(arguments, other),
-            Some(other) if names_nothing(arguments, other) => read(arguments, self.entered),
-            Some(other) => read(arguments, self.entered)
-                .and_then(|first| read(arguments, other).map(|_| first)),
-            None => read(arguments, self.entered),
-        }
+        let mut places = self.run_in(arguments);
+        let first = read(arguments, places.next()?)?;
+        places
+            .all(|at| read(arguments, at).is_some())
+            .then_some(first)
     }
 }
 

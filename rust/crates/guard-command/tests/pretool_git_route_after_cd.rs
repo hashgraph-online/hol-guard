@@ -127,6 +127,7 @@ fn a_route_that_names_nothing_when_the_cd_failed_is_read_where_it_lands() {
             "cd docs && git -C ../src log --oneline -1; git -C ../src status --short",
             "cd docs && echo history; git -C ../src log --oneline -2",
             "cd docs; git -C ../src diff --stat",
+            "cd docs; git -C ../src diff --cached main.txt",
             "cd docs && for f in main.txt; do git -C ../src log --oneline -1 -- \"$f\"; done",
         ] {
             let result = decide(&home, &app, harness, command);
