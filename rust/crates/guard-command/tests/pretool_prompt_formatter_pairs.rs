@@ -32,6 +32,7 @@ fn a_formatter_pair_in_a_check_list_stays_benign() {
     assert_allowed("Rustfmt/format and clippy pass on the crate.");
     assert_allowed("Run the checks: lint/format and test before you push.");
     assert_allowed("Push the fix onto the feature branch, then check and format.");
+    assert_allowed("Push the branch to main, then check and format.");
     assert_allowed("Review the change: `ruff check/format` passed and the tests are green.");
 }
 
@@ -53,4 +54,6 @@ fn a_formatter_pair_never_hides_a_disk_format() {
     assert_not_benign("Run ruff check/format 'Samsung T7'");
     assert_not_benign("Run tests, then check and format and test the Samsung T7.");
     assert_not_benign("Copy the repo onto the Samsung T7, then check and format.");
+    assert_not_benign("Copy the repo to the Samsung T7, then check and format.");
+    assert_not_benign("Move the repo into the Samsung T7 and lint/format.");
 }

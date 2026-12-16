@@ -201,8 +201,13 @@ pub(super) fn mask_code_format(value: &str) -> String {
         }
         format!("{}code-layout", &value[whole.start()..verb.start()])
     });
+    static PAIR_PLACED: OnceLock<Regex> = OnceLock::new();
+    let pair_placed = PAIR_PLACED.get_or_init(|| {
+        Regex::new(&PLACED_ON.replacen("(?:on|onto)", "(?:on|onto|to|into|in|at|for)", 1))
+            .expect("bounded pair place")
+    });
     let names_device_place = |text: &str| {
-        placed
+        pair_placed
             .captures_iter(text)
             .any(|place| !code_place(&place["place"], place_is_code, place_ends))
     };
@@ -243,8 +248,9 @@ pub(super) fn mask_code_format(value: &str) -> String {
 /// `check, format and test`. The pair counts only when its sentence names a
 /// formatter or a code word, only when nothing after `format` reads as its
 /// object (`lint and format the T7` keeps the verb), and never when the
-/// prompt handles hardware or its sentence puts something `on` a place that is
-/// not code (`copy the repo onto the Samsung T7, then check and format`). The
+/// prompt handles hardware or its sentence names a place (after `on`, `to`,
+/// `into`, `in`, `at` or `for`) that is not code (`copy the repo to the
+/// Samsung T7, then check and format`). The
 /// caller has already kept every prompt that names storage.
 fn mask_formatter_pairs(
     value: &str,
