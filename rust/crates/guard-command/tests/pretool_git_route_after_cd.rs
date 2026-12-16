@@ -93,6 +93,7 @@ const READS: &[&str] = &[
     "cd docs && git -C ../../api log --oneline -3",
     "cd docs && git -C guide log --oneline -3",
     "cd docs && git -C . log --oneline -3",
+    "cd docs; git -C . log --oneline -3",
     "cd docs/guide && git -C ../.. log --oneline -3",
     "cd docs && ls && git -C .. log --oneline -3 | head -2",
     "cd docs && git -C '..' log --oneline -3 && git -C ../src status --short",
