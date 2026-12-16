@@ -10,6 +10,8 @@ fn an_image_name_carries_its_registry() {
         ("Registry.Example.Test:5000/app", "registry.example.test"),
         ("localhost/app", "localhost"),
         ("localhost:5000/app", "localhost"),
+        ("Localhost/app", "localhost"),
+        ("Internal/app", "internal"),
     ] {
         assert_eq!(registry(reference).as_deref(), Some(host), "{reference}");
     }

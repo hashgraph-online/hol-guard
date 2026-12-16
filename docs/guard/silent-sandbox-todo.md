@@ -288,7 +288,8 @@ Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the
 - [x] **GSB-T181** Minimum release age, with an ADR for the default.
   - 72 hours, in [ADR 0029](adr/0029-package-verdicts-at-fetch.md). A lockfile pin and an approved verdict skip it.
 - [ ] **GSB-T182** New-dependency rule and the held preview: publisher, age, install scripts.
-  - Open: the broker records each hold once per artifact (`Packages::holds`), but nothing turns a hold into a review card yet, and an approval does not yet write an approved verdict.
+  - 2026-12-16: a held download is now a `package.install.held` review through the session's releaser (`package_effect.rs`). The key binds the ecosystem, name, version and integrity hash of the served bytes, so Always allow covers those exact bytes and never other bytes under the same version; Allow once also binds the host. A saved answer hands the artifact on, an unattended host keeps it held with no review, and a bad verdict or pin mismatch is never released. The preview names the package, the hold reason (no verdict, too young, other bytes) and a short integrity hash.
+  - Open: the preview does not yet show the publisher or whether the package runs install scripts, because the verdict feed does not carry them.
 - [ ] **GSB-T183** Ephemeral package runners take the same verdict path.
   - Open: a runner that downloads inside the box already meets the broker's verdict; the hook and `PATH` shim routes still answer from their own rules.
 - [x] **GSB-T184** Bad-verdict block text for the agent and the person.

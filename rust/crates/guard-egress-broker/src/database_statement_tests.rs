@@ -105,6 +105,20 @@ fn settings_and_write_transactions_are_held() {
 }
 
 #[test]
+fn a_line_comment_ends_at_a_carriage_return() {
+    assert_eq!(
+        class("select 1 --\r; set default_transaction_read_only = off"),
+        StatementClass::Unknown
+    );
+    assert_eq!(
+        class("select 1 --\r; delete from items"),
+        StatementClass::UnboundedWrite
+    );
+    assert_eq!(class("select 1 -- a note\r"), StatementClass::Read);
+    assert_eq!(class("select 1 -- a note\r\n"), StatementClass::Read);
+}
+
+#[test]
 fn text_the_lexer_cannot_read_whole_is_unknown() {
     for text in [
         "SELECT 'open",

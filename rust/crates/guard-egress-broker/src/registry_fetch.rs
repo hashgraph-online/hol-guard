@@ -22,7 +22,9 @@ use std::io::Write;
 use time::OffsetDateTime;
 
 use crate::audit::{self, Event};
+use crate::effect_release::{self, Release};
 use crate::lend::Request;
+use crate::package_effect;
 use crate::pins::PinSource;
 use crate::policy::{Refusal, Route};
 use crate::registry_verdict::{
@@ -152,6 +154,25 @@ pub(crate) fn fetch(box_tls: &mut BoxTls, request: &Request<'_>) -> Event {
     match packages.decide(name, &artifact, &integrity, OffsetDateTime::now_utc()) {
         Decision::Pass => hand_on(box_tls, &read.raw, through),
         Decision::Held(reason) => {
+            // A saved answer for these exact bytes releases the download;
+            // otherwise the person gets a review with both choices, or, on
+            // an unattended host, the artifact stays held with none (T182).
+            let releaser = session.context.release.as_deref();
+            let effect =
+                package_effect::held(&session.id, name, &artifact, &integrity.sha512, &reason);
+            let release = effect.as_ref().map_or(Release::Ask, |effect| {
+                effect_release::check(releaser, effect)
+            });
+            if release.releases() {
+                let event = hand_on(box_tls, &read.raw, through);
+                if let (Some(releaser), Some(effect)) = (releaser, effect.as_ref()) {
+                    releaser.settled(effect, event.received > 0);
+                }
+                return Event {
+                    effect: Some("package-released"),
+                    ..event
+                };
+            }
             packages.hold(&Hold {
                 artifact,
                 integrity: integrity.sha512,

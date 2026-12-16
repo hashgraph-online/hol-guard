@@ -15,7 +15,8 @@ use guard_egress_broker::registry_verdict::{
     Artifact, Ecosystem, Integrity, Packages, Verdict, DEFAULT_MIN_RELEASE_AGE,
 };
 use guard_egress_broker::{
-    Authority, Config, Context, Credentials, Exchanges, Host, Pins, Profile,
+    Authority, Config, Context, Credentials, EffectRelease, Exchanges, HeldEffect, Host, Pins,
+    Profile, Release,
 };
 use rig::*;
 use rustls::{ServerConfig, ServerConnection, StreamOwned};
@@ -361,4 +362,114 @@ fn a_registry_that_repeats_an_exchanged_value_never_hands_it_to_the_box() {
     // The registry did receive the value: the screen, not the exchange,
     // kept it from the box.
     assert!(setup.seen.lock().unwrap()[0].contains(VALUE));
+}
+
+/// A releaser that gives one answer to every effect and records the reviews
+/// it is asked to raise and how each release settled.
+#[derive(Debug)]
+struct Answer {
+    release: Release,
+    unattended: bool,
+    asked: Mutex<Vec<HeldEffect>>,
+    settled: Mutex<Vec<bool>>,
+}
+
+impl Answer {
+    fn new(release: Release, unattended: bool) -> Arc<Self> {
+        Arc::new(Self {
+            release,
+            unattended,
+            asked: Mutex::new(Vec::new()),
+            settled: Mutex::new(Vec::new()),
+        })
+    }
+}
+
+impl EffectRelease for Answer {
+    fn release(&self, _effect: &HeldEffect) -> Release {
+        self.release
+    }
+
+    fn ask(&self, effect: &HeldEffect) {
+        self.asked.lock().unwrap().push(effect.clone());
+    }
+
+    fn unattended(&self) -> bool {
+        self.unattended
+    }
+
+    fn settled(&self, _effect: &HeldEffect, sent: bool) {
+        self.settled.lock().unwrap().push(sent);
+    }
+}
+
+fn answered(answer: &Arc<Answer>) -> (Context, Arc<Packages>) {
+    let (mut context, packages) = context(Packages::new(DEFAULT_MIN_RELEASE_AGE));
+    context.release = Some(answer.clone());
+    (context, packages)
+}
+
+#[test]
+fn a_held_artifact_becomes_a_review_bound_to_its_bytes() {
+    let setup = setup();
+    let answer = Answer::new(Release::Ask, false);
+    let (context, packages) = answered(&answer);
+    let (status, refusal, body) = request(&setup, context, TGZ);
+    assert_eq!((status, refusal.as_str()), (403, "broker_package_held"));
+    assert!(!body.windows(TARBALL.len()).any(|window| window == TARBALL));
+    assert_eq!(packages.holds().len(), 1);
+    let asked = answer.asked.lock().unwrap();
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0].binding.class.as_str(), "package.install.held");
+    let expected = guard_egress_broker::package_effect::binding(
+        REGISTRY,
+        &widget("1.0.0"),
+        &Integrity::of(TARBALL).sha512,
+    )
+    .unwrap();
+    assert_eq!(asked[0].binding, expected);
+}
+
+#[test]
+fn a_saved_answer_for_the_bytes_hands_the_artifact_on() {
+    for release in [Release::Always, Release::Once] {
+        let setup = setup();
+        let answer = Answer::new(release, false);
+        let (context, packages) = answered(&answer);
+        let (status, refusal, body) = request(&setup, context, TGZ);
+        assert_eq!((status, refusal.as_str()), (200, ""));
+        assert_eq!(body, TARBALL);
+        assert!(packages.holds().is_empty());
+        assert!(answer.asked.lock().unwrap().is_empty());
+        assert_eq!(*answer.settled.lock().unwrap(), vec![true]);
+        let event = setup.rig.audit.wait_for("registry");
+        assert_eq!(event.effect, Some("package-released"));
+    }
+}
+
+#[test]
+fn an_unattended_host_holds_the_artifact_and_raises_no_review() {
+    let setup = setup();
+    let answer = Answer::new(Release::Ask, true);
+    let (context, _) = answered(&answer);
+    let (status, refusal, _) = request(&setup, context, TGZ);
+    assert_eq!((status, refusal.as_str()), (403, "broker_package_held"));
+    assert!(answer.asked.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_bad_verdict_is_blocked_whatever_the_saved_answer() {
+    let setup = setup();
+    let answer = Answer::new(Release::Always, false);
+    let mut packages = Packages::new(DEFAULT_MIN_RELEASE_AGE);
+    packages.verdict(
+        widget("1.0.0"),
+        Verdict::Bad {
+            reason: "synthetic malicious release".into(),
+        },
+    );
+    let (mut context, _) = context(packages);
+    context.release = Some(answer.clone());
+    let (status, refusal, _) = request(&setup, context, TGZ);
+    assert_eq!((status, refusal.as_str()), (403, "broker_package_blocked"));
 }

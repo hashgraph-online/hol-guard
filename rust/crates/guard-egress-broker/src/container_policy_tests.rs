@@ -71,6 +71,18 @@ fn reads_pass_and_container_reads_need_the_session() {
         ),
         Decision::Owned(Kind::Container, "abc".to_owned())
     );
+    for target in [
+        "/v1.43/images/search?term=registry.example.test/data",
+        "/images/search?term=app",
+    ] {
+        assert!(
+            matches!(
+                decide("GET", target, b"", SESSION, &inside),
+                Decision::Held(_)
+            ),
+            "{target}"
+        );
+    }
     assert_eq!(
         decide("GET", "/v1.43/plugins", b"", SESSION, &inside),
         Decision::Held("container.unknown")

@@ -321,7 +321,9 @@ fn lex(text: &str) -> Option<Vec<Token>> {
         if byte.is_ascii_whitespace() {
             at += 1;
         } else if rest.starts_with("--") {
-            at += rest.find('\n').unwrap_or(rest.len());
+            // The server ends a line comment at a carriage return as well as
+            // a line feed; stopping only at `\n` would hide what follows.
+            at += rest.find(['\n', '\r']).unwrap_or(rest.len());
         } else if rest.starts_with("/*") {
             at += block_comment(rest)?;
         } else if byte == b'\'' {

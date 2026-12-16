@@ -140,6 +140,9 @@ fn read(parts: &[&str]) -> Decision {
         ["_ping"] | ["version"] | ["info"] | ["events"] | ["system", "df"] => Decision::Pass,
         ["containers", "json"] | ["networks"] | ["volumes"] => Decision::Pass,
         ["distribution", ..] => registry::distribution(parts),
+        // A search makes the engine query the registry its term names, a
+        // host the box would choose, so it is never passed.
+        ["images", "search"] => Decision::Held("container.unknown"),
         ["images", ..] => Decision::Pass,
         ["networks", _] | ["volumes", _] | ["exec", _, "json"] => Decision::Pass,
         ["containers", id, ..] => owned(Kind::Container, id),

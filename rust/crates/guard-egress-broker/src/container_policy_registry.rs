@@ -65,7 +65,14 @@ pub fn registry(reference: &str) -> Option<String> {
     let Some((first, _)) = reference.split_once('/') else {
         return Some(DEFAULT_REGISTRY.to_owned());
     };
-    if !(first.contains('.') || first.contains(':') || first == "localhost") {
+    // The engine reads the first segment as a host when it has a dot, a
+    // port or an uppercase letter, or is `localhost`; a namespace is always
+    // lowercase.
+    let host_like = first.contains('.')
+        || first.contains(':')
+        || first == "localhost"
+        || first.bytes().any(|byte| byte.is_ascii_uppercase());
+    if !host_like {
         return Some(DEFAULT_REGISTRY.to_owned());
     }
     let host = first.split(':').next().unwrap_or("");

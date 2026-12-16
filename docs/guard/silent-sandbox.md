@@ -79,7 +79,9 @@ These remain even where a pair is enforced. Each row names what narrows it.
   live enforced-mode Gauntlet run per claimed pair (GSB-T237).
 - Package verdicts are off by default until the verdict feed is built. A registry the broker lends
   a credential to keeps its credential route, and its downloads are not judged yet.
-- A held package install records the hold, but it does not yet become a review card (GSB-T182).
+- A held package install becomes a review bound to the exact bytes the registry served. Always
+  allow covers those bytes only. The review does not yet show the publisher or whether the
+  package runs install scripts (GSB-T182).
 
 ## Testing
 
