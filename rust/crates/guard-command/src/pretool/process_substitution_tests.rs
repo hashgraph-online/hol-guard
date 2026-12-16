@@ -1,4 +1,4 @@
-use super::{project, strongest};
+use super::{project, runs_a_job, strongest};
 
 /// The envelope answer for `command`. The projection runs on the envelope
 /// path, so the single-command entry point would read past it and prove
