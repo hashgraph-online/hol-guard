@@ -12,24 +12,39 @@
 //! regular file, and writes those names into the header. The written loop is
 //! then judged by the ordinary unroller and proofs, name by name.
 //!
-//! Only a loop that opens the command is read, so no earlier step can add an
-//! entry before the header expands. Only bare patterns of plain characters,
-//! `*` and `?` are read, and only names made of plain characters are written
-//! out, so no name splits, expands or reads as an option. The proof matches
-//! a superset of what the shell matches, so the written loop may run its body
-//! for a name the shell would skip; every such name is proven like the rest.
-//! Anything else, or more names than the unroller writes out, keeps the
-//! review.
+//! The loop may open the command or stand after other steps. The header
+//! expands when the loop is reached, so a step in front may add no entry and
+//! change no shell state: each one is a program known to create nothing, such
+//! as `ls` or `echo`. One leading `cd DIR &&` is followed instead, and the
+//! names are then listed in that folder.
+//!
+//! Only patterns of plain characters, `*` and `?` are read, bare or below a
+//! folder, with a comma brace written out first the way the shell does. Only
+//! names made of plain characters are written out, so no name splits, expands
+//! or reads as an option. The proof matches a superset of what the shell
+//! matches, so the written loop may run its body for a name the shell would
+//! skip; every such name is proven like the rest. Anything else, or more
+//! names than the unroller writes out, keeps the review.
+
+use super::control_flow_chain::{changes_shell_state, first_loop, loops::spliced_loops};
+use super::for_loop_unroll::{brace, cd_prefix, unroll_at};
 
 /// The most words written into one loop, the unroller's own word bound.
 const MAX_WORDS: usize = 32;
 
-/// `command` with each pattern in its leading `for NAME in WORD...;` header
-/// written out as the names it matches in the working directory; `None` when
-/// the command opens with no such loop or any pattern cannot be written out.
+/// `command` with each pattern in its first `for NAME in WORD...;` header
+/// written out as the names it matches where the loop runs; `None` when the
+/// command holds no such loop, a step in front of it could change what the
+/// pattern matches, or any pattern cannot be written out.
 pub(super) fn expand(command: &str, context: super::PathContext<'_>) -> Option<String> {
-    let trimmed = command.trim_start();
-    let rest = trimmed.strip_prefix("for")?;
+    let start = first_loop(command)?;
+    let (before, looped) = command.split_at(start);
+    let folder = folder_at_the_loop(before, context)?;
+    let context = super::PathContext {
+        cwd: folder.as_deref().or(context.cwd),
+        ..context
+    };
+    let rest = looped.strip_prefix("for")?;
     if !rest.starts_with([' ', '\t']) {
         return None;
     }
@@ -60,37 +75,24 @@ pub(super) fn expand(command: &str, context: super::PathContext<'_>) -> Option<S
     let mut words = Vec::new();
     let mut patterned = false;
     for word in list.split([' ', '\t']).filter(|word| !word.is_empty()) {
-        if !word.chars().all(|c| plain(c) || matches!(c, '*' | '?')) || word.starts_with('-') {
-            return None;
-        }
-        // The bound is checked as the list grows, so a header that repeats a
-        // pattern stops listing the directory once it is past the bound.
-        if words.len() >= MAX_WORDS {
-            return None;
-        }
-        if !word.contains(['*', '?']) {
-            words.push(word.to_owned());
-            continue;
-        }
-        patterned = true;
-        let mut names = super::safe_reads::glob_file_matches(word, context)?;
-        if !names
-            .iter()
-            .all(|name| !name.starts_with('-') && name.chars().all(plain))
-        {
-            return None;
-        }
-        names.sort();
-        words.extend(names);
-        if words.len() > MAX_WORDS {
-            return None;
+        let alternatives = match word.contains('{') {
+            true => brace::list_words("", word)?.0,
+            false => vec![word.to_owned()],
+        };
+        for word in alternatives {
+            // The bound is checked as the list grows, so a header that repeats
+            // a pattern stops listing the directory once it is past the bound.
+            if words.len() >= MAX_WORDS {
+                return None;
+            }
+            patterned |= word.contains(['*', '?']);
+            words.extend(written_out(word, context)?);
         }
     }
     if !patterned || words.is_empty() || words.len() > MAX_WORDS {
         return None;
     }
-    let opened = command.len() - trimmed.len();
-    let header_start = opened + (trimmed.len() - rest.len());
+    let header_start = command.len() - rest.len();
     Some(format!(
         "{} {}{}",
         &command[..header_start],
@@ -99,15 +101,92 @@ pub(super) fn expand(command: &str, context: super::PathContext<'_>) -> Option<S
     ))
 }
 
-/// The list a `for` loop unrolls to: written over its own words when they
-/// are plain, otherwise over the names its patterns match ([`expand`]).
+/// The names one header word stands for: the word itself when it is plain,
+/// otherwise every name its pattern matches.
+fn written_out(word: String, context: super::PathContext<'_>) -> Option<Vec<String>> {
+    if word.starts_with('-')
+        || !word
+            .chars()
+            .all(|c| plain(c) || matches!(c, '*' | '?' | '/'))
+    {
+        return None;
+    }
+    if !word.contains(['*', '?']) {
+        return Some(vec![word]);
+    }
+    let mut names = super::safe_reads::glob_file_matches(&word, context)
+        .or_else(|| super::safe_reads::directory_glob_file_matches(&word, context))?;
+    if !names
+        .iter()
+        .all(|name| !name.starts_with('-') && name.chars().all(|c| plain(c) || c == '/'))
+    {
+        return None;
+    }
+    names.sort();
+    Some(names)
+}
+
+/// The folder the loop's patterns are expanded in, given the steps in front
+/// of it: `Some(None)` for the session's own folder, `Some(Some(folder))`
+/// after a leading `cd`, and `None` when a step may add an entry or change
+/// the shell the header is read in.
+fn folder_at_the_loop(before: &str, context: super::PathContext<'_>) -> Option<Option<String>> {
+    if before.trim().is_empty() {
+        return Some(None);
+    }
+    let (entered, rest) = cd_prefix(before.trim_start()).unwrap_or_default();
+    if !entered.is_empty() && rest.trim().is_empty() {
+        let folder = entered.strip_prefix("cd ")?.strip_suffix(" && ")?;
+        return entered_folder(folder, context).map(Some);
+    }
+    let steps = before
+        .trim_end()
+        .trim_end_matches(';')
+        .trim_end_matches("&&")
+        .trim_end();
+    let model = crate::parse_command(&crate::CommandModelRequestV1 {
+        command: steps.to_owned(),
+        dialect: "posix".to_owned(),
+        transport: "shell_string".to_owned(),
+        extraction_provenance: "loop-prefix".to_owned(),
+    })
+    .ok()?;
+    (!model.segments.is_empty()
+        && model.segments.iter().all(|step| {
+            super::search::grep::creates_nothing(step)
+                && step.executable.as_deref() != Some("cd")
+                && !changes_shell_state(&step.text)
+        }))
+    .then_some(None)
+}
+
+/// The folder `cd FOLDER` enters, when the text alone says which one it is:
+/// plain characters, no `..`, and nothing `CDPATH` could send elsewhere.
+fn entered_folder(folder: &str, context: super::PathContext<'_>) -> Option<String> {
+    let path = std::path::Path::new(folder);
+    let searched = !path.is_absolute() && !folder.starts_with("./");
+    if !folder.chars().all(|c| plain(c) || c == '/')
+        || folder.split('/').any(|part| part == "..")
+        || (searched && !context.cdpath_unset)
+    {
+        return None;
+    }
+    let entered = std::path::Path::new(context.cwd?).join(path);
+    entered
+        .is_dir()
+        .then(|| entered.to_str().map(str::to_owned))?
+}
+
+/// The list a command's `for` loops unroll to: written over their own words
+/// when those are plain, otherwise over the names the first loop's patterns
+/// match ([`expand`]). A loop may stand alone or among other steps.
 pub(super) fn unrolled(
     command: &str,
     context: super::PathContext<'_>,
     home_dir: Option<&str>,
 ) -> Option<String> {
-    super::for_loop_unroll::unroll_at(command, home_dir)
-        .or_else(|| super::for_loop_unroll::unroll_at(&expand(command, context)?, home_dir))
+    let written = |text: &str| unroll_at(text, home_dir).or_else(|| spliced_loops(text, home_dir));
+    written(command).or_else(|| written(&expand(command, context)?))
 }
 
 /// A character that stays one literal word wherever the shell reads it.
