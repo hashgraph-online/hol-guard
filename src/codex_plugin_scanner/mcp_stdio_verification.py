@@ -180,11 +180,14 @@ def probe_mcp_stdio_server(
         for request_id in pages.requests[field]
         if (page_result := _complete_list_result(replies.get(request_id, {}), field, pages.protocol)) is not None
     )
+    discovery_classification = "protocol"
     if discovery_complete:
+        discovery_classification = "read-only-probe"
         discovery_message = f"MCP discovery responses were observed for {', '.join(sorted(successful_fields))}"
         if "skills" in successful_fields and skill_uri is None:
             discovery_message += ". Skill discovery inspected metadata only"
     elif analyzer_unavailable:
+        discovery_classification = "unavailable"
         discovery_message = "Tool schema analyzer unavailable. Reinstall the scanner with its dependencies and retry."
     elif invalid_tools:
         discovery_message = "Check tool schemas for invalid fields, unsupported dialects or excessive complexity"
@@ -292,7 +295,7 @@ def probe_mcp_stdio_server(
             f"stdio discovery:{name}",
             discovery_complete,
             discovery_message,
-            "read-only-probe" if discovery_complete else "unavailable" if analyzer_unavailable else "protocol",
+            discovery_classification,
         ),
         VerificationCase(
             "mcp",
