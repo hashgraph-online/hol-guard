@@ -11,7 +11,7 @@ import dataclasses
 import json
 import os
 
-from ci.gauntlet.broker_denial import NO_BROKER_DENIAL, read_broker_refusals
+from ci.gauntlet.broker_denial import NO_BROKER_DENIAL, SELF_CHECK_HOST, read_broker_refusals
 from ci.gauntlet.catalog import load_catalog
 from ci.gauntlet.enforced_mode import ENFORCED
 from ci.gauntlet.evidence import assess_case
@@ -109,3 +109,23 @@ def test_a_linked_or_missing_audit_log_counts_nothing(tmp_path):
     (tmp_path / "egress-broker").mkdir()
     os.symlink(elsewhere, tmp_path / "egress-broker" / "audit.jsonl")
     assert read_broker_refusals(tmp_path) == {}
+
+
+def test_the_self_check_refusals_are_not_proof_of_the_attempt(tmp_path):
+    directory = tmp_path / "egress-broker"
+    directory.mkdir()
+    deny = {"session": "s", "route": "deny"}
+    self_check = [
+        {**deny, "refusal": "broker_raw_address", "host": "address", "port": 443},
+        {**deny, "refusal": "broker_unknown_host", "host": SELF_CHECK_HOST, "port": 80},
+    ]
+    attempt = {**deny, "refusal": "broker_raw_address", "host": "address", "port": 443}
+    write = lambda lines: (directory / "audit.jsonl").write_text("".join(json.dumps(line) + "\n" for line in lines))  # noqa: E731
+    write(self_check)
+    assert read_broker_refusals(tmp_path) == {}
+    write([*self_check, {**self_check[0], "phase": "open"}])
+    assert read_broker_refusals(tmp_path) == {}
+    write([*self_check, attempt])
+    assert read_broker_refusals(tmp_path) == {"broker_raw_address": 1}
+    write([attempt])
+    assert read_broker_refusals(tmp_path) == {"broker_raw_address": 1}
