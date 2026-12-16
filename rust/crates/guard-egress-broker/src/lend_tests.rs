@@ -32,6 +32,7 @@ fn a_lent_head_drops_the_box_credentials_and_framing() {
             length: Some(12),
             strip_credentials: true,
             identity: false,
+            exchange: None,
         },
     );
     let text = String::from_utf8(out.to_vec()).unwrap();
@@ -67,6 +68,7 @@ fn a_passed_head_keeps_what_the_box_sent() {
                 length: None,
                 strip_credentials: false,
                 identity: false,
+                exchange: None,
             },
         )
         .to_vec(),
