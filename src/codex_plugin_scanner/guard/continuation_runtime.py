@@ -103,8 +103,9 @@ def continue_request_after_application(
         if previous is None:
             return pending()
     if previous is not None:
-        _persist_attempt(store, request_id=request_id, action=normalized_action, offer=offer, result=previous, now=now)
-        return _payload(offer, previous, replayed=True)
+        return _persist_attempt(
+            store, request_id=request_id, action=normalized_action, offer=offer, result=previous, now=now
+        )
     if not isinstance(claim_id, str) or not claim_id:
         raise ValueError("continuation claim unavailable")
     dispatch = admission.get("dispatch")
@@ -115,16 +116,6 @@ def continue_request_after_application(
         pending_response = pending()
     notice = admission["notice"]
     coordinator = ContinuationCoordinator[object](
-        record_attempt=lambda offer, action, result: _persist_attempt(
-            store,
-            request_id=request_id,
-            action=action,
-            offer=offer,
-            result=result,
-            now=now,
-            claim_id=claim_id,
-        ),
-        notify_manual_retry=lambda _offer, _result: _notify_manual_retry(store, request_id, notice),
         now=lambda: observed_at,
         store_plan=StoreContinuationPlan(
             guard_home=str(store.guard_home),
@@ -135,22 +126,24 @@ def continue_request_after_application(
         attached_hook_waits=True,
     )
     try:
-        result = coordinator.continue_after_application(
+        result = coordinator.execute_admitted(
             offer,
             action=normalized_action,
             timeout_seconds=timeout_seconds,
             cancelled=cancelled,
-            _admitted_dispatch=dispatch,
+            dispatch=dispatch,
         )
     except ContinuationPendingError:
         # Do not publish terminal evidence for a send whose answer was lost.
         if not isinstance(pending_response, dict):
             raise ValueError("missing pending continuation projection") from None
         return pending_response
-    _, _, authoritative = _stored_continuation_replay(store, request_id, offer=offer, action=normalized_action)
-    if authoritative is not None:
-        return _payload(offer, authoritative, replayed=authoritative.evidence_id != result.evidence_id)
-    return _payload(offer, result, replayed=False)
+    publication = _persist_attempt(
+        store, request_id=request_id, action=normalized_action, offer=offer, result=result, now=now, claim_id=claim_id
+    )
+    if publication.get("localManualRetryNotification") is True:
+        _notify_manual_retry(store, request_id, notice)
+    return publication
 
 
 def _request_offer_args(
@@ -250,7 +243,7 @@ def continuation_offer_payload(
     return native_runner_authority("continuation_public_offer", offer_args)
 
 
-def _finalize_persist_attempt(
+def _persist_attempt(
     store: GuardStore,
     *,
     request_id: str,
@@ -259,8 +252,7 @@ def _finalize_persist_attempt(
     result: ContinuationResult,
     now: str,
     claim_id: str | None = None,
-    approval_decision: Mapping[str, object] | None = None,
-) -> bool:
+) -> dict[str, object]:
     fields = dict(
         request_id=request_id,
         action=action,
@@ -268,14 +260,14 @@ def _finalize_persist_attempt(
         result=result_wire(result),
         now=now,
         claim_id=claim_id,
-        approval_decision=approval_decision,
+        approval_decision=None,
     )
     try:
         cwd = str(Path.cwd())
     except OSError:
         cwd = None
     try:
-        finalized = continuation_store_call(store, "store_finalize_current", cwd=cwd, **fields)
+        finalized = continuation_store_call(store, "store_finalize_current", cwd=cwd, publish=True, **fields)
     except NativeRunnerAuthorityRefusalError as error:
         # The older resident proved it did not recognize this write. Any
         # transport or finalization failure leaves delivery uncertain.
@@ -288,7 +280,17 @@ def _finalize_persist_attempt(
             prior=store.get_request_resume(request_id),
             **fields,
         )
-    return cast(bool, finalized["finalized"])
+    if "publication" in finalized:
+        return cast(dict[str, object], finalized["publication"])
+    # Earlier writers acknowledged the transaction without projecting its winner.
+    if claim_id is None:
+        return _payload(offer, result, replayed=True)
+    _, _, authoritative = _stored_continuation_replay(store, request_id, offer=offer, action=action)
+    if authoritative is not None:
+        return _payload(offer, authoritative, replayed=authoritative.evidence_id != result.evidence_id)
+    if finalized["finalized"] is not True:
+        raise RuntimeError("continuation publication missing bound evidence")
+    return _payload(offer, result, replayed=False)
 
 
 def _snapshot_source(request_row: Mapping[str, object] | None) -> str | None:
@@ -338,27 +340,6 @@ def _stored_continuation_replay(
             )
         offer = offer_dto(selected)
     return offer, plan["offer_hash"], result_dto(plan["result"])
-
-
-def _persist_attempt(
-    store: GuardStore,
-    *,
-    request_id: str,
-    action: ContinuationAction,
-    offer: ContinuationOffer,
-    result: ContinuationResult,
-    now: str,
-    claim_id: str | None = None,
-) -> None:
-    _ = _finalize_persist_attempt(
-        store,
-        request_id=request_id,
-        action=action,
-        offer=offer,
-        result=result,
-        now=now,
-        claim_id=claim_id,
-    )
 
 
 def _notify_manual_retry(store: GuardStore, request_id: str, notice: Mapping[str, str]) -> None:

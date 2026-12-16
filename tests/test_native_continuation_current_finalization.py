@@ -75,6 +75,12 @@ def test_claim_replay_never_splits_the_atomic_write(
         assert writes == ["continuation_store_begin"]
         assert store.get_request_resume("admit") is None
         return
+
+    def unexpected_read(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("a current writer must return publication without a second read or projection")
+
+    monkeypatch.setattr(store, "get_request_continuation_replay", unexpected_read)
+    monkeypatch.setattr("codex_plugin_scanner.guard.continuation_runtime._payload", unexpected_read)
     first = continue_request_after_application(store, request_row=request, action="block", now=NOW)
     second = continue_request_after_application(store, request_row=request, action="block", now=NOW)
     assert first["continuationEvidenceId"] == second["continuationEvidenceId"]

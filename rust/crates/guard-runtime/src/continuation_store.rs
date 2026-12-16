@@ -120,6 +120,24 @@ fn project_current(connection: &Connection, args: &Value) -> StoreResult<Value> 
     Ok(finalization)
 }
 
+// Resolve the winner while the same transaction still owns the snapshot.
+// A losing claimant must never publish its proposed evidence or notification.
+fn publication(args: &Value, prior: &Value, finalized: bool) -> StoreResult<Value> {
+    use crate::continuation_authority_op::{project, replay};
+    let mut fields = json!({"offer":args["offer"], "action":args["action"], "prior":prior});
+    let result = replay(&fields).map_err(StoreError::Invalid)?["result"].take();
+    if result.is_null() || (finalized && result["evidence_id"] != args["result"]["evidence_id"]) {
+        return runtime_error("continuation publication missing bound evidence");
+    }
+    fields["result"] = result;
+    let key = if finalized && args["claim_id"].is_string() {
+        "payload"
+    } else {
+        "replayed_payload"
+    };
+    Ok(project(&fields).map_err(StoreError::Invalid)?[key].take())
+}
+
 fn sqlite_exception(error: &rusqlite::Error) -> &'static str {
     // CPython Modules/_sqlite/util.c selects by the primary SQLite result code.
     let rusqlite::Error::SqliteFailure(code, _) = error else {
@@ -168,7 +186,7 @@ fn run(args: &Value) -> StoreResult<Value> {
         None
     };
     let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let output = match string(args, "call")? {
+    let mut output = match string(args, "call")? {
         "store_begin" => admission::begin(&tx, args)?,
         "store_claim" => claim(&tx, args)?,
         call @ ("store_finalize" | "store_finalize_current") => {
@@ -198,12 +216,19 @@ fn run(args: &Value) -> StoreResult<Value> {
         }
         _ => return Err(StoreError::Invalid("continuation_call_invalid")),
     };
+    if args["call"] == "store_finalize_current"
+        && args["publish"] == true
+        && args["approval_decision"].is_null()
+    {
+        let prior = crate::codex_request_resume_store::resume(&tx, string(args, "request_id")?)?
+            .ok_or(StoreError::Invalid("continuation_resume_missing"))?;
+        output["publication"] = publication(args, &prior, output["finalized"] == true)?;
+    }
     if output.get("finalized") == Some(&Value::Bool(false)) {
         return Ok(output);
     }
     let changes = tx.total_changes();
     tx.commit()?;
-    let mut output = output;
     output["database_key"] = json!(database_key);
     output["outbox_generation"] = if changes > 0 {
         let exists = query_one(&connection,"select name from sqlite_master where type='table' and name='guard_review_outbox_wake_state'",&[])?;
