@@ -210,6 +210,13 @@ def test_nested_inline_label_limit_reports_partial_coverage(tmp_path: Path) -> N
     assert "nesting limit" in gap.message
 
 
+def test_multiline_image_description_does_not_claim_a_block_offset(tmp_path: Path) -> None:
+    root = _skill(tmp_path, "a\nb\n![x [Setup](help.md)](https://example.org/map.png)\n[More](more.md)")
+    check, gap = skill_file_references.check_skill_file_references(root, "skill-file-references:0")
+    assert gap is None
+    assert [finding.line_number for finding in check.findings] == [None, 8]
+
+
 def test_checks_nested_markdown_references_inside_image_descriptions(tmp_path: Path) -> None:
     root = _skill(
         tmp_path,

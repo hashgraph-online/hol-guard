@@ -668,7 +668,9 @@ use guard_hook_payload::{hook_adapter_cline_tables, hook_adapter_pyjson, hook_ad
 pub use guard_hook_payload::{
     hook_adapter_prepare, hook_adapter_prepare_cline, hook_adapter_value,
 };
+pub mod enforcement_mode;
 pub mod harness_delivery;
+pub mod harness_profile_set;
 #[path = "adapters/hook/hook_adapter_redact.rs"]
 mod hook_adapter_redact;
 #[path = "adapters/hook/hook_adapter_secret_path.rs"]
