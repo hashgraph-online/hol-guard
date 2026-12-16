@@ -61,6 +61,7 @@ fn several_values_in_one_printed_word_are_allowed() {
             "echo \"$(ls docs | wc -l) / $(ls | wc -l)\"; ls docs",
             "printf '%s\\n' \"$(uname -s) $(uname -m)\"",
             "for f in README.md docs/guide.md; do echo \"$(wc -l < $f) $(head -1 $f)\"; done",
+            "for f in README.md docs/guide.md; do echo \"$(wc -l < \"$f\") $(head -1 \"$f\")\"; done",
         ] {
             let action = action(&home, &app, harness, command);
             if action != "allow" {

@@ -52348,7 +52348,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "for f in src/*.ts; do echo \"$(wc -l < \"$f\") $(head -1 \"$f\")\"; done"
+        "command": "for f in src/one.ts src/two.ts; do echo \"$(wc -l < \"$f\") $(head -1 \"$f\")\"; done"
       },
       "cwd": "worktree",
       "expect": "allow"
