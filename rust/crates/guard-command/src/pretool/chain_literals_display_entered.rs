@@ -92,10 +92,57 @@ fn entry(chars: &[char]) -> Option<(usize, String)> {
         ('\n', _) => at + 1,
         _ => return None,
     };
-    let backgrounds = (end..chars.len()).any(|at| {
-        chars[at] == '&' && chars.get(at + 1) != Some(&'&') && !matches!(chars[at - 1], '&' | '>')
-    });
-    (!backgrounds).then(|| (end, chars[word_start..word_end].iter().collect()))
+    (!backgrounds(&chars[end..])).then(|| (end, chars[word_start..word_end].iter().collect()))
+}
+
+/// Whether a step in `text` may be put in the background. An `&` inside a
+/// plain quoted word is text, as in `echo "lines & files"`. Where the quotes
+/// cannot be followed character by character, every lone `&` counts.
+fn backgrounds(text: &[char]) -> bool {
+    let quoted = quoted_text(text);
+    (0..text.len()).any(|at| {
+        text[at] == '&'
+            && text.get(at + 1) != Some(&'&')
+            && (at == 0 || !matches!(text[at - 1], '&' | '>'))
+            && !quoted.as_ref().is_some_and(|quoted| quoted[at])
+    })
+}
+
+/// Which characters stand inside quotes, outside any expansion. `None` when an
+/// escape, a comment, a heredoc, a backtick or an expansion that holds quotes
+/// or brackets of its own could leave this walk out of step with the shell.
+fn quoted_text(text: &[char]) -> Option<Vec<bool>> {
+    let mut quoted = vec![false; text.len()];
+    let mut quote = None;
+    let mut at = 0;
+    while at < text.len() {
+        let c = text[at];
+        let next = text.get(at + 1);
+        match (quote, c) {
+            (Some('\''), _) if c != '\'' => quoted[at] = true,
+            (_, '\\' | '`') | (None, '#') => return None,
+            (None, '<') if next == Some(&'<') => return None,
+            (None, '$') if matches!(next, Some('\'' | '"')) => return None,
+            (_, '$') if matches!(next, Some('(' | '{')) => {
+                let closes = if next == Some(&'(') { ')' } else { '}' };
+                let body = &text[at + 2..];
+                let end = body.iter().position(|&c| c == closes)?;
+                if body[..end]
+                    .iter()
+                    .any(|c| matches!(c, '\'' | '"' | '\\' | '`' | '(' | '{' | '#'))
+                {
+                    return None;
+                }
+                at += end + 2;
+            }
+            (None, '\'' | '"') => quote = Some(c),
+            (Some(open), _) if open == c => quote = None,
+            (Some(_), _) => quoted[at] = true,
+            (None, _) => {}
+        }
+        at += 1;
+    }
+    quote.is_none().then_some(quoted)
 }
 
 #[cfg(test)]

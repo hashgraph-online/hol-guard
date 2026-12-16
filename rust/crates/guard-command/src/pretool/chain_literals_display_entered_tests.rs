@@ -67,3 +67,30 @@ fn only_a_literal_directory_every_later_step_runs_in_is_read() {
     }
     assert!(enters("cd a && make 2>&1 && ls"));
 }
+
+#[test]
+fn an_ampersand_inside_a_plain_quoted_word_is_text() {
+    for command in [
+        "cd src && echo \"lines & files: $(wc -l < one.ts)\"",
+        "cd src && echo 'a & b' && ls",
+        "cd src && gh api \"repos/example-org/site/pulls?state=open&per_page=5\"",
+        "cd src && echo \"${name} & $(ls)\"",
+    ] {
+        assert!(enters(command), "{command}");
+    }
+    for command in [
+        "cd src && echo \"a\" & echo \"b\"",
+        "cd src && echo 'a' & ls",
+        "cd src && echo \\\" & echo \\\"",
+        "cd src && echo \\' & echo \\'",
+        "cd src && ls # it's\nmake & echo 'b'",
+        "cd src && cat <<E\nit's\nE\nmake & echo 'b'",
+        "cd src && echo $'it\\'s' & echo 'b'",
+        "cd src && echo \"$(echo '\"')\" & echo \"b\"",
+        "cd src && echo \"$(make & ls)\"",
+        "cd src && echo \"${a:-'}\" & echo \"'\"",
+        "cd src && echo \"a & b",
+    ] {
+        assert!(!enters(command), "{command}");
+    }
+}
