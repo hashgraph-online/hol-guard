@@ -40,7 +40,7 @@ async function runGuardCloudConnectFlow(signal, emit, deps = defaultGuardCloudCo
   const emitIfLive = (state) => {
     if (signal.aborted) return;
     if (deps.start === startNetworkConsent && state.status === "error") {
-      emit({ status: "error", message: "Networks access wasn’t confirmed. Retry to review the request in Guard Cloud.", manualUrl: null });
+      emit({ status: "error", message: "Clusters access wasn’t confirmed. Retry to review the request in Guard Cloud.", manualUrl: null });
       return;
     }
     emit(state);

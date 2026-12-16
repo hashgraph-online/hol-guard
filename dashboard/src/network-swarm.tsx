@@ -83,13 +83,13 @@ export function NetworkSwarm({ networkName, agents, loading, unavailable }: {
       </label>
     </div>
     {list ? <>
-      <label className="block font-semibold text-sm text-brand-dark">Search this Network
+      <label className="block font-semibold text-sm text-brand-dark">Search this Cluster
         <input type="search" autoComplete="off" spellCheck={false} value={query} placeholder="Name, provider or agent ID"
           className="mt-1 block min-h-11 w-full rounded-lg border border-slate-400 px-3 font-normal"
           onChange={event => setQuery(event.target.value)} />
       </label>
       <p role="status" className="text-sm text-slate-700">{results.length} of {members.length} shown</p>
-      <ul className="max-h-96 divide-y divide-slate-200 overflow-auto" aria-label="Network agents">
+      <ul className="max-h-96 divide-y divide-slate-200 overflow-auto" aria-label="Cluster agents">
       {results.map(agent => <li key={agent.agent_id} className="break-all">
         <button type="button" className="w-full rounded-lg px-3 py-3 text-left text-sm aria-pressed:bg-blue-50"
           aria-pressed={current.agent_id === agent.agent_id} onClick={() => select(agent.agent_id)}>

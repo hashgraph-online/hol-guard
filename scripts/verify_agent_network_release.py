@@ -49,13 +49,13 @@ def verify_worker(runtime: Path, *, expected_alpha: bool) -> None:
     )
     hello, query, local = (json.loads(line)["outcome"] for line in result.stdout.splitlines())
     if local["status"] != "ok" or local["result"]["version"] != "0":
-        raise ValueError("local context unavailable after Network context denial")
+        raise ValueError("local context unavailable after Cluster context denial")
     features = {key for key in hello["result"]["capabilities"] if key.startswith("network_context_")}
     expected = {"network_context_quarantine.v1", "network_context_source_admission.v1"}
     if features != (expected if expected_alpha else set()):
-        raise ValueError("wrong Network context capabilities for the release channel")
+        raise ValueError("wrong Cluster context capabilities for the release channel")
     if query.get("error") != "AccessDenied" or query.get("dispatched") is not expected_alpha:
-        raise ValueError("unexpected Network context dispatch or access to an unreviewed package")
+        raise ValueError("unexpected Cluster context dispatch or access to an unreviewed package")
 
 
 def verify_runtime(runtime: Path, *, expected_alpha: bool) -> None:
@@ -82,9 +82,9 @@ def verify_runtime(runtime: Path, *, expected_alpha: bool) -> None:
             settings = response["config"]["native_settings"]
             if expected_alpha:
                 if settings.get(ELIGIBILITY_KEY) is not True or settings.get(SETTINGS_KEY) is not enabled:
-                    raise ValueError("alpha runtime does not enforce the Agent Networks opt-in")
+                    raise ValueError("alpha runtime does not enforce the Agent Clusters opt-in")
             elif ELIGIBILITY_KEY in settings or SETTINGS_KEY in settings:
-                raise ValueError("Agent Networks settings exposed in an ineligible runtime")
+                raise ValueError("Agent Clusters settings exposed in an ineligible runtime")
 
 
 def main() -> int:
@@ -103,9 +103,9 @@ def main() -> int:
         try:
             verify_runtime(args.runtime, expected_alpha=allowed)
         except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as error:
-            print(f"Agent Networks native release check failed: {error}", file=sys.stderr)
+            print(f"Agent Clusters native release check failed: {error}", file=sys.stderr)
             return 1
-        print(f"Agent Networks native release check passed (alpha={str(allowed).lower()})")
+        print(f"Agent Clusters native release check passed (alpha={str(allowed).lower()})")
         return 0
     print("agent_network_alpha_eligible=true" if allowed else "agent_network_alpha_eligible=false")
     return 0 if allowed else 1

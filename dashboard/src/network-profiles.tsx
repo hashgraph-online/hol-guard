@@ -132,7 +132,7 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: 
         const connected = result.profiles[0].name === input.name
           ? "Device connected."
           : "Already connected. We kept your existing work name. Choose Rename to change it.";
-        setNotice(onInviteSetup ? connected : connected + " Choose a Network to join or create your own.");
+        setNotice(onInviteSetup ? connected : connected + " Choose a Cluster to join or create your own.");
       }
       if (input.action === "create") {
         returnFocus.current = null;
@@ -174,7 +174,7 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: 
         <h2 className="font-semibold">This device</h2>
         <p className="text-slate-600">{inviteExpired ? "Your private profile is separate from the expired invite." : onInviteSetup
           ? "Optional. Set up your work profile here. Your invite stays on this device and your work name stays out of the join request."
-          : "Your agent apps can stay closed while you set up this device and join a Network. An agent needs an active session and your permission to reply."}</p>
+          : "Your agent apps can stay closed while you set up this device and join a Cluster. An agent needs an active session and your permission to reply."}</p>
       </div>
       <ActionButton variant="quiet" aria-expanded={open} onClick={() => {
         if (open) return close();

@@ -348,8 +348,11 @@ impl Staging {
             input.push_str(id);
             input.push('\n');
         }
-        input.push_str("--not\n");
+        // `^id` rather than a `--not` line: git before 2.42 refuses pseudo
+        // options on `rev-list --stdin` ("options not supported in --stdin
+        // mode"), and macOS ships such a git at /usr/bin/git.
         for id in nots {
+            input.push('^');
             input.push_str(id);
             input.push('\n');
         }
