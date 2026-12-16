@@ -143,6 +143,30 @@ fn the_plugin_hands_cigar_notes_to_the_prompt_on_every_platform() {
     }
 }
 
+/// Guard runs one plugin call at a time, so the optional prompt lookup must
+/// never make a shell tool review fail with "already in progress": it skips
+/// while a review runs, and a review waits for a running lookup.
+#[test]
+fn a_prompt_lookup_never_takes_the_tool_review_slot() {
+    let case = &cases()[0];
+    for windows in [false, true] {
+        let answer = render_for_platform(&case["args"], windows).unwrap();
+        let source = answer["source"].as_str().unwrap();
+        assert!(
+            source.contains("if (!prompt || fallbackInFlight || promptLookup !== null) {"),
+            "windows={windows}"
+        );
+        let review = source.find("\"tool.execute.before\": async (").unwrap();
+        let wait = source[review..]
+            .find("await waitForPromptLookup(deadlineMs);")
+            .unwrap();
+        let call = source[review..]
+            .find("result = await runGuardHook(")
+            .unwrap();
+        assert!(wait < call, "windows={windows}");
+    }
+}
+
 #[test]
 fn a_request_with_a_missing_extra_or_mistyped_field_is_refused() {
     let base = cases()[0]["args"].clone();

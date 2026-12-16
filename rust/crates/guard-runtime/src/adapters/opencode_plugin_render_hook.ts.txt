@@ -24,6 +24,28 @@ async function runGuardHook(
   });
 }
 
+// A prompt lookup only adds a note, so it never takes the single Guard call
+// slot from a tool review: it skips while a review runs, and a review that
+// arrives during a lookup waits for it within the review's own deadline.
+let promptLookup: Promise<unknown> | null = null;
+
+async function waitForPromptLookup(deadlineMs: number) {
+  const pending = promptLookup;
+  if (pending === null) {
+    return;
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    pending.catch(() => undefined),
+    new Promise((resolve) => {
+      timer = setTimeout(resolve, Math.max(0, deadlineMs - Date.now()));
+    }),
+  ]);
+  if (timer !== undefined) {
+    clearTimeout(timer);
+  }
+}
+
 function parseGuardPayload(stdout: string): Record<string, unknown> | null {
   const trimmed = stdout.trim();
   if (!trimmed) {
@@ -210,13 +232,14 @@ export const HolGuardPretoolPlugin = async ({
       output: { message: { id: string; sessionID: string }; parts: Array<Record<string, unknown>> },
     ) => {
       const prompt = typedPrompt(output.parts);
-      if (!prompt) {
+      if (!prompt || fallbackInFlight || promptLookup !== null) {
         return;
       }
       const workspace = directory || process.cwd();
       let result;
+      let lookup: Promise<Awaited<ReturnType<typeof runGuardHook>>> | undefined;
       try {
-        result = await runGuardHook(
+        lookup = runGuardHook(
           workspace,
           {
             hook_event_name: "UserPromptSubmit",
@@ -230,8 +253,14 @@ export const HolGuardPretoolPlugin = async ({
           },
           Date.now() + GUARD_HOOK_TIMEOUT_MS,
         );
+        promptLookup = lookup;
+        result = await lookup;
       } catch {
         return;
+      } finally {
+        if (promptLookup === lookup) {
+          promptLookup = null;
+        }
       }
       // Only the note is taken from this answer: OpenCode prompts have never
       // gone through Guard's review, and this plugin keeps it that way.
@@ -261,6 +290,7 @@ export const HolGuardPretoolPlugin = async ({
       }
       const workspace = effectiveWorkingDirectory(directory, output.args?.workdir);
       const deadlineMs = Date.now() + GUARD_HOOK_TIMEOUT_MS;
+      await waitForPromptLookup(deadlineMs);
       let result;
       try {
         result = await runGuardHook(
