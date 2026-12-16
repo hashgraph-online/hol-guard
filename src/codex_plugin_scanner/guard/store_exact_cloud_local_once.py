@@ -359,7 +359,12 @@ def _live_lookup(
     except NativeGuardStoreUnavailable as error:
         if error.reason != _NATIVE_EVIDENCE_REQUIRED:
             raise
-        args, evidence_error = _live_authority_args(owner, load_request(), now=now)
+        request = load_request()
+        # Only older residents ask for caller evidence on a block. Let the
+        # completion call record it even if the policy key is unavailable.
+        if project and request.get("resolution_action") != "allow":
+            return None, {"authority_resolved": False, "precheck": None}
+        args, evidence_error = _live_authority_args(owner, request, now=now)
         # This lookup can record an integrity audit. Never repeat it on a lost reply.
         reply = owner._native_store_call("codex_live_allow_authority", {**args, **options})
         decision = reply
