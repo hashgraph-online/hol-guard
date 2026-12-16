@@ -77,7 +77,14 @@ pub(crate) fn fetch(box_tls: &mut BoxTls, request: &Request<'_>) -> Event {
         Ok(upstream) => upstream,
         Err(refusal) => return deny(box_tls, 502, refusal),
     };
-    let outgoing = outgoing_head(head, &host_header(destination, 443), named.is_some());
+    let exchanges = &session.context.exchanges;
+    let exchange = exchange_at(exchanges, destination);
+    let outgoing = outgoing_head(
+        head,
+        &host_header(destination, 443),
+        named.is_some(),
+        exchange,
+    );
     if upstream
         .tls
         .write_all(&outgoing)
@@ -88,12 +95,25 @@ pub(crate) fn fetch(box_tls: &mut BoxTls, request: &Request<'_>) -> Event {
     }
     let limit = shared.config.max_web_read_response;
     let mut framed = response_frame::response(&mut upstream.tls, head);
+    // A request that carried an exchanged value has its answer screened for
+    // that value, as the bound-host route does: a registry that repeats it
+    // would hand the box the real secret.
+    let known = session.context.credentials.known();
     let Some(artifact) = named else {
-        let (received, _) = copy_bounded(&mut framed, box_tls, limit);
-        drop(framed);
+        let (received, stopped) = if exchange.is_some() {
+            match crate::response_screen::relay(framed, box_tls, known, true, None::<fn(&[u8])>) {
+                Ok(copied) => copied,
+                Err(refusal) => return deny(box_tls, 502, refusal),
+            }
+        } else {
+            let (received, _) = copy_bounded(&mut framed, box_tls, limit);
+            drop(framed);
+            (received, false)
+        };
         return Event {
             sent: outgoing.len() as u64,
             received,
+            refusal: stopped.then_some(Refusal::KnownSecret.code()),
             ..upstream.through
         };
     };
@@ -102,6 +122,9 @@ pub(crate) fn fetch(box_tls: &mut BoxTls, request: &Request<'_>) -> Event {
         return deny(box_tls, 502, Refusal::Upstream);
     };
     drop(framed);
+    if exchange.is_some() && known.found_in(&read.raw) {
+        return deny(box_tls, 502, Refusal::KnownSecret);
+    }
     let through = Event {
         sent: outgoing.len() as u64,
         ..upstream.through
@@ -178,8 +201,14 @@ pub(crate) fn bodyless(status: u16, location: Option<&str>) -> Vec<u8> {
 
 /// The request upstream, rebuilt from parsed parts. An artifact is asked
 /// for whole and with no content coding: range and conditional-range
-/// headers are dropped.
-pub(crate) fn outgoing_head(head: &Head, host: &str, artifact: bool) -> Vec<u8> {
+/// headers are dropped. A host the gate binds a workspace secret to gets
+/// each placeholder exchanged, as the credential route does.
+pub(crate) fn outgoing_head(
+    head: &Head,
+    host: &str,
+    artifact: bool,
+    exchange: Option<(&crate::exchange::Exchanges, &crate::Host)>,
+) -> Vec<u8> {
     let mut out = format!(
         "{} {} HTTP/1.1\r\nHost: {host}\r\n",
         head.method, head.target
@@ -193,7 +222,12 @@ pub(crate) fn outgoing_head(head: &Head, host: &str, artifact: bool) -> Vec<u8> 
         {
             continue;
         }
-        out.push_str(&format!("{name}: {value}\r\n"));
+        match exchange {
+            Some((exchanges, bound)) => {
+                out.push_str(&format!("{name}: {}\r\n", exchanges.swapped(bound, &value)))
+            }
+            None => out.push_str(&format!("{name}: {value}\r\n")),
+        }
     }
     if artifact {
         out.push_str("Accept-Encoding: identity\r\n");
@@ -262,6 +296,17 @@ pub(crate) fn read_whole<R: std::io::BufRead>(
         complete: !cut && framed.complete(),
         location: framed.location().map(str::to_owned),
     })
+}
+
+/// The exchange for `destination`, when its host is bound. The real value
+/// goes only to the registry's HTTPS port, the one the credential route
+/// lends on; another port on the host gets none.
+fn exchange_at<'a>(
+    exchanges: &'a crate::exchange::Exchanges,
+    destination: &'a crate::host::Destination,
+) -> Option<(&'a crate::exchange::Exchanges, &'a crate::Host)> {
+    (destination.port == 443 && exchanges.binds(&destination.host))
+        .then_some((exchanges, &destination.host))
 }
 
 #[cfg(test)]
