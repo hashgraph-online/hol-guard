@@ -29,10 +29,13 @@ use crate::pretool::curl_reads::url_secrets::carries_secret;
 use crate::pretool::curl_reads::LOCAL_ADMIN_PORTS;
 
 /// The risk categories a quiet action may carry. Anything else Guard flagged keeps its review.
-const ROUTINE: [&str; 3] = [
+/// A high-stakes step on a loopback development origin stays quiet: the app is the developer's
+/// own, and no real payment, account or install sits behind it (PRD B3, D10).
+const ROUTINE: [&str; 4] = [
     "browser_navigation",
     "browser_inspection",
     "browser_interaction",
+    "browser_high_stakes_step",
 ];
 
 /// The facts the quiet set decides from.

@@ -117,16 +117,20 @@ class ContinuationCoordinator(Generic[ExecutionPlan]):
         action: ContinuationAction,
         timeout_seconds: float,
         cancelled: Callable[[], bool] = lambda: False,
+        _admitted_dispatch: dict[str, Any] | None = None,
     ) -> ContinuationResult:
         if timeout_seconds <= 0:
             raise ValueError("continuation timeout must be positive")
-        plan = application_projection(
-            "dispatch",
-            offer=offer_wire(offer),
-            action=action,
-            now=self._now().isoformat(),
-            attached_hook_waits=self._attached_hook_waits,
-        )
+        # Standalone coordinators and earlier stores have no admission plan.
+        plan = _admitted_dispatch
+        if plan is None:
+            plan = application_projection(
+                "dispatch",
+                offer=offer_wire(offer),
+                action=action,
+                now=self._now().isoformat(),
+                attached_hook_waits=self._attached_hook_waits,
+            )
         key = (offer.correlation_id, action, plan["identity_hash"])
         previous = self._completed.get(key)
         if previous is not None:
