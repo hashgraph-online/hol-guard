@@ -20,6 +20,7 @@ use crate::audit::{self, Audit};
 use crate::authority::Authority;
 use crate::host::{Destination, Host};
 use crate::limits::{Deadline, Slot};
+pub use crate::policy::refusal_text;
 use crate::policy::{self, Refusal, Route};
 use crate::request::{read_head, Head};
 use crate::resolve::Resolve;
@@ -390,7 +391,7 @@ fn connect(
                 ..through
             }
         }
-        Route::WebRead | Route::Credential(_) | Route::Outbox => {
+        Route::WebRead | Route::Credential(_) | Route::Outbox | Route::Registry(_) => {
             terminate::tls(stream, shared, session, &destination, route, rest)
         }
     }
@@ -417,9 +418,13 @@ pub(crate) fn open_upstream(
             .map(|address| SocketAddr::new(address, destination.port))
             .collect()
     } else {
-        if matches!(route, Route::WebRead) {
+        if matches!(
+            route,
+            Route::WebRead | Route::Registry(crate::pins::PinSource::ProjectRegistry)
+        ) {
             // Each lookup of an unknown name spends budget: the name itself
-            // is data leaving the box.
+            // is data leaving the box. A registry only the project's files
+            // name is held to the same rule.
             let Host::Name(name) = &destination.host else {
                 return Err(Refusal::RawAddress);
             };
@@ -444,41 +449,6 @@ pub(crate) fn open_upstream(
         }
     }
     Err(Refusal::Upstream)
-}
-
-/// The one-sentence answer a box client sees for a refusal. No link, no
-/// approval, no wait (the same rule as every in-box denial note).
-pub fn refusal_text(refusal: Refusal) -> &'static str {
-    match refusal {
-        Refusal::GuardService | Refusal::LocalService => {
-            "HOL Guard's sandbox does not reach local services the project has not declared."
-        }
-        Refusal::RawAddress => "HOL Guard's sandbox reaches the network by host name only.",
-        Refusal::UnknownHost => {
-            "HOL Guard's strict sandbox reaches only hosts this project uses."
-        }
-        Refusal::WebReadMethod | Refusal::WebReadBody | Refusal::WebReadTarget => {
-            "HOL Guard's sandbox sends only short GET and HEAD requests to hosts this project does not use."
-        }
-        Refusal::WebReadBudget => {
-            "HOL Guard's sandbox has used this session's allowance for hosts this project does not use."
-        }
-        Refusal::InternalAddress => {
-            "HOL Guard's sandbox does not reach private network addresses."
-        }
-        Refusal::Unresolved => "HOL Guard's sandbox could not resolve that host name.",
-        Refusal::BadRequest => "HOL Guard's sandbox could not read that request.",
-        Refusal::ProxyIdentity => "HOL Guard's sandbox proxy did not recognize this session.",
-        Refusal::Busy => "HOL Guard's sandbox proxy is busy; try again shortly.",
-        Refusal::Upstream => "HOL Guard's sandbox could not reach that host.",
-        Refusal::KnownSecret => {
-            "HOL Guard's sandbox does not send a credential it holds for this run anywhere but where it lends it."
-        }
-        Refusal::HeldEffect => {
-            "HOL Guard's sandbox does not push to a remote from inside a contained run."
-        }
-        Refusal::RequestBody => "HOL Guard's sandbox could not check that request body.",
-    }
 }
 
 pub(crate) fn respond(stream: &mut impl Write, status: u16, refusal: Refusal) -> io::Result<()> {

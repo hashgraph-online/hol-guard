@@ -138,4 +138,13 @@ const templateStarted = Date.now();
 maskProseSecrets(`https://${"${".repeat(50000)}`);
 assert(Date.now() - templateStarted < 2000, "T-SMK 16c: unclosed templates stay fast");
 
+const templateKey = "a1B2c3D4".repeat(3);
+assert(
+  !maskProseSecrets("open https://${a/" + templateKey + "}/x").includes(templateKey),
+  "T-SMK 17: a key inside a host placeholder stays hidden",
+);
+assert(
+  maskProseSecrets("Open //demo:shortpass@host.test/path") === `Open //${MASKED_VALUE}@host.test/path`,
+  "T-SMK 18: protocol-relative credentials after prose whitespace stay hidden",
+);
 console.log("script-mask tests passed");

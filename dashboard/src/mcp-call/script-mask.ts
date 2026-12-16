@@ -31,7 +31,7 @@ const URL_AUTHORITY =
  * slashes do not end the authority.
  */
 const PROSE_URL_AUTHORITY =
-  /((?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]{0,31}:\/\/|(?<=^|['"`(=,])\/\/)((?:\$\{[^}\n]{0,200}\}|[^\s/?#'"`\\])*)/gm;
+  /((?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]{0,31}:\/\/|(?<=^|[\s'"`(=,])\/\/)((?:\$\{[^}\n]{0,200}\}|[^\s/?#'"`\\])*)/gm;
 /** Schemes that make the `//` after them the start of a web address, never of a key. */
 const WEB_SCHEME = /^(?:https?|wss?|ftp):/i;
 /** Template interpolation, which makes a URL's user info code rather than a literal value. */
@@ -153,6 +153,10 @@ function maskWords(text: string, prose: boolean): string {
  */
 function maskAuthority(authority: string, prose: boolean): string {
   const at = authority.lastIndexOf("@");
+  if (prose && TEMPLATE_IN_USERINFO.test(authority)) {
+    const host = authority.slice(at + 1);
+    return (at < 0 ? "" : MASKED_VALUE + "@") + maskWords(host, true);
+  }
   if (at < 0 || (!prose && TEMPLATE_IN_USERINFO.test(authority.slice(0, at)))) {
     return authority;
   }
