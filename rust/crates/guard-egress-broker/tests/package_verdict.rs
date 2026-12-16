@@ -433,3 +433,49 @@ fn an_approval_never_releases_a_bad_verdict() {
     let (status, refusal, _) = request(&setup, context, TGZ);
     assert_eq!((status, refusal.as_str()), (403, "broker_package_blocked"));
 }
+
+#[test]
+fn a_policy_that_denies_the_class_outranks_a_saved_answer() {
+    use guard_contracts::{
+        EffectPolicyOutcome, EffectPolicyRuleV1, EffectPolicySchemaVersion, EffectPolicySet,
+        EffectPolicySource, EffectPolicyV1, EffectRegistry,
+    };
+    let setup = setup();
+    let (mut context, reviews) = reviewed(Release::Always);
+    let policy = EffectPolicyV1 {
+        schema_version: EffectPolicySchemaVersion::V1,
+        id: "local.no-new-packages".to_owned(),
+        source: EffectPolicySource::Local,
+        rules: vec![EffectPolicyRuleV1 {
+            id: "deny".to_owned(),
+            classes: vec!["package.install.held".to_owned()],
+            target_digests: None,
+            outcome: EffectPolicyOutcome::Denied,
+        }],
+    };
+    context.effect_policy =
+        Arc::new(EffectPolicySet::compile(EffectRegistry::built_in(), &[policy]).unwrap());
+    let (status, refusal, body) = request(&setup, context, TGZ);
+    assert_eq!((status, refusal.as_str()), (403, "broker_package_held"));
+    assert!(!body.windows(TARBALL.len()).any(|window| window == TARBALL));
+    assert!(reviews.asked.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_session_out_of_hold_room_raises_no_more_reviews() {
+    use guard_egress_broker::registry_verdict::{Hold, HoldReason};
+    let setup = setup();
+    let (mut context, reviews) = reviewed(Release::Ask);
+    let packages = Packages::new(DEFAULT_MIN_RELEASE_AGE);
+    for index in 0..256 {
+        assert!(packages.hold(&Hold {
+            artifact: widget(&format!("0.0.{index}")),
+            integrity: "sha512-synthetic".to_owned(),
+            reason: HoldReason::Unknown,
+        }));
+    }
+    context.packages = Some(Arc::new(packages));
+    let (status, refusal, _) = request(&setup, context, TGZ);
+    assert_eq!((status, refusal.as_str()), (403, "broker_package_held"));
+    assert!(reviews.asked.lock().unwrap().is_empty());
+}

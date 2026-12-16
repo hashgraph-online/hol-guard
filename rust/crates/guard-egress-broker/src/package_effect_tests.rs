@@ -151,3 +151,26 @@ fn the_preview_says_when_the_age_is_unknown() {
     );
     assert_eq!(old.items[2], "Published 10 days ago");
 }
+
+#[test]
+fn a_second_manifest_or_a_native_build_is_never_shown_as_script_free() {
+    let decoy = tgz(&[
+        entry("package/package.json", b'0', br#"{"name":"widget"}"#),
+        entry(
+            "package/package.json",
+            b'0',
+            br#"{"name":"widget","scripts":{"postinstall":"node x.js"}}"#,
+        ),
+    ]);
+    assert_eq!(npm_scripts(&decoy), Scripts::Unread);
+    let native = tgz(&[
+        entry("package/package.json", b'0', br#"{"name":"widget"}"#),
+        entry("package/binding.gyp", b'0', b"{}"),
+    ]);
+    assert_eq!(npm_scripts(&native), Scripts::Runs);
+    let nested_gyp = tgz(&[
+        entry("package/package.json", b'0', br#"{"name":"widget"}"#),
+        entry("package/deps/binding.gyp", b'0', b"{}"),
+    ]);
+    assert_eq!(npm_scripts(&nested_gyp), Scripts::None);
+}

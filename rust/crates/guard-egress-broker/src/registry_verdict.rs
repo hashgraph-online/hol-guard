@@ -411,6 +411,20 @@ impl Packages {
         true
     }
 
+    /// Whether a review may be raised for these bytes: the artifact is
+    /// already held with them, or the session still has room for a hold.
+    /// Other bytes for a held artifact, or a full hold list, are refused
+    /// without a new review, so a session cannot raise reviews without end.
+    pub fn may_review(&self, artifact: &Artifact, integrity: &str) -> bool {
+        let Ok(holds) = self.holds.lock() else {
+            return false;
+        };
+        match holds.get(artifact) {
+            Some(held) => held == integrity,
+            None => holds.len() < MAX_HOLDS,
+        }
+    }
+
     /// The holds recorded so far, for the resident to raise as reviews.
     pub fn holds(&self) -> Vec<(Artifact, String)> {
         self.holds

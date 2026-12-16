@@ -165,7 +165,17 @@ pub(crate) fn fetch(box_tls: &mut BoxTls, request: &Request<'_>) -> Event {
                 target: &head.target,
                 body: &read.body,
             };
-            let effect = crate::package_effect::held(&session.id, &served, reason, age);
+            // A session policy that denies the class is never released by a
+            // saved answer, and a session out of hold room raises no review.
+            let denied = session.context.effect_policy.tier(
+                guard_contracts::EffectRegistry::built_in(),
+                crate::package_effect::CLASS,
+                guard_contracts::EffectTier::HeldCrossing,
+                Some(name),
+            ) == guard_contracts::EffectTier::Denied;
+            let effect = (!denied && packages.may_review(&artifact, &integrity.sha512))
+                .then(|| crate::package_effect::held(&session.id, &served, reason, age))
+                .flatten();
             let releaser = session.context.release.as_deref();
             if let Some(effect) = effect.as_ref() {
                 if crate::effect_release::check(releaser, effect).releases() {

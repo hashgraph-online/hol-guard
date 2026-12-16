@@ -167,10 +167,18 @@ fn ecosystem(ecosystem: Ecosystem) -> &'static str {
 }
 
 /// Read the npm tarball's top-level `package.json` and look for an install
-/// hook. A tarball the broker cannot walk, or whose manifest it cannot read,
-/// is [`Scripts::Unread`].
+/// hook. A root `binding.gyp` makes npm build native code at install, so it
+/// runs. A tarball the broker cannot walk whole, one carrying the manifest
+/// twice (extraction keeps the later copy), or one whose manifest it cannot
+/// read is [`Scripts::Unread`].
 fn npm_scripts(body: &[u8]) -> Scripts {
-    let Some(manifest) = tar_manifest(GzDecoder::new(body).take(MAX_INFLATED)) else {
+    let Some(walked) = tar_manifest(GzDecoder::new(body).take(MAX_INFLATED)) else {
+        return Scripts::Unread;
+    };
+    if walked.native_build {
+        return Scripts::Runs;
+    }
+    let Some(manifest) = walked.manifest else {
         return Scripts::Unread;
     };
     let Ok(manifest) = serde_json::from_slice::<serde_json::Value>(&manifest) else {
@@ -192,15 +200,26 @@ fn npm_scripts(body: &[u8]) -> Scripts {
     }
 }
 
-/// The bytes of the first `<top>/package.json` regular file in a tar
-/// stream. Extended headers can rename an entry, so a stream that carries
-/// one before the manifest is not read.
-fn tar_manifest(mut tar: impl Read) -> Option<Vec<u8>> {
+/// What a whole walk of an npm tarball found.
+struct Walked {
+    manifest: Option<Vec<u8>>,
+    native_build: bool,
+}
+
+/// Walk a tar stream to its end and keep the one `<top>/package.json`
+/// regular file and whether a root `binding.gyp` is present. Extended
+/// headers can rename an entry, and a second manifest would replace the
+/// first on extraction, so a stream with either is not read.
+fn tar_manifest(mut tar: impl Read) -> Option<Walked> {
     let mut header = [0u8; BLOCK];
+    let mut walked = Walked {
+        manifest: None,
+        native_build: false,
+    };
     loop {
         tar.read_exact(&mut header).ok()?;
         if header.iter().all(|byte| *byte == 0) {
-            return None;
+            return Some(walked);
         }
         let size = octal(&header[124..136])?;
         match header[156] {
@@ -216,23 +235,30 @@ fn tar_manifest(mut tar: impl Read) -> Option<Vec<u8>> {
             format!("{prefix}/{name}")
         };
         let padded = size.div_ceil(BLOCK as u64) * BLOCK as u64;
-        if is_manifest(&path) && header[156] != b'5' {
-            if size > MAX_MANIFEST {
+        let file = header[156] != b'5';
+        if file && is_root(&path, "binding.gyp") {
+            walked.native_build = true;
+        }
+        if file && is_root(&path, "package.json") {
+            if size > MAX_MANIFEST || walked.manifest.is_some() {
                 return None;
             }
             let mut manifest = vec![0u8; usize::try_from(size).ok()?];
             tar.read_exact(&mut manifest).ok()?;
-            return Some(manifest);
+            let rest = padded - size;
+            std::io::copy(&mut (&mut tar).take(rest), &mut std::io::sink()).ok()?;
+            walked.manifest = Some(manifest);
+            continue;
         }
         std::io::copy(&mut (&mut tar).take(padded), &mut std::io::sink()).ok()?;
     }
 }
 
-fn is_manifest(path: &str) -> bool {
+fn is_root(path: &str, file: &str) -> bool {
     let mut parts = path.split('/');
     matches!(
         (parts.next(), parts.next(), parts.next()),
-        (Some(top), Some("package.json"), None) if !top.is_empty() && top != ".."
+        (Some(top), Some(name), None) if name == file && !top.is_empty() && top != ".."
     )
 }
 
