@@ -218,6 +218,9 @@ fn run(args: &Value) -> StoreResult<Value> {
     };
     if args["call"] == "store_finalize_current"
         && args["publish"] == true
+        // A live hook can complete as soon as we release the write lock.
+        // Leave provisional acknowledgments on the bound post-commit read path.
+        && !(output["finalized"] == true && args["result"]["status"] == "waiting")
         && args["approval_decision"].is_null()
     {
         let prior = crate::codex_request_resume_store::resume(&tx, string(args, "request_id")?)?

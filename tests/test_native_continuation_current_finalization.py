@@ -174,8 +174,9 @@ def test_legacy_owner_notifies_once_before_publication(
     assert len(notices) == 1
 
 
-def test_legacy_waiting_acknowledgment_reconciles_live_completion(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("legacy", [False, True])
+def test_waiting_acknowledgment_reconciles_live_completion(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, legacy: bool
 ) -> None:
     from codex_plugin_scanner.guard import continuation_runtime
 
@@ -184,8 +185,9 @@ def test_legacy_waiting_acknowledgment_reconciles_live_completion(
     submit = continuation_runtime.continuation_store_call
     completed: list[object] = []
 
-    def legacy_writer(store: GuardStore, call: str, **fields: Any) -> dict[str, Any]:
-        fields.pop("publish", None)
+    def finishing_writer(store: GuardStore, call: str, **fields: Any) -> dict[str, Any]:
+        if legacy:
+            fields.pop("publish", None)
         reply = submit(store, call, **fields)
         if call == "store_finalize_current":
             assert reply["finalized"] is True
@@ -198,7 +200,7 @@ def test_legacy_waiting_acknowledgment_reconciles_live_completion(
             completed.append(outcome["continuationEvidenceId"])
         return reply
 
-    monkeypatch.setattr(continuation_runtime, "continuation_store_call", legacy_writer)
+    monkeypatch.setattr(continuation_runtime, "continuation_store_call", finishing_writer)
     returned = continue_request_after_application(store, request_row=request, action="allow_once", now=NOW)
     assert returned["continuationStatus"] == "resumed"
     assert completed == [returned["continuationEvidenceId"]]
