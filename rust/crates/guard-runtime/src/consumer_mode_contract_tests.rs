@@ -54,6 +54,68 @@ fn cisco(status: &str, findings: i64, metadata: Value) -> Value {
 }
 
 #[test]
+fn local_context_is_advisory_and_redacts_private_declarations() {
+    let mut input = scan();
+    let original = contract_for(input.clone());
+    input["declared_capabilities"] = json!(["tools:forecast", "prompts:private", "tools:forecast"]);
+    input["cisco_policy"] = json!("strict");
+    let result = contract_for(input.clone());
+    let context = &result["scanner_context"];
+    assert_eq!(context["declared"], json!(["tools:forecast"]));
+    assert_eq!(context["cisco_policy"], "strict");
+    assert_eq!(context["source"]["binding"], "local-only");
+    assert_eq!(context["highest_severity"], "info");
+    assert!(context.get("score").is_none());
+    assert_eq!(original["install_verdict"], result["install_verdict"]);
+    assert_eq!(original["artifact_snapshot"], result["artifact_snapshot"]);
+    input["trust_total"] = json!(100);
+    input["findings"] = json!([{"severity":"high","title":"Unsafe write"}]);
+    let severe = contract_for(input);
+    assert_eq!(severe["scanner_context"]["highest_severity"], "high");
+    assert_eq!(severe["install_verdict"]["action"], "block");
+}
+
+#[test]
+fn local_scan_age_uses_the_static_evidence_window() {
+    let now = "2026-12-01T00:00:00Z".parse().unwrap();
+    for (stamp, state, expiry) in [
+        (
+            "2026-11-01T00:00:00Z",
+            "stale",
+            json!("2026-12-01T00:00:00Z"),
+        ),
+        (
+            "2026-11-01T01:00:01+01:00",
+            "fresh",
+            json!("2026-12-01T00:00:01Z"),
+        ),
+        ("2026-12-01T00:00:01Z", "unknown", Value::Null),
+        ("invalid", "unknown", Value::Null),
+    ] {
+        let input = with(scan(), "timestamp", json!(stamp));
+        let parsed = Scan::read(input.as_object().unwrap()).unwrap();
+        let context = scanner_context(&parsed, &[], "balanced", Severity::Info, now);
+        assert_eq!(context["freshness"], state);
+        assert_eq!(context["expires_at"], expiry);
+    }
+}
+
+#[test]
+fn incomplete_or_invalid_declaration_inputs_are_rejected() {
+    let mut input = scan();
+    assert!(contract_for(input.clone()).get("scanner_context").is_none());
+    input["declared_capabilities"] = json!([]);
+    assert!(Scan::read(input.as_object().unwrap()).is_err());
+    input["cisco_policy"] = json!("unknown");
+    assert!(Scan::read(input.as_object().unwrap()).is_err());
+    input["cisco_policy"] = json!("balanced");
+    for invalid in [json!([42]), json!(vec!["tools:forecast"; 513])] {
+        input["declared_capabilities"] = invalid;
+        assert!(Scan::read(input.as_object().unwrap()).is_err());
+    }
+}
+
+#[test]
 fn a_clean_scan_is_allowed_with_the_python_artifact_hash() {
     let contract = contract_for(scan());
     assert_eq!(contract["schema_version"], "guard-consumer.v2");
