@@ -1,9 +1,10 @@
 use std::collections::HashMap;
 use std::fs;
+use std::time::Instant;
 
 use serde_json::json;
 
-use super::{harness_of, stale, stale_spec, Proc, Stale};
+use super::{environment_of, harness_of, stale, stale_spec, Proc, Scans, Stale, SCAN_TTL};
 use crate::browser_driver_connect::{driver, Environment};
 
 const PLAYWRIGHT: &str = "browser.playwright-mcp";
@@ -206,4 +207,33 @@ fn a_server_one_of_several_connected_entries_starts_is_not_stale() {
     }
     let other = session("npx -y @playwright/mcp@0.0.69");
     assert_eq!(stale(&environment, &other).len(), 1);
+}
+
+#[test]
+fn the_restart_is_read_from_the_home_the_hook_reports() {
+    // The Desktop app or a service manager can start the resident with another home than the AI
+    // tool's, so the resident's own settings say nothing about the tool's connection.
+    let connected = tempfile::tempdir().unwrap();
+    connect_claude(connected.path());
+    let reported = environment_of(connected.path().to_str()).unwrap();
+    assert_eq!(reported.home, connected.path());
+    assert!(reported.variables.is_empty());
+    for unusable in [None, Some("relative/home")] {
+        assert_eq!(
+            environment_of(unusable).map(|environment| environment.home),
+            Environment::current().map(|environment| environment.home)
+        );
+    }
+
+    // Each home keeps its own answer, read once while it is fresh.
+    let empty = tempfile::tempdir().unwrap();
+    let old = || session("npx -y @playwright/mcp@0.0.70");
+    let mut scans = Scans::default();
+    let now = Instant::now();
+    assert!(scans.stale(&environment(empty.path()), now, old).is_empty());
+    assert_eq!(scans.stale(&reported, now, old).len(), 1);
+    let unread = || -> Vec<Proc> { panic!("the processes were read again") };
+    assert_eq!(scans.stale(&reported, now, unread).len(), 1);
+    assert!(scans.stale(&reported, now + SCAN_TTL, Vec::new).is_empty());
+    assert_eq!(scans.0.len(), 1);
 }

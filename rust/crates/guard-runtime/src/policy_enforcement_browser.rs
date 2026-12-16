@@ -207,10 +207,11 @@ pub(super) fn liftable(result: &PreToolResultV1) -> bool {
 /// BP-T023: record the browser decision on `result`, unless the AI tool still runs the browser
 /// server it had before connect. The settings file then declares the connected entry while the
 /// old server answers the call, so the generic review stays and says to restart the tool. The
-/// review keeps its reason code and choices; only its text changes. Whether lifted.
-pub(super) fn lift_unless_stale(result: &mut PreToolResultV1) -> bool {
+/// review keeps its reason code and choices; only its text changes. `home_dir` is the user home
+/// the hook reports, whose settings also declared the launch. Whether lifted.
+pub(super) fn lift_unless_stale(result: &mut PreToolResultV1, home_dir: Option<&str>) -> bool {
     let restart = (result.minimum_action == "review")
-        .then(|| crate::browser_driver_running::restart_for(&result.action.harness))
+        .then(|| crate::browser_driver_running::restart_for(&result.action.harness, home_dir))
         .flatten();
     lift_unless_restart(result, restart)
 }

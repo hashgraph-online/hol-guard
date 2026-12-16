@@ -13,6 +13,7 @@
 //! that tool is told to restart.
 
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -203,29 +204,60 @@ pub(crate) fn processes() -> Vec<Proc> {
         .collect()
 }
 
-/// The stale servers of this account now, from a scan at most [`SCAN_TTL`] old, so a burst of
-/// browser calls scans the processes once.
-pub(crate) fn current() -> Vec<Stale> {
-    static LAST: Mutex<Option<(Instant, Vec<Stale>)>> = Mutex::new(None);
-    let mut last = LAST
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some((at, found)) = last.as_ref() {
-        if at.elapsed() < SCAN_TTL {
+/// The settings the AI tool behind a hook reads: those below the home the hook reports. The
+/// resident can run with another home, for example when the Desktop app or a service manager
+/// started it, and its settings variables then say nothing about the tool's. A hook that reports
+/// no usable home gets this process's own.
+pub(crate) fn environment_of(reported: Option<&str>) -> Option<Environment> {
+    let own = Environment::current();
+    let Some(home) = reported.map(Path::new).filter(|home| home.is_absolute()) else {
+        return own;
+    };
+    own.filter(|own| own.home == home).or_else(|| {
+        Some(Environment {
+            home: home.to_path_buf(),
+            variables: HashMap::new(),
+        })
+    })
+}
+
+/// The stale servers found for each home, with when each was read.
+#[derive(Default)]
+pub(crate) struct Scans(HashMap<PathBuf, (Instant, Vec<Stale>)>);
+
+impl Scans {
+    /// The stale servers of `environment`, from a scan at most [`SCAN_TTL`] old at `now`. Each
+    /// home keeps its own answer, and answers that ran out are dropped.
+    pub(crate) fn stale(
+        &mut self,
+        environment: &Environment,
+        now: Instant,
+        processes: impl FnOnce() -> Vec<Proc>,
+    ) -> Vec<Stale> {
+        self.0
+            .retain(|_, (at, _)| now.saturating_duration_since(*at) < SCAN_TTL);
+        if let Some((_, found)) = self.0.get(&environment.home) {
             return found.clone();
         }
+        let found = stale(environment, &processes());
+        self.0
+            .insert(environment.home.clone(), (now, found.clone()));
+        found
     }
-    let found = Environment::current()
-        .map(|environment| stale(&environment, &processes()))
-        .unwrap_or_default();
-    *last = Some((Instant::now(), found.clone()));
-    found
 }
 
 /// The restart text for a browser call from `harness`, when that tool still runs a server it
-/// had before connect.
-pub(crate) fn restart_for(harness: &str) -> Option<String> {
-    current()
+/// had before connect. `home` is the user home the hook reports. A burst of browser calls scans
+/// the processes once.
+pub(crate) fn restart_for(harness: &str, home: Option<&str>) -> Option<String> {
+    static SCANS: Mutex<Option<Scans>> = Mutex::new(None);
+    let environment = environment_of(home)?;
+    let mut scans = SCANS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    scans
+        .get_or_insert_with(Scans::default)
+        .stale(&environment, Instant::now(), processes)
         .into_iter()
         .find(|stale| stale.harness == harness)
         .map(|stale| stale.text())
