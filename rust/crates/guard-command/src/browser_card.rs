@@ -12,9 +12,9 @@
 
 use guard_contracts::{
     provider_id_is_valid, BrowserActionV2, BrowserCardChoiceV1, BrowserCardDetailV1,
-    BrowserCardProviderFindingV1, BrowserCardRequestV1, BrowserCardSiteV1, BrowserCardV1,
-    BrowserInputPreviewClassV1, BrowserSensitiveSurfaceV1, BrowserVerbV1, ProviderVerdictV1,
-    BROWSER_CARD_MAX_REASON_LABELS, PROVIDER_CARD_MAX_ROWS,
+    BrowserCardProviderFindingV1, BrowserCardRequestV1, BrowserCardSiteV1, BrowserCardStepV1,
+    BrowserCardV1, BrowserInputPreviewClassV1, BrowserSensitiveSurfaceV1, BrowserVerbV1,
+    ProviderVerdictV1, BROWSER_CARD_MAX_REASON_LABELS, PROVIDER_CARD_MAX_ROWS,
 };
 
 use crate::browser_card_site;
@@ -150,13 +150,35 @@ fn headline(agent: &str, action: &BrowserActionV2, site: Option<&str>) -> String
     }
 }
 
+/// The high-stakes step, with the name the agent gave the element (BPN-T044). The name is the
+/// agent's description, so surfaces attribute it to the agent. Characters that reorder or hide
+/// text are dropped, so the quoted name reads the way the agent wrote it.
+fn step(action: &BrowserActionV2) -> Option<BrowserCardStepV1> {
+    action.step_kind.map(|kind| BrowserCardStepV1 {
+        kind,
+        agent_named: action
+            .element
+            .as_ref()
+            .and_then(|element| display_name(element.name_preview.as_deref()?)),
+    })
+}
+
+/// An element name without the characters that reorder or hide text, or none when nothing is left.
+fn display_name(name: &str) -> Option<String> {
+    let shown: String = name
+        .chars()
+        .filter(|character| !is_unsafe_display_char(*character))
+        .collect();
+    (!shown.trim().is_empty()).then_some(shown)
+}
+
 fn detail(action: &BrowserActionV2) -> BrowserCardDetailV1 {
     let element = action.element.as_ref();
     let sensitive_element =
         element.is_some_and(|element| element.is_password || element.is_payment);
     let input = action.input.as_ref();
     BrowserCardDetailV1 {
-        element_preview: element.and_then(|element| element.name_preview.clone()),
+        element_preview: element.and_then(|element| display_name(element.name_preview.as_deref()?)),
         input_kind: input.map(|input| input.kind),
         input_length: input.map(|input| input.length),
         input_masked: input.is_some_and(|input| {
@@ -261,6 +283,7 @@ pub fn browser_card(request: &BrowserCardRequestV1) -> Result<BrowserCardV1, &'s
             BrowserCardChoiceV1::Deny,
         ],
         steps: Vec::new(),
+        step: step(action),
     };
     debug_assert!(card.keeps_approval_invariant());
     Ok(card)
