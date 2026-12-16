@@ -1057,7 +1057,7 @@ def test_mdpublish_contribution_is_external_opt_in_and_gates_writes() -> None:
     assert payload["launch"] == {
         "kind": "package-launcher",
         "command": "npx",
-        "package": "@ismail-rt/mdpublish",
+        "package": "@ismail-rt/mdpublish@0.3.0",
     }
     declared = {tool["name"]: tool["state"] for tool in payload["tools"]}
     assert len(declared) == len(payload["tools"])
@@ -1086,7 +1086,7 @@ def test_mdpublish_list_inherits_and_publish_requires_review_after_local_enable(
     identity = build_mcp_server_identity(
         config_path=".mcp.json",
         command="npx",
-        args=("-y", "@ismail-rt/mdpublish"),
+        args=("-y", "@ismail-rt/mdpublish@0.3.0"),
         transport="stdio",
     )
 
@@ -1115,6 +1115,7 @@ def test_mdpublish_list_inherits_and_publish_requires_review_after_local_enable(
 
     enabled = _AuthorityStore((_layer(ControlLayerKind.LOCAL_ADMIN, catalog_id, ControlState.ENABLED),))
     assert apply_contributed_mcp_decision(enabled, list_items, "allow") is None
+    assert apply_contributed_mcp_decision(enabled, list_items, "review") is None
     for artifact in (publish_item, sync_content, delete_item, unlisted):
         decision = apply_contributed_mcp_decision(enabled, artifact, "allow")
         assert decision is not None

@@ -43,3 +43,25 @@ fn the_timestamp_always_carries_microseconds() {
     assert!(text.ends_with('Z'), "{text}");
     assert_eq!(text.len(), "2026-01-02T03:04:05.000006Z".len(), "{text}");
 }
+
+#[test]
+fn csv_neutralizes_formula_and_control_prefixes() {
+    let mut item = serde_json::Map::new();
+    for field in FIELDS {
+        item.insert(field.to_owned(), json!("sample"));
+    }
+    for (text, expected) in [
+        ("=1+2", "'=1+2"),
+        ("+1", "'+1"),
+        ("-1", "'-1"),
+        ("@sample", "'@sample"),
+        ("\tsample", "'\tsample"),
+        ("\r1+2", "\"'\r1+2\""),
+        ("\n1+2", "\"'\n1+2\""),
+        (" sample", " sample"),
+    ] {
+        item.insert("created_at".to_owned(), json!(text));
+        let csv = csv_text("t", &[Value::Object(item.clone())]).unwrap();
+        assert!(csv.ends_with(&format!(",{expected}\r\n")), "{text:?}");
+    }
+}

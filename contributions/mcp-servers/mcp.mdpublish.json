@@ -21,7 +21,7 @@
   "launch": {
     "kind": "package-launcher",
     "command": "npx",
-    "package": "@ismail-rt/mdpublish"
+    "package": "@ismail-rt/mdpublish@0.3.0"
   },
   "riskClasses": [
     "local-file-read",
