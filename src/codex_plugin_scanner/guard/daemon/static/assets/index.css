@@ -8028,6 +8028,10 @@
     }
   }
 
+  .has-\[\:checked\]\:border-brand-blue:has(:checked) {
+    border-color: var(--brand-blue);
+  }
+
   .has-\[\:checked\]\:border-brand-dark:has(:checked) {
     border-color: var(--brand-dark);
   }

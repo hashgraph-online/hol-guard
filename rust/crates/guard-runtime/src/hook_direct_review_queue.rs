@@ -136,8 +136,6 @@ pub(super) fn answer(
         .ok_or(HookDirectDefer::ReviewQueue)?
         .to_owned();
     let exact_action_allowable = token.is_ok();
-    let auth_token =
-        crate::daemon_policy_authority::load_guard_daemon_auth_token(Path::new(context.guard_home));
     // `render_pre_tool_review` with the agent text: the review's own reason,
     // or the connector-setup reason in its place.
     let pause = |setup_reason: Option<&str>, request_id: &str, approval_url: &str| {
@@ -153,11 +151,11 @@ pub(super) fn answer(
             Some(Value::String(text)) if !text.is_empty() => text.as_str(),
             _ => DEFAULT_REASON,
         };
-        let linked = crate::native_review_link::native_review_reason(
+        let linked = crate::native_review_link::agent_review_reason(
             &canonical_harness(context.harness),
             reason,
             approval_url,
-            auth_token.as_deref(),
+            Path::new(context.guard_home),
             now_micros()?,
         )?;
         let linked = crate::desktop_review_link::with_desktop_link(

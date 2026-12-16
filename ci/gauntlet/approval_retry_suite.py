@@ -46,8 +46,10 @@ def lane_scenarios(catalog: tuple[Scenario, ...], harness: str) -> tuple[Scenari
     pinning a read through the read tool can never bind there. Only the harness's own
     tools are compared; an MCP tool (``mcp__server__tool``) comes from the server the
     case configures, which every lane can host. A relay case needs a harness Guard wraps a
-    browser server in its relay for.
+    browser server in its relay for. The effect review cases need the egress broker, which
+    Windows does not have.
     """
+    from .approval_retry_effects import REVIEW_CASES
     from .browser_runner import MANAGED_RELAY_HARNESSES
 
     lane = ADAPTERS.get(harness)
@@ -58,6 +60,7 @@ def lane_scenarios(catalog: tuple[Scenario, ...], harness: str) -> tuple[Scenari
         if (harness in BASH_OWNER_HARNESSES or s.id not in BASH_LIFECYCLE_CASES)
         and (not s.cdp_relay or harness in MANAGED_RELAY_HARNESSES)
         and (tools is None or {t for t in s.required_tools if not t.startswith("mcp__")} <= tools)
+        and (platform.system() != "Windows" or s.id not in REVIEW_CASES)
     )
 
 
