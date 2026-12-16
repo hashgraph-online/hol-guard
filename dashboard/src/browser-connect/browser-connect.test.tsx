@@ -7,6 +7,7 @@ import {
   browserConnectPath,
   BrowserConnectError,
   confirmBrowserConnect,
+  fetchBrowserDriverRestarts,
   normalizePreview,
   normalizeRestarts,
   normalizeUpdates,
@@ -405,6 +406,40 @@ for (const path of ["/v1/browser/drivers/connect/apply", "/v1/browser/drivers/co
   assert.match(card, /Restart Claude Code to finish connecting\./);
   assert.match(card, /role="status"/);
   assert.equal(renderToStaticMarkup(createElement(DriverRestartCards, { restarts: [] })), "");
+}
+
+// An answer that cannot be read is an error, not an empty list that would clear the notice.
+{
+  const storage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
+  const hadWindow = "window" in globalThis;
+  const previousWindow = (globalThis as { window?: unknown }).window;
+  Object.defineProperty(globalThis, "window", { configurable: true, value: {
+    location: { origin: "http://localhost:4174", pathname: "/", search: "", hash: "" },
+    sessionStorage: storage, localStorage: storage,
+  } });
+  const previousFetch = globalThis.fetch;
+  try {
+    const answers: Array<[string, number]> = [
+      [JSON.stringify({ connections: [] }), 503],
+      ["not json", 200],
+      ["{}", 200],
+      [JSON.stringify({ connections: "none" }), 200],
+    ];
+    for (const [body, status] of answers) {
+      globalThis.fetch = async () => new Response(body, { status });
+      await assert.rejects(
+        fetchBrowserDriverRestarts(),
+        (error: unknown) => !(error instanceof ReferenceError),
+        `${status} ${body}`,
+      );
+    }
+    globalThis.fetch = async () => new Response(JSON.stringify({ connections: [] }), { status: 200 });
+    assert.deepEqual(await fetchBrowserDriverRestarts(), []);
+  } finally {
+    globalThis.fetch = previousFetch;
+    if (hadWindow) Object.defineProperty(globalThis, "window", { configurable: true, value: previousWindow });
+    else delete (globalThis as { window?: unknown }).window;
+  }
 }
 
 // The notice goes away once the AI tool restarted, without reloading the page.

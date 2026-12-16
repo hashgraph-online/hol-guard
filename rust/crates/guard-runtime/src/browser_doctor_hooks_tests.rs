@@ -67,6 +67,34 @@ fn claude_code_needs_both_events_under_a_matcher_for_the_driver() {
 }
 
 #[test]
+fn the_matcher_has_to_take_every_tool_of_the_driver() {
+    let group = |matcher: &str| json!({"matcher": matcher, "hooks": [guard("claude-code")]});
+    let both =
+        |groups: Value| json!({"hooks": {"PreToolUse": groups, "PermissionRequest": groups}});
+    let first = "mcp__playwright__browser_[a-m].*";
+    let rest = "mcp__playwright__browser_[n-z].*";
+    for some in ["mcp__playwright__browser_(navigate|click)", first, rest] {
+        assert!(!claude(&both(json!([group(some)]))), "{some}");
+    }
+    // Two groups that take the tools between them.
+    assert!(claude(&both(json!([group(first), group(rest)]))));
+}
+
+#[test]
+fn a_handler_the_tool_does_not_wait_for_does_not_count() {
+    for key in ["async", "asyncRewake"] {
+        let settings = |background: bool| {
+            let mut handler = guard("claude-code");
+            handler[key] = json!(background);
+            let groups = json!([{"matcher": "*", "hooks": [handler]}]);
+            json!({"hooks": {"PreToolUse": groups, "PermissionRequest": groups}})
+        };
+        assert!(!claude(&settings(true)), "{key}");
+        assert!(claude(&settings(false)), "{key}");
+    }
+}
+
+#[test]
 fn a_switch_that_turns_hooks_off_fails_the_check() {
     let group = json!([{"hooks": [guard("claude-code")]}]);
     let mut settings = json!({"hooks": {"PreToolUse": group, "PermissionRequest": group}});

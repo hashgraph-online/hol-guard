@@ -44,11 +44,13 @@ fn session(server: &str) -> Vec<Proc> {
             pid: 10,
             parent: None,
             argv: words("claude --resume"),
+            cwd: None,
         },
         Proc {
             pid: 12,
             parent: Some(10),
             argv: words(server),
+            cwd: None,
         },
     ]
 }
@@ -283,5 +285,38 @@ fn an_option_the_package_runner_keeps_does_not_isolate_the_driver() {
         let sections = run(home.path(), &[], true, None);
         let expected: &[&str] = if isolated { &[] } else { &["profile"] };
         assert_eq!(failed(&sections), expected, "{words:?}");
+        if !isolated {
+            let fix = fix_of(&sections, "profile");
+            assert!(fix.contains("`-- --isolated`"), "{fix}");
+        }
+    }
+}
+
+#[test]
+fn the_last_word_about_the_profile_option_counts() {
+    let spec = format!("@playwright/mcp@{}", pinned());
+    for (words, isolated) in [
+        (vec!["--isolated=true"], true),
+        (vec!["--isolated", "true"], true),
+        (vec!["--no-isolated", "--isolated"], true),
+        (vec!["--isolated=false"], false),
+        (vec!["--isolated", "false"], false),
+        (vec!["--isolated", "--no-isolated"], false),
+        (vec!["--isolated", "--isolated=false"], false),
+    ] {
+        let home = tempfile::tempdir().unwrap();
+        let args: Vec<&str> = ["-y", spec.as_str()]
+            .into_iter()
+            .chain(words.clone())
+            .collect();
+        claude_entry(home.path(), &args);
+        claude_hooks(home.path());
+        let sections = run(home.path(), &[], true, None);
+        let expected: &[&str] = if isolated { &[] } else { &["profile"] };
+        assert_eq!(failed(&sections), expected, "{words:?}");
+        if !isolated {
+            let fix = fix_of(&sections, "profile");
+            assert!(fix.starts_with("Add --isolated after the package"), "{fix}");
+        }
     }
 }

@@ -16,11 +16,13 @@ fn a_tool_still_running_the_old_server_is_told_to_restart() {
             pid: 10,
             parent: None,
             argv: words("claude"),
+            cwd: None,
         },
         crate::browser_driver_running::Proc {
             pid: 11,
             parent: Some(10),
             argv: words("npx -y @playwright/mcp@0.0.70"),
+            cwd: None,
         },
     ];
     let reply = connections_with(&rig.environment, &old);

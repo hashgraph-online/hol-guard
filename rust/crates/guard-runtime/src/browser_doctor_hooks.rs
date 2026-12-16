@@ -8,6 +8,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use guard_command::browser_first_party_drivers::first_party_browser_drivers;
 use regex::Regex;
 
 use super::{fail, label, pass, Check};
@@ -90,27 +91,43 @@ fn off_switch(harness: &str, settings: &PyVal) -> Option<&'static str> {
     }
 }
 
-/// The names the AI tool gives two of the driver's tools. A matcher that names
-/// only some of them leaves the rest unreviewed.
-fn tool_names(driver: &Driver, server: &str) -> [String; 2] {
-    let tools = if driver.package() == "chrome-devtools-mcp" {
-        ["navigate_page", "click"]
-    } else {
-        ["browser_navigate", "browser_click"]
-    };
-    tools.map(|tool| format!("mcp__{server}__{tool}"))
+/// The names the AI tool gives the driver's tools, every one its profile lists. A matcher that
+/// names only some of them leaves the rest unreviewed.
+fn tool_names(driver: &Driver, server: &str) -> Vec<String> {
+    first_party_browser_drivers()
+        .iter()
+        .filter(|profile| profile.id == driver.id)
+        .flat_map(|profile| profile.tools.keys())
+        .map(|tool| format!("mcp__{server}__{tool}"))
+        .collect()
 }
 
-/// Whether a group's matcher takes every one of `tools`.
-fn matches_tools(harness: &str, matcher: Option<&PyVal>, tools: &[String]) -> bool {
+/// Which of the driver's tools a group's matcher takes.
+enum Reach {
+    Nothing,
+    Everything,
+    Matching(Regex),
+}
+
+impl Reach {
+    fn takes(&self, tool: &str) -> bool {
+        match self {
+            Self::Nothing => false,
+            Self::Everything => true,
+            Self::Matching(regex) => regex.is_match(tool),
+        }
+    }
+}
+
+fn reach(harness: &str, matcher: Option<&PyVal>) -> Reach {
     let pattern = match matcher {
-        None | Some(PyVal::Null) => return true,
+        None | Some(PyVal::Null) => return Reach::Everything,
         Some(PyVal::Str(pattern)) => pattern.trim(),
-        Some(_) => return false,
+        Some(_) => return Reach::Nothing,
     };
     // Cursor raises this event for MCP calls alone and Guard writes no matcher on it.
     if pattern.is_empty() || pattern == "*" || harness == "cursor" {
-        return true;
+        return Reach::Everything;
     }
     // Claude Code matches the whole tool name; Codex matches anywhere in it.
     let pattern = if harness == "claude-code" {
@@ -118,12 +135,20 @@ fn matches_tools(harness: &str, matcher: Option<&PyVal>, tools: &[String]) -> bo
     } else {
         pattern.to_owned()
     };
-    Regex::new(&pattern).is_ok_and(|regex| tools.iter().all(|tool| regex.is_match(tool)))
+    Regex::new(&pattern).map_or(Reach::Nothing, Reach::Matching)
 }
 
 fn turned_off(entry: &PyVal) -> bool {
     matches!(entry.get("enabled"), Some(PyVal::Bool(false)))
         || matches!(entry.get("disabled"), Some(PyVal::Bool(true)))
+}
+
+/// Whether the AI tool starts this handler without waiting for it, so the call runs before the
+/// handler can answer.
+fn runs_in_background(handler: &PyVal) -> bool {
+    ["async", "asyncRewake"]
+        .iter()
+        .any(|key| matches!(handler.get(key), Some(PyVal::Bool(true))))
 }
 
 fn is_guard(handler: &PyVal) -> bool {
@@ -158,19 +183,27 @@ fn codex_disabled(settings: &[(PathBuf, PyVal)], path: &Path) -> Vec<String> {
     places
 }
 
-/// Whether one group of an event hands `tools` to a handler of Guard's that
-/// is not turned off.
-fn group_covers(harness: &str, group: &PyVal, tools: &[String], off: &[&str]) -> bool {
-    if turned_off(group) || !matches_tools(harness, group.get("matcher"), tools) {
-        return false;
+/// The tools one group of an event hands to a handler of Guard's that answers before the call
+/// runs and is not turned off.
+fn group_reach(harness: &str, group: &PyVal, off: &[&str]) -> Reach {
+    if turned_off(group) {
+        return Reach::Nothing;
     }
     let handlers = match group.get("hooks") {
         Some(PyVal::List(handlers)) => handlers.as_slice(),
         _ => std::slice::from_ref(group),
     };
-    handlers.iter().enumerate().any(|(at, handler)| {
-        !off.contains(&at.to_string().as_str()) && !turned_off(handler) && is_guard(handler)
-    })
+    let answers = handlers.iter().enumerate().any(|(at, handler)| {
+        !off.contains(&at.to_string().as_str())
+            && !turned_off(handler)
+            && !runs_in_background(handler)
+            && is_guard(handler)
+    });
+    if answers {
+        reach(harness, group.get("matcher"))
+    } else {
+        Reach::Nothing
+    }
 }
 
 /// The first thing that keeps the driver's calls from Guard, when there is one.
@@ -193,26 +226,33 @@ fn gap(
         .iter()
         .flat_map(|server| tool_names(driver, server))
         .collect();
+    // The AI tool runs every group that matches, so groups that each take some of the tools
+    // cover them together.
     let covered = |event: &str| {
-        settings.iter().any(|(path, file)| {
+        let mut reaches = Vec::new();
+        for (path, file) in &settings {
             let groups = file.get("hooks").and_then(|hooks| hooks.get(event));
             let Some(PyVal::List(groups)) = groups else {
-                return false;
+                continue;
             };
             let disabled = if harness == "codex" {
                 codex_disabled(&settings, path)
             } else {
                 Vec::new()
             };
-            groups.iter().enumerate().any(|(at, group)| {
+            reaches.extend(groups.iter().enumerate().map(|(at, group)| {
                 let prefix = format!("{at}:");
                 let off: Vec<&str> = disabled
                     .iter()
                     .filter_map(|place| place.strip_prefix(&prefix))
                     .collect();
-                group_covers(harness, group, &tools, &off)
-            })
-        })
+                group_reach(harness, group, &off)
+            }));
+        }
+        tools
+            .iter()
+            .all(|tool| reaches.iter().any(|reach| reach.takes(tool)))
+            && reaches.iter().any(|reach| !matches!(reach, Reach::Nothing))
     };
     events(harness)
         .iter()

@@ -278,10 +278,21 @@ fn entry_checks(plan: &Plan) -> Vec<Check> {
         checks.push(if plan.isolated_launch() {
             pass("profile", "The driver uses its own temporary browser profile (--isolated).".to_owned())
         } else {
-            fail("profile", "The entry runs the driver without --isolated, so it can use your everyday browser profile.".to_owned(), format!("Add --isolated after the package in the entry in {}.", plan.path.display()))
+            fail("profile", "The entry runs the driver without --isolated, so it can use your everyday browser profile.".to_owned(), isolated_fix(plan))
         });
     }
     checks
+}
+
+/// How to give the driver its own browser profile. `npm exec` reads the options after the package
+/// itself, up to a `--`.
+fn isolated_fix(plan: &Plan) -> String {
+    let path = plan.path.display();
+    if plan.npm_keeps_options() {
+        format!("Add `-- --isolated` after the package in the entry in {path}. npm keeps an option without the `--` for itself.")
+    } else {
+        format!("Add --isolated after the package in the entry in {path}, and remove any option that turns it off.")
+    }
 }
 
 fn approval_center_check(running: bool) -> Check {

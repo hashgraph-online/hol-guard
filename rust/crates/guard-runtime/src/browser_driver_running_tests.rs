@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::fs;
+use std::path::Path;
 use std::time::Instant;
 
 use serde_json::json;
@@ -18,6 +19,7 @@ fn proc(pid: u32, parent: Option<u32>, line: &str) -> Proc {
         pid,
         parent,
         argv: words(line),
+        cwd: None,
     }
 }
 
@@ -29,6 +31,10 @@ fn session(server: &str) -> Vec<Proc> {
         proc(11, Some(10), "/bin/sh -c npx"),
         proc(12, Some(11), server),
     ]
+}
+
+fn nowhere(_: &Path, _: &str) -> bool {
+    false
 }
 
 fn pinned() -> String {
@@ -115,17 +121,29 @@ fn a_server_from_before_connect_under_the_tool_is_stale() {
         "npx -y @playwright/mcp@0.0.70",
         "npx -y @playwright/mcp@latest",
     ] {
-        let spec = stale_spec(&session(server), "claude-code", playwright, &[&pinned]);
+        let spec = stale_spec(
+            &session(server),
+            "claude-code",
+            playwright,
+            &[&pinned],
+            &nowhere,
+        );
         assert!(spec.is_some(), "{server}");
         assert_eq!(
-            stale_spec(&session(server), "codex", playwright, &[&pinned]),
+            stale_spec(&session(server), "codex", playwright, &[&pinned], &nowhere),
             None
         );
     }
     // The pinned version is the connected server.
     let current = format!("npx -y @playwright/mcp@{pinned} --isolated");
     assert_eq!(
-        stale_spec(&session(&current), "claude-code", playwright, &[&pinned]),
+        stale_spec(
+            &session(&current),
+            "claude-code",
+            playwright,
+            &[&pinned],
+            &nowhere
+        ),
         None
     );
     // A server no AI tool started is not the tool's.
@@ -134,7 +152,7 @@ fn a_server_from_before_connect_under_the_tool_is_stale() {
         proc(2, Some(1), "npx -y @playwright/mcp@0.0.70"),
     ];
     assert_eq!(
-        stale_spec(&alone, "claude-code", playwright, &[&pinned]),
+        stale_spec(&alone, "claude-code", playwright, &[&pinned], &nowhere),
         None
     );
     // A parent loop ends.
@@ -143,7 +161,7 @@ fn a_server_from_before_connect_under_the_tool_is_stale() {
         proc(6, Some(5), "npx -y @playwright/mcp@0.0.70"),
     ];
     assert_eq!(
-        stale_spec(&looped, "claude-code", playwright, &[&pinned]),
+        stale_spec(&looped, "claude-code", playwright, &[&pinned], &nowhere),
         None
     );
 }
@@ -225,7 +243,7 @@ fn the_restart_is_read_from_the_home_the_hook_reports() {
         );
     }
 
-    // Each home keeps its own answer, read once while it is fresh.
+    // One process scan answers every home while it is fresh.
     let empty = tempfile::tempdir().unwrap();
     let old = || session("npx -y @playwright/mcp@0.0.70");
     let mut scans = Scans::default();
@@ -234,6 +252,48 @@ fn the_restart_is_read_from_the_home_the_hook_reports() {
     assert_eq!(scans.stale(&reported, now, old).len(), 1);
     let unread = || -> Vec<Proc> { panic!("the processes were read again") };
     assert_eq!(scans.stale(&reported, now, unread).len(), 1);
+    assert!(scans
+        .stale(&environment(empty.path()), now, unread)
+        .is_empty());
     assert!(scans.stale(&reported, now + SCAN_TTL, Vec::new).is_empty());
-    assert_eq!(scans.0.len(), 1);
+}
+
+#[test]
+fn an_entry_pinned_again_counts_before_the_next_process_scan() {
+    let home = tempfile::tempdir().unwrap();
+    let environment = environment(home.path());
+    let write = |version: &str| {
+        let args = ["-y", &format!("@playwright/mcp@{version}"), "--isolated"];
+        let settings = json!({"mcpServers": {"playwright": {"command": "npx", "args": args}}});
+        fs::write(home.path().join(".claude.json"), settings.to_string()).unwrap();
+    };
+    write("0.0.70");
+    let mut scans = Scans::default();
+    let now = Instant::now();
+    let running = || session("npx -y @playwright/mcp@0.0.70");
+    assert!(scans.stale(&environment, now, running).is_empty());
+    write(&pinned());
+    let unread = || -> Vec<Proc> { panic!("the processes were read again") };
+    assert_eq!(scans.stale(&environment, now, unread).len(), 1);
+}
+
+#[test]
+fn a_version_the_project_declares_needs_no_restart() {
+    let args = ["-y", "@playwright/mcp@0.0.70", "--isolated"];
+    let entry = json!({"command": "npx", "args": args});
+    let home = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    let folder = project.path().join("src");
+    fs::create_dir(&folder).unwrap();
+    connect_claude(home.path());
+    let environment = environment(home.path());
+    let mut procs = session("npx -y @playwright/mcp@0.0.70");
+    procs[3].cwd = Some(folder);
+    assert_eq!(stale(&environment, &procs).len(), 1);
+    let settings = json!({"mcpServers": {"playwright": entry}});
+    fs::write(project.path().join(".mcp.json"), settings.to_string()).unwrap();
+    assert!(stale(&environment, &procs).is_empty());
+    // Another version is still from before the connect.
+    procs[3].argv = words("npx -y @playwright/mcp@0.0.69");
+    assert_eq!(stale(&environment, &procs).len(), 1);
 }

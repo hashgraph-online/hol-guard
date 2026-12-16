@@ -22,6 +22,9 @@ pub(crate) struct Started {
     /// Whether the entry passes every option Guard writes after the package,
     /// such as `--isolated` for a temporary browser profile.
     pub(crate) passes_options: bool,
+    /// Whether npm reads the options after the package itself, so one meant
+    /// for the driver has to follow a `--`.
+    pub(crate) npm_keeps_options: bool,
 }
 
 impl Started {
@@ -45,6 +48,14 @@ impl Started {
 }
 
 impl super::Plan {
+    /// Whether an entry that leaves one of the driver's options off is an
+    /// `npm exec` launch, whose options need a `--` in front.
+    pub(crate) fn npm_keeps_options(&self) -> bool {
+        self.started
+            .iter()
+            .any(|entry| !entry.passes_options && entry.npm_keeps_options)
+    }
+
     /// Every exact version the active entries start.
     pub(crate) fn pinned_launches(&self) -> Vec<&str> {
         self.started
@@ -109,7 +120,11 @@ impl Driver {
     /// How an active entry starts this driver; `None` when it runs something
     /// else.
     pub(crate) fn started(&self, server: &ActiveServer) -> Option<Started> {
-        let (launch, passed) = self.launch_of(&server.entry)?;
+        let Launched {
+            launch,
+            passed,
+            npm_keeps_options,
+        } = self.launch_of(&server.entry)?;
         let (package, version) = match launch {
             Launch::Package(spec) => (
                 Some(package_name(&spec).to_owned()),
@@ -124,10 +139,8 @@ impl Driver {
             guard_owned: server.name == self.server
                 && server.guard_keys
                 && self.has_guard_shape(&server.entry),
-            passes_options: self
-                .options
-                .iter()
-                .all(|option| passed.iter().any(|word| word == option)),
+            passes_options: self.options.iter().all(|option| turns_on(&passed, option)),
+            npm_keeps_options,
         })
     }
 
@@ -136,10 +149,7 @@ impl Driver {
     /// or a bare package name is no version, and an installed program has
     /// none Guard could vouch for.
     fn pins(&self, entry: &Map<String, Value>) -> Option<String> {
-        match self.launch_of(entry)?.0 {
-            Launch::Package(spec) => exact_version(&spec).map(str::to_owned),
-            Launch::Program => None,
-        }
+        exact_version(&self.spec_of(entry)?).map(str::to_owned)
     }
 
     /// Whether an entry is exactly what Guard writes for the version it
@@ -195,14 +205,23 @@ impl Driver {
                 rest = after;
             }
         }
-        match self.runs(&program, rest)?.0 {
+        match self.runs(&program, rest)?.launch {
+            Launch::Package(spec) => Some(spec),
+            Launch::Program => None,
+        }
+    }
+
+    /// The package spec an entry hands to a package runner to start this
+    /// driver; `None` when it starts something else or an installed program.
+    pub(crate) fn spec_of(&self, entry: &Map<String, Value>) -> Option<String> {
+        match self.launch_of(entry)?.launch {
             Launch::Package(spec) => Some(spec),
             Launch::Program => None,
         }
     }
 
     /// How an entry starts this driver, and the arguments the driver itself gets.
-    fn launch_of<'a>(&self, entry: &'a Map<String, Value>) -> Option<(Launch, Vec<&'a str>)> {
+    fn launch_of<'a>(&self, entry: &'a Map<String, Value>) -> Option<Launched<'a>> {
         let command = entry.get("command").and_then(Value::as_str)?;
         let args: Vec<&str> = entry
             .get("args")
@@ -216,10 +235,14 @@ impl Driver {
 
     /// What `command` starts of this driver, and the arguments that reach the
     /// driver: never an option the package runner keeps for itself.
-    fn runs<'a>(&self, command: &str, args: &[&'a str]) -> Option<(Launch, Vec<&'a str>)> {
+    fn runs<'a>(&self, command: &str, args: &[&'a str]) -> Option<Launched<'a>> {
         let program = program_name(command);
         if self.programs.contains(&program.as_str()) {
-            return Some((Launch::Program, args.to_vec()));
+            return Some(Launched {
+                launch: Launch::Program,
+                passed: args.to_vec(),
+                npm_keeps_options: false,
+            });
         }
         let launched = match (program.as_str(), args.first().copied()) {
             ("cmd", Some(flag)) if flag.eq_ignore_ascii_case("/c") => {
@@ -238,7 +261,11 @@ impl Driver {
             None if kept_by_npm => &[],
             _ => after,
         };
-        Some((launch, passed.to_vec()))
+        Some(Launched {
+            launch,
+            passed: passed.to_vec(),
+            npm_keeps_options: kept_by_npm,
+        })
     }
 
     /// What a package runner given `args` starts of this driver. The first
@@ -275,6 +302,37 @@ impl Driver {
         }
         None
     }
+}
+
+/// What an entry starts of a driver.
+struct Launched<'a> {
+    launch: Launch,
+    /// The arguments that reach the driver.
+    passed: Vec<&'a str>,
+    npm_keeps_options: bool,
+}
+
+/// Whether `passed` leaves the driver's `option`, such as `--isolated`, on. The last word about
+/// it counts, so `--isolated=false` or `--no-isolated` after it turns it off again.
+fn turns_on(passed: &[&str], option: &str) -> bool {
+    let negated = format!("--no-{}", option.trim_start_matches('-'));
+    let mut on = false;
+    for (at, word) in passed.iter().enumerate() {
+        let (name, value) = match word.split_once('=') {
+            Some((name, value)) => (name, Some(value)),
+            None => (*word, None),
+        };
+        if name == option {
+            let next = passed.get(at + 1).copied();
+            on = match value {
+                Some(value) => value.eq_ignore_ascii_case("true"),
+                None => !next.is_some_and(|next| next.eq_ignore_ascii_case("false")),
+            };
+        } else if name == negated {
+            on = false;
+        }
+    }
+    on
 }
 
 /// How an entry starts a driver.

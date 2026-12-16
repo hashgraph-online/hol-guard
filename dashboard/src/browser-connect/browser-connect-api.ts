@@ -264,9 +264,16 @@ export function normalizeRestarts(payload: unknown): BrowserDriverRestart[] {
   });
 }
 
-/** Reads which AI tools still run a browser server from before connect. */
+/**
+ * Reads which AI tools still run a browser server from before connect. Rejects when the answer
+ * cannot be read, so a notice on screen stays until Guard says the restart is done.
+ */
 export async function fetchBrowserDriverRestarts(): Promise<BrowserDriverRestart[]> {
   const response = await fetchBrowserProtectionApi("/v1/browser/drivers/connections");
-  if (!response.ok) return [];
-  return normalizeRestarts(await response.json().catch(() => null));
+  if (!response.ok) throw new Error("Guard could not read the browser connections");
+  const payload: unknown = await response.json();
+  if (!isRecord(payload) || !Array.isArray(payload.connections)) {
+    throw new Error("Guard returned an unexpected list of browser connections");
+  }
+  return normalizeRestarts(payload);
 }

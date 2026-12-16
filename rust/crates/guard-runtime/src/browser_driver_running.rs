@@ -8,7 +8,8 @@
 //! connected entry pins. Such a tool needs a restart to finish connecting.
 //!
 //! Only a launch through a package runner names a version, so a server started as the driver's
-//! own installed program is not reported. The scan cannot tell which session of an AI tool a
+//! own installed program is not reported. A version the project's own settings declare is not
+//! reported either: a restart would start it again. The scan cannot tell which session of an AI tool a
 //! call comes from: while any session of the tool still runs the old server, every session of
 //! that tool is told to restart.
 
@@ -21,6 +22,7 @@ use serde_json::{json, Value};
 use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
 use crate::browser_driver_connect::{self as connect, Driver, Environment, DRIVERS, HARNESSES};
+use crate::policy_enforcement::every_server_entry;
 
 /// How long one process scan answers the hook before the next scan.
 const SCAN_TTL: Duration = Duration::from_secs(5);
@@ -34,6 +36,8 @@ pub(crate) struct Proc {
     pub(crate) pid: u32,
     pub(crate) parent: Option<u32>,
     pub(crate) argv: Vec<String>,
+    /// The folder it runs in, which names the project whose settings also apply.
+    pub(crate) cwd: Option<PathBuf>,
 }
 
 /// A connected driver an AI tool still runs at the version it had before connect.
@@ -114,12 +118,14 @@ fn base_name(word: &str) -> String {
 }
 
 /// The spec of `driver` a server under `harness` still runs although no connected entry starts
-/// that version; `None` when every such server runs one of the `pinned` versions.
+/// that version; `None` when every such server runs one of the `pinned` versions or a spec that
+/// `declares` finds in the settings for the folder the server runs in.
 pub(crate) fn stale_spec(
     procs: &[Proc],
     harness: &str,
     driver: &Driver,
     pinned: &[&str],
+    declares: &dyn Fn(&Path, &str) -> bool,
 ) -> Option<String> {
     let parents: HashMap<u32, &Proc> = procs.iter().map(|proc| (proc.pid, proc)).collect();
     procs.iter().find_map(|proc| {
@@ -127,7 +133,9 @@ pub(crate) fn stale_spec(
         if connect::exact_version(&spec).is_some_and(|version| pinned.contains(&version)) {
             return None;
         }
-        under(&parents, proc, harness).then_some(spec)
+        let stale = under(&parents, proc, harness)
+            && !proc.cwd.as_deref().is_some_and(|cwd| declares(cwd, &spec));
+        stale.then_some(spec)
     })
 }
 
@@ -158,7 +166,15 @@ pub(crate) fn stale(environment: &Environment, procs: &[Proc]) -> Vec<Stale> {
                     return None;
                 }
                 let pinned = plan.pinned_launch()?.to_owned();
-                let running = stale_spec(procs, harness, driver, &plan.pinned_launches())?;
+                let declares = |cwd: &Path, spec: &str| {
+                    every_server_entry(harness, &environment.home, cwd).is_some_and(|entries| {
+                        entries
+                            .iter()
+                            .any(|entry| driver.spec_of(entry).as_deref() == Some(spec))
+                    })
+                };
+                let running =
+                    stale_spec(procs, harness, driver, &plan.pinned_launches(), &declares)?;
                 Some(Stale {
                     driver: driver.id,
                     harness,
@@ -178,6 +194,7 @@ pub(crate) fn processes() -> Vec<Proc> {
         true,
         ProcessRefreshKind::nothing()
             .with_cmd(UpdateKind::Always)
+            .with_cwd(UpdateKind::Always)
             .with_user(UpdateKind::Always),
     );
     let owner = sysinfo::get_current_pid()
@@ -200,6 +217,7 @@ pub(crate) fn processes() -> Vec<Proc> {
                 .iter()
                 .map(|word| word.to_string_lossy().into_owned())
                 .collect(),
+            cwd: process.cwd().map(Path::to_path_buf),
         })
         .collect()
 }
@@ -221,28 +239,25 @@ pub(crate) fn environment_of(reported: Option<&str>) -> Option<Environment> {
     })
 }
 
-/// The stale servers found for each home, with when each was read.
+/// The last process scan, with when it was read. Only the processes are kept: the settings are
+/// read for every call, so an entry pinned again counts at once.
 #[derive(Default)]
-pub(crate) struct Scans(HashMap<PathBuf, (Instant, Vec<Stale>)>);
+pub(crate) struct Scans(Option<(Instant, Vec<Proc>)>);
 
 impl Scans {
-    /// The stale servers of `environment`, from a scan at most [`SCAN_TTL`] old at `now`. Each
-    /// home keeps its own answer, and answers that ran out are dropped.
+    /// The stale servers of `environment`, from a process scan at most [`SCAN_TTL`] old at `now`.
     pub(crate) fn stale(
         &mut self,
         environment: &Environment,
         now: Instant,
         processes: impl FnOnce() -> Vec<Proc>,
     ) -> Vec<Stale> {
-        self.0
-            .retain(|_, (at, _)| now.saturating_duration_since(*at) < SCAN_TTL);
-        if let Some((_, found)) = self.0.get(&environment.home) {
-            return found.clone();
-        }
-        let found = stale(environment, &processes());
-        self.0
-            .insert(environment.home.clone(), (now, found.clone()));
-        found
+        let kept = self
+            .0
+            .take()
+            .filter(|(at, _)| now.saturating_duration_since(*at) < SCAN_TTL);
+        let (_, procs) = self.0.insert(kept.unwrap_or_else(|| (now, processes())));
+        stale(environment, procs)
     }
 }
 
