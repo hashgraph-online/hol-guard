@@ -49,7 +49,9 @@ fn plain_assignments(before: &str, construct: &str) -> String {
     }
     let mut text = construct.to_owned();
     for (name, value) in bound {
-        if iterator == Some(name.as_str()) {
+        // The body can assign the name again. Writing the earlier literal
+        // into that use would judge a path the shell does not open.
+        if iterator == Some(name.as_str()) || body_sets(construct, &name) {
             continue;
         }
         text = replace_name(&text, &name, &value);
@@ -62,6 +64,52 @@ fn literal_value(value: &str) -> bool {
         && !value.contains([
             '$', '`', ' ', '\t', ';', '&', '|', '(', ')', '<', '>', '#', '\'', '"',
         ])
+}
+
+/// Whether the loop body can change `name` before a later `$name` expands.
+///
+/// A reference such as `$name` is not a change. An assignment, `+=`, or a
+/// builtin that takes the bare name is.
+fn body_sets(construct: &str, name: &str) -> bool {
+    let body = construct
+        .split_once(" do")
+        .map(|(_, rest)| rest)
+        .unwrap_or(construct);
+    let forms = [
+        format!("{name}="),
+        format!("{name}+="),
+        format!("read {name}"),
+        format!("unset {name}"),
+        format!("export {name}"),
+        format!("declare {name}"),
+        format!("local {name}"),
+        format!("typeset {name}"),
+        format!("printf -v {name}"),
+        format!("printf -v{name}"),
+        format!("eval {name}"),
+    ];
+    forms.iter().any(|form| word_has(body, form))
+}
+
+fn word_has(text: &str, form: &str) -> bool {
+    let mut rest = text;
+    while let Some(index) = rest.find(form) {
+        let boundary = index == 0
+            || rest[..index]
+                .chars()
+                .next_back()
+                .is_some_and(|c| !(c.is_ascii_alphanumeric() || c == '_'));
+        let after = index + form.len();
+        let closed = rest[after..]
+            .chars()
+            .next()
+            .is_none_or(|c| !(c.is_ascii_alphanumeric() || c == '_'));
+        if boundary && closed {
+            return true;
+        }
+        rest = &rest[index + 1..];
+    }
+    false
 }
 
 /// The name in `for NAME in ...`, which the shell binds from the list.
