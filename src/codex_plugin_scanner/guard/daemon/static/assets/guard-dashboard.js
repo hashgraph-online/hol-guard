@@ -15123,6 +15123,36 @@ function siteText(sites, page) {
   const elsewhere = page !== null && sites.some((site) => !covers(site, page));
   return elsewhere ? `${text2}, not the open page's site` : text2;
 }
+const STEP_TEXT = {
+  pay: "pays for something or sends payment details",
+  delete: "deletes something you may not be able to get back",
+  send: "sends or publishes something other people will see",
+  sign_in: "signs you in",
+  grant_access: "gives another app access to your account",
+  security_setting: "changes a security setting, such as a password or second factor",
+  install: "installs software"
+};
+const MAX_NAME_CHARS = 80;
+const HIDDEN_CHARS = new RegExp("[\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u061c\\u180e\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2069\\ufeff]", "g");
+function parseBrowserStep(value) {
+  if (typeof value !== "object" || value === null) return null;
+  const record2 = value;
+  const kind = record2.kind;
+  if (typeof kind !== "string" || !Object.hasOwn(STEP_TEXT, kind)) return null;
+  const name = typeof record2.agent_named === "string" ? record2.agent_named.replace(HIDDEN_CHARS, "").trim() : "";
+  return {
+    kind,
+    agent_named: name.length > 0 ? [...name].slice(0, MAX_NAME_CHARS).join("") : null
+  };
+}
+function browserStepConsequence(step, site) {
+  const on = site ?? "the site";
+  const said = step.agent_named !== null ? ` The agent describes this button as "${step.agent_named}". Guard did not check that against the page.` : "";
+  return {
+    tone: "danger",
+    text: `This step on ${on} ${STEP_TEXT[step.kind]}. A site grant never covers it.${said}`
+  };
+}
 const URL_KEYS = ["targetUrl", "url", "uri", "href", "link"];
 const SHOWN_MAX = 160;
 const HOST_MAX = 48;
@@ -15269,9 +15299,21 @@ const SURFACES = {
 };
 const ADDRESS_FLAGS = {
   international: "Uses international letters. Check the spelling",
+  mixed_script: "Mixes letters from different alphabets, as fake sites do",
   ip_address: "A bare IP address, not a site name",
-  local_network: "On a private network, not the public web"
+  local_network: "On a private network, not the public web",
+  right_to_left_override: "Hid characters that reverse text direction. Guard removed them",
+  sign_in_details: "Carried sign-in details. Guard removed them"
 };
+const ADDRESS_CLASSES = {
+  local_file: "A file on this computer",
+  inline_data: "A page held inside the address itself",
+  script: "Code that runs in the open page",
+  browser_settings: "The browser's own settings or internal page"
+};
+function browserAddressClassLabel(addressClass) {
+  return ADDRESS_CLASSES[addressClass];
+}
 function hostOrNull(value) {
   return typeof value === "string" && /^[a-z0-9.-]{1,253}$/i.test(value) ? value.toLowerCase() : null;
 }
@@ -15291,6 +15333,13 @@ function stringOrNull(value) {
 function lengthOrNull(value) {
   return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : null;
 }
+function addressOrNull(value, origin) {
+  if (typeof value !== "string" || origin === null || !value.startsWith(origin)) return null;
+  const rest = value.slice(origin.length);
+  if (rest !== "" && !/^[/?#]/.test(rest)) return null;
+  if (/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/.test(value)) return null;
+  return rest === "" || rest === "/" ? null : value;
+}
 function parseBrowserCard(value) {
   if (!isRecord$e(value) || typeof value.headline !== "string" || value.headline.trim().length === 0) return null;
   const verb = value.verb;
@@ -15309,6 +15358,9 @@ function parseBrowserCard(value) {
       first_visit_in_task: site.first_visit_in_task === true,
       left_granted_site: site.left_granted_site === true,
       registrable_domain: hostOrNull(site.registrable_domain),
+      looks_like: hostOrNull(site.looks_like),
+      address_class: typeof site.address_class === "string" && Object.hasOwn(ADDRESS_CLASSES, site.address_class) ? site.address_class : null,
+      address: addressOrNull(site.address, stringOrNull(site.origin)),
       address_flags: Array.isArray(site.address_flags) ? [...new Set(site.address_flags.filter((flag) => typeof flag === "string" && Object.hasOwn(ADDRESS_FLAGS, flag)))] : []
     },
     profile_line: profile,
@@ -15322,7 +15374,8 @@ function parseBrowserCard(value) {
     provider_findings: parseProviderFindings(value.provider_findings),
     more_provider_findings: lengthOrNull(value.more_provider_findings) ?? 0,
     choices: Array.isArray(value.choices) ? value.choices.filter((choice) => typeof choice === "string") : [],
-    steps: []
+    steps: [],
+    step: parseBrowserStep(value.step)
   };
 }
 function browserSurfaceLabel(surface) {
@@ -15463,7 +15516,7 @@ function explainBrowserCard(card, context) {
   const facts = [
     ...fact$1("Web page", card.site.origin, "browser_site", "url"),
     ...localTargetFacts(card.verb, input, card.site.origin, harness, mcpServer),
-    ...fact$1("On", card.detail.element_preview, "browser_element"),
+    ...fact$1(card.step ? "The agent calls it" : "On", card.detail.element_preview, "browser_element"),
     ...cookieFacts(card.verb, input, card.site.origin, context.inputUnread === true, harness, mcpServer),
     ...fact$1(INPUT_FACT_LABELS[card.detail.input_kind ?? "text"], browserInputSummary(card), "browser_input"),
     ...fact$1("Browser", PROFILES[card.profile_line], "browser_profile"),
@@ -15480,7 +15533,7 @@ function explainBrowserCard(card, context) {
     aside: null,
     effect,
     effectBasis: BASIS,
-    consequence: browserConsequence(
+    consequence: card.step ? browserStepConsequence(card.step, site) : browserConsequence(
       card.verb,
       site,
       code !== null,
@@ -37977,11 +38030,24 @@ function asciiHost(host) {
     return host.toLowerCase();
   }
 }
+const HOST_SHOWN_MAX = 32;
+function cutHostLeft(host, keep) {
+  if (host.length <= HOST_SHOWN_MAX) return host;
+  const labels = host.split(".");
+  let tail2 = keep !== null && host.endsWith(`.${keep}`) ? keep : labels.at(-1) ?? host;
+  for (let index = labels.length - tail2.split(".").length - 1; index >= 0; index -= 1) {
+    const next = `${labels[index]}.${tail2}`;
+    if (next.length + 2 > HOST_SHOWN_MAX) break;
+    tail2 = next;
+  }
+  return tail2 === host ? host : `….${tail2}`;
+}
 function SiteName({ label, domain }) {
   const shown = label.split(/[/:]/, 1)[0] ?? label;
   const host = shown.endsWith(".") ? shown.slice(0, -1) : shown;
   const owned = domain !== null && asciiHost(host).endsWith(`.${domain}`);
   const marked = owned && host.toLowerCase().endsWith(`.${domain}`);
+  const shownHost = cutHostLeft(host, marked ? domain : null);
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
     owned && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-browser-site-owner": "", className: "font-mono text-[13px] font-semibold text-brand-dark", children: domain }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -37990,10 +38056,10 @@ function SiteName({ label, domain }) {
         className: owned ? "break-all font-mono text-xs text-brand-dark/70" : "break-all font-mono text-[13px] text-brand-dark",
         title: label,
         children: marked ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-          host.slice(0, host.length - domain.length),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { className: "font-semibold text-brand-dark", children: domain }),
+          shownHost.slice(0, shownHost.length - domain.length),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { className: "font-semibold text-brand-dark", children: shownHost.slice(shownHost.length - domain.length) }),
           label.slice(host.length)
-        ] }) : label
+        ] }) : `${shownHost}${label.slice(host.length)}`
       }
     )
   ] });
@@ -38009,14 +38075,36 @@ function isLoopbackOrigin(origin) {
   return host === "localhost" || host.endsWith(".localhost") || /^127(?:\.\d{1,3}){3}$/.test(host) || host === "0.0.0.0" || host === "[::1]" || host === "[::]" || // An IPv4-mapped 127/8 address parses to `[::ffff:7fXX:XXXX]`; a mapped public address keeps its warning.
   /^\[::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}\]$/.test(host);
 }
+function PageAddress({ address, origin }) {
+  if (!address.startsWith(origin) || !/^[/?#]/.test(address.slice(origin.length))) return null;
+  const end = address.search(/[?#]/);
+  const page = end === -1 ? address : address.slice(0, end);
+  const path = page.slice(origin.length);
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "mt-1 block min-w-0", children: [
+    path.length > 0 && path !== "/" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-browser-page-path": "", className: "block break-all font-mono text-xs text-brand-dark/70", children: path }),
+    end !== -1 && /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "mt-0.5 text-xs text-brand-dark/70", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer select-none", children: "Show full address" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-browser-full-address": "", className: "block break-all font-mono", children: address })
+    ] })
+  ] });
+}
 function BrowserSiteLine({ site }) {
   const label = browserSiteLabel(site.origin);
   const addressFlags = site.address_flags ?? [];
   const plaintext = site.origin !== null && /^http:\/\//i.test(site.origin) && !addressFlags.includes("local_network") && !isLoopbackOrigin(site.origin);
-  const showFlags = plaintext || site.first_visit_in_task || site.left_granted_site || addressFlags.length > 0;
+  const looksLike = site.looks_like ?? null;
+  const showFlags = looksLike !== null || plaintext || site.first_visit_in_task || site.left_granted_site || addressFlags.length > 0;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(CardRow, { icon: HiMiniGlobeAlt, label: "Site", children: [
-    label !== null ? /* @__PURE__ */ jsxRuntimeExports.jsx(SiteName, { label, domain: site.registrable_domain ?? null }) : /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-brand-dark/80", children: "Guard could not tell which site" }),
+    label !== null ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx(SiteName, { label, domain: site.registrable_domain ?? null }),
+      site.address && site.origin !== null && /* @__PURE__ */ jsxRuntimeExports.jsx(PageAddress, { address: site.address, origin: site.origin })
+    ] }) : site.address_class ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-semibold text-brand-dark", "data-browser-address-class": site.address_class, children: browserAddressClassLabel(site.address_class) }) : /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-brand-dark/80", children: "Guard could not tell which site" }),
     showFlags && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "mt-1.5 flex flex-wrap gap-1.5", children: [
+      looksLike !== null && /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { "data-browser-looks-like": "", children: [
+        "Looks like ",
+        looksLike,
+        ", but is a different site"
+      ] }) }),
       addressFlags.map((flag) => /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: flag === "ip_address" ? "note" : "attention", children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-browser-address-flag": flag, children: browserAddressFlagLabel(flag) }) }, flag)),
       plaintext && /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-browser-plaintext": "", children: "Not encrypted (http). Others on the network can see it" }) }),
       site.first_visit_in_task && /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "note", children: "First visit in this task" }),
