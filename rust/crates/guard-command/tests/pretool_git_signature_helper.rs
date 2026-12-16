@@ -4,6 +4,46 @@ use serde_json::json;
 
 #[cfg(unix)]
 #[test]
+fn inline_message_cannot_resolve_a_commit_hook_review() {
+    let s = crate::pretool_git_session_ops::session("commit-hooks");
+    let hooks = s.home.join("checks");
+    crate::pretool_git_session_ops::executable_hook(&hooks.join("commit-msg"));
+    std::fs::write(
+        s.home.join(".gitconfig"),
+        format!("[core]\n hooksPath = {}\n", hooks.display()),
+    )
+    .unwrap();
+    for command in [
+        "git commit -m update",
+        "git -C . commit -S -m update -m details",
+    ] {
+        let held = evaluate_pre_tool_envelope_with_context(
+            "cursor",
+            "PreToolUse",
+            &json!({"tool_name":"bash", "tool_input":{"command":command}}),
+            Some(&crate::pretool_git_session_ops::default_controls()),
+            None,
+            s.home.to_str(),
+            s.worktree.to_str(),
+        );
+        assert_eq!(held.minimum_action, "review", "{command}: {}", held.reason);
+        assert!(
+            held.reason
+                .starts_with("Guard could not rule out Git commit hooks."),
+            "{command}: {}",
+            held.reason
+        );
+        assert!(!held.reason.contains(hooks.to_str().unwrap()));
+    }
+    assert_eq!(
+        s.evaluate_at("git rev-parse HEAD", &s.worktree)
+            .minimum_action,
+        "allow"
+    );
+}
+
+#[cfg(unix)]
+#[test]
 fn file_message_guidance_preserves_review_and_signing() {
     let s = crate::pretool_git_session_ops::session("message-input");
     s.config(&["gpg.program", "./wrapper"]);

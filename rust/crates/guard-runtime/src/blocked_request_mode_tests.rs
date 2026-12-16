@@ -1,6 +1,25 @@
 use super::*;
 
 #[test]
+fn a_hook_review_cannot_be_replaced_by_changing_the_message_or_signer() {
+    let code = "native_command_review_required";
+    let mut reason = safe_alternative_reason(
+        guard_command::pretool::GIT_COMMIT_HOOKS,
+        Some(code),
+        Some(true),
+    );
+    assert_eq!(
+        suggest_next_step("omp", false, false, code, "", "", &mut reason),
+        NextStep::Independent
+    );
+    assert!(reason.contains("Keep the hooks enabled"));
+    assert!(reason.contains("git rev-parse HEAD"));
+    assert!(reason.contains("Do not poll"));
+    assert!(!reason.contains("fresh Guard check"));
+    assert!(!reason.contains("read-only"));
+}
+
+#[test]
 fn silent_omp_reviews_keep_the_binding_for_signer_redirects() {
     let code = "native_command_review_required";
     let mut reason = super::safe_alternative_reason(

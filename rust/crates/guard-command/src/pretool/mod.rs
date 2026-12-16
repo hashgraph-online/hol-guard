@@ -216,6 +216,7 @@ mod git_hook_files;
 pub(crate) mod git_listing_reads;
 mod git_local_writes;
 pub const GIT_MESSAGE_FILE: &str = "Git reads the commit message from a file. ";
+pub const GIT_COMMIT_HOOKS: &str = "Guard could not rule out Git commit hooks. Changing the message or signer does not prevent hooks from running.";
 mod git_ls_remote;
 mod git_output_target;
 mod git_probe;

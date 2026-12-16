@@ -396,7 +396,7 @@ fn proven(
         || !rebases
             .iter()
             .all(|index| rebase::proven(&probe, &model.segments[*index], &effective))
-        || !probe.hooks_inert(writes.iter().flat_map(|(_, hooks)| hooks.iter().copied()))
+        || !hooks::inert(&probe, &writes, result)
         || !stashed.iter().all(|index| {
             forms::stash_free(
                 &effective,
