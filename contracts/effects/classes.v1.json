@@ -480,6 +480,31 @@
     },
     {
       "schemaVersion": "guard.effect-class.v1",
+      "id": "cluster.api.read",
+      "area": "cloud-action",
+      "tier": "routine-crossing",
+      "summary": "A read of a cluster API server's own paths, watches included, sent by the broker with the person's cluster credential.",
+      "conditions": [
+        {
+          "id": "brokered-credential",
+          "summary": "The broker holds the credential; the box never sees it."
+        },
+        {
+          "id": "cluster-read",
+          "summary": "The cluster adapter reads the request as a GET or HEAD of the API's own paths that names no secret, channel or impersonation."
+        }
+      ],
+      "target": "cloud-resource",
+      "preview": [
+        "provider",
+        "action",
+        "resource"
+      ],
+      "relaxable": false,
+      "source": "built-in"
+    },
+    {
+      "schemaVersion": "guard.effect-class.v1",
       "id": "cloud.write.reversible",
       "area": "cloud-action",
       "tier": "routine-crossing",

@@ -247,7 +247,7 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
         .flatten();
     let cluster_namespace = credentials
         .cluster()
-        .and_then(|_| crate::guard_store_egress_cluster::namespace(Path::new(home)));
+        .and_then(|cluster| cluster.namespace().map(str::to_owned));
     // The outbox serves the repository's own remotes, not the API host.
     let repository_remotes = inputs.remotes.clone();
     // The API host is pinned only while its token is lent: the
