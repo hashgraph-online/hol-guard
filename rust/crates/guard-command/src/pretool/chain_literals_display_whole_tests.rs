@@ -47,6 +47,11 @@ fn whole_quoted_values_take_the_display_stand_in() {
             format!("printf '%s\\n' \"{v} \\\"{v}\\\"\""),
         ),
         (
+            // A `$` that names nothing is text.
+            "echo \"[$(cat x)] $ $(cat y)\"".to_owned(),
+            format!("echo \"[{v}] $ {v}\""),
+        ),
+        (
             // The pipe is still judged on the projected text.
             "echo \"$(cat x)\" | sh".to_owned(),
             format!("echo \"{v}\" | sh"),
@@ -71,6 +76,9 @@ fn values_that_are_the_format_or_glued_stay_opaque() {
         "echo \"$(cat x)\"\" $(cat y)\"",
         "echo $(cat x) $(cat y)",
         "echo \"$(cat x) $(cat y)\"*",
+        "echo *\\\n\"[$(cat x)] $(cat y)\"",
+        "echo *\\ \"[$(cat x)] $(cat y)\"",
+        "echo \"[$(cat x)] $$ $(cat y)\"",
         "rg TODO -g \"$(date +%Y)*\"",
         "echo \"${X:-$(cat x)}\"",
         "echo \"\\${X:-$(cat x)}\"",

@@ -42,16 +42,22 @@ pub(super) fn whole_quoted_value(
                 if at < substitution.end {
                     continue;
                 }
-                let starts_word = open
-                    .checked_sub(1)
-                    .is_some_and(|before| chars[before].is_ascii_whitespace());
+                // An escaped blank or line break keeps the quote glued to the
+                // word before it.
+                let starts_word = open.checked_sub(1).is_some_and(|before| {
+                    let slashes = chars[..before].iter().rev().take_while(|&&c| c == '\\');
+                    chars[before].is_ascii_whitespace() && slashes.count() % 2 == 0
+                });
                 let ends_word = chars.get(at + 1).is_none_or(|next| {
                     next.is_ascii_whitespace() || matches!(next, ';' | '&' | '|')
                 });
                 // `"${X:-$(cmd)}"` expands more than the value, so it keeps
-                // the reading every other default gets.
+                // the reading every other default gets. A `$` before a blank or
+                // the closing quote is text.
                 let expands = (open..at).any(|inner| {
                     chars[inner] == '$'
+                        && inner + 1 < at
+                        && !chars[inner + 1].is_ascii_whitespace()
                         && !spans
                             .iter()
                             .any(|span| span.start <= inner && inner < span.end)
