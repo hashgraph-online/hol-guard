@@ -22,8 +22,9 @@ type Review = { session: ContextAgentSession; app: string; workspace: string; sa
   files: string[]; read: boolean; propose: boolean };
 
 function accessSummary(review: Review) {
-  const notes = !review.read ? "Shared notes are off." : review.propose
-    ? "It can read approved notes and suggest new ones for review." : "It can read approved notes only.";
+  let notes = "Shared notes are off.";
+  if (review.propose) notes = "It can read approved notes and suggest new ones for review.";
+  else if (review.read) notes = "It can read approved notes only.";
   return notes + (review.saved?.network_context_admission || review.saved?.network_context_workspace_id
     ? " Results may include reviewed Network context." : "");
 }
@@ -174,15 +175,16 @@ export function ContextAgentsPanel({ ready, enabled, dirty, generation, scopes, 
                 <SelectMenu labelledBy={`${idBase}-${session.session_id}-project`} className="mt-1.5 w-full" disabled={busy || dirty} placeholder="Choose a project"
                   value={current.workspace ?? ""} options={projectOptions} onChange={(workspace) => choose(session, { workspace })} /></div>
             </div>}
-            {review?.saved ? <p role="status" className="break-words rounded-xl bg-surface-1 px-3 py-3 text-sm text-brand-dark">
+            {review?.saved && <p role="status" className="break-words rounded-xl bg-surface-1 px-3 py-3 text-sm text-brand-dark">
               Saved access for {harnessDisplayName(review.app)} in {review.workspace}. {accessSummary(review)}
-            </p> : current.app && current.workspace && !review ? <p role="alert">Refresh the page to verify project access before connecting.</p>
-            : sharingAllowed && review ? <div className="space-y-0.5 rounded-xl bg-surface-1/70 px-3 py-1.5 text-sm text-brand-dark/80">
+            </p>}
+            {current.app && current.workspace && !review && <p role="alert">Refresh the page to verify project access before connecting.</p>}
+            {sharingAllowed && review && !review.saved && <div className="space-y-0.5 rounded-xl bg-surface-1/70 px-3 py-1.5 text-sm text-brand-dark/80">
               <label className="flex min-h-11 cursor-pointer items-center gap-3"><input type="checkbox" className="size-4 accent-brand-blue" checked={current.read} disabled={busy || dirty}
                 onChange={(event) => choose(session, { read: event.target.checked, propose: event.target.checked && current.propose })} />Let it read shared notes you approved</label>
               <label className="flex min-h-11 cursor-pointer items-center gap-3"><input type="checkbox" className="size-4 accent-brand-blue" checked={current.propose} disabled={busy || dirty || !current.read}
                 onChange={(event) => choose(session, { propose: event.target.checked })} />Let it suggest new notes for you to review</label>
-            </div> : null}
+            </div>}
             <button className={versionPrimary} type="button" disabled={busy || dirty || !review}
               onClick={() => { if (!review) return; if (gate?.enabled) setConfirm(review); else void perform(session, review); }}>Connect</button>
           </> : <p className="break-all text-sm text-brand-dark/75">{connected ? `${harnessDisplayName(connected.app)} · ${folderName(connected.workspace)}` : "This project is gone. Disconnect, then connect the app again."}</p>}

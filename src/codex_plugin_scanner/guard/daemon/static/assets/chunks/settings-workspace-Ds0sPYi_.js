@@ -2740,7 +2740,9 @@ const CONNECTABLE_APPS = [
 ];
 const folderName$1 = (path) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 function accessSummary(review) {
-  const notes = !review.read ? "Shared notes are off." : review.propose ? "It can read approved notes and suggest new ones for review." : "It can read approved notes only.";
+  let notes = "Shared notes are off.";
+  if (review.propose) notes = "It can read approved notes and suggest new ones for review.";
+  else if (review.read) notes = "It can read approved notes only.";
   return notes + (review.saved?.network_context_admission || review.saved?.network_context_workspace_id ? " Results may include reviewed Network context." : "");
 }
 function sameFiles(paths, reviewed) {
@@ -2945,14 +2947,16 @@ function ContextAgentsPanel({ ready, enabled, dirty, generation, scopes, gate, s
                     )
                   ] })
                 ] }),
-                review?.saved ? /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", className: "break-words rounded-xl bg-surface-1 px-3 py-3 text-sm text-brand-dark", children: [
+                review?.saved && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", className: "break-words rounded-xl bg-surface-1 px-3 py-3 text-sm text-brand-dark", children: [
                   "Saved access for ",
                   harnessDisplayName(review.app),
                   " in ",
                   review.workspace,
                   ". ",
                   accessSummary(review)
-                ] }) : current.app && current.workspace && !review ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: "Refresh the page to verify project access before connecting." }) : sharingAllowed && review ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-0.5 rounded-xl bg-surface-1/70 px-3 py-1.5 text-sm text-brand-dark/80", children: [
+                ] }),
+                current.app && current.workspace && !review && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: "Refresh the page to verify project access before connecting." }),
+                sharingAllowed && review && !review.saved && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-0.5 rounded-xl bg-surface-1/70 px-3 py-1.5 text-sm text-brand-dark/80", children: [
                   /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex min-h-11 cursor-pointer items-center gap-3", children: [
                     /* @__PURE__ */ jsxRuntimeExports.jsx(
                       "input",
@@ -2979,7 +2983,7 @@ function ContextAgentsPanel({ ready, enabled, dirty, generation, scopes, gate, s
                     ),
                     "Let it suggest new notes for you to review"
                   ] })
-                ] }) : null,
+                ] }),
                 /* @__PURE__ */ jsxRuntimeExports.jsx(
                   "button",
                   {
