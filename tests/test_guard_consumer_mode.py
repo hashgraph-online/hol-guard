@@ -125,6 +125,25 @@ def test_build_consumer_mode_contract_includes_rebased_cisco_mcp_integration(
 
 
 @pytest.mark.parametrize("command", ["scan", "preflight", "explain"])
+def test_local_scan_context_is_visible_without_json(command: str, capsys: pytest.CaptureFixture[str]) -> None:
+    payload = _complete_contract()
+    payload["scanner_context"] = {
+        "schema_version": "guard.local-scan-context.v1",
+        "declared": ["tools:[red]forecast[/red]", "read", "write", "connect", "list", "hidden-sixth"],
+        "profile": "local-install",
+        "cisco_policy": "strict",
+        "freshness": "stale",
+        "expires_at": "2026-12-01T00:00:00Z",
+    }
+    emit_guard_payload(command, payload, as_json=False)
+    output = capsys.readouterr().out
+    assert "tools:[red]forecast[/red]" in output
+    assert "1 more" in output and "hidden-sixth" not in output
+    assert "strict" in output and "local-install" in output
+    assert "stale" in output and "2026-12-01T00:00:00Z" in output
+
+
+@pytest.mark.parametrize("command", ["scan", "preflight", "explain"])
 def test_guard_render_surfaces_cisco_evidence_for_local_mcp_artifact(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
