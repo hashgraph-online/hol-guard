@@ -15,6 +15,10 @@
 //! or move the CLI, and the rest are not needed to read a schema. The command
 //! must be the whole argument, separated by single spaces, so no second
 //! command can ride along on another line.
+//!
+//! It also holds the lists that keep a SQL argument from running anything it
+//! does not show: the called functions that are refused, and the suffixes that
+//! make the CLI read an argument as a script file.
 
 /// Dot-commands that print the schema, and whether each takes a name.
 const DESCRIBING: &[(&str, bool)] = &[
@@ -77,6 +81,46 @@ fn name_pattern(word: &str) -> bool {
         && word
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'%' | b'*'))
+}
+
+/// Functions that reach outside the database: the file helpers and the archive
+/// and page extensions the shipped CLI builds in, plus extension loading. These
+/// are ordinary words as well, so only a call is refused. `eval`, `sha3_query`
+/// and `tryeval` run SQL handed to them as text, which the read check never sees.
+pub(super) const UNSAFE_FUNCTIONS: &[&str] = &[
+    "edit",
+    "fsdir",
+    "fts3_tokenizer",
+    "load_extension",
+    "eval",
+    "readfile",
+    "sha3_query",
+    "sqlar_compress",
+    "sqlar_uncompress",
+    "sqlite_dbpage",
+    "tryeval",
+    "writefile",
+    "zipfile",
+];
+
+/// Eponymous virtual tables that read files or raw pages. `FROM fsdir WHERE
+/// path = ...` reads a file with no call at all, so these names are refused
+/// wherever they appear, even as a column name.
+pub(super) const TABLE_FUNCTIONS: &[&str] = &["fsdir", "sqlite_dbpage", "zipfile"];
+
+/// Suffixes the CLI reads a command-line argument by as a script to run.
+const SCRIPT_SUFFIXES: &[&str] = &[".clitest", ".sql", ".txt"];
+
+/// Whether the CLI may take `argument` for the name of a script file. When
+/// such a file exists it runs the file's commands instead of the text, so an
+/// argument that reads as a query would run whatever the file holds. Whether
+/// the file exists is not checked: it could appear between this check and the
+/// run.
+pub(super) fn script_file_name(argument: &str) -> bool {
+    let lowered = argument.trim_end().to_ascii_lowercase();
+    SCRIPT_SUFFIXES
+        .iter()
+        .any(|suffix| lowered.ends_with(suffix))
 }
 
 #[cfg(test)]
