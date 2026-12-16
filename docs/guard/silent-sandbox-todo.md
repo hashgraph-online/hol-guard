@@ -292,7 +292,7 @@ Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the
 
 ### PR 19 `[series: design, implementation, conformance]`: Windows workspace-write box
 
-- [ ] **GSB-T200** ADR: AppContainer workspace-write.
+- [x] **GSB-T200** ADR: AppContainer workspace-write. Done in [ADR 0031](adr/0031-windows-workspace-write-box.md): a plain AppContainer under the restricted token, a private layer (projected or staged copy) instead of live grants, the Linux journal path, and the broker as the only route after one elevated setup step.
 - [ ] **GSB-T201** Implementation, with the broker as the only network route.
 - [ ] **GSB-T202** Journal on the Windows filesystems, using block cloning where available.
 - [ ] **GSB-T203** Conformance on Windows. The platform stays advisory until it passes.
