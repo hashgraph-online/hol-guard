@@ -1495,7 +1495,7 @@ fn evaluate_rewritten(
 /// list is the same as the command: a subshell `( ... )` and a brace group
 /// `{ ...; }`. `None` leaves the command exactly as it was submitted.
 pub(crate) fn ungrouped_command_list(command: &str) -> Option<String> {
-    trailing_group::unwrap(command).or_else(|| brace_group::unwrap(command))
+    trailing_group::unwrap(command).or_else(|| brace_group::unwrap_for_decision(command))
 }
 
 /// The command list a trailing group runs, when that list run in the group's
