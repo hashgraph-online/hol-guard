@@ -10,6 +10,7 @@ import sys
 from collections import Counter, defaultdict
 from dataclasses import replace
 from datetime import datetime, timezone
+from itertools import combinations
 from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -113,6 +114,17 @@ def summarize(cases: list[dict[str, Any]]) -> dict[str, Any]:
     vulnerable = outcomes["true_positive"] + outcomes["false_negative"]
     labeled_total = sum(case["label"] in LABELED_CASES for case in cases)
     evaluated = benign + vulnerable
+    repeat_cases = [
+        case for case in cases if case["outcome"] in LABELED_OUTCOMES or case.get("repeatOutcome") in LABELED_OUTCOMES
+    ]
+    identical = sum(case["reproducible"] for case in repeat_cases)
+    error_rates = {
+        level: (counts["labeled"] - counts["correct"]) / counts["labeled"] if counts["labeled"] else None
+        for level, counts in by_confidence.items()
+    }
+    # Compare populated levels in confidence order without assigning a probability to each level.
+    rates = [rate for rate in error_rates.values() if rate is not None]
+    increases = (max(0.0, higher - lower) for lower, higher in combinations(rates, 2))
     return {
         "outcomes": dict(sorted(outcomes.items())),
         "falsePositiveRate": outcomes["false_positive"] / benign if benign else None,
@@ -129,6 +141,13 @@ def summarize(cases: list[dict[str, Any]]) -> dict[str, Any]:
             ),
         },
         "correctnessByConfidence": by_confidence,
+        "errorRateByConfidence": error_rates,
+        "maxConfidenceErrorIncrease": max(increases, default=None),
+        "evaluatedReproducibility": {
+            "identical": identical,
+            "evaluated": len(repeat_cases),
+            "rate": identical / len(repeat_cases) if repeat_cases else None,
+        },
         "reproducibleCases": sum(case["reproducible"] for case in cases),
     }
 
@@ -219,6 +238,7 @@ def run_calibration(*, include_behavior: bool = False) -> dict[str, Any]:
                 "expectedCheck": case.get("check"),
                 "expectedSurface": case["surface"],
                 **runs[0],
+                **({"repeatOutcome": runs[1]["outcome"]} if runs[0]["outcome"] != runs[1]["outcome"] else {}),
                 "reproducible": runs[0] == runs[1],
             }
         )
