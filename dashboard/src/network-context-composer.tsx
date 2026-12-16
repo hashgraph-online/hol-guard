@@ -5,6 +5,9 @@ import { AgentNetworkContextApprovalStaleError, fetchWithGuardAuth, prepareAgent
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { SettingsSaveProofModal } from "./settings-save-proof-modal";
 import { initialWork, validWork, workDocument, WorkFields } from "./network-work-draft";
+import { deviceProfiles, type DeviceProfilePage } from "./network-enrollment-api";
+import { profileLabels } from "./network-choice-labels";
+import type { NetworkSenderSelection } from "./guard-api";
 
 type DeliveryState = import("./guard-api").AgentNetworkDeliveryState;
 type Delivery = Pick<AgentNetworkPendingContextSend, "binding" | "recipient_uaid" | "message_id">;
@@ -56,6 +59,26 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
   // reply from the old draft must never start another request.
   const composer = useRef<HTMLDivElement>(null);
   const [recipient, setRecipient] = useState<AgentNetworkContextRecipient>();
+  const [sender, setSender] = useState<NetworkSenderSelection>();
+  const [profiles, setProfiles] = useState<DeviceProfilePage>();
+  const [loadingNames, setLoadingNames] = useState(false);
+  const label = profileLabels(profiles?.profiles);
+  async function loadNames() {
+    setLoadingNames(true);
+    setError(null);
+    try {
+      const page = await deviceProfiles({ action: "list" });
+      const local = page.profiles.filter(p => p.thisDevice);
+      if (!local.length) setError("Set up a work name on this device in Profiles first.");
+      else if (sender) setError("Names refreshed. Choose a work name again or send with your device only.");
+      setProfiles({ ...page, profiles: local });
+      setSender(undefined);
+    } catch {
+      setError("Guard couldn’t refresh work names. Check your Cloud connection and try again.");
+    } finally {
+      setLoadingNames(false);
+    }
+  }
   const [scopeId, setScope] = useState("");
   const [text, setText] = useState("");
   const [work, setWork] = useState<typeof initialWork | null>(null);
@@ -86,6 +109,7 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
     currentRecipient.current = chosen;
     if (!recipient || chosen || binding || busy) return;
     setRecipient(undefined);
+    setSender(undefined);
     resetSend();
     setConfirm(false);
     setError("Recipient changed. Choose who should receive your draft again.");
@@ -169,7 +193,10 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
           expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(), text,
         };
         if (!composer.current) return;
-        const draft = await prepareAgentNetworkContext({ networkId, recipientKeyId, ...content });
+        const draft = await prepareAgentNetworkContext({ networkId, recipientKeyId, sender, ...content }).catch(error => {
+          if (sender) throw new DraftError("Guard couldn’t prepare this message. Check your work name, project and Network keys. Refresh names if your profile changed.");
+          throw error;
+        });
         if (!composer.current || currentRecipient.current?.uaid !== chosen.uaid || currentRecipient.current.key_id !== recipientKeyId) {
           // Encryption can consume the last send before a key update.
           onOutboxChange?.();
@@ -315,6 +342,7 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
         Recipient
         <select id={`${id}-recipient`} aria-describedby={`${id}-privacy`} value={recipientKeyId} onChange={(event) => {
           setRecipient(recipients.find(r => r.key_id === event.target.value));
+          setSender(undefined);
           setError(null);
         }}
           className="min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm">
@@ -330,6 +358,27 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
           {workspaces.map((scope) => <option key={scope.scope_id} value={scope.scope_id}>{scope.workspace}</option>)}
         </select>
       </label>
+      <div className="flex flex-wrap items-center gap-2 text-sm sm:col-span-2">
+        {profiles && profiles.profiles.length > 0 && <label className="grid min-w-0 flex-1 gap-1 font-medium">
+          Work name
+          <select className="min-h-11 min-w-0 rounded-lg border border-slate-300 bg-white px-3"
+            value={sender?.profile_id ?? ""} disabled={loadingNames} onChange={event => {
+              const choice = profiles.profiles.find(p => p.id === event.target.value);
+              setSender(choice && { scope: profiles.scope, profile_id: choice.id, name: choice.name });
+              setError(null);
+            }}>
+            <option value="">Device only</option>
+            {profiles.profiles.map(p => <option key={p.id} value={p.id}>{label(p)}</option>)}
+          </select>
+        </label>}
+        <ActionButton variant="quiet" disabled={loadingNames} onClick={() => void loadNames()}>
+          {loadingNames ? "Checking names…" : profiles ? "Refresh names" : "Include a work name"}
+        </ActionButton>
+        {sender && <p role="status" className="w-full break-words">
+          This message will show <bdi className="font-medium">{sender.name}</bdi> even if you rename the profile later.
+          Only share your name with members using an updated alpha.
+        </p>}
+      </div>
       <p id={`${id}-privacy`} className="text-sm text-slate-600 sm:col-span-2">
         {chosen ? <>Sending to <bdi className="break-all font-medium">{chosen.uaid}</bdi>. </> : "Guard sends to the selected recipient. "}
         Other members have the group keys and could read a copy. For privacy, use a Network with just the two of you.
@@ -390,7 +439,7 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
     </div>}
     <div className="flex flex-wrap items-center gap-3">
       {!binding && rekeyRequired && !envelope && <p role="status">Update Network keys before preparing another send.</p>}
-      {!binding && recipients.length > 0 && <ActionButton disabled={busy || !canPrepare} onClick={() => {
+      {!binding && recipients.length > 0 && <ActionButton disabled={busy || loadingNames || !canPrepare} onClick={() => {
         if (gate?.enabled) setConfirm(true);
         else void send();
       }}>{sendLabel}</ActionButton>}
@@ -405,12 +454,12 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
       {binding && state === null && cancelButton(pending)}
       {binding && (state !== null || !envelope) &&
         <ActionButton variant="quiet" disabled={busy} onClick={() => {
-          if (envelope) { setText(""); setWork(null); }
+          if (envelope) { setText(""); setWork(null); setSender(undefined); }
           resetSend(); setError(null);
         }}>{returnLabel}</ActionButton>}
     </div>
     <SettingsSaveProofModal open={confirm} mode="verify-save" gate={gate} title="Approve encrypted context"
-      detail={`Send ${work ? "a " + work.mode + " request for up to " + work.budget + " seconds within " + work.minutes + " minutes" : "this note"} to ${chosen?.uaid ?? "the selected recipient"} from ${workspace?.workspace ?? "the selected project"}.`}
+      detail={`Send ${work ? "a " + work.mode + " request for up to " + work.budget + " seconds within " + work.minutes + " minutes" : "this note"}${sender ? " as " + sender.name : ""} to ${chosen?.uaid ?? "the selected recipient"} from ${workspace?.workspace ?? "the selected project"}.`}
       confirmLabel="Approve and send" error={error} pending={busy} onCancel={() => { if (!busy) setConfirm(false); }}
       onConfirm={(proof) => { void send(proof); }} />
   </div>;

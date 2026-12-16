@@ -208,6 +208,31 @@ async function openDraft(page: Page, outcome: "acknowledged" | "peer_verified" =
   return { calls, note, send, envelope, binding };
 }
 
+test("sharing a name pins the reviewed profile and never falls back after a change", async ({ page }) => {
+  const { calls, note, send } = await openDraft(page);
+  const profile = { id: "d07f9877-ba15-4e99-b49a-97284ac0386e", name: "River", thisDevice: true, isDefault: true };
+  await page.route("**/broker/pair", route => route.fulfill({ json: {
+    scope: "local", account: {}, profiles: [profile, { ...profile, id: "other", name: "Lake", thisDevice: false, isDefault: false }],
+  } }));
+  await page.getByRole("button", { name: "Include a work name" }).press("Enter");
+  const picker = page.getByRole("combobox", { name: "Work name" });
+  await expect(picker).toHaveValue("");
+  await expect(picker.locator("option")).toHaveCount(2);
+  await picker.selectOption(profile.id);
+  await expect(page.getByText(/This message will show/)).toContainText("River");
+  await page.route("**/agent-network/encrypt", route => {
+    expect(route.request().postDataJSON().context_documents.sender).toEqual({
+      scope: "local", profile_id: profile.id, name: profile.name,
+    });
+    return route.fulfill({ status: 409, json: { error: "network_selection_changed" } });
+  });
+  await send.click();
+  await expect(page.getByText(/Check your work name/)).toBeVisible();
+  await expect(note).toHaveValue("Edited check");
+  await expect(picker).toHaveValue(profile.id);
+  expect(calls).toEqual([]);
+});
+
 test("an unidentified envelope never reaches approval or discards the draft", async ({ page }) => {
   const { calls, note, send, envelope } = await openDraft(page);
   await page.route("**/agent-network/encrypt", route => route.fulfill({ json: {
