@@ -8,7 +8,11 @@ fn read_state_route_orders_marks_across_pages_and_keeps_timestamp_ties_stable() 
     let connection = rusqlite::Connection::open(&store).unwrap();
     connection
         .execute_batch(
-            "CREATE TABLE guard_request_read_state (request_id TEXT PRIMARY KEY, read_at TEXT NOT NULL);
+            "CREATE TABLE guard_review_outbox_events (
+                 stream_sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+                 payload_hash TEXT NOT NULL DEFAULT ''
+             );
+             CREATE TABLE guard_request_read_state (request_id TEXT PRIMARY KEY, read_at TEXT NOT NULL);
              INSERT INTO guard_request_read_state VALUES ('a', 't1'), ('b', 't3');
              WITH RECURSIVE positions(i) AS (VALUES(1) UNION ALL SELECT i + 1 FROM positions WHERE i < 5000)
              INSERT INTO guard_request_read_state SELECT printf('padding-%04d', i), 't0' FROM positions;
