@@ -85,6 +85,29 @@ def _guard_home_argument(forwarded: list[str], default: str | None) -> tuple[lis
     return rest, home
 
 
+_ENVELOPE_FLAGS = frozenset({"--strict", "--check"})
+
+
+def _envelope_tail(forward_command: str, forwarded: list[str]) -> tuple[list[str], list[str]]:
+    """Split `sandbox envelope` arguments at the harness command.
+
+    Every envelope option takes a value apart from the `--strict` and
+    `--check` flags, and the command starts after `--` or at the first word
+    that is no option, as the runtime reads it. The command
+    and its arguments are forwarded unchanged: its own `--help`, `--json` or
+    `--guard-home` is never read as Guard's.
+    """
+    if forward_command != "sandbox" or forwarded[:1] != ["envelope"]:
+        return forwarded, []
+    at = 1
+    while at < len(forwarded):
+        item = forwarded[at]
+        if item == "--" or not item.startswith("-"):
+            break
+        at += 1 if "=" in item or item in _ENVELOPE_FLAGS else 2
+    return forwarded[:at], forwarded[at:]
+
+
 def _read_only_home(raw_home: str | None) -> Path:
     """The home a command that only reads would use, found without moving it.
 
@@ -147,13 +170,14 @@ def run_forward(args: argparse.Namespace, *, output_stream: TextIO | None = None
     schema = getattr(args, "forward_schema", _SCHEMA)
     needs_resident = getattr(args, "forward_needs_resident", True)
     forward_args = [*(getattr(args, "forward_flags", None) or []), *args.forward_args]
+    forward_args, command_tail = _envelope_tail(args.forward_command, forward_args)
     as_json = bool(args.json) or "--json" in forward_args
     try:
         forwarded, raw_home = _guard_home_argument(forward_args, args.guard_home)
     except _MissingHomeError:
         print(f"hol-guard {args.forward_command}: --guard-home needs a folder", file=sys.stderr)
         return 2
-    argv = list(forwarded)
+    argv = [*forwarded, *command_tail]
     if args.json:
         argv.insert(0, "--json")
     if args.forward_help:
@@ -172,10 +196,34 @@ def run_forward(args: argparse.Namespace, *, output_stream: TextIO | None = None
         if needs_resident and not ensure_resident_prerequisite(home):
             return _fail(_HOME_UNAVAILABLE, as_json, output, schema)
         argv[:0] = ["--guard-home", str(home)]
+    # `sandbox envelope` runs a harness session, whose output goes straight
+    # to the terminal.
+    passthrough = args.forward_command == "sandbox" and forwarded[:1] == ["envelope"]
     try:
         runtime = recovery_runtime_path(FEATURE)
-        completed = subprocess.run([runtime, args.forward_command, *argv], stdout=subprocess.PIPE, check=False)
+        if passthrough:
+            return _wait_through_interrupts(subprocess.Popen([runtime, args.forward_command, *argv]))
+        completed = subprocess.run(
+            [runtime, args.forward_command, *argv],
+            stdout=None if passthrough else subprocess.PIPE,
+            check=False,
+        )
     except (OSError, RuntimeError):
         return _fail(_RUNTIME_UNAVAILABLE, as_json, output, schema)
-    output.write(completed.stdout.decode("utf-8", errors="replace"))
+    if completed.stdout is not None:
+        output.write(completed.stdout.decode("utf-8", errors="replace"))
     return completed.returncode
+
+
+def _wait_through_interrupts(process: subprocess.Popen[bytes]) -> int:
+    """Wait for a session the runtime runs to end on its own.
+
+    Ctrl-C reaches the runtime too, and it stops the harness and runs the
+    session's final sync before it exits. Killing it here would cut that sync
+    short, so an interrupt only resumes the wait.
+    """
+    while True:
+        try:
+            return process.wait()
+        except KeyboardInterrupt:
+            continue

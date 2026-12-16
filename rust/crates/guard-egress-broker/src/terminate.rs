@@ -49,8 +49,10 @@ pub(crate) fn tls(
     rest: Vec<u8>,
 ) -> Event {
     let deny = |refusal| audit::refusal_event(&session.id, refusal, Some(destination));
-    let (Route::WebRead | Route::Credential(_) | Route::Outbox, Host::Name(name)) =
-        (route, &destination.host)
+    let (
+        Route::WebRead | Route::Credential(_) | Route::Outbox | Route::Registry(_),
+        Host::Name(name),
+    ) = (route, &destination.host)
     else {
         let _ = respond(&mut stream, 502, Refusal::Upstream);
         return deny(Refusal::Upstream);
@@ -100,9 +102,23 @@ pub(crate) fn tls(
         route: &route,
         head: &head,
     };
+    // A host that is both a repository remote and a package registry keeps
+    // its remote's route, but a package download from it is still judged,
+    // unless the broker lends that registry a credential (ADR 0029).
+    let registry_artifact = matches!(route, Route::Credential(_))
+        && session.context.packages.is_some()
+        && (session.context.pins.registry(&destination.host)
+            || crate::policy::package_host(&destination.host))
+        && !session.context.credentials.lends_for(&destination.host)
+        && (crate::registry_fetch::artifact(&head.target).is_some()
+            || crate::registry_verdict::archive_like(&head.target));
     let event = match route {
+        Route::Credential(_) if registry_artifact => {
+            crate::registry_fetch::fetch(&mut box_tls, &request)
+        }
         Route::Credential(_) => lend::forward(&mut box_tls, &request, &body),
         Route::Outbox => crate::outbox_serve::local(&mut box_tls, &request, &body),
+        Route::Registry(_) => crate::registry_fetch::fetch(&mut box_tls, &request),
         _ => web_read(&mut box_tls, &request),
     };
     finish(box_tls, event)
@@ -122,7 +138,7 @@ fn web_read(box_tls: &mut BoxTls, request: &lend::Request<'_>) -> Event {
         let _ = respond(box_tls, status, refusal);
         audit::refusal_event(&session.id, refusal, Some(destination))
     };
-    if let Err(refusal) = admit_web_read(session, head, name) {
+    if let Err(refusal) = admit_web_read(session, head, name, &head.target) {
         return deny(box_tls, 403, refusal);
     }
     let mut upstream = match upstream(request) {
@@ -162,6 +178,23 @@ pub(crate) fn upstream(request: &lend::Request<'_>) -> Result<Upstream, Refusal>
     connect_upstream(shared, session, destination, name, route)
 }
 
+/// [`upstream`] with its own TLS configuration: a cluster's authority and
+/// client certificate rather than the public roots.
+pub(crate) fn upstream_with(
+    request: &lend::Request<'_>,
+    tls: std::sync::Arc<rustls::ClientConfig>,
+) -> Result<Upstream, Refusal> {
+    let lend::Request {
+        shared,
+        session,
+        destination,
+        name,
+        route,
+        ..
+    } = *request;
+    connect_with(shared, session, (destination, name, route), tls)
+}
+
 /// [`upstream`] from its parts, for a request the broker makes itself.
 pub(crate) fn connect_upstream(
     shared: &Shared,
@@ -170,10 +203,19 @@ pub(crate) fn connect_upstream(
     name: &str,
     route: &Route,
 ) -> Result<Upstream, Refusal> {
+    let tls = shared.upstream_tls.clone();
+    connect_with(shared, session, (destination, name, route), tls)
+}
+
+fn connect_with(
+    shared: &Shared,
+    session: &Session,
+    (destination, name, route): (&Destination, &str, &Route),
+    tls: std::sync::Arc<rustls::ClientConfig>,
+) -> Result<Upstream, Refusal> {
     let socket = open_upstream(shared, session, destination, route)?;
     let server_name = ServerName::try_from(name.to_owned()).map_err(|_| Refusal::Upstream)?;
-    let client = ClientConnection::new(shared.upstream_tls.clone(), server_name)
-        .map_err(|_| Refusal::Upstream)?;
+    let client = ClientConnection::new(tls, server_name).map_err(|_| Refusal::Upstream)?;
     let through = audit::event(&session.id, route, Some(destination), 0, 0).through(&socket);
     Ok(Upstream {
         tls: StreamOwned::new(client, socket),
@@ -200,12 +242,16 @@ pub(crate) fn plain(
     };
     match route {
         Route::Deny(refusal) => deny(&mut stream, 403, refusal),
-        Route::Credential(_) | Route::Outbox => deny(&mut stream, 502, Refusal::Upstream),
+        // A mediated registry is read only over TLS, where the broker can
+        // check what it hands on.
+        Route::Credential(_) | Route::Outbox | Route::Registry(_) => {
+            deny(&mut stream, 502, Refusal::Upstream)
+        }
         Route::WebRead => {
             let Host::Name(name) = &destination.host else {
                 return deny(&mut stream, 403, Refusal::RawAddress);
             };
-            if let Err(refusal) = admit_web_read(session, head, name) {
+            if let Err(refusal) = admit_web_read(session, head, name, &target) {
                 return deny(&mut stream, 403, refusal);
             }
             let mut upstream = match open_upstream(shared, session, &destination, &route) {
@@ -253,13 +299,75 @@ pub(crate) fn plain(
 }
 
 /// The web-read rule for one request, then the bytes it spends: the head
-/// as received and the host name it names.
-pub(crate) fn admit_web_read(session: &Session, head: &Head, name: &str) -> Result<(), Refusal> {
+/// as received and the host name it names. `target` is the origin-form
+/// target, which a cloud action pack may name as more than a read
+/// (GSB-T101); that is refused, since nobody pinned this host. Policy could
+/// permit a named class there, so the refusal records a proposal with both
+/// choices, and an answer to it lets the request through (GSB-T113). A
+/// refusal the stored effect policy made is the policy's answer, and no
+/// saved answer overrides it.
+pub(crate) fn admit_web_read(
+    session: &Session,
+    head: &Head,
+    name: &str,
+    target: &str,
+) -> Result<(), Refusal> {
     let body = head.has_body()?;
     policy::web_read(&head.method, head.target.len(), body)?;
+    let built_in = crate::http_effect::web_read(&session.context.packs, name, &head.method, target);
+    let digest = crate::effect_release::http_target_digest(name, &head.method, target);
+    let effect = crate::http_effect::governed(
+        &session.context.effect_policy,
+        built_in,
+        crate::http_effect::Crossing::Unpinned,
+        digest.as_ref().map(|d| d.as_str()),
+    );
+    let by_policy = effect.tier > built_in.tier;
+    if !effect.passes() && (by_policy || !proposal_answered(session, effect, name, head, target)) {
+        return Err(Refusal::UnpinnedEffect);
+    }
+    charge_read(session, head, name)
+}
+
+/// The web-read bounds for a read the pinned route's policy already
+/// decided: method, body and target size, then the bytes it spends. The
+/// policy for hosts nobody pinned does not apply to it.
+pub(crate) fn admit_pinned_read(session: &Session, head: &Head, name: &str) -> Result<(), Refusal> {
+    let body = head.has_body()?;
+    policy::web_read(&head.method, head.target.len(), body)?;
+    charge_read(session, head, name)
+}
+
+fn charge_read(session: &Session, head: &Head, name: &str) -> Result<(), Refusal> {
     session
         .budget()
         .charge(head.size as u64 + name.len() as u64)
+}
+
+/// Whether an answer to the proposal for this refused request lets it
+/// through; records the proposal when none does. `unknown` is never
+/// proposed: no policy can permit it.
+fn proposal_answered(
+    session: &Session,
+    effect: crate::http_effect::Classified,
+    name: &str,
+    head: &Head,
+    target: &str,
+) -> bool {
+    use crate::effect_release;
+    let headers = head.forwarded_headers();
+    effect_release::proposal(
+        &session.id,
+        effect.id,
+        effect.tier,
+        name,
+        &head.method,
+        target,
+        &headers,
+    )
+    .is_some_and(|proposal| {
+        effect_release::check(session.context.release.as_deref(), &proposal).releases()
+    })
 }
 
 /// Split `http://host[:port]/path?query` into its destination and the

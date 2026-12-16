@@ -76,6 +76,11 @@ fn derive_keeps_the_first_source_for_a_host() {
     assert_eq!(pins.service(5173), Some(PinSource::DevelopmentService));
     assert_eq!(pins.service(5174), None);
     assert_eq!(pins.len(), 6);
+    // A host keeps its first source, but a registry setting that names it
+    // is still remembered.
+    assert!(pins.registry(&name("docs.example.test")));
+    assert!(pins.registry(&name("registry.example.test")));
+    assert!(!pins.registry(&name("code.example.test")));
 }
 
 #[test]

@@ -9,12 +9,16 @@ import re
 
 from .guard.strict_json_pairs import unique_json_object
 from .integrations.scanner_subprocess import ScannerProcessResult
-from .mcp_skill_integrity import SkillFile, has_skill_manifest
+from .mcp_skill_integrity import SkillFile, has_skill_manifest, skill_cache_hint
+from .mcp_stdio_capabilities import (
+    _DISCOVERY_FIELDS,
+    MCP_PROTOCOL_VERSIONS,
+    _valid_legacy_mcp_initialization,
+    _valid_modern_mcp_discovery,
+)
 from .mcp_tool_schema import has_tool_schema
 from .version import __version__
 
-MCP_PROTOCOL_VERSIONS = ("2026-07-28", "2025-11-25")
-_DISCOVERY_FIELDS = ("tools", "resources", "prompts")
 _SKILLS_EXTENSION = "io.modelcontextprotocol/skills"
 _MAX_DISCOVERY_PAGES = 4
 _MAX_CURSOR_LENGTH = 1024
@@ -255,19 +259,6 @@ def _mcp_trace_summary(
     return json.dumps(summary, sort_keys=True, separators=(",", ":"))
 
 
-def _valid_modern_mcp_discovery(result: object) -> bool:
-    if not isinstance(result, dict):
-        return False
-    supported_versions = result.get("supportedVersions")
-    return (
-        result.get("resultType") == "complete"
-        and isinstance(result.get("capabilities"), dict)
-        and isinstance(supported_versions, list)
-        and all(isinstance(version, str) for version in supported_versions)
-        and MCP_PROTOCOL_VERSIONS[0] in supported_versions
-    )
-
-
 def _advertises_skills(result: dict[str, object] | None) -> bool:
     capabilities = result.get("capabilities") if result else None
     if not isinstance(capabilities, dict) or not isinstance(capabilities.get("resources"), dict):
@@ -299,8 +290,7 @@ def _complete_list_result(response: dict[str, object], field: str, protocol: str
     if field == "tools" and not all(has_tool_schema(tool, modern=modern) for tool in items):
         return None
     if field == "skills":
-        ttl = result.get("ttlMs")
-        if type(ttl) is not int or ttl < 0 or result.get("cacheScope") not in ("public", "private"):
+        if skill_cache_hint(result) is None:
             return None
         if not all(has_skill_manifest(skill) for skill in items):
             return None
@@ -351,8 +341,7 @@ class _McpDiscoveryPages:
         result = response.get("result")
         if "error" in response or not isinstance(result, dict) or result.get("resultType") != "complete":
             return []
-        ttl = result.get("ttlMs")
-        if type(ttl) is not int or ttl < 0 or result.get("cacheScope") not in ("public", "private"):
+        if skill_cache_hint(result) is None or "nextCursor" in result:
             return []
         skill = result.get("skill")
         if not isinstance(skill, dict) or skill.get("uri") != self.skill_uri or not has_skill_manifest(skill):
@@ -371,6 +360,19 @@ class _McpDiscoveryPages:
             self.skill_reads[self.next_id] = file
             requests.append(self._issue("resources/read", {"uri": file.uri}))
         return requests
+
+    def skill_cache(self, replies: dict[int, dict[str, object]]) -> tuple[int, str] | None:
+        """Combine the verified get and file responses. Listing hints apply only to the catalog."""
+        if self.skill_request_id is None:
+            return None
+        hints: list[tuple[int, str]] = []
+        for key in (self.skill_request_id, *self.skill_reads):
+            result = replies.get(key, {}).get("result")
+            hint = skill_cache_hint(result) if isinstance(result, dict) else None
+            if hint is None:
+                return None
+            hints.append(hint)
+        return min(ttl for ttl, _ in hints), "private" if any(scope == "private" for _, scope in hints) else "public"
 
     def skill_integrity(self, replies: dict[int, dict[str, object]]) -> str:
         if not self.skill_reads:
@@ -422,7 +424,7 @@ class _McpDiscoveryPages:
         if self.protocol == MCP_PROTOCOL_VERSIONS[0]:
             if not _valid_modern_mcp_discovery(handshake):
                 return b"", True
-        elif not isinstance(handshake, dict) or handshake.get("protocolVersion") != self.protocol:
+        elif not _valid_legacy_mcp_initialization(handshake):
             return b"", True
         if len(self.sent_ids) == 1:
             if self.protocol == MCP_PROTOCOL_VERSIONS[1]:

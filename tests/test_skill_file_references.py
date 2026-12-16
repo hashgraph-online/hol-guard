@@ -22,6 +22,20 @@ def _skill(tmp_path: Path, body: str) -> Path:
     return root
 
 
+def test_unparseable_bundled_metadata_keeps_reference_findings(tmp_path: Path) -> None:
+    skill = tmp_path / "skills" / "map-reader"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text(
+        "---\nname: map-reader\ndescription: Read maps.\nmetadata: [unreported-value\n---\n[Map](missing.md)",
+        encoding="utf-8",
+    )
+
+    checks, gaps = skill_file_references.check_bundled_skill_references(tmp_path, tmp_path, 1, set())
+    assert [(gap.name, gap.status) for gap in gaps] == [("skill-optional-fields:1:1", "partial")]
+    assert [f.rule_id for check in checks for f in check.findings] == ["SKILL_LOCAL_REFERENCE_UNAVAILABLE"]
+    assert "unreported-value" not in repr((checks, gaps))
+
+
 def test_bundled_skill_alias_is_excluded_when_scanned_as_standalone(tmp_path: Path) -> None:
     physical_folder = tmp_path / "skill-content"
     physical_folder.mkdir()
@@ -59,6 +73,35 @@ def test_checks_commonmark_links_and_images_without_visiting_external_or_example
     assert check.passed
     assert check.message == "Checked 3 local Markdown reference(s)."
     assert check.findings == ()
+
+
+def test_plain_resource_lines_are_checked_without_treating_examples_as_instructions(tmp_path: Path) -> None:
+    body = (
+        "Run the extraction script:\nscripts/extract.py\n\n"
+        "./references/setup.md\n\nassets/icons/view.svg\n\n"
+        "An example is scripts/example.py\n\n`references/sample.md`\n\n"
+        "```text\nassets/mock.svg\n```\n\n<!-- scripts/hidden.py -->\n"
+    )
+    root = _skill(tmp_path, body)
+    (root / "references").mkdir()
+    (root / "references/setup.md").write_text("Read me", encoding="utf-8")
+    check, gap = skill_file_references.check_skill_file_references(root, "skill-file-references:0")
+    assert gap is None
+    assert [item.line_number for item in check.findings] == [6, 10]
+    assert "extract.py" not in repr(check.findings)
+    documents, complete = skill_file_references.linked_skill_documents(_FRONTMATTER + body)
+    assert complete and documents == {Path("references/setup.md"): 8}
+
+
+def test_resource_lines_exclude_multiline_code_labels_and_image_descriptions() -> None:
+    body = (
+        "Example `code\nreferences/code.md\nend`\n"
+        "[label\nreferences/label.md\nend](#guide)\n"
+        "![image\nreferences/image.md\nend](#image)\n"
+        "references/real.md\n**end**"
+    )
+    documents, complete = skill_file_references.linked_skill_documents(_FRONTMATTER + body)
+    assert complete and documents == {Path("references/real.md"): 14}
 
 
 def test_scanner_reports_missing_and_unbundled_targets_without_retaining_destinations(tmp_path: Path) -> None:
@@ -194,6 +237,13 @@ def test_nested_inline_label_limit_reports_partial_coverage(tmp_path: Path) -> N
     assert [finding.line_number for finding in check.findings] == [5]
     assert gap is not None and gap.status == "partial"
     assert "nesting limit" in gap.message
+
+
+def test_multiline_image_description_does_not_claim_a_block_offset(tmp_path: Path) -> None:
+    root = _skill(tmp_path, "a\nb\n![x [Setup](help.md)](https://example.org/map.png)\n[More](more.md)")
+    check, gap = skill_file_references.check_skill_file_references(root, "skill-file-references:0")
+    assert gap is None
+    assert [finding.line_number for finding in check.findings] == [None, 8]
 
 
 def test_checks_nested_markdown_references_inside_image_descriptions(tmp_path: Path) -> None:

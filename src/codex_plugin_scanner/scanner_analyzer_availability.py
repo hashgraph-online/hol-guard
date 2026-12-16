@@ -10,18 +10,47 @@ from .guard.native_process_stop_scope import native_process_stop_requested
 from .models import IntegrationResult, ScanResult
 
 
+def _metadata(integration: IntegrationResult, key: str, default: str) -> object:
+    # Third-party adapters can supply malformed values despite the model annotation.
+    return integration.metadata.get(key, default)
+
+
+def _input_coverage(integration: IntegrationResult) -> int:
+    # Absent is the legacy default. Explicit unknown formats leave input unchecked.
+    value = _metadata(integration, "input_coverage", "complete")
+    return {"complete": 0, "skipped": 2}.get(value.strip().lower(), 1) if isinstance(value, str) else 1
+
+
+def _failed_analyzers(integration: IntegrationResult) -> tuple[str, ...]:
+    raw = _metadata(integration, "analyzer_gaps", "")
+    if not isinstance(raw, str):
+        return ("unknown",)
+    if not raw:
+        return ()
+    # A producer reported failures but omitted every analyzer name.
+    return tuple(dict.fromkeys(item.strip() for item in raw.split(",") if item.strip())) or ("unknown",)
+
+
+def _inapplicable(integration: IntegrationResult) -> bool:
+    status = integration.status.strip().lower()
+    exempt = status == "not_applicable" or (
+        status == "skipped" and integration.metadata.get("applicability") == "not_applicable"
+    )
+    return exempt and not _input_coverage(integration) and not _failed_analyzers(integration)
+
+
 def _incomplete_integrations(result: ScanResult) -> list[str]:
     complete_statuses = {"enabled", "completed", "passed", "ok"}
     return [
         integration.name
         for integration in result.integrations
-        if integration.status.strip().lower() not in complete_statuses
-        and integration.metadata.get("applicability") != "not_applicable"
+        if integration.status.strip().lower() not in complete_statuses and not _inapplicable(integration)
     ]
 
 
 def _integration_analyzers(integration: IntegrationResult) -> tuple[str, ...]:
-    return tuple(name.strip() for name in integration.metadata.get("analyzers", "").split(",") if name.strip())
+    raw = _metadata(integration, "analyzers", "")
+    return tuple(name.strip() for name in raw.split(",") if name.strip()) if isinstance(raw, str) else ()
 
 
 def _analyzer_gaps(result: ScanResult) -> list[dict[str, object]]:
@@ -31,15 +60,12 @@ def _analyzer_gaps(result: ScanResult) -> list[dict[str, object]]:
     gaps: list[dict[str, object]] = []
     for integration in result.integrations:
         status = integration.status.strip().lower()
-        failed_analyzers = tuple(
-            item.strip() for item in integration.metadata.get("analyzer_gaps", "").split(",") if item.strip()
-        )
-        not_applicable = integration.metadata.get("applicability") == "not_applicable"
-        if not_applicable:
+        failed_analyzers = _failed_analyzers(integration)
+        if _inapplicable(integration):
             continue
-        input_coverage = integration.metadata.get("input_coverage")
-        if status in complete_statuses and input_coverage in {"skipped", "incomplete"}:
-            kind = "analyzer_skipped" if input_coverage == "skipped" else "analyzer_incomplete"
+        input_coverage = _input_coverage(integration)
+        if status in complete_statuses and input_coverage:
+            kind = "analyzer_skipped" if input_coverage == 2 else "analyzer_incomplete"
             gaps.append(
                 {"id": f"{kind}:{integration.name}", "kind": kind, "name": integration.name, "status": "partial"}
             )
@@ -133,9 +159,7 @@ def analyzer_availability(result: ScanResult) -> tuple[int, list[dict[str, objec
             deadline = time.monotonic() + 10.0
             batch = result.integrations[start : start + 4096]
             names = tuple(it.status.strip().lower() for it in batch)
-            failed = tuple(
-                tuple(x.strip() for x in it.metadata.get("analyzer_gaps", "").split(",") if x.strip()) for it in batch
-            )
+            failed = tuple(_failed_analyzers(it) for it in batch)
 
             def request(
                 members: tuple[IntegrationResult, ...] = batch,
@@ -149,8 +173,8 @@ def analyzer_availability(result: ScanResult) -> tuple[int, list[dict[str, objec
                     "rows": [
                         (
                             statuses.get(status, 0),
-                            {"incomplete": 1, "skipped": 2}.get(it.metadata.get("input_coverage", ""), 0),
-                            it.metadata.get("applicability") == "not_applicable",
+                            _input_coverage(it),
+                            _inapplicable(it),
                             bool(failures),
                         )
                         for it, status, failures in zip(members, states, reported_failures, strict=True)
@@ -167,7 +191,7 @@ def analyzer_availability(result: ScanResult) -> tuple[int, list[dict[str, objec
                     [
                         (it.name, sorted(set(_integration_analyzers(it))))
                         for it in result.integrations
-                        if it.metadata.get("applicability") != "not_applicable"
+                        if not _inapplicable(it)
                     ],
                 )
             if answer is None or set(answer) != {"schema", "rows"} or answer["schema"] != _ANALYZER_SCHEMA:
@@ -183,11 +207,10 @@ def analyzer_availability(result: ScanResult) -> tuple[int, list[dict[str, objec
                 if not isinstance(row, list) or len(cast(list[object], row)) != 4:
                     raise NativeAnalyzerAvailabilityError(_ANALYZER_ERROR)
                 include, missing, partial, gap = cast(list[object], row)
-                applicable = it.metadata.get("applicability") != "not_applicable"
+                applicable = not _inapplicable(it)
                 status_code = statuses.get(status, 0)
                 incomplete_status = status_code != 1
-                expected_partial = {"incomplete": 1, "skipped": 2}.get(it.metadata.get("input_coverage", ""), 0)
-                expected_partial = expected_partial if applicable and not incomplete_status else 0
+                expected_partial = _input_coverage(it) if applicable and not incomplete_status else 0
                 # Bind the finite reply kind to the request: a nonzero but
                 # different label would silently change the public fingerprint.
                 expected_gap = 0

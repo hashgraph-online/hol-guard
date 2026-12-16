@@ -36,7 +36,7 @@ for (const count of [0, 1, 8, 100]) {
     const swarm = page.getByRole("region", { name: "Network Swarm" });
     const agent = swarm.getByLabel("Inspect agent");
     if (!count) {
-      await expect(swarm.getByText(/No agents paired/)).toBeVisible();
+      await expect(swarm.getByRole("status").filter({ hasText: "No agents paired or pending in Team." })).toBeVisible();
       await expect(agent).toHaveCount(0);
     } else {
       await expect(agent.locator("option")).toHaveCount(count);

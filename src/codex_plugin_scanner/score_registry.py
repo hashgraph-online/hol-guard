@@ -79,17 +79,14 @@ class ScoreCoverage(TypedDict):
     analyzerGaps: list[dict[str, object]]
 
 
-def _legacy_score_dimensions(
+def _v4_dimension_rows(
     *,
     effective_score: int,
     coverage: ScoreCoverage,
     has_identity: bool,
     provenance_signals: tuple[str, ...],
     runtime_verified: bool,
-    critical_findings: int,
-    high_findings: int,
-    policy_pass: bool,
-) -> tuple[dict[str, dict[str, int | str]], int, list[str]]:
+) -> dict[str, dict[str, int | str]]:
     values = {
         "securityBehavior": max(0, min(100, effective_score)),
         "packageProtocolConformance": coverage["coveragePercent"],
@@ -107,19 +104,42 @@ def _legacy_score_dimensions(
         "maintenanceReliability": "no-maintenance-evidence",
         "transparency": "redacted-evidence",
     }
-    weighted_score = round(sum(values[name] * weight for name, weight in SCORE_DIMENSION_WEIGHTS.items()) / 100)
-    reason_codes: list[str] = []
-    if critical_findings or not policy_pass:
-        weighted_score = 0
-        reason_codes.append("score_capped_blocked")
-    elif high_findings:
-        weighted_score = min(weighted_score, 69)
-        reason_codes.append("score_capped_high_risk")
-    dimensions = {
+    return {
         name: {"score": values[name], "weight": weight, "evidence": evidence[name]}
         for name, weight in SCORE_DIMENSION_WEIGHTS.items()
     }
-    return dimensions, weighted_score, reason_codes
+
+
+def _v4_total(dimensions: dict[str, dict[str, int | str]], blocked: bool, high_risk: bool) -> tuple[int, list[str]]:
+    points = sum(int(dimensions[name]["score"]) * weight for name, weight in SCORE_DIMENSION_WEIGHTS.items())
+    if blocked:
+        return 0, ["score_capped_blocked"]
+    weighted_score = round(points / 100)
+    if high_risk:
+        return min(weighted_score, 69), ["score_capped_high_risk"]
+    return weighted_score, []
+
+
+def _legacy_score_dimensions(
+    *,
+    effective_score: int,
+    coverage: ScoreCoverage,
+    has_identity: bool,
+    provenance_signals: tuple[str, ...],
+    runtime_verified: bool,
+    critical_findings: int,
+    high_findings: int,
+    policy_pass: bool,
+) -> tuple[dict[str, dict[str, int | str]], int, list[str]]:
+    rows = _v4_dimension_rows(
+        effective_score=effective_score,
+        coverage=coverage,
+        has_identity=has_identity,
+        provenance_signals=provenance_signals,
+        runtime_verified=runtime_verified,
+    )
+    total, reasons = _v4_total(rows, critical_findings > 0 or not policy_pass, high_findings > 0)
+    return rows, total, reasons
 
 
 class NativeScoreDimensionsUnavailableError(ValueError):
@@ -199,17 +219,6 @@ def _score_dimensions(
         or not isinstance(reasons, list)
     ):
         raise NativeScoreDimensionsUnavailableError(error)
-    # Check the public response contract without recomputing the native score.
-    blocked = critical_findings > 0 or not policy_pass
-    high_risk = not blocked and high_findings > 0
-    if blocked:
-        expected_reasons = ["score_capped_blocked"]
-    elif high_risk:
-        expected_reasons = ["score_capped_high_risk"]
-    else:
-        expected_reasons = []
-    if reasons != expected_reasons or (blocked and weighted != 0) or (high_risk and weighted > 69):
-        raise NativeScoreDimensionsUnavailableError(error)
     try:
         typed_dimensions = cast(dict[str, object], dimensions)
         validated = validate_score_dimensions(typed_dimensions)
@@ -217,15 +226,17 @@ def _score_dimensions(
         raise NativeScoreDimensionsUnavailableError(error) from None
     if validated is None or any(typed_dimensions[key] != row for key, row in validated.items()):
         raise NativeScoreDimensionsUnavailableError(error)
-    expected_evidence = {
-        "securityBehavior": "static-findings",
-        "packageProtocolConformance": "coverage",
-        "sourceDependencyProvenance": "+".join(provenance_signals) or "no-provenance-evidence",
-        "runtimeBehavior": "behavior-receipt" if runtime_verified else "no-behavior-receipt",
-        "maintenanceReliability": "no-maintenance-evidence",
-        "transparency": "redacted-evidence",
-    }
-    if any(validated[key]["evidence"] != label for key, label in expected_evidence.items()):
+    # Reject conflicting native replies. Never substitute a locally repaired score.
+    if validated != _v4_dimension_rows(
+        effective_score=effective_score,
+        coverage=coverage,
+        has_identity=has_identity,
+        provenance_signals=provenance_signals,
+        runtime_verified=runtime_verified,
+    ):
+        raise NativeScoreDimensionsUnavailableError(error)
+    total, expected_reasons = _v4_total(validated, critical_findings > 0 or not policy_pass, high_findings > 0)
+    if weighted != total or reasons != expected_reasons:
         raise NativeScoreDimensionsUnavailableError(error)
     return validated, weighted, expected_reasons
 
@@ -253,7 +264,11 @@ def evaluate_security_score(
     has_revision = SOURCE_REVISION_ASSERTED in provenance_signals
     has_digest = PACKAGE_DIGEST_ASSERTED in provenance_signals
     has_identity = has_revision or has_digest
-    checks_complete = coverage["completedCheckCount"] == coverage["applicableCheckCount"]
+    completed = coverage["completedCheckCount"]
+    checks_complete = 0 < completed == coverage["applicableCheckCount"]
+    if not completed:
+        # Keep the input score for diagnostics without awarding unsupported static points.
+        effective_score = 0
     coverage_complete = checks_complete and not incomplete_integrations and coverage["analyzerGapCount"] == 0
     confidence = "medium" if has_identity else "low"
     if has_revision and has_digest and runtime_verified and coverage_complete and freshness == "fresh":

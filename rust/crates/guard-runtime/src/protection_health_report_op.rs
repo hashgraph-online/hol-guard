@@ -14,6 +14,10 @@
 //! read would claim proof it never had.
 
 use std::collections::BTreeMap;
+use std::path::Path;
+
+use guard_command::enforcement_mode;
+use serde_json::json;
 
 use guard_command::protection_health::{
     evaluate_protection_health, ProtectionCheckStatus, ProtectionHealthReport, ProtectionSignal,
@@ -58,8 +62,18 @@ fn signals(
         .collect()
 }
 
+#[cfg(test)]
 pub(crate) fn evaluate_protection_health_report(
     request: &ProtectionHealthReportRequestV1,
+) -> Result<Vec<u8>, String> {
+    evaluate_protection_health_report_in(request, None)
+}
+
+/// [`evaluate_protection_health_report`], with each harness row labelled
+/// with its mode from the self-check records in `guard_home`.
+pub(crate) fn evaluate_protection_health_report_in(
+    request: &ProtectionHealthReportRequestV1,
+    guard_home: Option<&Path>,
 ) -> Result<Vec<u8>, String> {
     let request_sha256 =
         request_digest_with_limit(request, PROTECTION_HEALTH_REPORT_MAX_REQUEST_BYTES)?;
@@ -74,15 +88,17 @@ pub(crate) fn evaluate_protection_health_report(
         &signals(&request.harness_signals)?,
     )
     .map_err(|_| invalid())?;
-    encode_report(&report, &request.request_id, request_sha256)
+    encode_report(&report, &request.request_id, request_sha256, guard_home)
 }
 
 fn encode_report(
     report: &ProtectionHealthReport,
     request_id: &str,
     request_sha256: String,
+    guard_home: Option<&Path>,
 ) -> Result<Vec<u8>, String> {
-    let payload = serde_json::to_value(report).map_err(|_| invalid())?;
+    let mut payload = serde_json::to_value(report).map_err(|_| invalid())?;
+    label_modes(&mut payload, guard_home);
     crate::encode_response(&ProtectionHealthReportResultV1 {
         schema: PROTECTION_HEALTH_REPORT_RESULT_SCHEMA.to_owned(),
         request_id: request_id.to_owned(),
@@ -101,8 +117,18 @@ fn encode_report(
 /// and `signals_from_facts` decides what each proves. A fact of the wrong
 /// shape proves nothing; only a `now` that is not an aware instant refuses the
 /// request, because every age is measured from it.
+#[cfg(test)]
 pub(crate) fn evaluate_protection_health_facts(
     request: &ProtectionHealthFactsRequestV1,
+) -> Result<Vec<u8>, String> {
+    evaluate_protection_health_facts_in(request, None)
+}
+
+/// [`evaluate_protection_health_facts`], with each harness row labelled with
+/// its mode from the self-check records in `guard_home`.
+pub(crate) fn evaluate_protection_health_facts_in(
+    request: &ProtectionHealthFactsRequestV1,
+    guard_home: Option<&Path>,
 ) -> Result<Vec<u8>, String> {
     let request_sha256 =
         request_digest_with_limit(request, PROTECTION_HEALTH_REPORT_MAX_REQUEST_BYTES)?;
@@ -115,7 +141,30 @@ pub(crate) fn evaluate_protection_health_facts(
     let produced = signals_from_facts(request).map_err(|_| invalid())?;
     let report = evaluate_protection_health(&produced.signals, &produced.harness_signals)
         .map_err(|_| invalid())?;
-    encode_report(&report, &request.request_id, request_sha256)
+    encode_report(&report, &request.request_id, request_sha256, guard_home)
+}
+
+/// Each harness row's mode and the reasons it is not enforced (GSB-T172),
+/// from the resolver the CLI uses, so the report and `hol-guard sandbox
+/// mode` never disagree. Without a Guard home no self-check can be read, so
+/// every row says why it is advisory.
+fn label_modes(payload: &mut serde_json::Value, guard_home: Option<&Path>) {
+    let Some(apps) = payload
+        .get_mut("apps")
+        .and_then(serde_json::Value::as_array_mut)
+    else {
+        return;
+    };
+    for row in apps {
+        let Some(harness) = row.get("harness").and_then(serde_json::Value::as_str) else {
+            continue;
+        };
+        let Some(label) = crate::sandbox_mode_cli::label(guard_home, harness) else {
+            continue;
+        };
+        row["enforcement_mode"] = json!(enforcement_mode::mode_text(label.mode));
+        row["enforcement_reasons"] = json!(label.reasons);
+    }
 }
 
 #[cfg(test)]
