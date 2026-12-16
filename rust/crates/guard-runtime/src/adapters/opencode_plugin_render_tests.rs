@@ -122,6 +122,27 @@ fn the_plugin_module_exports_only_its_plugin_entries() {
     }
 }
 
+/// OpenCode reads nothing back from a prompt hook, so the plugin itself asks
+/// Guard about each prompt, flagged so CIGAR knows its note reaches the model,
+/// and adds the note as a hidden text part of the prompt.
+#[test]
+fn the_plugin_hands_cigar_notes_to_the_prompt_on_every_platform() {
+    let case = &cases()[0];
+    for windows in [false, true] {
+        let answer = render_for_platform(&case["args"], windows).unwrap();
+        let source = answer["source"].as_str().unwrap();
+        for needle in [
+            "\"chat.message\": async (",
+            "hook_event_name: \"UserPromptSubmit\"",
+            "guard_prompt_context: true,",
+            "synthetic: true,",
+            "return `prt_${stamp}${suffix}`;",
+        ] {
+            assert!(source.contains(needle), "{needle} windows={windows}");
+        }
+    }
+}
+
 #[test]
 fn a_request_with_a_missing_extra_or_mistyped_field_is_refused() {
     let base = cases()[0]["args"].clone();
