@@ -18,6 +18,46 @@ function Field(props) {
     props.hint ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-xs text-slate-500", children: props.hint }) : null
   ] });
 }
+function isRecord$1(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function text$1(value) {
+  return typeof value === "string" && value.trim() !== "" ? value : null;
+}
+const STATES$1 = ["on", "off", "not_available"];
+function normalizeConnections(payload) {
+  if (!isRecord$1(payload) || !Array.isArray(payload.connections)) {
+    throw new BrowserProtectionApiError("browser_answer_invalid", 200);
+  }
+  return payload.connections.flatMap((row) => {
+    if (!isRecord$1(row) || !isRecord$1(row.protocol_protection)) return [];
+    const driver = text$1(row.driver);
+    const harness = text$1(row.harness);
+    const { state, reason } = row.protocol_protection;
+    const protection = STATES$1.find((candidate) => candidate === state);
+    if (driver === null || harness === null || protection === void 0) return [];
+    return [{
+      driver,
+      harness,
+      harnessLabel: text$1(row.harness_label) ?? harness,
+      settingsPath: text$1(row.settings_path),
+      protection,
+      reason: text$1(reason) ?? ""
+    }];
+  });
+}
+const DRIVER_NAMES = {
+  "browser.playwright-mcp": "Playwright MCP",
+  "browser.chrome-devtools-mcp": "Chrome DevTools MCP"
+};
+function connectionDriverName(driver) {
+  return DRIVER_NAMES[driver] ?? driver;
+}
+function protectionLabel(state) {
+  if (state === "on") return "Protocol protection: on";
+  if (state === "off") return "Protocol protection: off";
+  return "Protocol protection: not available";
+}
 class BrowserProtectionApiError extends Error {
   code;
   status;
@@ -181,21 +221,31 @@ async function post(path, body) {
   if (!isRecord(payload)) throw new BrowserProtectionApiError("browser_answer_invalid", response.status);
   return payload;
 }
-async function getExpiredAsks() {
+async function getOptional(path) {
   try {
-    return { payload: await get("/v1/browser/asks/expired"), error: null };
+    return { payload: await get(path), error: null };
   } catch (failure) {
     if (failure instanceof BrowserProtectionApiError && failure.status === 404) return { payload: null, error: null };
     return { payload: null, error: failure instanceof BrowserProtectionApiError ? failure.code : "browser_request_failed" };
   }
 }
+async function getConnections() {
+  const { payload, error } = await getOptional("/v1/browser/drivers/connections");
+  if (payload === null) return { connections: [], connectionsError: error };
+  try {
+    return { connections: normalizeConnections(payload), connectionsError: null };
+  } catch {
+    return { connections: [], connectionsError: "browser_answer_invalid" };
+  }
+}
 async function fetchBrowserArea() {
-  const [sessions, grants, sites, drivers, expiredAsks] = await Promise.all([
+  const [sessions, grants, sites, drivers, expiredAsks, connected] = await Promise.all([
     get("/v1/browser/sessions"),
     get("/v1/browser/grants"),
     get("/v1/browser/sites"),
     get("/v1/browser/drivers"),
-    getExpiredAsks()
+    getOptional("/v1/browser/asks/expired"),
+    getConnections()
   ]);
   return {
     sessions: normalizeSessions(sessions),
@@ -204,7 +254,8 @@ async function fetchBrowserArea() {
     drivers: normalizeDrivers(drivers),
     promptCounts: normalizePromptCounts(sites),
     expiredAsks: normalizeExpiredAsks(expiredAsks.payload),
-    expiredAsksError: expiredAsks.error
+    expiredAsksError: expiredAsks.error,
+    ...connected
   };
 }
 async function askAgain(requestId) {
@@ -1313,40 +1364,42 @@ function IntegrationsWorkspace(props) {
   return props.route.kind === "integrations" ? /* @__PURE__ */ jsxRuntimeExports.jsx(MovedToBrowserSettings, {}) : /* @__PURE__ */ jsxRuntimeExports.jsx(ProviderDetailPage, { providerId: props.route.providerId }, props.route.providerId);
 }
 export {
-  fetchBrowserArea as $,
+  siteRowLabel as $,
   ACTION as A,
   BROWSER_AREA_HREF as B,
   previewForget as C,
   previewBlock as D,
   ErrorNote as E,
   Field as F,
-  askAgain as G,
-  Row as H,
+  Row as G,
+  connectionDriverName as H,
   IconTile as I,
-  intentLabel as J,
-  Identifier as K,
-  Details as L,
-  Empty as M,
-  sessionHeadline as N,
-  profileModeLabel as O,
+  protectionLabel as J,
+  Details as K,
+  Empty as L,
+  askAgain as M,
+  intentLabel as N,
+  Identifier as O,
   PULSE_INPUT_CLASS as P,
-  profileModeDetail as Q,
+  sessionHeadline as Q,
   RowList as R,
   Section as S,
-  targetLabel as T,
-  remainingLabel as U,
-  shortHash as V,
-  Group as W,
-  promptCountText as X,
-  SITE_GRANT_SUGGESTION as Y,
-  siteRowLabel as Z,
-  hiddenSitesNote as _,
+  profileModeLabel as T,
+  profileModeDetail as U,
+  targetLabel as V,
+  remainingLabel as W,
+  shortHash as X,
+  Group as Y,
+  promptCountText as Z,
+  SITE_GRANT_SUGGESTION as _,
   PULSE_SITE_URL as a,
-  browserHeroSummary as a0,
-  siteSections as a1,
-  isBrowserAreaPath as a2,
-  parseIntegrationsRoute as a3,
-  IntegrationsWorkspace as a4,
+  hiddenSitesNote as a0,
+  fetchBrowserArea as a1,
+  browserHeroSummary as a2,
+  siteSections as a3,
+  isBrowserAreaPath as a4,
+  parseIntegrationsRoute as a5,
+  IntegrationsWorkspace as a6,
   PULSE_LABEL_CLASS as b,
   ProviderListPanel as c,
   fetchBrowserDrivers as d,
