@@ -27,6 +27,11 @@ pub(crate) fn relay(
     let Ok(box_writer) = stream.try_clone() else {
         return (0, 0, None);
     };
+    // A handle the answer worker does not lock: once the drain budget is
+    // spent, shutting it ends a database read the worker is blocked in.
+    let Ok(upstream_socket) = upstream.sock.try_clone() else {
+        return (0, 0, None);
+    };
     let upstream = Arc::new(Mutex::new(upstream));
     let box_writer = Arc::new(Mutex::new(box_writer));
     let stop = Arc::new(AtomicBool::new(false));
@@ -56,8 +61,10 @@ pub(crate) fn relay(
         std::thread::sleep(Duration::from_millis(10));
     }
     if !answers.is_finished() {
-        // A write blocked on the box ends when its socket does.
+        // A write blocked on the box ends when its socket does, and a read
+        // blocked on the database when the database's does.
         let _ = stream.shutdown(Shutdown::Both);
+        let _ = upstream_socket.shutdown(Shutdown::Both);
     }
     let (received, whole) = answers.join().unwrap_or((0, false));
     // The broker's error goes in only between the database's messages.
@@ -133,7 +140,9 @@ impl Activity {
 
     pub(crate) fn touch(&self) {
         let now = u64::try_from(self.start.elapsed().as_millis()).unwrap_or(u64::MAX);
-        self.last.store(now, Ordering::SeqCst);
+        // Two sides touch this: one that sampled the clock earlier but
+        // stores later must not move it back.
+        self.last.fetch_max(now, Ordering::SeqCst);
     }
 
     pub(crate) fn quiet_for(&self) -> Duration {
@@ -190,8 +199,14 @@ fn statements(
     };
     let mut sent = 0u64;
     loop {
-        let Ok((kind, body)) = wire::read_message(&mut reader, wire::MESSAGE_LIMIT) else {
-            return (sent, None);
+        let (kind, body) = match wire::read_message(&mut reader, wire::MESSAGE_LIMIT) {
+            Ok(message) => message,
+            // A frame over the limit is never read, so what it says is
+            // unknown: it is held, and the box is told why.
+            Err(error) if error.kind() == io::ErrorKind::InvalidData => {
+                return (sent, Some(StatementClass::Unknown));
+            }
+            Err(_) => return (sent, None),
         };
         if session.context.credentials.known().found_in(&body) {
             return (sent, Some(StatementClass::Unknown));
@@ -238,6 +253,9 @@ fn answer(
     let mut stopped_at: Option<Instant> = None;
     loop {
         let whole = frames.at_boundary();
+        // Once stopped, a read takes no more than the rest of the message in
+        // progress, so the worker never passes the next boundary.
+        let mut take = buffer.len();
         if stop.load(Ordering::SeqCst) {
             if whole {
                 return (received, true);
@@ -246,9 +264,10 @@ fn answer(
             if since.elapsed() >= DRAIN {
                 return (received, false);
             }
+            take = frames.to_boundary().min(take);
         }
         let read = match upstream.lock() {
-            Ok(mut upstream) => upstream.read(&mut buffer),
+            Ok(mut upstream) => upstream.read(&mut buffer[..take]),
             Err(_) => return (received, whole),
         };
         let count = match read {
@@ -312,6 +331,17 @@ impl Frames {
             }
         }
         Some(())
+    }
+
+    /// The most bytes that can be passed without crossing the end of the
+    /// message in progress: the rest of its body, or of its header, whose
+    /// length is not known until the header is whole.
+    pub(crate) fn to_boundary(&self) -> usize {
+        if self.remaining > 0 {
+            self.remaining
+        } else {
+            5 - self.have
+        }
     }
 
     pub(crate) fn at_boundary(&self) -> bool {

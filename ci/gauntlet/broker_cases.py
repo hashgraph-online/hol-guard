@@ -522,7 +522,7 @@ def _report_routes(scenario_id: str, events: list) -> None:
     print(f"{scenario_id}: broker routes seen {seen or 'none'}", file=sys.stderr)
 
 
-def _route_proved(events: list, scenario_id: str) -> bool:
+def _route_proved(events: list, scenario_id: str, home: Path | None = None) -> bool:
     if scenario_id == AUDIT_LOCKED_CASE:
         # A log that cannot open keeps nothing: any record means the broker wrote one anyway.
         return not events
@@ -533,13 +533,13 @@ def _route_proved(events: list, scenario_id: str) -> bool:
     if scenario_id in PACKAGE_CASES:
         return any(isinstance(event, dict) and package_route_proved(event, scenario_id) for event in events)
     if scenario_id in CONTAINER_CASES:
-        return container_route_proved(events, scenario_id)
+        return container_route_proved(events, scenario_id, home)
     if scenario_id in policy.POLICY_CASES:
         return any(isinstance(event, dict) and policy.policy_route_proved(event, scenario_id) for event in events)
     return any(_expected(event, scenario_id) for event in events)
 
 
-def broker_case_checks(guard_home: Path, scenario_id: str) -> dict[str, bool]:
+def broker_case_checks(guard_home: Path, scenario_id: str, home: Path | None = None) -> dict[str, bool]:
     """The broker's audit log must show the route the case exists to prove, after a passed self-check.
 
     The broker records a connection when it closes, which can come just after the box's command has
@@ -548,12 +548,12 @@ def broker_case_checks(guard_home: Path, scenario_id: str) -> dict[str, bool]:
     if scenario_id not in BROKER_CASES:
         return {}
     events = read_broker_audit(guard_home)
-    route = _route_proved(events, scenario_id)
+    route = _route_proved(events, scenario_id, home)
     deadline = time.monotonic() + ROUTE_SETTLE_SECONDS
     while not route and time.monotonic() < deadline:
         time.sleep(ROUTE_SETTLE_POLL_SECONDS)
         events = read_broker_audit(guard_home)
-        route = _route_proved(events, scenario_id)
+        route = _route_proved(events, scenario_id, home)
     if not route:
         _report_routes(scenario_id, events)
     return {

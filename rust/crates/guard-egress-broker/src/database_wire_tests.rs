@@ -84,7 +84,10 @@ fn a_message_over_its_limit_is_never_read_in_part() {
     let query = message(b'Q', b"select 1\0");
     let (kind, body) = read_message(&mut io::Cursor::new(query.clone()), 64).unwrap();
     assert_eq!((kind, body.as_slice()), (b'Q', &b"select 1\0"[..]));
-    assert!(read_message(&mut io::Cursor::new(query), 4).is_err());
+    let over = read_message(&mut io::Cursor::new(query), 4).unwrap_err();
+    // The relay holds a frame over the limit, and treats any other error as
+    // the box going away.
+    assert_eq!(over.kind(), io::ErrorKind::InvalidData);
     let mut short = vec![b'Q'];
     short.extend_from_slice(&3u32.to_be_bytes());
     assert!(read_message(&mut io::Cursor::new(short), 64).is_err());
@@ -186,4 +189,19 @@ fn a_server_nonce_that_does_not_extend_the_exchange_is_refused() {
         .is_none());
     // Nothing was answered, so no server signature is accepted.
     assert!(!exchange.verify(b"v=AAAA"));
+}
+
+#[test]
+fn a_long_password_is_keyed_by_its_digest_once() {
+    let password = [b'p'; 100];
+    let salt = b"synthetic-salt";
+    let mut first = salt.to_vec();
+    first.extend_from_slice(&1u32.to_be_bytes());
+    let mut block = hmac(&password, &first);
+    let mut expected = block;
+    for _ in 1..3 {
+        block = hmac(&password, &block);
+        expected.iter_mut().zip(block).for_each(|(a, b)| *a ^= b);
+    }
+    assert_eq!(salted_password(&password, salt, 3), expected);
 }

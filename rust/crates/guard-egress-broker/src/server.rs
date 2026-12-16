@@ -295,10 +295,20 @@ fn serve(mut stream: TcpStream, shared: &Shared) {
     // only what is left.
     let admitted = std::time::Instant::now() + shared.config.head_deadline;
     let left = || admitted.saturating_duration_since(std::time::Instant::now());
-    if crate::database_lend::opens(&stream, left()) {
-        let outcome = crate::database_lend::serve(stream, shared, unidentified, left());
-        shared.audit.record(&outcome);
-        return;
+    // The first byte must come within the idle limit as well as the
+    // admission deadline, as it must for any other read.
+    match crate::database_lend::opens(&stream, left().min(shared.config.idle)) {
+        Some(true) => {
+            let outcome = crate::database_lend::serve(stream, shared, unidentified, left());
+            shared.audit.record(&outcome);
+            return;
+        }
+        Some(false) => {}
+        None => {
+            let _ = respond(&mut stream, 400, Refusal::BadRequest);
+            anonymous(Refusal::BadRequest);
+            return;
+        }
     }
     let read = read_head(&mut Deadline::new(&stream, left(), shared.config.idle));
     drop(unidentified);

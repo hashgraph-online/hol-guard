@@ -139,12 +139,18 @@ impl Database {
 pub(crate) type Upstream = StreamOwned<ClientConnection, TcpStream>;
 
 /// Whether the box opened the database protocol: a length's zero first byte.
-pub(crate) fn opens(stream: &TcpStream, within: std::time::Duration) -> bool {
+///
+/// `None` when no first byte came within `within`: the connection is not
+/// admitted at all, rather than handed to another protocol's reader.
+pub(crate) fn opens(stream: &TcpStream, within: std::time::Duration) -> Option<bool> {
     let mut first = [0u8; 1];
-    !within.is_zero()
-        && stream.set_read_timeout(Some(within)).is_ok()
-        && matches!(stream.peek(&mut first), Ok(1))
-        && first[0] == 0
+    if within.is_zero() || stream.set_read_timeout(Some(within)).is_err() {
+        return None;
+    }
+    match stream.peek(&mut first) {
+        Ok(1) => Some(first[0] == 0),
+        _ => None,
+    }
 }
 
 /// Serve one box connection that opened the database protocol. The box

@@ -1,0 +1,174 @@
+//! The broker's own questions to the container engine: whether each object
+//! a request names carries the session's label, and making the named
+//! volumes a container create mounts.
+
+use std::io::{Read, Write};
+use std::time::{Duration, Instant};
+
+use serde_json::Value;
+
+use crate::container_lend::{connect, Engine};
+use crate::container_policy::{Kind, SESSION_LABEL};
+
+/// Largest answer the broker reads from the engine for its own checks.
+const MAX_CHECK: u64 = 1024 * 1024;
+
+/// How long the broker waits on the engine for one of its own checks, and
+/// for all the checks one request needs.
+const CHECK_DEADLINE: Duration = Duration::from_secs(10);
+
+/// Most distinct objects one request may name. A request naming more is
+/// held rather than checked one by one.
+const MAX_OWNED: usize = 32;
+
+/// What the engine says about a named object.
+enum Look {
+    /// It carries the session's label.
+    Owned(Value),
+    /// The engine holds no such object.
+    Missing,
+    /// It is another's, or the engine's answer could not be read.
+    Other,
+}
+
+/// Whether every object in `owned` is the session's. Each distinct object
+/// is asked about once, and the checks share one deadline. When `create`
+/// is set, a named volume the engine does not hold yet is made with the
+/// session's label, but only after every object that exists has passed, so
+/// a request held for another's object leaves nothing behind.
+pub(crate) fn owns_all(
+    engine: &Engine,
+    owned: &[(Kind, String)],
+    session: &str,
+    create: bool,
+) -> bool {
+    let mut distinct: Vec<(Kind, &str)> = Vec::new();
+    for (kind, id) in owned {
+        if !distinct.contains(&(*kind, id.as_str())) {
+            distinct.push((*kind, id));
+        }
+    }
+    if distinct.len() > MAX_OWNED {
+        return false;
+    }
+    let until = Instant::now() + CHECK_DEADLINE;
+    let mut missing = Vec::new();
+    for (kind, id) in distinct {
+        if Instant::now() >= until {
+            return false;
+        }
+        match look(engine, kind, id, session) {
+            Look::Owned(_) => {}
+            Look::Missing if create && kind == Kind::Volume => missing.push(id),
+            Look::Missing | Look::Other => return false,
+        }
+    }
+    missing
+        .into_iter()
+        .all(|name| Instant::now() < until && create_volume(engine, name, session).is_some())
+}
+
+/// The engine's description of the named object, when it shows the
+/// session's label on it. Nothing is created.
+pub(crate) fn inspect(engine: &Engine, kind: Kind, id: &str, session: &str) -> Option<Value> {
+    match look(engine, kind, id, session) {
+        Look::Owned(value) => Some(value),
+        Look::Missing | Look::Other => None,
+    }
+}
+
+/// Ask the engine one plain question: HTTP/1.0, so the answer is neither
+/// chunked nor kept alive.
+pub(crate) fn ask(
+    engine: &Engine,
+    method: &str,
+    path: &str,
+    body: &[u8],
+) -> Option<(u16, Vec<u8>)> {
+    let mut upstream = connect(engine).ok()?;
+    upstream.set_read_timeout(Some(CHECK_DEADLINE)).ok()?;
+    upstream.set_write_timeout(Some(CHECK_DEADLINE)).ok()?;
+    // The path carries names the box chose: anything but visible ASCII would
+    // end the request line early, so such a path is never sent.
+    if !path.bytes().all(|b| b.is_ascii_graphic()) {
+        return None;
+    }
+    let mut request = format!("{method} {path} HTTP/1.0\r\nHost: docker\r\n");
+    if !body.is_empty() {
+        request.push_str("Content-Type: application/json\r\n");
+        request.push_str(&format!("Content-Length: {}\r\n", body.len()));
+    }
+    request.push_str("\r\n");
+    upstream.write_all(request.as_bytes()).ok()?;
+    upstream.write_all(body).ok()?;
+    let mut answer = Vec::new();
+    upstream.take(MAX_CHECK).read_to_end(&mut answer).ok()?;
+    parse_answer(&answer)
+}
+
+/// The status and body of an HTTP/1.0 answer.
+pub(crate) fn parse_answer(answer: &[u8]) -> Option<(u16, Vec<u8>)> {
+    let end = answer.windows(4).position(|window| window == b"\r\n\r\n")?;
+    let head = std::str::from_utf8(&answer[..end]).ok()?;
+    let status = head.split(' ').nth(1)?.parse().ok()?;
+    Some((status, answer[end + 4..].to_vec()))
+}
+
+/// Ask the engine about the named object. An exec is the session's when
+/// its container is.
+fn look(engine: &Engine, kind: Kind, id: &str, session: &str) -> Look {
+    let path = match kind {
+        Kind::Container => format!("/containers/{id}/json"),
+        Kind::Volume => format!("/volumes/{id}"),
+        Kind::Network => format!("/networks/{id}"),
+        Kind::Exec => format!("/exec/{id}/json"),
+    };
+    let body = match ask(engine, "GET", &path, b"") {
+        Some((200, body)) => body,
+        Some((404, _)) => return Look::Missing,
+        _ => return Look::Other,
+    };
+    let Ok(value) = serde_json::from_slice::<Value>(&body) else {
+        return Look::Other;
+    };
+    if kind == Kind::Exec {
+        let Some(container) = value.get("ContainerID").and_then(Value::as_str) else {
+            return Look::Other;
+        };
+        return match inspect(engine, Kind::Container, container, session) {
+            Some(_) => Look::Owned(value),
+            None => Look::Other,
+        };
+    }
+    if labelled(kind, &value, session) {
+        Look::Owned(value)
+    } else {
+        Look::Other
+    }
+}
+
+pub(crate) fn labelled(kind: Kind, value: &Value, session: &str) -> bool {
+    let labels = match kind {
+        Kind::Container => value.get("Config").and_then(|config| config.get("Labels")),
+        Kind::Volume | Kind::Network => value.get("Labels"),
+        Kind::Exec => None,
+    };
+    labels
+        .and_then(|labels| labels.get(SESSION_LABEL))
+        .and_then(Value::as_str)
+        == Some(session)
+}
+
+/// Create the named volume with the session's label. The engine answers a
+/// create for a name it already holds with that volume, which may be
+/// another session's, so its answer must show this session's label too.
+pub(crate) fn create_volume(engine: &Engine, name: &str, session: &str) -> Option<Value> {
+    let body = serde_json::json!({"Name": name, "Labels": {SESSION_LABEL: session}}).to_string();
+    match ask(engine, "POST", "/volumes/create", body.as_bytes())? {
+        (201 | 200, answer) => {
+            let value = serde_json::from_slice::<Value>(&answer).ok()?;
+            labelled(Kind::Volume, &value, session).then_some(value)
+        }
+        _ => None,
+    }
+}

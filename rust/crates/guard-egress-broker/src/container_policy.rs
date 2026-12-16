@@ -143,6 +143,9 @@ fn read(parts: &[&str]) -> Decision {
         // A search makes the engine query the registry its term names, a
         // host the box would choose, so it is never passed.
         ["images", "search"] => Decision::Held("container.unknown"),
+        // An export hands the box the layers of any image the engine holds,
+        // the person's own private images included.
+        ["images", "get"] | ["images", .., "get"] => Decision::Held("container.image_export"),
         ["images", ..] => Decision::Pass,
         ["networks", _] | ["volumes", _] | ["exec", _, "json"] => Decision::Pass,
         ["containers", id, ..] => owned(Kind::Container, id),

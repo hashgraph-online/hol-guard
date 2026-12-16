@@ -462,3 +462,27 @@ fn an_image_create_with_a_body_is_held_whatever_its_query() {
         );
     }
 }
+
+#[test]
+fn an_image_export_is_held_and_an_inspect_still_reads() {
+    for target in [
+        "/v1.43/images/example/app/get",
+        "/v1.43/images/get?names=example/app",
+    ] {
+        assert_eq!(
+            decide("GET", target, b"", SESSION, &inside),
+            Decision::Held("container.image_export"),
+            "{target}"
+        );
+    }
+    assert_eq!(
+        decide(
+            "GET",
+            "/v1.43/images/example/app/json",
+            b"",
+            SESSION,
+            &inside
+        ),
+        Decision::Pass
+    );
+}

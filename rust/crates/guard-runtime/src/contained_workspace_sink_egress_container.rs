@@ -13,12 +13,16 @@ use base64::Engine as _;
 use serde_json::{json, Value};
 use zeroize::Zeroizing;
 
+use super::super::write_box_file;
+
 /// Variables that would point the client elsewhere.
 pub(super) const CLEARED: &[&str] = &[
     "DOCKER_CONTEXT",
     "DOCKER_TLS_VERIFY",
     "DOCKER_CERT_PATH",
     "DOCKER_TLS",
+    // Replaces the configured headers, the broker's credential with them.
+    "DOCKER_CUSTOM_HEADERS",
 ];
 /// The directory under the box's private temp folder that holds its client
 /// configuration.
@@ -76,11 +80,18 @@ impl Container {
         private_tmp: &Path,
         environment: &mut std::collections::BTreeMap<String, String>,
     ) -> std::io::Result<()> {
+        // The box can write under `private_tmp` before this runs, so the
+        // directory is made without following a link the box left, and the
+        // file is written new through a handle that refuses one.
         let directory = private_tmp.join(CONFIG_DIRECTORY);
-        std::fs::create_dir_all(&directory)?;
+        match std::fs::create_dir(&directory) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
         let config = json!({"HttpHeaders": {"Proxy-Authorization": self.authorization.as_str()}});
         let text = Zeroizing::new(config.to_string());
-        write_private(&directory.join("config.json"), text.as_bytes())?;
+        write_box_file(&directory, "config.json", text.as_bytes())?;
         for name in CLEARED {
             environment.remove(*name);
         }
@@ -94,24 +105,6 @@ impl Container {
         );
         Ok(())
     }
-}
-
-#[cfg(unix)]
-fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(path)?;
-    file.write_all(bytes)
-}
-
-#[cfg(not(unix))]
-fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    std::fs::write(path, bytes)
 }
 
 #[cfg(test)]
@@ -147,6 +140,39 @@ mod tests {
             .decode(encoded)
             .expect("base64");
         assert_eq!(decoded, b"guard:synthetic-token");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_the_box_left_is_never_written_through() {
+        let reply = json!({"port": 4100, "proxy_url": PROXY, "container_engine": true});
+        let container = from_payload(&reply).expect("view");
+        let directory = tempfile::tempdir().expect("tmp");
+        let target = tempfile::tempdir().expect("target");
+        let host_file = target.path().join("host.json");
+        std::fs::write(&host_file, b"host").expect("host file");
+        let mut environment = std::collections::BTreeMap::new();
+        // A link in place of the configuration directory fails the run.
+        let swapped = directory.path().join(CONFIG_DIRECTORY);
+        std::os::unix::fs::symlink(target.path(), &swapped).expect("link");
+        assert!(container.apply(directory.path(), &mut environment).is_err());
+        std::fs::remove_file(&swapped).expect("unlink");
+        // A link in place of the file is replaced, not followed.
+        std::fs::create_dir(&swapped).expect("directory");
+        std::os::unix::fs::symlink(&host_file, swapped.join("config.json")).expect("link");
+        container
+            .apply(directory.path(), &mut environment)
+            .expect("apply");
+        assert_eq!(std::fs::read(&host_file).expect("host file"), b"host");
+        assert!(!std::fs::symlink_metadata(swapped.join("config.json"))
+            .expect("config")
+            .file_type()
+            .is_symlink());
+    }
+
+    #[test]
+    fn a_custom_header_variable_is_cleared() {
+        assert!(CLEARED.contains(&"DOCKER_CUSTOM_HEADERS"));
     }
 
     #[test]

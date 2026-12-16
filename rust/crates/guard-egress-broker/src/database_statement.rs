@@ -322,7 +322,10 @@ fn lex(text: &str) -> Option<Vec<Token>> {
     let mut tokens = Vec::new();
     let mut at = 0;
     while at < bytes.len() {
-        if tokens.len() >= MAX_TOKENS {
+        // Checked before the next byte is read, so a statement that ends
+        // in whitespace or a comment at the limit still lexes; the token
+        // past the limit is the one that fails.
+        if tokens.len() > MAX_TOKENS {
             return None;
         }
         let byte = bytes[at];
@@ -374,6 +377,9 @@ fn lex(text: &str) -> Option<Vec<Token>> {
         } else {
             return None;
         }
+    }
+    if tokens.len() > MAX_TOKENS {
+        return None;
     }
     Some(tokens)
 }

@@ -157,6 +157,16 @@ fn only_reads_and_plain_transactions_lend() {
 fn a_statement_past_the_token_budget_is_unknown() {
     let within = format!("select 1{}", ",1".repeat(MAX_TOKENS / 2 - 2));
     assert_eq!(classify(within.as_bytes()), StatementClass::Read);
+    // Exactly at the budget, trailing space or a comment still lexes.
+    let at = format!("select 1{}", ",1".repeat(MAX_TOKENS / 2 - 1));
+    assert_eq!(classify(at.as_bytes()), StatementClass::Read);
+    assert_eq!(classify(format!("{at} ").as_bytes()), StatementClass::Read);
+    assert_eq!(
+        classify(format!("{at} -- end").as_bytes()),
+        StatementClass::Read
+    );
+    let one_more = format!("{at},");
+    assert_eq!(classify(one_more.as_bytes()), StatementClass::Unknown);
     let past = format!("select 1{}", ",1".repeat(MAX_TOKENS));
     assert_eq!(classify(past.as_bytes()), StatementClass::Unknown);
 }

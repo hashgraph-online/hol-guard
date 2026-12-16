@@ -224,10 +224,19 @@ fn prepare(password: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
 fn salted_password(password: &[u8], salt: &[u8], rounds: u32) -> [u8; 32] {
     let mut first = salt.to_vec();
     first.extend_from_slice(&1u32.to_be_bytes());
-    let mut block = hmac(password, &first);
+    // HMAC keys a longer password by its digest: take it once, not once a
+    // round.
+    let digest;
+    let key = if password.len() > 64 {
+        digest = Sha256::digest(password);
+        digest.as_slice()
+    } else {
+        password
+    };
+    let mut block = hmac(key, &first);
     let mut out = block;
     for _ in 1..rounds {
-        block = hmac(password, &block);
+        block = hmac(key, &block);
         out.iter_mut().zip(block).for_each(|(a, b)| *a ^= b);
     }
     out

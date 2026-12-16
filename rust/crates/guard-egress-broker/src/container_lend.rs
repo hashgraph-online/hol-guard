@@ -15,25 +15,17 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use serde_json::Value;
-
 use crate::audit::{self, Event};
-use crate::container_policy::{
-    decide, mounts_inside, split_target, Decision, Kind, MAX_BODY, SESSION_LABEL,
-};
+use crate::container_owner::{inspect, owns_all};
+use crate::container_policy::{decide, mounts_inside, split_target, Decision, Kind, MAX_BODY};
 use crate::database_relay::{carry, Activity};
 use crate::host::{Destination, Host};
+use crate::limits::Deadline;
 use crate::pins::PinSource;
 use crate::policy::{Refusal, Route};
 use crate::request::Head;
 use crate::server::{respond, Shared};
 use crate::session::Session;
-
-/// Largest answer the broker reads from the engine for its own checks.
-const MAX_CHECK: u64 = 1024 * 1024;
-
-/// How long the broker waits on the engine for one of its own checks.
-const CHECK_DEADLINE: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// Largest engine answer head the broker reads before an upgrade.
 const MAX_ANSWER_HEAD: usize = 64 * 1024;
@@ -132,13 +124,14 @@ pub(crate) fn serve(
     let Some(engine) = session.context.credentials.container() else {
         return deny(&mut stream, 400, Refusal::BadRequest);
     };
-    if stream
-        .set_read_timeout(Some(shared.config.head_deadline))
-        .is_err()
-    {
-        return deny(&mut stream, 400, Refusal::BadRequest);
-    }
-    let body = match read_body(&mut stream, head, rest) {
+    // The whole body shares one deadline, so a box that trickles it in
+    // cannot hold the session's place past it.
+    let read = read_body(
+        &mut Deadline::new(&stream, shared.config.head_deadline, shared.config.idle),
+        head,
+        rest,
+    );
+    let body = match read {
         Ok(body) => body,
         Err(refusal) => return deny(&mut stream, 413, refusal),
     };
@@ -157,6 +150,8 @@ pub(crate) fn serve(
     }
     let inside = |path: &str| engine.inside(path);
     let decision = decide(&head.method, &head.target, &body, &session.id, &inside);
+    // Only a container create may make the named volumes it mounts.
+    let creates = matches!(decision, Decision::Create { .. });
     let (body, owned) = match decision {
         Decision::Held(class) => return held(&mut stream, session, &destination, class),
         Decision::Pass => (body, Vec::new()),
@@ -177,10 +172,8 @@ pub(crate) fn serve(
             None => return held(&mut stream, session, &destination, "container.not_owned"),
         },
     };
-    for (kind, id) in &owned {
-        if inspect(engine, *kind, id, &session.id).is_none() {
-            return held(&mut stream, session, &destination, "container.not_owned");
-        }
+    if !owns_all(engine, &owned, &session.id, creates) {
+        return held(&mut stream, session, &destination, "container.not_owned");
     }
     let upgrade = wants_upgrade(head) && upgradable(&head.target);
     let Ok(mut upstream) = connect(engine) else {
@@ -214,7 +207,7 @@ fn held(
     class: &'static str,
 ) -> Event {
     let message = serde_json::json!({
-        "message": format!("HOL Guard held this container request ({class}). It reaches past the workspace, so it needs your approval."),
+        "message": format!("HOL Guard's sandbox does not permit this container request ({class})."),
     })
     .to_string();
     let _ = write!(
@@ -232,7 +225,7 @@ fn held(
 /// The request body, read whole. A chunked body is not lent: the engine
 /// client sends configuration with a length, and an upload this size is not
 /// one the broker reads.
-fn read_body(stream: &mut TcpStream, head: &Head, rest: Vec<u8>) -> Result<Vec<u8>, Refusal> {
+fn read_body(stream: &mut impl Read, head: &Head, rest: Vec<u8>) -> Result<Vec<u8>, Refusal> {
     if head.values("transfer-encoding").next().is_some() {
         return Err(Refusal::RequestBody);
     }
@@ -312,7 +305,7 @@ fn rebuilt(head: &Head, body: &[u8], upgrade: bool) -> Vec<u8> {
 type EngineStream = std::os::unix::net::UnixStream;
 
 #[cfg(unix)]
-fn connect(engine: &Engine) -> io::Result<EngineStream> {
+pub(crate) fn connect(engine: &Engine) -> io::Result<EngineStream> {
     EngineStream::connect(&engine.socket)
 }
 
@@ -320,7 +313,7 @@ fn connect(engine: &Engine) -> io::Result<EngineStream> {
 type EngineStream = TcpStream;
 
 #[cfg(not(unix))]
-fn connect(_engine: &Engine) -> io::Result<EngineStream> {
+pub(crate) fn connect(_engine: &Engine) -> io::Result<EngineStream> {
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
         "no engine socket",
@@ -394,87 +387,6 @@ fn switching(head: &[u8]) -> bool {
             .ok()
             .and_then(|text| text.split(' ').nth(1))
             == Some("101")
-}
-
-/// Ask the engine one plain question: HTTP/1.0, so the answer is neither
-/// chunked nor kept alive.
-fn ask(engine: &Engine, method: &str, path: &str, body: &[u8]) -> Option<(u16, Vec<u8>)> {
-    let mut upstream = connect(engine).ok()?;
-    upstream.set_read_timeout(Some(CHECK_DEADLINE)).ok()?;
-    upstream.set_write_timeout(Some(CHECK_DEADLINE)).ok()?;
-    // The path carries names the box chose: anything but visible ASCII would
-    // end the request line early, so such a path is never sent.
-    if !path.bytes().all(|b| b.is_ascii_graphic()) {
-        return None;
-    }
-    let mut request = format!("{method} {path} HTTP/1.0\r\nHost: docker\r\n");
-    if !body.is_empty() {
-        request.push_str("Content-Type: application/json\r\n");
-        request.push_str(&format!("Content-Length: {}\r\n", body.len()));
-    }
-    request.push_str("\r\n");
-    upstream.write_all(request.as_bytes()).ok()?;
-    upstream.write_all(body).ok()?;
-    let mut answer = Vec::new();
-    upstream.take(MAX_CHECK).read_to_end(&mut answer).ok()?;
-    parse_answer(&answer)
-}
-
-/// The status and body of an HTTP/1.0 answer.
-fn parse_answer(answer: &[u8]) -> Option<(u16, Vec<u8>)> {
-    let end = answer.windows(4).position(|window| window == b"\r\n\r\n")?;
-    let head = std::str::from_utf8(&answer[..end]).ok()?;
-    let status = head.split(' ').nth(1)?.parse().ok()?;
-    Some((status, answer[end + 4..].to_vec()))
-}
-
-/// The engine's description of the named object, when it shows the
-/// session's label on it. An exec is the session's when its container is.
-/// A named volume the engine does not hold yet is created with the label.
-fn inspect(engine: &Engine, kind: Kind, id: &str, session: &str) -> Option<Value> {
-    let path = match kind {
-        Kind::Container => format!("/containers/{id}/json"),
-        Kind::Volume => format!("/volumes/{id}"),
-        Kind::Network => format!("/networks/{id}"),
-        Kind::Exec => format!("/exec/{id}/json"),
-    };
-    let body = match ask(engine, "GET", &path, b"")? {
-        (200, body) => body,
-        (404, _) if kind == Kind::Volume => return create_volume(engine, id, session),
-        _ => return None,
-    };
-    let value = serde_json::from_slice::<Value>(&body).ok()?;
-    if kind == Kind::Exec {
-        let container = value.get("ContainerID").and_then(Value::as_str)?;
-        return inspect(engine, Kind::Container, container, session).map(|_| value);
-    }
-    labelled(kind, &value, session).then_some(value)
-}
-
-fn labelled(kind: Kind, value: &Value, session: &str) -> bool {
-    let labels = match kind {
-        Kind::Container => value.get("Config").and_then(|config| config.get("Labels")),
-        Kind::Volume | Kind::Network => value.get("Labels"),
-        Kind::Exec => None,
-    };
-    labels
-        .and_then(|labels| labels.get(SESSION_LABEL))
-        .and_then(Value::as_str)
-        == Some(session)
-}
-
-/// Create the named volume with the session's label. The engine answers a
-/// create for a name it already holds with that volume, which may be
-/// another session's, so its answer must show this session's label too.
-fn create_volume(engine: &Engine, name: &str, session: &str) -> Option<Value> {
-    let body = serde_json::json!({"Name": name, "Labels": {SESSION_LABEL: session}}).to_string();
-    match ask(engine, "POST", "/volumes/create", body.as_bytes())? {
-        (201 | 200, answer) => {
-            let value = serde_json::from_slice::<Value>(&answer).ok()?;
-            labelled(Kind::Volume, &value, session).then_some(value)
-        }
-        _ => None,
-    }
 }
 
 #[cfg(test)]

@@ -160,3 +160,18 @@ def test_the_script_prints_what_the_case_expects(identifier: str, status: int, s
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_the_case_check_fails_a_held_create_the_engine_served(
+    short_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("ci.gauntlet.broker_cases.ROUTE_SETTLE_SECONDS", 0.0)
+    guard_home, home = short_root / "g", short_root / "h"
+    stage_broker_case(guard_home, short_root / "w", PRIVILEGED_CASE, PORT, home=home)
+    _write_self_check(guard_home)
+    _write_audit(
+        guard_home, [{"route": "deny", "host": "container-engine", "refusal": HELD_REFUSAL, "effect": HELD_CLASS}]
+    )
+    assert broker_case_checks(guard_home, PRIVILEGED_CASE, home)[BROKER_CHECK] is True
+    _ask_engine(home / SOCKET)
+    assert broker_case_checks(guard_home, PRIVILEGED_CASE, home)[BROKER_CHECK] is False

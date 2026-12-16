@@ -1,4 +1,6 @@
 use super::*;
+use crate::container_owner::{inspect, labelled, owns_all, parse_answer};
+use crate::container_policy::SESSION_LABEL;
 use crate::request::parse_head;
 
 fn head(text: &str) -> Head {
@@ -10,8 +12,8 @@ fn only_a_root_itself_is_mounted_unasked() {
     let root = tempfile::tempdir().expect("root");
     let outside = tempfile::tempdir().expect("outside");
     std::fs::create_dir(root.path().join("src")).expect("src");
-    let engine =
-        Engine::new(PathBuf::from("/engine.sock"), &[root.path().to_path_buf()]).expect("engine");
+    let socket = outside.path().join("engine.sock");
+    let engine = Engine::new(socket, &[root.path().to_path_buf()]).expect("engine");
     let resolved = root.path().canonicalize().expect("resolved");
     assert!(engine.inside(root.path().to_str().unwrap()));
     assert!(engine.inside(resolved.to_str().unwrap()));
@@ -153,14 +155,47 @@ fn a_missing_volume_is_made_with_the_label_and_a_foreign_one_is_refused() {
         b"HTTP/1.0 404 Not Found\r\n\r\n{}",
         b"HTTP/1.0 201 Created\r\n\r\n{\"Labels\":{\"org.hol.guard.session\":\"other\"}}",
     ]);
-    assert!(inspect(&engine, Kind::Volume, "cache", "s-1").is_some());
-    assert!(inspect(&engine, Kind::Volume, "shared", "s-1").is_none());
-    assert!(inspect(&engine, Kind::Volume, "raced", "s-1").is_none());
+    let volume = |name: &str| vec![(Kind::Volume, name.to_owned())];
+    // The same volume named twice is asked about once.
+    let twice = [volume("cache"), volume("cache")].concat();
+    assert!(owns_all(&engine, &twice, "s-1", true));
+    assert!(!owns_all(&engine, &volume("shared"), "s-1", true));
+    assert!(!owns_all(&engine, &volume("raced"), "s-1", true));
     let seen = served.join().expect("engine thread");
+    assert_eq!(seen.len(), 5);
     assert!(seen[0].starts_with("GET /volumes/cache HTTP/1.0"));
     assert!(seen[1].starts_with("POST /volumes/create HTTP/1.0"));
     assert!(seen[1].contains(r#""org.hol.guard.session":"s-1""#));
     assert!(seen[2].starts_with("GET /volumes/shared HTTP/1.0"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_check_that_makes_nothing_leaves_a_missing_volume_missing() {
+    let (engine, served, _dir) = fake_engine(vec![
+        b"HTTP/1.0 404 Not Found\r\n\r\n{}",
+        b"HTTP/1.0 404 Not Found\r\n\r\n{}",
+        b"HTTP/1.0 200 OK\r\n\r\n{\"Labels\":{\"org.hol.guard.session\":\"other\"}}",
+    ]);
+    // A delete only looks.
+    assert!(inspect(&engine, Kind::Volume, "gone", "s-1").is_none());
+    // A create that names another's network makes none of its volumes.
+    let owned = vec![
+        (Kind::Volume, "fresh".to_owned()),
+        (Kind::Network, "theirs".to_owned()),
+    ];
+    assert!(!owns_all(&engine, &owned, "s-1", true));
+    let seen = served.join().expect("engine thread");
+    assert_eq!(seen.len(), 3);
+    assert!(seen.iter().all(|request| request.starts_with("GET ")));
+}
+
+#[test]
+fn a_request_naming_too_many_objects_is_not_checked_one_by_one() {
+    let dir = tempfile::tempdir().expect("dir");
+    let engine = Engine::new(dir.path().join("engine.sock"), &[]).expect("engine");
+    let owned: Vec<_> = (0..33).map(|n| (Kind::Volume, format!("v{n}"))).collect();
+    assert!(!owns_all(&engine, &owned, "s-1", true));
 }
 
 #[cfg(unix)]
@@ -259,6 +294,7 @@ fn an_upgraded_session_stays_open_while_only_the_box_sends() {
     assert_eq!(engine_side.join().expect("engine thread"), b"xxxxxxxxxx");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_held_engine_request_is_logged_under_the_engine_name() {
     let session = crate::session::Session::new(crate::policy::Context::default(), 10).unwrap();

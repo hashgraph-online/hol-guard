@@ -77,6 +77,19 @@ fn the_answer_stream_is_between_messages_only_on_a_boundary() {
 }
 
 #[test]
+fn a_drain_read_stops_at_the_end_of_the_message_in_progress() {
+    let mut frames = Frames::default();
+    let ready = wire::message(b'Z', b"I");
+    // Within the header, the body's length is not known yet.
+    frames.feed(&ready[..2]).unwrap();
+    assert_eq!(frames.to_boundary(), 3);
+    frames.feed(&ready[2..5]).unwrap();
+    assert_eq!(frames.to_boundary(), 1);
+    frames.feed(&ready[5..]).unwrap();
+    assert!(frames.at_boundary());
+}
+
+#[test]
 fn a_passphrase_and_a_name_with_symbols_are_lent() {
     let named = || Host::Name(SERVER.to_owned());
     let passphrase = "correct horse battery staple";

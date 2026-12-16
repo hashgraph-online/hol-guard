@@ -32,6 +32,7 @@ mod code_host_lend;
 mod code_host_schema;
 mod code_host_value;
 pub mod container_lend;
+mod container_owner;
 mod container_policy;
 pub mod credential;
 pub mod custody;
