@@ -637,19 +637,19 @@ fn answer(
     // fails, the note stays preserved for daemon fallback.
     let handoff_generation = (event
         == crate::context_assistance_prompt::handoff_event(&request.harness))
-        .then(|| {
-            handoff_payload.as_ref().and_then(|payload| {
-                crate::context_assistance_prompt::prepare_pretool_handoff(
-                    &answered["harness_response"],
-                    payload,
-                    &request.harness,
-                    policy_store,
-                    Some(workspace.as_str()),
-                    recording_only,
-                )
-            })
+    .then(|| {
+        handoff_payload.as_ref().and_then(|payload| {
+            crate::context_assistance_prompt::prepare_pretool_handoff(
+                &answered["harness_response"],
+                payload,
+                &request.harness,
+                policy_store,
+                Some(workspace.as_str()),
+                recording_only,
+            )
         })
-        .flatten();
+    })
+    .flatten();
     // The bridge has stopped waiting and asked the daemon, which counts and
     // records this call itself. Kept here, the call would be counted twice.
     if caller_waits_for_budget
