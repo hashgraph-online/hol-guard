@@ -131,16 +131,23 @@ Phase 1 (PR 4 to 8) and phase 2 (PR 9 to 14) can run side by side. The first use
 
 ### PR 4: Pinned, vouched driver launch
 
-- [ ] **BPN-T016** `hol-guard browser connect` writes an exact driver version, never a floating tag, and records a driver approval (package, version, integrity value) in the package policy's own store. Evidence: Rust tests for the written entry on each agent tool's configuration shape.
-- [ ] **BPN-T017** The package policy treats a launch that matches the record as approved by the person. A mismatch gets the normal review with the reason "this is not the driver version you connected". Evidence: BPN-T002's failing test goes green; a look-alike package name and a different version still ask.
+- [x] **BPN-T016** `hol-guard browser connect` writes an exact driver version, never a floating tag, and records a driver approval (package, version, integrity value) in the package policy's own store. Evidence: Rust tests for the written entry on each agent tool's configuration shape.
+  Landed (#10133): connect writes the exact version and, on a successful write, records package, version and registry integrity under `browser.connected_drivers` in the package policy store (`browser_driver_record_tests.rs`, `browser_driver_connect_tests.rs`). With no store yet the entry is still written and `driver_recorded` is false.
+- [x] **BPN-T017** The package policy treats a launch that matches the record as approved by the person. A mismatch gets the normal review with the reason "this is not the driver version you connected". Evidence: BPN-T002's failing test goes green; a look-alike package name and a different version still ask.
+  Landed (#10133): an `execute` launch whose only npm target is the connected driver at its recorded version settles to allow when the only findings are no intelligence yet or a low or medium package rating. Another version, a tag, a range or a bare name keeps its review with "This is not the driver version you connected." first; look-alike names are untouched (`connected_driver_tests.rs`). BPN-T002's live reproduction is still open, so the allow was read in code for the MCP launch path.
 - [ ] **BPN-T018** Find floating entries in connect and doctor. The Browser area offers "Pin this driver". Until pinned, the launch card offers Pin and allow, Allow once, and Always allow this entry as it is. Evidence: dashboard test; card text passes the lint once PR 14 lands.
+  Progress (#10133): connect and the connect page find floating entries and show how to pin them. "Pin this driver" and Pin and allow on the launch card are not built yet.
 - [ ] **BPN-T019** Gate rows and a Gauntlet pair: connected driver launch is quiet; a changed version asks. Evidence: case ids in the pull-request body.
-- [ ] **BPN-T020** Update `docs/guard/browser-protection.md` connect examples to pinned entries. Evidence: docs diff.
+  Open (#10133): the gate drives the hook route, where an `npx` launch never reaches this allow, so a gate row would pass before and after; a Gauntlet pair needs Guard Cloud package data the offline lanes lack. The Rust tests are the regression cases for now.
+- [x] **BPN-T020** Update `docs/guard/browser-protection.md` connect examples to pinned entries. Evidence: docs diff.
+  Landed (#10133): `docs/guard/browser-protection.md` shows the pinned entries, the record, the mismatch reason and the pin note.
 
 ### PR 5: Driver update card and cool-down
 
-- [ ] **BPN-T021** An update check that never moves the pin. A newer version older than the cool-down shows "Update available" in the Browser area with one-click re-pin and re-record. Evidence: tests for younger-than-cool-down (not offered) and for a publisher change (strict).
-- [ ] **BPN-T022** A person can pin any version by hand, with a card. Evidence: CLI test.
+- [x] **BPN-T021** An update check that never moves the pin. A newer version older than the cool-down shows "Update available" in the Browser area with one-click re-pin and re-record. Evidence: tests for younger-than-cool-down (not offered) and for a publisher change (strict).
+  Landed: `GET /v1/browser/drivers/updates` reads the public registry document under the machine's managed network policy and never writes. Where that policy cannot be read, which today includes every Windows machine, the check offers nothing and `--pin` answers `registry_unavailable`; `browser_driver_update_tests.rs` covers the 7-day boundary and a publisher change. The Browser area card opens a version-bound connect page; the re-pin rewrites only Guard's own entry and records the new integrity (`an_offered_update_re_pins_only_after_the_person_confirms`).
+- [x] **BPN-T022** A person can pin any version by hand, with a card. Evidence: CLI test.
+  Landed: `hol-guard browser connect <driver> --harness <tool> --pin 1.2.3` reads that version's integrity and publisher, shows the card with its warnings, and binds the version into the signed connect link (`connect_pins_a_version_by_hand_with_its_card`, `a_connect_link_pins_only_the_version_it_named`).
 
 ### PR 6: Restart notice and browser doctor
 
