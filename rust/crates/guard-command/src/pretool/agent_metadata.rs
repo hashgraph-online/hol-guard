@@ -209,7 +209,7 @@ fn bounded_task_input(input: &serde_json::Map<String, Value>, tool_name: Option<
         return false;
     };
     todos.len() <= 64
-        && task_tools::inert_task_text(input)
+        && inert_task_text(input)
         && todos.iter().all(|todo| {
             let Some(item) = todo.as_object() else {
                 return false;
@@ -497,3 +497,4 @@ mod qoder_tests;
 
 #[path = "agent_task_tools.rs"]
 mod task_tools;
+pub(super) use task_tools::inert_task_text;
