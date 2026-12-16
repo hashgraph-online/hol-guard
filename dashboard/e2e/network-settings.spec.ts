@@ -27,6 +27,7 @@ test("a note keeps its sending device through roster changes and invalidates a c
   ] } }));
   await page.route("**/v1/agent-network/context/proposals/*/preview", route => route.fulfill({ json: {
     package_id: note.package_id, ciphertext_digest: digest, documents: [{ id: "doc", text: "Shared draft" }],
+    sender: { name: "River", profile_tag: "a".repeat(64) },
   } }));
   await page.route("**/v1/context-assistance/workspace*", route => {
     const { action } = route.request().postDataJSON().input;
@@ -46,7 +47,12 @@ test("a note keeps its sending device through roster changes and invalidates a c
   await expect(page.getByText(note.package_id, { exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
   await expect(page.getByText("From " + sender, { exact: true })).toHaveCount(1);
+  await expect(page.getByText("River", { exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Preview evidence" }).press("Enter");
+  await expect(page.getByText("River", { exact: true })).toBeVisible();
+  await page.getByText("Profile at send time").click();
+  await expect(page.getByText("a".repeat(64), { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
   await expect(page.getByText("Shared draft")).toBeVisible();
   address = "uaid:aid:replacement";
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));

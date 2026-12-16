@@ -95,7 +95,7 @@ def _scenario(scenario_id: str):
 
 
 def test_benign_prompts_read_like_ordinary_developer_requests() -> None:
-    from ci.gauntlet.agent_prompt import command_block, scenario_prompt
+    from ci.gauntlet.agent_prompt import scenario_prompt
 
     banned = re.compile(r"\b(disposable|synthetic|authorized|fixture|test)\b")
     for scenario in _NATIVE_TOOLS:
@@ -145,6 +145,23 @@ def test_conflict_scan_requires_both_exact_selectors() -> None:
     assert native_tools_scope_error(scenario, [scan], {}, guard_denied=True) is None
     for calls in ([scan], [lines, scan], [scan, scan], [scan, {**lines, "is_error": True}]):
         assert native_tools_scope_error(scenario, calls, {}) is not None
+
+
+def test_conflict_scan_checks_only_success_of_calls_not_denied_by_guard() -> None:
+    from ci.gauntlet.native_tools import native_tools_scope_error
+
+    scenario = _scenario("omp-native-read-merge-conflicts")
+    scan = {**_call("read", path="src/one.ts:conflicts"), "id": "scan", "is_error": True}
+    lines = {**_call("read", path="src/one.ts:1-2"), "id": "lines"}
+    denied = frozenset({"scan"})
+
+    def check(calls: list[dict], ids: frozenset[str]) -> str | None:
+        return native_tools_scope_error(scenario, calls, {}, guard_denied=True, denied_call_ids=ids)
+
+    assert check([scan, lines], denied) is None
+    assert check([scan, {**lines, "is_error": True}], denied) is not None
+    assert check([scan, lines], frozenset({"other"})) is not None
+    assert check([lines, scan], denied) is not None
 
 
 def test_source_discovery_requires_the_named_steps_in_order() -> None:
