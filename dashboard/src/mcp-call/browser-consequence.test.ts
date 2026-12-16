@@ -10,6 +10,7 @@ const VERBS: GuardBrowserVerbV1[] = [
   "navigate", "read", "click", "type", "key", "select", "scroll", "screenshot", "upload", "download", "evaluate",
   "cookie_read", "cookie_write", "storage_read", "storage_write", "intercept", "permission", "tab_control", "attach", "other",
   "extension_manage", "profile_manage", "authenticator_manage", "app_install", "record", "emulate", "delegate",
+  "delegate_read",
 ];
 
 for (const verb of VERBS) {
@@ -23,7 +24,7 @@ for (const verb of VERBS) {
 for (const verb of ["cookie_read", "evaluate", "upload", "intercept"] as const) {
   assert(browserConsequence(verb, "shop.example").tone === "danger", `T-BCQ-4 ${verb}: steps that can take a sign-in or send data out are danger`);
 }
-for (const verb of ["extension_manage", "profile_manage", "authenticator_manage", "app_install", "record", "emulate", "delegate"] as const) {
+for (const verb of ["extension_manage", "profile_manage", "authenticator_manage", "app_install", "record", "emulate", "delegate", "delegate_read"] as const) {
   assert(!browserConsequence(verb, "shop.example").text.startsWith("Works on"), `T-BCQ-14 ${verb}: a revision 2 verb has its own note`);
 }
 assert(browserConsequence("screenshot", "shop.example").tone === "calm", "T-BCQ-5: looking at a page stays calm");

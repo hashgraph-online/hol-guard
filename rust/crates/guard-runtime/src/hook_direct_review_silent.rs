@@ -133,14 +133,11 @@ pub(super) fn silent(
     // unlinked block rather than handing the hook back.
     let linked = approval_url.and_then(|url| {
         let url = rewrite_approval_url(&url, &stored_id);
-        let auth_token = crate::daemon_policy_authority::load_guard_daemon_auth_token(Path::new(
-            context.guard_home,
-        ));
-        let reason = crate::native_review_link::native_review_reason(
+        let reason = crate::native_review_link::agent_review_reason(
             &canonical_harness(context.harness),
             &reason,
             &url,
-            auth_token.as_deref(),
+            Path::new(context.guard_home),
             now_micros()?,
         )?;
         let reason = crate::desktop_review_link::with_desktop_link(

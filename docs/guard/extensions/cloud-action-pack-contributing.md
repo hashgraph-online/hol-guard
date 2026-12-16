@@ -63,6 +63,8 @@ The draft errs toward strict and is incomplete on purpose. Work through its outp
   `json` nor `openArguments` is accepted for an HTTP executor.
 - Leave out a tool that acts on a record reached through another one, such as a related-record update, when the
   pack's `resource` argument can only name the starting record.
+- In enforced mode an action's class decides the effect class of every request that matches it, so an honest
+  class and reversibility decide whether a request runs or waits. See [effect classes](effect-classes.md).
 - Drop actions you do not intend to support. A smaller pack is easier to review and widen later.
 
 ## 3. Write fixtures

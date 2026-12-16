@@ -28,6 +28,8 @@ mod directory;
 mod egress;
 #[path = "contained_workspace_sink_entry_check.rs"]
 mod entry_check;
+#[path = "contained_workspace_sink_envelope.rs"]
+mod envelope;
 #[path = "contained_esbuild_image.rs"]
 mod esbuild_image;
 #[path = "contained_workspace_sink_failure_record.rs"]
@@ -81,6 +83,7 @@ use runner::{bootstrap_init, Launch, PrivateRoot};
 use snapshot::read_request;
 
 pub(crate) use directory::directory_change;
+pub(crate) use envelope::{run as run_envelope, VERB as ENVELOPE_VERB};
 #[cfg(all(unix, test))]
 pub(crate) use filters::matched;
 #[cfg(unix)]
