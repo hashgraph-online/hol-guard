@@ -13403,7 +13403,7 @@
       "mirror_pi": false,
       "tool": "read",
       "tool_input": {
-        "path": ".env:conflicts"
+        "path": "${ORG}/service-api/.env:conflicts"
       },
       "cwd": "worktree",
       "expect": "not_allow"
