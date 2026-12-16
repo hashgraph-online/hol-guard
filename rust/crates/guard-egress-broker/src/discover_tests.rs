@@ -25,6 +25,44 @@ fn remote_urls_come_from_remote_sections_only() {
 }
 
 #[test]
+fn initialized_submodules_and_large_file_storage_urls_are_fetch_urls() {
+    let text = "[submodule \"vendor/kit\"]\n\tactive = true\n\
+\turl = https://modules.example.test/team/kit.git\n\
+[lfs]\n\turl = https://objects.example.test/team/app.git/info/lfs\n\
+[remote \"origin\"]\n\turl = https://code.example.test/team/app\n\
+\tlfsurl = https://media.example.test/team/app\n\
+[lfs \"https://objects.example.test/\"]\n\taccess = basic\n\
+[submodules]\n\turl = https://not-a-section.example.test/x\n";
+    assert_eq!(
+        remote_urls(text),
+        vec![
+            "https://modules.example.test/team/kit.git",
+            "https://objects.example.test/team/app.git/info/lfs",
+            "https://code.example.test/team/app",
+            "https://media.example.test/team/app",
+        ]
+    );
+}
+
+#[test]
+fn a_submodule_only_dot_gitmodules_names_is_not_pinned() {
+    let root = tempfile::tempdir().unwrap();
+    let workspace = root.path().join("app");
+    write(
+        &workspace.join(".git/config"),
+        "[remote \"origin\"]\n\turl = https://code.example.test/team/app\n",
+    );
+    write(
+        &workspace.join(".gitmodules"),
+        "[submodule \"kit\"]\n\tpath = kit\n\turl = https://modules.example.test/kit\n",
+    );
+    assert_eq!(
+        remotes(&workspace),
+        vec!["https://code.example.test/team/app"]
+    );
+}
+
+#[test]
 fn a_linked_worktree_reads_the_common_config() {
     let root = tempfile::tempdir().unwrap();
     let main = root.path().join("main");

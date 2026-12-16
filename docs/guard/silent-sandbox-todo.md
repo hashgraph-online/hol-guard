@@ -161,7 +161,8 @@ The authority-isolation items GSB-T120 and GSB-T121 close an exposure that exist
 - [ ] **GSB-T091** Classifier over staged ref updates and objects: every `git.push.routine` condition in PRD section 4.2, and the held and blocked variants.
 - [ ] **GSB-T092** Replay with the real credential. Atomic per push. Remote errors map back to what the agent's git would have printed.
 - [ ] **GSB-T093** Queued completion: a held push returns a pending result, the broker completes it after authorization, and a retry of the same effect digest is answered from the stored result.
-- [ ] **GSB-T094** Fetch and clone through pins, including submodules and large-file storage.
+- [x] **GSB-T094** Fetch and clone through pins, including submodules and large-file storage.
+  - 2026-12-16: fetch and clone go through the pins. Submodules someone initialized and the configured large-file storage URLs are pinned from the Git configuration; a submodule only `.gitmodules` names stays under the web-read rule. A large-file storage batch passes only as a download. Tests in `discover_tests.rs` and `http_effect_tests.rs`.
 - [ ] **GSB-T095** Protected refs: policy patterns, plus the remote's branch protection when it can be read.
 - [ ] **GSB-T096** Gauntlet pairs: a fast-forward push of a feature branch is silent; force, protected ref, ref delete, tag move, workflow change and foreign remote are held; known secret content is blocked; an alias, a wrapper script and a non-git client all get the same class. This family is new: the core catalog has no push protection case today. Use the existing fixture remotes, never a real code host, in the scripted driver.
 - [ ] **GSB-T097** Outbox content scan: run the write-time secret-literal rule over outbound objects as a second layer (open decision 9). The 28 existing write cases keep passing unmodified.

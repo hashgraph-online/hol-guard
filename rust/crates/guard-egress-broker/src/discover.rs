@@ -5,9 +5,10 @@
 //! broker, and a file the box changes later does not change a pin: the
 //! broker keeps the set it was given until the session ends.
 //!
-//! - Repository remotes: `url` and `pushurl` of every `[remote]` section of
-//!   the workspace's Git configuration, a linked worktree's common directory
-//!   included.
+//! - Repository remotes: `url`, `pushurl` and `lfsurl` of every `[remote]`
+//!   section, `url` of every initialized `[submodule]` section and the
+//!   `[lfs]` URL of the workspace's Git configuration, a linked worktree's
+//!   common directory included.
 //! - User registries, pinned: `registry` lines of the home `.npmrc`,
 //!   `index-url` and `extra-index-url` of the user's pip configuration, and
 //!   `index` of the home Cargo configuration.
@@ -129,31 +130,51 @@ fn git_configs(workspace: &Path) -> Vec<PathBuf> {
     vec![common.join("config"), git_dir.join("config.worktree")]
 }
 
-/// `url` and `pushurl` values inside `[remote "..."]` sections.
+/// The Git configuration keys whose URLs the repository fetches from:
+/// `url`, `pushurl` and `lfsurl` of a `[remote "..."]` section, `url` of a
+/// `[submodule "..."]` section and `url` of the `[lfs]` section.
+///
+/// A submodule section exists in the configuration only after someone ran
+/// `git submodule init` in the repository, so this reads the submodules the
+/// person set up, not every URL `.gitmodules` names: a repository carries
+/// `.gitmodules`, and a host only it names stays under the web-read rule.
+const FETCH_KEYS: &[(&str, &[&str])] = &[
+    ("remote", &["url", "pushurl", "lfsurl"]),
+    ("submodule", &["url"]),
+    ("lfs", &["url"]),
+];
+
+/// The URLs the `FETCH_KEYS` sections of one Git configuration name.
 pub fn remote_urls(text: &str) -> Vec<String> {
-    let mut in_remote = false;
+    let mut keys: &[&str] = &[];
     let mut found = Vec::new();
     for line in text.lines() {
         let line = line.trim();
         if line.starts_with('[') {
-            let section = line.trim_start_matches('[').trim_start();
-            in_remote = section
-                .get(..6)
-                .is_some_and(|word| word.eq_ignore_ascii_case("remote"))
-                && section[6..].starts_with([' ', '"', '.']);
-            continue;
-        }
-        if !in_remote {
+            keys = section_keys(line);
             continue;
         }
         if let Some((name, value)) = line.split_once('=') {
             let name = name.trim();
-            if name.eq_ignore_ascii_case("url") || name.eq_ignore_ascii_case("pushurl") {
+            if keys.iter().any(|key| name.eq_ignore_ascii_case(key)) {
                 found.push(unquote(value.trim()).to_owned());
             }
         }
     }
     found
+}
+
+fn section_keys(header: &str) -> &'static [&'static str] {
+    let section = header.trim_start_matches('[').trim_start();
+    FETCH_KEYS
+        .iter()
+        .find(|(word, _)| {
+            section
+                .get(..word.len())
+                .is_some_and(|head| head.eq_ignore_ascii_case(word))
+                && section[word.len()..].starts_with([' ', '"', '.', ']'])
+        })
+        .map_or(&[], |(_, keys)| keys)
 }
 
 /// Registry URLs the project's own files name: `.npmrc`, `.yarnrc.yml`,
