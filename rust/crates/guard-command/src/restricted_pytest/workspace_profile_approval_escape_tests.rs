@@ -91,7 +91,9 @@ fn the_runs_guard_home_keeps_its_daemon_port_out_of_the_profile() {
     }
     let root = root.canonicalize().unwrap();
     let home = root.join("run-guard-home");
-    let port = 47_211;
+    // Both ports are on the dev-server list and below the daemon's default
+    // range, so only the recorded daemon port keeps one out.
+    let port = 3000;
     std::fs::write(
         home.join("daemon-state.json"),
         format!("{{\"port\": {port}}}"),
@@ -113,12 +115,12 @@ fn the_runs_guard_home_keeps_its_daemon_port_out_of_the_profile() {
     // The same launch with another port does reach the profile, so the
     // refusal above is the home's doing.
     let other = Input {
-        command: vec!["/bin/sh".into(), "-c".into(), serving(47212)],
+        command: vec!["/bin/sh".into(), "-c".into(), serving(4173)],
         ..input
     };
     let profile =
         workspace_profile::compose(&other, &existing(MAC_ROOTS), &existing(MAC_FILES)).unwrap();
-    assert!(profile.contains("localhost:47212"), "{profile}");
+    assert!(profile.contains("localhost:4173"), "{profile}");
     let _ = std::fs::remove_dir_all(&root);
 }
 
