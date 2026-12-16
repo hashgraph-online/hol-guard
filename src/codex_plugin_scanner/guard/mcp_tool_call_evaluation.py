@@ -80,4 +80,5 @@ def evaluate_tool_call(
         post_claim_authority=authority,
         policy_action=payload["policy_action"],
         connector_setup=payload.get("connector_setup"),
+        effect_class=payload.get("effect_class"),
     )

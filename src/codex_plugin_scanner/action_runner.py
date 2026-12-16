@@ -17,9 +17,10 @@ from urllib.parse import urlencode
 from . import __version__
 from ._scanner_commands import _scan_with_policy
 from .action_environment import drop_external_analyzer_credentials
+from .action_policy_inputs import read_release_baseline, with_action_policy
 from .action_report_native import NativeActionReportError
 from .action_scan_reports import action_report_findings, prepare_action_scan_reports
-from .cli_ui import build_verification_text
+from .action_verify_report import prepare_verify_report
 from .config import ConfigError, load_scanner_config
 from .contributor_review import NativeContributorReviewUnavailableError, contributor_review_lines
 from .github_reporting import (
@@ -52,7 +53,7 @@ from .submission import (
     normalize_github_api_base_url,
     resolve_submission_metadata,
 )
-from .verification import build_verification_payload, verify_plugin
+from .verification import verify_plugin
 
 
 def _parse_csv(value: str) -> tuple[str, ...]:
@@ -110,9 +111,9 @@ def _resolve_pr_comment_settings(
         config = (
             load_scanner_config(Path(plugin_dir).resolve(), config_path or None) if trust_repository_policy else None
         )
-    except ConfigError as error:
+    except ConfigError:
         print(
-            f"Warning: failed to load scanner config for PR comment settings: {error}",
+            "Warning: failed to load scanner config for PR comment settings.",
             file=sys.stderr,
         )
     pr_comment = resolve_pr_comment_config(
@@ -157,13 +158,6 @@ def _build_scan_args(
         cisco_policy=cisco_policy,
         trust_repository_policy=trust_repository_policy,
     )
-
-
-def _render_verify_output(verification, *, output_format: str) -> str:
-    payload = build_verification_payload(verification)
-    if output_format == "json":
-        return json.dumps(payload, indent=2)
-    return build_verification_text(payload)
 
 
 def _render_lint_output(result, *, output_format: str, profile: str, policy_pass: bool) -> str:
@@ -358,9 +352,9 @@ def _build_step_summary_lines(
         if quality_signals.first_remediation:
             lines.append(f"- First remediation: {_escape_step_summary_text(quality_signals.first_remediation)}")
     if report_path:
-        lines.append(f"- Report: `{report_path}`")
+        lines.append("- Report: see the `report_path` output")
     if registry_payload_path:
-        lines.append(f"- Registry payload: `{registry_payload_path}`")
+        lines.append("- Registry payload: see the `registry_payload_path` output")
     if submission_issues:
         lines.append(f"- Submission issues: {', '.join(issue.url for issue in submission_issues)}")
     if mode in {"scan", "lint", "submit"}:
@@ -524,9 +518,9 @@ def main() -> int:
                     output_values["pr_comment_status"] = pr_comment_result.status
                     output_values["pr_comment_id"] = pr_comment_result.comment_id
                     output_values["pr_comment_url"] = pr_comment_result.comment_url
-                except (HTTPError, URLError, RuntimeError) as error:
+                except (HTTPError, URLError, RuntimeError):
                     print(
-                        f"Warning: failed to update PR comment: {error}",
+                        "Warning: failed to update PR comment. Check network access and comment permissions.",
                         file=sys.stderr,
                     )
                     output_values["pr_comment_status"] = "failed"
@@ -585,15 +579,10 @@ def main() -> int:
             trust_repository_policy=trust_repository_policy,
             diff_base=diff_base,
         )
-        (
-            raw_result,
-            result,
-            resolved_profile,
-            policy_eval,
-            _effective_score,
-            _config_path,
-            _baseline_path,
-        ) = _scan_with_policy(args, Path(plugin_dir).resolve())
+        scan = with_action_policy(lambda: _scan_with_policy(args, Path(plugin_dir).resolve()))
+        if scan is None:
+            return finish(1)
+        raw_result, result, resolved_profile, policy_eval, _effective_score, _config_path, _baseline_path = scan
         workspace = _read_env("GITHUB_WORKSPACE")
         if include_annotations and mode != "scan":
             try:
@@ -633,18 +622,9 @@ def main() -> int:
             release_line = line
 
         if diff_base:
-            try:
-                baseline_value = json.loads(Path(diff_base).read_text(encoding="utf-8"))
-            except (OSError, UnicodeError, json.JSONDecodeError) as exc:
-                print(f"Could not read DIFF_BASE {diff_base}: {exc}", file=sys.stderr)
+            release_baseline = read_release_baseline(diff_base)
+            if release_baseline is None:
                 return finish(1)
-            if not isinstance(baseline_value, dict):
-                print(
-                    f"DIFF_BASE {diff_base} must contain a JSON object.",
-                    file=sys.stderr,
-                )
-                return finish(1)
-            release_baseline = baseline_value
         if mode == "scan":
             if upload_sarif:
                 if output_format != "sarif":
@@ -705,7 +685,7 @@ def main() -> int:
                 return finish(2)
             write_quality_artifact(Path(artifact_path), artifact)
             rendered = json.dumps(artifact, indent=2)
-            print(f"Submission artifact written to {artifact_path}")
+            print("Submission artifact written. See the report_path output.")
             verify_pass_for_summary = verification.verify_pass
 
         if send_scan_comment and summary_findings is not None:
@@ -736,7 +716,7 @@ def main() -> int:
         if output_path and mode != "submit":
             target = Path(output_path)
             write_text_atomic_no_follow(target, rendered)
-            print(f"Report written to {target.name if target.is_absolute() else target}")
+            print("Report written to the report_path output location.")
             report_path_value = str(target)
         elif mode == "submit":
             report_path_value = artifact_path
@@ -901,7 +881,11 @@ def main() -> int:
         if scan_scope == "repository":
             local_plugin_count = len(verification.plugin_results)
             skipped_target_count = len(verification.skipped_targets)
-        verification_payload = build_verification_payload(verification)
+        try:
+            verification_payload, rendered = prepare_verify_report(verification, output_format)
+        except QualityArtifactProjectionError:
+            print("Verification report unavailable. Run verify locally for details.", file=sys.stderr)
+            return finish(2)
         if manage_pr_comment and github_api_url_error is None and github_repository and github_token:
             try:
                 pr_comment_body = build_verify_pr_comment_body(
@@ -913,12 +897,11 @@ def main() -> int:
             except NativePrCommentProjectionError as error:
                 print(str(error), file=sys.stderr)
                 return 2
-        rendered = _render_verify_output(verification, output_format=output_format)
         verify_pass_for_summary = verification.verify_pass
         if output_path:
             target = Path(output_path)
             write_text_atomic_no_follow(target, rendered)
-            print(f"Report written to {target}")
+            print("Report written to the report_path output location.")
             report_path_value = str(target)
         else:
             print(rendered)

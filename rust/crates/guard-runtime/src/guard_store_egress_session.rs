@@ -25,8 +25,8 @@ use std::time::{Duration, Instant};
 
 use guard_contracts::CredentialFamilyV1;
 use guard_egress_broker::{
-    code_host, custody, discover, gate, Broker, Config, Context, FileAudit, Host, NoAudit, Parts,
-    Pins, Profile, Session, SystemResolver,
+    code_host, custody, discover, gate, registry_pins, registry_verdict, Broker, Config, Context,
+    FileAudit, Host, NoAudit, Parts, Pins, Profile, Session, SystemResolver,
 };
 use rusqlite::Connection;
 use serde_json::{json, Value};
@@ -71,10 +71,15 @@ struct Entry {
     /// The protected ref patterns the outbox was built with. A session
     /// whose outbox holds older patterns is rebuilt, not reused.
     protected_refs: BTreeSet<String>,
+    /// Whether the session checks package downloads at fetch time.
+    package_verdicts: bool,
     /// SSH remote hosts the box's git reaches over HTTPS instead.
     git_ssh_hosts: Vec<String>,
     /// Each local remote's outbox id and the text the workspace names it by.
     outbox_remotes: Vec<(String, String)>,
+    /// The gate's `unattended` flag the releaser was built with. A changed
+    /// flag rebuilds the session, so no restart is needed.
+    unattended: bool,
 }
 
 struct Hub {
@@ -84,6 +89,38 @@ struct Hub {
 }
 
 static HUB: OnceLock<Mutex<Option<Hub>>> = OnceLock::new();
+
+/// Replay the push a live session's outbox holds under `digest`, now that
+/// its review is answered. The broker's lock is released before the replay
+/// reaches the remote. Whether the replay reached it: the release spends an
+/// Allow once answer itself, and gives it back when nothing was sent.
+pub(crate) fn complete_held(digest: &str) -> bool {
+    let Some(cell) = HUB.get() else {
+        return false;
+    };
+    let (completer, sessions) = {
+        let Ok(slot) = cell.lock() else {
+            return false;
+        };
+        let Some(hub) = slot.as_ref() else {
+            return false;
+        };
+        let holding: Vec<Arc<Session>> =
+            hub.sessions
+                .values()
+                .filter(|entry| {
+                    entry.session.context.outbox.as_ref().is_some_and(|outbox| {
+                        outbox.held().iter().any(|held| held.digest == digest)
+                    })
+                })
+                .map(|entry| entry.session.clone())
+                .collect();
+        (hub.broker.completer(), holding)
+    };
+    sessions
+        .iter()
+        .any(|session| completer.complete(session, digest).is_some_and(|r| r.sent))
+}
 
 /// The method as the resident runs it. Outside the resident there is no
 /// broker to open a session on.
@@ -129,6 +166,8 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
             && entry.development_ports == development_ports
             && entry.families == families
             && entry.protected_refs == gate.protected_refs
+            && entry.unattended == gate.unattended
+            && entry.package_verdicts == gate.package_verdicts
             && (families.is_empty() || now.duration_since(entry.opened) < LENDING_TTL)
     };
     {
@@ -207,6 +246,14 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
             credentials,
             reserved_ports: reserved,
             outbox: outbox.as_ref().map(|built| built.outbox.clone()),
+            packs: crate::guard_store_egress_packs::catalog(),
+            release: Some(Arc::new(
+                crate::guard_store_effect_ops::StoreRelease::new(guard_home)
+                    .with_unattended(gate.unattended),
+            ) as Arc<dyn guard_egress_broker::EffectRelease>),
+            packages: gate
+                .package_verdicts
+                .then(|| package_verdicts(guard_home, Path::new(workspace))),
         };
         let session = Session::new(context, WEB_READ_BUDGET).map_err(|_| UNAVAILABLE)?;
         let session = hub.broker.open(session);
@@ -219,12 +266,23 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
                 development_ports: development_ports.clone(),
                 families: families.clone(),
                 protected_refs: gate.protected_refs.clone(),
+                package_verdicts: gate.package_verdicts,
                 git_ssh_hosts,
                 outbox_remotes: outbox.map(|built| built.local).unwrap_or_default(),
+                unattended: gate.unattended,
             },
         );
     }
     answer(hub, &key, profile, pinned_local)
+}
+
+/// The workspace's lockfile pins and the saved package verdicts, read once
+/// when the session opens. A lockfile or cache that cannot be read adds
+/// nothing, so its packages are held rather than passed.
+fn package_verdicts(guard_home: &Path, workspace: &Path) -> Arc<registry_verdict::Packages> {
+    let mut packages = registry_verdict::Packages::new(registry_verdict::DEFAULT_MIN_RELEASE_AGE);
+    registry_pins::load(workspace, guard_home, &mut packages);
+    Arc::new(packages)
 }
 
 /// The sink's reply for the open session `key` names.

@@ -59,13 +59,16 @@ pub fn route_name(route: &Route) -> &'static str {
         Route::Credential(_) => "credential",
         Route::WebRead => "web-read",
         Route::Outbox => "outbox",
+        Route::Registry(_) => "registry",
         Route::Deny(_) => "deny",
     }
 }
 
 pub fn route_source(route: &Route) -> Option<PinSource> {
     match route {
-        Route::Tunnel(source) | Route::Credential(source) => Some(*source),
+        Route::Tunnel(source) | Route::Credential(source) | Route::Registry(source) => {
+            Some(*source)
+        }
         Route::WebRead | Route::Outbox | Route::Deny(_) => None,
     }
 }
@@ -113,6 +116,15 @@ pub fn event(
 
 pub fn refusal_event(session: &str, refusal: Refusal, destination: Option<&Destination>) -> Event {
     event(session, &Route::Deny(refusal), destination, 0, 0)
+}
+
+/// The event for a push the outbox holds without reading its effect: it
+/// carries the unknown class, like a held request the broker cannot classify.
+pub fn held_unknown_event(session: &str, destination: Option<&Destination>) -> Event {
+    Event {
+        effect: Some(crate::http_effect::UNKNOWN),
+        ..refusal_event(session, Refusal::HeldEffect, destination)
+    }
 }
 
 #[cfg(test)]
