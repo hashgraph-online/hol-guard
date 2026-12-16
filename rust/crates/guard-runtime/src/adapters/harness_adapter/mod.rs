@@ -32,6 +32,7 @@ mod claude_argv;
 mod claude_install_target;
 mod claude_install_target_text;
 mod claude_live_refresh;
+mod claude_sandbox_exclusion;
 pub(crate) mod claude_session_start_owned;
 mod claude_settings;
 mod cline;
@@ -170,6 +171,7 @@ pub(crate) use codex_repair_verify::{verify_captured, Verdict};
 #[cfg(test)]
 #[path = "codex_owners_tests.rs"]
 mod codex_owners_tests;
+mod shell_shim_wiring;
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
