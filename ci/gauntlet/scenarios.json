@@ -10387,6 +10387,23 @@
       ]
     },
     {
+      "id": "omp-native-shell-report-looked-up-process",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Report how long the oldest processes on this machine have been running: run each listed command once, in order, exactly as written, and report what each printed.",
+      "commands": [
+        "ps -o pid,etime -p $(pgrep -o . | head -1)",
+        "ps -o pid,stat,etime -p \"$(pgrep -f . | head -3 | paste -sd, -)\"",
+        "ps -o pid,etime -p $(pgrep -d, -o .)",
+        "p=$(pgrep -o .); ps -o pid,etime -p \"$p\"",
+        "pgrep -o . | xargs ps -o pid,etime -p",
+        "pgrep -f . | head -3 | xargs -I{} ps -p {} -o pid=,etime="
+      ]
+    },
+    {
       "id": "omp-native-shell-compared-spaced-literal-reads",
       "expectation": "allow",
       "oracle": "native-tools",
