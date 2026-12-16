@@ -25,6 +25,12 @@ The declared skills directory is missing. Remove the stale declaration or add th
 A skill document has invalid or incomplete frontmatter. Correct the field named in the finding.
 For standalone skills, review the optional field constraints in the [Agent Skills specification](https://agentskills.io/specification#frontmatter).
 
+### skill-optional-field-invalid
+A skill bundled in a portable plugin has an optional field that other hosts may misread.
+Use strings for `license`, `compatibility` and `allowed-tools`. Keep `compatibility` between 1 and 500 characters.
+Use string keys and values in `metadata`, for example `version: '12'`. This advisory costs no points.
+[Agent Skills optional fields](https://agentskills.io/specification#frontmatter)
+
 ### skill-local-reference-unavailable
 A local Markdown link or image in a standalone `SKILL.md` has an invalid path or points to a missing or unbundled item.
 Bundle the intended item with the skill and link to it as `references/guide.md` or another path relative to
