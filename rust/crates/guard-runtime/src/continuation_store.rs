@@ -113,7 +113,7 @@ fn project_current(connection: &Connection, args: &Value) -> StoreResult<Value> 
         "claim_id": args["claim_id"],
         "approval_decision": args["approval_decision"],
     });
-    let mut finalization = crate::continuation_authority_op::finalize(&fields)
+    let mut finalization = crate::continuation_authority_op::finalize_for_store(&fields)
         .map_err(StoreError::Invalid)?["finalization"]
         .take();
     finalization["metadata_nonfinite"] = Value::Array(nonfinite);
