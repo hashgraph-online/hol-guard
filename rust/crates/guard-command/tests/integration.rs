@@ -391,6 +391,7 @@ pub mod pretool_process_probe_chains;
 pub mod pretool_process_stops;
 pub mod pretool_project_dotfile_reads;
 pub mod pretool_project_script_dotfile_reads;
+pub mod pretool_prompt_formatter_pairs;
 pub mod pretool_prompt_negation_scope;
 pub mod pretool_prompt_ordinary_verbs;
 pub mod pretool_prompt_process_stop;

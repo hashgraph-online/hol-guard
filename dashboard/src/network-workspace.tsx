@@ -19,13 +19,13 @@ import { NetworkProfiles, useEnrollmentScope } from "./network-profiles";
 import type { LocalApps } from "./network-app-checks";
 
 // Let the new label reach the accessibility tree before moving focus.
-function focusNetworkName(input: HTMLInputElement | null) {
-  if (!input) return;
-  window.setTimeout(() => {
-    if (input.isConnected && document.activeElement === document.body) input.focus();
+function focusNetworkName(node: HTMLElement | null) {
+  if (!node) return;
+  const timer = window.setTimeout(() => {
+    if (node.isConnected && document.activeElement === document.body) node.focus();
   }, 120);
+  return () => window.clearTimeout(timer);
 }
-
 function focusSetupError(node: HTMLParagraphElement | null) {
   if (node && document.activeElement === document.body) node.focus();
 }
@@ -438,7 +438,9 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
       description={routeNetworkId ? `Network ${routeNetworkId} · local membership record` : "Manage your private spaces and the agents that use them."}
       actions={<Badge tone="warning"><HiMiniBeaker aria-hidden="true" />Alpha</Badge>} />}
     {!routeNetworkId && profiles}
-    <nav className="flex flex-wrap gap-1 sm:gap-2 border-b border-slate-200" aria-label="Network sections">{tabs.map(([value, label]) => <button key={value} type="button" onClick={() => { setSection({ route, tab: value }); if (value === 'context') refreshNetworkStatus(); }} className={`min-h-11 grow ${routeNetworkId ? "basis-[23%]" : "basis-[30%]"} sm:flex-none whitespace-nowrap border-b-2 px-1 sm:px-3 text-sm font-medium ${activeTab === value ? 'border-brand-blue text-blue-700' : 'border-transparent text-slate-600'}`} aria-current={activeTab === value ? 'page' : undefined}>{label}</button>)}</nav>
+    <nav className="flex flex-wrap gap-1 sm:gap-2 border-b border-slate-200" aria-label="Network sections">{tabs.map(([value, label]) => <button key={value} type="button"
+      ref={value === "swarm" && selectedNetwork ? focusNetworkName : undefined}
+      aria-label={value === "swarm" && selectedNetwork ? `Swarm · ${networkLabel(selectedNetwork)}` : undefined} onClick={() => { setSection({ route, tab: value }); if (value === 'context') refreshNetworkStatus(); }} className={`min-h-11 grow ${routeNetworkId ? "basis-[23%]" : "basis-[30%]"} sm:flex-none whitespace-nowrap border-b-2 px-1 sm:px-3 text-sm font-medium ${activeTab === value ? 'border-brand-blue text-blue-700' : 'border-transparent text-slate-600'}`} aria-current={activeTab === value ? 'page' : undefined}>{label}</button>)}</nav>
     {showMembershipFirst && membership}
     {savedNetwork && activeTab === "agents" && profiles}
     {routeNetworkId && !selectedNetwork && !statusUnavailable && !status?.recovery_required && <p role="status">
@@ -459,7 +461,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
           {keyStatus(selectedNetwork)}
           {" "}Pairing records are stored on this device. Online status is unknown.
         </p>
-        <NetworkSwarm key={selectedNetwork.network_id} agents={roster}
+        <NetworkSwarm key={selectedNetwork.network_id} networkName={networkLabel(selectedNetwork)} agents={roster}
           loading={rosterState === 'loading'} unavailable={rosterState === 'failed' || !!status?.recovery_required} />
       </section>
     )}

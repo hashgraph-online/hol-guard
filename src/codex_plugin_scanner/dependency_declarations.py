@@ -5,6 +5,7 @@ from __future__ import annotations
 import hmac
 import importlib
 import json
+import re
 import secrets
 import sys
 import time
@@ -17,7 +18,7 @@ from packaging.requirements import InvalidRequirement, Requirement
 from packaging.utils import canonicalize_name
 
 from .guard.mdm.runtime_request import runtime_answer
-from .models import DependencyDeclaration
+from .models import DependencyDeclaration, ScanResult
 from .path_support import path_entry_exists, read_text_file_within_root
 
 _TOML = importlib.import_module("tomllib" if sys.version_info >= (3, 11) else "tomli")
@@ -266,7 +267,73 @@ def _read_response(reply: dict[str, object]) -> tuple[tuple[DependencyDeclaratio
 
 def read_dependency_declarations(root: Path) -> tuple[tuple[DependencyDeclaration, ...], bool]:
     """Return redacted declarations and whether some manifest evidence was unavailable."""
+    declarations, incomplete, _ = dependency_evidence(root)
+    return declarations, incomplete
+
+
+def _reference_kind(ecosystem: str, identity: str) -> str:
+    fields = json.loads(identity)
+    if ecosystem == "pypi":
+        reference = fields[3]
+        if reference is None:
+            specs = fields[2]
+            return "exact" if len(specs) == 1 and re.fullmatch(r"==[^=*)]+", specs[0]) else "other"
+    else:
+        reference = fields[1]
+        if re.fullmatch(r"v?(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)", reference):
+            return "exact"
+    value = reference.lower()
+    if value.startswith(("file:", "link:", "workspace:", "./", "../", "/", "~/")):
+        return "local"
+    if (
+        ecosystem == "pypi"
+        or value.startswith(("http:", "https:", "git:", "git+", "ssh:", "github:", "gitlab:", "bitbucket:"))
+        or re.fullmatch(r"[\w.-]+/[\w.-]+(?:#.*)?", value)
+    ):
+        return "direct"
+    return "other"
+
+
+def dependency_evidence(root: Path) -> tuple[tuple[DependencyDeclaration, ...], bool, tuple[str, ...] | None]:
+    """Count each declared scope once, using the same bounded read as the graph."""
     facts = _manifest_facts(root)
+    rows, incomplete = _project_declarations(facts)
+    if incomplete or not facts or any(missing for _, missing in facts):
+        return rows, incomplete, None
+    entries = {entry for group, _ in facts for entry in group}
+    if len(entries) != sum(len(row.scopes) for row in rows):
+        return rows, incomplete, None
+    return rows, False, tuple(sorted(_reference_kind(eco, identity) for eco, identity, _ in entries))
+
+
+def dependency_source_counts(result: ScanResult) -> dict[str, int] | None:
+    """A mixed scan may include the same package in its root and child results."""
+    seen: dict[tuple[str | None, ...], tuple[str, ...]] = {}
+    for scan in (result, *result.plugin_results):
+        for package in scan.packages:
+            if package.dependencies_incomplete:
+                return None
+            kinds = package.dependency_sources or ()
+            if len(kinds) != sum(len(row.scopes) for row in package.dependencies):
+                return None
+            key = (
+                package.ecosystem,
+                package.package_kind,
+                package.root_path,
+                package.manifest_path,
+                package.marketplace_manifest_path,
+                package.marketplace_entry_name,
+            )
+            if seen.setdefault(key, kinds) != kinds:
+                return None
+    sources = [kind for kinds in seen.values() for kind in kinds]
+    counts = {kind: sources.count(kind) for kind in ("local", "direct", "exact", "other")}
+    return counts if 0 < len(sources) == sum(counts.values()) <= 1023 else None
+
+
+def _project_declarations(
+    facts: tuple[tuple[set[_ManifestEntry], bool], ...],
+) -> tuple[tuple[DependencyDeclaration, ...], bool]:
     if not facts:
         return (), False
     selected = False

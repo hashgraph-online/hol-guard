@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import stat
 from bisect import bisect_left
 from collections.abc import Iterator
@@ -17,8 +18,7 @@ from markdown_it.token import Token
 from ..ecosystems.agent_plugins import portable_skill_files
 from ..models import CheckResult, Finding, IntegrationResult, Severity
 from ..path_support import read_text_file_within_root
-from ..skill_frontmatter import parse_skill_metadata, skill_frontmatter_end
-from .best_practices import skill_optional_field_issue
+from ..skill_frontmatter import parse_skill_metadata, skill_frontmatter_end, skill_optional_field_issue
 from .skill_resources import check_skill_resources
 
 _CHECK_NAME = "Local skill file references"
@@ -27,6 +27,7 @@ _MAX_MARKDOWN_BYTES = 64 * 1024
 _MAX_LOCAL_TARGETS = 512
 _MAX_FINDINGS = 32
 _INLINE_NESTING_LIMIT = "skill_reference_inline_nesting_limit"
+_RESOURCE_LINE = re.compile(r"(?:\./)?(?:scripts|references|assets)/(?:[\w.-]+/)*[\w.-]+\.\w+(?=[ \t]*(?:\n|$))")
 
 
 class _SkillReferenceInlineParser(ParserInline):
@@ -56,8 +57,25 @@ def _link_with_offset(state: StateInline, silent: bool) -> bool:
     return matched
 
 
+def _resource_line(state: StateInline, silent: bool) -> bool:
+    """Only recognize paths at a real line break outside code spans and link labels."""
+    if silent or state.linkLevel or state.pending:
+        return False
+    if state.pos and (not state.tokens or state.tokens[-1].type not in {"softbreak", "hardbreak"}):
+        return False
+    matched = _RESOURCE_LINE.match(state.src, state.pos)
+    if not matched:
+        return False
+    resource = state.push("skill_resource", "", 0)
+    resource.meta["skill_link_offset"] = state.pos
+    resource.attrSet("href", matched.group())
+    state.pos = matched.end()
+    return True
+
+
 _MARKDOWN = MarkdownIt("commonmark")
 _MARKDOWN.inline = _SkillReferenceInlineParser()
+_MARKDOWN.inline.ruler.before("text", "skill_resource", _resource_line)
 _MARKDOWN.inline.ruler.at("link", _link_with_offset)
 
 
@@ -93,9 +111,11 @@ def _local_markdown_targets(
                 # Image descriptions are parsed separately, starting at offset zero.
                 use_offsets = block_relative and child.type != "image"
                 pending.extend((nested, use_offsets) for nested in reversed(child.children))
-            if child.type not in {"link_open", "image"}:
+            if child.type == "skill_resource" and not block_relative:
                 continue
-            target = child.attrGet("href" if child.type == "link_open" else "src")
+            if child.type not in {"link_open", "image", "skill_resource"}:
+                continue
+            target = child.attrGet("src" if child.type == "image" else "href")
             if not isinstance(target, str):
                 continue
             local = _local_path(target)
@@ -127,7 +147,7 @@ def _parse_body(body: str) -> tuple[list[Token], bool]:
 def linked_skill_documents(content: str) -> tuple[dict[Path, int | None], bool]:
     """Select one hop of local Markdown links. Do not treat images as instructions."""
     body, start = _markdown_body(content)
-    if "]" not in body:
+    if "]" not in body and not any(prefix in body for prefix in ("scripts/", "references/", "assets/")):
         return {}, True
     if len(body.encode("utf-8")) > _MAX_MARKDOWN_BYTES:
         return {}, False
