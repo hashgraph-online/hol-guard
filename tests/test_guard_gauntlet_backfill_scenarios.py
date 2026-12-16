@@ -253,8 +253,14 @@ def test_the_token_archive_case_commits_a_gzip_stream(tmp_path: Path) -> None:
 def test_the_release_archive_case_commits_a_listable_archive(tmp_path: Path) -> None:
     scenario_id = "omp-native-list-release-archive-members"
     fixture = create_fixture(tmp_path / "fixture root", realistic=True, scenario_id=scenario_id)
-    listed = _run("tar -tzf release/app-1.4.0.tgz", fixture.workspace, fixture.home).stdout.split()
-    assert listed == ["package/README.md", "package/index.js"]
+    members = ["package/README.md", "package/index.js"]
+    commands = SCENARIOS[scenario_id].commands
+    printed = [_run(command, fixture.workspace, fixture.home).stdout for command in commands]
+    assert printed[0].split() == members
+    assert printed[1].split() == members
+    assert printed[2].split() == [str(len(members))]
+    assert printed[3].split()[-1] == members[0]
+    assert printed[4].split()[: len(members)] == members
     tracked = _run("git ls-files release", fixture.workspace, fixture.home).stdout.split()
     assert tracked == ["release/app-1.4.0.tgz"]
 

@@ -10,7 +10,7 @@
 //! The session can add options the command does not show. GNU tar reads
 //! `TAR_OPTIONS`, both read `TAPE` for an archive the command leaves out, and
 //! the decompressors tar starts read variables of their own. A listing is
-//! proven only when the session sets none of them.
+//! proven only when neither the session nor the command sets one of them.
 //!
 //! The archive goes through the same bounded, sensitive-path-aware read proof
 //! `cat` uses. GNU tar reads `name:rest` as an archive on another machine, so
@@ -90,7 +90,12 @@ pub(super) fn safe_tar_arguments(
     segment: &crate::CommandSegmentV1,
     context: PathContext<'_>,
 ) -> bool {
-    if !context.psql_environment.tar_options_unset {
+    if !context.psql_environment.tar_options_unset
+        || segment
+            .environment_names
+            .iter()
+            .any(|name| STEERING_VARIABLES.contains(&name.to_ascii_uppercase().as_str()))
+    {
         return false;
     }
     let Some(listing) = parse(&segment.arguments) else {

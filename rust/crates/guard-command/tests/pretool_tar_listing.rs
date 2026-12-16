@@ -163,6 +163,13 @@ fn a_tar_command_that_does_more_keeps_its_review() {
         "env TAR_OPTIONS=--to-command=./run.sh tar -tf app.tar",
         "export TAR_OPTIONS=--to-command=./run.sh; tar -tf app.tar",
         "TAPE=backup.example:app.tar; export TAPE; cat README.md | tar -t",
+        "cat README.md | TAPE=backup.example:app.tar tar -t",
+        "cat README.md | TAPE=release/app.tar tar -t",
+        "cat README.md | env TAPE=backup.example:app.tar tar -t",
+        "export TAPE=backup.example:app.tar; cat README.md | tar -t",
+        "export TAPE=release/app.tar && cat README.md | tar -t",
+        "GZIP=--keep tar -tzf release/app-1.4.0.tgz",
+        "XZ_OPT=-T0 tar -tf app.tar",
     ] {
         let decided = action(&home, "claude-code", command, &["PATH", "HOME"]);
         assert!(!decided.starts_with("allow"), "{command}: {decided}");
