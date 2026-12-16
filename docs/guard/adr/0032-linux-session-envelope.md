@@ -154,6 +154,11 @@ the session socket arrive with the profile data (GSB-T170).
   directory and once in the live tree. The upper directory is cleared at the end of the session and
   counts against the journal's storage budget (GSB-T135) while it lives. Package and build caches
   stay in the box-owned cache home, as in the PRD's box contents.
+- Credential files are found once, when the envelope starts. A credential file the host adds to the
+  workspace, a state directory or an executable root during the session is visible inside until
+  the session restarts, as a file added during a per-call box's run is. Its value still cannot
+  leave except through the broker's routes, which never lend a key to a host the route does not
+  name.
 - The broker closes a session 12 hours after it opens, as for any contained call, and an envelope
   does not renew it. A harness session that runs longer loses its network until it is restarted;
   it never gains access the broker would refuse.
