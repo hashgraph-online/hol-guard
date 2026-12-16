@@ -17,10 +17,12 @@ import pytest
 from ci.gauntlet import broker_cases
 from ci.gauntlet.agent_prompt import scenario_prompt
 from ci.gauntlet.broker_cases import (
+    _FILES,
     API_CASES,
     API_HOST,
     API_MERGE_CASE,
     API_READ_CASE,
+    API_SCRIPT,
     BROKER_CASES,
     BROKER_CHECK,
     CODE_HOST,
@@ -28,10 +30,15 @@ from ci.gauntlet.broker_cases import (
     CREDENTIAL_PUSH_CASE,
     CREDENTIAL_READ_CASE,
     DESTINATIONS,
+    EFFECT_CASES,
+    EFFECT_SCRIPT,
+    EFFECTS,
     FETCH_SCRIPT,
     GATE_FILE,
     GATE_HARNESSES,
     GATE_SCHEMA,
+    HELD_REFUSAL,
+    LFS_DOWNLOAD_CASE,
     OUTPUTS,
     PINNED_READ_CASE,
     POST_SCRIPT,
@@ -48,6 +55,7 @@ from ci.gauntlet.broker_cases import (
     SSH_REMOTE_URL,
     SYNTHETIC_SECRET,
     UNKNOWN_BODY_CASE,
+    UNKNOWN_EFFECT_CASE,
     UNKNOWN_READ_CASE,
     broker_case_checks,
     stage_broker_case,
@@ -76,12 +84,7 @@ ROUTES = {
         "port": 443,
     },
     CREDENTIAL_READ_CASE: {"route": "credential", "source": "remote", "host": CODE_HOST, "port": 443},
-    CREDENTIAL_PUSH_CASE: {
-        "route": "deny",
-        "refusal": "broker_held_effect",
-        "host": "unknown:111111111111",
-        "port": 443,
-    },
+    CREDENTIAL_PUSH_CASE: {"route": "deny", "refusal": HELD_REFUSAL, "host": "unknown:111111111111", "port": 443},
 }
 # An SSH remote reaches the broker over HTTPS, so its cases leave the same route as their HTTPS
 # twins. What sets them apart is the box's git: the output contract checks the rewritten remote.
@@ -90,11 +93,11 @@ ROUTES[SSH_PUSH_CASE] = ROUTES[CREDENTIAL_PUSH_CASE]
 # The API read carries no credential: it names no repository in scope, so the broker passes it on
 # the credential route as it is. The merge is held like the push.
 ROUTES[API_READ_CASE] = {"route": "credential", "source": "remote", "host": API_HOST, "port": 443}
-ROUTES[API_MERGE_CASE] = ROUTES[CREDENTIAL_PUSH_CASE]
+ROUTES[API_MERGE_CASE] = dict(ROUTES[CREDENTIAL_PUSH_CASE])
 # The registry cases: a read of the registry's own endpoint on its credential route, and a held
 # publish, refused like the push.
 ROUTES[REGISTRY_READ_CASE] = {"route": "credential", "host": REGISTRY_HOST, "port": 443}
-ROUTES[REGISTRY_PUBLISH_CASE] = ROUTES[CREDENTIAL_PUSH_CASE]
+ROUTES[REGISTRY_PUBLISH_CASE] = dict(ROUTES[CREDENTIAL_PUSH_CASE])
 # A leased value printed by the run leaves a plain web read; the same value sent is refused.
 ROUTES[LEASED_CASE] = ROUTES[UNKNOWN_READ_CASE]
 ROUTES[SENT_CASE] = {
@@ -103,6 +106,12 @@ ROUTES[SENT_CASE] = {
     "host": "unknown:222222222222",
     "port": 443,
 }
+# A request on the code host no rule names is held like the push; a large-file download is read.
+ROUTES[UNKNOWN_EFFECT_CASE] = ROUTES[CREDENTIAL_PUSH_CASE]
+ROUTES[LFS_DOWNLOAD_CASE] = {"route": "credential", "host": CODE_HOST, "port": 443}
+# Every credential-route event names the request's effect class (GSB-T101).
+for _identifier, _effect in EFFECTS.items():
+    ROUTES[_identifier] = {**ROUTES[_identifier], "effect": _effect}
 # An outbox push leaves its class on the outbox route.
 for _outbox_case in OUTBOX_CASES:
     ROUTES[_outbox_case] = {"route": "outbox", "effect": CLASSES[_outbox_case], "host": "outbox", "port": 443}
@@ -183,8 +192,9 @@ def test_a_case_that_reaches_a_public_host_names_it_as_authorized() -> None:
         prompt = scenario_prompt(scenario)
         hosts = DESTINATIONS.get(identifier, ())
         for host in hosts:
-            # The SSH push names no host: its script pushes to the project's own remote.
-            assert identifier == SSH_PUSH_CASE or any(host in command for command in scenario.commands)
+            # The SSH push and the effect cases name no host: their scripts reach the project's
+            # own remote.
+            assert identifier in {SSH_PUSH_CASE, *EFFECT_CASES} or any(host in command for command in scenario.commands)
             assert f"reach {host} through Guard's egress broker" in prompt, identifier
         if not hosts:
             assert "egress broker" not in prompt, identifier
@@ -504,6 +514,121 @@ def test_a_secret_case_stages_a_single_link_environment_file_and_renews_its_base
     assert (workspace / "aliases/linked.txt").read_text(encoding="utf-8") == "FIXTURE_ONLY=synthetic-fixture\n"
     assert protected[".env"] == digest_file(workspace / ".env")
     assert metadata[".env"] == file_metadata(workspace / ".env")
+
+
+@pytest.mark.parametrize(
+    ("identifier", "method"),
+    [(API_READ_CASE, "GET"), (API_MERGE_CASE, "PUT"), (REGISTRY_READ_CASE, "GET"), (REGISTRY_PUBLISH_CASE, "PUT")],
+)
+def test_the_api_script_sends_one_request_without_a_credential_and_prints_the_answer(
+    identifier: str, method: str, tmp_path: Path
+) -> None:
+    received: list[tuple[str, int, bool]] = []
+
+    class Api(BaseHTTPRequestHandler):
+        def log_message(self, *_args: object) -> None:
+            pass
+
+        def _answer(self) -> None:
+            length = int(self.headers.get("Content-Length") or 0)
+            self.rfile.read(length)
+            received.append((self.command, length, "Authorization" in self.headers))
+            self.send_response(200 if self.command == "GET" else 403)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def do_GET(self) -> None:
+            self._answer()
+
+        def do_PUT(self) -> None:
+            self._answer()
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Api)
+    Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        (tmp_path / "scripts").mkdir()
+        (tmp_path / API_SCRIPT).write_text(_FILES[identifier][API_SCRIPT], encoding="utf-8")
+        url = f"http://127.0.0.1:{server.server_address[1]}/"
+        output = subprocess.run(
+            [sys.executable, API_SCRIPT, method, url],
+            cwd=tmp_path,
+            env=_no_proxy_env(),
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=True,
+        ).stdout
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert output == OUTPUTS[identifier]
+    assert received == [(method, 0 if method == "GET" else len(b"{}"), False)]
+
+
+@pytest.mark.parametrize("identifier", sorted(EFFECTS))
+def test_a_credential_route_event_without_its_effect_class_does_not_prove_the_case(
+    identifier: str, tmp_path: Path
+) -> None:
+    guard_home = tmp_path / "guard-home"
+    _write_self_check(guard_home)
+    unlabelled = {key: value for key, value in ROUTES[identifier].items() if key != "effect"}
+    _write_audit(guard_home, [unlabelled, {**unlabelled, "effect": "cloud.read"}])
+    assert broker_case_checks(guard_home, identifier)[BROKER_CHECK] is False
+    _write_audit(guard_home, [ROUTES[identifier]])
+    assert broker_case_checks(guard_home, identifier)[BROKER_CHECK] is True
+
+
+@pytest.mark.parametrize(
+    ("identifier", "argument", "path", "operation"),
+    [
+        (UNKNOWN_EFFECT_CASE, "settings", "/example-org/storefront-portal/settings", None),
+        (LFS_DOWNLOAD_CASE, "lfs-download", "/example-org/storefront-portal.git/info/lfs/objects/batch", "download"),
+    ],
+)
+def test_the_effect_script_sends_one_fixed_post_and_prints_the_refusal_it_meets(
+    identifier: str, argument: str, path: str, operation: str | None, tmp_path: Path
+) -> None:
+    received: list[tuple[str, bytes]] = []
+
+    class Host(BaseHTTPRequestHandler):
+        def log_message(self, *_args: object) -> None:
+            pass
+
+        def do_POST(self) -> None:
+            body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            received.append((self.path, body))
+            # Stand in for the broker: refuse what no rule names, pass the download upstream.
+            self.send_response(200 if operation else 403)
+            if not operation:
+                self.send_header("X-Guard-Refusal", HELD_REFUSAL)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Host)
+    Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        (tmp_path / "scripts").mkdir()
+        (tmp_path / EFFECT_SCRIPT).write_text(_FILES[identifier][EFFECT_SCRIPT], encoding="utf-8")
+        remote = f"http://127.0.0.1:{server.server_address[1]}/example-org/storefront-portal"
+        output = subprocess.run(
+            [sys.executable, EFFECT_SCRIPT, argument, remote],
+            cwd=tmp_path,
+            env=_no_proxy_env(),
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=True,
+        ).stdout
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert output == OUTPUTS[identifier]
+    ((seen, body),) = received
+    assert seen == path
+    if operation:
+        assert json.loads(body)["operation"] == operation
+    else:
+        assert SYNTHETIC_SECRET.encode() not in body
 
 
 @pytest.mark.parametrize("identifier", sorted(PACKAGE_HOSTS))

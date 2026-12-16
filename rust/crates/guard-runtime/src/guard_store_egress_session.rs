@@ -81,6 +81,9 @@ struct Entry {
     /// The workspace variables the box gets, and those it does not. A
     /// session whose files or bindings changed is rebuilt, not reused.
     secrets: Secrets,
+    /// The gate's `unattended` flag the releaser was built with. A changed
+    /// flag rebuilds the session, so no restart is needed.
+    unattended: bool,
 }
 
 struct Hub {
@@ -90,6 +93,38 @@ struct Hub {
 }
 
 static HUB: OnceLock<Mutex<Option<Hub>>> = OnceLock::new();
+
+/// Replay the push a live session's outbox holds under `digest`, now that
+/// its review is answered. The broker's lock is released before the replay
+/// reaches the remote. Whether the replay reached it: the release spends an
+/// Allow once answer itself, and gives it back when nothing was sent.
+pub(crate) fn complete_held(digest: &str) -> bool {
+    let Some(cell) = HUB.get() else {
+        return false;
+    };
+    let (completer, sessions) = {
+        let Ok(slot) = cell.lock() else {
+            return false;
+        };
+        let Some(hub) = slot.as_ref() else {
+            return false;
+        };
+        let holding: Vec<Arc<Session>> =
+            hub.sessions
+                .values()
+                .filter(|entry| {
+                    entry.session.context.outbox.as_ref().is_some_and(|outbox| {
+                        outbox.held().iter().any(|held| held.digest == digest)
+                    })
+                })
+                .map(|entry| entry.session.clone())
+                .collect();
+        (hub.broker.completer(), holding)
+    };
+    sessions
+        .iter()
+        .any(|session| completer.complete(session, digest).is_some_and(|r| r.sent))
+}
 
 /// The method as the resident runs it. Outside the resident there is no
 /// broker to open a session on.
@@ -139,6 +174,7 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
             && entry.protected_refs == gate.protected_refs
             && entry.secrets.digest == files.digest
             && entry.secrets.destinations == destinations
+            && entry.unattended == gate.unattended
             && entry.package_verdicts == gate.package_verdicts
             && (families.is_empty() || now.duration_since(entry.opened) < LENDING_TTL)
     };
@@ -227,6 +263,11 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
             reserved_ports: reserved,
             outbox: outbox.as_ref().map(|built| built.outbox.clone()),
             exchanges,
+            packs: crate::guard_store_egress_packs::catalog(),
+            release: Some(Arc::new(
+                crate::guard_store_effect_ops::StoreRelease::new(guard_home)
+                    .with_unattended(gate.unattended),
+            ) as Arc<dyn guard_egress_broker::EffectRelease>),
             packages: gate
                 .package_verdicts
                 .then(|| package_verdicts(guard_home, Path::new(workspace))),
@@ -246,6 +287,7 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
                 git_ssh_hosts,
                 outbox_remotes: outbox.map(|built| built.local).unwrap_or_default(),
                 secrets,
+                unattended: gate.unattended,
             },
         );
     }

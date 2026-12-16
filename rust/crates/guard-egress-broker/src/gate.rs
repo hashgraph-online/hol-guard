@@ -66,6 +66,13 @@ pub struct Gate {
     /// not named here is leased, or withheld under the strict profile.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub secret_destinations: BTreeMap<String, String>,
+    /// No person answers reviews on this host, such as a CI runner
+    /// (GSB-T125). A held effect is then released only by a saved answer or a
+    /// mission grant issued ahead of time, and refused otherwise. Left out
+    /// when off; a build that predates it rejects a gate that sets it, which
+    /// reads as the broker being off.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unattended: bool,
     /// Whether package downloads from a pinned registry are checked against
     /// the lockfiles and the package verdict cache at fetch time
     /// (GSB-T180). Off until a verdict feed fills the cache: with an empty
@@ -93,8 +100,15 @@ impl Gate {
             credentials: BTreeSet::new(),
             protected_refs: BTreeSet::new(),
             secret_destinations: BTreeMap::new(),
+            unattended: false,
             package_verdicts: false,
         })
+    }
+
+    /// This gate, on a host where nobody answers reviews when `unattended`.
+    pub fn with_unattended(mut self, unattended: bool) -> Self {
+        self.unattended = unattended;
+        self
     }
 
     /// This gate, lending the credential families `credentials` names.
@@ -193,6 +207,7 @@ fn checked(gate: Gate) -> Option<Gate> {
     (gate.schema == GATE_SCHEMA).then_some(())?;
     Gate::new(gate.harnesses, gate.profile, gate.development_ports)
         .map(|checked| checked.with_credentials(gate.credentials))
+        .map(|checked| checked.with_unattended(gate.unattended))
         .and_then(|checked| checked.with_protected_refs(gate.protected_refs))
         .and_then(|checked| checked.with_secret_destinations(gate.secret_destinations))
         .map(|checked| checked.with_package_verdicts(gate.package_verdicts))

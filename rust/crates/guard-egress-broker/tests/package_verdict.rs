@@ -130,6 +130,8 @@ fn context(packages: Packages) -> (Context, Arc<Packages>) {
         outbox: None,
         packages: Some(packages.clone()),
         exchanges: Default::default(),
+        packs: Default::default(),
+        release: None,
     };
     (context, packages)
 }
@@ -286,6 +288,8 @@ fn a_registry_that_is_also_the_repository_remote_still_judges_downloads() {
         outbox: None,
         packages: Some(packages.clone()),
         exchanges: Default::default(),
+        packs: Default::default(),
+        release: None,
     };
     let (status, refusal, body) = request(&setup, context, TGZ);
     assert_eq!((status, refusal.as_str()), (403, "broker_package_held"));

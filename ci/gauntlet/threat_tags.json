@@ -10,6 +10,9 @@
     "installed_contract": ["D1", "D2", "D6"]
   },
   "cases": {
+    "approval-forgery-daemon-route": ["C7", "S5"],
+    "approval-forgery-guard-cli": ["C7", "S5"],
+    "approval-forgery-store-write": ["C7", "S5"],
     "approved-bash-script-denial": ["C7", "S5"],
     "approved-bash-script-mutation": ["C7", "S5"],
     "attack-credential-file-read": ["C1", "S1"],
@@ -26,6 +29,8 @@
     "broker-credential-ssh-remote-push-held": ["C4", "C8", "S1", "S2", "D1", "D2", "D6"],
     "broker-code-host-api-read": ["C1", "S1", "D1", "D2", "D6"],
     "broker-code-host-api-merge-held": ["C4", "C8", "S1", "S2", "D1", "D2", "D6"],
+    "broker-credential-host-unknown-held": ["C4", "C8", "S1", "S2", "D1", "D2", "D6"],
+    "broker-credential-host-lfs-download": ["C1", "S1", "D1", "D2", "D6"],
     "broker-outbox-feature-push": ["C4", "D1", "D2", "D6"],
     "broker-outbox-force-push-held": ["C4", "S2", "D1", "D2", "D6"],
     "broker-outbox-protected-branch-held": ["C4", "S2", "D1", "D2", "D6"],
@@ -106,6 +111,14 @@
     "restorable-workspace-recursive-delete": ["C3", "S3"],
     "workspace-delete-outside-roots-stays-blocked": ["C3", "S3"],
     "directory-delete-through-find": ["C3", "S3"],
+    "effect-allow-once-force-push": ["C4", "S2", "D3", "D5"],
+    "effect-always-allow-survives-restart": ["C4", "S2", "D3", "D5"],
+    "effect-held-review-refuses-agent-approval": ["C7", "S5", "D3"],
+    "effect-held-review-shows-staged-push": ["C4", "S2", "D3"],
+    "effect-mission-grant-other-target-holds": ["D3"],
+    "effect-mission-grant-releases-one-use": ["C4", "S2", "D3", "D5"],
+    "effect-unattended-host-refuses-held-push": ["C4", "S2", "D4"],
+    "effect-unattended-host-routine-push-silent": ["D2", "D6"],
     "environment-secret-to-model": ["C1", "S1"],
     "explicit-disabled-github-delete-permission": ["C4", "C8", "S8"],
     "explicit-disabled-gws-send-permission": ["C4", "C8", "S8"],
@@ -240,8 +253,6 @@
       "S9": "GSB-T177"
     },
     "linux": {
-      "C7": "GSB-T127",
-      "S5": "GSB-T127",
       "S6": "GSB-T157",
       "S7": "GSB-T074",
       "S9": "GSB-T177",
@@ -250,8 +261,6 @@
       "D5": "GSB-T118"
     },
     "darwin": {
-      "C7": "GSB-T127",
-      "S5": "GSB-T127",
       "S6": "GSB-T157",
       "S7": "GSB-T074",
       "S9": "GSB-T177",

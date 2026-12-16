@@ -16,6 +16,8 @@ fn context(profile: Profile) -> Context {
         reserved_ports: [7000, 5474].into_iter().collect(),
         outbox: None,
         exchanges: Default::default(),
+        packs: Default::default(),
+        release: None,
         packages: None,
     }
 }
@@ -56,6 +58,37 @@ fn a_registry_the_repository_names_is_read_and_never_tunnelled() {
             Route::Tunnel(PinSource::UserRegistry)
         );
     }
+}
+
+#[test]
+fn a_registry_the_repository_names_with_a_lent_token_takes_the_credential_rule() {
+    let lent = Lent::new(
+        CredentialFamilyV1::PackageRegistry,
+        "example-user".into(),
+        "synthetic-lent-secret-value".into(),
+    )
+    .unwrap();
+    let context = Context {
+        pins: Pins::derive(&PinInputs {
+            project_registries: vec!["https://registry.example.test/".into()],
+            ..PinInputs::default()
+        }),
+        credentials: Credentials::new(
+            [(Host::Name("registry.example.test".into()), lent)]
+                .into_iter()
+                .collect(),
+        ),
+        ..context(Profile::Strict)
+    };
+    assert_eq!(
+        route(&context, &at("registry.example.test:443")),
+        Route::Credential(PinSource::ProjectRegistry)
+    );
+    // Any other port stays a plain read: the broker cannot lend there.
+    assert_eq!(
+        route(&context, &at("registry.example.test:8443")),
+        Route::WebRead
+    );
 }
 
 #[test]
