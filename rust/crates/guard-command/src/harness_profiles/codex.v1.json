@@ -1,0 +1,54 @@
+{
+  "schemaVersion": "guard.harness-profile.v1",
+  "id": "harness.codex",
+  "harness": "codex",
+  "publisher": {
+    "name": "OpenAI",
+    "verified": false
+  },
+  "platforms": [
+    "macos",
+    "linux",
+    "windows"
+  ],
+  "delivery": [
+    "hook-rewrite"
+  ],
+  "stateLocations": [
+    "{home}/.codex",
+    "{workspace}/.codex",
+    "{workspace}/AGENTS.md"
+  ],
+  "providerHosts": [
+    "api.openai.com",
+    "chatgpt.com"
+  ],
+  "ownSandbox": {
+    "present": true,
+    "disableWhenGuardBoxed": {
+      "mechanism": "config-key",
+      "name": "sandbox_mode",
+      "value": "danger-full-access"
+    }
+  },
+  "builtInTools": [
+    {
+      "name": "apply_patch",
+      "kind": "file-edit",
+      "fields": {
+        "content": [
+          "command"
+        ]
+      }
+    },
+    {
+      "name": "Bash",
+      "kind": "shell",
+      "fields": {
+        "command": [
+          "command"
+        ]
+      }
+    }
+  ]
+}
