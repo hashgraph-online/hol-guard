@@ -137,6 +137,8 @@ mod browser_open;
 mod browser_page_scope;
 mod browser_prompt_counts;
 mod browser_prompt_stats;
+mod browser_relay_call_cover;
+mod browser_relay_call_rules;
 mod browser_relay_cli;
 mod browser_relay_cover;
 mod browser_relay_decider;
@@ -1139,6 +1141,7 @@ mod mcp_relay_ready;
 mod mcp_relay_receipt;
 mod mcp_relay_resident;
 mod mcp_relay_servers;
+mod mcp_relay_started_browser;
 mod mcp_runtime_evidence_op;
 mod mcp_sensitive_read;
 #[cfg(test)]

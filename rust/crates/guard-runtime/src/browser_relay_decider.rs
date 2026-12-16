@@ -15,6 +15,8 @@
 //! The relay has no prompt to raise, so a call that would raise one is held and its review waits
 //! in the Guard inbox.
 
+use std::time::Instant;
+
 use guard_browser_relay::command::{CommandFacts, RelayDecider, RelayDecision};
 use guard_command::browser_guard_origin::is_guard_origin;
 use guard_command::browser_relay_action::{
@@ -24,6 +26,7 @@ use guard_command::mcp_tool_signals::GUARD_ORIGIN_SUMMARY;
 use guard_contracts::McpCatalogCursorV1;
 use serde_json::{json, Map, Value};
 
+use crate::browser_relay_call_cover::{self as call_cover, CallAnswer, CallLedger, Coverage};
 use crate::mcp_relay_authority::{RelayAuthority, ToolCallVerdict};
 use crate::mcp_relay_catalog::RelayCatalog;
 
@@ -31,6 +34,10 @@ use crate::mcp_relay_catalog::RelayCatalog;
 const HELD: &str = "Guard held this command";
 /// The hold reason for a call that needs an approval the relay cannot ask for inline.
 const NEEDS_APPROVAL: &str = "Guard needs an approval for this command; review it in HOL Guard";
+
+/// The hold reason for a command no browser tool call asked for.
+const NO_CALL: &str =
+    "Guard allows this browser command only while an allowed browser tool call is running";
 
 /// Decides relayed commands through a relay authority.
 pub(crate) struct AuthorityDecider<A> {
@@ -41,6 +48,9 @@ pub(crate) struct AuthorityDecider<A> {
     /// Managed mode: the MCP relay in this process opens covers for the calls it allowed
     /// (`browser_relay_cover.rs`).
     covered: bool,
+    /// Guard started the browser: the tool calls in flight cover the commands they cause
+    /// (`browser_relay_call_cover.rs`).
+    calls: Option<CallLedger>,
 }
 
 impl<A: RelayAuthority> AuthorityDecider<A> {
@@ -57,13 +67,26 @@ impl<A: RelayAuthority> AuthorityDecider<A> {
             guard_origins,
             next_id: 0,
             covered: false,
+            calls: None,
         }
     }
 
     /// Whether the MCP relay in this process covers the commands its allowed calls cause.
-    pub(crate) fn covered(mut self, covered: bool) -> Self {
-        self.covered = covered;
+    pub(crate) fn covered(mut self, coverage: Coverage) -> Self {
+        self.covered = coverage == Coverage::Named;
+        self.calls = matches!(coverage, Coverage::Started(_)).then(|| call_cover::shared().clone());
         self
+    }
+
+    /// The decision the calls in flight settle, when Guard started the browser. `None` leaves the
+    /// command to the resident.
+    fn call_decision(&self, facts: &CommandFacts) -> Option<RelayDecision> {
+        let calls = self.calls.as_ref()?;
+        match call_cover::lock(calls).answer(facts, Instant::now()) {
+            CallAnswer::Forward => Some(RelayDecision::Forward),
+            CallAnswer::Idle => Some(hold(NO_CALL)),
+            CallAnswer::Ask => None,
+        }
     }
 
     /// The command goes to exactly the destination of a call the MCP relay in this process
@@ -99,10 +122,12 @@ impl<A: RelayAuthority> AuthorityDecider<A> {
     fn guard_page(&self, facts: &CommandFacts) -> Option<String> {
         // Guard's approval center may answer on several loopback ports and spellings, so the
         // tracked site and a destination are also read the way a browser reads them.
-        let on_guard = [facts.site.as_deref(), facts.destination.as_deref()]
+        // A command that names an object or a node has no site of its own, so the page its
+        // session shows is read too.
+        let on_guard = [&facts.site, &facts.destination, &facts.page_site]
             .into_iter()
             .flatten()
-            .any(is_guard_origin);
+            .any(|target| is_guard_origin(target));
         if on_guard {
             return Some(GUARD_ORIGIN_SUMMARY.to_owned());
         }
@@ -229,6 +254,9 @@ impl<A: RelayAuthority> RelayDecider for AuthorityDecider<A> {
         if self.takes_cover(facts) || self.takes_page_cover(facts) {
             return RelayDecision::Forward;
         }
+        if let Some(decision) = self.call_decision(facts) {
+            return decision;
+        }
         self.next_id += 1;
         let params = call_params(facts);
         let message = json!({
@@ -282,6 +310,9 @@ impl<A: RelayAuthority> RelayDecider for AuthorityDecider<A> {
     }
 }
 
+#[cfg(test)]
+#[path = "browser_relay_decider_call_tests.rs"]
+mod call_tests;
 #[cfg(test)]
 #[path = "browser_relay_decider_tests.rs"]
 mod tests;
