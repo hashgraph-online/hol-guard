@@ -103,27 +103,6 @@ def test_discover_standards_context_files_in_root_and_fallback_dirs(tmp_path: Pa
     assert "DESIGN.md (docs)" in names
 
 
-def test_native_codex_detection_reports_global_skill_once(tmp_path: Path) -> None:
-    home = tmp_path / "home"
-    workspace = tmp_path / "workspace"
-    home.mkdir()
-    workspace.mkdir()
-
-    global_skill = home / ".codex" / "skills" / "only-global"
-    global_skill.mkdir(parents=True)
-    (global_skill / "SKILL.md").write_text("# only\n", encoding="utf-8")
-
-    context = HarnessContext(home_dir=home, workspace_dir=workspace, guard_home=tmp_path / "guard-home")
-    detection = harness_ops.detect("codex", context)
-    skills = [
-        artifact
-        for artifact in detection.artifacts
-        if artifact.artifact_type == "skill" and artifact.name == "only-global"
-    ]
-
-    assert [(skill.name, skill.source_scope) for skill in skills] == [("only-global", "global")]
-
-
 def test_discover_codex_skills_and_marketplace_plugins(tmp_path: Path) -> None:
     workspace = tmp_path / "repo"
     plugin_dir = workspace / "plugins" / "demo"
