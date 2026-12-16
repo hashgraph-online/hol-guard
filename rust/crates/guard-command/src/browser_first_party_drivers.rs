@@ -118,6 +118,25 @@ pub fn first_party_operation_intent(driver_id: &str, operation: &str) -> Option<
     }
 }
 
+impl CompiledBrowserDriverV1 {
+    /// The profile this driver's browser runs in, given what its launch arguments read as.
+    ///
+    /// A driver that always attaches to a shared or remote browser and lists no flag for a fresh
+    /// one keeps that browser whatever its arguments say: another driver's `--isolated` can be an
+    /// option's value here (`--host --isolated`).
+    pub(crate) fn launched_profile(&self, launched: BrowserProfileModeV1) -> BrowserProfileModeV1 {
+        use BrowserProfileModeV1::{Dedicated, Isolated, RemoteDebugging, Shared, Unknown};
+        let always_attached = matches!(self.profile_mode_default, Shared | RemoteDebugging)
+            && self.profile_flags.isolated.is_empty()
+            && self.profile_flags.dedicated.is_empty();
+        match launched {
+            Unknown => self.profile_mode_default,
+            Isolated | Dedicated if always_attached => self.profile_mode_default,
+            launched => launched,
+        }
+    }
+}
+
 /// Whether `operation` on the server registered as `server` hands browser work to another agent
 /// (`Delegate` or `DelegateRead`, any case of a discriminated tool) on a shared or
 /// remote-debugging browser. The launch decides the profile; when it names none, the claiming
@@ -140,13 +159,9 @@ pub fn first_party_delegated_on_shared(
         }
         _ => false,
     };
-    let profile = match launched {
-        BrowserProfileModeV1::Unknown => driver.profile_mode_default,
-        launched => launched,
-    };
     delegates
         && matches!(
-            profile,
+            driver.launched_profile(launched),
             BrowserProfileModeV1::Shared | BrowserProfileModeV1::RemoteDebugging
         )
 }

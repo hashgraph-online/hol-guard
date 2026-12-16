@@ -189,9 +189,11 @@ pub fn project_browser_action(
         session: BrowserSessionV2 {
             harness: context.harness.to_owned(),
             session_ref_digest: context.session_ref_digest.map(str::to_owned),
-            profile_mode: context
-                .profile_mode
-                .unwrap_or(matched.driver.profile_mode_default),
+            profile_mode: matched.driver.launched_profile(
+                context
+                    .profile_mode
+                    .unwrap_or(BrowserProfileModeV1::Unknown),
+            ),
             place: None,
             read_sites: Vec::new(),
             act_sites: Vec::new(),

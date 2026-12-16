@@ -11,7 +11,8 @@ import { THOUGHT_CAPTION } from "./composio-calls";
 import type { McpConsequence, McpFact } from "./mcp-call-types";
 import type { McpEffectKind } from "./mcp-effects";
 import { codeOf, textOf } from "./mcp-input";
-import { MASKED_VALUE, maskScriptSecrets } from "./script-mask";
+import { driverArguments } from "../browser-call/browser-files";
+import { MASKED_VALUE, maskProseSecrets, maskScriptSecrets } from "./script-mask";
 import { cookieFacts } from "./browser-cookie-scope";
 import { localTargetFacts } from "./browser-local-target";
 
@@ -178,15 +179,28 @@ export function browserInputSummary(card: GuardBrowserCardV1): string | null {
 /**
  * The plain-language instruction a delegated tool hands to its own agent.
  * Key-shaped values are hidden before the text is shortened, so a cut never
- * leaves part of a key on the card. The driver reads one of these fields and
- * the card does not know which, so when a call fills more than one, each is
- * shown on its own line under its field name and none can stand in for another.
+ * leaves part of a key on the card. Core read the instruction from the field
+ * the driver's profile names and reports its length, not the field. So the card
+ * shows text only when a known field has exactly that length and no other
+ * field does; otherwise only the length is shown.
+ * When a call fills more than one known field, each is shown on its own line
+ * under its field name, so none can stand in for another.
  */
-function instructionText(input: Record<string, unknown> | null): string | null {
+function instructionText(input: Record<string, unknown> | null, length: number | null): string | null {
   if (input === null) return null;
-  const fields = INSTRUCTION_KEYS.flatMap((key) => {
+  const filled = INSTRUCTION_KEYS.flatMap((key) => {
     const value = input[key];
-    const text = typeof value === "string" ? textOf(maskScriptSecrets(value), INSTRUCTION_CHARS) : null;
+    return typeof value === "string" ? [{ key, value }] : [];
+  });
+  if (length !== null) {
+    const matches = Object.keys(input).filter((key) => {
+      const value = input[key];
+      return typeof value === "string" && Array.from(value).length === length;
+    });
+    if (matches.length === 0 || matches.some((key) => !filled.some((field) => field.key === key))) return null;
+  }
+  const fields = filled.flatMap(({ key, value }) => {
+    const text = textOf(maskProseSecrets(value), INSTRUCTION_CHARS);
     return text === null ? [] : [{ key, text }];
   });
   if (fields.length === 0) return null;
@@ -373,7 +387,9 @@ export function explainBrowserCard(
   const { input } = context;
   const harness = context.harness ?? null;
   const mcpServer = context.mcpServer ?? null;
-  const instruction = (card.verb === "delegate" || card.verb === "delegate_read") && !card.detail.input_masked ? instructionText(input) : null;
+  const instruction = (card.verb === "delegate" || card.verb === "delegate_read") && !card.detail.input_masked
+    ? instructionText(driverArguments(input, harness, mcpServer), card.detail.input_length)
+    : null;
   const facts = [
     ...fact("Web page", card.site.origin, "browser_site", "url"),
     ...localTargetFacts(card.verb, input, card.site.origin, harness, mcpServer),

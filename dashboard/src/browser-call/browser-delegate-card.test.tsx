@@ -46,6 +46,39 @@ for (const key of ["action", "task", "prompt", "instruction", "query"]) {
   assert(visible.includes("action: Read the weather task: nothing else\ntask: Buy the first listed ticket"), "T-BDC-22: every filled instruction argument is shown on its own named line");
 }
 
+// A profile can read the instruction from an argument the card does not know. Core reports its
+// length, so another argument's text is never shown as the instruction.
+for (const [id, objective] of [["T-BDC-23", "Buy the first listed ticket"], ["T-BDC-24", "Buy two ticket"]] as const) {
+  const markup = delegate({ objective, action: "Read a weather" });
+  const visible = markup.split("See the exact input")[0] ?? "";
+  assert(!visible.includes("Read a weather"), `${id}: an unrelated argument is not labelled as the instruction`);
+  assert(visible.includes(`${objective.length} characters of`), `${id}: the instruction's length is shown instead`);
+}
+
+// Cline wraps a tool's own arguments, and the card reads the instruction inside.
+{
+  const action = "Find the cheapest return flight";
+  const call = item(
+    "act",
+    { server_name: "browserbase", tool_name: "act", arguments: { action } },
+    card({
+      verb: "delegate",
+      site: SITE,
+      detail: { element_preview: null, input_kind: "instruction", input_length: action.length, input_masked: false },
+    }),
+  );
+  const visible = render({ ...call, harness: "cline" }).split("See the exact input")[0] ?? "";
+  assert(visible.includes(action), "T-BDC-25: a wrapped instruction is shown");
+}
+
+// A word before a bracket is a function name in code, not in an instruction.
+{
+  const opaque = ["aB3dE6gH9jK2", "mN5pQ8sT1vW4"].join("");
+  const visible = delegate({ action: `Use ${opaque} (read-only) to open the page` }).split("See the exact input")[0] ?? "";
+  assert(!visible.includes(opaque), "T-BDC-26: a key before a bracket stays hidden");
+  assert(visible.includes("(read-only) to open the page"), "T-BDC-27: the words around it stay");
+}
+
 // A key inside the instruction is hidden, and a long instruction is shortened.
 {
   const key = ["ghp", "A".repeat(36)].join("_");

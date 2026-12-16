@@ -99,15 +99,20 @@ function maskToken(token: string): string {
   return parts.every((part) => /\d/.test(part)) ? parts.map(() => MASKED_VALUE).join(".") : token;
 }
 
-function maskWords(text: string): string {
+function notCalled(): boolean {
+  return false;
+}
+
+function maskWords(text: string, prose: boolean): string {
+  const checker = prose ? () => notCalled : callChecker;
   const mask = (pattern: RegExp, keep: (word: string) => boolean) => (source: string) => {
-    const called = callChecker(source);
+    const called = checker(source);
     return source.replace(pattern, (word: string, at: number) =>
       keep(word) && !called(at + word.length) ? MASKED_VALUE : word,
     );
   };
   const tokens = (source: string) => {
-    const called = callChecker(source);
+    const called = checker(source);
     return source.replace(JWT, (token: string, at: number) =>
       called(at + token.length) ? token : maskToken(token),
     );
@@ -132,12 +137,24 @@ function maskAuthority(authority: string): string {
 
 /** Masks secret-shaped words and URL passwords, leaving each URL's scheme and host as written. */
 export function maskScriptSecrets(code: string): string {
+  return maskText(code, false);
+}
+
+/**
+ * The same masking for plain language, where a word before `(` is not a function name:
+ * "use <key> (read-only)" hides the key.
+ */
+export function maskProseSecrets(text: string): string {
+  return maskText(text, true);
+}
+
+function maskText(code: string, prose: boolean): string {
   let shown = "";
   let last = 0;
   for (const match of code.matchAll(URL_AUTHORITY)) {
     const at = match.index ?? 0;
-    shown += maskWords(code.slice(last, at)) + match[1] + maskAuthority(match[2]);
+    shown += maskWords(code.slice(last, at), prose) + match[1] + maskAuthority(match[2]);
     last = at + match[0].length;
   }
-  return shown + maskWords(code.slice(last));
+  return shown + maskWords(code.slice(last), prose);
 }

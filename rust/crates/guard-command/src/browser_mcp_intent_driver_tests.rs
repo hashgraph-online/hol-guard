@@ -210,6 +210,12 @@ fn a_read_only_delegated_tool_reads_on_an_isolated_browser_and_asks_on_a_shared_
             BrowserIntentV1::Privileged,
             "{tool}"
         );
+        // `--isolated` is the host's value here, not a Browserbase option.
+        assert_eq!(
+            facts("browserbase", tool, json!(["--host", "--isolated"])),
+            BrowserIntentV1::Privileged,
+            "{tool} with another driver's flag"
+        );
     }
     // An acting delegated tool stays privileged everywhere.
     assert_eq!(

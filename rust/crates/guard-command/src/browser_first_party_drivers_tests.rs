@@ -660,6 +660,25 @@ fn agent_framework_direct_tools_keep_their_routine_intent() {
 }
 
 #[test]
+fn an_always_attached_driver_keeps_its_browser_whatever_its_arguments_say() {
+    use BrowserProfileModeV1::{Dedicated, Isolated, RemoteDebugging, Shared, Unknown};
+    let profile = |id: &str, launched| {
+        first_party_browser_drivers()
+            .iter()
+            .find(|driver| driver.id == id)
+            .expect("shipped driver")
+            .launched_profile(launched)
+    };
+    for launched in [Unknown, Isolated, Dedicated] {
+        assert_eq!(profile(BROWSERBASE_DRIVER_ID, launched), RemoteDebugging);
+        assert_eq!(profile("browser.browsermcp", launched), Shared);
+        assert_eq!(profile("browser.playwright-mcp", launched), launched);
+    }
+    assert_eq!(profile(BROWSER_USE_DRIVER_ID, Isolated), Isolated);
+    assert_eq!(profile(BROWSERBASE_DRIVER_ID, Shared), Shared);
+}
+
+#[test]
 fn browserbase_runs_a_remote_session_and_browser_use_an_unknown_one() {
     let BrowserProjection::Classified(browserbase) = mcp_call(
         "browserbase",
