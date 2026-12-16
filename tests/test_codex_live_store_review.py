@@ -114,6 +114,7 @@ def test_live_fallback_projects_once_without_repeating_an_audited_lookup(peer: s
 
     class Store(_OneCallStore):
         def get_approval_request(self, request_id: str) -> dict[str, object]:
+            assert peer != "published"
             return {
                 "request_id": "other" if peer == "mismatch" else request_id,
                 "resolution_action": "allow",
@@ -142,15 +143,16 @@ def test_live_fallback_projects_once_without_repeating_an_audited_lookup(peer: s
             return projection
 
     store = Store()
-    if peer in {"lost", "invalid"}:
+    if peer in {"lost", "invalid", "mismatch"}:
         with pytest.raises(NativeGuardStoreUnavailable):
             store.prepare_codex_live_fallback("r1", now="2026-10-30T00:00:00+00:00")
     else:
         reply = store.prepare_codex_live_fallback("r1", now="2026-10-30T00:00:00+00:00")
         if peer == "legacy":
             assert reply["previous"] == {"status": "sent"}
-        elif peer == "mismatch":
-            assert reply == {"authority_resolved": False, "precheck": None}
         else:
             assert reply == projection
-    assert calls == ([] if peer == "mismatch" else ["published"] if peer == "published" else ["published", "gathered"])
+    expected = ["published"]
+    if peer not in {"published", "mismatch"}:
+        expected.append("gathered")
+    assert calls == expected
