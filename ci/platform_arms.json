@@ -1110,9 +1110,9 @@
    "verdict": "windows-unsupported",
    "note": "Returns an unsupported error off Unix, so every engine request is refused with an outage and nothing reaches a named pipe. Fails closed.",
    "file": "rust/crates/guard-egress-broker/src/container_lend.rs",
-   "item": "fn connect(_engine: &Engine) -> io::Result<EngineStream>",
+   "item": "pub(crate) fn connect(_engine: &Engine) -> io::Result<EngineStream>",
    "cfg": "not(unix)",
-   "body": "4afcec3db78a"
+   "body": "d61197c16d93"
   },
   {
    "verdict": "windows-permissive",
@@ -1841,14 +1841,6 @@
    "item": "fn read_snapshot(_: &Path) -> Option<Vec<u8>>",
    "cfg": "not(any(unix, windows))",
    "body": "24533b1b187e"
-  },
-  {
-   "verdict": "windows-permissive",
-   "note": "Writes the box's engine configuration without an owner-only mode. The file holds the box's placeholder token, never the engine credential, and the per-user session folder already limits who can read it.",
-   "file": "rust/crates/guard-runtime/src/contained_workspace_sink_egress_container.rs",
-   "item": "fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()>",
-   "cfg": "not(unix)",
-   "body": "85109b97b1a4"
   },
   {
    "verdict": "windows-unsupported",
