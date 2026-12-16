@@ -1863,6 +1863,10 @@
     flex: 20rem;
   }
 
+  .flex-auto {
+    flex: auto;
+  }
+
   .shrink {
     flex-shrink: 1;
   }
@@ -9518,6 +9522,14 @@
     .md\:\[\&_button\]\:min-h-9 button {
       min-height: calc(var(--spacing) * 9);
     }
+  }
+
+  .\[\&_select\]\:w-full select {
+    width: 100%;
+  }
+
+  .\[\&_select\]\:min-w-0 select, .\[\&_textarea\]\:min-w-0 textarea {
+    min-width: 0;
   }
 
   .\[\&\:\:-webkit-details-marker\]\:hidden::-webkit-details-marker {
