@@ -50,6 +50,10 @@ struct Options {
 
 /// Run `sandbox` with the arguments after it; the process exit code.
 pub(crate) fn run(argv: &[String]) -> i32 {
+    #[cfg(unix)]
+    if let Some(forwarded) = envelope_arguments(argv) {
+        return crate::contained_workspace_sink::run_envelope(&forwarded);
+    }
     let stdout = std::io::stdout();
     let stderr = std::io::stderr();
     let (mut out, mut err) = (stdout.lock(), stderr.lock());
@@ -71,6 +75,28 @@ pub(crate) fn run(argv: &[String]) -> i32 {
             2
         }
     }
+}
+
+/// The arguments of `sandbox envelope`, with the `--guard-home` the CLI
+/// puts in front of the verb moved after it.
+#[cfg(unix)]
+fn envelope_arguments(argv: &[String]) -> Option<Vec<String>> {
+    let (home, rest) = match argv {
+        [flag, home, rest @ ..] if flag == "--guard-home" => (Some(home), rest),
+        _ => (None, argv),
+    };
+    let [verb, rest @ ..] = rest else {
+        return None;
+    };
+    if verb != crate::contained_workspace_sink::ENVELOPE_VERB {
+        return None;
+    }
+    let mut forwarded = Vec::with_capacity(rest.len() + 2);
+    if let Some(home) = home {
+        forwarded.extend(["--guard-home".to_owned(), home.clone()]);
+    }
+    forwarded.extend(rest.iter().cloned());
+    Some(forwarded)
 }
 
 fn parse(argv: &[String]) -> Result<Options, String> {
