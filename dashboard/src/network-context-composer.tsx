@@ -36,11 +36,12 @@ function DeliveryDeadline({ value }: { value?: string }) {
   </p>;
 }
 
-function noteFitsRelay(text: string): boolean {
-  // The runtime seals a JSON document list with rewritten source IDs, then
-  // base64-encodes the nonce and ciphertext. Reserve space for package fields.
-  const document = { id: "x".repeat(105), text, start_line: 1 };
-  const sealedBytes = encoder.encode(JSON.stringify([document])).length + 12 + 16;
+function noteFitsRelay(text: string, sender?: NetworkSenderSelection): boolean {
+  // Mirror context_documents.rs before adding the nonce, authentication tag
+  // and base64 expansion. Only named notes use the signed profile wrapper.
+  const documents = [{ id: "x".repeat(105), text, start_line: 1 }];
+  const content = sender ? { sender_v1: { name: sender.name, profile_tag: "a".repeat(64) }, documents } : documents;
+  const sealedBytes = encoder.encode(JSON.stringify(content)).length + 12 + 16;
   return Math.ceil(sealedBytes / 3) * 4 + 1024 <= relayContextByteLimit;
 }
 
@@ -116,7 +117,7 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
   }, [recipient, chosen, binding, busy]);
   const workspace = workspaces.find((scope) => scope.scope_id === scopeId);
   const size = encoder.encode(text).length;
-  const fits = size <= noteByteLimit && noteFitsRelay(text);
+  const fits = size <= noteByteLimit && noteFitsRelay(text, sender);
   const canPrepare = chosen && workspace && (!rekeyRequired || envelope) && (work ? validWork(work, epoch) : text.trim().length > 0 && fits);
   const currentEpoch = useRef(epoch);
   useEffect(() => {

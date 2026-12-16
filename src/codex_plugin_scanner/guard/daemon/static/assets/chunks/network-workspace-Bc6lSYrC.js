@@ -543,9 +543,10 @@ function DeliveryDeadline({ value }) {
     /* @__PURE__ */ jsxRuntimeExports.jsx("time", { dateTime: value, children: new Date(value).toLocaleString() })
   ] });
 }
-function noteFitsRelay(text) {
-  const document2 = { id: "x".repeat(105), text, start_line: 1 };
-  const sealedBytes = encoder.encode(JSON.stringify([document2])).length + 12 + 16;
+function noteFitsRelay(text, sender) {
+  const documents = [{ id: "x".repeat(105), text, start_line: 1 }];
+  const content = sender ? { sender_v1: { name: sender.name, profile_tag: "a".repeat(64) }, documents } : documents;
+  const sealedBytes = encoder.encode(JSON.stringify(content)).length + 12 + 16;
   return Math.ceil(sealedBytes / 3) * 4 + 1024 <= relayContextByteLimit;
 }
 function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, pendingSends = [], workspaces, gate, onOutboxChange }) {
@@ -607,7 +608,7 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
   }, [recipient, chosen, binding, busy]);
   const workspace = workspaces.find((scope) => scope.scope_id === scopeId);
   const size = encoder.encode(text).length;
-  const fits = size <= noteByteLimit && noteFitsRelay(text);
+  const fits = size <= noteByteLimit && noteFitsRelay(text, sender);
   const canPrepare = chosen && workspace && (!rekeyRequired || envelope) && (work ? validWork(work, epoch) : text.trim().length > 0 && fits);
   const currentEpoch = reactExports.useRef(epoch);
   reactExports.useEffect(() => {

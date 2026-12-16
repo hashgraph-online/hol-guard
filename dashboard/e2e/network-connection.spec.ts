@@ -221,7 +221,14 @@ test("sharing a name pins the reviewed profile and never falls back after a chan
   const picker = page.getByRole("combobox", { name: "Work name" });
   await expect(picker).toHaveValue("");
   await expect(picker.locator("option")).toHaveCount(3);
+  // Escaping doubles these bytes. Only the original array fits the relay budget.
+  await note.fill('"'.repeat(22500));
+  await expect(send).toBeEnabled();
   await picker.selectOption(profile.id);
+  await expect(send).toBeDisabled();
+  await expect(page.getByText(/too large after encoding/)).toBeVisible();
+  await note.fill("Edited check");
+  await expect(send).toBeEnabled();
   await expect(page.getByText(/This message will show/)).toContainText(profile.name);
   await expect(page.getByText(profile.id, { exact: true })).toBeVisible();
   await expect.poll(() => picker.evaluate(el => {
