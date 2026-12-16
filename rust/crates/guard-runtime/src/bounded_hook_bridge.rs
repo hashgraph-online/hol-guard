@@ -66,14 +66,17 @@ use output::{emit, fail};
 
 pub(crate) const BRIDGE_COMMAND: &str = "bounded-hook-bridge";
 pub(crate) const BRIDGE_FEATURE: &str = "bounded-hook-bridge-v1";
-pub(crate) const FEATURES: [&str; 4] = [
+pub(crate) const FEATURES: [&str; 5] = [
     BRIDGE_FEATURE,
     "bounded-hook-bridge-muse-v1",
     "bounded-hook-bridge-forward-v1",
     opencode::FEATURE,
+    gemini::FEATURE,
 ];
 #[path = "bounded_hook_bridge_forward.rs"]
 mod forward;
+#[path = "bounded_hook_bridge_gemini.rs"]
+pub(crate) mod gemini;
 #[path = "bounded_hook_bridge_opencode.rs"]
 pub(crate) mod opencode;
 
@@ -151,6 +154,9 @@ impl Prepared {
         let unmap = self.mapped || answer.mapped;
         if unmap && (self.collision || answer.collision) {
             return None;
+        }
+        if harness == gemini::HARNESS {
+            return Some(gemini::render(entries, unmap));
         }
         if harness == "muse" {
             let daemon = daemon_target(guard_home, harness);
@@ -277,6 +283,7 @@ pub(crate) fn route_hook_from(
         Err(refused) => return refused,
     };
     devin::apply(&config.harness, &mut prepared);
+    gemini::apply(&config.harness, &mut prepared);
     if Instant::now() >= deadline {
         return prepared.failed();
     }

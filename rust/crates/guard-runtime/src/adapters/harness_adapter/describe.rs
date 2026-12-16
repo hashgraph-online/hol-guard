@@ -110,8 +110,8 @@ pub(crate) const SPECS: [Spec; 19] = [
         channel: "browser",
         auto_open: true,
         workspace_aibom: true,
-        hook: Hook::None,
-        install: Install::Shim,
+        hook: Hook::Shell,
+        install: Install::Plan,
         dynamic: false,
     },
     Spec {
