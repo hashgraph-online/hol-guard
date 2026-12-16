@@ -194,10 +194,6 @@ fn segment_proofs(
             let path_free = matches!(
                 basename,
                 "pwd"
-                    | "true"
-                    | "exit"
-                    | "break"
-                    | "continue"
                     | "echo"
                     | "printf"
                     | "which"
@@ -211,7 +207,8 @@ fn segment_proofs(
                     | "lsof"
                     | "pg_isready"
                     | "psql"
-            ) || segment.arguments.is_empty()
+            ) || super::shell_flow::flow_word(basename)
+                || segment.arguments.is_empty()
                 || stdin_filter
                 // `date -r FILE` prints a file's modification time, so that
                 // form takes the path context a file read takes.
@@ -338,19 +335,10 @@ fn segment_proofs(
             // list is not enough: a build tool with no arguments still acts
             // on whichever directory it runs in.
             let cwd_independent = stdin_filter
+                || super::shell_flow::flow_word(basename)
                 || matches!(
                     basename,
-                    "pwd"
-                        | "true"
-                        | "exit"
-                        | "break"
-                        | "continue"
-                        | "echo"
-                        | "printf"
-                        | "whoami"
-                        | "uname"
-                        | "sleep"
-                        | "uptime"
+                    "pwd" | "echo" | "printf" | "whoami" | "uname" | "sleep" | "uptime"
                 )
                 || (basename == "date" && !safe_reads::date_reads_file(&segment.arguments));
             let covered = benign
@@ -631,11 +619,13 @@ pub(super) fn exact_safe_segment_with_context(
                 && super::directory_targets::drive_targets_quoted(segment)
         }
         // `printf -v NAME` and `%n` assign a shell variable rather than print.
-        "pwd" | "true" | "echo" | "printf" | "whoami" | "uname" => {
+        "pwd" | "true" | "false" | "echo" | "printf" | "whoami" | "uname" => {
             !super::printf_words::printf_sets_variable(segment)
+                && !super::shell_flow::expansion_assigns(&segment.text)
                 && !super::control_flow_flatten::command_word_changes_shell_state(&segment.text)
                 && super::glob_words::printed_globs_listable(model, segment, context)
         }
+        ":" => super::shell_flow::safe_null_command(segment),
         "exit" => super::shell_flow::safe_exit_arguments(&segment.arguments),
         "break" | "continue" => super::shell_flow::safe_loop_control_arguments(&segment.arguments),
         "unset" | "set" => super::inert_environment::safe_shell_setting(basename, segment),
