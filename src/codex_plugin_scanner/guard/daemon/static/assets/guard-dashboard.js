@@ -14932,6 +14932,10 @@ const CARD_DIGITS = new RegExp("(?<!\\d)\\d(?:[ -]?\\d){12,18}(?!\\d)", "g");
 const URL_AUTHORITY = new RegExp("((?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]{0,31}:\\/\\/|(?<=^|['\"`(=,])\\/\\/)([^\\s/?#'\"`\\\\]*)", "gm");
 const TEMPLATE_IN_USERINFO = /\$\{/;
 const JWT = new RegExp("(?<![A-Za-z0-9_\\-.])eyJ[A-Za-z0-9_-]{5,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{20,}(?![A-Za-z0-9_\\-.])", "g");
+const SLASHED_KEY = new RegExp("(?<![A-Za-z0-9+/_.-])[A-Za-z0-9+/]{40}(?![A-Za-z0-9+/=_-])", "g");
+function mixed(word) {
+  return /[A-Z]/.test(word) && /[a-z]/.test(word) && /\d/.test(word);
+}
 function opaque(word) {
   return /[A-Za-z]/.test(word) && /\d/.test(word);
 }
@@ -15004,15 +15008,16 @@ function maskWords(text2, prose) {
   };
   const steps = [
     tokens,
+    ...prose ? [mask(SLASHED_KEY, mixed)] : [],
     mask(PREFIXED_KEY, keyShaped),
     mask(OPAQUE_WORD, opaque),
     (source) => source.replace(CARD_DIGITS, MASKED_VALUE)
   ];
   return steps.reduce((source, step) => step(source), text2);
 }
-function maskAuthority(authority) {
+function maskAuthority(authority, prose) {
   const at = authority.lastIndexOf("@");
-  if (at < 0 || TEMPLATE_IN_USERINFO.test(authority.slice(0, at))) {
+  if (at < 0 || !prose && TEMPLATE_IN_USERINFO.test(authority.slice(0, at))) {
     return authority;
   }
   return `${MASKED_VALUE}${authority.slice(at)}`;
@@ -15028,7 +15033,7 @@ function maskText(code, prose) {
   let last = 0;
   for (const match of code.matchAll(URL_AUTHORITY)) {
     const at = match.index ?? 0;
-    shown += maskWords(code.slice(last, at), prose) + match[1] + maskAuthority(match[2]);
+    shown += maskWords(code.slice(last, at), prose) + match[1] + maskAuthority(match[2], prose);
     last = at + match[0].length;
   }
   return shown + maskWords(code.slice(last), prose);
