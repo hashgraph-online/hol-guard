@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -77,6 +78,45 @@ def test_scanner_reports_missing_and_unbundled_targets_without_retaining_destina
     assert "missing" in findings[0].description
     assert all("outside" in finding.description for finding in findings[1:])
     assert all(target not in repr(findings) for target in ("retired.md", "shared-notes.md", "local-note.md"))
+
+
+@pytest.mark.parametrize("image_first", [True, False])
+def test_link_to_folder_does_not_validate_image_of_same_folder(tmp_path: Path, image_first: bool) -> None:
+    links = ["![Preview](assets/)", "[Files](assets/)"]
+    root = _skill(tmp_path, "\n\n".join(links if image_first else reversed(links)))
+    (root / "assets").mkdir()
+
+    check, gap = skill_file_references.check_skill_file_references(root, "references")
+
+    assert gap is None
+    assert not check.passed
+    assert [finding.line_number for finding in check.findings] == [5 if image_first else 7]
+    assert "image" in check.findings[0].description
+
+
+def test_reference_to_script_as_directory_is_not_a_valid_file_link(tmp_path: Path) -> None:
+    root = _skill(tmp_path, "[Run](scripts/guide.py)\n\n[Directory](scripts/guide.py/)")
+    (root / "scripts").mkdir()
+    (root / "scripts/guide.py").touch()
+
+    check, gap = skill_file_references.check_skill_file_references(root, "references")
+
+    assert gap is None
+    assert [finding.line_number for finding in check.findings] == [7]
+    assert "guide.py" not in repr(check)
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="requires named pipes")
+def test_linked_pipe_is_not_a_bundled_reference(tmp_path: Path) -> None:
+    root = _skill(tmp_path, "[Notes](references/notes.md)")
+    (root / "references").mkdir()
+    os.mkfifo(root / "references/notes.md")
+
+    check, gap = skill_file_references.check_skill_file_references(root, "references")
+
+    assert gap is None
+    assert [finding.rule_id for finding in check.findings] == ["SKILL_LOCAL_REFERENCE_UNAVAILABLE"]
+    assert "notes.md" not in repr(check)
 
 
 def test_scan_limit_reports_partial_coverage_without_a_false_pass(tmp_path: Path, monkeypatch) -> None:
