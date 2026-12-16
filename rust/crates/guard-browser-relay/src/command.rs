@@ -7,6 +7,7 @@
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
+use crate::page_gate::PageLoad;
 use crate::targets::{origin, Scope, Tracker};
 
 /// Longest method name the relay accepts.
@@ -16,7 +17,9 @@ const MAX_REASON_CHARS: usize = 120;
 
 /// Commands whose destination is the URL they carry. They are decided on that URL's origin, and
 /// the target counts as navigating once one is forwarded.
-const URL_BEARING: [&str; 2] = ["Page.navigate", "Target.createTarget"];
+const URL_BEARING: [&str; 2] = ["Page.navigate", NEW_TAB];
+/// Opens a tab on the address it names.
+pub(crate) const NEW_TAB: &str = "Target.createTarget";
 /// Commands that start a navigation without naming a URL.
 const NAVIGATING: [&str; 2] = ["Page.reload", "Page.navigateToHistoryEntry"];
 /// Parameters that pick a context, call frame, object or node the tracker cannot place. The
@@ -94,6 +97,12 @@ pub enum RelayDecision {
 /// Decides commands. The runtime implements this with the tool-call layer's browser model.
 pub trait RelayDecider {
     fn decide(&mut self, facts: &CommandFacts) -> RelayDecision;
+
+    /// Decides a top-level page load of a browser the relay started, whatever caused it: a link, a
+    /// script, a timer, a form, a redirect or the driver. A hold fails the load at once.
+    fn page_load(&mut self, load: &PageLoad) -> RelayDecision {
+        self.decide(&load.facts())
+    }
 }
 
 /// Parses one text message from the driver as a command.
