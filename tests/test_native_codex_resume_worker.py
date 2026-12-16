@@ -2,6 +2,8 @@
 
 import json
 import sqlite3
+import threading
+import time
 from dataclasses import replace
 from pathlib import Path
 
@@ -40,6 +42,49 @@ def test_store_coordinator_sends_once_without_python_spawn(tmp_path: Path, monke
         ]
         assert first["continuationStatus"] == replay["continuationStatus"] == "resumed"
         assert first["continuationEvidenceId"] == replay["continuationEvidenceId"]
+        assert len(server.continuations()) == 1
+
+
+def test_resident_settles_after_waiting_client_is_cancelled(tmp_path: Path) -> None:
+    store = GuardStore(tmp_path / "guard-home")
+    now = "2026-05-19T10:00:00+00:00"
+    store.add_approval_request(_request("cancel-worker"), now)
+    cancelled = threading.Event()
+    release = threading.Event()
+    accepted: list[float] = []
+
+    def delay_reply() -> None:
+        accepted.append(time.monotonic())
+        cancelled.set()
+        assert release.wait(8)
+
+    with codex_app_server(before_continue_reply=delay_reply) as server:
+        _seed_codex_operation(
+            store, request_id="cancel-worker", socket_path=server.socket_path, status="approval_wait_timeout"
+        )
+        store.resolve_approval_request(
+            "cancel-worker", resolution_action="allow", resolution_scope="artifact", reason="reviewed", resolved_at=now
+        )
+        plan = StoreContinuationPlan(str(store.guard_home), "cancel-worker", now)
+        offer = ContinuationOffer(
+            correlation_id="gcr_00000000-0000-4000-8000-000000000001",
+            harness="codex",
+            capability="session-resume",
+            opaque_target_id="target-5ea53fd7828d937ba78623f4265fcfc3",
+            original_hook_attached=False,
+        )
+        try:
+            result = run_store_continuation_plan(plan, offer, "allow_once", 10.0, stop_event=cancelled)
+            assert cancelled.is_set()
+            assert time.monotonic() - accepted[0] < 4
+            assert result.status == "failed"
+        finally:
+            release.set()
+        deadline = time.monotonic() + 5
+        while (store.get_request_resume("cancel-worker") or {}).get("status") != "sent":
+            assert time.monotonic() < deadline, "resident did not settle the accepted send"
+            time.sleep(0.05)
+        assert run_store_continuation_plan(plan, offer, "allow_once", 5.0).status == "already_resumed"
         assert len(server.continuations()) == 1
 
 
