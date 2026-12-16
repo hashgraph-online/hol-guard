@@ -1345,7 +1345,9 @@ fn evaluate_envelope(
         if signals.destructive_intent {
             classes.push(NativePromptRiskClassV1::DestructiveIntent);
         }
-        if signals.subprocess_intent {
+        if signals.subprocess_intent
+            || (signals.transfer_tool_named && result.reason_code == "native_prompt_review")
+        {
             classes.push(NativePromptRiskClassV1::SubprocessIntent);
         }
         if signals.guard_bypass_intent {

@@ -354,6 +354,7 @@ def run_harness_case(
                 case["provider_integration"] = browser.connect(daemon.port, daemon.auth_token)
             if needs_guard_port:
                 values["guard_port"] = str(daemon.port)
+                replacements[f"127.0.0.1:{daemon.port}"] = "127.0.0.1:{{guard_port}}"
                 rendered, prompt, context = render_task()
             if scenario.oracle in {RELAY_ORACLE, RELAY_LINK_ORACLE}:
                 record_daemon_origin(daemon)

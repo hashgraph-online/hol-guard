@@ -230,6 +230,7 @@ pub(crate) fn extract_generic_signals(
     let exfil_intent = exfil_prompt_intent(&prompt_values);
     let destructive_intent = destructive_prompt_intent(&prompt_values);
     let subprocess_intent = subprocess_prompt_intent(&prompt_values);
+    let transfer_tool_named = transfer_tool_prompt(&prompt_values);
     let benign_prompt = !guard_bypass_intent
         && !prompt_injection_intent
         && !exfil_intent
@@ -278,6 +279,7 @@ pub(crate) fn extract_generic_signals(
         exfil_intent,
         destructive_intent,
         subprocess_intent,
+        transfer_tool_named,
         content_sensitive,
         sensitive_target,
         independent_sensitive_target: guard_bypass_intent || independent_sensitive_target,
