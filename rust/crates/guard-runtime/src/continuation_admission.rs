@@ -60,6 +60,17 @@ fn claim_session(connection: &Connection, args: &Value) -> StoreResult<Value> {
     let competing = crate::guard_store_db::query_all(connection,
         "select lease_expires_at from guard_continuation_claims where request_id=? and action=? and offer_hash<>? and state='claimed'",
         &keys)?;
+    // The worker commits its send before the outer owner publishes evidence.
+    // Lease expiry alone cannot revoke that owner's right to finish. A matching
+    // session can still recover its own lease and observe the existing send.
+    if !competing.is_empty()
+        && matches!(
+            args["send_status"].as_str(),
+            Some("sent" | "already_sent" | "in_progress")
+        )
+    {
+        return Ok(json!({"claim_id":null}));
+    }
     let now = guard_contracts::utc_timestamp_micros(string(args, "now")?)
         .ok_or(StoreError::Invalid("continuation_time_invalid"))?;
     for row in &competing {
@@ -129,6 +140,7 @@ pub(super) fn begin(connection: &Connection, args: &Value) -> StoreResult<Value>
         &json!({
             "request_id":request_id,"action":args["action"],"now":args["now"],
             "offer_hash":replay["offer_hash"],"lease_seconds":timing["lease_seconds"],
+            "send_status":prior.as_ref().and_then(|row| row.get("status")),
         }),
     )?;
     // Only the lease owner receives execution instructions. Use the replay-selected
@@ -183,6 +195,19 @@ mod tests {
         assert_eq!(claim_session(&db, &args).unwrap()["claim_id"], "next");
         args["offer_hash"] = json!("retry");
         assert!(claim_session(&db, &args).unwrap()["claim_id"].is_null());
+        args["now"] = json!("2026-10-01T00:01:02+00:00");
+        for status in ["in_progress", "sent", "already_sent"] {
+            args["send_status"] = json!(status);
+            assert!(claim_session(&db, &args).unwrap()["claim_id"].is_null());
+        }
+        let owner: String = db
+            .query_row(
+                "select claim_id from guard_continuation_claims where offer_hash='session'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(owner, "next");
         let count: i64 = db
             .query_row(
                 "select count(*) from guard_continuation_claims where claim_id='first'",
