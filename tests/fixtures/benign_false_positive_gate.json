@@ -50625,8 +50625,7 @@
       "id": "prompt-formatter-pair-in-a-check-list",
       "fix_area": "prompt",
       "harnesses": [
-        "claude-code",
-        "codex"
+        "claude-code"
       ],
       "tool": "prompt",
       "tool_input": {
