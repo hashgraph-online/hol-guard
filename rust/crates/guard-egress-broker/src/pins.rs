@@ -32,6 +32,8 @@ pub enum PinSource {
     /// pair the person's cloud CLI configuration holds (GSB-T220). Never a
     /// pin: the broker names the endpoints itself, by their shape.
     CloudConfiguration,
+    /// A host the gate binds a workspace secret to (GSB-T192).
+    SecretDestination,
 }
 
 /// The pin set of one session.

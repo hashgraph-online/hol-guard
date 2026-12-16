@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 use guard_contracts::CredentialFamilyV1;
 use guard_egress_broker::{
     code_host, custody, discover, gate, registry_pins, registry_verdict, Broker, Config, Context,
-    FileAudit, Host, NoAudit, Parts, Pins, Profile, Session, SystemResolver,
+    Exchanges, FileAudit, Host, NoAudit, Parts, Pins, Profile, Session, SystemResolver,
 };
 use rusqlite::Connection;
 use serde_json::{json, Value};
@@ -34,6 +34,7 @@ use sha2::{Digest, Sha256};
 
 use crate::guard_store_args::Args;
 use crate::guard_store_db::{StoreError, StoreResult};
+use crate::guard_store_egress_secrets::{self as secrets, Secrets};
 
 pub(crate) const METHOD: &str = "open_egress_session";
 const INVALID: StoreError = StoreError::Invalid("egress_session_invalid");
@@ -79,6 +80,9 @@ struct Entry {
     outbox_remotes: Vec<(String, String)>,
     /// The cloud CLI region the box signs for, while a key pair is lent.
     cloud_region: Option<String>,
+    /// The workspace variables the box gets, and those it does not. A
+    /// session whose files or bindings changed is rebuilt, not reused.
+    secrets: Secrets,
     /// The gate's `unattended` flag the releaser was built with. A changed
     /// flag rebuilds the session, so no restart is needed.
     unattended: bool,
@@ -158,6 +162,8 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
         return Ok(json!({"enabled": false}));
     };
     let families = gate.credentials;
+    let destinations = gate.secret_destinations.clone();
+    let files = secrets::read(Path::new(workspace));
     // A pinned development service is reached by name through the broker,
     // so the sink leaves `localhost` out of the run's proxy bypass list.
     let pinned_local = !development_ports.is_empty();
@@ -175,6 +181,8 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
             && entry.development_ports == development_ports
             && entry.families == families
             && entry.protected_refs == gate.protected_refs
+            && entry.secrets.digest == files.digest
+            && entry.secrets.destinations == destinations
             && entry.unattended == gate.unattended
             && entry.package_verdicts == gate.package_verdicts
             && region_fits(entry, region_now.as_deref())
@@ -209,7 +217,7 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
         .chain(&inputs.project_registries)
         .cloned()
         .collect();
-    let credentials = crate::guard_store_egress_credentials::lend(
+    let mut credentials = crate::guard_store_egress_credentials::lend(
         &families,
         &inputs.remotes,
         &registries,
@@ -254,12 +262,21 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
             &git_ssh_hosts,
             gate.protected_refs.iter().cloned().collect(),
         );
+        let mut exchanges = Exchanges::default();
+        let secrets = secrets::deliver(
+            files,
+            &destinations,
+            profile,
+            &mut credentials,
+            &mut exchanges,
+        );
         let context = Context {
             profile,
             pins: Pins::derive(&inputs),
             credentials,
             reserved_ports: reserved,
             outbox: outbox.as_ref().map(|built| built.outbox.clone()),
+            exchanges,
             packs: crate::guard_store_egress_packs::catalog(),
             release: Some(Arc::new(
                 crate::guard_store_effect_ops::StoreRelease::new(guard_home)
@@ -284,6 +301,7 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
                 git_ssh_hosts,
                 outbox_remotes: outbox.map(|built| built.local).unwrap_or_default(),
                 cloud_region,
+                secrets,
                 unattended: gate.unattended,
             },
         );
@@ -304,6 +322,7 @@ fn package_verdicts(guard_home: &Path, workspace: &Path) -> Arc<registry_verdict
 fn answer(hub: &Hub, key: &[u8; 32], profile: Profile, pinned_local: bool) -> StoreResult<Value> {
     let entry = hub.sessions.get(key).ok_or(UNAVAILABLE)?;
     let port = hub.broker.port();
+    let (environment, withheld) = entry.secrets.reply();
     Ok(json!({
         "enabled": true,
         "port": port,
@@ -325,6 +344,8 @@ fn answer(hub: &Hub, key: &[u8; 32], profile: Profile, pinned_local: bool) -> St
             .iter()
             .map(|(id, url)| json!({"id": id, "url": url}))
             .collect::<Vec<_>>(),
+        "environment": environment,
+        "withheld": withheld,
     }))
 }
 
