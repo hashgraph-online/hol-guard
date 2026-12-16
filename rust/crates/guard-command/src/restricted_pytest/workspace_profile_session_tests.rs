@@ -195,9 +195,14 @@ fn a_guard_home_inside_the_workspace_is_never_read_or_written() {
         .canonicalize()
         .unwrap()
         .join("guard-elsewhere");
-    request.guard_home = Some(outside);
+    request.guard_home = Some(outside.clone());
     let profile = workspace_profile::compose(&request, &[], &[]).unwrap();
-    assert!(!profile.contains("guard-elsewhere"));
+    // A home outside the workspace is closed by its own rule (GSB-T121).
+    let elsewhere = format!(
+        "(deny file-read* file-write* (subpath \"{}\"))",
+        outside.display()
+    );
+    assert!(profile.contains(&elsewhere), "{profile}");
     request.guard_home = Some(guard_home);
     let profile = workspace_profile::compose(&request, &[], &[]).unwrap();
     let last = profile

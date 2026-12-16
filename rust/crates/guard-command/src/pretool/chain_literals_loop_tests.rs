@@ -251,12 +251,13 @@ fn a_plain_loop_variable_does_not_hide_the_rest_of_the_body() {
 fn a_rooted_loop_setting_holds_only_for_readers() {
     for command in [
         "M=/srv/app/src; for f in one two; do echo \"$f\"; cat $M/$f.ts; done",
-        "M=~/app/src; for f in one two; do sed -n 1,9p $M/$f.ts 2>/dev/null | head -3; done",
+        "M=~/app/src; for f in one two; do head -9 $M/$f.ts 2>/dev/null | head -3; done",
         "M=$HOME/app/src; for f in $M/*.ts; do wc -l $f; done",
     ] {
         assert!(super::settings_hold(command), "{command:?}");
     }
     for command in [
+        "M=/srv/app/src; for f in one; do sed -n 1p $M/$f.ts; done",
         "M=/srv/app/src; for f in one; do cat $M/$f.ts > out.txt; done",
         "M=/srv/app/src; for f in one; do cat $M/$f.ts | tee out.txt; done",
         "M=/srv/app/src; for f in one; do cat $M/$f.ts; done; rm notes.md",
@@ -323,5 +324,15 @@ fn a_closer_that_only_discards_or_merges_output_still_closes() {
         constructs.item(&words("echo x"), false, false);
         let _ = constructs.item(&words(&format!("done {tail}")), false, false);
         assert!(!constructs.closed(), "{tail}");
+    }
+}
+
+#[test]
+fn rooted_output_proof_accepts_only_complete_literal_quotes_or_known_sinks() {
+    for word in [r#""a>b""#, "'a>b'", ">/dev/null", "2>&1"] {
+        assert!(super::writes_nothing(word), "{word}");
+    }
+    for word in [r#""a">"b""#, r#""a>b"suffix"#] {
+        assert!(!super::writes_nothing(word), "{word}");
     }
 }

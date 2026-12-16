@@ -24,6 +24,11 @@ from codex_plugin_scanner.guard.store_command_activity_api import (
     CommandActivityNotFoundError,
 )
 from tests.guard_command_activity_api_support import evidence, seed
+from tests.guard_command_activity_read_shims import (
+    command_activity_analytics,
+    list_command_activity_invalidations,
+    list_command_activity_page,
+)
 from tests.native_store_shims import record_command_activity
 
 
@@ -62,7 +67,7 @@ def test_activity_page_is_deterministic_filter_bounded_and_private(tmp_path: Pat
     store = GuardStore(tmp_path / "guard-home", prime_policy_integrity=False)
     seed(store)
 
-    first = store.list_command_activity_page(CommandActivityListQuery(limit=2))
+    first = list_command_activity_page(store, CommandActivityListQuery(limit=2))
     assert [item["activity_id"] for item in first["items"]] == ["activity:03", "activity:02"]
     assert first["next_marker"] == ("2026-07-18T20:01:00+00:00", "activity:02")
     serialized = repr(first)
@@ -70,18 +75,19 @@ def test_activity_page_is_deterministic_filter_bounded_and_private(tmp_path: Pat
         assert forbidden not in serialized
     assert all(item["invocation_preview"] is None for item in first["items"])
 
-    second = store.list_command_activity_page(
+    second = list_command_activity_page(
+        store,
         CommandActivityListQuery(limit=2),
         cursor=("2026-07-18T20:01:00+00:00", "activity:02"),
     )
     assert [item["activity_id"] for item in second["items"]] == ["activity:01"]
-    prompted = store.list_command_activity_page(CommandActivityListQuery(prompted=True))
+    prompted = list_command_activity_page(store, CommandActivityListQuery(prompted=True))
     assert [item["activity_id"] for item in prompted["items"]] == ["activity:02"]
-    extension = store.list_command_activity_page(CommandActivityListQuery(extension_id="command.git"))
+    extension = list_command_activity_page(store, CommandActivityListQuery(extension_id="command.git"))
     assert len(extension["items"]) == 3
-    missing_rule = store.list_command_activity_page(CommandActivityListQuery(rule_id="command.git.fetch"))
+    missing_rule = list_command_activity_page(store, CommandActivityListQuery(rule_id="command.git.fetch"))
     assert missing_rule["items"] == []
-    through_max = store.list_command_activity_page(CommandActivityListQuery(occurred_through=date.max))
+    through_max = list_command_activity_page(store, CommandActivityListQuery(occurred_through=date.max))
     assert len(through_max["items"]) == 3
 
 
@@ -112,7 +118,8 @@ def test_analytics_reconciles_rollups_and_exposes_bounded_health(tmp_path: Path)
     store = GuardStore(tmp_path / "guard-home", prime_policy_integrity=False)
     seed(store)
 
-    payload = store.command_activity_analytics(
+    payload = command_activity_analytics(
+        store,
         CommandActivityAnalyticsQuery(days=7, top_limit=5),
         as_of=date(2026, 7, 18),
     )
@@ -128,7 +135,8 @@ def test_analytics_reconciles_rollups_and_exposes_bounded_health(tmp_path: Path)
         "last_error_at": None,
     }
 
-    filtered = store.command_activity_analytics(
+    filtered = command_activity_analytics(
+        store,
         CommandActivityAnalyticsQuery(days=7, dimension="harness", dimension_value="codex"),
         as_of=date(2026, 7, 18),
     )
@@ -146,11 +154,13 @@ def test_filtered_analytics_excludes_out_of_scope_feedback(tmp_path: Path) -> No
         recorded_at=datetime(2026, 7, 18, 21, 0, tzinfo=timezone.utc),
     )
 
-    codex = store.command_activity_analytics(
+    codex = command_activity_analytics(
+        store,
         CommandActivityAnalyticsQuery(days=7, dimension="harness", dimension_value="codex"),
         as_of=date(2026, 7, 18),
     )
-    claude = store.command_activity_analytics(
+    claude = command_activity_analytics(
+        store,
         CommandActivityAnalyticsQuery(days=7, dimension="harness", dimension_value="claude-code"),
         as_of=date(2026, 7, 18),
     )
@@ -161,7 +171,7 @@ def test_filtered_analytics_excludes_out_of_scope_feedback(tmp_path: Path) -> No
 def test_feedback_is_fixed_vocabulary_idempotent_and_never_mutates_activity(tmp_path: Path) -> None:
     store = GuardStore(tmp_path / "guard-home", prime_policy_integrity=False)
     seed(store)
-    before = store.list_command_activity_page(CommandActivityListQuery())
+    before = list_command_activity_page(store, CommandActivityListQuery())
     recorded_at = datetime(2026, 7, 18, 21, 0, tzinfo=timezone.utc)
 
     first = store.record_command_activity_feedback(
@@ -176,7 +186,7 @@ def test_feedback_is_fixed_vocabulary_idempotent_and_never_mutates_activity(tmp_
     )
     assert first["changed"] is True
     assert replay["changed"] is False
-    after = store.list_command_activity_page(CommandActivityListQuery())
+    after = list_command_activity_page(store, CommandActivityListQuery())
     before_item = next(item for item in before["items"] if item["activity_id"] == "activity:02")
     after_item = next(item for item in after["items"] if item["activity_id"] == "activity:02")
     assert {key: value for key, value in before_item.items() if key != "feedback_label"} == {
@@ -195,7 +205,7 @@ def test_feedback_is_fixed_vocabulary_idempotent_and_never_mutates_activity(tmp_
 def test_invalidation_log_is_capped_and_id_only(tmp_path: Path) -> None:
     store = GuardStore(tmp_path / "guard-home", prime_policy_integrity=False)
     seed(store)
-    initial_page = store.list_command_activity_invalidations(0)
+    initial_page = list_command_activity_invalidations(store, 0)
     items = initial_page["items"]
     assert items
     assert initial_page["reset_required"] is False
@@ -213,7 +223,7 @@ def test_invalidation_log_is_capped_and_id_only(tmp_path: Path) -> None:
         count = connection.execute("select count(*) from command_activity_invalidations").fetchone()
     assert count is not None
     assert count[0] <= api_schema.COMMAND_ACTIVITY_INVALIDATION_LIMIT
-    gap_page = store.list_command_activity_invalidations(0)
+    gap_page = list_command_activity_invalidations(store, 0)
     assert gap_page["reset_required"] is True
     assert isinstance(gap_page["reset_cursor"], int)
     assert gap_page["reset_cursor"] > 0
@@ -221,5 +231,5 @@ def test_invalidation_log_is_capped_and_id_only(tmp_path: Path) -> None:
 
 def test_empty_invalidation_log_resets_an_ahead_cursor(tmp_path: Path) -> None:
     store = GuardStore(tmp_path / "guard-home", prime_policy_integrity=False)
-    page = store.list_command_activity_invalidations(42)
+    page = list_command_activity_invalidations(store, 42)
     assert page == {"reset_required": True, "reset_cursor": 0, "items": []}

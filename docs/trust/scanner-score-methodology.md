@@ -21,6 +21,12 @@ Older reports may omit the index. Treat the support for each dimension as unknow
 
 The scanner multiplies each dimension's score by its weight and rounds the total. `scoreDimensions` includes the inputs and their evidence labels.
 
+If no applicable static check finished, the report keeps the original score in
+`rawSecurityScore` and awards zero security behavior points. It reports
+`check_coverage_incomplete` and requires review unless already blocked. A successful
+discovery receipt can still earn runtime points. Unfinished checks earn no points
+toward package conformance.
+
 Use `coverage.checkCoveragePercent` for the share of applicable checks with a recorded result and `coverage.analyzerGapCount` for missing analyzer evidence. `coverage.coveragePercent` is the share of available points earned. Compare reports with the same `coverage.coverageFingerprint` to match the scan profile, applicable checks and analyzer coverage.
 
 | Input | Weight | What the scanner measures |
@@ -35,6 +41,24 @@ Use `coverage.checkCoveragePercent` for the share of applicable checks with a re
 Critical findings and a failed policy set the weighted score to zero and block the safety gate. A high-severity finding caps the weighted score at 69 if the gate has not already blocked the result. Check the finding list and reason codes to see what triggered the decision.
 
 The verified scan tier requires fresh, complete checks, a passing local behavior receipt, a full source commit and SHA-256 digest, and at least 90 points in both static security and check conformance. The tier describes the observed scan. Confirm publisher ownership and release integrity separately. The weighted score still reflects missing provenance and maintenance evidence.
+
+## Review dependency sources
+
+A release can replace a registry version with a direct download and keep the same
+dependency count. Compare `dependencySources` on the two static receipts. Each
+declaration counts once per scope. A package listed for development and runtime
+contributes twice. The scanner reads `package.json` and `pyproject.toml` offline.
+
+| Field | What to check |
+| --- | --- |
+| `direct` | Review URL and source control references, including repository shorthand. Verify the commit or archive digest. |
+| `local` | Confirm file, link and workspace references resolve inside the intended release. |
+| `exact` | Check simple numeric npm versions and single Python equality pins against the lockfile. |
+| `other` | Review ranges, tags and requirements outside the recognized forms. |
+
+The scanner omits this field for incomplete graphs and when there are no supported
+declarations. Equal totals can hide a package swap. Check the manifest diff for
+specific changes. These counts describe declarations and carry no score credit.
 
 ## Why two scans can score 82 and need different actions
 
@@ -74,6 +98,24 @@ Use the safety gate and the reasons alongside the score.
 Check that the report matches the public revision or package digest you meant to scan. If the finding or score still looks wrong, use the [False positive form](https://github.com/hashgraph-online/hol-guard/issues/new?template=false-positive.yml). Include the rule ID or score dimension, the scanner and score versions, and what you expected. Include the result hash if you have it so the reviewer can identify the report.
 
 Share a public example or a redacted reproduction. Follow the [private reporting instructions](../../SECURITY.md#reporting-a-vulnerability) if the details would expose a vulnerability. After a correction, scan the same revision or package again and compare the affected finding or score dimension.
+
+## Check the ZIP before a hosted plugin upload
+
+Run `plugin-scanner verify-hosted-plugin ./plugin.zip --metadata ./request.json`.
+Supply just the upload's `name` and `description` in the local JSON file.
+Omit `--metadata` for a layout check alone. The report records whether both fields
+were compared and the SHA-256 digest of the ZIP. Use that same ZIP for the upload.
+
+The [Agents API upload format](https://developers.openai.com/api/docs/guides/agents-api/tools/plugins)
+requires one top-level folder containing `.codex-plugin/plugin.json`. A root
+`plugin.json` alone does not meet this requirement. The check reads the manifest
+without extracting or uploading files. It skips desktop hook execution and does
+not verify the contents of other members, grant permissions or change the score.
+
+Exit 0 means the checked layout and any supplied metadata matched. Exit 1 reports
+a packaging problem. Exit 2 means inspection was incomplete. Local limits are
+4 MiB of ZIP data, 500 entries, 32 MiB of declared expanded data, 200-fold expansion
+per member, and 256 KiB each for manifest and request. Use stored or deflated files.
 
 ## Verify a published release
 

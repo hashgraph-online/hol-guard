@@ -922,10 +922,16 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
                 crate::aibom_report_summaries_op::evaluate_aibom_report_summaries(&request)
             }
             ResidentOperationV1::ProtectionHealthReport(request) => {
-                crate::protection_health_report_op::evaluate_protection_health_report(&request)
+                crate::protection_health_report_op::evaluate_protection_health_report_in(
+                    &request,
+                    policy_store.map(PolicySnapshotStore::guard_home),
+                )
             }
             ResidentOperationV1::ProtectionHealthFacts(request) => {
-                crate::protection_health_report_op::evaluate_protection_health_facts(&request)
+                crate::protection_health_report_op::evaluate_protection_health_facts_in(
+                    &request,
+                    policy_store.map(PolicySnapshotStore::guard_home),
+                )
             }
             // Diagnostic correlation only: the lineage never authorizes an action.
             ResidentOperationV1::RetryLineageCapture(request) => {

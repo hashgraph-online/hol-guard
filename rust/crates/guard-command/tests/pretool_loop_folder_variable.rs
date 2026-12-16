@@ -25,7 +25,6 @@ fn fixture(label: &str) -> PathBuf {
 fn decision(root: &Path, harness: &str, command: &str) -> (String, String) {
     let home = root.join("home");
     let cwd = home.join("project");
-    let command = command.replace("{cwd}", cwd.to_str().unwrap());
     let result = guard_command::pretool::evaluate_pre_tool_envelope_with_context(
         harness,
         "PreToolUse",
@@ -48,8 +47,8 @@ fn a_loop_reads_the_folder_its_variable_names() {
             "M=src\nfor f in one two; do\n  echo \"== $f ==\"\n  sed -n '1,20p' \"$M/$f.ts\"\ndone",
             "M=src; for f in $M/one.ts $M/two.ts; do wc -l \"$f\"; done",
             "M=src; for f in $M/*.ts; do echo \"== $f\"; head -3 \"$f\"; done",
-            "M={cwd}/src; for f in one two; do echo \"$f\"; cat $M/$f.ts 2>/dev/null | head -3; done",
-            "M={cwd}/src; for f in $M/*.ts; do wc -l \"$f\"; done",
+            "M=./src; for f in one two; do echo \"$f\"; cat \"$M/$f.ts\" 2>/dev/null | head -3; done",
+            "M=./src; for f in $M/*.ts; do wc -l \"$f\"; done",
         ] {
             assert_eq!(decision(&root, harness, command).0, "allow", "{harness}: {command}");
         }

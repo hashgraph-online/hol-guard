@@ -56,7 +56,7 @@ const MAX_PASSES: usize = 32;
 
 /// Programs that only read and print, for [`settings_hold`].
 const READERS: &[&str] = &[
-    "[", "cat", "echo", "file", "grep", "head", "ls", "printf", "rg", "sed", "stat", "tail",
+    "[", "cat", "echo", "file", "grep", "head", "ls", "printf", "rg", "stat", "tail",
     "test", "true", "wc",
 ];
 
@@ -322,9 +322,16 @@ pub(super) fn settings_hold(command: &str) -> bool {
 
 /// Whether a word redirects nothing, or only to `/dev/null` or a stream.
 fn writes_nothing(word: &str) -> bool {
-    !word.contains('>')
-        || word.starts_with(['"', '\''])
-        || matches!(word, "2>/dev/null" | ">/dev/null" | "2>&1")
+    if !word.contains('>') || matches!(word, "2>/dev/null" | ">/dev/null" | "2>&1") {
+        return true;
+    }
+    // Only an entire simple quoted token can make a redirect marker literal.
+    // Mixed quoted/unquoted tokens and escapes keep the ordinary review path.
+    ['"', '\''].into_iter().any(|quote| {
+        word.strip_prefix(quote)
+            .and_then(|body| body.strip_suffix(quote))
+            .is_some_and(|body| !body.contains([quote, '\\']))
+    })
 }
 
 /// `NAME=...` with a plain name.

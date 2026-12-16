@@ -9,6 +9,8 @@ use guard_contracts::{PreToolActionTypeV1, PreToolOperationV1, PreToolResultV1};
 
 #[path = "generic_build_review.rs"]
 mod build_review;
+#[path = "generic_guard_origin.rs"]
+mod guard_origin;
 
 pub(super) fn evaluate_signals(
     harness: &str,
@@ -53,6 +55,9 @@ pub(super) fn evaluate_signals(
         true,
         signals.sensitive_target && !benign_prompt,
     );
+    if let Some(refused) = guard_origin::refusal(&action, signals, cwd, home_dir) {
+        return refused;
+    }
     let command_proves_benign = command_decision
         .and_then(|decision| decision.as_ref().ok())
         .is_some_and(|decision| decision.explicitly_benign);

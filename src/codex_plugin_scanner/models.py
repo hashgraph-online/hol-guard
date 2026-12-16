@@ -99,6 +99,7 @@ class PackageSummary:
     marketplace_entry_name: str | None = None
     dependencies: tuple[DependencyDeclaration, ...] = ()
     dependencies_incomplete: bool = False
+    dependency_sources: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
