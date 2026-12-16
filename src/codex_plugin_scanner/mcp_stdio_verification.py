@@ -11,9 +11,13 @@ import tempfile
 from pathlib import Path
 
 from .integrations.scanner_subprocess import run_bounded_scanner_process, scrubbed_scanner_env
-from .mcp_stdio_protocol import (
+from .mcp_stdio_capabilities import (
     _DISCOVERY_FIELDS,
     MCP_PROTOCOL_VERSIONS,
+    _valid_legacy_mcp_initialization,
+    _valid_modern_mcp_discovery,
+)
+from .mcp_stdio_protocol import (
     _complete_list_result,
     _lifecycle_result,
     _mcp_probe_input,
@@ -22,8 +26,6 @@ from .mcp_stdio_protocol import (
     _mcp_trace_summary,
     _McpDiscoveryPages,
     _tool_inventory,
-    _valid_legacy_mcp_initialization,
-    _valid_modern_mcp_discovery,
 )
 from .verification_case import RuntimeTrace, VerificationCase
 
