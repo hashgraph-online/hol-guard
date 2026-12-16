@@ -712,7 +712,7 @@
       "additionalProperties": false,
       "required": ["type", "producer", "scannerVersion", "rulesetVersion", "sourceRevision", "packageDigest", "collectedAt", "expiresAt", "redactionState", "coverage", "evidenceHash"],
       "properties": {
-        "type": {"enum": ["static", "behavior", "remote"]},
+        "type": {"enum": ["static", "behavior", "remote", "runtime", "local-behavior", "remote-probe"]},
         "producer": {"type": "string", "minLength": 1},
         "scannerVersion": {"type": "string", "minLength": 1},
         "rulesetVersion": {"type": "string", "minLength": 1},
@@ -740,14 +740,15 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["name", "transport", "protocolVersion", "capabilities", "evidenceHash", "redacted", "timedOut"],
+            "required": ["transport", "protocolVersion", "capabilities", "evidenceHash", "redacted", "timedOut"],
             "properties": {
               "name": {"type": ["string", "null"]},
-              "transport": {"type": ["string", "null"]},
+              "type": {"enum": ["behavior", "remote", "runtime", "local-behavior", "remote-probe"]},
+              "transport": {"enum": ["stdio", "streamable-http", "runtime", null]},
               "protocolVersion": {"type": ["string", "null"]},
               "capabilities": {"type": "array", "items": {"type": "string"}},
-              "evidenceHash": {"type": ["string", "null"]},
-              "redacted": {"type": "boolean"},
+              "evidenceHash": {"type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[0-9a-f]{64}$"},
+              "redacted": {"const": true},
               "timedOut": {"type": "boolean"},
               "capturedStdoutBytes": {"type": "integer", "minimum": 0, "maximum": 262144, "description": "Bytes captured from the reported stdio attempt before summarization."},
               "capturedStderrBytes": {"type": "integer", "minimum": 0, "maximum": 8388608, "description": "Diagnostic bytes retained before redaction. At the limit, more bytes may have been discarded."},
