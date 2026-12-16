@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import NamedTuple, cast
 
 from .codex_app_server_target import codex_app_server_target_reachable
+from .codex_resume import StoreContinuationPlan, run_store_continuation_plan
 from .continuation_contract import (
     ContinuationAction,
     ContinuationCoordinator,
@@ -17,10 +18,6 @@ from .continuation_contract import (
     ContinuationResult,
 )
 from .continuation_snapshot import correlation_fields, correlation_request
-from .continuation_worker import (
-    StoreContinuationPlan,
-    run_store_continuation_plan,
-)
 from .desktop_notifications import DesktopApprovalNotification, notify_pending_approval_once
 from .native_continuation_authority import (
     application_projection,
@@ -117,6 +114,7 @@ def continue_request_after_application(
         return _payload(offer, previous, replayed=True)
     if not isinstance(claim_id, str) or not claim_id:
         raise ValueError("continuation claim unavailable")
+    dispatch = admission.get("dispatch")
     notice = admission["notice"]
     coordinator = ContinuationCoordinator(
         record_attempt=lambda offer, action, result: _persist_attempt(
@@ -134,6 +132,7 @@ def continue_request_after_application(
             guard_home=str(store.guard_home),
             request_id=request_id,
             observed_at=now,
+            worker=dispatch.get("worker") if dispatch is not None else None,
         ),
         isolated_runner=_run_store_continuation_plan,
         attached_hook_waits=True,
@@ -143,6 +142,7 @@ def continue_request_after_application(
         action=normalized_action,
         timeout_seconds=timeout_seconds,
         cancelled=cancelled,
+        _admitted_dispatch=dispatch,
     )
     _, _, authoritative = _stored_continuation_replay(store, request_id, offer=offer, action=normalized_action)
     if authoritative is not None:
