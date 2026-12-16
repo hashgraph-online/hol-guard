@@ -320,7 +320,6 @@ def test_compound_push_rejects_repository_routing_environment(
     assert _reviewed(command, home=home, environment={variable: "redirected"}) is not None
 
 
-@LIVE_REVIEWS_RETIRED_ALLOW
 def test_compound_git_refresh_and_inspection_is_evaluated_as_one_unit(live_hook_root: Path) -> None:
     home = live_hook_root / "home"
     workspace = home / "projects" / "workspace"
