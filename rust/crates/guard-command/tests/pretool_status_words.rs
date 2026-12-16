@@ -126,3 +126,25 @@ fn a_status_word_lends_nothing_to_the_step_beside_it() {
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
+
+#[test]
+fn an_operand_that_assigns_a_variable_is_reviewed() {
+    let fixture = fixture();
+    for word in ["false", "true", "echo", "printf '%s'"] {
+        for (operand, allowed) in [
+            ("\"${PATH:=/tmp/tools}\"", false),
+            ("\"${PATH=/tmp/tools}\"", false),
+            ("\"${NOTE:-${PATH:=/tmp/tools}}\"", false),
+            ("\"it's ${PATH:=/tmp/tools}\"", false),
+            ("\"${NOTE:-plain}\"", true),
+            ("'${PATH:=/tmp/tools}'", true),
+            ("\"\\${PATH:=/tmp/tools}\"", true),
+        ] {
+            for harness in HARNESSES {
+                let command = format!("{word} {operand}; ls");
+                let action = evaluate(harness, &command, &fixture.0);
+                assert_eq!(action == "allow", allowed, "{harness}: {command}: {action}");
+            }
+        }
+    }
+}

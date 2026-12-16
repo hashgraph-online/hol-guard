@@ -24,6 +24,34 @@ pub(super) fn safe_null_command(segment: &crate::CommandSegmentV1) -> bool {
         && segment.text.trim() == ":"
 }
 
+/// Whether a `${NAME=word}` or `${NAME:=word}` in `text` assigns a variable.
+/// `true "${PATH:=/tmp/tools}"; ls` prints nothing, yet the next step may then
+/// find its program in the folder the operand named. Single quotes and a
+/// backslash keep the characters literal.
+pub(super) fn expansion_assigns(text: &str) -> bool {
+    let (mut single, mut double, mut escaped) = (false, false, false);
+    for (at, character) in text.char_indices() {
+        if std::mem::take(&mut escaped) {
+            continue;
+        }
+        match character {
+            '\\' if !single => escaped = true,
+            '\'' if !double => single = !single,
+            '"' if !single => double = !double,
+            '$' if !single && text[at..].starts_with("${") => {
+                let body = text[at + 2..].trim_start_matches(|c: char| {
+                    c.is_ascii_alphanumeric() || matches!(c, '_' | '!' | '[' | ']' | '@' | '*')
+                });
+                if body.strip_prefix(':').unwrap_or(body).starts_with('=') {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
 /// `exit` with no operand or a literal status ends the shell running the
 /// command and touches nothing else. In `rg -n TODO notes.md && exit 1 || true`
 /// it only decides which later step runs, and each of those steps carries its

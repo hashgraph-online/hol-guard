@@ -621,6 +621,7 @@ pub(super) fn exact_safe_segment_with_context(
         // `printf -v NAME` and `%n` assign a shell variable rather than print.
         "pwd" | "true" | "false" | "echo" | "printf" | "whoami" | "uname" => {
             !super::printf_words::printf_sets_variable(segment)
+                && !super::shell_flow::expansion_assigns(&segment.text)
                 && !super::control_flow_flatten::command_word_changes_shell_state(&segment.text)
                 && super::glob_words::printed_globs_listable(model, segment, context)
         }
