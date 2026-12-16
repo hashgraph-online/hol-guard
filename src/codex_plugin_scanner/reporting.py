@@ -38,6 +38,8 @@ def _finding_summary(finding: Finding) -> str:
     """Point to the affected package or configuration without inventing a source file."""
     summary = finding.description or finding.title
     area = _REVIEW_AREAS.get(finding.rule_id) if not finding.file_path else None
+    if not finding.file_path and finding.rule_id.startswith("PACKAGED_ARCHIVE_"):
+        area = "Review the bundled tar archives in the release package."
     return f"{summary} {area}" if area else summary
 
 

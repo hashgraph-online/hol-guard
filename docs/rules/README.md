@@ -157,6 +157,20 @@ Compare declared paths with the files in the release. Verify that each local ref
 the package and that the scanner could read it. For a skipped archive, review the contents separately
 and record the digest of the archive you inspected. A skipped file leaves a gap in scan coverage.
 
+### archive-inspection
+For the first four bundled tar files (`.tar`, `.tgz`, `.tar.gz`) of up to
+6 MiB each, the scanner asks the native worker to inspect a read-only copy
+against its SHA-256 digest. Oversized inputs count toward the four attempts.
+The worker checks paths, links, expansion limits and package manifest risks
+without extracting files or running installation scripts. A lifecycle warning
+identifies an installation step. Review what it does before installing.
+
+The scanner reports these risks at package level to keep private member names
+out of public reports. Check each tar file in the published release. Remove
+unnecessary scripts, rebuild with regular files and verify dependency sources.
+Structural checks leave the text coverage gap open. Other formats, unavailable
+workers and unreadable inputs also leave coverage incomplete.
+
 ### skill-instructions
 Review the flagged paragraph in `SKILL.md`. If it links to a guide, follow
 the local link and review that guide. The scanner checks direct instructions

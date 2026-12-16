@@ -162,7 +162,21 @@ def _package(command: str, args: object) -> str | None:
     return None
 
 
-def _host(url: object) -> str | None:
+def launcher_identity(name: str, server: Mapping[str, object]) -> str | None:
+    """Bind the server to the launcher's package without hashing arbitrary arguments."""
+    command = server.get("command")
+    args = server.get("args")
+    if not isinstance(command, str) or len(command) > _MAX_TEXT or not isinstance(args, list):
+        return None
+    program = _command_name(command.strip())
+    if not program or not (package := _package(program, args[:32])):
+        return None
+    identity = json.dumps([name, program.lower(), package], separators=(",", ":"))
+    return hashlib.sha256(identity.encode()).hexdigest()
+
+
+def public_http_host(url: object) -> str | None:
+    """Accept an ordinary DNS name without credentials or local suffixes."""
     if not isinstance(url, str) or "\\" in url or any(c.isspace() or ord(c) < 32 for c in url):
         return None
     try:
@@ -213,7 +227,7 @@ def mcp_server_surface(name: str, server: Mapping[str, object]) -> McpServerSurf
         transport=transport,
         command=program,
         package=_package(program, server.get("args")) if program else None,
-        host=None if command else _host(server.get("url")),
+        host=None if command else public_http_host(server.get("url")),
         env_vars=_env_vars(server),
     )
 

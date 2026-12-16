@@ -267,6 +267,41 @@ _GROUPS = {
         "Verify the binary digest and build provenance against the reviewed source.",
         "Trust a bundled executable based on its filename.",
     ),
+    ("PACKAGED_ARCHIVE_PATH",): PackageGuidance(
+        "archive-inspection",
+        "Bundle distinct regular files below one package directory.",
+        "Ship links or conflicting entries that can overwrite another file.",
+    ),
+    ("PACKAGED_ARCHIVE_LIMIT",): PackageGuidance(
+        "archive-inspection",
+        "Remove generated caches and split oversized bundles.",
+        "Treat a small compressed size as proof that unpacking is safe.",
+    ),
+    ("PACKAGED_ARCHIVE_INSTALL",): PackageGuidance(
+        "archive-inspection",
+        "Run the build before publishing and ship the reviewed output.",
+        "Run an undocumented build on the user's machine during installation.",
+    ),
+    ("PACKAGED_ARCHIVE_BUILD",): PackageGuidance(
+        "archive-inspection",
+        "Inspect the build requirements and verify the published wheel.",
+        "Assume a source distribution contains only static files.",
+    ),
+    ("PACKAGED_ARCHIVE_MANIFEST",): PackageGuidance(
+        "archive-inspection",
+        "Validate the packaged manifest and dependency fields against the release source.",
+        "Treat an unreadable dependency list as an empty list.",
+    ),
+    ("PACKAGED_ARCHIVE_CREDENTIAL_ACCESS",): PackageGuidance(
+        "archive-inspection",
+        "Keep account setup separate from installation and require user consent.",
+        "Handle credentials and outbound requests together during installation.",
+    ),
+    ("PACKAGED_ARCHIVE_DEPENDENCY",): PackageGuidance(
+        "archive-inspection",
+        "Verify the dependency digest against the reviewed release.",
+        "Fetch a mutable dependency from a moving branch during installation.",
+    ),
     ("UNINSPECTED_PACKAGED_ARCHIVE",): PackageGuidance(
         "package-contents",
         "Review the nested package separately and match its digest to the bundled archive.",

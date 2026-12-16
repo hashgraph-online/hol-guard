@@ -13,6 +13,8 @@ from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
+from .plugin_release_evidence import launcher_identity
+
 if TYPE_CHECKING:
     from .ecosystems.types import NormalizedPackage
 
@@ -275,6 +277,12 @@ def _extract_manifest(
                     safe_name = _safe_scalar(name, key="integration", category="integration")
                     if safe_name is not None:
                         values.add(f"integration:{safe_name}")
+                        if (
+                            nested_key in {"mcpServers", "servers"}
+                            and isinstance(declaration, Mapping)
+                            and (identity := launcher_identity(safe_name, declaration))
+                        ):
+                            values.add(f"launch_package:{identity}")
                 if isinstance(declaration, Mapping):
                     if nested_key == "mcpServers" and isinstance(http_url := declaration.get("httpUrl"), str):
                         _add_value(values, "network_destinations", http_url, key="httpUrl", _state=state)

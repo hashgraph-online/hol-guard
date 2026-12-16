@@ -31,6 +31,7 @@ def test_package_finding_help_reaches_all_reports():
 def test_aggregate_diagnostics_identify_review_area_without_fabricating_file_locations():
     for rule, area in (
         ("UNINSPECTED_PACKAGED_ARCHIVE", "archives in the release package"),
+        ("PACKAGED_ARCHIVE_PATH", "bundled tar archives"),
         ("SCAN_RESOURCE_BUDGET_EXCEEDED", "package size and scan limits"),
         ("CISCO-SCANNER-UNAVAILABLE", "skill analyzer installation"),
         ("CISCO-MCP-SCANNER-UNAVAILABLE", "MCP analyzer installation"),
