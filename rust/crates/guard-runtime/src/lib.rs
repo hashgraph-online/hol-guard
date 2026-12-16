@@ -696,6 +696,7 @@ mod guard_store_effect_legacy;
 mod guard_store_effect_ops;
 mod guard_store_effect_presence;
 mod guard_store_effect_reviews;
+mod guard_store_egress_cloud;
 mod guard_store_egress_code_host;
 mod guard_store_egress_credentials;
 mod guard_store_egress_outbox;
@@ -1739,6 +1740,12 @@ pub fn launch() {
     #[cfg(unix)]
     if contained_egress_forward::is_command(&arguments) {
         std::process::exit(contained_egress_forward::main(&arguments));
+    }
+    // The session envelope's conformance probe runs the same way, as the
+    // harness of the envelope it checks.
+    #[cfg(unix)]
+    if contained_workspace_sink::envelope_probe::is_command(&arguments) {
+        std::process::exit(contained_workspace_sink::envelope_probe::main(&arguments));
     }
     // The box self-check's probe runs the same way, inside the box it checks.
     #[cfg(unix)]

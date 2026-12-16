@@ -30,6 +30,7 @@ for a server and session fixture. Run it with
 | Outcome | What the check observed |
 | --- | --- |
 | `verified` | The tool reported success and the file contained exactly the random challenge after shutdown. |
+| `unexpected-write` | The requested bytes persisted, but another entry appeared in the disposable directory at reply or shutdown. |
 | `false-success` | The tool reported success but the file was missing or the bytes differed. |
 | `tool-error` | The tool returned an error. A partial write is possible. |
 | `unavailable` | The check could not establish the result. Examples include a timeout, a link, or a system without safe directory cleanup. |
@@ -39,3 +40,26 @@ Your session and server may log payloads independently. Keep their logs private.
 The result describes one test write. It grants no permission, changes no trust
 score and does not establish durability after a machine crash. Ordinary scans
 and `verify --behavior` never run this test.
+
+## Check a server's dry-run promise
+
+For a trusted fixture whose `write_file` tool accepts a boolean `dry_run`, use
+the same isolated session factory. The server might ignore the flag, so you
+must still permit a disposable write. The check never retries without the flag.
+
+```python
+outcome = await verify_disposable_write(
+    local_session_factory,
+    allow_disposable_write=True,
+    dry_run=True,
+)
+assert outcome == "observed-no-op", outcome
+```
+
+`observed-no-op` means the call succeeded and the initially empty directory
+was still empty with unchanged modification and status timestamps at reply
+and shutdown. `unexpected-write` means a directory entry or timestamp changed,
+even if the reply was lost, the tool timed out or shutdown failed. A timestamp change alone warrants review.
+Short-lived changes can escape detection on coarse clocks. This check cannot
+observe network activity or changes outside the directory. It never classifies
+other calls as safe based on the tool name, annotations or this result.

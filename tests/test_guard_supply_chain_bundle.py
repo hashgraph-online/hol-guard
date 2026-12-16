@@ -1,4 +1,4 @@
-"""Tests for the bridge that asks the native runtime to verify a supply-chain bundle.
+"""Tests of the legacy native bundle-verification request and reply wire.
 
 Reading and verifying a bundle, and deciding what it says about a package,
 belong to the native runtime; those live in the `guard-command` and
@@ -16,7 +16,7 @@ def test_verify_refuses_a_request_larger_than_the_resident_accepts(tmp_path, mon
     # An oversized request is dropped by the transport with no explanation,
     # which reads as an unreachable verifier. The bridge measures it first so
     # the failure names the size instead.
-    from codex_plugin_scanner.guard import native_supply_chain_bundle as bridge
+    from tests import native_supply_chain_bundle_wire_fixture as bridge
 
     monkeypatch.setattr(bridge, "ensure_resident_prerequisite", lambda home, **kwargs: True)
 
@@ -39,7 +39,7 @@ def test_verify_measures_the_bytes_the_transport_actually_sends(tmp_path, monkey
     # smaller than what goes over the wire. A request between those two sizes
     # would pass the pre-check and then be dropped by the transport, which is
     # the unexplained unreachable verifier this check exists to rule out.
-    from codex_plugin_scanner.guard import native_supply_chain_bundle as bridge
+    from tests import native_supply_chain_bundle_wire_fixture as bridge
 
     monkeypatch.setattr(bridge, "ensure_resident_prerequisite", lambda home, **kwargs: True)
 
@@ -79,7 +79,7 @@ def test_verify_provisions_the_resident_against_the_caller_s_own_store(
     # The verifier key is derived from the policy-integrity master, so
     # provisioning has to read the store the caller already opened rather than
     # whatever secret store a freshly opened default store resolves.
-    from codex_plugin_scanner.guard import native_supply_chain_bundle as bridge
+    from tests import native_supply_chain_bundle_wire_fixture as bridge
 
     seen: dict[str, object] = {}
 
@@ -98,7 +98,7 @@ def test_verify_provisions_the_resident_against_the_caller_s_own_store(
 
 
 def test_verify_returns_the_cache_form_with_the_resident_summary(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from codex_plugin_scanner.guard import native_supply_chain_bundle as bridge
+    from tests import native_supply_chain_bundle_wire_fixture as bridge
 
     key = {
         "fingerprintSha256": "0" * 64,

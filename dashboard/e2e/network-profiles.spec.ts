@@ -172,18 +172,20 @@ test("work names stay private until a matching registration preview is confirmed
   await expect(name).toHaveValue("");
 });
 
+function switchTabs() {
+  Object.defineProperty(document, "hidden", { configurable: true, value: true });
+  document.dispatchEvent(new Event("visibilitychange"));
+  Reflect.deleteProperty(document, "hidden");
+  document.dispatchEvent(new Event("visibilitychange"));
+}
+
 async function mockConsent(page: Page) {
   await page.route("**/v1/cloud/connect", async route => {
     if (route.request().method() !== "POST") {
       return route.fulfill({ json: { connect_required: false, connect_flow: null } });
     }
     expect(route.request().postDataJSON()).toEqual({ network_enrollment: true });
-    await page.evaluate(() => {
-      Object.defineProperty(document, "hidden", { configurable: true, value: true });
-      document.dispatchEvent(new Event("visibilitychange"));
-      Reflect.deleteProperty(document, "hidden");
-      document.dispatchEvent(new Event("visibilitychange"));
-    });
+    await page.evaluate(switchTabs);
     return route.fulfill({ status: 202, json: { connect_required: true, connect_flow: {
       purpose: "network_enrollment", state: "running", browser_opened: true,
       connect_url: "https://hol.org/guard/connect", poll_after_ms: 250,
@@ -309,7 +311,7 @@ test("leaving for Cloud consent resumes the preview without creating a profile",
   expect(actions).toEqual(["list", "list"]);
 });
 
-for (const retry of ["Refresh profiles", "Continue with Guard Cloud"])
+for (const retry of ["Refresh profiles", "Continue with Guard Cloud", "Check alpha access"])
 for (const changed of [false, true]) test(`${retry} rechecks a pending profile before resubmission (changed=${changed})`, async ({ page }) => {
   await openNetwork(page, "manual");
   await mockConsent(page);
@@ -318,10 +320,10 @@ for (const changed of [false, true]) test(`${retry} rechecks a pending profile b
     const input = route.request().postDataJSON();
     if (input.action === "create") {
       writes.push(input);
-      if (writes.length === 1 && retry === "Refresh profiles") {
-        return route.fulfill({ status: 503, json: { error: "network_authorization_unavailable" } });
-      }
-      if (writes.length === 1) return route.fulfill({ status: 401, json: { error: "network_consent_required" } });
+      const consent = retry === "Continue with Guard Cloud";
+      const error = consent ? "network_consent_required" : retry === "Refresh profiles" ? "network_authorization_unavailable"
+        : changed ? "alpha_capability_unavailable" : "alpha_capability_invalid";
+      if (writes.length === 1) return route.fulfill({ status: consent ? 401 : 503, json: { error } });
     }
     return route.fulfill({ json: { account, scope: writes.length && changed ? "b".repeat(64) : scope,
       profiles: [profile, { ...profile, name: "Studio", isDefault: false, id: "2d3c00a1-0f17-4c53-b014-7c736a2ec84c" }] } });
@@ -334,6 +336,11 @@ for (const changed of [false, true]) test(`${retry} rechecks a pending profile b
   const field = panel.getByLabel("Work name");
   await field.fill("Planning");
   await field.press("Enter");
+  if (retry === "Check alpha access") {
+    await expect(panel.getByRole("alert")).toContainText("renew access for this build");
+    await page.evaluate(switchTabs);
+    await expect(panel.getByRole("button", { name: "Continue with Guard Cloud" })).toHaveCount(0);
+  }
   await panel.getByRole("button", { name: retry }).click();
   await expect(panel.getByText("River")).toBeVisible();
   expect(writes).toHaveLength(1);

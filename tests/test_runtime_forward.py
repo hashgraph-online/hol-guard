@@ -369,12 +369,21 @@ def test_sandbox_envelope_leaves_the_harness_output_on_the_terminal(monkeypatch,
     from codex_plugin_scanner.guard.cli.commands_router import run_guard_command
 
     calls: list[tuple[list[str], object]] = []
+    waits: list[str] = []
 
-    def run(argv: list[str], **options: object) -> SimpleNamespace:
-        calls.append((list(argv), options.get("stdout")))
-        return SimpleNamespace(returncode=3, stdout=None)
+    class Session:
+        def __init__(self, argv: list[str], **options: object) -> None:
+            calls.append((list(argv), options.get("stdout")))
 
-    monkeypatch.setattr(subprocess, "run", run)
+        def wait(self) -> int:
+            # Ctrl-C reaches the launcher first; the runtime still finishes
+            # its final sync and exits with the harness's status.
+            waits.append("wait")
+            if len(waits) == 1:
+                raise KeyboardInterrupt
+            return 3
+
+    monkeypatch.setattr(subprocess, "Popen", Session)
     args = _build_parser("hol-guard", program_mode="hol-guard").parse_args(
         ["sandbox", "--guard-home", str(tmp_path), "envelope", "--harness", "codex", "--", "agent", "-p", "task"]
     )
@@ -385,6 +394,7 @@ def test_sandbox_envelope_leaves_the_harness_output_on_the_terminal(monkeypatch,
     assert argv[4:6] == ["envelope", "--harness"]
     assert argv[-3:] == ["agent", "-p", "task"]
     assert stdout is None
+    assert waits == ["wait", "wait"]
     assert output.getvalue() == ""
 
 
@@ -519,11 +529,14 @@ def test_sandbox_envelope_forwards_the_harness_command_unread(monkeypatch, prere
 
     calls: list[list[str]] = []
 
-    def run(argv: list[str], **options: object) -> SimpleNamespace:
-        calls.append(list(argv))
-        return SimpleNamespace(returncode=0, stdout=None)
+    class Session:
+        def __init__(self, argv: list[str], **options: object) -> None:
+            calls.append(list(argv))
 
-    monkeypatch.setattr(subprocess, "run", run)
+        def wait(self) -> int:
+            return 0
+
+    monkeypatch.setattr(subprocess, "Popen", Session)
     tail = ["agent", "--help", "--guard-home", "agent-state", "--json"]
     args = _build_parser("hol-guard", program_mode="hol-guard").parse_args(
         ["sandbox", "--guard-home", str(tmp_path), "envelope", "--harness", "codex", "--", *tail]
@@ -538,3 +551,14 @@ def test_sandbox_envelope_forwards_the_harness_command_unread(monkeypatch, prere
     assert argv[-len(tail) :] == tail
     assert "--json" not in argv[: -len(tail)]
     assert output.getvalue() == ""
+
+
+def test_sandbox_envelope_reads_strict_and_check_as_flags() -> None:
+    from codex_plugin_scanner.guard.cli.runtime_forward import _envelope_tail
+
+    forwarded = ["envelope", "--check", "--guard-home", "guard-home", "--strict", "--harness", "codex", "agent", "-p"]
+    head, tail = _envelope_tail("sandbox", forwarded)
+    # Neither flag takes the next option as its value, so Guard's home and
+    # the harness stay Guard's, and the command starts at its first word.
+    assert head == forwarded[:7]
+    assert tail == ["agent", "-p"]
