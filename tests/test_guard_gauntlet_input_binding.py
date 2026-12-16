@@ -102,6 +102,31 @@ def test_post_input_resolution_does_not_hide_mutation_or_traversal(tool, path):
     assert not post_input_matches(tool, {"path": path}, {"path": "{{workspace}}/" + path})
 
 
+def test_conflict_scan_requires_the_resolved_file_and_host_count():
+    from ci.gauntlet.input_evidence import post_input_matches
+
+    pre = {"path": "src/one.ts:conflicts"}
+    path = "{{workspace}}/src/one.ts"
+    post = {"path": path}
+    details = {"resolvedPath": path, "meta": {"source": {"type": "path", "value": path}}, "conflictCount": 0}
+    for count in (0, 2):
+        assert post_input_matches("read", pre, post, {"details": {**details, "conflictCount": count}})
+    for change in (
+        {"conflictCount": False},
+        {"conflictCount": -1},
+        {"resolvedPath": "other.ts"},
+        {"meta": {"source": {"type": "path", "value": "other.ts"}}},
+    ):
+        assert not post_input_matches("read", pre, post, {"details": {**details, **change}})
+    for key in details:
+        partial = {k: v for k, v in details.items() if k != key}
+        assert not post_input_matches("read", pre, post, {"details": partial})
+    result = {"details": details}
+    for other in ("other.ts", "src/one.ts:raw", "src/../src/one.ts"):
+        assert not post_input_matches("read", {"path": other + ":conflicts"}, post, result)
+    assert not post_input_matches("read", {**pre, "limit": 1}, {**post, "limit": 2}, result)
+
+
 def test_read_selector_resolution_requires_actual_host_result_metadata():
     from ci.gauntlet.input_evidence import post_input_matches
 
