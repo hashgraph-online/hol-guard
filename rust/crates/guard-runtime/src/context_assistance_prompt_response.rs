@@ -5,7 +5,7 @@ use serde_json::Value;
 /// Whether this harness's prompt hook passes added context to the model.
 pub(super) fn takes_context(harness: &str, payload: &Value) -> bool {
     match harness {
-        "pi" | "omp" | "opencode" => {
+        "pi" | "omp" | "opencode" | "gemini" => {
             payload.get(PROMPT_CONTEXT_FLAG).and_then(Value::as_bool) == Some(true)
         }
         _ => PROMPT_CONTEXT_APPS.contains(&harness),

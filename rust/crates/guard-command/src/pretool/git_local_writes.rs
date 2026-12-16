@@ -137,6 +137,7 @@ pub(super) fn settle(
         execution_environment,
     ) else {
         super::git_init_chain::settle(result, model, context, deadline, execution_environment);
+        signing::explain_message_file(result, model);
         return;
     };
     result.minimum_action = "allow".into();
@@ -395,7 +396,7 @@ fn proven(
         || !rebases
             .iter()
             .all(|index| rebase::proven(&probe, &model.segments[*index], &effective))
-        || !probe.hooks_inert(writes.iter().flat_map(|(_, hooks)| hooks.iter().copied()))
+        || !hooks::inert(&probe, &writes, result)
         || !stashed.iter().all(|index| {
             forms::stash_free(
                 &effective,

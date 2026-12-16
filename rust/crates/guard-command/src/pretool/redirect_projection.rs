@@ -7,8 +7,8 @@
 use crate::CommandModelRequestV1;
 use guard_contracts::PreToolResultV1;
 use targets::{
-    bounded_write, instruction_file, plan_note_output_target, relative_saved_reads,
-    safe_output_target, sibling_heredoc_target,
+    bounded_write, instruction_file, plan_note_beside_directory_makes, plan_note_output_target,
+    relative_saved_reads, safe_output_target, sibling_heredoc_target,
 };
 
 #[path = "redirect_git_chain.rs"]
@@ -306,15 +306,15 @@ fn project_text(raw: &str, context: super::super::PathContext<'_>) -> Option<Red
     // so a write that follows one still opens the file the target check
     // proved: `cp /tmp/a.ts /tmp/b.ts && cat /tmp/a.ts > src/c.ts`.
     // A plain `mkdir` and a headless dump on no named profile make no link
-    // either: `mkdir -p docs && t=$(chromium --headless --dump-dom ...) &&
-    // printf '%s\n' "$t" > docs/pages.md`. The write must end the line, so no
-    // dump reads a page the line itself wrote.
+    // either: `mkdir -p docs && chromium --headless --dump-dom ... >
+    // docs/pages.md`. The write must end the line, so no dump reads it.
+    let plan_chain = chain && plan_note_beside_directory_makes(&model, &targets, context);
     let peer_write = chain
         && bounded_writes
-        && (super::super::chain_temporary::peers_only(&model)
+        && (plan_chain
+            || super::super::chain_temporary::peers_only(&model)
             || (!followed_write && super::super::headless_browser_peers::write_after_dump(&model)));
-    // `gh api ... | base64 -d > /tmp/a.json` saves a pipeline's output the
-    // way the same redirect on one command does. See `final_pipeline_write`.
+    // `gh api ... | base64 -d > /tmp/a.json`. See `final_pipeline_write`.
     let pipe_write = chain
         && bounded_writes
         && temporary_writes
@@ -339,8 +339,7 @@ fn project_text(raw: &str, context: super::super::PathContext<'_>) -> Option<Red
     {
         return None;
     }
-    // A heredoc body and a here-string word are both stdin, so the command
-    // has to be one that reads them as data rather than running them.
+    // A heredoc body and a here-string word must be read as data, not run.
     if saw_stdin_data && !stdin::reads_data(&model, stdin_separated) {
         return None;
     }
@@ -356,9 +355,10 @@ fn project_text(raw: &str, context: super::super::PathContext<'_>) -> Option<Red
     // sandbox denies writing them.
     let bare_cat = stdin::is_bare_cat(&model);
     // After a leading `cd`, only an absolute temporary target is taken: a
-    // relative one would land wherever the `cd` leads, not where the target
-    // check looked. The `cd` stays, so the rest of the pipeline proves it.
-    let cd_then_cat = temporary_chain && stdin::is_cd_then_bare_cat(&model);
+    // relative one would land wherever the `cd` leads. What comes before the
+    // `cat` stays, so the rest of the pipeline proves it.
+    let cd_then_cat = (temporary_chain && stdin::is_cd_then_bare_cat(&model))
+        || (plan_chain && stdin::ends_with_bare_cat(&model));
     let command = if saw_stdin_data
         && (bare_cat || cd_then_cat)
         && bounded_writes
