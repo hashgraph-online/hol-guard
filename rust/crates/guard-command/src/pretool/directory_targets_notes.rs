@@ -35,10 +35,9 @@ pub(crate) fn verified_home_directory_target(
             return None;
         }
         let directory = if let Some((directory, home)) = own_directory(value, context) {
-            // `~/.claude/projects/<project>` holds session transcripts. A memory
-            // note there is already a note directory. Listing the project
-            // folder, or printing a file in it, is not a tool-folder read.
-            if directory.starts_with(home.join(".claude").join("projects")) {
+            // `~/.claude/projects/<project>` itself holds session transcripts.
+            // A folder beside the notes, such as `logs`, is not that folder.
+            if claude_project_folder(&directory, &home) {
                 return None;
             }
             directory
@@ -49,6 +48,13 @@ pub(crate) fn verified_home_directory_target(
         super::super::read_paths::home_hidden_directory(directory, context.home_dir, context.cwd)
             .then(|| directory.to_owned())
     })
+}
+
+/// Whether `dir` is exactly `~/.claude/projects/<project>`, the folder that
+/// holds a project's transcripts. A directory below it is not.
+fn claude_project_folder(dir: &Path, home: &Path) -> bool {
+    dir.strip_prefix(home.join(".claude").join("projects"))
+        .is_ok_and(|relative| relative.components().count() == 1)
 }
 
 /// The folder a skill installer's one link names, as `~/.claude/skills/x`

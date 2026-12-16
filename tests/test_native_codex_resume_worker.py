@@ -14,10 +14,10 @@ import pytest
 
 from codex_plugin_scanner.guard.codex_resume import StoreContinuationPlan, run_store_continuation_plan
 from codex_plugin_scanner.guard.continuation_contract import (
-    ContinuationCoordinator,
     ContinuationOffer,
     ContinuationResult,
     ContinuationStatus,
+    execute_admitted,
 )
 from codex_plugin_scanner.guard.continuation_runtime import continue_request_after_application
 from codex_plugin_scanner.guard.native_continuation_authority import application_projection, offer_wire
@@ -79,9 +79,7 @@ def test_worker_reply_racing_client_deadline(
         opaque_target_id="target-5ea53fd7828d937ba78623f4265fcfc3",
         original_hook_attached=False,
     )
-    coordinator = ContinuationCoordinator[object](
-        store_plan=StoreContinuationPlan(str(tmp_path), "race", now.isoformat()),
-    )
+    store_plan = StoreContinuationPlan(str(tmp_path), "race", now.isoformat())
     clock = SimpleNamespace(monotonic=lambda: 10.0)
     sent = threading.Event()
 
@@ -97,8 +95,13 @@ def test_worker_reply_racing_client_deadline(
     )
     if legacy:
         dispatch.pop("worker_outcomes", None)
-    result = coordinator.execute_admitted(
-        offer, action="allow_once", timeout_seconds=1.0, cancelled=lambda: sent.is_set() and cancel, dispatch=dispatch
+    result = execute_admitted(
+        offer,
+        store_plan=store_plan,
+        action="allow_once",
+        timeout_seconds=1.0,
+        cancelled=lambda: sent.is_set() and cancel,
+        dispatch=dispatch,
     )
     assert sent.is_set()
     assert result.reason == expected
@@ -116,11 +119,7 @@ def test_legacy_worker_preparation_uses_adapter_deadline(tmp_path: Path, monkeyp
         original_hook_attached=False,
     )
     store.add_approval_request(_request("legacy"), now)
-    coordinator = ContinuationCoordinator[object](
-        store_plan=StoreContinuationPlan(str(store.guard_home), "legacy", now),
-        record_attempt=lambda *_args: None,
-        notify_manual_retry=lambda *_args: None,
-    )
+    store_plan = StoreContinuationPlan(str(store.guard_home), "legacy", now)
     clock = SimpleNamespace(monotonic=lambda: 10.0)
 
     def expire(op: str, **fields: object) -> None:
@@ -131,7 +130,9 @@ def test_legacy_worker_preparation_uses_adapter_deadline(tmp_path: Path, monkeyp
 
     monkeypatch.setattr("codex_plugin_scanner.guard.continuation_contract.time", clock)
     monkeypatch.setattr("codex_plugin_scanner.guard.codex_resume.application_projection", expire)
-    result = coordinator.continue_after_application(offer, action="allow_once", timeout_seconds=0.5)
+    result = execute_admitted(
+        offer, store_plan=store_plan, action="allow_once", timeout_seconds=0.5, cancelled=lambda: False, dispatch=None
+    )
     assert result.reason == "continuation_adapter_timeout"
 
 
