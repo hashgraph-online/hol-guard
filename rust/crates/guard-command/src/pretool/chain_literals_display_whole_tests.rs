@@ -72,6 +72,9 @@ fn values_that_are_the_format_or_glued_stay_opaque() {
         "echo $(cat x) $(cat y)",
         "echo \"$(cat x) $(cat y)\"*",
         "rg TODO -g \"$(date +%Y)*\"",
+        "echo \"${X:-$(cat x)}\"",
+        "echo \"\\${X:-$(cat x)}\"",
+        "echo \"${X:-$(cat x)} $(cat y)\"",
         "ls \"$(cat x)/$(cat y)\"",
     ] {
         assert_eq!(projected(command), None, "{command}");

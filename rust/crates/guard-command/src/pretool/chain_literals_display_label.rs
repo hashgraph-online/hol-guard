@@ -48,7 +48,15 @@ pub(super) fn whole_quoted_value(
                 let ends_word = chars.get(at + 1).is_none_or(|next| {
                     next.is_ascii_whitespace() || matches!(next, ';' | '&' | '|')
                 });
-                return open < substitution.start && starts_word && ends_word;
+                // `"${X:-$(cmd)}"` expands more than the value, so it keeps
+                // the reading every other default gets.
+                let expands = (open..at).any(|inner| {
+                    chars[inner] == '$'
+                        && !spans
+                            .iter()
+                            .any(|span| span.start <= inner && inner < span.end)
+                });
+                return open < substitution.start && starts_word && ends_word && !expands;
             }
             _ => {}
         }
