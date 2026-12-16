@@ -28,6 +28,24 @@ def test_package_finding_help_reaches_all_reports():
     assert explanation["safeExample"] in rule["help"]["text"]
 
 
+def test_aggregate_diagnostics_identify_review_area_without_fabricating_file_locations():
+    for rule, area in (
+        ("UNINSPECTED_PACKAGED_ARCHIVE", "archives in the release package"),
+        ("SCAN_RESOURCE_BUDGET_EXCEEDED", "package size and scan limits"),
+        ("CISCO-SCANNER-UNAVAILABLE", "skill analyzer installation"),
+        ("CISCO-MCP-SCANNER-UNAVAILABLE", "MCP analyzer installation"),
+        ("CISCO-MCP-SCANNER-FAILED", "MCP analyzer run"),
+    ):
+        finding = Finding(rule, Severity.LOW, "security", "Incomplete", "Not checked.")
+        result = ScanResult(80, "B", (), "2026-11-30T00:00:00Z", ".", findings=(finding,))
+        entry = build_json_payload(result)["findings"][0]
+        assert entry["filePath"] is None and entry["explanation"]["evidenceLocation"] == {}
+        assert "Rerun the original plugin-scanner command" in entry["remediation"]
+        assert area in entry["explanation"]["summary"] and area in format_markdown(result)
+        row = json.loads(format_sarif(result))["runs"][0]["results"][0]
+        assert "locations" not in row and area in row["message"]["text"]
+
+
 def test_non_strict_marketplace_fix_identifies_the_destination():
     example = get_rule_safe_example("CLAUDE_MARKETPLACE_COMPONENTS_CONFLICT")
     assert example and "from the marketplace entry to plugin.json" in example

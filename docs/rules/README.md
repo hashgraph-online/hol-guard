@@ -157,6 +157,17 @@ Compare declared paths with the files in the release. Verify that each local ref
 the package and that the scanner could read it. For a skipped archive, review the contents separately
 and record the digest of the archive you inspected. A skipped file leaves a gap in scan coverage.
 
+### skill-instructions
+Review the flagged paragraph in `SKILL.md`. If it links to a guide, follow
+the local link and review that guide. The scanner checks direct instructions
+in both places without fetching remote documents. A finding identifies a
+request in text. It does not establish that a tool ran or that data left the device.
+
+Keep the user's tool choice and the host's permission checks in effect.
+Explain downloads before running them. For uploads, show which files will go
+where and ask for permission. Put examples of unsafe instructions in a fenced
+code block or a quotation. Rerun the original scan after editing the skill.
+
 ### host-configuration
 Check how the target host loads the reported command, hook or skill. Review the permissions and data
 it needs before enabling it. Confirm the installed package uses the same declarations you reviewed.

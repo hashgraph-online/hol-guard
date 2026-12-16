@@ -25,6 +25,20 @@ from .verification import VerificationResult, build_verification_payload
 from .version import __version__
 
 _RERUN_GUIDANCE = "Rerun the original plugin-scanner command from the directory where you ran it."
+_REVIEW_AREAS = {
+    "SCAN_RESOURCE_BUDGET_EXCEEDED": "Review the package size and scan limits.",
+    "UNINSPECTED_PACKAGED_ARCHIVE": "Review the archives in the release package.",
+    "CISCO-SCANNER-UNAVAILABLE": "Check the skill analyzer installation in the scan environment.",
+    "CISCO-MCP-SCANNER-FAILED": "Check the MCP analyzer run in the scan environment.",
+    "CISCO-MCP-SCANNER-UNAVAILABLE": "Check the MCP analyzer installation in the scan environment.",
+}
+
+
+def _finding_summary(finding: Finding) -> str:
+    """Point to the affected package or configuration without inventing a source file."""
+    summary = finding.description or finding.title
+    area = _REVIEW_AREAS.get(finding.rule_id) if not finding.file_path else None
+    return f"{summary} {area}" if area else summary
 
 
 def _sorted_findings(findings: tuple[Finding, ...]) -> list[Finding]:
@@ -48,7 +62,7 @@ def _finding_explanation(finding: Finding, *, surface: str) -> dict[str, object]
         "confidence": confidence,
         "surface": surface,
         "evidenceLocation": location,
-        "summary": finding.description or finding.title,
+        "summary": _finding_summary(finding),
         "safeExample": (
             guide.safe_example
             if guide is not None
@@ -70,7 +84,7 @@ def _finding_payload(finding: Finding, *, surface: str, include_category: bool) 
         "severity": finding.severity.value,
         "title": finding.title,
         "description": finding.description,
-        "remediation": finding.remediation,
+        "remediation": f"{finding.remediation or 'Review the finding and its safe example.'} {_RERUN_GUIDANCE}",
         "filePath": finding.file_path,
         "lineNumber": finding.line_number,
         "source": finding.source,
@@ -396,7 +410,7 @@ def format_markdown(result: ScanResult) -> str:
                 location = f"{location}:{finding.line_number}"
             path = f" (`{escape_markdown_text(location)}`)" if location else ""
             lines.append(f"- **{finding.severity.value.upper()}** {escape_markdown_text(finding.title)}{path}")
-            lines.append(f"  - {escape_markdown_text(finding.description)}")
+            lines.append(f"  - {escape_markdown_text(_finding_summary(finding))}")
             if finding.remediation:
                 lines.append(f"  - Remediation: {escape_markdown_text(finding.remediation)}")
             explanation = _finding_explanation(finding, surface=result.scope)
@@ -500,7 +514,7 @@ def format_sarif(result: ScanResult) -> str:
         result_entry: dict[str, object] = {
             "ruleId": finding.rule_id,
             "level": ("note", "warning", "error")[level],
-            "message": {"text": finding.description},
+            "message": {"text": _finding_summary(finding)},
             "properties": {
                 "severity": finding.severity.value,
                 "category": finding.category,
