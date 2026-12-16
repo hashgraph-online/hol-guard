@@ -244,7 +244,7 @@ pub(crate) fn http_released(
     let credential = serde_json::to_value(family)
         .ok()
         .and_then(|value| value.as_str().map(str::to_owned));
-    let Some(binding) = http_binding(
+    let binding = http_binding(
         effect.id,
         credential.as_deref(),
         name,
@@ -252,9 +252,7 @@ pub(crate) fn http_released(
         &head.target,
         &head.forwarded_headers(),
         body,
-    ) else {
-        return None;
-    };
+    )?;
     let held = HeldEffect {
         session: session.id.clone(),
         kind: EffectReviewKindV1::Held,
