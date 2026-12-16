@@ -155,7 +155,8 @@ pub fn route(context: &Context, destination: &Destination) -> Route {
     }
     if let Some(source) = context.pins.source(&destination.host) {
         if context.packages.is_some()
-            && mediated(source, &destination.host)
+            && (mediated(source, &destination.host)
+                || (source == PinSource::ReadCatalog && context.pins.registry(&destination.host)))
             && !context.credentials.lends_for(&destination.host)
         {
             return Route::Registry(source);

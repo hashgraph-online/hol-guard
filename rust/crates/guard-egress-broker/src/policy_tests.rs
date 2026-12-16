@@ -249,4 +249,17 @@ fn package_registries_are_mediated_only_when_the_session_checks_packages() {
         route(&checked, &at("docs.example.test:443")),
         Route::Tunnel(PinSource::ReadCatalog)
     );
+    // A catalog host a registry setting also names is mediated.
+    let shared = Context {
+        pins: Pins::derive(&PinInputs {
+            project_registries: vec!["https://docs.example.test/npm/".into()],
+            catalog_hosts: vec!["docs.example.test".into()],
+            ..PinInputs::default()
+        }),
+        ..checked
+    };
+    assert_eq!(
+        route(&shared, &at("docs.example.test:443")),
+        Route::Registry(PinSource::ReadCatalog)
+    );
 }

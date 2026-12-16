@@ -37,6 +37,11 @@ pub const DEFAULT_MIN_RELEASE_AGE: Duration = Duration::hours(72);
 /// not recorded again.
 const MAX_HOLDS: usize = 256;
 
+/// The public registries that serve Guard's own distributions. Only a
+/// download from one of these is known by name; a mirror or private index
+/// could serve anything under the same file name.
+const FIRST_PARTY_HOSTS: &[&str] = &["registry.npmjs.org", "files.pythonhosted.org"];
+
 /// Guard's own distributions, which the broker knows without a verdict.
 const FIRST_PARTY: &[(Ecosystem, &str)] = &[
     (Ecosystem::PyPi, "hol-guard"),
@@ -61,19 +66,28 @@ pub struct Artifact {
     pub version: String,
 }
 
-/// The artifact an npm registry path names: `/<name>/-/<base>-<version>.tgz`,
-/// where `<name>` may be `@scope/<base>` or `@scope%2f<base>`.
+/// The artifact an npm registry path names: `[<prefix>]/<name>/-/<base>-<version>.tgz`,
+/// where `<name>` may be `@scope/<base>` or `@scope%2f<base>`. A registry
+/// may serve below a path prefix, so the name is read back from the last
+/// `/-/`.
 pub fn npm_artifact(path: &str) -> Option<Artifact> {
-    let path = path.split(['?', '#']).next()?.strip_prefix('/')?;
-    let (name, file) = path.split_once("/-/")?;
-    let name = name.replace("%2f", "/").replace("%2F", "/");
+    let path = decoded_path(path)?;
+    let (before, file) = path.rsplit_once("/-/")?;
+    let mut segments = before.rsplit('/');
+    let last = segments.next()?;
+    let name = match segments.next() {
+        Some(scope) if scope.starts_with('@') && !last.starts_with('@') => {
+            format!("{scope}/{last}")
+        }
+        _ => last.to_owned(),
+    };
     let base = name.rsplit('/').next()?;
     let version = file
         .strip_prefix(base)?
         .strip_prefix('-')?
         .strip_suffix(".tgz")?;
     let scoped = name.starts_with('@') && name.matches('/').count() == 1;
-    let plain = !name.contains('/');
+    let plain = !name.contains('/') && !name.starts_with('@');
     let simple = |text: &str| {
         !text.is_empty()
             && text
@@ -92,12 +106,9 @@ pub fn npm_artifact(path: &str) -> Option<Artifact> {
 
 /// The artifact a Python file path names: a wheel
 /// `<name>-<version>-<tags>.whl` or a source archive `<name>-<version>.tar.gz`
-/// or `.zip`, anywhere below the host's `/packages/` path.
+/// or `.zip`, read from the last path segment wherever the index serves it.
 pub fn python_artifact(path: &str) -> Option<Artifact> {
-    let path = path.split(['?', '#']).next()?;
-    if !path.starts_with("/packages/") || path.contains("..") || path.contains('%') {
-        return None;
-    }
+    let path = decoded_path(path)?;
     let file = path.rsplit('/').next()?;
     let (name, version) = if let Some(stem) = file.strip_suffix(".whl") {
         let mut parts = stem.split('-');
@@ -122,6 +133,55 @@ pub fn python_artifact(path: &str) -> Option<Artifact> {
         name: python_name(name),
         version: version.to_owned(),
     })
+}
+
+/// The path part of a request target, percent-decoded once. `None` when it
+/// is not origin-form, does not decode to UTF-8, still holds a `%` (an
+/// encoding of an encoding), or walks up with `..`.
+fn decoded_path(target: &str) -> Option<String> {
+    let path = target.split(['?', '#']).next()?;
+    if !path.starts_with('/') {
+        return None;
+    }
+    let bytes = path.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' {
+            let hex = std::str::from_utf8(bytes.get(index + 1..index + 3)?).ok()?;
+            if !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+                return None;
+            }
+            out.push(u8::from_str_radix(hex, 16).ok()?);
+            index += 3;
+        } else {
+            out.push(bytes[index]);
+            index += 1;
+        }
+    }
+    let decoded = String::from_utf8(out).ok()?;
+    if decoded.contains('%') || decoded.split('/').any(|segment| segment == "..") {
+        return None;
+    }
+    Some(decoded)
+}
+
+/// Whether a request path that names no artifact must still be refused: it
+/// looks like a package archive, or it cannot be read once decoded. Such a
+/// path is never handed on as metadata.
+pub fn archive_like(target: &str) -> bool {
+    let Some(path) = decoded_path(target) else {
+        return true;
+    };
+    let file = path
+        .rsplit('/')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    const SUFFIXES: &[&str] = &[
+        ".tgz", ".whl", ".tar.gz", ".zip", ".egg", ".tar.bz2", ".tar", ".tar.xz",
+    ];
+    SUFFIXES.iter().any(|suffix| file.ends_with(suffix))
 }
 
 /// A Python project name as the index compares it: lower case, with every
@@ -261,8 +321,11 @@ impl Packages {
         self.pins.len()
     }
 
+    /// The decision for one served artifact. `host` is the registry that
+    /// served it.
     pub fn decide(
         &self,
+        host: &str,
         artifact: &Artifact,
         integrity: &Integrity,
         now: OffsetDateTime,
@@ -278,7 +341,7 @@ impl Packages {
                 Decision::Blocked(Blocked::PinMismatch)
             };
         }
-        if first_party(artifact) {
+        if FIRST_PARTY_HOSTS.contains(&host) && first_party(artifact) {
             return Decision::Pass;
         }
         match verdict {

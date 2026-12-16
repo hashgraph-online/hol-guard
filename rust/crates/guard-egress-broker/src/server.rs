@@ -418,9 +418,13 @@ pub(crate) fn open_upstream(
             .map(|address| SocketAddr::new(address, destination.port))
             .collect()
     } else {
-        if matches!(route, Route::WebRead) {
+        if matches!(
+            route,
+            Route::WebRead | Route::Registry(crate::pins::PinSource::ProjectRegistry)
+        ) {
             // Each lookup of an unknown name spends budget: the name itself
-            // is data leaving the box.
+            // is data leaving the box. A registry only the project's files
+            // name is held to the same rule.
             let Host::Name(name) = &destination.host else {
                 return Err(Refusal::RawAddress);
             };

@@ -271,6 +271,8 @@ Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the
 
 - [x] **GSB-T180** Registry mediation in the broker at fetch time, by resolved version and integrity hash.
   - The broker reads each artifact whole and decides before any byte reaches the box: a bad verdict blocks, a lockfile pin (`package-lock.json`, `bun.lock`, `uv.lock`) passes on matching integrity and blocks on a mismatch, first-party packages pass, a clean verdict passes once old enough, and anything else is held. Off until the gate sets `package_verdicts`, because the verdict feed that fills the cache is not built yet.
+  - An artifact is fetched whole (range headers are dropped, and any success but a complete 200 is refused). An archive-looking path that names no artifact is refused. Guard's own package names pass only from the public npm and PyPI file hosts. A registry only the project's files name keeps the web-read method, target and budget limits. A host that is both a repository remote and a registry still has its downloads judged.
+  - Limit: a registry the broker lends a credential to keeps the credential route, and its downloads are not judged. The gate must not count package verdicts as the protection for a lent registry until that route judges artifacts too.
 - [x] **GSB-T181** Minimum release age, with an ADR for the default.
   - 72 hours, in [ADR 0029](adr/0029-package-verdicts-at-fetch.md). A lockfile pin and an approved verdict skip it.
 - [ ] **GSB-T182** New-dependency rule and the held preview: publisher, age, install scripts.

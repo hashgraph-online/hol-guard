@@ -80,6 +80,10 @@ pub fn npm_lock(text: &str, packages: &mut Packages) {
             continue;
         };
         let field = |name: &str| entry.get(name).and_then(Value::as_str);
+        // An aliased install (`"alias": "npm:real@1.0.0"`) sits under the
+        // alias's path but is fetched by its real name, which the entry's
+        // `name` carries.
+        let name = field("name").unwrap_or(name);
         if let (Some(version), Some(integrity)) = (field("version"), field("integrity")) {
             npm_pin(name, version, integrity, packages);
         }

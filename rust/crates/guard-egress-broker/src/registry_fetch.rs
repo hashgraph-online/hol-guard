@@ -7,9 +7,15 @@
 //! whether it may pass. A held or blocked artifact never reaches the box,
 //! not even in part, so an install fails before any of its code is on disk.
 //!
-//! The artifact is asked for with no content coding, so the bytes hashed
-//! are the bytes a lockfile's integrity names. A response in a coding the
-//! broker did not ask for, or one whose framing breaks, is refused.
+//! The artifact is asked for whole and with no content coding, so the bytes
+//! hashed are the bytes a lockfile's integrity names. A response in a
+//! coding the broker did not ask for, a partial or other non-200 success,
+//! or one whose framing breaks or ends early, is refused. A path that looks
+//! like a package archive but names none is refused too.
+//!
+//! A registry the project's own files name gets the web-read limits on top:
+//! the same method, target and budget rules as a host the project does not
+//! use.
 
 use std::io::Write;
 
@@ -17,9 +23,10 @@ use time::OffsetDateTime;
 
 use crate::audit::{self, Event};
 use crate::lend::Request;
-use crate::policy::Refusal;
+use crate::pins::PinSource;
+use crate::policy::{Refusal, Route};
 use crate::registry_verdict::{
-    npm_artifact, python_artifact, Artifact, Blocked, Decision, Hold, Integrity,
+    archive_like, npm_artifact, python_artifact, Artifact, Blocked, Decision, Hold, Integrity,
 };
 use crate::request::Head;
 use crate::response_frame::{self, Part};
@@ -38,7 +45,8 @@ pub(crate) fn fetch(box_tls: &mut BoxTls, request: &Request<'_>) -> Event {
         destination,
         head,
         shared,
-        ..
+        name,
+        route,
     } = *request;
     let deny = |box_tls: &mut BoxTls, status, refusal| {
         let _ = respond(box_tls, status, refusal);
@@ -51,7 +59,15 @@ pub(crate) fn fetch(box_tls: &mut BoxTls, request: &Request<'_>) -> Event {
     if !download || !matches!(head.has_body(), Ok(false)) {
         return deny(box_tls, 403, Refusal::RegistryWrite);
     }
+    if matches!(route, Route::Registry(PinSource::ProjectRegistry)) {
+        if let Err(refusal) = crate::terminate::admit_web_read(session, head, name) {
+            return deny(box_tls, 403, refusal);
+        }
+    }
     let named = artifact(&head.target);
+    if named.is_none() && archive_like(&head.target) {
+        return deny(box_tls, 403, Refusal::PackageHeld);
+    }
     let mut upstream = match upstream(request) {
         Ok(upstream) => upstream,
         Err(refusal) => return deny(box_tls, 502, refusal),
@@ -85,16 +101,23 @@ pub(crate) fn fetch(box_tls: &mut BoxTls, request: &Request<'_>) -> Event {
         sent: outgoing.len() as u64,
         ..upstream.through
     };
-    // Only a served artifact is judged: a redirect, a miss or an error
-    // carries no package code.
-    if read.status != Some(200) || head.method == "HEAD" {
-        return hand_on(box_tls, &read.raw, through);
+    // Only a whole served artifact is judged: a redirect, a miss or an
+    // error carries no package code. Any other success (a 206 range, say)
+    // could carry part of one, and is refused.
+    match read.status {
+        None => return deny(box_tls, 502, Refusal::Upstream),
+        Some(_) if head.method == "HEAD" => return hand_on(box_tls, &read.raw, through),
+        Some(200) => {}
+        Some(status) if (200..300).contains(&status) => {
+            return deny(box_tls, 502, Refusal::Upstream);
+        }
+        Some(_) => return hand_on(box_tls, &read.raw, through),
     }
-    if read.coded {
+    if read.coded || !read.complete {
         return deny(box_tls, 502, Refusal::Upstream);
     }
     let integrity = Integrity::of(&read.body);
-    match packages.decide(&artifact, &integrity, OffsetDateTime::now_utc()) {
+    match packages.decide(name, &artifact, &integrity, OffsetDateTime::now_utc()) {
         Decision::Pass => hand_on(box_tls, &read.raw, through),
         Decision::Held(reason) => {
             packages.hold(&Hold {
@@ -134,7 +157,8 @@ fn hand_on(box_tls: &mut BoxTls, raw: &[u8], through: Event) -> Event {
 }
 
 /// The request upstream, rebuilt from parsed parts. An artifact is asked
-/// for with no content coding.
+/// for whole and with no content coding: range and conditional-range
+/// headers are dropped.
 pub(crate) fn outgoing_head(head: &Head, host: &str, artifact: bool) -> Vec<u8> {
     let mut out = format!(
         "{} {} HTTP/1.1\r\nHost: {host}\r\n",
@@ -142,7 +166,10 @@ pub(crate) fn outgoing_head(head: &Head, host: &str, artifact: bool) -> Vec<u8> 
     );
     for (name, value) in head.forwarded_headers() {
         if name.eq_ignore_ascii_case("host")
-            || (artifact && name.eq_ignore_ascii_case("accept-encoding"))
+            || (artifact
+                && ["accept-encoding", "range", "if-range"]
+                    .iter()
+                    .any(|dropped| name.eq_ignore_ascii_case(dropped)))
         {
             continue;
         }
@@ -156,27 +183,26 @@ pub(crate) fn outgoing_head(head: &Head, host: &str, artifact: bool) -> Vec<u8> 
 }
 
 /// One whole response: the bytes as received, the de-chunked body, the
-/// final status and whether the final head names a content coding.
+/// final status, whether the final head names a content coding, and
+/// whether it ended where its framing said.
 pub(crate) struct Whole {
     pub raw: Vec<u8>,
     pub body: Vec<u8>,
     pub status: Option<u16>,
     pub coded: bool,
+    pub complete: bool,
 }
 
 /// Read a response through the end its framing names. `None` when it
-/// outgrows `limit`, the read fails, or its chunk framing breaks.
+/// outgrows `limit`, the read fails, or its chunk framing breaks. The
+/// status and coding are the ones the framing reader saw, so the head
+/// judged is the head that framed the body.
 pub(crate) fn read_whole<R: std::io::BufRead>(
     framed: &mut response_frame::Framed<R>,
     limit: u64,
 ) -> Option<Whole> {
-    let mut whole = Whole {
-        raw: Vec::new(),
-        body: Vec::new(),
-        status: None,
-        coded: false,
-    };
-    let mut head = Vec::new();
+    let mut raw = Vec::new();
+    let mut body = Vec::new();
     let mut buffer = vec![0u8; 64 * 1024];
     loop {
         let (count, part) = framed.read_part(&mut buffer).ok()?;
@@ -187,40 +213,24 @@ pub(crate) fn read_whole<R: std::io::BufRead>(
             break;
         }
         let bytes = &buffer[..count];
-        whole.raw.extend_from_slice(bytes);
-        if whole.raw.len() as u64 > limit {
+        raw.extend_from_slice(bytes);
+        if raw.len() as u64 > limit {
             return None;
         }
-        match part {
-            Part::Framing if whole.body.is_empty() => head.extend_from_slice(bytes),
-            Part::Framing => {}
-            Part::Payload | Part::Unframed => whole.body.extend_from_slice(bytes),
+        if matches!(part, Part::Payload | Part::Unframed) {
+            body.extend_from_slice(bytes);
         }
     }
     if framed.broken() {
         return None;
     }
-    let text = String::from_utf8_lossy(&head);
-    // The final head is the last one; interim heads come first, and a
-    // chunk-size line read before any body is not a head.
-    let last = text
-        .split("\r\n\r\n")
-        .filter(|part| part.starts_with("HTTP/"))
-        .last()
-        .unwrap_or_default();
-    let mut lines = last.lines();
-    whole.status = lines
-        .next()
-        .and_then(|line| line.split(' ').nth(1))
-        .and_then(|code| code.parse().ok());
-    whole.coded = lines.any(|line| {
-        line.split_once(':').is_some_and(|(name, value)| {
-            name.trim().eq_ignore_ascii_case("content-encoding")
-                && !value.trim().eq_ignore_ascii_case("identity")
-                && !value.trim().is_empty()
-        })
-    });
-    Some(whole)
+    Some(Whole {
+        raw,
+        body,
+        status: framed.final_status(),
+        coded: framed.coded(),
+        complete: framed.complete(),
+    })
 }
 
 #[cfg(test)]

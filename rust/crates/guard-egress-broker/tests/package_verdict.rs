@@ -111,13 +111,23 @@ fn context(packages: Packages) -> (Context, Arc<Packages>) {
 
 /// One request through the broker: status, refusal code, body.
 fn request(setup: &Setup, context: Context, line: &str) -> (u16, String, Vec<u8>) {
+    request_with(setup, context, line, "")
+}
+
+/// One request with extra header lines, each ending in CRLF.
+fn request_with(
+    setup: &Setup,
+    context: Context,
+    line: &str,
+    extra: &str,
+) -> (u16, String, Vec<u8>) {
     let session = setup.rig.session_with(context, 64 * 1024);
     let (status, _, stream) = connect_to(&setup.rig, &session, &format!("{REGISTRY}:443"));
     assert_eq!(status, 200);
     let mut tls = box_tls(&setup.rig, stream, REGISTRY);
     write!(
         tls,
-        "{line} HTTP/1.1\r\nHost: {REGISTRY}\r\nAccept-Encoding: gzip\r\n\r\n"
+        "{line} HTTP/1.1\r\nHost: {REGISTRY}\r\nAccept-Encoding: gzip\r\n{extra}\r\n"
     )
     .unwrap();
     tls.flush().unwrap();
@@ -197,4 +207,62 @@ fn package_documents_pass_and_writes_are_refused() {
     assert_eq!(body, METADATA.as_bytes());
     let (status, refusal, _) = request(&setup, context, "PUT /example-widget");
     assert_eq!((status, refusal.as_str()), (403, "broker_registry_write"));
+}
+
+#[test]
+fn a_range_request_still_fetches_and_judges_the_whole_artifact() {
+    let setup = setup();
+    let (context, packages) = context(Packages::new(DEFAULT_MIN_RELEASE_AGE));
+    let (status, refusal, body) = request_with(
+        &setup,
+        context,
+        TGZ,
+        "Range: bytes=0-3\r\nIf-Range: \"x\"\r\n",
+    );
+    assert_eq!((status, refusal.as_str()), (403, "broker_package_held"));
+    assert!(!body.windows(4).any(|window| window == &TARBALL[..4]));
+    assert_eq!(packages.holds().len(), 1);
+    let seen = setup.seen.lock().unwrap();
+    assert!(!seen[0].to_ascii_lowercase().contains("range"));
+}
+
+#[test]
+fn an_artifact_below_a_path_prefix_is_judged() {
+    let setup = setup();
+    let (context, packages) = context(Packages::new(DEFAULT_MIN_RELEASE_AGE));
+    let line = "GET /npm/private/example-widget/-/example-widget-1.0.0.tgz";
+    let (status, refusal, _) = request(&setup, context, line);
+    assert_eq!((status, refusal.as_str()), (403, "broker_package_held"));
+    assert_eq!(packages.holds()[0].0, widget("1.0.0"));
+}
+
+#[test]
+fn an_archive_path_that_names_no_artifact_never_leaves_the_box() {
+    let setup = setup();
+    let (context, _) = context(Packages::new(DEFAULT_MIN_RELEASE_AGE));
+    let (status, refusal, _) = request(&setup, context, "GET /files/odd-name.tgz");
+    assert_eq!((status, refusal.as_str()), (403, "broker_package_held"));
+    assert!(setup.seen.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_registry_that_is_also_the_repository_remote_still_judges_downloads() {
+    let setup = setup();
+    let packages = Arc::new(Packages::new(DEFAULT_MIN_RELEASE_AGE));
+    let context = Context {
+        profile: Profile::Standard,
+        pins: Pins::derive(&PinInputs {
+            remotes: vec![format!("https://{REGISTRY}/example-org/widget.git")],
+            user_registries: vec![format!("https://{REGISTRY}/")],
+            ..PinInputs::default()
+        }),
+        credentials: Credentials::default(),
+        reserved_ports: Default::default(),
+        outbox: None,
+        packages: Some(packages.clone()),
+    };
+    let (status, refusal, body) = request(&setup, context, TGZ);
+    assert_eq!((status, refusal.as_str()), (403, "broker_package_held"));
+    assert!(!body.windows(TARBALL.len()).any(|window| window == TARBALL));
+    assert_eq!(packages.holds().len(), 1);
 }

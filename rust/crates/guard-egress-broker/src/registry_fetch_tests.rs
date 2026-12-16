@@ -11,6 +11,7 @@ fn whole(response: &[u8]) -> Option<Whole> {
 fn artifact_paths_name_npm_and_python_artifacts_only() {
     assert!(artifact("/left-pad/-/left-pad-1.3.0.tgz").is_some());
     assert!(artifact("/packages/aa/bb/example_lib-1.0-py3-none-any.whl").is_some());
+    assert!(artifact("/npm/left-pad/-/left-pad-1.3.0.tgz").is_some());
     assert!(artifact("/left-pad").is_none());
     assert!(artifact("/simple/example-lib/").is_none());
 }
@@ -23,6 +24,7 @@ fn a_whole_response_keeps_its_bytes_and_its_body() {
     assert_eq!(read.body, b"hello");
     assert_eq!(read.status, Some(200));
     assert!(!read.coded);
+    assert!(read.complete);
 }
 
 #[test]
@@ -60,4 +62,42 @@ fn an_artifact_is_asked_for_with_no_content_coding() {
     assert!(artifact.contains("User-Agent: npm\r\n"));
     let metadata = String::from_utf8(outgoing_head(&head, "registry.example.test", false)).unwrap();
     assert!(metadata.contains("gzip"));
+}
+
+#[test]
+fn the_status_judged_is_the_one_the_framing_reader_saw() {
+    // A bare-LF interim head: a split on CRLF alone would take the 100.
+    let read = whole(
+        b"HTTP/1.1 100 Continue\n\nHTTP/1.1 206 Partial Content\r\nContent-Length: 1\r\n\r\nx",
+    )
+    .unwrap();
+    assert_eq!(read.status, Some(206));
+}
+
+#[test]
+fn a_response_cut_short_is_not_complete() {
+    let short = whole(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nhello").unwrap();
+    assert_eq!(short.status, Some(200));
+    assert!(!short.complete);
+    let chunked = whole(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhel").unwrap();
+    assert!(!chunked.complete);
+    let no_end =
+        whole(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nhel\r\n").unwrap();
+    assert!(!no_end.complete);
+    let until_close = whole(b"HTTP/1.1 200 OK\r\n\r\nhello").unwrap();
+    assert!(!until_close.complete);
+    let cut_head = whole(b"HTTP/1.1 200 OK\r\nContent-Len").unwrap();
+    assert_eq!(cut_head.status, None);
+}
+
+#[test]
+fn an_artifact_is_asked_for_whole() {
+    let head = parse_head(
+        b"GET /left-pad/-/left-pad-1.3.0.tgz HTTP/1.1\r\nHost: registry.example.test\r\nRange: bytes=0-9\r\nIf-Range: \"tag\"\r\n\r\n",
+    )
+    .unwrap();
+    let artifact = String::from_utf8(outgoing_head(&head, "registry.example.test", true)).unwrap();
+    assert!(!artifact.to_ascii_lowercase().contains("range"));
+    let metadata = String::from_utf8(outgoing_head(&head, "registry.example.test", false)).unwrap();
+    assert!(metadata.contains("Range: bytes=0-9"));
 }

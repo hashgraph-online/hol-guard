@@ -16,7 +16,12 @@ fn artifact(ecosystem: Ecosystem, name: &str, version: &str) -> Artifact {
 }
 
 fn decide(packages: &Packages, artifact: &Artifact, bytes: &[u8]) -> Decision {
-    packages.decide(artifact, &Integrity::of(bytes), now())
+    packages.decide(
+        "registry.example.test",
+        artifact,
+        &Integrity::of(bytes),
+        now(),
+    )
 }
 
 #[test]

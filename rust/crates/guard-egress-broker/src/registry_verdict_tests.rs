@@ -44,7 +44,7 @@ fn npm_paths_that_are_not_one_artifact_name_nothing() {
         "/left-pad",
         "/left-pad/-/other-1.0.0.tgz",
         "/left-pad/-/left-pad-1.0.0.tar",
-        "/a/b/c/-/c-1.0.0.tgz",
+        "/left-pad/-/left-pad-1.0.0%252etgz",
         "/-/npm/v1/security/audits",
         "/left-pad/-/left-pad-.tgz",
         "/left-pad/-/left-pad-1.0.0/../x.tgz",
@@ -67,7 +67,38 @@ fn python_paths_name_their_project_and_version() {
     );
     assert_eq!(python_artifact("/simple/example-lib/"), None);
     assert_eq!(python_artifact("/packages/../x-1.0.tar.gz"), None);
-    assert_eq!(python_artifact("/packages/ab/x%2d1.0.tar.gz"), None);
+    assert_eq!(python_artifact("/packages/ab/x%252d1.0.tar.gz"), None);
+}
+
+#[test]
+fn artifacts_below_a_path_prefix_or_percent_encoded_are_still_named() {
+    let npm = npm_artifact("/npm/private/widget/-/widget-1.0.0.tgz").unwrap();
+    assert_eq!(
+        (npm.name.as_str(), npm.version.as_str()),
+        ("widget", "1.0.0")
+    );
+    let scoped = npm_artifact("/api/npm/%40example-org/widget/-/widget-1.0.0.tgz").unwrap();
+    assert_eq!(scoped.name, "@example-org/widget");
+    let encoded = npm_artifact("/widget/-/widget-1.0.0%2etgz").unwrap();
+    assert_eq!(encoded.name, "widget");
+    let wheel = python_artifact("/simple/example-lib/Example_Lib-1.0-py3-none-any.whl").unwrap();
+    assert_eq!(
+        (wheel.name.as_str(), wheel.version.as_str()),
+        ("example-lib", "1.0")
+    );
+    let sdist = python_artifact("/packages/ab/x%2d1.0.tar.gz").unwrap();
+    assert_eq!((sdist.name.as_str(), sdist.version.as_str()), ("x", "1.0"));
+}
+
+#[test]
+fn an_archive_path_that_names_nothing_is_marked() {
+    assert!(archive_like("/files/odd-name.tgz"));
+    assert!(archive_like("/files/Thing.WHL"));
+    assert!(archive_like("/widget/-/widget-1.0.0%252etgz"));
+    assert!(archive_like("/a/../b"));
+    assert!(!archive_like("/left-pad"));
+    assert!(!archive_like("/@example-org%2fwidget"));
+    assert!(!archive_like("/simple/example-lib/"));
 }
 
 #[test]
@@ -84,7 +115,12 @@ fn python_lockfile_hashes_read_into_the_computed_form() {
 fn a_lockfile_pin_with_matching_integrity_is_silent() {
     let mut packages = Packages::new(DEFAULT_MIN_RELEASE_AGE);
     packages.pin(npm("left-pad", "1.3.0"), Integrity::of(b"tarball").sha512);
-    let decision = packages.decide(&npm("left-pad", "1.3.0"), &Integrity::of(b"tarball"), now());
+    let decision = packages.decide(
+        "registry.example.test",
+        &npm("left-pad", "1.3.0"),
+        &Integrity::of(b"tarball"),
+        now(),
+    );
     assert_eq!(decision, Decision::Pass);
 }
 
@@ -92,7 +128,12 @@ fn a_lockfile_pin_with_matching_integrity_is_silent() {
 fn a_lockfile_pin_for_other_bytes_is_blocked() {
     let mut packages = Packages::new(DEFAULT_MIN_RELEASE_AGE);
     packages.pin(npm("left-pad", "1.3.0"), Integrity::of(b"tarball").sha512);
-    let decision = packages.decide(&npm("left-pad", "1.3.0"), &Integrity::of(b"swapped"), now());
+    let decision = packages.decide(
+        "registry.example.test",
+        &npm("left-pad", "1.3.0"),
+        &Integrity::of(b"swapped"),
+        now(),
+    );
     assert_eq!(decision, Decision::Blocked(Blocked::PinMismatch));
 }
 
@@ -106,7 +147,12 @@ fn a_bad_verdict_blocks_even_a_pinned_artifact() {
             reason: "malicious".into(),
         },
     );
-    let decision = packages.decide(&npm("left-pad", "1.3.0"), &Integrity::of(b"tarball"), now());
+    let decision = packages.decide(
+        "registry.example.test",
+        &npm("left-pad", "1.3.0"),
+        &Integrity::of(b"tarball"),
+        now(),
+    );
     assert_eq!(decision, Decision::Blocked(Blocked::Verdict));
 }
 
@@ -118,7 +164,12 @@ fn a_new_dependency_passes_only_clean_and_past_the_minimum_age() {
     packages.verdict(npm("old", "1.0.0"), clean(b"old", old));
     packages.verdict(npm("young", "1.0.0"), clean(b"young", young));
     let decide = |name: &str, bytes: &[u8]| {
-        packages.decide(&npm(name, "1.0.0"), &Integrity::of(bytes), now())
+        packages.decide(
+            "registry.example.test",
+            &npm(name, "1.0.0"),
+            &Integrity::of(bytes),
+            now(),
+        )
     };
     assert_eq!(decide("old", b"old"), Decision::Pass);
     assert_eq!(decide("young", b"young"), Decision::Held(HoldReason::Young));
@@ -140,7 +191,12 @@ fn an_approved_artifact_passes_whatever_its_age() {
             approved: true,
         },
     );
-    let decision = packages.decide(&npm("fresh", "1.0.0"), &Integrity::of(b"fresh"), now());
+    let decision = packages.decide(
+        "registry.example.test",
+        &npm("fresh", "1.0.0"),
+        &Integrity::of(b"fresh"),
+        now(),
+    );
     assert_eq!(decision, Decision::Pass);
 }
 
@@ -153,8 +209,22 @@ fn guards_own_packages_are_known() {
         version: "9.9.9".into(),
     };
     assert_eq!(
-        packages.decide(&own, &Integrity::of(b"x"), now()),
+        packages.decide("files.pythonhosted.org", &own, &Integrity::of(b"x"), now()),
         Decision::Pass
+    );
+}
+
+#[test]
+fn guards_own_names_from_another_registry_are_not_known() {
+    let packages = Packages::new(DEFAULT_MIN_RELEASE_AGE);
+    let own = Artifact {
+        ecosystem: Ecosystem::PyPi,
+        name: "hol-guard".into(),
+        version: "9.9.9".into(),
+    };
+    assert_eq!(
+        packages.decide("mirror.example.test", &own, &Integrity::of(b"x"), now()),
+        Decision::Held(HoldReason::Unknown)
     );
 }
 

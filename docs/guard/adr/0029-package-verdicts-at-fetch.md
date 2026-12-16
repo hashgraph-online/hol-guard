@@ -36,7 +36,7 @@ In order, first match wins:
 1. A **bad verdict** in the package verdict cache blocks the artifact.
 2. A **lockfile pin** (`package-lock.json`, `bun.lock`, `uv.lock`) passes the artifact when its
    integrity matches and blocks it when it does not.
-3. **First-party packages** (Guard's own) pass.
+3. **First-party packages** (Guard's own) pass, when the public npm or PyPI file host serves them. A mirror or private index could serve anything under the same name, so there they take the ordinary rules.
 4. A **clean verdict** passes when its integrity matches and the release is at least the minimum
    release age old, or the person approved it. A different integrity, or a younger release, is
    held.
