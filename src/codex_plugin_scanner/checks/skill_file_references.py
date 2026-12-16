@@ -16,6 +16,7 @@ from ..ecosystems.agent_plugins import portable_skill_files
 from ..models import CheckResult, Finding, IntegrationResult, Severity
 from ..path_support import read_text_file_within_root
 from ..skill_frontmatter import skill_frontmatter_end
+from .skill_resources import check_skill_resources
 
 _CHECK_NAME = "Local skill file references"
 _RULE_ID = "SKILL_LOCAL_REFERENCE_UNAVAILABLE"
@@ -192,6 +193,14 @@ def check_bundled_skill_references(
     for index, manifest in enumerate(manifests, start=1):
         if standalone_skill_roots and manifest.parent.resolve() in standalone_skill_roots:
             continue
+        layout, layout_gap = check_skill_resources(
+            manifest.parent.resolve(),
+            f"skill-resources:{package_index}:{index}",
+            file_path=manifest.relative_to(scan_root).as_posix(),
+        )
+        checks.append(layout)
+        if layout_gap:
+            gaps.append(layout_gap)
         check, gap = check_skill_file_references(
             manifest.parent,
             f"skill-file-references:{package_index}:{index}",
