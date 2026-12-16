@@ -97,7 +97,7 @@ def check_skills_directory(plugin_dir: Path) -> CheckResult:
     )
 
 
-def _standalone_skill_optional_field_issue(fields: dict[str, object]) -> str | None:
+def skill_optional_field_issue(fields: dict[str, object]) -> str | None:
     for name in ("license", "compatibility", "allowed-tools"):
         if name not in fields:
             continue
@@ -197,7 +197,7 @@ def check_skill_frontmatter(plugin_dir: Path) -> CheckResult:
             issues.append((relative, "name must match its directory and use lowercase hyphenated form"))
         elif standalone_mode and len(description) > 1024:
             issues.append((relative, "description must be at most 1024 characters"))
-        elif standalone_mode and (issue := _standalone_skill_optional_field_issue(fields)):
+        elif standalone_mode and (issue := skill_optional_field_issue(fields)):
             issues.append((relative, issue))
 
     if not issues:
