@@ -18458,6 +18458,32 @@
       "expect": "allow"
     },
     {
+      "id": "omp-workspace-startup-directory",
+      "fix_area": "read",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ls -d src"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "omp-workspace-startup-tracked-settings",
+      "fix_area": "read",
+      "harnesses": [
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git ls-files -- src/settings.ts"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "omp-independent-guide-preview",
       "fix_area": "read",
       "harnesses": [

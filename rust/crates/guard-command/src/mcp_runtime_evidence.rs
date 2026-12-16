@@ -1,12 +1,9 @@
 //! MCP tool-call runtime evidence: the `runtimeAction` record attached to
-//! receipt scanner evidence and the human-readable command text. Faithful
-//! port of the former Python `build_runtime_action_record` and
-//! `extract_mcp_command_text`; Python now only transports DTOs.
+//! receipt scanner evidence and the separate human-readable command text.
 
 use guard_contracts::McpRuntimeEnvelopeV1;
 use regex::Regex;
 use serde_json::{json, Value};
-use std::collections::HashSet;
 use std::sync::OnceLock;
 
 use guard_contracts::{
@@ -90,89 +87,77 @@ fn argument_paths(arguments: Option<&[ArgumentEntry]>) -> Vec<&str> {
         .collect()
 }
 
-fn redact_path(path: &str) -> String {
-    let normalized = path.replace('\\', "/");
-    match normalized.split('/').rfind(|segment| !segment.is_empty()) {
-        Some(last) => format!("[redacted]/{last}"),
-        None => "[redacted-path]".to_owned(),
-    }
-}
-
-fn unique_strings<I, S>(values: I) -> Vec<String>
-where
-    I: IntoIterator<Item = S>,
-    S: AsRef<str>,
-{
-    let mut seen = HashSet::new();
-    let mut ordered = Vec::new();
-    for value in values {
-        let normalized = py_strip(value.as_ref());
-        if normalized.is_empty() || !seen.insert(normalized.to_owned()) {
-            continue;
-        }
-        ordered.push(normalized.to_owned());
-    }
-    ordered
-}
-
-/// `build_runtime_action_record`: `None` when every field is empty.
+/// The call is still a request, including when the eventual decision is deny.
+/// Preserve the v1 arrays for readers, but never populate effects from intent.
 pub fn runtime_action_record(
     tool_description: Option<&str>,
     arguments: Option<&[ArgumentEntry]>,
     risk_categories: &[String],
     envelope: Option<&McpRuntimeEnvelopeV1>,
 ) -> Option<Value> {
-    let mut files_touched: Vec<String> = argument_paths(arguments)
-        .into_iter()
-        .map(redact_path)
-        .collect();
-    let mut domains: Vec<String> = Vec::new();
-    let mut subprocesses: Vec<String> = Vec::new();
-    let mut package_managers: Vec<String> = Vec::new();
-    if let Some(envelope) = envelope {
-        files_touched.extend(envelope.target_paths.iter().map(|path| redact_path(path)));
-        domains.extend(envelope.network_hosts.iter().cloned());
-        if let Some(manager) = envelope.package_manager.as_ref().filter(|m| !m.is_empty()) {
-            package_managers.push(manager.clone());
-        }
-        if let Some(command) = envelope.command.as_ref().filter(|c| !c.is_empty()) {
-            // Python `command.split()[0]` raised on whitespace-only commands;
-            // a command with no program token contributes no subprocess.
-            if let Some(program) = command.split(is_py_space).find(|part| !part.is_empty()) {
-                subprocesses.push(program.to_owned());
-            }
-        }
-    }
-    let claimed: Vec<&str> = match tool_description {
-        Some(description) if !py_strip(description).is_empty() => vec!["tool_description"],
-        _ => Vec::new(),
-    };
-    let observed: Vec<&String> = risk_categories.iter().collect();
-    let sensitive: Vec<&str> = risk_categories
+    let described = tool_description.is_some_and(|value| !py_strip(value).is_empty());
+    let mut indicators = Vec::new();
+    if argument_paths(arguments)
         .iter()
-        .map(String::as_str)
-        .chain(claimed.iter().copied())
-        .chain(risk_categories.iter().map(String::as_str))
-        .filter(|category| sensitive_class_pattern().is_match(category))
-        .collect();
-    for subprocess in &subprocesses {
-        if let Some(found) = package_manager_pattern().captures(subprocess) {
-            package_managers.push(found[1].to_lowercase());
+        .any(|v| !py_strip(v).is_empty())
+        || envelope.is_some_and(|e| e.target_paths.iter().any(|v| !py_strip(v).is_empty()))
+    {
+        indicators.push("path");
+    }
+    if let Some(envelope) = envelope {
+        if envelope
+            .network_hosts
+            .iter()
+            .any(|v| !py_strip(v).is_empty())
+        {
+            indicators.push("network");
+        }
+        let program = envelope
+            .command
+            .as_deref()
+            .and_then(|cmd| cmd.split(is_py_space).find(|v| !v.is_empty()));
+        if program.is_some() {
+            indicators.push("command");
+        }
+        if envelope
+            .package_manager
+            .as_deref()
+            .is_some_and(|v| !py_strip(v).is_empty())
+            || program.is_some_and(|v| package_manager_pattern().is_match(v))
+        {
+            indicators.push("package_manager");
         }
     }
-    let claimed_values: Vec<&str> = claimed;
-    let payload = json!({
-        "claimedCapabilities": claimed_values,
-        "domainsContacted": unique_strings(&domains),
-        "filesTouched": unique_strings(&files_touched),
-        "observedCapabilities": observed,
-        "packageManagersInvoked": unique_strings(&package_managers),
-        "sensitiveDataClasses": unique_strings(sensitive),
-        "subprocessesSpawned": unique_strings(&subprocesses),
-    });
-    let any_value = payload.as_object().is_some_and(|map| {
-        map.values()
-            .any(|v| v.as_array().is_some_and(|a| !a.is_empty()))
-    });
-    any_value.then_some(payload)
+    for risk in risk_categories {
+        let indicator = match py_strip(risk) {
+            "" => continue,
+            "network" | "outbound_network" | "network_egress" => "network",
+            "command_execution" | "runs_shell" | "executes_code" => "command",
+            "reads_files" | "writes_files" | "deletes_files" => "path",
+            value if sensitive_class_pattern().is_match(value) => "sensitive_data",
+            _ => "other_risk",
+        };
+        if !indicators.contains(&indicator) {
+            indicators.push(indicator);
+        }
+    }
+    if !described && indicators.is_empty() {
+        return None;
+    }
+    let claimed = if described {
+        vec!["tool_description"]
+    } else {
+        vec![]
+    };
+    Some(json!({
+        "basis": "request",
+        "requestIndicators": indicators,
+        "claimedCapabilities": claimed,
+        "domainsContacted": [],
+        "filesTouched": [],
+        "observedCapabilities": [],
+        "packageManagersInvoked": [],
+        "sensitiveDataClasses": [],
+        "subprocessesSpawned": [],
+    }))
 }

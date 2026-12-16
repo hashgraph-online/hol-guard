@@ -7,6 +7,14 @@ import { SettingsSaveProofModal } from "./settings-save-proof-modal";
 import { initialWork, validWork, workDocument, WorkFields } from "./network-work-draft";
 
 type DeliveryState = import("./guard-api").AgentNetworkDeliveryState;
+type Delivery = Pick<AgentNetworkPendingContextSend, "binding" | "recipient_uaid" | "message_id">;
+
+function matchesNetwork(binding: unknown, networkId: string): binding is AgentNetworkContextApproval {
+  const value = binding as Partial<AgentNetworkContextApproval> | null;
+  return value?.network_id === networkId && typeof value.recipient_key_id === "string" &&
+    !!value.recipient_key_id && typeof value.effect_digest === "string" && /^[a-f0-9]{64}$/.test(value.effect_digest);
+}
+
 class DraftError extends Error {}
 const deliveryLabels: Record<DeliveryState, string> = {
   accepted: "Accepted by the relay",
@@ -53,7 +61,7 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
   const [work, setWork] = useState<typeof initialWork | null>(null);
   const [envelope, setEnvelope] = useState<Record<string, unknown> | null>(null);
   const [expiresAt, setExpiresAt] = useState("");
-  const [receipt, setReceipt] = useState<Pick<AgentNetworkPendingContextSend, "binding" | "recipient_uaid">>();
+  const [receipt, setReceipt] = useState<Delivery>();
   const binding = receipt?.binding;
   const [finished, setFinished] = useState<ReadonlySet<string>>(() => new Set());
   const [canceled, setCanceled] = useState(false);
@@ -107,11 +115,14 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
     setState(null);
   }
 
-  async function deliver(approved: AgentNetworkContextApproval, clearDraft: boolean) {
+  async function deliver({ binding: approved, message_id }: Delivery, clearDraft: boolean) {
     const result = await submitAgentNetworkHookEffect({ effect: "Submit", binding: approved });
     if (!result?.dispatch || result.review?.decision !== "allow" ||
         typeof result.dispatch.state !== "string" || !Object.hasOwn(deliveryLabels, result.dispatch.state)) {
       throw new DraftError("Guard is waiting for relay confirmation.");
+    }
+    if (result.dispatch.message_id !== message_id) {
+      throw new DraftError("Guard couldn’t match the receipt to this message. Check delivery again.");
     }
     if (result.dispatch.state === "expired" && clearDraft && (work || text)) {
       finish(approved);
@@ -159,7 +170,7 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
         };
         if (!composer.current) return;
         const draft = await prepareAgentNetworkContext({ networkId, recipientKeyId, ...content });
-        if (!composer.current || currentRecipient.current?.uaid !== chosen.uaid) {
+        if (!composer.current || currentRecipient.current?.uaid !== chosen.uaid || currentRecipient.current.key_id !== recipientKeyId) {
           // Encryption can consume the last send before a key update.
           onOutboxChange?.();
           return;
@@ -175,6 +186,10 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
         setEnvelope(packet);
         setExpiresAt(relayExpiry || content.expiresAt);
       }
+      if (typeof packet.message_id !== "string" || !packet.message_id.trim()) {
+        resetSend();
+        throw new DraftError("Guard couldn’t identify this message. Prepare it again.");
+      }
       const approved = await requestContextWorkspace("workspace-grant", {
         action: "approve_network_context_send", scope_id: scopeId, recipient_uaid: chosen.uaid, envelope: packet,
       }, proof).catch((failure: unknown) => {
@@ -188,11 +203,13 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
         onOutboxChange?.();
         return;
       }
-      const candidate = approved.binding as Partial<AgentNetworkContextApproval> | undefined;
-      if (typeof candidate?.effect_digest !== "string") {
-        throw new DraftError("Guard did not confirm the approval. Try again with this draft.");
+      const status = approved.status as { message_id?: unknown } | undefined;
+      if (!matchesNetwork(approved.binding, networkId) || approved.binding.recipient_key_id !== recipientKeyId ||
+          status?.message_id !== packet.message_id) {
+        onOutboxChange?.();
+        throw new DraftError("Guard couldn’t match the approval to this draft. Check pending sends before retrying.");
       }
-      exact = candidate as AgentNetworkContextApproval;
+      exact = approved.binding;
       if (work && Date.parse(String(packet.expires_at)) <= Date.now()) {
         finish(exact);
         resetSend();
@@ -200,10 +217,11 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
         onOutboxChange?.();
         throw new DraftError("This request expired during approval. Review the deadline before sending again.");
       }
-      setReceipt({ binding: exact, recipient_uaid: chosen.uaid });
+      const delivery = { binding: exact, recipient_uaid: chosen.uaid, message_id: packet.message_id };
+      setReceipt(delivery);
       setConfirm(false);
       onOutboxChange?.();
-      await deliver(exact, true);
+      await deliver(delivery, true);
     } catch (failure) {
       showSendError(failure, exact);
     } finally {
@@ -211,14 +229,14 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
     }
   }
 
-  async function checkDelivery(approved: AgentNetworkContextApproval, clearDraft: boolean) {
+  async function checkDelivery(delivery: Delivery, clearDraft: boolean) {
     setCanceled(false);
     setBusy(true);
     setError(null);
     try {
-      await deliver(approved, clearDraft);
+      await deliver(delivery, clearDraft);
     } catch (failure) {
-      showSendError(failure, approved);
+      showSendError(failure, delivery.binding);
     } finally {
       setBusy(false);
     }
@@ -247,10 +265,15 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
     }
   }
 
-  const recoverable = pendingSends.filter((send) => !finished.has(send.binding.effect_digest));
-  const pending = recoverable.find(send => send.binding.effect_digest === binding?.effect_digest);
+  const validSends = pendingSends.filter(send => matchesNetwork(send?.binding, networkId) &&
+    typeof send.message_id === "string" && send.message_id.trim() &&
+    typeof send.recipient_uaid === "string" && send.recipient_uaid.trim());
+  const incomplete = validSends.length !== pendingSends.length;
+  const recoverable = validSends.filter(send => !finished.has(send.binding.effect_digest));
+  const pending = recoverable.find(send => send.binding.effect_digest === binding?.effect_digest &&
+    send.message_id === receipt?.message_id && send.recipient_uaid === receipt.recipient_uaid);
   const unavailable = binding && !envelope && !pending && (state === null || state === "accepted");
-  if (recipients.length === 0 && !binding && recoverable.length === 0 && !error && !canceled) return null;
+  if (recipients.length === 0 && !binding && recoverable.length === 0 && !incomplete && !error && !canceled) return null;
   function cancelButton(send?: AgentNetworkPendingContextSend) {
     return send?.can_cancel === true && send.state === "approved" &&
       <ActionButton variant="quiet" disabled={busy || confirm || (!binding && !!envelope)}
@@ -271,16 +294,17 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
   else if (work) heading = "Request work";
   return <div ref={composer} className="mt-5 space-y-3 rounded-xl border border-slate-200 p-4">
     <h3 ref={title} tabIndex={-1} className="font-medium text-brand-dark">{heading}</h3>
+    {incomplete && <p role="alert">Guard couldn’t match some pending sends to this Network. Refresh to check again.</p>}
     {!binding && recoverable.length > 0 && <ul aria-label="Pending context sends" className="space-y-2">
       {recoverable.map((send) => <li key={send.message_id} className="flex flex-wrap items-center gap-2 text-sm">
         <span className="break-all">{send.recipient_uaid}</span>
         <Badge tone="info">{send.state === "accepted" ? deliveryLabels.accepted : "Awaiting relay confirmation"}</Badge>
         <DeliveryDeadline value={send.expires_at} />
         <ActionButton variant="quiet" disabled={busy || confirm || envelope !== null} onClick={() => {
-          setReceipt({ binding: send.binding, recipient_uaid: send.recipient_uaid });
+          setReceipt(send);
           setExpiresAt(send.expires_at ?? "");
           setState(send.state === "accepted" ? "accepted" : null);
-          void checkDelivery(send.binding, false);
+          void checkDelivery(send, false);
         }}>{send.state === "accepted" ? "Check delivery" : "Resume delivery"}</ActionButton>
         {cancelButton(send)}
       </li>)}
@@ -307,7 +331,8 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
         </select>
       </label>
       <p id={`${id}-privacy`} className="text-sm text-slate-600 sm:col-span-2">
-        Guard sends to the selected recipient. Other members have the group keys and could read a copy. For privacy, use a Network with just the two of you.
+        {chosen ? <>Sending to <bdi className="break-all font-medium">{chosen.uaid}</bdi>. </> : "Guard sends to the selected recipient. "}
+        Other members have the group keys and could read a copy. For privacy, use a Network with just the two of you.
       </p>
       {(epoch != null || work) && <label className="grid gap-1 text-sm font-medium text-brand-dark sm:col-span-2">Send
         <select className="min-h-11 rounded-lg border border-slate-300 bg-white px-3" value={work?.mode ?? "note"}
@@ -373,8 +398,8 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
         <ActionButton variant="quiet" disabled={busy || confirm} onClick={() => {
           resetSend(); setError(null);
         }}>Start over</ActionButton>}
-      {binding && !unavailable && (state === null || state === "accepted") &&
-        <ActionButton variant="quiet" disabled={busy} onClick={() => void checkDelivery(binding, envelope !== null)}>
+      {receipt && !unavailable && (state === null || state === "accepted") &&
+        <ActionButton variant="quiet" disabled={busy} onClick={() => void checkDelivery(receipt, envelope !== null)}>
           {state === "accepted" ? "Check delivery" : "Resume delivery"}
         </ActionButton>}
       {binding && state === null && cancelButton(pending)}
