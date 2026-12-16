@@ -42,6 +42,11 @@ pub(in crate::pretool) fn note_tree_proven(
         (None, false, Some(cwd)) => Path::new(cwd).join(typed),
         (None, false, None) => return false,
     };
+    // The path as written, not the folder it resolves to. A link aimed at a
+    // notes folder would otherwise be searched as that folder.
+    if guard_secure_fs::contains_symlink_component(&typed) {
+        return false;
+    }
     let Ok(root) = canonicalize_text(&typed) else {
         return false;
     };

@@ -167,6 +167,17 @@ fn an_exclusion_does_not_hide_the_files_it_leaves_in() {
 
 #[cfg(unix)]
 #[test]
+fn a_link_to_the_notes_folder_keeps_review() {
+    let (home, work) = fixture();
+    let topics = home.join(TOPICS);
+    let alias = work.join("topics");
+    std::os::unix::fs::symlink(&topics, &alias).unwrap();
+    let command = format!("rg -n runner {}", text(&alias));
+    assert_ne!(shell(&command, &home, &work), "allow");
+}
+
+#[cfg(unix)]
+#[test]
 fn a_link_among_the_notes_keeps_review() {
     let (home, work) = fixture();
     let topics = home.join(TOPICS);

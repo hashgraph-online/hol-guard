@@ -141,6 +141,24 @@ fn grok_names_its_session_in_either_spelling() {
 }
 
 #[test]
+fn a_link_to_groks_own_saved_log_keeps_its_review() {
+    let fixture = Fixture::new("alias");
+    let log = fixture
+        .sessions()
+        .join(OWN_SESSION)
+        .join("terminal/call-01ab.log");
+    let alias = fixture.workspace.join("saved.log");
+    std::os::unix::fs::symlink(&log, &alias).unwrap();
+    let path = alias.to_string_lossy().into_owned();
+    for payload in reads(&path) {
+        assert!(
+            !fixture.allowed("grok", payload.clone(), Some(OWN_SESSION)),
+            "{payload}"
+        );
+    }
+}
+
+#[test]
 fn other_grok_session_state_keeps_its_review() {
     let fixture = Fixture::new("other");
     let other = fixture.sessions().join(OTHER_SESSION);
