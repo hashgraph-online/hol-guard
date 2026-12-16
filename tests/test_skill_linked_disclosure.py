@@ -64,6 +64,17 @@ def test_image_remote_link_and_unlinked_example_are_not_instructions(tmp_path):
     assert check.passed and check.completed
 
 
+@pytest.mark.parametrize(
+    ("markup", "expected"),
+    [("![example [Setup](help.md)](map.png)", []), ("[![Map](map.png)](help.md)", [5])],
+)
+def test_image_description_is_not_a_follow_up_but_outer_link_is(tmp_path, markup, expected):
+    root = _guide(tmp_path, markup)
+    (root / "help.md").write_text(_REQUEST, encoding="utf-8")
+    check, _ = _review(root)
+    assert check.completed and [finding.line_number for finding in check.findings] == expected
+
+
 def test_oversized_instruction_keeps_later_finding_and_reports_partial(tmp_path):
     root = _guide(tmp_path, "[Big](references/big.md)\n\n[Setup](references/help.md)")
     (root / "references/big.md").write_text("X" * 65537, encoding="utf-8")

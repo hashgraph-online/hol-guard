@@ -74,7 +74,9 @@ def _local_path(target: str) -> str | None:
     return None
 
 
-def _local_markdown_targets(blocks: list[Token], body_start: int) -> Iterator[tuple[str, int | None, bool]]:
+def _local_markdown_targets(
+    blocks: list[Token], body_start: int, *, include_image_descriptions: bool = True
+) -> Iterator[tuple[str, int | None, bool]]:
     for block in blocks:
         if block.type != "inline":
             continue
@@ -85,7 +87,7 @@ def _local_markdown_targets(blocks: list[Token], body_start: int) -> Iterator[tu
         pending = list(reversed(block.children or ()))
         while pending:
             child = pending.pop()
-            if child.children:
+            if child.children and (include_image_descriptions or child.type != "image"):
                 pending.extend(reversed(child.children))
             if child.type not in {"link_open", "image"}:
                 continue
@@ -127,7 +129,7 @@ def linked_skill_documents(content: str) -> tuple[dict[Path, int | None], bool]:
         return {}, False
     blocks, complete = _parse_body(body)
     documents: dict[Path, int | None] = {}
-    for target, line, image in _local_markdown_targets(blocks, start):
+    for target, line, image in _local_markdown_targets(blocks, start, include_image_descriptions=False):
         if image or not target or target.endswith("/") or "\x00" in target or "\\" in target:
             continue
         path = Path(target)
