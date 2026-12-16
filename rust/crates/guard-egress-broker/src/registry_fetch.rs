@@ -78,9 +78,7 @@ pub(crate) fn fetch(box_tls: &mut BoxTls, request: &Request<'_>) -> Event {
         Err(refusal) => return deny(box_tls, 502, refusal),
     };
     let exchanges = &session.context.exchanges;
-    let exchange = exchanges
-        .binds(&destination.host)
-        .then_some((exchanges, &destination.host));
+    let exchange = exchange_at(exchanges, destination);
     let outgoing = outgoing_head(
         head,
         &host_header(destination, 443),
@@ -282,6 +280,17 @@ pub(crate) fn read_whole<R: std::io::BufRead>(
         complete: !cut && framed.complete(),
         location: framed.location().map(str::to_owned),
     })
+}
+
+/// The exchange for `destination`, when its host is bound. The real value
+/// goes only to the registry's HTTPS port, the one the credential route
+/// lends on; another port on the host gets none.
+fn exchange_at<'a>(
+    exchanges: &'a crate::exchange::Exchanges,
+    destination: &'a crate::host::Destination,
+) -> Option<(&'a crate::exchange::Exchanges, &'a crate::Host)> {
+    (destination.port == 443 && exchanges.binds(&destination.host))
+        .then_some((exchanges, &destination.host))
 }
 
 #[cfg(test)]

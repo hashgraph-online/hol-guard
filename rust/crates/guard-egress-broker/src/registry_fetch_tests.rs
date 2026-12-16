@@ -168,3 +168,21 @@ fn a_bound_registry_gets_its_placeholder_exchanged() {
         String::from_utf8(outgoing_head(&head, "registry.example.test", true, None)).unwrap();
     assert!(plain.contains(&placeholder));
 }
+
+#[test]
+fn only_the_https_port_gets_the_exchange() {
+    let host = crate::Host::parse("registry.example.test").unwrap();
+    let mut exchanges = crate::exchange::Exchanges::default();
+    exchanges
+        .bind(
+            host.clone(),
+            zeroize::Zeroizing::new("synthetic-exchange-value-0002".to_owned()),
+        )
+        .unwrap();
+    let at = |port| crate::host::Destination {
+        host: host.clone(),
+        port,
+    };
+    assert!(exchange_at(&exchanges, &at(443)).is_some());
+    assert!(exchange_at(&exchanges, &at(8443)).is_none());
+}
