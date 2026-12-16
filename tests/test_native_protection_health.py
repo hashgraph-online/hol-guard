@@ -110,6 +110,13 @@ def test_a_harness_row_the_resident_published_is_returned_whole(monkeypatch, tmp
     assert recorded == [("success", None)]
 
 
+def test_a_harness_row_with_its_mode_is_returned_whole(monkeypatch, tmp_path) -> None:
+    app = _app(enforcement_mode="advisory", enforcement_reasons=["pair_not_qualified"])
+    recorded, _sent = _install(monkeypatch, lambda result: result["payload"].update(apps=[app]))
+    assert _call(tmp_path)["apps"] == [app]
+    assert recorded == [("success", None)]
+
+
 def test_the_request_carries_the_facts_under_the_facts_schema(monkeypatch, tmp_path) -> None:
     _recorded, sent = _install(monkeypatch, lambda result: None)
     _call(tmp_path)
@@ -161,6 +168,14 @@ def test_a_free_form_reason_is_refused_before_it_can_be_sent() -> None:
         lambda result: result["payload"].update(apps=[{"harness": "codex"}]),
         lambda result: result["payload"].update(apps=[_app(state="compromised")]),
         lambda result: result["payload"].update(apps=[_app(checks=[{"check_id": "daemon"}])]),
+        # A mode is a known word with its reasons, and enforced has none.
+        lambda result: result["payload"].update(apps=[_app(enforcement_mode="advisory")]),
+        lambda result: result["payload"].update(apps=[_app(enforcement_mode="boxed", enforcement_reasons=[])]),
+        lambda result: result["payload"].update(apps=[_app(enforcement_mode="advisory", enforcement_reasons="x")]),
+        lambda result: result["payload"].update(apps=[_app(enforcement_mode="advisory", enforcement_reasons=[1])]),
+        lambda result: result["payload"].update(
+            apps=[_app(enforcement_mode="enforced", enforcement_reasons=["box_unavailable"])]
+        ),
     ],
 )
 def test_an_unusable_reply_raises_the_adapter_error_and_records_a_failure(monkeypatch, tmp_path, mutate) -> None:

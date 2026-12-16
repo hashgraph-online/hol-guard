@@ -4,30 +4,70 @@
 
 use crate::shell_structure::ShellCommandSubstitution;
 
-/// Whether the value is a whole double-quoted word of its own, as in `echo
-/// "$(git rev-parse HEAD)"` or `printf '%s\n' "$(date)"`.
+/// Whether the value stands in one complete double-quoted word, as in `echo
+/// "$(git rev-parse HEAD)"`, `echo "$(git rev-parse --short HEAD) $(date)"`
+/// or `printf '%s\n' "[$(date)]"`.
 ///
-/// Such a print shows exactly what the inner command prints alone, which the
-/// caller judges as a command of its own before the projection is used, so
-/// it reaches nothing the inner command does not. The opening quote must
-/// follow a word break and the closing quote must follow the substitution, so
-/// the value is never glued to an option or to the `printf` format. A
-/// `printf` must already have its format as an earlier word: `printf
-/// "$(cat f)"` makes the value the format and keeps review.
+/// Such a print shows what the inner commands print alone, with at most some
+/// punctuation around it. The caller judges each inner command as a command of
+/// its own before the projection is used, so the print reaches nothing they do
+/// not. The opening quote must follow a word break and the closing quote must
+/// end the word, so no value is ever glued to an option or to the `printf`
+/// format. The caller has already found the `printf` format as an earlier
+/// word: `printf "$(cat f)"` makes the value the format and keeps review.
 pub(super) fn whole_quoted_value(
     chars: &[char],
+    spans: &[ShellCommandSubstitution],
     substitution: &ShellCommandSubstitution,
-    printf: bool,
-    words_before: usize,
 ) -> bool {
-    let opens = substitution.start >= 2
-        && chars[substitution.start - 1] == '"'
-        && chars[substitution.start - 2].is_ascii_whitespace();
-    let closes = chars.get(substitution.end) == Some(&'"')
-        && chars
-            .get(substitution.end + 1)
-            .is_none_or(|next| next.is_ascii_whitespace() || matches!(next, ';' | '&' | '|'));
-    opens && closes && (!printf || words_before >= 2)
+    let (mut single, mut escaped) = (false, false);
+    // Where the double-quoted run the walk is in opened.
+    let mut opened = None;
+    for (at, &character) in chars.iter().enumerate() {
+        if spans.iter().any(|span| span.start <= at && at < span.end) {
+            continue;
+        }
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        match character {
+            '\\' if !single => escaped = true,
+            '\'' if opened.is_none() => single = !single,
+            '"' if !single => {
+                let Some(open) = opened.take() else {
+                    opened = Some(at);
+                    continue;
+                };
+                if at < substitution.end {
+                    continue;
+                }
+                // An escaped blank or line break keeps the quote glued to the
+                // word before it.
+                let starts_word = open.checked_sub(1).is_some_and(|before| {
+                    let slashes = chars[..before].iter().rev().take_while(|&&c| c == '\\');
+                    chars[before].is_ascii_whitespace() && slashes.count() % 2 == 0
+                });
+                let ends_word = chars.get(at + 1).is_none_or(|next| {
+                    next.is_ascii_whitespace() || matches!(next, ';' | '&' | '|')
+                });
+                // `"${X:-$(cmd)}"` expands more than the value, so it keeps
+                // the reading every other default gets. A `$` before a blank or
+                // the closing quote is text.
+                let expands = (open..at).any(|inner| {
+                    chars[inner] == '$'
+                        && inner + 1 < at
+                        && !chars[inner + 1].is_ascii_whitespace()
+                        && !spans
+                            .iter()
+                            .any(|span| span.start <= inner && inner < span.end)
+                });
+                return open < substitution.start && starts_word && ends_word && !expands;
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 /// Whether the print adds text of its own to the value, as in `echo

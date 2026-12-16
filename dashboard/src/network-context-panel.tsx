@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { harnessDisplayName } from "./approval-center-utils";
 import { ActionButton, Badge } from "./approval-center-primitives";
 import { listContextWorkspaces, requestContextWorkspace, type ContextProof, type ContextWorkspaceScope } from "./context-assistance/workspaces-api";
 import { fetchSettings, previewAgentNetworkContext, updateAgentNetworkContextProposal, type AgentNetworkContextProposal, type AgentNetworkContextRecipient, type AgentNetworkPendingContextSend } from "./guard-api";
@@ -20,6 +21,16 @@ function currentWork(proposal: AgentNetworkContextProposal, work?: NetworkWorkPr
 
 type Action = "admitted" | "rejected" | "reported";
 type Review = { packageId: string; digest: string; sender: string };
+
+function projectLabel(scope: ContextWorkspaceScope) {
+  const app = scope.app === "dashboard" ? "Every app" : harnessDisplayName(scope.app);
+  return scope.workspace + " · " + (app === "Unknown app" ? scope.app : app);
+}
+
+function sameProject(scope: ContextWorkspaceScope, prior?: ContextWorkspaceScope) {
+  return !!prior && scope.scope_id === prior.scope_id && scope.workspace === prior.workspace && scope.app === prior.app
+    && scope.policy_revision === prior.policy_revision && scope.network_context_workspace_id === prior.network_context_workspace_id;
+}
 
 function matchesSource(review: Review, proposal?: AgentNetworkContextProposal) {
   const source = proposal?.verified_source;
@@ -44,13 +55,13 @@ export function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired
   onRefresh: () => void;
 }) {
   const [workspaces, setWorkspaces] = useState<ContextWorkspaceScope[]>([]);
-  const [scopeId, setScopeId] = useState("");
+  const [selected, setSelected] = useState<ContextWorkspaceScope>();
   const [busy, setBusy] = useState<string | null>(null);
-  const [confirm, setConfirm] = useState<Review & { scopeId: string } | null>(null);
+  const [confirm, setConfirm] = useState<Review & { project: ContextWorkspaceScope } | null>(null);
   const [gate, setGate] = useState<GuardApprovalGatePublicConfig | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [projectStatus, setProjectStatus] = useState<"loading" | "ready" | "unavailable">("loading");
-  const [loadedPreview, setPreview] = useState<Review & { networkId: string; epoch?: number | null; documents: { id: string; text: string }[]; work?: NetworkWorkPreview } | null>(null);
+  const [loadedPreview, setPreview] = useState<Review & { networkId: string; epoch?: number | null; documents: { id: string; text: string }[]; work?: NetworkWorkPreview; profile?: { name: string; profile_tag: string } | null } | null>(null);
   const preview = loadedPreview?.work && (epoch == null || loadedPreview.epoch !== epoch) ? null : loadedPreview;
   useEffect(() => {
     if (loadedPreview && !preview) {
@@ -61,13 +72,15 @@ export function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired
   const previewRequest = useRef<AbortController | null>(null);
   const projectsRequest = useRef<AbortController | null>(null);
   const selectId = useId();
+  const projectPicker = useRef<HTMLSelectElement>(null);
+  const restorePicker = useRef(false);
   const hasRecipients = recipients.length > 0;
   const scopes = workspaces.filter((scope) => scope.network_context_admission === true);
   const visible = proposals.filter((proposal) => !proposal.verified_source || proposal.verified_source.network_id === networkId);
   const hasQuarantine = visible.some(isReviewable);
   const previewProposal = visible.find((proposal) => proposal.package.package_id === preview?.packageId);
   const confirmProposal = visible.find((proposal) => proposal.package.package_id === confirm?.packageId);
-  const confirmProject = scopes.find((scope) => scope.scope_id === confirm?.scopeId);
+  const confirmProject = scopes.find((scope) => sameProject(scope, confirm?.project));
   const confirmingWork = confirmProposal?.package.disclosure_class === "work-request-v1";
 
   const confirmationCurrent = useCallback(() => {
@@ -80,6 +93,12 @@ export function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired
   useEffect(() => () => previewRequest.current?.abort(), [networkId]);
 
   useEffect(() => {
+    if (confirm || !restorePicker.current) return;
+    restorePicker.current = false;
+    projectPicker.current?.focus();
+  }, [confirm]);
+
+  useEffect(() => {
     if (!preview && !confirm) return;
     function checkReview() {
       if (preview && (!isReviewable(previewProposal) || !matchesSource(preview, previewProposal)
@@ -88,6 +107,7 @@ export function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired
         setPreview(null);
       }
       if (confirm && !confirmationCurrent()) {
+        restorePicker.current = !confirmProject;
         setConfirm(null);
         setError("This package or project changed. Review it again before admitting.");
       }
@@ -106,7 +126,7 @@ export function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired
       if (timer !== null) window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", checkReview);
     };
-  }, [preview, confirm, previewProposal, confirmProposal, confirmationCurrent]);
+  }, [preview, confirm, previewProposal, confirmProposal, confirmProject, confirmationCurrent]);
 
   const refreshProjects = useCallback(() => {
     projectsRequest.current?.abort();
@@ -119,17 +139,13 @@ export function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired
       const activeWorkspaces = workspaces.filter((scope) => !scope.revoked);
       const activeScopes = activeWorkspaces.filter((scope) => scope.network_context_admission === true);
       setWorkspaces(activeWorkspaces);
-      setScopeId((selected) => activeScopes.some((scope) => scope.scope_id === selected) ? selected : "");
-      setConfirm((pending) => {
-        if (!pending || !activeScopes.some((scope) => scope.scope_id === pending.scopeId)) return null;
-        return pending;
-      });
+      setSelected((prior) => activeScopes.find((scope) => sameProject(scope, prior)));
       setGate(settings.settings.approval_gate ?? null);
       setProjectStatus("ready");
     }).catch(() => {
       if (controller.signal.aborted) return;
       setWorkspaces([]);
-      setScopeId("");
+      setSelected(undefined);
       setConfirm(null);
       setProjectStatus("unavailable");
     });
@@ -210,7 +226,7 @@ export function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired
           return;
         }
         setPreview({ networkId, epoch, packageId, sender: proposal.verified_source.sender_key_id,
-          digest: result.ciphertext_digest, documents: result.documents, work: result.work });
+          digest: result.ciphertext_digest, documents: result.documents, work: result.work, profile: result.sender });
       }
     } catch {
       if (!controller.signal.aborted) setError("This package is no longer available to preview.");
@@ -231,11 +247,12 @@ export function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired
     {visible.length === 0 && <p className="text-sm text-slate-500">No context packages have arrived in this Network.</p>}
     {hasQuarantine && scopes.length > 0 && <div>
       <label htmlFor={selectId} className="block text-sm font-medium text-brand-dark">CIGAR project</label>
-      <select id={selectId} value={scopeId} onChange={(event) => setScopeId(event.target.value)}
+      <select ref={projectPicker} id={selectId} value={selected?.scope_id ?? ""}
+        onChange={(event) => setSelected(scopes.find(scope => scope.scope_id === event.target.value))}
         disabled={busy !== null || confirm !== null || projectStatus !== "ready"}
         className="mt-1 min-h-11 w-full max-w-lg rounded-lg border border-slate-300 bg-white px-3 text-sm text-brand-dark">
         <option value="">Choose a saved project</option>
-        {scopes.map((scope) => <option key={scope.scope_id} value={scope.scope_id}>{scope.workspace} · {scope.app}</option>)}
+        {scopes.map((scope) => <option key={scope.scope_id} value={scope.scope_id}>{projectLabel(scope)}</option>)}
       </select>
     </div>}
     {hasQuarantine && scopes.length === 0 && <div className="flex flex-wrap items-center gap-2">
@@ -248,8 +265,8 @@ export function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired
       const restoredScope = proposal.cigar_scope_id
         ? scopes.find((scope) => scope.network_context_workspace_id === proposal.cigar_scope_id)
         : null;
-      const destination = proposal.cigar_scope_id ? restoredScope?.scope_id ?? "" : scopeId;
-      const canAdmit = projectStatus === "ready" && destination !== "" && scopes.some((scope) => scope.scope_id === destination);
+      const destination = proposal.cigar_scope_id ? restoredScope : selected;
+      const canAdmit = projectStatus === "ready" && !!destination;
       const expired = Date.parse(proposal.package.expires_at) <= Date.now();
       const digest = proposal.verified_source?.ciphertext_digest;
       const sender = proposal.verified_source?.sender_key_id;
@@ -273,12 +290,16 @@ export function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired
           <div className="min-w-0">
             <p className="font-medium text-brand-dark">{isWork ? "Work request" : "Context note"}</p>
             {sender && <p className="mt-1 break-all text-sm font-medium text-brand-dark">From <bdi>{sender}</bdi></p>}
+            {shown && preview.profile && <div className="mt-1 break-words text-sm">
+              Sent as <bdi className="font-medium">{preview.profile.name}</bdi> · Name supplied by the sending device
+              <details><summary>Profile at send time</summary><code className="break-all">{preview.profile.profile_tag}</code></details>
+            </div>}
             {!isWork && <p className="mt-1 break-all text-sm text-slate-600">
               <bdi>{proposal.package.disclosure_class}</bdi> · revision {proposal.package.revision} · Package <bdi>{id}</bdi>
             </p>}
             {isWork && proposal.state === "admitted" && <p className="mt-1 text-sm">Open Work to check the request. Execution needs separate approval.</p>}
             {!sender && <p className="mt-1 text-sm text-slate-600">Locally staged · Sender unverified</p>}
-            {restoredScope && proposal.state === "quarantined" && <p className="mt-1 text-sm text-slate-600">Bound project · {restoredScope.workspace}</p>}
+            {restoredScope && proposal.state === "quarantined" && <p className="mt-1 text-sm text-slate-600">Bound project · {projectLabel(restoredScope)}</p>}
           </div>
           <Badge tone={tone}>
             {expired && proposal.state === "quarantined" ? "Expired" : proposal.state}
@@ -291,8 +312,9 @@ export function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired
           </ActionButton>}
           {digest && sender && <ActionButton disabled={busy !== null || !canAdmit || expired || (isWork && !work)}
             onClick={() => {
-              if (gate?.enabled) setConfirm({ packageId: id, scopeId: destination, digest, sender });
-              else void admit(id, destination, digest);
+              if (!destination) return;
+              if (gate?.enabled) setConfirm({ packageId: id, project: destination, digest, sender });
+              else void admit(id, destination.scope_id, digest);
             }}>{admissionLabel}</ActionButton>}
           <ActionButton variant="quiet" disabled={busy !== null} onClick={() => void dismiss(id, digest, "reject")}>
             {proposal.cigar_scope_id ? "Discard local review" : "Reject"}
@@ -314,11 +336,11 @@ export function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired
       </div>;
     })}
     <SettingsSaveProofModal open={confirm !== null} mode="verify-save" gate={gate} title="Confirm context admission"
-      detail={confirmProject && confirm ? `Import evidence from ${confirm.sender} into ${confirmProject.workspace}. Agents with project access can use it while the sender remains in the Network and the package is current.` : "Review the destination project before admitting evidence."}
+      detail={confirmProject && confirm ? `Import evidence from ${confirm.sender} into ${projectLabel(confirmProject)}. Agents with project access can use it while the sender remains in the Network and the package is current.` : "Review the destination project before admitting evidence."}
       confirmLabel={confirmingWork ? "Add to Work for review" : "Admit to CIGAR"} pending={busy !== null || projectStatus !== "ready"} error={error}
       onCancel={() => { if (!busy) setConfirm(null); }}
       onConfirm={(proof) => {
-        if (confirm && confirmationCurrent()) void admit(confirm.packageId, confirm.scopeId, confirm.digest, proof);
+        if (confirm && confirmationCurrent()) void admit(confirm.packageId, confirm.project.scope_id, confirm.digest, proof);
       }} />
   </div>;
 }

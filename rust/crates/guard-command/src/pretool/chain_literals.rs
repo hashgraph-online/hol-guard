@@ -587,7 +587,7 @@ pub(crate) fn ordinary_name(name: &str) -> bool {
             .any(|prefix| upper.starts_with(prefix))
         && !CREDENTIAL_MARKERS
             .split_ascii_whitespace()
-            .any(|marker| upper.contains(marker))
+            .any(|marker| shell_variable::author_names::carries_marker(&upper, marker))
 }
 
 /// `Some` when the stage's command can neither set a variable nor run text

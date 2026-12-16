@@ -34,8 +34,10 @@ os.environ["HOL_GUARD_NATIVE"] = "auto"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 try:
-    from codex_plugin_scanner.guard.store_command_activity_api import StoreCommandActivityApiMixin  # noqa: F401
+    from codex_plugin_scanner.guard.store_command_activity_api import StoreCommandActivityApiMixin
 except ImportError:
+    sys.exit("refusing to record: the original Python read implementation is gone")
+if not hasattr(StoreCommandActivityApiMixin, "list_command_activity_page"):
     sys.exit("refusing to record: the original Python read implementation is gone")
 
 from command_activity_read_scenarios import SCENARIOS, seed_statements

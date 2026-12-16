@@ -89,7 +89,9 @@ pub(crate) fn evaluate_codex_request_resume_request(
     })
 }
 
-fn evaluate(request: &CodexRequestResumeRequestV1) -> Result<Outcome, &'static str> {
+pub(crate) fn validated_path(
+    request: &CodexRequestResumeRequestV1,
+) -> Result<std::path::PathBuf, &'static str> {
     if request.schema != CODEX_REQUEST_RESUME_REQUEST_SCHEMA
         || request.approval_request_id.is_empty()
         || request.now.is_empty()
@@ -99,9 +101,12 @@ fn evaluate(request: &CodexRequestResumeRequestV1) -> Result<Outcome, &'static s
         return Err(INVALID);
     }
     crate::codex_request_resume_worker::validate(request)?;
-    let path =
-        crate::local_store_read::require_store_path(&request.store_path, &request.guard_home)
-            .map_err(|_| "native_codex_request_resume_path_invalid")?;
+    crate::local_store_read::require_store_path(&request.store_path, &request.guard_home)
+        .map_err(|_| "native_codex_request_resume_path_invalid")
+}
+
+fn evaluate(request: &CodexRequestResumeRequestV1) -> Result<Outcome, &'static str> {
+    let path = validated_path(request)?;
     // The caller can time out while the send is still running. Keep recovery
     // away from its database until the resident has recorded the outcome.
     let _retry_storage_gate = if may_send(&request.call) {
@@ -208,6 +213,22 @@ pub(crate) fn seed(connection: &Connection, call: &Call<'_>) -> StoreResult<Opti
     store::resume(connection, call.request_id)
 }
 
+// Only known pre-send failures can be retried automatically. A disconnected
+// socket after a write is not proof that the chat did not receive the turn.
+pub(crate) fn uncertain_delivery(resume: &Value) -> bool {
+    resume["status"] == "failed"
+        && !matches!(
+            resume["reason"].as_str(),
+            Some(
+                "socket_not_available"
+                    | "unsafe_socket_path"
+                    | "session_target_changed"
+                    | "session_not_found"
+                    | "unsafe_thread_id"
+            )
+        )
+}
+
 /// `retry_request_resume`.
 pub(crate) fn retry(
     connection: &Connection,
@@ -247,6 +268,10 @@ pub(crate) fn retry(
             return Ok(Outcome::Resume(Some(resume)));
         }
         Some("in_progress") => return Ok(Outcome::Resume(Some(resume))),
+        // A lost turn acknowledgement cannot authorize automatic redelivery.
+        Some("failed") if expected_action.is_some() && !force && uncertain_delivery(&resume) => {
+            return Ok(Outcome::Resume(Some(resume)))
+        }
         _ => {}
     }
     let update = ResumeUpdate {

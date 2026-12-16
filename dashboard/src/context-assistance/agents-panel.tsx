@@ -7,7 +7,7 @@ import type { GuardApprovalGatePublicConfig } from "../guard-types";
 import { harnessDisplayName } from "../approval-center-utils";
 import { SettingsSaveProofModal, type SettingsSaveProofCredentials } from "../settings-save-proof-modal";
 import { ContextAssistanceApiError } from "./api";
-import { authorizeContextAgentSession, grantContextWorkspace, listContextAgentSessions, revokeContextAgentSession,
+import { authorizeContextAgentSession, grantContextWorkspace, listContextAgentSessions, listContextWorkspaces, revokeContextAgentSession,
   type ContextAgentSession, type ContextWorkspaceScope } from "./workspaces-api";
 
 const empty = "rounded-2xl border border-dashed border-brand-dark/15 px-5 py-6 text-center text-sm text-brand-dark/70";
@@ -18,6 +18,24 @@ export const CONNECTABLE_APPS = ["cursor", "codex", "claude-code", "copilot", "g
 const folderName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 
 type Choice = { workspace?: string; app?: string; read: boolean; propose: boolean };
+type Review = { session: ContextAgentSession; app: string; workspace: string; saved?: ContextWorkspaceScope;
+  files: string[]; read: boolean; propose: boolean };
+
+function accessSummary(review: Review) {
+  let notes = "Shared notes are off.";
+  if (review.propose) notes = "It can read approved notes and suggest new ones for review.";
+  else if (review.read) notes = "It can read approved notes only.";
+  return notes + (review.saved?.network_context_admission || review.saved?.network_context_workspace_id
+    ? " Results may include reviewed Network context." : "");
+}
+
+function sameFiles(paths: string[], reviewed: string[]) {
+  return paths.length === reviewed.length && paths.every((path, index) => path === reviewed[index]);
+}
+
+function accessChanged() {
+  return new ContextAssistanceApiError("context_access_changed", "Project access changed. Refresh the page and review access again.");
+}
 type Props = {
   ready: boolean; enabled: boolean; dirty: boolean; generation: string | null; scopes: ContextWorkspaceScope[];
   gate: GuardApprovalGatePublicConfig | null; sharingAllowed?: boolean;
@@ -40,7 +58,7 @@ export function pickedFiles(scopes: ContextWorkspaceScope[], workspace: string):
 export function ContextAgentsPanel({ ready, enabled, dirty, generation, scopes, gate, sharingAllowed = false, onGranted }: Props) {
   const [sessions, setSessions] = useState<ContextAgentSession[]>([]);
   const [choices, setChoices] = useState<Record<string, Choice>>({});
-  const [confirm, setConfirm] = useState<ContextAgentSession | null>(null);
+  const [confirm, setConfirm] = useState<Review | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -54,7 +72,18 @@ export function ContextAgentsPanel({ ready, enabled, dirty, generation, scopes, 
   const appOptions = CONNECTABLE_APPS.map((app) => ({ value: app, label: harnessDisplayName(app) }));
   const choice = (session: ContextAgentSession): Choice => choices[session.session_id] ?? { read: false, propose: false };
   const choose = (session: ContextAgentSession, change: Partial<Choice>) =>
-    setChoices((values) => ({ ...values, [session.session_id]: { ...choice(session), ...change } }));
+    setChoices((values) => ({ ...values, [session.session_id]: { ...choice(session),
+      ...(change.app || change.workspace ? { read: false, propose: false } : {}), ...change } }));
+
+  function reviewFor(session: ContextAgentSession): Review | null {
+    const { workspace, app, read, propose } = choice(session);
+    if (!workspace || !app || !projects.includes(workspace)) return null;
+    const saved = appScope(scopes, workspace, app);
+    if (saved && !saved.sharing) return null;
+    return { session, workspace, app, saved, files: saved?.sources.map((source) => source.path) ?? pickedFiles(scopes, workspace),
+      read: saved?.sharing?.notes.read ?? (sharingAllowed && read),
+      propose: saved?.sharing?.notes.propose ?? (sharingAllowed && read && propose) };
+  }
 
   const refresh = useCallback(async () => {
     if (!allowed || pending.current) return;
@@ -76,27 +105,38 @@ export function ContextAgentsPanel({ ready, enabled, dirty, generation, scopes, 
     return () => { revision.current += 1; request.current?.abort(); if (timer !== null) window.clearInterval(timer); };
   }, [allowed, generation, refresh]);
 
-  async function perform(session: ContextAgentSession, credentials?: SettingsSaveProofCredentials, revoke = false) {
+  async function perform(session: ContextAgentSession, review?: Review, credentials?: SettingsSaveProofCredentials) {
     if (pending.current) return;
-    const { workspace, app, read, propose } = choice(session);
-    if (!revoke && (dirty || !workspace || !app)) return;
+    if (review && (dirty || !allowed)) return;
     pending.current = true;
     const id = ++revision.current;
     request.current?.abort();
     const controller = new AbortController(); request.current = controller;
     setBusy(true); setError(null);
     try {
-      if (revoke) await revokeContextAgentSession(session.session_id, controller.signal);
+      if (!review) await revokeContextAgentSession(session.session_id, controller.signal);
       else {
-        let scope = appScope(scopes, workspace!, app!);
+        const { workspace, app, saved, files, read, propose } = review;
+        const latest = await listContextWorkspaces(controller.signal);
+        let scope = appScope(latest, workspace, app);
+        if (scope?.scope_id !== saved?.scope_id || scope?.policy_revision !== saved?.policy_revision
+            || scope?.network_context_admission !== saved?.network_context_admission
+            || scope?.network_context_workspace_id !== saved?.network_context_workspace_id
+            || !latest.some((item) => !item.revoked && item.workspace === workspace)
+            || !sameFiles(scope?.sources.map((source) => source.path) ?? pickedFiles(latest, workspace), files)) throw accessChanged();
         let proof = credentials;
         if (!scope) {
-          scope = await grantContextWorkspace(workspace!, pickedFiles(scopes, workspace!), credentials, controller.signal, app,
-            sharingAllowed ? { read, propose: read && propose } : undefined);
+          const grant = await grantContextWorkspace(workspace, files, credentials, controller.signal, app,
+            sharingAllowed ? { read, propose } : undefined);
+          // Only the list response includes the Network permissions needed for the next pairing.
+          scope = appScope(await listContextWorkspaces(controller.signal), workspace, app);
+          if (!scope || scope.scope_id !== grant.scope_id || scope.policy_revision !== grant.policy_revision) throw accessChanged();
           onGranted?.(scope);
           // An authenticator code works once; Guard accepts the password again for the next step.
           proof = credentials?.currentPassword ? { currentPassword: credentials.currentPassword } : credentials;
         }
+        if (scope.revoked || scope.app !== app || scope.workspace !== workspace || !sameFiles(scope.sources.map((source) => source.path), files)
+            || scope.sharing?.notes.read !== read || scope.sharing.notes.propose !== propose) throw accessChanged();
         await authorizeContextAgentSession(session.session_id, scope.scope_id, proof, controller.signal);
       }
       if (revision.current === id) setConfirm(null);
@@ -109,17 +149,17 @@ export function ContextAgentsPanel({ ready, enabled, dirty, generation, scopes, 
     }
   }
 
-  const asked = confirm ? choice(confirm) : null;
   return <section aria-label="Connect another app" className="space-y-4">
     <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
       <div><h3 className={versionHeading}>Connect another app</h3>
-        <p className={versionLead}>Apps with automatic prompt context (Claude Code, Codex, Devin, Pi, Oh My Pi, Muse, ZCode, Kimi, Qoder and Cline) need nothing here. Other apps, like Cursor, can ask CIGAR for files through Guard's tool server (MCP). When one asks, it shows up here with a short code. Check it matches the code your app shows, then choose the project.</p></div>
+        <p className={versionLead}>Apps with automatic prompt context can already use CIGAR. To connect through Guard’s tool server (MCP), match the code here with the one in your app. Guard can’t identify the app from the connection. Only connect if you requested it and the codes match.</p></div>
       {allowed ? <button className={versionQuiet} type="button" disabled={busy} onClick={() => { setError(null); void refresh(); }}><HiMiniArrowPath aria-hidden="true" className="size-4" />Check for apps</button> : null}
     </div>
     {!allowed ? <p className={empty}>Turn on CIGAR and let it read project files to connect other apps.</p> : <>
       {error || statusError ? <p role="alert" className="cigar-note">{error ?? statusError}</p> : null}
       {sessions.length === 0 ? <p className={empty}>No app is asking to connect right now.</p> : <ul className="space-y-3">{sessions.map((session) => {
         const current = choice(session);
+        const review = reviewFor(session);
         const connected = scopes.find((scope) => scope.scope_id === session.scope_id);
         return <li key={session.session_id}><section aria-label={`App connection ${session.session_id}`}
           className={"space-y-3 rounded-2xl border p-4 sm:p-5 " + (session.phase === "pending" ? "border-brand-blue/25 bg-brand-blue/[0.03]" : "border-brand-dark/10 bg-white")}>
@@ -138,23 +178,27 @@ export function ContextAgentsPanel({ ready, enabled, dirty, generation, scopes, 
                 <SelectMenu labelledBy={`${idBase}-${session.session_id}-project`} className="mt-1.5 w-full" disabled={busy || dirty} placeholder="Choose a project"
                   value={current.workspace ?? ""} options={projectOptions} onChange={(workspace) => choose(session, { workspace })} /></div>
             </div>}
-            {sharingAllowed && projects.length ? <div className="space-y-0.5 rounded-xl bg-surface-1/70 px-3 py-1.5 text-sm text-brand-dark/80">
+            {review?.saved && <p role="status" className="break-words rounded-xl bg-surface-1 px-3 py-3 text-sm text-brand-dark">
+              Saved access for {harnessDisplayName(review.app)} in {review.workspace}. {accessSummary(review)}
+            </p>}
+            {current.app && current.workspace && !review && <p role="alert">Refresh the page to verify project access before connecting.</p>}
+            {sharingAllowed && review && !review.saved && <div className="space-y-0.5 rounded-xl bg-surface-1/70 px-3 py-1.5 text-sm text-brand-dark/80">
               <label className="flex min-h-11 cursor-pointer items-center gap-3"><input type="checkbox" className="size-4 accent-brand-blue" checked={current.read} disabled={busy || dirty}
                 onChange={(event) => choose(session, { read: event.target.checked, propose: event.target.checked && current.propose })} />Let it read shared notes you approved</label>
               <label className="flex min-h-11 cursor-pointer items-center gap-3"><input type="checkbox" className="size-4 accent-brand-blue" checked={current.propose} disabled={busy || dirty || !current.read}
                 onChange={(event) => choose(session, { propose: event.target.checked })} />Let it suggest new notes for you to review</label>
-            </div> : null}
-            <button className={versionPrimary} type="button" disabled={busy || dirty || !current.app || !current.workspace}
-              onClick={() => { if (gate?.enabled) setConfirm(session); else void perform(session); }}>Connect</button>
+            </div>}
+            <button className={versionPrimary} type="button" disabled={busy || dirty || !review}
+              onClick={() => { if (!review) return; if (gate?.enabled) setConfirm(review); else void perform(session, review); }}>Connect</button>
           </> : <p className="break-all text-sm text-brand-dark/75">{connected ? `${harnessDisplayName(connected.app)} · ${folderName(connected.workspace)}` : "This project is gone. Disconnect, then connect the app again."}</p>}
-          <button className={versionQuiet + " text-red-700 hover:bg-red-50 hover:text-red-800"} type="button" disabled={busy} onClick={() => void perform(session, undefined, true)}>
+          <button className={versionQuiet + " text-red-700 hover:bg-red-50 hover:text-red-800"} type="button" disabled={busy} onClick={() => void perform(session)}>
             {session.phase === "pending" ? "Turn down" : "Disconnect"}</button>
         </section></li>;
       })}</ul>}
     </>}
     <SettingsSaveProofModal open={confirm !== null} mode="verify-save" gate={gate} title="Connect this app"
-      detail={asked?.app && asked.workspace ? `${harnessDisplayName(asked.app)} (code ${confirm?.session_id ?? ""}) can ask CIGAR for files in ${folderName(asked.workspace)} for the next few minutes.${sharingAllowed ? ` Shared notes: ${asked.read ? "it can read the ones you approved" : "off"}${asked.read && asked.propose ? ", and it can suggest new ones for you to review" : ""}.` : ""} This does not approve any command.` : ""}
+      detail={confirm ? `${harnessDisplayName(confirm.app)} (code ${confirm.session.session_id}) can ask CIGAR for context from ${confirm.workspace} for the next few minutes. ${accessSummary(confirm)} This does not approve any command.` : ""}
       confirmLabel="Connect" pending={busy} error={error} onCancel={() => { if (!busy) setConfirm(null); }}
-      onConfirm={(credentials) => { if (confirm) void perform(confirm, credentials); }} />
+      onConfirm={(credentials) => { if (confirm) void perform(confirm.session, confirm, credentials); }} />
   </section>;
 }

@@ -4,6 +4,7 @@
 //! the workspace sandbox as issued instead of asking the person. The gate is
 //! off by default and lives in the Guard home (`guard_command::contained_entry`),
 //! where the hook and the sink both read it. This module only edits that file.
+//! `hol-guard sandbox mode` is handed to `sandbox_mode_cli`.
 
 use std::collections::BTreeSet;
 use std::io::Write;
@@ -50,6 +51,15 @@ struct Options {
 
 /// Run `sandbox` with the arguments after it; the process exit code.
 pub(crate) fn run(argv: &[String]) -> i32 {
+    #[cfg(unix)]
+    if let Some(forwarded) = envelope_arguments(argv) {
+        return crate::contained_workspace_sink::run_envelope(&forwarded);
+    }
+    if let Some(index) = subcommand_index(argv).filter(|&index| argv[index] == "mode") {
+        let mut rest = argv.to_vec();
+        rest.remove(index);
+        return crate::sandbox_mode_cli::run(&rest);
+    }
     let stdout = std::io::stdout();
     let stderr = std::io::stderr();
     let (mut out, mut err) = (stdout.lock(), stderr.lock());
@@ -71,6 +81,42 @@ pub(crate) fn run(argv: &[String]) -> i32 {
             2
         }
     }
+}
+
+/// The arguments of `sandbox envelope`, with the `--guard-home` the CLI
+/// puts in front of the verb moved after it.
+#[cfg(unix)]
+fn envelope_arguments(argv: &[String]) -> Option<Vec<String>> {
+    let (home, rest) = match argv {
+        [flag, home, rest @ ..] if flag == "--guard-home" => (Some(home), rest),
+        _ => (None, argv),
+    };
+    let [verb, rest @ ..] = rest else {
+        return None;
+    };
+    if verb != crate::contained_workspace_sink::ENVELOPE_VERB {
+        return None;
+    }
+    let mut forwarded = Vec::with_capacity(rest.len() + 2);
+    if let Some(home) = home {
+        forwarded.extend(["--guard-home".to_owned(), home.clone()]);
+    }
+    forwarded.extend(rest.iter().cloned());
+    Some(forwarded)
+}
+
+/// Where the first word that is not an option or an option's value sits.
+/// The public command puts `--guard-home DIR` ahead of the subcommand.
+fn subcommand_index(argv: &[String]) -> Option<usize> {
+    let mut index = 0;
+    while let Some(item) = argv.get(index) {
+        match item.as_str() {
+            "--guard-home" | "--harness" => index += 2,
+            option if option.starts_with('-') => index += 1,
+            _ => return Some(index),
+        }
+    }
+    None
 }
 
 fn parse(argv: &[String]) -> Result<Options, String> {

@@ -368,48 +368,7 @@ fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
         }
         prompted.push(root);
     }
-    // A Guard home inside the workspace is hidden whole; the overlay check
-    // refuses any change under it.
-    if let Some(guard_home) = input
-        .guard_home
-        .as_deref()
-        .and_then(|guard_home| {
-            crate::contained_entry::guard_home_within(&input.workspace, guard_home)
-        })
-        .filter(|guard_home| guard_home.is_dir())
-    {
-        masks.retain(|(path, _)| !path.starts_with(&guard_home));
-        masks.push((guard_home, true));
-    }
-    masks.sort();
-    masks.dedup();
-    // A mask inside a hidden directory has nothing to mount over.
-    let hidden: Vec<PathBuf> = masks
-        .iter()
-        .filter(|(_, directory)| *directory)
-        .map(|(path, _)| path.clone())
-        .collect();
-    masks.retain(|(path, _)| {
-        !hidden
-            .iter()
-            .any(|directory| path != directory && path.starts_with(directory))
-    });
-    // A committed, secret-free document those patterns name, which the read
-    // review already opens, is bound read-only over itself instead of being
-    // hidden, so a recursive search can read it and nothing can write,
-    // replace or rename it. Only a file the walk itself masked, outside every
-    // hidden directory, is reopened.
-    let documents: Vec<PathBuf> =
-        crate::pretool::search_scope_tracked::sandbox_readable_documents(&input.workspace)
-            .into_iter()
-            .filter(|document| {
-                masks.contains(&(document.clone(), false))
-                    && !masks
-                        .iter()
-                        .any(|(path, directory)| *directory && document.starts_with(path))
-            })
-            .collect();
-    masks.retain(|(path, directory)| *directory || !documents.contains(path));
+    let (masks, documents) = masks::settle(masks, &input.workspace, input.guard_home.as_deref());
     let mut argv = base_argv(&backend, &exec_roots);
     for file in &input.read_files {
         let regular = std::fs::symlink_metadata(file).is_ok_and(|meta| meta.file_type().is_file());
@@ -447,23 +406,7 @@ fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
     }
     let workspace = input.workspace.to_string_lossy().into_owned();
     argv.extend(overlay_argv(&workspace, &input.upper, &input.work));
-    for (path, directory) in masks {
-        let path = path.to_string_lossy().into_owned();
-        if directory {
-            argv.extend([
-                "--tmpfs".to_owned(),
-                path.clone(),
-                "--remount-ro".to_owned(),
-                path,
-            ]);
-        } else {
-            argv.extend(["--ro-bind".to_owned(), "/dev/null".to_owned(), path]);
-        }
-    }
-    for document in documents {
-        let document = document.to_string_lossy().into_owned();
-        argv.extend(["--ro-bind".to_owned(), document.clone(), document]);
-    }
+    argv.extend(masks::mount_argv(masks, documents));
     if let Some(broker) = &input.broker {
         argv.extend(broker_argv(broker, &input.private_root)?);
     }
@@ -556,9 +499,16 @@ pub fn remove_overlay_root(root: &Path) {
     let _ = fs::remove_dir_all(root);
 }
 
+#[path = "workspace_linux_envelope.rs"]
+mod envelope;
+pub use envelope::{
+    ENVELOPE_BROKER_SOCKET, ENVELOPE_HOOK_SOCKET, ENVELOPE_PROBE, ENVELOPE_TRUST_DIR,
+    STRICT_VM_MARKER,
+};
+
 pub(super) fn evaluate(operation: &str, input: &Value) -> Option<Value> {
     if operation != "workspace_bubblewrap_argv" {
-        return None;
+        return envelope::evaluate(operation, input);
     }
     let result = serde_json::from_value::<Input>(input.clone())
         .map_err(|_| invalid())
