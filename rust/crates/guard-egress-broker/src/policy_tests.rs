@@ -15,6 +15,7 @@ fn context(profile: Profile) -> Context {
         credentials: Credentials::default(),
         reserved_ports: [7000, 5474].into_iter().collect(),
         outbox: None,
+        packages: None,
     }
 }
 
@@ -205,4 +206,69 @@ fn refusal_codes_are_distinct() {
     ];
     let codes: BTreeSet<_> = all.iter().map(|r| r.code()).collect();
     assert_eq!(codes.len(), all.len());
+}
+
+#[test]
+fn package_registries_are_mediated_only_when_the_session_checks_packages() {
+    let packages = std::sync::Arc::new(crate::registry_verdict::Packages::new(
+        crate::registry_verdict::DEFAULT_MIN_RELEASE_AGE,
+    ));
+    let pins = Pins::derive(&PinInputs {
+        user_registries: vec!["https://npm.example.test/".into()],
+        project_registries: vec!["https://mirror.example.test/".into()],
+        catalog_hosts: vec!["registry.npmjs.org".into(), "docs.example.test".into()],
+        ..PinInputs::default()
+    });
+    let checked = Context {
+        pins: pins.clone(),
+        packages: Some(packages),
+        ..context(Profile::Standard)
+    };
+    let unchecked = Context {
+        pins,
+        ..context(Profile::Standard)
+    };
+    for (host, source) in [
+        ("npm.example.test:443", PinSource::UserRegistry),
+        ("mirror.example.test:443", PinSource::ProjectRegistry),
+        ("registry.npmjs.org:443", PinSource::ReadCatalog),
+    ] {
+        assert_eq!(
+            route(&checked, &at(host)),
+            Route::Registry(source),
+            "{host}"
+        );
+        assert_ne!(
+            route(&unchecked, &at(host)),
+            Route::Registry(source),
+            "{host}"
+        );
+    }
+    // A catalog host that is not a package registry keeps its tunnel.
+    assert_eq!(
+        route(&checked, &at("docs.example.test:443")),
+        Route::Tunnel(PinSource::ReadCatalog)
+    );
+    // A catalog host a registry setting also names is mediated.
+    let shared = Context {
+        pins: Pins::derive(&PinInputs {
+            project_registries: vec!["https://docs.example.test/npm/".into()],
+            catalog_hosts: vec!["docs.example.test".into()],
+            ..PinInputs::default()
+        }),
+        ..checked
+    };
+    assert_eq!(
+        route(&shared, &at("docs.example.test:443")),
+        Route::Registry(PinSource::ReadCatalog)
+    );
+}
+
+#[test]
+fn the_catalog_names_its_package_registries() {
+    assert!(package_host(&Host::parse("registry.npmjs.org").unwrap()));
+    assert!(package_host(
+        &Host::parse("files.pythonhosted.org").unwrap()
+    ));
+    assert!(!package_host(&Host::parse("github.com").unwrap()));
 }
