@@ -53,17 +53,28 @@ class _SkillLoader(yaml.SafeLoader):
         super().flatten_mapping(node)
 
 
-class _VerificationLoader(_SkillLoader):
+class _StandaloneLoader(_SkillLoader):
+    require_string_keys = False
+
     def flatten_mapping(self, node: MappingNode) -> None:
         # Check every mapping before the YAML loader can overwrite a repeated key.
         seen: set[str] = set()
         for key, _ in node.value:
-            if not isinstance(key, yaml.ScalarNode) or key.tag != "tag:yaml.org,2002:str":
+            if not isinstance(key, yaml.ScalarNode):
                 raise yaml.YAMLError("Skill field names must be plain string keys")
+            if key.tag != "tag:yaml.org,2002:str":
+                if self.require_string_keys:
+                    raise yaml.YAMLError("Skill field names must be plain string keys")
+                # Let the local field validator explain invalid metadata keys.
+                continue
             if key.value in seen:
                 raise yaml.YAMLError("Duplicate skill field")
             seen.add(key.value)
         super().flatten_mapping(node)
+
+
+class _VerificationLoader(_StandaloneLoader):
+    require_string_keys = True
 
 
 def resolve_skill_files(root: Path, skills_dir: Path) -> tuple[tuple[Path, ...], bool]:
@@ -89,13 +100,18 @@ def skill_frontmatter_end(lines: list[str]) -> int | None:
     return next((index for index in range(1, len(lines)) if lines[index].rstrip(" \t") == "---"), None)
 
 
-def read_skill_metadata(root: Path, skill_file: Path) -> dict[str, object] | None:
+def read_skill_metadata(root: Path, skill_file: Path, *, standalone: bool = False) -> dict[str, object] | None:
     """Read bounded frontmatter. File read errors are handled by the caller."""
-    return parse_skill_metadata(read_text_file_within_root(root, skill_file))
+    loader = _StandaloneLoader if standalone else _SkillLoader
+    return _parse_frontmatter(read_text_file_within_root(root, skill_file), loader)
 
 
 def parse_skill_metadata(content: str, *, verify: bool = False) -> dict[str, object] | None:
     """Parse the frontmatter of an in-memory skill document."""
+    return _parse_frontmatter(content, _VerificationLoader if verify else _SkillLoader)
+
+
+def _parse_frontmatter(content: str, loader: type[_SkillLoader]) -> dict[str, object] | None:
     lines = content.splitlines()
     closing = skill_frontmatter_end(lines)
     if closing is None:
@@ -104,7 +120,7 @@ def parse_skill_metadata(content: str, *, verify: bool = False) -> dict[str, obj
     if len(frontmatter) > 32_768:
         return None
     try:
-        parsed: object = yaml.load(frontmatter, Loader=_VerificationLoader if verify else _SkillLoader)
+        parsed: object = yaml.load(frontmatter, Loader=loader)
     except (AttributeError, KeyError, OverflowError, RecursionError, ValueError, yaml.YAMLError):
         return None
     return cast("dict[str, object]", parsed) if isinstance(parsed, dict) else None

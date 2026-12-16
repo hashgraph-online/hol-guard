@@ -148,7 +148,13 @@ class TestCheckSkillFrontmatter:
 
     @pytest.mark.parametrize(
         "metadata",
-        ["extra: {<<: {note: example}}", "extra:\n  <<: {note: example}", "description: " + "a" * 1025],
+        [
+            "extra: {<<: {note: example}}",
+            "extra:\n  <<: {note: example}",
+            "description: " + "a" * 1025,
+            "name: weather-skill",
+            "metadata: {owner: first, owner: second}",
+        ],
     )
     def test_rejects_unsupported_skill_metadata(self, tmp_path, metadata):
         skill_dir = tmp_path / "weather-skill"

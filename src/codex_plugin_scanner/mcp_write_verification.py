@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Literal
 if TYPE_CHECKING:
     from mcp import ClientSession
 
-WriteOutcome = Literal["verified", "false-success", "tool-error", "unavailable"]
+WriteOutcome = Literal["verified", "false-success", "tool-error", "unavailable", "observed-no-op", "unexpected-write"]
 _FILE = "probe.txt"
 _TIMEOUT_SECONDS = 5.0
 
@@ -51,10 +51,19 @@ def _read_back(directory: int, expected: bytes) -> WriteOutcome:
         os.close(fd)
 
 
+def _unchanged(directory: int, before: os.stat_result) -> bool:
+    with os.scandir(directory) as entries:
+        if next(entries, None) is not None:
+            return False
+    after = os.fstat(directory)
+    return (before.st_ctime_ns, before.st_mtime_ns) == (after.st_ctime_ns, after.st_mtime_ns)
+
+
 async def verify_disposable_write(
     open_local_session: Callable[[Path], AbstractAsyncContextManager[ClientSession]],
     *,
     allow_disposable_write: bool = False,
+    dry_run: bool = False,
 ) -> WriteOutcome:
     """Call write_file once in a private test root and verify the bytes after shutdown.
 
@@ -64,6 +73,8 @@ async def verify_disposable_write(
     """
     if allow_disposable_write is not True:
         raise ValueError("Explicit permission for a disposable write is required")
+    if type(dry_run) is not bool:
+        raise ValueError("dry_run must be a boolean")
     if os.name != "posix" or not shutil.rmtree.avoids_symlink_attacks:
         return "unavailable"
 
@@ -74,20 +85,34 @@ async def verify_disposable_write(
             try:
                 challenge = secrets.token_hex(32)
                 acknowledged = False
+                changed = False
+                failure = None
+                before = None
                 async with open_local_session(root) as session:
+                    before = os.fstat(directory)
+                    if not os.path.samestat(before, root.lstat()):
+                        return "unavailable"
                     with os.scandir(directory) as entries:
                         if next(entries, None) is not None:
                             return "unavailable"
+                    arguments: dict[str, object] = {"path": str(root / _FILE), "content": challenge}
+                    if dry_run:
+                        arguments["dry_run"] = True
                     result = await asyncio.wait_for(
-                        session.call_tool("write_file", {"path": str(root / _FILE), "content": challenge}),
+                        session.call_tool("write_file", arguments),
                         timeout=_TIMEOUT_SECONDS,
                     )
                     failure = _acknowledgement(result)
-                    if failure:
-                        return failure
+                    changed = dry_run and not _unchanged(directory, before)
                     acknowledged = True
-                if not acknowledged or not os.path.samestat(os.fstat(directory), root.lstat()):
+                if not acknowledged or before is None or not os.path.samestat(before, root.lstat()):
                     return "unavailable"
+                if dry_run and (changed or not _unchanged(directory, before)):
+                    return "unexpected-write"
+                if failure:
+                    return failure
+                if dry_run:
+                    return "observed-no-op"
                 return _read_back(directory, challenge.encode("ascii"))
             finally:
                 os.close(directory)

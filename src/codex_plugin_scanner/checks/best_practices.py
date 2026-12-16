@@ -157,7 +157,7 @@ def check_skill_frontmatter(plugin_dir: Path) -> CheckResult:
     for sf in skill_files:
         relative = str(sf.relative_to(plugin_dir))
         try:
-            fields = read_skill_metadata(plugin_dir, sf)
+            fields = read_skill_metadata(plugin_dir, sf, standalone=standalone_mode)
         except (OSError, UnicodeError, RuntimeError):
             issues.append((relative, "file could not be read"))
             completed = False
