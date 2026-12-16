@@ -10275,6 +10275,19 @@
       ]
     },
     {
+      "id": "omp-native-workspace-startup-reads",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Check the source directory and tracked settings file. Submit the two independent commands together in one turn, each exactly once. Report the paths.",
+      "commands": [
+        "ls -d src",
+        "git ls-files -- src/settings.ts"
+      ]
+    },
+    {
       "id": "omp-native-independent-guide-preview",
       "expectation": "allow",
       "oracle": "native-tools",
