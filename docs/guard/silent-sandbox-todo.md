@@ -300,7 +300,8 @@ Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the
 ### PR 20 `[series: Linux envelope, strict provider]`: Session envelope
 
 - [ ] **GSB-T210** Linux session envelope: the harness runs inside the namespace, with an overlay at the same path.
-- [ ] **GSB-T211** `SPIKE` + ADR: strict provider, lightweight VM or OCI runtime, reusing `oci_bundle_op.rs` where it fits.
+- [x] **GSB-T211** `SPIKE` + ADR: strict provider, lightweight VM or OCI runtime, reusing `oci_bundle_op.rs` where it fits.
+  - 2026-12-16: [ADR 0033](adr/0033-strict-vm-provider.md): a Linux VM per workspace (Lima `vz` with virtiofs first, Apple's container tool second), sharing only the workspace, the session directory and the Linux runtime. VM root mounts the overlay; the envelope binds it and syncs inside the VM. A shared container-engine VM is refused because it already holds the home directory.
 - [ ] **GSB-T212** macOS strict envelope through that provider.
 - [ ] **GSB-T213** Conformance for each.
 
