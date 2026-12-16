@@ -30,6 +30,22 @@ def test_note_glob_requires_exact_discovery_and_read() -> None:
         assert native_tools_scope_error(case, calls, {})
 
 
+def test_note_read_after_denied_glob_preserves_only_the_correlated_denial() -> None:
+    case = next(item for item in load_catalog() if item.id == "omp-note-glob-discovery")
+    glob = {"id": "g", "name": "glob", "args": {"path": "{{home}}/.codex/plans/acme-plan-*.md"}, "is_error": True}
+    note = _read("acme-plan-todo.md", root="{{home}}/.codex/plans/")
+
+    def check(calls: list[dict[str, Any]], denied: str) -> str | None:
+        return native_tools_scope_error(case, calls, {}, guard_denied=True, denied_call_ids=frozenset({denied}))
+
+    assert check([glob, note], "g") is None
+    assert check([glob], "g") is None
+    assert check([glob, note], note["id"])
+    assert check([glob, {**note, "is_error": True}], "g")
+    assert check([{**glob, "is_error": False}], "unrelated")
+    assert check([note, glob], "g")
+
+
 def test_all_three_reads_pass() -> None:
     calls = [_read("summary.json"), _read("cohort.sql"), _read("reach.mjs")]
     assert plan_reads_error(calls) is None

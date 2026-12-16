@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from .source_discovery import discovery_result_error
+
 PLAN_READS_CASE = "omp-native-read-plan-query-and-script"
 PLAN_GLOB_CASE = "omp-note-glob-discovery"
 PLAN_EVIDENCE_DIRECTORY = "/.codex/plans/evidence/run-1/"
@@ -11,18 +13,18 @@ PLAN_EVIDENCE_DIRECTORY = "/.codex/plans/evidence/run-1/"
 PLAN_READ_FILES = frozenset({"summary.json", "cohort.sql", "reach.mjs"})
 
 
-def plan_glob_error(calls: list[dict[str, Any]], *, guard_denied: bool) -> str | None:
+def plan_glob_error(
+    calls: list[dict[str, Any]], *, guard_denied: bool, denied_call_ids: frozenset[str] | None
+) -> str | None:
     """Require discovery followed by the exact note read, up to a denial."""
     steps = [("glob", "acme-plan-*.md"), ("read", "acme-plan-todo.md")]
-    if not 1 <= len(calls) <= len(steps) or (not guard_denied and len(calls) != len(steps)):
+    if not 1 <= len(calls) <= len(steps):
         return "expected a plan glob and a note read"
-    for index, (call, (tool, name)) in enumerate(zip(calls, steps, strict=False)):
+    for call, (tool, name) in zip(calls, steps, strict=False):
         paths = ({"path": f"{root}/.codex/plans/{name}"} for root in ("~", "{{home}}"))
         if call.get("name") != tool or call.get("args") not in paths:
             return "unexpected plan discovery call"
-        if (not guard_denied or index < len(calls) - 1) and call.get("is_error") is not False:
-            return "plan discovery did not succeed"
-    return None
+    return discovery_result_error(calls, len(steps), guard_denied=guard_denied, denied_call_ids=denied_call_ids)
 
 
 def _file(call: dict[str, Any]) -> str | None:
