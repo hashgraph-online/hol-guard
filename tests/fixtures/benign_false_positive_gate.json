@@ -50630,7 +50630,7 @@
       ],
       "tool": "prompt",
       "tool_input": {
-        "prompt": "Review this pull request. Full suite 228 passed, ruff check/format and mypy clean."
+        "prompt": "Full suite 228 passed, ruff check/format and mypy clean."
       },
       "cwd": "worktree",
       "expect": "allow"
