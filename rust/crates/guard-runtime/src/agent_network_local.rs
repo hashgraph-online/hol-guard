@@ -332,6 +332,8 @@ mod delivery;
 mod journal;
 #[cfg(feature = "agent_network_mls")]
 mod mls_lifecycle;
+#[cfg(all(test, feature = "agent_network_mls"))]
+pub(crate) use mls_lifecycle::deliver_test_document;
 mod network_status;
 mod release_capability;
 #[cfg(feature = "agent_network_mls")]
