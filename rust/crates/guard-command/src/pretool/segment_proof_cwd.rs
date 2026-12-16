@@ -1,12 +1,15 @@
 //! The verified directory of a `cd <dir> && ...` list, which the steps after
 //! the `cd` are proven against.
 
-use super::super::{directory_targets, executable_basename, PathContext};
+use super::super::{directory_targets, PathContext};
 use super::exact_safe_segment_with_context;
 use crate::CanonicalCommandV1;
 
 #[path = "segment_proof_cwd_operands.rs"]
 mod operands;
+#[path = "segment_proof_cwd_prefix.rs"]
+mod prefix;
+pub(in crate::pretool) use prefix::after_read_prefix;
 
 pub(in crate::pretool) fn verified_cwd_compound_context(
     model: &CanonicalCommandV1,
@@ -582,6 +585,7 @@ pub(in crate::pretool) fn cwd_read_executable(executable: Option<&str>) -> bool 
         super::super::digest_reads::digest_program(name)
             || super::super::media_reads::media_program(name)
             || name == "openssl"
+            || super::super::shell_flow::status_word(name)
             // The text filters carry their own argument proof, which opens a
             // file operand only through the same read screen `cat` takes, so
             // the set is named once beside that proof rather than repeated
@@ -594,7 +598,6 @@ pub(in crate::pretool) fn cwd_read_executable(executable: Option<&str>) -> bool 
         executable,
         Some(
             "pwd"
-                | "true"
                 | "echo"
                 | "printf"
                 | "which"
@@ -650,73 +653,6 @@ pub(in crate::pretool) fn cwd_read_executable(executable: Option<&str>) -> bool 
                 | "cmp"
         )
     )
-}
-
-/// The command from its only `cd` onward, when everything before that `cd`
-/// is a proven read that neither depends on nor changes the directory or Git
-/// state the rest reads. `ls /tmp/a && cd /tmp/a/app && git status` and
-/// `sleep 30; cd /tmp/a/app && git status` then get the same decision as
-/// `cd /tmp/a/app && git status`: after `;` the `cd` runs whatever the prefix
-/// returned, and the rest still runs only once it succeeded. A fallback such as
-/// `ls /tmp/a/x || echo none; cd /tmp/a/app && git status` is the same. The prefix keeps its
-/// own proof against the original directory; Git segments stay out of it so
-/// the Git execution floor always sees every Git read with its directory.
-pub(in crate::pretool) fn after_read_prefix(
-    model: &CanonicalCommandV1,
-    context: PathContext<'_>,
-) -> Option<CanonicalCommandV1> {
-    if model.confidence != "exact" || model.path_overridden || !model.wrapper_chain.is_empty() {
-        return None;
-    }
-    let mut changes = model
-        .segments
-        .iter()
-        .enumerate()
-        .filter(|(_, segment)| segment.executable.as_deref() == Some("cd"));
-    let (start, _) = changes.next()?;
-    if start == 0 || changes.next().is_some() {
-        return None;
-    }
-    for (index, pair) in model.segments[..=start].windows(2).enumerate() {
-        let length = pair[1].span.start.checked_sub(pair[0].span.end)?;
-        let separator: String = model
-            .normalized_text
-            .chars()
-            .skip(pair[0].span.end)
-            .take(length)
-            .collect();
-        // A `||` inside the prefix only picks which proven read runs. Right
-        // before the `cd` it would group as `(<prefix> || cd <dir>) && <rest>`
-        // and run the rest in the starting folder, and a `|` there runs the
-        // `cd` in a subshell.
-        let last = index + 2 == start + 1;
-        let separator = separator.trim();
-        if (last && matches!(separator, "|" | "||"))
-            || !matches!(separator, "&&" | "|" | ";" | "||")
-        {
-            return None;
-        }
-    }
-    let proven = model.segments[..start].iter().all(|segment| {
-        segment.environment_names.is_empty()
-            && segment.wrapper_chain.is_empty()
-            && !segment.path_overridden
-            // `$((PATH=10))` assigns as it expands, which the steps after the
-            // `cd` would see.
-            && !super::super::shell_arithmetic::arithmetic_assigns(&segment.text)
-            && segment
-                .executable
-                .as_deref()
-                .is_some_and(|executable| executable_basename(executable) != "git")
-            && cwd_read_executable(segment.executable.as_deref())
-            && exact_safe_segment_with_context(model, segment, false, context)
-    });
-    if !proven {
-        return None;
-    }
-    let mut rest = model.clone();
-    rest.segments = model.segments[start..].to_vec();
-    Some(rest)
 }
 
 /// `ln`, `rm` and `rustfmt` may follow `cd` only when the new directory is the original
