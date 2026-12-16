@@ -28,7 +28,7 @@ import tempfile
 import threading
 import time
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -59,16 +59,20 @@ _PAGE = b"<!doctype html><title>Relay check</title><h1>Relay check page</h1>"
 
 @dataclass(frozen=True)
 class Driver:
-    """A real driver's tool calls for the smoke run: open the page, then read it."""
+    """A real driver's tool calls for the smoke run: open the page, then read it.
+
+    ``page`` is what both calls add to name the browser's first page.
+    """
 
     package: str
     open_tool: str
     read_tool: str
+    page: dict[str, object] = field(default_factory=dict)
 
 
 DRIVERS = (
     Driver(PLAYWRIGHT, "browser_navigate", "browser_snapshot"),
-    Driver(CHROME_DEVTOOLS, "navigate_page", "take_snapshot"),
+    Driver(CHROME_DEVTOOLS, "navigate_page", "take_snapshot", {"pageId": 1}),
 )
 
 
@@ -217,8 +221,8 @@ def smoke(python: Path, driver: Driver, site: str) -> dict[str, object]:
         try:
             start(session)
             report["tools"] = len(send(session, 2, "tools/list", {})["tools"])  # type: ignore[arg-type]
-            call(session, 3, driver.open_tool, {"url": site})
-            seen = call(session, 4, driver.read_tool, {})
+            call(session, 3, driver.open_tool, {**driver.page, "url": site})
+            seen = call(session, 4, driver.read_tool, dict(driver.page))
             if "Relay check page" not in seen:
                 raise RuntimeError(f"{driver.read_tool} did not show the page")
             report["passed"] = True

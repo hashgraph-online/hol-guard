@@ -78,8 +78,8 @@ fn a_wrapped_entry_is_on_and_needs_chrome() {
 #[test]
 fn the_switch_in_the_entry_turns_it_off() {
     for (value, expected) in [
-        ("off", Protection::Off(Off::SwitchedOff)),
-        (" OFF ", Protection::Off(Off::SwitchedOff)),
+        ("off", Protection::Off(Off::BySwitch)),
+        (" OFF ", Protection::Off(Off::BySwitch)),
         ("offf", Protection::Started),
         ("managed", Protection::Started),
     ] {
