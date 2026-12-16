@@ -126,3 +126,22 @@ fn a_write_reaching_the_home_through_dot_dot_is_blocked_and_a_sibling_is_not() {
         "{sibling:?}"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn a_write_reaching_the_home_through_a_link_and_dot_dot_is_blocked() {
+    let result = evaluate_in("generic-write-link", "claude-code", |home| {
+        let logs = home.join("logs");
+        std::fs::create_dir_all(&logs).unwrap();
+        let name = format!("{}-link", home.file_name().unwrap().to_string_lossy());
+        let link = home.with_file_name(name);
+        let _ = std::fs::remove_file(&link);
+        std::os::unix::fs::symlink(&logs, &link).unwrap();
+        // Folded by text this names a sibling of the home; the system
+        // follows the link first and lands inside the home.
+        json!({"tool_name": "Write", "tool_input": {
+            "file_path": link.join("..").join("guard.db"), "content": "x"}})
+    });
+    assert_eq!(result.minimum_action, "block", "{result:?}");
+    assert_eq!(result.reason_code, "native_guard_state_write", "{result:?}");
+}

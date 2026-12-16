@@ -53,8 +53,11 @@ fn writes_guard_home(signals: &GenericSignals) -> bool {
         .filter(|path| path.is_absolute())
         .flat_map(|path| {
             let named = normalized(path);
-            let resolved = resolved(&named);
-            [Some(named), resolved]
+            let folded = resolved(&named);
+            // The system follows a link before it applies a later `..`, so
+            // the path as written is resolved too, before anything is folded.
+            let written = resolved(path).map(|real| normalized(&real));
+            [Some(named), folded, written]
         })
         .flatten()
         .any(|target| homes.iter().any(|home| target.starts_with(home)))
@@ -88,7 +91,7 @@ fn resolved(path: &Path) -> Option<PathBuf> {
                     .fold(real, |acc: PathBuf, part| acc.join(part)),
             );
         }
-        rest.push(ancestor.file_name()?);
+        rest.push(ancestor.components().next_back()?.as_os_str());
         ancestor = ancestor.parent()?;
     }
 }
