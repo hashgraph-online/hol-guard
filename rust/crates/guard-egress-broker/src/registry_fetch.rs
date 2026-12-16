@@ -77,7 +77,16 @@ pub(crate) fn fetch(box_tls: &mut BoxTls, request: &Request<'_>) -> Event {
         Ok(upstream) => upstream,
         Err(refusal) => return deny(box_tls, 502, refusal),
     };
-    let outgoing = outgoing_head(head, &host_header(destination, 443), named.is_some());
+    let exchanges = &session.context.exchanges;
+    let exchange = exchanges
+        .binds(&destination.host)
+        .then_some((exchanges, &destination.host));
+    let outgoing = outgoing_head(
+        head,
+        &host_header(destination, 443),
+        named.is_some(),
+        exchange,
+    );
     if upstream
         .tls
         .write_all(&outgoing)
@@ -178,8 +187,14 @@ pub(crate) fn bodyless(status: u16, location: Option<&str>) -> Vec<u8> {
 
 /// The request upstream, rebuilt from parsed parts. An artifact is asked
 /// for whole and with no content coding: range and conditional-range
-/// headers are dropped.
-pub(crate) fn outgoing_head(head: &Head, host: &str, artifact: bool) -> Vec<u8> {
+/// headers are dropped. A host the gate binds a workspace secret to gets
+/// each placeholder exchanged, as the credential route does.
+pub(crate) fn outgoing_head(
+    head: &Head,
+    host: &str,
+    artifact: bool,
+    exchange: Option<(&crate::exchange::Exchanges, &crate::Host)>,
+) -> Vec<u8> {
     let mut out = format!(
         "{} {} HTTP/1.1\r\nHost: {host}\r\n",
         head.method, head.target
@@ -193,7 +208,12 @@ pub(crate) fn outgoing_head(head: &Head, host: &str, artifact: bool) -> Vec<u8> 
         {
             continue;
         }
-        out.push_str(&format!("{name}: {value}\r\n"));
+        match exchange {
+            Some((exchanges, bound)) => {
+                out.push_str(&format!("{name}: {}\r\n", exchanges.swapped(bound, value)))
+            }
+            None => out.push_str(&format!("{name}: {value}\r\n")),
+        }
     }
     if artifact {
         out.push_str("Accept-Encoding: identity\r\n");

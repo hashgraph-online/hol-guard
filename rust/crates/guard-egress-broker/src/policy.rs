@@ -137,6 +137,17 @@ pub struct Context {
     pub packages: Option<std::sync::Arc<crate::registry_verdict::Packages>>,
 }
 
+/// The registry source a download from `host` is checked under, when the
+/// session checks package downloads and lends no credential for it.
+fn registry_route(context: &Context, host: &Host) -> Option<PinSource> {
+    let source = context.pins.source(host)?;
+    (context.packages.is_some()
+        && (mediated(source, host)
+            || (source == PinSource::ReadCatalog && context.pins.registry(host)))
+        && !context.credentials.lends_for(host))
+    .then_some(source)
+}
+
 pub fn route(context: &Context, destination: &Destination) -> Route {
     if destination.host.is_local() {
         if context.reserved_ports.contains(&destination.port) {
@@ -156,6 +167,12 @@ pub fn route(context: &Context, destination: &Destination) -> Route {
             _ => Route::Deny(Refusal::UnknownHost),
         };
     }
+    // A registry the broker checks downloads from keeps that check even when
+    // the gate binds a workspace secret to it: the registry route exchanges
+    // the placeholder too.
+    if let Some(source) = registry_route(context, &destination.host) {
+        return Route::Registry(source);
+    }
     // A host the gate binds a workspace secret to is read on 443, so the
     // broker sees where it exchanges the placeholder. A lent credential for
     // the same host keeps its own route.
@@ -167,13 +184,6 @@ pub fn route(context: &Context, destination: &Destination) -> Route {
         return Route::Credential(source.unwrap_or(PinSource::SecretDestination));
     }
     if let Some(source) = context.pins.source(&destination.host) {
-        if context.packages.is_some()
-            && (mediated(source, &destination.host)
-                || (source == PinSource::ReadCatalog && context.pins.registry(&destination.host)))
-            && !context.credentials.lends_for(&destination.host)
-        {
-            return Route::Registry(source);
-        }
         if source == PinSource::ProjectRegistry {
             // A file the repository carries named this host: package reads
             // work, and nothing goes up to it (GSB-T067).

@@ -291,6 +291,20 @@ fn package_registries_are_mediated_only_when_the_session_checks_packages() {
         route(&shared, &at("docs.example.test:443")),
         Route::Registry(PinSource::ReadCatalog)
     );
+    // A secret bound to a checked registry keeps the registry's check.
+    let mut exchanges = crate::exchange::Exchanges::default();
+    exchanges.bind(
+        Host::parse("docs.example.test").unwrap(),
+        zeroize::Zeroizing::new("synthetic-exchange-value-0003".to_owned()),
+    );
+    let bound = Context {
+        exchanges,
+        ..shared
+    };
+    assert_eq!(
+        route(&bound, &at("docs.example.test:443")),
+        Route::Registry(PinSource::ReadCatalog)
+    );
 }
 
 #[test]
