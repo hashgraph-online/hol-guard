@@ -2510,9 +2510,7 @@ function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }) {
   const resume = reactExports.useRef(void 0);
   const [edit, setEdit] = reactExports.useState();
   const returnFocus = reactExports.useRef(null);
-  const addedProfile = reactExports.useRef(null);
   const resultNotice = reactExports.useRef(null);
-  const canceledAdd = reactExports.useRef(false);
   const [pending, setPending] = reactExports.useState(false);
   const [error, setError] = reactExports.useState("");
   const [consent, setConsent] = reactExports.useState(false);
@@ -2532,9 +2530,8 @@ function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }) {
   reactExports.useEffect(() => {
     const form = editor.current;
     if (!form) {
-      const target2 = canceledAdd.current ? addedProfile.current : returnFocus.current ?? resultNotice.current;
+      const target2 = returnFocus.current ?? resultNotice.current;
       if (document.activeElement === document.body) target2?.focus();
-      canceledAdd.current = false;
       returnFocus.current = null;
       return;
     }
@@ -2599,7 +2596,10 @@ function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }) {
         const connected = result.profiles[0].name === input.name ? "Device connected." : "Already connected. We kept your existing work name. Choose Rename to change it.";
         setNotice(onInviteSetup ? connected : connected + " Choose a Network to join or create your own.");
       }
-      if (input.action === "create") setNotice("Profile added. Your default is unchanged.");
+      if (input.action === "create") {
+        returnFocus.current = null;
+        setNotice("Profile added. Your default is unchanged.");
+      }
       if (input.action === "rename") setNotice("Private profile renamed. Your default is unchanged.");
       if (input.action === "default") setNotice("Default updated. Existing work stays with its original profile.");
     } catch (reason) {
@@ -2703,12 +2703,14 @@ function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }) {
           )
         ] }, profile.id)),
         current && !current.thisDevice && !devices && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Choose your profile, then approve this computer on a linked device." }),
-        current?.thisDevice && !devices && !edit && /* @__PURE__ */ jsxRuntimeExports.jsx(
+        current?.thisDevice && !devices && !target && /* @__PURE__ */ jsxRuntimeExports.jsx(
           ActionButton,
           {
-            ref: addedProfile,
             variant: "quiet",
-            disabled: pending,
+            disabled: pending || !!edit,
+            ref: (button) => {
+              if (button && edit && "create" in edit) returnFocus.current = button;
+            },
             onClick: () => {
               setEdit({ create: crypto.randomUUID() });
               setNotice("");
@@ -2754,7 +2756,6 @@ function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }) {
               variant: "quiet",
               disabled: pending,
               onClick: () => {
-                canceledAdd.current = "create" in edit;
                 setName(void 0);
                 setEdit(void 0);
               },
