@@ -48,6 +48,7 @@ pub mod policy;
 mod registry_fetch;
 mod registry_lend;
 pub mod registry_pins;
+mod registry_python_version;
 pub mod registry_verdict;
 pub mod request;
 pub mod resolve;

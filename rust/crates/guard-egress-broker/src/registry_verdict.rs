@@ -29,6 +29,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256, Sha512};
 use time::{Duration, OffsetDateTime};
 
+pub use crate::registry_python_version::python_version;
+
 /// The minimum release age a clean verdict needs before an artifact passes
 /// silently (ADR 0029).
 pub const DEFAULT_MIN_RELEASE_AGE: Duration = Duration::hours(72);
@@ -131,13 +133,13 @@ pub fn python_artifact(path: &str) -> Option<Artifact> {
     Some(Artifact {
         ecosystem: Ecosystem::PyPi,
         name: python_name(name),
-        version: version.to_owned(),
+        version: python_version(version)?,
     })
 }
 
 /// The path part of a request target, percent-decoded once. `None` when it
 /// is not origin-form, does not decode to UTF-8, still holds a `%` (an
-/// encoding of an encoding), or walks up with `..`.
+/// encoding of an encoding), carries a `;` parameter, or walks up with `..`.
 fn decoded_path(target: &str) -> Option<String> {
     let path = target.split(['?', '#']).next()?;
     if !path.starts_with('/') {
@@ -160,20 +162,25 @@ fn decoded_path(target: &str) -> Option<String> {
         }
     }
     let decoded = String::from_utf8(out).ok()?;
-    if decoded.contains('%') || decoded.split('/').any(|segment| segment == "..") {
+    // A `;` parameter can still reach an archive at a server that ignores
+    // it, so such a path is never read as metadata.
+    if decoded.contains(['%', ';']) || decoded.split('/').any(|segment| segment == "..") {
         return None;
     }
     Some(decoded)
 }
 
 /// Whether a request path that names no artifact must still be refused: it
-/// looks like a package archive, or it cannot be read once decoded. Such a
+/// looks like a package archive, with or without a trailing `/`, or it
+/// cannot be read once decoded. Such a
 /// path is never handed on as metadata.
 pub fn archive_like(target: &str) -> bool {
     let Some(path) = decoded_path(target) else {
         return true;
     };
+    // `<archive>/` reaches the archive at a server that ignores the slash.
     let file = path
+        .trim_end_matches('/')
         .rsplit('/')
         .next()
         .unwrap_or_default()

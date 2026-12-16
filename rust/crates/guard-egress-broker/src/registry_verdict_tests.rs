@@ -84,10 +84,10 @@ fn artifacts_below_a_path_prefix_or_percent_encoded_are_still_named() {
     let wheel = python_artifact("/simple/example-lib/Example_Lib-1.0-py3-none-any.whl").unwrap();
     assert_eq!(
         (wheel.name.as_str(), wheel.version.as_str()),
-        ("example-lib", "1.0")
+        ("example-lib", "1")
     );
     let sdist = python_artifact("/packages/ab/x%2d1.0.tar.gz").unwrap();
-    assert_eq!((sdist.name.as_str(), sdist.version.as_str()), ("x", "1.0"));
+    assert_eq!((sdist.name.as_str(), sdist.version.as_str()), ("x", "1"));
 }
 
 #[test]
@@ -99,6 +99,29 @@ fn an_archive_path_that_names_nothing_is_marked() {
     assert!(!archive_like("/left-pad"));
     assert!(!archive_like("/@example-org%2fwidget"));
     assert!(!archive_like("/simple/example-lib/"));
+    // A trailing slash or a `;` parameter still reaches the archive at some servers.
+    assert!(archive_like("/widget/-/widget-1.0.0.tgz/"));
+    assert!(archive_like("/packages/ab/example_lib-1.0.tar.gz;type=a"));
+    assert!(archive_like("/simple/example-lib/;x"));
+    assert_eq!(npm_artifact("/widget/-/widget-1.0.0.tgz/"), None);
+    assert_eq!(python_artifact("/packages/ab/x-1.0.tar.gz;type=a"), None);
+}
+
+#[test]
+fn a_python_file_with_an_equivalent_version_spelling_names_one_artifact() {
+    let short = python_artifact("/packages/ab/example_lib-1.0.tar.gz").unwrap();
+    for path in [
+        "/packages/ab/example_lib-1.0.0.tar.gz",
+        "/packages/ab/Example.Lib-1.0.0.0.zip",
+        "/packages/ab/example_lib-01.0-py3-none-any.whl",
+    ] {
+        assert_eq!(python_artifact(path).as_ref(), Some(&short), "{path}");
+    }
+    assert_eq!(
+        python_artifact("/packages/ab/example_lib-1.0x.tar.gz"),
+        None
+    );
+    assert!(archive_like("/packages/ab/example_lib-1.0x.tar.gz"));
 }
 
 #[test]

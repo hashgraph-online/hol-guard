@@ -101,7 +101,8 @@ fn the_verdict_cache_is_read_by_schema_and_normalized_name() {
     });
     let mut packages = Packages::new(DEFAULT_MIN_RELEASE_AGE);
     verdicts(&text.to_string(), &mut packages);
-    let bad = artifact(Ecosystem::PyPi, "example-lib", "1.0");
+    // An equivalent spelling of the version meets the same verdict.
+    let bad = python_artifact("/packages/ab/example_lib-1.0.0.tar.gz").unwrap();
     assert!(matches!(
         decide(&packages, &bad, b"x"),
         Decision::Blocked(_)

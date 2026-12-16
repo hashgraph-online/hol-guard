@@ -120,3 +120,19 @@ fn the_framer_keeps_the_final_heads_location() {
     assert_eq!(whole.status, Some(302));
     assert_eq!(whole.location.as_deref(), Some("/final"));
 }
+
+#[test]
+fn a_redirect_keeps_its_location_whatever_its_body_holds() {
+    let mut response =
+        b"HTTP/1.1 302 Found\r\nLocation: https://files.example.test/a.tgz\r\nContent-Length: 4096\r\n\r\n"
+            .to_vec();
+    response.resize(response.len() + 4096, b'x');
+    let read = whole(&response).unwrap();
+    assert_eq!(read.status, Some(302));
+    assert_eq!(
+        read.location.as_deref(),
+        Some("https://files.example.test/a.tgz")
+    );
+    assert!(read.body.is_empty());
+    assert!(!read.complete);
+}

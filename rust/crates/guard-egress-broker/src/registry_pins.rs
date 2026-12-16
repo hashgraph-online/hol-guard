@@ -21,7 +21,8 @@ use serde_json::Value;
 
 use crate::discover::read_within;
 use crate::registry_verdict::{
-    npm_artifact, python_artifact, python_hash, python_name, Artifact, Ecosystem, Packages, Verdict,
+    npm_artifact, python_artifact, python_hash, python_name, python_version, Artifact, Ecosystem,
+    Packages, Verdict,
 };
 
 /// The verdict cache's file in the Guard home.
@@ -152,7 +153,8 @@ fn quoted_after<'a>(line: &'a str, marker: &str) -> Option<&'a str> {
     Some(&rest[..rest.find('"')?])
 }
 
-/// The verdict cache. Names are compared the way each index compares them.
+/// The verdict cache. Names and versions are compared the way each index
+/// compares them.
 pub fn verdicts(text: &str, packages: &mut Packages) {
     let Ok(cache) = serde_json::from_str::<Cache>(text) else {
         return;
@@ -161,14 +163,17 @@ pub fn verdicts(text: &str, packages: &mut Packages) {
         return;
     }
     for entry in cache.entries {
-        let name = match entry.ecosystem {
-            Ecosystem::Npm => entry.name.to_ascii_lowercase(),
-            Ecosystem::PyPi => python_name(&entry.name),
+        let (name, version) = match entry.ecosystem {
+            Ecosystem::Npm => (entry.name.to_ascii_lowercase(), entry.version),
+            Ecosystem::PyPi => (
+                python_name(&entry.name),
+                python_version(&entry.version).unwrap_or(entry.version),
+            ),
         };
         let artifact = Artifact {
             ecosystem: entry.ecosystem,
             name,
-            version: entry.version,
+            version,
         };
         packages.verdict(artifact, entry.verdict);
     }

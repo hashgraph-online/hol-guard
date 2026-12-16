@@ -214,8 +214,9 @@ pub(crate) struct Whole {
     pub location: Option<String>,
 }
 
-/// Read a response through the end its framing names. `None` when it
-/// outgrows `limit`, the read fails, or its chunk framing breaks. The
+/// Read a response through the end its framing names, or through the head
+/// alone when the final status is not 200. `None` when it outgrows `limit`,
+/// the read fails, or its chunk framing breaks. The
 /// status and coding are the ones the framing reader saw, so the head
 /// judged is the head that framed the body.
 pub(crate) fn read_whole<R: std::io::BufRead>(
@@ -225,6 +226,7 @@ pub(crate) fn read_whole<R: std::io::BufRead>(
     let mut raw = Vec::new();
     let mut body = Vec::new();
     let mut buffer = vec![0u8; 64 * 1024];
+    let mut cut = false;
     loop {
         let (count, part) = framed.read_part(&mut buffer).ok()?;
         if count == 0 {
@@ -234,11 +236,18 @@ pub(crate) fn read_whole<R: std::io::BufRead>(
             break;
         }
         let bytes = &buffer[..count];
+        let payload = matches!(part, Part::Payload | Part::Unframed);
+        // Only a 200 body is judged; any other is never handed on, so it is
+        // not read, and a large redirect body cannot hide its `Location`.
+        if payload && framed.final_status().is_some_and(|status| status != 200) {
+            cut = true;
+            break;
+        }
         raw.extend_from_slice(bytes);
         if raw.len() as u64 > limit {
             return None;
         }
-        if matches!(part, Part::Payload | Part::Unframed) {
+        if payload {
             body.extend_from_slice(bytes);
         }
     }
@@ -250,7 +259,7 @@ pub(crate) fn read_whole<R: std::io::BufRead>(
         body,
         status: framed.final_status(),
         coded: framed.coded(),
-        complete: framed.complete(),
+        complete: !cut && framed.complete(),
         location: framed.location().map(str::to_owned),
     })
 }
