@@ -37,6 +37,7 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: 
   const resume = useRef<Exclude<ProfileAction, { action: "list" }> | undefined>(undefined);
   const [edit, setEdit] = useState<{ create: string } | { rename: string }>();
   const returnFocus = useRef<HTMLButtonElement | HTMLAnchorElement | null>(null);
+  const resultNotice = useRef<HTMLParagraphElement>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [consent, setConsent] = useState(false);
@@ -59,7 +60,8 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: 
   useEffect(() => {
     const form = editor.current;
     if (!form) {
-      returnFocus.current?.focus();
+      const target = returnFocus.current ?? resultNotice.current;
+      if (document.activeElement === document.body) target?.focus();
       returnFocus.current = null;
       return;
     }
@@ -131,7 +133,10 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: 
           : "Already connected. We kept your existing work name. Choose Rename to change it.";
         setNotice(onInviteSetup ? connected : connected + " Choose a Network to join or create your own.");
       }
-      if (input.action === "create") setNotice("Profile added. Your default is unchanged.");
+      if (input.action === "create") {
+        returnFocus.current = null;
+        setNotice("Profile added. Your default is unchanged.");
+      }
       if (input.action === "rename") setNotice("Private profile renamed. Your default is unchanged.");
       if (input.action === "default") setNotice("Default updated. Existing work stays with its original profile.");
     } catch (reason) {
@@ -179,7 +184,7 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: 
     </div>
     {open && <fieldset disabled={inviteExpired} className="mt-4 min-w-0 space-y-3 border-t border-slate-200 pt-4">
       {pending && <p role="status">Checking your device and profiles…</p>}
-      {notice && <p role="status">{notice}</p>}
+      {notice && <p role="status" ref={resultNotice} tabIndex={-1}>{notice}</p>}
       {consent && <ConnectGuardCloudButton networkEnrollment label="Continue with Guard Cloud" onConnected={() => void run()} />}
       {error && <><p role="alert">{error}</p><ActionButton variant="quiet" onClick={() => void run()}>Refresh profiles</ActionButton></>}
       {page && <>
@@ -207,7 +212,8 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: 
             onClick={() => void run({ action: "default", scope: page.scope, profile_id: profile.id })}>Make default</ActionButton>}
         </div>)}
         {current && !current.thisDevice && !devices && <p>Choose your profile, then approve this computer on a linked device.</p>}
-        {current?.thisDevice && !devices && !edit && <ActionButton variant="quiet" disabled={pending}
+        {current?.thisDevice && !devices && !target && <ActionButton variant="quiet" disabled={pending || !!edit}
+          ref={button => { if (button && edit && "create" in edit) returnFocus.current = button; }}
           onClick={() => { setEdit({ create: crypto.randomUUID() }); setNotice(""); }}>Add another profile</ActionButton>}
         {(!current || edit) && <form ref={editor} className="max-w-md space-y-3" onSubmit={event => {
           event.preventDefault();
