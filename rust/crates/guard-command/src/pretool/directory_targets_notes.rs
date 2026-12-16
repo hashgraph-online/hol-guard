@@ -34,9 +34,17 @@ pub(crate) fn verified_home_directory_target(
         if steps.is_empty() || !steps.iter().all(prints_named_files) {
             return None;
         }
-        let directory = own_directory(value, context)
-            .map(|(directory, _)| directory)
-            .or_else(|| linked_skill_folder(value, context))?;
+        let directory = if let Some((directory, home)) = own_directory(value, context) {
+            // `~/.claude/projects/<project>` holds session transcripts. A memory
+            // note there is already a note directory. Listing the project
+            // folder, or printing a file in it, is not a tool-folder read.
+            if directory.starts_with(home.join(".claude").join("projects")) {
+                return None;
+            }
+            directory
+        } else {
+            linked_skill_folder(value, context)?
+        };
         let directory = directory.to_str()?;
         super::super::read_paths::home_hidden_directory(directory, context.home_dir, context.cwd)
             .then(|| directory.to_owned())

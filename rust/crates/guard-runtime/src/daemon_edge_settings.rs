@@ -77,7 +77,7 @@ pub(super) fn response(config: &ReadConfig, loaded: &Loaded) -> Option<(u16, Val
     ))
 }
 
-/// `_settings_export_payload(load_guard_config(guard_home))`.
+/// Export portable settings without live context-assistance state.
 pub(super) fn export(config: &ReadConfig) -> Option<(u16, Value)> {
     let guard_home = Path::new(&config.guard_home);
     let signals = config.session_signals.as_deref()?;

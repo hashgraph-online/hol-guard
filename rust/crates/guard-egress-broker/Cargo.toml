@@ -12,6 +12,7 @@ flate2 = { version = "1.1.9", default-features = false, features = ["rust_backen
 guard-contracts = { path = "../guard-contracts" }
 getrandom.workspace = true
 hex.workspace = true
+hmac.workspace = true
 idna.workspace = true
 # The box-local certificate authority and the TLS it terminates. Same pins as
 # guard-command and guard-provider-integrations, so no second TLS stack.

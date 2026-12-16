@@ -198,6 +198,16 @@
         "collectedAt": {"type": "string", "format": "date-time"},
         "expiresAt": {"type": ["string", "null"], "format": "date-time"},
         "redactionState": {"const": "redacted"},
+        "dependencySources": {
+          "type": "object", "additionalProperties": false,
+          "required": ["local", "direct", "exact", "other"],
+          "properties": {
+            "local": {"type": "integer", "minimum": 0, "maximum": 1023},
+            "direct": {"type": "integer", "minimum": 0, "maximum": 1023},
+            "exact": {"type": "integer", "minimum": 0, "maximum": 1023},
+            "other": {"type": "integer", "minimum": 0, "maximum": 1023}
+          }
+        },
         "coverage": {"$ref": "#/$defs/coverage"},
         "evidenceHash": {"$ref": "#/$defs/sha256"},
         "verificationPass": {"type": "boolean"},

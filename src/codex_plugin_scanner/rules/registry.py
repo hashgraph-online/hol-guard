@@ -29,6 +29,7 @@ _PUBLISHED_RULE_LINKS_BY_ID = {
     "UNINSPECTED_PACKAGED_BINARY": "uninspected-packaged-binary",
 }
 _SAFE_EXAMPLES = {
+    "SKILL_RESOURCE_UNAVAILABLE": "Bundle a regular file in scripts/ instead of linking outside the skill.",
     "PLUGIN_JSON_MISSING": (
         "Include plugin.json at the manifest path required by the target host and check the packaged copy."
     ),
@@ -161,6 +162,7 @@ _DANGEROUS_EXAMPLES = {
     "GITHUB_ACTION_UNPINNED": "Use a third-party action at a mutable branch or version tag.",
     "SKILL_OPTIONAL_FIELD_INVALID": "Put numeric version: 12 in the metadata of a bundled skill.",
     "SKILL_LOCAL_REFERENCE_UNAVAILABLE": "Link to references/guide.md without including it in the skill bundle.",
+    "SKILL_RESOURCE_UNAVAILABLE": "Link assets/ to a folder outside the distributed skill.",
     "SKILL_FRONTMATTER_INVALID": "Set the name to summarize when the skill is installed in a directory named digest.",
     "MCP_REMOTE_URL_INSECURE": "Use plain HTTP for an external MCP server that receives credentials or user data.",
     "GITHUB_ACTIONS_WRITE_ALL": "Grant write access to all scopes on a workflow that only checks out source.",
@@ -199,6 +201,7 @@ RULE_SPECS: tuple[RuleSpec, ...] = (
     _rule("PLUGIN_JSON_INVALID", "manifest", Severity.HIGH, 5, "plugin-json-invalid"),
     _rule("README_MISSING", "best-practices", Severity.LOW, 3, "readme-missing", fixable=True),
     _rule("SKILLS_DIR_MISSING", "best-practices", Severity.MEDIUM, 4, "skills-dir-missing"),
+    _rule("SKILL_RESOURCE_UNAVAILABLE", "best-practices", Severity.LOW, 0, "skill-resource-unavailable"),
     _rule("SKILL_FRONTMATTER_INVALID", "best-practices", Severity.MEDIUM, 4, "skill-frontmatter-invalid"),
     _rule("SKILL_OPTIONAL_FIELD_INVALID", "best-practices", Severity.LOW, 0, "skill-optional-field-invalid"),
     _rule("SKILL_LOCAL_REFERENCE_UNAVAILABLE", "best-practices", Severity.LOW, 0, "skill-local-reference-unavailable"),

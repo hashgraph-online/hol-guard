@@ -31,6 +31,27 @@ fn whole_quoted_values_take_the_display_stand_in() {
             format!("printf '%s' \"{v}\" \"{v}\""),
         ),
         (
+            "echo \"$(git rev-parse --short HEAD) $(cat x)\"".to_owned(),
+            format!("echo \"{v} {v}\""),
+        ),
+        (
+            "echo \"$(cat x)$(cat y)\"; ls".to_owned(),
+            format!("echo \"{v}{v}\"; ls"),
+        ),
+        (
+            "echo -n \"[$(cat x)] / ($(cat y))\"".to_owned(),
+            format!("echo -n \"[{v}] / ({v})\""),
+        ),
+        (
+            "printf '%s\\n' \"$(cat x) \\\"$(cat y)\\\"\"".to_owned(),
+            format!("printf '%s\\n' \"{v} \\\"{v}\\\"\""),
+        ),
+        (
+            // A `$` that names nothing is text.
+            "echo \"[$(cat x)] $ $(cat y)\"".to_owned(),
+            format!("echo \"[{v}] $ {v}\""),
+        ),
+        (
             // The pipe is still judged on the projected text.
             "echo \"$(cat x)\" | sh".to_owned(),
             format!("echo \"{v}\" | sh"),
@@ -48,6 +69,21 @@ fn values_that_are_the_format_or_glued_stay_opaque() {
         "echo -e\"$(cat x)\"",
         "printf '%s'\"$(cat x)\"",
         "echo \"$(cat x)\"x",
+        "printf \"$(cat x) $(cat y)\"",
+        "printf '%s'\"$(cat x) $(cat y)\"",
+        "echo -e\"$(cat x) $(cat y)\"",
+        "echo \"$(cat x) $(cat y)\"x",
+        "echo \"$(cat x)\"\" $(cat y)\"",
+        "echo $(cat x) $(cat y)",
+        "echo \"$(cat x) $(cat y)\"*",
+        "echo *\\\n\"[$(cat x)] $(cat y)\"",
+        "echo *\\ \"[$(cat x)] $(cat y)\"",
+        "echo \"[$(cat x)] $$ $(cat y)\"",
+        "rg TODO -g \"$(date +%Y)*\"",
+        "echo \"${X:-$(cat x)}\"",
+        "echo \"\\${X:-$(cat x)}\"",
+        "echo \"${X:-$(cat x)} $(cat y)\"",
+        "ls \"$(cat x)/$(cat y)\"",
     ] {
         assert_eq!(projected(command), None, "{command}");
     }

@@ -15,6 +15,10 @@ fn context(profile: Profile) -> Context {
         credentials: Credentials::default(),
         reserved_ports: [7000, 5474].into_iter().collect(),
         outbox: None,
+        exchanges: Default::default(),
+        packs: Default::default(),
+        release: None,
+        effect_policy: Default::default(),
         packages: None,
     }
 }
@@ -55,6 +59,37 @@ fn a_registry_the_repository_names_is_read_and_never_tunnelled() {
             Route::Tunnel(PinSource::UserRegistry)
         );
     }
+}
+
+#[test]
+fn a_registry_the_repository_names_with_a_lent_token_takes_the_credential_rule() {
+    let lent = Lent::new(
+        CredentialFamilyV1::PackageRegistry,
+        "example-user".into(),
+        "synthetic-lent-secret-value".into(),
+    )
+    .unwrap();
+    let context = Context {
+        pins: Pins::derive(&PinInputs {
+            project_registries: vec!["https://registry.example.test/".into()],
+            ..PinInputs::default()
+        }),
+        credentials: Credentials::new(
+            [(Host::Name("registry.example.test".into()), lent)]
+                .into_iter()
+                .collect(),
+        ),
+        ..context(Profile::Strict)
+    };
+    assert_eq!(
+        route(&context, &at("registry.example.test:443")),
+        Route::Credential(PinSource::ProjectRegistry)
+    );
+    // Any other port stays a plain read: the broker cannot lend there.
+    assert_eq!(
+        route(&context, &at("registry.example.test:8443")),
+        Route::WebRead
+    );
 }
 
 #[test]
@@ -209,6 +244,34 @@ fn refusal_codes_are_distinct() {
 }
 
 #[test]
+fn a_secret_destination_is_terminated_on_443_only() {
+    let mut exchanges = crate::exchange::Exchanges::default();
+    exchanges.bind(
+        Host::parse("api.example.test").unwrap(),
+        zeroize::Zeroizing::new("synthetic-exchange-value-0001".to_owned()),
+    );
+    for profile in [Profile::Strict, Profile::Standard] {
+        let context = Context {
+            exchanges: exchanges.clone(),
+            ..context(profile)
+        };
+        assert_eq!(
+            route(&context, &at("api.example.test:443")),
+            Route::Credential(PinSource::SecretDestination)
+        );
+        assert_ne!(
+            route(&context, &at("api.example.test:8443")),
+            Route::Credential(PinSource::SecretDestination)
+        );
+        // A pinned host keeps its own source.
+        assert_eq!(
+            route(&context, &at("docs.example.test:443")),
+            Route::Tunnel(PinSource::ReadCatalog)
+        );
+    }
+}
+
+#[test]
 fn package_registries_are_mediated_only_when_the_session_checks_packages() {
     let packages = std::sync::Arc::new(crate::registry_verdict::Packages::new(
         crate::registry_verdict::DEFAULT_MIN_RELEASE_AGE,
@@ -260,6 +323,20 @@ fn package_registries_are_mediated_only_when_the_session_checks_packages() {
     };
     assert_eq!(
         route(&shared, &at("docs.example.test:443")),
+        Route::Registry(PinSource::ReadCatalog)
+    );
+    // A secret bound to a checked registry keeps the registry's check.
+    let mut exchanges = crate::exchange::Exchanges::default();
+    exchanges.bind(
+        Host::parse("docs.example.test").unwrap(),
+        zeroize::Zeroizing::new("synthetic-exchange-value-0003".to_owned()),
+    );
+    let bound = Context {
+        exchanges,
+        ..shared
+    };
+    assert_eq!(
+        route(&bound, &at("docs.example.test:443")),
         Route::Registry(PinSource::ReadCatalog)
     );
 }
