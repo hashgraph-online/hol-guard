@@ -126,8 +126,11 @@ export function ContextAgentsPanel({ ready, enabled, dirty, generation, scopes, 
             || !sameFiles(scope?.sources.map((source) => source.path) ?? pickedFiles(latest, workspace), files)) throw accessChanged();
         let proof = credentials;
         if (!scope) {
-          scope = await grantContextWorkspace(workspace, files, credentials, controller.signal, app,
+          const grant = await grantContextWorkspace(workspace, files, credentials, controller.signal, app,
             sharingAllowed ? { read, propose } : undefined);
+          // Only the list response includes the Network permissions needed for the next pairing.
+          scope = appScope(await listContextWorkspaces(controller.signal), workspace, app);
+          if (!scope || scope.scope_id !== grant.scope_id || scope.policy_revision !== grant.policy_revision) throw accessChanged();
           onGranted?.(scope);
           // An authenticator code works once; Guard accepts the password again for the next step.
           proof = credentials?.currentPassword ? { currentPassword: credentials.currentPassword } : credentials;

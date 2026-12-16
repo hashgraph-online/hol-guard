@@ -2850,7 +2850,7 @@ function ContextAgentsPanel({ ready, enabled, dirty, generation, scopes, gate, s
         if (scope?.scope_id !== saved?.scope_id || scope?.policy_revision !== saved?.policy_revision || scope?.network_context_admission !== saved?.network_context_admission || scope?.network_context_workspace_id !== saved?.network_context_workspace_id || !latest.some((item) => !item.revoked && item.workspace === workspace) || !sameFiles(scope?.sources.map((source) => source.path) ?? pickedFiles(latest, workspace), files)) throw accessChanged();
         let proof = credentials;
         if (!scope) {
-          scope = await grantContextWorkspace(
+          const grant = await grantContextWorkspace(
             workspace,
             files,
             credentials,
@@ -2858,6 +2858,8 @@ function ContextAgentsPanel({ ready, enabled, dirty, generation, scopes, gate, s
             app,
             sharingAllowed ? { read, propose } : void 0
           );
+          scope = appScope(await listContextWorkspaces(controller.signal), workspace, app);
+          if (!scope || scope.scope_id !== grant.scope_id || scope.policy_revision !== grant.policy_revision) throw accessChanged();
           onGranted?.(scope);
           proof = credentials?.currentPassword ? { currentPassword: credentials.currentPassword } : credentials;
         }
