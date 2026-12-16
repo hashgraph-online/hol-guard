@@ -130,14 +130,39 @@ fn leased() -> &'static Mutex<Leased> {
     LEASED.get_or_init(|| Mutex::new(Vec::new()))
 }
 
+/// Register `value` and, when it holds a line feed, the form a terminal
+/// writer prints it in: each bare line feed as a carriage return and line
+/// feed. Display normalization turns that form back into the value, so the
+/// raw match at the output cut must know it too, or a cut inside it would
+/// leave a part of the value to be shown.
 fn register(value: &[u8]) {
     let mut values = leased().lock().unwrap_or_else(PoisonError::into_inner);
-    if !values.iter().any(|known| known.as_slice() == value) {
-        values.push(Zeroizing::new(value.to_vec()));
-        // The longest first, so a value that contains another is replaced
-        // whole rather than in part.
-        values.sort_by_key(|known| std::cmp::Reverse(known.len()));
+    for form in [value.to_vec(), crlf_form(value)] {
+        let form = Zeroizing::new(form);
+        if !form.is_empty()
+            && !values
+                .iter()
+                .any(|known| known.as_slice() == form.as_slice())
+        {
+            values.push(form);
+        }
     }
+    // The longest first, so a value that contains another is replaced whole
+    // rather than in part.
+    values.sort_by_key(|known| std::cmp::Reverse(known.len()));
+}
+
+/// `value` with every line feed not already after a carriage return
+/// written as a carriage return and line feed.
+fn crlf_form(value: &[u8]) -> Vec<u8> {
+    let mut form = Vec::with_capacity(value.len());
+    for (index, byte) in value.iter().enumerate() {
+        if *byte == b'\n' && (index == 0 || value[index - 1] != b'\r') {
+            form.push(b'\r');
+        }
+        form.push(*byte);
+    }
+    form
 }
 
 /// The first `limit` bytes of `bytes`, with every leased value that starts

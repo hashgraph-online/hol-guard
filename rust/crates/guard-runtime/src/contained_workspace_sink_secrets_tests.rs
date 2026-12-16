@@ -102,6 +102,24 @@ fn a_value_rebuilt_by_display_normalization_is_redacted() {
 }
 
 #[test]
+fn a_terminal_line_ending_form_cut_at_the_limit_is_replaced_whole() {
+    let value = "synthetic-cut-crlf-one\nsynthetic-cut-crlf-two";
+    lease("CUT_CRLF", value);
+    let printed = value.replace('\n', "\r\n");
+    let padding = "p".repeat(40);
+    // The cut falls one byte before the end of the printed form, which is a
+    // byte longer than the leased value.
+    let limit = padding.len() + printed.len() - 1;
+    let output = format!("{padding}{printed} tail");
+    let (shown, more) = redacted_prefix(output.as_bytes(), limit);
+    assert!(more);
+    assert_eq!(
+        String::from_utf8(shown).unwrap(),
+        format!("{padding}{REDACTED}")
+    );
+}
+
+#[test]
 fn the_debug_form_names_no_value() {
     let payload = json!({"environment": [
         {"name": "SHOWN_NAME", "value": "synthetic-debug-0001", "delivery": "lease"},

@@ -193,14 +193,14 @@ fn write(stream: &mut impl Write, bytes: &[u8]) {
 }
 
 /// Up to `limit` bytes of `file`, and whether it held more. A leased
-/// workspace value is redacted in the file's own coordinates, reading one
-/// value's length past the limit, so a value across the limit is never shown
+/// workspace value is redacted in the file's own coordinates, reading the
+/// longest form of one value past the limit, so a value across the limit is never shown
 /// in part and a file longer than the limit is always marked as cut.
 fn read(mut file: File, limit: usize) -> (Vec<u8>, bool) {
     let mut raw = Vec::new();
     if file.seek(SeekFrom::Start(0)).is_ok() {
-        let bound =
-            u64::try_from(limit.saturating_add(secrets::MAX_VALUE_BYTES)).unwrap_or(u64::MAX);
+        let bound = u64::try_from(limit.saturating_add(secrets::MAX_VALUE_BYTES.saturating_mul(2)))
+            .unwrap_or(u64::MAX);
         let _ = (&mut file)
             .take(bound.saturating_add(1))
             .read_to_end(&mut raw);
