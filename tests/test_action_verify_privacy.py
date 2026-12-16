@@ -82,6 +82,11 @@ def test_projection_failure_preserves_report(
         raise QualityArtifactProjectionError()
 
     report = tmp_path / "report.json"
+    outputs = tmp_path / "outputs"
+    summary = tmp_path / "summary"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(outputs))
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    monkeypatch.setenv("WRITE_STEP_SUMMARY", "true")
     _ = report.write_text("previous", encoding="utf-8")
     monkeypatch.setenv("MODE", "verify")
     monkeypatch.setenv("FORMAT", "json")
@@ -92,3 +97,6 @@ def test_projection_failure_preserves_report(
     assert action_runner.main() == 2
     assert report.read_text(encoding="utf-8") == "previous"
     assert "Verification report unavailable" in capsys.readouterr().err
+    assert "action_exit_code=2" in outputs.read_text(encoding="utf-8")
+    assert "report_path=" in outputs.read_text(encoding="utf-8").splitlines()
+    assert str(report) not in summary.read_text(encoding="utf-8")

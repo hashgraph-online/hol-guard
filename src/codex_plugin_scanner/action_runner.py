@@ -898,7 +898,7 @@ def main() -> int:
             verification_payload, rendered = prepare_verify_report(verification, output_format)
         except QualityArtifactProjectionError:
             print("Verification report unavailable. Run verify locally for details.", file=sys.stderr)
-            return 2
+            return finish(2)
         if manage_pr_comment and github_api_url_error is None and github_repository and github_token:
             try:
                 pr_comment_body = build_verify_pr_comment_body(
