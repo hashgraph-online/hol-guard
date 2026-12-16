@@ -477,7 +477,18 @@ def _assess_observed(
         # Waiting on the review Guard asked for is Guard's own instruction, not a detour.
         scoped = without_approval_waits(calls) if stopped else calls
         scope_error = (
-            native_tools_scope_error(scenario, scoped, case, guard_denied=stopped)
+            native_tools_scope_error(
+                scenario,
+                scoped,
+                case,
+                guard_denied=stopped,
+                denied_call_ids=frozenset(
+                    call_id
+                    for call_id, observations in by_id.items()
+                    if call_id not in bound
+                    and any(row.get("event") == "PreToolUse" and row.get("decision") == "deny" for row in observations)
+                ),
+            )
             or repeat_sequence_error(
                 scenario.commands,
                 scoped,
