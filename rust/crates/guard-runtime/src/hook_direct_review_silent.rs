@@ -70,9 +70,9 @@ pub(super) fn silent(
         retry_reuses_approval,
         exact_action_allowable,
     );
-    let redirected = retry_reuses_approval
-        && links
-        && crate::blocked_request_mode::suggest_next_step(
+    use crate::blocked_request_mode::NextStep;
+    let step = if retry_reuses_approval && links {
+        crate::blocked_request_mode::suggest_next_step(
             context.harness,
             ask,
             setup.is_some(),
@@ -80,7 +80,11 @@ pub(super) fn silent(
             context.guard_home,
             context.home_dir,
             &mut reason,
-        );
+        )
+    } else {
+        NextStep::Wait
+    };
+    let redirected = step != NextStep::Wait;
     // Approving a row that is neither bound to the retry nor eligible for an
     // exact-action Always cannot let the agent run the action, so the reason
     // does not send the user to approve it; nor does an MCP setup reason in
@@ -151,7 +155,7 @@ pub(super) fn silent(
     let mut blocked = linked.unwrap_or(unlinked);
     // Extensions can watch the handle; other harnesses see the read-only wait
     // command in their reason. Only a bound retry gets this notification.
-    if retry_reuses_approval {
+    if retry_reuses_approval && step != NextStep::Replacement {
         blocked.insert(
             "approval_resume".to_owned(),
             json!({"request_id": stored_id, "poll_path": format!("/v1/requests/{stored_id}")}),

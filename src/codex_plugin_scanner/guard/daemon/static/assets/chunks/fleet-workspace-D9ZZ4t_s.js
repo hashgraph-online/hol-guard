@@ -2,7 +2,7 @@ import { aY as isUnsupportedPlatformCheck, x as harnessDisplayName, j as jsxRunt
 import { H as HarnessVersionLabel, u as useHarnessDetection, d as detectedHarnesses, v as visibleHarnessesFor, i as inactiveInstallNeedsRepair, r as resolveDetectedAppStatus, s as setupStatusFor, a as versionCompatibilityFor } from "./harness-version-label-DYy_BvhS.js";
 import { C as ConnectGuardCloudButton } from "./connect-guard-cloud-button-C9-MNuhe.js";
 import { a as SUPPORTED_APPS_BRIEF, d as defaultConnectHarness, A as APP_STATUS_LABELS } from "./app-catalog-B4VNRSTz.js";
-import { G as GuardRepairControl } from "./guard-repair-control-DFXg6e_i.js";
+import { G as GuardRepairControl } from "./guard-repair-control-Cnbhb_lT.js";
 const SUPPORTED_APPS_COPY = SUPPORTED_APPS_BRIEF;
 function resolveFleetHeroCopy(cloudState, activeInstallCount, protectionState, urls) {
   const hasApps = activeInstallCount > 0;
