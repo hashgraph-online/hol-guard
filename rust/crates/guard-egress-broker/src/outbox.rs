@@ -17,6 +17,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
+use guard_contracts::{EffectRegistry, EffectTier};
 use sha2::{Digest, Sha256};
 
 use crate::effect_release::Release;
@@ -234,15 +235,20 @@ pub(crate) fn push(
         return Answer::plain(500, "Guard could not name this push.\n");
     };
     let short = &digest[..12];
+    // The session's effect policy may hold a routine push or deny any push,
+    // and may let a relaxable class go on as a routine one does (GSB-T160).
+    let governed = governed_tier(transport, class);
+    let blocked = class.blocked() || governed == EffectTier::Denied;
+    let routine = !blocked && governed <= EffectTier::RoutineCrossing;
     // A held push a saved answer covers goes on as a routine one does. On an
     // unattended host one nothing covers is refused, not held (GSB-T125).
-    let decided = if class.blocked() || class == PushClass::Routine {
+    let decided = if blocked || routine {
         outbox_effect::Decided::ask()
     } else {
         outbox_effect::released(transport, class, remote, &parsed, &key, &digest)
     };
     let release = decided.release;
-    if class == PushClass::Routine || release.releases() {
+    if routine || release.releases() {
         let (stored, sent) = replay(transport, remote, body.clone());
         decided.settle(transport, sent);
         if !sent {
@@ -261,7 +267,7 @@ pub(crate) fn push(
         claim.settle(Some((digest.clone(), entry)));
         return Answer::stored(stored, class, &digest);
     }
-    let reason = if class.blocked() {
+    let reason = if blocked {
         format!("blocked by Guard ({}, effect {short})", class.id())
     } else if release == Release::Refuse {
         unattended_reason(class, &digest)
@@ -272,7 +278,7 @@ pub(crate) fn push(
         )
     };
     let report = refusal_report(&parsed, &reason);
-    if !class.blocked() && release != Release::Refuse {
+    if !blocked && release != Release::Refuse {
         // Written before the queue takes the body, which `parsed` borrows.
         // Nothing holds a refused push, so nothing may offer to approve it.
         let full = refused(&format!(
@@ -294,6 +300,19 @@ pub(crate) fn push(
         }
     }
     Answer::held(report, class, digest)
+}
+
+/// The tier `class` lands in once the session's effect policy has read it.
+/// A push names no target digest a rule could select, so only class rules
+/// apply to it.
+fn governed_tier(transport: &Transport<'_>, class: PushClass) -> EffectTier {
+    let registry = EffectRegistry::built_in();
+    let tier = registry.tier(class.id());
+    transport
+        .session
+        .context
+        .effect_policy
+        .tier(registry, class.id(), tier, None)
 }
 
 /// Why a held push is refused on a host where nobody approves (GSB-T125).

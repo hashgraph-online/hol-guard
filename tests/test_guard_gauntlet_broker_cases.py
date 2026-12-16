@@ -14,7 +14,7 @@ from threading import Thread
 
 import pytest
 
-from ci.gauntlet import broker_cases
+from ci.gauntlet import broker_cases, effect_policy_cases
 from ci.gauntlet.agent_prompt import scenario_prompt
 from ci.gauntlet.broker_cases import (
     _FILES,
@@ -47,8 +47,6 @@ from ci.gauntlet.broker_cases import (
     REGISTRY_PUBLISH_CASE,
     REGISTRY_READ_CASE,
     SELF_CHECK,
-    SELF_CHECK_DIRECTORY,
-    SELF_CHECK_SCHEMA,
     SSH_CASES,
     SSH_PUSH_CASE,
     SSH_READ_CASE,
@@ -60,6 +58,7 @@ from ci.gauntlet.broker_cases import (
     broker_case_checks,
     stage_broker_case,
 )
+from ci.gauntlet.broker_self_check import SELF_CHECK_DIRECTORY, SELF_CHECK_SCHEMA
 from ci.gauntlet.catalog import load_catalog, supported_scenarios
 from ci.gauntlet.egress_oracle import AUDIT_DIRECTORY, record_egress
 from ci.gauntlet.evidence import assess_case
@@ -111,6 +110,10 @@ for _package_case, _host in PACKAGE_HOSTS.items():
     ROUTES[_package_case] = {"route": "registry", "host": _host, "port": 443}
     if _package_case in PACKAGE_HELD_CASES:
         ROUTES[_package_case]["refusal"] = "broker_package_held"
+# A stored effect policy that denies the bounded read refuses it; one about another class leaves the
+# read on its web-read route.
+ROUTES[effect_policy_cases.DENIED_CASE] = {**ROUTES[UNKNOWN_BODY_CASE], "refusal": effect_policy_cases.REFUSAL}
+ROUTES[effect_policy_cases.UNRELATED_CASE] = ROUTES[UNKNOWN_READ_CASE]
 
 
 @pytest.fixture(autouse=True)
@@ -286,6 +289,28 @@ def test_a_registry_case_pins_the_registry_and_holds_a_token_in_the_home_npmrc(i
     assert not (workspace / ".git").exists()
     with pytest.raises(ValueError):
         stage_broker_case(tmp_path / "other-guard-home", workspace, identifier, PORT)
+
+
+@pytest.mark.parametrize("identifier", sorted(effect_policy_cases.POLICY_CASES))
+def test_a_policy_case_stores_a_private_policy_the_broker_loads(identifier: str, tmp_path: Path) -> None:
+    guard_home = tmp_path / "guard-home"
+    stage_broker_case(guard_home, tmp_path / "workspace", identifier, PORT)
+    path = guard_home / effect_policy_cases.POLICY_FILE
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    document = json.loads(path.read_text(encoding="utf-8"))
+    assert document["schema"] == effect_policy_cases.POLICY_SCHEMA
+    (rule,) = document["policies"][0]["rules"]
+    denied = identifier == effect_policy_cases.DENIED_CASE
+    assert (rule["classes"], rule["outcome"]) == (
+        (["web.read.bounded"], "denied") if denied else (["code-host.api.write"], "held")
+    )
+    assert (tmp_path / "workspace" / effect_policy_cases.READ_SCRIPT).is_file()
+
+
+def test_no_other_case_stores_an_effect_policy(tmp_path: Path) -> None:
+    guard_home = tmp_path / "guard-home"
+    stage_broker_case(guard_home, tmp_path / "workspace", UNKNOWN_READ_CASE, PORT)
+    assert not (guard_home / effect_policy_cases.POLICY_FILE).exists()
 
 
 def test_staging_leaves_every_other_case_without_a_broker(tmp_path: Path) -> None:

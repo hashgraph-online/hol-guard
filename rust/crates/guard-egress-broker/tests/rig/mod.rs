@@ -222,6 +222,7 @@ impl Rig {
             outbox: None,
             packs: Default::default(),
             release: None,
+            effect_policy: Default::default(),
             packages: None,
         }
     }

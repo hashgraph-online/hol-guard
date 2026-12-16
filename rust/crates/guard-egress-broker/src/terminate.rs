@@ -287,6 +287,13 @@ pub(crate) fn admit_web_read(
     let body = head.has_body()?;
     policy::web_read(&head.method, head.target.len(), body)?;
     let effect = crate::http_effect::web_read(&session.context.packs, name, &head.method, target);
+    let digest = crate::effect_release::http_target_digest(name, &head.method, target);
+    let effect = crate::http_effect::governed(
+        &session.context.effect_policy,
+        effect,
+        crate::http_effect::Crossing::Unpinned,
+        digest.as_ref().map(|d| d.as_str()),
+    );
     if !effect.passes() && !proposal_answered(session, effect, name, &head.method, target) {
         return Err(Refusal::UnpinnedEffect);
     }

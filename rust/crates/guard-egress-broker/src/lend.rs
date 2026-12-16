@@ -119,7 +119,7 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
             body,
             credential: lent.is_some(),
         };
-        http_effect::credential(&session.context.packs, &request)
+        http_effect::credential_governed(&session.context, &request)
     };
     if early == Some(Use::Held) {
         return held(box_tls, classify(Use::Held, &[]).id);

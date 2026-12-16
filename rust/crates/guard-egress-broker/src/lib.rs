@@ -30,6 +30,7 @@ mod code_host_value;
 pub mod credential;
 pub mod custody;
 pub mod discover;
+pub mod effect_policy_file;
 pub mod effect_release;
 pub mod gate;
 pub mod host;

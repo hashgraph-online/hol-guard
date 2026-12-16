@@ -112,8 +112,7 @@ pub(crate) fn http_binding(
     body: &[u8],
 ) -> Option<EffectBindingV1> {
     let class = EffectClassId::try_from(class.to_owned()).ok()?;
-    let path = target.split(['?', '#']).next().unwrap_or("");
-    let target_digest = digest(&[host.as_bytes(), method.as_bytes(), path.as_bytes()])?;
+    let target_digest = http_target_digest(host, method, target)?;
     let credential = match credential {
         Some(c) => Some(digest(&[c.as_bytes(), host.as_bytes()])?),
         None => None,
@@ -184,6 +183,14 @@ pub(crate) fn proposal(
         binding: http_binding(class, None, host, method, target, &[], &[])?,
         preview: http_preview(host, method, target),
     })
+}
+
+/// The target digest of a request: its host, method and path without the
+/// query. The effect key binds the same digest, so a policy rule that names
+/// it selects exactly the requests an answer would.
+pub(crate) fn http_target_digest(host: &str, method: &str, target: &str) -> Option<Sha256Hex> {
+    let path = target.split(['?', '#']).next().unwrap_or("");
+    digest(&[host.as_bytes(), method.as_bytes(), path.as_bytes()])
 }
 
 /// SHA-256 over length-prefixed parts, so no two part lists collide.

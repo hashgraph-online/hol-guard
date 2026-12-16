@@ -19,7 +19,9 @@
 //! This module only names classes. The caller refuses anything held or
 //! denied with the refusal it already uses for that route.
 
-use guard_contracts::{ActionClassV2, CredentialFamilyV1, EffectRegistry, EffectTier};
+use guard_contracts::{
+    ActionClassV2, CredentialFamilyV1, EffectPolicySet, EffectRegistry, EffectTier,
+};
 
 use crate::credential::Use;
 
@@ -186,6 +188,45 @@ pub fn web_read(packs: &PackCatalog, host: &str, method: &str, target: &str) -> 
         WEB_READ_BOUNDED,
         packs.class(host, method, target, false),
         Crossing::Unpinned,
+    )
+}
+
+/// `effect` once the session's effect policy has read it (GSB-T160).
+/// `target` is the request's target digest, which a policy rule may name.
+/// The policy may tighten any class and relax only a relaxable one; a held
+/// effect on a destination nobody pinned is still denied.
+pub fn governed(
+    policy: &EffectPolicySet,
+    effect: Classified,
+    crossing: Crossing,
+    target: Option<&str>,
+) -> Classified {
+    let mut tier = policy.tier(EffectRegistry::built_in(), effect.id, effect.tier, target);
+    if crossing == Crossing::Unpinned && tier == EffectTier::HeldCrossing {
+        tier = EffectTier::Denied;
+    }
+    Classified {
+        id: effect.id,
+        tier,
+    }
+}
+
+/// [`credential`], then the session's effect policy over the request's
+/// target digest.
+pub(crate) fn credential_governed(
+    context: &crate::policy::Context,
+    request: &CredentialRequest<'_>,
+) -> Classified {
+    let effect = credential(&context.packs, request);
+    let digest =
+        crate::effect_release::http_target_digest(request.host, request.method, request.target);
+    governed(
+        &context.effect_policy,
+        effect,
+        Crossing::Pinned {
+            credential: request.credential,
+        },
+        digest.as_ref().map(|d| d.as_str()),
     )
 }
 

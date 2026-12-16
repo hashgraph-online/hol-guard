@@ -23,10 +23,11 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use guard_contracts::CredentialFamilyV1;
+use guard_contracts::{CredentialFamilyV1, EffectPolicySet};
 use guard_egress_broker::{
-    code_host, custody, discover, gate, registry_pins, registry_verdict, Broker, Config, Context,
-    FileAudit, Host, NoAudit, Parts, Pins, Profile, Session, SystemResolver,
+    code_host, custody, discover, effect_policy_file, gate, registry_pins, registry_verdict,
+    Broker, Config, Context, FileAudit, Host, NoAudit, Parts, Pins, Profile, Session,
+    SystemResolver,
 };
 use rusqlite::Connection;
 use serde_json::{json, Value};
@@ -73,6 +74,9 @@ struct Entry {
     protected_refs: BTreeSet<String>,
     /// Whether the session checks package downloads at fetch time.
     package_verdicts: bool,
+    /// The effect policy the session was opened under. A changed policy
+    /// rebuilds the session, as a changed gate does.
+    effect_policy: Arc<EffectPolicySet>,
     /// SSH remote hosts the box's git reaches over HTTPS instead.
     git_ssh_hosts: Vec<String>,
     /// Each local remote's outbox id and the text the workspace names it by.
@@ -155,7 +159,19 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
     let Some((profile, development_ports)) = gate.for_harness(harness) else {
         return Ok(json!({"enabled": false}));
     };
-    let families = gate.credentials;
+    // A policy file that is there and does not load opens no broker: the run
+    // keeps the box's deny-everything network rather than lose the rules.
+    let Ok(effect_policy) = effect_policy_file::load_for(guard_home, profile) else {
+        return Ok(json!({"enabled": false}));
+    };
+    let effect_policy = Arc::new(effect_policy);
+    // The strict profile lends nothing (GSB-T162): a run under it reaches a
+    // code host or registry only as an anonymous read.
+    let families = if profile == Profile::Strict {
+        BTreeSet::new()
+    } else {
+        gate.credentials
+    };
     // A pinned development service is reached by name through the broker,
     // so the sink leaves `localhost` out of the run's proxy bypass list.
     let pinned_local = !development_ports.is_empty();
@@ -168,6 +184,7 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
             && entry.protected_refs == gate.protected_refs
             && entry.unattended == gate.unattended
             && entry.package_verdicts == gate.package_verdicts
+            && entry.effect_policy == effect_policy
             && (families.is_empty() || now.duration_since(entry.opened) < LENDING_TTL)
     };
     {
@@ -254,6 +271,7 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
             packages: gate
                 .package_verdicts
                 .then(|| package_verdicts(guard_home, Path::new(workspace))),
+            effect_policy: effect_policy.clone(),
         };
         let session = Session::new(context, WEB_READ_BUDGET).map_err(|_| UNAVAILABLE)?;
         let session = hub.broker.open(session);
@@ -267,6 +285,7 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
                 families: families.clone(),
                 protected_refs: gate.protected_refs.clone(),
                 package_verdicts: gate.package_verdicts,
+                effect_policy,
                 git_ssh_hosts,
                 outbox_remotes: outbox.map(|built| built.local).unwrap_or_default(),
                 unattended: gate.unattended,
