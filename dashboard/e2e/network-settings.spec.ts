@@ -15,7 +15,8 @@ test("a note keeps its sending device through roster changes and invalidates a c
     approval_gate: { enabled: true, configured: true, fail_closed: false, cooldown_active: false },
   } } }));
   await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
-    enabled: true, networks: 1, local_networks: [{ network_id: "alpha", display_name: "Design",
+    enabled: true, networks: 1, desktop_apps: ["muse"], enrollment_auth: "cloud_dpop_v1",
+    local_networks: [{ network_id: "alpha", display_name: "Design",
       context_recipients: [{ key_id: sender, uaid: address }] }],
   } }));
   const note = { package_id: "note-1", revision: 1, disclosure_class: "summary", expires_at: "2099-01-01T00:00:00Z" };
@@ -42,7 +43,9 @@ test("a note keeps its sending device through roster changes and invalidates a c
   });
   await page.getByText("Browse Clusters", { exact: true }).click();
   await page.getByRole("list", { name: "Local Clusters" }).getByRole("button", { name: "Design" }).click();
-  await page.getByRole("navigation", { name: "Cluster sections" }).getByRole("button", { name: "Context" }).click();
+  await page.getByRole("navigation", { name: "Cluster sections" }).getByRole("button", { name: "Agents" }).click();
+  await page.getByRole("button", { name: "View in Guard" }).press("Enter");
+  await expect(page.getByText("Shared draft")).toHaveCount(0);
   await expect(page.getByText("Locally staged · Sender unverified")).toBeVisible();
   await expect(page.getByText(note.package_id, { exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
