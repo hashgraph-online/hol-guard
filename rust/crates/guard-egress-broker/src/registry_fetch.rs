@@ -1,0 +1,269 @@
+//! Downloads from a mediated package registry (GSB-T180).
+//!
+//! The broker admits a `GET` or `HEAD` and makes it upstream. Metadata, an
+//! index page or a package document, is handed on as it arrives. An
+//! artifact (a path that names a package and version) is read whole first:
+//! the broker hashes its body and asks the session's package knowledge
+//! whether it may pass. A held or blocked artifact never reaches the box,
+//! not even in part, so an install fails before any of its code is on disk.
+//!
+//! The artifact is asked for whole and with no content coding, so the bytes
+//! hashed are the bytes a lockfile's integrity names. A response in a
+//! coding the broker did not ask for, a partial or other non-200 success,
+//! or one whose framing breaks or ends early, is refused. A path that looks
+//! like a package archive but names none is refused too.
+//!
+//! A registry the project's own files name gets the web-read limits on top:
+//! the same method, target and budget rules as a host the project does not
+//! use.
+
+use std::io::Write;
+
+use time::OffsetDateTime;
+
+use crate::audit::{self, Event};
+use crate::lend::Request;
+use crate::pins::PinSource;
+use crate::policy::{Refusal, Route};
+use crate::registry_verdict::{
+    archive_like, npm_artifact, python_artifact, Artifact, Blocked, Decision, Hold, Integrity,
+};
+use crate::request::Head;
+use crate::response_frame::{self, Part};
+use crate::server::respond;
+use crate::splice::copy_bounded;
+use crate::terminate::{host_header, upstream, BoxTls};
+
+/// The artifact a request path names, if any.
+pub(crate) fn artifact(path: &str) -> Option<Artifact> {
+    npm_artifact(path).or_else(|| python_artifact(path))
+}
+
+pub(crate) fn fetch(box_tls: &mut BoxTls, request: &Request<'_>) -> Event {
+    let Request {
+        session,
+        destination,
+        head,
+        shared,
+        name,
+        route,
+    } = *request;
+    let deny = |box_tls: &mut BoxTls, status, refusal| {
+        let _ = respond(box_tls, status, refusal);
+        audit::refusal_event(&session.id, refusal, Some(destination))
+    };
+    let Some(packages) = session.context.packages.as_deref() else {
+        return deny(box_tls, 502, Refusal::Upstream);
+    };
+    let download = matches!(head.method.as_str(), "GET" | "HEAD");
+    if !download || !matches!(head.has_body(), Ok(false)) {
+        return deny(box_tls, 403, Refusal::RegistryWrite);
+    }
+    // A registry only the project names, and a repository remote that is
+    // also a registry, keep the web-read limits on what goes up to them.
+    if matches!(
+        route,
+        Route::Registry(PinSource::ProjectRegistry) | Route::Credential(_)
+    ) {
+        if let Err(refusal) = crate::terminate::admit_web_read(session, head, name) {
+            return deny(box_tls, 403, refusal);
+        }
+    }
+    let named = artifact(&head.target);
+    if named.is_none() && archive_like(&head.target) {
+        return deny(box_tls, 403, Refusal::PackageHeld);
+    }
+    let mut upstream = match upstream(request) {
+        Ok(upstream) => upstream,
+        Err(refusal) => return deny(box_tls, 502, refusal),
+    };
+    let outgoing = outgoing_head(head, &host_header(destination, 443), named.is_some());
+    if upstream
+        .tls
+        .write_all(&outgoing)
+        .and_then(|()| upstream.tls.flush())
+        .is_err()
+    {
+        return deny(box_tls, 502, Refusal::Upstream);
+    }
+    let limit = shared.config.max_web_read_response;
+    let mut framed = response_frame::response(&mut upstream.tls, head);
+    let Some(artifact) = named else {
+        let (received, _) = copy_bounded(&mut framed, box_tls, limit);
+        drop(framed);
+        return Event {
+            sent: outgoing.len() as u64,
+            received,
+            ..upstream.through
+        };
+    };
+    let Some(read) = read_whole(&mut framed, limit) else {
+        drop(framed);
+        return deny(box_tls, 502, Refusal::Upstream);
+    };
+    drop(framed);
+    let through = Event {
+        sent: outgoing.len() as u64,
+        ..upstream.through
+    };
+    // Only a whole served artifact is judged. Any other success (a 206
+    // range, say) could carry part of one, and is refused. A redirect, a
+    // miss or an error is answered with its status and no body, because
+    // nothing judged what its body holds. A switch of protocols is refused.
+    match read.status {
+        None | Some(101) => return deny(box_tls, 502, Refusal::Upstream),
+        Some(_) if head.method == "HEAD" => return hand_on(box_tls, &read.raw, through),
+        Some(200) => {}
+        Some(status) if (200..300).contains(&status) => {
+            return deny(box_tls, 502, Refusal::Upstream);
+        }
+        Some(status) => {
+            let answer = bodyless(status, read.location.as_deref());
+            return hand_on(box_tls, &answer, through);
+        }
+    }
+    if read.coded || !read.complete {
+        return deny(box_tls, 502, Refusal::Upstream);
+    }
+    let integrity = Integrity::of(&read.body);
+    match packages.decide(name, &artifact, &integrity, OffsetDateTime::now_utc()) {
+        Decision::Pass => hand_on(box_tls, &read.raw, through),
+        Decision::Held(reason) => {
+            packages.hold(&Hold {
+                artifact,
+                integrity: integrity.sha512,
+                reason,
+            });
+            let _ = respond(box_tls, 403, Refusal::PackageHeld);
+            Event {
+                effect: Some("package-held"),
+                refusal: Some(Refusal::PackageHeld.code()),
+                received: read.raw.len() as u64,
+                ..through
+            }
+        }
+        Decision::Blocked(why) => {
+            let _ = respond(box_tls, 403, Refusal::PackageBlocked);
+            Event {
+                effect: Some(match why {
+                    Blocked::Verdict => "package-bad-verdict",
+                    Blocked::PinMismatch => "package-pin-mismatch",
+                }),
+                refusal: Some(Refusal::PackageBlocked.code()),
+                received: read.raw.len() as u64,
+                ..through
+            }
+        }
+    }
+}
+
+fn hand_on(box_tls: &mut BoxTls, raw: &[u8], through: Event) -> Event {
+    let written = box_tls.write_all(raw).and_then(|()| box_tls.flush());
+    Event {
+        received: if written.is_ok() { raw.len() as u64 } else { 0 },
+        ..through
+    }
+}
+
+/// A response with `status`, the redirect target when there is one, and no
+/// body.
+pub(crate) fn bodyless(status: u16, location: Option<&str>) -> Vec<u8> {
+    let mut out = format!("HTTP/1.1 {status} Upstream\r\n");
+    if let Some(location) = location.filter(|_| (300..400).contains(&status)) {
+        out.push_str(&format!("Location: {location}\r\n"));
+    }
+    out.push_str("Content-Length: 0\r\nConnection: close\r\n\r\n");
+    out.into_bytes()
+}
+
+/// The request upstream, rebuilt from parsed parts. An artifact is asked
+/// for whole and with no content coding: range and conditional-range
+/// headers are dropped.
+pub(crate) fn outgoing_head(head: &Head, host: &str, artifact: bool) -> Vec<u8> {
+    let mut out = format!(
+        "{} {} HTTP/1.1\r\nHost: {host}\r\n",
+        head.method, head.target
+    );
+    for (name, value) in head.forwarded_headers() {
+        if name.eq_ignore_ascii_case("host")
+            || (artifact
+                && ["accept-encoding", "range", "if-range"]
+                    .iter()
+                    .any(|dropped| name.eq_ignore_ascii_case(dropped)))
+        {
+            continue;
+        }
+        out.push_str(&format!("{name}: {value}\r\n"));
+    }
+    if artifact {
+        out.push_str("Accept-Encoding: identity\r\n");
+    }
+    out.push_str("\r\n");
+    out.into_bytes()
+}
+
+/// One whole response: the bytes as received, the de-chunked body, the
+/// final status, whether the final head names a content coding, and
+/// whether it ended where its framing said.
+pub(crate) struct Whole {
+    pub raw: Vec<u8>,
+    pub body: Vec<u8>,
+    pub status: Option<u16>,
+    pub coded: bool,
+    pub complete: bool,
+    pub location: Option<String>,
+}
+
+/// Read a response through the end its framing names, or through the head
+/// alone when the final status is not 200. `None` when it outgrows `limit`,
+/// the read fails, or its chunk framing breaks. The
+/// status and coding are the ones the framing reader saw, so the head
+/// judged is the head that framed the body.
+pub(crate) fn read_whole<R: std::io::BufRead>(
+    framed: &mut response_frame::Framed<R>,
+    limit: u64,
+) -> Option<Whole> {
+    let mut raw = Vec::new();
+    let mut body = Vec::new();
+    let mut buffer = vec![0u8; 64 * 1024];
+    let mut cut = false;
+    loop {
+        let (count, part) = framed.read_part(&mut buffer).ok()?;
+        if count == 0 {
+            if part == Part::Payload {
+                continue;
+            }
+            break;
+        }
+        let bytes = &buffer[..count];
+        let payload = matches!(part, Part::Payload | Part::Unframed);
+        // Only a 200 body is judged; any other is never handed on, so it is
+        // not read, and a large redirect body cannot hide its `Location`.
+        if payload && framed.final_status().is_some_and(|status| status != 200) {
+            cut = true;
+            break;
+        }
+        raw.extend_from_slice(bytes);
+        if raw.len() as u64 > limit {
+            return None;
+        }
+        if payload {
+            body.extend_from_slice(bytes);
+        }
+    }
+    if framed.broken() {
+        return None;
+    }
+    Some(Whole {
+        raw,
+        body,
+        status: framed.final_status(),
+        coded: framed.coded(),
+        complete: !cut && framed.complete(),
+        location: framed.location().map(str::to_owned),
+    })
+}
+
+#[cfg(test)]
+#[path = "registry_fetch_tests.rs"]
+mod tests;
