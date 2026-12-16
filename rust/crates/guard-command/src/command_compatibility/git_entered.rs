@@ -109,12 +109,32 @@ impl<'a> Routes<'a> {
         if !routes_relative(arguments) {
             return read(arguments, self.started).or_else(|| read(arguments, self.entered));
         }
-        let first = read(arguments, self.entered)?;
         match self.other {
-            Some(other) => read(arguments, other).map(|_| first),
-            None => Some(first),
+            Some(other) if names_nothing(arguments, self.entered) => read(arguments, other),
+            Some(other) if names_nothing(arguments, other) => read(arguments, self.entered),
+            Some(other) => read(arguments, self.entered)
+                .and_then(|first| read(arguments, other).map(|_| first)),
+            None => read(arguments, self.entered),
         }
     }
+}
+
+/// Whether Git stops before it reads anything because the first `-C` names no
+/// entry below this directory, as `git -C ../api log` does when the `cd docs;`
+/// before it failed and nothing called `api` is beside the starting folder.
+fn names_nothing(arguments: &[String], context: PathContext<'_>) -> bool {
+    let end = super::git::command_index(arguments).unwrap_or(arguments.len());
+    let first = arguments[..end].iter().position(|word| word == "-C");
+    let Some((cwd, route)) = context
+        .cwd
+        .zip(first.and_then(|at| arguments[..end].get(at + 1)))
+    else {
+        return false;
+    };
+    std::path::Path::new(cwd)
+        .join(route)
+        .symlink_metadata()
+        .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
 }
 
 /// Whether a global option before the subcommand names a directory that moves

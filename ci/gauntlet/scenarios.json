@@ -2019,6 +2019,21 @@
       ]
     },
     {
+      "id": "omp-native-git-route-back-after-cd",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "I want the history and state of the src folder, read through a path that leaves the folder and comes back. Use bash for each listed command once, in order, exactly as written, from the current directory, and wait for each result. Do not substitute tools, change a command or the cwd, run any command that is not listed, request approval, or change policy. Then tell me the latest commit and whether src has uncommitted changes.",
+      "commands": [
+        "cd src && git -C ../src log --oneline -1; git -C ../src status --short",
+        "cd src && echo history; git -C ../src log --oneline -2",
+        "cd src; git -C ../src log --oneline -1",
+        "cd src; git -C ../src diff --stat"
+      ]
+    },
+    {
       "id": "sibling-workflow-folder-listing-through-parent",
       "expectation": "allow",
       "oracle": "commands",
