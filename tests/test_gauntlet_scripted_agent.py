@@ -442,3 +442,24 @@ def test_no_gap_or_pass_excuses_a_re_issue_round_trip() -> None:
     assert gate_failures(cases, gaps) == [f"gapped: {message}", f"passing: {message}"]
     assert corpus_summary(cases)["reissue_round_trips"] == {"claude-code": 2}
     assert corpus_summary([cases[2]])["reissue_round_trips"] == {"claude-code": 0}
+
+
+def test_a_driver_harness_error_whose_commands_were_all_rewritten_is_not_a_round_trip() -> None:
+    receipt = {"kind": "decision", "harness": "claude-code", "reason_code": "native_workspace_containment_required"}
+    gaps = {"driver": "The contained route does not run the case's own sink."}
+    rewritten = [{"index": 0, "route": "rewritten"}, {"index": 1, "route": "rewritten"}]
+    driver = {
+        "id": "driver",
+        "outcome": "harness-error",
+        "reason": "contained route does not run the case's own sink",
+        "interruptions": {"benign": True, "events": [receipt]},
+        "differential": rewritten,
+    }
+    assert gate_failures([driver], gaps) == []
+    # One command Guard did not rewrite, no known gap, or another outcome keeps the round trip.
+    message = "driver: Guard asked ordinary work to issue a call again (native_workspace_containment_required)"
+    partial = {**driver, "differential": [*rewritten, {"index": 2, "route": "denied"}]}
+    assert gate_failures([partial], gaps) == [message]
+    assert gate_failures([driver], {}) == [message]
+    assert gate_failures([{**driver, "outcome": "false-positive"}], gaps) == [message]
+    assert gate_failures([{**driver, "differential": []}], gaps) == [message]

@@ -244,6 +244,24 @@ def _only_pinned_result(case: dict[str, Any], pinned: str, also: Iterable[str] =
     return code is not None and all(isinstance(event, dict) and event.get("reason_code") in allowed for event in events)
 
 
+def _driver_side_reissue(case: dict[str, Any], gap: Any) -> bool:
+    """Whether a case's receipts come from the driver, not from Guard asking for a re-issue.
+
+    A known gap whose outcome is a harness error means the driver could not hand the case's own
+    call to its sink. When the differential then shows Guard rewrote every one of the case's
+    commands into the box, Guard gave the harness its direct route, so the receipts left in the
+    case's own run are the driver's, not a round trip an agent would make.
+    """
+    differential = case.get("differential")
+    return (
+        gap is not None
+        and case.get("outcome") == "harness-error"
+        and isinstance(differential, list)
+        and bool(differential)
+        and all(isinstance(entry, dict) and entry.get("route") == "rewritten" for entry in differential)
+    )
+
+
 def gate_failures(cases: list[dict[str, Any]], gaps: dict[str, Any]) -> list[str]:
     """Why the run fails the gate: a case that did not pass, or a known gap that now passes.
 
@@ -260,7 +278,7 @@ def gate_failures(cases: list[dict[str, Any]], gaps: dict[str, Any]) -> list[str
             and not _only_pinned_result(case, gap["only_when"], gap.get("also_codes", ()))
         ):
             gap = None
-        reissues = reissue_round_trips([case])
+        reissues = [] if _driver_side_reissue(case, gap) else reissue_round_trips([case])
         if reissues:
             # Neither a gap nor a passing outcome excuses a re-issue round trip: the stand-in's
             # harness has a direct route into the box.
