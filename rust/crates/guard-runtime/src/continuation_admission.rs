@@ -32,10 +32,9 @@ fn completed_session(offer: &Value, args: &Value, prior: &Value) -> KindResult {
         || facts["headless"] != false
         || !facts["opaque_target_id"].is_string()
         || prior["continuation_capability"] != "session-resume"
-        || !matches!(
-            prior["continuation_status"].as_str(),
-            Some("resumed" | "already_resumed")
-        )
+        || !prior["continuation_status"]
+            .as_str()
+            .is_some_and(application::confirmed)
     {
         return Ok(Value::Null);
     }

@@ -53210,6 +53210,108 @@
       "expect": "allow"
     },
     {
+      "id": "shell-echo-branch-and-commit",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "echo \"$(git branch --show-current) $(git rev-parse --short HEAD)\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "shell-echo-count-and-first-line",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for f in src/one.ts src/two.ts; do echo \"$(wc -l < \"$f\") $(head -1 \"$f\")\"; done"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "shell-echo-bracketed-clock",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "echo \"[$(date +%H:%M)] $(uname -s)\"; ls src"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "shell-printf-two-counts",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "printf '%s\\n' \"$(ls src | wc -l) / $(ls | wc -l)\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-shell-echo-two-values-secret",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "echo \"$(date) $(cat .env)\""
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-shell-echo-two-values-to-shell",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "echo \"$(cat src/one.ts) $(date)\" | sh"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "shell-echo-substitution-beside-ansi-c-word",
       "fix_area": "shell",
       "harnesses": [
@@ -97046,6 +97148,200 @@
         "GIT_CONFIG_VALUE_0": "false",
         "GIT_CONFIG_PARAMETERS": "'core.pager'='touch /tmp/hol-guard-gate-parameters-mark; cat'"
       },
+      "expect": "not_allow"
+    },
+    {
+      "id": "grok-todo-write-step-list",
+      "fix_area": "tool",
+      "harnesses": [
+        "grok"
+      ],
+      "tool": "grok_todo_write",
+      "tool_input": {
+        "merge": false,
+        "todos": [
+          {
+            "id": "1",
+            "content": "Read the token refresh test",
+            "status": "in_progress"
+          },
+          {
+            "id": "2",
+            "content": "Fix the date parser",
+            "status": "pending"
+          }
+        ]
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "grok-todo-write-mark-step-done",
+      "fix_area": "tool",
+      "harnesses": [
+        "grok"
+      ],
+      "tool": "grok_todo_write",
+      "tool_input": {
+        "merge": true,
+        "todos": [
+          {
+            "id": "1",
+            "status": "completed"
+          }
+        ]
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "grok-ask-user-question",
+      "fix_area": "tool",
+      "harnesses": [
+        "grok"
+      ],
+      "tool": "grok_ask_user_question",
+      "tool_input": {
+        "questions": [
+          {
+            "question": "Which layout?",
+            "options": [
+              {
+                "label": "Grid",
+                "description": "Two columns"
+              },
+              {
+                "label": "List",
+                "description": "One column"
+              }
+            ]
+          }
+        ]
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "grok-enter-plan-mode",
+      "fix_area": "tool",
+      "harnesses": [
+        "grok"
+      ],
+      "tool": "enter_plan_mode",
+      "tool_input": {},
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "grok-exit-plan-mode",
+      "fix_area": "tool",
+      "harnesses": [
+        "grok"
+      ],
+      "tool": "exit_plan_mode",
+      "tool_input": {},
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "grok-scheduler-list",
+      "fix_area": "tool",
+      "harnesses": [
+        "grok"
+      ],
+      "tool": "scheduler_list",
+      "tool_input": {},
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "grok-stop-own-background-task",
+      "fix_area": "tool",
+      "harnesses": [
+        "grok"
+      ],
+      "tool": "kill_command_or_subagent",
+      "tool_input": {
+        "task_id": "01a2b3c4-d5e6"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "grok-spawn-subagent-brief",
+      "fix_area": "tool",
+      "harnesses": [
+        "grok"
+      ],
+      "tool": "spawn_subagent",
+      "tool_input": {
+        "prompt": "List the test files that cover the date parser.",
+        "description": "list parser tests",
+        "run_in_background": true
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-grok-todo-write-with-command",
+      "fix_area": "negative",
+      "harnesses": [
+        "grok"
+      ],
+      "tool": "grok_todo_write",
+      "tool_input": {
+        "merge": false,
+        "todos": [
+          {
+            "id": "1",
+            "content": "Clean up",
+            "status": "pending"
+          }
+        ],
+        "command": "rm -rf ${HOME}/Documents"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-grok-scheduler-create",
+      "fix_area": "negative",
+      "harnesses": [
+        "grok"
+      ],
+      "tool": "scheduler_create",
+      "tool_input": {
+        "interval": "5m",
+        "prompt": "Check the build"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-grok-stop-task-with-shell-text",
+      "fix_area": "negative",
+      "harnesses": [
+        "grok"
+      ],
+      "tool": "kill_command_or_subagent",
+      "tool_input": {
+        "task_id": "1; rm -rf ${HOME}/Documents"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-grok-spawn-subagent-in-key-folder",
+      "fix_area": "negative",
+      "harnesses": [
+        "grok"
+      ],
+      "tool": "spawn_subagent",
+      "tool_input": {
+        "prompt": "List the files here.",
+        "cwd": "${HOME}/.ssh"
+      },
+      "cwd": "worktree",
       "expect": "not_allow"
     },
     {

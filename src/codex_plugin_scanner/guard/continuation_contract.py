@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import multiprocessing
 import queue
 import threading
@@ -9,6 +10,7 @@ import time
 from collections.abc import Callable
 from dataclasses import InitVar, dataclass, replace
 from datetime import datetime, timezone
+from importlib.resources import files
 from typing import TYPE_CHECKING, Any, Generic, Literal, TypeVar
 
 from .native_continuation_authority import (
@@ -221,6 +223,11 @@ class ContinuationCoordinator(Generic[ExecutionPlan]):
             from .codex_resume import run_store_continuation_plan
             from .native_process_stop_scope import native_process_stop_scope
 
+            outcomes = plan.get("worker_outcomes")
+            if outcomes is None:
+                # Read the frozen native v1 projection before any possible send.
+                data = files("codex_plugin_scanner.guard.contracts").joinpath("continuation-worker-outcomes.v1.json")
+                outcomes = json.loads(data.read_text(encoding="utf-8"))
             deadline = time.monotonic() + timeout_seconds
             stop = _Cancellation(cancelled)
             try:
@@ -236,13 +243,14 @@ class ContinuationCoordinator(Generic[ExecutionPlan]):
                     )
             except (OSError, RuntimeError, TypeError, ValueError):
                 answer = None
-            if answer is not None and answer.status in ("resumed", "already_resumed"):
-                return answer
-            if stop.is_set():
-                return failure("cancelled")
-            if time.monotonic() >= deadline:
-                return failure("timeout")
-            return answer if answer is not None else failure("adapter_error")
+            row = outcomes.get(answer.status if answer is not None else "no_reply")
+            if row is not None:
+                event = row[(int(stop.is_set()) << 1) | int(time.monotonic() >= deadline)]
+                if event is not None:
+                    return failure(event)
+            if answer is None:
+                raise ValueError("missing continuation worker evidence")
+            return answer
 
         if self._isolated_plan is None or self._isolated_runner is None:
             return failure("unavailable")

@@ -31,6 +31,9 @@ pub enum CredentialFamilyV1 {
     /// A cloud provider's request-signed API, for the static key pair the
     /// person's own cloud CLI configuration holds (GSB-T220).
     CloudCli,
+    /// A cluster's API server, for the token or client certificate the
+    /// person's own cluster client configuration holds (GSB-T221).
+    ClusterApi,
 }
 
 /// Where the resident finds the credential.
@@ -51,6 +54,13 @@ pub enum CredentialDiscoveryV1 {
     /// the profile holds one. A profile that runs a process or reads a
     /// single sign-on cache lends nothing. Workspace files are never read.
     CloudCredentialsFile,
+    /// The current context of the person's own cluster client configuration
+    /// file under the home folder: a static token or an inline client
+    /// certificate, for a server named by host name and verified against
+    /// the cluster authority the file carries inline. A context that runs a
+    /// process, names a file, or skips verification lends nothing. Neither
+    /// the workspace nor an environment variable names the file.
+    ClusterConfiguration,
 }
 
 /// What a box sees in place of the credential.
@@ -73,6 +83,10 @@ pub enum BoxViewV1 {
     /// first, so the CLI signs every request with a key that grants
     /// nothing. The broker discards that signature and signs again.
     PlaceholderSigningKey,
+    /// A cluster client configuration in the box's private directory, named
+    /// by the variable the client reads first: the same server, the box
+    /// authority as its certificate authority, and a placeholder token.
+    PlaceholderClusterConfiguration,
 }
 
 /// How the broker applies the credential to a request it lends it to.
@@ -96,6 +110,11 @@ pub enum CredentialApplicationV1 {
     /// names. Every credential and signing header the box sent is removed
     /// first, on every request to a cloud API host, lent or not.
     RequestSigning,
+    /// The token as `Authorization: Bearer`, or the client certificate on
+    /// the broker's own TLS connection, which it verifies against the
+    /// cluster's authority alone. The box's `Authorization` header is
+    /// removed first, on every request to the server, lent or not.
+    ClusterAuthentication,
 }
 
 /// The requests a family lends its credential to. A held effect to the same
@@ -123,6 +142,10 @@ pub enum LentRoutesV1 {
     /// global API hosts. An action that returns or mints a secret, and
     /// every other request, is a held effect.
     CloudReads,
+    /// Reads: a `GET` or `HEAD` of the API's own paths, watches included. A
+    /// read of secrets, an exec, attach, port-forward or proxy call, a
+    /// connection upgrade, and every other request is a held effect.
+    ClusterReads,
 }
 
 /// What a box's git does with an SSH remote of a host the family covers.
@@ -200,6 +223,16 @@ pub const CREDENTIAL_ADAPTERS_V1: &[CredentialAdapterV1] = &[
         box_view: BoxViewV1::PlaceholderSigningKey,
         application: CredentialApplicationV1::RequestSigning,
         lent_routes: LentRoutesV1::CloudReads,
+        ssh_remotes: SshRemotesV1::Unchanged,
+    },
+    CredentialAdapterV1 {
+        family: CredentialFamilyV1::ClusterApi,
+        discovery: CredentialDiscoveryV1::ClusterConfiguration,
+        // The default client configuration, which holds the token or key.
+        secret_class_paths: &[".kube/config"],
+        box_view: BoxViewV1::PlaceholderClusterConfiguration,
+        application: CredentialApplicationV1::ClusterAuthentication,
+        lent_routes: LentRoutesV1::ClusterReads,
         ssh_remotes: SshRemotesV1::Unchanged,
     },
 ];
