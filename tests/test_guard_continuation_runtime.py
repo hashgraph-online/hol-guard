@@ -47,6 +47,7 @@ def _successful_isolated_plan(
     offer: ContinuationOffer,
     _action: str,
     _timeout_seconds: float,
+    **_options: object,
 ) -> ContinuationResult:
     return ContinuationResult(
         correlation_id=offer.correlation_id,
@@ -302,7 +303,7 @@ def test_codex_app_server_result_is_bounded_and_opaque(
         metadata={"codex_thread_id": "thread-safe-0001", "session_id": "\ud800"},
     )
     monkeypatch.setattr(
-        "codex_plugin_scanner.guard.continuation_runtime._run_store_continuation_plan",
+        "codex_plugin_scanner.guard.codex_resume.run_store_continuation_plan",
         _successful_isolated_plan,
     )
     from codex_plugin_scanner.guard import continuation_runtime

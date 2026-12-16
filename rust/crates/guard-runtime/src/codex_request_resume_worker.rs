@@ -105,6 +105,9 @@ fn result(resume: &Value) -> Value {
             .map(py_strip)
             .filter(|s| !s.is_empty())
     };
+    if field("status") == Some("in_progress") {
+        return json!({"status":"failed","reason":"codex_app_server_unconfirmed"});
+    }
     let status = match field("status") {
         Some("sent") => "resumed",
         Some("already_sent") => "already_resumed",

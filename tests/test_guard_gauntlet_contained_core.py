@@ -138,6 +138,8 @@ def test_shim_filter_ignores_case_and_leaves_no_empty_path_entry(monkeypatch):
     monkeypatch.setattr(host_shims.os.path, "normcase", str.lower)
     assert host_shims.without_package_shims(os.pathsep.join(["/h/PACKAGE-SHIMS/BIN", "/usr/bin"])) == "/usr/bin"
     assert host_shims.without_package_shims("/h/.hol-guard/package-shims/bin") == ""
+    assert host_shims.without_package_shims(os.pathsep.join(["/h/.claude/rm-guard/4b3f", "/bin"])) == "/bin"
+    assert host_shims.without_package_shims("/h/.claude/rm-guard") == "/h/.claude/rm-guard"
     assert host_shims.prepend_path("/candidate", "") == "/candidate"
     assert host_shims.prepend_path("/candidate", "/usr/bin") == "/candidate" + os.pathsep + "/usr/bin"
 

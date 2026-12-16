@@ -1,7 +1,8 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 
-use super::{is_call_id, Journal};
+use super::Journal;
+use crate::record::is_call_id;
 use crate::record::{Origin, Prior};
 
 #[test]
@@ -87,4 +88,24 @@ fn a_blob_name_that_is_not_a_number_is_refused() {
     assert!(journal
         .blob(&digest, "00000000000000000001-0a0b0c0d", "0")
         .is_some());
+}
+
+#[test]
+fn a_record_read_through_another_path_restores_to_the_named_root() {
+    let home = tempfile::tempdir().unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    let journal = Journal::open(home.path()).unwrap();
+    let mut writer = journal
+        .begin("session-a", home.path(), Origin::Run)
+        .unwrap();
+    writer.restore_to(workspace.path()).unwrap();
+    assert_eq!(writer.root(), fs::canonicalize(home.path()).unwrap());
+    writer.keep(b"notes.txt", Prior::Absent);
+    writer.commit().unwrap().unwrap();
+    let root = fs::canonicalize(workspace.path()).unwrap();
+    let sessions = journal.sessions().unwrap();
+    assert_eq!(
+        sessions[0].calls[0].root,
+        crate::record::encode(root.as_os_str().as_encoded_bytes())
+    );
 }
