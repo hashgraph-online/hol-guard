@@ -122,7 +122,11 @@ export function BrowserCallCard(props: {
         <BrowserSiteLine site={card.site} />
         <BrowserCookieRows facts={explanation.facts} />
         <BrowserProfileLine profile={card.profile_line} />
-        <BrowserInputPreview card={card} files={files} />
+        <BrowserInputPreview
+          card={card}
+          files={files}
+          instruction={explanation.facts.find((fact) => fact.key === "browser_instruction")?.value ?? null}
+        />
         <BrowserRiskChips chips={chips} />
       </div>
       {browserGateNeedsSetup(card.profile_line, props.approvalGate) && <BrowserGatePrompt />}

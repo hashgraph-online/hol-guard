@@ -40,7 +40,7 @@ def test_universal_result_keeps_identity_and_security_decision_separate() -> Non
     result = ScanResult(
         score=42,
         grade="F",
-        categories=(),
+        categories=(CategoryResult("security", (CheckResult("fixture", False, 42, 100, "failed"),)),),
         timestamp="2026-11-28T00:00:00Z",
         plugin_dir="/private/worktree/source",
         findings=(finding,),
@@ -148,7 +148,7 @@ def test_universal_result_does_not_penalize_absent_optional_surfaces() -> None:
     result = ScanResult(
         score=96,
         grade="A",
-        categories=(),
+        categories=(CategoryResult("manifest", (CheckResult("fixture", True, 96, 100, "passed"),)),),
         timestamp="2026-11-28T00:00:00Z",
         plugin_dir="plugin",
         severity_counts=build_severity_counts(()),

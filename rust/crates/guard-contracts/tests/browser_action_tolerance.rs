@@ -45,6 +45,7 @@ const VERB_WIRE_NAMES: &[(&str, BrowserVerbV1)] = &[
     ("record", BrowserVerbV1::Record),
     ("emulate", BrowserVerbV1::Emulate),
     ("delegate", BrowserVerbV1::Delegate),
+    ("delegate_read", BrowserVerbV1::DelegateRead),
     ("other", BrowserVerbV1::Other),
 ];
 
@@ -95,7 +96,7 @@ fn an_older_reader_refuses_a_newer_version() {
 
 /// Arms in `pinned_wire_name`. A new verb fails to compile there; its arm, this count and its row
 /// above then change together.
-const VERB_COUNT: usize = 27;
+const VERB_COUNT: usize = 28;
 
 /// Each verb's stored name, written out per arm so it does not depend on the table above.
 fn pinned_wire_name(verb: BrowserVerbV1) -> &'static str {
@@ -127,6 +128,7 @@ fn pinned_wire_name(verb: BrowserVerbV1) -> &'static str {
         Record => "record",
         Emulate => "emulate",
         Delegate => "delegate",
+        DelegateRead => "delegate_read",
         Other => "other",
     }
 }

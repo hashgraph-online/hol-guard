@@ -102545,6 +102545,72 @@
       "page": "docs-article"
     },
     {
+      "id": "browser-browser-use-extract-content-site-grant",
+      "server": "browser-use",
+      "tool": "browser_extract_content",
+      "arguments": {
+        "query": "page title"
+      },
+      "expect": "allow",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browser-use-retry-with-agent-site-grant",
+      "server": "browser-use",
+      "tool": "retry_with_browser_use_agent",
+      "arguments": {
+        "task": "Read the page title"
+      },
+      "expect": "block",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browser-use-retry-with-agent-saved-exact",
+      "server": "browser-use",
+      "tool": "retry_with_browser_use_agent",
+      "arguments": {
+        "task": "Read the page title"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browserbase-extract-site-grant",
+      "server": "browserbase",
+      "tool": "extract",
+      "arguments": {
+        "instruction": "the page title"
+      },
+      "expect": "block",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browserbase-observe-site-grant",
+      "server": "browserbase",
+      "tool": "observe",
+      "arguments": {
+        "instruction": "the search box"
+      },
+      "expect": "block",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browserbase-extract-saved-exact",
+      "server": "browserbase",
+      "tool": "extract",
+      "arguments": {
+        "instruction": "the page title"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "local-dev"
+    },
+    {
       "id": "browser-browser-use-screenshot-site-grant",
       "server": "browser-use",
       "tool": "browser_screenshot",
