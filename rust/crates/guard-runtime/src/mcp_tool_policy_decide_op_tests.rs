@@ -321,3 +321,64 @@ fn a_caller_answer_to_the_driver_scope_need_is_dropped() {
     assert_eq!(reply["status"], "ok", "{reply}");
     assert_eq!(reply["payload"], vector["expected"]);
 }
+
+#[test]
+fn a_remote_call_names_its_effect_class_and_keeps_its_action() {
+    use crate::mcp_tool_policy_effect::tests::remote_extension;
+    let doc = vectors();
+    let vector = &doc["vectors"][0];
+    let base = &doc["subjects"][vector["subject"].as_str().expect("subject key")];
+    let observed = vector["observations"]
+        .as_array()
+        .expect("observations")
+        .clone();
+    let claim = vector["claim_saved_approval"]
+        .as_bool()
+        .expect("claim flag");
+    // A call with no server input carries no class.
+    let plain = run(&request(base, claim, &observed));
+    assert_eq!(plain["status"], "ok", "{plain}");
+    assert!(plain["payload"].get("effect_class").is_none());
+    let mut actions = Vec::new();
+    for (tool, class) in [
+        ("get_balance_summary", "mcp.tool.read"),
+        ("send_money", "mcp.tool.held"),
+        ("rename_everything", "unknown"),
+    ] {
+        let mut remote = request(base, claim, &observed);
+        remote.subject.extension = Some(remote_extension(tool));
+        let reply = run(&remote);
+        assert_eq!(reply["status"], "ok", "{tool}: {reply}");
+        assert_eq!(reply["payload"]["effect_class"], class, "{tool}");
+        actions.push(reply["payload"]["action"].clone());
+    }
+    // The class is a label: a read the packs name is not relaxed, and an
+    // unknown tool keeps the review the policy gave it.
+    assert!(
+        actions.iter().all(|action| action == "review"),
+        "{actions:?}"
+    );
+}
+
+#[test]
+fn a_revalidated_call_names_the_class_of_the_refreshed_subject() {
+    use crate::mcp_tool_policy_effect::{effect_class, tests::remote_extension};
+    let doc = vectors();
+    let vector = &doc["vectors"][0];
+    let base = &doc["subjects"][vector["subject"].as_str().expect("subject key")];
+    let mut call = request(base, true, &[]);
+    call.subject.extension = Some(remote_extension("get_balance_summary"));
+    let mut refreshed = call.subject.clone();
+    refreshed.extension = Some(remote_extension("rename_everything"));
+    let answer = |result: Value| McpToolPolicyObservationV1 {
+        need: json!({"kind": "fresh_authority"}),
+        result,
+    };
+    let label = |call: &McpToolPolicyDecideRequestV1| effect_class(&classified_subject(call));
+    assert_eq!(label(&call), Some("mcp.tool.read"));
+    call.observations = vec![answer(json!({"status": "provided", "subject": refreshed}))];
+    assert_eq!(label(&call), Some("unknown"));
+    // A failed refresh judged the initial subject under the reapproval floor.
+    call.observations = vec![answer(json!({"status": "failed"}))];
+    assert_eq!(label(&call), Some("mcp.tool.read"));
+}

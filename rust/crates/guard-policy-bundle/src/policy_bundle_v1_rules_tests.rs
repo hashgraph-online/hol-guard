@@ -34,7 +34,8 @@ fn the_revision_2_verbs_are_accepted() {
             "app_install",
             "record",
             "emulate",
-            "delegate"
+            "delegate",
+            "delegate_read"
         ],
     }));
     assert!(rule_is_valid(&scoped));

@@ -182,6 +182,15 @@ pub(super) fn is_cd_then_bare_cat(model: &CanonicalCommandV1) -> bool {
         && bare_cat(cat)
 }
 
+/// A chain whose last command is the bare `cat` of [`is_bare_cat`], in a
+/// pipeline of its own: `mkdir -p DIR && cat > DIR/notes.md <<'EOF'`.
+pub(super) fn ends_with_bare_cat(model: &CanonicalCommandV1) -> bool {
+    model
+        .segments
+        .last()
+        .is_some_and(|segment| segment.pipeline_index == 0 && bare_cat(segment))
+}
+
 fn bare_cat(segment: &crate::CommandSegmentV1) -> bool {
     segment.executable.as_deref() == Some("cat")
         && segment.arguments.is_empty()

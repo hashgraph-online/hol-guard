@@ -1,9 +1,8 @@
 """Guard Cloud Review contract helpers that only the test suite needs.
 
-The runtime validates exact-command results through
-``codex_plugin_scanner.guard.contracts.guard_cloud_review``. The review-result
-schema, semantic rules, shared fixtures and the rendered public document are
-checked here against the same contract artifacts.
+Rust validates live exact-command results. These tests use a separate Python
+oracle to check the review-result schema, semantic rules, shared fixtures and
+rendered public document against the same contract artifacts.
 """
 
 from __future__ import annotations
@@ -17,7 +16,7 @@ from urllib.parse import unquote_to_bytes
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import ValidationError
 
-from codex_plugin_scanner.guard.contracts.guard_cloud_review import (
+from tests.guard_cloud_review_result_oracle import (
     _artifact_path,
     _contract_metadata,
     _is_rfc3339_date_time,

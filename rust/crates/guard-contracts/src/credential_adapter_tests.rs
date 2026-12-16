@@ -6,7 +6,9 @@ fn every_family_has_exactly_one_adapter() {
     let families = |family: CredentialFamilyV1| match family {
         CredentialFamilyV1::GitHttps
         | CredentialFamilyV1::CodeHostApi
-        | CredentialFamilyV1::PackageRegistry => (),
+        | CredentialFamilyV1::PackageRegistry
+        | CredentialFamilyV1::CloudCli
+        | CredentialFamilyV1::ClusterApi => (),
     };
     for adapter in CREDENTIAL_ADAPTERS_V1 {
         families(adapter.family);
@@ -23,6 +25,37 @@ fn every_family_has_exactly_one_adapter() {
     assert!(credential_adapter_v1(CredentialFamilyV1::GitHttps).is_some());
     assert!(credential_adapter_v1(CredentialFamilyV1::CodeHostApi).is_some());
     assert!(credential_adapter_v1(CredentialFamilyV1::PackageRegistry).is_some());
+    assert!(credential_adapter_v1(CredentialFamilyV1::CloudCli).is_some());
+    assert!(credential_adapter_v1(CredentialFamilyV1::ClusterApi).is_some());
+}
+
+#[test]
+fn the_cluster_family_authenticates_reads_only() {
+    let adapter = credential_adapter_v1(CredentialFamilyV1::ClusterApi).unwrap();
+    assert_eq!(
+        adapter.application,
+        CredentialApplicationV1::ClusterAuthentication
+    );
+    assert_eq!(adapter.box_view, BoxViewV1::PlaceholderClusterConfiguration);
+    assert_eq!(adapter.lent_routes, LentRoutesV1::ClusterReads);
+    assert!(adapter.secret_class_paths.contains(&".kube/config"));
+    assert_eq!(
+        serde_json::to_string(&CredentialFamilyV1::ClusterApi).unwrap(),
+        "\"cluster-api\""
+    );
+}
+
+#[test]
+fn the_cloud_family_signs_again_and_lends_reads() {
+    let adapter = credential_adapter_v1(CredentialFamilyV1::CloudCli).unwrap();
+    assert_eq!(adapter.application, CredentialApplicationV1::RequestSigning);
+    assert_eq!(adapter.box_view, BoxViewV1::PlaceholderSigningKey);
+    assert_eq!(adapter.lent_routes, LentRoutesV1::CloudReads);
+    assert!(adapter.secret_class_paths.contains(&".aws/credentials"));
+    assert_eq!(
+        serde_json::to_string(&CredentialFamilyV1::CloudCli).unwrap(),
+        "\"cloud-cli\""
+    );
 }
 
 #[test]

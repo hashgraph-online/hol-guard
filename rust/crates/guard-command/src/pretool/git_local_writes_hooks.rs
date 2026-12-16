@@ -11,6 +11,23 @@ use crate::CommandSegmentV1;
 pub(super) mod bisect;
 
 const INDEX_HOOKS: &[&str] = &["post-index-change"];
+
+pub(super) fn inert(
+    probe: &super::Probe,
+    writes: &[(usize, &[&str])],
+    result: &mut guard_contracts::PreToolResultV1,
+) -> bool {
+    if probe.hooks_inert(writes.iter().flat_map(|(_, hooks)| hooks.iter().copied())) {
+        return true;
+    }
+    if matches!(writes, [(_, hooks)] if *hooks == COMMIT_HOOKS)
+        && result.reason_code == "native_command_review_required"
+    {
+        result.reason = super::super::GIT_COMMIT_HOOKS.into();
+    }
+    false
+}
+
 pub(super) const COMMIT_HOOKS: &[&str] = &[
     "pre-commit",
     "prepare-commit-msg",
