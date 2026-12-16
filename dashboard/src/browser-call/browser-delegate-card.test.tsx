@@ -36,7 +36,8 @@ function delegate(input: Record<string, unknown>, overrides: Parameters<typeof c
 // Every argument name a shipped profile reads the instruction from is shown.
 for (const key of ["action", "task", "prompt", "instruction", "query"]) {
   const markup = delegate({ [key]: `Sample instruction under ${key}` });
-  assert(markup.includes(`Sample instruction under ${key}`), `T-BDC-7 ${key}: the instruction is read from this argument`);
+  const visible = markup.split("See the exact input")[0] ?? "";
+  assert(visible.includes(`Sample instruction under ${key}`), `T-BDC-7 ${key}: the instruction is read from this argument`);
 }
 
 // A harmless decoy in one argument never hides the instruction in another: each is named.
@@ -77,6 +78,18 @@ for (const [id, objective] of [["T-BDC-23", "Buy the first listed ticket"], ["T-
   const visible = delegate({ action: `Use ${opaque} (read-only) to open the page` }).split("See the exact input")[0] ?? "";
   assert(!visible.includes(opaque), "T-BDC-26: a key before a bracket stays hidden");
   assert(visible.includes("(read-only) to open the page"), "T-BDC-27: the words around it stay");
+}
+
+// A key split by slashes, and a URL password that looks like a template, stay hidden too.
+{
+  const slashed = ["aB3dE6gH9/", "jK2mN5pQ8+", "sT1vW4xY7/", "zA0bC3dE6f"].join("");
+  const visible = delegate({ task: `Log in with ${slashed} and continue` }).split("See the exact input")[0] ?? "";
+  assert(!visible.includes("jK2mN5pQ8"), "T-BDC-28: a key with slashes stays hidden");
+  assert(visible.includes("and continue"), "T-BDC-29: the words around it stay");
+  const userinfo = ["sample", "pa${ss}word"].join(":");
+  const link = delegate({ task: `Open https://${userinfo}@travel.example.test/fares` }).split("See the exact input")[0] ?? "";
+  assert(!link.includes("ss}word"), "T-BDC-30: a URL password that looks like a template stays hidden");
+  assert(link.includes("travel.example.test/fares"), "T-BDC-31: the URL's host and path stay");
 }
 
 // A key inside the instruction is hidden, and a long instruction is shortened.

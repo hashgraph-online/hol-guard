@@ -31,6 +31,18 @@ const TEMPLATE_IN_USERINFO = /\$\{/;
 /** A JSON web token: three dot-joined base64url parts, each holding a digit, the last 20 or more long. */
 const JWT = /(?<![A-Za-z0-9_\-.])eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{20,}(?![A-Za-z0-9_\-.])/g;
 
+/**
+ * In plain language only: a 40-character base64 word, the shape of a cloud secret key. Its `/` and
+ * `+` split it into parts too short for the other patterns. In code the same shape is often a path
+ * or a division, so a script never uses this pattern.
+ */
+const SLASHED_KEY = /(?<![A-Za-z0-9+/_.-])[A-Za-z0-9+/]{40}(?![A-Za-z0-9+/=_-])/g;
+
+/** A key of that shape mixes upper case, lower case and digits; a path rarely does all three. */
+function mixed(word: string): boolean {
+  return /[A-Z]/.test(word) && /[a-z]/.test(word) && /\d/.test(word);
+}
+
 /** A random-looking word mixes letters and digits; a long name like `get_user_profile_settings` does not. */
 function opaque(word: string): boolean {
   return /[A-Za-z]/.test(word) && /\d/.test(word);
@@ -119,6 +131,7 @@ function maskWords(text: string, prose: boolean): string {
   };
   const steps = [
     tokens,
+    ...(prose ? [mask(SLASHED_KEY, mixed)] : []),
     mask(PREFIXED_KEY, keyShaped),
     mask(OPAQUE_WORD, opaque),
     (source: string) => source.replace(CARD_DIGITS, MASKED_VALUE),
@@ -126,10 +139,13 @@ function maskWords(text: string, prose: boolean): string {
   return steps.reduce((source, step) => step(source), text);
 }
 
-/** Hides the user name and password up to the authority's final `@`, unless they are a template. */
-function maskAuthority(authority: string): string {
+/**
+ * Hides the user name and password up to the authority's final `@`. In a script a template there is
+ * code and stays visible; plain language has no templates.
+ */
+function maskAuthority(authority: string, prose: boolean): string {
   const at = authority.lastIndexOf("@");
-  if (at < 0 || TEMPLATE_IN_USERINFO.test(authority.slice(0, at))) {
+  if (at < 0 || (!prose && TEMPLATE_IN_USERINFO.test(authority.slice(0, at)))) {
     return authority;
   }
   return `${MASKED_VALUE}${authority.slice(at)}`;
@@ -153,7 +169,7 @@ function maskText(code: string, prose: boolean): string {
   let last = 0;
   for (const match of code.matchAll(URL_AUTHORITY)) {
     const at = match.index ?? 0;
-    shown += maskWords(code.slice(last, at), prose) + match[1] + maskAuthority(match[2]);
+    shown += maskWords(code.slice(last, at), prose) + match[1] + maskAuthority(match[2], prose);
     last = at + match[0].length;
   }
   return shown + maskWords(code.slice(last), prose);
