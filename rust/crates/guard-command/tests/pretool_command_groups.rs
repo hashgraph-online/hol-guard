@@ -413,3 +413,51 @@ fn a_descriptor_sink_inside_a_group_reads_as_written() {
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+/// `cd web && { echo a; cat one.txt; }` runs its list only after the `cd`
+/// succeeded, so every command in it stands in `web`. The group was kept whole
+/// because the flattened text runs `cat` even when `cd` fails, and the whole
+/// group then reached the workspace sandbox while `cd web && echo a && cat
+/// one.txt` was allowed. The decision now reads the list, which can only judge
+/// its commands in more cases; what any of them is refused for still refuses.
+#[test]
+fn a_list_group_behind_a_conditional_is_read_as_the_list_inside_it() {
+    let nonce = crate::unique_nanos::unique_nanos();
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/command-group-fixtures")
+        .join(format!("conditional-list-{}-{nonce}", std::process::id()));
+    std::fs::create_dir_all(root.join("project")).unwrap();
+    let root = std::fs::canonicalize(root).unwrap();
+    let project = root.join("project");
+    std::fs::write(project.join("one.txt"), "ordinary fixture\n").unwrap();
+    std::fs::write(project.join(".env"), "SYNTHETIC_ONLY=fixture\n").unwrap();
+    let inside = project.display().to_string();
+
+    for harness in ["omp", "zcode", "claude-code", "codex", "cursor"] {
+        for (command, allowed) in [
+            (format!("cd {inside} && {{ echo a; cat one.txt; }}"), true),
+            (format!("cd {inside} && {{ echo a && cat one.txt; }}"), true),
+            (
+                format!("cat {inside}/one.txt || {{ echo a; ls {inside}; }}"),
+                true,
+            ),
+            // The list's own commands are still judged on their merits.
+            (format!("cd {inside} && {{ echo a; cat .env; }}"), false),
+            (format!("cd {inside} && {{ echo a; rm one.txt; }}"), false),
+            ("cd /etc && { echo a; cat passwd; }".to_owned(), false),
+            (format!("cd {inside} && {{ cd /etc; cat passwd; }}"), false),
+            // A list group that feeds or precedes more text keeps its group.
+            (
+                format!("cd {inside} && {{ echo a; cat one.txt; }} | sh"),
+                false,
+            ),
+        ] {
+            assert_eq!(
+                evaluate(harness, &command, &root) == "allow",
+                allowed,
+                "{harness}: {command}"
+            );
+        }
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
