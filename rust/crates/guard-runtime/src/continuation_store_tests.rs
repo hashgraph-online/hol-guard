@@ -158,6 +158,29 @@ fn publication_requires_bound_evidence_and_only_notifies_the_winning_owner() {
         first["continuationCompletedAt"],
         "2026-05-01T00:00:00+00:00"
     );
+    for (timestamp, utc) in [
+        ("2026-05-01T03:00:00+03:00:30", "2026-04-30T23:59:30+00:00"),
+        ("2026-05-01T03:00:00-03:00:30", "2026-05-01T06:00:30+00:00"),
+        (
+            "2026-05-01T03:00:00,125+03:00",
+            "2026-05-01T00:00:00.125000+00:00",
+        ),
+    ] {
+        let mut legacy = prior.clone();
+        legacy["continuation_completed_at"] = json!(timestamp);
+        let result = publication(&args, &legacy, true).unwrap();
+        assert_eq!(result["continuationCompletedAt"], utc);
+        assert_eq!(result["continuationEvidenceId"], "evidence-owner");
+    }
+    for timestamp in [
+        "2026-05-01T03:00:00",
+        "invalid",
+        "2026-05-01T03:00:00+03:00:30.5",
+    ] {
+        let mut invalid = prior.clone();
+        invalid["continuation_completed_at"] = json!(timestamp);
+        assert!(publication(&args, &invalid, true).is_err());
+    }
     args["claim_id"] = Value::Null;
     assert!(publication(&args, &prior, true)
         .unwrap()
