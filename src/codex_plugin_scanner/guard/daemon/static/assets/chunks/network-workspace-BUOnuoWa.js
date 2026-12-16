@@ -899,6 +899,8 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
   const previewRequest = reactExports.useRef(null);
   const projectsRequest = reactExports.useRef(null);
   const selectId = reactExports.useId();
+  const projectPicker = reactExports.useRef(null);
+  const restorePicker = reactExports.useRef(false);
   const hasRecipients = recipients.length > 0;
   const scopes = workspaces.filter((scope) => scope.network_context_admission === true);
   const visible = proposals.filter((proposal) => !proposal.verified_source || proposal.verified_source.network_id === networkId);
@@ -912,6 +914,11 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
   }, [confirmProposal, confirmProject, confirmingWork, confirm, preview]);
   reactExports.useEffect(() => () => previewRequest.current?.abort(), [networkId]);
   reactExports.useEffect(() => {
+    if (confirm || !restorePicker.current) return;
+    restorePicker.current = false;
+    projectPicker.current?.focus();
+  }, [confirm]);
+  reactExports.useEffect(() => {
     if (!preview && !confirm) return;
     function checkReview() {
       if (preview && (!isReviewable(previewProposal) || !matchesSource(preview, previewProposal) || previewProposal?.package.disclosure_class === "work-request-v1" && !currentWork(previewProposal, preview.work))) {
@@ -919,6 +926,7 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
         setPreview(null);
       }
       if (confirm && !confirmationCurrent()) {
+        restorePicker.current = !confirmProject;
         setConfirm(null);
         setError("This package or project changed. Review it again before admitting.");
       }
@@ -935,7 +943,7 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
       if (timer !== null) window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", checkReview);
     };
-  }, [preview, confirm, previewProposal, confirmProposal, confirmationCurrent]);
+  }, [preview, confirm, previewProposal, confirmProposal, confirmProject, confirmationCurrent]);
   const refreshProjects = reactExports.useCallback(() => {
     projectsRequest.current?.abort();
     const controller = new AbortController();
@@ -948,10 +956,6 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
       const activeScopes = activeWorkspaces.filter((scope) => scope.network_context_admission === true);
       setWorkspaces(activeWorkspaces);
       setSelected((prior) => activeScopes.find((scope) => sameProject(scope, prior)));
-      setConfirm((pending) => {
-        if (!pending || !activeScopes.some((scope) => sameProject(scope, pending.project))) return null;
-        return pending;
-      });
       setGate(settings.settings.approval_gate ?? null);
       setProjectStatus("ready");
     }).catch(() => {
@@ -1075,6 +1079,7 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
       /* @__PURE__ */ jsxRuntimeExports.jsxs(
         "select",
         {
+          ref: projectPicker,
           id: selectId,
           value: selected?.scope_id ?? "",
           onChange: (event) => setSelected(scopes.find((scope) => scope.scope_id === event.target.value)),

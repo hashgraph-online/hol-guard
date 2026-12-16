@@ -62,8 +62,13 @@ test("a note keeps its sending device through roster changes and invalidates a c
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(dialog).toHaveCount(0);
   await expect(target).toHaveValue("");
+  await expect(target).toBeFocused();
   await target.selectOption("scope");
-  await page.getByRole("button", { name: "Admit to CIGAR" }).press("Enter");
+  const admit = page.getByRole("button", { name: "Admit to CIGAR" });
+  await admit.press("Enter");
+  await dialog.getByRole("button", { name: "Go back" }).press("Enter");
+  await expect(admit).toBeFocused();
+  await admit.press("Enter");
   await expect(dialog).toContainText(sender);
   await expect(dialog).toHaveAccessibleDescription(/Design project · Every app/);
   await expect(dialog).not.toContainText(address);

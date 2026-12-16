@@ -72,6 +72,8 @@ export function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired
   const previewRequest = useRef<AbortController | null>(null);
   const projectsRequest = useRef<AbortController | null>(null);
   const selectId = useId();
+  const projectPicker = useRef<HTMLSelectElement>(null);
+  const restorePicker = useRef(false);
   const hasRecipients = recipients.length > 0;
   const scopes = workspaces.filter((scope) => scope.network_context_admission === true);
   const visible = proposals.filter((proposal) => !proposal.verified_source || proposal.verified_source.network_id === networkId);
@@ -91,6 +93,12 @@ export function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired
   useEffect(() => () => previewRequest.current?.abort(), [networkId]);
 
   useEffect(() => {
+    if (confirm || !restorePicker.current) return;
+    restorePicker.current = false;
+    projectPicker.current?.focus();
+  }, [confirm]);
+
+  useEffect(() => {
     if (!preview && !confirm) return;
     function checkReview() {
       if (preview && (!isReviewable(previewProposal) || !matchesSource(preview, previewProposal)
@@ -99,6 +107,7 @@ export function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired
         setPreview(null);
       }
       if (confirm && !confirmationCurrent()) {
+        restorePicker.current = !confirmProject;
         setConfirm(null);
         setError("This package or project changed. Review it again before admitting.");
       }
@@ -117,7 +126,7 @@ export function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired
       if (timer !== null) window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", checkReview);
     };
-  }, [preview, confirm, previewProposal, confirmProposal, confirmationCurrent]);
+  }, [preview, confirm, previewProposal, confirmProposal, confirmProject, confirmationCurrent]);
 
   const refreshProjects = useCallback(() => {
     projectsRequest.current?.abort();
@@ -131,10 +140,6 @@ export function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired
       const activeScopes = activeWorkspaces.filter((scope) => scope.network_context_admission === true);
       setWorkspaces(activeWorkspaces);
       setSelected((prior) => activeScopes.find((scope) => sameProject(scope, prior)));
-      setConfirm((pending) => {
-        if (!pending || !activeScopes.some((scope) => sameProject(scope, pending.project))) return null;
-        return pending;
-      });
       setGate(settings.settings.approval_gate ?? null);
       setProjectStatus("ready");
     }).catch(() => {
@@ -242,7 +247,8 @@ export function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired
     {visible.length === 0 && <p className="text-sm text-slate-500">No context packages have arrived in this Network.</p>}
     {hasQuarantine && scopes.length > 0 && <div>
       <label htmlFor={selectId} className="block text-sm font-medium text-brand-dark">CIGAR project</label>
-      <select id={selectId} value={selected?.scope_id ?? ""} onChange={(event) => setSelected(scopes.find(scope => scope.scope_id === event.target.value))}
+      <select ref={projectPicker} id={selectId} value={selected?.scope_id ?? ""}
+        onChange={(event) => setSelected(scopes.find(scope => scope.scope_id === event.target.value))}
         disabled={busy !== null || confirm !== null || projectStatus !== "ready"}
         className="mt-1 min-h-11 w-full max-w-lg rounded-lg border border-slate-300 bg-white px-3 text-sm text-brand-dark">
         <option value="">Choose a saved project</option>
