@@ -45,8 +45,10 @@ fn the_hook_socket_answers_every_event_without_a_decision() {
 #[test]
 fn the_harness_environment_names_the_hook_socket_and_little_else() {
     let root = temp("env");
-    let environment: std::collections::BTreeMap<_, _> =
-        environment(None, &root).unwrap().into_iter().collect();
+    let environment: std::collections::BTreeMap<_, _> = environment(&PASSED, None, &root)
+        .unwrap()
+        .into_iter()
+        .collect();
     assert_eq!(
         environment
             .get("HOL_GUARD_ENVELOPE_HOOK_SOCKET")
@@ -94,7 +96,9 @@ fn a_sync_applies_a_new_file_and_holds_a_git_hook() {
         "record": session.path.join("record.json").to_str().unwrap(),
     });
     let keeper = journal::Keeper::open(&guard_home, &session.id).unwrap();
-    let totals = sync(&base, &workspace, &keeper).unwrap();
+    let mut leftover = std::collections::BTreeSet::new();
+    let totals = sync(&base, &workspace, &keeper, &mut leftover).unwrap();
+    assert!(leftover.is_empty());
     assert_eq!(
         std::fs::read_to_string(workspace.join("notes.txt")).unwrap(),
         "kept"
@@ -164,13 +168,40 @@ fn a_stop_signal_reaches_a_running_harness_without_waiting_for_the_loop() {
         nix::sys::signal::Signal::SIGINT as i32
     );
     stop.received.store(0, Ordering::SeqCst);
-    let mut child = sandbox_like();
+    // The harness says when it runs, so the signal is delivered to a
+    // running harness and nothing in the test forwards it again. The
+    // second-generation process marks itself ready, so it already exists
+    // to take the signal when the marker appears.
+    let ready = temp("ready").join("ready");
+    let mut child = Command::new("/bin/sh")
+        .env("READY", &ready)
+        .args([
+            "-c",
+            r#"/bin/sh -c '/bin/sh -c ": > \"$READY\"; exec /bin/sleep 30"; exit $?'; exit $?"#,
+        ])
+        .spawn()
+        .unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while !ready.exists() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the harness never ran"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
     stop.child
         .store(i32::try_from(child.id()).unwrap(), Ordering::SeqCst);
     deliver(&stop, nix::sys::signal::Signal::SIGTERM as i32);
-    // A harness still starting is reached by the loop's next attempt.
-    wait_for_harness(&stop.received, child.id());
-    let status = child.wait().unwrap();
-    assert_eq!(status.code(), Some(128 + 15));
     assert_eq!(stop.received.load(Ordering::SeqCst), 0);
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the stop never arrived"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    assert_eq!(status.code(), Some(128 + 15));
 }

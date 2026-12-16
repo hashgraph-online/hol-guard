@@ -176,6 +176,7 @@ def _resolve_legacy_args(
         "lint",
         "verify",
         "verify-release",
+        "verify-hosted-plugin",
         "submit",
         "doctor",
         "init-ci",
@@ -447,6 +448,10 @@ def _dispatch_scanner_command(
             return 2
     if args.command == "verify":
         return _run_verify(args)
+    if args.command == "verify-hosted-plugin":
+        from .hosted_plugin import run_hosted_check
+
+        return run_hosted_check(args.archive, args.metadata)
     if args.command == "verify-release":
         from .release_provenance import run_verify_release
 

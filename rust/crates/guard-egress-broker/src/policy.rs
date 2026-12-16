@@ -178,6 +178,15 @@ pub fn route(context: &Context, destination: &Destination) -> Route {
             _ => Route::Deny(Refusal::UnknownHost),
         };
     }
+    // The cloud key pair goes only to the provider's own endpoints, on 443,
+    // where the broker reads and signs each request itself.
+    if context.credentials.lends_cloud() && crate::cloud_lend::api_host(&destination.host) {
+        return if destination.port == 443 {
+            Route::Credential(PinSource::CloudConfiguration)
+        } else {
+            Route::Deny(Refusal::HeldEffect)
+        };
+    }
     // A registry the broker checks downloads from keeps that check even when
     // the gate binds a workspace secret to it: the registry route exchanges
     // the placeholder too.
