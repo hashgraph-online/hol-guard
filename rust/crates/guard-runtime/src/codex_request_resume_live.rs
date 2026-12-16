@@ -137,12 +137,16 @@ pub(crate) fn dispatch_offer_target(args: &Value, guard_home: &str) -> KindResul
         "probe_session": eligible && !integrated,
     });
     if integrated {
-        facts["session_target_verified"] = json!(
-            eligible
-                && target.as_deref().is_some_and(|id| {
-                    crate::codex_app_server_target_op::offer_reachable(&session_json, id)
-                })
-        );
+        let verified = match target.as_deref() {
+            Some(id) if eligible => {
+                crate::codex_app_server_target_op::offer_reachable(&session_json, id)
+            }
+            _ => Some(false),
+        };
+        match verified {
+            Some(value) => facts["session_target_verified"] = json!(value),
+            None => facts["probe_session"] = json!(true),
+        }
     }
     Ok(facts)
 }

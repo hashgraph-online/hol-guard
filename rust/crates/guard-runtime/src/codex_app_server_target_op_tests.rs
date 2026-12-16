@@ -49,6 +49,14 @@ fn default_socket(home: &Path) -> PathBuf {
 }
 
 #[test]
+fn a_full_pool_requests_isolated_proof_instead_of_refusing_the_target() {
+    assert_eq!(
+        bounded_probe(0, Duration::from_millis(500), |_| panic!("no slot")),
+        None
+    );
+}
+
+#[test]
 fn an_expired_lookup_cannot_open_the_socket_or_report_success() {
     let home = short_dir();
     let listener = listen(&default_socket(home.path()));
@@ -65,10 +73,13 @@ fn an_expired_lookup_cannot_open_the_socket_or_report_success() {
 
     let (release, wait) = mpsc::channel();
     let start = Instant::now();
-    assert!(!bounded_probe(Duration::from_millis(100), move |_| {
-        let _ = wait.recv_timeout(Duration::from_secs(5));
-        true
-    }));
+    assert_eq!(
+        bounded_probe(8, Duration::from_millis(100), move |_| {
+            let _ = wait.recv_timeout(Duration::from_secs(5));
+            true
+        }),
+        Some(false)
+    );
     assert!(start.elapsed() < Duration::from_secs(4));
     let _ = release.send(());
 }

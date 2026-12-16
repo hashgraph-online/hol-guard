@@ -199,7 +199,7 @@ def continuation_offer_facts(
         },
         guard_home=store.guard_home,
     )
-    # Only an older resident can ask for a separate one-shot proof.
+    # Older residents and busy probe pools request isolated proof.
     verified = facts.get("session_target_verified")
     if "session_target_verified" not in facts and facts.get("probe_session") is True:
         verified = codex_app_server_target_reachable(metadata)
