@@ -252,6 +252,19 @@ pub(crate) fn retry(
             return Ok(Outcome::Resume(Some(resume)));
         }
         Some("in_progress") => return Ok(Outcome::Resume(Some(resume))),
+        // A lost turn acknowledgement cannot authorize automatic redelivery.
+        Some("failed")
+            if expected_action.is_some()
+                && !force
+                && matches!(
+                    resume["reason"].as_str(),
+                    Some(
+                        "turn_start_timeout" | "turn_start_error" | "codex_app_server_unconfirmed"
+                    )
+                ) =>
+        {
+            return Ok(Outcome::Resume(Some(resume)))
+        }
         _ => {}
     }
     let update = ResumeUpdate {

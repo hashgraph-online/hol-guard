@@ -77,7 +77,10 @@ def test_legacy_worker_preparation_uses_adapter_deadline(tmp_path: Path, monkeyp
     assert result.reason == "continuation_adapter_timeout"
 
 
-def test_resident_settles_after_waiting_client_is_cancelled(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("outcome", ["sent", "missing_socket", "lost_ack"])
+def test_resident_settles_after_waiting_client_is_cancelled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outcome: str
+) -> None:
     from codex_plugin_scanner.guard import continuation_runtime
 
     store = GuardStore(tmp_path / "guard-home")
@@ -90,7 +93,7 @@ def test_resident_settles_after_waiting_client_is_cancelled(tmp_path: Path, monk
     def delay_reply() -> None:
         accepted.append(time.monotonic())
         cancelled.set()
-        assert release.wait(8)
+        assert release.wait(12)
 
     authority = continuation_runtime.native_runner_authority
 
@@ -115,7 +118,7 @@ def test_resident_settles_after_waiting_client_is_cancelled(tmp_path: Path, monk
                 request_row=row,
                 action="allow_once",
                 now=now,
-                timeout_seconds=10.0,
+                timeout_seconds=5.0 if outcome == "lost_ack" else 10.0,
                 cancelled=cancelled.is_set,
                 headless=False,
             )
@@ -123,16 +126,25 @@ def test_resident_settles_after_waiting_client_is_cancelled(tmp_path: Path, monk
             assert time.monotonic() - accepted[0] < 4
             assert result["continuationStatus"] == "waiting"
             assert not store.list_events(event_name="review.continuation.attempt")
+            if outcome != "lost_ack":
+                release.set()
+            deadline = time.monotonic() + 8
+            expected = "failed" if outcome == "lost_ack" else "sent"
+            while (store.get_request_resume("cancel-worker") or {}).get("status") != expected:
+                assert time.monotonic() < deadline, "resident did not settle the accepted send"
+                time.sleep(0.05)
         finally:
             release.set()
-        deadline = time.monotonic() + 5
-        while (store.get_request_resume("cancel-worker") or {}).get("status") != "sent":
-            assert time.monotonic() < deadline, "resident did not settle the accepted send"
-            time.sleep(0.05)
+        if outcome == "missing_socket":
+            server.socket_path.unlink()
         replay = continue_request_after_application(
             store, request_row=row, action="allow_once", now="2026-05-19T10:00:31+00:00", headless=False
         )
-        assert replay["continuationStatus"] == "already_resumed"
+        if outcome == "lost_ack":
+            assert replay["continuationStatus"] == "failed"
+            assert replay["continuationReason"] == "codex_app_server_unconfirmed"
+        else:
+            assert replay["continuationStatus"] == "already_resumed"
         assert len(store.list_events(event_name="review.continuation.attempt")) == 1
         assert len(server.continuations()) == 1
 

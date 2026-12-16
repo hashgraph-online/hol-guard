@@ -111,6 +111,55 @@ fn claim_session(connection: &Connection, args: &Value) -> StoreResult<Value> {
     Ok(owner)
 }
 
+// A disconnected owner may leave only the durable send row. Recover the
+// original offer by its full claim hash, never by a fresh probe alone.
+fn recover_send(
+    connection: &Connection,
+    offer: &Value,
+    args: &Value,
+    row: &Value,
+) -> StoreResult<Option<Value>> {
+    if offer["harness"] != "codex"
+        || args["action"] != "allow_once"
+        || row["resolution_action"] != "allow"
+        || row["harness"] != "codex"
+        || !matches!(row["status"].as_str(), Some("sent" | "failed"))
+        || !matches!(
+            offer["capability"].as_str(),
+            Some("retry-only" | "session-resume")
+        )
+    {
+        return Ok(None);
+    }
+    let Some(thread) = row["thread_id"].as_str() else {
+        return Ok(None);
+    };
+    let target = crate::codex_request_resume_live::opaque_target(
+        "codex",
+        crate::guard_store_json::py_strip(thread),
+    );
+    if args["facts"]["opaque_target_id"] != target {
+        return Ok(None);
+    }
+    let mut original = offer.clone();
+    original["capability"] = json!("session-resume");
+    original["opaque_target_id"] = json!(target);
+    let hash =
+        replay_plan(&json!({"offer":original})).map_err(StoreError::Invalid)?["offer_hash"].take();
+    let claim = super::query_one(connection,
+        "select claimed_at from guard_continuation_claims where request_id=? and action=? and offer_hash=? and state='claimed'",
+        &[args["request_id"].clone(),args["action"].clone(),hash.clone()])?;
+    let Some(claim) = claim else {
+        return Ok(None);
+    };
+    if row["last_attempt_at"] != claim["claimed_at"] || !claim["claimed_at"].is_string() {
+        return Ok(None);
+    }
+    Ok(Some(
+        json!({"offer":original,"offer_hash":hash,"sent":row["status"]=="sent"}),
+    ))
+}
+
 pub(super) fn begin(connection: &Connection, args: &Value) -> StoreResult<Value> {
     let request_id = string(args, "request_id")?;
     if request_id.is_empty() || !matches!(string(args, "action")?, "allow_once" | "block") {
@@ -137,6 +186,15 @@ pub(super) fn begin(connection: &Connection, args: &Value) -> StoreResult<Value>
         if !completed.is_null() {
             return Ok(completed);
         }
+    }
+    let recovery = prior
+        .as_ref()
+        .map(|row| recover_send(connection, &offer, args, row))
+        .transpose()?
+        .flatten();
+    if let Some(saved) = &recovery {
+        offer = saved["offer"].clone();
+        replay["offer_hash"] = saved["offer_hash"].clone();
     }
     let timing = lease(args).map_err(StoreError::Invalid)?;
     let notice = application::project(&json!({
@@ -169,7 +227,25 @@ pub(super) fn begin(connection: &Connection, args: &Value) -> StoreResult<Value>
         "wait_seconds":timing["wait_seconds"],"notice":notice,
     });
     if claimed["claim_id"].is_string() {
-        response["dispatch"] = owner_dispatch(&offer, args).map_err(StoreError::Invalid)?;
+        let mut plan = owner_dispatch(&offer, args).map_err(StoreError::Invalid)?;
+        if let Some(saved) = recovery {
+            // Preserve the claim fence, but never issue another worker for a settled attempt.
+            let mut result = plan["worker"]["fallback"].take();
+            if !result.is_object() {
+                return Err(StoreError::Invalid(ERR_INVALID));
+            }
+            if saved["sent"] == true {
+                result["status"] = json!("already_resumed");
+                result["reason"] = json!("already_sent");
+            } else {
+                result["reason"] = json!("codex_app_server_unconfirmed");
+            }
+            plan.as_object_mut()
+                .ok_or(StoreError::Invalid(ERR_INVALID))?
+                .remove("worker");
+            plan["result"] = result;
+        }
+        response["dispatch"] = plan;
     }
     Ok(response)
 }
