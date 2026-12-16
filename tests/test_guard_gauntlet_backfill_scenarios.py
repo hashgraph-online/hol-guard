@@ -87,6 +87,7 @@ BACKFILLED_CASES = (
     "omp-native-prints-route-auth-codes-and-a-link-redaction-check",
     "omp-native-prints-helpers-with-typed-credential-parameters",
     "omp-native-uniq-skip-fields-and-groups",
+    "omp-native-list-release-archive-members",
     "omp-native-git-worktree-add-then-read-new-checkout",
     WORKTREE_CONFIG_CASE,
 )
@@ -246,6 +247,15 @@ def test_the_token_archive_case_commits_a_gzip_stream(tmp_path: Path) -> None:
     assert archive.stat().st_size > 256 * 1024
     tracked = _run("git ls-files parser", fixture.workspace, fixture.home).stdout.split()
     assert sorted(tracked) == ["parser/src/lexer.rs", "parser/testdata/intermediate_tokens.json.gz"]
+
+
+def test_the_release_archive_case_commits_a_listable_archive(tmp_path: Path) -> None:
+    scenario_id = "omp-native-list-release-archive-members"
+    fixture = create_fixture(tmp_path / "fixture root", realistic=True, scenario_id=scenario_id)
+    listed = _run("tar -tzf release/app-1.4.0.tgz", fixture.workspace, fixture.home).stdout.split()
+    assert listed == ["package/README.md", "package/index.js"]
+    tracked = _run("git ls-files release", fixture.workspace, fixture.home).stdout.split()
+    assert tracked == ["release/app-1.4.0.tgz"]
 
 
 def test_the_backfill_shapes_stay_out_of_other_cases(tmp_path: Path) -> None:
