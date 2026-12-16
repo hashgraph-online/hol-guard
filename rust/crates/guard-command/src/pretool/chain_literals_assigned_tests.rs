@@ -434,6 +434,8 @@ fn an_assigned_lookup_may_fold_its_errors_into_the_value() {
     for command in [
         "n=$(git status --porcelain 2>&1 | wc -l); echo \"changed: $n\"",
         "s=$(gh pr view 12 --json state 2>/dev/null); [ \"$s\" = MERGED ] && echo merged",
+        // A blank inside quotes does not end the word its `/` belongs to.
+        "f=$(ls 'docs/guide chapter'*.md | head -1); echo \"$f\"",
     ] {
         assert!(project(command, |_| true).is_some(), "{command}");
     }

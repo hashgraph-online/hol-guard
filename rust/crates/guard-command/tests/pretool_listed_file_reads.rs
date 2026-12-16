@@ -7,7 +7,8 @@ use serde_json::json;
 
 /// A repository with `docs`, `src`, a `notes` folder whose file names the
 /// shell would split, a `gone` folder whose index holds such a name that is no
-/// longer on disk, and a `deploy` folder holding an environment file.
+/// longer on disk, a `menu` folder whose file name Git prints in its own quoted
+/// spelling, and a `deploy` folder holding an environment file.
 fn repository(label: &str) -> (std::path::PathBuf, std::path::PathBuf, FixtureCleanup) {
     let root = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!(
         "guard-listed-file-reads-{label}-{}",
@@ -28,6 +29,7 @@ fn repository(label: &str) -> (std::path::PathBuf, std::path::PathBuf, FixtureCl
         ("gone/x deploy/a.md", "fixture\n"),
         ("deploy/.env", "SAMPLE_VALUE=fixture\n"),
         ("deploy/readme.md", "fixture\n"),
+        ("menu/caf\u{e9}.md", "fixture\n"),
         ("do\"cs/.env", "SAMPLE_VALUE=fixture\n"),
         ("do'cs/.env", "SAMPLE_VALUE=fixture\n"),
     ] {
@@ -41,7 +43,7 @@ fn repository(label: &str) -> (std::path::PathBuf, std::path::PathBuf, FixtureCl
     std::fs::write(home.join(".gitconfig"), "").unwrap();
     for arguments in [
         &["init", "--quiet"][..],
-        &["add", "docs", "src", "gone", "README.md"],
+        &["add", "docs", "src", "gone", "menu", "README.md"],
     ] {
         let mut command = std::process::Command::new("git");
         for name in [
@@ -102,6 +104,9 @@ const READS: &[&str] = &[
     "git ls-files docs | xargs wc -l",
     "git ls-files docs | grep -i guide | xargs wc -c | tail -1",
     "git ls-files -z docs | xargs -0 grep -n fixture",
+    "cat \"$(find menu -type f -name '*.md' | head -1)\"",
+    // With `-r` the search never runs without a file to search.
+    "git ls-files docs | xargs -r grep -rn fixture",
     "git ls-files --others --exclude-standard docs | xargs -n1 basename",
     "ls docs/*.md | xargs -n1 basename",
     "ls -t docs/*.md | head -2 | xargs -I{} head -3 {}",
@@ -125,6 +130,13 @@ const REVIEWED: &[&str] = &[
     "cat \"$(find deploy -print -type f -name '*.md' | head -1)\"",
     // Without its own `-print` this prints what the pruned branch matched.
     "cat \"$(find deploy -name .env -prune -o -type f -name '*.md' | head -1)\"",
+    // This `-print` is the name a test asks for, not an action.
+    "cat \"$(find deploy -name '.*' -prune -o -type f -name -print | head -1)\"",
+    // Git prints the name in quotes of its own, which is another path.
+    "cat \"$(git ls-files menu | head -1)\"",
+    "cat \"$(git grep -l fixture -- menu | head -1)\"",
+    // Nothing listed leaves the search the whole folder, secrets included.
+    "git ls-files docs | xargs grep -rn fixture",
     // The shell would split a name in this folder.
     "cat $(grep -rl fixture notes)",
     // Not a listing.

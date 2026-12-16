@@ -8,7 +8,9 @@ use super::{fanout, Listing};
 /// checks in [`only_reads`].
 const QUIET: &str = "[ basename cat cut date dirname echo false find git grep head jq ls nl od \
     printf pwd rg sed sort stat tail test tr true uniq wc";
-/// Git commands that only print.
+/// Git commands that only print. `status` and `diff` may refresh the file
+/// times cached in `.git/index`, which changes no name a listing prints and no
+/// text a reader reads.
 const GIT_READS: &str = "blame diff grep log ls-files rev-parse show status";
 
 fn listed(list: &str, word: &str) -> bool {
@@ -285,6 +287,13 @@ fn keeps_lines(stage: &[String]) -> bool {
 /// The same search printing the matching lines instead of the names.
 fn search(program: &str, raw: &[String], arguments: &[String]) -> Option<Listing> {
     let shape = fanout::listing::shape(program, arguments).filter(|shape| !shape.null_separated)?;
+    // In `--exclude -l` the second word is a file name, not the flag to drop.
+    if arguments
+        .windows(2)
+        .any(|pair| pair[1].starts_with('-') && fanout::listing::takes_value(program, &pair[0]))
+    {
+        return None;
+    }
     let content: Vec<String> = raw
         .iter()
         .filter(|word| !listed("-l --files-with-matches", word))
@@ -304,6 +313,7 @@ fn search(program: &str, raw: &[String], arguments: &[String]) -> Option<Listing
         flat: false,
         on_disk: true,
         null_separated: false,
+        escaped: false,
     })
 }
 
@@ -313,8 +323,7 @@ fn find(arguments: &[String]) -> Option<Listing> {
     // reads everything below it, so only then is the whole root searched.
     // Without an action of its own, `-name a -prune -o REST` prints what the
     // pruned branch matched as well, whatever that is.
-    let prints_pruned = arguments.iter().any(|word| word == "-prune")
-        && arguments.last().is_none_or(|word| word != "-print");
+    let prints_pruned = arguments.iter().any(|word| word == "-prune") && !shape.print;
     let regular_files_only = shape.regular_files_only && !prints_pruned;
     let bounded = regular_files_only && !arguments.iter().any(|word| word == "-iname");
     let include = shape
@@ -341,6 +350,7 @@ fn git(arguments: &[String]) -> Option<Listing> {
             let null_separated = rest.iter().any(|word| word == "-z");
             recursive(roots, "", true, false).map(|listing| Listing {
                 null_separated,
+                escaped: !null_separated,
                 ..listing
             })
         }
@@ -353,8 +363,13 @@ fn git(arguments: &[String]) -> Option<Listing> {
                 && options
                     .iter()
                     .all(|word| names(word) || listed("-i -n -E -F -w", word)))
-            .then(|| recursive(rest[at + 1..].to_vec(), "", true, true))
+            // A file left out of a sparse checkout is searched in the index.
+            .then(|| recursive(rest[at + 1..].to_vec(), "", true, false))
             .flatten()
+            .map(|listing| Listing {
+                escaped: true,
+                ..listing
+            })
         }
         _ => None,
     }
@@ -378,6 +393,7 @@ fn recursive(roots: Vec<String>, include: &str, links: bool, on_disk: bool) -> O
         flat: false,
         on_disk,
         null_separated: false,
+        escaped: false,
     })
 }
 
@@ -415,5 +431,6 @@ fn entries(raw: &[String], arguments: &[String]) -> Option<Listing> {
         flat: true,
         on_disk: true,
         null_separated: false,
+        escaped: false,
     })
 }

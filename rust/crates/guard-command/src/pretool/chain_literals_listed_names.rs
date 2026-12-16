@@ -1,6 +1,8 @@
 //! Whether every name a listing can print reaches the reader as one path.
 
 use super::Listing;
+use std::cell::OnceCell;
+use std::collections::HashSet;
 use std::path::Path;
 use std::time::Instant;
 
@@ -14,6 +16,11 @@ pub(super) struct Names<'a> {
     /// Whether the shell splits the value into words and matches patterns in
     /// them. Inside double quotes it does neither.
     pub(super) split: bool,
+    /// Whether Git prints some names in its quoted spelling.
+    pub(super) escaped: bool,
+    /// The names in the index of the repository around `base`, read once for
+    /// every listing of a command.
+    pub(super) index: &'a OnceCell<Option<HashSet<Vec<u8>>>>,
 }
 
 impl Names<'_> {
@@ -22,9 +29,8 @@ impl Names<'_> {
     pub(super) fn plain(&self, listing: &Listing) -> bool {
         let stop = crate::pretool::search_scope_budget::submission_walk_stop();
         let mut left = MAX_ENTRIES;
-        // A name only the index holds is printed too, whole or not at all
-        // when nothing splits it.
-        if self.split && !listing.on_disk && !self.indexed(listing) {
+        // A name only the index holds is printed too.
+        if !listing.on_disk && !self.indexed(listing, stop) {
             return false;
         }
         listing.roots.iter().all(|root| {
@@ -55,7 +61,7 @@ impl Names<'_> {
 
     /// Whether every name the repository's index holds below the roots is one
     /// the shell passes on unchanged.
-    fn indexed(&self, listing: &Listing) -> bool {
+    fn indexed(&self, listing: &Listing, stop: Option<Instant>) -> bool {
         let Ok(base) = std::fs::canonicalize(self.base) else {
             return false;
         };
@@ -66,7 +72,12 @@ impl Names<'_> {
         else {
             return false;
         };
-        let Some(names) = crate::pretool::search_scope_tracked::read_index(repository) else {
+        let expired = || stop.is_some_and(|stop| Instant::now() >= stop);
+        if expired() {
+            return false;
+        }
+        let read = || crate::pretool::search_scope_tracked::read_index(repository);
+        let Some(names) = self.index.get_or_init(read) else {
             return false;
         };
         let mut roots = Vec::new();
@@ -80,10 +91,11 @@ impl Names<'_> {
             roots.push(root);
         }
         names.iter().all(|name| {
-            std::str::from_utf8(name).is_ok_and(|name| {
-                !roots.iter().any(|root| Path::new(name).starts_with(root))
-                    || name.split('/').all(|part| self.passes(part))
-            })
+            !expired()
+                && std::str::from_utf8(name).is_ok_and(|name| {
+                    !roots.iter().any(|root| Path::new(name).starts_with(root))
+                        || name.split('/').all(|part| self.passes(part))
+                })
         })
     }
 
@@ -141,10 +153,12 @@ impl Names<'_> {
     /// Brackets are read only as `[slug]` or `[slug].tsx`, which match a name
     /// with one character in their place, and the walk refuses a tree that has
     /// one. Quoted, only a line break could cut it, where
-    /// `head` or `tail` picks a line.
+    /// `head` or `tail` picks a line, and a name Git spells in its own quotes
+    /// would reach the reader as that spelling.
     fn passes(&self, name: &str) -> bool {
         if !self.split {
-            return !name.chars().any(char::is_control) && !name.starts_with('-');
+            let spelled = self.escaped && (!name.is_ascii() || name.contains(['"', '\\']));
+            return !spelled && !name.chars().any(char::is_control) && !name.starts_with('-');
         }
         !name.starts_with('-')
             && !name.contains("@(")

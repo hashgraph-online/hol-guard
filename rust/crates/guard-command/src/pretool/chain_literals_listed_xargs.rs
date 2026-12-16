@@ -14,6 +14,8 @@ pub(super) struct Piped {
     pub(super) marked: Option<Vec<usize>>,
     /// Whether names end in a NUL byte, so nothing in one splits it.
     pub(super) null_separated: bool,
+    /// Whether `-r` keeps the program from running when nothing was listed.
+    pub(super) needs_names: bool,
 }
 
 /// The first `xargs` of a pipeline, with options that only say how many names
@@ -28,12 +30,13 @@ pub(super) fn piped(stages: &[Vec<String>]) -> Option<Piped> {
     let count = |text: &str| {
         (1..=3).contains(&text.len()) && text.bytes().all(|byte| byte.is_ascii_digit())
     };
-    let (mut at, mut marker, mut null_separated) = (1, None, false);
+    let (mut at, mut marker) = (1, None);
+    let (mut null_separated, mut needs_names) = (false, false);
     while let Some(word) = words.get(at).filter(|word| word.starts_with('-')) {
         at += 1;
         match word.as_str() {
             "-0" | "--null" => null_separated = true,
-            "-r" | "--no-run-if-empty" => {}
+            "-r" | "--no-run-if-empty" => needs_names = true,
             "-n" | "-P" | "-L" => {
                 count(words.get(at)?).then_some(())?;
                 at += 1;
@@ -79,5 +82,6 @@ pub(super) fn piped(stages: &[Vec<String>]) -> Option<Piped> {
         child: at,
         marked,
         null_separated,
+        needs_names,
     })
 }

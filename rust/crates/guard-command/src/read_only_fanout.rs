@@ -59,6 +59,8 @@ pub(crate) struct FindShape<'a> {
     /// Parenthesized `-o` choices of names; a file matches one of each.
     pub name_groups: Vec<Vec<&'a str>>,
     pub print0: bool,
+    /// Whether the expression has a `-print` of its own.
+    pub print: bool,
 }
 
 pub(crate) struct FindExec<'a> {
@@ -154,9 +156,9 @@ pub(crate) fn find_shape(arguments: &[String]) -> Option<FindShape<'_>> {
         patterns: Vec::new(),
         name_groups: Vec::new(),
         print0: false,
+        print: false,
     };
     let mut index = 0;
-    let mut printed = false;
     // `find src -name node_modules -prune -o REST` is how an agent skips a
     // vendored tree. A pruned branch only takes directories out of the walk,
     // so it never widens what REST hands the child, and its own patterns are
@@ -167,7 +169,7 @@ pub(crate) fn find_shape(arguments: &[String]) -> Option<FindShape<'_>> {
     while index < expression.len() {
         // `find` acts in order, so a test after `-print` limits nothing that
         // was already printed.
-        if shape.print0 || printed {
+        if shape.print0 || shape.print {
             return None;
         }
         let mut token = expression[index].as_str();
@@ -178,7 +180,7 @@ pub(crate) fn find_shape(arguments: &[String]) -> Option<FindShape<'_>> {
             index += 1;
         }
         match token {
-            "-print" if !negated => printed = true,
+            "-print" if !negated => shape.print = true,
             "-a" | "-and" if !negated => {}
             "-print0" if !negated => shape.print0 = true,
             "(" if !negated => {

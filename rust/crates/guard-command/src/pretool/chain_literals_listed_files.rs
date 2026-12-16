@@ -27,6 +27,7 @@ use super::super::{lex, start, MAX_COMMAND_CHARS};
 use super::{assigned, substitution_spans, MAX_ASSIGNMENTS};
 use crate::pretool::PathContext;
 use crate::read_only_fanout as fanout;
+use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -126,8 +127,15 @@ fn write_listed(
     };
     let mut written: Vec<Edit> = Vec::new();
     let mut may_search_here = false;
+    let index = OnceCell::new();
     let admitted = |listing: &Listing, body: &str, split: bool| {
-        Names { base: &base, split }.plain(listing)
+        let names = Names {
+            base: &base,
+            split,
+            escaped: listing.escaped,
+            index: &index,
+        };
+        names.plain(listing)
             && allowed(&format!("{prefix}{body}"))
             && allowed(&format!("{prefix}{}", listing.content))
     };
@@ -171,7 +179,7 @@ fn write_listed(
                     Edit::new(from, to, fanout::PLACEHOLDER, fanout::PLACEHOLDER)
                 }));
             } else {
-                may_search_here |= searches_without_operands(child);
+                may_search_here |= !piped.needs_names && searches_without_operands(child);
                 written.push(Edit::new(to, to, APPENDED, ""));
             }
         }
@@ -289,6 +297,9 @@ struct Listing {
     on_disk: bool,
     /// Whether each name ends in a NUL byte rather than a line break.
     null_separated: bool,
+    /// Whether Git prints a name holding a quote, a backslash or a letter
+    /// outside ASCII in its own quoted spelling, which is another path.
+    escaped: bool,
 }
 
 #[cfg(test)]

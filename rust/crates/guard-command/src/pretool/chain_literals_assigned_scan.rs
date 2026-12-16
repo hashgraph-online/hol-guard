@@ -41,17 +41,17 @@ pub(super) fn expands(body: &str) -> bool {
 /// comment. Written in place of its assignment it then runs as one command
 /// of the chain, as it did inside the substitution, and a `cd` it makes
 /// cannot reach the commands after it. An unquoted pattern is refused too,
-/// as `awk ?f` may expand to `awk -f`, a word the body does not show, unless
-/// a `/` ahead of it in its word makes every match a path: `docs/*.md`.
+/// as `awk ?f` may expand to `awk -f`, unless a `/` ahead of it in its word
+/// makes every match a path: `docs/*.md`.
 pub(super) fn one_pipeline(body: &str) -> bool {
     let (mut single, mut double, mut escaped) = (false, false, false);
     let (mut previous, mut path) = (' ', false);
     let mut characters = body.chars().peekable();
     while let Some(character) = characters.next() {
-        path = !matches!(character, ' ' | '\t' | '|' | '<' | '>') && (path || character == '/');
+        let ends = matches!(character, ' ' | '\t' | '|' | '<' | '>');
+        path = (path && (!ends || single || double || escaped)) || character == '/';
         if escaped {
-            // An escaped `>` is a plain character, not a redirection, so it
-            // does not make a following `&` a stream copy.
+            // An escaped `>` does not make a following `&` a stream copy.
             escaped = false;
             previous = '\0';
             continue;

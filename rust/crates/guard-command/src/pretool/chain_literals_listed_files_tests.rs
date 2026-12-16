@@ -64,6 +64,8 @@ fn a_listing_that_prints_anything_but_whole_names_is_refused() {
         "grep -rl TODO src && echo .env",
         "grep -rl TODO $D",
         "grep -rl TODO src > out",
+        "grep -rl --exclude -l TODO src",
+        "rg -l -g -l TODO src",
         "cat docs/list.txt",
         "echo .env",
     ] {
@@ -151,6 +153,7 @@ fn an_xargs_stage_says_where_the_names_go() {
         let piped = piped(&stages(text)).expect(text);
         assert_eq!((piped.child, piped.marked), (child, marked), "{text}");
         assert!(!piped.null_separated, "{text}");
+        assert_eq!(piped.needs_names, text.contains(" -r "), "{text}");
     }
     assert!(
         piped(&stages("git ls-files -z a | xargs -0 wc"))
@@ -189,7 +192,14 @@ impl Tree {
 
     fn plain(&self, body: &str, split: bool) -> bool {
         let base = &self.0;
-        Names { base, split }.plain(&listing(body).unwrap())
+        let listing = listing(body).unwrap();
+        let names = Names {
+            base,
+            split,
+            escaped: listing.escaped,
+            index: &std::cell::OnceCell::new(),
+        };
+        names.plain(&listing)
     }
 }
 
