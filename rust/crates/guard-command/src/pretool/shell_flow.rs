@@ -24,10 +24,12 @@ pub(super) fn safe_null_command(segment: &crate::CommandSegmentV1) -> bool {
         && segment.text.trim() == ":"
 }
 
-/// Whether a `${NAME=word}` or `${NAME:=word}` in `text` assigns a variable.
+/// Whether a `${NAME=word}` or `${NAME:=word}` in `text` may assign a variable.
 /// `true "${PATH:=/tmp/tools}"; ls` prints nothing, yet the next step may then
 /// find its program in the folder the operand named. Single quotes and a
-/// backslash keep the characters literal.
+/// backslash keep the characters literal. A subscript such as `${PATH[0+0]:=x}`
+/// and the flags zsh takes before a name are not worked out, so any `=` after
+/// one counts.
 pub(super) fn expansion_assigns(text: &str) -> bool {
     let (mut single, mut double, mut escaped) = (false, false, false);
     for (at, character) in text.char_indices() {
@@ -40,9 +42,10 @@ pub(super) fn expansion_assigns(text: &str) -> bool {
             '"' if !single => double = !double,
             '$' if !single && text[at..].starts_with("${") => {
                 let body = text[at + 2..].trim_start_matches(|c: char| {
-                    c.is_ascii_alphanumeric() || matches!(c, '_' | '!' | '[' | ']' | '@' | '*')
+                    c.is_ascii_alphanumeric() || matches!(c, '_' | '!' | '@' | '*')
                 });
-                if body.strip_prefix(':').unwrap_or(body).starts_with('=') {
+                let unread = body.starts_with(['[', '(', '~', '^', '#', '+']);
+                if body.trim_start_matches(':').starts_with('=') || (unread && body.contains('=')) {
                     return true;
                 }
             }
