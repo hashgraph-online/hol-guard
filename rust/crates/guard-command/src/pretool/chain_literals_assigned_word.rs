@@ -112,20 +112,26 @@ fn option_name(chars: &[char], begin: usize, at: usize) -> bool {
 }
 
 /// Whether the command so far may evaluate a word as arithmetic: `let 4 -n`,
-/// `declare -i x="4 -n"`, or a program word that is itself an expansion. A
-/// quote still open makes the name part of a longer word.
+/// `declare -i x="4 -n"`, or a program word that is itself an expansion. zsh
+/// also reads the operands of `test`, `exit` and a few more builtins that way.
+/// A word that runs the next one, or a redirect in front, hides which program
+/// it is, so any expansion or such builtin after it refuses. A quote still
+/// open makes the name part of a longer word.
 fn calculates(before: &str) -> bool {
     let words: Vec<String> = before
         .split_whitespace()
         .map(|word| word.replace(['"', '\''], ""))
         .collect();
     let open = |quote: char| before.matches(quote).count() % 2 == 1;
+    let evaluates = |word: &String| word.contains('$') || EVALUATES.contains(&word.as_str());
+    let program = words.iter().find(|word| !word.contains('='));
     open('"')
         || open('\'')
-        || words
-            .iter()
-            .find(|word| !word.contains('='))
-            .is_none_or(|program| program.contains('$'))
+        || program.is_none_or(|program| {
+            evaluates(program)
+                || ((program.contains(['<', '>']) || RUNS_NEXT.contains(&program.as_str()))
+                    && words.iter().any(evaluates))
+        })
         || words.iter().any(|word| {
             matches!(
                 word.as_str(),
@@ -133,6 +139,33 @@ fn calculates(before: &str) -> bool {
             )
         })
 }
+
+/// Builtins whose operands zsh evaluates as arithmetic.
+const EVALUATES: [&str; 14] = [
+    "test", "exit", "return", "break", "continue", "shift", "printf", "print", "float", "ulimit",
+    "wait", "logout", "bye", "set",
+];
+
+/// Words that run the program named after them in the same shell.
+const RUNS_NEXT: [&str; 17] = [
+    "builtin",
+    "command",
+    "eval",
+    "exec",
+    "noglob",
+    "nocorrect",
+    "coproc",
+    "time",
+    "-",
+    "!",
+    "if",
+    "then",
+    "elif",
+    "else",
+    "while",
+    "until",
+    "do",
+];
 
 /// Whether `earlier` holds `((`, a subscript, `$[` or a `${` that is more than
 /// a plain `${NAME}`. Whether it is closed again is not worked out.
