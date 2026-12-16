@@ -1,0 +1,159 @@
+use super::*;
+
+fn root(name: &str) -> PathBuf {
+    let root = std::env::temp_dir().join(format!("guard-env-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    for directory in ["ws", "session/upper", "session/work", "home/.harness"] {
+        std::fs::create_dir_all(root.join(directory)).unwrap();
+    }
+    root.canonicalize().unwrap()
+}
+
+fn input(root: &Path) -> EnvelopeInput {
+    EnvelopeInput {
+        // Any root-owned system executable stands in for bubblewrap here.
+        backend_executable: PathBuf::from("/bin/sh"),
+        workspace: root.join("ws"),
+        upper: root.join("session/upper"),
+        work: root.join("session/work"),
+        exec_roots: vec![PathBuf::from("/opt/harness")],
+        state_dirs: vec![root.join("home/.harness")],
+        config_files: Vec::new(),
+        hook_socket: None,
+        broker: None,
+        home: Some(root.join("home")),
+        guard_home: Some(root.join("home/.guard")),
+        command: vec!["/opt/harness/bin/agent".to_owned()],
+        _search_path: String::new(),
+    }
+}
+
+fn after(argv: &[String], flag: &str, value: &str) -> bool {
+    argv.windows(2)
+        .any(|pair| pair[0] == flag && pair[1] == value)
+}
+
+#[test]
+fn the_harness_runs_on_an_overlay_at_the_workspace_path_with_its_state_bound() {
+    let root = root("argv");
+    let argv = envelope_argv(&input(&root)).unwrap();
+    let ws = root.join("ws").to_string_lossy().into_owned();
+    let state = root.join("home/.harness").to_string_lossy().into_owned();
+    assert!(argv.iter().any(|value| value == "--unshare-all"));
+    assert!(after(&argv, "--overlay-src", &ws));
+    assert!(after(&argv, "--bind", &state));
+    assert!(after(&argv, "--chdir", &ws));
+    assert_eq!(&argv[argv.len() - 2..], ["--", "/opt/harness/bin/agent"]);
+    // The upper layer is synced by the launcher, never bound into the box.
+    let upper = root.join("session/upper").to_string_lossy().into_owned();
+    assert!(!after(&argv, "--bind", &upper));
+    assert!(!argv.iter().any(|value| value == "--share-net"));
+}
+
+#[test]
+fn a_state_directory_that_reaches_the_home_the_workspace_or_guard_state_is_refused() {
+    let root = root("state");
+    std::fs::create_dir_all(root.join("home/.guard/state")).unwrap();
+    for directory in [
+        root.join("home"),
+        root.clone(),
+        root.join("ws"),
+        root.join("home/.guard/state"),
+        root.join("session"),
+        root.join("home/missing"),
+    ] {
+        let mut input = input(&root);
+        input.state_dirs = vec![directory.clone()];
+        assert!(envelope_argv(&input).is_err(), "{}", directory.display());
+    }
+}
+
+#[test]
+fn the_overlay_layers_must_stay_apart_from_the_workspace() {
+    let root = root("layers");
+    let mut inside = input(&root);
+    inside.upper = root.join("ws/upper");
+    assert!(envelope_argv(&inside).is_err());
+    let mut nested = input(&root);
+    nested.work = root.join("session/upper/work");
+    assert!(envelope_argv(&nested).is_err());
+    let mut empty = input(&root);
+    empty.command.clear();
+    assert!(envelope_argv(&empty).is_err());
+}
+
+#[test]
+fn a_linked_worktree_is_not_offered_the_envelope_yet() {
+    let root = root("linked");
+    std::fs::write(root.join("ws/.git"), "gitdir: ../main/.git/worktrees/ws\n").unwrap();
+    assert!(envelope_argv(&input(&root)).is_err());
+}
+
+#[test]
+fn the_guard_home_as_the_workspace_is_refused() {
+    let root = root("guard-home");
+    let mut input = input(&root);
+    input.guard_home = Some(root.join("ws"));
+    assert!(envelope_argv(&input).is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn the_hook_and_broker_sockets_appear_at_fixed_paths_inside() {
+    let root = root("sk");
+    let hook = root.join("session/h");
+    let broker = root.join("session/b");
+    let _hook = std::os::unix::net::UnixListener::bind(&hook).unwrap();
+    let _broker = std::os::unix::net::UnixListener::bind(&broker).unwrap();
+    let mut input = input(&root);
+    input.hook_socket = Some(hook.clone());
+    input.broker = Some(EnvelopeBroker {
+        port: 18080,
+        socket: broker.clone(),
+        forwarder: PathBuf::from("/usr/bin/env"),
+    });
+    let argv = envelope_argv(&input).unwrap();
+    assert!(after(&argv, &hook.to_string_lossy(), ENVELOPE_HOOK_SOCKET));
+    assert!(after(
+        &argv,
+        &broker.to_string_lossy(),
+        ENVELOPE_BROKER_SOCKET
+    ));
+    let tail: Vec<&str> = argv
+        .iter()
+        .skip_while(|value| *value != EGRESS_FORWARDER_IN_BOX)
+        .skip(1)
+        .map(String::as_str)
+        .collect();
+    assert!(tail.ends_with(&[
+        EGRESS_FORWARD_VERB,
+        "18080",
+        ENVELOPE_BROKER_SOCKET,
+        "--",
+        "/opt/harness/bin/agent",
+    ]));
+    // A regular file named as the hook socket is refused.
+    let mut wrong = self::input(&root);
+    std::fs::write(root.join("session/not-a-socket"), "").unwrap();
+    wrong.hook_socket = Some(root.join("session/not-a-socket"));
+    assert!(envelope_argv(&wrong).is_err());
+}
+
+#[test]
+fn the_operation_answers_with_the_argv() {
+    let root = root("operation");
+    let reply = evaluate(
+        "session_envelope_argv",
+        &json!({
+            "backend_executable": "/bin/sh",
+            "workspace": root.join("ws"),
+            "upper": root.join("session/upper"),
+            "work": root.join("session/work"),
+            "exec_roots": [],
+            "command": ["/opt/harness/bin/agent"],
+        }),
+    )
+    .unwrap();
+    assert!(reply["value"].is_array(), "{reply}");
+    assert!(evaluate("other_operation", &json!({})).is_none());
+}

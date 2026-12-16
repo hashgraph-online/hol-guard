@@ -1,0 +1,175 @@
+use super::*;
+use serde_json::json;
+
+struct Layers {
+    workspace: PathBuf,
+    upper: PathBuf,
+    record: PathBuf,
+}
+
+fn layers(name: &str) -> Layers {
+    let root = std::env::temp_dir().join(format!("guard-envelope-{}-{name}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let workspace = root.join("ws");
+    let upper = root.join("upper");
+    fs::create_dir_all(&workspace).unwrap();
+    fs::create_dir_all(&upper).unwrap();
+    let root = root.canonicalize().unwrap();
+    Layers {
+        workspace: root.join("ws"),
+        upper: root.join("upper"),
+        record: root.join("record.json"),
+    }
+}
+
+fn write(path: &Path, text: &str) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, text).unwrap();
+}
+
+/// Check, then apply what the check named, as the launcher does.
+fn sync_twice(l: &Layers, record: &mut Record) -> Synced {
+    let checked = sync(&l.upper, &l.workspace, &[], record, None).unwrap();
+    let allowed: BTreeSet<PathBuf> = checked.applied.iter().cloned().collect();
+    sync(&l.upper, &l.workspace, &[], record, Some(&allowed)).unwrap()
+}
+
+#[test]
+fn a_new_file_reaches_the_workspace_and_a_repeat_sync_changes_nothing() {
+    let l = layers("new");
+    write(&l.upper.join("src/lib.txt"), "one");
+    let mut record = Record::new();
+    let synced = sync_twice(&l, &mut record);
+    assert_eq!(
+        fs::read_to_string(l.workspace.join("src/lib.txt")).unwrap(),
+        "one"
+    );
+    assert!(synced.applied.contains(&PathBuf::from("src/lib.txt")));
+    let again = sync_twice(&l, &mut record);
+    assert_eq!(again, Synced::default());
+}
+
+#[test]
+fn a_later_envelope_write_reaches_the_workspace() {
+    let l = layers("rewrite");
+    write(&l.upper.join("notes.txt"), "one");
+    let mut record = Record::new();
+    sync_twice(&l, &mut record);
+    write(&l.upper.join("notes.txt"), "two");
+    let synced = sync_twice(&l, &mut record);
+    assert_eq!(synced.applied, vec![PathBuf::from("notes.txt")]);
+    assert_eq!(
+        fs::read_to_string(l.workspace.join("notes.txt")).unwrap(),
+        "two"
+    );
+}
+
+#[test]
+fn a_host_edit_since_the_last_sync_is_never_overwritten() {
+    let l = layers("conflict");
+    write(&l.upper.join("notes.txt"), "one");
+    let mut record = Record::new();
+    sync_twice(&l, &mut record);
+    write(&l.workspace.join("notes.txt"), "host");
+    write(&l.upper.join("notes.txt"), "envelope");
+    let synced = sync_twice(&l, &mut record);
+    assert_eq!(synced.conflicts, vec![PathBuf::from("notes.txt")]);
+    assert_eq!(
+        fs::read_to_string(l.workspace.join("notes.txt")).unwrap(),
+        "host"
+    );
+}
+
+#[test]
+fn a_host_edit_the_envelope_did_not_touch_is_not_a_conflict() {
+    let l = layers("host-only");
+    write(&l.upper.join("notes.txt"), "one");
+    let mut record = Record::new();
+    sync_twice(&l, &mut record);
+    write(&l.workspace.join("notes.txt"), "host");
+    let synced = sync_twice(&l, &mut record);
+    assert_eq!(synced, Synced::default());
+    assert_eq!(
+        fs::read_to_string(l.workspace.join("notes.txt")).unwrap(),
+        "host"
+    );
+}
+
+#[test]
+fn a_protected_write_is_held_and_the_other_changes_still_apply() {
+    let l = layers("held");
+    write(&l.workspace.join(".git/HEAD"), "ref: refs/heads/main\n");
+    fs::create_dir_all(l.workspace.join(".git/hooks")).unwrap();
+    write(&l.upper.join(".git/hooks/pre-commit"), "x");
+    write(&l.upper.join("nested/.vscode/tasks.json"), "x");
+    write(&l.upper.join("ok.txt"), "x");
+    let mut record = Record::new();
+    let synced = sync_twice(&l, &mut record);
+    assert!(synced
+        .held
+        .contains(&PathBuf::from(".git/hooks/pre-commit")));
+    assert!(synced
+        .held
+        .iter()
+        .any(|path| path.starts_with("nested/.vscode")));
+    assert!(!l.workspace.join(".git/hooks/pre-commit").exists());
+    assert!(!l.workspace.join("nested/.vscode/tasks.json").exists());
+    assert!(l.workspace.join("ok.txt").exists());
+}
+
+#[test]
+fn the_apply_takes_only_the_paths_the_check_named() {
+    let l = layers("named");
+    write(&l.upper.join("first.txt"), "x");
+    let mut record = Record::new();
+    let checked = sync(&l.upper, &l.workspace, &[], &mut record, None).unwrap();
+    write(&l.upper.join("second.txt"), "x");
+    let allowed: BTreeSet<PathBuf> = checked.applied.iter().cloned().collect();
+    let synced = sync(&l.upper, &l.workspace, &[], &mut record, Some(&allowed)).unwrap();
+    assert_eq!(synced.applied, vec![PathBuf::from("first.txt")]);
+    assert!(!l.workspace.join("second.txt").exists());
+}
+
+#[test]
+fn the_operation_keeps_its_record_between_syncs() {
+    let l = layers("operation");
+    write(&l.upper.join("a.txt"), "one");
+    let request = |apply: Option<Vec<&str>>| {
+        let mut request = json!({
+            "workspace": l.workspace,
+            "upper": l.upper,
+            "write_denials": [],
+            "record": l.record,
+        });
+        if let Some(apply) = apply {
+            request["apply"] = json!(apply);
+        }
+        evaluate("sync_session_overlay", &request).unwrap()
+    };
+    assert_eq!(request(None)["value"]["applied"], json!(["a.txt"]));
+    assert_eq!(
+        request(Some(vec!["a.txt"]))["value"]["applied"],
+        json!(["a.txt"])
+    );
+    write(&l.workspace.join("a.txt"), "host");
+    write(&l.upper.join("a.txt"), "two");
+    assert_eq!(request(None)["value"]["conflicts"], json!(["a.txt"]));
+}
+
+#[test]
+fn the_operation_refuses_a_record_inside_the_workspace_or_the_upper_layer() {
+    let l = layers("apart");
+    for record in [l.workspace.join("record.json"), l.upper.join("record.json")] {
+        let reply = evaluate(
+            "sync_session_overlay",
+            &json!({
+                "workspace": l.workspace,
+                "upper": l.upper,
+                "write_denials": [],
+                "record": record,
+            }),
+        )
+        .unwrap();
+        assert!(reply.get("value").is_none(), "{reply}");
+    }
+}

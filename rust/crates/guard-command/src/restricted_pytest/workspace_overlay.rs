@@ -459,6 +459,9 @@ pub(crate) fn probe_changes(upper: &Path) -> Option<bool> {
     )
 }
 
+#[path = "workspace_overlay_session.rs"]
+pub(super) mod session;
+
 #[cfg(test)]
 use super::workspace_overlay_op::evaluate;
 

@@ -278,7 +278,9 @@ pub(crate) fn contained_workspace_accepted(workspace: &Path, home: Option<&Path>
 pub use workspace_linux::remove_overlay_root as remove_workspace_overlay_root;
 /// The runtime runs the Linux box's relay to the egress broker under this
 /// mode, at the path the box sees it.
-pub use workspace_linux::{EGRESS_FORWARDER_IN_BOX, EGRESS_FORWARD_VERB};
+pub use workspace_linux::{
+    EGRESS_FORWARDER_IN_BOX, EGRESS_FORWARD_VERB, ENVELOPE_BROKER_SOCKET, ENVELOPE_HOOK_SOCKET,
+};
 #[cfg(test)]
 mod parity_tests;
 use executables::*;
