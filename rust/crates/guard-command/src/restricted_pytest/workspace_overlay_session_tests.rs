@@ -420,3 +420,69 @@ fn an_applied_file_and_link_report_the_state_they_installed() {
     write(&l.workspace.join("later.txt"), "host copy");
     assert_ne!(state(&l.workspace.join("later.txt")).unwrap(), recorded);
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_replaced_directory_keeps_a_child_the_envelope_recreated_unchanged() {
+    let l = layers("replace-same");
+    write(&l.upper.join("d/a.txt"), "one");
+    let mut record = Record::new();
+    sync_twice(&l, &mut record);
+    fs::rename(l.upper.join("d"), l.upper.with_file_name("old-same-d")).unwrap();
+    opaque(&l.upper.join("d"));
+    write(&l.upper.join("d/a.txt"), "one");
+    let synced = sync_twice(&l, &mut record);
+    assert!(synced.applied.contains(&PathBuf::from("d")));
+    assert!(synced.applied.contains(&PathBuf::from("d/a.txt")));
+    assert!(synced.pending.is_empty());
+    assert_eq!(
+        fs::read_to_string(l.workspace.join("d/a.txt")).unwrap(),
+        "one"
+    );
+    assert_eq!(sync_twice(&l, &mut record), Synced::default());
+}
+
+#[test]
+fn a_host_removal_before_the_first_sync_is_a_conflict() {
+    let l = layers("removal");
+    write(&l.workspace.join("notes.txt"), "before");
+    let started = now_ns();
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    // The envelope edits a file that existed at launch; the host removes it.
+    write(&l.upper.join("notes.txt"), "envelope");
+    fs::remove_file(l.workspace.join("notes.txt")).unwrap();
+    let mut record = Record::new();
+    let checked = sync(
+        &l.upper,
+        &l.workspace,
+        &[],
+        &mut record,
+        None,
+        Some(started),
+    )
+    .unwrap();
+    assert_eq!(checked.conflicts, vec![PathBuf::from("notes.txt")]);
+    assert!(checked.applied.is_empty());
+    assert!(!l.workspace.join("notes.txt").exists());
+}
+
+#[test]
+fn a_new_file_in_a_folder_the_host_left_alone_still_applies() {
+    let l = layers("new-file");
+    write(&l.workspace.join("src/lib.txt"), "before");
+    let started = now_ns();
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    write(&l.upper.join("src/new.txt"), "envelope");
+    let mut record = Record::new();
+    let checked = sync(
+        &l.upper,
+        &l.workspace,
+        &[],
+        &mut record,
+        None,
+        Some(started),
+    )
+    .unwrap();
+    assert!(checked.conflicts.is_empty());
+    assert!(checked.applied.contains(&PathBuf::from("src/new.txt")));
+}
