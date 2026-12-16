@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import stat
+from bisect import bisect_left
 from collections.abc import Iterator
 from pathlib import Path, PureWindowsPath
 from urllib.parse import unquote, urlsplit
 
 from markdown_it import MarkdownIt
 from markdown_it.parser_inline import ParserInline
+from markdown_it.rules_inline.link import link
 from markdown_it.rules_inline.state_inline import StateInline
 from markdown_it.token import Token
 
@@ -40,8 +42,22 @@ class _SkillReferenceInlineParser(ParserInline):
         super().tokenize(state)
 
 
+def _link_with_offset(state: StateInline, silent: bool) -> bool:
+    """Keep the source position before MarkdownIt consumes the link label."""
+    start = state.pos
+    first = len(state.tokens)
+    matched = link(state, silent)
+    if matched and not silent:
+        for token in state.tokens[first:]:
+            if token.type == "link_open":
+                token.meta["skill_link_offset"] = start
+                break
+    return matched
+
+
 _MARKDOWN = MarkdownIt("commonmark")
 _MARKDOWN.inline = _SkillReferenceInlineParser()
+_MARKDOWN.inline.ruler.at("link", _link_with_offset)
 
 
 def _local_path(target: str) -> str | None:
@@ -59,18 +75,23 @@ def _local_path(target: str) -> str | None:
     return None
 
 
-def _local_markdown_targets(blocks: list[Token], body_start: int) -> Iterator[tuple[str, int | None, bool]]:
+def _local_markdown_targets(
+    blocks: list[Token], body_start: int, *, include_image_descriptions: bool = True
+) -> Iterator[tuple[str, int | None, bool]]:
     for block in blocks:
         if block.type != "inline":
             continue
         line = None
         if block.map is not None and block.map[1] == block.map[0] + 1:
             line = body_start + block.map[0] + 1
-        pending = list(reversed(block.children or ()))
+        breaks = [index for index, char in enumerate(block.content) if char == "\n"] if line is None else []
+        pending = [(child, True) for child in reversed(block.children or ())]
         while pending:
-            child = pending.pop()
-            if child.children:
-                pending.extend(reversed(child.children))
+            child, block_relative = pending.pop()
+            if child.children and (include_image_descriptions or child.type != "image"):
+                # Image descriptions are parsed separately, starting at offset zero.
+                use_offsets = block_relative and child.type != "image"
+                pending.extend((nested, use_offsets) for nested in reversed(child.children))
             if child.type not in {"link_open", "image"}:
                 continue
             target = child.attrGet("href" if child.type == "link_open" else "src")
@@ -78,7 +99,51 @@ def _local_markdown_targets(blocks: list[Token], body_start: int) -> Iterator[tu
                 continue
             local = _local_path(target)
             if local is not None:
-                yield local, line, child.type == "image"
+                source_line = line
+                offset = child.meta.get("skill_link_offset")
+                if source_line is None and block_relative and block.map and isinstance(offset, int):
+                    source_line = body_start + block.map[0] + 1 + bisect_left(breaks, offset)
+                yield local, source_line, child.type == "image"
+
+
+def _markdown_body(content: str) -> tuple[str, int]:
+    lines = content.splitlines()
+    closing = skill_frontmatter_end(lines)
+    start = closing + 1 if closing is not None else 0
+    return "\n".join(lines[start:]), start
+
+
+def _parse_body(body: str) -> tuple[list[Token], bool]:
+    environment: dict[str, object] = {}
+    blocks = _MARKDOWN.parse(body, environment)
+    # MarkdownIt stops parsing the body of a container opened at its nesting limit.
+    return blocks, not environment.get(_INLINE_NESTING_LIMIT) and not any(
+        block.type in {"blockquote_open", "list_item_open"} and block.level + 1 >= _MARKDOWN.options.maxNesting
+        for block in blocks
+    )
+
+
+def linked_skill_documents(content: str) -> tuple[dict[Path, int | None], bool]:
+    """Select one hop of local Markdown links. Do not treat images as instructions."""
+    body, start = _markdown_body(content)
+    if "]" not in body:
+        return {}, True
+    if len(body.encode("utf-8")) > _MAX_MARKDOWN_BYTES:
+        return {}, False
+    blocks, complete = _parse_body(body)
+    documents: dict[Path, int | None] = {}
+    for target, line, image in _local_markdown_targets(blocks, start, include_image_descriptions=False):
+        if image or not target or target.endswith("/") or "\x00" in target or "\\" in target:
+            continue
+        path = Path(target)
+        if path.suffix.lower() not in {".md", ".markdown"} or path == Path("SKILL.md"):
+            continue
+        if path.is_absolute() or PureWindowsPath(target).anchor:
+            continue
+        if len(documents) >= _MAX_LOCAL_TARGETS and path not in documents:
+            return documents, False
+        _ = documents.setdefault(path, line)
+    return documents, complete
 
 
 def _reference_issue(skill_root: Path, target: str, *, image: bool) -> str | None:
@@ -130,10 +195,7 @@ def _check_references(
 ) -> tuple[CheckResult, IntegrationResult | None]:
     findings: list[Finding] = []
     seen: set[tuple[str, bool]] = set()
-    lines = content.splitlines()
-    closing = skill_frontmatter_end(lines)
-    body_start = closing + 1 if closing is not None else 0
-    body = "\n".join(lines[body_start:])
+    body, body_start = _markdown_body(content)
     if len(body.encode("utf-8")) > _MAX_MARKDOWN_BYTES:
         message = "Local file references could not be checked within the Markdown input limit."
         return (
@@ -141,14 +203,9 @@ def _check_references(
             IntegrationResult(name=analyzer_name, status="partial", message=message),
         )
 
-    environment: dict[str, object] = {}
-    blocks = _MARKDOWN.parse(body, environment)
+    blocks, complete = _parse_body(body)
     gap: IntegrationResult | None = None
-    # MarkdownIt stops parsing the body of a container opened at its nesting limit.
-    if environment.get(_INLINE_NESTING_LIMIT) or any(
-        block.type in {"blockquote_open", "list_item_open"} and block.level + 1 >= _MARKDOWN.options.maxNesting
-        for block in blocks
-    ):
+    if not complete:
         message = "Local file references may be incomplete because Markdown reached the nesting limit."
         gap = IntegrationResult(name=analyzer_name, status="partial", message=message)
 
