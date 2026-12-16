@@ -70522,6 +70522,22 @@
       "expect": "allow"
     },
     {
+      "id": "plan-note-write-codex-plan-folder",
+      "fix_area": "write",
+      "harnesses": [
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "write",
+      "tool_input": {
+        "path": "${HOME}/.codex/plans/storefront-launch/NOTES.md",
+        "content": "# Closeout\n- retry window checked\n"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "plan-note-copy-codex-plans",
       "fix_area": "write",
       "harnesses": [
@@ -70535,6 +70551,156 @@
       },
       "cwd": "worktree",
       "expect": "allow"
+    },
+    {
+      "id": "plan-folder-make-codex",
+      "fix_area": "shell",
+      "harnesses": [
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "mkdir -p ~/.codex/plans/storefront-launch/evidence"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "plan-folder-copy-note",
+      "fix_area": "shell",
+      "harnesses": [
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cp README.md ~/.codex/plans/storefront-launch/NOTES.md"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "plan-folder-append-note",
+      "fix_area": "shell",
+      "harnesses": [
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "echo \"- checked the retry window\" >> ~/.codex/plans/storefront-launch/evidence/checks.md"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "plan-folder-heredoc-note",
+      "fix_area": "shell",
+      "harnesses": [
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat > ~/.codex/plans/storefront-launch/PROOF.md <<'EOF'\n# Proof\n- retry window checked\nEOF"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "plan-folder-make-then-note",
+      "fix_area": "shell",
+      "harnesses": [
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "mkdir -p ~/.claude/plans/storefront-launch && echo done > ~/.claude/plans/storefront-launch/notes.md"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-plan-folder-make-codex-skill",
+      "fix_area": "negative",
+      "harnesses": [
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "mkdir -p ~/.codex/skills/storefront-launch"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-plan-folder-make-hidden",
+      "fix_area": "negative",
+      "harnesses": [
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "mkdir -p ~/.codex/plans/.storefront"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-plan-folder-make-then-codex-hooks",
+      "fix_area": "negative",
+      "harnesses": [
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "mkdir -p ~/.codex/plans/storefront-launch && echo '{}' > ~/.codex/hooks.json"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-plan-folder-copy-instruction-file",
+      "fix_area": "negative",
+      "harnesses": [
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cp README.md ~/.codex/plans/storefront-launch/AGENTS.md"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-plan-folder-delete",
+      "fix_area": "negative",
+      "harnesses": [
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "rm -rf ~/.codex/plans/evidence"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
     },
     {
       "id": "plan-note-copy-claude-plans",
@@ -70646,7 +70812,7 @@
       "expect": "not_allow"
     },
     {
-      "id": "neg-plan-note-write-plans-subfolder",
+      "id": "neg-plan-note-write-plan-folder-instruction-file",
       "fix_area": "negative",
       "harnesses": [
         "zcode",
@@ -70655,7 +70821,7 @@
       ],
       "tool": "write",
       "tool_input": {
-        "path": "${HOME}/.codex/plans/evidence/closeout.md",
+        "path": "${HOME}/.codex/plans/evidence/AGENTS.md",
         "content": "# Closeout\n"
       },
       "cwd": "worktree",

@@ -86,6 +86,7 @@ BACKFILLED_CASES = (
     "omp-native-prints-route-auth-codes-and-a-link-redaction-check",
     "omp-native-prints-helpers-with-typed-credential-parameters",
     "omp-native-uniq-skip-fields-and-groups",
+    "omp-native-shell-plan-folder-notes",
     "omp-native-git-worktree-add-then-read-new-checkout",
     WORKTREE_CONFIG_CASE,
 )
