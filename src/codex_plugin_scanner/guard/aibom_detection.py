@@ -198,36 +198,6 @@ def discover_codex_skill_artifacts(
     return _artifacts_from_payload(_native("aibom_codex_skills", request))
 
 
-def extend_codex_runtime_inventory(
-    detection: HarnessDetection,
-    *,
-    home_dir: Path,
-    workspace_dir: Path | None,
-) -> HarnessDetection:
-    """Replace Codex skill inventory with home + workspace discovery and enablement rules."""
-
-    if detection.harness != "codex":
-        return detection
-    skill_artifacts = discover_codex_skill_artifacts(
-        detection.harness,
-        home_dir=home_dir,
-        workspace_dir=workspace_dir,
-    )
-    merged = [artifact for artifact in detection.artifacts if artifact.artifact_type != "skill"]
-    found_paths = list(detection.config_paths)
-    for artifact in skill_artifacts:
-        merged.append(artifact)
-        found_paths.append(artifact.config_path)
-    return HarnessDetection(
-        harness=detection.harness,
-        installed=detection.installed,
-        command_available=detection.command_available,
-        config_paths=tuple(dict.fromkeys(found_paths)),
-        artifacts=tuple(merged),
-        warnings=detection.warnings,
-    )
-
-
 def _merge_plan(detection: HarnessDetection, workspace_dir: Path) -> dict[str, Any]:
     request = _workspace_request(detection.harness, workspace_dir)
     request["existing"] = [

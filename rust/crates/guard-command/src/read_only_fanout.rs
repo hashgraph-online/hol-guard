@@ -27,6 +27,8 @@ pub(crate) mod fd;
 mod group;
 #[path = "read_only_fanout_listing.rs"]
 pub(crate) mod listing;
+#[path = "read_only_fanout_process.rs"]
+pub(crate) mod process;
 #[path = "read_only_fanout_window.rs"]
 pub(crate) mod window;
 
