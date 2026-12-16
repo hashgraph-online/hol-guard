@@ -12,6 +12,7 @@ use std::io::Write;
 use std::path::PathBuf;
 
 use chrono::{DateTime, Duration, NaiveDate, SecondsFormat, Utc};
+use guard_command::harness_delivery as delivery;
 use serde_json::{json, Value};
 
 #[path = "friction_metrics_health.rs"]
@@ -235,7 +236,10 @@ fn report(counts: &query::Counts, window: &Window, exclude: &[String]) -> Value 
     let mut summary_reissues = 0_u64;
     for (harness, row) in &counts.harnesses {
         let excluded = exclude.iter().any(|name| name == harness);
-        let reissues = if query::RECEIPT_RUN_IN_PLACE.contains(&harness.as_str()) {
+        // A receipt reaches the agent as a deny it has to work around unless
+        // the harness's extension runs it in place. On a hook-rewrite harness
+        // a receipt is the fallback for a call the rewrite did not take.
+        let reissues = if delivery::receipt_runs_without_reissue(harness) {
             0
         } else {
             row.containment_receipts
@@ -247,6 +251,7 @@ fn report(counts: &query::Counts, window: &Window, exclude: &[String]) -> Value 
         }
         harnesses.push(json!({
             "harness": harness,
+            "delivery": delivery::label(harness),
             "toolCalls": row.tool_calls,
             "asks": row.asks,
             "asksPerThousandToolCalls": per_thousand(row.asks, row.tool_calls),
@@ -410,12 +415,13 @@ and rates are not complete history.\n\n",
             ""
         };
         text.push_str(&format!(
-            "  {:<14} {:>8} calls {:>6} asks {:>8} per 1,000 {:>6} re-issues{mark}\n",
+            "  {:<14} {:>8} calls {:>6} asks {:>8} per 1,000 {:>6} re-issues  {}{mark}\n",
             row["harness"].as_str().unwrap_or(""),
             row["toolCalls"],
             row["asks"],
             number(&row["asksPerThousandToolCalls"]),
             row["reissueRoundTrips"],
+            row["delivery"].as_str().unwrap_or(""),
         ));
     }
     let reuse = &win["approvalReuse"];
