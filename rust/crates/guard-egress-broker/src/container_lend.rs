@@ -359,6 +359,11 @@ fn ask(engine: &Engine, method: &str, path: &str, body: &[u8]) -> Option<(u16, V
     let mut upstream = connect(engine).ok()?;
     upstream.set_read_timeout(Some(CHECK_DEADLINE)).ok()?;
     upstream.set_write_timeout(Some(CHECK_DEADLINE)).ok()?;
+    // The path carries names the box chose: anything but visible ASCII would
+    // end the request line early, so such a path is never sent.
+    if !path.bytes().all(|b| b.is_ascii_graphic()) {
+        return None;
+    }
     let mut request = format!("{method} {path} HTTP/1.0\r\nHost: docker\r\n");
     if !body.is_empty() {
         request.push_str("Content-Type: application/json\r\n");

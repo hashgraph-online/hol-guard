@@ -163,3 +163,31 @@ fn a_restart_policy_or_a_remote_log_driver_is_held() {
         created(create_with(host));
     }
 }
+
+#[test]
+fn a_network_name_the_engine_would_not_make_is_held() {
+    for name in [
+        "net\r\nGET /containers/json HTTP/1.0",
+        "net one",
+        "net/one",
+        "../one",
+        "..",
+    ] {
+        assert_eq!(
+            create_with(json!({"NetworkMode": name})),
+            Decision::Held("container.unreadable"),
+            "{name:?}"
+        );
+        let body = serde_json::to_vec(&json!({
+            "Image": "example/app",
+            "HostConfig": {"NetworkMode": "none"},
+            "NetworkingConfig": {"EndpointsConfig": {name: {}}},
+        }))
+        .unwrap();
+        assert_eq!(
+            decide("POST", "/v1.43/containers/create", &body, SESSION, &inside),
+            Decision::Held("container.unreadable"),
+            "{name:?}"
+        );
+    }
+}

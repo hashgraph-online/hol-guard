@@ -149,11 +149,25 @@ fn network_mode(mode: &str, owned: &mut Vec<(Kind, String)>) -> Result<(), &'sta
         "" | "default" | "bridge" => Err("container.network_egress"),
         "host" => Err("container.host_namespace"),
         mode if mode.starts_with("container:") => Err("container.host_namespace"),
-        network => {
+        network if engine_name(network) => {
             owned.push((Kind::Network, network.to_owned()));
             Ok(())
         }
+        _ => Err("container.unreadable"),
     }
+}
+
+/// Whether a volume or network name is one the engine would make, a letter
+/// or digit and then letters, digits, `_`, `.` or `-`: the
+/// broker puts it into the path of its own engine requests, so a space, a
+/// slash or a line break is refused rather than carried there.
+pub(super) fn engine_name(name: &str) -> bool {
+    name.as_bytes()
+        .first()
+        .is_some_and(u8::is_ascii_alphanumeric)
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
 }
 
 /// Every network the create body attaches beside the network mode.
@@ -301,11 +315,7 @@ fn mount_source(
         }
         return Ok(());
     }
-    if source.is_empty()
-        || !source
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
-    {
+    if !engine_name(source) {
         return Err("container.mount");
     }
     owned.push((Kind::Volume, source.to_owned()));
