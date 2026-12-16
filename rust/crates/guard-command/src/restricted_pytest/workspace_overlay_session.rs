@@ -190,96 +190,6 @@ fn host_changed_below(
     Ok(false)
 }
 
-/// Apply `change` only while the live path still holds `live`, the state
-/// the sync just compared. The live entry is first moved aside, then compared
-/// again: a host edit made since the comparison puts it back and reads as a
-/// conflict (`Ok(false)`), so the edit is never replaced. The entry moved
-/// aside is removed once the change is in place, and put back if it fails.
-/// An applied file or symlink carries the state it installed.
-fn apply_guarded(
-    change: &Change,
-    upper: &Path,
-    workspace: &Path,
-    live: &str,
-    record: &Record,
-    since: Option<u64>,
-) -> Result<Option<Option<String>>, RestrictedPytestError> {
-    if change.kind == Kind::Directory {
-        return apply_change(change, upper, workspace).map(Some);
-    }
-    let target = workspace.join(&change.relative);
-    let aside = if live == ABSENT {
-        None
-    } else {
-        let aside = stage(&target, |aside| {
-            match aside.symlink_metadata() {
-                Ok(_) => return Err(std::io::ErrorKind::AlreadyExists.into()),
-                Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error),
-                Err(_) => {}
-            }
-            fs::rename(&target, aside)
-        })?;
-        // Every step after the move puts the entry back when it fails.
-        match state(&aside) {
-            Ok(held) if holds(live, &held) => {}
-            Ok(_) => return restore(&aside, &target).map(|()| None),
-            Err(error) => return restore(&aside, &target).and(Err(error)),
-        }
-        // A directory reads the same whatever it holds, so what is below it
-        // is compared again once nothing can change it in place.
-        if live == DIRECTORY {
-            let mut budget = MAX_ENTRIES;
-            match host_changed_below(record, &change.relative, &aside, since, &mut budget) {
-                Ok(false) => {}
-                Ok(true) => return restore(&aside, &target).map(|()| None),
-                Err(error) => return restore(&aside, &target).and(Err(error)),
-            }
-        }
-        Some(aside)
-    };
-    match state(&target) {
-        Ok(now) if now == ABSENT => {}
-        Ok(_) => {
-            // The host made the path while the live entry was aside.
-            if let Some(aside) = &aside {
-                let _ = remove(aside);
-            }
-            return Ok(None);
-        }
-        Err(error) => {
-            if let Some(aside) = &aside {
-                restore(aside, &target)?;
-            }
-            return Err(error);
-        }
-    }
-    match apply_change(change, upper, workspace) {
-        Ok(installed) => {
-            if let Some(aside) = &aside {
-                let _ = remove(aside);
-            }
-            Ok(Some(installed))
-        }
-        Err(error) => {
-            if let Some(aside) = &aside {
-                let _ = remove(&target);
-                restore(aside, &target)?;
-            }
-            Err(error)
-        }
-    }
-}
-
-/// Put an entry moved aside back at `target`, never over something the host
-/// made there meanwhile. An entry that cannot go back is reported, so the
-/// path reads as failed rather than silently missing.
-fn restore(aside: &Path, target: &Path) -> Result<(), RestrictedPytestError> {
-    if target.symlink_metadata().is_ok() {
-        return Err(failed());
-    }
-    fs::rename(aside, target).map_err(|_| failed())
-}
-
 /// Check the session overlay in `upper` against `workspace`, and when
 /// `apply` names the paths a check returned, apply those of them that still
 /// pass. `record` is updated for every path settled.
@@ -302,136 +212,205 @@ pub(crate) fn sync(
     let mut replacing: BTreeSet<PathBuf> = BTreeSet::new();
     let mut budget = MAX_ENTRIES;
     let mut created = Vec::new();
-    for change in &changes {
-        let relative = &change.relative;
-        if relative.ancestors().any(|path| waiting.contains(path)) {
-            synced.pending.push(relative.clone());
-            continue;
-        }
-        // A name that is not UTF-8 cannot be matched against the protected
-        // paths, so it is held rather than applied.
-        if relative.to_str().is_none() {
-            synced.held.push(relative.clone());
-            waiting.insert(relative.clone());
-            continue;
-        }
-        let target = workspace.join(relative);
-        let live = state(&target)?;
-        let wanted = wanted(change, upper)?;
-        let replaced = relative
-            .ancestors()
-            .skip(1)
-            .any(|path| replacing.contains(path));
-        match record.get(relative) {
-            Some(previous) if !holds(previous, &live) => {
-                if wanted != *previous {
-                    synced.conflicts.push(relative.clone());
-                }
+    // A failed path ends the walk, but the modes below are still set.
+    let walked: Result<(), RestrictedPytestError> = 'walk: {
+        for change in &changes {
+            let relative = &change.relative;
+            if relative.ancestors().any(|path| waiting.contains(path)) {
+                synced.pending.push(relative.clone());
+                continue;
+            }
+            // A name that is not UTF-8 cannot be matched against the protected
+            // paths, so it is held rather than applied.
+            if relative.to_str().is_none() {
+                synced.held.push(relative.clone());
                 waiting.insert(relative.clone());
                 continue;
             }
-            // A directory the envelope only copied up matches any record of
-            // a directory; one it replaced carries a new identity.
-            Some(previous) if !replaced && holds(previous, &wanted) => continue,
-            None if !replaced && live == wanted && change.kind != Kind::NewDirectory => {
-                record.insert(relative.clone(), wanted);
-                continue;
+            let target = workspace.join(relative);
+            let replaced = relative
+                .ancestors()
+                .skip(1)
+                .any(|path| replacing.contains(path));
+            // A check plans the children of a directory it would replace against
+            // the new, empty directory: the old one is still live, and may not
+            // even be a directory.
+            let preview_replaced = replaced && apply.is_none();
+            let live = if preview_replaced {
+                ABSENT.to_owned()
+            } else {
+                match state(&target) {
+                    Ok(live) => live,
+                    Err(error) => break 'walk Err(error),
+                }
+            };
+            let wanted = match wanted(change, upper) {
+                Ok(wanted) => wanted,
+                Err(error) => break 'walk Err(error),
+            };
+            match record.get(relative) {
+                // The live path already holds what the envelope wants: a sync
+                // installed it but could not record it, or the host made the same
+                // change. Either way nothing is lost, so the record catches up.
+                Some(previous) if !holds(previous, &live) && holds(&wanted, &live) && !replaced => {
+                    record.insert(relative.clone(), wanted);
+                    continue;
+                }
+                Some(previous) if !holds(previous, &live) => {
+                    if wanted != *previous {
+                        synced.conflicts.push(relative.clone());
+                    }
+                    waiting.insert(relative.clone());
+                    continue;
+                }
+                // A directory the envelope only copied up matches any record of
+                // a directory; one it replaced carries a new identity.
+                Some(previous) if !replaced && holds(previous, &wanted) => {
+                    // A directory a sync created keeps its final mode, set
+                    // again here in case an earlier sync stopped before it.
+                    if change.kind == Kind::NewDirectory && apply.is_some() {
+                        created.push((relative.clone(), false));
+                    }
+                    continue;
+                }
+                None if !replaced && live == wanted && change.kind != Kind::NewDirectory => {
+                    record.insert(relative.clone(), wanted);
+                    continue;
+                }
+                _ => {}
             }
-            _ => {}
-        }
-        // An unrecorded path the host changed since the session started,
-        // or one it removed: a removal changes the parent directory, and an
-        // unrecorded parent no sync wrote into was changed by the host.
-        let unrecorded = !record.contains_key(relative);
-        if change.kind == Kind::Directory
-            || (unrecorded && changed_since(&target, since))
-            || (unrecorded
-                && !replaced
-                && live == ABSENT
-                && matches!(change.kind, Kind::File | Kind::Symlink)
-                && host_removed(record, relative, workspace, since))
-        {
-            // A directory only reaches here when the host replaced or
-            // removed it.
-            synced.conflicts.push(relative.clone());
-            waiting.insert(relative.clone());
-            continue;
-        }
-        let lower_dir = live == DIRECTORY;
-        // Removing or replacing a directory removes everything below it, so a
-        // host edit to a path below it since the last sync is a conflict.
-        if lower_dir && host_changed_below(record, relative, &target, since, &mut budget)? {
-            synced.conflicts.push(relative.clone());
-            waiting.insert(relative.clone());
-            continue;
-        }
-        if denials.denies(&target) || (lower_dir && removal_denied(&target, &denials, &mut budget)?)
-        {
-            synced.held.push(relative.clone());
-            waiting.insert(relative.clone());
-            continue;
-        }
-        let Some(allowed) = apply else {
-            if change.kind == Kind::NewDirectory {
-                replacing.insert(relative.clone());
-            }
-            synced.applied.push(relative.clone());
-            continue;
-        };
-        if !allowed.contains(relative) {
-            synced.pending.push(relative.clone());
-            waiting.insert(relative.clone());
-            continue;
-        }
-        let installed = match apply_guarded(change, upper, workspace, &live, record, since) {
-            Ok(Some(installed)) => installed,
-            Ok(None) => {
+            // An unrecorded path the host changed since the session started,
+            // or one it removed: a removal changes the parent directory, and an
+            // unrecorded parent no sync wrote into was changed by the host.
+            let unrecorded = !record.contains_key(relative);
+            if change.kind == Kind::Directory
+                || (unrecorded && !preview_replaced && changed_since(&target, since))
+                || (unrecorded
+                    && !replaced
+                    && live == ABSENT
+                    && matches!(change.kind, Kind::File | Kind::Symlink)
+                    && host_removed(record, relative, workspace, since))
+            {
+                // A directory only reaches here when the host replaced or
+                // removed it.
                 synced.conflicts.push(relative.clone());
                 waiting.insert(relative.clone());
                 continue;
             }
-            Err(_) => {
-                // A failed apply that put the live entry back records it, so
-                // the next sync retries the change rather than reading the
-                // status change of the move aside as a host edit.
-                if state(&target).is_ok_and(|now| now == live) {
-                    record.insert(relative.clone(), live);
-                }
-                synced.failed.push(relative.clone());
+            let lower_dir = live == DIRECTORY;
+            // Removing or replacing a directory removes everything below it, so a
+            // host edit to a path below it since the last sync is a conflict.
+            let changed_below = if lower_dir {
+                host_changed_below(record, relative, &target, since, &mut budget)
+            } else {
+                Ok(false)
+            };
+            let removal = if lower_dir {
+                removal_denied(&target, &denials, &mut budget)
+            } else {
+                Ok(false)
+            };
+            let (changed_below, removal) = match (changed_below, removal) {
+                (Ok(changed_below), Ok(removal)) => (changed_below, removal),
+                (Err(error), _) | (_, Err(error)) => break 'walk Err(error),
+            };
+            if changed_below {
+                synced.conflicts.push(relative.clone());
                 waiting.insert(relative.clone());
                 continue;
             }
-        };
-        if change.kind == Kind::NewDirectory {
-            created.push(relative.clone());
-            replacing.insert(relative.clone());
-        }
-        // A removed or replaced directory takes its recorded children with it;
-        // the children the envelope keeps are settled again below.
-        if matches!(change.kind, Kind::NewDirectory | Kind::Whiteout) {
-            for path in recorded_below(record, relative) {
-                record.remove(&path);
+            if denials.denies(&target) || removal {
+                synced.held.push(relative.clone());
+                waiting.insert(relative.clone());
+                continue;
             }
+            let Some(allowed) = apply else {
+                if change.kind == Kind::NewDirectory {
+                    replacing.insert(relative.clone());
+                }
+                synced.applied.push(relative.clone());
+                continue;
+            };
+            if !allowed.contains(relative) {
+                synced.pending.push(relative.clone());
+                waiting.insert(relative.clone());
+                continue;
+            }
+            let installed = match apply_guarded(change, upper, workspace, &live, record, since) {
+                Ok(Some(installed)) => installed,
+                Ok(None) => {
+                    synced.conflicts.push(relative.clone());
+                    waiting.insert(relative.clone());
+                    continue;
+                }
+                Err(_) => {
+                    // A failed apply that put the live entry back records it, so
+                    // the next sync retries the change rather than reading the
+                    // status change of the move aside as a host edit.
+                    if state(&target).is_ok_and(|now| now == live) {
+                        record.insert(relative.clone(), live);
+                    }
+                    synced.failed.push(relative.clone());
+                    waiting.insert(relative.clone());
+                    continue;
+                }
+            };
+            if change.kind == Kind::NewDirectory {
+                created.push((relative.clone(), true));
+                replacing.insert(relative.clone());
+            }
+            // A removed or replaced directory takes its recorded children with it;
+            // the children the envelope keeps are settled again below.
+            if matches!(change.kind, Kind::NewDirectory | Kind::Whiteout) {
+                for path in recorded_below(record, relative) {
+                    record.remove(&path);
+                }
+            }
+            // The envelope may have rewritten a file since `wanted` was read, and
+            // the host may write the path once it is installed. The record keeps
+            // what the copy installed, so a later host edit reads as one.
+            record.insert(relative.clone(), installed.unwrap_or(wanted));
+            synced.applied.push(relative.clone());
         }
-        // The envelope may have rewritten a file since `wanted` was read, and
-        // the host may write the path once it is installed. The record keeps
-        // what the copy installed, so a later host edit reads as one.
-        record.insert(relative.clone(), installed.unwrap_or(wanted));
-        synced.applied.push(relative.clone());
-    }
-    // New directories were writable while their children were applied.
-    for relative in created.iter().rev() {
-        let mode = upper
+        Ok(())
+    };
+    // New directories were writable while their children were applied. Their
+    // final mode is set even when a later path failed. A later sync sets it
+    // for a settled directory still left with only the owner's write added,
+    // so one that could not be set is retried, and a host's own change to the
+    // mode stays.
+    let mut finished = Ok(());
+    for (relative, now) in created.iter().rev() {
+        let set = upper
             .join(relative)
             .symlink_metadata()
-            .map_err(|_| failed())?
-            .mode()
-            & 0o777;
-        fs::set_permissions(workspace.join(relative), fs::Permissions::from_mode(mode))
-            .map_err(|_| failed())?;
+            .map_err(|_| failed())
+            .and_then(|metadata| {
+                let mode = metadata.mode() & 0o777;
+                let target = workspace.join(relative);
+                let unfinished = || {
+                    target.symlink_metadata().is_ok_and(|live| {
+                        let live = live.mode() & 0o777;
+                        live != mode && live == mode | 0o700
+                    })
+                };
+                if !*now && !unfinished() {
+                    return Ok(());
+                }
+                fs::set_permissions(&target, fs::Permissions::from_mode(mode)).map_err(|_| failed())
+            });
+        if let Err(error) = set {
+            finished = Err(error);
+        }
     }
+    walked?;
+    finished?;
     Ok(synced)
 }
+
+#[path = "workspace_overlay_session_apply.rs"]
+mod apply;
+use apply::apply_guarded;
 
 #[path = "workspace_overlay_session_op.rs"]
 mod op;

@@ -520,3 +520,6 @@ fn a_host_edit_below_a_directory_after_the_check_is_never_removed() {
         "new"
     );
 }
+
+#[path = "workspace_overlay_session_recovery_tests.rs"]
+mod recovery;

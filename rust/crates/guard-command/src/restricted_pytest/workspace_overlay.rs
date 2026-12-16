@@ -284,79 +284,23 @@ fn stage(
     Err(failed())
 }
 
-/// Move a staged entry over `target`, removing a directory there first.
-fn commit(staging: &Path, target: &Path) -> Result<(), RestrictedPytestError> {
-    if target.symlink_metadata().is_ok_and(|lower| lower.is_dir()) {
-        if let Err(error) = remove(target) {
-            let _ = fs::remove_file(staging);
-            return Err(error);
-        }
-    }
-    fs::rename(staging, target).map_err(|_| {
-        let _ = fs::remove_file(staging);
-        failed()
-    })
-}
-
-/// Copy the file at `relative` in `upper` over `target`. The source is opened
-/// once, without following a link, and its mode and time are read from that
-/// handle, so all three describe the same file. Returns the state it
-/// installed, hashed from the bytes written.
-fn copy_file(
-    upper: &Path,
-    relative: &Path,
-    target: &Path,
-) -> Result<String, RestrictedPytestError> {
-    let source = open_beneath(upper, relative).map_err(|_| failed())?;
-    let metadata = source.metadata().map_err(|_| failed())?;
-    let digest = std::cell::RefCell::new(String::new());
-    let staging = stage(target, |path| {
-        let mut output = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .custom_flags(libc::O_NOFOLLOW)
-            .mode(0o600)
-            .open(path)?;
-        let written = copy_hashing(&source, &mut output).and_then(|hash| {
-            output.set_permissions(fs::Permissions::from_mode(metadata.mode() & 0o777))?;
-            output.set_times(FileTimes::new().set_modified(metadata.modified()?))?;
-            Ok(hash)
-        });
-        match written {
-            Ok(hash) => *digest.borrow_mut() = hash,
-            Err(error) => {
-                let _ = fs::remove_file(path);
-                // Any failure after creation must not read as a name collision.
-                return Err(std::io::Error::other(error));
-            }
-        }
-        Ok(())
-    })?;
-    commit(&staging, target)?;
-    Ok(format!(
-        "file:{:o}:{}",
-        metadata.mode() & 0o777,
-        digest.into_inner()
-    ))
-}
-
-fn copy_symlink(source: &Path, target: &Path) -> Result<String, RestrictedPytestError> {
-    use sha2::Digest;
-    use std::os::unix::ffi::OsStrExt;
-    let destination = fs::read_link(source).map_err(|_| failed())?;
-    let staging = stage(target, |path| {
-        std::os::unix::fs::symlink(&destination, path)
-    })?;
-    commit(&staging, target)?;
-    let digest = sha2::Sha256::digest(destination.as_os_str().as_bytes());
-    Ok(format!("link:{}", hex::encode(digest)))
-}
-
 /// Apply one change. A file or symlink returns the state it installed.
 fn apply_change(
     change: &Change,
     upper: &Path,
     workspace: &Path,
+) -> Result<Option<String>, RestrictedPytestError> {
+    apply_change_to(change, upper, workspace, false)
+}
+
+/// Apply one change, with `exclusive` only onto a free name: nothing at the
+/// target is removed or replaced, so an entry the host made there since the
+/// caller checked it stays and the change fails.
+fn apply_change_to(
+    change: &Change,
+    upper: &Path,
+    workspace: &Path,
+    exclusive: bool,
 ) -> Result<Option<String>, RestrictedPytestError> {
     let source = upper.join(&change.relative);
     let target = workspace.join(&change.relative);
@@ -369,6 +313,7 @@ fn apply_change(
         return Err(failed());
     }
     match change.kind {
+        Kind::Whiteout if exclusive => Ok(None),
         Kind::Whiteout => remove(&target).map(|()| None),
         Kind::Directory => target
             .symlink_metadata()
@@ -377,7 +322,9 @@ fn apply_change(
             .map(|_| None)
             .ok_or_else(failed),
         Kind::NewDirectory => {
-            remove(&target)?;
+            if !exclusive {
+                remove(&target)?;
+            }
             let mode = source.symlink_metadata().map_err(|_| failed())?.mode() & 0o777;
             fs::DirBuilder::new()
                 .mode(mode | 0o700)
@@ -385,8 +332,8 @@ fn apply_change(
                 .map(|()| None)
                 .map_err(|_| failed())
         }
-        Kind::File => copy_file(upper, &change.relative, &target).map(Some),
-        Kind::Symlink => copy_symlink(&source, &target).map(Some),
+        Kind::File => copy_file(upper, &change.relative, &target, exclusive).map(Some),
+        Kind::Symlink => copy_symlink(&source, &target, exclusive).map(Some),
     }
 }
 
@@ -482,6 +429,10 @@ pub(crate) fn probe_changes(upper: &Path) -> Option<bool> {
             && overlay_attribute(&upper.join("d"), "opaque").as_deref() == Some(b"y"),
     )
 }
+
+#[path = "workspace_overlay_install.rs"]
+mod install;
+use install::{copy_file, copy_symlink, rename_new};
 
 #[path = "workspace_overlay_session.rs"]
 pub(super) mod session;
