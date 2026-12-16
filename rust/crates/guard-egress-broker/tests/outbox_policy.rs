@@ -63,3 +63,53 @@ fn a_target_scoped_rule_denies_only_the_pushes_it_names() {
         Some(new.as_str())
     );
 }
+
+/// A policy that denies every push of `class`, whatever its target.
+fn deny_class(class: &str) -> Arc<EffectPolicySet> {
+    let policy = EffectPolicyV1 {
+        schema_version: EffectPolicySchemaVersion::V1,
+        id: "local.deny-class".to_owned(),
+        source: EffectPolicySource::Local,
+        rules: vec![EffectPolicyRuleV1 {
+            id: "deny".to_owned(),
+            classes: vec![class.to_owned()],
+            target_digests: None,
+            outcome: EffectPolicyOutcome::Denied,
+        }],
+    };
+    Arc::new(EffectPolicySet::compile(EffectRegistry::built_in(), &[policy]).unwrap())
+}
+
+/// A clean tag push reaches no routine class, so a rule denying routine
+/// pushes leaves it held for a person rather than refused.
+#[test]
+fn a_rule_on_routine_pushes_leaves_a_clean_tag_push_held() {
+    let fixture = Fixture::governed(None, |_| deny_class("git.push.routine"));
+    ok(&git_in(&fixture.work, &fixture.home, &["tag", "v1"]));
+    let output = fixture.boxed(&["push", "-q", "origin", "v1"]);
+    let text = stderr(&output);
+    assert!(!output.status.success(), "tag push went through: {text}");
+    assert!(
+        text.contains("held by Guard for approval (git.push.tag"),
+        "{text}"
+    );
+    assert!(fixture.remote_ref("refs/tags/v1").is_none());
+}
+
+/// A protected branch push that also changes a workflow file reaches both
+/// classes, so a rule denying workflow changes refuses it.
+#[test]
+fn a_rule_on_workflow_changes_applies_to_a_protected_branch_push() {
+    let fixture = Fixture::governed(None, |_| deny_class("git.push.workflow-change"));
+    ok(&git_in(
+        &fixture.work,
+        &fixture.home,
+        &["checkout", "-q", "-b", "release/one"],
+    ));
+    fixture.commit(".github/workflows/ci.yml", "on: push\n");
+    let output = fixture.boxed(&["push", "-q", "origin", "release/one"]);
+    let text = stderr(&output);
+    assert!(!output.status.success(), "push was not refused: {text}");
+    assert!(text.contains("blocked by Guard ("), "{text}");
+    assert!(fixture.remote_ref("release/one").is_none());
+}

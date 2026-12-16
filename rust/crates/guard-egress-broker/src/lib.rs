@@ -18,11 +18,13 @@
 //! one audit event that names a pinned host but only digests an unknown one.
 
 pub mod audit;
+pub mod audit_chain;
 pub mod audit_log;
 pub mod authority;
 mod authority_validity;
 mod cloud_lend;
 mod cloud_sign;
+pub mod cluster_lend;
 pub mod code_host;
 mod code_host_graphql;
 mod code_host_graphql_parse;
@@ -67,9 +69,10 @@ pub mod session;
 pub mod splice;
 mod terminate;
 
-pub use audit::{Audit, Event, NoAudit};
+pub use audit::{Audit, Event, NoAudit, Unwritable};
 pub use audit_log::FileAudit;
 pub use authority::{Authority, AuthorityError};
+pub use cluster_lend::{Cluster, ClusterAuthentication};
 pub use credential::{Credentials, Lent};
 pub use effect_release::{EffectRelease, HeldEffect, Release};
 pub use exchange::Exchanges;

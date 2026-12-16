@@ -476,3 +476,18 @@ fn an_unknown_outbox_repository_is_not_found() {
     let output = fixture.boxed_in(&fixture.root, &["ls-remote", &url]);
     assert!(!output.status.success());
 }
+
+#[test]
+fn a_local_push_the_audit_cannot_record_never_reaches_the_repository() {
+    let fixture = Fixture::local();
+    let before = fixture.remote_ref("main");
+    fixture.commit("src/app.txt", "unrecorded change\n");
+    fixture
+        .rig
+        .audit
+        .1
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let output = fixture.boxed(&["push", "-q", "origin", "main"]);
+    assert!(!output.status.success());
+    assert_eq!(fixture.remote_ref("main"), before);
+}

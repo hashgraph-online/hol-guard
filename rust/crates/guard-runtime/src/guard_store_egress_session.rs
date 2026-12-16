@@ -26,8 +26,8 @@ use std::time::{Duration, Instant};
 use guard_contracts::{CredentialFamilyV1, EffectPolicySet};
 use guard_egress_broker::{
     code_host, custody, discover, effect_policy_file, gate, registry_pins, registry_verdict,
-    Broker, Config, Context, Exchanges, FileAudit, Host, NoAudit, Parts, Pins, Profile, Session,
-    SystemResolver,
+    Broker, Config, Context, Exchanges, FileAudit, Host, Parts, Pins, Profile, Session,
+    SystemResolver, Unwritable,
 };
 use rusqlite::Connection;
 use serde_json::{json, Value};
@@ -80,10 +80,15 @@ struct Entry {
     effect_policy: Arc<EffectPolicySet>,
     /// SSH remote hosts the box's git reaches over HTTPS instead.
     git_ssh_hosts: Vec<String>,
+    /// Whether the gate turns git over HTTPS on, which is what rewrites SSH
+    /// remotes, lent or not.
+    git_https: bool,
     /// Each local remote's outbox id and the text the workspace names it by.
     outbox_remotes: Vec<(String, String)>,
     /// The cloud CLI region the box signs for, while a key pair is lent.
     cloud_region: Option<String>,
+    /// The namespace the lent cluster context selects.
+    cluster_namespace: Option<String>,
     /// The stamp of the cloud CLI files the session's lending read.
     cloud_inputs: Vec<Option<(u64, std::time::SystemTime)>>,
     /// The workspace variables the box gets, and those it does not. A
@@ -186,6 +191,9 @@ fn open_attempt(guard_home: &Path, args: &Args) -> StoreResult<Option<Value>> {
         return Ok(Some(json!({"enabled": false})));
     };
     let effect_policy = Arc::new(effect_policy);
+    // SSH remotes are rewritten to HTTPS whenever the gate turns git over
+    // HTTPS on, so a strict run still reaches a public remote anonymously.
+    let git_https = gate.credentials.contains(&CredentialFamilyV1::GitHttps);
     // The strict profile lends nothing (GSB-T162): a run under it reaches a
     // code host or registry only as an anonymous read.
     let families = if profile == Profile::Strict {
@@ -218,6 +226,7 @@ fn open_attempt(guard_home: &Path, args: &Args) -> StoreResult<Option<Value>> {
         entry.profile == profile
             && entry.development_ports == development_ports
             && entry.families == families
+            && entry.git_https == git_https
             && entry.protected_refs == gate.protected_refs
             && entry.secrets.digest == files.digest
             && entry.secrets.destinations == destinations
@@ -264,7 +273,7 @@ fn open_attempt(guard_home: &Path, args: &Args) -> StoreResult<Option<Value>> {
         Path::new(home),
         Path::new(workspace),
     );
-    let git_ssh_hosts = if families.contains(&CredentialFamilyV1::GitHttps) {
+    let git_ssh_hosts = if git_https {
         crate::guard_store_egress_credentials::ssh_spellings(&inputs.remotes)
     } else {
         Vec::new()
@@ -273,6 +282,9 @@ fn open_attempt(guard_home: &Path, args: &Args) -> StoreResult<Option<Value>> {
         .lends_cloud()
         .then(|| region_now.clone())
         .flatten();
+    let cluster_namespace = credentials
+        .cluster()
+        .and_then(|cluster| cluster.namespace().map(str::to_owned));
     // The outbox serves the repository's own remotes, not the API host.
     let repository_remotes = inputs.remotes.clone();
     // The API host is pinned only while its token is lent: the
@@ -348,8 +360,10 @@ fn open_attempt(guard_home: &Path, args: &Args) -> StoreResult<Option<Value>> {
                 package_verdicts: gate.package_verdicts,
                 effect_policy,
                 git_ssh_hosts,
+                git_https,
                 outbox_remotes: outbox.map(|built| built.local).unwrap_or_default(),
                 cloud_region,
+                cluster_namespace,
                 cloud_inputs,
                 secrets,
                 unattended: gate.unattended,
@@ -388,6 +402,10 @@ fn answer(hub: &Hub, key: &[u8; 32], profile: Profile, pinned_local: bool) -> St
         "registry_tokens": registry_tokens(&entry.session.context.credentials),
         "cloud_signing": entry.session.context.credentials.lends_cloud(),
         "cloud_region": entry.cloud_region,
+        "cluster_server": entry.session.context.credentials.cluster().map(|cluster| {
+            format!("https://{}:{}", cluster.host(), cluster.port())
+        }),
+        "cluster_namespace": entry.cluster_namespace,
         "outbox": entry.session.context.outbox.is_some(),
         "outbox_remotes": entry
             .outbox_remotes
@@ -467,11 +485,11 @@ fn start(guard_home: &Path) -> Option<Hub> {
         config: Config::default(),
         authority: Arc::new(authority),
         resolver: Arc::new(SystemResolver),
-        // The log is evidence, not a gate: a log that cannot open leaves the
-        // broker running without one.
+        // Nothing crosses unrecorded (S6): a log that cannot open leaves a
+        // broker that refuses every connection with a plain reason.
         audit: match FileAudit::open(guard_home) {
             Ok(log) => Arc::new(log),
-            Err(_) => Arc::new(NoAudit),
+            Err(_) => Arc::new(Unwritable),
         },
         upstream_tls: guard_egress_broker::public_upstream_tls().ok()?,
     })
