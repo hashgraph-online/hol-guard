@@ -455,6 +455,31 @@
     },
     {
       "schemaVersion": "guard.effect-class.v1",
+      "id": "cloud.api.read",
+      "area": "cloud-action",
+      "tier": "routine-crossing",
+      "summary": "A single read action on a cloud provider's API, signed by the broker with the person's key pair.",
+      "conditions": [
+        {
+          "id": "brokered-credential",
+          "summary": "The broker holds the credential; the box never sees it."
+        },
+        {
+          "id": "single-read-action",
+          "summary": "The request names one action the cloud adapter reads as a read."
+        }
+      ],
+      "target": "cloud-resource",
+      "preview": [
+        "provider",
+        "action",
+        "resource"
+      ],
+      "relaxable": false,
+      "source": "built-in"
+    },
+    {
+      "schemaVersion": "guard.effect-class.v1",
       "id": "cloud.write.reversible",
       "area": "cloud-action",
       "tier": "routine-crossing",

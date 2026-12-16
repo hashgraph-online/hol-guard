@@ -501,7 +501,10 @@ pub fn remove_overlay_root(root: &Path) {
 
 #[path = "workspace_linux_envelope.rs"]
 mod envelope;
-pub use envelope::{ENVELOPE_BROKER_SOCKET, ENVELOPE_HOOK_SOCKET, ENVELOPE_TRUST_DIR};
+pub use envelope::{
+    ENVELOPE_BROKER_SOCKET, ENVELOPE_HOOK_SOCKET, ENVELOPE_PROBE, ENVELOPE_TRUST_DIR,
+    STRICT_VM_MARKER,
+};
 
 pub(super) fn evaluate(operation: &str, input: &Value) -> Option<Value> {
     if operation != "workspace_bubblewrap_argv" {

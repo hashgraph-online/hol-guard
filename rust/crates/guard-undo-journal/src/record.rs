@@ -105,6 +105,25 @@ pub fn components(path: &[u8]) -> Option<Vec<&[u8]>> {
     safe.then_some(parts)
 }
 
+pub(crate) fn is_digest(name: &str) -> bool {
+    name.len() == 32
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+}
+
+pub(crate) fn is_call_id(name: &str) -> bool {
+    let Some((nanos, suffix)) = name.split_once('-') else {
+        return false;
+    };
+    nanos.len() == 20
+        && nanos.bytes().all(|byte| byte.is_ascii_digit())
+        && suffix.len() == 8
+        && suffix
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

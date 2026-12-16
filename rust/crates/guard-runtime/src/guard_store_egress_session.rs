@@ -85,6 +85,10 @@ struct Entry {
     git_https: bool,
     /// Each local remote's outbox id and the text the workspace names it by.
     outbox_remotes: Vec<(String, String)>,
+    /// The cloud CLI region the box signs for, while a key pair is lent.
+    cloud_region: Option<String>,
+    /// The stamp of the cloud CLI files the session's lending read.
+    cloud_inputs: Vec<Option<(u64, std::time::SystemTime)>>,
     /// The workspace variables the box gets, and those it does not. A
     /// session whose files or bindings changed is rebuilt, not reused.
     secrets: Secrets,
@@ -201,6 +205,20 @@ fn open_attempt(guard_home: &Path, args: &Args) -> StoreResult<Option<Value>> {
     // so the sink leaves `localhost` out of the run's proxy bypass list.
     let pinned_local = !development_ports.is_empty();
     let key = session_key(harness, session_id, workspace);
+    // The default profile's region is read on every run, outside the hub's
+    // lock, so a changed region rebuilds the session instead of the box
+    // reaching the old region's endpoints.
+    let region_now = families
+        .contains(&CredentialFamilyV1::CloudCli)
+        .then(|| crate::guard_store_egress_cloud::region(Path::new(home)))
+        .flatten();
+    // The files lending reads are stamped on every run too: a key pair that
+    // changed, appeared or went away rebuilds the session.
+    let cloud_inputs = if families.contains(&CredentialFamilyV1::CloudCli) {
+        crate::guard_store_egress_cloud::inputs(Path::new(home))
+    } else {
+        Vec::new()
+    };
     let cell = HUB.get_or_init(|| Mutex::new(None));
     let fits = |entry: &Entry, now: Instant| {
         entry.profile == profile
@@ -213,6 +231,8 @@ fn open_attempt(guard_home: &Path, args: &Args) -> StoreResult<Option<Value>> {
             && entry.unattended == gate.unattended
             && entry.package_verdicts == gate.package_verdicts
             && entry.effect_policy == effect_policy
+            && region_fits(entry, region_now.as_deref())
+            && entry.cloud_inputs == cloud_inputs
             && (families.is_empty() || now.duration_since(entry.opened) < LENDING_TTL)
     };
     {
@@ -256,6 +276,10 @@ fn open_attempt(guard_home: &Path, args: &Args) -> StoreResult<Option<Value>> {
     } else {
         Vec::new()
     };
+    let cloud_region = credentials
+        .lends_cloud()
+        .then(|| region_now.clone())
+        .flatten();
     // The outbox serves the repository's own remotes, not the API host.
     let repository_remotes = inputs.remotes.clone();
     // The API host is pinned only while its token is lent: the
@@ -333,6 +357,8 @@ fn open_attempt(guard_home: &Path, args: &Args) -> StoreResult<Option<Value>> {
                 git_ssh_hosts,
                 git_https,
                 outbox_remotes: outbox.map(|built| built.local).unwrap_or_default(),
+                cloud_region,
+                cloud_inputs,
                 secrets,
                 unattended: gate.unattended,
             },
@@ -368,6 +394,8 @@ fn answer(hub: &Hub, key: &[u8; 32], profile: Profile, pinned_local: bool) -> St
         "code_host_token": Host::parse(code_host::API_HOST)
             .is_some_and(|api| entry.session.context.credentials.lends_for(&api)),
         "registry_tokens": registry_tokens(&entry.session.context.credentials),
+        "cloud_signing": entry.session.context.credentials.lends_cloud(),
+        "cloud_region": entry.cloud_region,
         "outbox": entry.session.context.outbox.is_some(),
         "outbox_remotes": entry
             .outbox_remotes
@@ -377,6 +405,12 @@ fn answer(hub: &Hub, key: &[u8; 32], profile: Profile, pinned_local: bool) -> St
         "environment": environment,
         "withheld": withheld,
     }))
+}
+
+/// Whether a stored session's region is still the default profile's. A
+/// session that lends no cloud key pair has no region to go stale.
+fn region_fits(entry: &Entry, region_now: Option<&str>) -> bool {
+    !entry.session.context.credentials.lends_cloud() || entry.cloud_region.as_deref() == region_now
 }
 
 /// The npm configuration key, `//host/path/`, of each registry the session
