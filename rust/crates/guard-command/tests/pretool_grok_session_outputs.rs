@@ -118,6 +118,29 @@ fn grok_reads_back_its_own_saved_command_output() {
 }
 
 #[test]
+fn grok_names_its_session_in_either_spelling() {
+    let fixture = Fixture::new("spelling");
+    for mut payload in reads(&fixture.own("terminal/call-01ab.log")) {
+        payload["sessionId"] = Value::from(OWN_SESSION);
+        assert!(fixture.allowed("grok", payload.clone(), None), "{payload}");
+        assert!(
+            fixture.allowed("grok", payload.clone(), Some(OWN_SESSION)),
+            "{payload}"
+        );
+        // Two sessions on one call name neither, and only Grok writes this
+        // spelling.
+        for (harness, session) in [("grok", Some(OTHER_SESSION)), ("claude-code", None)] {
+            assert!(
+                !fixture.allowed(harness, payload.clone(), session),
+                "{harness} {session:?} {payload}"
+            );
+        }
+        payload["sessionId"] = Value::from(OTHER_SESSION);
+        assert!(!fixture.allowed("grok", payload.clone(), None), "{payload}");
+    }
+}
+
+#[test]
 fn other_grok_session_state_keeps_its_review() {
     let fixture = Fixture::new("other");
     let other = fixture.sessions().join(OTHER_SESSION);

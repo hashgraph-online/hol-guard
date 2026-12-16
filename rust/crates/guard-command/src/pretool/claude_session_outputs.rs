@@ -33,6 +33,8 @@ thread_local! {
 /// `extensions`.
 struct Store {
     harness: &'static str,
+    /// The payload fields the harness names its session in.
+    session_fields: &'static [&'static str],
     home: &'static str,
     tree: &'static str,
     folder: &'static str,
@@ -42,6 +44,7 @@ struct Store {
 static STORES: [Store; 2] = [
     Store {
         harness: "claude-code",
+        session_fields: &["session_id"],
         home: ".claude",
         tree: "projects",
         folder: "tool-results",
@@ -49,6 +52,7 @@ static STORES: [Store; 2] = [
     },
     Store {
         harness: "grok",
+        session_fields: &["sessionId", "session_id"],
         home: ".grok",
         tree: "sessions",
         folder: "terminal",
@@ -70,8 +74,15 @@ pub(in crate::pretool) fn scope(harness: &str, payload: &serde_json::Value) -> S
         .iter()
         .find(|store| store.harness == harness)
         .and_then(|store| {
-            let id = payload.get("session_id")?.as_str()?;
-            plain_session_id(id).then(|| Session {
+            // Two fields that name different sessions name none.
+            let mut named = store
+                .session_fields
+                .iter()
+                .filter_map(|field| payload.get(*field));
+            let id = named.next()?;
+            let agree = named.all(|other| other == id);
+            let id = id.as_str()?;
+            (agree && plain_session_id(id)).then(|| Session {
                 store,
                 id: id.to_owned(),
             })
