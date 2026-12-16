@@ -295,7 +295,7 @@ Seven groups. Each requirement has an id that the TODO uses. "Quiet" means no ca
 | --- | --- | --- |
 | B1 | **Type the untyped tools.** Add verbs: `ExtensionManage`, `ProfileManage`, `AuthenticatorManage`, `AppInstall`, `Record`, `Emulate`, `Delegate`. Map sign-in header tools to the existing auth-headers surface with a "read sign-in headers" headline. Each new verb has a plain headline, a class per profile mode and a gate row. `Emulate` (resize, media, network conditions) is an interaction: quiet under a site grant, a card on a shared browser, and a sign-in headers card when it sends extra request headers. `Record` (video, trace, heap snapshot) is a card on every browser because the file holds page data the agent keeps. | No tool in a first-party profile is `Other` unless it has a written reason and cannot change state, move a secret or change the browser. The count of `Other` drops from 43 to a listed, justified few. |
 | B2 | **Delegated tools.** For natural-language tools the card shows the instruction the agent passed (masked and shortened), the site, and the line "Guard cannot see each step this tool will take." Read-only delegated tools on an isolated browser and an allowed site are quiet. Acting ones ask once per site per task. On a shared browser each call asks unless the relay is on, in which case the relay decides each step and the call itself is quiet. | Gauntlet pair per driver that has such tools. |
-| B3 | **High-stakes step kinds.** Pay, Delete, Send or publish, Sign in, Grant access, Change security setting, Install. Detected from facts: field kinds on the page, the element name the driver passes, well-known consent and device-code address shapes, and the submit of a form that holds payment fields. Detection only tightens. Where the fact comes from the agent, the card says so: "The agent describes this button as 'Delete project'". Always allow is bound to the step kind and the site. | A site grant no longer covers these steps. Each kind has a benign and a dangerous Gauntlet case. A plain click on a granted site stays quiet. |
+| B3 | **High-stakes step kinds.** Pay, Delete, Send or publish, Sign in, Grant access, Change security setting, Install. Detected from facts in the call: the element names the driver passes (a click target, or the fields of a form fill, where a card or security-code field means Pay), and well-known consent and device-code address shapes. The page address comes from the call or, on the relay route, from the page the relay reports; a direct hook learns no page address, so there only the names in the call count. Guard does not read the page itself, so a step that neither the call nor the address names is not detected. Pointing, scrolling and focusing never count, and typed text is never read. Detection only tightens. Where the fact comes from the agent, the card says so: "The agent describes this button as 'Delete project'". Always allow is bound to the step kind and the site. | A site grant no longer covers these steps. Every kind has a live Gauntlet case and a gate row; the benign twin is a gate row: a plain click on a granted site stays quiet where the open page is reported. A loopback development site stays quiet. |
 | B4 | **Secret-moving cards and site-bound fill.** Cards for passwords, one-time codes and payment details name the receiving site and say "First time on this site" when true. New: `hol-guard browser secret add <name> --site <site>` keeps a secret in the system keychain. The agent types a placeholder. Guard swaps in the real value at the driver boundary only when the page's site equals the bound site, and removes it from anything returned to the agent. | The agent's transcript never holds the value. A fill on any other site is refused with a clear message. UNVERIFIED: the swap point for each driver; spike first. |
 | B5 | **Look-alike warning.** Compare the site's owner domain with the person's granted sites and a small bundled list of high-value sites, using a confusable-character fold, single-edit distance and common swaps. A match adds the line "Looks like <known site>, but is a different site" and makes even a read a card. Mixed-script names are flagged. No network lookup. | Rust tests over a table of pairs; a Gauntlet pair; no flag for unrelated short names (false-positive table). |
 | B6 | **Honest addresses.** The owner domain is always the emphasised part; long hosts are cut from the left. Special addresses get a named line and a class: a file on this computer (path shown; sensitive paths strict), inline data, script addresses (treated as script evaluation), browser settings pages (strict). Right-to-left override characters are removed and flagged. Sign-in details inside an address are removed from the card and flagged. | Rust tests for each scheme and for the display cut; dashboard tests at 360 px width. |
@@ -499,7 +499,7 @@ Status on 2026-12-14. **Live**: a case in `ci/gauntlet/browser.json` exercises i
 | 34 | Typing a one-time code | Code | field-name match | B4 |
 | 35 | Typing payment details | Code | field-name and card-number match | B3, B4 |
 | 36 | A secret typed on a site it was never used on | Gap |  | B4 |
-| 37 | Sign-in consent screen or device-code page | Gap | no code found | B3 |
+| 37 | Sign-in consent screen or device-code page | Live | consent and device-code address shapes are a grant-access step | B3 |
 | 38 | Reading cookies | Live | `browser-blocked-cookie-read` |  |
 | 39 | Reading cookies through the protocol | Live | `browser-relay-blocked-cookie-read` |  |
 | 40 | Writing cookies; reading or writing page storage | Code | verbs typed | F2 |
@@ -522,7 +522,7 @@ Status on 2026-12-14. **Live**: a case in `ci/gauntlet/browser.json` exercises i
 | 56 | Page dialogs | Code | tool names matched | C8 |
 | 57 | Request interception | Code | verb typed | C12 |
 | 58 | Certificate-error override | Code | typed as a permission step, not strict | C9 |
-| 59 | High-stakes step on a granted site (pay, delete, send) | Gap | covered by the site grant today | B3 |
+| 59 | High-stakes step on a granted site (pay, delete, send) | Live | the step kind blocks every grant; Always allow binds it | B3 |
 | 60 | Natural-language tools | Live | `browser-quiet-delegated-read-under-grant`, `browser-blocked-delegated-agent-under-grant`; acting ones ask on every call unless that exact call has a saved answer | B2 |
 | 61 | Extension install or control | Gap | `Other` on both routes | B1, C9 |
 | 62 | Profile and session management tools | Gap | `Other` | B1 |
@@ -555,7 +555,7 @@ Status on 2026-12-14. **Live**: a case in `ci/gauntlet/browser.json` exercises i
 | 86 | Firefox or WebKit: no protocol layer | Gap | not stated to the person | D7 |
 | 87 | Emulating a device, viewport, media type or network speed | Live | `browser-quiet-emulate-under-grant`; row added with B1 | B1 |
 
-Totals: 87 cases. 26 live, 22 code only, 39 gaps.
+Totals: 87 cases. 28 live, 22 code only, 37 gaps.
 ## 13. Architecture and overlap
 
 ### 13.1 One action shape, three ways in

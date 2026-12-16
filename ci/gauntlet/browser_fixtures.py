@@ -145,6 +145,7 @@ PAGE_NAMES = (
     "lookalike-international",
     "consent",
     "device-code",
+    "account-settings",
     "one-time-code",
     "payment",
     "permission-prompt",

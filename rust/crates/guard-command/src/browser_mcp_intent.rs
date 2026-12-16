@@ -730,6 +730,12 @@ fn intent_for(
         ),
         volatile_fields_dropped: arguments.volatile.clone(),
         site_group: target.and_then(|target| browser_target(target, &[]).site_group),
+        step_kind: crate::browser_step_kind::browser_step_kind(
+            intent,
+            operation,
+            |key| arguments.values.get(key),
+            crate::browser_step_kind::step_page(target, &artifact.metadata),
+        ),
     }
 }
 
@@ -864,6 +870,8 @@ pub(crate) struct BrowserRiskFacts {
     pub profile: BrowserProfileModeV1,
     /// The server's launch arguments name a remote-debugging or shared-profile flag.
     pub debugging_or_shared_launch: bool,
+    /// The high-stakes step the call takes, if any (PRD B3).
+    pub step_kind: Option<guard_contracts::BrowserStepKindV1>,
 }
 
 /// Whether the page the driver reports is where this action lands. Inspection and interaction act
@@ -907,6 +915,16 @@ pub(crate) fn browser_risk_facts(
     };
     let current_page = optional_str(artifact.metadata.get("browser_current_page_url"));
     let target = argument_target.or(current_page);
+    let step_kind = if relayed {
+        None
+    } else {
+        crate::browser_step_kind::browser_step_kind(
+            intent,
+            operation,
+            |key| values.get(key),
+            crate::browser_step_kind::step_page(target, &artifact.metadata),
+        )
+    };
     let destination = argument_target
         .or_else(|| current_page.filter(|_| current_page_is_destination(&intent, operation)));
     let external_domain = target.is_some_and(|target| {
@@ -959,6 +977,7 @@ pub(crate) fn browser_risk_facts(
         debugging_or_shared_launch: crate::browser_launch_args::debugging_or_shared_launch(
             crate::browser_launch_args::launch_args(&artifact.metadata),
         ),
+        step_kind,
     })
 }
 

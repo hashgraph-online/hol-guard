@@ -477,6 +477,9 @@ pub struct BrowserCardV1 {
     pub choices: Vec<BrowserCardChoiceV1>,
     /// Coalesced steps when the card covers a burst. Empty for a single action.
     pub steps: Vec<String>,
+    /// The high-stakes step this card asks about (PRD B3). Left out for a routine step.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<crate::BrowserCardStepV1>,
 }
 
 impl BrowserCardV1 {

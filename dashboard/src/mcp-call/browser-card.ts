@@ -14,6 +14,7 @@ import { codeOf, textOf } from "./mcp-input";
 import { driverArguments } from "../browser-call/browser-files";
 import { MASKED_VALUE, maskProseSecrets, maskScriptSecrets } from "./script-mask";
 import { cookieFacts } from "./browser-cookie-scope";
+import { browserStepConsequence, parseBrowserStep } from "./browser-step";
 import { localTargetFacts } from "./browser-local-target";
 
 /**
@@ -155,6 +156,7 @@ export function parseBrowserCard(value: unknown): GuardBrowserCardV1 | null {
     more_provider_findings: lengthOrNull(value.more_provider_findings) ?? 0,
     choices: Array.isArray(value.choices) ? value.choices.filter((choice): choice is string => typeof choice === "string") : [],
     steps: [],
+    step: parseBrowserStep(value.step),
   };
 }
 
@@ -393,7 +395,7 @@ export function explainBrowserCard(
   const facts = [
     ...fact("Web page", card.site.origin, "browser_site", "url"),
     ...localTargetFacts(card.verb, input, card.site.origin, harness, mcpServer),
-    ...fact("On", card.detail.element_preview, "browser_element"),
+    ...fact(card.step ? "The agent calls it" : "On", card.detail.element_preview, "browser_element"),
     ...cookieFacts(card.verb, input, card.site.origin, context.inputUnread === true, harness, mcpServer),
     ...(instruction !== null
       ? fact(INPUT_FACT_LABELS.instruction, instruction, "browser_instruction")
@@ -412,14 +414,16 @@ export function explainBrowserCard(
     aside: null,
     effect,
     effectBasis: BASIS,
-    consequence: browserConsequence(
-      card.verb,
-      site,
-      code !== null,
-      !card.detail.input_masked,
-      card.risk_chips.includes("script_eval"),
-      signInHeaders,
-    ),
+    consequence: card.step
+      ? browserStepConsequence(card.step, site)
+      : browserConsequence(
+        card.verb,
+        site,
+        code !== null,
+        !card.detail.input_masked,
+        card.risk_chips.includes("script_eval"),
+        signInHeaders,
+      ),
     facts,
     steps: [],
     quotes: thought !== null ? { caption: THOUGHT_CAPTION, items: [thought] } : null,

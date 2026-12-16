@@ -170,6 +170,15 @@ pub fn project_browser_action(
         .copied()
         .for_each(&mut flag);
 
+    // BPN-T042: a relayed protocol call names no element, so only a driver tool takes a step.
+    let step_kind = cdp.is_none().then(|| {
+        crate::browser_step_kind::browser_step_kind(
+            intent,
+            &operation,
+            |key| arguments.get(key),
+            url,
+        )
+    });
     let intent = if surfaces.is_empty() {
         intent
     } else {
@@ -213,7 +222,7 @@ pub fn project_browser_action(
             .filter(|field| arguments.contains_key(field.as_str()))
             .cloned()
             .collect(),
-        step_kind: None,
+        step_kind: step_kind.flatten(),
     }))
 }
 

@@ -40,6 +40,17 @@ pub enum BrowserStepKindV1 {
     Install,
 }
 
+/// The high-stakes step a card asks about (BPN-T044).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct BrowserCardStepV1 {
+    pub kind: BrowserStepKindV1,
+    /// The name the agent gave the element, when it gave one. The agent writes it, so a surface
+    /// shows it as the agent's description, never as what the page says. Display only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_named: Option<String>,
+}
+
 /// Where the browser runs.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
 #[serde(rename_all = "snake_case")]
