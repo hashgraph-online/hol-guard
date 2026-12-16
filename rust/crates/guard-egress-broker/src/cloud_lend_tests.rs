@@ -31,6 +31,8 @@ fn signature(service: &str) -> String {
     )
 }
 
+const JSON_TYPE: &str = "Content-Type: application/x-amz-json-1.1\r\n";
+
 /// A request to `name`, signed by the box for the host's own service.
 fn at(method_target: &str, name: &str, extra: &str) -> (Head, Host) {
     let service = name.split('.').next().unwrap();
@@ -106,8 +108,13 @@ fn reads_are_lent_and_everything_else_is_held() {
         Use::Held
     );
     assert_eq!(verdict(&plain, &to, b""), Use::Lend);
-    let json =
-        |name: &str, target: &str| at("POST /", name, &format!("X-Amz-Target: {target}\r\n"));
+    let json = |name: &str, target: &str| {
+        at(
+            "POST /",
+            name,
+            &format!("X-Amz-Target: {target}\r\n{JSON_TYPE}"),
+        )
+    };
     let secrets = "secretsmanager.eu-west-2.amazonaws.com";
     let dynamodb = "dynamodb.eu-west-2.amazonaws.com";
     for (name, target, usage) in [
@@ -141,7 +148,10 @@ fn reads_that_return_start_up_scripts_or_definitions_are_held() {
     let (request, to) = at(
         "POST /",
         "ecs.eu-west-2.amazonaws.com",
-        "X-Amz-Target: AmazonEC2ContainerServiceV20141113.DescribeTaskDefinition\r\n",
+        concat!(
+            "X-Amz-Target: AmazonEC2ContainerServiceV20141113.DescribeTaskDefinition\r\n",
+            "Content-Type: application/x-amz-json-1.1\r\n"
+        ),
     );
     assert_eq!(verdict(&request, &to, b"{}"), Use::Held);
 }
@@ -156,7 +166,10 @@ fn a_read_named_on_a_write_method_or_another_service_is_held() {
     let (target_on_get, to) = at(
         "GET /",
         "dynamodb.eu-west-2.amazonaws.com",
-        "X-Amz-Target: DynamoDB_20120810.GetItem\r\n",
+        concat!(
+            "X-Amz-Target: DynamoDB_20120810.GetItem\r\n",
+            "Content-Type: application/x-amz-json-1.1\r\n"
+        ),
     );
     assert_eq!(verdict(&target_on_get, &to, b""), Use::Held);
     // The box signs for one service and sends to another.
@@ -275,4 +288,25 @@ fn reads_that_return_scripts_output_or_task_tokens_are_held() {
     ] {
         assert!(read_action(action), "{action}");
     }
+}
+
+#[test]
+fn a_target_counts_only_on_a_json_body_the_provider_receives() {
+    let ec2 = "ec2.eu-west-2.amazonaws.com";
+    let dynamodb = "dynamodb.eu-west-2.amazonaws.com";
+    let target = "X-Amz-Target: DynamoDB_20120810.GetItem\r\n";
+    // A target on a body that is not JSON does not name its action.
+    let (bare, to) = at("POST /", ec2, "X-Amz-Target: Ec2.DescribeInstances\r\n");
+    assert_eq!(verdict(&bare, &to, b"Action=TerminateInstances"), Use::Held);
+    let plain = format!("{target}Content-Type: text/plain\r\n");
+    let (plain, to) = at("POST /", dynamodb, &plain);
+    assert_eq!(verdict(&plain, &to, b"{}"), Use::Held);
+    // A header the rule reads that `Connection` would drop is held.
+    for dropped in ["x-amz-target", "Content-Type"] {
+        let extra = format!("{target}{JSON_TYPE}Connection: keep-alive, {dropped}\r\n");
+        let (request, to) = at("POST /", dynamodb, &extra);
+        assert_eq!(verdict(&request, &to, b"{}"), Use::Held, "{dropped}");
+    }
+    let (kept, to) = at("POST /", dynamodb, &format!("{target}{JSON_TYPE}"));
+    assert_eq!(verdict(&kept, &to, b"{}"), Use::Lend);
 }

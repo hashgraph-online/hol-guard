@@ -80,6 +80,8 @@ struct Entry {
     outbox_remotes: Vec<(String, String)>,
     /// The cloud CLI region the box signs for, while a key pair is lent.
     cloud_region: Option<String>,
+    /// The stamp of the cloud CLI files the session's lending read.
+    cloud_inputs: Vec<Option<(u64, std::time::SystemTime)>>,
     /// The workspace variables the box gets, and those it does not. A
     /// session whose files or bindings changed is rebuilt, not reused.
     secrets: Secrets,
@@ -175,6 +177,13 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
         .contains(&CredentialFamilyV1::CloudCli)
         .then(|| crate::guard_store_egress_cloud::region(Path::new(home)))
         .flatten();
+    // The files lending reads are stamped on every run too: a key pair that
+    // changed, appeared or went away rebuilds the session.
+    let cloud_inputs = if families.contains(&CredentialFamilyV1::CloudCli) {
+        crate::guard_store_egress_cloud::inputs(Path::new(home))
+    } else {
+        Vec::new()
+    };
     let cell = HUB.get_or_init(|| Mutex::new(None));
     let fits = |entry: &Entry, now: Instant| {
         entry.profile == profile
@@ -186,6 +195,7 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
             && entry.unattended == gate.unattended
             && entry.package_verdicts == gate.package_verdicts
             && region_fits(entry, region_now.as_deref())
+            && entry.cloud_inputs == cloud_inputs
             && (families.is_empty() || now.duration_since(entry.opened) < LENDING_TTL)
     };
     {
@@ -301,6 +311,7 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
                 git_ssh_hosts,
                 outbox_remotes: outbox.map(|built| built.local).unwrap_or_default(),
                 cloud_region,
+                cloud_inputs,
                 secrets,
                 unattended: gate.unattended,
             },

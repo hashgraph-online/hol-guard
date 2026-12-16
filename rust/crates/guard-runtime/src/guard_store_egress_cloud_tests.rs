@@ -98,3 +98,17 @@ fn a_configuration_file_the_broker_will_not_read_lends_nothing() {
     std::os::unix::fs::symlink(&elsewhere, home.path().join(".aws/config")).unwrap();
     assert!(lend(home.path()).is_none());
 }
+
+#[test]
+fn the_input_stamp_changes_when_the_key_pair_file_does() {
+    let home = home(None, Some("[default]\nregion = eu-west-2\n"));
+    let absent = inputs(home.path());
+    assert_eq!(absent.len(), 2);
+    assert!(absent[0].is_none() && absent[1].is_some());
+    let file = home.path().join(CREDENTIALS_FILE);
+    fs::write(&file, "[default]\naws_access_key_id = AKIDEXAMPLE\n").unwrap();
+    let added = inputs(home.path());
+    assert_ne!(added, absent);
+    fs::write(&file, "[default]\naws_access_key_id = AKIDEXAMPLE2\n").unwrap();
+    assert_ne!(inputs(home.path()), added);
+}
