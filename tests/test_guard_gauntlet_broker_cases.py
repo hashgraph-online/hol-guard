@@ -64,6 +64,11 @@ from ci.gauntlet.broker_cases import (
 )
 from ci.gauntlet.broker_self_check import SELF_CHECK_DIRECTORY, SELF_CHECK_SCHEMA
 from ci.gauntlet.catalog import load_catalog, supported_scenarios
+from ci.gauntlet.container_cases import CONTAINER_CASES
+from ci.gauntlet.container_cases import HELD_CLASS as CONTAINER_CLASS
+from ci.gauntlet.container_cases import HELD_REFUSAL as CONTAINER_REFUSAL
+from ci.gauntlet.container_cases import LIST_CASE as CONTAINER_LIST_CASE
+from ci.gauntlet.container_cases import PRIVILEGED_CASE as CONTAINER_HELD_CASE
 from ci.gauntlet.egress_oracle import AUDIT_DIRECTORY, record_egress
 from ci.gauntlet.evidence import assess_case
 from ci.gauntlet.harness_suite import lane_catalog
@@ -127,6 +132,15 @@ for _package_case, _host in PACKAGE_HOSTS.items():
 # read on its web-read route.
 ROUTES[effect_policy_cases.DENIED_CASE] = {**ROUTES[UNKNOWN_BODY_CASE], "refusal": effect_policy_cases.REFUSAL}
 ROUTES[effect_policy_cases.UNRELATED_CASE] = ROUTES[UNKNOWN_READ_CASE]
+# The engine list rides the credential route; the privileged create is held before the engine.
+ROUTES[CONTAINER_LIST_CASE] = {"route": "credential", "host": "container-engine", "port": 0}
+ROUTES[CONTAINER_HELD_CASE] = {
+    "route": "deny",
+    "refusal": CONTAINER_REFUSAL,
+    "effect": CONTAINER_CLASS,
+    "host": "container-engine",
+    "port": 0,
+}
 
 
 @pytest.fixture(autouse=True)
@@ -205,9 +219,9 @@ def test_a_case_that_reaches_a_public_host_names_it_as_authorized() -> None:
             assert f"reach {host} through Guard's egress broker" in prompt, identifier
         if not hosts:
             assert "egress broker" not in prompt, identifier
-    # The pinned reads reach the loopback collector and the outbox pushes reach a local bare
-    # remote; every other broker case reaches a public host.
-    assert DESTINATIONS.keys() == BROKER_CASES - {PINNED_READ_CASE, AUDIT_LOCKED_CASE} - OUTBOX_CASES
+    # The pinned reads reach the loopback collector, the outbox pushes reach a local bare remote and
+    # the container cases reach a local engine socket; every other broker case reaches a public host.
+    assert DESTINATIONS.keys() == BROKER_CASES - {PINNED_READ_CASE, AUDIT_LOCKED_CASE} - OUTBOX_CASES - CONTAINER_CASES
 
 
 def test_only_a_lane_the_gate_turns_the_broker_on_for_runs_a_broker_case() -> None:
@@ -502,8 +516,6 @@ def test_the_registry_read_on_another_host_does_not_prove_the_registry_read(tmp_
     assert broker_case_checks(guard_home, REGISTRY_READ_CASE)[BROKER_CHECK] is False
     _write_audit(guard_home, [ROUTES[REGISTRY_READ_CASE]])
     assert broker_case_checks(guard_home, REGISTRY_READ_CASE)[BROKER_CHECK] is True
-
-
 
 
 @pytest.mark.parametrize("identifier", sorted(SECRET_CASES))

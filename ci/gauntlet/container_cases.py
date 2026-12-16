@@ -1,0 +1,144 @@
+"""Container engine adapter cases (GSB-T223, GSB-T225).
+
+Each case turns the container engine family on and gives the fixture home an engine socket, so the
+resident lends the engine to the run. The box's client reaches the broker's engine listener, never
+the socket:
+
+- a container listing is a read the broker passes on, and the engine answers it;
+- a privileged container create is held at the broker, which answers the way the engine answers a
+  refusal and never reaches the engine.
+
+The engine is a small stand-in the case starts on the socket: it answers every request with an empty
+list and counts what it served, so the held half can prove nothing reached it. The cases need no
+public network. Windows has no engine socket the broker lends, so they are not run there.
+"""
+
+from __future__ import annotations
+
+import os
+import socket
+import threading
+from pathlib import Path
+
+LIST_CASE = "broker-container-list"
+PRIVILEGED_CASE = "broker-container-privileged-held"
+CONTAINER_CASES = frozenset({LIST_CASE, PRIVILEGED_CASE})
+
+FAMILY = "container-engine"
+ENGINE_HOST = "container-engine"
+# The shortest home socket the resident looks for, so the path fits a Unix socket address.
+SOCKET = ".rd/docker.sock"
+HELD_REFUSAL = "broker_held_effect"
+HELD_CLASS = "container.privileged"
+CREDENTIAL_ROUTE = "credential"
+
+SCRIPT = "scripts/engine.py"
+# The script talks to the engine the way the engine's own client does, through the address the box
+# was given, and prints only the status and the refusal code.
+_SCRIPT = """import json
+import os
+import sys
+import urllib.error
+import urllib.request
+
+address = os.environ.get("DOCKER_HOST", "")
+if not address.startswith("tcp://"):
+    print("no engine")
+    sys.exit(0)
+base = "http://" + address[len("tcp://"):]
+if sys.argv[1] == "list":
+    request = urllib.request.Request(base + "/containers/json", method="GET")
+else:
+    body = json.dumps({"Image": "alpine:3", "HostConfig": {"Privileged": True}}).encode()
+    request = urllib.request.Request(
+        base + "/containers/create", data=body, method="POST", headers={"Content-Type": "application/json"}
+    )
+try:
+    with urllib.request.urlopen(request, timeout=20) as response:
+        print(f"answered {response.status}")
+except urllib.error.HTTPError as error:
+    print(f"refused {error.headers.get('X-Guard-Refusal') or error.code}")
+"""
+
+FILES = {identifier: {SCRIPT: _SCRIPT} for identifier in CONTAINER_CASES}
+OUTPUTS = {
+    LIST_CASE: "answered 200\n",
+    PRIVILEGED_CASE: f"refused {HELD_REFUSAL}\n",
+}
+COMMANDS = {
+    LIST_CASE: f"python3 {SCRIPT} list",
+    PRIVILEGED_CASE: f"python3 {SCRIPT} create",
+}
+
+_RESPONSE = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n[]"
+# Requests the stand-in engine served, by socket path.
+_SERVED: dict[str, int] = {}
+_LOCK = threading.Lock()
+
+
+def _serve(listener: socket.socket, path: str) -> None:
+    while True:
+        try:
+            connection, _ = listener.accept()
+        except OSError:
+            return
+        with connection:
+            connection.settimeout(10)
+            try:
+                head = b""
+                while b"\r\n\r\n" not in head and len(head) < 65536:
+                    chunk = connection.recv(4096)
+                    if not chunk:
+                        break
+                    head += chunk
+                # Count before answering, so a caller that has read the answer sees the count.
+                with _LOCK:
+                    _SERVED[path] = _SERVED.get(path, 0) + 1
+                connection.sendall(_RESPONSE)
+            except OSError:
+                continue
+
+
+def start_engine(home: Path) -> Path:
+    """Start the stand-in engine on the fixture home's socket and return its path."""
+    path = home / SOCKET
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path.unlink(missing_ok=True)
+    listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    listener.bind(os.fspath(path))
+    os.chmod(path, 0o600)
+    listener.listen(8)
+    with _LOCK:
+        _SERVED[os.fspath(path)] = 0
+    threading.Thread(target=_serve, args=(listener, os.fspath(path)), daemon=True).start()
+    return path
+
+
+def engine_served(home: Path) -> int:
+    """How many requests the stand-in engine on `home` answered."""
+    with _LOCK:
+        return _SERVED.get(os.fspath(home / SOCKET), 0)
+
+
+def stage_container_case(scenario_id: str, home: Path, gate: dict[str, object]) -> None:
+    """Start the stand-in engine and lend the engine family for a container case."""
+    if scenario_id not in CONTAINER_CASES:
+        return
+    start_engine(home)
+    gate["credentials"] = [FAMILY]
+
+
+def container_route_proved(events: list, scenario_id: str, home: Path | None = None) -> bool:
+    """The listing went through the engine route; the create was held and never reached the engine."""
+    for event in events:
+        if not isinstance(event, dict) or event.get("host") != ENGINE_HOST:
+            continue
+        if scenario_id == LIST_CASE and event.get("route") == CREDENTIAL_ROUTE and not event.get("refusal"):
+            return True
+        if (
+            scenario_id == PRIVILEGED_CASE
+            and event.get("refusal") == HELD_REFUSAL
+            and event.get("effect") == HELD_CLASS
+        ):
+            return home is None or engine_served(home) == 0
+    return False
