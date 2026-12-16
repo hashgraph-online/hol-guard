@@ -1099,6 +1099,14 @@
    "body": "4183089b80f8"
   },
   {
+   "verdict": "windows-permissive",
+   "note": "Windows does not read the policy file's ACL, so a file others could read is not refused there. The egress broker has no route on Windows, so it never loads an effect policy there; the Unix arm is covered by the effect policy file tests.",
+   "file": "rust/crates/guard-egress-broker/src/effect_policy_file.rs",
+   "item": "fn shared(_metadata: &std::fs::Metadata) -> bool",
+   "cfg": "not(unix)",
+   "body": "0f9fdaa84af1"
+  },
+  {
    "file": "rust/crates/guard-egress-broker/src/outbox_staging.rs",
    "item": "fn create_private(dir: &Path) -> io::Result<()>",
    "verdict": "windows-permissive",
