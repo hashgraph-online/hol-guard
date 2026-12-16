@@ -11,9 +11,6 @@
 //! does not route the driver through `hol-guard browser relay` yet, so the
 //! hook check is the route this command can prove. Nothing here writes.
 
-use std::fs;
-use std::path::{Path, PathBuf};
-
 use serde_json::{json, Value};
 
 use crate::browser_driver_connect::{
@@ -21,12 +18,12 @@ use crate::browser_driver_connect::{
 };
 use crate::browser_driver_running::{stale, Proc};
 
+#[path = "browser_doctor_hooks.rs"]
+mod hooks;
+
 #[cfg(test)]
 #[path = "browser_doctor_tests.rs"]
 mod tests;
-
-/// The largest hook settings file read, in bytes.
-const MAX_HOOK_FILE_BYTES: u64 = 4 * 1024 * 1024;
 
 /// What the checks read besides the settings files.
 pub(crate) struct Probe<'a> {
@@ -97,6 +94,23 @@ fn connect_fix(driver: &Driver, harness: &str) -> String {
     )
 }
 
+fn settings_fix(harness: &str) -> String {
+    format!(
+        "Fix or restore the {} settings file, then run this again.",
+        label(harness)
+    )
+}
+
+/// The edit that pins an entry. Connecting again keeps an entry the person
+/// wrote, so it cannot be the fix.
+fn pin_fix(plan: &Plan, entries: &str) -> String {
+    format!(
+        "In {}, change {entries} to run `npx {}`, then connect again so Guard records that version.",
+        plan.path.display(),
+        plan.driver.args_for(plan.driver.version()).join(" ")
+    )
+}
+
 /// Every section for `only`, or for each AI tool with a driver entry.
 pub(crate) fn diagnose(probe: &Probe<'_>, only: Option<&str>) -> Vec<Section> {
     let restarts = stale(probe.environment, probe.procs);
@@ -114,7 +128,12 @@ pub(crate) fn diagnose(probe: &Probe<'_>, only: Option<&str>) -> Vec<Section> {
                         .iter()
                         .find(|row| row.driver == driver.id && row.harness == harness);
                     let mut checks = entry_checks(&plan);
-                    checks.push(hooks_check(probe.environment, harness));
+                    checks.push(hooks::check(
+                        probe.environment,
+                        harness,
+                        driver,
+                        &plan.server.connected_as,
+                    ));
                     checks.push(match restart {
                         Some(row) => fail("restarted", row.text(), row.headline()),
                         None => pass(
@@ -145,12 +164,32 @@ pub(crate) fn diagnose(probe: &Probe<'_>, only: Option<&str>) -> Vec<Section> {
                     let checks = vec![fail(
                         "entry",
                         text.trim_end().to_owned(),
-                        connect_fix(driver, harness),
+                        format!(
+                            "Rename or remove that entry. {}",
+                            connect_fix(driver, harness)
+                        ),
                     )];
                     sections.push(Section {
                         driver: Some(driver),
                         harness: Some(harness),
                         checks,
+                    });
+                }
+                Ok(plan) if plan.server.action == "unreadable" => {
+                    found = true;
+                    let problem = plan.server.problem.clone().unwrap_or_default();
+                    let text = format!(
+                        "Guard cannot read the servers in {}. {problem}",
+                        plan.path.display()
+                    );
+                    sections.push(Section {
+                        driver: Some(driver),
+                        harness: Some(harness),
+                        checks: vec![fail(
+                            "entry",
+                            text.trim_end().to_owned(),
+                            settings_fix(harness),
+                        )],
                     });
                 }
                 Ok(_) => {}
@@ -159,10 +198,7 @@ pub(crate) fn diagnose(probe: &Probe<'_>, only: Option<&str>) -> Vec<Section> {
                     let checks = vec![fail(
                         "entry",
                         failure.message.clone(),
-                        format!(
-                            "Fix or restore the {} settings file, then run this again.",
-                            label(harness)
-                        ),
+                        settings_fix(harness),
                     )];
                     sections.push(Section {
                         driver: Some(driver),
@@ -211,6 +247,7 @@ fn entry_checks(plan: &Plan) -> Vec<Check> {
             plan.path.display()
         ),
     )];
+    let unversioned = plan.unversioned().join(", ");
     checks.push(if !plan.floating.is_empty() {
         let floating = plan.floating.join(", ");
         fail(
@@ -219,93 +256,32 @@ fn entry_checks(plan: &Plan) -> Vec<Check> {
                 "{floating} starts {} at a version that can change between launches.",
                 driver.package()
             ),
-            connect_fix(driver, plan.harness),
+            pin_fix(plan, &floating),
         )
-    } else if let Some(version) = plan.pinned_launch() {
-        pass(
-            "pinned",
-            format!("The entry pins {}@{version}.", driver.package()),
-        )
-    } else {
+    } else if !unversioned.is_empty() {
         fail(
             "pinned",
-            "The entry starts an installed program, so Guard cannot check which version runs."
-                .to_owned(),
-            connect_fix(driver, plan.harness),
+            format!(
+                "{unversioned} does not start {} at an exact version, so Guard cannot check which version runs.",
+                driver.package()
+            ),
+            pin_fix(plan, &unversioned),
+        )
+    } else {
+        let versions = plan.pinned_launches().join(", ");
+        pass(
+            "pinned",
+            format!("The entry pins {}@{versions}.", driver.package()),
         )
     });
     if driver.isolated() {
         checks.push(if plan.isolated_launch() {
             pass("profile", "The driver uses its own temporary browser profile (--isolated).".to_owned())
         } else {
-            fail("profile", "The entry runs the driver without --isolated, so it can use your everyday browser profile.".to_owned(), format!("Add --isolated after the package in the entry, or run `hol-guard browser connect {} --harness {}` to rewrite it.", driver.id, plan.harness))
+            fail("profile", "The entry runs the driver without --isolated, so it can use your everyday browser profile.".to_owned(), format!("Add --isolated after the package in the entry in {}.", plan.path.display()))
         });
     }
     checks
-}
-
-/// The files the AI tool reads its hooks from.
-fn hook_files(environment: &Environment, harness: &str) -> Vec<PathBuf> {
-    let variable = |name: &str| {
-        environment
-            .variables
-            .get(name)
-            .filter(|value| !value.is_empty())
-            .map(PathBuf::from)
-    };
-    match harness {
-        "claude-code" => {
-            let folder =
-                variable("CLAUDE_CONFIG_DIR").unwrap_or_else(|| environment.home.join(".claude"));
-            vec![folder.join("settings.json")]
-        }
-        "codex" => {
-            let folder = variable("CODEX_HOME").unwrap_or_else(|| environment.home.join(".codex"));
-            vec![folder.join("hooks.json"), folder.join("config.toml")]
-        }
-        "cursor" => vec![environment.home.join(".cursor").join("hooks.json")],
-        _ => Vec::new(),
-    }
-}
-
-fn has_guard_hooks(path: &Path) -> bool {
-    let Ok(metadata) = fs::metadata(path) else {
-        return false;
-    };
-    if !metadata.is_file() || metadata.len() > MAX_HOOK_FILE_BYTES {
-        return false;
-    }
-    let Ok(text) = fs::read_to_string(path) else {
-        return false;
-    };
-    if path
-        .extension()
-        .is_some_and(|extension| extension == "toml")
-    {
-        let Ok(document) = text.parse::<toml_edit::DocumentMut>() else {
-            return false;
-        };
-        return document
-            .get("hooks")
-            .is_some_and(|hooks| crate::hook_removal_prune::text_is_guard(&hooks.to_string()));
-    }
-    crate::pyjson::parse(&text)
-        .is_ok_and(|payload| crate::hook_removal_prune::prune_guard_hooks(&payload).is_some())
-}
-
-fn hooks_check(environment: &Environment, harness: &str) -> Check {
-    let files = hook_files(environment, harness);
-    if files.iter().any(|path| has_guard_hooks(path)) {
-        pass(
-            "hooks",
-            format!(
-                "Guard's hooks are installed in {}, so it reviews the driver's tool calls.",
-                label(harness)
-            ),
-        )
-    } else {
-        fail("hooks", format!("Guard's hooks are not installed in {}, so the driver's tool calls are not reviewed.", label(harness)), format!("Run `hol-guard install {harness}`."))
-    }
 }
 
 fn approval_center_check(running: bool) -> Check {

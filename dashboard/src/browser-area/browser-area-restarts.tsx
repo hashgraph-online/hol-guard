@@ -29,15 +29,65 @@ export function DriverRestartCards(props: { restarts: BrowserDriverRestart[] }) 
   );
 }
 
-/** Reads the connections once. A failed read shows nothing; it never blocks the page. */
+/** How often an open page asks again, so a restart clears its own notice. */
+const RESTART_REFRESH_MS = 15_000;
+
+/** The parts of the page the watcher uses, so a test can stand in for them. */
+export type RestartPage = {
+  onFocus: (listener: () => void) => () => void;
+  every: (listener: () => void, ms: number) => () => void;
+  hidden: () => boolean;
+};
+
+const windowPage: RestartPage = {
+  onFocus: (listener) => {
+    window.addEventListener("focus", listener);
+    return () => window.removeEventListener("focus", listener);
+  },
+  every: (listener, ms) => {
+    const timer = window.setInterval(listener, ms);
+    return () => window.clearInterval(timer);
+  },
+  hidden: () => document.hidden,
+};
+
+/**
+ * Reads the restarts now, when the person comes back to the page, and while it
+ * stays in view. A failed read keeps what is shown, and an answer that arrives
+ * after a newer one is dropped. Returns the function that stops it.
+ */
+export function watchDriverRestarts(
+  load: () => Promise<BrowserDriverRestart[]>,
+  show: (rows: BrowserDriverRestart[]) => void,
+  page: RestartPage = windowPage,
+): () => void {
+  let asked = 0;
+  let shown = 0;
+  let live = true;
+  const read = () => {
+    asked += 1;
+    const turn = asked;
+    load()
+      .then((rows) => {
+        if (!live || turn < shown) return;
+        shown = turn;
+        show(rows);
+      })
+      .catch(() => undefined);
+  };
+  read();
+  const stopFocus = page.onFocus(read);
+  const stopTimer = page.every(() => { if (!page.hidden()) read(); }, RESTART_REFRESH_MS);
+  return () => {
+    live = false;
+    stopFocus();
+    stopTimer();
+  };
+}
+
+/** The restart notices of this device. They never block the page. */
 export function DriverRestarts() {
   const [restarts, setRestarts] = useState<BrowserDriverRestart[]>([]);
-  useEffect(() => {
-    let live = true;
-    fetchBrowserDriverRestarts()
-      .then((rows) => { if (live) setRestarts(rows); })
-      .catch(() => undefined);
-    return () => { live = false; };
-  }, []);
+  useEffect(() => watchDriverRestarts(fetchBrowserDriverRestarts, setRestarts), []);
   return <DriverRestartCards restarts={restarts} />;
 }

@@ -112,18 +112,18 @@ fn base_name(word: &str) -> String {
     lower.strip_suffix(".exe").unwrap_or(&lower).to_owned()
 }
 
-/// The spec of `driver` a server under `harness` still runs although the connected entry pins
-/// `pinned`; `None` when every such server runs `pinned`.
+/// The spec of `driver` a server under `harness` still runs although no connected entry starts
+/// that version; `None` when every such server runs one of the `pinned` versions.
 pub(crate) fn stale_spec(
     procs: &[Proc],
     harness: &str,
     driver: &Driver,
-    pinned: &str,
+    pinned: &[&str],
 ) -> Option<String> {
     let parents: HashMap<u32, &Proc> = procs.iter().map(|proc| (proc.pid, proc)).collect();
     procs.iter().find_map(|proc| {
         let spec = driver.started_by(&proc.argv)?;
-        if connect::exact_version(&spec) == Some(pinned) {
+        if connect::exact_version(&spec).is_some_and(|version| pinned.contains(&version)) {
             return None;
         }
         under(&parents, proc, harness).then_some(spec)
@@ -157,7 +157,7 @@ pub(crate) fn stale(environment: &Environment, procs: &[Proc]) -> Vec<Stale> {
                     return None;
                 }
                 let pinned = plan.pinned_launch()?.to_owned();
-                let running = stale_spec(procs, harness, driver, &pinned)?;
+                let running = stale_spec(procs, harness, driver, &plan.pinned_launches())?;
                 Some(Stale {
                     driver: driver.id,
                     harness,

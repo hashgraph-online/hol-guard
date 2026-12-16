@@ -32,7 +32,8 @@ fn claude_hooks(home: &Path) {
     let folder = home.join(".claude");
     fs::create_dir_all(&folder).unwrap();
     let hook = json!({"type": "command", "command": "hol-guard __guard-bounded-hook --harness claude-code"});
-    let settings = json!({"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [hook]}]}});
+    let group = json!([{"matcher": "Bash|mcp__.*", "hooks": [hook]}]);
+    let settings = json!({"hooks": {"PreToolUse": group, "PermissionRequest": group}});
     fs::write(folder.join("settings.json"), settings.to_string()).unwrap();
 }
 
@@ -221,4 +222,66 @@ fn an_entry_under_the_driver_name_that_runs_something_else_fails() {
     let sections = run(home.path(), &[], true, Some("claude-code"));
     assert!(failed(&sections).contains(&"entry"), "{sections:?}");
     every_failure_names_a_fix(&sections);
+}
+
+/// The fix of the failed check `id`.
+fn fix_of(sections: &[Section], id: &str) -> String {
+    let mut checks = sections.iter().flat_map(|section| section.checks.iter());
+    let check = checks.find(|check| check.id == id && !check.ok);
+    check.and_then(|check| check.fix.clone()).unwrap()
+}
+
+#[test]
+fn settings_guard_cannot_read_are_reported_and_not_skipped() {
+    let home = tempfile::tempdir().unwrap();
+    fs::write(home.path().join(".claude.json"), "{not json").unwrap();
+    claude_hooks(home.path());
+    for only in [None, Some("claude-code")] {
+        let sections = run(home.path(), &[], true, only);
+        assert!(failed(&sections).iter().all(|id| *id == "entry"));
+        let fix = fix_of(&sections, "entry");
+        assert!(fix.contains("settings file"), "{fix}");
+        assert!(!fix.contains("browser connect"), "{fix}");
+    }
+}
+
+#[test]
+fn every_entry_must_pin_the_driver_and_the_fix_is_an_edit() {
+    let spec = format!("@playwright/mcp@{}", pinned());
+    let good = json!({"command": "npx", "args": ["-y", spec, "--isolated"]});
+    for other in [
+        json!({"command": "playwright-mcp", "args": ["--isolated"]}),
+        json!({"command": "npx", "args": ["-y", "@playwright/mcp@latest", "--isolated"]}),
+    ] {
+        let home = tempfile::tempdir().unwrap();
+        let settings = json!({"mcpServers": {"playwright": good, "second": other}});
+        fs::write(home.path().join(".claude.json"), settings.to_string()).unwrap();
+        claude_hooks(home.path());
+        let sections = run(home.path(), &[], true, None);
+        assert_eq!(failed(&sections), ["pinned"], "{other}");
+        let fix = fix_of(&sections, "pinned");
+        assert!(
+            fix.contains("change second to run `npx -y @playwright/mcp@"),
+            "{fix}"
+        );
+    }
+}
+
+#[test]
+fn an_option_the_package_runner_keeps_does_not_isolate_the_driver() {
+    let spec = format!("@playwright/mcp@{}", pinned());
+    for (words, isolated) in [
+        (vec!["exec", "--isolated", "--", &spec], false),
+        (vec!["exec", "-y", &spec, "--isolated"], false),
+        (vec!["exec", "-y", &spec, "--", "--isolated"], true),
+        (vec!["exec", "-y", "--", &spec, "--isolated"], true),
+    ] {
+        let home = tempfile::tempdir().unwrap();
+        let settings = json!({"mcpServers": {"playwright": {"command": "npm", "args": words}}});
+        fs::write(home.path().join(".claude.json"), settings.to_string()).unwrap();
+        claude_hooks(home.path());
+        let sections = run(home.path(), &[], true, None);
+        let expected: &[&str] = if isolated { &[] } else { &["profile"] };
+        assert_eq!(failed(&sections), expected, "{words:?}");
+    }
 }

@@ -13,7 +13,7 @@ import {
   parseBrowserConnectPath,
 } from "./browser-connect-api";
 import { DriverUpdateCards, offeredUpdates } from "../browser-area/browser-area-updates";
-import { DriverRestartCards } from "../browser-area/browser-area-restarts";
+import { DriverRestartCards, watchDriverRestarts } from "../browser-area/browser-area-restarts";
 import { BrowserConnectPage, ConnectedBody, connectFailureMessage, ReadyBody, WroteList } from "./browser-connect-page";
 import { dashboardSessionScope, sessionScopeCanDecide } from "../dashboard-session-scope";
 
@@ -405,6 +405,48 @@ for (const path of ["/v1/browser/drivers/connect/apply", "/v1/browser/drivers/co
   assert.match(card, /Restart Claude Code to finish connecting\./);
   assert.match(card, /role="status"/);
   assert.equal(renderToStaticMarkup(createElement(DriverRestartCards, { restarts: [] })), "");
+}
+
+// The notice goes away once the AI tool restarted, without reloading the page.
+{
+  const stale = [{ driver: "browser.playwright-mcp", harness: "claude-code", message: "Restart Claude Code.", detail: "Older version." }];
+  const answers: Array<() => Promise<typeof stale>> = [
+    async () => stale,
+    async () => { throw new Error("not reachable"); },
+    async () => [],
+  ];
+  const shown: number[] = [];
+  const listeners: { focus?: () => void; tick?: () => void } = {};
+  let hidden = false;
+  let stopped = 0;
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const stop = watchDriverRestarts(
+    () => (answers.shift() ?? (async () => []))(),
+    (rows) => shown.push(rows.length),
+    {
+      onFocus: (listener) => { listeners.focus = listener; return () => { stopped += 1; }; },
+      every: (listener) => { listeners.tick = listener; return () => { stopped += 1; }; },
+      hidden: () => hidden,
+    },
+  );
+  await settle();
+  assert.deepEqual(shown, [1]);
+  // A failed read keeps the notice; a page out of view does not ask.
+  listeners.focus?.();
+  await settle();
+  hidden = true;
+  listeners.tick?.();
+  await settle();
+  assert.deepEqual(shown, [1]);
+  hidden = false;
+  listeners.tick?.();
+  await settle();
+  assert.deepEqual(shown, [1, 0]);
+  listeners.focus?.();
+  stop();
+  await settle();
+  assert.deepEqual(shown, [1, 0]);
+  assert.equal(stopped, 2);
 }
 
 // BP-T025: the connected page lists what Guard changed.

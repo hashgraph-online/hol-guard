@@ -114,17 +114,17 @@ fn a_server_from_before_connect_under_the_tool_is_stale() {
         "npx -y @playwright/mcp@0.0.70",
         "npx -y @playwright/mcp@latest",
     ] {
-        let spec = stale_spec(&session(server), "claude-code", playwright, &pinned);
+        let spec = stale_spec(&session(server), "claude-code", playwright, &[&pinned]);
         assert!(spec.is_some(), "{server}");
         assert_eq!(
-            stale_spec(&session(server), "codex", playwright, &pinned),
+            stale_spec(&session(server), "codex", playwright, &[&pinned]),
             None
         );
     }
     // The pinned version is the connected server.
     let current = format!("npx -y @playwright/mcp@{pinned} --isolated");
     assert_eq!(
-        stale_spec(&session(&current), "claude-code", playwright, &pinned),
+        stale_spec(&session(&current), "claude-code", playwright, &[&pinned]),
         None
     );
     // A server no AI tool started is not the tool's.
@@ -132,14 +132,17 @@ fn a_server_from_before_connect_under_the_tool_is_stale() {
         proc(1, None, "zsh"),
         proc(2, Some(1), "npx -y @playwright/mcp@0.0.70"),
     ];
-    assert_eq!(stale_spec(&alone, "claude-code", playwright, &pinned), None);
+    assert_eq!(
+        stale_spec(&alone, "claude-code", playwright, &[&pinned]),
+        None
+    );
     // A parent loop ends.
     let looped = vec![
         proc(5, Some(6), "sh"),
         proc(6, Some(5), "npx -y @playwright/mcp@0.0.70"),
     ];
     assert_eq!(
-        stale_spec(&looped, "claude-code", playwright, &pinned),
+        stale_spec(&looped, "claude-code", playwright, &[&pinned]),
         None
     );
 }
@@ -187,4 +190,20 @@ fn only_a_connected_tool_running_another_version_needs_a_restart() {
     // After the restart the tool runs the pinned version.
     let restarted = session(&format!("npx -y @playwright/mcp@{}", pinned()));
     assert!(stale(&environment, &restarted).is_empty());
+}
+
+#[test]
+fn a_server_one_of_several_connected_entries_starts_is_not_stale() {
+    let home = tempfile::tempdir().unwrap();
+    let environment = environment(home.path());
+    let entry = |version: &str| json!({"command": "npx", "args": ["-y", format!("@playwright/mcp@{version}"), "--isolated"]});
+    let settings =
+        json!({"mcpServers": {"playwright": entry(&pinned()), "older": entry("0.0.70")}});
+    fs::write(home.path().join(".claude.json"), settings.to_string()).unwrap();
+    for version in [pinned().as_str(), "0.0.70"] {
+        let running = session(&format!("npx -y @playwright/mcp@{version}"));
+        assert!(stale(&environment, &running).is_empty(), "{version}");
+    }
+    let other = session("npx -y @playwright/mcp@0.0.69");
+    assert_eq!(stale(&environment, &other).len(), 1);
 }

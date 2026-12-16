@@ -44,6 +44,26 @@ impl Started {
     }
 }
 
+impl super::Plan {
+    /// Every exact version the active entries start.
+    pub(crate) fn pinned_launches(&self) -> Vec<&str> {
+        self.started
+            .iter()
+            .filter_map(|entry| entry.version_of(self.driver))
+            .collect()
+    }
+
+    /// The active entries that run an installed program or an older package
+    /// name, so nothing says which version of the driver's package runs.
+    pub(crate) fn unversioned(&self) -> Vec<&str> {
+        self.started
+            .iter()
+            .filter(|entry| !entry.floats() && entry.version_of(self.driver).is_none())
+            .map(|entry| entry.name.as_str())
+            .collect()
+    }
+}
+
 impl Driver {
     #[cfg(test)]
     pub(crate) fn args(&self) -> Vec<String> {
@@ -89,7 +109,8 @@ impl Driver {
     /// How an active entry starts this driver; `None` when it runs something
     /// else.
     pub(crate) fn started(&self, server: &ActiveServer) -> Option<Started> {
-        let (package, version) = match self.launch_of(&server.entry)? {
+        let (launch, passed) = self.launch_of(&server.entry)?;
+        let (package, version) = match launch {
             Launch::Package(spec) => (
                 Some(package_name(&spec).to_owned()),
                 exact_version(&spec).map(str::to_owned),
@@ -103,7 +124,10 @@ impl Driver {
             guard_owned: server.name == self.server
                 && server.guard_keys
                 && self.has_guard_shape(&server.entry),
-            passes_options: self.passes_options(&server.entry),
+            passes_options: self
+                .options
+                .iter()
+                .all(|option| passed.iter().any(|word| word == option)),
         })
     }
 
@@ -112,21 +136,10 @@ impl Driver {
     /// or a bare package name is no version, and an installed program has
     /// none Guard could vouch for.
     fn pins(&self, entry: &Map<String, Value>) -> Option<String> {
-        match self.launch_of(entry)? {
+        match self.launch_of(entry)?.0 {
             Launch::Package(spec) => exact_version(&spec).map(str::to_owned),
             Launch::Program => None,
         }
-    }
-
-    /// Whether an entry passes every option Guard writes after the package,
-    /// such as `--isolated` for a temporary browser profile.
-    fn passes_options(&self, entry: &Map<String, Value>) -> bool {
-        let args: Vec<&str> = entry
-            .get("args")
-            .and_then(Value::as_array)
-            .map(|args| args.iter().filter_map(Value::as_str).collect())
-            .unwrap_or_default();
-        self.options.iter().all(|option| args.contains(option))
     }
 
     /// Whether an entry is exactly what Guard writes for the version it
@@ -182,13 +195,14 @@ impl Driver {
                 rest = after;
             }
         }
-        match self.runs(&program, rest)? {
+        match self.runs(&program, rest)?.0 {
             Launch::Package(spec) => Some(spec),
             Launch::Program => None,
         }
     }
 
-    fn launch_of(&self, entry: &Map<String, Value>) -> Option<Launch> {
+    /// How an entry starts this driver, and the arguments the driver itself gets.
+    fn launch_of<'a>(&self, entry: &'a Map<String, Value>) -> Option<(Launch, Vec<&'a str>)> {
         let command = entry.get("command").and_then(Value::as_str)?;
         let args: Vec<&str> = entry
             .get("args")
@@ -200,10 +214,12 @@ impl Driver {
         self.runs(command, &args)
     }
 
-    fn runs(&self, command: &str, args: &[&str]) -> Option<Launch> {
+    /// What `command` starts of this driver, and the arguments that reach the
+    /// driver: never an option the package runner keeps for itself.
+    fn runs<'a>(&self, command: &str, args: &[&'a str]) -> Option<(Launch, Vec<&'a str>)> {
         let program = program_name(command);
         if self.programs.contains(&program.as_str()) {
-            return Some(Launch::Program);
+            return Some((Launch::Program, args.to_vec()));
         }
         let launched = match (program.as_str(), args.first().copied()) {
             ("cmd", Some(flag)) if flag.eq_ignore_ascii_case("/c") => {
@@ -213,21 +229,30 @@ impl Driver {
             ("npm" | "pnpm" | "yarn" | "bun", Some("exec" | "dlx" | "x")) => &args[1..],
             _ => return None,
         };
-        self.runner_starts(launched)
+        let (launch, at) = self.runner_starts(launched)?;
+        let (before, after) = (&launched[..at], &launched[at + 1..]);
+        // `npm exec` reads every option up to `--` itself, even one that follows the package.
+        let kept_by_npm = program == "npm" && !before.contains(&"--");
+        let passed = match after.iter().position(|word| *word == "--") {
+            Some(end) if kept_by_npm => &after[end + 1..],
+            None if kept_by_npm => &[],
+            _ => after,
+        };
+        Some((launch, passed.to_vec()))
     }
 
     /// What a package runner given `args` starts of this driver. The first
     /// word that is not an option is what runs. Without `--package` that word
     /// names the package; with it, the word names a program the package
     /// installs, so a driver package alongside some other program starts no
-    /// driver.
-    fn runner_starts(&self, args: &[&str]) -> Option<Launch> {
+    /// driver. Also where in `args` that word is.
+    fn runner_starts(&self, args: &[&str]) -> Option<(Launch, usize)> {
         let ours = |package: &&str| self.packages.contains(&package_name(package));
-        let mut words = args.iter().copied();
+        let mut words = args.iter().copied().enumerate();
         let mut package: Option<&str> = None;
-        while let Some(word) = words.next() {
+        while let Some((at, word)) = words.next() {
             let value = match word {
-                "-p" | "--package" => words.next(),
+                "-p" | "--package" => words.next().map(|(_, value)| value),
                 "--" => continue,
                 _ => word.strip_prefix("--package="),
             };
@@ -242,10 +267,11 @@ impl Driver {
             if !runs_package && !self.programs.contains(&program_name(word).as_str()) {
                 return None;
             }
-            return Some(match package.or(runs_package.then_some(word)) {
+            let launch = match package.or(runs_package.then_some(word)) {
                 Some(spec) => Launch::Package(spec.to_owned()),
                 None => Launch::Program,
-            });
+            };
+            return Some((launch, at));
         }
         None
     }

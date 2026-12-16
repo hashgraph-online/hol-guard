@@ -5,6 +5,20 @@ use serde_json::{json, Value};
 
 use crate::browser_driver_connect::{connect, plan, Environment};
 
+/// A Guard home with a store, as a machine Guard has run on has.
+fn with_store(home: &std::path::Path) -> std::path::PathBuf {
+    let guard_home = home.join("guard");
+    fs::create_dir_all(&guard_home).unwrap();
+    let store = rusqlite::Connection::open(guard_home.join("guard.db")).unwrap();
+    store
+        .execute_batch(
+            "CREATE TABLE sync_state (state_key TEXT PRIMARY KEY, payload_json TEXT NOT NULL, \
+             updated_at TEXT NOT NULL);",
+        )
+        .unwrap();
+    guard_home
+}
+
 fn lines(answer: &Value, home: &std::path::Path) -> Vec<String> {
     let home = home.display().to_string();
     answer["wrote"]["lines"]
@@ -22,7 +36,7 @@ fn connect_lists_what_it_wrote_and_where_without_other_entries() {
         home: home.path().to_path_buf(),
         variables: HashMap::new(),
     };
-    let guard_home = home.path().join("guard");
+    let guard_home = with_store(home.path());
     // Another server whose settings must not be repeated.
     let settings = json!({"mcpServers": {"notes": {
         "command": "notes-server",
@@ -59,12 +73,16 @@ fn connect_lists_what_it_wrote_and_where_without_other_entries() {
                 "Kept the earlier Claude Code settings in {}",
                 backups.display()
             ),
+            "Recorded @playwright/mcp@0.0.86 in Guard's package records, so Claude Code starts \
+             it without a review"
+                .to_owned(),
         ]
     );
     let changes = answer["wrote"]["changes"].as_array().unwrap();
     assert_eq!(changes[0]["change"], "added");
     assert_eq!(changes[0]["server_name"], "playwright");
     assert_eq!(changes[1]["change"], "backup");
+    assert_eq!(changes[2]["change"], "recorded");
     let text = answer["wrote"].to_string();
     assert!(!text.contains("synthetic-setting-value"), "{text}");
     assert!(!text.contains("NOTES_SETTING"), "{text}");
