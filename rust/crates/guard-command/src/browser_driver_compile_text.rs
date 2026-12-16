@@ -227,6 +227,7 @@ pub(super) fn verb_from_manifest(value: &str) -> Option<BrowserVerbV1> {
         "Record" => BrowserVerbV1::Record,
         "Emulate" => BrowserVerbV1::Emulate,
         "Delegate" => BrowserVerbV1::Delegate,
+        "DelegateRead" => BrowserVerbV1::DelegateRead,
         "Other" => BrowserVerbV1::Other,
         _ => return None,
     })

@@ -52,7 +52,7 @@
     },
     {
       "name": "browser_extract_content",
-      "verb": "Delegate",
+      "verb": "DelegateRead",
       "script": [
         "query"
       ]
