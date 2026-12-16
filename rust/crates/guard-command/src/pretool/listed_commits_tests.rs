@@ -118,6 +118,26 @@ fn a_body_that_changes_between_passes_is_refused() {
         "c=a; git show $c",
         "eval git show $c",
         "IFS=/; git show $c",
+        // The program a prefix, a quote or a variable names moves the shell.
+        "command cd ..; git show $c",
+        "builtin cd ..; git show $c",
+        "time cd ..; git show $c",
+        "command -- cd ..; git show $c",
+        "noglob cd ..; git show $c",
+        "chdir ..; git show $c",
+        "c\"\"d ..; git show $c",
+        "\"cd\" ..; git show $c",
+        "'c'd ..; git show $c",
+        "$m ..; git show $c",
+        "${m} ..; git show $c",
+        "$(echo cd) ..; git show $c",
+        "function f { cd ..; }; f; git show $c",
+        "f() { cd ..; }; f; git show $c",
+        "let n=n+1; git show $c",
+        "((n++)); git show $c",
+        "mapfile n; git show $c",
+        "printf -v n a$n; git show $c",
+        "printf \"-vn\" a$n; git show $c",
     ] {
         let command = format!("for c in $(git log --format=%h -3); do {body}; done");
         assert_eq!(written_out(&command), None, "{command}");
@@ -142,6 +162,10 @@ fn text_this_does_not_read_is_refused() {
         "git log --format=%h -3 | while read -d x c; do git show $c; done",
         "for c in $(git log --format=%h -3); do git show $c; done <<EOF\na\nEOF",
         "for c in $(git log --format=%h -3); do git show `id`; done",
+        // A quote in a comment does not hide the commands after it.
+        "for c in $(git log --format=%h -3); do git show $c # '\ncat $c # '\ndone",
+        "git log --format=%h -3 | while read c; do git show $c # '\ncat $c # '\ndone",
+        "for c in $(git log --format=%h -3); do git show $c;# '\ncd .. # '\ndone",
         "git log --format=%h -3",
         "echo xargs git show",
         "",

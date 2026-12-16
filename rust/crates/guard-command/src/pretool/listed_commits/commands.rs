@@ -113,6 +113,9 @@ pub(super) fn read(text: &str) -> Option<Vec<Command>> {
                     inner => frame.push(inner.encode_utf8(&mut [0; 4])),
                 }
             },
+            // A comment: its quotes are plain text to the shell, and reading
+            // them here would hide the commands after it.
+            '#' if frame.word.is_none() => return None,
             '\\' | '`' => return None,
             ' ' | '\t' => frame.end_word(),
             '>' | '<' => {
@@ -129,6 +132,8 @@ pub(super) fn read(text: &str) -> Option<Vec<Command>> {
                 characters.next_if_eq(&'>');
             }
             ';' | '&' | '|' | '\n' => frame.end_command(!outer.is_empty(), &mut done),
+            // `((n++))` is arithmetic that can set a variable.
+            '(' if characters.peek() == Some(&'(') => return None,
             '(' => outer.push(std::mem::take(&mut frame)),
             ')' => {
                 frame.end_command(!outer.is_empty(), &mut done);

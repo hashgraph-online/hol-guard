@@ -56,11 +56,60 @@ const FILE_OPTIONS: &[&str] = &[
     "--exec-path",
 ];
 
-/// Commands that change the shell the later passes run in, or turn printed
-/// text into operands.
+/// Commands that change the shell the later passes run in, turn printed text
+/// into operands, or run the command their own words name.
 const STATE_COMMANDS: &[&str] = &[
-    ".", "alias", "cd", "declare", "eval", "exec", "export", "local", "popd", "pushd", "read",
-    "readonly", "set", "shift", "shopt", "source", "trap", "typeset", "unset", "xargs",
+    ".",
+    "alias",
+    "autoload",
+    "builtin",
+    "cd",
+    "chdir",
+    "command",
+    "coproc",
+    "declare",
+    "dirs",
+    "emulate",
+    "enable",
+    "env",
+    "eval",
+    "exec",
+    "export",
+    "float",
+    "function",
+    "getopts",
+    "hash",
+    "integer",
+    "let",
+    "local",
+    "mapfile",
+    "nice",
+    "nocorrect",
+    "noglob",
+    "nohup",
+    "popd",
+    "pushd",
+    "read",
+    "readarray",
+    "readonly",
+    "select",
+    "set",
+    "setopt",
+    "shift",
+    "shopt",
+    "source",
+    "sudo",
+    "time",
+    "trap",
+    "typeset",
+    "ulimit",
+    "umask",
+    "unalias",
+    "unset",
+    "unsetopt",
+    "vared",
+    "xargs",
+    "zmodload",
 ];
 
 /// Words a list may open with before its first command.
@@ -358,7 +407,8 @@ fn stateless(command: &commands::Command, name: &str) -> bool {
     let Some((&program, arguments)) = words.split_first() else {
         return true;
     };
-    if STATE_COMMANDS.contains(&program.trim_matches(['\'', '"'])) {
+    let writes_a_variable = program == "printf" && arguments.iter().any(|word| word.contains("-v"));
+    if STATE_COMMANDS.contains(&program) || words.contains(&"{") || writes_a_variable {
         return false;
     }
     if command.assigned().is_some() {
@@ -367,6 +417,13 @@ fn stateless(command: &commands::Command, name: &str) -> bool {
         let value = program.split_once('=').map_or("", |(_, value)| value);
         return arguments.is_empty()
             && (!value.contains('$') || value.trim_matches('"') == commands::SUBSTITUTION);
+    }
+    // A name spelled with quotes or from a variable could be any of those.
+    if !program
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '/' | '[' | ']' | ':'))
+    {
+        return false;
     }
     if !words.iter().any(|word| used(word)) {
         return true;
