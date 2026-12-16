@@ -68,6 +68,9 @@ pub enum Refusal {
     /// A request to a mediated registry that is not a download: publish,
     /// login, token, owner or audit traffic.
     RegistryWrite,
+    /// The audit log could not keep the record of a connection, so the
+    /// broker does not make it (S6).
+    AuditUnavailable,
 }
 
 impl Refusal {
@@ -94,6 +97,7 @@ impl Refusal {
             Refusal::PackageHeld => "broker_package_held",
             Refusal::PackageBlocked => "broker_package_blocked",
             Refusal::RegistryWrite => "broker_registry_write",
+            Refusal::AuditUnavailable => "broker_audit_unavailable",
         }
     }
 }
@@ -186,6 +190,19 @@ pub fn route(context: &Context, destination: &Destination) -> Route {
     if context.credentials.lends_cloud() && crate::cloud_lend::api_host(&destination.host) {
         return if destination.port == 443 {
             Route::Credential(PinSource::CloudConfiguration)
+        } else {
+            Route::Deny(Refusal::HeldEffect)
+        };
+    }
+    // The cluster credential goes only to its server, on the server's own
+    // port, where the broker reads each request (GSB-T221).
+    if let Some(cluster) = context
+        .credentials
+        .cluster()
+        .filter(|cluster| cluster.host() == &destination.host)
+    {
+        return if destination.port == cluster.port() {
+            Route::Credential(PinSource::ClusterConfiguration)
         } else {
             Route::Deny(Refusal::HeldEffect)
         };
@@ -328,6 +345,7 @@ pub fn refusal_text(refusal: Refusal) -> &'static str {
         Refusal::RegistryWrite => {
             "HOL Guard's sandbox only downloads from package registries; publishing and account changes happen outside the box."
         }
+        Refusal::AuditUnavailable => "HOL Guard's sandbox could not record that connection.",
     }
 }
 

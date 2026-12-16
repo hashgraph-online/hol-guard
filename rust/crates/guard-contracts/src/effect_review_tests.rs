@@ -110,6 +110,9 @@ fn previews_are_bounded() {
     assert!(preview.destination.len() <= MAX_PREVIEW_TEXT);
     assert!(preview.destination.chars().all(|c| c == 'é'));
     assert_eq!(preview.items.len(), MAX_PREVIEW_ITEMS);
+    assert_eq!(preview.items.last().unwrap(), "and 6 more not shown");
+    let whole: Vec<String> = (0..MAX_PREVIEW_ITEMS).map(|i| i.to_string()).collect();
+    assert_eq!(EffectPreviewV1::bounded("d", "push", &whole).items, whole);
 }
 
 #[test]

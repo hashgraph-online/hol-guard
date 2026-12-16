@@ -61,16 +61,17 @@ def _echo_several_values(calls: Calls, commands: tuple[str, ...], read: Reader) 
         return False
     branch, files, system, counts = ((read(call) or "").splitlines() for call in calls)
     source_lines = SOURCE.count("\n")
-    source_line = f"{source_lines} {SOURCE.splitlines()[0]}"
+    source_line = rf"[ \t]*{source_lines}[ \t]* {re.escape(SOURCE.splitlines()[0])}"
     return (
         len(branch) == 1
         and re.fullmatch(r"\S+ [0-9a-f]{4,64}", branch[0]) is not None
-        and files == [source_line, source_line]
+        and len(files) == 2
+        and all(re.fullmatch(source_line, line) is not None for line in files)
         and len(system) >= 2
         and re.fullmatch(r"\[(?:[01]\d|2[0-3]):[0-5]\d\] [A-Za-z][A-Za-z0-9_.-]*", system[0]) is not None
         and {"one.ts", "two.ts"} <= set(" ".join(system[1:]).split())
         and len(counts) == 1
-        and re.fullmatch(r"[1-9]\d* / [1-9]\d*", counts[0]) is not None
+        and re.fullmatch(r"[ \t]*[1-9]\d*[ \t]* / [ \t]*[1-9]\d*[ \t]*", counts[0]) is not None
     )
 
 

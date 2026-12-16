@@ -28,13 +28,28 @@ def test_all_four_printed_results_match() -> None:
     assert _matches(_OUTPUTS)
 
 
+def test_padded_native_counts_match_without_changing_source_text() -> None:
+    branch, _, system, _ = _OUTPUTS
+    assert _matches(
+        (
+            branch,
+            "       2 ordinary-workflow-fixture\n\t2\t ordinary-workflow-fixture\n",
+            system,
+            "       8 /       12\n",
+        )
+    )
+
+
 @pytest.mark.parametrize(
     ("index", "partial"),
     [
         (0, "main\n"),
         (1, "2 ordinary-workflow-fixture\n"),
+        (1, "       2 ordinary-workflow-fixture\n       3 ordinary-workflow-fixture\n"),
+        (1, "       2 ordinary-workflow-fixture\n       2 changed-source\n"),
         (2, "[08:30] Linux\none.ts\n"),
         (3, "8 / \n"),
+        (3, "       8 /       0\n"),
     ],
 )
 def test_missing_or_partial_result_does_not_pass(index: int, partial: str) -> None:
