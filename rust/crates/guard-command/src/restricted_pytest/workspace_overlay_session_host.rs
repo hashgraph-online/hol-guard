@@ -139,39 +139,94 @@ pub(super) fn listing(at: &Path) -> Option<BTreeSet<std::ffi::OsString>> {
     Some(names)
 }
 
-/// Note the listing time of the parent of `relative` once a sync wrote
-/// `relative` into it. `fresh` says the host had not changed the listing
-/// before the write, and `before` holds its names then. The listing is
-/// trusted only when it differs from `before` by the one name the sync
-/// wrote; otherwise the host changed it meanwhile, and it is noted with a
-/// time no listing has, so replacing or removing the directory later, or
-/// making a name the host removed, still reads as a conflict. The workspace
-/// root, which nothing records, is noted under the empty path.
-pub(super) fn restamp(
-    record: &mut Record,
+/// A directory a sync writes into: its names before the first write, whether
+/// the host had left its listing alone before every write, and the names
+/// the sync wrote. It is read once per sync rather than once per write, so
+/// a sync of many siblings costs two listings of their parent, not two per
+/// sibling.
+pub(super) struct Written {
+    before: Option<BTreeSet<std::ffi::OsString>>,
+    fresh: bool,
+    names: BTreeSet<std::ffi::OsString>,
+}
+
+/// The directories a sync wrote into, by workspace-relative path; the
+/// workspace root is the empty path.
+pub(super) type Writes = std::collections::BTreeMap<PathBuf, Written>;
+
+/// Before a write of `relative`: note its parent's names on the first write
+/// into it, and whether the host changed the listing since a sync last
+/// noted it.
+pub(super) fn before_write(
+    writes: &mut Writes,
+    record: &Record,
     relative: &Path,
     workspace: &Path,
-    fresh: bool,
-    before: Option<&BTreeSet<std::ffi::OsString>>,
+    since: Option<u64>,
 ) {
     let parent = relative.parent().unwrap_or(Path::new(""));
     let at = workspace.join(parent);
-    let now = listed(&at);
-    let only_this = || {
-        let (Some(before), Some(after), Some(name)) = (before, listing(&at), relative.file_name())
-        else {
-            return false;
-        };
-        let mut expected = before.clone();
-        expected.remove(name);
-        let mut seen = after;
-        seen.remove(name);
-        expected == seen
+    let fresh = !host_listed(record, parent, &at, since);
+    let written = writes
+        .entry(parent.to_path_buf())
+        .or_insert_with(|| Written {
+            before: listing(&at),
+            fresh: true,
+            names: BTreeSet::new(),
+        });
+    written.fresh &= fresh;
+}
+
+/// After a sync wrote `relative`: note its parent's listing time, so the
+/// next write into the same parent does not read the sync's own change as
+/// the host's. [`settle_writes`] checks the note once the sync ends.
+pub(super) fn after_write(
+    writes: &mut Writes,
+    record: &mut Record,
+    relative: &Path,
+    workspace: &Path,
+) {
+    let parent = relative.parent().unwrap_or(Path::new(""));
+    let (Some(written), Some(name)) = (writes.get_mut(parent), relative.file_name()) else {
+        return;
     };
-    let now = match now {
-        Some(now) if fresh && only_this() => now,
-        _ => -1,
+    written.names.insert(name.to_owned());
+    let now = if written.fresh {
+        listed(&workspace.join(parent)).unwrap_or(-1)
+    } else {
+        -1
     };
+    stamp_parent(record, parent, now);
+}
+
+/// Once a sync ends, keep each listing time it noted only when the host had
+/// not changed the listing before a write and the directory differs from
+/// its names before the first write by the names the sync wrote alone.
+/// Otherwise the host changed it meanwhile, and it is noted with a time no
+/// listing has, so replacing or removing the directory later, or making a
+/// name the host removed, still reads as a conflict.
+pub(super) fn settle_writes(writes: Writes, record: &mut Record, workspace: &Path) {
+    for (parent, written) in writes {
+        let kept = written.fresh
+            && match (written.before, listing(&workspace.join(&parent))) {
+                (Some(mut before), Some(mut after)) => {
+                    for name in &written.names {
+                        before.remove(name);
+                        after.remove(name);
+                    }
+                    before == after
+                }
+                _ => false,
+            };
+        if !kept {
+            stamp_parent(record, &parent, -1);
+        }
+    }
+}
+
+/// Note `now` as the listing time of the directory at `parent`. The
+/// workspace root, which nothing records, is noted under the empty path.
+fn stamp_parent(record: &mut Record, parent: &Path, now: i128) {
     if parent.as_os_str().is_empty() {
         record.insert(PathBuf::new(), format!("{DIRECTORY}{STAMP}{now}"));
         return;

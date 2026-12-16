@@ -221,6 +221,7 @@ pub(crate) fn sync_into(
     let mut created = Vec::new();
     // Directories whose unfinished mode this apply sets again.
     let mut retried: BTreeSet<PathBuf> = BTreeSet::new();
+    let mut writes = host::Writes::new();
     // A failed path ends the walk, but the modes below are still set.
     let walked: Result<(), RestrictedPytestError> = 'walk: {
         for change in &changes {
@@ -288,6 +289,8 @@ pub(crate) fn sync_into(
                     // stays and the path reads as a conflict.
                     if open && installed_as != identity(&target).as_deref() {
                         synced.conflicts.push(relative.clone());
+                        // Nothing is written into the host's directory.
+                        waiting.insert(relative.clone());
                         continue;
                     }
                     if open {
@@ -376,10 +379,8 @@ pub(crate) fn sync_into(
             }
             // A write into the parent moves its listing time on; it is
             // noted only when the host had not changed the listing first,
-            // and changed nothing in it but this name while the write ran.
-            let parent = relative.parent().unwrap_or(Path::new(""));
-            let names_before = listing(&workspace.join(parent));
-            let fresh = !host_listed(record, parent, &workspace.join(parent), since);
+            // and changed nothing in it but the names the sync wrote.
+            before_write(&mut writes, record, relative, workspace, since);
             let guarded = apply_guarded(
                 change,
                 upper,
@@ -390,7 +391,7 @@ pub(crate) fn sync_into(
                 &mut synced.leftover,
             );
             if matches!(guarded, Ok(Some(_))) {
-                restamp(record, relative, workspace, fresh, names_before.as_ref());
+                after_write(&mut writes, record, relative, workspace);
             }
             let installed = match guarded {
                 Ok(Some(installed)) => installed,
@@ -437,6 +438,7 @@ pub(crate) fn sync_into(
         }
         Ok(())
     };
+    settle_writes(writes, record, workspace);
     // New directories were writable while their children were applied. Their
     // final mode is set even when a later path failed. The record marks each
     // until its mode is set, so a later sync retries only those, and a host's
@@ -475,7 +477,9 @@ pub(crate) fn sync_into(
 
 #[path = "workspace_overlay_session_host.rs"]
 mod host;
-use host::{base, changed_since, host_changed_below, host_listed, host_removed, listing, restamp};
+use host::{
+    after_write, base, before_write, changed_since, host_changed_below, host_removed, settle_writes,
+};
 
 #[path = "workspace_overlay_session_apply.rs"]
 mod apply;

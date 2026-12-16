@@ -125,8 +125,22 @@ fn a_new_directory_left_writable_by_a_stopped_sync_gets_its_mode() {
     fs::rename(l.workspace.join("d"), l.workspace.join("old-d")).unwrap();
     fs::create_dir(l.workspace.join("d")).unwrap();
     fs::set_permissions(l.workspace.join("d"), fs::Permissions::from_mode(0o755)).unwrap();
+    // The host's directory holds the bytes the record has; the envelope's
+    // newer bytes below it wait rather than land in the host's directory.
+    write(&l.workspace.join("d/a.txt"), "one");
+    fs::set_permissions(l.upper.join("d"), fs::Permissions::from_mode(0o755)).unwrap();
+    write(&l.upper.join("d/a.txt"), "two");
+    fs::set_permissions(l.upper.join("d"), fs::Permissions::from_mode(0o555)).unwrap();
     let checked = sync(&l.upper, &l.workspace, &[], &mut record, None, None).unwrap();
     assert_eq!(checked.conflicts, vec![PathBuf::from("d")]);
+    assert!(
+        !checked.applied.contains(&PathBuf::from("d/a.txt")),
+        "{checked:?}"
+    );
+    assert!(
+        checked.pending.contains(&PathBuf::from("d/a.txt")),
+        "{checked:?}"
+    );
     sync(
         &l.upper,
         &l.workspace,
