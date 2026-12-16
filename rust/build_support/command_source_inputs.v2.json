@@ -1161,6 +1161,7 @@
       "src/restricted_pytest/workspace_overlay_paths.rs",
       "src/restricted_pytest/workspace_overlay_session.rs",
       "src/restricted_pytest/workspace_overlay_session_apply.rs",
+      "src/restricted_pytest/workspace_overlay_session_host.rs",
       "src/restricted_pytest/workspace_overlay_session_op.rs",
       "src/restricted_pytest/workspace_profile.rs",
       "src/runtime_read_paths.rs",

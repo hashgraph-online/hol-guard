@@ -149,9 +149,31 @@ fn parse(argv: &[String]) -> Result<Options, String> {
     Ok(options)
 }
 
+/// Whether the envelope's own options, before the harness command, ask for
+/// help. A `--help` after the command is the harness's.
+fn asks_for_help(argv: &[String]) -> bool {
+    let mut items = argv.iter();
+    while let Some(item) = items.next() {
+        match item.as_str() {
+            "--help" | "-h" => return true,
+            "--" => return false,
+            "--strict" | "--check" => {}
+            flag if flag.starts_with('-') => {
+                items.next();
+            }
+            _ => return false,
+        }
+    }
+    false
+}
+
 /// Run `sandbox envelope` with the arguments after it; the process exit
 /// code: the harness's own, or 126 when the envelope could not start.
 pub(crate) fn run(argv: &[String]) -> i32 {
+    if asks_for_help(argv) {
+        println!("{USAGE}");
+        return 0;
+    }
     let options = match parse(argv) {
         Ok(options) => options,
         Err(message) => {

@@ -201,6 +201,8 @@ def run_forward(args: argparse.Namespace, *, output_stream: TextIO | None = None
     passthrough = args.forward_command == "sandbox" and forwarded[:1] == ["envelope"]
     try:
         runtime = recovery_runtime_path(FEATURE)
+        if passthrough:
+            return _wait_through_interrupts(subprocess.Popen([runtime, args.forward_command, *argv]))
         completed = subprocess.run(
             [runtime, args.forward_command, *argv],
             stdout=None if passthrough else subprocess.PIPE,
@@ -211,3 +213,17 @@ def run_forward(args: argparse.Namespace, *, output_stream: TextIO | None = None
     if completed.stdout is not None:
         output.write(completed.stdout.decode("utf-8", errors="replace"))
     return completed.returncode
+
+
+def _wait_through_interrupts(process: subprocess.Popen[bytes]) -> int:
+    """Wait for a session the runtime runs to end on its own.
+
+    Ctrl-C reaches the runtime too, and it stops the harness and runs the
+    session's final sync before it exits. Killing it here would cut that sync
+    short, so an interrupt only resumes the wait.
+    """
+    while True:
+        try:
+            return process.wait()
+        except KeyboardInterrupt:
+            continue

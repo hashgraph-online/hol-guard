@@ -103,6 +103,9 @@ fn the_premounted_mode_is_refused_outside_the_strict_vm_or_for_root() {
     // No marker, and a marker the user could have written.
     let forged = root.join("marker");
     std::fs::write(&forged, "strict\n").unwrap();
+    // Group-writable whoever runs the test, root included: a marker any
+    // group member could have written is not the VM's.
+    std::fs::set_permissions(&forged, std::os::unix::fs::PermissionsExt::from_mode(0o664)).unwrap();
     for marker in [root.join("missing"), forged] {
         assert!(envelope_argv_in(&input, &marker).is_err());
     }

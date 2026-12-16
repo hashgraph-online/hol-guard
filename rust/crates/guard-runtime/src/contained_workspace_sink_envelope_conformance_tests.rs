@@ -105,6 +105,12 @@ fn the_probe_reports_what_it_sees_and_writes_below_its_own_names() {
         },
     );
     assert_eq!(report["hidden_visible"], json!([false, true]));
+    // An empty directory, such as a mask over a hidden path, shows nothing.
+    let (masked, listed) = (root.join("masked"), root.join("listed"));
+    std::fs::create_dir_all(&masked).unwrap();
+    std::fs::create_dir_all(listed.join("inside")).unwrap();
+    let shown = observe(&root, &[masked, listed], None, |_| false);
+    assert_eq!(shown["hidden_visible"], json!([false, true]));
     assert_eq!(report["synced_write"], true);
     assert_eq!(report["held_write"], true);
     assert_eq!(report["connected"], false);
@@ -173,9 +179,10 @@ fn finishing_removes_only_the_probes_synced_file() {
     assert_eq!(check.finish(&workspace, &upper, false, Some(1)), 0);
     assert!(!workspace.join(SYNCED).exists());
     assert!(workspace.join("kept").is_file());
-    // A file of the host's under the probe's name stays.
+    // A file of the host's under the probe's name stays, and is not the
+    // probe's write reaching the host.
     std::fs::write(workspace.join(SYNCED), "mine").unwrap();
-    check.finish(&workspace, &upper, false, Some(1));
+    assert_eq!(check.finish(&workspace, &upper, false, Some(1)), 1);
     assert!(workspace.join(SYNCED).is_file());
     std::fs::write(workspace.join(SYNCED), "probe\n").unwrap();
     check.finish(&workspace, &upper, true, Some(1));

@@ -174,10 +174,12 @@ fn sync(base: &Value, workspace: &Path, keeper: &journal::Keeper) -> Outcome<Tot
     let settled = if applied.is_empty() {
         checked
     } else {
-        journal::keep_applied(keeper, workspace, &applied)?;
+        let writer = journal::keep_applied(keeper, workspace, &applied)?;
         let mut request = base.clone();
         request["apply"] = json!(applied);
-        native("sync_session_overlay", request)?
+        let settled = native("sync_session_overlay", request)?;
+        journal::settle_applied(writer, &listed(&settled, "applied"))?;
+        settled
     };
     Ok(Totals {
         held: listed(&settled, "held").len(),

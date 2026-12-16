@@ -92,14 +92,254 @@ fn a_new_directory_left_writable_by_a_stopped_sync_gets_its_mode() {
     sync_twice(&l, &mut record);
     let mode = |path: &Path| fs::metadata(path).unwrap().mode() & 0o777;
     assert_eq!(mode(&l.workspace.join("d")), 0o555);
-    // A sync stopped before setting the mode left the owner's write on.
+    assert!(!record[Path::new("d")].ends_with(OPEN));
+    // A sync stopped before setting the mode left the owner's write on, and
+    // its record still marks the directory open. A check names it, so the
+    // launcher runs the apply that finishes it.
+    let settled = record[Path::new("d")].clone();
+    record.insert(PathBuf::from("d"), format!("{settled}{OPEN}"));
     fs::set_permissions(l.workspace.join("d"), fs::Permissions::from_mode(0o755)).unwrap();
+    let checked = sync(&l.upper, &l.workspace, &[], &mut record, None, None).unwrap();
+    assert_eq!(checked.applied, vec![PathBuf::from("d")]);
     sync_twice(&l, &mut record);
     assert_eq!(mode(&l.workspace.join("d")), 0o555);
-    // A mode the host chose stays.
-    fs::set_permissions(l.workspace.join("d"), fs::Permissions::from_mode(0o750)).unwrap();
-    sync_twice(&l, &mut record);
-    assert_eq!(mode(&l.workspace.join("d")), 0o750);
-    fs::set_permissions(l.upper.join("d"), fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(record[Path::new("d")], settled);
+    // The same mode chosen by the host stays: nothing marks it unfinished.
     fs::set_permissions(l.workspace.join("d"), fs::Permissions::from_mode(0o755)).unwrap();
+    write(&l.upper.join("other.txt"), "two");
+    sync_twice(&l, &mut record);
+    assert_eq!(mode(&l.workspace.join("d")), 0o755);
+    fs::set_permissions(l.upper.join("d"), fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_new_directory_a_sync_could_not_record_catches_up() {
+    let l = layers("dir-catch-up");
+    opaque(&l.upper.join("d"));
+    let started = now_ns();
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    // A sync made the empty directory, then could not write its record.
+    let mut record = Record::new();
+    sync_twice(&l, &mut record);
+    assert!(l.workspace.join("d").is_dir());
+    let mut record = Record::new();
+    write(&l.upper.join("d/a.txt"), "one");
+    let checked = sync(
+        &l.upper,
+        &l.workspace,
+        &[],
+        &mut record,
+        None,
+        Some(started),
+    )
+    .unwrap();
+    assert!(checked.conflicts.is_empty());
+    let allowed: BTreeSet<PathBuf> = checked.applied.iter().cloned().collect();
+    sync(
+        &l.upper,
+        &l.workspace,
+        &[],
+        &mut record,
+        Some(&allowed),
+        Some(started),
+    )
+    .unwrap();
+    assert_eq!(
+        fs::read_to_string(l.workspace.join("d/a.txt")).unwrap(),
+        "one"
+    );
+
+    // A directory the host filled is still a conflict.
+    let l = layers("dir-host-filled");
+    opaque(&l.upper.join("d"));
+    let started = now_ns();
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    write(&l.workspace.join("d/host.txt"), "host");
+    let mut record = Record::new();
+    let checked = sync(
+        &l.upper,
+        &l.workspace,
+        &[],
+        &mut record,
+        None,
+        Some(started),
+    )
+    .unwrap();
+    assert_eq!(checked.conflicts, vec![PathBuf::from("d")]);
+    assert!(l.workspace.join("d/host.txt").exists());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_host_removal_below_a_directory_the_envelope_replaces_is_a_conflict() {
+    let l = layers("removed-below");
+    write(&l.workspace.join("d/a.txt"), "launch");
+    write(&l.workspace.join("d/b.txt"), "launch");
+    write(&l.upper.join("d/b.txt"), "envelope");
+    let started = now_ns();
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    let mut record = Record::new();
+    let checked = sync(
+        &l.upper,
+        &l.workspace,
+        &[],
+        &mut record,
+        None,
+        Some(started),
+    )
+    .unwrap();
+    let allowed: BTreeSet<PathBuf> = checked.applied.iter().cloned().collect();
+    sync(
+        &l.upper,
+        &l.workspace,
+        &[],
+        &mut record,
+        Some(&allowed),
+        Some(started),
+    )
+    .unwrap();
+    assert!(!record.contains_key(Path::new("d/a.txt")));
+    // The host removes a file no sync recorded; the envelope then replaces
+    // the directory with one that makes that name again.
+    fs::remove_file(l.workspace.join("d/a.txt")).unwrap();
+    fs::rename(l.upper.join("d"), l.upper.with_file_name("old-d")).unwrap();
+    opaque(&l.upper.join("d"));
+    write(&l.upper.join("d/a.txt"), "envelope");
+    let checked = sync(
+        &l.upper,
+        &l.workspace,
+        &[],
+        &mut record,
+        None,
+        Some(started),
+    )
+    .unwrap();
+    assert_eq!(checked.conflicts, vec![PathBuf::from("d")]);
+    assert!(!l.workspace.join("d/a.txt").exists());
+    // A recorded path the host removed is a conflict too.
+    let mut lost = record.clone();
+    lost.insert(PathBuf::from("d/gone.txt"), "file:644:00".to_owned());
+    let live = state(&l.workspace.join("d")).unwrap();
+    let change = Change {
+        relative: PathBuf::from("d"),
+        kind: Kind::NewDirectory,
+    };
+    let applied = apply_guarded(
+        &change,
+        &l.upper,
+        &l.workspace,
+        &live,
+        &lost,
+        None,
+        &mut Vec::new(),
+    );
+    assert!(applied.unwrap().is_none());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_removal_applies_and_leaves_nothing_aside() {
+    let l = layers("whiteout-taken");
+    write(&l.workspace.join("notes.txt"), "one");
+    let live = state(&l.workspace.join("notes.txt")).unwrap();
+    whiteout(&l.upper.join("notes.txt"));
+    let change = Change {
+        relative: PathBuf::from("notes.txt"),
+        kind: Kind::Whiteout,
+    };
+    let mut leftover = Vec::new();
+    let applied = apply_guarded(
+        &change,
+        &l.upper,
+        &l.workspace,
+        &live,
+        &Record::new(),
+        None,
+        &mut leftover,
+    );
+    assert_eq!(applied.unwrap(), Some(None));
+    assert!(!l.workspace.join("notes.txt").exists());
+    assert!(leftover.is_empty());
+}
+
+#[test]
+fn a_host_removal_before_the_first_sync_is_a_conflict() {
+    let l = layers("removal");
+    write(&l.workspace.join("notes.txt"), "before");
+    let started = now_ns();
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    // The envelope edits a file that existed at launch; the host removes it.
+    write(&l.upper.join("notes.txt"), "envelope");
+    fs::remove_file(l.workspace.join("notes.txt")).unwrap();
+    let mut record = Record::new();
+    let checked = sync(
+        &l.upper,
+        &l.workspace,
+        &[],
+        &mut record,
+        None,
+        Some(started),
+    )
+    .unwrap();
+    assert_eq!(checked.conflicts, vec![PathBuf::from("notes.txt")]);
+    assert!(checked.applied.is_empty());
+    assert!(!l.workspace.join("notes.txt").exists());
+}
+
+#[test]
+fn a_new_file_in_a_folder_the_host_left_alone_still_applies() {
+    let l = layers("new-file");
+    write(&l.workspace.join("src/lib.txt"), "before");
+    let started = now_ns();
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    write(&l.upper.join("src/new.txt"), "envelope");
+    let mut record = Record::new();
+    let checked = sync(
+        &l.upper,
+        &l.workspace,
+        &[],
+        &mut record,
+        None,
+        Some(started),
+    )
+    .unwrap();
+    assert!(checked.conflicts.is_empty());
+    assert!(checked.applied.contains(&PathBuf::from("src/new.txt")));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_host_edit_below_a_directory_after_the_check_is_never_removed() {
+    let l = layers("guarded-dir");
+    write(&l.workspace.join("d/a.txt"), "old");
+    let mut record = Record::new();
+    record.insert(PathBuf::from("d"), DIRECTORY.to_owned());
+    record.insert(
+        PathBuf::from("d/a.txt"),
+        state(&l.workspace.join("d/a.txt")).unwrap(),
+    );
+    opaque(&l.upper.join("d"));
+    let live = state(&l.workspace.join("d")).unwrap();
+    // The host writes below the directory after the sync compared it.
+    write(&l.workspace.join("d/a.txt"), "new");
+    let change = Change {
+        relative: PathBuf::from("d"),
+        kind: Kind::NewDirectory,
+    };
+    assert!(apply_guarded(
+        &change,
+        &l.upper,
+        &l.workspace,
+        &live,
+        &record,
+        None,
+        &mut Vec::new()
+    )
+    .unwrap()
+    .is_none());
+    assert_eq!(
+        fs::read_to_string(l.workspace.join("d/a.txt")).unwrap(),
+        "new"
+    );
 }

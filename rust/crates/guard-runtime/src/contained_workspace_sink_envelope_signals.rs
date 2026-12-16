@@ -115,11 +115,16 @@ fn below_init(backend: i32) -> Vec<i32> {
         .filter_map(Result::ok)
         .filter_map(|entry| entry.file_name().to_str()?.parse::<i32>().ok())
         .filter_map(|pid| {
-            let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-            // The name in parentheses may hold spaces; the parent follows
-            // the state after its closing parenthesis.
-            let rest = &stat[stat.rfind(')')? + 1..];
-            let parent = rest.split_whitespace().nth(1)?.parse().ok()?;
+            let stat = std::fs::read(format!("/proc/{pid}/stat")).ok()?;
+            // The name in parentheses may hold spaces or bytes that are not
+            // UTF-8; the parent follows the state after its closing
+            // parenthesis, and only that field is decoded.
+            let rest = &stat[stat.iter().rposition(|&byte| byte == b')')? + 1..];
+            let field = rest
+                .split(u8::is_ascii_whitespace)
+                .filter(|part| !part.is_empty())
+                .nth(1)?;
+            let parent = std::str::from_utf8(field).ok()?.parse().ok()?;
             Some((pid, parent))
         })
         .collect();

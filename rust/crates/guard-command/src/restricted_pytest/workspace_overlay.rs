@@ -71,6 +71,11 @@ struct Denials {
     only: Option<Regex>,
 }
 
+/// `path` lowercased, for comparisons that hold on a case-insensitive disk.
+fn folded(path: &Path) -> PathBuf {
+    PathBuf::from(path.to_string_lossy().to_lowercase())
+}
+
 fn compiled(sources: &[String]) -> Result<Vec<Regex>, RestrictedPytestError> {
     sources
         .iter()
@@ -88,7 +93,7 @@ impl Denials {
         sources.extend(patterns());
         Ok(Self {
             patterns: compiled(&sources)?,
-            prefixes: prefixes.to_vec(),
+            prefixes: prefixes.iter().map(|prefix| folded(prefix)).collect(),
             head: Regex::new(&bare_head_pattern(workspace)?).map_err(|_| invalid())?,
             own_heads: vec![
                 workspace.join(".git/HEAD"),
@@ -115,11 +120,14 @@ impl Denials {
     /// also prevents.
     fn denies(&self, path: &Path) -> bool {
         let text = path.to_string_lossy();
+        // A case-insensitive workspace names one denied path many ways, so
+        // the prefixes compare case-folded and hold every spelling.
+        let path_folded = folded(path);
         self.patterns.iter().any(|pattern| pattern.is_match(&text))
             || self
                 .prefixes
                 .iter()
-                .any(|prefix| path.starts_with(prefix) || prefix.starts_with(path))
+                .any(|prefix| path_folded.starts_with(prefix) || prefix.starts_with(&path_folded))
             || (self.head.is_match(&text) && !self.own_heads.iter().any(|own| path == own))
             || self.only.as_ref().is_some_and(|only| !only.is_match(&text))
     }

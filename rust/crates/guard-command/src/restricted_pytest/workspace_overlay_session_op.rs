@@ -100,6 +100,7 @@ pub(crate) fn evaluate(operation: &str, input: &serde_json::Value) -> Option<ser
             "held": paths(&synced.held),
             "conflicts": paths(&synced.conflicts),
             "failed": paths(&synced.failed),
+            "leftover": paths(&synced.leftover),
             "pending": paths(&synced.pending),
         }}),
         Err(error) => crate::restricted_command::error_reply(error),

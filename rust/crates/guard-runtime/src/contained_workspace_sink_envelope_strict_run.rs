@@ -59,12 +59,21 @@ pub(in super::super) fn run(options: &Options) -> Outcome<i32> {
         refused("Another strict session runs for this workspace. Nothing was started.")
     })?;
     let stop = take_stop_signals()?;
-    start_vm(&limactl, &plan)?;
-    // From here on, every return stops the VM, a failed setup included.
+    prepare_vm(&limactl, &plan, &stop)?;
+    // From here on, every return stops the VM, a failed start included: the
+    // VM manager can leave its host agent running when the guest never
+    // becomes ready.
     let _running = Running {
         limactl: &limactl,
         plan: &plan,
     };
+    let started = run_until_stopped(
+        lima(&limactl, &plan).args(["start", "--tty=false", plan.name.as_str()]),
+        &stop,
+    );
+    if !started {
+        return Err(refused("The strict VM did not start. Nothing was started."));
+    }
     let mut id = [0u8; 16];
     getrandom::fill(&mut id).map_err(|_| unavailable("session_id"))?;
     let id = hex::encode(id);
@@ -129,9 +138,32 @@ fn lima(limactl: &Path, plan: &Plan) -> Command {
     command
 }
 
+/// Run a VM manager command to its end; whether it succeeded. A stop signal
+/// received meanwhile ends the command and counts as a failure.
+fn run_until_stopped(command: &mut Command, stop: &super::super::signals::StopSignals) -> bool {
+    let Ok(mut child) = command.spawn() else {
+        return false;
+    };
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return status.success(),
+            Ok(None) if stop.received.load(Ordering::SeqCst) == 0 => std::thread::sleep(POLL),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return false;
+            }
+        }
+    }
+}
+
 /// Create the instance from Guard's configuration, or check the one that
-/// exists against it, and start it.
-fn start_vm(limactl: &Path, plan: &Plan) -> Outcome<()> {
+/// exists against it.
+fn prepare_vm(
+    limactl: &Path,
+    plan: &Plan,
+    stop: &super::super::signals::StopSignals,
+) -> Outcome<()> {
     let failed = || refused("The strict VM did not start. Nothing was started.");
     // A Lima default or override file would change every instance.
     let shared = plan.lima_home.join("_config");
@@ -151,11 +183,12 @@ fn start_vm(limactl: &Path, plan: &Plan) -> Outcome<()> {
             let file = plan.sessions.join("lima.yaml");
             let _ = std::fs::remove_file(&file);
             private_file(&file, config.as_bytes())?;
-            let created = lima(limactl, plan)
-                .args(["create", "--tty=false", "--name", plan.name.as_str()])
-                .arg(&file)
-                .status()
-                .is_ok_and(|status| status.success());
+            let created = run_until_stopped(
+                lima(limactl, plan)
+                    .args(["create", "--tty=false", "--name", plan.name.as_str()])
+                    .arg(&file),
+                stop,
+            );
             let _ = std::fs::remove_file(record_path(plan));
             if !created || private_file(&record_path(plan), config.as_bytes()).is_err() {
                 return Err(failed());
@@ -168,13 +201,7 @@ fn start_vm(limactl: &Path, plan: &Plan) -> Outcome<()> {
             ))
         }
     }
-    lima(limactl, plan)
-        .args(["start", "--tty=false", plan.name.as_str()])
-        .status()
-        .ok()
-        .filter(|status| status.success())
-        .map(|_| ())
-        .ok_or_else(failed)
+    Ok(())
 }
 
 /// Run the envelope as VM root through the VM manager's shell, passing stop

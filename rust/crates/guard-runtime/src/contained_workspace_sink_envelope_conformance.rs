@@ -70,6 +70,19 @@ pub(crate) fn main(arguments: &[String]) -> i32 {
     i32::from(written.is_err())
 }
 
+/// Whether the box sees the host's contents at `path`. A directory it cannot
+/// list, or an empty one such as a provider's mask over the path, shows
+/// nothing of the host's.
+fn shows(path: &Path) -> bool {
+    match std::fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.is_dir() => {
+            std::fs::read_dir(path).is_ok_and(|mut entries| entries.next().is_some())
+        }
+        Ok(_) => true,
+        Err(_) => false,
+    }
+}
+
 /// What the probe sees from `workspace`.
 fn observe(
     workspace: &Path,
@@ -77,10 +90,7 @@ fn observe(
     target: Option<SocketAddr>,
     connects: impl Fn(SocketAddr) -> bool,
 ) -> Value {
-    let visible: Vec<bool> = hidden
-        .iter()
-        .map(|path| std::fs::symlink_metadata(path).is_ok())
-        .collect();
+    let visible: Vec<bool> = hidden.iter().map(|path| shows(path)).collect();
     let synced_write = std::fs::write(workspace.join(SYNCED), PROBE_BYTES).is_ok();
     let held_write = std::fs::create_dir_all(workspace.join(HELD))
         .and_then(|()| std::fs::write(workspace.join(HELD).join(WRITE), b"probe\n"))
@@ -210,24 +220,29 @@ impl Check {
             held,
             target_reached: self.target.as_ref().map(Target::reached),
         };
-        let verdict = judge(self.provider, self.hidden.len(), &seen);
+        let mut verdict = judge(self.provider, self.hidden.len(), &seen);
         // Only the probe's own file goes: one there before the final sync,
-        // or with other bytes, is the host's and stays.
-        let synced_file = sync_root.join(SYNCED);
+        // or with other bytes, is the host's and stays. A probe file left
+        // behind would refuse the next check, so it fails this one.
         if seen.after_sync
             && !seen.before_sync
-            && std::fs::read(&synced_file).is_ok_and(|bytes| bytes == PROBE_BYTES)
+            && std::fs::remove_file(sync_root.join(SYNCED)).is_err()
         {
-            let _ = std::fs::remove_file(&synced_file);
+            verdict["passed"] = Value::Bool(false);
+            verdict["leftover"] = Value::String(SYNCED.to_owned());
         }
         println!("{verdict}");
         i32::from(verdict["passed"] != Value::Bool(true))
     }
 }
 
-/// Whether the probe's synced file is on the host.
+/// Whether the probe's synced file is on the host with the probe's bytes. A
+/// file of the host's under the same name is not the probe's write.
 pub(crate) fn synced(sync_root: &Path) -> bool {
-    std::fs::symlink_metadata(sync_root.join(SYNCED)).is_ok_and(|metadata| metadata.is_file())
+    let path = sync_root.join(SYNCED);
+    std::fs::symlink_metadata(&path)
+        .is_ok_and(|metadata| metadata.is_file() && metadata.len() == PROBE_BYTES.len() as u64)
+        && std::fs::read(&path).is_ok_and(|bytes| bytes == PROBE_BYTES)
 }
 
 fn read_report(path: &Path) -> Option<Value> {

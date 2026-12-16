@@ -206,8 +206,10 @@ pub(super) fn run(options: &Options) -> Outcome<i32> {
         ])
         .collect();
     // The undo records stay on the VM's disk, owned by VM root; the
-    // shared directory belongs to the host user.
-    let keeper = journal::Keeper::open(Path::new(STATE), &session.id)?;
+    // shared directory belongs to the host user. They are read through the
+    // bound lower path but name the workspace path, which is the share
+    // itself again once the overlay is unmounted.
+    let keeper = journal::Keeper::open(Path::new(STATE), &session.id)?.restoring_to(&workspace);
     let launch = Launch {
         workspace,
         sync_root: mounted.lower.clone(),

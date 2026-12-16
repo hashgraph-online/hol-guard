@@ -7,8 +7,9 @@ use super::*;
 /// the sync just compared. The live entry is first moved aside, then compared
 /// again: a host edit made since the comparison puts it back and reads as a
 /// conflict (`Ok(false)`), so the edit is never replaced. The entry moved
-/// aside is removed once the change is in place, and put back if it fails.
-/// An applied file or symlink carries the state it installed.
+/// aside is removed once the change is in place, and put back if it fails;
+/// one that cannot be removed is named in `leftover`. An applied file or
+/// symlink carries the state it installed.
 pub(super) fn apply_guarded(
     change: &Change,
     upper: &Path,
@@ -16,6 +17,7 @@ pub(super) fn apply_guarded(
     live: &str,
     record: &Record,
     since: Option<u64>,
+    leftover: &mut Vec<PathBuf>,
 ) -> Result<Option<Option<String>>, RestrictedPytestError> {
     if change.kind == Kind::Directory {
         return apply_change(change, upper, workspace).map(Some);
@@ -55,7 +57,7 @@ pub(super) fn apply_guarded(
         Ok(_) => {
             // The host made the path while the live entry was aside.
             if let Some(aside) = &aside {
-                let _ = remove(aside);
+                discard(aside, workspace, leftover);
             }
             return Ok(None);
         }
@@ -71,7 +73,14 @@ pub(super) fn apply_guarded(
     match apply_change_to(change, upper, workspace, true) {
         Ok(installed) => {
             if let Some(aside) = &aside {
-                let _ = remove(aside);
+                discard(aside, workspace, leftover);
+            }
+            // A removal installs nothing at the name, so a host entry made
+            // there after the check above is a conflict, not the removal
+            // applied; the host's entry stays.
+            if change.kind == Kind::Whiteout && !matches!(state(&target), Ok(now) if now == ABSENT)
+            {
+                return Ok(None);
             }
             Ok(Some(installed))
         }
@@ -89,4 +98,34 @@ pub(super) fn apply_guarded(
 /// path reads as failed rather than silently missing.
 fn restore(aside: &Path, target: &Path) -> Result<(), RestrictedPytestError> {
     rename_new(aside, target).map_err(|_| failed())
+}
+
+/// Remove an entry moved aside. A directory the envelope's change replaced
+/// may hold read-only directories, which are opened to their owner first.
+/// What still cannot go is named, relative to the workspace, in `leftover`.
+fn discard(aside: &Path, workspace: &Path, leftover: &mut Vec<PathBuf>) {
+    if remove(aside).is_ok() {
+        return;
+    }
+    let mut budget = MAX_ENTRIES;
+    let mut pending = vec![aside.to_path_buf()];
+    while let Some(directory) = pending.pop() {
+        let Ok(metadata) = directory.symlink_metadata() else {
+            continue;
+        };
+        if !metadata.is_dir() || budget == 0 {
+            continue;
+        }
+        budget -= 1;
+        let _ = fs::set_permissions(
+            &directory,
+            fs::Permissions::from_mode(metadata.mode() & 0o7777 | 0o700),
+        );
+        if let Ok(entries) = fs::read_dir(&directory) {
+            pending.extend(entries.filter_map(Result::ok).map(|entry| entry.path()));
+        }
+    }
+    if remove(aside).is_err() {
+        leftover.push(aside.strip_prefix(workspace).unwrap_or(aside).to_path_buf());
+    }
 }
