@@ -55,7 +55,7 @@ fn verified_read_cwd_compound_context(
 /// inspect a read where it runs; they authorize no step. A `cd` that climbs
 /// out of the cwd, such as `cd ../app && git status`, counts when no later
 /// step carries an effect of its own.
-pub(in crate::pretool) fn git_read_cwd_compound_context(
+pub(crate) fn git_read_cwd_compound_context(
     model: &CanonicalCommandV1,
     context: PathContext<'_>,
 ) -> Option<String> {
@@ -159,7 +159,7 @@ fn cwd_list_context(
 /// the same command spelled `cd ../other` kept a review, for the one step
 /// nobody doubts. The steps after it stay unproved either way, and the
 /// write, Git write and contained-run routes keep the stricter proof.
-pub(in crate::pretool) fn verified_leading_cd_target(
+pub(crate) fn verified_leading_cd_target(
     model: &CanonicalCommandV1,
     context: PathContext<'_>,
 ) -> Option<String> {
