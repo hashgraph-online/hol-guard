@@ -22,6 +22,7 @@ from .mcp_stdio_protocol import (
     _mcp_trace_summary,
     _McpDiscoveryPages,
     _tool_inventory,
+    _valid_legacy_mcp_initialization,
     _valid_modern_mcp_discovery,
 )
 from .verification_case import RuntimeTrace, VerificationCase
@@ -139,8 +140,7 @@ def probe_mcp_stdio_server(
                 return [VerificationCase("mcp", f"stdio protocol:{name}", False, str(exc), "protocol")], None
         replies = _mcp_responses_by_id(messages)
         init_result = _lifecycle_result(replies)
-        negotiated_version = init_result.get("protocolVersion") if init_result is not None else None
-        if negotiated_version == MCP_PROTOCOL_VERSIONS[1]:
+        if _valid_legacy_mcp_initialization(init_result):
             protocol_version = MCP_PROTOCOL_VERSIONS[1]
     capabilities = init_result.get("capabilities") if isinstance(init_result, dict) else None
     allowed_capabilities = {"tools", "resources", "prompts", "logging", "completions", "tasks", "extensions"}
