@@ -8,11 +8,12 @@ test("only unsent approvals can be canceled and a racing submit is never reporte
   const calls: string[] = [];
   const sends = ["a", "b", "c"].map((id, index) => ({
     message_id: id, recipient_uaid: "uaid:aid:peer-" + id, state: index === 2 ? "accepted" : "approved",
-    can_cancel: index === 0, binding: { effect_digest: id.repeat(64) },
+    can_cancel: index === 0, binding: { network_id: "team", recipient_key_id: id, effect_digest: id.repeat(64) },
   }));
   await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
     enabled: true, networks: 1, local_networks: [{ network_id: "team", display_name: "Team", mls_epoch: 3,
-      pending_context_sends: sends }],
+      pending_context_sends: sends.length ? [...sends, { ...sends[0], message_id: "foreign",
+        recipient_uaid: "foreign-canary", binding: { ...sends[0].binding, network_id: "other" } }] : [] }],
   } }));
   await page.route("**/v1/agent-network/context/proposals", route => route.fulfill({ json: { items: [] } }));
   await page.route("**/v1/agent-network/hooks/**", route => {
@@ -26,6 +27,8 @@ test("only unsent approvals can be canceled and a racing submit is never reporte
   await page.getByRole("button", { name: "Team", exact: true }).click();
   await page.getByRole("navigation", { name: "Network sections" }).getByRole("button", { name: "Context" }).click();
   const cancel = page.getByRole("button", { name: "Cancel send" });
+  await expect(page.getByText(/couldn’t match some pending sends/)).toBeVisible();
+  await expect(page.getByText("foreign-canary")).toHaveCount(0);
   await expect(cancel).toHaveCount(1);
   await cancel.press("Enter");
   await expect(page.getByText(/couldn’t confirm cancellation/i)).toBeVisible();
@@ -150,8 +153,8 @@ test("a new address during encryption needs fresh review even at the same epoch"
 async function openDraft(page: Page, outcome: "acknowledged" | "peer_verified" = "acknowledged") {
   await openEnabledNetworks(page);
   const calls: string[] = [];
-  const binding = { effect_digest: "a".repeat(64) };
-  const envelope = { network_id: "team", recipient_key_id: "peer", epoch: 3, ciphertext: "sealed" };
+  const binding = { network_id: "team", recipient_key_id: "peer", effect_digest: "a".repeat(64) };
+  const envelope = { message_id: "draft", network_id: "team", recipient_key_id: "peer", epoch: 3, ciphertext: "sealed" };
   await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
     enabled: true, networks: 1, local_networks: [{ network_id: "team", display_name: "Team", mls_epoch: 3,
       context_recipients: [{ key_id: "peer", uaid: "uaid:aid:peer" }] }],
@@ -169,7 +172,7 @@ async function openDraft(page: Page, outcome: "acknowledged" | "peer_verified" =
     }
     return route.fulfill({ json: { schema: "guard-cigar-workspace-result.v1", data_role: true,
       result: input.action === "list" ? { scopes: [{ scope_id: "scope", app: "dashboard", workspace: "Project",
-        revoked: false, retained_contexts: 0, policy_revision: binding.effect_digest, sources: [] }] } : { binding } } });
+        revoked: false, retained_contexts: 0, policy_revision: binding.effect_digest, sources: [] }] } : { binding, status: { message_id: envelope.message_id } } } });
   });
   await page.route("**/v1/agent-network/encrypt", route => {
     const content = route.request().postDataJSON().context_documents;
@@ -186,7 +189,7 @@ async function openDraft(page: Page, outcome: "acknowledged" | "peer_verified" =
     }
     const state = !calls.includes("unknown") ? "unknown" : calls.includes("accepted") ? outcome : "accepted";
     calls.push(state);
-    return route.fulfill({ json: { review: { decision: "allow" }, dispatch: { state } } });
+    return route.fulfill({ json: { review: { decision: "allow" }, dispatch: { message_id: envelope.message_id, state } } });
   });
   await page.getByText("Browse Networks", { exact: true }).click();
   await page.getByRole("button", { name: "Team", exact: true }).click();
@@ -205,11 +208,49 @@ async function openDraft(page: Page, outcome: "acknowledged" | "peer_verified" =
   return { calls, note, send, envelope, binding };
 }
 
+test("only a matching approval and receipt can confirm this draft", async ({ page }) => {
+  const { note, send, envelope, binding } = await openDraft(page);
+  await page.route("**/agent-network/encrypt", route => route.fulfill({ json: { envelope } }));
+  const status = { message_id: envelope.message_id };
+  const approvals = [
+    { binding: { ...binding, network_id: "other" }, status },
+    { binding: { ...binding, recipient_key_id: "other" }, status },
+    { binding: { ...binding, effect_digest: "" }, status },
+    { binding, status: { message_id: "other" } },
+    { binding },
+  ];
+  await page.route("**/context-assistance/workspace-grant", route => route.fulfill({ json: {
+    schema: "guard-cigar-workspace-result.v1", data_role: true, result: approvals.shift() ?? { binding, status },
+  } }));
+  const ids = ["other", undefined, envelope.message_id];
+  await page.route("**/agent-network/hooks/effect", route => {
+    expect(route.request().postDataJSON()).toEqual({ effect: "Submit", binding });
+    return route.fulfill({ json: { review: { decision: "allow" }, dispatch: { message_id: ids.shift(), state: "peer_verified" } } });
+  });
+  const retry = page.getByRole("button", { name: "Retry approval" });
+  const attempts = approvals.length;
+  for (let i = 0; i < attempts; i++) {
+    await (i === 0 ? send : retry).click();
+    await expect(page.getByText(/couldn’t match the approval/)).toBeVisible();
+    await expect(note).toHaveValue("Edited check");
+    expect(ids).toHaveLength(3);
+  }
+  await retry.click();
+  for (const remaining of [2, 1]) {
+    await expect(page.getByText(/couldn’t match the receipt/)).toBeVisible();
+    await expect(page.getByText("Delivery verified")).toHaveCount(0);
+    expect(ids).toHaveLength(remaining);
+    await page.getByRole("button", { name: "Resume delivery" }).click();
+  }
+  await expect(page.getByText("Delivery verified")).toBeVisible();
+});
+
 for (const unavailable of [false, true]) test(`an earlier delivery stays separate from the draft when ${unavailable ? "offline" : "verified"}`, async ({ page }) => {
   const { calls, note, binding } = await openDraft(page);
   await page.setViewportSize({ width: 375, height: 812 });
   const earlier = "uaid:aid:earlier";
   let pending = true;
+  let stale = true;
   await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
     enabled: true, networks: 1, local_networks: [{ network_id: "team", display_name: "Team", mls_epoch: 3,
       context_recipients: [{ key_id: "peer", uaid: "uaid:aid:peer" }],
@@ -218,13 +259,22 @@ for (const unavailable of [false, true]) test(`an earlier delivery stays separat
   await page.route("**/v1/agent-network/hooks/effect", route => {
     expect(route.request().postDataJSON()).toEqual({ effect: "Submit", binding });
     if (unavailable) return route.fulfill({ status: 503, json: {} });
+    if (stale) {
+      stale = false;
+      return route.fulfill({ json: { review: { decision: "allow" }, dispatch: { message_id: "draft", state: "peer_verified" } } });
+    }
     pending = false;
-    return route.fulfill({ json: { review: { decision: "allow" }, dispatch: { state: "peer_verified" } } });
+    return route.fulfill({ json: { review: { decision: "allow" }, dispatch: { message_id: "previous", state: "peer_verified" } } });
   });
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   const action = unavailable ? "Resume delivery" : "Check delivery";
   await page.getByRole("button", { name: action }).press("Enter");
   if (unavailable) await expect(page.getByText(/couldn’t confirm the send/)).toBeVisible();
+  else {
+    await expect(page.getByText(/couldn’t match the receipt/)).toBeVisible();
+    await expect(page.getByText("Delivery verified")).toHaveCount(0);
+    await page.getByRole("button", { name: action }).press("Enter");
+  }
   const receipt = page.getByRole("status").filter({ hasText: unavailable ? "Waiting for relay confirmation" : "Delivery verified" });
   await expect(receipt).toContainText(earlier);
   await expect(page.getByRole("heading", { name: "Delivery details" })).toBeFocused();

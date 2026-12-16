@@ -449,6 +449,10 @@ function WorkFields({ draft, onChange }) {
     ] })
   ] });
 }
+function matchesNetwork(binding, networkId) {
+  const value = binding;
+  return value?.network_id === networkId && typeof value.recipient_key_id === "string" && !!value.recipient_key_id && typeof value.effect_digest === "string" && /^[a-f0-9]{64}$/.test(value.effect_digest);
+}
 class DraftError extends Error {
 }
 const deliveryLabels = {
@@ -530,10 +534,13 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
     setReceipt(void 0);
     setState(null);
   }
-  async function deliver(approved, clearDraft) {
+  async function deliver({ binding: approved, message_id }, clearDraft) {
     const result = await submitAgentNetworkHookEffect({ effect: "Submit", binding: approved });
     if (!result?.dispatch || result.review?.decision !== "allow" || typeof result.dispatch.state !== "string" || !Object.hasOwn(deliveryLabels, result.dispatch.state)) {
       throw new DraftError("Guard is waiting for relay confirmation.");
+    }
+    if (result.dispatch.message_id !== message_id) {
+      throw new DraftError("Guard couldn’t match the receipt to this message. Check delivery again.");
     }
     if (result.dispatch.state === "expired" && clearDraft && (work || text)) {
       finish(approved);
@@ -578,7 +585,7 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
         };
         if (!composer.current) return;
         const draft = await prepareAgentNetworkContext({ networkId, recipientKeyId, ...content });
-        if (!composer.current || currentRecipient.current?.uaid !== chosen.uaid) {
+        if (!composer.current || currentRecipient.current?.uaid !== chosen.uaid || currentRecipient.current.key_id !== recipientKeyId) {
           onOutboxChange?.();
           return;
         }
@@ -592,6 +599,10 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
         }
         setEnvelope(packet);
         setExpiresAt(relayExpiry || content.expiresAt);
+      }
+      if (typeof packet.message_id !== "string" || !packet.message_id.trim()) {
+        resetSend();
+        throw new DraftError("Guard couldn’t identify this message. Prepare it again.");
       }
       const approved = await ask("workspace-grant", {
         action: "approve_network_context_send",
@@ -608,11 +619,12 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
         onOutboxChange?.();
         return;
       }
-      const candidate = approved.binding;
-      if (typeof candidate?.effect_digest !== "string") {
-        throw new DraftError("Guard did not confirm the approval. Try again with this draft.");
+      const status = approved.status;
+      if (!matchesNetwork(approved.binding, networkId) || approved.binding.recipient_key_id !== recipientKeyId || status?.message_id !== packet.message_id) {
+        onOutboxChange?.();
+        throw new DraftError("Guard couldn’t match the approval to this draft. Check pending sends before retrying.");
       }
-      exact = candidate;
+      exact = approved.binding;
       if (work && Date.parse(String(packet.expires_at)) <= Date.now()) {
         finish(exact);
         resetSend();
@@ -620,24 +632,25 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
         onOutboxChange?.();
         throw new DraftError("This request expired during approval. Review the deadline before sending again.");
       }
-      setReceipt({ binding: exact, recipient_uaid: chosen.uaid });
+      const delivery = { binding: exact, recipient_uaid: chosen.uaid, message_id: packet.message_id };
+      setReceipt(delivery);
       setConfirm(false);
       onOutboxChange?.();
-      await deliver(exact, true);
+      await deliver(delivery, true);
     } catch (failure) {
       showSendError(failure, exact);
     } finally {
       setBusy(false);
     }
   }
-  async function checkDelivery(approved, clearDraft) {
+  async function checkDelivery(delivery, clearDraft) {
     setCanceled(false);
     setBusy(true);
     setError(null);
     try {
-      await deliver(approved, clearDraft);
+      await deliver(delivery, clearDraft);
     } catch (failure) {
-      showSendError(failure, approved);
+      showSendError(failure, delivery.binding);
     } finally {
       setBusy(false);
     }
@@ -666,10 +679,12 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
       onOutboxChange?.();
     }
   }
-  const recoverable = pendingSends.filter((send2) => !finished.has(send2.binding.effect_digest));
-  const pending = recoverable.find((send2) => send2.binding.effect_digest === binding?.effect_digest);
+  const validSends = pendingSends.filter((send2) => matchesNetwork(send2?.binding, networkId) && typeof send2.message_id === "string" && send2.message_id.trim() && typeof send2.recipient_uaid === "string" && send2.recipient_uaid.trim());
+  const incomplete = validSends.length !== pendingSends.length;
+  const recoverable = validSends.filter((send2) => !finished.has(send2.binding.effect_digest));
+  const pending = recoverable.find((send2) => send2.binding.effect_digest === binding?.effect_digest && send2.message_id === receipt?.message_id && send2.recipient_uaid === receipt.recipient_uaid);
   const unavailable = binding && !envelope && !pending && (state === null || state === "accepted");
-  if (recipients.length === 0 && !binding && recoverable.length === 0 && !error && !canceled) return null;
+  if (recipients.length === 0 && !binding && recoverable.length === 0 && !incomplete && !error && !canceled) return null;
   function cancelButton(send2) {
     return send2?.can_cancel === true && send2.state === "approved" && /* @__PURE__ */ jsxRuntimeExports.jsx(
       ActionButton,
@@ -696,15 +711,16 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
   else if (work) heading = "Request work";
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { ref: composer, className: "mt-5 space-y-3 rounded-xl border border-slate-200 p-4", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { ref: title, tabIndex: -1, className: "font-medium text-brand-dark", children: heading }),
+    incomplete && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: "Guard couldn’t match some pending sends to this Network. Refresh to check again." }),
     !binding && recoverable.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { "aria-label": "Pending context sends", className: "space-y-2", children: recoverable.map((send2) => /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "flex flex-wrap items-center gap-2 text-sm", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "break-all", children: send2.recipient_uaid }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone: "info", children: send2.state === "accepted" ? deliveryLabels.accepted : "Awaiting relay confirmation" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(DeliveryDeadline, { value: send2.expires_at }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy || confirm || envelope !== null, onClick: () => {
-        setReceipt({ binding: send2.binding, recipient_uaid: send2.recipient_uaid });
+        setReceipt(send2);
         setExpiresAt(send2.expires_at ?? "");
         setState(send2.state === "accepted" ? "accepted" : null);
-        void checkDelivery(send2.binding, false);
+        void checkDelivery(send2, false);
       }, children: send2.state === "accepted" ? "Check delivery" : "Resume delivery" }),
       cancelButton(send2)
     ] }, send2.message_id)) }),
@@ -746,7 +762,14 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
           }
         )
       ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { id: `${id}-privacy`, className: "text-sm text-slate-600 sm:col-span-2", children: "Guard sends to the selected recipient. Other members have the group keys and could read a copy. For privacy, use a Network with just the two of you." }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { id: `${id}-privacy`, className: "text-sm text-slate-600 sm:col-span-2", children: [
+        chosen ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+          "Sending to ",
+          /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { className: "break-all font-medium", children: chosen.uaid }),
+          ". "
+        ] }) : "Guard sends to the selected recipient. ",
+        "Other members have the group keys and could read a copy. For privacy, use a Network with just the two of you."
+      ] }),
       (epoch != null || work) && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "grid gap-1 text-sm font-medium text-brand-dark sm:col-span-2", children: [
         "Send",
         /* @__PURE__ */ jsxRuntimeExports.jsxs(
@@ -831,7 +854,7 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
         resetSend();
         setError(null);
       }, children: "Start over" }),
-      binding && !unavailable && (state === null || state === "accepted") && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => void checkDelivery(binding, envelope !== null), children: state === "accepted" ? "Check delivery" : "Resume delivery" }),
+      receipt && !unavailable && (state === null || state === "accepted") && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => void checkDelivery(receipt, envelope !== null), children: state === "accepted" ? "Check delivery" : "Resume delivery" }),
       binding && state === null && cancelButton(pending),
       binding && (state !== null || !envelope) && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => {
         if (envelope) {
