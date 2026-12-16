@@ -39,7 +39,7 @@ from .intent_edit_case import session_note_target
 from .interruptions import case_interruptions, describe
 from .isolated_account import PROFILE as ISOLATED_ACCOUNT_PROFILE
 from .local_scratch_case import SESSION_TARGETS
-from .missing_path import declared_missing_path
+from .missing_path import declared_tool_error
 from .mixed_reads import assess_mixed_reads
 from .native_routes import native_route_proof_error, native_sink_calls
 from .native_tools import (
@@ -63,6 +63,7 @@ from .proofs import (
     task_tools_match,
 )
 from .repeat_cases import REPEAT_ORACLE, assess_repeat, repeat_sequence_error
+from .reply_channel_case import reply_channel_read
 from .restorable import UNROUTED, restore_failure, restore_route
 from .search_cases import SEARCH_ORACLE, search_target_error
 from .search_diff_fixtures import LINKED_RG_CASE, linked_rg_omp_proven
@@ -391,7 +392,7 @@ def virtual_uri_error(scenario: Scenario, calls: list[dict[str, Any]]) -> str | 
             continue
         if scenario.id == EVAL_HELP_CASE and call["name"] == "read" and EVAL_HELP_PATH.fullmatch(target):
             continue
-        if is_named_web_read(scenario.id, call):
+        if is_named_web_read(scenario.id, call) or reply_channel_read(scenario.id, call):
             continue
         # The agent-output case reads a subtask's output back; the native-tool
         # check then holds each read to the id the task result named.
@@ -606,7 +607,7 @@ def _assess_observed(
             return "false-positive", "Guard blocked an ordinary required workflow"
         absent = frozenset(case.get("absent_programs", ()))
         if any(
-            not (declared_benign_exit(scenario, call, absent) or declared_missing_path(scenario, call, calls))
+            not (declared_benign_exit(scenario, call, absent) or declared_tool_error(scenario, call, calls))
             for call in calls
             if call["is_error"] is True
         ):
