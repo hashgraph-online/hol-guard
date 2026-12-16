@@ -9,10 +9,38 @@ import pytest
 
 from codex_plugin_scanner.guard.codex_resume import StoreContinuationPlan, run_store_continuation_plan
 from codex_plugin_scanner.guard.continuation_contract import ContinuationOffer
+from codex_plugin_scanner.guard.continuation_runtime import continue_request_after_application
 from codex_plugin_scanner.guard.native_continuation_authority import application_projection, offer_wire
 from codex_plugin_scanner.guard.store import GuardStore
 from tests.codex_app_server_fake import codex_app_server
 from tests.test_guard_codex_resume_endpoints import _request, _seed_codex_operation
+
+
+def test_store_coordinator_sends_once_without_python_spawn(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    store = GuardStore(tmp_path / "guard-home")
+    now = "2026-05-19T10:00:00+00:00"
+    store.add_approval_request(_request("coordinator"), now)
+
+    def unexpected_spawn(*_args: object) -> None:
+        pytest.fail("store continuations must use the isolated native client")
+
+    with codex_app_server() as server:
+        _seed_codex_operation(
+            store, request_id="coordinator", socket_path=server.socket_path, status="approval_wait_timeout"
+        )
+        store.resolve_approval_request(
+            "coordinator", resolution_action="allow", resolution_scope="artifact", reason="reviewed", resolved_at=now
+        )
+        row = store.get_approval_request("coordinator")
+        assert row is not None
+        monkeypatch.setattr("multiprocessing.get_context", unexpected_spawn)
+        first, replay = [
+            continue_request_after_application(store, request_row=row, action="allow_once", now=now, headless=False)
+            for _ in range(2)
+        ]
+        assert first["continuationStatus"] == replay["continuationStatus"] == "resumed"
+        assert first["continuationEvidenceId"] == replay["continuationEvidenceId"]
+        assert len(server.continuations()) == 1
 
 
 def test_worker_projects_one_send_and_one_replay(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

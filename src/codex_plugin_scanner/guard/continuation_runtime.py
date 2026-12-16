@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import NamedTuple, cast
 
 from .codex_app_server_target import codex_app_server_target_reachable, offer_session_json
-from .codex_resume import StoreContinuationPlan, run_store_continuation_plan
+from .codex_resume import StoreContinuationPlan
 from .continuation_contract import (
     ContinuationAction,
     ContinuationCoordinator,
@@ -38,8 +38,6 @@ from .native_runner_authority import (
 )
 from .store import GuardStore
 from .store_continuation import continuation_store_call
-
-_run_store_continuation_plan = run_store_continuation_plan
 
 
 def continue_request_after_application(
@@ -107,7 +105,7 @@ def continue_request_after_application(
         raise ValueError("continuation claim unavailable")
     dispatch = admission.get("dispatch")
     notice = admission["notice"]
-    coordinator = ContinuationCoordinator(
+    coordinator = ContinuationCoordinator[object](
         record_attempt=lambda offer, action, result: _persist_attempt(
             store,
             request_id=request_id,
@@ -119,13 +117,12 @@ def continue_request_after_application(
         ),
         notify_manual_retry=lambda _offer, _result: _notify_manual_retry(store, request_id, notice),
         now=lambda: observed_at,
-        isolated_plan=StoreContinuationPlan(
+        store_plan=StoreContinuationPlan(
             guard_home=str(store.guard_home),
             request_id=request_id,
             observed_at=now,
             worker=dispatch.get("worker") if dispatch is not None else None,
         ),
-        isolated_runner=_run_store_continuation_plan,
         attached_hook_waits=True,
     )
     result = coordinator.continue_after_application(
