@@ -6,7 +6,7 @@ use crate::CommandSegmentV1;
 /// Whether the `xargs` at `pipeline_index`, with `arguments`, fans out over
 /// names a read-only producer walked: fed directly (`find`, a rooted search
 /// listing, a rooted `fd` walk, names Git or `ls` printed, object names) or
-/// through line filters.
+/// through line filters, or runs `ps` on looked-up process ids.
 pub(crate) fn xargs_reads_names(
     segments: &[CommandSegmentV1],
     pipeline_index: usize,
@@ -29,6 +29,7 @@ pub(crate) fn xargs_reads_names(
             )
     }) || through_line_filters(segments, pipeline_index, execution_context)
         .is_some_and(|(producer, filter_index)| lists_names(producer, filter_index))
+        || super::process::xargs_reports(segments, pipeline_index, execution_context, arguments)
 }
 
 /// `head` or `tail` keeping a count of whole lines from the pipe:

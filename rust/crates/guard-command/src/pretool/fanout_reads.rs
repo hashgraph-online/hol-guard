@@ -227,7 +227,7 @@ fn child_segment(
     }
 }
 
-fn plain(segment: &CommandSegmentV1) -> bool {
+pub(super) fn plain(segment: &CommandSegmentV1) -> bool {
     segment.environment_names.is_empty()
         && segment.wrapper_chain.is_empty()
         && !segment.path_overridden
@@ -240,7 +240,7 @@ fn plain(segment: &CommandSegmentV1) -> bool {
 /// +` is read here as one pattern and a `cat` child, while `find` receives a
 /// `-delete` action of its own. A segment whose words the shell would split,
 /// or whose expansion this reader does not follow, keeps review.
-fn words_as_written(segment: &CommandSegmentV1) -> bool {
+pub(super) fn words_as_written(segment: &CommandSegmentV1) -> bool {
     segment
         .arguments
         .iter()

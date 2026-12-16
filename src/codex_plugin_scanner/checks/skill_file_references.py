@@ -1,7 +1,8 @@
-"""Check local Markdown references in standalone Agent Skills."""
+"""Check local references and bundled Agent Skills metadata."""
 
 from __future__ import annotations
 
+import stat
 from collections.abc import Iterator
 from pathlib import Path, PureWindowsPath
 from urllib.parse import unquote, urlsplit
@@ -14,7 +15,8 @@ from markdown_it.token import Token
 from ..ecosystems.agent_plugins import portable_skill_files
 from ..models import CheckResult, Finding, IntegrationResult, Severity
 from ..path_support import read_text_file_within_root
-from ..skill_frontmatter import skill_frontmatter_end
+from ..skill_frontmatter import parse_skill_metadata, skill_frontmatter_end
+from .best_practices import skill_optional_field_issue
 
 _CHECK_NAME = "Local skill file references"
 _RULE_ID = "SKILL_LOCAL_REFERENCE_UNAVAILABLE"
@@ -57,7 +59,7 @@ def _local_path(target: str) -> str | None:
     return None
 
 
-def _local_markdown_targets(blocks: list[Token], body_start: int) -> Iterator[tuple[str, int | None]]:
+def _local_markdown_targets(blocks: list[Token], body_start: int) -> Iterator[tuple[str, int | None, bool]]:
     for block in blocks:
         if block.type != "inline":
             continue
@@ -76,10 +78,10 @@ def _local_markdown_targets(blocks: list[Token], body_start: int) -> Iterator[tu
                 continue
             local = _local_path(target)
             if local is not None:
-                yield local, line
+                yield local, line, child.type == "image"
 
 
-def _reference_issue(skill_root: Path, target: str) -> str | None:
+def _reference_issue(skill_root: Path, target: str, *, image: bool) -> str | None:
     if not target or "\0" in target:
         return "A Markdown reference has an invalid local path."
     path = Path(target)
@@ -92,8 +94,15 @@ def _reference_issue(skill_root: Path, target: str) -> str | None:
         resolved = (skill_root / path).resolve()
         if not resolved.is_relative_to(skill_root):
             return "A Markdown reference points outside the skill directory."
-        if not resolved.exists():
-            return "A Markdown reference points to an item missing from the skill directory."
+        mode = resolved.stat().st_mode
+        if image and not stat.S_ISREG(mode):
+            return "A Markdown image must point to a regular file in the skill directory."
+        if target.endswith("/") and not stat.S_ISDIR(mode):
+            return "A Markdown reference ends in a slash but does not point to a directory."
+        if not (stat.S_ISREG(mode) or stat.S_ISDIR(mode)):
+            return "A Markdown reference must point to a regular file or directory."
+    except (FileNotFoundError, NotADirectoryError):
+        return "A Markdown reference points to an item missing from the skill directory."
     except (OSError, RuntimeError, ValueError):
         return "A Markdown reference could not be resolved inside the skill directory."
     return None
@@ -113,8 +122,14 @@ def check_skill_file_references(
             IntegrationResult(name=analyzer_name, status="unavailable", message=message),
         )
 
+    return _check_references(skill_root, analyzer_name, file_path, content)
+
+
+def _check_references(
+    skill_root: Path, analyzer_name: str, file_path: str, content: str
+) -> tuple[CheckResult, IntegrationResult | None]:
     findings: list[Finding] = []
-    seen: set[str] = set()
+    seen: set[tuple[str, bool]] = set()
     lines = content.splitlines()
     closing = skill_frontmatter_end(lines)
     body_start = closing + 1 if closing is not None else 0
@@ -137,15 +152,16 @@ def check_skill_file_references(
         message = "Local file references may be incomplete because Markdown reached the nesting limit."
         gap = IntegrationResult(name=analyzer_name, status="partial", message=message)
 
-    for target, line in _local_markdown_targets(blocks, body_start):
-        if target in seen:
+    for target, line, image in _local_markdown_targets(blocks, body_start):
+        # A directory can be a link destination but cannot supply an image.
+        if (target, image) in seen:
             continue
         if len(seen) >= _MAX_LOCAL_TARGETS or len(findings) >= _MAX_FINDINGS:
             message = "Local file reference checks reached the scan limit."
             gap = IntegrationResult(name=analyzer_name, status="partial", message=message)
             break
-        seen.add(target)
-        issue = _reference_issue(skill_root, target)
+        seen.add((target, image))
+        issue = _reference_issue(skill_root, target, image=image)
         if issue:
             findings.append(
                 Finding(
@@ -173,6 +189,41 @@ def check_skill_file_references(
     )
 
 
+def _check_optional_fields(content: str, file_path: str) -> CheckResult:
+    name = "Bundled skill optional fields"
+    fields = parse_skill_metadata(content)
+    if fields is None:
+        return CheckResult(
+            name=name,
+            passed=False,
+            points=0,
+            max_points=0,
+            completed=False,
+            message="Could not parse bundled SKILL.md frontmatter within the scan limit.",
+        )
+    issue = skill_optional_field_issue(fields)
+    return CheckResult(
+        name=name,
+        passed=issue is None,
+        points=0,
+        max_points=0,
+        message=issue or "No invalid optional skill fields found.",
+        findings=()
+        if issue is None
+        else (
+            Finding(
+                rule_id="SKILL_OPTIONAL_FIELD_INVALID",
+                severity=Severity.LOW,
+                category="best-practices",
+                title="Bundled skill has an invalid optional field",
+                description=f"In SKILL.md, {issue}.",
+                remediation="Correct the indicated field or omit it if the skill does not need it.",
+                file_path=file_path,
+            ),
+        ),
+    )
+
+
 def check_bundled_skill_references(
     package_root: Path, scan_root: Path, package_index: int, standalone_skill_roots: set[Path]
 ) -> tuple[tuple[CheckResult, ...], tuple[IntegrationResult, ...]]:
@@ -183,11 +234,25 @@ def check_bundled_skill_references(
     for index, manifest in enumerate(manifests, start=1):
         if standalone_skill_roots and manifest.parent.resolve() in standalone_skill_roots:
             continue
-        check, gap = check_skill_file_references(
-            manifest.parent,
-            f"skill-file-references:{package_index}:{index}",
-            file_path=manifest.relative_to(scan_root).as_posix(),
-        )
+        path = manifest.relative_to(scan_root).as_posix()
+        label = f"{package_index}:{index}"
+        try:
+            content = read_text_file_within_root(package_root, manifest)
+            root = manifest.parent.resolve(strict=True)
+        except (OSError, RuntimeError, UnicodeError):
+            message = "Could not read bundled SKILL.md to check optional fields and local references."
+            checks.append(
+                CheckResult(name=_CHECK_NAME, passed=False, points=0, max_points=0, message=message, completed=False)
+            )
+            gaps.append(IntegrationResult(name=f"skill-file-references:{label}", status="unavailable", message=message))
+            continue
+        optional = _check_optional_fields(content, path)
+        checks.append(optional)
+        if not optional.completed:
+            gaps.append(
+                IntegrationResult(name=f"skill-optional-fields:{label}", status="partial", message=optional.message)
+            )
+        check, gap = _check_references(root, f"skill-file-references:{label}", path, content)
         checks.append(check)
         if gap is not None:
             gaps.append(gap)
