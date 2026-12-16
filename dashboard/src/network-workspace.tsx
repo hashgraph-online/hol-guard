@@ -466,7 +466,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
       </section>
     )}
     {!firstUse && activeTab !== 'swarm' && (!routeNetworkId || selectedNetwork) && (
-    <section className="rounded-2xl border border-brand-dark/10 bg-white p-6">
+    <section className="rounded-2xl border border-brand-dark/10 bg-white p-3 sm:p-6">
       <SectionLabel>{tabs.find(([value]) => value === activeTab)?.[1] ?? "Activity"}</SectionLabel>
       <h2 className="mt-2 text-xl font-semibold text-brand-dark">{sectionTitle}</h2>
       <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">{sectionDescription}</p>

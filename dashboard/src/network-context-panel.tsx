@@ -61,7 +61,7 @@ export function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired
   const [gate, setGate] = useState<GuardApprovalGatePublicConfig | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [projectStatus, setProjectStatus] = useState<"loading" | "ready" | "unavailable">("loading");
-  const [loadedPreview, setPreview] = useState<Review & { networkId: string; epoch?: number | null; documents: { id: string; text: string }[]; work?: NetworkWorkPreview } | null>(null);
+  const [loadedPreview, setPreview] = useState<Review & { networkId: string; epoch?: number | null; documents: { id: string; text: string }[]; work?: NetworkWorkPreview; profile?: { name: string; profile_tag: string } | null } | null>(null);
   const preview = loadedPreview?.work && (epoch == null || loadedPreview.epoch !== epoch) ? null : loadedPreview;
   useEffect(() => {
     if (loadedPreview && !preview) {
@@ -226,7 +226,7 @@ export function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired
           return;
         }
         setPreview({ networkId, epoch, packageId, sender: proposal.verified_source.sender_key_id,
-          digest: result.ciphertext_digest, documents: result.documents, work: result.work });
+          digest: result.ciphertext_digest, documents: result.documents, work: result.work, profile: result.sender });
       }
     } catch {
       if (!controller.signal.aborted) setError("This package is no longer available to preview.");
@@ -290,6 +290,10 @@ export function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired
           <div className="min-w-0">
             <p className="font-medium text-brand-dark">{isWork ? "Work request" : "Context note"}</p>
             {sender && <p className="mt-1 break-all text-sm font-medium text-brand-dark">From <bdi>{sender}</bdi></p>}
+            {shown && preview.profile && <div className="mt-1 break-words text-sm">
+              Sent as <bdi className="font-medium">{preview.profile.name}</bdi> · Name supplied by the sending device
+              <details><summary>Profile at send time</summary><code className="break-all">{preview.profile.profile_tag}</code></details>
+            </div>}
             {!isWork && <p className="mt-1 break-all text-sm text-slate-600">
               <bdi>{proposal.package.disclosure_class}</bdi> · revision {proposal.package.revision} · Package <bdi>{id}</bdi>
             </p>}

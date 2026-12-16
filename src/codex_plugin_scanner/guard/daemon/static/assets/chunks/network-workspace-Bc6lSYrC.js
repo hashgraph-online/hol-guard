@@ -1,8 +1,8 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-uE3nkyWS.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-DMCoAkJ6.js","assets/chunks/composer-CC-CjPgG.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js"])))=>i.map(i=>d[i]);
-import { j as jsxRuntimeExports, n as HiMiniLockClosed, A as ActionButton, r as reactExports, B as Badge, o as fetchAgentNetworkWork, _ as __vitePreload, T as Tag, u as updateAgentNetworkWork, S as SettingsSaveProofModal, p as prepareAgentNetworkContext, q as ask, s as submitAgentNetworkHookEffect, t as AgentNetworkContextApprovalStaleError, v as fetchWithGuardAuth, l as listContextWorkspaces, w as fetchSettings, x as harnessDisplayName, y as previewAgentNetworkContext, z as updateAgentNetworkContextProposal, e as HiMiniComputerDesktop, C as createAgentNetworkJoinRequest, D as joinAgentNetwork, E as prepareAgentNetworkInvite, F as refreshAgentNetworkKeys, G as listAgentNetworkMembershipUpdates, I as applyAgentNetworkMembershipUpdate, J as connectAgentNetworkRelay, a as HiMiniCommandLine, K as fetchAgentNetworkStatus, L as fetchAgentNetworkContextProposals, M as fetchAgentNetworkAgents, N as fetchAgentNetworkAudit, O as fetchAgentNetworkRecovery, P as NetworkUnavailable, W as WorkspacePageHeader, Q as HiMiniBeaker, R as SectionLabel, U as acknowledgeAgentNetworkRecovery, V as createAgentNetwork, X as registerAgentNetworkAgent, Y as updateAgentNetworkAgent } from "../guard-dashboard.js";
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-k9XAxsxn.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-COkswn56.js","assets/chunks/composer-DyBvVt-l.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js"])))=>i.map(i=>d[i]);
+import { j as jsxRuntimeExports, n as HiMiniLockClosed, A as ActionButton, r as reactExports, B as Badge, o as fetchAgentNetworkWork, _ as __vitePreload, T as Tag, u as updateAgentNetworkWork, p as fetchWithGuardAuth, S as SettingsSaveProofModal, q as prepareAgentNetworkContext, s as ask, t as submitAgentNetworkHookEffect, v as AgentNetworkContextApprovalStaleError, l as listContextWorkspaces, w as fetchSettings, x as harnessDisplayName, y as previewAgentNetworkContext, z as updateAgentNetworkContextProposal, e as HiMiniComputerDesktop, C as createAgentNetworkJoinRequest, D as joinAgentNetwork, E as prepareAgentNetworkInvite, F as refreshAgentNetworkKeys, G as listAgentNetworkMembershipUpdates, I as applyAgentNetworkMembershipUpdate, J as connectAgentNetworkRelay, a as HiMiniCommandLine, K as fetchAgentNetworkStatus, L as fetchAgentNetworkContextProposals, M as fetchAgentNetworkAgents, N as fetchAgentNetworkAudit, O as fetchAgentNetworkRecovery, P as NetworkUnavailable, W as WorkspacePageHeader, Q as HiMiniBeaker, R as SectionLabel, U as acknowledgeAgentNetworkRecovery, V as createAgentNetwork, X as registerAgentNetworkAgent, Y as updateAgentNetworkAgent } from "../guard-dashboard.js";
 import { Q as QRCode } from "./index-CvgQ7WCf.js";
 import { C as ConnectGuardCloudButton } from "./connect-guard-cloud-button-C9-MNuhe.js";
-import { r as readSwarm, e as enrollmentRef } from "./api-DMCoAkJ6.js";
+import { r as readSwarm, e as enrollmentRef } from "./api-COkswn56.js";
 function NetworkStart({ navigate }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "grid items-center gap-4 py-3 sm:py-8 lg:grid-cols-2 lg:gap-8 lg:py-16", "aria-labelledby": "network-start", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mx-auto w-full max-w-[25rem] lg:order-last", "aria-hidden": "true", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("svg", { viewBox: "0 0 400 210", className: "w-full text-brand-blue", fill: "none", strokeLinejoin: "round", strokeLinecap: "round", children: [
@@ -144,7 +144,7 @@ function NetworkAgentRecord({ agent, change }) {
     ] })
   ] });
 }
-const NetworkRun = reactExports.lazy(() => __vitePreload(() => import("./network-run-uE3nkyWS.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8]) : void 0));
+const NetworkRun = reactExports.lazy(() => __vitePreload(() => import("./network-run-k9XAxsxn.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8]) : void 0));
 const controls = {
   awaiting_approval: ["cancel"],
   approved: ["cancel"],
@@ -449,6 +449,78 @@ function WorkFields({ draft, onChange }) {
     ] })
   ] });
 }
+async function profileDevices(scope, profile_id, input) {
+  const result = await enrollmentRequest(
+    "pair",
+    { profile_version: 1, scope, profile_id, ...input }
+  );
+  if (result.scope !== scope) throw new NetworkSelectionChanged();
+  return result;
+}
+async function deviceProfiles(input) {
+  const result = await enrollmentRequest("pair", { profile_version: 1, ...input });
+  if (!Array.isArray(result.profiles) || !result.account || !result.scope || input.action === "setup" && (!result.profiles[0]?.isDefault || !result.profiles[0].thisDevice) || input.action !== "list" && result.scope !== input.scope) throw new NetworkSelectionChanged();
+  return result;
+}
+class AgentNetworkEnrollmentConflictError extends Error {
+}
+class NetworkConsentRequired extends Error {
+}
+class NetworkAuthorizationUnavailable extends Error {
+}
+class NetworkAlphaAccessRequired extends Error {
+  constructor() {
+    super("This device needs current Networks alpha access. Ask your alpha administrator to renew access for this build, then try again.");
+  }
+}
+class NetworkSelectionChanged extends Error {
+}
+class NetworkRunEnded extends Error {
+}
+class NetworkQuoteUnspent extends Error {
+}
+async function enrollmentRequest(action, payload) {
+  const response = await fetchWithGuardAuth(`/v1/agent-network/broker/${action}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
+  });
+  if (response.ok) return response.json();
+  const reason = (await response.json().catch(() => null))?.error;
+  if (reason === "network_consent_required") throw new NetworkConsentRequired();
+  if (reason === "network_authorization_unavailable") throw new NetworkAuthorizationUnavailable();
+  if (reason === "alpha_capability_unavailable" || reason === "alpha_capability_invalid") throw new NetworkAlphaAccessRequired();
+  if (reason === "network_selection_changed") throw new NetworkSelectionChanged();
+  if (reason === "network_run_ended") throw new NetworkRunEnded();
+  if (reason === "network_quote_unspent") throw new NetworkQuoteUnspent();
+  if (reason === "broker_enrollment_conflict") throw new AgentNetworkEnrollmentConflictError();
+  throw new Error("Enrollment unavailable");
+}
+function listOwnedAgents(offset) {
+  return enrollmentRequest("register", { list_owned: true, offset });
+}
+function quoteAgentNetworkEnrollment(agent_ref, network_id, link) {
+  return enrollmentRequest("quote", { agent_ref, network_id, ...link });
+}
+function linkNetworkIdentity(intent_id, link) {
+  return enrollmentRequest("register", { intent_id, ...link });
+}
+function recoverNetworkIntent(intent_id, quote_id, checkLink = false) {
+  return enrollmentRequest("intent", { intent_id, quote_id, ...checkLink && quote_id === null ? { check_link: true } : {} });
+}
+function confirmAgentNetworkEnrollment({ intent_id, display_name, declared_provider, quote_id, accepted_fee_credits }) {
+  if (!quote_id) throw new NetworkSelectionChanged();
+  return enrollmentRequest("register", { intent_id, display_name, declared_provider, quote_id, accepted_fee_credits });
+}
+function checkAgentNetworkEnrollment(intent_id, runtime_id) {
+  return enrollmentRequest("registration", { intent_id, runtime_id });
+}
+function checkEarlierEnrollment(legacy_runtime_id) {
+  return enrollmentRequest("registration", { legacy_runtime_id });
+}
+function connectAgentNetworkEnrollment(intent_id, runtime_id, agent_ref) {
+  return enrollmentRequest("pair", { intent_id, runtime_id, agent_ref });
+}
 function matchesNetwork(binding, networkId) {
   const value = binding;
   return value?.network_id === networkId && typeof value.recipient_key_id === "string" && !!value.recipient_key_id && typeof value.effect_digest === "string" && /^[a-f0-9]{64}$/.test(value.effect_digest);
@@ -471,15 +543,36 @@ function DeliveryDeadline({ value }) {
     /* @__PURE__ */ jsxRuntimeExports.jsx("time", { dateTime: value, children: new Date(value).toLocaleString() })
   ] });
 }
-function noteFitsRelay(text) {
-  const document2 = { id: "x".repeat(105), text, start_line: 1 };
-  const sealedBytes = encoder.encode(JSON.stringify([document2])).length + 12 + 16;
+function noteFitsRelay(text, sender) {
+  const documents = [{ id: "x".repeat(105), text, start_line: 1 }];
+  const content = sender ? { sender_v1: { name: sender.name, profile_tag: "a".repeat(64) }, documents } : documents;
+  const sealedBytes = encoder.encode(JSON.stringify(content)).length + 12 + 16;
   return Math.ceil(sealedBytes / 3) * 4 + 1024 <= relayContextByteLimit;
 }
 function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, pendingSends = [], workspaces, gate, onOutboxChange }) {
   const id = reactExports.useId();
   const composer = reactExports.useRef(null);
   const [recipient, setRecipient] = reactExports.useState();
+  const [sender, setSender] = reactExports.useState();
+  const [profiles, setProfiles] = reactExports.useState();
+  const [loadingNames, setLoadingNames] = reactExports.useState(false);
+  const label2 = profileLabels(profiles?.profiles);
+  async function loadNames() {
+    setLoadingNames(true);
+    setError(null);
+    try {
+      const page = await deviceProfiles({ action: "list" });
+      const local = page.profiles.filter((p) => p.thisDevice);
+      if (!local.length) setError("Set up a work name on this device in Profiles first.");
+      else if (sender) setError("Names refreshed. Choose a work name again or send with your device only.");
+      setProfiles({ ...page, profiles: local });
+      setSender(void 0);
+    } catch {
+      setError("Guard couldn’t refresh work names. Check your Cloud connection and try again.");
+    } finally {
+      setLoadingNames(false);
+    }
+  }
   const [scopeId, setScope] = reactExports.useState("");
   const [text, setText] = reactExports.useState("");
   const [work, setWork] = reactExports.useState(null);
@@ -508,13 +601,14 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
     currentRecipient.current = chosen;
     if (!recipient || chosen || binding || busy) return;
     setRecipient(void 0);
+    setSender(void 0);
     resetSend();
     setConfirm(false);
     setError("Recipient changed. Choose who should receive your draft again.");
   }, [recipient, chosen, binding, busy]);
   const workspace = workspaces.find((scope) => scope.scope_id === scopeId);
   const size = encoder.encode(text).length;
-  const fits = size <= noteByteLimit && noteFitsRelay(text);
+  const fits = size <= noteByteLimit && noteFitsRelay(text, sender);
   const canPrepare = chosen && workspace && (!rekeyRequired || envelope) && (work ? validWork(work, epoch) : text.trim().length > 0 && fits);
   const currentEpoch = reactExports.useRef(epoch);
   reactExports.useEffect(() => {
@@ -584,7 +678,10 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
           text
         };
         if (!composer.current) return;
-        const draft = await prepareAgentNetworkContext({ networkId, recipientKeyId, ...content });
+        const draft = await prepareAgentNetworkContext({ networkId, recipientKeyId, sender, ...content }).catch((error2) => {
+          if (sender) throw new DraftError("Guard couldn’t prepare this message. Check your work name, project and Network keys. Refresh names if your profile changed.");
+          throw error2;
+        });
         if (!composer.current || currentRecipient.current?.uaid !== chosen.uaid || currentRecipient.current.key_id !== recipientKeyId) {
           onOutboxChange?.();
           return;
@@ -725,7 +822,7 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
       cancelButton(send2)
     ] }, send2.message_id)) }),
     !binding && recipients.length > 0 && workspaces.length === 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-600", children: "Open a CIGAR project to approve a send." }),
-    !binding && recipients.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { disabled: busy || confirm || envelope !== null, className: "grid gap-3 sm:grid-cols-2", children: [
+    !binding && recipients.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { disabled: busy || confirm || envelope !== null, className: "grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 [&_select]:min-w-0 [&_select]:w-full [&_textarea]:min-w-0", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "grid min-w-0 gap-1 text-sm font-medium text-brand-dark", htmlFor: `${id}-recipient`, children: [
         "Recipient",
         /* @__PURE__ */ jsxRuntimeExports.jsxs(
@@ -736,6 +833,7 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
             value: recipientKeyId,
             onChange: (event) => {
               setRecipient(recipients.find((r) => r.key_id === event.target.value));
+              setSender(void 0);
               setError(null);
             },
             className: "min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm",
@@ -761,6 +859,38 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
             ]
           }
         )
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex min-w-0 flex-wrap items-end gap-2 text-sm sm:col-span-2", children: [
+        profiles && profiles.profiles.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "grid min-w-0 flex-auto basis-48 gap-1 font-medium", children: [
+          "Work name",
+          /* @__PURE__ */ jsxRuntimeExports.jsxs(
+            "select",
+            {
+              className: "min-h-11 min-w-0 rounded-lg border border-slate-300 bg-white px-3",
+              value: sender?.profile_id ?? "",
+              disabled: loadingNames,
+              onChange: (event) => {
+                const choice = profiles.profiles.find((p) => p.id === event.target.value);
+                setSender(choice && { scope: profiles.scope, profile_id: choice.id, name: choice.name });
+                setError(null);
+              },
+              children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "", children: "Device only" }),
+                profiles.profiles.map((p) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: p.id, children: label2(p) }, p.id))
+              ]
+            }
+          )
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: loadingNames, onClick: () => void loadNames(), children: loadingNames ? "Checking names…" : profiles ? "Refresh names" : "Include a work name" }),
+        sender && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", className: "w-full min-w-0 [overflow-wrap:anywhere]", children: [
+          label2({ id: sender.profile_id, name: sender.name }) !== sender.name && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "block", children: [
+            "Selected profile · ",
+            /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { children: sender.profile_id })
+          ] }),
+          "This message will show ",
+          /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { className: "font-medium", children: sender.name }),
+          " even if you rename the profile later. Only share your name with members using an updated alpha."
+        ] })
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { id: `${id}-privacy`, className: "text-sm text-slate-600 sm:col-span-2", children: [
         chosen ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
@@ -825,13 +955,13 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone: state === "peer_verified" ? "success" : "info", children: message }),
       !unavailable && state && state !== "expired" && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("ol", { "aria-label": "Delivery progress", className: "my-3 flex items-start gap-2 text-xs font-medium text-slate-700", children: ["Encrypted", "Relayed", "Received on device"].map((label2, index) => {
+        /* @__PURE__ */ jsxRuntimeExports.jsx("ol", { "aria-label": "Delivery progress", className: "my-3 flex items-start gap-2 text-xs font-medium text-slate-700", children: ["Encrypted", "Relayed", "Received on device"].map((label22, index) => {
           const confirmed = index < 2 || state === "peer_verified";
           return /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "min-w-0 flex-1 [overflow-wrap:anywhere]", children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "aria-hidden": true, className: `mb-1 block h-1 rounded-full motion-safe:transition-colors ${confirmed ? "bg-emerald-600" : "border border-dashed border-slate-500"}` }),
-            label2,
+            label22,
             /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "sr-only", children: confirmed ? " confirmed" : " unverified" })
-          ] }, label2);
+          ] }, label22);
         }) }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm text-slate-700", children: [
           state === "peer_verified" && "The receiving device signed a receipt for this message. It may still be unread.",
@@ -846,7 +976,7 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-3", children: [
       !binding && rekeyRequired && !envelope && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Update Network keys before preparing another send." }),
-      !binding && recipients.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: busy || !canPrepare, onClick: () => {
+      !binding && recipients.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: busy || loadingNames || !canPrepare, onClick: () => {
         if (gate?.enabled) setConfirm(true);
         else void send();
       }, children: sendLabel }),
@@ -860,6 +990,7 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
         if (envelope) {
           setText("");
           setWork(null);
+          setSender(void 0);
         }
         resetSend();
         setError(null);
@@ -872,7 +1003,7 @@ function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipients, p
         mode: "verify-save",
         gate,
         title: "Approve encrypted context",
-        detail: `Send ${work ? "a " + work.mode + " request for up to " + work.budget + " seconds within " + work.minutes + " minutes" : "this note"} to ${chosen?.uaid ?? "the selected recipient"} from ${workspace?.workspace ?? "the selected project"}.`,
+        detail: `Send ${work ? "a " + work.mode + " request for up to " + work.budget + " seconds within " + work.minutes + " minutes" : "this note"}${sender ? " as " + sender.name : ""} to ${chosen?.uaid ?? "the selected recipient"} from ${workspace?.workspace ?? "the selected project"}.`,
         confirmLabel: "Approve and send",
         error,
         pending: busy,
@@ -1067,7 +1198,8 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
           sender: proposal.verified_source.sender_key_id,
           digest: result.ciphertext_digest,
           documents: result.documents,
-          work: result.work
+          work: result.work,
+          profile: result.sender
         });
       }
     } catch {
@@ -1149,6 +1281,15 @@ function NetworkContextPanel({ proposals, networkId, epoch, rekeyRequired, recip
             sender && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-1 break-all text-sm font-medium text-brand-dark", children: [
               "From ",
               /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { children: sender })
+            ] }),
+            shown && preview.profile && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-1 break-words text-sm", children: [
+              "Sent as ",
+              /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { className: "font-medium", children: preview.profile.name }),
+              " · Name supplied by the sending device",
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { children: "Profile at send time" }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "break-all", children: preview.profile.profile_tag })
+              ] })
             ] }),
             !isWork && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-1 break-all text-sm text-slate-600", children: [
               /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { children: proposal.package.disclosure_class }),
@@ -1287,78 +1428,6 @@ function NetworkAppChecks({ apps, onCheck, sessions }) {
       ] }, harness);
     }) })
   ] });
-}
-async function profileDevices(scope, profile_id, input) {
-  const result = await enrollmentRequest(
-    "pair",
-    { profile_version: 1, scope, profile_id, ...input }
-  );
-  if (result.scope !== scope) throw new NetworkSelectionChanged();
-  return result;
-}
-async function deviceProfiles(input) {
-  const result = await enrollmentRequest("pair", { profile_version: 1, ...input });
-  if (!Array.isArray(result.profiles) || !result.account || !result.scope || input.action === "setup" && (!result.profiles[0]?.isDefault || !result.profiles[0].thisDevice) || input.action !== "list" && result.scope !== input.scope) throw new NetworkSelectionChanged();
-  return result;
-}
-class AgentNetworkEnrollmentConflictError extends Error {
-}
-class NetworkConsentRequired extends Error {
-}
-class NetworkAuthorizationUnavailable extends Error {
-}
-class NetworkAlphaAccessRequired extends Error {
-  constructor() {
-    super("This device needs current Networks alpha access. Ask your alpha administrator to renew access for this build, then try again.");
-  }
-}
-class NetworkSelectionChanged extends Error {
-}
-class NetworkRunEnded extends Error {
-}
-class NetworkQuoteUnspent extends Error {
-}
-async function enrollmentRequest(action, payload) {
-  const response = await fetchWithGuardAuth(`/v1/agent-network/broker/${action}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload)
-  });
-  if (response.ok) return response.json();
-  const reason = (await response.json().catch(() => null))?.error;
-  if (reason === "network_consent_required") throw new NetworkConsentRequired();
-  if (reason === "network_authorization_unavailable") throw new NetworkAuthorizationUnavailable();
-  if (reason === "alpha_capability_unavailable" || reason === "alpha_capability_invalid") throw new NetworkAlphaAccessRequired();
-  if (reason === "network_selection_changed") throw new NetworkSelectionChanged();
-  if (reason === "network_run_ended") throw new NetworkRunEnded();
-  if (reason === "network_quote_unspent") throw new NetworkQuoteUnspent();
-  if (reason === "broker_enrollment_conflict") throw new AgentNetworkEnrollmentConflictError();
-  throw new Error("Enrollment unavailable");
-}
-function listOwnedAgents(offset) {
-  return enrollmentRequest("register", { list_owned: true, offset });
-}
-function quoteAgentNetworkEnrollment(agent_ref, network_id, link) {
-  return enrollmentRequest("quote", { agent_ref, network_id, ...link });
-}
-function linkNetworkIdentity(intent_id, link) {
-  return enrollmentRequest("register", { intent_id, ...link });
-}
-function recoverNetworkIntent(intent_id, quote_id, checkLink = false) {
-  return enrollmentRequest("intent", { intent_id, quote_id, ...checkLink && quote_id === null ? { check_link: true } : {} });
-}
-function confirmAgentNetworkEnrollment({ intent_id, display_name, declared_provider, quote_id, accepted_fee_credits }) {
-  if (!quote_id) throw new NetworkSelectionChanged();
-  return enrollmentRequest("register", { intent_id, display_name, declared_provider, quote_id, accepted_fee_credits });
-}
-function checkAgentNetworkEnrollment(intent_id, runtime_id) {
-  return enrollmentRequest("registration", { intent_id, runtime_id });
-}
-function checkEarlierEnrollment(legacy_runtime_id) {
-  return enrollmentRequest("registration", { legacy_runtime_id });
-}
-function connectAgentNetworkEnrollment(intent_id, runtime_id, agent_ref) {
-  return enrollmentRequest("pair", { intent_id, runtime_id, agent_ref });
 }
 const field = "mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm";
 const label = "block text-sm font-medium text-brand-dark";
@@ -3885,7 +3954,7 @@ function NetworkWorkspace(props) {
         selectedNetwork.network_id
       )
     ] }),
-    !firstUse && activeTab !== "swarm" && (!routeNetworkId || selectedNetwork) && /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "rounded-2xl border border-brand-dark/10 bg-white p-6", children: [
+    !firstUse && activeTab !== "swarm" && (!routeNetworkId || selectedNetwork) && /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "rounded-2xl border border-brand-dark/10 bg-white p-3 sm:p-6", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(SectionLabel, { children: tabs.find(([value]) => value === activeTab)?.[1] ?? "Activity" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "mt-2 text-xl font-semibold text-brand-dark", children: sectionTitle }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 max-w-2xl text-sm leading-6 text-slate-500", children: sectionDescription }),
