@@ -31,7 +31,7 @@ def _coverage(result: ScanResult, profile: str) -> ScoreCoverage:
     checks = [check for category in result.categories for check in category.checks if check.applicable]
     completed_checks = sum(check.completed for check in checks)
     total_points = sum(check.max_points for check in checks)
-    covered_points = sum(min(check.max_points, max(0, check.points)) for check in checks)
+    covered_points = sum(min(check.max_points, max(0, check.points)) for check in checks if check.completed)
     incomplete_count, analyzer_gaps, analyzer_basis = analyzer_availability(result)
     comparison_basis = {
         "version": "coverage-basis.v1",

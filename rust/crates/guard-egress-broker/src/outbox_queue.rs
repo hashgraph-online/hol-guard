@@ -199,16 +199,13 @@ impl Queue {
 
     /// Mark an authorized push as being sent, and hand over what sending it
     /// needs. `None` unless it is held and not already being sent.
-    pub(crate) fn begin(
-        &mut self,
-        digest: &str,
-    ) -> Option<(PushClass, PinnedRemote, Arc<Vec<u8>>)> {
+    pub(crate) fn begin(&mut self, digest: &str) -> Option<Entry> {
         let entry = self.entries.get_mut(digest)?;
         let State::Pending(report) = &mut entry.state else {
             return None;
         };
         entry.state = State::Sending(std::mem::take(report));
-        Some((entry.class, entry.remote.clone(), entry.body.clone()))
+        Some(entry.clone())
     }
 
     /// Hold a push again whose send never reached the remote, so a later

@@ -88,6 +88,11 @@ static SHIPPED_PACKS: LazyLock<Vec<CloudActionPack>> = LazyLock::new(|| {
         .collect()
 });
 
+/// Every shipped pack, in source order.
+pub fn shipped_packs() -> &'static [CloudActionPack] {
+    &SHIPPED_PACKS
+}
+
 /// The shipped pack that declares `action_id`, if any.
 pub fn shipped_pack_for(action_id: &str) -> Option<&'static CloudActionPack> {
     SHIPPED_PACKS

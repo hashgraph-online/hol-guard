@@ -51,8 +51,6 @@ tree-sitter-language = "=0.1.5"
 
 [target.'cfg(unix)'.dependencies]
 nix = { workspace = true, features = ["user"] }
-
-[target.'cfg(target_os = "linux")'.dependencies]
 rustix.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]

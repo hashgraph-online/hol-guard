@@ -65,7 +65,7 @@ pub(crate) fn fetch(box_tls: &mut BoxTls, request: &Request<'_>) -> Event {
         route,
         Route::Registry(PinSource::ProjectRegistry) | Route::Credential(_)
     ) {
-        if let Err(refusal) = crate::terminate::admit_web_read(session, head, name) {
+        if let Err(refusal) = crate::terminate::admit_web_read(session, head, name, &head.target) {
             return deny(box_tls, 403, refusal);
         }
     }

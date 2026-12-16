@@ -21,6 +21,78 @@ fn lease(args: &Value) -> KindResult {
     }))
 }
 
+// A probe describes current availability, not whether an earlier send succeeded.
+// Reconstruct the exact historical binding only for replay. Never issue a lease
+// or prepare a worker from this candidate.
+fn completed_session(offer: &Value, args: &Value, prior: &Value) -> KindResult {
+    let facts = &args["facts"];
+    if offer["harness"] != "codex"
+        || offer["capability"] != "retry-only"
+        || args["action"] != "allow_once"
+        || facts["headless"] != false
+        || !facts["opaque_target_id"].is_string()
+        || prior["continuation_capability"] != "session-resume"
+        || !matches!(
+            prior["continuation_status"].as_str(),
+            Some("resumed" | "already_resumed")
+        )
+    {
+        return Ok(Value::Null);
+    }
+    let mut candidate = offer.clone();
+    candidate["capability"] = json!("session-resume");
+    candidate["opaque_target_id"] = facts["opaque_target_id"].clone();
+    let replay = replay_plan(&json!({"offer":candidate,"action":args["action"],"prior":prior}))?;
+    if replay["result"].is_null() {
+        return Ok(Value::Null);
+    }
+    Ok(json!({"offer":candidate,"result":replay["result"],"claim_id":null}))
+}
+
+// A single resume row backs both probe outcomes. Serialize writers even
+// when their offer hashes differ, under the same immediate transaction.
+fn claim_session(connection: &Connection, args: &Value) -> StoreResult<Value> {
+    let keys = [
+        args["request_id"].clone(),
+        args["action"].clone(),
+        args["offer_hash"].clone(),
+    ];
+    let competing = crate::guard_store_db::query_all(connection,
+        "select lease_expires_at from guard_continuation_claims where request_id=? and action=? and offer_hash<>? and state='claimed'",
+        &keys)?;
+    // The worker commits its send before the outer owner publishes evidence.
+    // Lease expiry alone cannot revoke that owner's right to finish. A matching
+    // session can still recover its own lease and observe the existing send.
+    if !competing.is_empty()
+        && matches!(
+            args["send_status"].as_str(),
+            Some("sent" | "already_sent" | "in_progress")
+        )
+    {
+        return Ok(json!({"claim_id":null}));
+    }
+    let now = guard_contracts::utc_timestamp_micros(string(args, "now")?)
+        .ok_or(StoreError::Invalid("continuation_time_invalid"))?;
+    for row in &competing {
+        let expiry = row
+            .get("lease_expires_at")
+            .and_then(Value::as_str)
+            .and_then(guard_contracts::utc_timestamp_micros)
+            .ok_or(StoreError::Invalid("continuation_lease_invalid"))?;
+        if expiry > now {
+            return Ok(json!({"claim_id":null}));
+        }
+    }
+    let owner = claim(connection, args)?;
+    if owner["claim_id"].is_string() && !competing.is_empty() {
+        // An expired owner must not be able to commit after recovery.
+        super::exec(connection,
+            "delete from guard_continuation_claims where request_id=? and action=? and offer_hash<>? and state='claimed'",
+            &keys)?;
+    }
+    Ok(owner)
+}
+
 pub(super) fn begin(connection: &Connection, args: &Value) -> StoreResult<Value> {
     let request_id = string(args, "request_id")?;
     if request_id.is_empty() || !matches!(string(args, "action")?, "allow_once" | "block") {
@@ -42,16 +114,33 @@ pub(super) fn begin(connection: &Connection, args: &Value) -> StoreResult<Value>
     if !replay["result"].is_null() {
         return Ok(json!({"offer":offer, "result":replay["result"], "claim_id":null}));
     }
+    if let Some(row) = prior.as_ref() {
+        let completed = completed_session(&offer, args, row).map_err(StoreError::Invalid)?;
+        if !completed.is_null() {
+            return Ok(completed);
+        }
+    }
     let timing = lease(args).map_err(StoreError::Invalid)?;
     let notice = application::project(&json!({
         "op":"notification","request_id":request_id,"harness":offer["harness"],
     }))
     .map_err(StoreError::Invalid)?;
-    let claimed = claim(
+    let acquire = if offer["harness"] == "codex"
+        && args["action"] == "allow_once"
+        && matches!(
+            offer["capability"].as_str(),
+            Some("retry-only" | "session-resume")
+        ) {
+        claim_session
+    } else {
+        claim
+    };
+    let claimed = acquire(
         connection,
         &json!({
             "request_id":request_id,"action":args["action"],"now":args["now"],
             "offer_hash":replay["offer_hash"],"lease_seconds":timing["lease_seconds"],
+            "send_status":prior.as_ref().and_then(|row| row.get("status")),
         }),
     )?;
     // Only the lease owner receives execution instructions. Use the replay-selected
@@ -91,6 +180,67 @@ fn owner_dispatch(offer: &Value, args: &Value) -> KindResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn conflicting_probe_verdicts_share_one_lease_and_fence_expired_owners() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch("create table guard_continuation_claims(request_id text,offer_hash text,action text,state text,claimed_at text,lease_expires_at text,claim_id text,evidence_id text,primary key(request_id,offer_hash,action))").unwrap();
+        let mut args = json!({"request_id":"request","action":"allow_once","offer_hash":"retry",
+            "now":"2026-10-01T00:00:00+00:00","lease_seconds":30.0,"new_claim_id":"first"});
+        assert_eq!(claim_session(&db, &args).unwrap()["claim_id"], "first");
+        args["offer_hash"] = json!("session");
+        args["new_claim_id"] = json!("next");
+        assert!(claim_session(&db, &args).unwrap()["claim_id"].is_null());
+        args["now"] = json!("2026-10-01T00:00:31+00:00");
+        assert_eq!(claim_session(&db, &args).unwrap()["claim_id"], "next");
+        args["offer_hash"] = json!("retry");
+        assert!(claim_session(&db, &args).unwrap()["claim_id"].is_null());
+        args["now"] = json!("2026-10-01T00:01:02+00:00");
+        for status in ["in_progress", "sent", "already_sent"] {
+            args["send_status"] = json!(status);
+            assert!(claim_session(&db, &args).unwrap()["claim_id"].is_null());
+        }
+        let owner: String = db
+            .query_row(
+                "select claim_id from guard_continuation_claims where offer_hash='session'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(owner, "next");
+        let count: i64 = db
+            .query_row(
+                "select count(*) from guard_continuation_claims where claim_id='first'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(count, 0);
+    }
+
+    #[test]
+    fn replay_requires_the_same_session_and_action() {
+        let mut args = json!({"action":"allow_once","facts":{"headless":false,"opaque_target_id":"target-00000001"}});
+        let mut offer = json!({"correlation_id":"gcr_00000000-0000-4000-8000-000000000001",
+            "contract_version":"guard.harness-continuation.v2","harness":"codex",
+            "capability":"session-resume","original_hook_attached":false,
+            "opaque_target_id":"target-00000001","wait_deadline":null});
+        let plan = replay_plan(&json!({"offer":offer})).unwrap();
+        let mut prior = json!({"continuation_action":"allow_once","continuation_status":"resumed",
+            "continuation_capability":"session-resume","continuation_offer_hash":plan["offer_hash"],
+            "continuation_completed_at":"2026-10-01T00:00:00+00:00",
+            "continuation_evidence":[{"evidenceId":"evidence-success"}]});
+        offer["capability"] = json!("retry-only");
+        offer["opaque_target_id"] = Value::Null;
+        let answer = completed_session(&offer, &args, &prior).unwrap();
+        assert_eq!(answer["result"]["evidence_id"], "evidence-success");
+        assert!(answer["claim_id"].is_null() && answer.get("dispatch").is_none());
+        prior["continuation_action"] = json!("block");
+        assert!(completed_session(&offer, &args, &prior).unwrap().is_null());
+        prior["continuation_action"] = json!("allow_once");
+        args["facts"]["opaque_target_id"] = json!("target-00000002");
+        assert!(completed_session(&offer, &args, &prior).unwrap().is_null());
+    }
 
     #[test]
     fn only_an_eligible_session_receives_a_worker_plan() {

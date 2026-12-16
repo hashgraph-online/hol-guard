@@ -7,6 +7,10 @@ use crate::harness_config_names::{
 };
 use crate::host_trigger_catalog;
 
+#[path = "workspace_profile_control.rs"]
+mod control;
+use control::{guard_home_paths, served_ports};
+
 /// Absolute names a sandboxed command must never execute; mirrors the
 /// classifier's privilege exclusion so a shell cannot reach them by name.
 const PRIVILEGE_NAMES: &[&str] = &[
@@ -323,6 +327,11 @@ pub(super) fn compose_with(
     files: &[PathBuf],
     grant: &GrantRules,
 ) -> Result<String, RestrictedPytestError> {
+    // The run's own Guard home names the daemon ports and state kept out of
+    // the box; a blank or absent one keeps the caller's.
+    let _guard_home = crate::browser_guard_origin::scope_call_guard_home(
+        input.guard_home.as_deref().and_then(Path::to_str),
+    );
     let workspace = &input.workspace;
     if !workspace.is_absolute() || !input.private_root.is_absolute() {
         return Err(invalid());
@@ -546,7 +555,7 @@ pub(super) fn compose_with(
     // The daemon's state is read again here, at launch: the port it settled
     // on may have changed since the command was judged.
     let home = std::env::var("HOME").ok();
-    lines.extend(loopback_rules(&crate::pretool::launch_loopback_ports(
+    lines.extend(loopback_rules(&served_ports(
         &input.command,
         input.cwd.to_str(),
         home.as_deref(),
@@ -557,6 +566,15 @@ pub(super) fn compose_with(
     if let Some(port) = input.broker_port.filter(|port| *port != 0) {
         lines.push(format!(
             "(allow network-outbound (remote ip \"localhost:{port}\"))"
+        ));
+    }
+    // Guard's own home: its state file, store and sockets are never read,
+    // written or connected to from a box, whatever root holds it (GSB-T121).
+    let guard_home = guard_home_paths(&[workspace, &input.private_root]);
+    if !guard_home.is_empty() {
+        lines.push(format!(
+            "(deny file-read* file-write* {})",
+            filter(&guard_home, "subpath")
         ));
     }
     // Last, so no earlier allow can reopen a credential for reading or writing.
@@ -571,7 +589,8 @@ pub(super) fn compose_with(
     // document is pinned too: none can be renamed away, removed, or created
     // anew from another directory, which would put a different file at the
     // reopened path.
-    let documents = crate::pretool::search_scope_tracked::sandbox_readable_documents(workspace);
+    let mut documents = crate::pretool::search_scope_tracked::sandbox_readable_documents(workspace);
+    documents.retain(|document| !guard_home.iter().any(|home| document.starts_with(home)));
     if let (false, Ok(root)) = (documents.is_empty(), std::fs::canonicalize(workspace)) {
         let mut pinned: Vec<&Path> = documents
             .iter()
