@@ -223,10 +223,11 @@ for (const unavailable of [false, true]) test(`an earlier delivery stays separat
   });
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   const action = unavailable ? "Resume delivery" : "Check delivery";
-  await page.getByRole("button", { name: action }).click();
+  await page.getByRole("button", { name: action }).press("Enter");
   if (unavailable) await expect(page.getByText(/couldn’t confirm the send/)).toBeVisible();
   const receipt = page.getByRole("status").filter({ hasText: unavailable ? "Waiting for relay confirmation" : "Delivery verified" });
   await expect(receipt).toContainText(earlier);
+  await expect(page.getByRole("heading", { name: "Delivery details" })).toBeFocused();
   await expect(receipt).not.toContainText("uaid:aid:peer");
   let refreshes = 0;
   if (unavailable) await page.route("**/v1/agent-network/status", route => {
@@ -234,6 +235,7 @@ for (const unavailable of [false, true]) test(`an earlier delivery stays separat
     return route.fulfill({ status: 503, json: {} });
   });
   await page.getByRole("button", { name: "Back to draft" }).click();
+  await expect(page.getByRole("heading", { name: "Share a context note" })).toBeFocused();
   if (unavailable) await expect(page.getByRole("list", { name: "Pending context sends" })).toContainText(earlier);
   await expect(note).toHaveValue("Edited check");
   await expect(page.getByRole("combobox", { name: "Recipient" })).toHaveValue("peer");
@@ -274,6 +276,7 @@ async function checkDelivery(page: Page, outcome: "acknowledged" | "peer_verifie
   await page.getByRole("button", { name: "Check delivery" }).click();
   const verified = outcome === "peer_verified";
   await expect(device).toHaveText(verified ? "Received on device confirmed" : "Received on device unverified");
+  await expect(page.getByRole("heading", { name: "Delivery details" })).toBeFocused();
   await expect(page.getByText(verified ? "Delivery verified" : "Relay reports an acknowledgement")).toBeVisible();
   await expect(page.getByText(verified ? /may still be unread/ : /could not verify a receipt/)).toBeVisible();
   await expect(page.getByText(/Guard cannot tell whether the app opened/)).toBeVisible();
