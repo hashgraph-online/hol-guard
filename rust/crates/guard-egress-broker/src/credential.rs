@@ -352,6 +352,14 @@ impl Credentials {
     pub fn known(&self) -> &KnownSecrets {
         &self.known
     }
+
+    /// Register one more value with this session's filter: a workspace
+    /// secret the box holds as a placeholder or a lease (GSB-T192, T193).
+    /// `false` when the value is too short for the filter to find, or the
+    /// filter is already shared: the value must then not be delivered.
+    pub fn register_known(&mut self, value: &[u8]) -> bool {
+        Arc::get_mut(&mut self.known).is_some_and(|known| known.register(value))
+    }
 }
 
 /// What a request to a credential host is, by the family's rule.

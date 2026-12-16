@@ -2331,10 +2331,14 @@ function ProfileDevices({ scope, profile, refresh }) {
   const [confirmed, confirm] = reactExports.useState("");
   const [now, setNow] = reactExports.useState(Date.now);
   const title = reactExports.useRef(null);
+  const warning = reactExports.useId();
+  const restore = reactExports.useRef("");
+  const label2 = (action, key) => `${action} for ${profile.name}, ${code(key)}`;
   const ticket = reactExports.useRef(0);
   const { id, thisDevice } = profile;
   async function load(input) {
     const current = ++ticket.current;
+    title.current?.focus();
     setBusy(true);
     setError(false);
     confirm("");
@@ -2344,6 +2348,11 @@ function ProfileDevices({ scope, profile, refresh }) {
       if ("updated" in result) result = await profileDevices(scope, id, { action: "review_devices" });
       if (ticket.current !== current) return;
       if ("updated" in result || thisDevice !== "devices" in result) throw new Error();
+      if ("devices" in result) {
+        for (const codes of [result.pending.map((r) => code(r.requestId)), result.devices.map((d) => code(d.id))]) {
+          if (new Set(codes).size !== codes.length) throw new Error();
+        }
+      }
       setData(result);
       setNow(Date.now());
     } catch {
@@ -2356,7 +2365,6 @@ function ProfileDevices({ scope, profile, refresh }) {
     }
   }
   reactExports.useEffect(() => {
-    title.current?.focus();
     void load({ action: thisDevice ? "review_devices" : "request_device" });
     return () => {
       ticket.current++;
@@ -2401,6 +2409,7 @@ function ProfileDevices({ scope, profile, refresh }) {
               {
                 type: "checkbox",
                 disabled: busy,
+                "aria-label": label2("The codes match", requestId),
                 checked: confirmed === requestId,
                 onChange: (e) => confirm(e.target.checked ? requestId : "")
               }
@@ -2410,6 +2419,7 @@ function ProfileDevices({ scope, profile, refresh }) {
           /* @__PURE__ */ jsxRuntimeExports.jsx(
             ActionButton,
             {
+              "aria-label": label2("Allow device", requestId),
               disabled: busy || confirmed !== requestId,
               onClick: () => void load({ action: "approve_device", request_id: requestId }),
               children: "Allow device"
@@ -2419,6 +2429,7 @@ function ProfileDevices({ scope, profile, refresh }) {
             ActionButton,
             {
               variant: "quiet",
+              "aria-label": label2("Deny", requestId),
               disabled: busy,
               onClick: () => void load({ action: "deny_device", request_id: requestId }),
               children: "Deny"
@@ -2430,10 +2441,48 @@ function ProfileDevices({ scope, profile, refresh }) {
         /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: device.current ? "This computer" : "Other computer" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-mono", children: code(device.id) }),
         !device.current && (confirmed === device.id ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Unlink this computer from the profile? Its existing Network access will remain active." }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: busy, onClick: () => void load({ action: "remove_device", device_id: device.id }), children: "Confirm unlink" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => confirm(""), children: "Cancel" })
-        ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => confirm(device.id), children: "Unlink device" }))
+          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { id: warning, children: "Unlink the other computer from this profile? Its existing Network access will remain active." }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(
+            ActionButton,
+            {
+              autoFocus: true,
+              variant: "quiet",
+              "aria-label": label2("Cancel", device.id),
+              "aria-describedby": warning,
+              disabled: busy,
+              onClick: () => {
+                restore.current = device.id;
+                confirm("");
+              },
+              children: "Cancel"
+            }
+          ),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(
+            ActionButton,
+            {
+              "aria-label": label2("Confirm unlink", device.id),
+              "aria-describedby": warning,
+              disabled: busy,
+              onClick: () => void load({ action: "remove_device", device_id: device.id }),
+              children: "Confirm unlink"
+            }
+          )
+        ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx(
+          ActionButton,
+          {
+            variant: "quiet",
+            "aria-label": label2("Unlink device", device.id),
+            ref: (button) => {
+              if (button && restore.current === device.id) {
+                restore.current = "";
+                button.focus();
+              }
+            },
+            disabled: busy,
+            onClick: () => confirm(device.id),
+            children: "Unlink device"
+          }
+        ))
       ] }, device.id)),
       /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => void load({ action: "review_devices" }), children: "Refresh devices" })
     ] }),

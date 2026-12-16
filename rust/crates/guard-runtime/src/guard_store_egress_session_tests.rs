@@ -234,3 +234,45 @@ fn a_local_remote_outside_the_workspace_is_named_in_the_outbox() {
     assert_eq!(id.len(), 32);
     assert!(id.bytes().all(|b| b.is_ascii_hexdigit()));
 }
+
+#[test]
+fn a_changed_default_region_rebuilds_the_session() {
+    let guard_home = temp_home("egress-region");
+    let workspace = guard_home.join("work");
+    std::fs::create_dir_all(guard_home.join(".aws")).unwrap();
+    std::fs::create_dir_all(&workspace).unwrap();
+    std::fs::write(
+        guard_home.join(".aws/credentials"),
+        "[default]\naws_access_key_id = GUARDTESTKEYID0001\naws_secret_access_key = synthetic-secret-value\n",
+    )
+    .unwrap();
+    let region = |name: &str| {
+        std::fs::write(
+            guard_home.join(".aws/config"),
+            format!("[default]\nregion = {name}\n"),
+        )
+        .unwrap();
+    };
+    region("eu-west-2");
+    let harnesses: BTreeSet<String> = ["omp".to_owned()].into_iter().collect();
+    let families: BTreeSet<CredentialFamilyV1> =
+        [CredentialFamilyV1::CloudCli].into_iter().collect();
+    let gate = gate::Gate::new(harnesses, Profile::Standard, BTreeSet::new())
+        .unwrap()
+        .with_credentials(families);
+    gate::write(&guard_home, &gate).unwrap();
+    let open = || {
+        open_session(
+            &guard_home,
+            &Args(&args("omp", "a", &workspace, &guard_home)),
+        )
+        .unwrap()
+    };
+    let first = open();
+    assert_eq!(first["cloud_region"], "eu-west-2");
+    assert_eq!(first["proxy_url"], open()["proxy_url"]);
+    region("ap-south-1");
+    let moved = open();
+    assert_eq!(moved["cloud_region"], "ap-south-1");
+    assert_ne!(first["proxy_url"], moved["proxy_url"]);
+}

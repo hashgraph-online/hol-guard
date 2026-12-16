@@ -160,7 +160,22 @@ pub(crate) fn verdict(head: &Head, host: &Host, body: &[u8]) -> Use {
         .split_once('?')
         .unwrap_or((head.target.as_str(), ""));
     let post = head.method == "POST";
+    // The headers the rule reads must reach the provider as read: one the
+    // `Connection` header names is dropped on the way.
+    if head.values("connection").any(|value| {
+        value
+            .split(',')
+            .any(|name| RULE_HEADERS.contains(&name.trim().to_ascii_lowercase().as_str()))
+    }) {
+        return Use::Held;
+    }
     let mut actions: Vec<String> = Vec::new();
+    let targeted = head.values("x-amz-target").next().is_some();
+    // A target names the action only for a JSON body; on any other body the
+    // provider may take the action from the body instead.
+    if targeted && !json(head) {
+        return Use::Held;
+    }
     for target in head.values("x-amz-target") {
         if !post {
             return Use::Held;
@@ -176,6 +191,11 @@ pub(crate) fn verdict(head: &Head, host: &Host, body: &[u8]) -> Use {
             Ok(text) => actions.extend(parameters(text, "Action")),
             Err(_) => return Use::Held,
         }
+    } else if !body.is_empty() && !targeted {
+        // A body that is neither a form nor named by a target header has no
+        // action the rule can read, yet it is signed and sent: a provider
+        // that reads it anyway could act on it. It is held.
+        return Use::Held;
     }
     actions.sort();
     actions.dedup();
@@ -288,6 +308,19 @@ fn box_scope(head: &Head) -> Option<(String, String)> {
     };
     (date.len() == 8 && date.bytes().all(|b| b.is_ascii_digit()) && name(region) && name(service))
         .then(|| ((*region).to_owned(), (*service).to_owned()))
+}
+
+/// The headers [`verdict`] reads to find the action.
+const RULE_HEADERS: [&str; 2] = ["x-amz-target", "content-type"];
+
+fn json(head: &Head) -> bool {
+    let mut kinds = head.values("content-type");
+    let kind = kinds.next().and_then(|value| value.split(';').next());
+    kinds.next().is_none()
+        && kind.is_some_and(|kind| {
+            let kind = kind.trim().to_ascii_lowercase();
+            kind == "application/x-amz-json-1.0" || kind == "application/x-amz-json-1.1"
+        })
 }
 
 fn form(head: &Head) -> bool {

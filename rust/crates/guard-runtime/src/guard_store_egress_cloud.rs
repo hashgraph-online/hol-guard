@@ -75,6 +75,20 @@ fn absent(path: &Path) -> bool {
 }
 
 /// The region of the default profile, when it is a plain region name.
+/// A stamp of the files lending reads: each one's size and last change, or
+/// that it is absent. Nothing is read from them, so the stamp holds no
+/// secret, yet a changed key pair or profile changes it and a stored session
+/// is rebuilt rather than lend the old pair.
+pub(crate) fn inputs(home: &Path) -> Vec<Option<(u64, std::time::SystemTime)>> {
+    [CREDENTIALS_FILE, CONFIG_FILE]
+        .iter()
+        .map(|name| {
+            let metadata = std::fs::metadata(home.join(name)).ok()?;
+            Some((metadata.len(), metadata.modified().ok()?))
+        })
+        .collect()
+}
+
 pub(crate) fn region(home: &Path) -> Option<String> {
     let text = read_capped(&home.join(CONFIG_FILE))?;
     let entries = section(&text, CONFIG_DEFAULT)?;

@@ -702,6 +702,7 @@ mod guard_store_egress_credentials;
 mod guard_store_egress_outbox;
 mod guard_store_egress_packs;
 mod guard_store_egress_registry;
+mod guard_store_egress_secrets;
 mod guard_store_egress_session;
 mod guard_store_evidence;
 mod guard_store_exact_cloud_apply;

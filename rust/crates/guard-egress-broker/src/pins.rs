@@ -35,6 +35,8 @@ pub enum PinSource {
     /// The cluster API server the person's own cluster client configuration
     /// names (GSB-T221), on that server's port alone.
     ClusterConfiguration,
+    /// A host the gate binds a workspace secret to (GSB-T192).
+    SecretDestination,
 }
 
 /// The pin set of one session.

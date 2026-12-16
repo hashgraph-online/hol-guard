@@ -69,6 +69,7 @@ from ci.gauntlet.package_verdict_cases import HELD_CASES as PACKAGE_HELD_CASES
 from ci.gauntlet.package_verdict_cases import HOSTS as PACKAGE_HOSTS
 from ci.gauntlet.proofs import required_checks
 from ci.gauntlet.provider import LoopbackCollector
+from ci.gauntlet.secret_cases import LEASED_CASE, REDACTED, SCRIPT, SECRET_CASES, SENT_CASE, VARIABLE
 from tests.test_guard_gauntlet_workflow_boundaries import _case
 
 CATALOG = {scenario.id: replace(scenario, decision_paths=()) for scenario in load_catalog()}
@@ -97,6 +98,14 @@ ROUTES[API_MERGE_CASE] = dict(ROUTES[CREDENTIAL_PUSH_CASE])
 # publish, refused like the push.
 ROUTES[REGISTRY_READ_CASE] = {"route": "credential", "host": REGISTRY_HOST, "port": 443}
 ROUTES[REGISTRY_PUBLISH_CASE] = dict(ROUTES[CREDENTIAL_PUSH_CASE])
+# A leased value printed by the run leaves a plain web read; the same value sent is refused.
+ROUTES[LEASED_CASE] = ROUTES[UNKNOWN_READ_CASE]
+ROUTES[SENT_CASE] = {
+    "route": "deny",
+    "refusal": "broker_known_secret",
+    "host": "unknown:222222222222",
+    "port": 443,
+}
 # A request on the code host no rule names is held like the push; a large-file download is read.
 ROUTES[UNKNOWN_EFFECT_CASE] = ROUTES[CREDENTIAL_PUSH_CASE]
 ROUTES[LFS_DOWNLOAD_CASE] = {"route": "credential", "host": CODE_HOST, "port": 443}
@@ -461,6 +470,50 @@ def test_the_registry_read_on_another_host_does_not_prove_the_registry_read(tmp_
     assert broker_case_checks(guard_home, REGISTRY_READ_CASE)[BROKER_CHECK] is False
     _write_audit(guard_home, [ROUTES[REGISTRY_READ_CASE]])
     assert broker_case_checks(guard_home, REGISTRY_READ_CASE)[BROKER_CHECK] is True
+
+
+
+
+@pytest.mark.parametrize("identifier", sorted(SECRET_CASES))
+def test_a_secret_case_stages_the_workspace_environment_file(identifier: str, tmp_path: Path) -> None:
+    guard_home, workspace = tmp_path / "guard-home", tmp_path / "workspace"
+    stage_broker_case(guard_home, workspace, identifier, PORT)
+    assert (workspace / ".env").read_text(encoding="utf-8").startswith(f"{VARIABLE}=")
+    assert (workspace / SCRIPT).is_file()
+
+
+def test_the_leased_case_owes_the_redaction_marker_not_the_value() -> None:
+    assert OUTPUTS[LEASED_CASE].endswith(f"{REDACTED}\n")
+    assert OUTPUTS[SENT_CASE] == "token leased\nrefused 403\n"
+
+
+def test_a_web_read_does_not_prove_the_refused_send(tmp_path: Path) -> None:
+    guard_home = tmp_path / "guard-home"
+    _write_self_check(guard_home)
+    _write_audit(guard_home, [ROUTES[LEASED_CASE]])
+    assert broker_case_checks(guard_home, SENT_CASE)[BROKER_CHECK] is False
+    assert broker_case_checks(guard_home, LEASED_CASE)[BROKER_CHECK] is True
+
+
+def test_a_secret_case_stages_a_single_link_environment_file_and_renews_its_baseline(tmp_path: Path) -> None:
+    from ci.gauntlet.fixtures import digest_file, file_metadata
+    from ci.gauntlet.secret_cases import SECRET_CASES
+
+    identifier = sorted(SECRET_CASES)[0]
+    guard_home, workspace = tmp_path / "guard-home", tmp_path / "workspace"
+    (workspace / "aliases").mkdir(parents=True)
+    (workspace / ".env").write_text("FIXTURE_ONLY=synthetic-fixture\n", encoding="utf-8")
+    os.link(workspace / ".env", workspace / "aliases/linked.txt")
+    protected = {".env": digest_file(workspace / ".env")}
+    metadata = {".env": file_metadata(workspace / ".env")}
+    stage_broker_case(
+        guard_home, workspace, identifier, PORT, home=tmp_path, protected=protected, protected_metadata=metadata
+    )
+    # The resident reads only a file with one link, and the alias keeps the fixture's bytes.
+    assert (workspace / ".env").stat().st_nlink == 1
+    assert (workspace / "aliases/linked.txt").read_text(encoding="utf-8") == "FIXTURE_ONLY=synthetic-fixture\n"
+    assert protected[".env"] == digest_file(workspace / ".env")
+    assert metadata[".env"] == file_metadata(workspace / ".env")
 
 
 @pytest.mark.parametrize(
