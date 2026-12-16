@@ -21,15 +21,34 @@ the scanner.
 ### skills-dir-missing
 The declared skills directory is missing. Remove the stale declaration or add the directory with valid skill files.
 
+### skill-resource-unavailable
+The scanner could not check the entire layout of `scripts/`, `references/` or `assets/`.
+These folders are optional. If included, bundle regular files in readable directories.
+Replace links or special files and exclude build output. Each folder has a limit of
+4,096 entries across 32 levels of subdirectories. This check inspects file types,
+including items without a Markdown link. It never runs scripts or reads asset contents.
+The report marks coverage as partial and names only the affected folder and skill.
+
 ### skill-frontmatter-invalid
 A skill document has invalid or incomplete frontmatter. Correct the field named in the finding.
 For standalone skills, review the optional field constraints in the [Agent Skills specification](https://agentskills.io/specification#frontmatter).
+
+### skill-optional-field-invalid
+A skill bundled in a portable plugin has an optional field that other hosts may misread.
+Use strings for `license`, `compatibility` and `allowed-tools`. Keep `compatibility` between 1 and 500 characters.
+Use string keys and values in `metadata`, for example `version: '12'`. This advisory costs no points.
+[Agent Skills optional fields](https://agentskills.io/specification#frontmatter)
 
 ### skill-local-reference-unavailable
 A local Markdown link or image in a standalone `SKILL.md` has an invalid path or points to a missing or unbundled item.
 Bundle the intended item with the skill and link to it as `references/guide.md` or another path relative to
 the skill directory. The scanner checks existence and containment without reading the target or fetching
 external links. The link check reports partial coverage when the Markdown body exceeds 64 KiB.
+
+The separate instruction check also reviews up to 16 local Markdown documents linked directly
+from each skill for requests to share secrets in chat. It reads up to 64 KiB per document and
+reports the source link in `SKILL.md`. It skips images and external URLs, never follows a second
+link, and marks the review incomplete if a document exceeds a limit or uses a symlink.
 [Agent Skills file references](https://agentskills.io/specification#file-references)
 
 ## Security

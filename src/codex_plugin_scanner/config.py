@@ -87,7 +87,10 @@ def load_baseline_rule_ids(plugin_dir: Path, baseline_path: str | None) -> froze
     if not path.exists():
         return frozenset()
 
-    content = path.read_text(encoding="utf-8").strip()
+    try:
+        content = path.read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeError) as exc:
+        raise ConfigError(f"Failed to read baseline '{path}': {exc}") from exc
     if not content:
         return frozenset()
 

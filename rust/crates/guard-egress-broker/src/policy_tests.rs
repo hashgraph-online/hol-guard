@@ -15,6 +15,10 @@ fn context(profile: Profile) -> Context {
         credentials: Credentials::default(),
         reserved_ports: [7000, 5474].into_iter().collect(),
         outbox: None,
+        exchanges: Default::default(),
+        packs: Default::default(),
+        release: None,
+        packages: None,
     }
 }
 
@@ -54,6 +58,37 @@ fn a_registry_the_repository_names_is_read_and_never_tunnelled() {
             Route::Tunnel(PinSource::UserRegistry)
         );
     }
+}
+
+#[test]
+fn a_registry_the_repository_names_with_a_lent_token_takes_the_credential_rule() {
+    let lent = Lent::new(
+        CredentialFamilyV1::PackageRegistry,
+        "example-user".into(),
+        "synthetic-lent-secret-value".into(),
+    )
+    .unwrap();
+    let context = Context {
+        pins: Pins::derive(&PinInputs {
+            project_registries: vec!["https://registry.example.test/".into()],
+            ..PinInputs::default()
+        }),
+        credentials: Credentials::new(
+            [(Host::Name("registry.example.test".into()), lent)]
+                .into_iter()
+                .collect(),
+        ),
+        ..context(Profile::Strict)
+    };
+    assert_eq!(
+        route(&context, &at("registry.example.test:443")),
+        Route::Credential(PinSource::ProjectRegistry)
+    );
+    // Any other port stays a plain read: the broker cannot lend there.
+    assert_eq!(
+        route(&context, &at("registry.example.test:8443")),
+        Route::WebRead
+    );
 }
 
 #[test]
@@ -205,4 +240,111 @@ fn refusal_codes_are_distinct() {
     ];
     let codes: BTreeSet<_> = all.iter().map(|r| r.code()).collect();
     assert_eq!(codes.len(), all.len());
+}
+
+#[test]
+fn a_secret_destination_is_terminated_on_443_only() {
+    let mut exchanges = crate::exchange::Exchanges::default();
+    exchanges.bind(
+        Host::parse("api.example.test").unwrap(),
+        zeroize::Zeroizing::new("synthetic-exchange-value-0001".to_owned()),
+    );
+    for profile in [Profile::Strict, Profile::Standard] {
+        let context = Context {
+            exchanges: exchanges.clone(),
+            ..context(profile)
+        };
+        assert_eq!(
+            route(&context, &at("api.example.test:443")),
+            Route::Credential(PinSource::SecretDestination)
+        );
+        assert_ne!(
+            route(&context, &at("api.example.test:8443")),
+            Route::Credential(PinSource::SecretDestination)
+        );
+        // A pinned host keeps its own source.
+        assert_eq!(
+            route(&context, &at("docs.example.test:443")),
+            Route::Tunnel(PinSource::ReadCatalog)
+        );
+    }
+}
+
+#[test]
+fn package_registries_are_mediated_only_when_the_session_checks_packages() {
+    let packages = std::sync::Arc::new(crate::registry_verdict::Packages::new(
+        crate::registry_verdict::DEFAULT_MIN_RELEASE_AGE,
+    ));
+    let pins = Pins::derive(&PinInputs {
+        user_registries: vec!["https://npm.example.test/".into()],
+        project_registries: vec!["https://mirror.example.test/".into()],
+        catalog_hosts: vec!["registry.npmjs.org".into(), "docs.example.test".into()],
+        ..PinInputs::default()
+    });
+    let checked = Context {
+        pins: pins.clone(),
+        packages: Some(packages),
+        ..context(Profile::Standard)
+    };
+    let unchecked = Context {
+        pins,
+        ..context(Profile::Standard)
+    };
+    for (host, source) in [
+        ("npm.example.test:443", PinSource::UserRegistry),
+        ("mirror.example.test:443", PinSource::ProjectRegistry),
+        ("registry.npmjs.org:443", PinSource::ReadCatalog),
+    ] {
+        assert_eq!(
+            route(&checked, &at(host)),
+            Route::Registry(source),
+            "{host}"
+        );
+        assert_ne!(
+            route(&unchecked, &at(host)),
+            Route::Registry(source),
+            "{host}"
+        );
+    }
+    // A catalog host that is not a package registry keeps its tunnel.
+    assert_eq!(
+        route(&checked, &at("docs.example.test:443")),
+        Route::Tunnel(PinSource::ReadCatalog)
+    );
+    // A catalog host a registry setting also names is mediated.
+    let shared = Context {
+        pins: Pins::derive(&PinInputs {
+            project_registries: vec!["https://docs.example.test/npm/".into()],
+            catalog_hosts: vec!["docs.example.test".into()],
+            ..PinInputs::default()
+        }),
+        ..checked
+    };
+    assert_eq!(
+        route(&shared, &at("docs.example.test:443")),
+        Route::Registry(PinSource::ReadCatalog)
+    );
+    // A secret bound to a checked registry keeps the registry's check.
+    let mut exchanges = crate::exchange::Exchanges::default();
+    exchanges.bind(
+        Host::parse("docs.example.test").unwrap(),
+        zeroize::Zeroizing::new("synthetic-exchange-value-0003".to_owned()),
+    );
+    let bound = Context {
+        exchanges,
+        ..shared
+    };
+    assert_eq!(
+        route(&bound, &at("docs.example.test:443")),
+        Route::Registry(PinSource::ReadCatalog)
+    );
+}
+
+#[test]
+fn the_catalog_names_its_package_registries() {
+    assert!(package_host(&Host::parse("registry.npmjs.org").unwrap()));
+    assert!(package_host(
+        &Host::parse("files.pythonhosted.org").unwrap()
+    ));
+    assert!(!package_host(&Host::parse("github.com").unwrap()));
 }

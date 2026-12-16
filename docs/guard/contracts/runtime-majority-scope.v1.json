@@ -1108,7 +1108,6 @@
         "category": "async_control_plane",
         "path": "src/codex_plugin_scanner/guard/continuation_runtime.py",
         "symbols": [
-          "_run_store_continuation_plan",
           "continue_request_after_application",
           "_persist_attempt",
           "_notify_manual_retry"
