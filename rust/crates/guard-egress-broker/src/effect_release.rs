@@ -196,7 +196,7 @@ pub(crate) fn http_target_digest(host: &str, method: &str, target: &str) -> Opti
 }
 
 /// SHA-256 over length-prefixed parts, so no two part lists collide.
-fn digest(parts: &[&[u8]]) -> Option<Sha256Hex> {
+pub(crate) fn digest(parts: &[&[u8]]) -> Option<Sha256Hex> {
     let mut hasher = Sha256::new();
     for part in parts {
         hasher.update((part.len() as u64).to_be_bytes());

@@ -51,6 +51,20 @@ retry does not add a second one, even when the registry serves different bytes. 
 at most 256 holds. Past that, a held artifact is still refused but not recorded, so the hold list
 is not a complete record of everything refused.
 
+### A hold is a review
+
+A held artifact raises a `package.install.held` review through the session's saved answers. The
+card names the registry, the ecosystem, package and version, why it was held, when the version was
+published if the cache knows, and whether the package runs code at install: an npm tarball's
+`package.json` install scripts are read from the bytes the broker holds, a Python wheel runs none,
+and a source archive runs its own setup code. When the broker cannot read the tarball, the card says
+so rather than guessing.
+
+The answer binds the registry, ecosystem, name, version and the integrity of the served bytes. Allow
+once hands on that one download; Always allow hands on the same bytes from the same registry on every
+later install. A different version, other bytes, or another registry asks again. An answer never
+releases a blocked verdict, and on an unattended host the hold stays a refusal.
+
 ### Minimum release age
 
 The default minimum release age is **72 hours**. It covers the window in which most malicious
@@ -62,7 +76,8 @@ skips it too, so a person who needs a same-day release can let it through.
 ### Why it is off by default
 
 With an empty verdict cache every package a lockfile does not pin is held. The gate flag stays off
-until the verdict feed fills the cache and a held package can be approved from its review card.
+until the verdict feed fills the cache, so a fresh install does not raise a review for every
+unpinned package.
 
 ## Consequences
 
@@ -76,5 +91,5 @@ until the verdict feed fills the cache and a held package can be approved from i
 ## Open work
 
 - The verdict feed that fills `package-verdicts-v1.json`.
-- Turning a hold into a review whose approval writes an approved verdict.
+- Showing the publisher on the review card, which waits on the verdict feed.
 - Mediating a registry that also takes a lent credential.

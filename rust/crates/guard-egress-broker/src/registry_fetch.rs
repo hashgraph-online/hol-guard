@@ -152,6 +152,33 @@ pub(crate) fn fetch(box_tls: &mut BoxTls, request: &Request<'_>) -> Event {
     match packages.decide(name, &artifact, &integrity, OffsetDateTime::now_utc()) {
         Decision::Pass => hand_on(box_tls, &read.raw, through),
         Decision::Held(reason) => {
+            // A saved answer for these exact bytes releases them; otherwise
+            // the person gets a review that names the package (GSB-T182).
+            let now = OffsetDateTime::now_utc().unix_timestamp();
+            let age = packages
+                .published(&artifact)
+                .and_then(|published| u64::try_from(now.checked_sub(published)?).ok());
+            let served = crate::package_effect::Served {
+                registry: name,
+                artifact: &artifact,
+                integrity: &integrity.sha512,
+                target: &head.target,
+                body: &read.body,
+            };
+            let effect = crate::package_effect::held(&session.id, &served, reason, age);
+            let releaser = session.context.release.as_deref();
+            if let Some(effect) = effect.as_ref() {
+                if crate::effect_release::check(releaser, effect).releases() {
+                    let event = hand_on(box_tls, &read.raw, through);
+                    if let Some(releaser) = releaser {
+                        releaser.settled(effect, event.received > 0);
+                    }
+                    return Event {
+                        effect: Some(crate::package_effect::CLASS),
+                        ..event
+                    };
+                }
+            }
             packages.hold(&Hold {
                 artifact,
                 integrity: integrity.sha512,

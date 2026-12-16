@@ -388,6 +388,15 @@ impl Packages {
         }
     }
 
+    /// When the version a clean verdict covers was published, in Unix
+    /// seconds, if the cache knows.
+    pub fn published(&self, artifact: &Artifact) -> Option<i64> {
+        match self.verdicts.get(artifact)? {
+            Verdict::Clean { published, .. } => *published,
+            Verdict::Bad { .. } => None,
+        }
+    }
+
     /// Record a hold. `false` when this artifact was already held in the
     /// session, whatever bytes were served the second time, so the person
     /// is asked once per artifact. The fetch is refused either way.

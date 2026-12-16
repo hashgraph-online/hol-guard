@@ -10,6 +10,7 @@ use std::net::{SocketAddr, TcpListener};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
+use guard_egress_broker::effect_release::{EffectRelease, HeldEffect, Release};
 use guard_egress_broker::pins::PinInputs;
 use guard_egress_broker::registry_verdict::{
     Artifact, Ecosystem, Integrity, Packages, Verdict, DEFAULT_MIN_RELEASE_AGE,
@@ -361,4 +362,74 @@ fn a_registry_that_repeats_an_exchanged_value_never_hands_it_to_the_box() {
     // The registry did receive the value: the screen, not the exchange,
     // kept it from the box.
     assert!(setup.seen.lock().unwrap()[0].contains(VALUE));
+}
+
+/// A store of saved answers: it records each review it is asked to raise
+/// and releases what `answer` says.
+#[derive(Debug)]
+struct Reviews {
+    answer: Release,
+    asked: Mutex<Vec<HeldEffect>>,
+}
+
+impl EffectRelease for Reviews {
+    fn release(&self, _effect: &HeldEffect) -> Release {
+        self.answer
+    }
+
+    fn ask(&self, effect: &HeldEffect) {
+        self.asked.lock().unwrap().push(effect.clone());
+    }
+}
+
+fn reviewed(answer: Release) -> (Context, Arc<Reviews>) {
+    let reviews = Arc::new(Reviews {
+        answer,
+        asked: Mutex::new(Vec::new()),
+    });
+    let (mut context, _) = context(Packages::new(DEFAULT_MIN_RELEASE_AGE));
+    context.release = Some(reviews.clone());
+    (context, reviews)
+}
+
+#[test]
+fn a_held_artifact_raises_a_review_that_names_the_package() {
+    let setup = setup();
+    let (context, reviews) = reviewed(Release::Ask);
+    let (status, refusal, body) = request(&setup, context, TGZ);
+    assert_eq!((status, refusal.as_str()), (403, "broker_package_held"));
+    assert!(!body.windows(TARBALL.len()).any(|window| window == TARBALL));
+    let asked = reviews.asked.lock().unwrap();
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0].binding.class.as_str(), "package.install.held");
+    assert_eq!(asked[0].preview.destination, REGISTRY);
+    assert_eq!(asked[0].preview.items[0], "npm example-widget 1.0.0");
+}
+
+#[test]
+fn an_approved_artifact_reaches_the_box() {
+    let setup = setup();
+    let (context, reviews) = reviewed(Release::Always);
+    let (status, _, body) = request(&setup, context, TGZ);
+    assert_eq!(status, 200);
+    assert!(body.windows(TARBALL.len()).any(|window| window == TARBALL));
+    assert!(reviews.asked.lock().unwrap().is_empty());
+    let event = setup.rig.audit.wait_for("registry");
+    assert_eq!(event.effect, Some("package.install.held"));
+}
+
+#[test]
+fn an_approval_never_releases_a_bad_verdict() {
+    let setup = setup();
+    let (mut context, _) = reviewed(Release::Always);
+    let mut packages = Packages::new(DEFAULT_MIN_RELEASE_AGE);
+    packages.verdict(
+        widget("1.0.0"),
+        Verdict::Bad {
+            reason: "synthetic".into(),
+        },
+    );
+    context.packages = Some(Arc::new(packages));
+    let (status, refusal, _) = request(&setup, context, TGZ);
+    assert_eq!((status, refusal.as_str()), (403, "broker_package_blocked"));
 }
