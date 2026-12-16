@@ -10,11 +10,15 @@ import re
 from .guard.strict_json_pairs import unique_json_object
 from .integrations.scanner_subprocess import ScannerProcessResult
 from .mcp_skill_integrity import SkillFile, has_skill_manifest
+from .mcp_stdio_capabilities import (
+    _DISCOVERY_FIELDS,
+    MCP_PROTOCOL_VERSIONS,
+    _valid_legacy_mcp_initialization,
+    _valid_modern_mcp_discovery,
+)
 from .mcp_tool_schema import has_tool_schema
 from .version import __version__
 
-MCP_PROTOCOL_VERSIONS = ("2026-07-28", "2025-11-25")
-_DISCOVERY_FIELDS = ("tools", "resources", "prompts")
 _SKILLS_EXTENSION = "io.modelcontextprotocol/skills"
 _MAX_DISCOVERY_PAGES = 4
 _MAX_CURSOR_LENGTH = 1024
@@ -255,19 +259,6 @@ def _mcp_trace_summary(
     return json.dumps(summary, sort_keys=True, separators=(",", ":"))
 
 
-def _valid_modern_mcp_discovery(result: object) -> bool:
-    if not isinstance(result, dict):
-        return False
-    supported_versions = result.get("supportedVersions")
-    return (
-        result.get("resultType") == "complete"
-        and isinstance(result.get("capabilities"), dict)
-        and isinstance(supported_versions, list)
-        and all(isinstance(version, str) for version in supported_versions)
-        and MCP_PROTOCOL_VERSIONS[0] in supported_versions
-    )
-
-
 def _advertises_skills(result: dict[str, object] | None) -> bool:
     capabilities = result.get("capabilities") if result else None
     if not isinstance(capabilities, dict) or not isinstance(capabilities.get("resources"), dict):
@@ -422,7 +413,7 @@ class _McpDiscoveryPages:
         if self.protocol == MCP_PROTOCOL_VERSIONS[0]:
             if not _valid_modern_mcp_discovery(handshake):
                 return b"", True
-        elif not isinstance(handshake, dict) or handshake.get("protocolVersion") != self.protocol:
+        elif not _valid_legacy_mcp_initialization(handshake):
             return b"", True
         if len(self.sent_ids) == 1:
             if self.protocol == MCP_PROTOCOL_VERSIONS[1]:
