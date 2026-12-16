@@ -98,8 +98,9 @@ socket and broker route.
 
 `sync_session_overlay` runs inside the VM, as the Linux runtime from the read-only share. It reads
 the upper layer on the VM's disk and writes passing changes back to the workspace through the
-bound lower path, where they land owned by the host user. Undo records go to the session directory
-share. A held or conflicting change stays on the VM's disk. The host keeps the session directory,
+bound lower path, where they land owned by the host user. Undo records stay on the VM's disk,
+owned by VM root, since the journal refuses a directory another user owns; the share belongs to
+the host user. A held or conflicting change stays on the VM's disk too. The host keeps the session directory,
 and the count the launcher reports, until the user resolves it.
 
 ### 5. Start-up cost

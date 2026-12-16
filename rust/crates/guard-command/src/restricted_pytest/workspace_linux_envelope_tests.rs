@@ -30,6 +30,8 @@ fn input(root: &Path) -> EnvelopeInput {
         trust_dir: None,
         home: Some(root.join("home")),
         guard_home: Some(root.join("home/.guard")),
+        premounted: None,
+        probe: None,
         command: vec!["/opt/harness/bin/agent".to_owned()],
         _search_path: String::new(),
     }
@@ -55,6 +57,71 @@ fn the_harness_runs_on_an_overlay_at_the_workspace_path_with_its_state_bound() {
     let upper = root.join("session/upper").to_string_lossy().into_owned();
     assert!(!after(&argv, "--bind", &upper));
     assert!(!argv.iter().any(|value| value == "--share-net"));
+}
+
+#[test]
+fn inside_the_strict_vm_the_box_binds_the_mounted_overlay_and_maps_the_host_user() {
+    let root = root("premounted");
+    let mut input = input(&root);
+    input.premounted = Some(BoxIds { uid: 501, gid: 20 });
+    // Any root-owned file no one else can write stands in for the marker.
+    let argv = envelope_argv_in(&input, Path::new("/etc/passwd")).unwrap();
+    let ws = root.join("ws").to_string_lossy().into_owned();
+    assert!(after(&argv, "--bind", &ws));
+    assert!(!argv.iter().any(|value| value == "--overlay-src"));
+    assert!(after(&argv, "--unshare-user", "--uid"));
+    assert!(after(&argv, "--uid", "501"));
+    assert!(after(&argv, "--gid", "20"));
+    assert!(argv.iter().any(|value| value == "--unshare-all"));
+    assert!(!argv.iter().any(|value| value == "--share-net"));
+}
+
+#[test]
+fn the_conformance_probe_is_bound_at_its_own_path() {
+    let root = root("probe");
+    let probe = root.join("tools/hol-guard-runtime");
+    std::fs::write(&probe, "").unwrap();
+    let mut input = input(&root);
+    input.probe = Some(probe.clone());
+    let argv = envelope_argv(&input).unwrap();
+    let text = probe.to_string_lossy().into_owned();
+    assert!(argv.windows(3).any(|triple| triple[0] == "--ro-bind"
+        && triple[1] == text
+        && triple[2] == ENVELOPE_PROBE));
+    // A probe inside the workspace could be the box's own file.
+    let planted = root.join("ws/hol-guard-runtime");
+    std::fs::write(&planted, "").unwrap();
+    input.probe = Some(planted);
+    assert!(envelope_argv(&input).is_err());
+}
+
+#[test]
+fn the_premounted_mode_is_refused_outside_the_strict_vm_or_for_root() {
+    let root = root("premounted-refused");
+    let mut input = input(&root);
+    input.premounted = Some(BoxIds { uid: 501, gid: 20 });
+    // No marker, and a marker the user could have written.
+    let forged = root.join("marker");
+    std::fs::write(&forged, "strict\n").unwrap();
+    for marker in [root.join("missing"), forged] {
+        assert!(envelope_argv_in(&input, &marker).is_err());
+    }
+    input.premounted = Some(BoxIds { uid: 0, gid: 20 });
+    assert!(envelope_argv_in(&input, Path::new("/etc/passwd")).is_err());
+    // The operation itself checks the real marker path.
+    let request = json!({
+        "backend_executable": "/bin/sh",
+        "workspace": root.join("ws"),
+        "upper": root.join("session/upper"),
+        "work": root.join("session/work"),
+        "exec_roots": [],
+        "premounted": {"uid": 501, "gid": 20},
+        "command": ["agent"],
+    });
+    if !Path::new(STRICT_VM_MARKER).exists() {
+        let reply = evaluate("session_envelope_argv", &request).unwrap();
+        assert!(reply.get("value").is_none());
+    }
 }
 
 #[test]

@@ -22,6 +22,11 @@ pub const ENVELOPE_HOOK_SOCKET: &str = "/run/guard-hook/session.sock";
 pub const ENVELOPE_BROKER_SOCKET: &str = "/run/guard-egress/broker.sock";
 /// Where the envelope sees the broker's certificate files.
 pub const ENVELOPE_TRUST_DIR: &str = "/run/guard-egress/trust";
+/// Where the envelope sees the conformance probe (GSB-T213).
+pub const ENVELOPE_PROBE: &str = "/run/guard-probe/hol-guard-runtime";
+/// The file the strict provider's provisioning writes, as VM root, into the
+/// VM it starts (ADR 0033). A premounted envelope runs only where it exists.
+pub const STRICT_VM_MARKER: &str = "/etc/hol-guard/strict-vm";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -56,10 +61,36 @@ struct EnvelopeInput {
     home: Option<PathBuf>,
     #[serde(default)]
     guard_home: Option<PathBuf>,
+    /// Set inside the strict provider's VM, where VM root has already
+    /// mounted the overlay at the workspace path (ADR 0033): the box binds
+    /// that mount instead of building one, and maps its user to these ids.
+    #[serde(default)]
+    premounted: Option<BoxIds>,
+    /// The runtime, bound read-only for `sandbox envelope --check` to run
+    /// its conformance probe.
+    #[serde(default)]
+    probe: Option<PathBuf>,
     command: Vec<String>,
     /// Added to every request by the Python bridge; unused here.
     #[serde(default, rename = "search_path")]
     _search_path: String,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BoxIds {
+    uid: u32,
+    gid: u32,
+}
+
+/// Whether `marker` is the strict provider's marker: a regular file owned
+/// by root that no one else can write. A user-owned imitation is refused,
+/// so the premounted mode is never taken outside the provider's VM.
+fn strict_vm(marker: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::symlink_metadata(marker).is_ok_and(|metadata| {
+        metadata.file_type().is_file() && metadata.uid() == 0 && metadata.mode() & 0o022 == 0
+    })
 }
 
 /// Whether `a` and `b` share no subtree.
@@ -151,6 +182,25 @@ fn bind(argv: &mut Vec<String>, option: &str, source: &Path, target: &str) {
 }
 
 fn envelope_argv(input: &EnvelopeInput) -> Result<Vec<String>, RestrictedPytestError> {
+    envelope_argv_in(input, Path::new(STRICT_VM_MARKER))
+}
+
+fn envelope_argv_in(
+    input: &EnvelopeInput,
+    marker: &Path,
+) -> Result<Vec<String>, RestrictedPytestError> {
+    if let Some(ids) = input.premounted {
+        if !strict_vm(marker) {
+            return Err(unavailable(
+                "A premounted session envelope runs only inside the strict provider's VM.",
+            ));
+        }
+        // The box user is never root: root in the box would be root over
+        // the workspace share.
+        if ids.uid == 0 || ids.gid == 0 {
+            return Err(invalid());
+        }
+    }
     let layers = [&input.workspace, &input.upper, &input.work];
     if layers.iter().any(|path| !path.is_absolute())
         || input.command.is_empty()
@@ -213,7 +263,22 @@ fn envelope_argv(input: &EnvelopeInput) -> Result<Vec<String>, RestrictedPytestE
         bind(&mut argv, "--ro-bind", file, &text);
     }
     let workspace = input.workspace.to_string_lossy().into_owned();
-    argv.extend(overlay_argv(&workspace, &input.upper, &input.work));
+    match input.premounted {
+        // VM root mounted the overlay here; the box maps its own user to
+        // the host user's ids, so copy-up runs as VM root outside the box
+        // while the box holds no capability beyond its namespace.
+        Some(ids) => {
+            bind(&mut argv, "--bind", &input.workspace, &workspace);
+            argv.extend([
+                "--unshare-user".to_owned(),
+                "--uid".to_owned(),
+                ids.uid.to_string(),
+                "--gid".to_owned(),
+                ids.gid.to_string(),
+            ]);
+        }
+        None => argv.extend(overlay_argv(&workspace, &input.upper, &input.work)),
+    }
     argv.extend(masks::mount_argv(found, documents));
     if let Some(hook) = &input.hook_socket {
         if !socket(hook) || !sidecar(input, hook) {
@@ -248,6 +313,12 @@ fn envelope_argv(input: &EnvelopeInput) -> Result<Vec<String>, RestrictedPytestE
             &broker.forwarder,
             EGRESS_FORWARDER_IN_BOX,
         );
+    }
+    if let Some(probe) = &input.probe {
+        if !regular_file(probe) || !sidecar(input, probe) {
+            return Err(invalid());
+        }
+        bind(&mut argv, "--ro-bind", probe, ENVELOPE_PROBE);
     }
     argv.extend(["--chdir".to_owned(), workspace, "--".to_owned()]);
     if let Some(broker) = &input.broker {

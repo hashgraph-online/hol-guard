@@ -45,8 +45,10 @@ fn the_hook_socket_answers_every_event_without_a_decision() {
 #[test]
 fn the_harness_environment_names_the_hook_socket_and_little_else() {
     let root = temp("env");
-    let environment: std::collections::BTreeMap<_, _> =
-        environment(None, &root).unwrap().into_iter().collect();
+    let environment: std::collections::BTreeMap<_, _> = environment(&PASSED, None, &root)
+        .unwrap()
+        .into_iter()
+        .collect();
     assert_eq!(
         environment
             .get("HOL_GUARD_ENVELOPE_HOOK_SOCKET")
