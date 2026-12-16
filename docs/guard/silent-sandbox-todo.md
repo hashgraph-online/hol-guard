@@ -267,6 +267,7 @@ Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the
 
 - [ ] **GSB-T170** Profile data for each supported harness: delivery, state and configuration locations, provider hosts, own-sandbox switch, built-in tools with typed arguments, host UI tools.
   - Progress: built-in profiles for claude-code, codex, cursor and omp (`harness_profile_set.rs`), each bound-checked at load. The hook-only harnesses (grok, devin, opencode, qoder, zcode) have none yet and report `no_harness_profile`, so they stay advisory.
+  - 2026-12-16: the hook-only harnesses (devin, grok, opencode, qoder, zcode) now have built-in profiles for macOS and Linux with their hook-rewrite route, state locations, provider hosts and shell tool. They stay advisory until their pairs qualify (GSB-T171). Open: host UI tools for harnesses other than claude-code, and typed file tools beyond the shell for the hook-only harnesses.
 - [ ] **GSB-T171** Conformance kit: the escape suite and the developer-experience suite run against a profile. Concretely: the scripted Gauntlet driver over the whole catalog with that harness's delivery path, plus that harness's live Gauntlet lane in enforced mode. The live lanes already run each agent CLI with its own approvals and sandbox off, which is the configuration PRD H13 prescribes.
   - Open: the pair gate is in place (`QUALIFIED_PAIRS`, empty), but the conformance run that fills it needs the live lanes in enforced mode.
 - [x] **GSB-T172** Mode label (enforced, harness-contained, advisory) in the CLI, Desktop and the health report.
