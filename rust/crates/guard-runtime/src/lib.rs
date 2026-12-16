@@ -373,7 +373,6 @@ mod contained_egress_forward;
 #[cfg(unix)]
 mod contained_egress_self_check;
 mod contained_entry_cli;
-mod sandbox_mode_cli;
 #[cfg(unix)]
 mod contained_op;
 mod contained_output_match;
@@ -954,6 +953,7 @@ mod pyyaml_dump;
 mod restricted_backend;
 mod runtime_output;
 mod runtime_output_directory;
+mod sandbox_mode_cli;
 #[allow(dead_code)]
 mod secret_audit;
 mod secret_broker;
