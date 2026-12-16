@@ -76,6 +76,9 @@ pub struct ApprovalResolutionPlanBrowserIntentV1 {
     /// Present only when the stored flags were a list; every item stringified.
     #[serde(default)]
     pub sensitive_surface_flags: Option<Vec<String>>,
+    /// The high-stakes step kind the filed intent named (PRD B3), bound into the saved allow.
+    #[serde(default)]
+    pub step_kind: Option<String>,
 }
 
 /// The stored approval request, narrowed to the fields the plan reads.
