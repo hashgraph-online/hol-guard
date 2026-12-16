@@ -94,6 +94,31 @@ def test_budget_preserves_other_directory_checks(tmp_path, monkeypatch, limit):
     assert any("assets" in f.description for f in findings)
 
 
+def test_resource_folder_replaced_during_scan_cannot_pass(tmp_path, monkeypatch):
+    from codex_plugin_scanner.checks import skill_resources
+
+    root = _skill(tmp_path / "guide")
+    folder = root / "assets"
+    folder.mkdir()
+    outside = tmp_path / "unreported-outside"
+    outside.mkdir()
+    scan = os.scandir
+
+    def replace_before_listing(target):
+        try:
+            folder.rename(root / "saved")
+            folder.symlink_to(outside, target_is_directory=True)
+        except (NotImplementedError, OSError):
+            pytest.skip("directory replacement unavailable")
+        return scan(target)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "scandir", replace_before_listing)
+        check, gap = skill_resources.check_skill_resources(root, "skill-resources:1")
+    assert not check.completed and gap and gap.status == "partial"
+    assert "unreported-outside" not in repr((check, gap))
+
+
 def test_directory_read_failure_is_redacted(tmp_path, monkeypatch):
     from codex_plugin_scanner.checks import skill_resources
 
