@@ -230,6 +230,7 @@ function ReadyBody(props) {
         ", but not on the version Guard connects."
       ] }),
       preview.pinNote ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: preview.pinNote }) : null,
+      preview.unrecordedNote ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: preview.unrecordedNote }) : null,
       /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
         "Settings file: ",
         preview.settingsPath
