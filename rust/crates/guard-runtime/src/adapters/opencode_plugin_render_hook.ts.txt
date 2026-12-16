@@ -113,6 +113,34 @@ function guardBlockMessage(stdout: string, stderr: string): string {
 }
 
 /**
+ * Guard answers a call it runs in its sandbox with the command that runs it
+ * there. OpenCode has no hook answer that replaces a call's input, so the
+ * plugin replaces the command itself. It marks every call it sends with
+ * `guard_applies_updated_input`, and Guard routes only a marked call, so a
+ * plugin that would keep the original command never gets that answer.
+ */
+const GUARD_ROUTED_REASON = "native_contained_execution_routed";
+
+function applyGuardRoute(args: Record<string, unknown>, stdout: string, tool: string): void {
+  const payload = parseGuardPayload(stdout);
+  if (payload === null || payload.reason_code !== GUARD_ROUTED_REASON) {
+    return;
+  }
+  const output = payload.hookSpecificOutput;
+  const updated =
+    output && typeof output === "object" ? (output as { updatedInput?: unknown }).updatedInput : undefined;
+  const command =
+    updated && typeof updated === "object" ? (updated as { command?: unknown }).command : undefined;
+  if (typeof command !== "string" || !command.trim()) {
+    throw new Error(
+      `HOL Guard sent this ${tool} command to its sandbox but did not say how to run it there. ` +
+        "Run `hol-guard update` in a host terminal outside OpenCode, then restart OpenCode.",
+    );
+  }
+  args.command = command;
+}
+
+/**
  * The tool input Guard reviews. OpenCode's own `bash` tool carries the
  * model's one-line `description` of the command, which the review card shows
  * as the agent's words. Only that tool sends it: Guard binds a `bash`
@@ -163,6 +191,7 @@ export const HolGuardPretoolPlugin = async ({
             cwd: workspace,
             workspace_root: directory || process.cwd(),
             source_scope: directory?.trim() ? "project" : "global",
+            guard_applies_updated_input: true,
           },
           deadlineMs,
         );
@@ -177,6 +206,7 @@ export const HolGuardPretoolPlugin = async ({
         );
       }
       if (result.exitCode === 0) {
+        applyGuardRoute(output.args, result.stdout, input.tool);
         return;
       }
       if (result.exitCode === 1) {
