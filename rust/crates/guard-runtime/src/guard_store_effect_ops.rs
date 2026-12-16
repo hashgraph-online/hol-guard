@@ -124,15 +124,19 @@ impl EffectRelease for StoreRelease {
     }
 
     fn settled(&self, effect: &HeldEffect, sent: bool) {
-        let spent = self
-            .spent
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(effect.binding.digest.as_str());
+        let digest = effect.binding.digest.as_str();
+        let mut spent = self.spent.lock().unwrap_or_else(|e| e.into_inner());
         // A release that never reached the remote gives its Allow once back,
-        // as it was signed: the identical retry is released by it again.
-        if let (false, Some(spent), Some(connection)) = (sent, spent, self.connect()) {
-            let _ = restore(&connection, &spent);
+        // as it was signed: the identical retry is released by it again. The
+        // copy is kept until the answer is back in the store, so a store that
+        // could not be written loses nothing a later settle could restore.
+        let restored = sent
+            || spent.get(digest).is_none_or(|answer| {
+                self.connect()
+                    .is_some_and(|connection| restore(&connection, answer).is_ok())
+            });
+        if restored {
+            spent.remove(digest);
         }
     }
 }

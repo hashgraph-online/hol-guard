@@ -30,17 +30,19 @@ const STATE_REASON: &str = "HOL Guard refused a tool call that writes Guard's ow
 pub(super) fn refusal(
     action: &PreToolActionV1,
     signals: &GenericSignals,
+    cwd: Option<&str>,
 ) -> Option<PreToolResultV1> {
     if names_guard_origin(signals) {
         return Some(generic_result(action.clone(), "block", REASON_CODE, REASON));
     }
-    (action.action_type == PreToolActionTypeV1::FileWrite && writes_guard_home(signals))
+    (action.action_type == PreToolActionTypeV1::FileWrite && writes_guard_home(signals, cwd))
         .then(|| generic_result(action.clone(), "block", STATE_REASON_CODE, STATE_REASON))
 }
 
-/// Whether an absolute path the call names lies in the active Guard home,
-/// as named or as resolved. A relative path is left to the write review.
-fn writes_guard_home(signals: &GenericSignals) -> bool {
+/// Whether a path the call names lies in the active Guard home, as named or
+/// as resolved. A relative path is read from the call's working directory;
+/// without one it is left to the write review.
+fn writes_guard_home(signals: &GenericSignals, cwd: Option<&str>) -> bool {
     let Some(home) = current_guard_home() else {
         return false;
     };
@@ -49,9 +51,18 @@ fn writes_guard_home(signals: &GenericSignals) -> bool {
     signals
         .path_values
         .iter()
-        .map(Path::new)
-        .filter(|path| path.is_absolute())
+        .filter_map(|value| {
+            let path = Path::new(value);
+            if path.is_absolute() {
+                Some(path.to_path_buf())
+            } else {
+                cwd.map(Path::new)
+                    .filter(|cwd| cwd.is_absolute())
+                    .map(|cwd| cwd.join(path))
+            }
+        })
         .flat_map(|path| {
+            let path = path.as_path();
             let named = normalized(path);
             let folded = resolved(&named);
             // The system follows a link before it applies a later `..`, so

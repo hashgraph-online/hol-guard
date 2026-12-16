@@ -145,14 +145,14 @@ fn short_id(id: &str) -> &str {
     id.get(..12).unwrap_or(id)
 }
 
-/// The push's effect key and digest. The target names the remote and the
-/// refs; the payload is the push itself.
+/// The push's effect key, digest and target digest. The target names the
+/// remote and the refs; the payload is the push itself.
 pub(crate) fn effect(
     class: PushClass,
     remote: &PinnedRemote,
     push: &Push<'_>,
     payload: &str,
-) -> Option<(String, String)> {
+) -> Option<(String, String, String)> {
     let class_id = EffectClassId::try_from(class.id().to_owned()).ok()?;
     let mut refs: Vec<&str> = push.updates.iter().map(|u| u.name.as_str()).collect();
     refs.sort_unstable();
@@ -165,7 +165,11 @@ pub(crate) fn effect(
         compute_effect_key(&class_id, &target, credential.as_ref(), class.conditions()).ok()?;
     let payload = Sha256Hex::try_from(payload.to_owned()).ok()?;
     let digest = compute_effect_digest(&key, &payload).ok()?;
-    Some((key.as_str().to_owned(), digest.as_str().to_owned()))
+    Some((
+        key.as_str().to_owned(),
+        digest.as_str().to_owned(),
+        target.as_str().to_owned(),
+    ))
 }
 
 fn hash_hex(text: &str) -> Option<Sha256Hex> {
