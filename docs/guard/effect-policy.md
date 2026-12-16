@@ -38,11 +38,16 @@ session the next time a run asks for one, as changing the broker gate does.
 ## How rules combine
 
 - A selector is an exact class id (`git.push.tag`) or a dotted prefix (`cloud.*`).
-- A rule with `targetDigests` applies only to those targets. For an HTTP crossing the target is the
-  SHA-256 of the host, method and path, without the query. For a push it is the SHA-256 of the
-  pinned remote and the sorted names of the refs the push updates, the target in the push's effect
-  key.
-- Among the rules that match a crossing, the tightest outcome above the tier default wins.
+- A rule with `targetDigests` applies only to those targets, each a lowercase hex SHA-256:
+  - For an HTTP crossing the hashed bytes are the host, the method and the path without the query
+    or fragment, each preceded by its length as an eight-byte big-endian integer.
+  - For a push the hashed text is the pinned remote's id, a newline, and the sorted names of the
+    refs the push updates joined by newlines.
+
+  The digest is the target in the crossing's effect key, which a held review shows.
+- Among the rules that match a crossing, the tightest outcome wins. An outcome at or above the tier
+  default takes precedence over a relaxation, so when a `held` rule and a `silent` rule both match a
+  relaxable held class, `held` wins.
 - A rule may relax a class below its default only when the class table marks the class
   `relaxable`. Today that is `cloud.draft.held`, `cloud.update.held` and `mcp.tool.held`. No push
   class relaxes: a push takes the strictest class of everything it carries, so relaxing one push

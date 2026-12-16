@@ -30,9 +30,9 @@ function reviewHeading(review: EffectReview): string {
 }
 
 function savedMessage(review: EffectReview, released: boolean): string {
-  if (review.kind === "proposal") return "Saved. The next attempt goes through.";
+  if (review.kind === "proposal") return "Saved. Guard uses your answer the next time the agent tries this, unless your policy refuses it.";
   if (released) return "Saved and released.";
-  return "Saved. Guard releases it on the agent's next attempt.";
+  return "Saved. Guard uses your answer when the agent tries again, unless your policy refuses it.";
 }
 
 function reviewSummary(review: EffectReview): string {

@@ -268,6 +268,7 @@ fn a_stored_effect_policy_rebuilds_the_session_and_a_bad_one_opens_none() {
     .unwrap();
     // The old session holds the old rules, so it is not reused.
     let governed = open();
+    assert_eq!(governed["enabled"], json!(true));
     assert_ne!(first["proxy_url"], governed["proxy_url"]);
     assert_eq!(governed["proxy_url"], open()["proxy_url"]);
     // A policy file that does not load opens no broker, so the box keeps
