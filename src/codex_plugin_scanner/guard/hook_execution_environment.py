@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import time
 from collections.abc import Mapping
 
 HOOK_EXECUTION_ENVIRONMENT_KEY = "guard_execution_environment"
@@ -24,6 +25,7 @@ LIBRARY_SEARCH_PATH_NAMES = (
 # run stamps the environment exactly as the hook bridge did.
 _HARNESS_BOOKKEEPING_NAMES = frozenset({"CURSOR_TRANSCRIPT_PATH"})
 _MAX_INERT_GIT_CONFIG_ENTRIES = 8
+_CLI_ENVIRONMENT_LOOKUP_SECONDS = 0.25
 
 
 def _environment_identity(environment: Mapping[str, str]) -> tuple[list[str], str]:
@@ -84,11 +86,27 @@ def unverified_environment() -> dict[str, object]:
     }
 
 
-def collect_hook_execution_environment() -> dict[str, object]:
-    """Project a standalone stamp through the same Rust command as CLI admission."""
-    import time
+def current_hook_execution_environment(*, deadline: float) -> dict[str, object]:
+    """Project the local caller's stamp within an existing review deadline."""
 
     from .native_payload_facts import native_cli_hook_admission
 
-    _, _, environment = native_cli_hook_admission({}, started_at=time.monotonic(), capture_environment=True)
+    started = time.monotonic()
+    if started < deadline:
+        admission = native_cli_hook_admission(
+            {},
+            started_at=started,
+            capture_environment=True,
+            deadline=min(deadline, started + _CLI_ENVIRONMENT_LOOKUP_SECONDS),
+        )
+        if admission.environment is not None:
+            return admission.environment
+    return unverified_environment()
+
+
+def collect_hook_execution_environment() -> dict[str, object]:
+    """Project a standalone stamp through the same Rust command as CLI admission."""
+    from .native_payload_facts import native_cli_hook_admission
+
+    environment = native_cli_hook_admission({}, started_at=time.monotonic(), capture_environment=True).environment
     return environment if environment is not None else unverified_environment()
