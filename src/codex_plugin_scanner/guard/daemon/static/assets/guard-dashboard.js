@@ -45857,8 +45857,12 @@ function normalizeRestarts(payload) {
 }
 async function fetchBrowserDriverRestarts() {
   const response = await fetchBrowserProtectionApi("/v1/browser/drivers/connections");
-  if (!response.ok) return [];
-  return normalizeRestarts(await response.json().catch(() => null));
+  if (!response.ok) throw new Error("Guard could not read the browser connections");
+  const payload = await response.json();
+  if (!isRecord$1(payload) || !Array.isArray(payload.connections)) {
+    throw new Error("Guard returned an unexpected list of browser connections");
+  }
+  return normalizeRestarts(payload);
 }
 const SERVICE_RECOVERY_PROTOCOL = "hol-guard-recovery.v1";
 const SERVICE_RECOVERY_BRIDGE_SCHEMA = "hol-guard-dashboard-recovery.v1";
