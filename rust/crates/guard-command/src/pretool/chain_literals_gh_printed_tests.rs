@@ -63,6 +63,8 @@ fn a_lookup_that_could_print_other_text_does_not() {
         // A document someone else wrote.
         "gh api repos/example-org/widgets/contents/package.json --jq .id",
         "gh api repos/example-org/widgets/deployments --jq '.[0].payload.id'",
+        "gh api repos/example-org/widgets/actions/../deployments --jq '.[0].payload.id'",
+        "gh api repos/example-org/widgets/actions/%2e%2e/contents/package.json --jq .id",
         "gh api repos/example-org/widgets/events --jq '.[0].payload.id'",
         "gh api graphql --jq .id",
         "gh api gists/12 --jq .id",

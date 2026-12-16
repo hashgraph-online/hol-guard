@@ -99,9 +99,17 @@ fn requested<'a>(words: &[&'a str]) -> Option<&'a str> {
     let path = endpoint?.split('?').next()?;
     let mut parts = path.trim_start_matches('/').split('/');
     let known = parts.next() == Some("repos")
-        && parts.nth(1).is_some()
-        && parts.next().is_some_and(|name| listed(COLLECTIONS, name));
+        && parts.next().is_some_and(plain_segment)
+        && parts.next().is_some_and(plain_segment)
+        && parts.next().is_some_and(|name| listed(COLLECTIONS, name))
+        && parts.all(plain_segment);
     expression.filter(|_| known)
+}
+
+/// A path segment the API does not fold into another collection. `.`, `..`
+/// and percent-escapes can name a document this proof excludes.
+fn plain_segment(segment: &str) -> bool {
+    !segment.is_empty() && segment != "." && segment != ".." && !segment.contains(['%', '\\'])
 }
 
 /// `head`, `tail`, `sort` and `uniq`, which keep or drop whole lines.

@@ -151,6 +151,7 @@ fn a_loop_hands_each_id_to_gh() {
         "for id in {v}; do eval \"gh run view $id\"; done",
         "for id in {v}; do X=$id gh run view 5; done",
         "for id in {v}; do echo $(cat $id); done",
+        "for id in {v}; do gh run view 5 # '\ncat $id\n# '\ndone",
         "for id in {v}; do gh run view 5; done; rm -f \"$id\"",
         // Quoted, every id is one word.
         "for id in \"{v}\"; do gh run view $id; done",
