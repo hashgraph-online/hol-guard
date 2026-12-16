@@ -205,8 +205,9 @@ fn a_long_failure_traceback_keeps_its_failing_lines_and_location() {
     compact_bash_output(&mut response, &payload("Bash", &text), "claude-code");
     let stdout = updated_stdout(&response).unwrap_or_default();
     assert!(stdout.contains("    def test_long():\n    [... 9 source lines;"));
-    assert!(stdout
-        .contains("        prepare_11()\n>       assert compute() == 4\nE       assert 3 == 4"));
+    assert!(stdout.contains(
+        "below]\n        prepare_9()\n        prepare_10()\n        prepare_11()\n>       assert compute() == 4\nE       assert 3 == 4"
+    ));
     assert!(stdout.contains("tests/test_long.py:15: AssertionError"));
     assert!(!stdout.contains("prepare_8()"));
 }
