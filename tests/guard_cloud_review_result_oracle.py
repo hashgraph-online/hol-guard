@@ -1,4 +1,4 @@
-"""Shared adapter for Guard Cloud Review wire-contract artifacts."""
+"""Test oracle for Guard Cloud Review exact-command result artifacts."""
 
 from __future__ import annotations
 
@@ -13,8 +13,10 @@ from jsonschema import Draft202012Validator
 from jsonschema.exceptions import ValidationError
 
 COMMAND_RESULT_CONTRACT_VERSION: Final = "guard-cloud-review-command-result-v2"
-_SOURCE_ROOT: Final = Path(__file__).resolve().parents[4]
-_PACKAGE_DATA_ROOT: Final = Path(__file__).resolve().parent / "data" / "guard-cloud-review"
+_SOURCE_ROOT: Final = Path(__file__).resolve().parents[1]
+_PACKAGE_DATA_ROOT: Final = (
+    _SOURCE_ROOT / "src" / "codex_plugin_scanner" / "guard" / "contracts" / "data" / "guard-cloud-review"
+)
 _SOURCE_ARTIFACTS: Final = {
     "v2/contract.json": _SOURCE_ROOT / "contracts" / "guard-cloud-review" / "v2" / "contract.json",
     "v2/fixtures.json": _SOURCE_ROOT / "contracts" / "guard-cloud-review" / "v2" / "fixtures.json",
