@@ -52,6 +52,19 @@ static SECRET: LazyLock<Regex> = LazyLock::new(|| {
 
 /// Whether `value` is a version a manager can name, and nothing else: one or
 /// more plain names, never a path, a flag or anything a shell would act on.
+/// The cloud CLI's region variables. A region names where the CLI sends its
+/// requests, never a credential, so a plain one the run chose is kept and
+/// the host's region fills in only when the run named none (GSB-T220).
+const CLOUD_REGION_KEYS: &[&str] = &["AWS_REGION", "AWS_DEFAULT_REGION"];
+
+fn plain_region(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 32
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+}
+
 fn version_names(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 128
@@ -98,6 +111,10 @@ pub(super) fn filter(
                 if path_is_within(&resolved, workspace) {
                     result.insert(key.clone(), resolved.to_string_lossy().into_owned());
                 }
+            }
+        } else if CLOUD_REGION_KEYS.contains(&key.as_str()) {
+            if plain_region(value) {
+                result.insert(key.clone(), value.clone());
             }
         } else if version_selector(key) {
             if version_names(value) {

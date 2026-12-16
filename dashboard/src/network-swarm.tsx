@@ -50,8 +50,8 @@ function Connection({ agent, label }: { agent: AgentNetworkAgent; label: string 
   </div>;
 }
 
-export function NetworkSwarm({ agents, loading, unavailable }: {
-  agents: AgentNetworkAgent[]; loading: boolean; unavailable: boolean;
+export function NetworkSwarm({ networkName, agents, loading, unavailable }: {
+  networkName: string; agents: AgentNetworkAgent[]; loading: boolean; unavailable: boolean;
 }) {
   const [selected, select] = useState("");
   const [list, setList] = useState(false);
@@ -59,7 +59,7 @@ export function NetworkSwarm({ agents, loading, unavailable }: {
   if (unavailable) return <p role="status">Agent records unavailable. Check recovery and reconnect.</p>;
   if (loading) return <p role="status">Checking agents…</p>;
   const members = agents.filter(agent => agent.state !== "revoked");
-  if (!members.length) return <p role="status">No agents paired or pending in this Network. Open Agents to add one.</p>;
+  if (!members.length) return <p role="status" className="wrap-anywhere">No agents paired or pending in {networkName}. Open Agents to add one.</p>;
   const current = members.find(agent => agent.agent_id === selected) ?? members[0];
   if (!current) return null;
   const labels = rosterLabels(members);

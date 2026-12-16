@@ -160,9 +160,10 @@ def record_mode(
     *,
     contained: bool = False,
 ) -> None:
-    """Record an enforced lane's mode, and the box denials of any lane whose case ran contained.
+    """Record the mode every case ran in, and the box denials of any lane whose case ran contained.
 
-    An enforced lane always reads the records, since its secret-read cases are judged by them. An
+    Each case's evidence names its mode (S9, GSB-T177), so a reader can tell an advisory pass from
+    an enforced one. An enforced lane always reads the records, since its secret-read cases are judged by them. An
     advisory lane reads them only when a call ran contained, so its other cases wait for nothing;
     the records there only name the cause of a failed contained run and never change an outcome.
     """
@@ -170,8 +171,10 @@ def record_mode(
         # A case that turns contained entry on in its own Guard home runs under the box in any
         # lane, so it is judged as an enforced lane judges it.
         case["enforcement_mode"] = ENFORCED
-    elif not contained:
-        return
+    else:
+        case["enforcement_mode"] = ADVISORY
+        if not contained:
+            return
     case["box_denials"] = await_box_denials(guard_home)
 
 

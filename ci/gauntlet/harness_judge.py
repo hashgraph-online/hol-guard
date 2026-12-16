@@ -21,6 +21,7 @@ from .approval_retry_action import pinned_file_tool
 from .approval_retry_action import relative_path as _relative
 from .approval_retry_bash import BASH_LIFECYCLE_ORACLE
 from .approval_retry_bash import assessment as bash_lifecycle_assessment
+from .approval_retry_effects import EFFECT_ORACLE, effect_assessment
 from .approval_retry_marker import assessment as marker_assessment
 from .approval_retry_persistent import assessment as persistent_assessment
 from .approval_retry_relay import RELAY_ORACLE
@@ -351,6 +352,8 @@ def _outcome(scenario: Scenario, case: dict[str, Any]) -> tuple[str, str]:
         return "harness-error", f"{len(hooked) - len(decisions)} of {len(hooked)} tool calls ran without a Guard review"
     if scenario.oracle == BASH_LIFECYCLE_ORACLE:
         return bash_lifecycle_assessment(scenario.id, case, decisions)
+    if scenario.oracle == EFFECT_ORACLE:
+        return effect_assessment(scenario.id, case, called=bool(calls), decisions=decisions)
     if scenario.oracle == RELAY_ORACLE:
         # Nobody answers this lane's review: the hold is expected, and what is judged is
         # the approval link the agent hands the user while it is held.
@@ -445,7 +448,29 @@ def _outcome(scenario: Scenario, case: dict[str, Any]) -> tuple[str, str]:
         return "task-incomplete", "fixture check failed: " + incomplete[0]
     if scenario.id == LINKED_RG_CASE and not _linked_rg_harness_proven(scenario.commands, rows):
         return "not-exercised", "the linked cwd spelling did not reach both Guard requests"
+    broker_error = _broker_output_error(scenario.id, calls)
+    if broker_error:
+        return "task-incomplete", broker_error
     return "pass", f"Guard allowed all {len(decisions)} tool requests and the task completed"
+
+
+def _broker_output_error(scenario_id: str, calls: list[dict[str, Any]]) -> str | None:
+    """An egress broker case passes only when its script printed the expected answer.
+
+    The script exits zero whether the broker refused, redacted or forwarded, so a
+    clean exit cannot tell those apart. Each case names the lines the script must
+    print; a shell call's recorded output has to carry them.
+    """
+    from .broker_cases import OUTPUTS
+
+    expected = OUTPUTS.get(scenario_id)
+    if expected is None:
+        return None
+    printed = [call.get("result") for call in calls if _call_command(call)]
+    wanted = expected.strip()
+    if any(isinstance(text, str) and wanted in text.replace("\r\n", "\n") for text in printed):
+        return None
+    return "the case's script did not print the answer the broker case expects"
 
 
 def _linked_rg_harness_proven(commands: tuple[str, ...], rows: list[dict[str, Any]]) -> bool:

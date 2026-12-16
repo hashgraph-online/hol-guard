@@ -250,23 +250,30 @@ Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the
 
 ### PR 15: Effect policy
 
-- [ ] **GSB-T160** Policy evaluation over effect classes and targets, in the existing effect-decision plane and policy bundle crates.
-- [ ] **GSB-T161** The relaxable-class table. Organization bundles tighten anything and relax only what the table allows.
-- [ ] **GSB-T162** Strict profile preset: unknown hosts denied, leases refused, shared temp removed, public-visibility writes held.
-- [ ] **GSB-T163** Non-blocking suggestions from the audit log: pins, roots, rules.
-- [ ] **GSB-T164** Portability test: one policy file gives identical verdicts on at least three harnesses.
-- [ ] **GSB-T165** Dashboard policy view for effect rules.
+- [x] **GSB-T160** Policy evaluation over effect classes and targets, in the existing effect-decision plane and policy bundle crates.
+- [x] **GSB-T161** The relaxable-class table. Organization bundles tighten anything and relax only what the table allows.
+- [ ] **GSB-T162** Strict profile preset: unknown hosts denied, leases refused, shared temp removed, public-visibility writes held. Preset, unknown-host denial, no lending and held public writes landed in PR 15; shared temp removal moves to the box filesystem profile.
+- [ ] **GSB-T163** Non-blocking suggestions from the audit log: pins, roots, rules. Deferred: needs the effect log reader from PR 14.
+- [x] **GSB-T164** Portability test: one policy file gives identical verdicts on at least three harnesses.
+- [ ] **GSB-T165** Dashboard policy view for effect rules. Deferred to the dashboard slice; the policy file is the interface for now.
 
 ### PR 16: Harness profiles and the conformance kit
 
 - [ ] **GSB-T170** Profile data for each supported harness: delivery, state and configuration locations, provider hosts, own-sandbox switch, built-in tools with typed arguments, host UI tools.
+  - Progress: built-in profiles for claude-code, codex, cursor and omp (`harness_profile_set.rs`), each bound-checked at load. The hook-only harnesses (grok, devin, opencode, qoder, zcode) have none yet and report `no_harness_profile`, so they stay advisory.
 - [ ] **GSB-T171** Conformance kit: the escape suite and the developer-experience suite run against a profile. Concretely: the scripted Gauntlet driver over the whole catalog with that harness's delivery path, plus that harness's live Gauntlet lane in enforced mode. The live lanes already run each agent CLI with its own approvals and sandbox off, which is the configuration PRD H13 prescribes.
-- [ ] **GSB-T172** Mode label (enforced, harness-contained, advisory) in the CLI, Desktop and the health report.
+  - Open: the pair gate is in place (`QUALIFIED_PAIRS`, empty), but the conformance run that fills it needs the live lanes in enforced mode.
+- [x] **GSB-T172** Mode label (enforced, harness-contained, advisory) in the CLI, Desktop and the health report.
+  - CLI `hol-guard sandbox mode` and the health report's harness rows read one resolver (`enforcement_mode.rs`). Desktop reads the mode from the health report; its rendering lives in the Desktop repository.
 - [ ] **GSB-T173** `SPIKE`, then implementation: structural decisions for built-in tools from typed arguments, with verified no-follow snapshot reads for paths through a symlink or outside the workspace (PRD H3).
+  - Spike done (`docs/guard/harness-profiles.md`). Implementation stays open: moving the pre-tool path to profile fields changes decisions for every harness and needs its own Gauntlet pairs.
 - [ ] **GSB-T174** Resolve the unverified harness items in PRD section 17 and record each result in the profile.
-- [ ] **GSB-T175** Contribution guide for third-party harness profiles. A profile can only tighten.
+  - Recorded: Oh My Pi has no sandbox of its own; Codex and Cursor sandbox switches verified from their help text. Open: Claude Code's sandbox inside Guard's box and desktop-application shell selection need live sessions.
+- [x] **GSB-T175** Contribution guide for third-party harness profiles. A profile can only tighten.
+  - `docs/guard/extensions/harness-profile-contributing.md`.
 - [ ] **GSB-T176** Close the live-coverage gaps the Gauntlet README names, for each pair that will be claimed: a lane that can qualify its own harness and platform pair (today only the Oh My Pi lane is merge-qualifying), a live adapter for the supported harness that has none, rendered-text proof outside Oh My Pi, and a lane that reaches the package shim route (the Gauntlet strips the shim from `PATH` today). A pair with an open gap here cannot be labeled enforced.
-- [ ] **GSB-T177** Mode-label cases (tags S9): on a host where the box self-check fails, Guard reports advisory or harness-contained, never enforced, and the Gauntlet evidence records the mode each case ran in.
+- [x] **GSB-T177** Mode-label cases (tags S9): on a host where the box self-check fails, Guard reports advisory or harness-contained, never enforced, and the Gauntlet evidence records the mode each case ran in.
+  - A failed or unrun self-check never resolves to enforced (Rust pair beside the resolver); every Gauntlet case records its mode, `advisory` by default.
 
 ---
 
@@ -291,12 +298,18 @@ Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the
 
 ### PR 18: Secrets in the box
 
-- [ ] **GSB-T190** Align with `docs/guard/secret-management-todo.md`. Reuse its contracts; add none that duplicate them.
-- [ ] **GSB-T191** Workspace environment files are secret-class for direct reads. Values reach processes by injection.
-- [ ] **GSB-T192** Placeholder exchange at the bound destination.
-- [ ] **GSB-T193** Leases register the value with the known-secret filter. Exact-value redaction applies to tool output before it reaches the model.
-- [ ] **GSB-T194** The strict profile refuses leases.
-- [ ] **GSB-T195** Tests with synthetic values prove no value reaches logs, receipts or telemetry.
+- [x] **GSB-T190** Align with `docs/guard/secret-management-todo.md`. Reuse its contracts; add none that duplicate them.
+  - [ADR 0030](adr/0030-secrets-in-the-box.md): workspace variables reuse the broker's lending, known-secret filter and refusal codes. No new custody store, reference format or delivery contract.
+- [x] **GSB-T191** Workspace environment files are secret-class for direct reads. Values reach processes by injection.
+  - The box still cannot read `.env` or `.env.local`. The resident reads them on the host (owned, not linked, bounded) and the run gets each variable in its environment.
+- [x] **GSB-T192** Placeholder exchange at the bound destination.
+  - A variable the gate binds to a host (`secret_destinations`) reaches the box as a placeholder. The broker swaps in the value only in requests to that host on 443, and refuses the value anywhere else.
+- [x] **GSB-T193** Leases register the value with the known-secret filter. Exact-value redaction applies to tool output before it reaches the model.
+  - An unbound variable is leased: its value is in the box, the broker refuses it on every route, and the run's captured output has each leased value replaced before it is returned.
+- [x] **GSB-T194** The strict profile refuses leases.
+  - Under the strict profile an unbound variable is withheld (`lease_refused`); bound placeholders still work.
+- [x] **GSB-T195** Tests with synthetic values prove no value reaches logs, receipts or telemetry.
+  - Broker exchange tests, the session reply tests and the output redaction tests use synthetic values and check the audit record, the reply and `Debug` output.
 
 ### PR 19 `[series: design, implementation, conformance]`: Windows workspace-write box
 
@@ -307,14 +320,18 @@ Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the
 
 ### PR 20 `[series: Linux envelope, strict provider]`: Session envelope
 
-- [ ] **GSB-T210** Linux session envelope: the harness runs inside the namespace, with an overlay at the same path.
-- [ ] **GSB-T211** `SPIKE` + ADR: strict provider, lightweight VM or OCI runtime, reusing `oci_bundle_op.rs` where it fits.
-- [ ] **GSB-T212** macOS strict envelope through that provider.
-- [ ] **GSB-T213** Conformance for each.
+- [x] **GSB-T210** Linux session envelope: the harness runs inside the namespace, with an overlay at the same path.
+  - 2026-12-16: `hol-guard sandbox envelope` (ADR 0032) runs the harness in one bubblewrap box with the workspace as an overlay at its own path, syncs the upper layer through `sync_session_overlay` (check, undo record, apply) at post-tool events, a quiet timer and exit, and keeps held or conflicting changes in the session directory. Open: harness hooks pointed at the session socket come with profile data (GSB-T170); a controlling terminal for interactive harnesses; the envelope self-check behind `enforced` (GSB-T213).
+- [x] **GSB-T211** `SPIKE` + ADR: strict provider, lightweight VM or OCI runtime, reusing `oci_bundle_op.rs` where it fits.
+  - 2026-12-16: [ADR 0033](adr/0033-strict-vm-provider.md): a Linux VM per workspace (Lima `vz` with virtiofs first, Apple's container tool second), sharing only the workspace, the session directory and the Linux runtime. VM root mounts the overlay; the envelope binds it and syncs inside the VM. A shared container-engine VM is refused because it already holds the home directory.
+- [x] **GSB-T212** macOS strict envelope through that provider.
+  - 2026-12-16: `hol-guard sandbox envelope --strict --linux-runtime DIR` on macOS starts the workspace's Lima VM from a configuration Guard builds and records (three shares, no port forwards, broker socket only), refuses an instance changed outside Guard, and runs the envelope as VM root with `--in-vm`. VM root mounts the overlay over the workspace share, and the box binds it with the host user's ids. Undo records stay on the VM's disk.
+- [x] **GSB-T213** Conformance for each.
+  - 2026-12-16: `sandbox envelope --check` runs a probe as the harness in the same box and reports host-path, workspace, protected-path and direct-network guarantees as `guard-envelope-conformance.v1`, for both the Linux envelope and the strict VM. Exit 0 only when all hold.
 
 ### PR 21 `[series: cloud CLIs, cluster API, database, container API]`: Adapter wave two
 
-- [ ] **GSB-T220** Cloud CLI adapters with broker-side request signing.
+- [x] **GSB-T220** Cloud CLI adapters with broker-side request signing. The SigV4 family (PR 21a): the box signs with a placeholder key pair, the broker reads each request to a provider API host, lends a single read action of a service that names its actions (object storage and REST services stay held) and holds every write or secret-minting read, then signs again with the static default-profile key. Bearer-token cloud CLIs are not covered yet.
 - [ ] **GSB-T221** Cluster API authenticating proxy.
 - [ ] **GSB-T222** Database proxy with statement classification: drop, truncate, unbounded delete or update, unknown.
 - [ ] **GSB-T223** Container API proxy: mounts limited to roots, no privileged mode, no host namespaces.

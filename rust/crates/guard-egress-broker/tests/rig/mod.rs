@@ -220,6 +220,10 @@ impl Rig {
             credentials: Credentials::default(),
             reserved_ports: BTreeSet::new(),
             outbox: None,
+            exchanges: Default::default(),
+            packs: Default::default(),
+            release: None,
+            effect_policy: Default::default(),
             packages: None,
         }
     }

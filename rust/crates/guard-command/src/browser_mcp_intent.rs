@@ -954,6 +954,15 @@ pub(crate) fn browser_risk_facts(
     } else {
         profile_mode(&artifact.metadata)
     };
+    // A delegated tool on a shared browser asks on every call: no grant covers it (PRD B2).
+    let intent = if !relayed
+        && crate::browser_first_party_drivers::first_party_delegated_on_shared(
+            &server, operation, profile,
+        ) {
+        BrowserIntentV1::Privileged
+    } else {
+        intent
+    };
     Some(BrowserRiskFacts {
         intent,
         external_domain,
