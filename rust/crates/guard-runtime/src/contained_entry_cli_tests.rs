@@ -1,4 +1,4 @@
-use super::{execute, parse, Action, Host};
+use super::{execute, parse, subcommand_index, Action, Host};
 use guard_command::contained_entry;
 
 fn args(items: &[&str]) -> Vec<String> {
@@ -139,4 +139,15 @@ fn the_envelope_verb_takes_the_guard_home_the_cli_puts_before_it() {
     );
     assert!(super::envelope_arguments(&args(&["--guard-home", "/g", "entry", "status"])).is_none());
     assert!(super::envelope_arguments(&args(&["entry", "on"])).is_none());
+}
+
+#[test]
+fn the_subcommand_is_found_after_the_forwarded_guard_home() {
+    // The public command forwards `--guard-home DIR` ahead of the subcommand.
+    let forwarded = args(&["--guard-home", "/synthetic/home", "mode", "--json"]);
+    assert_eq!(subcommand_index(&forwarded), Some(2));
+    assert_eq!(subcommand_index(&args(&["mode"])), Some(0));
+    let entry = args(&["--json", "--harness", "codex", "entry", "status"]);
+    assert_eq!(subcommand_index(&entry), Some(3));
+    assert_eq!(subcommand_index(&args(&["--guard-home", "x"])), None);
 }
