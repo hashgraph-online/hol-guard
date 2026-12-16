@@ -51,12 +51,14 @@ def _read_back(directory: int, expected: bytes) -> WriteOutcome:
         os.close(fd)
 
 
-def _unchanged(directory: int, before: os.stat_result) -> bool:
+def _unexpected_change(directory: int, before: os.stat_result, dry_run: bool) -> bool:
     with os.scandir(directory) as entries:
-        if next(entries, None) is not None:
-            return False
+        if any(dry_run or entry.name != _FILE for entry in entries):
+            return True
+    if not dry_run:
+        return False
     after = os.fstat(directory)
-    return (before.st_ctime_ns, before.st_mtime_ns) == (after.st_ctime_ns, after.st_mtime_ns)
+    return (before.st_ctime_ns, before.st_mtime_ns) != (after.st_ctime_ns, after.st_mtime_ns)
 
 
 async def verify_disposable_write(
@@ -84,36 +86,43 @@ async def verify_disposable_write(
             directory = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
             try:
                 challenge = secrets.token_hex(32)
-                acknowledged = False
                 changed = False
-                failure = None
+                failure: WriteOutcome | None = "unavailable"
                 before = None
-                async with open_local_session(root) as session:
-                    before = os.fstat(directory)
-                    if not os.path.samestat(before, root.lstat()):
-                        return "unavailable"
-                    with os.scandir(directory) as entries:
-                        if next(entries, None) is not None:
+                try:
+                    async with open_local_session(root) as session:
+                        initial = os.fstat(directory)
+                        if not os.path.samestat(initial, root.lstat()):
                             return "unavailable"
-                    arguments: dict[str, object] = {"path": str(root / _FILE), "content": challenge}
-                    if dry_run:
-                        arguments["dry_run"] = True
-                    result = await asyncio.wait_for(
-                        session.call_tool("write_file", arguments),
-                        timeout=_TIMEOUT_SECONDS,
-                    )
-                    failure = _acknowledgement(result)
-                    changed = dry_run and not _unchanged(directory, before)
-                    acknowledged = True
-                if not acknowledged or before is None or not os.path.samestat(before, root.lstat()):
+                        with os.scandir(directory) as entries:
+                            if next(entries, None) is not None:
+                                return "unavailable"
+                        arguments: dict[str, object] = {"path": str(root / _FILE), "content": challenge}
+                        if dry_run:
+                            arguments["dry_run"] = True
+                        before = initial
+                        try:
+                            result = await asyncio.wait_for(
+                                session.call_tool("write_file", arguments),
+                                timeout=_TIMEOUT_SECONDS,
+                            )
+                        finally:
+                            changed = _unexpected_change(directory, initial, dry_run)
+                        failure = _acknowledgement(result)
+                except Exception:
+                    # A lost reply or failed shutdown cannot erase an observed change.
+                    failure = "unavailable"
+                if before is None or not os.path.samestat(before, root.lstat()):
                     return "unavailable"
-                if dry_run and (changed or not _unchanged(directory, before)):
+                unexpected = changed or _unexpected_change(directory, before, dry_run)
+                if dry_run and unexpected:
                     return "unexpected-write"
                 if failure:
                     return failure
                 if dry_run:
                     return "observed-no-op"
-                return _read_back(directory, challenge.encode("ascii"))
+                outcome = _read_back(directory, challenge.encode("ascii"))
+                return "unexpected-write" if unexpected and outcome == "verified" else outcome
             finally:
                 os.close(directory)
     except Exception:
