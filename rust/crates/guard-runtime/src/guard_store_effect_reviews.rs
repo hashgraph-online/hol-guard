@@ -383,7 +383,7 @@ pub(crate) fn pending(connection: &Connection) -> StoreResult<Vec<EffectReviewV1
     }
     let mut statement = connection.prepare(&format!(
         "select {COLUMNS} from (select {COLUMNS}, created_at from guard_effect_reviews where \
-         state = 'pending' order by created_at desc, review_id desc limit ?1) order by 9, 1"
+         state = 'pending' order by created_at desc, review_id desc limit ?1) order by created_at, review_id"
     ))?;
     let rows = statement.query_map([MAX_LISTED], |row| {
         Ok((review(row)?, row.get::<_, bool>(7)?))

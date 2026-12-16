@@ -490,5 +490,5 @@ fn a_git_read_that_announces_a_body_is_refused_before_continue() {
     }
 }
 
-#[path = "credential_settle.rs"]
+#[path = "credential_kit/settle.rs"]
 mod settle;
