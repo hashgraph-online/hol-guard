@@ -169,6 +169,8 @@ struct Totals {
     held: usize,
     conflicts: usize,
     failed: usize,
+    /// Changes left for a later sync, such as those below a held path.
+    pending: usize,
 }
 
 fn listed(value: &Value, key: &str) -> Vec<PathBuf> {
@@ -201,6 +203,7 @@ fn sync(base: &Value, workspace: &Path, keeper: &journal::Keeper) -> Outcome<Tot
         held: listed(&settled, "held").len(),
         conflicts: listed(&settled, "conflicts").len(),
         failed: listed(&settled, "failed").len(),
+        pending: listed(&settled, "pending").len(),
     })
 }
 
@@ -298,7 +301,15 @@ pub(super) fn run(options: &Options) -> Outcome<i32> {
     {
         write_denials.push(wire_path(&inside));
     }
+    // A path nothing synced that changed on the host after this moment was
+    // changed by the host, so the sync never overwrites it.
+    let started_ns = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .and_then(|elapsed| u64::try_from(elapsed.as_nanos()).ok())
+        .ok_or_else(|| unavailable("clock"))?;
     let base = json!({
+        "started_ns": started_ns,
         "workspace": root,
         "upper": path_text(&session.path.join("upper"))?,
         "write_denials": write_denials,
@@ -317,7 +328,6 @@ pub(super) fn run(options: &Options) -> Outcome<i32> {
         .current_dir(&workspace)
         .spawn()
         .map_err(start)?;
-    let mut totals = Totals::default();
     let mut last = Instant::now();
     let status = loop {
         if let Some(status) = child.try_wait().map_err(start)? {
@@ -330,24 +340,29 @@ pub(super) fn run(options: &Options) -> Outcome<i32> {
             while events.try_recv().is_ok() {}
             // A failed sync leaves every change in the upper layer; the
             // next one, or the final one, tries again.
-            if let Ok(synced) = sync(&base, &workspace, &keeper) {
-                totals = synced;
-            }
+            let _ = sync(&base, &workspace, &keeper);
             last = Instant::now();
         }
     };
-    let finished = sync(&base, &workspace, &keeper);
-    let unfinished = finished.is_err();
-    if let Ok(synced) = finished {
-        totals = synced;
-    }
-    let waiting = totals.held + totals.conflicts + totals.failed;
-    if unfinished || waiting > 0 {
-        session.keep = true;
-        eprintln!(
-            "hol-guard sandbox: {waiting} change(s) from the session were not applied to the \
-             workspace; the session directory keeps them under the Guard home."
-        );
+    // Only the final sync's own count is reported; an earlier one is stale.
+    match sync(&base, &workspace, &keeper) {
+        Ok(totals) => {
+            let waiting = totals.held + totals.conflicts + totals.failed + totals.pending;
+            if waiting > 0 {
+                session.keep = true;
+                eprintln!(
+                    "hol-guard sandbox: {waiting} change(s) from the session were not applied \
+                     to the workspace; the session directory keeps them under the Guard home."
+                );
+            }
+        }
+        Err(_) => {
+            session.keep = true;
+            eprintln!(
+                "hol-guard sandbox: the final sync of the session failed; the session directory \
+                 keeps every change not yet applied under the Guard home."
+            );
+        }
     }
     use std::os::unix::process::ExitStatusExt;
     Ok(status

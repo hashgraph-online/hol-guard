@@ -37,6 +37,9 @@ pub(crate) struct Synced {
     pub(crate) conflicts: Vec<PathBuf>,
     /// Paths a sync could not apply, such as one whose parent the host removed.
     pub(crate) failed: Vec<PathBuf>,
+    /// Paths left for a later sync: below a path that waits, or written
+    /// after the check named the paths to apply.
+    pub(crate) pending: Vec<PathBuf>,
 }
 
 const ABSENT: &str = "absent";
@@ -122,19 +125,116 @@ fn recorded_below(record: &Record, relative: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-/// Whether the host changed any recorded path below `relative` since a sync
-/// settled it. Removing or replacing the directory would discard that edit.
+/// Whether the path's status changed at or after `since`, nanoseconds
+/// since the epoch. Only the host and a sync write the workspace, and a sync
+/// records every path it writes, so an unrecorded path changed since the
+/// session started was changed on the host.
+fn changed_since(path: &Path, since: Option<u64>) -> bool {
+    let Some(since) = since else {
+        return false;
+    };
+    path.symlink_metadata().is_ok_and(|metadata| {
+        let changed =
+            i128::from(metadata.ctime()) * 1_000_000_000 + i128::from(metadata.ctime_nsec());
+        changed >= i128::from(since)
+    })
+}
+
+/// Whether the host changed anything below the live directory at
+/// `relative` since a sync settled it or, for a path no sync settled, since
+/// the session started. Removing or replacing the directory would discard
+/// that edit.
 fn host_changed_below(
     record: &Record,
     relative: &Path,
     workspace: &Path,
+    since: Option<u64>,
+    budget: &mut usize,
 ) -> Result<bool, RestrictedPytestError> {
-    for path in recorded_below(record, relative) {
-        if !holds(&record[&path], &state(&workspace.join(&path))?) {
-            return Ok(true);
+    let mut pending = vec![relative.to_path_buf()];
+    while let Some(directory) = pending.pop() {
+        for entry in fs::read_dir(workspace.join(&directory)).map_err(|_| failed())? {
+            let entry = entry.map_err(|_| failed())?;
+            *budget = budget.checked_sub(1).ok_or_else(failed)?;
+            let path = directory.join(entry.file_name());
+            let live = workspace.join(&path);
+            let changed = match record.get(&path) {
+                Some(recorded) => !holds(recorded, &state(&live)?),
+                None => changed_since(&live, since),
+            };
+            if changed {
+                return Ok(true);
+            }
+            if entry.file_type().map_err(|_| failed())?.is_dir() {
+                pending.push(path);
+            }
         }
     }
     Ok(false)
+}
+
+/// Apply `change` only while the live path still holds `live`, the state
+/// the sync just compared. The live entry is first moved aside, then compared
+/// again: a host edit made since the comparison puts it back and reads as a
+/// conflict (`Ok(false)`), so the edit is never replaced. The entry moved
+/// aside is removed once the change is in place, and put back if it fails.
+fn apply_guarded(
+    change: &Change,
+    upper: &Path,
+    workspace: &Path,
+    live: &str,
+) -> Result<bool, RestrictedPytestError> {
+    if change.kind == Kind::Directory {
+        return apply_change(change, upper, workspace).map(|()| true);
+    }
+    let target = workspace.join(&change.relative);
+    let aside = if live == ABSENT {
+        None
+    } else {
+        let aside = stage(&target, |aside| {
+            match aside.symlink_metadata() {
+                Ok(_) => return Err(std::io::ErrorKind::AlreadyExists.into()),
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error),
+                Err(_) => {}
+            }
+            fs::rename(&target, aside)
+        })?;
+        if !holds(live, &state(&aside)?) {
+            restore(&aside, &target);
+            return Ok(false);
+        }
+        Some(aside)
+    };
+    if state(&target)? != ABSENT {
+        // The host made the path while the live entry was aside.
+        if let Some(aside) = &aside {
+            let _ = remove(aside);
+        }
+        return Ok(false);
+    }
+    match apply_change(change, upper, workspace) {
+        Ok(()) => {
+            if let Some(aside) = &aside {
+                let _ = remove(aside);
+            }
+            Ok(true)
+        }
+        Err(error) => {
+            if let Some(aside) = &aside {
+                let _ = remove(&target);
+                restore(aside, &target);
+            }
+            Err(error)
+        }
+    }
+}
+
+/// Put an entry moved aside back at `target`, never over something the host
+/// made there meanwhile.
+fn restore(aside: &Path, target: &Path) {
+    if target.symlink_metadata().is_err() {
+        let _ = fs::rename(aside, target);
+    }
 }
 
 /// Check the session overlay in `upper` against `workspace`, and when
@@ -146,6 +246,7 @@ pub(crate) fn sync(
     write_denials: &[PathBuf],
     record: &mut Record,
     apply: Option<&BTreeSet<PathBuf>>,
+    since: Option<u64>,
 ) -> Result<Synced, RestrictedPytestError> {
     let denials = Denials::new(workspace, write_denials)?;
     let changes = changes(upper, workspace)?;
@@ -158,6 +259,14 @@ pub(crate) fn sync(
     for change in &changes {
         let relative = &change.relative;
         if waiting.iter().any(|path| relative.starts_with(path)) {
+            synced.pending.push(relative.clone());
+            continue;
+        }
+        // A name that is not UTF-8 cannot be matched against the protected
+        // paths, so it is held rather than applied.
+        if relative.to_str().is_none() {
+            synced.held.push(relative.clone());
+            waiting.push(relative.clone());
             continue;
         }
         let target = workspace.join(relative);
@@ -180,8 +289,12 @@ pub(crate) fn sync(
             }
             _ => {}
         }
-        if change.kind == Kind::Directory {
-            // Only reached when the host replaced or removed the directory.
+        // An unrecorded path the host changed since the session started.
+        if change.kind == Kind::Directory
+            || (!record.contains_key(relative) && changed_since(&target, since))
+        {
+            // A directory only reaches here when the host replaced or
+            // removed it.
             synced.conflicts.push(relative.clone());
             waiting.push(relative.clone());
             continue;
@@ -189,7 +302,7 @@ pub(crate) fn sync(
         let lower_dir = live == DIRECTORY;
         // Removing or replacing a directory removes everything below it, so a
         // host edit to a path below it since the last sync is a conflict.
-        if lower_dir && host_changed_below(record, relative, workspace)? {
+        if lower_dir && host_changed_below(record, relative, workspace, since, &mut budget)? {
             synced.conflicts.push(relative.clone());
             waiting.push(relative.clone());
             continue;
@@ -205,13 +318,22 @@ pub(crate) fn sync(
             continue;
         };
         if !allowed.contains(relative) {
+            synced.pending.push(relative.clone());
             waiting.push(relative.clone());
             continue;
         }
-        if apply_change(change, upper, workspace).is_err() {
-            synced.failed.push(relative.clone());
-            waiting.push(relative.clone());
-            continue;
+        match apply_guarded(change, upper, workspace, &live) {
+            Ok(true) => {}
+            Ok(false) => {
+                synced.conflicts.push(relative.clone());
+                waiting.push(relative.clone());
+                continue;
+            }
+            Err(_) => {
+                synced.failed.push(relative.clone());
+                waiting.push(relative.clone());
+                continue;
+            }
         }
         if change.kind == Kind::NewDirectory {
             created.push(relative.clone());
@@ -223,7 +345,13 @@ pub(crate) fn sync(
                 record.remove(&path);
             }
         }
-        record.insert(relative.clone(), wanted);
+        // The envelope may have rewritten a file since `wanted` was read; the
+        // record keeps what the workspace really holds now.
+        let settled = match change.kind {
+            Kind::File | Kind::Symlink => state(&target)?,
+            _ => wanted,
+        };
+        record.insert(relative.clone(), settled);
         synced.applied.push(relative.clone());
     }
     // New directories were writable while their children were applied.
@@ -253,6 +381,9 @@ struct Input {
     record: PathBuf,
     #[serde(default)]
     apply: Option<BTreeSet<PathBuf>>,
+    /// When the session started, in nanoseconds since the epoch.
+    #[serde(default)]
+    started_ns: Option<u64>,
     /// Added to every request by the Python bridge; unused here.
     #[serde(default, rename = "search_path")]
     _search_path: String,
@@ -318,9 +449,12 @@ pub(crate) fn evaluate(operation: &str, input: &serde_json::Value) -> Option<ser
                 &input.write_denials,
                 &mut record,
                 input.apply.as_ref(),
-            )?;
+                input.started_ns,
+            );
+            // A sync that fails after applying some paths still keeps what
+            // it settled, so the record matches the workspace.
             write_record(&input.record, &record)?;
-            Ok(synced)
+            synced
         });
     Some(match result {
         Ok(synced) => serde_json::json!({"value": {
@@ -328,6 +462,7 @@ pub(crate) fn evaluate(operation: &str, input: &serde_json::Value) -> Option<ser
             "held": paths(&synced.held),
             "conflicts": paths(&synced.conflicts),
             "failed": paths(&synced.failed),
+            "pending": paths(&synced.pending),
         }}),
         Err(error) => crate::restricted_command::error_reply(error),
     })

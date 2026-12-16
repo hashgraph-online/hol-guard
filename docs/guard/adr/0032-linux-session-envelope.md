@@ -59,7 +59,11 @@ direction. After a sync, the upper and lower copies of a path hold the same byte
 keeps seeing what it wrote. A host-side edit to a path the session has also written is not visible
 inside the envelope until the session restarts. Guard never resolves that silently: at the next
 sync it compares the live path with the state it recorded at the previous sync, and a path changed
-on both sides is held as a conflict, never overwritten. A host-side edit to a path the session has
+on both sides is held as a conflict, never overwritten. A path no sync has recorded yet is compared
+with the session's start instead: if its status changed on the host after the harness started, it
+is a conflict too. Each change is applied only after the live entry is moved aside and found
+unchanged once more, so a host edit made during the sync itself is put back, not replaced. Removing
+or replacing a directory first checks every entry below it the same way. A host-side edit to a path the session has
 not written is outside Guard's promise until GSB-T213 measures it; the kernel documents changes to
 a mounted overlay's lower layer as undefined.
 
@@ -130,7 +134,9 @@ each step:
    on a 30-second quiet timer, and once the harness exits. Each sync checks first, keeps an undo
    record of the paths that pass, and then applies only those paths.
 6. When every change was applied it removes the session directory. When a change is held, in
-   conflict or failed, it keeps the directory and says how many changes wait, without naming them.
+   conflict, failed or left below one of those, it keeps the directory and says how many changes
+   wait, without naming them. A path whose name is not UTF-8 cannot be matched against the
+   protected paths and is held. When the final sync fails it keeps the directory and says so.
 
 Bubblewrap starts the envelope in a new terminal session, so a harness that needs a controlling
 terminal runs headless in this release. The harness profiles that point each harness's hooks at
@@ -148,6 +154,9 @@ the session socket arrive with the profile data (GSB-T170).
   directory and once in the live tree. The upper directory is cleared at the end of the session and
   counts against the journal's storage budget (GSB-T135) while it lives. Package and build caches
   stay in the box-owned cache home, as in the PRD's box contents.
+- The broker closes a session 12 hours after it opens, as for any contained call, and an envelope
+  does not renew it. A harness session that runs longer loses its network until it is restarted;
+  it never gains access the broker would refuse.
 - A harness that needs a refreshable credential file, or ignores its proxy variables, does not get
   the envelope. Its label stays on the next route its profile names.
 - A linked worktree is not offered the envelope yet: its shared Git directory would need a second

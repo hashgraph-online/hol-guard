@@ -29,9 +29,9 @@ fn write(path: &Path, text: &str) {
 
 /// Check, then apply what the check named, as the launcher does.
 fn sync_twice(l: &Layers, record: &mut Record) -> Synced {
-    let checked = sync(&l.upper, &l.workspace, &[], record, None).unwrap();
+    let checked = sync(&l.upper, &l.workspace, &[], record, None, None).unwrap();
     let allowed: BTreeSet<PathBuf> = checked.applied.iter().cloned().collect();
-    sync(&l.upper, &l.workspace, &[], record, Some(&allowed)).unwrap()
+    sync(&l.upper, &l.workspace, &[], record, Some(&allowed), None).unwrap()
 }
 
 #[test]
@@ -122,10 +122,18 @@ fn the_apply_takes_only_the_paths_the_check_named() {
     let l = layers("named");
     write(&l.upper.join("first.txt"), "x");
     let mut record = Record::new();
-    let checked = sync(&l.upper, &l.workspace, &[], &mut record, None).unwrap();
+    let checked = sync(&l.upper, &l.workspace, &[], &mut record, None, None).unwrap();
     write(&l.upper.join("second.txt"), "x");
     let allowed: BTreeSet<PathBuf> = checked.applied.iter().cloned().collect();
-    let synced = sync(&l.upper, &l.workspace, &[], &mut record, Some(&allowed)).unwrap();
+    let synced = sync(
+        &l.upper,
+        &l.workspace,
+        &[],
+        &mut record,
+        Some(&allowed),
+        None,
+    )
+    .unwrap();
     assert_eq!(synced.applied, vec![PathBuf::from("first.txt")]);
     assert!(!l.workspace.join("second.txt").exists());
 }
@@ -272,4 +280,117 @@ fn a_file_swapped_for_a_link_in_the_upper_layer_is_never_read_through_it() {
     assert!(open_beneath(&l.upper, Path::new("sub/inner.txt")).is_err());
     write(&l.upper.join("real/inner.txt"), "fine");
     assert!(open_beneath(&l.upper, Path::new("real/inner.txt")).is_ok());
+}
+
+fn now_ns() -> u64 {
+    u64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn a_host_edit_before_the_first_sync_is_a_conflict() {
+    let l = layers("baseline");
+    write(&l.workspace.join("notes.txt"), "before");
+    write(&l.workspace.join("other.txt"), "before");
+    let started = now_ns();
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    // The host edits one file after the session starts; the envelope
+    // changes both.
+    write(&l.workspace.join("notes.txt"), "host");
+    write(&l.upper.join("notes.txt"), "envelope");
+    write(&l.upper.join("other.txt"), "envelope");
+    let mut record = Record::new();
+    let checked = sync(
+        &l.upper,
+        &l.workspace,
+        &[],
+        &mut record,
+        None,
+        Some(started),
+    )
+    .unwrap();
+    assert_eq!(checked.conflicts, vec![PathBuf::from("notes.txt")]);
+    assert_eq!(checked.applied, vec![PathBuf::from("other.txt")]);
+    assert_eq!(
+        fs::read_to_string(l.workspace.join("notes.txt")).unwrap(),
+        "host"
+    );
+}
+
+#[test]
+fn a_host_edit_after_the_check_is_never_replaced() {
+    let l = layers("guarded");
+    write(&l.workspace.join("notes.txt"), "one");
+    write(&l.upper.join("notes.txt"), "two");
+    let live = state(&l.workspace.join("notes.txt")).unwrap();
+    // The host writes after the sync compared the live file.
+    write(&l.workspace.join("notes.txt"), "host");
+    let change = Change {
+        relative: PathBuf::from("notes.txt"),
+        kind: Kind::File,
+    };
+    assert!(!apply_guarded(&change, &l.upper, &l.workspace, &live).unwrap());
+    assert_eq!(
+        fs::read_to_string(l.workspace.join("notes.txt")).unwrap(),
+        "host"
+    );
+    let names: Vec<_> = fs::read_dir(&l.workspace).unwrap().collect();
+    assert_eq!(names.len(), 1, "nothing is left beside the file");
+    // Unchanged, the same change goes ahead.
+    let live = state(&l.workspace.join("notes.txt")).unwrap();
+    assert!(apply_guarded(&change, &l.upper, &l.workspace, &live).unwrap());
+    assert_eq!(
+        fs::read_to_string(l.workspace.join("notes.txt")).unwrap(),
+        "two"
+    );
+    assert_eq!(fs::read_dir(&l.workspace).unwrap().count(), 1);
+}
+
+#[test]
+fn changes_below_a_waiting_path_and_late_writes_are_pending() {
+    let l = layers("pending");
+    write(&l.upper.join("d/a.txt"), "one");
+    let mut record = Record::new();
+    sync_twice(&l, &mut record);
+    // The host removes `d`; the envelope adds a file inside it.
+    fs::remove_dir_all(l.workspace.join("d")).unwrap();
+    write(&l.upper.join("d/b.txt"), "two");
+    let synced = sync_twice(&l, &mut record);
+    assert!(synced.pending.contains(&PathBuf::from("d/b.txt")));
+
+    // A path written after the check is left for the next sync.
+    let l = layers("late");
+    let mut record = Record::new();
+    write(&l.upper.join("first.txt"), "one");
+    let checked = sync(&l.upper, &l.workspace, &[], &mut record, None, None).unwrap();
+    write(&l.upper.join("late.txt"), "two");
+    let allowed: BTreeSet<PathBuf> = checked.applied.iter().cloned().collect();
+    let synced = sync(
+        &l.upper,
+        &l.workspace,
+        &[],
+        &mut record,
+        Some(&allowed),
+        None,
+    )
+    .unwrap();
+    assert_eq!(synced.pending, vec![PathBuf::from("late.txt")]);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_name_that_is_not_utf8_is_held() {
+    use std::os::unix::ffi::OsStrExt;
+    let l = layers("utf8");
+    let name = std::ffi::OsStr::from_bytes(b"\xff.txt");
+    fs::write(l.upper.join(name), "x").unwrap();
+    let mut record = Record::new();
+    let synced = sync_twice(&l, &mut record);
+    assert_eq!(synced.held, vec![PathBuf::from(name)]);
+    assert!(!l.workspace.join(name).exists());
 }
