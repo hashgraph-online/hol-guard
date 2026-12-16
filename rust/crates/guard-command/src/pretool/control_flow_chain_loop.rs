@@ -62,7 +62,7 @@ fn plain_assignments(before: &str, construct: &str) -> String {
 fn literal_value(value: &str) -> bool {
     !value.is_empty()
         && !value.contains([
-            '$', '`', ' ', '\t', ';', '&', '|', '(', ')', '<', '>', '#', '\'', '"', '\\',
+            '$', '`', '~', ' ', '\t', ';', '&', '|', '(', ')', '<', '>', '#', '\'', '"', '\\',
         ])
 }
 

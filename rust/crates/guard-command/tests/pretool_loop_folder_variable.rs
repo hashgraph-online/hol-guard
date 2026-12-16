@@ -63,6 +63,7 @@ fn a_loop_over_a_private_or_changing_folder_is_not_allowed() {
     let root = fixture("refusals");
     for command in [
         "M=~/.ssh; for f in id_ed25519; do echo \"$f\"; cat $M/$f; done",
+        "M=~/notes; for f in a b; do echo \"$f\"; cat \"$M/$f\"; done",
         "M=~/.ssh; for f in id_ed25519; do n=$(wc -l < \"$f\"); echo \"$f $n\"; done",
         "M=docs; for f in $M/../../.ssh/id_ed25519; do n=$(wc -l < \"$f\"); echo \"$f $n\"; done",
         "M=$HOME/.ssh; for f in $M/*; do head -3 \"$f\"; done",
