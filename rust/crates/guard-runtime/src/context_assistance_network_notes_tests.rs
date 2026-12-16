@@ -70,6 +70,8 @@ fn installed_network_notes_follow_review_and_withdrawal() {
     let second = result(propose(&shared, "orchid:next", "Review again on Friday."));
 
     std::fs::write(config, original).unwrap();
+    // Refresh first so a stale snapshot alone cannot satisfy the denial check.
+    data(fixture.ask_input("workspace", json!({"action":"list"})));
     let denied = "native_context_assistance_context_scope_denied";
     assert_eq!(admit(&second["proposal_id"])["code"], denied);
     let restricted = compile();
