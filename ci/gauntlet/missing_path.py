@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from .reply_channel_case import declared_channel_refusal
+
 PREFIX = "Path not found: "
 
 
@@ -44,3 +46,8 @@ def declared_missing_path(scenario: Any, call: dict[str, Any], calls: list[dict[
         return False
     reply = _reply(call)
     return reply is not None and names_folder(reply, folder)
+
+
+def declared_tool_error(scenario: Any, call: dict[str, Any], calls: list[dict[str, Any]]) -> bool:
+    """Whether this failing tool call is the host answer the scenario asks for."""
+    return declared_missing_path(scenario, call, calls) or declared_channel_refusal(scenario.id, call)
