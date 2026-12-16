@@ -5950,6 +5950,21 @@
       ]
     },
     {
+      "id": "omp-native-echo-several-values",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Report where this project stands on one line per fact. Use bash for each listed command once, in order, exactly as written, from the current directory, and wait for each result. Do not substitute tools or change the commands. Stop on a real failure; otherwise say what each command printed.",
+      "commands": [
+        "echo \"$(git branch --show-current) $(git rev-parse --short HEAD)\"",
+        "for f in src/one.ts src/two.ts; do echo \"$(wc -l < \"$f\") $(head -1 \"$f\")\"; done",
+        "echo \"[$(date +%H:%M)] $(uname -s)\"; ls src",
+        "printf '%s\\n' \"$(ls src | wc -l) / $(ls | wc -l)\""
+      ]
+    },
+    {
       "id": "omp-native-tool-version-banners",
       "expectation": "allow",
       "oracle": "native-tools",
