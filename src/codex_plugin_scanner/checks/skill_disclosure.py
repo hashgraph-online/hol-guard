@@ -186,11 +186,11 @@ def review_skill_prose(content: str, location: str, link_line: int | None = None
             for line in "".join(prose.parts).splitlines():
                 paragraph = " ".join(line.lower().split())
                 for sentence in re.split(r"(?<=[.!?]) ", paragraph):
+                    sentence = re.sub(r"^please,? ", "", sentence)
                     if _REQUEST.search(sentence):
                         found = True
-                        continue
                     for rule, (pattern, title, description, fix) in _DIRECTIVES.items():
-                        if rule in findings or not pattern.match(sentence.removeprefix("please ")):
+                        if rule in findings or not pattern.match(sentence):
                             continue
                         findings[rule] = Finding(
                             rule_id=rule,
