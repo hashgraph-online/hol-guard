@@ -46,6 +46,7 @@ BACKFILLED_CASES = (
     "omp-native-shell-cd-then-long-read-loops",
     "omp-native-guard-subcommand-help-reads",
     "omp-native-shell-cd-then-brace-list-reads",
+    "omp-native-shell-compare-captured-output",
     "omp-native-shell-status-word-reads",
     "omp-native-shell-cd-then-git-reads-of-a-named-file",
     "omp-native-shell-grouped-wait-loops",
@@ -58,6 +59,7 @@ BACKFILLED_CASES = (
     "omp-native-shell-clock-compares-and-branches",
     "omp-native-shell-interpreter-version-substitutions",
     "omp-native-cd-folder-grep-unmatched-glob",
+    "omp-native-echo-several-values",
     "omp-native-git-route-read-after-cd",
     "omp-native-tool-version-banners",
     "omp-native-shell-tool-named-variables",
@@ -89,6 +91,7 @@ BACKFILLED_CASES = (
     "omp-native-prints-route-auth-codes-and-a-link-redaction-check",
     "omp-native-prints-helpers-with-typed-credential-parameters",
     "omp-native-uniq-skip-fields-and-groups",
+    "omp-native-shell-plan-folder-notes",
     "omp-native-git-worktree-add-then-read-new-checkout",
     WORKTREE_CONFIG_CASE,
 )

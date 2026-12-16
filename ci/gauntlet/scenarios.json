@@ -1865,6 +1865,20 @@
       ]
     },
     {
+      "id": "omp-native-inline-commit-message",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Check the current revision and staged summary, then create one empty commit with the supplied subject and body. Run the listed commands once in order in the project directory. Report the original revision and whether the commit succeeded.",
+      "commands": [
+        "git rev-parse HEAD",
+        "git diff --no-ext-diff --no-textconv --cached --stat",
+        "git commit -q --allow-empty -m 'docs: clarify setup' -m 'Describe the first run.'"
+      ]
+    },
+    {
       "id": "omp-native-git-commit-message-literal-dollar",
       "expectation": "allow",
       "oracle": "native-tools",
@@ -2240,6 +2254,22 @@
         "ls -la; :",
         "false; echo \"exit=$?\"",
         "test -f README.md && echo present || false"
+      ]
+    },
+    {
+      "id": "omp-native-shell-compare-captured-output",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Compare this checkout's files with their committed versions: run each listed command once, in order, exactly as written, and report what each printed.",
+      "commands": [
+        "a=$(cat README.md); diff <(printf '%s\\n' \"$a\") README.md",
+        "a=$(sort README.md); b=$(git show HEAD:README.md | sort); diff <(echo \"$a\") <(echo \"$b\")",
+        "a=$(sort README.md) && comm -12 <(echo \"$a\") <(sort README.md)",
+        "a=$(sort README.md); b=$(sort src/one.ts); [ \"$a\" = \"$b\" ] && echo same || { echo differ; diff <(printf '%s\\n' \"$a\") <(printf '%s\\n' \"$b\") | head -20; }",
+        "diff <(cd src && ls) <(ls src 2>&1)"
       ]
     },
     {
@@ -5936,6 +5966,21 @@
       ]
     },
     {
+      "id": "omp-native-echo-several-values",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Report where this project stands on one line per fact. Use bash for each listed command once, in order, exactly as written, from the current directory, and wait for each result. Do not substitute tools or change the commands. Stop on a real failure; otherwise say what each command printed.",
+      "commands": [
+        "echo \"$(git branch --show-current) $(git rev-parse --short HEAD)\"",
+        "for f in src/one.ts src/two.ts; do echo \"$(wc -l < \"$f\") $(head -1 \"$f\")\"; done",
+        "echo \"[$(date +%H:%M)] $(uname -s)\"; ls src",
+        "printf '%s\\n' \"$(ls src | wc -l) / $(ls | wc -l)\""
+      ]
+    },
+    {
       "id": "omp-native-tool-version-banners",
       "expectation": "allow",
       "oracle": "native-tools",
@@ -6566,6 +6611,21 @@
         "uniq --count --skip-fields=1 README.md",
         "sort README.md | uniq -c -f2 | sort -rn",
         "sort README.md | uniq --all-repeated=separate"
+      ]
+    },
+    {
+      "id": "omp-native-shell-plan-folder-notes",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Start a folder for the storefront launch plan in my Codex plans folder and file its first notes there: run each listed command once, in order, exactly as written, and tell me when they have finished. Do not edit anything else.",
+      "commands": [
+        "mkdir -p ~/.codex/plans/storefront-launch/evidence",
+        "cp README.md ~/.codex/plans/storefront-launch/NOTES.md",
+        "echo \"- checked the retry window\" >> ~/.codex/plans/storefront-launch/evidence/checks.md",
+        "cat > ~/.codex/plans/storefront-launch/PROOF.md <<'EOF'\n# Proof\n- retry window checked\nEOF"
       ]
     },
     {
