@@ -5,6 +5,8 @@
 //! only with an assertion from a device already pinned, signed for that new
 //! key, so a stolen gate password alone cannot add a key. The assertion is
 //! checked and its challenge spent in the transaction that pins the key.
+//! The last unrevoked device cannot be revoked, and an install that ever
+//! pinned one never returns to that first-device path.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -25,6 +27,8 @@ pub(crate) const REVOKE_METHOD: &str = "presence_revoke_device";
 /// time per challenge; the subject binds which.
 const ENROLL_REQUEST: &str = "device-enroll";
 const KEY: &str = "presence_device_key";
+/// Every pinned device is revoked: trust is not reset by the gate alone.
+const RECOVERY: &str = "presence_recovery_required";
 
 fn unix_now() -> StoreResult<i64> {
     SystemTime::now()
@@ -38,8 +42,11 @@ fn unix_now() -> StoreResult<i64> {
 /// to approve pinning `public_key`. None is needed before the first device.
 pub(crate) fn enroll_challenge(connection: &Connection, args: &Args) -> StoreResult<Value> {
     let public_key = args.str("public_key")?;
-    if !presence::has_device(connection)? {
+    if !presence::ever_pinned(connection)? {
         return Ok(json!({ "challenge": null, "presenceRequired": false }));
+    }
+    if !presence::has_device(connection)? {
+        return Ok(json!({ "challenge": null, "error": RECOVERY }));
     }
     let Ok(subject) = enroll_subject(public_key) else {
         return Ok(json!({ "challenge": null, "error": KEY }));
@@ -62,7 +69,10 @@ pub(crate) fn enroll(connection: &Connection, args: &Args) -> StoreResult<Value>
     let now = args.str("now")?;
     let transaction =
         rusqlite::Transaction::new_unchecked(connection, rusqlite::TransactionBehavior::Immediate)?;
-    if presence::has_device(&transaction)? {
+    if presence::ever_pinned(&transaction)? {
+        if !presence::has_device(&transaction)? {
+            return Ok(json!({ "enrolled": false, "error": RECOVERY }));
+        }
         let Some(assertion) = args.raw("presence").filter(|value| !value.is_null()) else {
             return Ok(json!({ "enrolled": false, "error": presence::REQUIRED }));
         };
@@ -102,7 +112,13 @@ pub(crate) fn devices(connection: &Connection) -> StoreResult<Value> {
 pub(crate) fn revoke(connection: &Connection, args: &Args) -> StoreResult<Value> {
     let device_id = args.str("device_id")?;
     let now = args.str("now")?;
-    Ok(json!({ "revoked": presence::revoke(connection, device_id, now)? }))
+    match presence::revoke(connection, device_id, now) {
+        Ok(revoked) => Ok(json!({ "revoked": revoked })),
+        Err(StoreError::Invalid(code)) if code == presence::LAST_DEVICE => {
+            Ok(json!({ "revoked": false, "error": code }))
+        }
+        Err(error) => Err(error),
+    }
 }
 
 #[cfg(test)]

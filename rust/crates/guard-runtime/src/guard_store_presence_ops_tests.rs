@@ -126,8 +126,21 @@ fn a_malformed_key_or_label_pins_nothing() {
 #[test]
 fn a_revoked_device_is_listed_as_revoked() {
     let connection = open();
-    let id = enroll_with(&connection, &Device::new(), None)["deviceId"].clone();
-    let map = args(&[("device_id", id), ("now", json!(NOW))]);
+    let first = Device::new();
+    let id = enroll_with(&connection, &first, None)["deviceId"].clone();
+    let map = args(&[("device_id", id.clone()), ("now", json!(NOW))]);
+    // The only device is kept.
+    assert_eq!(
+        revoke(&connection, &Args(&map)).unwrap(),
+        json!({ "revoked": false, "error": "presence_last_device" })
+    );
+    let second = Device::new();
+    let challenge = challenge_for(&connection, &second);
+    let signed = sign(&first, id.as_str().unwrap(), &challenge);
+    assert_eq!(
+        enroll_with(&connection, &second, Some(signed))["enrolled"],
+        json!(true)
+    );
     assert_eq!(
         revoke(&connection, &Args(&map)).unwrap(),
         json!({ "revoked": true })
@@ -140,4 +153,29 @@ fn a_revoked_device_is_listed_as_revoked() {
         devices(&connection).unwrap()["devices"][0]["revokedAt"],
         json!(NOW)
     );
+}
+
+#[test]
+fn an_install_whose_devices_are_all_revoked_never_pins_on_the_gate_alone() {
+    let connection = open();
+    let first = Device::new();
+    let id = enroll_with(&connection, &first, None)["deviceId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    // Revoked behind the store's back, as an older build could leave it.
+    connection
+        .execute(
+            "update guard_presence_devices set revoked_at = ?1 where device_id = ?2",
+            [NOW, id.as_str()],
+        )
+        .unwrap();
+    let next = Device::new();
+    assert_eq!(
+        challenge_for(&connection, &next)["error"],
+        json!("presence_recovery_required")
+    );
+    let refused = enroll_with(&connection, &next, None);
+    assert_eq!(refused["enrolled"], json!(false));
+    assert_eq!(refused["error"], json!("presence_recovery_required"));
 }

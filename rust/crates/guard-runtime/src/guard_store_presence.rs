@@ -77,6 +77,18 @@ pub(crate) fn has_device(connection: &Connection) -> StoreResult<bool> {
         .is_some())
 }
 
+/// Whether any device was ever pinned here, revoked or not. Only an
+/// install that never had one may pin its first behind the gate alone.
+pub(crate) fn ever_pinned(connection: &Connection) -> StoreResult<bool> {
+    ensure(connection)?;
+    Ok(connection
+        .query_row("select 1 from guard_presence_devices limit 1", [], |_| {
+            Ok(())
+        })
+        .optional()?
+        .is_some())
+}
+
 /// Pin a device's public key (base64url, uncompressed P-256 point). Returns
 /// its device id. The caller has already proven the person is present.
 pub(crate) fn enroll(
@@ -134,11 +146,33 @@ pub(crate) fn devices(connection: &Connection) -> StoreResult<Vec<Value>> {
 /// Revoke a device. Its assertions are refused from now on.
 pub(crate) fn revoke(connection: &Connection, device_id: &str, now: &str) -> StoreResult<bool> {
     ensure(connection)?;
-    Ok(connection.execute(
+    // The last unrevoked device stays: with none left, no answer could be
+    // confirmed and no new device pinned. Pin its replacement first.
+    let changed = connection.execute(
         "update guard_presence_devices set revoked_at = ?2 \
-         where device_id = ?1 and revoked_at is null",
+         where device_id = ?1 and revoked_at is null \
+         and exists(select 1 from guard_presence_devices \
+                    where revoked_at is null and device_id != ?1)",
         params![device_id, now],
-    )? == 1)
+    )?;
+    if changed == 0 && is_last(connection, device_id)? {
+        return Err(StoreError::Invalid(LAST_DEVICE));
+    }
+    Ok(changed == 1)
+}
+
+/// The refusal for revoking the one device that can still answer.
+pub(crate) const LAST_DEVICE: &str = "presence_last_device";
+
+fn is_last(connection: &Connection, device_id: &str) -> StoreResult<bool> {
+    Ok(connection
+        .query_row(
+            "select 1 from guard_presence_devices where device_id = ?1 and revoked_at is null",
+            [device_id],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
 }
 
 /// Open a challenge for one request, purpose and subject at `now` (unix

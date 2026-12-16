@@ -157,7 +157,6 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         | crate::guard_store_presence_ops::DEVICES_METHOD
         | crate::guard_store_presence_ops::ENROLL_METHOD => Kind::Read,
         crate::guard_store_effect_ops::REMOVE_METHOD
-        | crate::guard_store_effect_ops::SPEND_METHOD
         | crate::guard_store_effect_presence::CHALLENGE_METHOD
         | crate::guard_store_presence_ops::ENROLL_CHALLENGE_METHOD
         | crate::guard_store_presence_ops::REVOKE_METHOD => Kind::Write,

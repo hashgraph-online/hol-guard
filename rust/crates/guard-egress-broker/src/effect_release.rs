@@ -73,6 +73,11 @@ pub trait EffectRelease: Send + Sync + fmt::Debug {
     fn unattended(&self) -> bool {
         false
     }
+
+    /// Told once a release has run: whether it reached the remote. An Allow
+    /// once answer spent on a release that never left is put back, so the
+    /// identical retry is released by it again.
+    fn settled(&self, _effect: &HeldEffect, _sent: bool) {}
 }
 
 /// Check `effect` against the session's releaser, recording a review when
@@ -95,13 +100,15 @@ pub(crate) fn check(releaser: Option<&dyn EffectRelease>, effect: &HeldEffect) -
 
 /// The binding of a request on a pinned or named host: the class, the
 /// host, method and path without its query as the target, the credential
-/// the request would use, and the whole request as the payload.
+/// the request would use, and the whole request as the payload: method,
+/// target, the end-to-end headers it forwards and the body.
 pub(crate) fn http_binding(
     class: &str,
     credential: Option<&str>,
     host: &str,
     method: &str,
     target: &str,
+    headers: &[(String, String)],
     body: &[u8],
 ) -> Option<EffectBindingV1> {
     let class = EffectClassId::try_from(class.to_owned()).ok()?;
@@ -112,9 +119,48 @@ pub(crate) fn http_binding(
         None => None,
     };
     let key = compute_effect_key(&class, &target_digest, credential.as_ref(), &[]).ok()?;
-    let payload = digest(&[method.as_bytes(), target.as_bytes(), body])?;
+    let headers = bound_headers(headers);
+    let payload = digest(&[
+        method.as_bytes(),
+        target.as_bytes(),
+        headers.as_bytes(),
+        body,
+    ])?;
     let digest = compute_effect_digest(&key, &payload).ok()?;
     Some(EffectBindingV1 { class, key, digest })
+}
+
+/// Headers the broker sets again on each forward, or that only carry the
+/// connection or the lent credential. They stay out of the binding, so an
+/// unchanged retry matches its answer.
+const UNBOUND_HEADERS: &[&str] = &[
+    "authorization",
+    "connection",
+    "content-length",
+    "host",
+    "keep-alive",
+    "proxy-authorization",
+    "proxy-connection",
+    "te",
+    "trailer",
+    "transfer-encoding",
+    "upgrade",
+];
+
+/// The forwarded end-to-end headers in one canonical text: names
+/// lowercased, values trimmed, sorted, each `name:value` on its own line.
+/// A changed `Content-Type` or added header is a different payload.
+fn bound_headers(headers: &[(String, String)]) -> String {
+    let mut bound: Vec<(String, &str)> = headers
+        .iter()
+        .map(|(name, value)| (name.to_ascii_lowercase(), value.trim()))
+        .filter(|(name, _)| !UNBOUND_HEADERS.contains(&name.as_str()))
+        .collect();
+    bound.sort_unstable();
+    bound
+        .iter()
+        .map(|(name, value)| format!("{name}:{value}\n"))
+        .collect()
 }
 
 /// The proposal for a request refused on a host nobody pinned, when policy
@@ -135,7 +181,7 @@ pub(crate) fn proposal(
         session: session.to_owned(),
         kind: EffectReviewKindV1::Proposal,
         tier,
-        binding: http_binding(class, None, host, method, target, &[])?,
+        binding: http_binding(class, None, host, method, target, &[], &[])?,
         preview: http_preview(host, method, target),
     })
 }
@@ -181,6 +227,7 @@ pub(crate) fn http_released(
         name,
         &head.method,
         &head.target,
+        &head.headers,
         body,
     ) else {
         return false;

@@ -8,8 +8,18 @@ use crate::browser_guard_origin::tests::{guard_home, with_guard_home};
 const PORT: u16 = 51_247;
 
 fn evaluate(home: &str, harness: &str, payload: Value) -> PreToolResultV1 {
+    evaluate_in(home, harness, |_| payload)
+}
+
+/// `evaluate` with a payload built from the scoped Guard home's path.
+fn evaluate_in(
+    home: &str,
+    harness: &str,
+    payload: impl FnOnce(&std::path::Path) -> Value,
+) -> PreToolResultV1 {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let home = guard_home(home, Some(PORT));
+    let payload = payload(&home.0);
     with_guard_home(&home.0, || {
         crate::pretool::evaluate_pre_tool_envelope_with_context(
             harness,
@@ -86,4 +96,33 @@ fn file_tools_on_the_guard_home_are_refused() {
         assert_ne!(result.decision, "allow", "{payload}: {result:?}");
         assert_ne!(result.minimum_action, "allow", "{payload}");
     }
+}
+
+#[test]
+fn a_write_into_the_active_guard_home_is_a_terminal_block() {
+    let result = evaluate_in("generic-write", "claude-code", |home| {
+        json!({"tool_name": "Write", "tool_input": {
+            "file_path": home.join("guard.db"), "content": "x"}})
+    });
+    // Not a review: no answer may let a tool write Guard's own state.
+    assert_eq!(result.decision, "deny", "{result:?}");
+    assert_eq!(result.minimum_action, "block", "{result:?}");
+}
+
+#[test]
+fn a_write_reaching_the_home_through_dot_dot_is_blocked_and_a_sibling_is_not() {
+    let traversal = evaluate_in("generic-write-dots", "claude-code", |home| {
+        json!({"tool_name": "Write", "tool_input": {
+            "file_path": home.join("logs").join("..").join("guard.db"), "content": "x"}})
+    });
+    assert_eq!(traversal.minimum_action, "block", "{traversal:?}");
+    let sibling = evaluate_in("generic-write-sibling", "claude-code", |home| {
+        let name = format!("{}-notes", home.file_name().unwrap().to_string_lossy());
+        json!({"tool_name": "Write", "tool_input": {
+            "file_path": home.with_file_name(name).join("todo.md"), "content": "x"}})
+    });
+    assert_ne!(
+        sibling.reason_code, "native_guard_state_write",
+        "{sibling:?}"
+    );
 }

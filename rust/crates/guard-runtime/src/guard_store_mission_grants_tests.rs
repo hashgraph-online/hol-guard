@@ -66,11 +66,14 @@ impl Home {
         }
         let connection = Connection::open(directory.join("guard.db")).unwrap();
         // Every Guard store has the migration ledger the capability schema
-        // records itself in.
+        // records itself in, and the event log its receipts link to.
         connection
             .execute_batch(
                 "create table schema_migrations (version integer primary key, \
-                 applied_at text not null);",
+                 applied_at text not null); \
+                 create table guard_events (event_id integer primary key autoincrement, \
+                 event_name text not null, payload_json text not null, \
+                 occurred_at text not null);",
             )
             .unwrap();
         let device = Device::new();

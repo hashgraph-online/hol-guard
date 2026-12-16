@@ -68,7 +68,7 @@ impl Store {
 
     /// Record `effect` and answer its review with `choice`.
     fn answered(&self, effect: &HeldEffect, choice: EffectChoiceV1) -> EffectReviewV1 {
-        record(&self.connection, effect, NOW).unwrap();
+        record(&self.connection, Some(&material(7)), effect, NOW).unwrap();
         answer(
             &self.connection,
             &material(7),
@@ -97,12 +97,14 @@ fn an_unanswered_effect_is_recorded_once_with_both_choices_narrowest_first() {
         EffectTier::HeldCrossing,
     );
     assert_eq!(
-        release(&store.connection, &material(7), &effect.binding).unwrap(),
+        release(&store.connection, &material(7), &effect.binding)
+            .unwrap()
+            .0,
         Release::Ask
     );
-    assert!(record(&store.connection, &effect, NOW).unwrap());
+    assert!(record(&store.connection, Some(&material(7)), &effect, NOW).unwrap());
     // Held again while pending: the same review, and nobody is told twice.
-    assert!(!record(&store.connection, &effect, NOW).unwrap());
+    assert!(!record(&store.connection, Some(&material(7)), &effect, NOW).unwrap());
     let reviews = pending(&store.connection).unwrap();
     assert_eq!(reviews.len(), 1);
     let review = &reviews[0];
@@ -131,13 +133,13 @@ fn always_allow_is_honored_on_every_later_call_and_after_a_restart() {
     let later = binding("git.push.protected", 'a', 'c');
     for _ in 0..3 {
         assert_eq!(
-            release(&store.connection, &material(7), &later).unwrap(),
+            release(&store.connection, &material(7), &later).unwrap().0,
             Release::Always
         );
     }
     let restarted = store.reopened();
     assert_eq!(
-        release(&restarted, &material(7), &later).unwrap(),
+        release(&restarted, &material(7), &later).unwrap().0,
         Release::Always
     );
     // Removing the answer is what asks again.
@@ -146,7 +148,7 @@ fn always_allow_is_honored_on_every_later_call_and_after_a_restart() {
     let id = saved[0]["decisionId"].as_str().unwrap();
     assert!(remove(&store.connection, id).unwrap());
     assert_eq!(
-        release(&store.connection, &material(7), &later).unwrap(),
+        release(&store.connection, &material(7), &later).unwrap().0,
         Release::Ask
     );
 }
@@ -162,7 +164,9 @@ fn a_changed_identity_is_asked_about_again() {
     store.answered(&effect, EffectChoiceV1::AlwaysAllow);
     let elsewhere = binding("git.push.protected", 'd', 'b');
     assert_eq!(
-        release(&store.connection, &material(7), &elsewhere).unwrap(),
+        release(&store.connection, &material(7), &elsewhere)
+            .unwrap()
+            .0,
         Release::Ask
     );
 }
@@ -177,19 +181,23 @@ fn allow_once_is_spent_by_the_one_digest_it_names() {
     store.answered(&effect, EffectChoiceV1::AllowOnce);
     let other = binding("git.push.protected", 'a', 'c');
     assert_eq!(
-        release(&store.connection, &material(7), &other).unwrap(),
+        release(&store.connection, &material(7), &other).unwrap().0,
         Release::Ask
     );
     assert_eq!(
-        release(&store.connection, &material(7), &effect.binding).unwrap(),
+        release(&store.connection, &material(7), &effect.binding)
+            .unwrap()
+            .0,
         Release::Once
     );
     assert_eq!(
-        release(&store.connection, &material(7), &effect.binding).unwrap(),
+        release(&store.connection, &material(7), &effect.binding)
+            .unwrap()
+            .0,
         Release::Ask
     );
     // The same effect attempted again is asked about again.
-    record(&store.connection, &effect, NOW).unwrap();
+    record(&store.connection, Some(&material(7)), &effect, NOW).unwrap();
     assert_eq!(pending(&store.connection).unwrap().len(), 1);
 }
 
@@ -202,6 +210,7 @@ fn always_allow_on_a_routine_key_never_covers_a_held_variant_on_the_same_target(
     let routine = binding("git.push.routine", 'a', 'b');
     assert!(record(
         &store.connection,
+        Some(&material(7)),
         &held(routine.clone(), EffectTier::RoutineCrossing),
         NOW
     )
@@ -215,7 +224,9 @@ fn always_allow_on_a_routine_key_never_covers_a_held_variant_on_the_same_target(
     ensure(&store.connection).unwrap();
     save(&store.connection, &material(7), &always, NOW).unwrap();
     assert_eq!(
-        release(&store.connection, &material(7), &routine).unwrap(),
+        release(&store.connection, &material(7), &routine)
+            .unwrap()
+            .0,
         Release::Always
     );
     for class in [
@@ -224,7 +235,9 @@ fn always_allow_on_a_routine_key_never_covers_a_held_variant_on_the_same_target(
         "git.push.delete-ref",
     ] {
         assert_eq!(
-            release(&store.connection, &material(7), &binding(class, 'a', 'b')).unwrap(),
+            release(&store.connection, &material(7), &binding(class, 'a', 'b'))
+                .unwrap()
+                .0,
             Release::Ask,
             "{class}"
         );
@@ -241,7 +254,9 @@ fn an_answer_whose_signature_does_not_verify_covers_nothing() {
     store.answered(&effect, EffectChoiceV1::AlwaysAllow);
     // Another install's key verifies nothing saved under this one.
     assert_eq!(
-        release(&store.connection, &material(9), &effect.binding).unwrap(),
+        release(&store.connection, &material(9), &effect.binding)
+            .unwrap()
+            .0,
         Release::Ask
     );
     // A row rewritten to another key no longer verifies.
@@ -254,7 +269,7 @@ fn an_answer_whose_signature_does_not_verify_covers_nothing() {
         )
         .unwrap();
     assert_eq!(
-        release(&store.connection, &material(7), &forged).unwrap(),
+        release(&store.connection, &material(7), &forged).unwrap().0,
         Release::Ask
     );
 }
@@ -281,12 +296,12 @@ fn a_saved_command_approval_that_reaches_a_held_class_is_asked_about_once_more()
         binding("web.read.bounded", 'a', 'b'),
         EffectTier::HeldCrossing,
     );
-    record(&store.connection, &web, NOW).unwrap();
+    record(&store.connection, Some(&material(7)), &web, NOW).unwrap();
     let push = held(
         binding("git.push.protected", 'a', 'b'),
         EffectTier::HeldCrossing,
     );
-    record(&store.connection, &push, NOW).unwrap();
+    record(&store.connection, Some(&material(7)), &push, NOW).unwrap();
     let reviews = pending(&store.connection).unwrap();
     let mut migrated: Vec<_> = reviews
         .iter()
@@ -308,14 +323,16 @@ fn a_saved_command_approval_that_reaches_a_held_class_is_asked_about_once_more()
     .unwrap();
     assert!(answered.migrated);
     assert_eq!(
-        release(&store.connection, &material(7), &push.binding).unwrap(),
+        release(&store.connection, &material(7), &push.binding)
+            .unwrap()
+            .0,
         Release::Always
     );
     let next = held(
         binding("git.push.protected", 'f', 'b'),
         EffectTier::HeldCrossing,
     );
-    record(&store.connection, &next, NOW).unwrap();
+    record(&store.connection, Some(&material(7)), &next, NOW).unwrap();
     let next_review = pending(&store.connection)
         .unwrap()
         .into_iter()
@@ -349,4 +366,85 @@ fn answering_a_review_that_is_not_pending_saves_nothing() {
     .unwrap()
     .is_none());
     assert!(decisions(&store.connection).unwrap().is_empty());
+}
+
+#[test]
+fn a_stale_ask_does_not_reopen_a_review_a_saved_answer_covers() {
+    let store = Store::new("stale-ask");
+    let effect = held(
+        binding("git.push.protected", 'a', 'b'),
+        EffectTier::HeldCrossing,
+    );
+    store.answered(&effect, EffectChoiceV1::AlwaysAllow);
+    // Another session read `Ask` before the answer was saved.
+    assert!(!record(&store.connection, Some(&material(7)), &effect, NOW).unwrap());
+    assert!(pending(&store.connection).unwrap().is_empty());
+    // A spent Allow once covers nothing, so the next hold asks again.
+    let once = held(
+        binding("git.push.protected", 'c', 'd'),
+        EffectTier::HeldCrossing,
+    );
+    store.answered(&once, EffectChoiceV1::AllowOnce);
+    assert!(!record(&store.connection, Some(&material(7)), &once, NOW).unwrap());
+    assert_eq!(
+        release(&store.connection, &material(7), &once.binding)
+            .unwrap()
+            .0,
+        Release::Once
+    );
+    assert!(record(&store.connection, Some(&material(7)), &once, NOW).unwrap());
+}
+
+#[test]
+fn always_allow_closes_every_pending_review_under_its_key() {
+    let store = Store::new("always-closes");
+    let effect = |target, payload| {
+        held(
+            binding("git.push.protected", target, payload),
+            EffectTier::HeldCrossing,
+        )
+    };
+    let (first, second, third) = (effect('a', 'b'), effect('a', 'e'), effect('a', '9'));
+    let elsewhere = effect('f', 'e');
+    for held in [&second, &third, &elsewhere] {
+        record(&store.connection, Some(&material(7)), held, NOW).unwrap();
+    }
+    // Allow once leaves the other digests under the same key on offer.
+    store.answered(&first, EffectChoiceV1::AllowOnce);
+    assert_eq!(pending(&store.connection).unwrap().len(), 3);
+    let id = review_id(&second.binding.digest);
+    answer(
+        &store.connection,
+        &material(7),
+        &id,
+        EffectChoiceV1::AlwaysAllow,
+        NOW,
+    )
+    .unwrap()
+    .unwrap();
+    let left = pending(&store.connection).unwrap();
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].effect_digest, elsewhere.binding.digest);
+}
+
+#[test]
+fn a_spent_allow_once_put_back_as_signed_releases_its_digest_once_more() {
+    // A release that never reached the remote gives its answer back.
+    let store = Store::new("restore-once");
+    let once = held(
+        binding("git.push.protected", 'e', 'f'),
+        EffectTier::HeldCrossing,
+    );
+    store.answered(&once, EffectChoiceV1::AllowOnce);
+    let (released, spent) = release(&store.connection, &material(7), &once.binding).unwrap();
+    assert_eq!(released, Release::Once);
+    let again = || {
+        release(&store.connection, &material(7), &once.binding)
+            .unwrap()
+            .0
+    };
+    assert_eq!(again(), Release::Ask);
+    crate::guard_store_effect_ops::restore(&store.connection, &spent.unwrap()).unwrap();
+    assert_eq!(again(), Release::Once);
+    assert_eq!(again(), Release::Ask);
 }

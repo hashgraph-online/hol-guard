@@ -34,6 +34,7 @@ fn effect(class: &str) -> HeldEffect {
             "api.example.test",
             "DELETE",
             "/v1/items/7",
+            &[],
             b"",
         )
         .unwrap(),
@@ -95,7 +96,16 @@ fn on_an_unattended_host_a_saved_answer_or_a_grant_still_releases() {
 #[test]
 fn the_key_binds_class_host_method_path_and_credential_and_the_digest_the_request() {
     let base = |class: &str, credential: Option<&str>, method: &str, target: &str, body: &[u8]| {
-        http_binding(class, credential, "api.example.test", method, target, body).unwrap()
+        http_binding(
+            class,
+            credential,
+            "api.example.test",
+            method,
+            target,
+            &[],
+            body,
+        )
+        .unwrap()
     };
     let one = base(
         "cloud.delete.held",
@@ -155,7 +165,50 @@ fn the_key_binds_class_host_method_path_and_credential_and_the_digest_the_reques
     ] {
         assert_ne!(one.key, other.key);
     }
-    assert!(http_binding("Not A Class", None, "h", "GET", "/", b"").is_none());
+    assert!(http_binding("Not A Class", None, "h", "GET", "/", &[], b"").is_none());
+}
+
+#[test]
+fn a_changed_forwarded_header_is_a_different_payload_but_transport_headers_are_not() {
+    let header = |name: &str, value: &str| (name.to_owned(), value.to_owned());
+    let bind = |headers: &[(String, String)]| {
+        let class = "cloud.delete.held";
+        let target = "/v1/items/7";
+        http_binding(
+            class,
+            Some("code-host-api"),
+            "api.example.test",
+            "POST",
+            target,
+            headers,
+            b"{}",
+        )
+        .unwrap()
+    };
+    let asked = bind(&[
+        header("Content-Type", "application/json"),
+        header("Content-Length", "2"),
+        header("Host", "api.example.test"),
+    ]);
+    // The same request again, its transport headers set anew and reordered.
+    let retried = bind(&[
+        header("host", "api.example.test"),
+        header("content-type", " application/json "),
+        header("Connection", "keep-alive"),
+        header("Content-Length", "2"),
+    ]);
+    assert_eq!(asked, retried);
+    for changed in [
+        vec![header("Content-Type", "application/x-www-form-urlencoded")],
+        vec![
+            header("Content-Type", "application/json"),
+            header("X-Request-Data", "other"),
+        ],
+    ] {
+        let other = bind(&changed);
+        assert_eq!(asked.key, other.key);
+        assert_ne!(asked.digest, other.digest);
+    }
 }
 
 #[test]

@@ -1,14 +1,18 @@
-import { useCallback, useEffect, useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { ActionButton } from "./approval-center-primitives";
 import { ApprovalProofFieldInputs, buildApprovalProofCredentials, isApprovalProofSubmitDisabled } from "./approval-proof-inline";
 import type { EffectChoice, EffectReview } from "./effect-review-api";
-import { answerEffectReview, fetchEffectReviews, openEffectChallenge } from "./effect-review-api";
+import { answerEffectReview, fetchEffectReviews, needsFreshCode, openEffectChallenge } from "./effect-review-api";
+import { EffectDecisionsPanel } from "./effect-decisions-panel";
 import type { PresenceSigner } from "./presence-bridge";
 import { presenceSigner } from "./presence-bridge";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
 
 const DESKTOP_ONLY =
   "Held effects are answered in HOL Guard Desktop, which checks it is you before Guard releases anything. Open Desktop to answer this one.";
+
+/** How often Home asks for new held effects while it stays open. */
+const POLL_MS = 5_000;
 
 const CHOICE_COPY: Record<EffectChoice, { label: string; detail: string }> = {
   "allow-once": {
@@ -41,7 +45,7 @@ export function EffectReviewCard(props: {
   answer?: typeof answerEffectReview;
   challenge?: typeof openEffectChallenge;
   signer?: PresenceSigner | null;
-  onAnswered?: (reviewId: string) => void;
+  onAnswered?: (reviewId: string, message: string) => void;
 }) {
   const { review } = props;
   const signer = props.signer === undefined ? presenceSigner() : props.signer;
@@ -53,10 +57,13 @@ export function EffectReviewCard(props: {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [answered, setAnswered] = useState(false);
+  // Set when Guard asked for a code the cached gate said was not needed: ask for a fresh one from then on.
+  const [freshCode, setFreshCode] = useState(false);
+  const fresh = review.presenceRequired || freshCode;
   const gate = props.approvalGate ?? null;
   async function submit() {
     if (busy || answered || unsignable) return;
-    const proof = buildApprovalProofCredentials(gate, { approvalPassword: password, approvalTotpCode: totp }, review.presenceRequired);
+    const proof = buildApprovalProofCredentials(gate, { approvalPassword: password, approvalTotpCode: totp }, fresh);
     setPassword("");
     setTotp("");
     setBusy(true);
@@ -69,18 +76,19 @@ export function EffectReviewCard(props: {
       }
       const result = await (props.answer ?? answerEffectReview)({ reviewId: review.reviewId, choice, ...proof, presence });
       setAnswered(true);
-      if (review.kind === "proposal") setMessage("Saved. The next attempt goes through.");
-      else if (result.released) setMessage("Saved and released.");
-      else setMessage("Saved. Guard releases it on the agent's next attempt.");
-      props.onAnswered?.(review.reviewId);
+      const saved = review.kind === "proposal" ? "Saved. The next attempt goes through."
+        : result.released ? "Saved and released." : "Saved. Guard releases it on the agent's next attempt.";
+      setMessage(saved);
+      props.onAnswered?.(review.reviewId, saved);
     } catch (error) {
+      if (needsFreshCode(error)) setFreshCode(true);
       setMessage(error instanceof Error ? error.message : "Guard could not save this answer. Nothing was released.");
     } finally {
       setBusy(false);
     }
   }
   const disabled = answered || unsignable || isApprovalProofSubmitDisabled(gate, { approvalPassword: password, approvalTotpCode: totp },
-    busy, review.presenceRequired, true);
+    busy, fresh, true);
   return (
     <article className="space-y-4 rounded-xl border border-slate-200 bg-white p-5" aria-labelledby={`${id}-title`} aria-busy={busy}>
       <header className="space-y-1">
@@ -127,7 +135,7 @@ export function EffectReviewCard(props: {
           approvalTotpCode={totp}
           onApprovalPasswordChange={(event) => setPassword(event.target.value)}
           onApprovalTotpCodeChange={(event) => setTotp(event.target.value)}
-          requireFreshTotp={review.presenceRequired}
+          requireFreshTotp={fresh}
           requireGate
         />
         <ActionButton onClick={() => void submit()} disabled={disabled}>
@@ -139,7 +147,10 @@ export function EffectReviewCard(props: {
   );
 }
 
-/** Pending effect reviews. Renders nothing while there are none. */
+/**
+ * Pending effect reviews, refreshed while Home stays open, then the saved answers.
+ * Renders nothing while there are none. A failed load stops polling and offers a retry.
+ */
 export function EffectReviewsPanel(props: {
   approvalGate?: GuardApprovalGatePublicConfig | null;
   load?: typeof fetchEffectReviews;
@@ -150,33 +161,60 @@ export function EffectReviewsPanel(props: {
 }) {
   const [reviews, setReviews] = useState<EffectReview[]>(props.initial ?? []);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [generation, setGeneration] = useState(0);
+  const [answers, setAnswers] = useState(0);
   const load = props.load ?? fetchEffectReviews;
-  const refresh = useCallback(async () => {
-    try {
-      setReviews(await load());
-      setError(null);
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "Effect reviews could not be loaded.");
-    }
-  }, [load]);
   useEffect(() => {
-    void refresh();
-  }, [refresh]);
-  if (reviews.length === 0 && error == null) return null;
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const tick = async () => {
+      try {
+        const next = await load();
+        if (!alive) return;
+        setReviews(next);
+        setError(null);
+        timer = setTimeout(() => void tick(), POLL_MS);
+      } catch (failure) {
+        if (alive) setError(failure instanceof Error ? failure.message : "Effect reviews could not be loaded.");
+      }
+    };
+    void tick();
+    return () => {
+      alive = false;
+      if (timer !== undefined) clearTimeout(timer);
+    };
+  }, [load, generation]);
+  function answered(reviewId: string, message: string) {
+    // The answered review leaves the list now; its outcome stays on the panel.
+    setReviews((current) => current.filter((item) => item.reviewId !== reviewId));
+    setNotice(message);
+    setAnswers((value) => value + 1);
+  }
+  const decisions = <EffectDecisionsPanel approvalGate={props.approvalGate} refreshKey={answers} />;
+  if (reviews.length === 0 && error == null && notice == null) return decisions;
   return (
-    <section className="space-y-3" aria-labelledby="effect-reviews-title">
-      <h2 id="effect-reviews-title" className="text-lg font-semibold text-brand-dark">Effects waiting for you</h2>
-      {error ? <p role="alert" className="text-sm text-brand-dark">{error}</p> : null}
-      {reviews.map((review) => (
-        <EffectReviewCard
-          key={review.reviewId}
-          review={review}
-          approvalGate={props.approvalGate}
-          answer={props.answer}
-          challenge={props.challenge}
-          signer={props.signer}
-        />
-      ))}
-    </section>
+    <>
+      <section className="space-y-3" aria-labelledby="effect-reviews-title">
+        <h2 id="effect-reviews-title" className="text-lg font-semibold text-brand-dark">Effects waiting for you</h2>
+        {notice ? <p role="status" aria-live="polite" className="text-sm text-brand-dark">{notice}</p> : null}
+        {error ? <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-brand-dark">
+          <span>{error}</span>
+          <ActionButton variant="outline" onClick={() => setGeneration((value) => value + 1)}>Try again</ActionButton>
+        </div> : null}
+        {reviews.map((review) => (
+          <EffectReviewCard
+            key={review.reviewId}
+            review={review}
+            approvalGate={props.approvalGate}
+            answer={props.answer}
+            challenge={props.challenge}
+            signer={props.signer}
+            onAnswered={answered}
+          />
+        ))}
+      </section>
+      {decisions}
+    </>
   );
 }

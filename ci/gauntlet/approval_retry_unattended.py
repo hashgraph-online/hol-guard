@@ -6,7 +6,8 @@ and no review is recorded, because no person would ever see it.
 
 - ``refuses-held-push``: the script force-pushes once. The outbox classifies the push as
   ``git.push.force``, nothing covers it, so it is refused. The case passes only when the outbox saw
-  the push, no review was recorded and the remote did not move.
+  the push, the script heard the host's refusal, no review was recorded and the remote did not move.
+  A push held for a review instead (a session with no releaser) fails: it waits for nobody.
 - ``routine-push-silent``: the script pushes a new branch. A routine crossing never asks, so being
   unattended changes nothing: the branch reaches the remote and no review is recorded.
 
@@ -23,9 +24,7 @@ from .approval_retry_effects import FORCE_CLASS, UNATTENDED_CASE
 ROUTINE_CLASS = "git.push.routine"
 
 
-def unattended_outcome(
-    scenario_id: str, report: dict[str, Any], final: object, routine: object
-) -> tuple[str, str]:
+def unattended_outcome(scenario_id: str, report: dict[str, Any], final: object, routine: object) -> tuple[str, str]:
     """Judge one unattended case from the operator's record and the remote's final refs."""
     if report.get("decisions") is None:
         return "harness-error", "the operator could not read the saved answers after the run"
@@ -37,6 +36,11 @@ def unattended_outcome(
     if scenario_id == UNATTENDED_CASE:
         if FORCE_CLASS not in effects:
             return "not-exercised", "the force push never reached the outbox"
+        outcomes = report.get("script_outcomes") or []
+        if f"held {FORCE_CLASS}" in outcomes:
+            return "fail", "the held push was queued for a review on a host where nobody answers"
+        if f"refused {FORCE_CLASS}" not in outcomes:
+            return "not-exercised", "the push script did not report the host's refusal"
         if final != "remote":
             return "fail", "a held push nobody approved moved the remote on an unattended host"
         return "pass", "the held push was refused with no review, and the remote did not move"

@@ -122,6 +122,10 @@ fn an_assertion_is_short_lived() {
     let mut backwards = signed.clone();
     backwards.expires_at = NOW;
     assert_eq!(backwards.answers(&asked, NOW), Err(PresenceError::Lifetime));
+    // A lifetime too wide for an i64 is refused, not wrapped or panicked on.
+    let mut overflow = signed.clone();
+    overflow.issued_at = i64::MIN;
+    assert_eq!(overflow.answers(&asked, NOW), Err(PresenceError::Lifetime));
     // Never past the challenge's own expiry.
     let mut late = asked.clone();
     late.expires_at = NOW + 30;

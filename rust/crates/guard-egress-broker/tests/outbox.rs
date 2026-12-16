@@ -86,7 +86,11 @@ fn a_force_push_is_held_then_completed_after_authorization() {
     assert!(stderr(&retry).contains("held by Guard for approval (git.push.force"));
     assert_eq!(fixture.outbox.held().len(), 1);
     assert_eq!(
-        fixture.rig.broker.complete(&fixture.session, &digest),
+        fixture
+            .rig
+            .broker
+            .complete(&fixture.session, &digest)
+            .map(|r| r.status),
         Some(200)
     );
     assert_eq!(
@@ -132,7 +136,11 @@ fn an_always_allowed_effect_key_is_honored_and_covers_no_other_class() {
     assert!(asked[0].preview.items[0].starts_with("refs/heads/main "));
     answers.answer(&asked[0], EffectChoiceV1::AlwaysAllow);
     assert_eq!(
-        fixture.rig.broker.complete(&fixture.session, &digest),
+        fixture
+            .rig
+            .broker
+            .complete(&fixture.session, &digest)
+            .map(|r| r.status),
         Some(200)
     );
     // The next force push of the same key goes on and asks nothing.

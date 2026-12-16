@@ -180,7 +180,10 @@ impl PresenceAssertionV1 {
             return Err(PresenceError::Mismatch);
         }
         if self.expires_at <= self.issued_at
-            || self.expires_at - self.issued_at > MAX_PRESENCE_LIFETIME_SECS
+            || self
+                .expires_at
+                .checked_sub(self.issued_at)
+                .is_none_or(|lifetime| lifetime > MAX_PRESENCE_LIFETIME_SECS)
             || self.expires_at > challenge.expires_at
         {
             return Err(PresenceError::Lifetime);

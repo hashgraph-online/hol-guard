@@ -13,6 +13,42 @@ use crate::outbox_queue::Entry;
 use crate::outbox_remote::{PinnedRemote, Remote, Transport};
 use crate::outbox_wire::{read_push, Push};
 
+/// A release decision and the effect it was made for, so the outcome of the
+/// send it allows reaches the releaser.
+pub(crate) struct Decided {
+    pub(crate) release: Release,
+    effect: Option<HeldEffect>,
+}
+
+impl Decided {
+    pub(crate) fn ask() -> Self {
+        Self {
+            release: Release::Ask,
+            effect: None,
+        }
+    }
+
+    /// Released by the caller's own authorization, with nothing saved spent.
+    pub(crate) fn authorized() -> Self {
+        Self {
+            release: Release::Once,
+            effect: None,
+        }
+    }
+
+    /// Tell the session's releaser whether the send this decision released
+    /// reached the remote: an answer spent on a send that never left is put
+    /// back.
+    pub(crate) fn settle(&self, transport: &Transport<'_>, sent: bool) {
+        let releaser = transport.session.context.release.as_deref();
+        if let (true, Some(effect), Some(releaser)) =
+            (self.release.releases(), &self.effect, releaser)
+        {
+            releaser.settled(effect, sent);
+        }
+    }
+}
+
 /// Whether this push is released now: a saved answer or a grant covers it;
 /// the review it raises is recorded and it stays held; or, on an unattended
 /// host, it is refused.
@@ -23,36 +59,42 @@ pub(crate) fn released(
     push: &Push<'_>,
     key: &str,
     digest: &str,
-) -> Release {
-    held_effect(transport, class, remote, push, key, digest).map_or(Release::Ask, |effect| {
-        effect_release::check(transport.session.context.release.as_deref(), &effect)
-    })
+) -> Decided {
+    let Some(effect) = held_effect(transport, class, remote, push, key, digest) else {
+        return Decided::ask();
+    };
+    let release = effect_release::check(transport.session.context.release.as_deref(), &effect);
+    Decided {
+        release,
+        effect: Some(effect),
+    }
 }
 
 /// Whether a saved answer now covers a push that is already held. Its review
 /// was recorded when it was held, so nothing is recorded again. On an
 /// unattended host one nothing covers is [`Release::Refuse`]: nobody will
 /// answer the review it already has (GSB-T125).
-pub(crate) fn answered_since(transport: &Transport<'_>, entry: &Entry, digest: &str) -> Release {
+pub(crate) fn answered_since(transport: &Transport<'_>, entry: &Entry, digest: &str) -> Decided {
     let Some(releaser) = transport.session.context.release.as_deref() else {
-        return Release::Ask;
+        return Decided::ask();
     };
-    let release = read_push(&entry.body)
-        .and_then(|push| {
-            held_effect(
-                transport,
-                entry.class,
-                &entry.remote,
-                &push,
-                &entry.key,
-                digest,
-            )
-        })
-        .map_or(Release::Ask, |effect| releaser.release(&effect));
+    let effect = read_push(&entry.body).and_then(|push| {
+        held_effect(
+            transport,
+            entry.class,
+            &entry.remote,
+            &push,
+            &entry.key,
+            digest,
+        )
+    });
+    let mut release = effect
+        .as_ref()
+        .map_or(Release::Ask, |effect| releaser.release(effect));
     if release == Release::Ask && releaser.unattended() {
-        return Release::Refuse;
+        release = Release::Refuse;
     }
-    release
+    Decided { release, effect }
 }
 
 /// The held push as the session's releaser sees it: its binding, and a

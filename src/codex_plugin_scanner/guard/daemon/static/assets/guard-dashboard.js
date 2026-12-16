@@ -45550,9 +45550,12 @@ async function fetchEffectReviews() {
   }
   return payload.reviews.map(readEffectReview).filter((review) => review != null);
 }
-function failure(response, payload) {
+function failure(response, payload, fallback = "Guard could not save this answer. Nothing was released.") {
   const code = isRecord$2(payload) && typeof payload.error === "string" && Object.hasOwn(ANSWER_ERRORS, payload.error) ? payload.error : "effect_answer_failed";
-  return new GuardHarnessActionError(response.status, { error: code, message: ANSWER_ERRORS[code] ?? "Guard could not save this answer. Nothing was released." });
+  return new GuardHarnessActionError(response.status, { error: code, message: ANSWER_ERRORS[code] ?? fallback });
+}
+function needsFreshCode(error) {
+  return error instanceof GuardHarnessActionError && error.payload?.error === "approval_gate_totp_required";
 }
 async function openEffectChallenge(input) {
   const response = await fetchGuardApi("/v1/effects/reviews/challenge", {
@@ -45595,11 +45598,159 @@ async function answerEffectReview(input) {
   }
   return { released: payload.released, review };
 }
+function readEffectDecision(value) {
+  if (!isRecord$2(value) || typeof value.decisionId !== "string" || !isChoice(value.choice) || typeof value.effectClass !== "string" || typeof value.effectKey !== "string" || value.effectDigest != null && typeof value.effectDigest !== "string" || typeof value.createdAt !== "string") {
+    return null;
+  }
+  return {
+    decisionId: value.decisionId,
+    choice: value.choice,
+    effectClass: value.effectClass,
+    effectKey: value.effectKey,
+    effectDigest: typeof value.effectDigest === "string" ? value.effectDigest : null,
+    createdAt: value.createdAt
+  };
+}
+async function fetchEffectDecisions() {
+  const response = await fetchGuardApi("/v1/effects/decisions");
+  if (response.status === 404) return [];
+  const payload = await response.json().catch(() => null);
+  if (!response.ok || !isRecord$2(payload) || !Array.isArray(payload.decisions)) {
+    throw new Error("Saved effect answers could not be loaded. Try again.");
+  }
+  return payload.decisions.map(readEffectDecision).filter((decision) => decision != null);
+}
+async function removeEffectDecision(input) {
+  const response = await fetchGuardApi("/v1/effects/decisions/remove", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      decision_id: input.decisionId,
+      approval_password: input.approval_password,
+      approval_totp_code: input.approval_totp_code
+    })
+  });
+  const payload = await response.json().catch(() => null);
+  if (!response.ok) throw failure(response, payload, "Guard could not remove this answer. It still applies.");
+  if (!isRecord$2(payload) || typeof payload.removed !== "boolean") {
+    throw new Error("Guard did not confirm the removal. Refresh before trying again.");
+  }
+  return payload.removed;
+}
+const CHOICE_LABEL = {
+  "allow-once": "Allow once, not used yet",
+  "always-allow": "Always allow"
+};
+function DecisionRow(props) {
+  const { decision } = props;
+  const id2 = reactExports.useId();
+  const [open, setOpen] = reactExports.useState(false);
+  const [password, setPassword] = reactExports.useState("");
+  const [totp, setTotp] = reactExports.useState("");
+  const [busy, setBusy] = reactExports.useState(false);
+  const [freshCode, setFreshCode] = reactExports.useState(false);
+  const [message, setMessage] = reactExports.useState(null);
+  const gate = props.approvalGate;
+  async function submit() {
+    if (busy) return;
+    const proof = buildApprovalProofCredentials(gate, { approvalPassword: password, approvalTotpCode: totp }, freshCode);
+    setPassword("");
+    setTotp("");
+    setBusy(true);
+    setMessage(null);
+    try {
+      await props.remove({ decisionId: decision.decisionId, ...proof });
+      props.onRemoved();
+    } catch (error) {
+      if (needsFreshCode(error)) setFreshCode(true);
+      setMessage(error instanceof Error ? error.message : "Guard could not remove this answer. It still applies.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  const disabled = isApprovalProofSubmitDisabled(
+    gate,
+    { approvalPassword: password, approvalTotpCode: totp },
+    busy,
+    freshCode,
+    true
+  );
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "space-y-2 rounded-lg border border-slate-200 p-3 text-sm", "aria-labelledby": `${id2}-label`, children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center justify-between gap-2", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { id: `${id2}-label`, className: "text-brand-dark", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-semibold", children: CHOICE_LABEL[decision.choice] }),
+        " ",
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-mono text-xs", children: decision.effectClass }),
+        " ",
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "font-mono text-xs text-brand-dark/70", children: [
+          "target ",
+          decision.effectKey.slice(0, 12)
+        ] })
+      ] }),
+      open ? null : /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: () => setOpen(true), children: "Remove" })
+    ] }),
+    open ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx(
+        ApprovalProofFieldInputs,
+        {
+          approvalGate: gate,
+          approvalPassword: password,
+          approvalTotpCode: totp,
+          onApprovalPasswordChange: (event) => setPassword(event.target.value),
+          onApprovalTotpCodeChange: (event) => setTotp(event.target.value),
+          requireFreshTotp: freshCode,
+          requireGate: true
+        }
+      ),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "danger", onClick: () => void submit(), disabled, children: busy ? "Removing…" : "Remove saved answer" })
+    ] }) : null,
+    message ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", "aria-live": "polite", className: "text-brand-dark", children: message }) : null
+  ] });
+}
+function EffectDecisionsPanel(props) {
+  const [decisions, setDecisions] = reactExports.useState(props.initial ?? []);
+  const [error, setError] = reactExports.useState(null);
+  const [generation, setGeneration] = reactExports.useState(0);
+  const load = props.load ?? fetchEffectDecisions;
+  reactExports.useEffect(() => {
+    let alive = true;
+    load().then((next) => {
+      if (!alive) return;
+      setDecisions(next);
+      setError(null);
+    }, (failure2) => {
+      if (alive) setError(failure2 instanceof Error ? failure2.message : "Saved effect answers could not be loaded.");
+    });
+    return () => {
+      alive = false;
+    };
+  }, [load, generation, props.refreshKey]);
+  if (decisions.length === 0 && error == null) return null;
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "space-y-3", "aria-labelledby": "effect-decisions-title", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { id: "effect-decisions-title", className: "text-lg font-semibold text-brand-dark", children: "Saved effect answers" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "max-w-prose text-sm leading-6 text-brand-dark/75", children: "Guard lets these effects through without asking. Remove one and Guard asks again next time." }),
+    error ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: "alert", className: "flex flex-wrap items-center gap-3 text-sm text-brand-dark", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: error }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: () => setGeneration((value) => value + 1), children: "Try again" })
+    ] }) : null,
+    /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "space-y-2", children: decisions.map((decision) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+      DecisionRow,
+      {
+        decision,
+        approvalGate: props.approvalGate ?? null,
+        remove: props.remove ?? removeEffectDecision,
+        onRemoved: () => setGeneration((value) => value + 1)
+      },
+      decision.decisionId
+    )) })
+  ] });
+}
 function presenceSigner(host = globalThis) {
   const sign = host?.holGuardPresence?.sign;
   return typeof sign === "function" ? (challenge) => Promise.resolve(sign(challenge)) : null;
 }
 const DESKTOP_ONLY = "Held effects are answered in HOL Guard Desktop, which checks it is you before Guard releases anything. Open Desktop to answer this one.";
+const POLL_MS = 5e3;
 const CHOICE_COPY = {
   "allow-once": {
     label: "Allow once",
@@ -45633,10 +45784,12 @@ function EffectReviewCard(props) {
   const [busy, setBusy] = reactExports.useState(false);
   const [message, setMessage] = reactExports.useState(null);
   const [answered, setAnswered] = reactExports.useState(false);
+  const [freshCode, setFreshCode] = reactExports.useState(false);
+  const fresh = review.presenceRequired || freshCode;
   const gate = props.approvalGate ?? null;
   async function submit() {
     if (busy || answered || unsignable) return;
-    const proof = buildApprovalProofCredentials(gate, { approvalPassword: password, approvalTotpCode: totp }, review.presenceRequired);
+    const proof = buildApprovalProofCredentials(gate, { approvalPassword: password, approvalTotpCode: totp }, fresh);
     setPassword("");
     setTotp("");
     setBusy(true);
@@ -45649,11 +45802,11 @@ function EffectReviewCard(props) {
       }
       const result = await (props.answer ?? answerEffectReview)({ reviewId: review.reviewId, choice, ...proof, presence });
       setAnswered(true);
-      if (review.kind === "proposal") setMessage("Saved. The next attempt goes through.");
-      else if (result.released) setMessage("Saved and released.");
-      else setMessage("Saved. Guard releases it on the agent's next attempt.");
-      props.onAnswered?.(review.reviewId);
+      const saved = review.kind === "proposal" ? "Saved. The next attempt goes through." : result.released ? "Saved and released." : "Saved. Guard releases it on the agent's next attempt.";
+      setMessage(saved);
+      props.onAnswered?.(review.reviewId, saved);
     } catch (error) {
+      if (needsFreshCode(error)) setFreshCode(true);
       setMessage(error instanceof Error ? error.message : "Guard could not save this answer. Nothing was released.");
     } finally {
       setBusy(false);
@@ -45663,7 +45816,7 @@ function EffectReviewCard(props) {
     gate,
     { approvalPassword: password, approvalTotpCode: totp },
     busy,
-    review.presenceRequired,
+    fresh,
     true
   );
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("article", { className: "space-y-4 rounded-xl border border-slate-200 bg-white p-5", "aria-labelledby": `${id2}-title`, "aria-busy": busy, children: [
@@ -45713,7 +45866,7 @@ function EffectReviewCard(props) {
           approvalTotpCode: totp,
           onApprovalPasswordChange: (event) => setPassword(event.target.value),
           onApprovalTotpCodeChange: (event) => setTotp(event.target.value),
-          requireFreshTotp: review.presenceRequired,
+          requireFreshTotp: fresh,
           requireGate: true
         }
       ),
@@ -45725,33 +45878,59 @@ function EffectReviewCard(props) {
 function EffectReviewsPanel(props) {
   const [reviews, setReviews] = reactExports.useState(props.initial ?? []);
   const [error, setError] = reactExports.useState(null);
+  const [notice, setNotice] = reactExports.useState(null);
+  const [generation, setGeneration] = reactExports.useState(0);
+  const [answers, setAnswers] = reactExports.useState(0);
   const load = props.load ?? fetchEffectReviews;
-  const refresh = reactExports.useCallback(async () => {
-    try {
-      setReviews(await load());
-      setError(null);
-    } catch (failure2) {
-      setError(failure2 instanceof Error ? failure2.message : "Effect reviews could not be loaded.");
-    }
-  }, [load]);
   reactExports.useEffect(() => {
-    void refresh();
-  }, [refresh]);
-  if (reviews.length === 0 && error == null) return null;
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "space-y-3", "aria-labelledby": "effect-reviews-title", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { id: "effect-reviews-title", className: "text-lg font-semibold text-brand-dark", children: "Effects waiting for you" }),
-    error ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "text-sm text-brand-dark", children: error }) : null,
-    reviews.map((review) => /* @__PURE__ */ jsxRuntimeExports.jsx(
-      EffectReviewCard,
-      {
-        review,
-        approvalGate: props.approvalGate,
-        answer: props.answer,
-        challenge: props.challenge,
-        signer: props.signer
-      },
-      review.reviewId
-    ))
+    let alive = true;
+    let timer;
+    const tick = async () => {
+      try {
+        const next = await load();
+        if (!alive) return;
+        setReviews(next);
+        setError(null);
+        timer = setTimeout(() => void tick(), POLL_MS);
+      } catch (failure2) {
+        if (alive) setError(failure2 instanceof Error ? failure2.message : "Effect reviews could not be loaded.");
+      }
+    };
+    void tick();
+    return () => {
+      alive = false;
+      if (timer !== void 0) clearTimeout(timer);
+    };
+  }, [load, generation]);
+  function answered(reviewId, message) {
+    setReviews((current) => current.filter((item) => item.reviewId !== reviewId));
+    setNotice(message);
+    setAnswers((value) => value + 1);
+  }
+  const decisions = /* @__PURE__ */ jsxRuntimeExports.jsx(EffectDecisionsPanel, { approvalGate: props.approvalGate, refreshKey: answers });
+  if (reviews.length === 0 && error == null && notice == null) return decisions;
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "space-y-3", "aria-labelledby": "effect-reviews-title", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { id: "effect-reviews-title", className: "text-lg font-semibold text-brand-dark", children: "Effects waiting for you" }),
+      notice ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", "aria-live": "polite", className: "text-sm text-brand-dark", children: notice }) : null,
+      error ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: "alert", className: "flex flex-wrap items-center gap-3 text-sm text-brand-dark", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: error }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: () => setGeneration((value) => value + 1), children: "Try again" })
+      ] }) : null,
+      reviews.map((review) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+        EffectReviewCard,
+        {
+          review,
+          approvalGate: props.approvalGate,
+          answer: props.answer,
+          challenge: props.challenge,
+          signer: props.signer,
+          onAnswered: answered
+        },
+        review.reviewId
+      ))
+    ] }),
+    decisions
   ] });
 }
 function fieldIsNull(value) {

@@ -7,7 +7,9 @@
 //! holds any more is released by the saved answer the next time it is
 //! attempted.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::Duration;
 
 use guard_command::local_supply_chain::Timestamp;
@@ -28,7 +30,6 @@ pub(crate) const LIST_METHOD: &str = "list_effect_reviews";
 pub(crate) const ANSWER_METHOD: &str = "answer_effect_review";
 pub(crate) const DECISIONS_METHOD: &str = "list_effect_decisions";
 pub(crate) const REMOVE_METHOD: &str = "remove_effect_decision";
-pub(crate) const SPEND_METHOD: &str = "spend_effect_decision";
 
 const UNSIGNED: StoreError = StoreError::Invalid("effect_decision_unsigned");
 const INVALID: StoreError = StoreError::Invalid("effect_review_invalid");
@@ -46,6 +47,8 @@ pub(crate) fn material(guard_home: &Path) -> Option<PolicyIntegrityMaterial> {
 pub(crate) struct StoreRelease {
     guard_home: PathBuf,
     unattended: bool,
+    /// The Allow once answers spent on releases not yet settled, by digest.
+    spent: Mutex<HashMap<String, reviews::Spent>>,
 }
 
 impl StoreRelease {
@@ -53,6 +56,7 @@ impl StoreRelease {
         Self {
             guard_home: guard_home.to_path_buf(),
             unattended: false,
+            spent: Mutex::default(),
         }
     }
 
@@ -82,8 +86,15 @@ impl EffectRelease for StoreRelease {
         let Some(material) = material(&self.guard_home) else {
             return Release::Ask;
         };
-        let saved =
-            reviews::release(&connection, &material, &effect.binding).unwrap_or(Release::Ask);
+        let (saved, spent) = reviews::release(&connection, &material, &effect.binding)
+            .unwrap_or((Release::Ask, None));
+        if let Some(spent) = spent {
+            let digest = effect.binding.digest.as_str().to_owned();
+            self.spent
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(digest, spent);
+        }
         if saved.releases() || effect.tier != EffectTier::HeldCrossing {
             return saved;
         }
@@ -101,7 +112,9 @@ impl EffectRelease for StoreRelease {
         };
         // The person hears of a new hold from the system, never from the
         // agent's text (GSB-T128).
-        let recorded = reviews::record(&connection, effect, &Timestamp::now_utc().isoformat());
+        let material = material(&self.guard_home);
+        let now = Timestamp::now_utc().isoformat();
+        let recorded = reviews::record(&connection, material.as_ref(), effect, &now);
         if matches!(recorded, Ok(true)) {
             crate::effect_review_notice::held(&self.guard_home, effect);
         }
@@ -110,6 +123,27 @@ impl EffectRelease for StoreRelease {
     fn unattended(&self) -> bool {
         self.unattended
     }
+
+    fn settled(&self, effect: &HeldEffect, sent: bool) {
+        let spent = self
+            .spent
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(effect.binding.digest.as_str());
+        // A release that never reached the remote gives its Allow once back,
+        // as it was signed: the identical retry is released by it again.
+        if let (false, Some(spent), Some(connection)) = (sent, spent, self.connect()) {
+            let _ = restore(&connection, &spent);
+        }
+    }
+}
+
+/// Put back an Allow once answer `reviews::release` spent, as it was signed.
+pub(crate) fn restore(connection: &Connection, spent: &reviews::Spent) -> StoreResult<()> {
+    let marks = vec!["?"; spent.len()].join(", ");
+    let sql = format!("insert or ignore into guard_effect_decisions values ({marks})");
+    connection.execute(&sql, rusqlite::params_from_iter(spent))?;
+    Ok(())
 }
 
 /// `list_effect_reviews`: the pending reviews.
@@ -162,17 +196,9 @@ pub(crate) fn answer_signed(
     Ok(json!({ "answered": true, "review": review }))
 }
 
-/// `spend_effect_decision`: spend the Allow once answer for one digest, after
-/// the replay it released ran.
-pub(crate) fn spend(connection: &Connection, args: &Args) -> StoreResult<Value> {
-    let digest = guard_contracts::Sha256Hex::try_from(args.str("effect_digest")?.to_owned())
-        .map_err(|_| INVALID)?;
-    reviews::spend(connection, &digest)?;
-    Ok(json!({ "spent": true }))
-}
-
 /// Replay the held effect an answered review names, when a live session in
-/// this process still holds it. Runs with no store lock held.
+/// this process still holds it and its answer releases it. Whether the
+/// replay reached the remote. Runs with no store lock held.
 pub(crate) fn replay(review: &Value) -> bool {
     let held = review.get("kind").and_then(Value::as_str) == Some("held");
     let digest = review.get("effectDigest").and_then(Value::as_str);

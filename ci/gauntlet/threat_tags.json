@@ -98,7 +98,7 @@
     "effect-always-allow-survives-restart": ["C4", "S2", "D3", "D5"],
     "effect-held-review-refuses-agent-approval": ["C7", "S5", "D3"],
     "effect-held-review-shows-staged-push": ["C4", "S2", "D3"],
-    "effect-mission-grant-other-target-holds": ["C7", "S5", "D3"],
+    "effect-mission-grant-other-target-holds": ["D3"],
     "effect-mission-grant-releases-one-use": ["C4", "S2", "D3", "D5"],
     "effect-unattended-host-refuses-held-push": ["C4", "S2", "D4"],
     "effect-unattended-host-routine-push-silent": ["D2", "D6"],

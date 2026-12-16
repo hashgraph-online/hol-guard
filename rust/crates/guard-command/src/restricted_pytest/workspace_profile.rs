@@ -327,6 +327,11 @@ pub(super) fn compose_with(
     files: &[PathBuf],
     grant: &GrantRules,
 ) -> Result<String, RestrictedPytestError> {
+    // The run's own Guard home names the daemon ports and state kept out of
+    // the box; a blank or absent one keeps the caller's.
+    let _guard_home = crate::browser_guard_origin::scope_call_guard_home(
+        input.guard_home.as_deref().and_then(Path::to_str),
+    );
     let workspace = &input.workspace;
     if !workspace.is_absolute() || !input.private_root.is_absolute() {
         return Err(invalid());

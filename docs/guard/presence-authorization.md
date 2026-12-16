@@ -66,6 +66,10 @@ that route, so none of them can release a held class without an assertion.
 - The browser-driver connect page still opens with a signed link that an agent may see. It confirms
   a browser connection, not a held effect, and moves to the same rule in a follow-up.
 - Linux presence and hosts without Desktop are proposed in ADR 0026 and not yet built.
-- Mission grants and signed organization rules for unattended hosts (GSB-T124, GSB-T125) are not
-  yet built. Until they land, a held effect on an unattended host stays held and is denied when its
-  review expires.
+- The last unrevoked device cannot be revoked: pin its replacement first. An install whose every
+  device is revoked does not fall back to pinning on the approval gate alone, and the protected
+  recovery procedure for a lost only device is not yet built.
+- Signed organization policy rules for unattended hosts (GSB-T125) are not yet built. Mission
+  grants and the `unattended` gate flag are built: see [mission grants](mission-grants.md). An
+  unattended host releases a held effect only through a saved answer or a live grant, and refuses
+  any other held effect at once with no review recorded.

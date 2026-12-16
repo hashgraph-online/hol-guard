@@ -100,11 +100,16 @@ export type PresenceChallenge = {
   expiresAt: number;
 };
 
-function failure(response: Response, payload: unknown): GuardHarnessActionError {
+function failure(response: Response, payload: unknown,
+  fallback = "Guard could not save this answer. Nothing was released."): GuardHarnessActionError {
   const code = isRecord(payload) && typeof payload.error === "string" && Object.hasOwn(ANSWER_ERRORS, payload.error)
     ? payload.error : "effect_answer_failed";
-  return new GuardHarnessActionError(response.status, { error: code, message: ANSWER_ERRORS[code] ??
-    "Guard could not save this answer. Nothing was released." });
+  return new GuardHarnessActionError(response.status, { error: code, message: ANSWER_ERRORS[code] ?? fallback });
+}
+
+/** True when Guard refused an answer because it needs a fresh authenticator code. */
+export function needsFreshCode(error: unknown): boolean {
+  return error instanceof GuardHarnessActionError && error.payload?.error === "approval_gate_totp_required";
 }
 
 /** Open the presence challenge for one answer to one held review. */
@@ -155,4 +160,60 @@ export async function answerEffectReview(input: {
     throw new Error("Guard did not confirm this answer. Refresh before trying again.");
   }
   return { released: payload.released, review };
+}
+
+/** A saved answer: Always allow for a kind of effect on a target, or an unspent Allow once. */
+export type EffectDecision = {
+  decisionId: string;
+  choice: EffectChoice;
+  effectClass: string;
+  effectKey: string;
+  effectDigest: string | null;
+  createdAt: string;
+};
+
+export function readEffectDecision(value: unknown): EffectDecision | null {
+  if (!isRecord(value) || typeof value.decisionId !== "string" || !isChoice(value.choice) ||
+      typeof value.effectClass !== "string" || typeof value.effectKey !== "string" ||
+      (value.effectDigest != null && typeof value.effectDigest !== "string") || typeof value.createdAt !== "string") {
+    return null;
+  }
+  return {
+    decisionId: value.decisionId, choice: value.choice, effectClass: value.effectClass, effectKey: value.effectKey,
+    effectDigest: typeof value.effectDigest === "string" ? value.effectDigest : null, createdAt: value.createdAt,
+  };
+}
+
+/** The saved effect answers. An older daemon without the route has none. */
+export async function fetchEffectDecisions(): Promise<EffectDecision[]> {
+  const response = await fetchGuardApi("/v1/effects/decisions");
+  if (response.status === 404) return [];
+  const payload: unknown = await response.json().catch(() => null);
+  if (!response.ok || !isRecord(payload) || !Array.isArray(payload.decisions)) {
+    throw new Error("Saved effect answers could not be loaded. Try again.");
+  }
+  return payload.decisions.map(readEffectDecision).filter((decision): decision is EffectDecision => decision != null);
+}
+
+/** Remove one saved answer. Guard asks for the same local approval proof as answering. */
+export async function removeEffectDecision(input: {
+  decisionId: string;
+  approval_password?: string;
+  approval_totp_code?: string;
+}): Promise<boolean> {
+  const response = await fetchGuardApi("/v1/effects/decisions/remove", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      decision_id: input.decisionId,
+      approval_password: input.approval_password,
+      approval_totp_code: input.approval_totp_code,
+    }),
+  });
+  const payload: unknown = await response.json().catch(() => null);
+  if (!response.ok) throw failure(response, payload, "Guard could not remove this answer. It still applies.");
+  if (!isRecord(payload) || typeof payload.removed !== "boolean") {
+    throw new Error("Guard did not confirm the removal. Refresh before trying again.");
+  }
+  return payload.removed;
 }

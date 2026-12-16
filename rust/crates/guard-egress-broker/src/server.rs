@@ -166,10 +166,10 @@ impl Broker {
         self.shared.unidentified.load(Ordering::SeqCst)
     }
 
-    /// Replay a push the session's outbox holds, now that it is
-    /// authorized, and keep the remote's answer for the box's retry. The
-    /// remote's HTTP status, or `None` when nothing is held under `digest`.
-    pub fn complete(&self, session: &Session, digest: &str) -> Option<u16> {
+    /// Replay a push the session's outbox holds, when a saved answer or
+    /// grant covers it, and keep the remote's answer for the box's retry.
+    /// `None` when nothing is held under `digest`, or nothing covers it.
+    pub fn complete(&self, session: &Session, digest: &str) -> Option<crate::outbox::Replayed> {
         self.completer().complete(session, digest)
     }
 
@@ -189,18 +189,28 @@ pub struct Completer {
 }
 
 impl Completer {
-    pub fn complete(&self, session: &Session, digest: &str) -> Option<u16> {
+    pub fn complete(&self, session: &Session, digest: &str) -> Option<crate::outbox::Replayed> {
         let outbox = session.context.outbox.as_deref()?;
         let transport = crate::outbox_remote::Transport {
             shared: &self.shared,
             session,
             program: outbox.git(),
         };
-        let (class, stored) = crate::outbox::complete(outbox, &transport, digest)?;
+        let crate::outbox::Completed::Replayed {
+            class,
+            stored,
+            sent,
+        } = crate::outbox::complete(outbox, &transport, digest, true)
+        else {
+            return None;
+        };
         let mut event = audit::event(&session.id, &Route::Outbox, None, 0, 0);
         event.effect = Some(class.id());
         self.shared.audit.record(&event);
-        Some(stored.status)
+        Some(crate::outbox::Replayed {
+            status: stored.status,
+            sent,
+        })
     }
 }
 

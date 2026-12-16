@@ -210,13 +210,16 @@ fn answers(
     Ok(verified)
 }
 
+/// An Allow once answer spent by [`release`], kept to restore if unsent.
+pub(crate) type Spent = Vec<rusqlite::types::Value>;
+
 /// Whether a saved answer covers `effect`. An Allow once answer is spent
-/// here, in the same transaction that found it.
+/// here, in the same transaction that found it, and returned as it was.
 pub(crate) fn release(
     connection: &Connection,
     material: &PolicyIntegrityMaterial,
     effect: &EffectBindingV1,
-) -> StoreResult<Release> {
+) -> StoreResult<(Release, Option<Spent>)> {
     ensure(connection)?;
     let transaction =
         rusqlite::Transaction::new_unchecked(connection, rusqlite::TransactionBehavior::Immediate)?;
@@ -226,29 +229,53 @@ pub(crate) fn release(
         }
         if decision.choice == EffectChoiceV1::AlwaysAllow {
             transaction.commit()?;
-            return Ok(Release::Always);
+            return Ok((Release::Always, None));
         }
-        let spent = transaction.execute(
-            "delete from guard_effect_decisions where decision_id = ?1",
-            [&id],
-        )?;
-        if spent == 1 {
+        let spent = transaction
+            .query_row(
+                "delete from guard_effect_decisions where decision_id = ?1 returning *",
+                [&id],
+                |row| {
+                    (0..row.as_ref().column_count())
+                        .map(|i| row.get(i))
+                        .collect()
+                },
+            )
+            .optional()?;
+        if spent.is_some() {
             transaction.commit()?;
-            return Ok(Release::Once);
+            return Ok((Release::Once, spent));
         }
     }
-    Ok(Release::Ask)
+    Ok((Release::Ask, None))
 }
 
 /// Record a review for `effect`. A digest already pending keeps its review;
-/// one answered before is asked again. `true` when the review is newly
-/// pending, so the person is told once per hold.
-pub(crate) fn record(connection: &Connection, effect: &HeldEffect, now: &str) -> StoreResult<bool> {
+/// one answered before is asked again, unless a saved answer now covers it:
+/// an `Ask` read before that answer is stale. `true` when the review is
+/// newly pending, so the person is told once per hold.
+pub(crate) fn record(
+    connection: &Connection,
+    material: Option<&PolicyIntegrityMaterial>,
+    effect: &HeldEffect,
+    now: &str,
+) -> StoreResult<bool> {
     // A tier that asks nobody has no review to show.
     if effect.tier.asks_nobody() {
         return Err(StoreError::Invalid("effect_review_tier"));
     }
     ensure(connection)?;
+    // One transaction, so an answer saved meanwhile is never missed.
+    let transaction =
+        rusqlite::Transaction::new_unchecked(connection, rusqlite::TransactionBehavior::Immediate)?;
+    let binding = &effect.binding;
+    if let Some(material) = material {
+        let saved = answers(&transaction, material, &binding.class, &binding.key)?;
+        if saved.iter().any(|(_, decision)| decision.covers(binding)) {
+            return Ok(false);
+        }
+    }
+    let connection = &*transaction;
     let class = &effect.binding.class;
     let migrated = effect.tier >= EffectTier::HeldCrossing
         && !migration_done(connection, class)?
@@ -274,6 +301,7 @@ pub(crate) fn record(connection: &Connection, effect: &HeldEffect, now: &str) ->
             now,
         ],
     )?;
+    transaction.commit()?;
     Ok(changed > 0)
 }
 
@@ -305,6 +333,7 @@ fn legacy_reaches(connection: &Connection, class: &EffectClassId, now: &str) -> 
         return false;
     };
     let found = rows.flatten().any(|command| reaches(&command));
+    drop(statement);
     found
 }
 
@@ -413,6 +442,18 @@ pub(crate) fn answer(
          where review_id = ?1",
         params![id, now],
     )?;
+    // Always allow closes every review under its key; Allow once, one digest.
+    if choice == EffectChoiceV1::AlwaysAllow {
+        connection.execute(
+            "update guard_effect_reviews set state = 'answered', answered_at = ?1 \
+             where state = 'pending' and effect_class = ?2 and effect_key = ?3",
+            params![
+                now,
+                review.effect_class.as_str(),
+                review.effect_key.as_str()
+            ],
+        )?;
+    }
     if review.migrated {
         connection.execute(
             "insert or ignore into guard_effect_migrations (effect_class, answered_at) \
@@ -421,16 +462,6 @@ pub(crate) fn answer(
         )?;
     }
     Ok(Some(review))
-}
-
-/// Spend the Allow once answer saved for `digest`, after the effect it
-/// names went ahead another way.
-pub(crate) fn spend(connection: &Connection, digest: &Sha256Hex) -> StoreResult<()> {
-    connection.execute(
-        "delete from guard_effect_decisions where choice = 'allow-once' and effect_digest = ?1",
-        [digest.as_str()],
-    )?;
-    Ok(())
 }
 
 /// The saved answers, newest first, without their signatures.

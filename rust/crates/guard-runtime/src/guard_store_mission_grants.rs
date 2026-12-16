@@ -186,6 +186,15 @@ pub(crate) fn issue(connection: &Connection, guard_home: &str, args: &Args) -> S
             "deviceId": device,
             "grant": grant,
         })),
+        // Issued: the grant is in the store and listed. Nothing releases on
+        // it until the next load settles the control.
+        Err(DriveError::Unfinalized(code)) => Ok(json!({
+            "issued": true,
+            "grantId": capability_id,
+            "deviceId": device,
+            "grant": grant,
+            "warning": code,
+        })),
         Err(DriveError::Refused(code)) => Ok(refused(&code)),
         Err(DriveError::Unavailable(code)) => Ok(refused(code)),
     }
@@ -272,6 +281,7 @@ pub(crate) fn revoke(connection: &Connection, guard_home: &str, args: &Args) -> 
     Ok(
         match driver::run(connection, Path::new(guard_home), "revoke", &now, arguments) {
             Ok(_) => json!({ "revoked": true }),
+            Err(DriveError::Unfinalized(code)) => json!({ "revoked": true, "warning": code }),
             Err(DriveError::Refused(code)) => json!({ "revoked": false, "error": code }),
             Err(DriveError::Unavailable(code)) => json!({ "revoked": false, "error": code }),
         },
@@ -323,8 +333,12 @@ pub(crate) fn consume(
             "receipt_id".to_owned(),
             Value::from(format!("wcr-{}", random_hex(16).ok()?)),
         );
-        if driver::run(connection, guard_home, "claim", &now, arguments).is_ok() {
-            return Some(row.id);
+        match driver::run(connection, guard_home, "claim", &now, arguments) {
+            Ok(_) => return Some(row.id),
+            // The use is spent, but the effect stays held until the control
+            // settles; no other grant is tried for it.
+            Err(DriveError::Unfinalized(_)) => return None,
+            Err(_) => {}
         }
     }
     None

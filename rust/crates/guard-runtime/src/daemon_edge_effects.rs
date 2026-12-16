@@ -18,7 +18,7 @@ use serde_json::{json, Map, Value};
 use super::super::records::now_isoformat;
 use super::gate::{self, Gate};
 use super::{NativeReads, ReadConfig};
-use crate::guard_store_effect_ops::{replay, ANSWER_METHOD, REMOVE_METHOD, SPEND_METHOD};
+use crate::guard_store_effect_ops::{replay, ANSWER_METHOD, REMOVE_METHOD};
 use crate::guard_store_effect_presence::CHALLENGE_METHOD;
 
 pub(super) const ANSWER: &str = "/v1/effects/reviews/decision";
@@ -109,14 +109,10 @@ pub(super) fn post(
         ));
     }
     let review = answer.get("review")?;
+    // The replay spends an Allow once answer through the same release a
+    // retry would, so one answer sends the effect once, by whichever comes
+    // first; a replay that never reached the remote keeps it.
     let released = replay(review);
-    if released && choice == ALLOW_ONCE {
-        // The replay was the one effect the answer named.
-        let digest = review.get("effectDigest")?.clone();
-        reads
-            .store_write(config, SPEND_METHOD, json!({ "effect_digest": digest }))
-            .ok()?;
-    }
     Some((
         200,
         json!({ "answered": true, "released": released, "review": review }),

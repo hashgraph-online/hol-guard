@@ -75,6 +75,9 @@ struct Entry {
     git_ssh_hosts: Vec<String>,
     /// Each local remote's outbox id and the text the workspace names it by.
     outbox_remotes: Vec<(String, String)>,
+    /// The gate's `unattended` flag the releaser was built with. A changed
+    /// flag rebuilds the session, so no restart is needed.
+    unattended: bool,
 }
 
 struct Hub {
@@ -87,7 +90,8 @@ static HUB: OnceLock<Mutex<Option<Hub>>> = OnceLock::new();
 
 /// Replay the push a live session's outbox holds under `digest`, now that
 /// its review is answered. The broker's lock is released before the replay
-/// reaches the remote. Whether a session held it.
+/// reaches the remote. Whether the replay reached it: the release spends an
+/// Allow once answer itself, and gives it back when nothing was sent.
 pub(crate) fn complete_held(digest: &str) -> bool {
     let Some(cell) = HUB.get() else {
         return false;
@@ -113,7 +117,7 @@ pub(crate) fn complete_held(digest: &str) -> bool {
     };
     sessions
         .iter()
-        .any(|session| completer.complete(session, digest).is_some())
+        .any(|session| completer.complete(session, digest).is_some_and(|r| r.sent))
 }
 
 /// The method as the resident runs it. Outside the resident there is no
@@ -160,6 +164,7 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
             && entry.development_ports == development_ports
             && entry.families == families
             && entry.protected_refs == gate.protected_refs
+            && entry.unattended == gate.unattended
             && (families.is_empty() || now.duration_since(entry.opened) < LENDING_TTL)
     };
     {
@@ -257,6 +262,7 @@ fn open_session(guard_home: &Path, args: &Args) -> StoreResult<Value> {
                 protected_refs: gate.protected_refs.clone(),
                 git_ssh_hosts,
                 outbox_remotes: outbox.map(|built| built.local).unwrap_or_default(),
+                unattended: gate.unattended,
             },
         );
     }

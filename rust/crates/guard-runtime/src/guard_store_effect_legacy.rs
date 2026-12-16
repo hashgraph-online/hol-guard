@@ -37,13 +37,42 @@ pub(crate) fn publishes(command: &str) -> bool {
 }
 
 /// The words of each simple command, split on the shell's list and pipe
-/// operators. Quoting is not interpreted; a quoted operator only adds a
-/// command the check then fails to read.
+/// operators outside quotes. A quoted word keeps its quotes, so it never
+/// reads as a program or an operand. Text this cannot read safely, an
+/// unclosed quote, an escape or a substitution, yields no command.
 fn simple_commands(command: &str) -> impl Iterator<Item = Vec<&str>> {
-    command
-        .split(['\n', ';', '|', '&', '(', ')'])
+    split_unquoted(command)
+        .unwrap_or_default()
+        .into_iter()
         .map(|part| part.split_whitespace().collect::<Vec<_>>())
         .filter(|words| !words.is_empty())
+}
+
+/// `command` cut at each list or pipe operator that no quote encloses.
+fn split_unquoted(command: &str) -> Option<Vec<&str>> {
+    if command.contains(['\\', '`']) || command.contains("$(") {
+        return None;
+    }
+    let mut parts = Vec::new();
+    let mut quote = None;
+    let mut start = 0;
+    for (index, character) in command.char_indices() {
+        match (quote, character) {
+            (Some(open), _) if character == open => quote = None,
+            (Some(_), _) => {}
+            (None, '\'' | '"') => quote = Some(character),
+            (None, '\n' | ';' | '|' | '&' | '(' | ')') => {
+                parts.push(&command[start..index]);
+                start = index + character.len_utf8();
+            }
+            (None, _) => {}
+        }
+    }
+    if quote.is_some() {
+        return None;
+    }
+    parts.push(&command[start..]);
+    Some(parts)
 }
 
 /// The program a simple command runs, past leading assignments and the
@@ -94,6 +123,7 @@ mod tests {
             "GIT_TRACE=1 git -c core.x=y push",
             "/usr/bin/git push origin",
             "git status; git push",
+            "git commit -m 'fix; tidy' && git push",
         ] {
             assert!(pushes(command), "{command}");
         }
@@ -103,6 +133,10 @@ mod tests {
             "echo git push",
             "gitpush",
             "git pull",
+            "echo 'x; git push origin main'",
+            "echo \"done && git push\"",
+            "echo 'unclosed; git push",
+            "echo $(true); git push",
         ] {
             assert!(!pushes(command), "{command}");
         }
@@ -118,7 +152,12 @@ mod tests {
         ] {
             assert!(publishes(command), "{command}");
         }
-        for command in ["npm install", "npm run publish-docs", "echo npm publish"] {
+        for command in [
+            "npm install",
+            "npm run publish-docs",
+            "echo npm publish",
+            "echo 'a | npm publish'",
+        ] {
             assert!(!publishes(command), "{command}");
         }
     }

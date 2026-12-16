@@ -45,6 +45,11 @@ pub(crate) enum DriveError {
     Refused(String),
     /// The vault, the lock or the database was not available.
     Unavailable(&'static str),
+    /// The store committed the operation, but its control entry could not
+    /// be finalized. The next load finalizes it from the ledger, and until
+    /// then every operation fails closed. Callers report the mutation as
+    /// done, never repeat it, and release nothing on it.
+    Unfinalized(&'static str),
 }
 
 pub(crate) type DriveResult = Result<Value, DriveError>;
@@ -98,18 +103,27 @@ pub(crate) fn run(
         commit_args.insert("plan_writes".to_owned(), plan["writes"].clone());
         commit_args.insert("plan_post_writes".to_owned(), plan["post_writes"].clone());
         match committed(connection, &commit_args) {
-            Ok(done) => {
-                persist(&mut vault, &control, &strings(&done["post_writes"]))?;
-                return Ok(done["result"].clone());
+            Commit::Done(done) => {
+                return match persist(&mut vault, &control, &strings(&done["post_writes"])) {
+                    Ok(()) => Ok(done["result"].clone()),
+                    Err(_) => Err(DriveError::Unfinalized("capability_control_unfinalized")),
+                };
             }
-            Err(StoreError::Invalid(STALE)) => {
+            Commit::NotCommitted(error) => {
                 // The plan never committed, so the control it saved has no
                 // ledger entry: put back the last one that has.
                 if let Some(baseline) = original.or_else(|| writes.first().cloned()) {
                     persist(&mut vault, &control, &[baseline])?;
                 }
+                if !matches!(error, StoreError::Invalid(STALE)) {
+                    return Err(DriveError::Unavailable("capability_store_unavailable"));
+                }
             }
-            Err(_) => return Err(DriveError::Unavailable("capability_store_unavailable")),
+            // The commit may have landed: the pending control stays, and
+            // the next load settles it against the ledger.
+            Commit::Uncertain => {
+                return Err(DriveError::Unavailable("capability_store_unavailable"))
+            }
         }
     }
     Err(DriveError::Refused("capability_plan_stale".to_owned()))
@@ -151,11 +165,29 @@ fn planned(connection: &Connection, args: &Map<String, Value>) -> Result<Value, 
     plan.map_err(|_| DriveError::Unavailable("capability_store_unavailable"))
 }
 
-fn committed(connection: &Connection, args: &Map<String, Value>) -> Result<Value, StoreError> {
-    let transaction = Transaction::new_unchecked(connection, TransactionBehavior::Immediate)?;
-    let done = wire::commit(&transaction, &Args(args))?;
-    transaction.commit()?;
-    Ok(done)
+/// How a commit attempt ended.
+enum Commit {
+    Done(Value),
+    /// The transaction never began, or rolled back before its commit.
+    NotCommitted(StoreError),
+    /// The commit itself failed: it may or may not have landed.
+    Uncertain,
+}
+
+fn committed(connection: &Connection, args: &Map<String, Value>) -> Commit {
+    let transaction = match Transaction::new_unchecked(connection, TransactionBehavior::Immediate) {
+        Ok(transaction) => transaction,
+        Err(error) => return Commit::NotCommitted(error.into()),
+    };
+    // An error here drops the transaction, which rolls it back.
+    let done = match wire::commit(&transaction, &Args(args)) {
+        Ok(done) => done,
+        Err(error) => return Commit::NotCommitted(error),
+    };
+    match transaction.commit() {
+        Ok(()) => Commit::Done(done),
+        Err(_) => Commit::Uncertain,
+    }
 }
 
 /// Save each control write and read it back, in order.
@@ -191,5 +223,28 @@ fn refusal(error: &Value) -> DriveError {
     match error.get("code").and_then(Value::as_str) {
         Some(code) => DriveError::Refused(code.to_owned()),
         None => DriveError::Unavailable("capability_store_unavailable"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A commit whose transaction cannot begin is known not to have landed,
+    /// so `run` puts the baseline control back rather than leaving the
+    /// planned one pending.
+    #[test]
+    fn a_commit_that_cannot_begin_is_known_not_committed() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("guard.db");
+        let holder = Connection::open(&path).unwrap();
+        holder.execute_batch("begin immediate").unwrap();
+        let connection = Connection::open(&path).unwrap();
+        connection.busy_timeout(Duration::ZERO).unwrap();
+        assert!(matches!(
+            committed(&connection, &Map::new()),
+            Commit::NotCommitted(_)
+        ));
+        holder.execute_batch("rollback").unwrap();
     }
 }

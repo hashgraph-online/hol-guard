@@ -60,7 +60,7 @@ impl Store {
     /// Record a held effect and return its review id.
     fn held(&self, payload: char) -> String {
         let effect = held(payload);
-        reviews::record(&self.connection, &effect, NOW).unwrap();
+        reviews::record(&self.connection, None, &effect, NOW).unwrap();
         reviews::review_id(&effect.binding.digest)
     }
 
@@ -191,6 +191,8 @@ fn an_unpinned_or_revoked_device_cannot_answer() {
         store.answer(&id, "allow-once", Some(forged))["error"],
         json!("presence_signature")
     );
+    // Its replacement is pinned first: the last device is never revoked.
+    store.pin(&Device::new());
     assert!(presence::revoke(&store.connection, &pinned_id, NOW).unwrap());
     let revoked = signed(&pinned, &pinned_id, &challenge);
     assert_eq!(

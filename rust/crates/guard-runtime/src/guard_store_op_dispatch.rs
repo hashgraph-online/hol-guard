@@ -103,9 +103,6 @@ pub(crate) fn dispatch(
         crate::guard_store_effect_ops::REMOVE_METHOD => {
             crate::guard_store_effect_ops::remove(connection, args)
         }
-        crate::guard_store_effect_ops::SPEND_METHOD => {
-            crate::guard_store_effect_ops::spend(connection, args)
-        }
         crate::guard_store_effect_ops::ANSWER_METHOD => {
             crate::guard_store_effect_ops::answer(connection, guard_home, args)
         }

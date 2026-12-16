@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { renderToStaticMarkup } from "react-dom/server";
-import { answerEffectReview, fetchEffectReviews, openEffectChallenge, readEffectReview } from "./effect-review-api";
+import { answerEffectReview, fetchEffectDecisions, fetchEffectReviews, needsFreshCode, openEffectChallenge, readEffectReview,
+  readEffectDecision, removeEffectDecision } from "./effect-review-api";
+import { EffectDecisionsPanel } from "./effect-decisions-panel";
 import { EffectReviewCard, EffectReviewsPanel } from "./effect-review-card";
 import { presenceSigner } from "./presence-bridge";
 
@@ -137,6 +139,40 @@ try {
   assert.deepEqual((await fetchEffectReviews()).map((item) => item.reviewId), [wire.reviewId]);
   globalThis.fetch = async () => new Response("", { status: 404 });
   assert.deepEqual(await fetchEffectReviews(), []);
+  // A refusal that asks for a fresh authenticator code is recognised, so the card asks for one from then on.
+  globalThis.fetch = async () => new Response(JSON.stringify({ answered: false, error: "approval_gate_totp_required" }), { status: 403 });
+  await assert.rejects(answerEffectReview({ reviewId: wire.reviewId, choice: "allow-once" }),
+    (error: Error) => needsFreshCode(error) && /fresh authenticator code/.test(error.message));
+  assert.equal(needsFreshCode(new Error("other")), false);
+  // Saved answers list from the decisions route; a removal posts the id with the proof.
+  const saved = { decisionId: "effect-decision-synthetic", choice: "always-allow", effectClass: "git.push.branch",
+    effectKey: "e".repeat(64), effectDigest: null, createdAt: "2026-01-01T00:00:00Z" };
+  globalThis.fetch = async (url) => {
+    path = String(url);
+    return new Response(JSON.stringify({ decisions: [saved, { ...saved, choice: "deny" }] }), { status: 200 });
+  };
+  assert.deepEqual(await fetchEffectDecisions(), [saved]);
+  assert.match(path, /\/v1\/effects\/decisions$/);
+  globalThis.fetch = async () => new Response("", { status: 404 });
+  assert.deepEqual(await fetchEffectDecisions(), []);
+  globalThis.fetch = async (url, init) => {
+    path = String(url);
+    submitted = JSON.parse(String(init?.body));
+    return new Response(JSON.stringify({ removed: true }), { status: 200 });
+  };
+  assert.equal(await removeEffectDecision({ decisionId: saved.decisionId, approval_password: "synthetic-proof" }), true);
+  assert.match(path, /\/v1\/effects\/decisions\/remove/);
+  assert.equal(submitted?.["decision_id"], saved.decisionId);
+  globalThis.fetch = async () => new Response(JSON.stringify({ error: "approval_gate_locked" }), { status: 403 });
+  await assert.rejects(removeEffectDecision({ decisionId: saved.decisionId }), /temporarily locked/);
+  globalThis.fetch = async () => new Response(JSON.stringify({ message: "private-server-marker" }), { status: 500 });
+  await assert.rejects(removeEffectDecision({ decisionId: saved.decisionId }), /still applies/);
+  const savedMarkup = renderToStaticMarkup(<EffectDecisionsPanel approvalGate={gate}
+    initial={[present(readEffectDecision(saved))]} />);
+  assert.match(savedMarkup, /Saved effect answers/);
+  assert.match(savedMarkup, /Always allow/);
+  assert.match(savedMarkup, /Remove/);
+  assert.equal(renderToStaticMarkup(<EffectDecisionsPanel approvalGate={gate} load={async () => []} />), "");
 } finally {
   globalThis.fetch = previousFetch;
 }

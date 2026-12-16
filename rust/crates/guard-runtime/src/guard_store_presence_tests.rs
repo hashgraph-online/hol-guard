@@ -182,14 +182,20 @@ fn a_forged_or_unpinned_signature_is_refused() {
         accept_now(&connection, &unknown, &subject('a')),
         Err(DEVICE)
     );
-    // A revoked device.
+    // The last unrevoked device is kept: with none, nothing could answer.
+    assert!(matches!(
+        revoke(&connection, &id, AT),
+        Err(StoreError::Invalid(code)) if code == LAST_DEVICE
+    ));
+    // A revoked device, once a replacement is pinned.
+    enroll(&connection, &Device::new().public_key(), "Phone", AT).unwrap();
     assert!(revoke(&connection, &id, AT).unwrap());
     let revoked = device.sign(&id, &asked, NOW);
     assert_eq!(
         accept_now(&connection, &revoked, &subject('a')),
         Err(DEVICE)
     );
-    assert!(!has_device(&connection).unwrap());
+    assert!(has_device(&connection).unwrap() && ever_pinned(&connection).unwrap());
 }
 
 #[test]
