@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-BqvxzNbj.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/api-COkswn56.js","assets/chunks/network-workspace-Bc6lSYrC.js","assets/chunks/index-CvgQ7WCf.js","assets/chunks/connect-guard-cloud-button-C9-MNuhe.js","assets/chunks/home-dashboard-DWGTV9VS.js","assets/chunks/home-protection-module-BAyGLA1o.js","assets/chunks/supply-chain-protection-stats-Dipps--M.js","assets/chunks/workspace-model-BxcThTvD.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/app-catalog-B4VNRSTz.js","assets/chunks/fleet-workspace-D9ZZ4t_s.js","assets/chunks/harness-version-label-DYy_BvhS.js","assets/chunks/guard-repair-control-Cnbhb_lT.js","assets/chunks/settings-workspace-Dl8cMK--.js","assets/chunks/integrations-workspace-BHZ3Leoy.js","assets/chunks/vault-workspace-CQWJaJP4.js","assets/chunks/extensions-workspace-DUJFADxx.js","assets/chunks/app-detail-workspace-Ctg0AmbE.js","assets/chunks/harness-action-errors-EoKarro9.js","assets/chunks/supply-chain-hub-workspace-Cgvr2qb3.js","assets/chunks/policy-workspace-page-CiL5FuvA.js","assets/chunks/about-workspace-DTYvZVbN.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-D2z7EJFs.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/api-COkswn56.js","assets/chunks/network-workspace-BH0s6epK.js","assets/chunks/index-CvgQ7WCf.js","assets/chunks/connect-guard-cloud-button-BqJca-Pd.js","assets/chunks/home-dashboard-DWGTV9VS.js","assets/chunks/home-protection-module-BAyGLA1o.js","assets/chunks/supply-chain-protection-stats-Dipps--M.js","assets/chunks/workspace-model-BxcThTvD.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/app-catalog-B4VNRSTz.js","assets/chunks/fleet-workspace-CXW7PqAK.js","assets/chunks/harness-version-label-DYy_BvhS.js","assets/chunks/guard-repair-control-Cnbhb_lT.js","assets/chunks/settings-workspace-DohrV4JE.js","assets/chunks/integrations-workspace-BHZ3Leoy.js","assets/chunks/vault-workspace-CQWJaJP4.js","assets/chunks/extensions-workspace-DUJFADxx.js","assets/chunks/app-detail-workspace-Ctg0AmbE.js","assets/chunks/harness-action-errors-EoKarro9.js","assets/chunks/supply-chain-hub-workspace-Cgvr2qb3.js","assets/chunks/policy-workspace-page-CUznK8DZ.js","assets/chunks/about-workspace-DTYvZVbN.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
 (function polyfill() {
   const relList = document.createElement("link").relList;
   if (relList && relList.supports && relList.supports("modulepreload")) return;
@@ -22412,7 +22412,7 @@ async function fetchAgentNetworkAudit() {
   const audit = await readJson$1("/v1/agent-network/audit");
   if (!Array.isArray(audit?.items) || !audit.items.every(
     (event) => event && [event.event_id, event.action, event.target_digest, event.outcome, event.at].every((field) => typeof field === "string")
-  )) throw new Error("Invalid Network audit response");
+  )) throw new Error("Invalid Cluster audit response");
   return audit;
 }
 async function fetchAgentNetworkRecovery() {
@@ -24430,7 +24430,7 @@ async function readCloudConnect(method, signal, enrollment = false) {
   }
   const status = parseGuardCloudConnectHttp(response.status, payload);
   if (enrollment && (!status.connect_required || !isRecord$5(payload) || !isRecord$5(payload.connect_flow) || payload.connect_flow.purpose !== "network_enrollment")) {
-    throw new Error("Guard could not verify the Networks sign-in. Try again.");
+    throw new Error("Guard could not verify the Clusters sign-in. Try again.");
   }
   return status;
 }
@@ -26198,11 +26198,11 @@ const SHELL_NAV_ITEMS = [
     badge: "Alpha"
   },
   {
-    href: "/networks",
-    label: "Networks",
-    shortLabel: "Networks",
-    description: "Manage local Swarm agents and encrypted Networks",
-    view: "networks",
+    href: "/clusters",
+    label: "Clusters",
+    shortLabel: "Clusters",
+    description: "Manage local Swarm agents and encrypted Clusters",
+    view: "clusters",
     group: "primary",
     icon: HiMiniGlobeAlt,
     badge: "Alpha"
@@ -26309,8 +26309,8 @@ function navigationItemForView(view) {
 function isNavigationItemActive(item, view) {
   return item.view === canonicalNavigationView(view);
 }
-const standaloneItems = SHELL_NAV_ITEMS.filter((item) => item.view !== "networks");
-const nestedItems = SHELL_NAV_ITEMS.filter((item) => item.view !== "swarm").map((item) => item.view === "networks" ? { ...item, href: "/swarm" } : item);
+const standaloneItems = SHELL_NAV_ITEMS.filter((item) => item.view !== "clusters");
+const nestedItems = SHELL_NAV_ITEMS.filter((item) => item.view !== "swarm").map((item) => item.view === "clusters" ? { ...item, href: "/swarm" } : item);
 function visibleNavigationItems(networkAvailable = false) {
   return networkAvailable ? nestedItems : standaloneItems;
 }
@@ -26870,7 +26870,7 @@ function MobileBottomNavigation(props) {
   );
 }
 function ShellNavigation(input) {
-  const props = input.networkAvailable && input.view === "swarm" ? { ...input, view: "networks" } : input;
+  const props = input.networkAvailable && input.view === "swarm" ? { ...input, view: "clusters" } : input;
   const [drawerOpen, setDrawerOpen] = reactExports.useState(false);
   const openDrawer = reactExports.useCallback(() => setDrawerOpen(true), []);
   const closeDrawer = reactExports.useCallback(() => setDrawerOpen(false), []);
@@ -45449,7 +45449,7 @@ function renderInboxContent(props) {
   );
 }
 function NetworkScope(props) {
-  return /* @__PURE__ */ jsxRuntimeExports.jsx("nav", { "aria-label": "Swarm scope", className: "mb-5 flex gap-4 border-b border-slate-200", children: [["swarm", "This device"], ["networks", "Browse Networks"]].map(([view, label]) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("nav", { "aria-label": "Swarm scope", className: "mb-5 flex gap-4 border-b border-slate-200", children: [["swarm", "This device"], ["clusters", "Browse Clusters"]].map(([view, label]) => /* @__PURE__ */ jsxRuntimeExports.jsx(
     "a",
     {
       href: shellHref("/" + view),
@@ -45492,7 +45492,7 @@ function renderViewContent(props) {
   if (props.view === "settings" || props.view === "cigar") {
     return props.settingsContent;
   }
-  if (props.view === "networks") return props.networkContent ?? null;
+  if (props.view === "clusters") return props.networkContent ?? null;
   if (props.view === "vault") {
     return props.vaultContent ?? null;
   }
@@ -45608,7 +45608,7 @@ function ApprovalCenterLayout(props) {
                 onOpenSettings: handleOpenSettings
               }
             ) }) : null,
-            props.networkAvailable && (props.view === "swarm" || props.view === "networks") && /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkScope, { view: props.view, onNavigate: props.onNavigate }),
+            props.networkAvailable && (props.view === "swarm" || props.view === "clusters") && /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkScope, { view: props.view, onNavigate: props.onNavigate }),
             /* @__PURE__ */ jsxRuntimeExports.jsx(ErrorBoundary, { onReset: props.onGoHome, children: renderViewContent(props) }, props.view)
           ] }) }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(ShellFooter, {})
@@ -46723,24 +46723,24 @@ function PulseApprovalOverlay() {
   )) });
 }
 function NetworkUnavailable({ alphaEligible, onNavigate }) {
-  if (alphaEligible === void 0) return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Checking Network access…" });
-  if (alphaEligible === null) return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Could not check Network access. Reload to retry." });
+  if (alphaEligible === void 0) return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Checking Cluster access…" });
+  if (alphaEligible === null) return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Could not check Cluster access. Reload to retry." });
   return /* @__PURE__ */ jsxRuntimeExports.jsx(
     EmptyState,
     {
-      title: alphaEligible ? "Enable Agent Networks in Settings" : "Networks are unavailable in this build",
-      body: alphaEligible ? "Open Settings → Experimental features to opt in. Guard keeps the feature idle until you enable it." : "Networks are available only in an eligible Guard alpha release. Stable builds cannot discover or enable this feature.",
+      title: alphaEligible ? "Enable Agent Clusters in Settings" : "Clusters are unavailable in this build",
+      body: alphaEligible ? "Open Settings → Experimental features to opt in. Guard keeps the feature idle until you enable it." : "Clusters are available only in an eligible Guard alpha release. Stable builds cannot discover or enable this feature.",
       tone: "teach",
       action: alphaEligible ? /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { onClick: () => onNavigate("/settings?section=experimental"), children: "Open Experimental features" }) : void 0
     }
   );
 }
 const HOME_QUEUE_PREVIEW_LIMIT = 50;
-const SwarmWorkspace = lazyWorkspace("swarm-workspace", () => __vitePreload(() => import("./chunks/swarm-workspace-BqvxzNbj.js"), true ? __vite__mapDeps([0,1,2,3,4]) : void 0).then((m) => ({ default: m.SwarmWorkspace })));
-const NetworkWorkspace = lazyWorkspace("network-workspace", () => __vitePreload(() => import("./chunks/network-workspace-Bc6lSYrC.js"), true ? __vite__mapDeps([5,6,7,4]) : void 0).then((m) => ({ default: m.NetworkWorkspace })));
+const SwarmWorkspace = lazyWorkspace("swarm-workspace", () => __vitePreload(() => import("./chunks/swarm-workspace-D2z7EJFs.js"), true ? __vite__mapDeps([0,1,2,3,4]) : void 0).then((m) => ({ default: m.SwarmWorkspace })));
+const NetworkWorkspace = lazyWorkspace("network-workspace", () => __vitePreload(() => import("./chunks/network-workspace-BH0s6epK.js"), true ? __vite__mapDeps([5,6,7,4]) : void 0).then((m) => ({ default: m.NetworkWorkspace })));
 const HomeWorkspace = lazyWorkspace("home-dashboard", () => __vitePreload(() => import("./chunks/home-dashboard-DWGTV9VS.js"), true ? __vite__mapDeps([8,9,10,11,12,13,14]) : void 0).then((m) => ({ default: m.HomeWorkspace })));
-const FleetWorkspace = lazyWorkspace("fleet-workspace", () => __vitePreload(() => import("./chunks/fleet-workspace-D9ZZ4t_s.js"), true ? __vite__mapDeps([15,16,7,14,17]) : void 0).then((m) => ({ default: m.FleetWorkspace })));
-const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-Dl8cMK--.js"), true ? __vite__mapDeps([18,17,14,6,19,7,2,11]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));
+const FleetWorkspace = lazyWorkspace("fleet-workspace", () => __vitePreload(() => import("./chunks/fleet-workspace-CXW7PqAK.js"), true ? __vite__mapDeps([15,16,7,14,17]) : void 0).then((m) => ({ default: m.FleetWorkspace })));
+const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-DohrV4JE.js"), true ? __vite__mapDeps([18,17,14,6,19,7,2,11]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));
 const VaultWorkspace = lazyWorkspace("vault-workspace", () => __vitePreload(() => import("./chunks/vault-workspace-CQWJaJP4.js"), true ? __vite__mapDeps([20,12]) : void 0).then((m) => ({ default: m.VaultWorkspace })));
 const ExtensionsWorkspace = lazyWorkspace(
   "extensions-workspace",
@@ -46754,7 +46754,7 @@ const SupplyChainHubWorkspace = lazyWorkspace(
 );
 const PolicyWorkspacePage = lazyWorkspace(
   "policy-workspace-page",
-  () => __vitePreload(() => import("./chunks/policy-workspace-page-CiL5FuvA.js"), true ? __vite__mapDeps([25,7]) : void 0).then((m) => ({ default: m.PolicyWorkspacePage }))
+  () => __vitePreload(() => import("./chunks/policy-workspace-page-CUznK8DZ.js"), true ? __vite__mapDeps([25,7]) : void 0).then((m) => ({ default: m.PolicyWorkspacePage }))
 );
 const AboutWorkspace = lazyWorkspace(
   "about-workspace",
@@ -46809,7 +46809,7 @@ const PROTECT_ROUTE = "/protect";
 const TODAY_EVIDENCE_ROUTE = "/evidence?time=today";
 function viewTitle(view) {
   if (view === "swarm") return "Swarm";
-  if (view === "networks") return "Networks";
+  if (view === "clusters") return "Clusters";
   if (view === "home") return "Home";
   if (view === "inbox") return "Inbox";
   if (view === "fleet") return "Protect";
@@ -46839,9 +46839,12 @@ function parseAppDetail(pathname) {
     return null;
   }
 }
+function clusterPath(pathname) {
+  return pathname.replace(/^\/networks(?=\/|$)/, "/clusters");
+}
 function resolveView(pathname) {
   if (pathname === "/swarm") return "swarm";
-  if (pathname === "/networks" || pathname.startsWith("/networks/")) return "networks";
+  if (/^\/clusters(?:\/|$)/.test(clusterPath(pathname))) return "clusters";
   if (pathname === "/cigar") return "cigar";
   if (parseAppDetail(pathname) !== null) {
     return "app-detail";
@@ -46934,7 +46937,7 @@ function shouldFetchArtifactDiff(artifactType) {
   return (/* @__PURE__ */ new Set(["mcp_server", "skill", "skill_file"])).has(artifactType);
 }
 function App() {
-  const pathname = useDashboardPathname();
+  const pathname = clusterPath(useDashboardPathname());
   const view = resolveView(pathname);
   useRouteFocus(view);
   const requestId = parseRequestId(pathname);
@@ -46957,12 +46960,12 @@ function App() {
   const networkAvailable = !!networkAccess?.alphaEligible && networkAccess.enabled;
   const [enrollmentAgent, setEnrollmentAgent] = reactExports.useState();
   reactExports.useEffect(() => {
-    if (!networkAvailable || pathname !== "/networks") setEnrollmentAgent(void 0);
+    if (!networkAvailable || pathname !== "/clusters") setEnrollmentAgent(void 0);
   }, [networkAvailable, pathname]);
   const wasAvailable = reactExports.useRef(false);
   const [returnedToDevice, setReturnedToDevice] = reactExports.useState(false);
   reactExports.useEffect(() => {
-    if (wasAvailable.current && !networkAvailable && view === "networks") {
+    if (wasAvailable.current && !networkAvailable && view === "clusters") {
       setReturnedToDevice(true);
       navigate("/swarm");
     } else if (networkAvailable || view !== "swarm") {
@@ -47168,7 +47171,7 @@ function App() {
       });
     }
     refreshSettings();
-    const checkScope = view === "networks" || view === "swarm";
+    const checkScope = view === "clusters" || view === "swarm";
     if (checkScope) window.addEventListener("focus", refreshSettings);
     if (view === "about" || view === "releases") {
       fetchGuardUpdateStatus().then((status) => {
@@ -47661,10 +47664,10 @@ function App() {
         approvalGate,
         onRetryResume: handleRetryResume,
         swarmContent: /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-          returnedToDevice && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Networks is off. Local Swarm agents are still available." }),
+          returnedToDevice && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Clusters are off. Local Swarm agents are still available." }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx(LazyFallback, {}), children: /* @__PURE__ */ jsxRuntimeExports.jsx(SwarmWorkspace, { onEnroll: networkAvailable ? (ref) => {
             setEnrollmentAgent(ref);
-            navigate("/networks");
+            navigate("/clusters");
           } : void 0, onNavigate: navigate, onOpenRequest: handleOpenRequest, reviews: requests.kind === "ready" ? requests.items : null }) })
         ] }),
         homeContent: /* @__PURE__ */ jsxRuntimeExports.jsxs(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx(LazyFallback, {}), children: [
@@ -47748,7 +47751,7 @@ function App() {
             alphaEligible: true,
             enabled: true,
             onNavigate: navigate,
-            localApps: view === "networks" && runtime2.kind === "ready" ? localAppStatus(runtime2.snapshot) : void 0,
+            localApps: view === "clusters" && runtime2.kind === "ready" ? localAppStatus(runtime2.snapshot) : void 0,
             onCheckApp: handleTestHarness,
             cloudWorkspace: runtime2.kind === "ready" ? runtime2.snapshot.cloud_workspace_id : void 0,
             cloudProfile: networkProfile(runtime2)

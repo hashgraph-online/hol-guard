@@ -56,7 +56,7 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
   onOutboxChange?: () => void;
 }) {
   const id = useId();
-  // The panel is remounted on Network, account or workspace changes. A late
+  // The panel is remounted on Cluster, account or workspace changes. A late
   // reply from the old draft must never start another request.
   const composer = useRef<HTMLDivElement>(null);
   const [recipient, setRecipient] = useState<AgentNetworkContextRecipient>();
@@ -126,7 +126,7 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
     setEnvelope(null);
     setExpiresAt("");
     setConfirm(false);
-    setError("Network keys changed. Your draft is saved here. Review it again before sending.");
+    setError("Cluster keys changed. Your draft is saved here. Review it again before sending.");
   }, [epoch, binding, busy, envelope]);
 
   function finish(approved: AgentNetworkContextApproval) {
@@ -172,7 +172,7 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
       setError(failure.message);
     } else {
       setError(approved ? "Guard couldn’t confirm the send. Resuming delivery checks the relay and retries the same message if needed."
-        : "Guard couldn’t prepare this message. Check your project and Network keys before trying again.");
+        : "Guard couldn’t prepare this message. Check your project and Cluster keys before trying again.");
     }
   }
 
@@ -195,7 +195,7 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
         };
         if (!composer.current) return;
         const draft = await prepareAgentNetworkContext({ networkId, recipientKeyId, sender, ...content }).catch(error => {
-          if (sender) throw new DraftError("Guard couldn’t prepare this message. Check your work name, project and Network keys. Refresh names if your profile changed.");
+          if (sender) throw new DraftError("Guard couldn’t prepare this message. Check your work name, project and Cluster keys. Refresh names if your profile changed.");
           throw error;
         });
         if (!composer.current || currentRecipient.current?.uaid !== chosen.uaid || currentRecipient.current.key_id !== recipientKeyId) {
@@ -205,7 +205,7 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
         }
         packet = draft.envelope;
         if (currentEpoch.current !== epoch || (epoch != null && packet.epoch !== epoch) || packet.network_id !== networkId || packet.recipient_key_id !== recipientKeyId) {
-          throw new DraftError("Network keys changed. Refresh the Network before sending.");
+          throw new DraftError("Cluster keys changed. Refresh the Cluster before sending.");
         }
         const relayExpiry = typeof packet.expires_at === "string" ? packet.expires_at : "";
         if (work && !(Date.parse(relayExpiry) > Date.now() && Date.parse(relayExpiry) <= Date.parse(content.expiresAt))) {
@@ -322,7 +322,7 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
   else if (work) heading = "Request work";
   return <div ref={composer} className="mt-5 space-y-3 rounded-xl border border-slate-200 p-4">
     <h3 ref={title} tabIndex={-1} className="font-medium text-brand-dark">{heading}</h3>
-    {incomplete && <p role="alert">Guard couldn’t match some pending sends to this Network. Refresh to check again.</p>}
+    {incomplete && <p role="alert">Guard couldn’t match some pending sends to this Cluster. Refresh to check again.</p>}
     {!binding && recoverable.length > 0 && <ul aria-label="Pending context sends" className="space-y-2">
       {recoverable.map((send) => <li key={send.message_id} className="flex flex-wrap items-center gap-2 text-sm">
         <span className="break-all">{send.recipient_uaid}</span>
@@ -384,7 +384,7 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
       </div>
       <p id={`${id}-privacy`} className="text-sm text-slate-600 sm:col-span-2">
         {chosen ? <>Sending to <bdi className="break-all font-medium">{chosen.uaid}</bdi>. </> : "Guard sends to the selected recipient. "}
-        Other members have the group keys and could read a copy. For privacy, use a Network with just the two of you.
+        Other members have the group keys and could read a copy. For privacy, use a Cluster with just the two of you.
       </p>
       {(epoch != null || work) && <label className="grid gap-1 text-sm font-medium text-brand-dark sm:col-span-2">Send
         <select className="min-h-11 rounded-lg border border-slate-300 bg-white px-3" value={work?.mode ?? "note"}
@@ -441,7 +441,7 @@ export function NetworkContextComposer({ networkId, epoch, rekeyRequired, recipi
       {!unavailable && (state === null || state === "accepted") && <DeliveryDeadline value={expiresAt} />}
     </div>}
     <div className="flex flex-wrap items-center gap-3">
-      {!binding && rekeyRequired && !envelope && <p role="status">Update Network keys before preparing another send.</p>}
+      {!binding && rekeyRequired && !envelope && <p role="status">Update Cluster keys before preparing another send.</p>}
       {!binding && recipients.length > 0 && <ActionButton disabled={busy || loadingNames || !canPrepare} onClick={() => {
         if (gate?.enabled) setConfirm(true);
         else void send();

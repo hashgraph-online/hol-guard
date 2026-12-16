@@ -70,14 +70,14 @@ export function ProfileDevices({ scope, profile, refresh }: {
 
   return <div className="min-w-0 basis-full space-y-3">
     <h3 tabIndex={-1} ref={title} className="font-semibold">{thisDevice ? "Linked devices" : "Approve on another device"}</h3>
-    <p>Linked devices can manage this profile. Network access and messages stay separate.</p>
+    <p>Linked devices can manage this profile. Cluster access and messages stay separate.</p>
     {busy && <p role="status">Checking devices…</p>}
     {error && <p role="alert">Couldn’t confirm access. Return to profiles and check the current devices before trying again.</p>}
     {request && Date.parse(request.expiresAt) <= now &&
       <p role="status">Code expired. Check your profile before requesting another code.</p>}
     {request && Date.parse(request.expiresAt) > now &&
       <div className="space-y-2 rounded-xl bg-slate-50 p-4">
-        <p>On your linked computer, open Networks → Set up or manage profiles. Choose Devices beside <bdi className="break-all">{profile.name}</bdi>. Allow only if all three groups match.</p>
+        <p>On your linked computer, open Clusters → Set up or manage profiles. Choose Devices beside <bdi className="break-all">{profile.name}</bdi>. Allow only if all three groups match.</p>
         <strong className="block font-mono text-xl tracking-wide">{code(request.requestId)}</strong>
         <p>Expires at {new Date(request.expiresAt).toLocaleTimeString()}. Keep this code private.</p>
       </div>}
@@ -99,7 +99,7 @@ export function ProfileDevices({ scope, profile, refresh }: {
         <span>{device.current ? "This computer" : "Other computer"}</span>
         <span className="font-mono">{code(device.id)}</span>
         {!device.current && (confirmed === device.id ? <>
-          <p id={warning}>Unlink the other computer from this profile? Its existing Network access will remain active.</p>
+          <p id={warning}>Unlink the other computer from this profile? Its existing Cluster access will remain active.</p>
           <ActionButton autoFocus variant="quiet" aria-label={label("Cancel", device.id)} aria-describedby={warning}
             disabled={busy} onClick={() => { restore.current = device.id; confirm(""); }}>Cancel</ActionButton>
           <ActionButton aria-label={label("Confirm unlink", device.id)} aria-describedby={warning}

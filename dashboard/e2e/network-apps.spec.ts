@@ -47,7 +47,7 @@ for (const save of [true, false]) test(`device ${save ? "setup" : "draft"} befor
   await page.unroute("**/v1/swarm", empty);
   await panel.getByRole("button", { name: "Refresh agents" }).press("Enter");
   await expect(panel.getByLabel("Managed agent")).toBeVisible();
-  await expect(panel.getByLabel("Network for registration")).toHaveValue("alpha");
+  await expect(panel.getByLabel("Cluster for registration")).toHaveValue("alpha");
   if (save) await expect(profiles.getByRole("button", { name: "Devices for River" })).toBeVisible();
   else await expect(profiles.getByLabel("Work name")).toHaveValue("River");
   const list = { action: "list", profile_version: 1 };
@@ -96,7 +96,7 @@ test("returning to Guard drops a stopped session without losing the registration
   expect(calls).toEqual([]);
 });
 
-test("similar Network names stay distinct through agent setup", async ({ page }) => {
+test("similar Cluster names stay distinct through agent setup", async ({ page }) => {
   const { calls, openTab } = await openNetwork(page);
   await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
     enabled: true, enrollment_auth: "cloud_dpop_v1", networks: 2, local_networks: [
@@ -107,7 +107,7 @@ test("similar Network names stay distinct through agent setup", async ({ page })
   await page.reload();
   await page.getByRole("button", { name: "Ｌabs · beta", exact: true }).click();
   await openTab("Agents");
-  const destination = page.getByLabel("Network for registration");
+  const destination = page.getByLabel("Cluster for registration");
   await expect(destination).toHaveValue("beta");
   await expect(destination.locator("option:checked")).toHaveText("Ｌabs · beta");
   await expect(destination).toBeDisabled();
@@ -132,7 +132,7 @@ test("same-name sessions show the selected local tool before any purchase", asyn
   await expect(picker.locator("option")).toHaveText(["Choose an agent", "Local · Codex", "Local · Claude Code"]);
   await expect(picker).toHaveValue("");
   await picker.selectOption({ label: "Local · Claude Code" });
-  await panel.getByLabel("Network for registration").selectOption("alpha");
+  await panel.getByLabel("Cluster for registration").selectOption("alpha");
   await panel.getByLabel("Agent name", { exact: true }).fill("River");
   await panel.getByRole("button", { name: "Get registration quote" }).click();
   await expect(panel.getByText("Local session: Local · Claude Code", { exact: true })).toBeVisible();

@@ -79,7 +79,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }: Enroll
   function failure(reason: unknown, uncertain = false) {
     if (reason instanceof NetworkConsentRequired) {
       setNeedsConsent(true);
-      setError("Choose Networks when you connect Guard Cloud. You’ll confirm any fee separately.");
+      setError("Choose Clusters when you connect Guard Cloud. You’ll confirm any fee separately.");
     } else if (reason instanceof NetworkAlphaAccessRequired) {
       setError(reason.message);
     } else if (reason instanceof NetworkSelectionChanged) {
@@ -125,7 +125,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }: Enroll
         if (!verified.confirmed && verified.runtime_id === null && (verified.expired || verified.cancelled)) {
           if (loadConfirmation()?.intent_id !== previous.intent_id || !saveConfirmation()) throw new NetworkSelectionChanged();
           setError(previous.quote_id === null ? "The link preview ended. Review the existing identity again to check ownership for free."
-            : verified.cancelled ? "The selected run or Network is unavailable. Choose another before requesting a quote."
+            : verified.cancelled ? "The selected run or Cluster is unavailable. Choose another before requesting a quote."
             : "That quote expired before Guard confirmed it. Request a fresh quote.");
         } else {
           const receipt = verified.runtime_id ? { ...previous, runtime_id: verified.runtime_id } : previous;
@@ -383,18 +383,18 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }: Enroll
     {checking ? <p role="status">Checking this device…</p> : <form className="mt-3 space-y-3 text-sm" aria-busy={busy}
       onSubmit={event => { event.preventDefault(); if (!busy && !locked && !connected && !failed && (saved || (validTarget && validEnrollmentName(name.trim())))) void submit(); }}>
       {sessions && !saved && !locked && !connected && <>
-        {agents.length ? <p>Choose a session you started in Swarm. You’ll review the agent and Network before registering.</p> : <div className="space-y-2">
+        {agents.length ? <p>Choose a session you started in Swarm. You’ll review the agent and Cluster before registering.</p> : <div className="space-y-2">
           <p role="status">No local agent is ready to link. {local?.guidance}</p>
           {openSwarm && <ActionButton type="button" variant="quiet" onClick={openSwarm}>Open Swarm</ActionButton>}
         </div>}
-        {!networks.length && <p role="status">Create or join a Network to continue.</p>}
+        {!networks.length && <p role="status">Create or join a Cluster to continue.</p>}
         {agents.length > 0 && <fieldset disabled={busy || loading || !!quote || needsConsent} className="grid min-w-0 gap-3 sm:grid-cols-2">
           {agent && !agents.some(a => a.ref === agent) && <p role="status">That run is no longer available. Choose another managed agent.</p>}
           <label className={label}>Managed agent<select className={field} value={agents.some(a => a.ref === agent) ? agent : ""} onChange={e => setAgent(e.target.value)}>
             <option value="">Choose an agent</option>{agents.map(a => <option key={a.ref} value={a.ref}>{a.label}</option>)}
           </select></label>
-          <label className={label}>Network for registration<select disabled={!!scope} className={field} value={destination ? network : ""} onChange={e => setNetwork(e.target.value)}>
-            <option value="">Choose a Network</option>{networks.map(n => <option key={n.network_id} value={n.network_id}>{networkLabel(n)}</option>)}
+          <label className={label}>Cluster for registration<select disabled={!!scope} className={field} value={destination ? network : ""} onChange={e => setNetwork(e.target.value)}>
+            <option value="">Choose a Cluster</option>{networks.map(n => <option key={n.network_id} value={n.network_id}>{networkLabel(n)}</option>)}
           </select></label>
           {picker}
           {owned === undefined && workName}
@@ -414,7 +414,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }: Enroll
       {saved && !connected && <p><strong>{saved.display_name}</strong> · {saved.accepted_fee_credits} credits</p>}
       {saved?.runtime_id && !registered && <label className={label}>Registration ID<input className={field} readOnly value={saved.runtime_id} /></label>}
       {runtime?.registration === "pending" && <p role="status">{runtime.awaiting_credits ? "Add credits to your Broker account. Registration will resume when the balance covers the quote." : "Registration is pending."}</p>}
-      {(registered || connected) && <div role="status"><p>{connected ? "Agent connected. It can use the relay when it joins a Network." : "Agent registered. Connect it to Guard to use the relay."}</p>
+      {(registered || connected) && <div role="status"><p>{connected ? "Agent connected. It can use the relay when it joins a Cluster." : "Agent registered. Connect it to Guard to use the relay."}</p>
         {runtime?.uaid && <p className="break-all select-all font-mono">{runtime.uaid}</p>}</div>}
       {replacement !== undefined && agents.length > 0 && !connected && <label className={label}>Replacement agent
         <select className={field} disabled={busy} value={replacement} onChange={e => setReplacement(e.target.value)}>
