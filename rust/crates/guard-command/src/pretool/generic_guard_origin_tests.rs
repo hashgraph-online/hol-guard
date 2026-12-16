@@ -189,3 +189,22 @@ fn a_write_spelled_from_the_home_folder_is_blocked() {
     assert_eq!(result.minimum_action, "block", "{result:?}");
     assert_eq!(result.reason_code, "native_guard_state_write", "{result:?}");
 }
+
+#[test]
+fn a_guard_home_that_is_the_home_folder_leaves_tilde_writes_to_review() {
+    let home = guard_home("generic-write-tilde-home", Some(PORT));
+    let payload = json!({"tool_name": "Write", "tool_input": {
+        "file_path": "~/.agent/plans/plan.md", "content": "x"}});
+    let result = with_guard_home(&home.0, || {
+        crate::pretool::evaluate_pre_tool_envelope_with_context(
+            "claude-code",
+            "PreToolUse",
+            &payload,
+            None,
+            None,
+            home.0.to_str(),
+            Some(env!("CARGO_MANIFEST_DIR")),
+        )
+    });
+    assert_ne!(result.reason_code, "native_guard_state_write", "{result:?}");
+}

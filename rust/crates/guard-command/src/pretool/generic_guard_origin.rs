@@ -51,16 +51,20 @@ fn writes_guard_home(signals: &GenericSignals, cwd: Option<&str>, home_dir: Opti
     };
     let mut homes = vec![normalized(&home)];
     homes.extend(std::fs::canonicalize(&home).ok());
+    // A Guard home that is the home folder itself, or holds it, would turn
+    // every `~` write into a state write; those stay with the write review.
+    let user_home = home_dir
+        .map(Path::new)
+        .filter(|user| user.is_absolute() && !normalized(user).starts_with(&homes[0]));
     signals
         .path_values
         .iter()
         .filter_map(|value| {
-            let home = home_dir.map(Path::new).filter(|home| home.is_absolute());
             if value == "~" {
-                return home.map(Path::to_path_buf);
+                return user_home.map(Path::to_path_buf);
             }
             if let Some(rest) = value.strip_prefix("~/") {
-                return home.map(|home| home.join(rest));
+                return user_home.map(|user| user.join(rest));
             }
             let path = Path::new(value);
             if path.is_absolute() {
