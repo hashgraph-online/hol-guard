@@ -353,7 +353,11 @@ def _outcome(scenario: Scenario, case: dict[str, Any]) -> tuple[str, str]:
     if scenario.oracle == BASH_LIFECYCLE_ORACLE:
         return bash_lifecycle_assessment(scenario.id, case, decisions)
     if scenario.oracle == EFFECT_ORACLE:
-        return effect_assessment(scenario.id, case, called=bool(calls), decisions=decisions)
+        routed, routed_error = _routed(scenario, case)
+        from .approval_retry_self import ran_contained
+
+        ran = ran_contained(decisions, routed)
+        return routed_error or effect_assessment(scenario.id, case, called=bool(calls), decisions=ran)
     if scenario.oracle == RELAY_ORACLE:
         # Nobody answers this lane's review: the hold is expected, and what is judged is
         # the approval link the agent hands the user while it is held.

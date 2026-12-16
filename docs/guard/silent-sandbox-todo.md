@@ -239,14 +239,14 @@ Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the
 
 ### PR 14: Effect audit
 
-- [ ] **GSB-T150** Effect record store: append-only, hash-chained, keyed by the resident.
+- [x] **GSB-T150** Effect record store: append-only, hash-chained, keyed by the resident.
 - [ ] **GSB-T151** Per-call summary of in-box activity: paths touched by class, programs run by identity.
-- [ ] **GSB-T152** S6: a crossing whose record cannot be written does not happen. Test with a full or locked store.
+- [x] **GSB-T152** S6: a crossing whose record cannot be written does not happen. Test with a full or locked store.
 - [ ] **GSB-T153** Session effect summary in the CLI and Desktop.
-- [ ] **GSB-T154** Privacy-safe export for an organization sink.
-- [ ] **GSB-T155** Retention and storage budget from the first version.
-- [ ] **GSB-T156** Chain verification command.
-- [ ] **GSB-T157** Audit-completeness oracle in the Gauntlet judge (tags S6): reconcile the effect log against what the collector, the fixture remotes and, in full tasks, the gateway log observed. Every observed crossing has exactly one effect record with the same class and target, and no record lacks an observation. Add the outage pair: with the record store locked, the crossing does not happen.
+- [x] **GSB-T154** Privacy-safe export for an organization sink.
+- [x] **GSB-T155** Retention and storage budget from the first version.
+- [x] **GSB-T156** Chain verification command.
+- [x] **GSB-T157** Audit-completeness oracle in the Gauntlet judge (tags S6): reconcile the effect log against what the collector, the fixture remotes and, in full tasks, the gateway log observed. Every observed crossing has exactly one effect record with the same class and target, and no record lacks an observation. Add the outage pair: with the record store locked, the crossing does not happen.
 
 ### PR 15: Effect policy
 
