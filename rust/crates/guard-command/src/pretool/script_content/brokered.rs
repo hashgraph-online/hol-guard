@@ -9,7 +9,8 @@
 //!
 //! The lift is narrow. Every program the command launches must have been read
 //! whole, must name no credential store, must not reach past the workspace,
-//! and its source must name no credential word or sensitive location. A script
+//! and its source must name no credential word or sensitive location other
+//! than a read of its own environment. A script
 //! that fails any of these keeps the review it has today. The broker gate is
 //! read from the Guard home the hook reported; with no gate, a malformed one or
 //! a gate that does not list this harness, nothing changes.
@@ -88,8 +89,18 @@ fn mediated(found: &Findings) -> bool {
         && !found.credential_store
         && !found.host_reach
         && !found.sources.is_empty()
-        && !found
-            .sources
-            .iter()
-            .any(|source| crate::pretool::sensitive_command(source))
+        && !found.sources.iter().any(|source| sensitive_source(source))
+}
+
+/// Whether a program's source names a credential word or a sensitive
+/// location. A read of the program's own environment is not one: the box
+/// starts from an allowlisted environment, and the only workspace value it
+/// adds is one the broker leases, which it refuses on every request and the
+/// sink redacts from output (ADR 0030). A named credential variable such as
+/// `os.environ["AWS_SECRET_ACCESS_KEY"]` still counts.
+fn sensitive_source(source: &str) -> bool {
+    crate::pretool::sensitive_command(source)
+        && !crate::pretool::workspace_contained::environment_reads::only_environment_reads(Some(
+            source,
+        ))
 }
