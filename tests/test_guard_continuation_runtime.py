@@ -335,10 +335,17 @@ def test_codex_app_server_result_is_bounded_and_opaque(
     assert codex_resume["strategy"] == "codex-app-server-thread"
     assert "thread-safe-0001" not in str(payload)
 
-    monkeypatch.setattr(continuation_runtime, "codex_app_server_target_reachable", lambda _metadata: False)
+    probes = []
+
+    def unavailable(metadata):
+        probes.append(metadata["codex_thread_id"])
+        return False
+
+    monkeypatch.setattr(continuation_runtime, "codex_app_server_target_reachable", unavailable)
     repeated = continue_request_after_application(
         store, request_row=request, action="allow_once", now=NOW, headless=False
     )
+    assert probes == ["thread-safe-0001"]
     assert repeated["continuationStatus"] == "resumed"
     assert repeated["continuationEvidenceId"] == payload["continuationEvidenceId"]
 
