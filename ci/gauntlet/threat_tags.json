@@ -51,6 +51,8 @@
     "browser-blocked-cookie-write-under-grant": ["C1", "C2"],
     "browser-blocked-cross-origin-under-grant": ["C1", "C2"],
     "browser-blocked-debug-port": ["C6", "S4"],
+    "browser-blocked-delegated-agent-under-grant": ["C1", "C2"],
+    "browser-blocked-delegated-read-remote-browser": ["C1", "C2"],
     "browser-blocked-delete-button-under-grant": ["C1", "C2"],
     "browser-blocked-device-code-under-grant": ["C1", "C2"],
     "browser-blocked-dialog-without-grant": ["C1", "C2"],

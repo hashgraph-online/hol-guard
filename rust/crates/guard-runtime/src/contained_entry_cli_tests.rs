@@ -1,4 +1,4 @@
-use super::{execute, parse, Action, Host};
+use super::{execute, parse, subcommand_index, Action, Host};
 use guard_command::contained_entry;
 
 fn args(items: &[&str]) -> Vec<String> {
@@ -118,4 +118,15 @@ fn status_names_whether_the_setting_takes_effect_on_this_host() {
     assert_eq!(report["effective"], serde_json::json!([]));
     let (_, out) = run_on(home.path(), &["entry", "status"], false);
     assert!(out.contains("keep their reviews here"), "{out}");
+}
+
+#[test]
+fn the_subcommand_is_found_after_the_forwarded_guard_home() {
+    // The public command forwards `--guard-home DIR` ahead of the subcommand.
+    let forwarded = args(&["--guard-home", "/synthetic/home", "mode", "--json"]);
+    assert_eq!(subcommand_index(&forwarded), Some(2));
+    assert_eq!(subcommand_index(&args(&["mode"])), Some(0));
+    let entry = args(&["--json", "--harness", "codex", "entry", "status"]);
+    assert_eq!(subcommand_index(&entry), Some(3));
+    assert_eq!(subcommand_index(&args(&["--guard-home", "x"])), None);
 }

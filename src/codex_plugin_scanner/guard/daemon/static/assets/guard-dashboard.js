@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-TB-eaq17.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/api-DMCoAkJ6.js","assets/chunks/network-workspace-_Y1bPxez.js","assets/chunks/index-CvgQ7WCf.js","assets/chunks/connect-guard-cloud-button-C9-MNuhe.js","assets/chunks/home-dashboard-pKAeV6Sq.js","assets/chunks/home-protection-module-DCKBnZbD.js","assets/chunks/supply-chain-protection-stats-Dipps--M.js","assets/chunks/workspace-model-BxcThTvD.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/app-catalog-B4VNRSTz.js","assets/chunks/fleet-workspace-BQIOjrFa.js","assets/chunks/harness-version-label-DYy_BvhS.js","assets/chunks/guard-repair-control-DFXg6e_i.js","assets/chunks/settings-workspace-SGr4BsQ0.js","assets/chunks/integrations-workspace-Co6fIGa0.js","assets/chunks/vault-workspace-DkgJ_Lj4.js","assets/chunks/extensions-workspace-CP4LBxXV.js","assets/chunks/app-detail-workspace-CtOBC69R.js","assets/chunks/harness-action-errors-EoKarro9.js","assets/chunks/supply-chain-hub-workspace-DG86h2R1.js","assets/chunks/policy-workspace-page-68RE2ndP.js","assets/chunks/about-workspace-DTYvZVbN.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-TB-eaq17.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/api-DMCoAkJ6.js","assets/chunks/network-workspace-_Y1bPxez.js","assets/chunks/index-CvgQ7WCf.js","assets/chunks/connect-guard-cloud-button-C9-MNuhe.js","assets/chunks/home-dashboard-pKAeV6Sq.js","assets/chunks/home-protection-module-DCKBnZbD.js","assets/chunks/supply-chain-protection-stats-Dipps--M.js","assets/chunks/workspace-model-BxcThTvD.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/app-catalog-B4VNRSTz.js","assets/chunks/fleet-workspace-BQIOjrFa.js","assets/chunks/harness-version-label-DYy_BvhS.js","assets/chunks/guard-repair-control-DFXg6e_i.js","assets/chunks/settings-workspace-CVgR_lS6.js","assets/chunks/integrations-workspace-Co6fIGa0.js","assets/chunks/vault-workspace-DkgJ_Lj4.js","assets/chunks/extensions-workspace-CP4LBxXV.js","assets/chunks/app-detail-workspace-CtOBC69R.js","assets/chunks/harness-action-errors-EoKarro9.js","assets/chunks/supply-chain-hub-workspace-DG86h2R1.js","assets/chunks/policy-workspace-page-68RE2ndP.js","assets/chunks/about-workspace-DTYvZVbN.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
 (function polyfill() {
   const relList = document.createElement("link").relList;
   if (relList && relList.supports && relList.supports("modulepreload")) return;
@@ -14870,104 +14870,6 @@ function slugLabel(slug) {
   const { app, action } = splitToolSlug(slug);
   return app !== null ? `${app} · ${action}` : action;
 }
-const MASKED_VALUE = "•••• hidden";
-const PREFIXED_KEY = new RegExp("(?<![A-Za-z0-9_\\-.])(?:sk-|sk_live_|ghp_|gho_|github_pat_|xox[a-z]-|AKIA|eyJ)[A-Za-z0-9_-]*", "g");
-const OPAQUE_WORD = new RegExp("(?<![A-Za-z0-9_\\-.])[A-Za-z0-9_]{24,}(?![A-Za-z0-9_])", "g");
-const CARD_DIGITS = new RegExp("(?<!\\d)\\d(?:[ -]?\\d){12,18}(?!\\d)", "g");
-const URL_AUTHORITY = new RegExp("((?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]{0,31}:\\/\\/|(?<=^|['\"`(=,])\\/\\/)([^\\s/?#'\"`\\\\]*)", "gm");
-const TEMPLATE_IN_USERINFO = /\$\{/;
-const JWT = new RegExp("(?<![A-Za-z0-9_\\-.])eyJ[A-Za-z0-9_-]{5,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{20,}(?![A-Za-z0-9_\\-.])", "g");
-function opaque(word) {
-  return /[A-Za-z]/.test(word) && /\d/.test(word);
-}
-function keyShaped(word) {
-  if (!word.includes("-")) {
-    return word.length >= 12;
-  }
-  return /\d/.test(word) && word.split("-").some((part) => part.length >= 16);
-}
-function finder(text2, needle) {
-  let start = Number.POSITIVE_INFINITY;
-  let found = -1;
-  return (from) => {
-    if (from < start || found >= 0 && found < from) {
-      start = from;
-      found = text2.indexOf(needle, from);
-    }
-    return found;
-  };
-}
-function callChecker(text2) {
-  const closeComment = finder(text2, "*/");
-  const lineEnd = finder(text2, "\n");
-  return (end) => {
-    let at = end;
-    while (at < text2.length) {
-      if (/\s/.test(text2[at])) {
-        at += 1;
-      } else if (text2.startsWith("/*", at)) {
-        const close = closeComment(at + 2);
-        if (close < 0) {
-          return false;
-        }
-        at = close + 2;
-      } else if (text2.startsWith("//", at)) {
-        const close = lineEnd(at + 2);
-        if (close < 0) {
-          return false;
-        }
-        at = close + 1;
-      } else {
-        return text2[at] === "(";
-      }
-    }
-    return false;
-  };
-}
-function maskToken(token) {
-  const parts = token.split(".");
-  return parts.every((part) => /\d/.test(part)) ? parts.map(() => MASKED_VALUE).join(".") : token;
-}
-function maskWords(text2) {
-  const mask = (pattern, keep) => (source) => {
-    const called = callChecker(source);
-    return source.replace(
-      pattern,
-      (word, at) => keep(word) && !called(at + word.length) ? MASKED_VALUE : word
-    );
-  };
-  const tokens = (source) => {
-    const called = callChecker(source);
-    return source.replace(
-      JWT,
-      (token, at) => called(at + token.length) ? token : maskToken(token)
-    );
-  };
-  const steps = [
-    tokens,
-    mask(PREFIXED_KEY, keyShaped),
-    mask(OPAQUE_WORD, opaque),
-    (source) => source.replace(CARD_DIGITS, MASKED_VALUE)
-  ];
-  return steps.reduce((source, step) => step(source), text2);
-}
-function maskAuthority(authority) {
-  const at = authority.lastIndexOf("@");
-  if (at < 0 || TEMPLATE_IN_USERINFO.test(authority.slice(0, at))) {
-    return authority;
-  }
-  return `${MASKED_VALUE}${authority.slice(at)}`;
-}
-function maskScriptSecrets(code) {
-  let shown = "";
-  let last = 0;
-  for (const match of code.matchAll(URL_AUTHORITY)) {
-    const at = match.index ?? 0;
-    shown += maskWords(code.slice(last, at)) + match[1] + maskAuthority(match[2]);
-    last = at + match[0].length;
-  }
-  return shown + maskWords(code.slice(last));
-}
 const FILE_KEYS = ["paths", "filePath", "filePaths", "filename", "files", "path"];
 const SHOWN$1 = 5;
 const MAX_SHOWN_PART = 240;
@@ -15022,6 +14924,141 @@ function browserFiles(item, card) {
     moreSensitive: all.slice(SHOWN$1).filter((file) => file.looksSensitive).length,
     moreCut: all.slice(SHOWN$1).filter((file) => file.cut).length
   };
+}
+const MASKED_VALUE = "•••• hidden";
+const PREFIXED_KEY = new RegExp("(?<![A-Za-z0-9_\\-.])(?:sk-|sk_live_|ghp_|gho_|github_pat_|xox[a-z]-|AKIA|eyJ)[A-Za-z0-9_-]*", "g");
+const OPAQUE_WORD = new RegExp("(?<![A-Za-z0-9_\\-.])[A-Za-z0-9_]{24,}(?![A-Za-z0-9_])", "g");
+const CARD_DIGITS = new RegExp("(?<!\\d)\\d(?:[ -]?\\d){12,18}(?!\\d)", "g");
+const URL_AUTHORITY = new RegExp("((?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]{0,31}:\\/\\/|(?<=^|['\"`(=,])\\/\\/)([^\\s/?#'\"`\\\\]*)", "gm");
+const PROSE_URL_AUTHORITY = new RegExp("((?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]{0,31}:\\/\\/|(?<=^|[\\s'\"`(=,])\\/\\/)((?:\\$\\{[^}\\n]{0,200}\\}|[^\\s/?#'\"`\\\\])*)", "gm");
+const WEB_SCHEME = /^(?:https?|wss?|ftp):/i;
+const TEMPLATE_IN_USERINFO = /\$\{/;
+const JWT = new RegExp("(?<![A-Za-z0-9_\\-.])eyJ[A-Za-z0-9_-]{5,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{20,}(?![A-Za-z0-9_\\-.])", "g");
+const SLASHED_KEY = new RegExp("(?<![A-Za-z0-9+/_.-])[A-Za-z0-9+/]{40}(?![A-Za-z0-9+/=_-])", "g");
+function mixed(word) {
+  return /[A-Z]/.test(word) && /[a-z]/.test(word) && /\d/.test(word);
+}
+function opaque(word) {
+  return /[A-Za-z]/.test(word) && /\d/.test(word);
+}
+function keyShaped(word) {
+  if (!word.includes("-")) {
+    return word.length >= 12;
+  }
+  return /\d/.test(word) && word.split("-").some((part) => part.length >= 16);
+}
+function finder(text2, needle) {
+  let start = Number.POSITIVE_INFINITY;
+  let found = -1;
+  return (from) => {
+    if (from < start || found >= 0 && found < from) {
+      start = from;
+      found = text2.indexOf(needle, from);
+    }
+    return found;
+  };
+}
+function callChecker(text2) {
+  const closeComment = finder(text2, "*/");
+  const lineEnd = finder(text2, "\n");
+  return (end) => {
+    let at = end;
+    while (at < text2.length) {
+      if (/\s/.test(text2[at])) {
+        at += 1;
+      } else if (text2.startsWith("/*", at)) {
+        const close = closeComment(at + 2);
+        if (close < 0) {
+          return false;
+        }
+        at = close + 2;
+      } else if (text2.startsWith("//", at)) {
+        const close = lineEnd(at + 2);
+        if (close < 0) {
+          return false;
+        }
+        at = close + 1;
+      } else {
+        return text2[at] === "(";
+      }
+    }
+    return false;
+  };
+}
+function maskToken(token) {
+  const parts = token.split(".");
+  return parts.every((part) => /\d/.test(part)) ? parts.map(() => MASKED_VALUE).join(".") : token;
+}
+function notCalled() {
+  return false;
+}
+function maskWords(text2, prose) {
+  const checker = prose ? () => notCalled : callChecker;
+  const mask = (pattern, keep) => (source) => {
+    const called = checker(source);
+    return source.replace(
+      pattern,
+      (word, at) => keep(word) && !called(at + word.length) ? MASKED_VALUE : word
+    );
+  };
+  const tokens = (source) => {
+    const called = checker(source);
+    return source.replace(
+      JWT,
+      (token, at) => called(at + token.length) ? token : maskToken(token)
+    );
+  };
+  const steps = [
+    tokens,
+    ...prose ? [mask(SLASHED_KEY, mixed)] : [],
+    mask(PREFIXED_KEY, keyShaped),
+    mask(OPAQUE_WORD, opaque),
+    (source) => source.replace(CARD_DIGITS, MASKED_VALUE)
+  ];
+  return steps.reduce((source, step) => step(source), text2);
+}
+function maskAuthority(authority, prose) {
+  const at = authority.lastIndexOf("@");
+  if (prose && TEMPLATE_IN_USERINFO.test(authority)) {
+    const host = authority.slice(at + 1);
+    return (at < 0 ? "" : MASKED_VALUE + "@") + maskWords(host, true);
+  }
+  if (at < 0 || !prose && TEMPLATE_IN_USERINFO.test(authority.slice(0, at))) {
+    return authority;
+  }
+  return `${MASKED_VALUE}${authority.slice(at)}`;
+}
+function maskScriptSecrets(code) {
+  return maskText(code, false);
+}
+function maskProseSecrets(text2) {
+  return maskText(text2, true);
+}
+function slashedKeyEnd(text2, start, opening, authority) {
+  if (WEB_SCHEME.test(opening) || authority.includes("@")) {
+    return -1;
+  }
+  const run = /[A-Za-z0-9+/]{40}(?![A-Za-z0-9+/=_-])/y;
+  run.lastIndex = start;
+  const found = run.exec(text2);
+  return found !== null && mixed(found[0]) ? run.lastIndex : -1;
+}
+function maskText(code, prose) {
+  let shown = "";
+  let last = 0;
+  for (const match of code.matchAll(prose ? PROSE_URL_AUTHORITY : URL_AUTHORITY)) {
+    const at = match.index ?? 0;
+    const slashes = at + match[1].length - 2;
+    const keyEnd = prose ? slashedKeyEnd(code, slashes, match[1], match[2]) : -1;
+    if (keyEnd >= 0) {
+      shown += maskWords(code.slice(last, at), prose) + code.slice(at, slashes) + MASKED_VALUE;
+      last = keyEnd;
+      continue;
+    }
+    shown += maskWords(code.slice(last, at), prose) + match[1] + maskAuthority(match[2], prose);
+    last = at + match[0].length;
+  }
+  return shown + maskWords(code.slice(last), prose);
 }
 const COOKIE_VERBS = /* @__PURE__ */ new Set(["cookie_read", "cookie_write"]);
 const COOKIE_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]{1,64}$/;
@@ -15276,6 +15313,7 @@ const VERBS = {
   record: { title: "Record the screen", effect: "read" },
   emulate: { title: "Pretend to be another device or place", effect: "act-as-you" },
   delegate: { title: "Hand browser work to another agent", effect: "unknown" },
+  delegate_read: { title: "Ask another agent to read the page", effect: "read" },
   other: { title: "Control the browser", effect: "unknown" }
 };
 const PROFILES = {
@@ -15308,8 +15346,16 @@ function hostOrNull(value) {
 function browserAddressFlagLabel(flag) {
   return ADDRESS_FLAGS[flag];
 }
-const INPUT_NOUNS = { text: "text", key: "keys", file: "file path", script: "code" };
-const INPUT_FACT_LABELS = { text: "What it types", key: "What it types", file: "File", script: "Code" };
+const INPUT_NOUNS = { text: "text", key: "keys", file: "file path", script: "code", instruction: "instruction" };
+const INPUT_FACT_LABELS = {
+  text: "What it types",
+  key: "What it types",
+  file: "File",
+  script: "Code",
+  instruction: "Instruction"
+};
+const INSTRUCTION_KEYS = ["action", "task", "prompt", "instruction", "query"];
+const INSTRUCTION_CHARS = 240;
 const CODE_KEYS = ["function", "script", "expression", "code", "text"];
 const BASIS = "Read from Guard's browser driver profile for this tool.";
 function isRecord$e(value) {
@@ -15369,6 +15415,27 @@ function browserInputSummary(card) {
   if (masked && kind === "script") return size === null ? "Code · secret values hidden" : `${size} of code · secret values hidden`;
   if (masked) return size === null ? "Hidden" : `Hidden · ${size}`;
   return size === null ? INPUT_NOUNS[kind] : `${size} of ${INPUT_NOUNS[kind]}`;
+}
+function instructionText(input, length) {
+  if (input === null) return null;
+  const filled = INSTRUCTION_KEYS.flatMap((key) => {
+    const value = input[key];
+    return typeof value === "string" ? [{ key, value }] : [];
+  });
+  if (length !== null) {
+    const matches = Object.keys(input).filter((key) => {
+      const value = input[key];
+      return typeof value === "string" && Array.from(value).length === length;
+    });
+    if (matches.length === 0 || matches.some((key) => !filled.some((field) => field.key === key))) return null;
+  }
+  const fields2 = filled.flatMap(({ key, value }) => {
+    const text2 = textOf(maskProseSecrets(value), INSTRUCTION_CHARS);
+    return text2 === null ? [] : [{ key, text: text2 }];
+  });
+  if (fields2.length === 0) return null;
+  if (fields2.length === 1) return fields2[0].text;
+  return fields2.map(({ key, text: text2 }) => `${key}: ${text2}`).join("\n");
 }
 function scriptText(input) {
   if (input === null) return null;
@@ -15469,7 +15536,15 @@ function browserConsequence(verb, site, hasCode = true, inputShown = true, runsC
     case "emulate":
       return { tone: "care", text: `Makes the browser pretend to be another device or place, so ${site ?? "the site"} may treat you differently.` };
     case "delegate":
-      return { tone: "care", text: "Hands browser work to another agent. Guard cannot see what that agent will do next." };
+      return {
+        tone: "care",
+        text: `Hands browser work to another agent${site === null ? "" : ` on ${site}`}. Guard cannot see each step this tool will take.`
+      };
+    case "delegate_read":
+      return {
+        tone: "care",
+        text: `Asks another agent to read ${on} and report back. It can see anything private on the page, and Guard cannot see each step it takes.`
+      };
     case "other":
       return { tone: "care", text: "Guard knows this step controls the browser but not exactly how. Check the details below." };
     default:
@@ -15491,12 +15566,13 @@ function explainBrowserCard(card, context) {
   const { input } = context;
   const harness = context.harness ?? null;
   const mcpServer = context.mcpServer ?? null;
+  const instruction = (card.verb === "delegate" || card.verb === "delegate_read") && !card.detail.input_masked ? instructionText(driverArguments(input, harness, mcpServer), card.detail.input_length) : null;
   const facts = [
     ...fact$1("Web page", card.site.origin, "browser_site", "url"),
     ...localTargetFacts(card.verb, input, card.site.origin, harness, mcpServer),
     ...fact$1(card.step ? "The agent calls it" : "On", card.detail.element_preview, "browser_element"),
     ...cookieFacts(card.verb, input, card.site.origin, context.inputUnread === true, harness, mcpServer),
-    ...fact$1(INPUT_FACT_LABELS[card.detail.input_kind ?? "text"], browserInputSummary(card), "browser_input"),
+    ...instruction !== null ? fact$1(INPUT_FACT_LABELS.instruction, instruction, "browser_instruction") : fact$1(INPUT_FACT_LABELS[card.detail.input_kind ?? "text"], browserInputSummary(card), "browser_input"),
     ...fact$1("Browser", PROFILES[card.profile_line], "browser_profile"),
     ...fact$1("Touches", card.risk_chips.map((chip) => SURFACES[chip]).join(", "), "browser_surfaces")
   ];
@@ -37534,18 +37610,28 @@ function BrowserGatePrompt() {
     }
   );
 }
-const INPUT_LABELS = { text: "Types", key: "Presses", file: "Sends", script: "Runs" };
+const INPUT_LABELS = { text: "Types", key: "Presses", file: "Sends", script: "Runs", instruction: "Instruction" };
 const FILE_LABELS = { sends: "Sends", saves: "Saves to" };
-function BrowserInputPreview({ card, files = null }) {
+function maskedInputNote(kind) {
+  if (kind === "script") return "Values that look like keys are hidden in the code below.";
+  if (kind === "instruction") return "Guard does not show this instruction.";
+  return "Guard does not show what it types here.";
+}
+function BrowserInputPreview({
+  card,
+  files = null,
+  instruction = null
+}) {
   const { element_preview: element, input_kind: kind, input_masked: masked } = card.detail;
-  const summary = files === null ? browserInputSummary(card) : null;
+  const shown = masked ? null : instruction;
+  const summary = files === null ? shown ?? browserInputSummary(card) : null;
   if (element === null && summary === null && files === null) return null;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
     element !== null && /* @__PURE__ */ jsxRuntimeExports.jsx(CardRow, { icon: HiMiniCursorArrowRays, label: "On", children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "break-words text-brand-dark", children: element }) }),
     files !== null && /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserFileRow, { files }),
     kind !== null && summary !== null && /* @__PURE__ */ jsxRuntimeExports.jsxs(CardRow, { icon: masked ? HiMiniLockClosed : HiMiniPencilSquare, label: INPUT_LABELS[kind], children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-brand-dark", children: summary }),
-      masked && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-0.5 text-xs text-muted-foreground", children: kind === "script" ? "Values that look like keys are hidden in the code below." : "Guard does not show what it types here." })
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: shown === null ? "text-brand-dark" : "whitespace-pre-line break-words text-brand-dark", children: summary }),
+      masked && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-0.5 text-xs text-muted-foreground", children: maskedInputNote(kind) })
     ] })
   ] });
 }
@@ -38114,7 +38200,14 @@ function BrowserCallCard(props) {
           /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserSiteLine, { site: card.site }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserCookieRows, { facts: explanation.facts }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserProfileLine, { profile: card.profile_line }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserInputPreview, { card, files }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(
+            BrowserInputPreview,
+            {
+              card,
+              files,
+              instruction: explanation.facts.find((fact2) => fact2.key === "browser_instruction")?.value ?? null
+            }
+          ),
           /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserRiskChips, { chips })
         ] }),
         browserGateNeedsSetup(card.profile_line, props.approvalGate) && /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserGatePrompt, {}),
@@ -46197,7 +46290,7 @@ const SwarmWorkspace = lazyWorkspace("swarm-workspace", () => __vitePreload(() =
 const NetworkWorkspace = lazyWorkspace("network-workspace", () => __vitePreload(() => import("./chunks/network-workspace-_Y1bPxez.js"), true ? __vite__mapDeps([5,6,7,4]) : void 0).then((m) => ({ default: m.NetworkWorkspace })));
 const HomeWorkspace = lazyWorkspace("home-dashboard", () => __vitePreload(() => import("./chunks/home-dashboard-pKAeV6Sq.js"), true ? __vite__mapDeps([8,9,10,11,12,13,14]) : void 0).then((m) => ({ default: m.HomeWorkspace })));
 const FleetWorkspace = lazyWorkspace("fleet-workspace", () => __vitePreload(() => import("./chunks/fleet-workspace-BQIOjrFa.js"), true ? __vite__mapDeps([15,16,7,14,17]) : void 0).then((m) => ({ default: m.FleetWorkspace })));
-const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-SGr4BsQ0.js"), true ? __vite__mapDeps([18,17,14,6,19,7,2,11]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));
+const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-CVgR_lS6.js"), true ? __vite__mapDeps([18,17,14,6,19,7,2,11]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));
 const VaultWorkspace = lazyWorkspace("vault-workspace", () => __vitePreload(() => import("./chunks/vault-workspace-DkgJ_Lj4.js"), true ? __vite__mapDeps([20,12]) : void 0).then((m) => ({ default: m.VaultWorkspace })));
 const ExtensionsWorkspace = lazyWorkspace(
   "extensions-workspace",
