@@ -119,6 +119,34 @@ fn a_route_is_read_from_the_directory_the_cd_entered() {
 }
 
 #[test]
+fn a_staged_file_is_looked_up_where_the_diff_runs() {
+    let (home, app, _cleanup) = checkouts("staged");
+    let api = app.parent().unwrap().join("api");
+    std::fs::write(api.join("docs/there.md"), "fixture\n").unwrap();
+    std::fs::write(app.join("docs/here.md"), "fixture\n").unwrap();
+    for command in [
+        "cd ../api && git -C docs diff --cached there.md",
+        "cd ../api && git diff --cached docs/there.md",
+        "cd docs && git -C ../../api/docs diff --cached there.md",
+    ] {
+        let result = decide(&home, &app, "omp", command);
+        assert_eq!(
+            result.decision, "allow",
+            "{command}: {}",
+            result.reason_code
+        );
+    }
+    // Nothing by that name is where Git runs, so it may name a revision.
+    for command in [
+        "cd ../api && git -C docs diff --cached here.md",
+        "cd ../api && git diff --cached docs/here.md",
+    ] {
+        let result = decide(&home, &app, "omp", command);
+        assert_ne!(result.decision, "allow", "{command}");
+    }
+}
+
+#[test]
 fn a_child_folder_is_read_from_inside_the_project() {
     // The session itself starts in `docs`, so no `.git` sits between it and
     // the folder `-C` names.

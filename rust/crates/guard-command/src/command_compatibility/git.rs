@@ -822,11 +822,12 @@ pub(super) fn observe_routed(
             let route = routes
                 .admitted(arguments, |words, at| routed_with_route(words, at, true))
                 .and_then(|(_, route)| route);
-            bounded_cached_diff(
-                &remaining[1..],
-                operand_directory(proof_context.cwd, route.as_deref(), proof_context.home_dir)
-                    .as_deref(),
-            )
+            routes.run_in().all(|at| {
+                bounded_cached_diff(
+                    &remaining[1..],
+                    operand_directory(at.cwd, route.as_deref(), at.home_dir).as_deref(),
+                )
+            })
         })
     {
         result.rule("command.git.index-inspection", index, true);

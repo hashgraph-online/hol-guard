@@ -94,6 +94,11 @@ impl<'a> Routes<'a> {
         }
     }
 
+    /// Every directory the step may run in, where its bare operands resolve.
+    pub(super) fn run_in(&self) -> impl Iterator<Item = PathContext<'a>> {
+        [Some(self.entered), self.other].into_iter().flatten()
+    }
+
     /// What `read` makes of `arguments` once their route is admitted from
     /// every directory the step may run in.
     pub(super) fn admitted<'b, T>(
