@@ -17,9 +17,18 @@ fn evaluate_in(
     harness: &str,
     payload: impl FnOnce(&std::path::Path) -> Value,
 ) -> PreToolResultV1 {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).to_path_buf();
+    evaluate_from(home, harness, |home| (payload(home), root))
+}
+
+/// `evaluate_in` from a working directory the payload builder picks.
+fn evaluate_from(
+    home: &str,
+    harness: &str,
+    payload: impl FnOnce(&std::path::Path) -> (Value, std::path::PathBuf),
+) -> PreToolResultV1 {
     let home = guard_home(home, Some(PORT));
-    let payload = payload(&home.0);
+    let (payload, root) = payload(&home.0);
     with_guard_home(&home.0, || {
         crate::pretool::evaluate_pre_tool_envelope_with_context(
             harness,
@@ -141,6 +150,19 @@ fn a_write_reaching_the_home_through_a_link_and_dot_dot_is_blocked() {
         // follows the link first and lands inside the home.
         json!({"tool_name": "Write", "tool_input": {
             "file_path": link.join("..").join("guard.db"), "content": "x"}})
+    });
+    assert_eq!(result.minimum_action, "block", "{result:?}");
+    assert_eq!(result.reason_code, "native_guard_state_write", "{result:?}");
+}
+
+#[test]
+fn a_relative_write_is_read_from_the_working_directory() {
+    let result = evaluate_from("generic-write-relative", "claude-code", |home| {
+        let name = home.file_name().unwrap().to_string_lossy().into_owned();
+        let parent = home.parent().unwrap().to_path_buf();
+        let payload = json!({"tool_name": "Write", "tool_input": {
+            "file_path": format!("{name}/guard.db"), "content": "x"}});
+        (payload, parent)
     });
     assert_eq!(result.minimum_action, "block", "{result:?}");
     assert_eq!(result.reason_code, "native_guard_state_write", "{result:?}");

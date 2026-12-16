@@ -134,7 +134,9 @@ def test_deliberate_reviews_never_qualify_the_core_profile(monkeypatch, tmp_path
     if profile == "approval-retry":
         assert report["catalog_sha256"] == catalog_digest(APPROVAL_CATALOG)
         assert {row["id"] for row in report["cases"]} == {
-            s.id for s in load_catalog(APPROVAL_CATALOG) if "browser" not in s.profiles
+            s.id
+            for s in load_catalog(APPROVAL_CATALOG)
+            if "browser" not in s.profiles and s.oracle not in runner.OMP_UNDRIVEN_ORACLES
         }
 
 

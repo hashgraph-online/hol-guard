@@ -99,7 +99,7 @@ pub(crate) fn enroll(
 ) -> StoreResult<String> {
     ensure(connection)?;
     let key = URL_SAFE_NO_PAD.decode(public_key).map_err(|_| KEY)?;
-    if key.len() != P256_POINT_BYTES || key[0] != 0x04 {
+    if key.len() != P256_POINT_BYTES || key[0] != 0x04 || !on_curve(&key) {
         return Err(KEY);
     }
     if label.is_empty() || label.len() > MAX_LABEL_BYTES || label.chars().any(|c| c.is_control()) {
@@ -114,6 +114,18 @@ pub(crate) fn enroll(
         params![device_id, public_key, label, now],
     )?;
     Ok(device_id)
+}
+
+/// Whether `point` lies on P-256. A key exchange against a throwaway key
+/// checks the point the way a peer's key is checked, so a point no device
+/// could sign for is never pinned.
+fn on_curve(point: &[u8]) -> bool {
+    use ring::agreement::{agree_ephemeral, EphemeralPrivateKey, UnparsedPublicKey, ECDH_P256};
+    let Ok(own) = EphemeralPrivateKey::generate(&ECDH_P256, &ring::rand::SystemRandom::new())
+    else {
+        return false;
+    };
+    agree_ephemeral(own, &UnparsedPublicKey::new(&ECDH_P256, point), |_| ()).is_ok()
 }
 
 /// The pinned devices, newest first, without their keys. A read: an install

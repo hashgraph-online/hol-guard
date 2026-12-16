@@ -81,7 +81,7 @@ function Enrollment({ networks, initialAgent, scope, openSwarm, checks }: Enroll
       setNeedsConsent(true);
       setError("Choose Networks when you connect Guard Cloud. You’ll confirm any fee separately.");
     } else if (reason instanceof NetworkAlphaAccessRequired) {
-      setError("This device needs current Networks alpha access. Ask your alpha administrator to renew access for this build, then retry here.");
+      setError(reason.message);
     } else if (reason instanceof NetworkSelectionChanged) {
       setError("Check your Cloud workspace and the selected agent. Guard could not verify this registration.");
     } else if (reason instanceof AgentNetworkEnrollmentConflictError) {

@@ -250,12 +250,12 @@ Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the
 
 ### PR 15: Effect policy
 
-- [ ] **GSB-T160** Policy evaluation over effect classes and targets, in the existing effect-decision plane and policy bundle crates.
-- [ ] **GSB-T161** The relaxable-class table. Organization bundles tighten anything and relax only what the table allows.
-- [ ] **GSB-T162** Strict profile preset: unknown hosts denied, leases refused, shared temp removed, public-visibility writes held.
-- [ ] **GSB-T163** Non-blocking suggestions from the audit log: pins, roots, rules.
-- [ ] **GSB-T164** Portability test: one policy file gives identical verdicts on at least three harnesses.
-- [ ] **GSB-T165** Dashboard policy view for effect rules.
+- [x] **GSB-T160** Policy evaluation over effect classes and targets, in the existing effect-decision plane and policy bundle crates.
+- [x] **GSB-T161** The relaxable-class table. Organization bundles tighten anything and relax only what the table allows.
+- [ ] **GSB-T162** Strict profile preset: unknown hosts denied, leases refused, shared temp removed, public-visibility writes held. Preset, unknown-host denial, no lending and held public writes landed in PR 15; shared temp removal moves to the box filesystem profile.
+- [ ] **GSB-T163** Non-blocking suggestions from the audit log: pins, roots, rules. Deferred: needs the effect log reader from PR 14.
+- [x] **GSB-T164** Portability test: one policy file gives identical verdicts on at least three harnesses.
+- [ ] **GSB-T165** Dashboard policy view for effect rules. Deferred to the dashboard slice; the policy file is the interface for now.
 
 ### PR 16: Harness profiles and the conformance kit
 
@@ -331,7 +331,7 @@ Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the
 
 ### PR 21 `[series: cloud CLIs, cluster API, database, container API]`: Adapter wave two
 
-- [ ] **GSB-T220** Cloud CLI adapters with broker-side request signing.
+- [x] **GSB-T220** Cloud CLI adapters with broker-side request signing. The SigV4 family (PR 21a): the box signs with a placeholder key pair, the broker reads each request to a provider API host, lends a single read action of a service that names its actions (object storage and REST services stay held) and holds every write or secret-minting read, then signs again with the static default-profile key. Bearer-token cloud CLIs are not covered yet.
 - [ ] **GSB-T221** Cluster API authenticating proxy.
 - [ ] **GSB-T222** Database proxy with statement classification: drop, truncate, unbounded delete or update, unknown.
 - [ ] **GSB-T223** Container API proxy: mounts limited to roots, no privileged mode, no host namespaces.

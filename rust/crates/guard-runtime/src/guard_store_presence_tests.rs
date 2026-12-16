@@ -265,3 +265,17 @@ fn enrollment_takes_only_an_uncompressed_p256_point_and_a_plain_label() {
     // The list never carries the key.
     assert!(listed[0].get("publicKey").is_none());
 }
+
+#[test]
+fn a_point_off_the_curve_is_never_pinned() {
+    let connection = open();
+    let mut point = vec![0x04];
+    point.extend([0x01; 64]);
+    let off_curve = URL_SAFE_NO_PAD.encode(&point);
+    assert!(enroll(&connection, &off_curve, "Desktop", AT).is_err());
+    let mut flipped = URL_SAFE_NO_PAD.decode(Device::new().public_key()).unwrap();
+    flipped[64] ^= 0x01;
+    let flipped = URL_SAFE_NO_PAD.encode(&flipped);
+    assert!(enroll(&connection, &flipped, "Desktop", AT).is_err());
+    assert!(enroll(&connection, &Device::new().public_key(), "Desktop", AT).is_ok());
+}
