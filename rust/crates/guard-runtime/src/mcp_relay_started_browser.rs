@@ -308,10 +308,12 @@ impl StartedBrowser for GuardBrowser {
         let mut state = self.lock_state();
         match &mut *state {
             State::Closed => return Err(io::Error::other("the browser session is over")),
-            State::Running(running) if !running.process.exited() => {
-                return Ok(running.upstream.clone());
+            State::Running(running) => {
+                if !running.process.exited() {
+                    return Ok(running.upstream.clone());
+                }
             }
-            State::Running(_) | State::Idle => {}
+            State::Idle => {}
         }
         let started = self.launch();
         if let Err(error) = &started {
