@@ -58,6 +58,12 @@ def mask_stdio_start(source: str) -> str | None:
         elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
             if node.name in {receiver, "FastMCP"} or not initialized:
                 return None
+            # Defaults, annotations and decorators run before the final call.
+            expressions = [node.args, *node.decorator_list]
+            if node.returns is not None:
+                expressions.append(node.returns)
+            if any(isinstance(part, ast.NamedExpr) for expr in expressions for part in ast.walk(expr)):
+                return None
         elif not (isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)):
             return None
     if not initialized or method.end_lineno is None or method.end_col_offset is None:

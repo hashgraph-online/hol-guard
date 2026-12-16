@@ -7,6 +7,7 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from pathlib import Path
@@ -107,6 +108,21 @@ def test_invalid_runtime_window_stops_before_source_access(hours):
     ) == ("unavailable", None)
 
 
+def test_saturated_declarations_stop_before_launch(tmp_path):
+    revision, source = _source(tmp_path, {"tools": [f"tool{i}" for i in range(600)]})
+    assert asyncio.run(
+        binding.compare_release_write(
+            revision=revision,
+            manifest=_MANIFEST,
+            read_scan_source=lambda: source,
+            read_launch_source=_forbidden,
+            open_isolated_session=_forbidden,
+            enabled=True,
+            allow_disposable_write=True,
+        )
+    ) == ("unavailable", None)
+
+
 def test_short_runtime_window_ends_at_exact_cutoff(tmp_path, monkeypatch):
     revision, source = _source(tmp_path, {"write": False})
     monkeypatch.setattr(binding.time, "time", lambda: 100)
@@ -202,7 +218,15 @@ def test_ambiguous_or_unsupported_server_is_not_comparable(raw):
         ({"tools": ["write_file"]}, "unknown"),
     ],
 )
-def test_measured_mixed_release_with_disposable_stdio_write(tmp_path, claims, expected):
+def test_measured_mixed_release_with_disposable_stdio_write(tmp_path, claims, expected, monkeypatch):
+    event_thread = threading.get_ident()
+    measure = binding._measure
+
+    def off_loop(*args):
+        assert threading.get_ident() != event_thread
+        return measure(*args)
+
+    monkeypatch.setattr(binding, "_measure", off_loop)
     revision, source = _source(tmp_path, claims)
     result = scan_plugin(tmp_path, ScanOptions(cisco_skill_scan="off", cisco_mcp_scan="off"))
     (server,) = [package for package in result.packages if "tools:write_file" in package.declared_capabilities]

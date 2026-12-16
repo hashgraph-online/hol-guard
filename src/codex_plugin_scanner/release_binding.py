@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import re
@@ -111,6 +112,9 @@ def _declarations(source: ReleaseSource, manifest: str) -> tuple[PackageSummary,
         raw_manifest=config,
     )
     labels = extract_declared_capabilities((normalized,))
+    # The extractor caps output here. A full list may hide declarations.
+    if len(labels) >= 512:
+        return None
     package = PackageSummary("mcp", "mcp-server", ".", declared_capabilities=labels)
     complete: list[Category] = []
     tools = server.get("tools")
@@ -199,12 +203,12 @@ async def compare_release_write(
         return "unavailable", None
     try:
         source = read_scan_source()
-        scan = _measure(source, revision, runtime_max_age_hours)
+        scan = await asyncio.to_thread(_measure, source, revision, runtime_max_age_hours)
         if scan is None or (parsed := _declarations(source, manifest)) is None:
             return "unavailable", None
         package, complete = parsed
         launched = read_launch_source()
-        launch = _measure(launched, revision, runtime_max_age_hours)
+        launch = await asyncio.to_thread(_measure, launched, revision, runtime_max_age_hours)
         if launch is None or launch.package_bytes != scan.package_bytes:
             return "unavailable", None
     except (OSError, RuntimeError, TypeError, ValueError):

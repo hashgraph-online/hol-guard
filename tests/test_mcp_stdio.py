@@ -19,6 +19,8 @@ _START = 'app.run(transport="stdio")\n'
         _START,
         _HEADER + "other." + _START,
         _HEADER + "app = other\n" + _START,
+        _HEADER + "def change(_=(app := object())): pass\n" + _START,
+        _HEADER + "@(app := other)\nasync def change(): pass\n" + _START,
         _HEADER + "app.run = execute\n" + _START,
         _HEADER + "app.run(transport=value)\n",
         _HEADER + 'app.run(command, transport="stdio")\n',
@@ -32,7 +34,7 @@ def test_does_not_mask_unrecognized_calls(source):
     assert mask_stdio_start(source) is None
 
 
-@pytest.mark.parametrize("scenario", ["clean", "script", "failed", "invalid", "remote"])
+@pytest.mark.parametrize("scenario", ["clean", "script", "failed", "invalid", "malformed", "remote"])
 def test_only_local_clean_confirmation_clears_the_script_finding(tmp_path, scenario):
     path = tmp_path / "server.py"
     body = '    return "<script>" + value\n' if scenario == "script" else "    return value\n"
@@ -49,6 +51,8 @@ def test_only_local_clean_confirmation_clears_the_script_finding(tmp_path, scena
                     raise RuntimeError
                 if scenario == "invalid":
                     return None
+                if scenario == "malformed":
+                    return [None]
                 if "<script>" not in content:
                     return []
             return [SimpleNamespace(severity="high", details={"raw_response": {"rule": "script_injection"}})]
@@ -60,5 +64,5 @@ def test_only_local_clean_confirmation_clears_the_script_finding(tmp_path, scena
     )
     assert count == 1 and used == (name,)
     assert bool(findings) == (scenario != "clean")
-    assert bool(gaps) == (scenario in {"failed", "invalid"})
+    assert bool(gaps) == (scenario in {"failed", "invalid", "malformed"})
     assert calls == ([source] if scenario == "remote" else [source, source.replace(".run(", ".___(")])

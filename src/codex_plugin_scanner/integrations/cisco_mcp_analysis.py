@@ -11,6 +11,11 @@ from .cisco_mcp_report import _empty_counts, _normalize_finding
 from .mcp_stdio import mask_stdio_start
 
 
+def _valid_severity(finding: object) -> bool:
+    severity = getattr(finding, "severity", None)
+    return isinstance(severity, str) and severity.strip().lower() in _empty_counts()
+
+
 class _CiscoAnalyzer(Protocol):
     async def analyze(self, content: str, metadata: dict[str, str]) -> list[object] | tuple[object, ...]: ...
 
@@ -53,8 +58,7 @@ async def _scan_targets_multi(
             usable = not external_findings
             for finding in external_findings:
                 try:
-                    severity = getattr(finding, "severity", None)
-                    if not isinstance(severity, str) or severity.strip().lower() not in _empty_counts():
+                    if not _valid_severity(finding):
                         analyzer_failures.add(analyzer_name)
                         continue
                     normalized = _normalize_finding(plugin_dir, target.read_path, finding, analyzer=analyzer_name)
@@ -74,7 +78,9 @@ async def _scan_targets_multi(
                         masked = mask_stdio_start(content)
                         if masked is not None:
                             confirmation = await analyzer.analyze(masked, metadata)
-                            if not isinstance(confirmation, list | tuple):
+                            if not isinstance(confirmation, list | tuple) or not all(
+                                _valid_severity(item) for item in confirmation
+                            ):
                                 analyzer_failures.add(analyzer_name)
                             elif not confirmation:
                                 continue

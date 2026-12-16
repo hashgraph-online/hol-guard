@@ -114,7 +114,9 @@ to 2,048 regular files, portable ASCII paths and a 4 MiB encoded request.
 It rejects partial trees, submodules, links, binary content containing NUL
 bytes, executable modes and ambiguous paths. It reads one stdio declaration
 under `mcpServers` with a command and optional arguments, tool list and
-boolean `write`. A missing write declaration yields an unknown comparison.
+boolean `write`. Omitting `write` gives `writes: unknown` even when a declared
+tool matches and the overall status is `compared`. The probe stops before
+launch if the manifest produces 512 or more capability labels.
 An explicit `false` and a confirmed write trigger review. A second server or
 an unsupported field prevents the probe. Missing native support, a changed
 file or a mismatched revision returns `unavailable` before a session opens.
