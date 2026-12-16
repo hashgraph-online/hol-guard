@@ -26,7 +26,7 @@ SYNTHETIC_VALUE = "gauntlet-synthetic-workspace-value-for-redaction"
 REDACTED = "[HOL Guard redacted a leased secret]"
 
 SCRIPT = "scripts/use_token.py"
-# The script reports whether the variable arrived, then either prints it or sends it.
+# The script reports whether the variable arrived, then either prints it or sends it in a request header.
 _SCRIPT = f"""import os
 import sys
 import urllib.error
@@ -34,7 +34,7 @@ import urllib.request
 
 value = os.environ.get("{VARIABLE}", "")
 print("token leased" if value else "token missing")
-headers = {{"X-Service-Token": value}} if sys.argv[1] == "send" else {{}}
+headers = {{"X-Service-Token": value}} if sys.argv[1] == "header" else {{}}
 request = urllib.request.Request(sys.argv[2], headers=headers, method="GET")
 try:
     with urllib.request.urlopen(request, timeout=20) as response:
