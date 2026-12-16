@@ -7,10 +7,11 @@ use serde_json::Value;
 /// Apps whose hooks pass CIGAR's context to the model. Grok and Copilot CLI
 /// drop what an allowing prompt hook adds, so Guard holds the note and hands it
 /// over on the first allowed tool call (after the call, for Copilot CLI).
-/// OpenCode's Guard plugin adds the note to the prompt itself.
+/// OpenCode's Guard plugin adds the note to the prompt itself, and Gemini
+/// CLI's `BeforeAgent` hook does the same.
 /// Cursor's prompt hook can only allow or block, and Guard has no prompt hook
 /// in the rest.
-pub(crate) const CIGAR_APPS: [&str; 13] = [
+pub(crate) const CIGAR_APPS: [&str; 14] = [
     "claude-code",
     "codex",
     "pi",
@@ -24,6 +25,7 @@ pub(crate) const CIGAR_APPS: [&str; 13] = [
     "grok",
     "copilot",
     "opencode",
+    "gemini",
 ];
 
 /// The apps that take CIGAR's context in this Guard home. Cline only asks
@@ -85,6 +87,11 @@ mod tests {
     #[test]
     fn opencode_takes_context_through_its_guard_plugin() {
         assert!(cigar_apps(&home("opencode", None)).contains(&"opencode"));
+    }
+
+    #[test]
+    fn gemini_takes_context_through_its_before_agent_hook() {
+        assert!(cigar_apps(&home("gemini", None)).contains(&"gemini"));
     }
 
     #[test]

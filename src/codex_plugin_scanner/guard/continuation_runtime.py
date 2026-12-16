@@ -13,9 +13,9 @@ from .codex_app_server_target import codex_app_server_target_reachable, offer_se
 from .codex_resume import ContinuationPendingError, StoreContinuationPlan
 from .continuation_contract import (
     ContinuationAction,
-    ContinuationCoordinator,
     ContinuationOffer,
     ContinuationResult,
+    execute_admitted,
 )
 from .continuation_snapshot import correlation_fields, correlation_request
 from .desktop_notifications import DesktopApprovalNotification, notify_pending_approval_once
@@ -115,19 +115,15 @@ def continue_request_after_application(
     if pending_response is None and (dispatch is None or dispatch.get("result") is None):
         pending_response = pending()
     notice = admission["notice"]
-    coordinator = ContinuationCoordinator[object](
-        now=lambda: observed_at,
-        store_plan=StoreContinuationPlan(
-            guard_home=str(store.guard_home),
-            request_id=request_id,
-            observed_at=now,
-            worker=dispatch.get("worker") if dispatch is not None else None,
-        ),
-        attached_hook_waits=True,
-    )
     try:
-        result = coordinator.execute_admitted(
+        result = execute_admitted(
             offer,
+            store_plan=StoreContinuationPlan(
+                guard_home=str(store.guard_home),
+                request_id=request_id,
+                observed_at=now,
+                worker=dispatch.get("worker") if dispatch is not None else None,
+            ),
             action=normalized_action,
             timeout_seconds=timeout_seconds,
             cancelled=cancelled,

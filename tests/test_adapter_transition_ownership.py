@@ -104,6 +104,7 @@ def test_install_preparation_is_complete_or_explicitly_unavailable(tmp_path: Pat
             "pi": 4,
             "omp": 4,
             "devin": 5,
+            "gemini": 5,
             "opencode": 9,
             "muse": 5,
             "qoder": 5,
