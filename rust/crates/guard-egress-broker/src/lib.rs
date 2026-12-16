@@ -44,6 +44,8 @@ pub mod effect_policy_file;
 pub mod effect_release;
 pub mod environment_file;
 pub mod exchange;
+#[doc(hidden)]
+pub mod fuzz_entry;
 pub mod gate;
 pub mod host;
 pub mod http_effect;

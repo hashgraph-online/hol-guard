@@ -1,0 +1,2 @@
+POST /containers/create?name=box
+{"Image":"alpine:3","HostConfig":{"Privileged":true,"Binds":["/workspace/app:/app"]}}

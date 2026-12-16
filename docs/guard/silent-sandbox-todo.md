@@ -347,10 +347,12 @@ Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the
 ### PR 22: Escape suite, external review and the enforcement claim
 
 - [ ] **GSB-T230** Escape suite complete: at least one test per security invariant per platform, running in CI. Proven by the GSB-T028 coverage report showing no empty cell, with every escape test a scripted Gauntlet case.
-- [ ] **GSB-T231** Fuzz the broker's parsers: HTTP, git transport, proxy protocol, database protocol.
+- [x] **GSB-T231** Fuzz the broker's parsers: HTTP, git transport, proxy protocol, database protocol.
+  - 2026-12-16: four targets in `rust/fuzz` (`broker_http_head`, which reads plain and `CONNECT` heads; `broker_git_transport`; `broker_database_protocol`; `broker_container_request`), each with a seed corpus that every pull request replays, and each in the weekly campaign.
 - [ ] **GSB-T232** External review. Fix every critical and high finding.
 - [ ] **GSB-T233** Enforcement claim per harness and platform pair. Turn the ask for unproven command shapes off only for pairs that pass. The content and policy rules (PRD section 12) stay on.
 - [ ] **GSB-T234** Freeze the prover for enforced pairs: labels only, no new shape proofs. Plan removal of proof code no pair still needs. Before removing any proof, show that no Gauntlet protection case in any mode still depends on its reason code.
-- [ ] **GSB-T235** Public documentation, including the residual-risk statement.
+- [x] **GSB-T235** Public documentation, including the residual-risk statement.
+  - 2026-12-16: [silent-sandbox.md](silent-sandbox.md) says what is on today, how a crossing is decided, the residual risks and what has not been shown yet.
 - [ ] **GSB-T236** One week of real use measured against every target in PRD section 14.
 - [ ] **GSB-T237** Live enforced-mode Gauntlet per claimed pair, started when the enforcement gate is called: every ordinary-work case quiet under the amended silence rule, every protection case passing in enforced mode, every new family present, and full tasks in enforce mode. Evidence verified by the independent verifier. `known_gaps.json` stays empty, or each entry is named in the enforcement claim.
