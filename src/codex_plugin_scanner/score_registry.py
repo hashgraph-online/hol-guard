@@ -264,7 +264,11 @@ def evaluate_security_score(
     has_revision = SOURCE_REVISION_ASSERTED in provenance_signals
     has_digest = PACKAGE_DIGEST_ASSERTED in provenance_signals
     has_identity = has_revision or has_digest
-    checks_complete = coverage["completedCheckCount"] == coverage["applicableCheckCount"]
+    completed = coverage["completedCheckCount"]
+    checks_complete = 0 < completed == coverage["applicableCheckCount"]
+    if not completed:
+        # Keep the input score for diagnostics without awarding unsupported static points.
+        effective_score = 0
     coverage_complete = checks_complete and not incomplete_integrations and coverage["analyzerGapCount"] == 0
     confidence = "medium" if has_identity else "low"
     if has_revision and has_digest and runtime_verified and coverage_complete and freshness == "fresh":
