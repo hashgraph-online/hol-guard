@@ -6,11 +6,12 @@ import threading
 import time
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from codex_plugin_scanner.guard.codex_resume import StoreContinuationPlan, run_store_continuation_plan
-from codex_plugin_scanner.guard.continuation_contract import ContinuationOffer
+from codex_plugin_scanner.guard.continuation_contract import ContinuationCoordinator, ContinuationOffer
 from codex_plugin_scanner.guard.continuation_runtime import continue_request_after_application
 from codex_plugin_scanner.guard.native_continuation_authority import application_projection, offer_wire
 from codex_plugin_scanner.guard.store import GuardStore
@@ -43,6 +44,36 @@ def test_store_coordinator_sends_once_without_python_spawn(tmp_path: Path, monke
         assert first["continuationStatus"] == replay["continuationStatus"] == "resumed"
         assert first["continuationEvidenceId"] == replay["continuationEvidenceId"]
         assert len(server.continuations()) == 1
+
+
+def test_legacy_worker_preparation_uses_adapter_deadline(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    store = GuardStore(tmp_path / "guard-home")
+    now = "2026-05-19T10:00:00+00:00"
+    offer = ContinuationOffer(
+        correlation_id="gcr_00000000-0000-4000-8000-000000000001",
+        harness="codex",
+        capability="session-resume",
+        opaque_target_id="target-5ea53fd7828d937ba78623f4265fcfc3",
+        original_hook_attached=False,
+    )
+    store.add_approval_request(_request("legacy"), now)
+    coordinator = ContinuationCoordinator[object](
+        store_plan=StoreContinuationPlan(str(store.guard_home), "legacy", now),
+        record_attempt=lambda *_args: None,
+        notify_manual_retry=lambda *_args: None,
+    )
+    clock = SimpleNamespace(monotonic=lambda: 10.0)
+
+    def expire(op: str, **fields: object) -> None:
+        assert op == "prepare_worker"
+        assert fields["deadline_monotonic"] == 10.5
+        clock.monotonic = lambda: 10.5
+        raise ValueError("native_runner_authority_timed_out")
+
+    monkeypatch.setattr("codex_plugin_scanner.guard.continuation_contract.time", clock)
+    monkeypatch.setattr("codex_plugin_scanner.guard.codex_resume.application_projection", expire)
+    result = coordinator.continue_after_application(offer, action="allow_once", timeout_seconds=0.5)
+    assert result.reason == "continuation_adapter_timeout"
 
 
 def test_resident_settles_after_waiting_client_is_cancelled(tmp_path: Path) -> None:

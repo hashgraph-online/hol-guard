@@ -10,6 +10,12 @@ use std::{io::Read, path::Path, time::Duration};
 pub(crate) const COMMAND: &str = "continuation-worker-client";
 const UNAVAILABLE: &str = "continuation_worker_unavailable";
 
+// Match the resume transport allowance. The caller separately enforces its
+// absolute deadline and can stop this client without killing the resident.
+fn transport_budget_ms(request: &Request) -> u64 {
+    request.timeout_ms + request.busy_timeout_ms + 5_000
+}
+
 pub(crate) fn run_command(input: impl Read) -> Result<Vec<u8>, String> {
     let mut bytes = Vec::new();
     input
@@ -17,9 +23,10 @@ pub(crate) fn run_command(input: impl Read) -> Result<Vec<u8>, String> {
         .read_to_end(&mut bytes)
         .map_err(|_| UNAVAILABLE)?;
     let request = parse(&bytes).ok_or(UNAVAILABLE)?;
+    let budget = transport_budget_ms(&request);
     let payload = serde_json::to_vec(&json!({
         "operation":"codex_request_resume","request":request,
-        "deadline_budget_ms":request.timeout_ms,
+        "deadline_budget_ms":budget,
     }))
     .map_err(|_| UNAVAILABLE)?;
     if payload.len() > LIMIT {
@@ -28,7 +35,7 @@ pub(crate) fn run_command(input: impl Read) -> Result<Vec<u8>, String> {
     let reply = crate::managed_resident::client_request(
         &Path::new(&request.guard_home).join("native-runtime"),
         &payload,
-        Duration::from_millis(request.timeout_ms),
+        Duration::from_millis(budget),
     )
     .map_err(|_| UNAVAILABLE)?;
     evidence(&request, &reply).ok_or_else(|| UNAVAILABLE.to_owned())
@@ -100,7 +107,7 @@ mod tests {
     #[test]
     fn rejects_forced_and_non_worker_calls_before_dispatch() {
         let decode = |value: &Value| parse(&serde_json::to_vec(value).unwrap());
-        assert!(decode(&worker()).is_some());
+        assert_eq!(transport_budget_ms(&decode(&worker()).unwrap()), 5_600);
         for (key, value) in [
             ("force", json!(true)),
             ("call", json!("retry")),

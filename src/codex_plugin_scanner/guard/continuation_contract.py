@@ -199,18 +199,22 @@ class ContinuationCoordinator(Generic[ExecutionPlan]):
 
         if self._store_plan is not None:
             from .codex_resume import run_store_continuation_plan
+            from .native_process_stop_scope import native_process_stop_scope
 
             deadline = time.monotonic() + timeout_seconds
             stop = _Cancellation(cancelled)
             try:
-                answer = run_store_continuation_plan(
-                    self._store_plan, offer, action, timeout_seconds, stop_event=stop, deadline=deadline
-                )
+                with native_process_stop_scope(stop):
+                    answer = run_store_continuation_plan(
+                        self._store_plan, offer, action, timeout_seconds, stop_event=stop, deadline=deadline
+                    )
             except (OSError, RuntimeError, TypeError, ValueError):
-                return failure("adapter_error")
+                answer = None
             if stop.is_set():
                 return failure("cancelled")
-            return failure("timeout") if time.monotonic() >= deadline else answer
+            if time.monotonic() >= deadline:
+                return failure("timeout")
+            return answer if answer is not None else failure("adapter_error")
 
         if self._isolated_plan is None or self._isolated_runner is None:
             return failure("unavailable")

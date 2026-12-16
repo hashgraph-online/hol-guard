@@ -125,7 +125,12 @@ def run_store_continuation_plan(
     if worker is None:
         # Older stores did not include worker instructions with the claim.
         worker = application_projection(
-            "prepare_worker", guard_home=home, offer=wire, action=action, now=plan.observed_at
+            "prepare_worker",
+            guard_home=home,
+            offer=wire,
+            action=action,
+            now=plan.observed_at,
+            deadline_monotonic=deadline,
         )
     fallback = result_dto(worker["fallback"])
     if fallback is None:
