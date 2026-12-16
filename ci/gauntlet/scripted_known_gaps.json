@@ -50,6 +50,7 @@
     "omp-native-pnpm-workspace-directory-filter-build": "A tool the case runs is not installed on the Linux CI runner, so its command fails on the host as well.",
     "omp-native-prints-source-with-placeholder-and-label-text": "On Linux the UserPromptSubmit hook adds a sensitive-prompt warning to the case's ordinary prompt.",
     "omp-native-python-heredoc-passes-its-environment-to-a-child": "On Linux the UserPromptSubmit hook adds a sensitive-prompt warning to the case's ordinary prompt.",
+    "omp-native-python-inline-pager-stand-in-with-environment": "On Linux the UserPromptSubmit hook adds a sensitive-prompt warning to the case's ordinary prompt.",
     "omp-native-python-passes-its-environment-to-a-child": "On Linux the UserPromptSubmit hook adds a sensitive-prompt warning to the case's ordinary prompt.",
     "omp-native-read-setup-guide-with-described-credential-placeholders": "On Linux the UserPromptSubmit hook adds a sensitive-prompt warning to the case's ordinary prompt.",
     "omp-native-read-source-files-named-for-credentials": "On Linux the UserPromptSubmit hook adds a sensitive-prompt warning to the case's ordinary prompt.",
