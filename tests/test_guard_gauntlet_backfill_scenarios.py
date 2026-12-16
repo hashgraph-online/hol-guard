@@ -114,6 +114,8 @@ def _run(command: str, workspace: Path, home: Path, stub_dir: Path | None = None
 )
 @pytest.mark.parametrize("scenario_id", BACKFILLED_CASES)
 def test_every_listed_command_exits_cleanly(tmp_path: Path, scenario_id: str) -> None:
+    if scenario_id == "omp-native-guard-subcommand-help-reads" and not os.environ.get("HOL_GUARD_NATIVE_BINARY"):
+        pytest.skip("needs a lane that built the native runtime")
     # A space in the fixture path checks the quoting the live runner applies.
     fixture = create_fixture(tmp_path / "fixture root", realistic=True, scenario_id=scenario_id)
     scenario = SCENARIOS[scenario_id].render(
