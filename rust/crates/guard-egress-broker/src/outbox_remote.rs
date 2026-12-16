@@ -212,7 +212,15 @@ impl Transport<'_> {
                 let kind = format!("application/x-{}-request", service.name());
                 self.exchange(host, "POST", &target, &accept, Some(&kind), &body)
             }
-            Remote::Local { path } => local(self.program, path, service, false, body),
+            Remote::Local { path } => {
+                // A push changes a repository outside the box, so it is
+                // recorded before `git` starts, as a network push is.
+                if service == Service::ReceivePack {
+                    crate::audit::admit_local(self.shared.audit.as_ref(), &self.session.id)
+                        .map_err(|_| Failed::Unsent)?;
+                }
+                local(self.program, path, service, false, body)
+            }
         }
     }
 
@@ -259,11 +267,15 @@ impl Transport<'_> {
         if !matches!(route, Route::Credential(_)) {
             return Err(Failed::Unsent);
         }
+        // The outbox sends git and code-host API requests only, so it lends
+        // only those families' credentials: a cloud key pair or a cluster
+        // token that answers for the host is never sent on its route.
         let lent = self
             .session
             .context
             .credentials
             .lent(&destination.host)
+            .filter(|lent| outbox_lends(lent.family()))
             .ok_or(Failed::Unsent)?;
         let authorization = lent.authorization();
         let mut head = zeroize::Zeroizing::new(format!(
@@ -454,6 +466,12 @@ impl Drop for ChildOutput {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
+}
+
+/// Whether the outbox may send a credential of `family`.
+fn outbox_lends(family: guard_contracts::CredentialFamilyV1) -> bool {
+    use guard_contracts::CredentialFamilyV1 as Family;
+    matches!(family, Family::GitHttps | Family::CodeHostApi)
 }
 
 #[cfg(test)]

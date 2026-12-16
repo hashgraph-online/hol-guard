@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from datetime import datetime
 
 from .contributor_review import build_contributor_review, contributor_review_lines
+from .dependency_declarations import dependency_source_counts
 from .guard_coverage_bridge import (
     build_guard_coverage_bridge,
     guard_coverage_markdown_lines,
@@ -347,6 +348,20 @@ def format_markdown(result: ScanResult) -> str:
     ]
     for severity in Severity:
         lines.append(f"- {severity.value.title()}: {result.severity_counts.get(severity.value, 0)}")
+
+    sources = dependency_source_counts(result)
+    if sources:
+        lines += [
+            "",
+            "## Dependency declarations",
+            "",
+            f"Direct references {sources['direct']} · Local references {sources['local']} · "
+            f"Exact versions {sources['exact']} · Other requirements {sources['other']}",
+            "",
+            "Counts cover scopes in package.json and pyproject.toml. Check lockfiles for resolved versions.",
+        ]
+        if sources["direct"]:
+            lines.append("Review direct URLs and Git sources before installing. Check the expected digest or commit.")
 
     if result.scope == "repository":
         lines += ["", "## Local Plugins", ""]

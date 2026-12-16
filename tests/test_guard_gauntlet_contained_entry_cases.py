@@ -115,7 +115,7 @@ def test_a_case_with_entry_on_is_judged_as_an_enforced_lane_judges_it(tmp_path: 
     assert case["box_denials"] == []
     advisory: dict = {}
     record_mode(advisory, tmp_path / "other-guard-home", {})
-    assert "enforcement_mode" not in advisory
+    assert advisory == {"enforcement_mode": "advisory"}
 
 
 BOX_DENIAL = {"run_id": "run-1", "denial_capture": "macos_sandbox_log", "denials_by_operation": {"file-read": 1}}

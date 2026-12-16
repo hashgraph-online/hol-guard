@@ -2,16 +2,14 @@
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
 
 from ..models import CheckResult, Finding, Severity
 from ..path_support import is_safe_relative_path
-from ..skill_frontmatter import read_skill_metadata
+from ..skill_frontmatter import read_skill_metadata, skill_field_issue
 from .manifest import load_manifest
 
 ENV_FILES = {".env", ".env.local", ".env.production"}
-_SKILL_NAME_RE = re.compile(r"^(?=.{1,64}$)[a-z0-9]+(?:-[a-z0-9]+)*$")
 
 
 def check_readme(plugin_dir: Path) -> CheckResult:
@@ -97,27 +95,6 @@ def check_skills_directory(plugin_dir: Path) -> CheckResult:
     )
 
 
-def skill_optional_field_issue(fields: dict[str, object]) -> str | None:
-    for name in ("license", "compatibility", "allowed-tools"):
-        if name not in fields:
-            continue
-        value = fields[name]
-        if not isinstance(value, str):
-            return f"{name} must be a string"
-        if name == "compatibility" and not value.strip():
-            return "compatibility must be a non-empty string"
-        if name == "compatibility" and len(value) > 500:
-            return "compatibility must be at most 500 characters"
-
-    if "metadata" in fields:
-        metadata = fields["metadata"]
-        if not isinstance(metadata, dict) or any(
-            not isinstance(key, str) or not isinstance(value, str) for key, value in metadata.items()
-        ):
-            return "metadata must map strings to strings"
-    return None
-
-
 def check_skill_frontmatter(plugin_dir: Path) -> CheckResult:
     manifest = load_manifest(plugin_dir)
     standalone_mode = manifest is None
@@ -180,7 +157,7 @@ def check_skill_frontmatter(plugin_dir: Path) -> CheckResult:
     for sf in skill_files:
         relative = str(sf.relative_to(plugin_dir))
         try:
-            fields = read_skill_metadata(plugin_dir, sf)
+            fields = read_skill_metadata(plugin_dir, sf, standalone=standalone_mode)
         except (OSError, UnicodeError, RuntimeError):
             issues.append((relative, "file could not be read"))
             completed = False
@@ -193,11 +170,7 @@ def check_skill_frontmatter(plugin_dir: Path) -> CheckResult:
         description = fields.get("description")
         if not skill_name or not isinstance(description, str) or not description.strip():
             issues.append((relative, "name and description are required"))
-        elif standalone_mode and (not _SKILL_NAME_RE.fullmatch(skill_name) or skill_name != sf.parent.name):
-            issues.append((relative, "name must match its directory and use lowercase hyphenated form"))
-        elif standalone_mode and len(description) > 1024:
-            issues.append((relative, "description must be at most 1024 characters"))
-        elif standalone_mode and (issue := skill_optional_field_issue(fields)):
+        elif standalone_mode and (issue := skill_field_issue(fields, sf.parent.name)):
             issues.append((relative, issue))
 
     if not issues:

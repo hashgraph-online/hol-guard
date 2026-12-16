@@ -47,6 +47,7 @@ def _successful_isolated_plan(
     offer: ContinuationOffer,
     _action: str,
     _timeout_seconds: float,
+    **_options: object,
 ) -> ContinuationResult:
     return ContinuationResult(
         correlation_id=offer.correlation_id,
@@ -246,13 +247,21 @@ def test_live_hook_completion_wins_over_inflight_waiting_owner(tmp_path: Path, m
         result: ContinuationResult,
         now: str,
         claim_id: str | None = None,
-    ) -> None:
+        notice: Mapping[str, str] | None = None,
+    ) -> dict[str, object]:
         assert result.status == "waiting"
         assert result.reason == "original_hook_waiting"
         started.set()
         assert release.wait(timeout=5.0)
-        _persist_attempt(
-            store, request_id=request_id, action=action, offer=offer, result=result, now=now, claim_id=claim_id
+        return _persist_attempt(
+            store,
+            request_id=request_id,
+            action=action,
+            offer=offer,
+            result=result,
+            now=now,
+            claim_id=claim_id,
+            notice=notice,
         )
 
     monkeypatch.setattr(
@@ -302,13 +311,22 @@ def test_codex_app_server_result_is_bounded_and_opaque(
         metadata={"codex_thread_id": "thread-safe-0001", "session_id": "\ud800"},
     )
     monkeypatch.setattr(
-        "codex_plugin_scanner.guard.continuation_runtime._run_store_continuation_plan",
+        "codex_plugin_scanner.guard.codex_resume.run_store_continuation_plan",
         _successful_isolated_plan,
     )
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.continuation_runtime.codex_app_server_target_reachable",
-        lambda _metadata: True,
-    )
+    from codex_plugin_scanner.guard import continuation_runtime
+
+    authority = continuation_runtime.native_runner_authority
+
+    def earlier_resident(kind, args, **kwargs):
+        if kind == "continuation_offer_target":
+            session = json.loads(args["session_json"])
+            session.pop("probe")
+            args = {**args, "session_json": json.dumps(session)}
+        return authority(kind, args, **kwargs)
+
+    monkeypatch.setattr(continuation_runtime, "native_runner_authority", earlier_resident)
+    monkeypatch.setattr(continuation_runtime, "codex_app_server_target_reachable", lambda _metadata: True)
 
     payload = continue_request_after_application(
         store,
@@ -325,6 +343,20 @@ def test_codex_app_server_result_is_bounded_and_opaque(
     assert isinstance(codex_resume, Mapping)
     assert codex_resume["strategy"] == "codex-app-server-thread"
     assert "thread-safe-0001" not in str(payload)
+
+    probes = []
+
+    def unavailable(metadata):
+        probes.append(metadata["codex_thread_id"])
+        return False
+
+    monkeypatch.setattr(continuation_runtime, "codex_app_server_target_reachable", unavailable)
+    repeated = continue_request_after_application(
+        store, request_row=request, action="allow_once", now=NOW, headless=False
+    )
+    assert probes == ["thread-safe-0001"]
+    assert repeated["continuationStatus"] == "resumed"
+    assert repeated["continuationEvidenceId"] == payload["continuationEvidenceId"]
 
 
 @pytest.mark.parametrize("attached", [False, True])

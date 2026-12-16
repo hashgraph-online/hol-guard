@@ -8,6 +8,7 @@ test("a note keeps its sending device through roster changes and invalidates a c
   await page.setViewportSize({ width: 375, height: 812 });
   let sender = "device-0123456789abcdef";
   let address = "uaid:aid:first";
+  let app = "opencode";
   const writes: string[] = [];
   await page.route("**/v1/settings", route => route.fulfill({ json: { ...defaultSettingsPayload, settings: {
     ...defaultSettingsPayload.settings, network_alpha_eligible: true, experimental_agent_networks_enabled: true,
@@ -33,6 +34,9 @@ test("a note keeps its sending device through roster changes and invalidates a c
     return route.fulfill({ json: { schema: "guard-cigar-workspace-result.v1", data_role: true, result: { scopes: [{
       scope_id: "scope", app: "dashboard", workspace: "Design project", revoked: false, retained_contexts: 0,
       policy_revision: digest, sources: [], network_context_admission: true, network_context_workspace_id: "local",
+    }, {
+      scope_id: "second", app, workspace: "Design project", revoked: false, retained_contexts: 0,
+      policy_revision: digest, sources: [], network_context_admission: true, network_context_workspace_id: "other",
     }] } } });
   });
   await page.getByText("Browse Networks", { exact: true }).click();
@@ -48,11 +52,25 @@ test("a note keeps its sending device through roster changes and invalidates a c
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(page.getByRole("combobox", { name: "Recipient" })).toContainText(address);
   await expect(page.getByText("From " + sender, { exact: true })).toBeVisible();
-  await page.getByLabel("CIGAR project", { exact: true }).last().selectOption("scope");
+  const target = page.getByLabel("CIGAR project", { exact: true }).last();
+  await expect(target.locator("option")).toHaveText(["Choose a saved project", "Design project · Every app", "Design project · OpenCode"]);
+  await target.selectOption("second");
   await page.getByRole("button", { name: "Admit to CIGAR" }).press("Enter");
   const dialog = page.getByRole("dialog");
+  await expect(dialog).toHaveAccessibleDescription(/Design project · OpenCode/);
+  app = "copilot";
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(dialog).toHaveCount(0);
+  await expect(target).toHaveValue("");
+  await expect(target).toBeFocused();
+  await target.selectOption("scope");
+  const admit = page.getByRole("button", { name: "Admit to CIGAR" });
+  await admit.press("Enter");
+  await dialog.getByRole("button", { name: "Go back" }).press("Enter");
+  await expect(admit).toBeFocused();
+  await admit.press("Enter");
   await expect(dialog).toContainText(sender);
-  await expect(dialog).toContainText("Design project");
+  await expect(dialog).toHaveAccessibleDescription(/Design project · Every app/);
   await expect(dialog).not.toContainText(address);
   sender = "device-fedcba9876543210";
   await page.clock.fastForward(10_100);

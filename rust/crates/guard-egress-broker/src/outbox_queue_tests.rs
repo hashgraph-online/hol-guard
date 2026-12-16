@@ -133,8 +133,8 @@ fn a_send_that_never_left_holds_the_push_again() {
         "d1".into(),
         entry("p1", 4, State::Pending(b"held".to_vec())),
     );
-    let (_, _, body) = queue.begin("d1").unwrap();
-    assert_eq!(body.len(), 4);
+    let begun = queue.begin("d1").unwrap();
+    assert_eq!(begun.body.len(), 4);
     assert!(queue.begin("d1").is_none());
     assert!(queue.held().is_empty());
     queue.hold_again("d1");
