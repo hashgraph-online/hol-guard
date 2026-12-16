@@ -85,6 +85,22 @@ pub(crate) fn confirmed(status: &str) -> bool {
     matches!(status, "resumed" | "already_resumed")
 }
 
+// Rows are indexed by (cancelled, expired) in binary order. A null row
+// accepts the answer without polling the caller again. A null cell keeps
+// the reply for that observation. Freeze the v1 rows for older residents.
+fn worker_outcomes(effects: &Value) -> KindResult {
+    let mut rows = json!({});
+    for status in effects.as_object().ok_or(ERR_INVALID)?.keys() {
+        rows[status] = if confirmed(status) {
+            Value::Null
+        } else {
+            json!([null, "timeout", "cancelled", "cancelled"])
+        };
+    }
+    rows["no_reply"] = json!(["adapter_error", "timeout", "cancelled", "cancelled"]);
+    Ok(rows)
+}
+
 // Prepare all mutually exclusive outcomes before the adapter can send. A
 // cancellation or lost reply must not depend on another runtime request.
 fn dispatch(args: &Value) -> KindResult {
@@ -104,16 +120,7 @@ fn dispatch(args: &Value) -> KindResult {
     )?;
     // Bind interruption precedence before a send. An acknowledged delivery
     // must survive both a late cancellation and an expired client deadline.
-    let mut checks = json!({});
-    for status in plan["effects"].as_object().ok_or(ERR_INVALID)?.keys() {
-        checks[status] = if confirmed(status) {
-            json!([])
-        } else {
-            json!(["cancelled", "timeout"])
-        };
-    }
-    checks["no_reply"] = json!(["cancelled", "timeout"]);
-    plan["worker_checks"] = checks;
+    plan["worker_outcomes"] = worker_outcomes(&plan["effects"])?;
     plan["result"] = decision["result"].clone();
     plan["check_cancel"] = json!(args["action"] != "block");
     plan["recheck_cancel"] = json!(plan["result"]["status"] == "waiting");
@@ -364,15 +371,16 @@ mod tests {
         let plan = project(&args).unwrap();
         assert_eq!(plan["result"]["status"], "waiting");
         assert_eq!(plan["recheck_cancel"], true);
-        for status in ["resumed", "already_resumed"] {
-            assert_eq!(plan["worker_checks"][status], json!([]));
-        }
-        for status in ["failed", "manual_retry_required", "no_reply"] {
-            assert_eq!(
-                plan["worker_checks"][status],
-                json!(["cancelled", "timeout"])
-            );
-        }
+        let legacy: Value = serde_json::from_str(include_str!(
+            "../../../../src/codex_plugin_scanner/guard/contracts/continuation-worker-outcomes.v1.json"
+        )).unwrap();
+        assert_eq!(plan["worker_outcomes"], legacy);
+        assert!(legacy["resumed"].is_null() && legacy["already_resumed"].is_null());
+        assert_eq!(
+            legacy["failed"],
+            json!([null, "timeout", "cancelled", "cancelled"])
+        );
+        assert_eq!(legacy["no_reply"][0], "adapter_error");
         assert!(plan.get("error").is_none());
         for event in [
             "timeout",

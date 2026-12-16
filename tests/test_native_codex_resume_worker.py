@@ -62,8 +62,14 @@ def test_store_coordinator_sends_once_without_python_spawn(tmp_path: Path, monke
         ("manual_retry_required", False, "continuation_adapter_timeout"),
     ],
 )
+@pytest.mark.parametrize("legacy", [False, True])
 def test_worker_reply_racing_client_deadline(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, status: ContinuationStatus, cancel: bool, expected: str
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    status: ContinuationStatus,
+    cancel: bool,
+    expected: str,
+    legacy: bool,
 ) -> None:
     now = datetime.now(timezone.utc)
     offer = ContinuationOffer(
@@ -86,8 +92,13 @@ def test_worker_reply_racing_client_deadline(
 
     monkeypatch.setattr("codex_plugin_scanner.guard.continuation_contract.time", clock)
     monkeypatch.setattr("codex_plugin_scanner.guard.codex_resume.run_store_continuation_plan", reply)
+    dispatch = application_projection(
+        "dispatch", offer=offer_wire(offer), action="allow_once", now=now.isoformat(), attached_hook_waits=False
+    )
+    if legacy:
+        dispatch.pop("worker_outcomes", None)
     result = coordinator.execute_admitted(
-        offer, action="allow_once", timeout_seconds=1.0, cancelled=lambda: sent.is_set() and cancel, dispatch=None
+        offer, action="allow_once", timeout_seconds=1.0, cancelled=lambda: sent.is_set() and cancel, dispatch=dispatch
     )
     assert sent.is_set()
     assert result.reason == expected
