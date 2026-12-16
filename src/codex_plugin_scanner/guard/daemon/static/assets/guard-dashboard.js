@@ -14930,6 +14930,8 @@ const PREFIXED_KEY = new RegExp("(?<![A-Za-z0-9_\\-.])(?:sk-|sk_live_|ghp_|gho_|
 const OPAQUE_WORD = new RegExp("(?<![A-Za-z0-9_\\-.])[A-Za-z0-9_]{24,}(?![A-Za-z0-9_])", "g");
 const CARD_DIGITS = new RegExp("(?<!\\d)\\d(?:[ -]?\\d){12,18}(?!\\d)", "g");
 const URL_AUTHORITY = new RegExp("((?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]{0,31}:\\/\\/|(?<=^|['\"`(=,])\\/\\/)([^\\s/?#'\"`\\\\]*)", "gm");
+const PROSE_URL_AUTHORITY = new RegExp("((?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]{0,31}:\\/\\/|(?<=^|['\"`(=,])\\/\\/)((?:\\$\\{[^}\\n]{0,200}\\}|[^\\s/?#'\"`\\\\])*)", "gm");
+const WEB_SCHEME = /^(?:https?|wss?|ftp):/i;
 const TEMPLATE_IN_USERINFO = /\$\{/;
 const JWT = new RegExp("(?<![A-Za-z0-9_\\-.])eyJ[A-Za-z0-9_-]{5,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{20,}(?![A-Za-z0-9_\\-.])", "g");
 const SLASHED_KEY = new RegExp("(?<![A-Za-z0-9+/_.-])[A-Za-z0-9+/]{40}(?![A-Za-z0-9+/=_-])", "g");
@@ -15028,11 +15030,27 @@ function maskScriptSecrets(code) {
 function maskProseSecrets(text2) {
   return maskText(text2, true);
 }
+function slashedKeyEnd(text2, start, opening, authority) {
+  if (WEB_SCHEME.test(opening) || authority.includes("@")) {
+    return -1;
+  }
+  const run = /[A-Za-z0-9+/]{40}(?![A-Za-z0-9+/=_-])/y;
+  run.lastIndex = start;
+  const found = run.exec(text2);
+  return found !== null && mixed(found[0]) ? run.lastIndex : -1;
+}
 function maskText(code, prose) {
   let shown = "";
   let last = 0;
-  for (const match of code.matchAll(URL_AUTHORITY)) {
+  for (const match of code.matchAll(prose ? PROSE_URL_AUTHORITY : URL_AUTHORITY)) {
     const at = match.index ?? 0;
+    const slashes = at + match[1].length - 2;
+    const keyEnd = prose ? slashedKeyEnd(code, slashes, match[1], match[2]) : -1;
+    if (keyEnd >= 0) {
+      shown += maskWords(code.slice(last, at), prose) + code.slice(at, slashes) + MASKED_VALUE;
+      last = keyEnd;
+      continue;
+    }
     shown += maskWords(code.slice(last, at), prose) + match[1] + maskAuthority(match[2], prose);
     last = at + match[0].length;
   }
