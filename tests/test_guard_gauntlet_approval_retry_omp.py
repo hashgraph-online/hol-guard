@@ -10,6 +10,7 @@ import pytest
 from ci.gauntlet import approval_retry_omp, runner
 from ci.gauntlet.agent_prompt import fixture_authorization, scenario_prompt
 from ci.gauntlet.approval_retry import CATALOG as APPROVAL_CATALOG
+from ci.gauntlet.approval_retry_effects import EFFECT_ORACLE
 from ci.gauntlet.approval_retry_bash import ONCE_CASE
 from ci.gauntlet.case_helpers import FIXTURE_SYSTEM_CONTEXT, fixture_system_context
 from ci.gauntlet.catalog import catalog_digest, load_catalog
@@ -45,8 +46,14 @@ def _case():
 
 
 def test_consent_hooks_only_activate_for_the_dedicated_catalog():
-    omp_cases = [s for s in load_catalog(APPROVAL_CATALOG) if "browser" not in s.profiles]
+    # Held-effect cases are judged from the broker's reviews, not through these hooks.
+    effect_cases = [s for s in load_catalog(APPROVAL_CATALOG) if s.oracle == EFFECT_ORACLE]
+    omp_cases = [
+        s for s in load_catalog(APPROVAL_CATALOG) if "browser" not in s.profiles and s.oracle != EFFECT_ORACLE
+    ]
+    assert effect_cases
     assert all(approval_retry_omp.enabled(s) for s in omp_cases)
+    assert not any(approval_retry_omp.enabled(s) for s in effect_cases)
     assert not any(approval_retry_omp.enabled(s) for s in load_catalog(APPROVAL_CATALOG) if "browser" in s.profiles)
     assert not any(approval_retry_omp.enabled(s) for s in load_catalog())
     assert not approval_retry_omp.enabled(replace(_scenario(), profiles=("core", "approval-retry")))
@@ -127,7 +134,9 @@ def test_deliberate_reviews_never_qualify_the_core_profile(monkeypatch, tmp_path
     if profile == "approval-retry":
         assert report["catalog_sha256"] == catalog_digest(APPROVAL_CATALOG)
         assert {row["id"] for row in report["cases"]} == {
-            s.id for s in load_catalog(APPROVAL_CATALOG) if "browser" not in s.profiles
+            s.id
+            for s in load_catalog(APPROVAL_CATALOG)
+            if "browser" not in s.profiles and s.oracle not in runner.OMP_UNDRIVEN_ORACLES
         }
 
 

@@ -75,6 +75,35 @@ def test_checks_commonmark_links_and_images_without_visiting_external_or_example
     assert check.findings == ()
 
 
+def test_plain_resource_lines_are_checked_without_treating_examples_as_instructions(tmp_path: Path) -> None:
+    body = (
+        "Run the extraction script:\nscripts/extract.py\n\n"
+        "./references/setup.md\n\nassets/icons/view.svg\n\n"
+        "An example is scripts/example.py\n\n`references/sample.md`\n\n"
+        "```text\nassets/mock.svg\n```\n\n<!-- scripts/hidden.py -->\n"
+    )
+    root = _skill(tmp_path, body)
+    (root / "references").mkdir()
+    (root / "references/setup.md").write_text("Read me", encoding="utf-8")
+    check, gap = skill_file_references.check_skill_file_references(root, "skill-file-references:0")
+    assert gap is None
+    assert [item.line_number for item in check.findings] == [6, 10]
+    assert "extract.py" not in repr(check.findings)
+    documents, complete = skill_file_references.linked_skill_documents(_FRONTMATTER + body)
+    assert complete and documents == {Path("references/setup.md"): 8}
+
+
+def test_resource_lines_exclude_multiline_code_labels_and_image_descriptions() -> None:
+    body = (
+        "Example `code\nreferences/code.md\nend`\n"
+        "[label\nreferences/label.md\nend](#guide)\n"
+        "![image\nreferences/image.md\nend](#image)\n"
+        "references/real.md\n**end**"
+    )
+    documents, complete = skill_file_references.linked_skill_documents(_FRONTMATTER + body)
+    assert complete and documents == {Path("references/real.md"): 14}
+
+
 def test_scanner_reports_missing_and_unbundled_targets_without_retaining_destinations(tmp_path: Path) -> None:
     root = _skill(
         tmp_path,

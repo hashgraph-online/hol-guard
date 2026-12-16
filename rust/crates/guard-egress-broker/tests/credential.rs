@@ -12,7 +12,10 @@ use std::thread;
 
 use base64::Engine;
 use guard_contracts::CredentialFamilyV1;
-use guard_egress_broker::{Authority, Config, Credentials, Host, Lent, Profile, Session};
+use guard_egress_broker::{
+    Authority, Config, Credentials, EffectRelease, HeldEffect, Host, Lent, Profile, Release,
+    Session,
+};
 use rig::*;
 use rustls::{ServerConfig, ServerConnection, StreamOwned};
 
@@ -101,6 +104,31 @@ fn lending() -> Lending {
 
 /// The remote `GIT`, with the lent credential or with nothing lent.
 fn remote(lend: bool) -> Lending {
+    remote_with(lend, None)
+}
+
+/// An Always allow answer saved for every held effect.
+#[derive(Debug)]
+struct AlwaysAllow;
+
+impl EffectRelease for AlwaysAllow {
+    fn release(&self, _effect: &HeldEffect) -> Release {
+        Release::Always
+    }
+
+    fn ask(&self, _effect: &HeldEffect) {}
+}
+
+fn remote_with(lend: bool, release: Option<Arc<dyn EffectRelease>>) -> Lending {
+    remote_governed(lend, release, Arc::default())
+}
+
+/// [`remote_with`], under the stored effect policy `policy`.
+fn remote_governed(
+    lend: bool,
+    release: Option<Arc<dyn EffectRelease>>,
+    policy: Arc<guard_contracts::EffectPolicySet>,
+) -> Lending {
     let hits = Arc::new(AtomicUsize::new(0));
     let seen = Seen::default();
     let (counter, record) = (hits.clone(), seen.clone());
@@ -121,6 +149,8 @@ fn remote(lend: bool) -> Lending {
         context.credentials =
             Credentials::new([(Host::parse(GIT).unwrap(), lent)].into_iter().collect());
     }
+    context.release = release;
+    context.effect_policy = policy;
     let session = rig.session_with(context, 4096);
     Lending {
         rig,
@@ -258,18 +288,41 @@ fn a_remote_with_nothing_lent_is_still_read_and_its_push_held() {
     );
     assert_eq!(status, 200);
     assert!(!open.received().contains("Authorization:"));
-    // Anything but a fetch meets the web-read rule: no upload of its own.
+    // Anything but a fetch is held, or meets the web-read rule: no upload of
+    // its own.
     let hits = open.hits.load(Ordering::SeqCst);
     let (status, refusal, _) = open.send(
         GIT,
         format!("POST /collect HTTP/1.1\r\nHost: {GIT}\r\nContent-Length: 4\r\n\r\ndata")
             .as_bytes(),
     );
-    assert_eq!((status, refusal.as_str()), (403, "broker_web_read_method"));
+    assert_eq!((status, refusal.as_str()), (403, "broker_held_effect"));
+    let (status, refusal, _) = open.send(
+        GIT,
+        format!("GET /notes HTTP/1.1\r\nHost: {GIT}\r\nContent-Length: 4\r\n\r\ndata").as_bytes(),
+    );
+    assert_eq!((status, refusal.as_str()), (403, "broker_web_read_body"));
     assert_eq!(open.hits.load(Ordering::SeqCst), hits);
     // Any other port to the remote is a channel the broker cannot read.
     let (status, refusal, _) = connect_to(&open.rig, &open.session, &format!("{GIT}:22"));
     assert_eq!((status, refusal.as_str()), (403, "broker_held_effect"));
+}
+
+#[test]
+fn the_strict_preset_lets_a_read_of_the_repository_host_through() {
+    // The preset denies reads from hosts nobody pinned; the repository
+    // remote is pinned, so the rule for unknown hosts never reads it.
+    let strict = guard_contracts::EffectPolicySet::compile(
+        guard_contracts::EffectRegistry::built_in(),
+        std::slice::from_ref(guard_contracts::strict_preset()),
+    )
+    .unwrap();
+    let lending = remote_governed(true, None, Arc::new(strict));
+    let (status, refusal, _) = lending.send(
+        GIT,
+        format!("GET /example-org/private HTTP/1.1\r\nHost: {GIT}\r\n\r\n").as_bytes(),
+    );
+    assert_eq!((status, refusal.as_str()), (200, ""));
 }
 
 #[test]
@@ -282,15 +335,96 @@ fn other_requests_to_the_host_go_on_without_the_credential() {
     assert_eq!(status, 200);
     assert!(!text.contains("Authorization"));
     // A lent credential does not widen the host past a fetch: any other
-    // request meets the web-read rule, as it would with nothing lent.
+    // request is held or meets the web-read rule, as it would with nothing
+    // lent.
     let hits = lending.hits.load(Ordering::SeqCst);
     let (status, refusal, _) = lending.send(
         GIT,
         format!("POST /collect HTTP/1.1\r\nHost: {GIT}\r\nContent-Length: 4\r\n\r\ndata")
             .as_bytes(),
     );
-    assert_eq!((status, refusal.as_str()), (403, "broker_web_read_method"));
+    assert_eq!((status, refusal.as_str()), (403, "broker_held_effect"));
+    let (status, refusal, _) = lending.send(
+        GIT,
+        format!("GET /notes HTTP/1.1\r\nHost: {GIT}\r\nContent-Length: 4\r\n\r\ndata").as_bytes(),
+    );
+    assert_eq!((status, refusal.as_str()), (403, "broker_web_read_body"));
     assert_eq!(lending.hits.load(Ordering::SeqCst), hits);
+}
+
+#[test]
+fn a_request_no_rule_names_on_the_credential_host_is_held() {
+    let lending = lending();
+    let body = "title=draft";
+    let (status, refusal, _) = lending.send(
+        GIT,
+        format!(
+            "POST /example-org/private/settings HTTP/1.1\r\nHost: {GIT}\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        )
+        .as_bytes(),
+    );
+    assert_eq!((status, refusal.as_str()), (403, "broker_held_effect"));
+    assert_eq!(lending.hits.load(Ordering::SeqCst), 0);
+    // A large-file download batch is a fetch, and goes on.
+    let batch = r#"{"operation":"download","objects":[]}"#;
+    let (status, _, _) = lending.send(
+        GIT,
+        format!(
+            "POST /example-org/private.git/info/lfs/objects/batch HTTP/1.1\r\nHost: {GIT}\r\nContent-Length: {}\r\n\r\n{batch}",
+            batch.len()
+        )
+        .as_bytes(),
+    );
+    assert_eq!(status, 200);
+}
+
+#[test]
+fn a_request_a_saved_answer_releases_goes_on_with_its_body() {
+    // The answer was given for the request as it stands, body and all: the
+    // web-read rule does not refuse it a second time.
+    let lending = remote_with(true, Some(Arc::new(AlwaysAllow)));
+    let body = "title=draft";
+    let (status, _, _) = lending.send(
+        GIT,
+        format!(
+            "POST /example-org/private/settings HTTP/1.1\r\nHost: {GIT}\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        )
+        .as_bytes(),
+    );
+    assert_eq!(status, 200);
+    let received = lending.received();
+    assert!(received.ends_with(body));
+    assert!(!received.contains("Authorization:"));
+}
+
+#[test]
+fn a_download_batch_with_nothing_lent_pays_the_web_read_budget() {
+    let open = remote(false);
+    let send = |objects: usize| {
+        let batch = format!(
+            r#"{{"operation":"download","objects":[{}]}}"#,
+            vec![r#"{"oid":"0","size":1}"#; objects].join(",")
+        );
+        open.send(
+            GIT,
+            format!(
+                "POST /example-org/private.git/info/lfs/objects/batch HTTP/1.1\r\nHost: {GIT}\r\nContent-Length: {}\r\n\r\n{batch}",
+                batch.len()
+            )
+            .as_bytes(),
+        )
+    };
+    assert_eq!(send(1).0, 200);
+    let spent = open.session.budget().spent();
+    assert!(spent > 0);
+    // A batch past what the session has left is refused before it leaves.
+    let hits = open.hits.load(Ordering::SeqCst);
+    let (status, refusal, _) = send(400);
+    assert_eq!((status, refusal.as_str()), (403, "broker_web_read_budget"));
+    assert_eq!(open.hits.load(Ordering::SeqCst), hits);
+    assert_eq!(open.session.budget().spent(), spent);
 }
 
 #[test]
@@ -327,4 +461,30 @@ fn a_lent_value_in_any_request_is_refused_before_it_leaves() {
     .unwrap();
     let (status, refusal, _) = read_response(&mut stream);
     assert_eq!((status, refusal.as_str()), (403, "broker_known_secret"));
+}
+
+#[test]
+fn a_git_read_that_announces_a_body_is_refused_before_continue() {
+    for (lend, target) in [
+        (false, "/example-org/private.git/notes"),
+        (
+            true,
+            "/example-org/private.git/info/refs?service=git-upload-pack",
+        ),
+    ] {
+        let open = remote(lend);
+        let (status, refusal, _) = open.send(
+            GIT,
+            format!(
+                "GET {target} HTTP/1.1\r\nHost: {GIT}\r\nContent-Length: 8388608\r\nExpect: 100-continue\r\n\r\n"
+            )
+            .as_bytes(),
+        );
+        assert_eq!(
+            (status, refusal.as_str()),
+            (403, "broker_web_read_body"),
+            "{target}"
+        );
+        assert_eq!(open.hits.load(Ordering::SeqCst), 0, "{target}");
+    }
 }

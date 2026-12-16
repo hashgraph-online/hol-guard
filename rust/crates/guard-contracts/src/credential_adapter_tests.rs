@@ -6,7 +6,8 @@ fn every_family_has_exactly_one_adapter() {
     let families = |family: CredentialFamilyV1| match family {
         CredentialFamilyV1::GitHttps
         | CredentialFamilyV1::CodeHostApi
-        | CredentialFamilyV1::PackageRegistry => (),
+        | CredentialFamilyV1::PackageRegistry
+        | CredentialFamilyV1::CloudCli => (),
     };
     for adapter in CREDENTIAL_ADAPTERS_V1 {
         families(adapter.family);
@@ -23,6 +24,20 @@ fn every_family_has_exactly_one_adapter() {
     assert!(credential_adapter_v1(CredentialFamilyV1::GitHttps).is_some());
     assert!(credential_adapter_v1(CredentialFamilyV1::CodeHostApi).is_some());
     assert!(credential_adapter_v1(CredentialFamilyV1::PackageRegistry).is_some());
+    assert!(credential_adapter_v1(CredentialFamilyV1::CloudCli).is_some());
+}
+
+#[test]
+fn the_cloud_family_signs_again_and_lends_reads() {
+    let adapter = credential_adapter_v1(CredentialFamilyV1::CloudCli).unwrap();
+    assert_eq!(adapter.application, CredentialApplicationV1::RequestSigning);
+    assert_eq!(adapter.box_view, BoxViewV1::PlaceholderSigningKey);
+    assert_eq!(adapter.lent_routes, LentRoutesV1::CloudReads);
+    assert!(adapter.secret_class_paths.contains(&".aws/credentials"));
+    assert_eq!(
+        serde_json::to_string(&CredentialFamilyV1::CloudCli).unwrap(),
+        "\"cloud-cli\""
+    );
 }
 
 #[test]

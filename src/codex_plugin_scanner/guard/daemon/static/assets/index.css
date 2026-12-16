@@ -5570,6 +5570,10 @@
     overflow-wrap: break-word;
   }
 
+  .wrap-anywhere {
+    overflow-wrap: anywhere;
+  }
+
   .break-all {
     word-break: break-all;
   }
@@ -8026,6 +8030,10 @@
     .disabled\:hover\:bg-transparent:disabled:hover {
       background-color: #0000;
     }
+  }
+
+  .has-\[\:checked\]\:border-brand-blue:has(:checked) {
+    border-color: var(--brand-blue);
   }
 
   .has-\[\:checked\]\:border-brand-dark:has(:checked) {

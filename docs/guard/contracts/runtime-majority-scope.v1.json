@@ -155,6 +155,7 @@
           "src/codex_plugin_scanner/_scanner_commands.py",
           "src/codex_plugin_scanner/ci_scaffold.py",
           "src/codex_plugin_scanner/verification.py",
+          "src/codex_plugin_scanner/hosted_plugin.py",
           "src/codex_plugin_scanner/release_provenance.py",
           "src/codex_plugin_scanner/reporting.py",
           "src/codex_plugin_scanner/trust_*.py",
@@ -750,12 +751,6 @@
       },
       {
         "path": [
-          "src/codex_plugin_scanner/guard/managed_install_proof.py"
-        ],
-        "reason": "Reviewed: managed install proof binding and verification, now a thin client of the native harness_adapter kind. Approvals and install health checks call verify_managed_install_proof, so the verifier stays counted. Binding (bind_managed_install_proof) is reached only from the excluded install paths."
-      },
-      {
-        "path": [
           "src/codex_plugin_scanner/guard/codex_hook_authority_record.py",
           "src/codex_plugin_scanner/guard/codex_hook_file_integrity.py",
           "src/codex_plugin_scanner/guard/codex_hook_integrity.py",
@@ -1117,7 +1112,6 @@
         "category": "async_control_plane",
         "path": "src/codex_plugin_scanner/guard/continuation_runtime.py",
         "symbols": [
-          "_run_store_continuation_plan",
           "continue_request_after_application",
           "_persist_attempt",
           "_notify_manual_retry"
