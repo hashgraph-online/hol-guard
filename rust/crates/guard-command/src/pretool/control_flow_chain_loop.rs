@@ -22,7 +22,7 @@ const MAX_SPLICED_BYTES: usize = crate::MAX_COMMAND_BYTES;
 /// The command list with each top-level `for` loop written out, or `None`
 /// when the command holds no such loop or anything around one is outside the
 /// plain list grammar.
-pub(super) fn spliced_loops(command: &str, home_dir: Option<&str>) -> Option<String> {
+pub(in crate::pretool) fn spliced_loops(command: &str, home_dir: Option<&str>) -> Option<String> {
     if command
         .chars()
         .any(|c| c.is_control() && !matches!(c, '\n' | '\t'))
