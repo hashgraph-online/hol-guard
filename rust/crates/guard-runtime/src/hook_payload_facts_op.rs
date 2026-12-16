@@ -99,8 +99,21 @@ pub(crate) fn cli_admission_result(
     environment: Option<Value>,
 ) -> Value {
     let maximum = MAX_CLI_HOOK_BUDGET_SECONDS;
-    let budget = hook_budget_seconds(remaining_hint(payload, false).unwrap_or(maximum), maximum);
-    let mut result = json!({"event_name": runtime_event(payload), "budget_seconds": budget});
+    let transport = remaining_hint(payload, false)
+        .unwrap_or(maximum)
+        .min(maximum);
+    // The review floor must never extend the caller's raw capture window.
+    // Only return a selector: a path may contain bytes the JSON reply cannot echo.
+    let use_cwd = payload
+        .get("cwd")
+        .and_then(Value::as_str)
+        .is_some_and(|cwd| std::path::Path::new(cwd).is_absolute());
+    let mut result = json!({
+        "event_name": runtime_event(payload),
+        "budget_seconds": hook_budget_seconds(transport, maximum),
+        "transport_seconds": transport,
+        "use_payload_cwd": use_cwd,
+    });
     if let Some(environment) = environment {
         result["execution_environment"] = environment;
     }
