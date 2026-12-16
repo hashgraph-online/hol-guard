@@ -1,0 +1,269 @@
+//! The relay between a box and its lent database (GSB-T222): statements
+//! one way, each classified before it goes; answers the other way, passed on
+//! whole messages so a held statement's error is read cleanly.
+
+use std::io::{self, Read, Write};
+use std::net::{Shutdown, TcpStream};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use crate::database_lend::Upstream;
+use crate::database_statement::{classify, StatementClass};
+use crate::database_wire as wire;
+use crate::session::Session;
+
+/// How long the broker waits, once the box's side has ended, for the rest
+/// of a database message it is partway through passing on.
+const DRAIN: Duration = Duration::from_secs(5);
+
+/// Pass statements one way and answers the other until either side ends
+/// or a statement is held. Returns the bytes each way and the held class.
+pub(crate) fn relay(
+    stream: TcpStream,
+    upstream: Upstream,
+    session: &Session,
+) -> (u64, u64, Option<StatementClass>) {
+    let Ok(box_writer) = stream.try_clone() else {
+        return (0, 0, None);
+    };
+    let upstream = Arc::new(Mutex::new(upstream));
+    let box_writer = Arc::new(Mutex::new(box_writer));
+    let stop = Arc::new(AtomicBool::new(false));
+    let activity = Arc::new(Activity::new());
+    let answers = {
+        let (upstream, box_writer, stop) = (upstream.clone(), box_writer.clone(), stop.clone());
+        let activity = activity.clone();
+        std::thread::spawn(move || {
+            let received = answer(&upstream, &box_writer, &stop, &activity);
+            // A database that hangs up ends the box's side too, unless the
+            // broker is about to write why it held a statement.
+            if !stop.load(Ordering::SeqCst) {
+                if let Ok(writer) = box_writer.lock() {
+                    let _ = writer.shutdown(Shutdown::Read);
+                }
+            }
+            received
+        })
+    };
+    let (sent, held) = statements(&stream, &upstream, session, &activity);
+    stop.store(true, Ordering::SeqCst);
+    let (received, whole) = answers.join().unwrap_or((0, false));
+    // The broker's error goes in only between the database's messages.
+    if let (Some(class), true, Ok(mut writer)) = (held, whole, box_writer.lock()) {
+        let text = format!(
+            "HOL Guard held this statement ({}): only reads reach this database from the sandbox.",
+            class.as_str()
+        );
+        let _ = writer.write_all(&wire::error("FATAL", "42501", &text));
+    }
+    let _ = stream.shutdown(Shutdown::Both);
+    if let Ok(mut upstream) = upstream.lock() {
+        upstream.conn.send_close_notify();
+        let _ = upstream.flush();
+        let _ = upstream.sock.shutdown(Shutdown::Both);
+    }
+    (sent, received, held)
+}
+
+/// When either side of a relayed connection last moved bytes.
+pub(crate) struct Activity {
+    start: Instant,
+    last: AtomicU64,
+}
+
+impl Activity {
+    pub(crate) fn new() -> Self {
+        Activity {
+            start: Instant::now(),
+            last: AtomicU64::new(0),
+        }
+    }
+
+    pub(crate) fn touch(&self) {
+        let now = u64::try_from(self.start.elapsed().as_millis()).unwrap_or(u64::MAX);
+        self.last.store(now, Ordering::SeqCst);
+    }
+
+    fn quiet_for(&self) -> Duration {
+        let last = Duration::from_millis(self.last.load(Ordering::SeqCst));
+        self.start.elapsed().saturating_sub(last)
+    }
+}
+
+/// The box's side of the relay. A read that times out while the database
+/// is still answering waits again: a client reading a long result sends
+/// nothing. Only a connection quiet both ways for the idle limit ends.
+pub(crate) struct Patient<'a> {
+    pub(crate) stream: &'a TcpStream,
+    pub(crate) activity: &'a Activity,
+    pub(crate) idle: Duration,
+}
+
+impl Read for Patient<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        loop {
+            let mut stream = self.stream;
+            match stream.read(buffer) {
+                Ok(count) => {
+                    self.activity.touch();
+                    return Ok(count);
+                }
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                    ) && self.activity.quiet_for() < self.idle => {}
+                Err(error) => return Err(error),
+            }
+        }
+    }
+}
+
+/// Read the box's messages and pass on what may go.
+fn statements(
+    stream: &TcpStream,
+    upstream: &Mutex<Upstream>,
+    session: &Session,
+    activity: &Activity,
+) -> (u64, Option<StatementClass>) {
+    let idle = stream
+        .read_timeout()
+        .ok()
+        .flatten()
+        .unwrap_or(Duration::from_secs(30));
+    let mut reader = Patient {
+        stream,
+        activity,
+        idle,
+    };
+    let mut sent = 0u64;
+    loop {
+        let Ok((kind, body)) = wire::read_message(&mut reader, wire::MESSAGE_LIMIT) else {
+            return (sent, None);
+        };
+        if session.context.credentials.known().found_in(&body) {
+            return (sent, Some(StatementClass::Unknown));
+        }
+        let class = match kind {
+            b'Q' | b'P' => wire::statement(kind, &body).map_or(StatementClass::Unknown, classify),
+            b'B' | b'D' | b'E' | b'C' | b'H' | b'S' | b'X' => StatementClass::Read,
+            _ => StatementClass::Unknown,
+        };
+        if !class.lends() {
+            return (sent, Some(class));
+        }
+        let message = wire::message(kind, &body);
+        let Ok(mut upstream) = upstream.lock() else {
+            return (sent, None);
+        };
+        if upstream
+            .write_all(&message)
+            .and_then(|()| upstream.flush())
+            .is_err()
+        {
+            return (sent, None);
+        }
+        sent += message.len() as u64;
+        if kind == b'X' {
+            return (sent, None);
+        }
+    }
+}
+
+/// Pass the database's answers to the box, stopping on a message boundary
+/// once `stop` is set so an error the broker adds is read whole. Once
+/// stopped, a database that stalls mid-message is not waited on. Returns
+/// the bytes passed and whether the stream ended between messages.
+fn answer(
+    upstream: &Mutex<Upstream>,
+    box_writer: &Mutex<TcpStream>,
+    stop: &AtomicBool,
+    activity: &Activity,
+) -> (u64, bool) {
+    let mut frames = Frames::default();
+    let mut buffer = vec![0u8; 16 * 1024];
+    let mut received = 0u64;
+    let mut stopped_at: Option<Instant> = None;
+    loop {
+        let whole = frames.at_boundary();
+        if stop.load(Ordering::SeqCst) {
+            if whole {
+                return (received, true);
+            }
+            let since = *stopped_at.get_or_insert_with(Instant::now);
+            if since.elapsed() >= DRAIN {
+                return (received, false);
+            }
+        }
+        let read = match upstream.lock() {
+            Ok(mut upstream) => upstream.read(&mut buffer),
+            Err(_) => return (received, whole),
+        };
+        let count = match read {
+            Ok(0) => return (received, whole),
+            Ok(count) => count,
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::WouldBlock
+                        | io::ErrorKind::TimedOut
+                        | io::ErrorKind::Interrupted
+                ) =>
+            {
+                continue;
+            }
+            Err(_) => return (received, whole),
+        };
+        if frames.feed(&buffer[..count]).is_none() {
+            return (received, false);
+        }
+        let Ok(mut writer) = box_writer.lock() else {
+            return (received, false);
+        };
+        if writer.write_all(&buffer[..count]).is_err() {
+            return (received, false);
+        }
+        activity.touch();
+        received += count as u64;
+    }
+}
+
+/// Where the database's answer stream is between messages.
+#[derive(Default)]
+pub(crate) struct Frames {
+    header: [u8; 5],
+    have: usize,
+    remaining: usize,
+}
+
+impl Frames {
+    pub(crate) fn feed(&mut self, mut bytes: &[u8]) -> Option<()> {
+        while !bytes.is_empty() {
+            if self.remaining > 0 {
+                let take = self.remaining.min(bytes.len());
+                self.remaining -= take;
+                bytes = &bytes[take..];
+                continue;
+            }
+            self.header[self.have] = bytes[0];
+            self.have += 1;
+            bytes = &bytes[1..];
+            if self.have == 5 {
+                let length = u32::from_be_bytes([
+                    self.header[1],
+                    self.header[2],
+                    self.header[3],
+                    self.header[4],
+                ]) as usize;
+                self.remaining = length.checked_sub(4)?;
+                self.have = 0;
+            }
+        }
+        Some(())
+    }
+
+    pub(crate) fn at_boundary(&self) -> bool {
+        self.have == 0 && self.remaining == 0
+    }
+}

@@ -60,3 +60,16 @@ fn only_a_private_file_in_the_home_folder_lends() {
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).expect("mode");
     assert!(lend(home.path()).is_some());
 }
+
+#[test]
+fn an_authority_the_broker_cannot_read_lends_nothing() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = tempfile::tempdir().expect("home");
+    let path = home.path().join(PASSWORD_FILE);
+    std::fs::write(&path, ENTRY).expect("write");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).expect("mode");
+    // A directory where the authority file belongs fails to read: the
+    // public roots do not stand in for it.
+    std::fs::create_dir_all(home.path().join(AUTHORITY_FILE)).expect("authority");
+    assert!(lend(home.path()).is_none());
+}

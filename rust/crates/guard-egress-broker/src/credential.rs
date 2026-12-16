@@ -81,6 +81,22 @@ impl Lent {
         )
     }
 
+    /// A password the broker signs in with itself, never sent in a header:
+    /// spaces are kept, as a passphrase holds them. Refused when empty or
+    /// holding a control byte.
+    pub fn password(family: CredentialFamilyV1, secret: String) -> Option<Self> {
+        let secret = Zeroizing::new(secret);
+        (!secret.is_empty() && !secret.bytes().any(|b| b.is_ascii_control())).then(|| Lent {
+            family,
+            username: Zeroizing::new(String::new()),
+            secret,
+            bearer: false,
+            prefix: None,
+            repositories: BTreeSet::new(),
+            session_token: None,
+        })
+    }
+
     /// A cloud key pair the broker signs requests with, and the session
     /// token of a temporary pair. Refused when a part is empty or holds a
     /// space or control byte.
