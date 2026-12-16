@@ -95,12 +95,25 @@ pub(crate) fn fetch(box_tls: &mut BoxTls, request: &Request<'_>) -> Event {
     }
     let limit = shared.config.max_web_read_response;
     let mut framed = response_frame::response(&mut upstream.tls, head);
+    // A request that carried an exchanged value has its answer screened for
+    // that value, as the bound-host route does: a registry that repeats it
+    // would hand the box the real secret.
+    let known = session.context.credentials.known();
     let Some(artifact) = named else {
-        let (received, _) = copy_bounded(&mut framed, box_tls, limit);
-        drop(framed);
+        let (received, stopped) = if exchange.is_some() {
+            match crate::response_screen::relay(framed, box_tls, known, true, None::<fn(&[u8])>) {
+                Ok(copied) => copied,
+                Err(refusal) => return deny(box_tls, 502, refusal),
+            }
+        } else {
+            let (received, _) = copy_bounded(&mut framed, box_tls, limit);
+            drop(framed);
+            (received, false)
+        };
         return Event {
             sent: outgoing.len() as u64,
             received,
+            refusal: stopped.then_some(Refusal::KnownSecret.code()),
             ..upstream.through
         };
     };
@@ -109,6 +122,9 @@ pub(crate) fn fetch(box_tls: &mut BoxTls, request: &Request<'_>) -> Event {
         return deny(box_tls, 502, Refusal::Upstream);
     };
     drop(framed);
+    if exchange.is_some() && known.found_in(&read.raw) {
+        return deny(box_tls, 502, Refusal::KnownSecret);
+    }
     let through = Event {
         sent: outgoing.len() as u64,
         ..upstream.through
