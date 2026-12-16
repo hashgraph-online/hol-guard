@@ -29,6 +29,8 @@ from ci.gauntlet.container_cases import (
     SOCKET,
     container_route_proved,
     engine_served,
+    start_engine,
+    stop_engine,
 )
 from tests.test_guard_gauntlet_broker_cases import _write_audit, _write_self_check
 
@@ -49,9 +51,14 @@ def short_root() -> Iterator[Path]:
 
 def _ask_engine(path: Path) -> bytes:
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+        client.settimeout(10)
         client.connect(os.fspath(path))
         client.sendall(b"GET /containers/json HTTP/1.1\r\nHost: engine\r\n\r\n")
-        return client.recv(4096)
+        # The stand-in closes the connection after its answer, so read to the end.
+        answer = b""
+        while chunk := client.recv(4096):
+            answer += chunk
+        return answer
 
 
 def test_the_container_cases_are_broker_cases_in_the_catalog() -> None:
@@ -81,27 +88,47 @@ def test_the_route_proofs_tell_the_halves_apart(short_root: Path) -> None:
     listed = {"route": "credential", "host": "container-engine", "port": 0}
     held = {"route": "deny", "host": "container-engine", "refusal": HELD_REFUSAL, "effect": HELD_CLASS}
     other = {"route": "deny", "host": "container-engine", "refusal": HELD_REFUSAL, "effect": "container.mount"}
-    assert container_route_proved([listed], LIST_CASE)
-    assert not container_route_proved([held], LIST_CASE)
-    assert container_route_proved([held], PRIVILEGED_CASE)
-    assert not container_route_proved([listed, other], PRIVILEGED_CASE)
-    # A held create that the engine still served is not held.
     home = short_root / "h"
+    # With no stand-in started, the audit alone proves neither half.
+    assert not container_route_proved([listed], LIST_CASE, home)
+    assert not container_route_proved([held], PRIVILEGED_CASE, home)
+    assert not container_route_proved([held], PRIVILEGED_CASE, None)
     stage_broker_case(short_root / "g", short_root / "w", PRIVILEGED_CASE, PORT, home=home)
     assert container_route_proved([held], PRIVILEGED_CASE, home)
+    assert not container_route_proved([listed, other], PRIVILEGED_CASE, home)
+    # A listing the engine never served is not proved by its audit record.
+    assert not container_route_proved([listed], LIST_CASE, home)
+    # A held create that the engine still served is not held.
     _ask_engine(home / SOCKET)
     assert not container_route_proved([held], PRIVILEGED_CASE, home)
+    assert container_route_proved([listed], LIST_CASE, home)
+    assert not container_route_proved([held], LIST_CASE, home)
+    stop_engine(home)
+    assert not (home / SOCKET).exists()
+    assert engine_served(home) == 1
+
+
+def test_a_failed_staging_leaves_no_stand_in_running(short_root: Path) -> None:
+    guard_home, home = short_root / "g", short_root / "h"
+    guard_home.mkdir()
+    (guard_home / "egress-broker-v1.json").write_text("{}\n", encoding="utf-8")
+    with pytest.raises(FileExistsError):
+        stage_broker_case(guard_home, short_root / "w", LIST_CASE, PORT, home=home)
+    assert engine_served(home) is None
+    assert not (home / SOCKET).exists()
 
 
 def test_the_case_check_reads_the_broker_audit(short_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("ci.gauntlet.broker_cases.ROUTE_SETTLE_SECONDS", 0.0)
-    guard_home = short_root / "g"
+    guard_home, home = short_root / "g", short_root / "h"
+    start_engine(home)
     _write_self_check(guard_home)
     _write_audit(
         guard_home, [{"route": "deny", "host": "container-engine", "refusal": HELD_REFUSAL, "effect": HELD_CLASS}]
     )
-    assert broker_case_checks(guard_home, PRIVILEGED_CASE)[BROKER_CHECK] is True
-    assert broker_case_checks(guard_home, LIST_CASE)[BROKER_CHECK] is False
+    assert broker_case_checks(guard_home, PRIVILEGED_CASE, home)[BROKER_CHECK] is True
+    assert broker_case_checks(guard_home, LIST_CASE, home)[BROKER_CHECK] is False
+    stop_engine(home)
 
 
 # A synthetic session sign-in, as the runtime writes it into the box's client configuration.

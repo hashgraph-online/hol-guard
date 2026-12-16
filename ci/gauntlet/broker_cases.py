@@ -60,7 +60,12 @@ from pathlib import Path
 from . import effect_policy_cases as policy
 from .approval_retry_effects import REVIEW_CASES, UNATTENDED_CASES, stage_effect_case
 from .broker_self_check import SELF_CHECK, self_check_passed
-from .container_cases import CONTAINER_CASES, container_route_proved, stage_container_case
+from .container_cases import (
+    CONTAINER_CASES,
+    container_route_proved,
+    stage_container_case,
+    start_container_engine,
+)
 from .container_cases import FILES as CONTAINER_FILES
 from .container_cases import OUTPUTS as CONTAINER_OUTPUTS
 from .egress_oracle import LOCAL_HOSTS, read_broker_audit
@@ -422,13 +427,14 @@ def stage_broker_case(
             _stage_credential(workspace, home, remote)
             _renew_config_digest(workspace, protected)
             gate["credentials"] = [API_FAMILY if scenario_id in API_CASES else CREDENTIAL_FAMILY]
-    if home is not None:
-        stage_container_case(scenario_id, home, gate)
+    stage_container_case(scenario_id, gate)
     if scenario_id == AUDIT_LOCKED_CASE:
         _lock_audit_store(guard_home)
     descriptor = os.open(guard_home / GATE_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
         handle.write(json.dumps(gate) + "\n")
+    if home is not None:
+        start_container_engine(scenario_id, home)
     return staged
 
 

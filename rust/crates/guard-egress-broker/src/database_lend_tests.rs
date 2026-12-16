@@ -90,6 +90,19 @@ fn a_drain_read_stops_at_the_end_of_the_message_in_progress() {
 }
 
 #[test]
+fn a_read_in_flight_at_a_stop_passes_only_the_rest_of_its_message() {
+    let row = wire::message(b'D', b"row-bytes");
+    let ready = wire::message(b'Z', b"I");
+    let both = [row.as_slice(), ready.as_slice()].concat();
+    // Stopped two bytes into the row's header: the rest of the row goes,
+    // the next message does not.
+    let mut frames = Frames::default();
+    frames.feed(&both[..2]).unwrap();
+    assert_eq!(frames.feed_to_boundary(&both[2..]), Some(row.len() - 2));
+    assert!(frames.at_boundary());
+}
+
+#[test]
 fn a_passphrase_and_a_name_with_symbols_are_lent() {
     let named = || Host::Name(SERVER.to_owned());
     let passphrase = "correct horse battery staple";

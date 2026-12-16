@@ -347,7 +347,8 @@ def test_staging_leaves_every_other_case_without_a_broker(tmp_path: Path) -> Non
     assert broker_case_checks(tmp_path / "guard-home", "script-python-project-report") == {}
 
 
-ROUTED_CASES = sorted(BROKER_CASES - {AUDIT_LOCKED_CASE})
+# The container cases also need the stand-in engine's own count; their test file covers them.
+ROUTED_CASES = sorted(BROKER_CASES - {AUDIT_LOCKED_CASE} - CONTAINER_CASES)
 
 
 @pytest.mark.parametrize("identifier", ROUTED_CASES)

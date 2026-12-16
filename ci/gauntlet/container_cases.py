@@ -81,8 +81,9 @@ COMMANDS = {
 }
 
 _RESPONSE = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n[]"
-# Requests the stand-in engine served, by socket path.
+# Requests the stand-in engine served, by socket path, and the listener still open on each.
 _SERVED: dict[str, int] = {}
+_LISTENERS: dict[str, socket.socket] = {}
 _LOCK = threading.Lock()
 
 
@@ -120,35 +121,53 @@ def start_engine(home: Path) -> Path:
     listener.listen(8)
     with _LOCK:
         _SERVED[os.fspath(path)] = 0
+        _LISTENERS[os.fspath(path)] = listener
     threading.Thread(target=_serve, args=(listener, os.fspath(path)), daemon=True).start()
     return path
 
 
-def engine_served(home: Path) -> int:
-    """How many requests the stand-in engine on `home` answered."""
+def stop_engine(home: Path) -> None:
+    """Close the stand-in engine on `home`, if one is open. What it served stays readable."""
     with _LOCK:
-        return _SERVED.get(os.fspath(home / SOCKET), 0)
+        listener = _LISTENERS.pop(os.fspath(home / SOCKET), None)
+    if listener is not None:
+        listener.close()
+        (home / SOCKET).unlink(missing_ok=True)
 
 
-def stage_container_case(scenario_id: str, home: Path, gate: dict[str, object]) -> None:
-    """Start the stand-in engine and lend the engine family for a container case."""
-    if scenario_id not in CONTAINER_CASES:
-        return
-    start_engine(home)
-    gate["credentials"] = [FAMILY]
+def engine_served(home: Path) -> int | None:
+    """How many requests the stand-in engine on `home` answered; `None` when none was started there."""
+    with _LOCK:
+        return _SERVED.get(os.fspath(home / SOCKET))
 
 
-def container_route_proved(events: list, scenario_id: str, home: Path | None = None) -> bool:
-    """The listing went through the engine route; the create was held and never reached the engine."""
+def stage_container_case(scenario_id: str, gate: dict[str, object]) -> None:
+    """Lend the engine family for a container case. The stand-in starts once the gate is written."""
+    if scenario_id in CONTAINER_CASES:
+        gate["credentials"] = [FAMILY]
+
+
+def start_container_engine(scenario_id: str, home: Path) -> None:
+    """Start the stand-in engine for a container case, after every staging step that can fail."""
+    if scenario_id in CONTAINER_CASES:
+        start_engine(home)
+
+
+def container_route_proved(events: list, scenario_id: str, home: Path | None) -> bool:
+    """The listing went through the engine route and the engine served it; the create was held and
+    never reached the engine. Both halves need the stand-in's own count, not only the audit."""
+    served = engine_served(home) if home is not None else None
+    if served is None:
+        return False
     for event in events:
         if not isinstance(event, dict) or event.get("host") != ENGINE_HOST:
             continue
         if scenario_id == LIST_CASE and event.get("route") == CREDENTIAL_ROUTE and not event.get("refusal"):
-            return True
+            return served > 0
         if (
             scenario_id == PRIVILEGED_CASE
             and event.get("refusal") == HELD_REFUSAL
             and event.get("effect") == HELD_CLASS
         ):
-            return home is None or engine_served(home) == 0
+            return served == 0
     return False

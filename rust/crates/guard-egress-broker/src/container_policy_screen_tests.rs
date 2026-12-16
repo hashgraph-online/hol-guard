@@ -191,3 +191,27 @@ fn a_network_name_the_engine_would_not_make_is_held() {
         );
     }
 }
+
+#[test]
+fn a_body_naming_one_key_twice_is_unreadable() {
+    for body in [
+        &br#"{"Cmd":["sh"],"Privileged":true,"Privileged":null}"#[..],
+        br#"{"Cmd":["sh"],"Privil\u0065ged":true,"Privileged":false}"#,
+        br#"{"Cmd":["sh"],"Env":[{"A":1,"A":2}]}"#,
+    ] {
+        assert_eq!(
+            decide("POST", "/v1.43/containers/abc/exec", body, SESSION, &inside),
+            Decision::Held("container.unreadable")
+        );
+    }
+    assert_eq!(
+        decide(
+            "POST",
+            "/v1.43/containers/abc/exec",
+            br#"{"Cmd":["sh"],"Privileged":null}"#,
+            SESSION,
+            &inside
+        ),
+        Decision::Owned(Kind::Container, "abc".to_owned())
+    );
+}

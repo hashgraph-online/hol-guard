@@ -173,7 +173,16 @@ impl Read for Patient<'_> {
                     if matches!(
                         error.kind(),
                         io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
-                    ) && self.activity.quiet_for() < self.idle => {}
+                    ) =>
+                {
+                    // The next read waits only for what is left of the quiet
+                    // interval, counted from the last byte either way.
+                    let quiet = self.activity.quiet_for();
+                    if quiet >= self.idle {
+                        return Err(error);
+                    }
+                    self.stream.set_read_timeout(Some(self.idle - quiet))?;
+                }
                 Err(error) => return Err(error),
             }
         }
@@ -270,7 +279,7 @@ fn answer(
             Ok(mut upstream) => upstream.read(&mut buffer[..take]),
             Err(_) => return (received, whole),
         };
-        let count = match read {
+        let mut count = match read {
             Ok(0) => return (received, whole),
             Ok(count) => count,
             Err(error)
@@ -285,7 +294,19 @@ fn answer(
             }
             Err(_) => return (received, whole),
         };
-        if frames.feed(&buffer[..count]).is_none() {
+        // A stop that came while this read was in flight still holds the
+        // boundary: bytes past it are not passed on.
+        let fed = if take == buffer.len() && stop.load(Ordering::SeqCst) {
+            if whole {
+                return (received, true);
+            }
+            frames.feed_to_boundary(&buffer[..count]).map(|taken| {
+                count = taken;
+            })
+        } else {
+            frames.feed(&buffer[..count])
+        };
+        if fed.is_none() {
             return (received, false);
         }
         let Ok(mut writer) = box_writer.lock() else {
@@ -331,6 +352,18 @@ impl Frames {
             }
         }
         Some(())
+    }
+
+    /// Feed `bytes` up to the end of the message in progress, and say how
+    /// many that took.
+    pub(crate) fn feed_to_boundary(&mut self, bytes: &[u8]) -> Option<usize> {
+        let mut taken = 0;
+        while taken < bytes.len() && !(taken > 0 && self.at_boundary()) {
+            let step = self.to_boundary().min(bytes.len() - taken);
+            self.feed(&bytes[taken..taken + step])?;
+            taken += step;
+        }
+        Some(taken)
     }
 
     /// The most bytes that can be passed without crossing the end of the

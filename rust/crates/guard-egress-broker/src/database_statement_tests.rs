@@ -170,3 +170,20 @@ fn a_statement_past_the_token_budget_is_unknown() {
     let past = format!("select 1{}", ",1".repeat(MAX_TOKENS));
     assert_eq!(classify(past.as_bytes()), StatementClass::Unknown);
 }
+
+#[test]
+fn an_escape_string_keeps_its_escapes_across_a_continuation() {
+    for text in [
+        r"SELECT E'it\'s here'",
+        "SELECT E'it'\n'\\'s here'",
+        "SELECT 'plain'\n'continued'",
+    ] {
+        assert_eq!(class(text), StatementClass::Read, "{text}");
+    }
+    // A continued part without the escape still ends at its apostrophe, so
+    // what follows is read as the statement it is.
+    assert_eq!(
+        class("SELECT 'a'\n'b'; DROP TABLE items"),
+        StatementClass::Drop
+    );
+}

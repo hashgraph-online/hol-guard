@@ -339,10 +339,10 @@ fn lex(text: &str) -> Option<Vec<Token>> {
         } else if rest.starts_with("/*") {
             at += block_comment(rest)?;
         } else if byte == b'\'' {
-            at += quoted(rest, b'\'', false)?;
+            at += string(rest, false)?;
             tokens.push(Token::Literal);
         } else if (byte == b'e' || byte == b'E') && rest[1..].starts_with('\'') {
-            at += 1 + quoted(&rest[1..], b'\'', true)?;
+            at += 1 + string(&rest[1..], true)?;
             tokens.push(Token::Literal);
         } else if byte == b'"' {
             at += quoted(rest, b'"', false)?;
@@ -382,6 +382,24 @@ fn lex(text: &str) -> Option<Vec<Token>> {
         return None;
     }
     Some(tokens)
+}
+
+/// The length of the string at the start of `text`, with every part that
+/// continues it. The server joins quoted parts separated only by whitespace
+/// holding a line break into one string, and the first part's `E` governs
+/// every part, so each is read with the same escapes.
+fn string(text: &str, escapes: bool) -> Option<usize> {
+    let mut end = quoted(text, b'\'', escapes)?;
+    loop {
+        let rest = &text[end..];
+        let gap = rest
+            .find(|c: char| !c.is_ascii_whitespace())
+            .unwrap_or(rest.len());
+        if !rest[..gap].contains(['\n', '\r']) || !rest[gap..].starts_with('\'') {
+            return Some(end);
+        }
+        end += gap + quoted(&rest[gap..], b'\'', escapes)?;
+    }
 }
 
 /// The length of a nested `/* */` comment at the start of `text`.

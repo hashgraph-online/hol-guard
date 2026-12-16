@@ -35,7 +35,8 @@ enum Look {
 /// is asked about once, and the checks share one deadline. When `create`
 /// is set, a named volume the engine does not hold yet is made with the
 /// session's label, but only after every object that exists has passed, so
-/// a request held for another's object leaves nothing behind.
+/// a request held for another's object leaves nothing behind. When one of
+/// those creates fails, the volumes this call made are removed again.
 pub(crate) fn owns_all(
     engine: &Engine,
     owned: &[(Kind, String)],
@@ -45,11 +46,13 @@ pub(crate) fn owns_all(
     let mut distinct: Vec<(Kind, &str)> = Vec::new();
     for (kind, id) in owned {
         if !distinct.contains(&(*kind, id.as_str())) {
+            // Held as soon as one more than the limit is named, so a body
+            // naming thousands costs no more than the limit to read.
+            if distinct.len() == MAX_OWNED {
+                return false;
+            }
             distinct.push((*kind, id));
         }
-    }
-    if distinct.len() > MAX_OWNED {
-        return false;
     }
     let until = Instant::now() + CHECK_DEADLINE;
     let mut missing = Vec::new();
@@ -63,9 +66,20 @@ pub(crate) fn owns_all(
             Look::Missing | Look::Other => return false,
         }
     }
-    missing
-        .into_iter()
-        .all(|name| Instant::now() < until && create_volume(engine, name, session).is_some())
+    let mut made = Vec::new();
+    for name in missing {
+        if Instant::now() >= until || create_volume(engine, name, session).is_none() {
+            // The request is held, so the volumes it made are taken back. A
+            // plain removal: the engine refuses one a container already
+            // mounts, which only another of the session's requests could.
+            for name in made {
+                let _ = ask(engine, "DELETE", &format!("/volumes/{name}"), b"");
+            }
+            return false;
+        }
+        made.push(name);
+    }
+    true
 }
 
 /// The engine's description of the named object, when it shows the

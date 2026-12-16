@@ -39,6 +39,11 @@ pub fn read_startup(stream: &mut (impl Read + Write)) -> io::Result<Option<Vec<(
                 stream.flush()?;
             }
             PROTOCOL => return Ok(parameters(&body[4..])),
+            // A cancel request is not passed on. It arrives on a second
+            // connection that carries no session token, so the broker
+            // cannot tell which lent session it would cancel. A client stops
+            // a running read by closing its connection instead, which ends
+            // the broker's connection to the database as well.
             _ => return Ok(None),
         }
     }

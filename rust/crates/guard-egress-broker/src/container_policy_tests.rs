@@ -284,7 +284,7 @@ fn exec_is_screened_and_its_start_needs_the_session() {
 }
 
 #[test]
-fn images_pull_and_tag_but_never_push_or_build() {
+fn images_pull_but_never_tag_push_or_build() {
     assert_eq!(
         decide(
             "POST",
@@ -313,7 +313,7 @@ fn images_pull_and_tag_but_never_push_or_build() {
             SESSION,
             &inside
         ),
-        Decision::Pass
+        Decision::Held("container.image_tag")
     );
     assert_eq!(
         decide(

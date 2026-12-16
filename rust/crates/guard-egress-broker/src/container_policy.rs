@@ -17,6 +17,8 @@ use serde_json::{Map, Value};
 mod registry;
 #[path = "container_policy_create.rs"]
 mod screen;
+#[path = "container_policy_unique.rs"]
+mod unique;
 pub use registry::default_registry;
 use screen::create;
 pub use screen::mounts_inside;
@@ -198,7 +200,9 @@ fn post(
                 registry::pull(query)
             }
         }
-        ["images", .., "tag"] => Decision::Pass,
+        // A tag moves a name the person's own work may pull or run onto
+        // another image, so it is held like a push or a removal.
+        ["images", .., "tag"] => Decision::Held("container.image_tag"),
         ["images", .., "push"] => Decision::Held("container.image_push"),
         ["build"] | ["build", ..] | ["session"] | ["grpc"] => Decision::Held("container.build"),
         ["networks", "create"] => match object(body) {
@@ -256,6 +260,10 @@ fn object(body: &[u8]) -> Option<Map<String, Value>> {
     if body.len() > MAX_BODY {
         return None;
     }
+    // A key named twice is read by the engine one way and by this parser
+    // another: the engine's decoder keeps `true` when a later `null`
+    // follows it, where `Value` keeps the `null`. No client sends one.
+    serde_json::from_slice::<unique::Unique>(body).ok()?;
     let value = serde_json::from_slice::<Value>(body).ok()?;
     // The engine matches field names without case, so a spelling the
     // broker does not read could carry a setting past it.

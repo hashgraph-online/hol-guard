@@ -120,9 +120,28 @@ fn fake_engine(
     let listener = UnixListener::bind(&socket).expect("bind");
     let engine = Engine::new(socket, &[]).expect("engine");
     let served = std::thread::spawn(move || {
+        // A check that skips its lookups must fail the test, not hang it:
+        // the engine stops waiting at the deadline and returns what it saw.
+        listener.set_nonblocking(true).expect("nonblocking");
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
         let mut seen = Vec::new();
         for answer in answers {
-            let (mut connection, _) = listener.accept().expect("connection");
+            let connection = loop {
+                match listener.accept() {
+                    Ok((connection, _)) => break Some(connection),
+                    Err(error)
+                        if error.kind() == std::io::ErrorKind::WouldBlock
+                            && std::time::Instant::now() < until =>
+                    {
+                        std::thread::sleep(std::time::Duration::from_millis(5));
+                    }
+                    Err(_) => break None,
+                }
+            };
+            let Some(mut connection) = connection else {
+                break;
+            };
+            connection.set_nonblocking(false).expect("blocking");
             let mut request = Vec::new();
             let mut byte = [0u8; 1];
             while !request.ends_with(b"\r\n\r\n") && connection.read(&mut byte).unwrap_or(0) == 1 {
@@ -167,6 +186,27 @@ fn a_missing_volume_is_made_with_the_label_and_a_foreign_one_is_refused() {
     assert!(seen[1].starts_with("POST /volumes/create HTTP/1.0"));
     assert!(seen[1].contains(r#""org.hol.guard.session":"s-1""#));
     assert!(seen[2].starts_with("GET /volumes/shared HTTP/1.0"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_held_create_takes_back_the_volumes_it_made() {
+    let (engine, served, _dir) = fake_engine(vec![
+        b"HTTP/1.0 404 Not Found\r\n\r\n{}",
+        b"HTTP/1.0 404 Not Found\r\n\r\n{}",
+        b"HTTP/1.0 201 Created\r\n\r\n{\"Labels\":{\"org.hol.guard.session\":\"s-1\"}}",
+        // Another session made the second name after the lookup.
+        b"HTTP/1.0 201 Created\r\n\r\n{\"Labels\":{\"org.hol.guard.session\":\"other\"}}",
+        b"HTTP/1.0 204 No Content\r\n\r\n",
+    ]);
+    let owned = vec![
+        (Kind::Volume, "first".to_owned()),
+        (Kind::Volume, "second".to_owned()),
+    ];
+    assert!(!owns_all(&engine, &owned, "s-1", true));
+    let seen = served.join().expect("engine thread");
+    assert_eq!(seen.len(), 5);
+    assert!(seen[4].starts_with("DELETE /volumes/first HTTP/1.0"));
 }
 
 #[cfg(unix)]

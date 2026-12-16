@@ -163,8 +163,10 @@ pub(crate) fn serve(
 ) -> Event {
     let anonymous = |refusal| audit::refusal_event("", refusal, None);
     // The whole sign-in shares what is left of the admission deadline, so a
-    // box that trickles bytes cannot hold an unidentified slot past it.
-    let token = match sign_in(&mut Deadline::new(&stream, within, within)) {
+    // box that trickles bytes cannot hold an unidentified slot past it, and
+    // each read waits no longer than the idle limit any other read has.
+    let idle = shared.config.idle;
+    let token = match sign_in(&mut Deadline::new(&stream, within, idle)) {
         Ok(Some(token)) => token,
         _ => return anonymous(Refusal::BadRequest),
     };
@@ -283,6 +285,11 @@ fn connect(
         ("database", &database.name),
         ("client_encoding", "UTF8"),
         ("default_transaction_read_only", "on"),
+        // The statement screen reads a backslash in a plain string as an
+        // ordinary byte. A database or role that turns this off would read
+        // it as an escape, so the session pins it on; a startup setting
+        // outranks both, and the screen holds every `SET`.
+        ("standard_conforming_strings", "on"),
     ]))?;
     let password = database.lent.key_pair().1.as_bytes();
     let mut scram: Option<Scram> = None;
