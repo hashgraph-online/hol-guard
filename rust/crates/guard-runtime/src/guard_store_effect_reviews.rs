@@ -279,7 +279,7 @@ pub(crate) fn record(
     let class = &effect.binding.class;
     let migrated = effect.tier >= EffectTier::HeldCrossing
         && !migration_done(connection, class)?
-        && legacy_reaches(connection, class, now);
+        && command_approval_reaches(connection, class, now);
     let preview = serde_json::to_string(&effect.preview)
         .map_err(|_| StoreError::Invalid("effect_review_invalid"))?;
     let changed = connection.execute(
@@ -313,10 +313,10 @@ fn migration_done(connection: &Connection, class: &EffectClassId) -> StoreResult
     )?)
 }
 
-/// Whether an unexpired command approval saved before effect binding names
-/// a command that reaches `class`. A store without those tables has none.
-fn legacy_reaches(connection: &Connection, class: &EffectClassId, now: &str) -> bool {
-    let Some(reaches) = crate::guard_store_effect_legacy::matcher(class.as_str()) else {
+/// Whether an unexpired saved command approval names a command that reaches
+/// `class`. A store without those tables has none.
+fn command_approval_reaches(connection: &Connection, class: &EffectClassId, now: &str) -> bool {
+    let Some(reaches) = crate::guard_store_effect_command_reach::matcher(class.as_str()) else {
         return false;
     };
     let Ok(mut statement) = connection.prepare(

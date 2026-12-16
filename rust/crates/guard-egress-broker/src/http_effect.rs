@@ -58,6 +58,10 @@ pub fn unknown_tier(crossing: Crossing) -> Option<EffectTier> {
 pub struct Classified {
     pub id: &'static str,
     pub tier: EffectTier,
+    /// The other class that named the request, when a built-in rule and a
+    /// cloud action pack both did and `id` won. A policy rule on it still
+    /// applies.
+    pub also: Option<&'static str>,
 }
 
 impl Classified {
@@ -201,13 +205,37 @@ pub fn governed(
     crossing: Crossing,
     target: Option<&str>,
 ) -> Classified {
-    let mut tier = policy.tier(EffectRegistry::built_in(), effect.id, effect.tier, target);
-    if crossing == Crossing::Unpinned && tier == EffectTier::HeldCrossing {
-        tier = EffectTier::Denied;
+    let registry = EffectRegistry::built_in();
+    let mut id = effect.id;
+    let mut tier = policy.tier(registry, effect.id, effect.tier, target);
+    // Each class that named the request is read, and the strictest answer
+    // stands: a rule that holds either class holds the request, and relaxing
+    // one never lets the request past what the other requires.
+    if let Some(also) = effect.also {
+        let other = policy.tier(
+            registry,
+            also,
+            on_route(registry.tier(also), crossing),
+            target,
+        );
+        if other > tier {
+            (id, tier) = (also, other);
+        }
     }
     Classified {
-        id: effect.id,
-        tier,
+        id,
+        tier: on_route(tier, crossing),
+        also: None,
+    }
+}
+
+/// `tier` on `crossing`: nobody can be asked about a destination nobody
+/// pinned, so a held effect there is denied.
+fn on_route(tier: EffectTier, crossing: Crossing) -> EffectTier {
+    if crossing == Crossing::Unpinned && tier == EffectTier::HeldCrossing {
+        EffectTier::Denied
+    } else {
+        tier
     }
 }
 
@@ -248,9 +276,10 @@ pub struct CredentialRequest<'a> {
 fn stricter(built_in: &'static str, pack: Option<&'static str>, crossing: Crossing) -> Classified {
     let registry = EffectRegistry::built_in();
     let mut id = built_in;
-    if let Some(pack) = pack {
+    let mut also = pack.filter(|pack| *pack != built_in);
+    if let Some(pack) = also {
         if registry.tier(pack) > registry.tier(built_in) {
-            id = pack;
+            (id, also) = (pack, Some(built_in));
         }
     }
     let mut tier = if id == UNKNOWN {
@@ -262,7 +291,7 @@ fn stricter(built_in: &'static str, pack: Option<&'static str>, crossing: Crossi
     if crossing == Crossing::Unpinned && tier == EffectTier::HeldCrossing {
         tier = EffectTier::Denied;
     }
-    Classified { id, tier }
+    Classified { id, tier, also }
 }
 
 /// The class the family's own rule gives a request.

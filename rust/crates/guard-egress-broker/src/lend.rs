@@ -167,8 +167,13 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
     if usage == Use::Held {
         return held(box_tls, effect.id);
     }
-    let answered = !effect.passes()
-        && effect_release::http_released(session, request.name, head, family, effect, &body);
+    let released = (!effect.passes())
+        .then(|| effect_release::http_released(session, request.name, head, family, effect, &body))
+        .flatten();
+    let answered = released.is_some();
+    // Told whether the request may have reached the host: an Allow once
+    // answer spent on one that never left is put back.
+    let settle = |sent: bool| released.iter().for_each(|r| r.settle(session, sent));
     if !effect.passes() && !answered {
         return held(box_tls, effect.id);
     }
@@ -181,7 +186,7 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
         && effect.id != "git.fetch.pinned"
         && lent.is_none_or(|lent| lent.family() == CredentialFamilyV1::GitHttps);
     if web {
-        if let Err(refusal) = terminate::admit_web_read(session, head, request.name, &head.target) {
+        if let Err(refusal) = terminate::admit_pinned_read(session, head, request.name) {
             return deny(box_tls, 403, refusal);
         }
     }
@@ -216,15 +221,18 @@ pub(crate) fn forward(box_tls: &mut BoxTls, request: &Request<'_>, rest: &[u8]) 
     );
     let mut upstream = match terminate::upstream(request) {
         Ok(upstream) => upstream,
-        Err(refusal) => return deny(box_tls, 502, refusal),
+        Err(refusal) => {
+            settle(false);
+            return deny(box_tls, 502, refusal);
+        }
     };
-    if upstream
+    let written = upstream
         .tls
         .write_all(&outgoing)
         .and_then(|()| upstream.tls.write_all(&body))
-        .and_then(|()| upstream.tls.flush())
-        .is_err()
-    {
+        .and_then(|()| upstream.tls.flush());
+    settle(true);
+    if written.is_err() {
         return deny(box_tls, 502, Refusal::Upstream);
     }
     drop(outgoing);

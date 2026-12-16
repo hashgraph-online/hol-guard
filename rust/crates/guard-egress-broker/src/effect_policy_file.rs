@@ -87,11 +87,25 @@ fn stored(guard_home: &Path) -> Result<EffectPolicies, &'static str> {
             return Ok(EffectPolicies::new(Vec::new()))
         }
         Err(_) => return Err("effect_policy_file_unreadable"),
+        Ok(metadata) if shared(&metadata) => return Err("effect_policy_file_unreadable"),
         Ok(_) => {}
     }
     let bytes = crate::gate::read_private_bytes(&path, MAX_POLICY_BYTES)
         .ok_or("effect_policy_file_unreadable")?;
     serde_json::from_slice(&bytes).map_err(|_| "effect_policy_file_malformed")
+}
+
+/// Whether anyone but the owner may read or change the file. A policy is
+/// stored owner-only, so a file others can read was not stored by Guard.
+#[cfg(unix)]
+fn shared(metadata: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    metadata.mode() & 0o077 != 0
+}
+
+#[cfg(not(unix))]
+fn shared(_metadata: &std::fs::Metadata) -> bool {
+    false
 }
 
 /// Store `policies` under `guard_home`, owner-only, by rename, after the

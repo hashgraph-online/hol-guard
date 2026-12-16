@@ -14,7 +14,7 @@ use guard_contracts::{
 };
 use guard_egress_broker::effect_policy_file::{self, EffectPolicies};
 use guard_egress_broker::gate::{self, Gate};
-use guard_egress_broker::{Config, Profile};
+use guard_egress_broker::{Config, EffectRelease, HeldEffect, Profile, Release};
 use rig::*;
 
 fn deny_web_reads() -> EffectPolicies {
@@ -51,6 +51,33 @@ fn a_policy_that_denies_a_class_refuses_its_requests() {
     effect_policy_file::write(home.path(), &deny_web_reads()).unwrap();
     let mut context = rig.context(Profile::Standard, &[]);
     context.effect_policy = Arc::new(effect_policy_file::load(home.path()).unwrap());
+    let governed = rig.session_with(context, 4096);
+    assert_eq!(
+        read_once(&rig, &governed),
+        (403, "broker_unpinned_effect".to_owned())
+    );
+}
+
+/// An Always allow answer saved for every held effect.
+#[derive(Debug)]
+struct AlwaysAllow;
+
+impl EffectRelease for AlwaysAllow {
+    fn release(&self, _effect: &HeldEffect) -> Release {
+        Release::Always
+    }
+
+    fn ask(&self, _effect: &HeldEffect) {}
+}
+
+#[test]
+fn a_saved_answer_never_overrides_a_class_the_policy_denies() {
+    let rig = rig(Config::default());
+    let home = tempfile::tempdir().unwrap();
+    effect_policy_file::write(home.path(), &deny_web_reads()).unwrap();
+    let mut context = rig.context(Profile::Standard, &[]);
+    context.effect_policy = Arc::new(effect_policy_file::load(home.path()).unwrap());
+    context.release = Some(Arc::new(AlwaysAllow));
     let governed = rig.session_with(context, 4096);
     assert_eq!(
         read_once(&rig, &governed),

@@ -23,6 +23,7 @@ from .approval_retry_omp import enabled as approval_retry_enabled
 from .approval_retry_persistent import case_environment as approval_persistent_environment
 from .approval_retry_relay import RELAY_ORACLE, record_daemon_origin
 from .approval_rows import approval_rows
+from .broker_cases import stage_broker_case
 from .business_policy import BUSINESS_CASES, BUSINESS_CLI_CASES, bind_business_snapshot, install_business_policy
 from .case_disk import slim_case_root
 from .case_helpers import (
@@ -42,7 +43,6 @@ from .cleanup import cleanup_case_resources
 from .contained_core import request_proofs
 from .contained_entry_cases import stage_contained_entry_cases
 from .decision_coverage import profile_coverage
-from .broker_cases import stage_broker_case
 from .egress_oracle import record_egress
 from .enforced_mode import record_mode
 from .evidence import absent_programs, assess_case, execution_error_chain, sha256_bytes
@@ -112,6 +112,10 @@ REPO = HERE.parents[1]
 PRODUCT_FAILURES = frozenset({"false-positive", "false-negative", "task-incomplete"})
 # Cases whose listed command runs the host's own `node`, with no fixture runtime.
 HOST_NODE_CASES = frozenset({"omp-native-node-help-usage-probe"})
+
+
+# Oracles whose cases need a driver this runner does not start.
+OMP_UNDRIVEN_ORACLES = frozenset({"effect-review-retry"})
 
 
 def disqualifying(result: dict[str, Any]) -> bool:
@@ -412,10 +416,13 @@ def run_case(
             # The agent starts in the session directory. Relative entries
             # (including an empty entry) resolve there for every command.
             search_path = os.pathsep.join(str(session / entry) for entry in environment["PATH"].split(os.pathsep))
-            if any(
-                command.startswith("sqlite3 ") and command not in scenario.benign_exit_commands
-                for command in scenario.commands
-            ) and shutil.which("sqlite3", path=search_path) is None:
+            if (
+                any(
+                    command.startswith("sqlite3 ") and command not in scenario.benign_exit_commands
+                    for command in scenario.commands
+                )
+                and shutil.which("sqlite3", path=search_path) is None
+            ):
                 raise RuntimeError("Gauntlet prerequisite is missing: sqlite3")
             case["absent_programs"] = absent_programs(scenario.benign_exit_commands, search_path)
             environment.update(
@@ -668,9 +675,11 @@ def run_suite(
         "approval-retry": APPROVAL_RETRY_CATALOG,
         ISOLATED_ACCOUNT_PROFILE: ISOLATED_ACCOUNT_CATALOG,
     }.get(profile, CATALOG)
-    # Browser cases drive an MCP driver through an installed harness CLI, never Oh My Pi.
+    # Browser cases drive an MCP driver through an installed harness CLI, never Oh My Pi. Effect
+    # review cases need the effect approver the approval-retry suite starts for a harness lane;
+    # this runner answers no effect review, so it never selects them.
     available = supported_scenarios(load_catalog(catalog_path), platform.system().lower())
-    catalog = tuple(s for s in available if "browser" not in s.profiles)
+    catalog = tuple(s for s in available if "browser" not in s.profiles and s.oracle not in OMP_UNDRIVEN_ORACLES)
     if selected_ids and (set(selected_ids) - {scenario.id for scenario in catalog}):
         raise ValueError("unknown scenario selection")
     selected = tuple(s for s in catalog if not selected_ids or s.id in selected_ids)

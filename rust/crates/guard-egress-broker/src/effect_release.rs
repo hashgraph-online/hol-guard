@@ -163,8 +163,9 @@ fn bound_headers(headers: &[(String, String)]) -> String {
 }
 
 /// The proposal for a request refused on a host nobody pinned, when policy
-/// could permit its class: both choices, bound to the class, host, method
-/// and path. `unknown` is never proposed, since no policy can permit it.
+/// could permit its class: both choices, bound to the class, host, method,
+/// target and the end-to-end headers the request would forward. `unknown`
+/// is never proposed, since no policy can permit it.
 pub(crate) fn proposal(
     session: &str,
     class: &str,
@@ -172,6 +173,7 @@ pub(crate) fn proposal(
     host: &str,
     method: &str,
     target: &str,
+    headers: &[(String, String)],
 ) -> Option<HeldEffect> {
     if class == crate::http_effect::UNKNOWN {
         return None;
@@ -180,7 +182,7 @@ pub(crate) fn proposal(
         session: session.to_owned(),
         kind: EffectReviewKindV1::Proposal,
         tier,
-        binding: http_binding(class, None, host, method, target, &[], &[])?,
+        binding: http_binding(class, None, host, method, target, headers, &[])?,
         preview: http_preview(host, method, target),
     })
 }
@@ -210,10 +212,24 @@ pub(crate) fn http_preview(host: &str, method: &str, target: &str) -> EffectPrev
     EffectPreviewV1::bounded(host, method, &[path.to_owned()])
 }
 
-/// Whether a saved answer releases a request a cloud action pack or the
-/// unknown rule holds (GSB-T111). The family's own refusals and denied
-/// classes are never released; a held one records a review when no answer
-/// covers it.
+/// A request a saved answer released, to settle once it is known whether
+/// the request left: an Allow once answer it spent is put back when the
+/// request never reached the host.
+#[derive(Debug)]
+pub(crate) struct Released(HeldEffect);
+
+impl Released {
+    pub(crate) fn settle(&self, session: &Session, sent: bool) {
+        if let Some(releaser) = session.context.release.as_deref() {
+            releaser.settled(&self.0, sent);
+        }
+    }
+}
+
+/// The saved answer that releases a request a cloud action pack or the
+/// unknown rule holds (GSB-T111), if one does. The family's own refusals and
+/// denied classes are never released; a held one records a review when no
+/// answer covers it.
 pub(crate) fn http_released(
     session: &Session,
     name: &str,
@@ -221,9 +237,9 @@ pub(crate) fn http_released(
     family: CredentialFamilyV1,
     effect: http_effect::Classified,
     body: &[u8],
-) -> bool {
+) -> Option<Released> {
     if effect.tier != EffectTier::HeldCrossing {
-        return false;
+        return None;
     }
     let credential = serde_json::to_value(family)
         .ok()
@@ -234,10 +250,10 @@ pub(crate) fn http_released(
         name,
         &head.method,
         &head.target,
-        &head.headers,
+        &head.forwarded_headers(),
         body,
     ) else {
-        return false;
+        return None;
     };
     let held = HeldEffect {
         session: session.id.clone(),
@@ -246,7 +262,9 @@ pub(crate) fn http_released(
         binding,
         preview: http_preview(name, &head.method, &head.target),
     };
-    check(session.context.release.as_deref(), &held).releases()
+    check(session.context.release.as_deref(), &held)
+        .releases()
+        .then_some(Released(held))
 }
 
 #[cfg(test)]

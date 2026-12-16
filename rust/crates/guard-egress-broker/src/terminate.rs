@@ -277,7 +277,9 @@ pub(crate) fn plain(
 /// target, which a cloud action pack may name as more than a read
 /// (GSB-T101); that is refused, since nobody pinned this host. Policy could
 /// permit a named class there, so the refusal records a proposal with both
-/// choices, and an answer to it lets the request through (GSB-T113).
+/// choices, and an answer to it lets the request through (GSB-T113). A
+/// refusal the stored effect policy made is the policy's answer, and no
+/// saved answer overrides it.
 pub(crate) fn admit_web_read(
     session: &Session,
     head: &Head,
@@ -286,17 +288,31 @@ pub(crate) fn admit_web_read(
 ) -> Result<(), Refusal> {
     let body = head.has_body()?;
     policy::web_read(&head.method, head.target.len(), body)?;
-    let effect = crate::http_effect::web_read(&session.context.packs, name, &head.method, target);
+    let built_in = crate::http_effect::web_read(&session.context.packs, name, &head.method, target);
     let digest = crate::effect_release::http_target_digest(name, &head.method, target);
     let effect = crate::http_effect::governed(
         &session.context.effect_policy,
-        effect,
+        built_in,
         crate::http_effect::Crossing::Unpinned,
         digest.as_ref().map(|d| d.as_str()),
     );
-    if !effect.passes() && !proposal_answered(session, effect, name, &head.method, target) {
+    let by_policy = effect.tier > built_in.tier;
+    if !effect.passes() && (by_policy || !proposal_answered(session, effect, name, head, target)) {
         return Err(Refusal::UnpinnedEffect);
     }
+    charge_read(session, head, name)
+}
+
+/// The web-read bounds for a read the pinned route's policy already
+/// decided: method, body and target size, then the bytes it spends. The
+/// policy for hosts nobody pinned does not apply to it.
+pub(crate) fn admit_pinned_read(session: &Session, head: &Head, name: &str) -> Result<(), Refusal> {
+    let body = head.has_body()?;
+    policy::web_read(&head.method, head.target.len(), body)?;
+    charge_read(session, head, name)
+}
+
+fn charge_read(session: &Session, head: &Head, name: &str) -> Result<(), Refusal> {
     session
         .budget()
         .charge(head.size as u64 + name.len() as u64)
@@ -309,13 +325,23 @@ fn proposal_answered(
     session: &Session,
     effect: crate::http_effect::Classified,
     name: &str,
-    method: &str,
+    head: &Head,
     target: &str,
 ) -> bool {
     use crate::effect_release;
-    effect_release::proposal(&session.id, effect.id, effect.tier, name, method, target).is_some_and(
-        |proposal| effect_release::check(session.context.release.as_deref(), &proposal).releases(),
+    let headers = head.forwarded_headers();
+    effect_release::proposal(
+        &session.id,
+        effect.id,
+        effect.tier,
+        name,
+        &head.method,
+        target,
+        &headers,
     )
+    .is_some_and(|proposal| {
+        effect_release::check(session.context.release.as_deref(), &proposal).releases()
+    })
 }
 
 /// Split `http://host[:port]/path?query` into its destination and the

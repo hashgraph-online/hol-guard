@@ -100,8 +100,11 @@ fn a_linked_or_shared_file_does_not_load() {
     std::fs::remove_file(effect_policy_path(home.path())).unwrap();
     write(home.path(), &stored).unwrap();
     let path = effect_policy_path(home.path());
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o666)).unwrap();
-    assert!(load(home.path()).is_err());
+    assert!(load(home.path()).is_ok());
+    for shared in [0o666, 0o644, 0o640, 0o604] {
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(shared)).unwrap();
+        assert!(load(home.path()).is_err(), "{shared:o}");
+    }
 }
 
 #[test]

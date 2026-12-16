@@ -231,13 +231,13 @@ pub(crate) fn push(
     let Ok(class) = class else {
         return refused("refused by Guard: the push could not be screened whole");
     };
-    let Some((key, digest)) = effect(class, remote, &parsed, &payload) else {
+    let Some((key, digest, target)) = effect(class, remote, &parsed, &payload) else {
         return Answer::plain(500, "Guard could not name this push.\n");
     };
     let short = &digest[..12];
     // The session's effect policy may hold a routine push or deny any push,
     // and may let a relaxable class go on as a routine one does (GSB-T160).
-    let governed = governed_tier(transport, class);
+    let governed = governed_tier(transport, class, &target);
     let blocked = class.blocked() || governed == EffectTier::Denied;
     let routine = !blocked && governed <= EffectTier::RoutineCrossing;
     // A held push a saved answer covers goes on as a routine one does. On an
@@ -303,16 +303,16 @@ pub(crate) fn push(
 }
 
 /// The tier `class` lands in once the session's effect policy has read it.
-/// A push names no target digest a rule could select, so only class rules
-/// apply to it.
-fn governed_tier(transport: &Transport<'_>, class: PushClass) -> EffectTier {
+/// A rule scoped to target digests applies when it names the push's target:
+/// the remote and the refs it updates.
+fn governed_tier(transport: &Transport<'_>, class: PushClass, target: &str) -> EffectTier {
     let registry = EffectRegistry::built_in();
     let tier = registry.tier(class.id());
     transport
         .session
         .context
         .effect_policy
-        .tier(registry, class.id(), tier, None)
+        .tier(registry, class.id(), tier, Some(target))
 }
 
 /// Why a held push is refused on a host where nobody approves (GSB-T125).

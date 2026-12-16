@@ -39771,7 +39771,7 @@ function ApprovalExtensionRecommendationCard(props) {
   const [busy, setBusy] = reactExports.useState(false);
   const inFlight = reactExports.useRef(false);
   const [error, setError] = reactExports.useState(null);
-  const [savedMessage, setSavedMessage] = reactExports.useState(null);
+  const [savedMessage2, setSavedMessage] = reactExports.useState(null);
   const copy = reactExports.useMemo(
     () => recommendation ? approvalExtensionRecommendationCopy(recommendation) : null,
     [recommendation]
@@ -39913,12 +39913,12 @@ function ApprovalExtensionRecommendationCard(props) {
             /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { id: "approval-extension-recommendation-title", className: "text-sm font-semibold text-brand-dark", children: copy.title }),
             /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-sm leading-relaxed text-brand-dark/80", children: copy.body }),
             authorityUnavailable && /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionAuthoritySetup, { watch, commandText: copy.commandText }),
-            justEnrolled && savedMessage === null && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm font-medium text-brand-green-text", role: "status", children: "This device is set up. You can now approve and always allow from here." }),
+            justEnrolled && savedMessage2 === null && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm font-medium text-brand-green-text", role: "status", children: "This device is set up. You can now approve and always allow from here." }),
             !resolutionAvailable && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm text-brand-dark/80", children: "Inspect this permission in Extensions. Approving this request once is unavailable." }),
-            savedMessage && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm font-medium text-brand-green-text", role: "status", children: savedMessage }),
+            savedMessage2 && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm font-medium text-brand-green-text", role: "status", children: savedMessage2 }),
             error && !confirmOpen && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm text-brand-purple", role: "alert", children: error }),
             /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 flex flex-wrap items-center gap-2", children: [
-              resolutionAvailable && !authorityUnavailable && savedMessage === null && gateReady && /* @__PURE__ */ jsxRuntimeExports.jsx(
+              resolutionAvailable && !authorityUnavailable && savedMessage2 === null && gateReady && /* @__PURE__ */ jsxRuntimeExports.jsx(
                 ActionButton,
                 {
                   variant: "primary",
@@ -39927,7 +39927,7 @@ function ApprovalExtensionRecommendationCard(props) {
                   children: copy.primaryLabel
                 }
               ),
-              resolutionAvailable && !authorityUnavailable && savedMessage === null && !gateReady && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { href: "/settings?section=approval", variant: "outline", children: "Set up approval password" }),
+              resolutionAvailable && !authorityUnavailable && savedMessage2 === null && !gateReady && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { href: "/settings?section=approval", variant: "outline", children: "Set up approval password" }),
               reviewLinks
             ] }),
             gateReady && gateLocked && !authorityUnavailable && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-2 text-xs text-slate-500", children: [
@@ -45795,6 +45795,11 @@ const CHOICE_COPY = {
 function reviewHeading(review) {
   return review.kind === "held" ? "Waiting for your answer" : "Guard refused this effect";
 }
+function savedMessage(review, released) {
+  if (review.kind === "proposal") return "Saved. The next attempt goes through.";
+  if (released) return "Saved and released.";
+  return "Saved. Guard releases it on the agent's next attempt.";
+}
 function reviewSummary(review) {
   if (review.kind === "proposal") {
     return "Your policy could permit this. Nothing is waiting; your answer applies the next time the agent tries it.";
@@ -45833,7 +45838,7 @@ function EffectReviewCard(props) {
       }
       const result = await (props.answer ?? answerEffectReview)({ reviewId: review.reviewId, choice, ...proof, presence });
       setAnswered(true);
-      const saved = review.kind === "proposal" ? "Saved. The next attempt goes through." : result.released ? "Saved and released." : "Saved. Guard releases it on the agent's next attempt.";
+      const saved = savedMessage(review, result.released);
       setMessage(saved);
       props.onAnswered?.(review.reviewId, saved);
     } catch (error) {
@@ -45888,7 +45893,8 @@ function EffectReviewCard(props) {
         ] })
       ] }, option))
     ] }),
-    answered ? null : unsignable ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "max-w-prose text-sm leading-6 text-brand-dark", children: DESKTOP_ONLY }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+    !answered && unsignable ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "max-w-prose text-sm leading-6 text-brand-dark", children: DESKTOP_ONLY }) : null,
+    !answered && !unsignable ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(
         ApprovalProofFieldInputs,
         {
@@ -45902,7 +45908,7 @@ function EffectReviewCard(props) {
         }
       ),
       /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { onClick: () => void submit(), disabled, children: busy ? "Saving answer…" : `Save: ${CHOICE_COPY[choice].label}` })
-    ] }),
+    ] }) : null,
     message ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", "aria-live": "polite", className: "text-sm leading-6 text-brand-dark", children: message }) : null
   ] });
 }
