@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
+from codex_plugin_scanner.guard import store_receipts
 from codex_plugin_scanner.guard.store import GuardStore
-from codex_plugin_scanner.guard.store_receipts import _now_iso
 
 
 def list_events_after(
@@ -29,6 +29,6 @@ def list_receipts_for_command_detail_backfill(
     return list(
         store._native_store_call(
             "list_receipts_for_command_detail_backfill",
-            {"limit": limit, "days": days, "before_rowid": before_rowid, "now": _now_iso()},
+            {"limit": limit, "days": days, "before_rowid": before_rowid, "now": store_receipts._now_iso()},
         )
     )
