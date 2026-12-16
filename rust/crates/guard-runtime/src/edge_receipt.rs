@@ -463,14 +463,14 @@ fn submit_pre_tool_activity(writer: &RuntimeHookEvidenceWriter, record: &Value) 
 
 /// Whether the daemon's saved exact-command block lookup can still deny this
 /// edge: a shell action outside Watch the edge did not clear of a block.
-/// A PreToolUse reply can carry the staged CIGAR handoff only when the daemon
-/// cannot still replace it with a saved exact-command denial; otherwise the
-/// note stays staged for the next allowed call.
+/// A tool reply carries the staged CIGAR handoff only when the daemon cannot
+/// still swap in a saved exact-command denial; else the note waits.
 pub(crate) fn may_deliver_handoff(
     envelope: &GuardHookEnvelopeV2,
     edge: &GuardHookEdgeResultV2,
 ) -> bool {
-    edge.event_name == "PreToolUse" && !daemon_may_deny_exact_command(envelope, edge)
+    edge.event_name == crate::context_assistance_prompt::handoff_event(&edge.harness)
+        && !daemon_may_deny_exact_command(envelope, edge)
 }
 
 pub(crate) fn daemon_may_deny_exact_command(

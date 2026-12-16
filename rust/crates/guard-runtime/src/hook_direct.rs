@@ -139,7 +139,8 @@ fn answer(
     if !runtime_current() {
         return Err(HookDirectDefer::RuntimeSuperseded);
     }
-    let handoff_payload = (request.harness == "grok").then(|| request.payload.clone());
+    let handoff_payload = crate::context_assistance_prompt::uses_pretool_handoff(&request.harness)
+        .then(|| request.payload.clone());
     let Value::Object(mut payload) = request.payload else {
         return Err(HookDirectDefer::PayloadUnsupported);
     };
@@ -634,7 +635,8 @@ fn answer(
     // Run live settings checks for any staged PreToolUse handoff inside the
     // direct deadline without popping the note; if deadline or evidence offer
     // fails, the note stays preserved for daemon fallback.
-    let handoff_generation = (event == PRE_TOOL_USE)
+    let handoff_generation = (event
+        == crate::context_assistance_prompt::handoff_event(&request.harness))
         .then(|| {
             handoff_payload.as_ref().and_then(|payload| {
                 crate::context_assistance_prompt::prepare_pretool_handoff(
