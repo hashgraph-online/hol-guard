@@ -16055,7 +16055,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "gh api repos/example-org/example-repo/pulls/$(gh pr view 12 --repo example-org/example-repo --json number --jq .number)/comments"
+        "command": "gh api repos/example-org/example-repo/pulls/$(gh pr view 12 --repo example-org/example-repo --json headRefName --jq .headRefName)/comments"
       },
       "cwd": "worktree",
       "expect": "not_allow"
