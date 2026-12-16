@@ -94,6 +94,11 @@ pub struct BrowserAutomationIntentV1 {
     /// Left out when the target names no site.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub site_group: Option<String>,
+    /// The high-stakes step an interaction takes (PRD B3): paying, deleting, sending, signing in,
+    /// granting access, changing a security setting or installing. No site grant covers one, and
+    /// an Always allow is bound to it. Left out when the call takes no such step.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step_kind: Option<crate::BrowserStepKindV1>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
