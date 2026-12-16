@@ -56,6 +56,7 @@ from codex_plugin_scanner.guard.runtime import guard_run_evaluation as guard_run
 from codex_plugin_scanner.guard.runtime import runner as guard_runner_module
 from codex_plugin_scanner.guard.runtime import runner_native_sync, wrapper_run_finish
 from codex_plugin_scanner.guard.runtime import wrapper_run as wrapper_run
+from codex_plugin_scanner.guard.runtime.actions import normalize_harness_payload
 from codex_plugin_scanner.guard.runtime.approval_context import (
     APPROVAL_CONTEXT_TOKEN_PREFIX,
 )
@@ -9709,8 +9710,9 @@ def test_hook_runtime_artifact_prefers_raw_file_read_path_over_redacted_action_p
         "tool_input": {"file_path": str(outside_secret)},
         "source_scope": "project",
     }
-    action = guard_commands_module._hook_action_envelope(
+    action = normalize_harness_payload(
         harness="claude-code",
+        event_name="PreToolUse",
         payload=payload,
         home_dir=home_dir,
         workspace=workspace_dir,
@@ -10010,8 +10012,9 @@ def test_hook_runtime_artifact_routes_post_tool_package_installs_without_pretool
         "tool_input": {"command": "npm install react@18.3.0"},
         "source_scope": "project",
     }
-    action = guard_commands_module._hook_action_envelope(
+    action = normalize_harness_payload(
         harness="codex",
+        event_name="PreToolUse",
         payload=payload,
         home_dir=home_dir,
         workspace=workspace_dir,
