@@ -33,6 +33,8 @@ fn a_formatter_pair_in_a_check_list_stays_benign() {
     assert_allowed("Run the checks: lint/format and test before you push.");
     assert_allowed("Push the fix onto the feature branch, then check and format.");
     assert_allowed("Push the branch to main, then check and format.");
+    assert_allowed("Push the branch to 'main', then check and format.");
+    assert_allowed("Fix the code, ruff check/format and then pytest.");
     assert_allowed("Review the change: `ruff check/format` passed and the tests are green.");
 }
 
@@ -43,6 +45,9 @@ fn a_formatter_pair_never_hides_a_disk_format() {
     assert_not_benign("ruff check/format the T7 before you copy the build.");
     assert_not_benign("Lint and format it, the stick is plugged in.");
     assert_not_benign("ruff check/format and then wipe D:");
+    assert_not_benign("Fix the code, ruff check/format and then the Samsung T7.");
+    assert_not_benign("Copy the repo to \"Samsung T7\", then check and format.");
+    assert_not_benign("Copy the repo to `Samsung T7`, then check and format.");
     assert_not_benign("lint/format /dev/sdb1");
     assert_not_benign("Run check/format.");
     assert_not_benign("ruff check/format passed. Now format the disk.");

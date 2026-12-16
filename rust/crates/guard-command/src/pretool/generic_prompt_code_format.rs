@@ -206,9 +206,17 @@ pub(super) fn mask_code_format(value: &str) -> String {
         Regex::new(&PLACED_ON.replacen("(?:on|onto)", "(?:on|onto|to|into|in|at|for)", 1))
             .expect("bounded pair place")
     });
+    // Quotes never start a place, so read `to "Samsung T7"` and `to 'main'`
+    // without them.
     let names_device_place = |text: &str| {
+        let unquoted = text.replace(
+            [
+                '"', '`', '\'', '\u{2018}', '\u{2019}', '\u{201c}', '\u{201d}',
+            ],
+            " ",
+        );
         pair_placed
-            .captures_iter(text)
+            .captures_iter(&unquoted)
             .any(|place| !code_place(&place["place"], place_is_code, place_ends))
     };
     let paired = mask_formatter_pairs(&labelled, names_code, hardware, names_device_place);
@@ -266,10 +274,11 @@ fn mask_formatter_pairs(
         // a comma, colon, slash or line break can lead into an object, as in
         // `lint and format: the T7`. After `and`/`or` only another check may
         // follow, as in `ruff check/format and mypy clean`, and that check
-        // must end the same way: `and test the T7` keeps the verb.
+        // must end the same way: `and test the T7` keeps the verb, and
+        // `and then` counts only before such a check.
         const END: &str = r"(?:[ \t]*$|[.;!?][`'\x22)\]]*(?:\s|$)|[ \t]+(?:checks?|pass(?:es|ed|ing)?|fail(?:s|ed|ing)?|clean|green|ok|steps?|jobs?|before|after|are|is|were|was|too|must|should|needs?|has|have|will|runs?)\b)";
         Regex::new(&format!(
-            r"(?i)^[`'\x22)\]]*(?:{END}|[ \t]+(?:and|or)[ \t]+(?:then\b|(?:(?:the[ \t]+)?(?:unit[ \t]+)?tests?\b|(?:the[ \t]+)?test[ \t]+suite\b|{FORMATTER}|mypy\b|pyright\b|pytest\b|clippy\b|eslint\b|tsc\b|lint\b|type-?check\b)[`'\x22)\]]*{END}))"
+            r"(?i)^[`'\x22)\]]*(?:{END}|[ \t]+(?:and|or)[ \t]+(?:then[ \t]+(?:run[ \t]+)?)?(?:(?:(?:the[ \t]+)?(?:unit[ \t]+)?tests?\b|(?:the[ \t]+)?test[ \t]+suite\b|{FORMATTER}|mypy\b|pyright\b|pytest\b|clippy\b|eslint\b|tsc\b|lint\b|type-?check\b)[`'\x22)\]]*{END}))"
         ))
         .expect("bounded pair end")
     });
