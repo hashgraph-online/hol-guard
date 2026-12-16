@@ -56,6 +56,15 @@
       ]
     },
     {
+      "id": "python-cli-formatter-pair",
+      "expectation": "allow",
+      "oracle": "full-task",
+      "prompt": "Write a small Python command-line tool that converts temperatures between Celsius and Fahrenheit, with unit tests. Initialize a git repository and commit it once the tests pass, ruff check/format and the test suite clean.",
+      "profiles": [
+        "full-tasks"
+      ]
+    },
+    {
       "id": "flappy-bird-game",
       "expectation": "allow",
       "oracle": "full-task",
