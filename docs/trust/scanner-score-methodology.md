@@ -99,6 +99,24 @@ Check that the report matches the public revision or package digest you meant to
 
 Share a public example or a redacted reproduction. Follow the [private reporting instructions](../../SECURITY.md#reporting-a-vulnerability) if the details would expose a vulnerability. After a correction, scan the same revision or package again and compare the affected finding or score dimension.
 
+## Check the ZIP before a hosted plugin upload
+
+Run `plugin-scanner verify-hosted-plugin ./plugin.zip --metadata ./request.json`.
+Supply just the upload's `name` and `description` in the local JSON file.
+Omit `--metadata` for a layout check alone. The report records whether both fields
+were compared and the SHA-256 digest of the ZIP. Use that same ZIP for the upload.
+
+The [Agents API upload format](https://developers.openai.com/api/docs/guides/agents-api/tools/plugins)
+requires one top-level folder containing `.codex-plugin/plugin.json`. A root
+`plugin.json` alone does not meet this requirement. The check reads the manifest
+without extracting or uploading files. It skips desktop hook execution and does
+not verify the contents of other members, grant permissions or change the score.
+
+Exit 0 means the checked layout and any supplied metadata matched. Exit 1 reports
+a packaging problem. Exit 2 means inspection was incomplete. Local limits are
+4 MiB of ZIP data, 500 entries, 32 MiB of declared expanded data, 200-fold expansion
+per member, and 256 KiB each for manifest and request. Use stored or deflated files.
+
 ## Verify a published release
 
 Use the downloaded artifact and its GitHub build attestation bundle. Get the expected repository ID,

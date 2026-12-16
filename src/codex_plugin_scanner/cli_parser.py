@@ -152,6 +152,10 @@ def _build_parser(program_name: str, *, program_mode: str) -> argparse.ArgumentP
     )
     verify_parser.add_argument("--format", choices=("text", "json"), default="text")
 
+    layout = subparsers.add_parser("verify-hosted-plugin", help="Check an Agents API plugin ZIP without extracting it")
+    layout.add_argument("archive", help="Local ZIP containing one plugin folder")
+    layout.add_argument("--metadata", help="Local JSON with the upload request's name and description")
+
     release_parser = subparsers.add_parser("verify-release", help="Verify a release artifact's GitHub build provenance")
     release_parser.add_argument("artifact", help="Path to the downloaded release artifact")
     release_parser.add_argument("--bundle", required=True, help="Path to the GitHub attestation bundle")
