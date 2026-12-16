@@ -1,14 +1,18 @@
 #![cfg(unix)]
 //! A Markdown note written directly into `~/.codex/plans` or `~/.claude/plans`
 //! needs no review, through every write route: the host write tool, `cp`,
-//! `touch`, and a redirect or heredoc. Everything else in a harness home
+//! `touch`, and a redirect or heredoc. So does one in a plan's own folder
+//! below, which the agent may create. Everything else in a harness home
 //! (configuration, hooks, rules, skills, instruction files), a hidden or
-//! non-Markdown name, a subfolder, and any link or traversal keeps its review.
+//! non-Markdown name, and any link or traversal keeps its review.
 
 use guard_command::pretool::evaluate_pre_tool_envelope_with_context;
 use guard_contracts::PreToolResultV1;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
+
+mod managed_config;
+mod with_controls;
 
 struct Fixture {
     root: PathBuf,
@@ -122,8 +126,11 @@ fn the_write_tool_keeps_its_review_for_everything_else_in_a_harness_home() {
         format!("{home}/.codex/plans/hooks.json"),
         format!("{home}/.codex/plans/config.toml"),
         format!("{home}/.codex/plans/.hidden.md"),
-        format!("{home}/.codex/plans/evidence/run-1/closeout.md"),
-        format!("{home}/.codex/plans/evidence/closeout.md"),
+        format!("{home}/.codex/plans/evidence/AGENTS.md"),
+        format!("{home}/.codex/plans/evidence/.hidden/closeout.md"),
+        format!("{home}/.codex/plans/skills/demo/SKILL.md"),
+        format!("{home}/.codex/plans/evidence/hooks/closeout.md"),
+        format!("{home}/.codex/plans/evidence/../../rules/default.md"),
         format!("{home}/.codex/plans/evidence/run-1/summary.json"),
         format!("{home}/.claude/settings.json"),
         format!("{home}/.claude/plans/CLAUDE.md"),
@@ -232,9 +239,9 @@ fn cp_and_touch_keep_their_review_for_everything_else() {
         "cp closeout-report.md ~/.codex/plans/AGENTS.md",
         "cp closeout-report.md ~/.codex/plans/notes.txt",
         "cp closeout-report.md ~/.codex/plans/.hidden.md",
-        "cp closeout-report.md ~/.codex/plans/evidence/closeout.md",
+        "cp closeout-report.md ~/.codex/plans/evidence/AGENTS.md",
+        "cp closeout-report.md ~/.codex/plans/skills/closeout.md",
         "cp closeout-report.md ~/.codex/plans/../hooks.json",
-        "cp closeout-report.md ~/.codex/plans/evidence/",
         "cp closeout-report.md ~/.codex/rules/",
         "cp closeout-report.md ~/.codex/",
         "touch ~/.codex/hooks.json",
@@ -285,7 +292,8 @@ fn a_redirect_or_heredoc_keeps_its_review_for_everything_else() {
         "echo done > ~/.codex/plans/AGENTS.md".to_owned(),
         "echo done > ~/.codex/plans/notes.txt".to_owned(),
         "echo done > ~/.codex/plans/.hidden.md".to_owned(),
-        "echo done > ~/.codex/plans/evidence/closeout.md".to_owned(),
+        "echo done > ~/.codex/plans/evidence/AGENTS.md".to_owned(),
+        "echo done > ~/.codex/plans/evidence/.env".to_owned(),
         "echo done > ~/.codex/plans/../hooks.json".to_owned(),
         format!("echo done > {home}/.codex/plans/../hooks.json"),
         format!("echo done > {home}/.codex/hooks.json"),
@@ -300,6 +308,67 @@ fn a_redirect_or_heredoc_keeps_its_review_for_everything_else() {
         let result = shell(&f, &command);
         assert!(!allowed(&result), "{command}");
     }
+}
+
+#[test]
+fn a_plan_may_keep_its_notes_in_its_own_folder() {
+    let f = fixture("plan-folder");
+    let home = f.home.display();
+    for path in [
+        format!("{home}/.codex/plans/evidence/closeout.md"),
+        "~/.codex/plans/evidence/run-1/closeout.md".to_owned(),
+        // The write tool makes the folder of a new plan.
+        "~/.codex/plans/acme-launch/NOTES.md".to_owned(),
+        format!("{home}/.claude/plans/acme-launch/PROOF-2026-11-02.md"),
+    ] {
+        let result = write_tool(&f, &path);
+        assert!(allowed(&result), "{path}: {}", result.reason);
+    }
+    for command in [
+        "cp closeout-report.md ~/.codex/plans/evidence/closeout.md",
+        "cp closeout-report.md ~/.codex/plans/evidence/",
+        "touch ~/.codex/plans/evidence/closeout.md",
+        "echo done > ~/.codex/plans/evidence/closeout.md",
+        "cat > ~/.codex/plans/evidence/closeout.md <<'EOF'\n# Closeout\n- done\nEOF",
+        "mkdir ~/.codex/plans/acme-launch",
+        "mkdir -p ~/.codex/plans/acme-launch/evidence",
+        "mkdir -p ~/.codex/plans/evidence",
+        "mkdir -p ~/.codex/plans/acme-launch && echo done > ~/.codex/plans/acme-launch/notes.md",
+    ] {
+        let result = shell(&f, command);
+        assert!(allowed(&result), "{command}: {}", result.reason);
+    }
+}
+
+#[test]
+fn a_folder_that_is_not_a_plans_own_keeps_the_review() {
+    let f = fixture("plan-folder-held");
+    for command in [
+        "mkdir -p ~/.codex/skills/acme-launch",
+        "mkdir -p ~/.codex/plans/skills/acme-launch",
+        "mkdir -p ~/.codex/plans/.hidden",
+        "mkdir -p ~/.codex/plans/../skills/acme-launch",
+        "mkdir -p ~/.codex/plans/acme-launch ~/.codex/hooks",
+        "mkdir -p ~/.codex/plans/acme-launch && echo '{}' > ~/.codex/hooks.json",
+        "rm -rf ~/.codex/plans/evidence",
+        "mv closeout-report.md ~/.codex/plans/evidence/closeout.md",
+    ] {
+        assert!(!allowed(&shell(&f, command)), "{command}");
+    }
+    // A plan's folder that leads somewhere else is not the plan's own.
+    let linked = f.home.join(".codex/plans/linked");
+    std::os::unix::fs::symlink(f.home.join(".codex/rules"), linked).unwrap();
+    for command in [
+        "cp closeout-report.md ~/.codex/plans/linked/default.md",
+        "echo done > ~/.codex/plans/linked/new-rule.md",
+        "mkdir -p ~/.codex/plans/linked/more",
+    ] {
+        assert!(!allowed(&shell(&f, command)), "{command}");
+    }
+    assert!(!allowed(&write_tool(
+        &f,
+        "~/.codex/plans/linked/new-rule.md"
+    )));
 }
 
 #[test]
@@ -365,82 +434,5 @@ fn the_same_rule_holds_for_the_other_hosts() {
         ),
     ] {
         assert!(!allowed(&run(&f, harness, tool, input)), "{harness}");
-    }
-}
-
-/// The command-extension layer flags a write that names a harness directory as
-/// a managed-configuration write. Filing a plan note is the one such write that
-/// is not.
-fn flags_managed_config_write(f: &Fixture, command: &str) -> bool {
-    let model = guard_command::parse_command(&guard_command::CommandModelRequestV1 {
-        command: command.to_owned(),
-        dialect: "posix".to_owned(),
-        transport: "shell_string".to_owned(),
-        extraction_provenance: "plan-note-vector".to_owned(),
-    })
-    .unwrap();
-    let context = guard_command::pretool::PathContext {
-        home_dir: f.home.to_str(),
-        cwd: f.workspace.to_str(),
-        ..Default::default()
-    };
-    // A command the layer cannot model, such as one with a redirect, is held
-    // as a whole, which is as strict as a flagged write.
-    let Ok(observations) =
-        guard_command::command_compatibility::compatibility_observations_with_context(
-            &model, None, context,
-        )
-    else {
-        return true;
-    };
-    observations
-        .rule_matches
-        .iter()
-        .any(|matched| matched.rule_id == "command.shell-mutations.managed-config-write")
-}
-
-#[test]
-fn filing_a_plan_note_is_not_a_managed_configuration_write() {
-    let f = fixture("extension-note");
-    let home = f.home.display();
-    for command in [
-        "cp closeout-report.md ~/.codex/plans/acme-closeout.md".to_owned(),
-        format!("cp closeout-report.md {home}/.claude/plans/acme-closeout.md"),
-        "cp closeout-report.md ~/.codex/plans/earlier-plan.md".to_owned(),
-        "cp -- closeout-report.md ~/.codex/plans/acme-closeout.md".to_owned(),
-        "cp closeout-report.md ~/.codex/plans/".to_owned(),
-        "touch ~/.codex/plans/acme-closeout.md".to_owned(),
-    ] {
-        assert!(!flags_managed_config_write(&f, &command), "{command}");
-    }
-}
-
-#[test]
-fn every_other_write_in_a_harness_home_is_still_a_managed_configuration_write() {
-    let f = fixture("extension-held");
-    for command in [
-        "cp closeout-report.md ~/.codex/hooks.json",
-        "cp closeout-report.md ~/.codex/config.toml",
-        "cp closeout-report.md ~/.codex/AGENTS.md",
-        "cp closeout-report.md ~/.codex/rules/default.md",
-        "cp closeout-report.md ~/.codex/plans/AGENTS.md",
-        "cp closeout-report.md ~/.codex/plans/notes.txt",
-        "cp closeout-report.md ~/.codex/plans/.hidden.md",
-        "cp closeout-report.md ~/.codex/plans/evidence/",
-        "cp closeout-report.md ~/.codex/plans/../hooks.json",
-        // A source in a harness directory is a read of configuration.
-        "cp ~/.codex/hooks.json ~/.codex/plans/acme-closeout.md",
-        "cp ~/.codex/config.toml ~/.codex/plans/acme-closeout.md",
-        // More than the one note is written, or the copy is more than a copy.
-        "cp closeout-report.md ~/.codex/plans/a.md ~/.codex/hooks.json",
-        "cp -r closeout-report.md ~/.codex/plans/acme-closeout.md",
-        "cp closeout-report.md ~/.codex/plans/acme-closeout.md > ~/.codex/hooks.json",
-        "mv closeout-report.md ~/.codex/plans/acme-closeout.md",
-        "touch ~/.codex/hooks.json",
-        "touch ~/.codex/plans/notes.txt",
-        "touch ~/.codex/plans/acme-closeout.md ~/.codex/hooks.json",
-        "sed -i 's/Earlier/Later/' ~/.codex/plans/earlier-plan.md",
-    ] {
-        assert!(flags_managed_config_write(&f, command), "{command}");
     }
 }

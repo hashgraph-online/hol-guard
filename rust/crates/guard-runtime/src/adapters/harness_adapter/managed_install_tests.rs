@@ -61,10 +61,10 @@ fn operations(home: &Home) -> Vec<String> {
 fn an_adapter_install_journals_its_launchers_under_its_own_owner() {
     let home = Home::new();
     fs::create_dir_all(home.guard().join("bin")).unwrap();
-    let answer = home.ask("gemini", "adapter_install", owned(json!({})));
+    let answer = home.ask("antigravity", "adapter_install", owned(json!({})));
     assert_eq!(answer["ok"], json!(true), "{answer}");
     let manifest: Value = serde_json::from_str(answer["manifest"].as_str().unwrap()).unwrap();
-    assert_eq!(manifest["harness"], json!("gemini"));
+    assert_eq!(manifest["harness"], json!("antigravity"));
     assert_eq!(manifest["active"], json!(true));
     assert_eq!(manifest["config_path"], manifest["shim_path"]);
     let operations = operations(&home);
