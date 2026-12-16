@@ -93,7 +93,9 @@ fn git_subcommand(chars: &[char], begin: usize, at: usize) -> bool {
 /// `p=$(pgrep node); ps -p "$p"` and `name` in `find docs -name "$name"`. No
 /// variable name starts with a dash, so such a word is one only to
 /// arithmetic, as `n` is in `$((4 -n ))`, `a[4 -n ]` and `${a: -n }`. A
-/// bracket anywhere before it in the command therefore refuses.
+/// bracket before it in the command therefore refuses, and so does an
+/// arithmetic opener anywhere earlier: `begin` restarts after a `{`, a `(` or
+/// a `|`, so the command alone would not show the one it stands in.
 fn option_name(chars: &[char], begin: usize, at: usize) -> bool {
     let after = chars[at..]
         .iter()
@@ -103,7 +105,29 @@ fn option_name(chars: &[char], begin: usize, at: usize) -> bool {
     matches!(before.len() - head.len(), 1 | 2)
         && head.ends_with([' ', '\t'])
         && !before.contains(['(', '[', '{', '`'])
+        && !opens_arithmetic(&chars[..at])
         && after.is_none_or(|c| matches!(c, ' ' | '\t' | '='))
+}
+
+/// Whether `earlier` holds `((`, a subscript, `$[` or a `${` that is more than
+/// a plain `${NAME}`. Whether it is closed again is not worked out.
+fn opens_arithmetic(earlier: &[char]) -> bool {
+    earlier.iter().enumerate().any(|(at, character)| {
+        let previous = at.checked_sub(1).map(|at| earlier[at]);
+        match character {
+            '(' => previous == Some('('),
+            '[' => {
+                previous.is_some_and(|c| !matches!(c, ' ' | '\t' | '\n' | ';' | '&' | '|' | '['))
+            }
+            '{' if previous == Some('$') => {
+                let close = earlier[at + 1..]
+                    .iter()
+                    .find(|c| !(c.is_ascii_alphanumeric() || **c == '_'));
+                close != Some(&'}')
+            }
+            _ => false,
+        }
+    })
 }
 
 /// Whether the name at `at` is a word the shell hands on as it is written.

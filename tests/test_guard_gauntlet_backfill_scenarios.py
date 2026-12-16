@@ -112,6 +112,8 @@ def test_every_listed_command_exits_cleanly(tmp_path: Path, scenario_id: str) ->
     scenario = SCENARIOS[scenario_id].render(
         {"home": str(fixture.home), "workspace": str(fixture.workspace), "root": str(fixture.root)}
     )
+    if any("pgrep" in command for command in scenario.commands) and shutil.which("pgrep") is None:
+        pytest.skip("needs pgrep")
     # A case that polls GitHub reads the fixture's recording `gh` stand-in, as
     # the live runner's PATH does, and must reach it.
     calls_gh = any("gh " in command for command in scenario.commands)

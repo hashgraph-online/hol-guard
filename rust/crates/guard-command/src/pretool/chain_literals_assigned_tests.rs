@@ -218,6 +218,10 @@ fn an_option_spelled_like_the_name_is_no_use_of_it() {
             "sort=$(ls); git tag --sort=\"$sort\" -l",
             "ls; git tag --sort=\"$(ls)\" -l",
         ),
+        (
+            "n=$(ls); [ -d src ] && echo \"${HOME}\" && head -n \"$n\" a",
+            "ls; [ -d src ] && echo \"${HOME}\" && head -n \"$(ls)\" a",
+        ),
     ] {
         assert_eq!(
             inlined(command).map(|(text, _)| text).as_deref(),
@@ -230,6 +234,9 @@ fn an_option_spelled_like_the_name_is_no_use_of_it() {
     for command in [
         "n=$(ls); echo $((4 -n )) \"$n\"",
         "n=$(ls); echo ${a: -n } \"$n\"",
+        "n=$(ls); echo ${a: -n +1} \"$n\"",
+        "n=$(ls); echo ${a: 4|1 -n +1} \"$n\"",
+        "n=$(ls); echo $((4|1 -n +1)) \"$n\"",
         "n=$(ls); a[4 -n ]=1; cat \"$n\"",
         "n=$(ls); [[ 4 -eq 5 -n ]] && cat \"$n\"",
         "n=$(ls); read -r n; cat \"$n\"",
