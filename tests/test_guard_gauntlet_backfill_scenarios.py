@@ -59,6 +59,7 @@ BACKFILLED_CASES = (
     "omp-native-git-route-read-after-cd",
     "omp-native-tool-version-banners",
     "omp-native-shell-tool-named-variables",
+    "omp-native-shell-author-named-variables",
     "omp-native-shell-cd-then-clean-output-then-build",
     "omp-native-shell-assigned-git-log-format-reads",
     "omp-native-shell-counted-poll-after-a-list",
