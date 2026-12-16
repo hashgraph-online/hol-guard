@@ -348,8 +348,10 @@ pub(in crate::pretool) fn wildcard_sure_match(pattern: &str, name: &str) -> bool
 ///
 /// A UTF-8 shell's `?` takes a whole character and a C-locale one a single
 /// byte, so `?` is read as `*` here. Case folding outside ASCII can map a
-/// letter onto an ASCII one (the Kelvin sign onto `k`), so a non-ASCII
-/// character on either side matches any single character.
+/// letter onto an ASCII one (the Kelvin sign onto `k`), so such a letter
+/// matches the letters it folds onto. Every other non-ASCII letter, such as
+/// the last one in `café`, has no ASCII spelling in any shell, and only a
+/// wildcard takes it.
 pub(in crate::pretool) fn wildcard_may_match(pattern: &str, name: &str) -> bool {
     let name: Vec<char> = name.chars().collect();
     let mut previous = vec![false; name.len() + 1];
@@ -366,13 +368,22 @@ pub(in crate::pretool) fn wildcard_may_match(pattern: &str, name: &str) -> bool 
                 let other = name[index - 1];
                 current[index] = previous[index - 1]
                     && (!token.is_ascii()
-                        || !other.is_ascii()
-                        || token.eq_ignore_ascii_case(&other));
+                        || token.eq_ignore_ascii_case(&other)
+                        || folds_onto(other, token));
             }
         }
         previous = current;
     }
     previous[name.len()]
+}
+
+/// Whether a case option could read the non-ASCII `letter` as `ascii`.
+fn folds_onto(letter: char, ascii: char) -> bool {
+    !letter.is_ascii()
+        && letter
+            .to_lowercase()
+            .chain(letter.to_uppercase())
+            .any(|folded| folded.eq_ignore_ascii_case(&ascii))
 }
 
 #[cfg(test)]

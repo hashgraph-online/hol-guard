@@ -146,6 +146,11 @@ impl Backend {
         };
         if admit {
             let proposal = runtime.inspect_broker_proposal(domain, id)?;
+            // A competing edit can advance the revision while review is pending.
+            // Keep ordinary conflicts out of the cache's storage repair path.
+            if proposal.expected != runtime.broker_cached_revision(domain, "guard:notes")? {
+                return Err(RuntimeError::ContextConflict);
+            }
             self.stage_notes(runtime, &proposal.expected.version, &proposal.documents)?;
             let Some(Mode::Shared(domain)) = &self.mode else {
                 return Err(RuntimeError::ScopeDenied);
