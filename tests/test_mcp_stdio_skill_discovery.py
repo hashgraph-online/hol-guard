@@ -98,6 +98,28 @@ def test_stdio_skill_list_rejects_invalid_manifests(resources):
 
 
 @pytest.mark.parametrize(
+    ("name", "description", "accepted"),
+    [
+        ("a" * 64, "x" * 1024, True),
+        ("a" * 65, "Example", False),
+        ("example", "x" * 1025, False),
+        ("Example", "Example", False),
+        ("a--b", "Example", False),
+        ("-example", "Example", False),
+        ("example-", "Example", False),
+    ],
+)
+def test_skill_listing_checks_required_fields(name: str, description: str, accepted: bool):
+    skill = {
+        "uri": f"skill:///{name}/SKILL.md",
+        "frontmatter": {"name": name, "description": description},
+        "resources": "dynamic",
+    }
+    result = {"resultType": "complete", "ttlMs": 0, "cacheScope": "private", "skills": [skill]}
+    assert (_complete_list_result({"result": result}, "skills", "2026-07-28") is not None) is accepted
+
+
+@pytest.mark.parametrize(
     ("uri", "name", "extra_uri", "accepted"),
     [
         ("skill://example/SKILL.md", "example", "skill://example/docs/guide.txt", True),

@@ -9,7 +9,7 @@ import re
 
 from .guard.strict_json_pairs import unique_json_object
 from .integrations.scanner_subprocess import ScannerProcessResult
-from .mcp_skill_integrity import SkillFile, has_skill_manifest
+from .mcp_skill_integrity import SkillFile, has_skill_manifest, skill_cache_hint
 from .mcp_stdio_capabilities import (
     _DISCOVERY_FIELDS,
     MCP_PROTOCOL_VERSIONS,
@@ -290,8 +290,7 @@ def _complete_list_result(response: dict[str, object], field: str, protocol: str
     if field == "tools" and not all(has_tool_schema(tool, modern=modern) for tool in items):
         return None
     if field == "skills":
-        ttl = result.get("ttlMs")
-        if type(ttl) is not int or ttl < 0 or result.get("cacheScope") not in ("public", "private"):
+        if skill_cache_hint(result) is None:
             return None
         if not all(has_skill_manifest(skill) for skill in items):
             return None
@@ -342,8 +341,7 @@ class _McpDiscoveryPages:
         result = response.get("result")
         if "error" in response or not isinstance(result, dict) or result.get("resultType") != "complete":
             return []
-        ttl = result.get("ttlMs")
-        if type(ttl) is not int or ttl < 0 or result.get("cacheScope") not in ("public", "private"):
+        if skill_cache_hint(result) is None or "nextCursor" in result:
             return []
         skill = result.get("skill")
         if not isinstance(skill, dict) or skill.get("uri") != self.skill_uri or not has_skill_manifest(skill):
@@ -362,6 +360,19 @@ class _McpDiscoveryPages:
             self.skill_reads[self.next_id] = file
             requests.append(self._issue("resources/read", {"uri": file.uri}))
         return requests
+
+    def skill_cache(self, replies: dict[int, dict[str, object]]) -> tuple[int, str] | None:
+        """Combine the verified get and file responses. Listing hints apply only to the catalog."""
+        if self.skill_request_id is None:
+            return None
+        hints: list[tuple[int, str]] = []
+        for key in (self.skill_request_id, *self.skill_reads):
+            result = replies.get(key, {}).get("result")
+            hint = skill_cache_hint(result) if isinstance(result, dict) else None
+            if hint is None:
+                return None
+            hints.append(hint)
+        return min(ttl for ttl, _ in hints), "private" if any(scope == "private" for _, scope in hints) else "public"
 
     def skill_integrity(self, replies: dict[int, dict[str, object]]) -> str:
         if not self.skill_reads:

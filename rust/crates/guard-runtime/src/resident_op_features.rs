@@ -352,6 +352,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     "native-cloud-actions-host-config-v2",
     "native-codex-mcp-setup-v1",
     "native-codex-app-server-target-v1",
+    "native-continuation-worker-client-v1",
     "native-hook-exit-code-v1",
     crate::hook_policy_fence_window_op::REVIEW_REFRESH_FEATURE,
     "native-codex-hook-paths-v1",

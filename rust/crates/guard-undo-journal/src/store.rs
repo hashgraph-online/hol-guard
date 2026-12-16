@@ -22,7 +22,7 @@ use sha2::{Digest, Sha256};
 
 pub use crate::locks::Pin;
 pub(crate) use crate::locks::{RestoreGate, Sweep};
-use crate::record::{encode, CallRecord, Kept, Origin, Prior, CALL_SCHEMA};
+use crate::record::{encode, is_call_id, is_digest, CallRecord, Kept, Origin, Prior, CALL_SCHEMA};
 use crate::{unavailable, JournalError, Result};
 
 const RECORD: &str = "record.json";
@@ -327,7 +327,7 @@ impl CallWriter {
         self.blobs.join(name)
     }
 
-    pub(crate) fn retain(&mut self, keep: impl FnMut(&Kept) -> bool) {
+    pub fn retain(&mut self, keep: impl FnMut(&Kept) -> bool) {
         self.record.entries.retain(keep);
     }
 
@@ -343,6 +343,15 @@ impl CallWriter {
         self.record.group = Some(group.to_owned());
     }
 
+    /// Names `root` as where a restore writes back. The copies are still read
+    /// from [`Self::root`], another path of the same tree, such as a mount
+    /// that ends with the session.
+    pub fn restore_to(&mut self, root: &Path) -> Result<()> {
+        let root = fs::canonicalize(root).map_err(unavailable("cannot open a writable root"))?;
+        self.record.root = encode(root.as_os_str().as_encoded_bytes());
+        Ok(())
+    }
+
     /// Marks the root as Git metadata (see [`CallRecord::metadata`]).
     pub(crate) fn mark_metadata(&mut self) {
         self.record.metadata = true;
@@ -351,7 +360,7 @@ impl CallWriter {
     /// Publishes the record as it stands, before the run it guards, so what
     /// it kept stays restorable even when the run's process dies. The writer
     /// stays open: [`CallWriter::commit`] then replaces the record.
-    pub(crate) fn publish(&mut self) -> Result<()> {
+    pub fn publish(&mut self) -> Result<()> {
         self.write_record(&self.staging.join(RECORD))?;
         fs::rename(&self.staging, &self.done).map_err(unavailable("cannot write a call record"))?;
         self.published = true;
@@ -473,25 +482,6 @@ pub(crate) fn now_secs() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|elapsed| elapsed.as_secs())
         .unwrap_or(0)
-}
-
-fn is_digest(name: &str) -> bool {
-    name.len() == 32
-        && name
-            .bytes()
-            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
-}
-
-pub(crate) fn is_call_id(name: &str) -> bool {
-    let Some((nanos, suffix)) = name.split_once('-') else {
-        return false;
-    };
-    nanos.len() == 20
-        && nanos.bytes().all(|byte| byte.is_ascii_digit())
-        && suffix.len() == 8
-        && suffix
-            .bytes()
-            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
 }
 
 #[cfg(test)]
