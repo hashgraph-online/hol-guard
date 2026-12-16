@@ -1,6 +1,6 @@
 //! `runner_authority` kind `harness_hook_settings`: the `hooks` rewrite the
-//! Muse and Devin adapters apply to their user settings on install and
-//! uninstall.
+//! Muse, Devin and Gemini adapters apply to their user settings on install
+//! and uninstall.
 //!
 //! Python keeps the file I/O, the JSON and JSONC parse, the launcher shim, the
 //! bridge command and Muse's bridge deadline. This kind validates the `hooks`
@@ -21,7 +21,7 @@ use super::codex_hook_bridge::MAX_APPROVAL_WAIT_SECONDS;
 use super::guard_store_json::py_strip;
 use super::runner_authority_detector::args_object;
 use super::runner_authority_op::{KindResult, ERR_INVALID};
-use super::{devin_detect, muse_detect};
+use super::{devin_detect, gemini_detect, muse_detect};
 
 const ERR_NOT_OBJECT: &str = "harness_hook_settings_hooks_not_object";
 const ERR_NOT_LIST: &str = "harness_hook_settings_event_not_list";
@@ -30,6 +30,8 @@ const GRACE_SECONDS: i64 = 5;
 /// own 25-second floor.
 const SHORT_TIMEOUT_SECONDS: i64 = 30;
 const MUSE_STATUS: &str = "HOL Guard is checking this action";
+/// Gemini CLI reads hook timeouts in milliseconds.
+const GEMINI_PROMPT_TIMEOUT_MS: i64 = SHORT_TIMEOUT_SECONDS * 1000;
 /// Every Devin tool that carries something for Guard to review; Devin's
 /// interactive shell helpers carry no new command and are left out.
 const DEVIN_TOOLS: &str =
@@ -39,6 +41,7 @@ const DEVIN_TOOLS: &str =
 pub(crate) enum Harness {
     Muse,
     Devin,
+    Gemini,
 }
 
 /// One Guard-managed hook group.
@@ -55,6 +58,7 @@ impl Harness {
         match value.and_then(Value::as_str) {
             Some("muse") => Ok(Self::Muse),
             Some("devin") => Ok(Self::Devin),
+            Some("gemini") => Ok(Self::Gemini),
             _ => Err(ERR_INVALID),
         }
     }
@@ -62,7 +66,7 @@ impl Harness {
     pub(crate) fn timing_key(self) -> &'static str {
         match self {
             Self::Muse => "bridge_seconds",
-            Self::Devin => "wait_seconds",
+            Self::Devin | Self::Gemini => "wait_seconds",
         }
     }
 
@@ -73,6 +77,7 @@ impl Harness {
             .is_some_and(|command| match self {
                 Self::Muse => muse_detect::guard_managed(command),
                 Self::Devin => devin_detect::guard_managed(command),
+                Self::Gemini => gemini_detect::guard_managed(command),
             })
     }
 
@@ -85,7 +90,8 @@ impl Harness {
     /// The managed groups in install order. Muse's long timeout outlasts the
     /// bridge deadline Python computed; Devin's outlasts the clamped approval
     /// wait. Muse's groups name no matcher, which Muse reads as every tool:
-    /// naming a subset would exempt the rest from review.
+    /// naming a subset would exempt the rest from review. Gemini's one group
+    /// is its prompt hook, which hands CIGAR's note to the model.
     pub(crate) fn groups(self, timing: i64) -> Result<Vec<Group>, &'static str> {
         let group = |event: &'static str, matcher: Option<&'static str>, timeout: i64| Group {
             event,
@@ -118,6 +124,7 @@ impl Harness {
                     group("PostCompaction", None, SHORT_TIMEOUT_SECONDS),
                 ]
             }
+            Self::Gemini => vec![group("BeforeAgent", None, GEMINI_PROMPT_TIMEOUT_MS)],
         })
     }
 }
@@ -128,7 +135,7 @@ pub(crate) fn dispatch(args: &Value) -> KindResult {
     let op = map.get("op").and_then(Value::as_str).ok_or(ERR_INVALID)?;
     let keys: &[&str] = match (op, harness) {
         ("install", Harness::Muse) => &["hooks", "hooks_keys", "bridge_seconds"],
-        ("install", Harness::Devin) => &["hooks", "hooks_keys", "wait_seconds"],
+        ("install", Harness::Devin | Harness::Gemini) => &["hooks", "hooks_keys", "wait_seconds"],
         ("prune", _) => &["hooks", "hooks_keys"],
         ("managed", _) => &["commands"],
         _ => return Err(ERR_INVALID),
