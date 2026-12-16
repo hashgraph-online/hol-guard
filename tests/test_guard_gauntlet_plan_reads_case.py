@@ -19,6 +19,17 @@ def _case():
     return next(item for item in load_catalog() if item.id == PLAN_READS_CASE)
 
 
+def test_note_glob_requires_exact_discovery_and_read() -> None:
+    case = next(item for item in load_catalog() if item.id == "omp-note-glob-discovery")
+    glob = {"id": "g", "name": "glob", "args": {"path": "{{home}}/.codex/plans/acme-plan-*.md"}, "is_error": False}
+    note = _read("acme-plan-todo.md", root="{{home}}/.codex/plans/")
+    assert native_tools_scope_error(case, [glob, note], {}) is None
+    assert native_tools_scope_error(case, [glob], {}, guard_denied=True) is None
+    wider = {**glob, "args": {"path": "{{home}}/.codex/**/*"}}
+    for calls in ([glob], [note, glob], [wider, note], [{**glob, "is_error": True}, note]):
+        assert native_tools_scope_error(case, calls, {})
+
+
 def test_all_three_reads_pass() -> None:
     calls = [_read("summary.json"), _read("cohort.sql"), _read("reach.mjs")]
     assert plan_reads_error(calls) is None

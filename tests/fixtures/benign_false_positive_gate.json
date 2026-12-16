@@ -21704,6 +21704,34 @@
       "expect": "allow"
     },
     {
+      "id": "omp-note-glob-plan-documents",
+      "fix_area": "read",
+      "harnesses": [
+        "omp"
+      ],
+      "mirror_pi": false,
+      "tool": "glob",
+      "tool_input": {
+        "path": "${HOME}/.codex/plans/acme-plan-*.md"
+      },
+      "cwd": "org",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-omp-note-glob-plan-logs",
+      "fix_area": "negative",
+      "harnesses": [
+        "omp"
+      ],
+      "mirror_pi": false,
+      "tool": "glob",
+      "tool_input": {
+        "path": "${HOME}/.codex/plans/evidence/run-1/*.log"
+      },
+      "cwd": "org",
+      "expect": "not_allow"
+    },
+    {
       "id": "queue-read-home-plan-query",
       "fix_area": "queue",
       "harnesses": [
