@@ -241,6 +241,18 @@ fn an_excluding_entry_only_narrows_a_search() {
 }
 
 #[test]
+fn a_named_directory_link_keeps_review() {
+    let f = fixture("named-link");
+    let secrets = f.project.join("secrets");
+    write(secrets.join(".env"), "synthetic fixture\n");
+    std::os::unix::fs::symlink(&secrets, f.project.join("src/suite.test.ts")).unwrap();
+    for path in ["src/*.ts", "src/**/*.test.ts", "**/*.ts"] {
+        assert!(!allowed(&grep(&f, path)), "{path}");
+    }
+    assert!(allowed(&grep(&f, "docs/*.md")));
+}
+
+#[test]
 fn a_link_out_of_the_folder_keeps_review() {
     let f = fixture("links");
     // Even a link to a folder with no sensitive file leaves what the walk
