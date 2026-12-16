@@ -75,6 +75,7 @@ fn an_ampersand_inside_a_plain_quoted_word_is_text() {
         "cd src && echo 'a & b' && ls",
         "cd src && gh api \"repos/example-org/site/pulls?state=open&per_page=5\"",
         "cd src && echo \"${name} & $(ls)\"",
+        "cd src && echo a\\\\ && make 2>&1",
     ] {
         assert!(enters(command), "{command}");
     }
@@ -90,6 +91,11 @@ fn an_ampersand_inside_a_plain_quoted_word_is_text() {
         "cd src && echo \"$(make & ls)\"",
         "cd src && echo \"${a:-'}\" & echo \"'\"",
         "cd src && echo \"a & b",
+        // An escaped first character leaves a lone `&` behind it.
+        "cd src && sleep 1 \\>& echo b",
+        "cd src && sleep 1 \\>&1",
+        "cd src && sleep 1 \\&& echo b",
+        "cd src && sleep 1 \\\\\\&& echo b",
     ] {
         assert!(!enters(command), "{command}");
     }

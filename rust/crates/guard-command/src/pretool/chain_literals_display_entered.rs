@@ -98,12 +98,18 @@ fn entry(chars: &[char]) -> Option<(usize, String)> {
 /// Whether a step in `text` may be put in the background. An `&` inside a
 /// plain quoted word is text, as in `echo "lines & files"`. Where the quotes
 /// cannot be followed character by character, every lone `&` counts.
+/// `&&` and the `>&` of a redirect are not one, unless their first character is
+/// escaped: `sleep 1 \>& ls` puts `sleep` in the background.
 fn backgrounds(text: &[char]) -> bool {
     let quoted = quoted_text(text);
+    let escaped = |at: usize| {
+        let before = text[..at].iter().rev();
+        before.take_while(|&&c| c == '\\').count() % 2 == 1
+    };
     (0..text.len()).any(|at| {
         text[at] == '&'
-            && text.get(at + 1) != Some(&'&')
-            && (at == 0 || !matches!(text[at - 1], '&' | '>'))
+            && (text.get(at + 1) != Some(&'&') || escaped(at))
+            && (at == 0 || !matches!(text[at - 1], '&' | '>') || escaped(at - 1))
             && !quoted.as_ref().is_some_and(|quoted| quoted[at])
     })
 }
