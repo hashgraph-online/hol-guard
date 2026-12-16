@@ -235,6 +235,8 @@ fn built_in_class(request: &CredentialRequest<'_>) -> &'static str {
         (CredentialFamilyV1::CodeHostApi, Use::Lend) => "code-host.api.write",
         (CredentialFamilyV1::CodeHostApi, Use::Held) => "code-host.api.held",
         (CredentialFamilyV1::CodeHostApi, Use::Pass) if read => WEB_READ_PINNED,
+        // The cloud verdict lends only a single action it reads as a read.
+        (CredentialFamilyV1::CloudCli, Use::Lend) => "cloud.api.read",
         (CredentialFamilyV1::PackageRegistry, Use::Lend) => "package.install.fetch",
         (CredentialFamilyV1::PackageRegistry, Use::Pass) if read => WEB_READ_PINNED,
         (CredentialFamilyV1::PackageRegistry, Use::Pass) => "package.install.audit",

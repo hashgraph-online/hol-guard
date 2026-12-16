@@ -106,6 +106,18 @@ pub(crate) fn serve_host(socket: &Path, broker_port: u16) -> io::Result<()> {
     })
 }
 
+/// Listen on `socket` and carry each connection to the Unix socket
+/// `target`: in the strict provider's VM, the box's socket is served by VM
+/// root and relayed to the broker socket the VM manager forwards from the
+/// host. The socket is created owner-only and must not already exist.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) fn serve_socket(socket: &Path, target: PathBuf) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let listener = UnixListener::bind(socket)?;
+    std::fs::set_permissions(socket, std::fs::Permissions::from_mode(0o600))?;
+    spawn_relay(listener, move || UnixStream::connect(&target))
+}
+
 /// A listener the relay accepts on.
 trait Accept: Send + 'static {
     type Stream: Stream;

@@ -322,13 +322,16 @@ Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the
 
 - [x] **GSB-T210** Linux session envelope: the harness runs inside the namespace, with an overlay at the same path.
   - 2026-12-16: `hol-guard sandbox envelope` (ADR 0032) runs the harness in one bubblewrap box with the workspace as an overlay at its own path, syncs the upper layer through `sync_session_overlay` (check, undo record, apply) at post-tool events, a quiet timer and exit, and keeps held or conflicting changes in the session directory. Open: harness hooks pointed at the session socket come with profile data (GSB-T170); a controlling terminal for interactive harnesses; the envelope self-check behind `enforced` (GSB-T213).
-- [ ] **GSB-T211** `SPIKE` + ADR: strict provider, lightweight VM or OCI runtime, reusing `oci_bundle_op.rs` where it fits.
-- [ ] **GSB-T212** macOS strict envelope through that provider.
-- [ ] **GSB-T213** Conformance for each.
+- [x] **GSB-T211** `SPIKE` + ADR: strict provider, lightweight VM or OCI runtime, reusing `oci_bundle_op.rs` where it fits.
+  - 2026-12-16: [ADR 0033](adr/0033-strict-vm-provider.md): a Linux VM per workspace (Lima `vz` with virtiofs first, Apple's container tool second), sharing only the workspace, the session directory and the Linux runtime. VM root mounts the overlay; the envelope binds it and syncs inside the VM. A shared container-engine VM is refused because it already holds the home directory.
+- [x] **GSB-T212** macOS strict envelope through that provider.
+  - 2026-12-16: `hol-guard sandbox envelope --strict --linux-runtime DIR` on macOS starts the workspace's Lima VM from a configuration Guard builds and records (three shares, no port forwards, broker socket only), refuses an instance changed outside Guard, and runs the envelope as VM root with `--in-vm`. VM root mounts the overlay over the workspace share, and the box binds it with the host user's ids. Undo records stay on the VM's disk.
+- [x] **GSB-T213** Conformance for each.
+  - 2026-12-16: `sandbox envelope --check` runs a probe as the harness in the same box and reports host-path, workspace, protected-path and direct-network guarantees as `guard-envelope-conformance.v1`, for both the Linux envelope and the strict VM. Exit 0 only when all hold.
 
 ### PR 21 `[series: cloud CLIs, cluster API, database, container API]`: Adapter wave two
 
-- [ ] **GSB-T220** Cloud CLI adapters with broker-side request signing.
+- [x] **GSB-T220** Cloud CLI adapters with broker-side request signing. The SigV4 family (PR 21a): the box signs with a placeholder key pair, the broker reads each request to a provider API host, lends a single read action of a service that names its actions (object storage and REST services stay held) and holds every write or secret-minting read, then signs again with the static default-profile key. Bearer-token cloud CLIs are not covered yet.
 - [ ] **GSB-T221** Cluster API authenticating proxy.
 - [ ] **GSB-T222** Database proxy with statement classification: drop, truncate, unbounded delete or update, unknown.
 - [ ] **GSB-T223** Container API proxy: mounts limited to roots, no privileged mode, no host namespaces.
