@@ -208,6 +208,18 @@ async function openDraft(page: Page, outcome: "acknowledged" | "peer_verified" =
   return { calls, note, send, envelope, binding };
 }
 
+test("an unidentified envelope never reaches approval or discards the draft", async ({ page }) => {
+  const { calls, note, send, envelope } = await openDraft(page);
+  await page.route("**/agent-network/encrypt", route => route.fulfill({ json: {
+    envelope: { ...envelope, message_id: undefined },
+  } }));
+  await send.click();
+  await expect(page.getByText(/couldn’t identify this message/)).toBeVisible();
+  await expect(note).toHaveValue("Edited check");
+  await expect(send).toBeEnabled();
+  expect(calls).toEqual([]);
+});
+
 test("only a matching approval and receipt can confirm this draft", async ({ page }) => {
   const { note, send, envelope, binding } = await openDraft(page);
   await page.route("**/agent-network/encrypt", route => route.fulfill({ json: { envelope } }));
@@ -222,10 +234,15 @@ test("only a matching approval and receipt can confirm this draft", async ({ pag
   await page.route("**/context-assistance/workspace-grant", route => route.fulfill({ json: {
     schema: "guard-cigar-workspace-result.v1", data_role: true, result: approvals.shift() ?? { binding, status },
   } }));
-  const ids = ["other", undefined, envelope.message_id];
+  const receipts = [
+    { message_id: "other", state: "expired" },
+    { message_id: "other", state: "peer_verified" },
+    { state: "peer_verified" },
+    { message_id: envelope.message_id, state: "peer_verified" },
+  ];
   await page.route("**/agent-network/hooks/effect", route => {
     expect(route.request().postDataJSON()).toEqual({ effect: "Submit", binding });
-    return route.fulfill({ json: { review: { decision: "allow" }, dispatch: { message_id: ids.shift(), state: "peer_verified" } } });
+    return route.fulfill({ json: { review: { decision: "allow" }, dispatch: receipts.shift() } });
   });
   const retry = page.getByRole("button", { name: "Retry approval" });
   const attempts = approvals.length;
@@ -233,13 +250,13 @@ test("only a matching approval and receipt can confirm this draft", async ({ pag
     await (i === 0 ? send : retry).click();
     await expect(page.getByText(/couldn’t match the approval/)).toBeVisible();
     await expect(note).toHaveValue("Edited check");
-    expect(ids).toHaveLength(3);
+    expect(receipts).toHaveLength(4);
   }
   await retry.click();
-  for (const remaining of [2, 1]) {
+  for (const remaining of [3, 2, 1]) {
     await expect(page.getByText(/couldn’t match the receipt/)).toBeVisible();
     await expect(page.getByText("Delivery verified")).toHaveCount(0);
-    expect(ids).toHaveLength(remaining);
+    expect(receipts).toHaveLength(remaining);
     await page.getByRole("button", { name: "Resume delivery" }).click();
   }
   await expect(page.getByText("Delivery verified")).toBeVisible();
