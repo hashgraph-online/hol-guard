@@ -132,9 +132,25 @@ fn quiet_redirect(word: &str) -> bool {
     listed("2>/dev/null >/dev/null &>/dev/null 2>&1", word)
 }
 
-/// A word without the quotes around it or around an option's value.
+/// A word as the shell hands it over. A quote inside the other kind of quotes
+/// is part of the word, so `'a"b'` is `a"b`.
 pub(super) fn unquoted(word: &str) -> String {
-    word.chars().filter(|c| !matches!(c, '\'' | '"')).collect()
+    let mut built = String::with_capacity(word.len());
+    let mut quote = None;
+    let mut chars = word.chars().peekable();
+    while let Some(character) = chars.next() {
+        match (quote, character) {
+            (Some(open), _) if open == character => quote = None,
+            (None, '\'' | '"') => quote = Some(character),
+            (None, '\\') => built.extend(chars.next()),
+            // Between double quotes a backslash escapes only these.
+            (Some('"'), '\\') if matches!(chars.peek(), Some('$' | '`' | '"' | '\\')) => {
+                built.extend(chars.next());
+            }
+            _ => built.push(character),
+        }
+    }
+    built
 }
 
 /// `body` as a listing that prints whole file names, one to a line: a
@@ -242,18 +258,18 @@ fn find(arguments: &[String]) -> Option<Listing> {
     let shape = fanout::find_shape(arguments).filter(|shape| !shape.print0)?;
     // Without `-type f` the name can be a folder, and a search handed a folder
     // reads everything below it, so only then is the whole root searched.
-    let bounded = shape.regular_files_only && !arguments.iter().any(|word| word == "-iname");
+    // Without an action of its own, `-name a -prune -o REST` prints what the
+    // pruned branch matched as well, whatever that is.
+    let prints_pruned = arguments.iter().any(|word| word == "-prune")
+        && arguments.last().is_none_or(|word| word != "-print");
+    let regular_files_only = shape.regular_files_only && !prints_pruned;
+    let bounded = regular_files_only && !arguments.iter().any(|word| word == "-iname");
     let include = shape
         .patterns
         .first()
-        .filter(|_| bounded)
+        .filter(|pattern| bounded && !pattern.contains('\''))
         .map_or(String::new(), |pattern| format!("--include='{pattern}' "));
-    recursive(
-        shape.roots.to_vec(),
-        &include,
-        !shape.regular_files_only,
-        true,
-    )
+    recursive(shape.roots.to_vec(), &include, !regular_files_only, true)
 }
 
 fn git(arguments: &[String]) -> Option<Listing> {
@@ -298,7 +314,7 @@ fn recursive(roots: Vec<String>, include: &str, links: bool, on_disk: bool) -> O
     if roots.is_empty()
         || roots
             .iter()
-            .any(|root| root.starts_with(['-', ':']) || patterned(root))
+            .any(|root| root.starts_with(['-', ':']) || root.contains('\'') || patterned(root))
     {
         return None;
     }

@@ -156,6 +156,7 @@ pub(crate) fn find_shape(arguments: &[String]) -> Option<FindShape<'_>> {
         print0: false,
     };
     let mut index = 0;
+    let mut printed = false;
     // `find src -name node_modules -prune -o REST` is how an agent skips a
     // vendored tree. A pruned branch only takes directories out of the walk,
     // so it never widens what REST hands the child, and its own patterns are
@@ -164,7 +165,9 @@ pub(crate) fn find_shape(arguments: &[String]) -> Option<FindShape<'_>> {
         index = after;
     }
     while index < expression.len() {
-        if shape.print0 {
+        // `find` acts in order, so a test after `-print` limits nothing that
+        // was already printed.
+        if shape.print0 || printed {
             return None;
         }
         let mut token = expression[index].as_str();
@@ -175,7 +178,8 @@ pub(crate) fn find_shape(arguments: &[String]) -> Option<FindShape<'_>> {
             index += 1;
         }
         match token {
-            "-print" | "-a" | "-and" if !negated => {}
+            "-print" if !negated => printed = true,
+            "-a" | "-and" if !negated => {}
             "-print0" if !negated => shape.print0 = true,
             "(" if !negated => {
                 let (names, after) = group::name_group(expression, index)?;

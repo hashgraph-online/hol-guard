@@ -28,7 +28,12 @@ fn repository(label: &str) -> (std::path::PathBuf, std::path::PathBuf, FixtureCl
         ("gone/x deploy/a.md", "fixture\n"),
         ("deploy/.env", "SAMPLE_VALUE=fixture\n"),
         ("deploy/readme.md", "fixture\n"),
+        ("do\"cs/.env", "SAMPLE_VALUE=fixture\n"),
+        ("do'cs/.env", "SAMPLE_VALUE=fixture\n"),
     ] {
+        if cfg!(windows) && file.contains('"') {
+            continue; // Not a name Windows can hold.
+        }
         let path = app.join(file);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
@@ -86,6 +91,8 @@ const READS: &[&str] = &[
     "f=$(git ls-files docs | head -1); cat \"$f\"",
     "f=$(git grep -l fixture -- docs | head -1); cat $f",
     "cd docs && f=$(grep -rl fixture ../src | head -1) && wc -l $f",
+    "cat \"$(find deploy -type f -name '*.md' -print | head -1)\"",
+    "cat \"$(find docs -name '*.txt' -prune -o -type f -name '*.md' -print | head -1)\"",
     "grep -n fixture $(grep -rln fixture docs --include='*.md')",
     "wc -l $(find src -type f -name '*.rs')",
     "cat $(grep -rl fixture docs) | head -40",
@@ -106,6 +113,14 @@ const REVIEWED: &[&str] = &[
     "f=$(grep -rl fixture deploy | head -1); cat $f",
     "cat $(find deploy -type f)",
     "cat $(ls -t deploy/.env*)",
+    // A quote inside other quotes is part of the folder's name.
+    "cat \"$(find 'do\"cs' -type f | head -1)\"",
+    "cat \"$(find \"do'cs\" -type f | head -1)\"",
+    // `find` prints the name before it tests it.
+    "cat \"$(find deploy -type f -print -name '*.md' | head -1)\"",
+    "cat \"$(find deploy -print -type f -name '*.md' | head -1)\"",
+    // Without its own `-print` this prints what the pruned branch matched.
+    "cat \"$(find deploy -name .env -prune -o -type f -name '*.md' | head -1)\"",
     // The shell would split a name in this folder.
     "cat $(grep -rl fixture notes)",
     // Not a listing.
