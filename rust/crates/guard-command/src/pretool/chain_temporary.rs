@@ -23,7 +23,7 @@ use std::path::{Component, Path, PathBuf};
 /// file a later step creates is never more open than it would be alone.
 const CHAIN_PEERS: &[&str] = &[
     "cat", "cmp", "cp", "cut", "diff", "echo", "grep", "head", "jq", "ls", "nl", "printf", "rg",
-    "sort", "tail", "tr", "true", "ulimit", "umask", "uniq", "wc",
+    "sort", "tail", "tr", "true", "false", ":", "ulimit", "umask", "uniq", "wc",
 ];
 
 /// Scratch editors that may also share a chain. Each segment is still proven

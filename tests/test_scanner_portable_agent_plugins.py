@@ -357,6 +357,57 @@ def test_scans_portable_components_and_reuses_spec_check(tmp_path, monkeypatch):
     assert not any(finding.rule_id == "PLUGIN_JSON_MISSING" for finding in result.findings)
 
 
+@pytest.mark.parametrize(
+    ("field", "invalid"),
+    [
+        ("metadata", "{unreported-value: 12}"),
+        ("license", "[unreported-value]"),
+        ("allowed-tools", "[Read, 'Bearer unreported-value']"),
+        ("compatibility", "x" * 501),
+        ("compatibility", "''"),
+    ],
+)
+def test_bundled_optional_fields_are_private_advisories(tmp_path, monkeypatch, field, invalid):
+    root = tmp_path / "trail-guide"
+    _write_plugin(root)
+    skill = root / "skills" / "map-reader"
+    skill.mkdir(parents=True)
+    monkeypatch.setattr(plugin_kit, "kit_request", lambda _: {"passed": True, "diagnostics": []})
+
+    def scan(fields):
+        (skill / "SKILL.md").write_text(
+            f"---\nname: map-reader\ndescription: Read trail maps.\n{fields}\n---\nRead the map.\n",
+            encoding="utf-8",
+        )
+        return scan_plugin(tmp_path, OPTIONS)
+
+    valid = scan("license: MIT\nmetadata: {version: '12'}\nallowed-tools: Read\ncompatibility: " + "x" * 500)
+    rule = "SKILL_OPTIONAL_FIELD_INVALID"
+    assert not any(f.rule_id == rule for f in valid.findings)
+    result = scan(f"{field}: {invalid}")
+    (finding,) = [f for f in result.findings if f.rule_id == rule]
+    assert field in finding.description
+    assert finding.file_path == "trail-guide/skills/map-reader/SKILL.md"
+    assert "unreported-value" not in repr(finding)
+    if field == "allowed-tools":
+        assert "tools:Read" in result.declared_capabilities
+    assert result.score == valid.score
+
+    def decision(scan_result):
+        report = build_universal_result(
+            scan_result,
+            profile="default",
+            policy_pass=True,
+            verify_pass=True,
+            raw_score=scan_result.score,
+            effective_score=scan_result.score,
+        )
+        assert "unreported-value" not in json.dumps(report)
+        return report["decision"]
+
+    assert decision(result) == decision(valid)
+
+
 def test_portable_skill_local_references_keep_repository_relative_paths(tmp_path, monkeypatch):
     root = tmp_path / "trail-guide"
     _write_plugin(root)

@@ -66,6 +66,12 @@ pub struct Gate {
     /// reads as the broker being off.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unattended: bool,
+    /// Whether package downloads from a pinned registry are checked against
+    /// the lockfiles and the package verdict cache at fetch time
+    /// (GSB-T180). Off until a verdict feed fills the cache: with an empty
+    /// cache every package a lockfile does not pin is held.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub package_verdicts: bool,
 }
 
 impl Gate {
@@ -87,6 +93,7 @@ impl Gate {
             credentials: BTreeSet::new(),
             protected_refs: BTreeSet::new(),
             unattended: false,
+            package_verdicts: false,
         })
     }
 
@@ -99,6 +106,12 @@ impl Gate {
     /// This gate, lending the credential families `credentials` names.
     pub fn with_credentials(mut self, credentials: BTreeSet<CredentialFamilyV1>) -> Self {
         self.credentials = credentials;
+        self
+    }
+
+    /// This gate, checking package downloads at fetch time when `on`.
+    pub fn with_package_verdicts(mut self, on: bool) -> Self {
+        self.package_verdicts = on;
         self
     }
 
@@ -166,6 +179,7 @@ fn checked(gate: Gate) -> Option<Gate> {
         .map(|checked| checked.with_credentials(gate.credentials))
         .map(|checked| checked.with_unattended(gate.unattended))
         .and_then(|checked| checked.with_protected_refs(gate.protected_refs))
+        .map(|checked| checked.with_package_verdicts(gate.package_verdicts))
 }
 
 /// The profile and development ports for `harness` under `guard_home`, or
