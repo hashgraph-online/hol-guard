@@ -31,18 +31,21 @@ pub(super) fn refusal(
     action: &PreToolActionV1,
     signals: &GenericSignals,
     cwd: Option<&str>,
+    home_dir: Option<&str>,
 ) -> Option<PreToolResultV1> {
     if names_guard_origin(signals) {
         return Some(generic_result(action.clone(), "block", REASON_CODE, REASON));
     }
-    (action.action_type == PreToolActionTypeV1::FileWrite && writes_guard_home(signals, cwd))
-        .then(|| generic_result(action.clone(), "block", STATE_REASON_CODE, STATE_REASON))
+    (action.action_type == PreToolActionTypeV1::FileWrite
+        && writes_guard_home(signals, cwd, home_dir))
+    .then(|| generic_result(action.clone(), "block", STATE_REASON_CODE, STATE_REASON))
 }
 
 /// Whether a path the call names lies in the active Guard home, as named or
 /// as resolved. A relative path is read from the call's working directory;
-/// without one it is left to the write review.
-fn writes_guard_home(signals: &GenericSignals, cwd: Option<&str>) -> bool {
+/// without one it is left to the write review. A leading `~` is the home
+/// folder, as a tool that expands it would read it.
+fn writes_guard_home(signals: &GenericSignals, cwd: Option<&str>, home_dir: Option<&str>) -> bool {
     let Some(home) = current_guard_home() else {
         return false;
     };
@@ -52,6 +55,13 @@ fn writes_guard_home(signals: &GenericSignals, cwd: Option<&str>) -> bool {
         .path_values
         .iter()
         .filter_map(|value| {
+            let home = home_dir.map(Path::new).filter(|home| home.is_absolute());
+            if value == "~" {
+                return home.map(Path::to_path_buf);
+            }
+            if let Some(rest) = value.strip_prefix("~/") {
+                return home.map(|home| home.join(rest));
+            }
             let path = Path::new(value);
             if path.is_absolute() {
                 Some(path.to_path_buf())

@@ -288,6 +288,15 @@ fn a_link_bound_session_decides_only_its_own_request() {
     for path in ["/v1/evidence/export", "/v1/settings/export"] {
         assert_eq!(bound("GET", path), false, "{path}");
     }
+    // Nor the saved effect decisions, grants and presence devices.
+    for path in [
+        "/v1/effects/reviews",
+        "/v1/effects/decisions",
+        "/v1/effects/grants",
+        "/v1/presence/devices",
+    ] {
+        assert_eq!(bound("GET", path), false, "{path}");
+    }
     // Nothing else the approval center can change is open to it.
     for path in [
         "/v1/requests/bulk-allow-once",

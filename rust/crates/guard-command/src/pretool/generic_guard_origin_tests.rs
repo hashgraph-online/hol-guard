@@ -167,3 +167,25 @@ fn a_relative_write_is_read_from_the_working_directory() {
     assert_eq!(result.minimum_action, "block", "{result:?}");
     assert_eq!(result.reason_code, "native_guard_state_write", "{result:?}");
 }
+
+#[test]
+fn a_write_spelled_from_the_home_folder_is_blocked() {
+    let home = guard_home("generic-write-tilde", Some(PORT));
+    let folder = home.0.parent().unwrap().to_path_buf();
+    let name = home.0.file_name().unwrap().to_string_lossy().into_owned();
+    let payload = json!({"tool_name": "Write", "tool_input": {
+        "file_path": format!("~/{name}/guard.db"), "content": "x"}});
+    let result = with_guard_home(&home.0, || {
+        crate::pretool::evaluate_pre_tool_envelope_with_context(
+            "claude-code",
+            "PreToolUse",
+            &payload,
+            None,
+            None,
+            folder.to_str(),
+            Some(env!("CARGO_MANIFEST_DIR")),
+        )
+    });
+    assert_eq!(result.minimum_action, "block", "{result:?}");
+    assert_eq!(result.reason_code, "native_guard_state_write", "{result:?}");
+}
