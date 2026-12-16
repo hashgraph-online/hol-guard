@@ -14,13 +14,18 @@ import tempfile
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import TYPE_CHECKING, NamedTuple
 from uuid import uuid4
 
 from .native_context import ensure_resident_prerequisite
+from .native_continuation_authority import application_projection, offer_wire, result_dto
 from .native_execution import _resident_request
 from .native_store_policy import _payload
 from .store import GuardStore
 from .store_base import sqlite_connect_timeout_seconds
+
+if TYPE_CHECKING:
+    from .continuation_contract import ContinuationAction, ContinuationOffer, ContinuationResult
 
 
 class ResumeNotSupportedError(ValueError):
@@ -89,35 +94,61 @@ def retry_request_resume(
     return resume
 
 
-def resume_worker(
-    store: GuardStore, *, request_id: str, now: str, timeout_seconds: float, offer: dict[str, object], action: str
-) -> object:
-    """Return only bound native evidence. Never retry an unanswered worker request."""
+class StoreContinuationPlan(NamedTuple):
+    guard_home: str
+    request_id: str
+    observed_at: str
+    worker: dict[str, object] | None = None
+
+
+def run_store_continuation_plan(
+    plan: StoreContinuationPlan,
+    offer: ContinuationOffer,
+    action: ContinuationAction,
+    timeout_seconds: float,
+) -> ContinuationResult:
+    """Deliver an admitted worker request once, returning only bound evidence."""
+    home = Path(plan.guard_home)
+    if not ensure_resident_prerequisite(home, provision=False):
+        raise RuntimeError("continuation_worker_unavailable")
+    wire = offer_wire(offer)
+    worker = plan.worker
+    if worker is None:
+        # Older stores did not include worker instructions with the claim.
+        worker = application_projection(
+            "prepare_worker", guard_home=home, offer=wire, action=action, now=plan.observed_at
+        )
+    fallback = result_dto(worker["fallback"])
+    if fallback is None:
+        raise RuntimeError("continuation_worker_unavailable")
+    if worker["retry"] is not True:
+        return fallback
+    store = GuardStore(home, prime_policy_integrity=False, daemon_managed_schema=True)
     try:
         payload = _resume_call(
             store,
             call="worker",
-            request_id=request_id,
-            now=now,
+            request_id=plan.request_id,
+            now=plan.observed_at,
             timeout_seconds=timeout_seconds,
-            worker_offer=offer,
+            worker_offer=wire,
             action=action,
         )
     except ValueError:
-        return None
+        return fallback
     if payload is None or set(payload) != {"result"} or not isinstance(result := payload["result"], dict):
-        return None
+        return fallback
     reason = result.get("reason")
     if (
-        result.get("correlation_id") != offer["correlation_id"]
-        or result.get("capability") != offer["capability"]
-        or result.get("completed_at") != now
+        result.get("correlation_id") != wire["correlation_id"]
+        or result.get("capability") != wire["capability"]
+        or result.get("completed_at") != plan.observed_at
         or result.get("status") not in ("resumed", "already_resumed", "manual_retry_required", "failed")
         or not isinstance(reason, str)
         or not 1 <= len(reason) <= 128
     ):
-        return None
-    return result
+        return fallback
+    return result_dto(result) or fallback
 
 
 def local_request_resume(
