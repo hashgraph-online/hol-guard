@@ -459,6 +459,7 @@ fn session_payload(payload: &Map<String, Value>) -> DaemonSessionPayloadV1 {
         daemon_origin_camel: text("daemonOrigin"),
         dashboard_session_nonce: text("dashboard_session_nonce"),
         driver: text("driver"),
+        version: text("version"),
         managers,
     }
 }
@@ -610,6 +611,7 @@ fn verified_claims(session: &str, token: &[u8], now: i128) -> Option<DaemonSessi
         managers: strings(&claims, "managers"),
         request_id: text(&claims, "request_id"),
         driver: text(&claims, "driver"),
+        driver_version: text(&claims, "driver_version"),
     })
 }
 

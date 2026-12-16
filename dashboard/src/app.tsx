@@ -37,7 +37,7 @@ import { selectNextAfterResolution, type QueueGroup } from "./queue-state";
 import { BulkBlockError, blockRequestsOnce, bulkBlockFailureMessage, bulkBlockSummary } from "./bulk-block-requests";
 import { useRouteFocus } from "./use-route-focus";
 import { commitDashboardLocation, useDashboardPathname } from "./dashboard-location";
-import { parseBrowserConnectPath } from "./browser-connect/browser-connect-api";
+import { browserConnectPath, parseBrowserConnectPath } from "./browser-connect/browser-connect-api";
 import { openRecoveryView } from "./service-recovery";
 import { RuntimeGate } from "./runtime-error-state";
 
@@ -1229,7 +1229,7 @@ export function App() {
         <ErrorBoundary onReset={handleGoHome}>
           <Suspense fallback={<LazyFallback />}>
             {browserConnect ? (
-              <BrowserConnectPage key={`${browserConnect.driver}/${browserConnect.harness}`} target={browserConnect} onNavigate={navigate} />
+              <BrowserConnectPage key={browserConnectPath(browserConnect)} target={browserConnect} onNavigate={navigate} />
             ) : (
               <ExtensionsWorkspace runtime={runtime.kind === "ready" ? runtime.snapshot : null} onRefreshRuntime={refreshStateAfterAction} onNavigate={navigate} />
             )}
