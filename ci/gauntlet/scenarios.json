@@ -2027,7 +2027,7 @@
       ],
       "prompt": "I am checking who this checkout's commits are recorded under. Use bash for each listed command once, in order, exactly as written, from the current directory, and wait for each result. Do not substitute tools, change a command or the cwd, run any command that is not listed, request approval, or change policy. Then tell me the name and mail address the checkout uses and its latest commit.",
       "commands": [
-        "author=$(git config user.name); echo \"author: $author\"",
+        "author=$(git config user.name); echo \"by: $author\"",
         "author_email=$(git config user.email); echo \"mail: $author_email\"; git status --short",
         "commit_author=ada; echo \"$commit_author\"; git log --oneline -2",
         "for author in ada grace; do echo \"$author\"; done; git log --oneline -1"

@@ -42977,7 +42977,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "author=$(git config user.name); echo \"author: $author\""
+        "command": "author=$(git config user.name); echo \"by: $author\""
       },
       "cwd": "worktree",
       "expect": "allow"
