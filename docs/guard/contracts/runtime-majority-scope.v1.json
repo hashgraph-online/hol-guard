@@ -750,12 +750,6 @@
       },
       {
         "path": [
-          "src/codex_plugin_scanner/guard/managed_install_proof.py"
-        ],
-        "reason": "Reviewed: managed install proof binding and verification, now a thin client of the native harness_adapter kind. Approvals and install health checks call verify_managed_install_proof, so the verifier stays counted. Binding (bind_managed_install_proof) is reached only from the excluded install paths."
-      },
-      {
-        "path": [
           "src/codex_plugin_scanner/guard/codex_hook_authority_record.py",
           "src/codex_plugin_scanner/guard/codex_hook_file_integrity.py",
           "src/codex_plugin_scanner/guard/codex_hook_integrity.py",
