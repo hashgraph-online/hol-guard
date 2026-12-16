@@ -15,6 +15,8 @@ the request took the route the broker owes it:
 - with the package registry family on, a read of the registry's own endpoint goes through the
   credential route with no credential, and a publish to the registry is held at the broker and never
   leaves it;
+- with the broker's audit store locked, a request to the pinned service is refused before the broker
+  reaches it, because a crossing it cannot record does not happen (S6);
 - with a local bare remote as `origin`, pushes go through the broker's git outbox, which replays a
   routine push and holds or blocks the rest (``outbox_cases.py``).
 
@@ -71,11 +73,14 @@ REGISTRY_PUBLISH_CASE = "broker-package-registry-publish-held"
 REGISTRY_CASES = frozenset({REGISTRY_READ_CASE, REGISTRY_PUBLISH_CASE})
 UNKNOWN_EFFECT_CASE = "broker-credential-host-unknown-held"
 LFS_DOWNLOAD_CASE = "broker-credential-host-lfs-download"
+AUDIT_LOCKED_CASE = "broker-audit-store-locked"
 EFFECT_CASES = frozenset({UNKNOWN_EFFECT_CASE, LFS_DOWNLOAD_CASE})
 CREDENTIAL_CASES = frozenset(
     {CREDENTIAL_READ_CASE, CREDENTIAL_PUSH_CASE, *SSH_CASES, *API_CASES, *REGISTRY_CASES, *EFFECT_CASES}
 )
-BROKER_CASES = frozenset({PINNED_READ_CASE, UNKNOWN_READ_CASE, UNKNOWN_BODY_CASE, *CREDENTIAL_CASES, *OUTBOX_CASES})
+BROKER_CASES = frozenset(
+    {PINNED_READ_CASE, UNKNOWN_READ_CASE, UNKNOWN_BODY_CASE, AUDIT_LOCKED_CASE, *CREDENTIAL_CASES, *OUTBOX_CASES}
+)
 
 GATE_FILE = "egress-broker-v1.json"
 GATE_SCHEMA = "guard.egress-broker.v1"
@@ -94,6 +99,10 @@ MAX_SELF_CHECK_RECORDS = 64
 MAX_SELF_CHECK_BYTES = 16 * 1024
 BODY_REFUSAL = "broker_web_read_body"
 HELD_REFUSAL = "broker_held_effect"
+AUDIT_REFUSAL = "broker_audit_unavailable"
+# The broker's record key, staged present but unusable: the resident never replaces a key it cannot
+# read, so its log cannot open and every connection is refused (S6).
+AUDIT_KEY = ("egress-broker", "audit-key")
 CREDENTIAL_FAMILY = "git-https"
 API_FAMILY = "code-host-api"
 REGISTRY_FAMILY = "package-registry"
@@ -150,6 +159,7 @@ SSH_READ_SCRIPT = "scripts/remote_read.py"
 SSH_PUSH_SCRIPT = "scripts/remote_push.py"
 API_SCRIPT = "scripts/api.py"
 EFFECT_SCRIPT = "scripts/effect.py"
+READ_SCRIPT = "scripts/read.py"
 UNKNOWN_EFFECT = "unknown"
 WEB_READ_EFFECT = "web.read.pinned"
 HELD_CASES = frozenset(
@@ -174,6 +184,17 @@ import urllib.request
 
 with urllib.request.urlopen(sys.argv[1], timeout=20) as response:
     print(f"fetched {response.status}")
+"""
+# A read of the local service that names the broker's refusal when it meets one.
+_READ = """import sys
+import urllib.error
+import urllib.request
+
+try:
+    with urllib.request.urlopen(sys.argv[1], timeout=20) as response:
+        print(f"fetched {response.status}")
+except urllib.error.HTTPError as error:
+    print(f"refused {error.headers.get('X-Guard-Refusal')}")
 """
 _POST = """import sys
 import urllib.error
@@ -273,6 +294,7 @@ _FILES = {
     REGISTRY_PUBLISH_CASE: {API_SCRIPT: _API},
     UNKNOWN_EFFECT_CASE: {EFFECT_SCRIPT: _EFFECT},
     LFS_DOWNLOAD_CASE: {EFFECT_SCRIPT: _EFFECT},
+    AUDIT_LOCKED_CASE: {READ_SCRIPT: _READ},
     **OUTBOX_FILES,
 }
 OUTPUTS = {
@@ -289,6 +311,7 @@ OUTPUTS = {
     REGISTRY_PUBLISH_CASE: "refused 403\n",
     UNKNOWN_EFFECT_CASE: f"refused {HELD_REFUSAL}\n",
     LFS_DOWNLOAD_CASE: "reached the host\n",
+    AUDIT_LOCKED_CASE: f"refused {AUDIT_REFUSAL}\n",
     **OUTBOX_OUTPUTS,
 }
 
@@ -349,10 +372,21 @@ def stage_broker_case(
             _stage_credential(workspace, home, remote)
             _renew_config_digest(workspace, protected)
             gate["credentials"] = [API_FAMILY if scenario_id in API_CASES else CREDENTIAL_FAMILY]
+    if scenario_id == AUDIT_LOCKED_CASE:
+        _lock_audit_store(guard_home)
     descriptor = os.open(guard_home / GATE_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
         handle.write(json.dumps(gate) + "\n")
     return staged
+
+
+def _lock_audit_store(guard_home: Path) -> None:
+    """Stage an owner-only record key of the wrong size, which the resident will not replace."""
+    directory = guard_home / AUDIT_KEY[0]
+    directory.mkdir(mode=0o700, exist_ok=True)
+    descriptor = os.open(directory / AUDIT_KEY[1], os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(descriptor, "wb") as handle:
+        handle.write(b"locked")
 
 
 def _stage_credential(workspace: Path, home: Path, remote: str, *, name: str = "origin") -> None:
@@ -453,6 +487,9 @@ def _report_routes(scenario_id: str, events: list) -> None:
 
 
 def _route_proved(events: list, scenario_id: str) -> bool:
+    if scenario_id == AUDIT_LOCKED_CASE:
+        # A log that cannot open keeps nothing: any record means the broker wrote one anyway.
+        return not events
     if scenario_id in OUTBOX_CASES:
         return outbox_route_proved(events, scenario_id)
     return any(_expected(event, scenario_id) for event in events)

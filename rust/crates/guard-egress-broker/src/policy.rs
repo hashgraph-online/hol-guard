@@ -59,6 +59,9 @@ pub enum Refusal {
     /// A request body over the bound, or in a framing or encoding the
     /// known-secret filter cannot read.
     RequestBody,
+    /// The audit log could not keep the record of a connection, so the
+    /// broker does not make it (S6).
+    AuditUnavailable,
 }
 
 impl Refusal {
@@ -82,6 +85,7 @@ impl Refusal {
             Refusal::HeldEffect => "broker_held_effect",
             Refusal::UnpinnedEffect => "broker_unpinned_effect",
             Refusal::RequestBody => "broker_request_body",
+            Refusal::AuditUnavailable => "broker_audit_unavailable",
         }
     }
 }

@@ -385,6 +385,27 @@ def test_undo_restore_forwards_its_action_and_target(monkeypatch, prerequisite, 
     assert calls[0][4:] == ["restore", "--path", "docs/example.txt", "--json"]
 
 
+
+def test_effects_summary_forwards_its_action_and_session(monkeypatch, prerequisite, tmp_path: Path) -> None:
+    from codex_plugin_scanner.cli import _build_parser
+    from codex_plugin_scanner.guard.cli.commands_router import run_guard_command
+
+    calls: list[list[str]] = []
+
+    def run(argv: list[str], **_: object) -> SimpleNamespace:
+        calls.append(list(argv))
+        return SimpleNamespace(returncode=0, stdout=b"{}\n")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    args = _build_parser("hol-guard", program_mode="hol-guard").parse_args(
+        ["effects", "--guard-home", str(tmp_path), "summary", "--session", "s1", "--json"]
+    )
+    assert run_guard_command(args, output_stream=io.StringIO()) == 0
+    assert prerequisite == []
+    assert calls[0][1] == "effects"
+    assert calls[0][2:4] == ["--guard-home", str(tmp_path)]
+    assert calls[0][4:] == ["summary", "--session", "s1", "--json"]
+
 def _metrics(argv: list[str], monkeypatch: pytest.MonkeyPatch) -> tuple[list[list[str]], int, io.StringIO]:
     from codex_plugin_scanner.cli import _build_parser
     from codex_plugin_scanner.guard.cli.commands_router import run_guard_command

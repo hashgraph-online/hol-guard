@@ -557,6 +557,8 @@ mod edge_review_evidence;
 mod edge_session_cascade;
 mod edge_structured;
 mod effect_review_notice;
+mod effects_cli;
+mod effects_report;
 mod encrypted_secret_store;
 mod evaluation_contract;
 mod evaluation_contract_scope;

@@ -307,3 +307,32 @@ fn a_malformed_head_is_refused() {
     let (status, refusal, _) = read_response(&mut stream);
     assert_eq!((status, refusal.as_str()), (400, "broker_bad_request"));
 }
+
+#[test]
+fn a_connection_the_audit_cannot_record_is_never_made() {
+    // S6: with the record store full or locked, the broker reaches nothing:
+    // not a pinned port, and not an unknown host's name.
+    let rig = rig(Config::default());
+    rig.audit.1.store(true, std::sync::atomic::Ordering::SeqCst);
+    let strict = rig.session(Profile::Strict, 4096);
+    let (status, refusal, _) = connect_to(&rig, &strict, &format!("localhost:{}", rig.dev_port));
+    assert_eq!(
+        (status, refusal.as_str()),
+        (502, "broker_audit_unavailable")
+    );
+    let event = rig.audit.wait_for("deny");
+    assert_eq!(event.refusal, Some("broker_audit_unavailable"));
+    assert_eq!(event.upstream_port, None);
+
+    let session = rig.session(Profile::Standard, 4096);
+    let (status, _, stream) = connect_to(&rig, &session, &format!("{UNKNOWN}:443"));
+    assert_eq!(status, 200);
+    let mut tls = box_tls(&rig, stream, UNKNOWN);
+    write!(tls, "GET / HTTP/1.1\r\nHost: {UNKNOWN}\r\n\r\n").unwrap();
+    let (status, refusal, _) = read_response(&mut tls);
+    assert_eq!(
+        (status, refusal.as_str()),
+        (502, "broker_audit_unavailable")
+    );
+    assert_eq!(session.budget().spent(), 0);
+}

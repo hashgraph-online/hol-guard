@@ -438,6 +438,7 @@ pub(crate) fn open_upstream(
     // One deadline covers the lookup and every attempt: a name with many
     // unreachable addresses holds its places for one connect timeout, not
     // one per address.
+    audit::admit(shared.audit.as_ref(), &session.id, route, destination)?;
     let deadline = std::time::Instant::now() + shared.config.connect_timeout;
     let addresses: Vec<SocketAddr> = if destination.host.is_local() {
         destination
@@ -511,6 +512,7 @@ pub fn refusal_text(refusal: Refusal) -> &'static str {
             "HOL Guard's sandbox only reads from hosts this project does not use."
         }
         Refusal::RequestBody => "HOL Guard's sandbox could not check that request body.",
+        Refusal::AuditUnavailable => "HOL Guard's sandbox could not record that connection.",
     }
 }
 

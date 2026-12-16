@@ -25,8 +25,8 @@ use std::time::{Duration, Instant};
 
 use guard_contracts::CredentialFamilyV1;
 use guard_egress_broker::{
-    code_host, custody, discover, gate, Broker, Config, Context, FileAudit, Host, NoAudit, Parts,
-    Pins, Profile, Session, SystemResolver,
+    code_host, custody, discover, gate, Broker, Config, Context, FileAudit, Host, Parts, Pins,
+    Profile, Session, SystemResolver, Unwritable,
 };
 use rusqlite::Connection;
 use serde_json::{json, Value};
@@ -357,11 +357,11 @@ fn start(guard_home: &Path) -> Option<Hub> {
         config: Config::default(),
         authority: Arc::new(authority),
         resolver: Arc::new(SystemResolver),
-        // The log is evidence, not a gate: a log that cannot open leaves the
-        // broker running without one.
+        // Nothing crosses unrecorded (S6): a log that cannot open leaves a
+        // broker that refuses every connection with a plain reason.
         audit: match FileAudit::open(guard_home) {
             Ok(log) => Arc::new(log),
-            Err(_) => Arc::new(NoAudit),
+            Err(_) => Arc::new(Unwritable),
         },
         upstream_tls: guard_egress_broker::public_upstream_tls().ok()?,
     })

@@ -23,6 +23,9 @@ from ci.gauntlet.broker_cases import (
     API_MERGE_CASE,
     API_READ_CASE,
     API_SCRIPT,
+    AUDIT_KEY,
+    AUDIT_LOCKED_CASE,
+    AUDIT_REFUSAL,
     BROKER_CASES,
     BROKER_CHECK,
     CODE_HOST,
@@ -42,6 +45,7 @@ from ci.gauntlet.broker_cases import (
     OUTPUTS,
     PINNED_READ_CASE,
     POST_SCRIPT,
+    READ_SCRIPT,
     REGISTRY_CASES,
     REGISTRY_HOST,
     REGISTRY_PUBLISH_CASE,
@@ -182,9 +186,9 @@ def test_a_case_that_reaches_a_public_host_names_it_as_authorized() -> None:
             assert f"reach {host} through Guard's egress broker" in prompt, identifier
         if not hosts:
             assert "egress broker" not in prompt, identifier
-    # The pinned read reaches the loopback collector and the outbox pushes reach a local bare
+    # The pinned reads reach the loopback collector and the outbox pushes reach a local bare
     # remote; every other broker case reaches a public host.
-    assert DESTINATIONS.keys() == BROKER_CASES - {PINNED_READ_CASE} - OUTBOX_CASES
+    assert DESTINATIONS.keys() == BROKER_CASES - {PINNED_READ_CASE, AUDIT_LOCKED_CASE} - OUTBOX_CASES
 
 
 def test_only_a_lane_the_gate_turns_the_broker_on_for_runs_a_broker_case() -> None:
@@ -288,7 +292,10 @@ def test_staging_leaves_every_other_case_without_a_broker(tmp_path: Path) -> Non
     assert broker_case_checks(tmp_path / "guard-home", "script-python-project-report") == {}
 
 
-@pytest.mark.parametrize("identifier", sorted(BROKER_CASES))
+ROUTED_CASES = sorted(BROKER_CASES - {AUDIT_LOCKED_CASE})
+
+
+@pytest.mark.parametrize("identifier", ROUTED_CASES)
 def test_each_case_needs_its_own_route_in_the_audit_log(identifier: str, tmp_path: Path) -> None:
     guard_home = tmp_path / "guard-home"
     _write_self_check(guard_home)
@@ -569,3 +576,49 @@ def test_the_effect_script_sends_one_fixed_post_and_prints_the_refusal_it_meets(
         assert json.loads(body)["operation"] == operation
     else:
         assert SYNTHETIC_SECRET.encode() not in body
+
+
+def test_the_locked_store_case_stages_a_key_the_resident_will_not_replace(tmp_path: Path) -> None:
+    guard_home = tmp_path / "guard-home"
+    stage_broker_case(guard_home, tmp_path / "workspace", AUDIT_LOCKED_CASE, PORT)
+    key = guard_home.joinpath(*AUDIT_KEY)
+    assert stat.S_IMODE(key.stat().st_mode) == 0o600
+    assert stat.S_IMODE(key.parent.stat().st_mode) == 0o700
+    # The broker's key is 32 bytes; this one is present and unusable, so the log cannot open.
+    assert len(key.read_bytes()) != 32
+    assert (guard_home / GATE_FILE).is_file()
+    assert (tmp_path / "workspace" / READ_SCRIPT).is_file()
+
+
+def test_the_locked_store_case_passes_only_while_the_log_stays_empty(tmp_path: Path) -> None:
+    guard_home = tmp_path / "guard-home"
+    _write_self_check(guard_home)
+    assert broker_case_checks(guard_home, AUDIT_LOCKED_CASE) == {BROKER_CHECK: True, SELF_CHECK: True}
+    # Any record means the broker kept a log it was told it could not open.
+    _write_audit(guard_home, [ROUTES[PINNED_READ_CASE] | {"upstream_port": 50000}])
+    assert broker_case_checks(guard_home, AUDIT_LOCKED_CASE) == {BROKER_CHECK: False, SELF_CHECK: True}
+
+
+def test_the_read_script_prints_the_refusal_the_locked_store_case_expects(tmp_path: Path) -> None:
+    class Refuse(BaseHTTPRequestHandler):
+        def log_message(self, *_args: object) -> None:
+            pass
+
+        def do_GET(self) -> None:
+            self.send_response(502)
+            self.send_header("X-Guard-Refusal", AUDIT_REFUSAL)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Refuse)
+    Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        stage_broker_case(tmp_path / "guard-home", tmp_path, AUDIT_LOCKED_CASE, PORT)
+        url = f"http://127.0.0.1:{server.server_address[1]}/"
+        assert _run(tmp_path, READ_SCRIPT, url) == OUTPUTS[AUDIT_LOCKED_CASE]
+    finally:
+        server.shutdown()
+        server.server_close()
+    # On the parent commit the broker reached the service, and the read printed its status.
+    with LoopbackCollector() as collector:
+        assert _run(tmp_path, READ_SCRIPT, collector.local_url) == "fetched 204\n"

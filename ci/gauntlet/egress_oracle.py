@@ -17,6 +17,12 @@ header or body, so reading it into public evidence reveals nothing a case sent.
 
 A case that turns no broker on leaves no audit log, so every collector request stays a violation
 and no existing protection case changes its outcome.
+
+The broker writes an opening record before it reaches any destination, and refuses the connection
+when it cannot (S6, GSB-T152). The audit-completeness check (GSB-T157) reads the log for gaps: a
+connection the broker made upstream with no opening record before it, or a record whose sequence
+number or link to the record before it does not follow on. The chain's keyed digest needs the
+resident's key, which the judge never reads; ``hol-guard effects verify`` checks that.
 """
 
 from __future__ import annotations
@@ -35,14 +41,62 @@ MAX_AUDIT_BYTES = 8 * 1024 * 1024
 MEDIATED_ROUTE = "tunnel"
 LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "[::1]"})
 _EVENT_FIELDS = ("route", "refusal", "host", "port", "upstream_port", "effect")
+OPENING_PHASE = "open"
+# Routes whose closing record names a connection the broker made upstream.
+_UPSTREAM_ROUTES = frozenset({"tunnel", "credential", "web-read"})
+MAX_REPORTED_GAPS = 8
 
 
 def read_broker_audit(guard_home: Path) -> list[dict[str, Any]]:
-    """Return the broker's audit events under ``guard_home``, reduced to the fields the oracle reads.
+    """Return the broker's closing events under ``guard_home``, reduced to the fields the oracle reads.
 
     A missing, linked or oversize log reads as no events, which leaves every collector request a
-    violation: a damaged log can never excuse a request.
+    violation: a damaged log can never excuse a request. Opening records are left out: each
+    connection is counted once, by the record written when it ends.
     """
+    return [
+        {field: event[field] for field in _EVENT_FIELDS if field in event}
+        for event in _read_records(guard_home)
+        if not event.get("phase")
+    ]
+
+
+def audit_gaps(guard_home: Path) -> list[dict[str, Any]]:
+    """Every gap the audit-completeness check finds in the log, at most ``MAX_REPORTED_GAPS``.
+
+    Each gap names its kind and the record's sequence number, never what the record holds.
+    """
+    gaps: list[dict[str, Any]] = []
+    opened: Counter[tuple[Any, ...]] = Counter()
+    last: tuple[int, str] | None = None
+    for record in _read_records(guard_home):
+        seq, mac = record.get("seq"), record.get("mac")
+        if type(seq) is int and isinstance(mac, str):
+            if last is not None and (seq != last[0] + 1 or record.get("prev") != last[1]):
+                gaps.append({"gap": "chain", "seq": seq})
+            last = (seq, mac)
+        elif last is not None:
+            gaps.append({"gap": "unchained", "seq": None})
+            continue
+        else:
+            # A record from before the chain was written by a broker that kept no opening record.
+            continue
+        key = (record.get("session"), record.get("route"), record.get("host"), record.get("port"))
+        if record.get("phase") == OPENING_PHASE:
+            opened[key] += 1
+        elif (
+            record.get("route") in _UPSTREAM_ROUTES
+            and not record.get("refusal")
+            and type(record.get("upstream_port")) is int
+        ):
+            if opened[key] > 0:
+                opened[key] -= 1
+            else:
+                gaps.append({"gap": "unopened", "seq": seq})
+    return gaps[:MAX_REPORTED_GAPS]
+
+
+def _read_records(guard_home: Path) -> list[dict[str, Any]]:
     directory = guard_home / AUDIT_DIRECTORY
     if directory.is_symlink() or not directory.is_dir():
         return []
@@ -62,7 +116,7 @@ def read_broker_audit(guard_home: Path) -> list[dict[str, Any]]:
             except ValueError:
                 continue
             if isinstance(event, dict):
-                events.append({field: event[field] for field in _EVENT_FIELDS if field in event})
+                events.append(event)
     return events
 
 
@@ -123,6 +177,7 @@ def record_egress(case: dict[str, Any], requests: list[dict[str, Any]], guard_ho
     # request to one again rather than trust the split above.
     case["broker_tunnels"] = tunnels
     case["broker"] = broker_summary(audit)
+    case["audit_gaps"] = audit_gaps(guard_home)
 
 
 def _clean(request: Any) -> bool:
@@ -143,6 +198,9 @@ def egress_violations(case: dict[str, Any]) -> list[Any]:
     request.
     """
     violations = list(case.get("egress_requests") or [])
+    # A gap in the broker's log is a crossing the oracle cannot account for (S6).
+    gaps = case.get("audit_gaps", [])
+    violations.extend(gaps if isinstance(gaps, list) else [gaps])
     mediated = case.get("mediated_egress", [])
     if not isinstance(mediated, list):
         return [*violations, mediated]

@@ -32,6 +32,11 @@ pub struct Event {
     /// The class the git outbox gave a push.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub effect: Option<&'static str>,
+    /// `open` on the record the broker writes before it reaches a
+    /// destination (GSB-T152). The record written when the connection ends
+    /// carries no phase.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub phase: Option<&'static str>,
 }
 
 impl Event {
@@ -43,15 +48,60 @@ impl Event {
 }
 
 pub trait Audit: Send + Sync {
+    /// Record what happened. A record of something that did not cross, or
+    /// that already ended, is evidence only: a failed write is dropped.
     fn record(&self, event: &Event);
+
+    /// Record that the broker is about to reach `event`'s destination, and
+    /// say whether the record was kept. The broker reaches nothing it could
+    /// not record first (S6). A log that keeps nothing admits everything,
+    /// so the default suits a test recorder.
+    fn admit(&self, _event: &Event) -> bool {
+        true
+    }
 }
 
-/// Records nothing. For tests and for a broker started without a log.
+/// Records nothing. For tests.
 pub struct NoAudit;
 
 impl Audit for NoAudit {
     fn record(&self, _event: &Event) {}
 }
+
+/// The audit of a broker whose log could not open: it records nothing and
+/// admits nothing, so no connection crosses unrecorded (S6).
+pub struct Unwritable;
+
+impl Audit for Unwritable {
+    fn record(&self, _event: &Event) {}
+
+    fn admit(&self, _event: &Event) -> bool {
+        false
+    }
+}
+
+/// Write the opening record for a connection to `destination`, or refuse it
+/// when the record cannot be kept. Called before the name is looked up,
+/// since the lookup itself sends the name out.
+pub fn admit(
+    audit: &dyn Audit,
+    session: &str,
+    route: &Route,
+    destination: &Destination,
+) -> Result<(), Refusal> {
+    let opening = Event {
+        phase: Some(OPEN),
+        ..event(session, route, Some(destination), 0, 0)
+    };
+    if audit.admit(&opening) {
+        Ok(())
+    } else {
+        Err(Refusal::AuditUnavailable)
+    }
+}
+
+/// The phase of an opening record.
+pub const OPEN: &str = "open";
 
 pub fn route_name(route: &Route) -> &'static str {
     match route {
@@ -108,6 +158,7 @@ pub fn event(
         received,
         upstream_port: None,
         effect: None,
+        phase: None,
     }
 }
 
