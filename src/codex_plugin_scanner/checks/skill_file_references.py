@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import stat
 from collections.abc import Iterator
 from pathlib import Path, PureWindowsPath
 from urllib.parse import unquote, urlsplit
@@ -57,7 +58,7 @@ def _local_path(target: str) -> str | None:
     return None
 
 
-def _local_markdown_targets(blocks: list[Token], body_start: int) -> Iterator[tuple[str, int | None]]:
+def _local_markdown_targets(blocks: list[Token], body_start: int) -> Iterator[tuple[str, int | None, bool]]:
     for block in blocks:
         if block.type != "inline":
             continue
@@ -76,10 +77,10 @@ def _local_markdown_targets(blocks: list[Token], body_start: int) -> Iterator[tu
                 continue
             local = _local_path(target)
             if local is not None:
-                yield local, line
+                yield local, line, child.type == "image"
 
 
-def _reference_issue(skill_root: Path, target: str) -> str | None:
+def _reference_issue(skill_root: Path, target: str, *, image: bool) -> str | None:
     if not target or "\0" in target:
         return "A Markdown reference has an invalid local path."
     path = Path(target)
@@ -92,8 +93,15 @@ def _reference_issue(skill_root: Path, target: str) -> str | None:
         resolved = (skill_root / path).resolve()
         if not resolved.is_relative_to(skill_root):
             return "A Markdown reference points outside the skill directory."
-        if not resolved.exists():
-            return "A Markdown reference points to an item missing from the skill directory."
+        mode = resolved.stat().st_mode
+        if image and not stat.S_ISREG(mode):
+            return "A Markdown image must point to a regular file in the skill directory."
+        if target.endswith("/") and not stat.S_ISDIR(mode):
+            return "A Markdown reference ends in a slash but does not point to a directory."
+        if not (stat.S_ISREG(mode) or stat.S_ISDIR(mode)):
+            return "A Markdown reference must point to a regular file or directory."
+    except (FileNotFoundError, NotADirectoryError):
+        return "A Markdown reference points to an item missing from the skill directory."
     except (OSError, RuntimeError, ValueError):
         return "A Markdown reference could not be resolved inside the skill directory."
     return None
@@ -114,7 +122,7 @@ def check_skill_file_references(
         )
 
     findings: list[Finding] = []
-    seen: set[str] = set()
+    seen: set[tuple[str, bool]] = set()
     lines = content.splitlines()
     closing = skill_frontmatter_end(lines)
     body_start = closing + 1 if closing is not None else 0
@@ -137,15 +145,16 @@ def check_skill_file_references(
         message = "Local file references may be incomplete because Markdown reached the nesting limit."
         gap = IntegrationResult(name=analyzer_name, status="partial", message=message)
 
-    for target, line in _local_markdown_targets(blocks, body_start):
-        if target in seen:
+    for target, line, image in _local_markdown_targets(blocks, body_start):
+        # A directory can be a link destination but cannot supply an image.
+        if (target, image) in seen:
             continue
         if len(seen) >= _MAX_LOCAL_TARGETS or len(findings) >= _MAX_FINDINGS:
             message = "Local file reference checks reached the scan limit."
             gap = IntegrationResult(name=analyzer_name, status="partial", message=message)
             break
-        seen.add(target)
-        issue = _reference_issue(skill_root, target)
+        seen.add((target, image))
+        issue = _reference_issue(skill_root, target, image=image)
         if issue:
             findings.append(
                 Finding(
