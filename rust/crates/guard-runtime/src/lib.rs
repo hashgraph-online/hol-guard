@@ -373,6 +373,7 @@ mod contained_egress_forward;
 #[cfg(unix)]
 mod contained_egress_self_check;
 mod contained_entry_cli;
+mod sandbox_mode_cli;
 #[cfg(unix)]
 mod contained_op;
 mod contained_output_match;

@@ -4,6 +4,7 @@
 //! the workspace sandbox as issued instead of asking the person. The gate is
 //! off by default and lives in the Guard home (`guard_command::contained_entry`),
 //! where the hook and the sink both read it. This module only edits that file.
+//! `hol-guard sandbox mode` is handed to `sandbox_mode_cli`.
 
 use std::collections::BTreeSet;
 use std::io::Write;
@@ -50,6 +51,9 @@ struct Options {
 
 /// Run `sandbox` with the arguments after it; the process exit code.
 pub(crate) fn run(argv: &[String]) -> i32 {
+    if argv.first().is_some_and(|item| item == "mode") {
+        return crate::sandbox_mode_cli::run(&argv[1..]);
+    }
     let stdout = std::io::stdout();
     let stderr = std::io::stderr();
     let (mut out, mut err) = (stdout.lock(), stderr.lock());
