@@ -17,10 +17,14 @@ use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
-use guard_contracts::{compute_effect_digest, compute_effect_key, EffectClassId, Sha256Hex};
+use guard_contracts::EffectTier;
 use sha2::{Digest, Sha256};
 
-use crate::outbox_classify::{classify, pattern_matches, Facts, PushClass, Screen, Unscreened};
+use crate::effect_release::Release;
+use crate::outbox_classify::{
+    classify_all, pattern_matches, Facts, PushClass, Reached, Screen, Unscreened,
+};
+use crate::outbox_effect::{self, answered_since, effect};
 use crate::outbox_queue::{Entry, Held, Queue, State, Stored};
 use crate::outbox_remote::{Failed, PinnedRemote, Remote, Transport};
 use crate::outbox_staging::{Staging, MAX_PACK};
@@ -155,6 +159,17 @@ impl Answer {
         }
     }
 
+    /// The report a held or blocked push gets, on every attempt.
+    fn held(report: Vec<u8>, class: PushClass, digest: String) -> Self {
+        Answer {
+            status: 200,
+            content_type: Some(RESULT_TYPE.to_owned()),
+            body: report,
+            class: Some(class),
+            digest: Some(digest),
+        }
+    }
+
     pub(crate) fn plain(status: u16, text: &str) -> Self {
         Answer {
             status,
@@ -178,6 +193,26 @@ pub(crate) fn push(
     let Some(parsed) = read_push(&body) else {
         return Answer::plain(400, "Guard could not read this push.\n");
     };
+    // An answer saved since the push was held releases it on this attempt; on
+    // an unattended host one nothing covers is refused. A push that stays
+    // held, or that another request is sending, is answered by its claim.
+    let pending = outbox
+        .queue()
+        .find(&remote.id, &payload)
+        .filter(|(_, entry)| matches!(entry.state, State::Pending(_)))
+        .map(|(d, _)| d.to_owned());
+    if let Some(digest) = pending {
+        match complete(outbox, transport, &digest, false) {
+            Completed::Replayed { class, stored, .. } => {
+                return Answer::stored(stored, class, &digest);
+            }
+            Completed::Refused(class) => {
+                let reason = unattended_reason(class, &digest);
+                return Answer::held(refusal_report(&parsed, &reason), class, digest);
+            }
+            Completed::Busy | Completed::Held => {}
+        }
+    }
     let refused = |reason: &str| Answer {
         status: 200,
         content_type: Some(RESULT_TYPE.to_owned()),
@@ -195,15 +230,29 @@ pub(crate) fn push(
         let _work = outbox.work.lock().unwrap_or_else(|e| e.into_inner());
         stage_and_classify(outbox, transport, remote, pinned, &parsed, &body)
     };
-    let Ok(class) = class else {
+    let Ok((class, reached)) = class else {
         return refused("refused by Guard: the push could not be screened whole");
     };
-    let Some((key, digest)) = effect(class, remote, &parsed, &payload) else {
+    let Some((key, digest, target)) = effect(class, remote, &parsed, &payload) else {
         return Answer::plain(500, "Guard could not name this push.\n");
     };
     let short = &digest[..12];
-    if class == PushClass::Routine {
+    // The session's effect policy may hold a routine push or deny any push,
+    // and may let a relaxable class go on as a routine one does (GSB-T160).
+    let governed = reached.governed(&transport.session.context.effect_policy, class, &target);
+    let blocked = class.blocked() || governed == EffectTier::Denied;
+    let routine = !blocked && governed <= EffectTier::RoutineCrossing;
+    // A held push a saved answer covers goes on as a routine one does. On an
+    // unattended host one nothing covers is refused, not held (GSB-T125).
+    let decided = if blocked || routine {
+        outbox_effect::Decided::ask()
+    } else {
+        outbox_effect::released(transport, class, remote, &parsed, &key, &digest)
+    };
+    let release = decided.release;
+    if routine || release.releases() {
         let (stored, sent) = replay(transport, remote, body.clone());
+        decided.settle(transport, sent);
         if !sent {
             // Nothing reached the remote: the push may be sent again.
             return Answer::stored(stored, class, &digest);
@@ -220,8 +269,10 @@ pub(crate) fn push(
         claim.settle(Some((digest.clone(), entry)));
         return Answer::stored(stored, class, &digest);
     }
-    let reason = if class.blocked() {
+    let reason = if blocked {
         format!("blocked by Guard ({}, effect {short})", class.id())
+    } else if release == Release::Refuse {
+        unattended_reason(class, &digest)
     } else {
         format!(
             "held by Guard for approval ({}, effect {short})",
@@ -229,7 +280,7 @@ pub(crate) fn push(
         )
     };
     let report = refusal_report(&parsed, &reason);
-    if !class.blocked() {
+    if !blocked && release != Release::Refuse {
         // Written before the queue takes the body, which `parsed` borrows.
         // Nothing holds a refused push, so nothing may offer to approve it.
         let full = refused(&format!(
@@ -250,35 +301,86 @@ pub(crate) fn push(
             };
         }
     }
-    Answer {
-        status: 200,
-        content_type: Some(RESULT_TYPE.to_owned()),
-        body: report,
-        class: Some(class),
-        digest: Some(digest),
-    }
+    Answer::held(report, class, digest)
 }
 
-/// Replay a held push once it is authorized. `None` for a digest that is
-/// not held, or that another authorization is already sending. A send
-/// that never reached the remote leaves the push held, to be authorized
-/// again.
+/// The tier `class` lands in once the session's effect policy has read it.
+/// A rule scoped to target digests applies when it names the push's target:
+/// the remote and the refs it updates.
+/// Why a held push is refused on a host where nobody approves (GSB-T125).
+fn unattended_reason(class: PushClass, digest: &str) -> String {
+    format!(
+        "blocked by Guard ({}, effect {}): nobody approves on this host",
+        class.id(),
+        &digest[..12]
+    )
+}
+
+/// A held push's replay: the remote's HTTP status, and whether the push
+/// reached it. One that did not stays held.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Replayed {
+    pub status: u16,
+    pub sent: bool,
+}
+
+/// What became of a held push an authorization was tried on.
+pub(crate) enum Completed {
+    /// Nothing is held under the digest, or another request is sending it.
+    Busy,
+    /// No answer covers it yet: it stays held.
+    Held,
+    /// No answer covers it and nobody answers reviews on this host.
+    Refused(PushClass),
+    /// Released and replayed. A send that never reached the remote holds
+    /// the push again, and the answer that released it is put back.
+    Replayed {
+        class: PushClass,
+        stored: Stored,
+        sent: bool,
+    },
+}
+
+/// Replay a held push a saved answer or grant now covers. The push is owned
+/// before any answer or grant use is spent on it, so a request that loses
+/// the race for it spends nothing; one nothing covers is held again. In a
+/// session with no releaser, nothing is saved to spend: an `authorized`
+/// caller's own authorization releases the push.
 pub(crate) fn complete(
     outbox: &Outbox,
     transport: &Transport<'_>,
     digest: &str,
-) -> Option<(PushClass, Stored)> {
-    let (class, remote, body) = outbox.queue().begin(digest)?;
-    let (stored, sent) = replay(transport, &remote, body.as_ref().clone());
+    authorized: bool,
+) -> Completed {
+    let Some(entry) = outbox.queue().begin(digest) else {
+        return Completed::Busy;
+    };
+    let decided = match transport.session.context.release {
+        None if authorized => outbox_effect::Decided::authorized(),
+        _ => answered_since(transport, &entry, digest),
+    };
+    if !decided.release.releases() {
+        outbox.queue().hold_again(digest);
+        return match decided.release {
+            Release::Refuse => Completed::Refused(entry.class),
+            _ => Completed::Held,
+        };
+    }
+    let (stored, sent) = replay(transport, &entry.remote, entry.body.as_ref().clone());
+    decided.settle(transport, sent);
     if !sent {
         outbox.queue().hold_again(digest);
-        return Some((class, stored));
+    } else {
+        if let Some(parsed) = read_push(&entry.body) {
+            keep_accepted(outbox, &entry.remote, &parsed, &stored);
+        }
+        outbox.queue().complete(digest, stored.clone());
     }
-    if let Some(parsed) = read_push(&body) {
-        keep_accepted(outbox, &remote, &parsed, &stored);
+    Completed::Replayed {
+        class: entry.class,
+        stored,
+        sent,
     }
-    outbox.queue().complete(digest, stored.clone());
-    Some((class, stored))
 }
 
 /// Classify a push from what staging holds once it is brought up to date.
@@ -291,10 +393,10 @@ fn stage_and_classify(
     pinned: bool,
     push: &Push<'_>,
     body: &[u8],
-) -> Result<PushClass, Unscreened> {
+) -> Result<(PushClass, Reached), Unscreened> {
     let known = transport.session.context.credentials.known();
     if known.found_in(body) {
-        return Ok(PushClass::KnownSecret);
+        return Ok((PushClass::KnownSecret, Reached::of(PushClass::KnownSecret)));
     }
     // Room for a fetch and for the pushed pack with its index.
     let need = MAX_PACK + 2 * body.len() as u64;
@@ -340,18 +442,18 @@ fn stage_and_classify(
         known,
         screen: outbox.screen.as_deref().map(|s| s as &Screen),
     };
-    let class = classify(push, &facts);
-    if !matches!(class, Ok(class) if !class.blocked()) {
+    let class = classify_all(push, &facts);
+    if !matches!(class, Ok((class, _)) if !class.blocked()) {
         if let Some(name) = pushed.as_ref().and_then(|p| p.pack.as_deref()) {
             staging.drop_pack(name);
         }
     }
-    let class = class?;
-    Ok(if class.blocked() || synced.is_some() {
-        class
-    } else {
-        class.max(PushClass::Unknown)
-    })
+    let (class, mut reached) = class?;
+    if class.blocked() || synced.is_some() {
+        return Ok((class, reached));
+    }
+    reached.add(PushClass::Unknown);
+    Ok((class.max(PushClass::Unknown), reached))
 }
 
 /// Send a push. The remote's answer, screened for lent values, and whether
@@ -379,33 +481,6 @@ fn replay(transport: &Transport<'_>, remote: &PinnedRemote, body: Vec<u8>) -> (S
         None => failed(),
     };
     (stored, true)
-}
-
-/// The push's effect key and digest. The target names the remote and the
-/// refs; the payload is the push itself.
-fn effect(
-    class: PushClass,
-    remote: &PinnedRemote,
-    push: &Push<'_>,
-    payload: &str,
-) -> Option<(String, String)> {
-    let class_id = EffectClassId::try_from(class.id().to_owned()).ok()?;
-    let mut refs: Vec<&str> = push.updates.iter().map(|u| u.name.as_str()).collect();
-    refs.sort_unstable();
-    let target = hash_hex(&format!("{}\n{}", remote.id, refs.join("\n")))?;
-    let credential = match &remote.remote {
-        Remote::Https { host, .. } => Some(hash_hex(&format!("git-https:{host}"))?),
-        Remote::Local { .. } => None,
-    };
-    let key =
-        compute_effect_key(&class_id, &target, credential.as_ref(), class.conditions()).ok()?;
-    let payload = Sha256Hex::try_from(payload.to_owned()).ok()?;
-    let digest = compute_effect_digest(&key, &payload).ok()?;
-    Some((key.as_str().to_owned(), digest.as_str().to_owned()))
-}
-
-fn hash_hex(text: &str) -> Option<Sha256Hex> {
-    Sha256Hex::try_from(hex::encode(Sha256::digest(text.as_bytes()))).ok()
 }
 
 #[cfg(test)]

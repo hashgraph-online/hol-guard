@@ -16,7 +16,7 @@ from .checks.code_quality import run_code_quality_checks
 from .checks.mcp_security import resolve_mcp_security_context, run_mcp_security_checks
 from .checks.operational_security import run_operational_security_checks
 from .checks.security import run_security_checks
-from .dependency_declarations import read_dependency_declarations
+from .dependency_declarations import dependency_evidence
 from .models import (
     CategoryResult,
     CheckResult,
@@ -95,7 +95,7 @@ def scan_generic_target(target_dir: Path, options: ScanOptions) -> ScanResult:
     )
     findings = tuple(finding for category in categories for check in category.checks for finding in check.findings)
     score = score_categories(categories)
-    dependencies, dependencies_incomplete = read_dependency_declarations(target_dir)
+    dependencies, dependencies_incomplete, sources = dependency_evidence(target_dir)
     return ScanResult(
         score=score,
         grade=get_grade(score),
@@ -114,6 +114,7 @@ def scan_generic_target(target_dir: Path, options: ScanOptions) -> ScanResult:
                 root_path=str(target_dir),
                 dependencies=dependencies,
                 dependencies_incomplete=dependencies_incomplete,
+                dependency_sources=sources,
             ),
         ),
     )

@@ -167,3 +167,78 @@ pub(super) fn credential_masks(
     masks.sort();
     Some(masks)
 }
+
+/// Masks found by the walks, settled for one launch: a Guard home inside the
+/// workspace hidden whole, duplicates and masks inside a hidden directory
+/// dropped. Returns the masks and the committed, secret-free documents they
+/// named, which are bound read-only over themselves instead of hidden.
+pub(super) fn settle(
+    mut masks: Vec<(PathBuf, bool)>,
+    workspace: &Path,
+    guard_home: Option<&Path>,
+) -> (Vec<(PathBuf, bool)>, Vec<PathBuf>) {
+    // A Guard home inside the workspace is hidden whole; the overlay check
+    // refuses any change under it.
+    if let Some(guard_home) = guard_home
+        .and_then(|guard_home| crate::contained_entry::guard_home_within(workspace, guard_home))
+        .filter(|guard_home| guard_home.is_dir())
+    {
+        masks.retain(|(path, _)| !path.starts_with(&guard_home));
+        masks.push((guard_home, true));
+    }
+    masks.sort();
+    masks.dedup();
+    // A mask inside a hidden directory has nothing to mount over.
+    let hidden: Vec<PathBuf> = masks
+        .iter()
+        .filter(|(_, directory)| *directory)
+        .map(|(path, _)| path.clone())
+        .collect();
+    masks.retain(|(path, _)| {
+        !hidden
+            .iter()
+            .any(|directory| path != directory && path.starts_with(directory))
+    });
+    // A committed, secret-free document those patterns name, which the read
+    // review already opens, is bound read-only over itself instead of being
+    // hidden, so a recursive search can read it and nothing can write,
+    // replace or rename it. Only a file the walk itself masked, outside every
+    // hidden directory, is reopened.
+    let documents: Vec<PathBuf> =
+        crate::pretool::search_scope_tracked::sandbox_readable_documents(workspace)
+            .into_iter()
+            .filter(|document| {
+                masks.contains(&(document.clone(), false))
+                    && !masks
+                        .iter()
+                        .any(|(path, directory)| *directory && document.starts_with(path))
+            })
+            .collect();
+    masks.retain(|(path, directory)| *directory || !documents.contains(path));
+    (masks, documents)
+}
+
+/// The mounts for settled masks: an empty read-only directory over each
+/// hidden directory, `/dev/null` over each hidden file, and each reopened
+/// document bound read-only over itself.
+pub(super) fn mount_argv(masks: Vec<(PathBuf, bool)>, documents: Vec<PathBuf>) -> Vec<String> {
+    let mut argv = Vec::new();
+    for (path, directory) in masks {
+        let path = path.to_string_lossy().into_owned();
+        if directory {
+            argv.extend([
+                "--tmpfs".to_owned(),
+                path.clone(),
+                "--remount-ro".to_owned(),
+                path,
+            ]);
+        } else {
+            argv.extend(["--ro-bind".to_owned(), "/dev/null".to_owned(), path]);
+        }
+    }
+    for document in documents {
+        let document = document.to_string_lossy().into_owned();
+        argv.extend(["--ro-bind".to_owned(), document.clone(), document]);
+    }
+    argv
+}

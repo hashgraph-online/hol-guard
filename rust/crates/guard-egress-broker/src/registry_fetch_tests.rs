@@ -56,11 +56,13 @@ fn an_artifact_is_asked_for_with_no_content_coding() {
         b"GET /left-pad/-/left-pad-1.3.0.tgz HTTP/1.1\r\nHost: registry.example.test\r\nAccept-Encoding: gzip\r\nUser-Agent: npm\r\n\r\n",
     )
     .unwrap();
-    let artifact = String::from_utf8(outgoing_head(&head, "registry.example.test", true)).unwrap();
+    let artifact =
+        String::from_utf8(outgoing_head(&head, "registry.example.test", true, None)).unwrap();
     assert!(artifact.contains("Accept-Encoding: identity\r\n"));
     assert!(!artifact.contains("gzip"));
     assert!(artifact.contains("User-Agent: npm\r\n"));
-    let metadata = String::from_utf8(outgoing_head(&head, "registry.example.test", false)).unwrap();
+    let metadata =
+        String::from_utf8(outgoing_head(&head, "registry.example.test", false, None)).unwrap();
     assert!(metadata.contains("gzip"));
 }
 
@@ -96,9 +98,11 @@ fn an_artifact_is_asked_for_whole() {
         b"GET /left-pad/-/left-pad-1.3.0.tgz HTTP/1.1\r\nHost: registry.example.test\r\nRange: bytes=0-9\r\nIf-Range: \"tag\"\r\n\r\n",
     )
     .unwrap();
-    let artifact = String::from_utf8(outgoing_head(&head, "registry.example.test", true)).unwrap();
+    let artifact =
+        String::from_utf8(outgoing_head(&head, "registry.example.test", true, None)).unwrap();
     assert!(!artifact.to_ascii_lowercase().contains("range"));
-    let metadata = String::from_utf8(outgoing_head(&head, "registry.example.test", false)).unwrap();
+    let metadata =
+        String::from_utf8(outgoing_head(&head, "registry.example.test", false, None)).unwrap();
     assert!(metadata.contains("Range: bytes=0-9"));
 }
 
@@ -135,4 +139,50 @@ fn a_redirect_keeps_its_location_whatever_its_body_holds() {
     );
     assert!(read.body.is_empty());
     assert!(!read.complete);
+}
+
+#[test]
+fn a_bound_registry_gets_its_placeholder_exchanged() {
+    let host = crate::Host::parse("registry.example.test").unwrap();
+    let mut exchanges = crate::exchange::Exchanges::default();
+    let placeholder = exchanges
+        .bind(
+            host.clone(),
+            zeroize::Zeroizing::new("synthetic-exchange-value-0002".to_owned()),
+        )
+        .unwrap();
+    let raw = format!(
+        "GET /left-pad/-/left-pad-1.3.0.tgz HTTP/1.1\r\nHost: registry.example.test\r\nAuthorization: Bearer {placeholder}\r\n\r\n"
+    );
+    let head = parse_head(raw.as_bytes()).unwrap();
+    let out = outgoing_head(
+        &head,
+        "registry.example.test",
+        true,
+        Some((&exchanges, &host)),
+    );
+    let out = String::from_utf8(out).unwrap();
+    assert!(out.contains("Authorization: Bearer synthetic-exchange-value-0002\r\n"));
+    assert!(!out.contains(&placeholder));
+    let plain =
+        String::from_utf8(outgoing_head(&head, "registry.example.test", true, None)).unwrap();
+    assert!(plain.contains(&placeholder));
+}
+
+#[test]
+fn only_the_https_port_gets_the_exchange() {
+    let host = crate::Host::parse("registry.example.test").unwrap();
+    let mut exchanges = crate::exchange::Exchanges::default();
+    exchanges
+        .bind(
+            host.clone(),
+            zeroize::Zeroizing::new("synthetic-exchange-value-0002".to_owned()),
+        )
+        .unwrap();
+    let at = |port| crate::host::Destination {
+        host: host.clone(),
+        port,
+    };
+    assert!(exchange_at(&exchanges, &at(443)).is_some());
+    assert!(exchange_at(&exchanges, &at(8443)).is_none());
 }

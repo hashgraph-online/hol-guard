@@ -87,6 +87,7 @@ def native_runner_authority(
     # call cap even a cold capability probe by the caller's remaining time.
     # First-time verifier-key provisioning still has a separate allowance.
     use_bounded_probe = deadline_monotonic is not None and kind in {
+        "continuation_application",
         "harness_diagnostics",
         "fleet_extension_rows",
         "fleet_inventory_rows",

@@ -22,15 +22,15 @@ from codex_plugin_scanner.guard.cloud_control.server_control_connect_flow import
 )
 from codex_plugin_scanner.guard.diagnostics_bridge import shell_command as _shell_command
 from codex_plugin_scanner.guard.harness_context import HarnessContext
-from codex_plugin_scanner.guard.managed_install_proof import (
-    bind_managed_install_proof,
-    verify_managed_install_proof,
-)
 from codex_plugin_scanner.guard.runtime_artifact_reconciliation import (
     repair_failing_managed_harness_hooks,
 )
 from codex_plugin_scanner.guard.store import GuardStore
 from tests import harness_ops_support as harness_support
+from tests.managed_install_proof_support import (
+    bind_managed_install_proof,
+    verify_managed_install_proof,
+)
 
 from .grok_test_support import grok_hook_command_parts, grok_paths
 

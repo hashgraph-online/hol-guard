@@ -1,0 +1,43 @@
+{
+  "schemaVersion": "guard.harness-profile.v1",
+  "id": "harness.cursor",
+  "harness": "cursor",
+  "publisher": {
+    "name": "Anysphere",
+    "verified": false
+  },
+  "platforms": [
+    "macos",
+    "linux",
+    "windows"
+  ],
+  "delivery": [
+    "hook-rewrite"
+  ],
+  "stateLocations": [
+    "{home}/.cursor",
+    "{workspace}/.cursor"
+  ],
+  "providerHosts": [
+    "api2.cursor.sh"
+  ],
+  "ownSandbox": {
+    "present": true,
+    "disableWhenGuardBoxed": {
+      "mechanism": "launch-flag",
+      "name": "--sandbox",
+      "value": "disabled"
+    }
+  },
+  "builtInTools": [
+    {
+      "name": "Shell",
+      "kind": "shell",
+      "fields": {
+        "command": [
+          "command"
+        ]
+      }
+    }
+  ]
+}

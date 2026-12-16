@@ -22,7 +22,7 @@ from codex_plugin_scanner.guard import store_command_activity_privacy, store_rev
 from codex_plugin_scanner.guard.native_guard_store import _raise_for_code
 from codex_plugin_scanner.guard.store import GuardStore
 from codex_plugin_scanner.guard.store_command_activity_wire import shadow_wire
-from tests import native_store_shims
+from tests import guard_command_activity_read_shims, native_store_shims
 
 # pyright: reportAny=false, reportPrivateUsage=false, reportUnknownMemberType=false
 # pyright: reportUnknownVariableType=false, reportUnknownArgumentType=false
@@ -105,7 +105,8 @@ def _cases() -> list[tuple[str, int, dict[str, Any], dict[str, Any]]]:
 def _invoke(store: GuardStore, source: dict[str, Any]) -> object:
     args, kwargs = source.get("args", ()), source.get("kwargs", {})
     # Ops only tests reach have no store wrapper; their shim takes the store first.
-    shim = getattr(native_store_shims, source["method"], None)
+    method = source["method"]
+    shim = getattr(guard_command_activity_read_shims, method, None) or getattr(native_store_shims, method, None)
     if shim is not None:
         return shim(store, *args, **kwargs)
     return getattr(store, source["method"])(*args, **kwargs)
