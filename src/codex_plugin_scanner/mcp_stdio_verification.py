@@ -11,6 +11,7 @@ import tempfile
 from pathlib import Path
 
 from .integrations.scanner_subprocess import run_bounded_scanner_process, scrubbed_scanner_env
+from .mcp_skill_integrity import SkillSnapshot, skill_origin
 from .mcp_stdio_capabilities import (
     _DISCOVERY_FIELDS,
     MCP_PROTOCOL_VERSIONS,
@@ -74,12 +75,24 @@ def probe_mcp_stdio_server(
     server: object,
     *,
     skill_uri: str | None = None,
+    expected_origin: str | None = None,
 ) -> tuple[list[VerificationCase], RuntimeTrace | None]:
     command, command_error = _resolve_mcp_stdio_command(plugin_dir, server)
     if command is None:
         return [
             VerificationCase(
                 "mcp", f"stdio execution:{name}", False, command_error or "Unsafe MCP stdio command", "sandbox"
+            )
+        ], None
+    origin = skill_origin(name, command, skill_uri) if skill_uri is not None else None
+    if expected_origin is not None and origin != expected_origin.lower():
+        return [
+            VerificationCase(
+                "mcp",
+                "Skill origin",
+                False,
+                "Skill address or launch command changed. Server was not started.",
+                "skill-origin-changed",
             )
         ], None
     launch_failure = VerificationCase(
@@ -224,6 +237,7 @@ def probe_mcp_stdio_server(
         digest.update(inventory_hash.encode("ascii"))
     skill_status = None
     manifest_hash = None
+    snapshot = None
     if skill_uri is not None:
         skill_status = "unavailable"
         if result.returncode == 0 and not result.timed_out:
@@ -234,10 +248,12 @@ def probe_mcp_stdio_server(
             else []
         )
         digest.update(json.dumps([name, skill_uri, skill_status, verified_files], ensure_ascii=True).encode("ascii"))
-        if verified_files and discovery_complete:
+        if verified_files and discovery_complete and origin is not None:
             # The trace includes diagnostics and response order, which can change independently of the files.
             manifest = json.dumps(["mcp-skill-v1", name, skill_uri, verified_files], separators=(",", ":"))
             manifest_hash = hashlib.sha256(manifest.encode("ascii")).hexdigest()
+            snapshot = SkillSnapshot(origin, manifest_hash, len(verified_files), *pages.skill_cache(replies))
+            digest.update(json.dumps(snapshot.to_payload(), sort_keys=True).encode("ascii"))
     trace = RuntimeTrace(
         component="mcp",
         name="stdio",
@@ -254,6 +270,7 @@ def probe_mcp_stdio_server(
         discovery_complete=discovery_complete,
         evidence_hash=digest.hexdigest(),
         skill_manifest_sha256=manifest_hash,
+        skill_snapshot=snapshot,
         tool_inventory_sha256=inventory_hash,
         captured_stdout_bytes=stdout_size,
         captured_stderr_bytes=len(stderr),

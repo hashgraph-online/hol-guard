@@ -42,6 +42,24 @@ Critical findings and a failed policy set the weighted score to zero and block t
 
 The verified scan tier requires fresh, complete checks, a passing local behavior receipt, a full source commit and SHA-256 digest, and at least 90 points in both static security and check conformance. The tier describes the observed scan. Confirm publisher ownership and release integrity separately. The weighted score still reflects missing provenance and maintenance evidence.
 
+## Review dependency sources
+
+A release can replace a registry version with a direct download and keep the same
+dependency count. Compare `dependencySources` on the two static receipts. Each
+declaration counts once per scope. A package listed for development and runtime
+contributes twice. The scanner reads `package.json` and `pyproject.toml` offline.
+
+| Field | What to check |
+| --- | --- |
+| `direct` | Review URL and source control references, including repository shorthand. Verify the commit or archive digest. |
+| `local` | Confirm file, link and workspace references resolve inside the intended release. |
+| `exact` | Check simple numeric npm versions and single Python equality pins against the lockfile. |
+| `other` | Review ranges, tags and requirements outside the recognized forms. |
+
+The scanner omits this field for incomplete graphs and when there are no supported
+declarations. Equal totals can hide a package swap. Check the manifest diff for
+specific changes. These counts describe declarations and carry no score credit.
+
 ## Why two scans can score 82 and need different actions
 
 An analyzer can start successfully and still skip files. Check `coverage.analyzerGaps` when
