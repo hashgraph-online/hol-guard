@@ -41,6 +41,8 @@ pub enum PinSource {
     /// The person's own container engine socket (GSB-T223). The broker
     /// reaches it itself; a box never reaches it directly.
     ContainerEngine,
+    /// A host the gate binds a workspace secret to (GSB-T192).
+    SecretDestination,
 }
 
 /// The pin set of one session.

@@ -32,8 +32,12 @@ _METADATA_TEXT_KEYS = (
 )
 
 
-def application_projection(op: str, *, guard_home: Path | None = None, **fields: object) -> dict[str, Any]:
-    payload = native_runner_authority("continuation_application", {"op": op, **fields}, guard_home=guard_home)
+def application_projection(
+    op: str, *, guard_home: Path | None = None, deadline_monotonic: float | None = None, **fields: object
+) -> dict[str, Any]:
+    payload = native_runner_authority(
+        "continuation_application", {"op": op, **fields}, guard_home=guard_home, deadline_monotonic=deadline_monotonic
+    )
     if "error" in payload:
         raise ValueError(payload["error"])
     return payload

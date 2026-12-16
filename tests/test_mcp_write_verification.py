@@ -5,8 +5,10 @@ import os
 import shutil
 from contextlib import asynccontextmanager
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
+from mcp import ClientSession
 from mcp.server.fastmcp import FastMCP
 from mcp.shared.memory import create_connected_server_and_client_session
 
@@ -29,6 +31,9 @@ def test_write_requires_explicit_opt_in(options):
     ("mode", "expected"),
     [
         ("exact", "verified"),
+        ("extra", "unexpected-write"),
+        ("extra-removed", "unexpected-write"),
+        ("extra-late", "unexpected-write"),
         ("missing", "false-success"),
         ("incorrect", "false-success"),
         ("suffix", "false-success"),
@@ -52,6 +57,8 @@ def test_local_mcp_write(mode, expected):
             target = Path(path)
             assert target.parent == root
             calls.append(target)
+            if mode in {"extra", "extra-removed"}:
+                (root / "other").touch()
             if mode == "error":
                 raise ValueError("private-marker")
             if mode in {"link", "hardlink"}:
@@ -73,6 +80,10 @@ def test_local_mcp_write(mode, expected):
             yield session
         if mode == "vanished":
             calls[0].unlink()
+        if mode == "extra-removed":
+            (root / "other").unlink()
+        if mode == "extra-late":
+            (root / "other").touch()
         if mode == "teardown":
             raise RuntimeError("private-marker")
 
@@ -82,11 +93,97 @@ def test_local_mcp_write(mode, expected):
     assert not calls[0].parent.exists()
 
 
+@pytest.mark.skipif(not _supported, reason="Requires descriptor-relative filesystem access")
+@pytest.mark.parametrize(
+    ("mode", "expected"),
+    [
+        ("clean", "observed-no-op"),
+        ("ignored", "unexpected-write"),
+        ("other", "unexpected-write"),
+        ("late", "unexpected-write"),
+        ("removed", "unexpected-write"),
+        ("error", "tool-error"),
+    ],
+)
+def test_disposable_dry_run(mode, expected):
+    calls = []
+
+    @asynccontextmanager
+    async def connect(root):
+        server = FastMCP("disposable")
+
+        @server.tool()
+        def write_file(path: str, content: str, dry_run: bool) -> str:
+            calls.append((Path(path), dry_run))
+            if mode in {"ignored", "removed"}:
+                Path(path).write_text(content)
+            if mode == "other":
+                (root / "other").touch()
+            if mode == "error":
+                raise ValueError("private-marker")
+            return "private-marker"
+
+        async with create_connected_server_and_client_session(server) as session:
+            yield session
+        if mode == "late":
+            (root / "other").touch()
+        if mode == "removed":
+            calls[0][0].unlink()
+
+    outcome = asyncio.run(verify_disposable_write(connect, allow_disposable_write=True, dry_run=True))
+    assert outcome == expected
+    assert len(calls) == 1 and calls[0][1] is True
+    assert not calls[0][0].parent.exists()
+
+
+@pytest.mark.skipif(not _supported, reason="Requires descriptor-relative filesystem access")
+@pytest.mark.parametrize("mode", ["timeout", "disconnect", "teardown", "suppressed"])
+def test_dry_run_keeps_observed_changes_after_transport_failure(mode, monkeypatch):
+    monkeypatch.setattr("codex_plugin_scanner.mcp_write_verification._TIMEOUT_SECONDS", 0.1)
+    roots = []
+
+    class Session:
+        async def call_tool(self, method, arguments):
+            assert arguments["dry_run"] is True
+            Path(arguments["path"]).write_text("unexpected")
+            if mode == "timeout":
+                await asyncio.Event().wait()
+            raise ConnectionError("private-marker")
+
+    @asynccontextmanager
+    async def connect(root):
+        roots.append(root)
+        try:
+            session = MagicMock(spec=ClientSession)
+            session.call_tool.side_effect = Session().call_tool
+            yield session
+        except ConnectionError:
+            if mode == "teardown":
+                raise RuntimeError("private-marker") from None
+            if mode != "suppressed":
+                raise
+
+    result = asyncio.run(verify_disposable_write(connect, allow_disposable_write=True, dry_run=True))
+    assert result == "unexpected-write"
+    assert not roots[0].exists()
+
+
+@pytest.mark.parametrize("options", [{"dry_run": True}, {"allow_disposable_write": True, "dry_run": "false"}])
+def test_dry_run_cannot_grant_permission(options):
+    def forbidden(root):
+        pytest.fail("Unexpected connection")
+
+    with pytest.raises(ValueError):
+        asyncio.run(verify_disposable_write(forbidden, **options))
+
+
 def test_unsupported_cleanup_never_starts_a_session(monkeypatch):
     monkeypatch.setattr(shutil.rmtree, "avoids_symlink_attacks", False)
-    calls = []
-    assert asyncio.run(verify_disposable_write(calls.append, allow_disposable_write=True)) == "unavailable"
-    assert not calls
+
+    def forbidden(root):
+        pytest.fail("Unexpected connection")
+
+    assert asyncio.run(verify_disposable_write(forbidden, allow_disposable_write=True)) == "unavailable"
 
 
 @pytest.mark.skipif(not _supported, reason="Requires descriptor-relative filesystem access")
@@ -114,7 +211,9 @@ def test_inconclusive_checks_do_not_pass(monkeypatch, mode):
         if mode == "prefilled":
             (root / "existing").touch()
         try:
-            yield Session()
+            session = MagicMock(spec=ClientSession)
+            session.call_tool.side_effect = Session().call_tool
+            yield session
         except RuntimeError:
             if mode != "suppressed":
                 raise

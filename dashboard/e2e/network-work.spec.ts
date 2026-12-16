@@ -7,8 +7,8 @@ import { defaultSettingsPayload } from "./fixture-states";
 test("work requests send only bounded terms through the approved context hook", async ({ page }) => {
   await openEnabledNetworks(page);
   const digest = "d".repeat(64);
-  const binding = { effect_digest: digest };
-  const envelope = { network_id: "alpha", epoch: 3, recipient_key_id: "peer-a", ciphertext: "sealed", expires_at: "" };
+  const binding = { network_id: "alpha", recipient_key_id: "peer-a", effect_digest: digest };
+  const envelope = { message_id: "work", network_id: "alpha", epoch: 3, recipient_key_id: "peer-a", ciphertext: "sealed", expires_at: "" };
   const actions: string[] = [];
   let stale = true;
   let expireDuringApproval = true;
@@ -31,7 +31,7 @@ test("work requests send only bounded terms through the approved context hook", 
     }
     return route.fulfill({ json: { schema: "guard-cigar-workspace-result.v1", data_role: true,
       result: input.action === "list" ? { scopes: [{ scope_id: "scope", app: "dashboard", workspace: "Design project",
-        revoked: false, retained_contexts: 0, policy_revision: digest, sources: [] }] } : { binding } } });
+        revoked: false, retained_contexts: 0, policy_revision: digest, sources: [] }] } : { binding, status: { message_id: envelope.message_id } } } });
   });
   await page.route("**/v1/agent-network/encrypt", route => {
     const draft = route.request().postDataJSON().context_documents;
@@ -50,7 +50,7 @@ test("work requests send only bounded terms through the approved context hook", 
   await page.route("**/v1/agent-network/hooks/effect", route => {
     expect(route.request().postDataJSON()).toEqual({ effect: "Submit", binding });
     actions.push("submit");
-    return route.fulfill({ json: { review: { decision: "allow" }, dispatch: { state: "accepted" } } });
+    return route.fulfill({ json: { review: { decision: "allow" }, dispatch: { message_id: envelope.message_id, state: "accepted" } } });
   });
   await page.getByText("Browse Networks", { exact: true }).click();
   await page.getByRole("list", { name: "Local Networks" }).getByRole("button", { name: "Design" }).click();

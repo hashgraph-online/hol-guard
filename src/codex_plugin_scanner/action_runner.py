@@ -20,7 +20,7 @@ from .action_environment import drop_external_analyzer_credentials
 from .action_policy_inputs import read_release_baseline, with_action_policy
 from .action_report_native import NativeActionReportError
 from .action_scan_reports import action_report_findings, prepare_action_scan_reports
-from .cli_ui import build_verification_text
+from .action_verify_report import prepare_verify_report
 from .config import ConfigError, load_scanner_config
 from .contributor_review import NativeContributorReviewUnavailableError, contributor_review_lines
 from .github_reporting import (
@@ -53,7 +53,7 @@ from .submission import (
     normalize_github_api_base_url,
     resolve_submission_metadata,
 )
-from .verification import build_verification_payload, verify_plugin
+from .verification import verify_plugin
 
 
 def _parse_csv(value: str) -> tuple[str, ...]:
@@ -158,13 +158,6 @@ def _build_scan_args(
         cisco_policy=cisco_policy,
         trust_repository_policy=trust_repository_policy,
     )
-
-
-def _render_verify_output(verification, *, output_format: str) -> str:
-    payload = build_verification_payload(verification)
-    if output_format == "json":
-        return json.dumps(payload, indent=2)
-    return build_verification_text(payload)
 
 
 def _render_lint_output(result, *, output_format: str, profile: str, policy_pass: bool) -> str:
@@ -888,7 +881,11 @@ def main() -> int:
         if scan_scope == "repository":
             local_plugin_count = len(verification.plugin_results)
             skipped_target_count = len(verification.skipped_targets)
-        verification_payload = build_verification_payload(verification)
+        try:
+            verification_payload, rendered = prepare_verify_report(verification, output_format)
+        except QualityArtifactProjectionError:
+            print("Verification report unavailable. Run verify locally for details.", file=sys.stderr)
+            return finish(2)
         if manage_pr_comment and github_api_url_error is None and github_repository and github_token:
             try:
                 pr_comment_body = build_verify_pr_comment_body(
@@ -900,7 +897,6 @@ def main() -> int:
             except NativePrCommentProjectionError as error:
                 print(str(error), file=sys.stderr)
                 return 2
-        rendered = _render_verify_output(verification, output_format=output_format)
         verify_pass_for_summary = verification.verify_pass
         if output_path:
             target = Path(output_path)

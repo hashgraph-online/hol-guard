@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import multiprocessing
 import queue
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import InitVar, dataclass, replace
 from datetime import datetime, timezone
-from typing import Any, Generic, Literal, TypeVar
+from typing import TYPE_CHECKING, Any, Generic, Literal, TypeVar
 
 from .native_continuation_authority import (
     application_projection,
@@ -17,6 +18,21 @@ from .native_continuation_authority import (
     offer_wire,
     result_dto,
 )
+
+if TYPE_CHECKING:
+    from .codex_resume import StoreContinuationPlan
+
+
+class _Cancellation(threading.Event):
+    def __init__(self, cancelled: Callable[[], bool]) -> None:
+        super().__init__()
+        self._cancelled = cancelled
+
+    def is_set(self) -> bool:
+        if not super().is_set() and self._cancelled():
+            self.set()
+        return super().is_set()
+
 
 ContinuationCapability = Literal["suspended-response", "session-resume", "retry-only", "unsupported"]
 ContinuationStatus = Literal[
@@ -95,15 +111,17 @@ class ContinuationCoordinator(Generic[ExecutionPlan]):
     def __init__(
         self,
         *,
-        record_attempt: AttemptSink,
-        notify_manual_retry: FallbackNotifier,
+        record_attempt: AttemptSink | None = None,
+        notify_manual_retry: FallbackNotifier | None = None,
+        store_plan: StoreContinuationPlan | None = None,
         isolated_plan: ExecutionPlan | None = None,
         isolated_runner: IsolatedRunner[ExecutionPlan] | None = None,
         attached_hook_waits: bool = False,
         now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
     ) -> None:
-        self._record_attempt: AttemptSink = record_attempt
-        self._notify_manual_retry: FallbackNotifier = notify_manual_retry
+        self._record_attempt = record_attempt
+        self._notify_manual_retry = notify_manual_retry
+        self._store_plan = store_plan
         self._isolated_plan: ExecutionPlan | None = isolated_plan
         self._isolated_runner: IsolatedRunner[ExecutionPlan] | None = isolated_runner
         self._attached_hook_waits: bool = attached_hook_waits
@@ -117,24 +135,49 @@ class ContinuationCoordinator(Generic[ExecutionPlan]):
         action: ContinuationAction,
         timeout_seconds: float,
         cancelled: Callable[[], bool] = lambda: False,
-        _admitted_dispatch: dict[str, Any] | None = None,
     ) -> ContinuationResult:
+        if self._record_attempt is None or self._notify_manual_retry is None:
+            raise ValueError("standalone continuation requires attempt and notification handlers")
         if timeout_seconds <= 0:
             raise ValueError("continuation timeout must be positive")
-        # Standalone coordinators and earlier stores have no admission plan.
-        plan = _admitted_dispatch
-        if plan is None:
-            plan = application_projection(
-                "dispatch",
-                offer=offer_wire(offer),
-                action=action,
-                now=self._now().isoformat(),
-                attached_hook_waits=self._attached_hook_waits,
-            )
+        plan = self._dispatch(offer, action)
         key = (offer.correlation_id, action, plan["identity_hash"])
         previous = self._completed.get(key)
         if previous is not None:
             return previous
+        result = self.execute_admitted(
+            offer, action=action, timeout_seconds=timeout_seconds, cancelled=cancelled, dispatch=plan
+        )
+        effects = plan["effects"][result.status]
+        self._record_attempt(offer, action, result)
+        if effects["cache"]:
+            self._completed[key] = result
+        if effects["notify"]:
+            self._notify_manual_retry(offer, result)
+        return result
+
+    def _dispatch(self, offer: ContinuationOffer, action: ContinuationAction) -> dict[str, Any]:
+        return application_projection(
+            "dispatch",
+            offer=offer_wire(offer),
+            action=action,
+            now=self._now().isoformat(),
+            attached_hook_waits=self._attached_hook_waits,
+        )
+
+    def execute_admitted(
+        self,
+        offer: ContinuationOffer,
+        *,
+        action: ContinuationAction,
+        timeout_seconds: float,
+        cancelled: Callable[[], bool],
+        dispatch: dict[str, Any] | None,
+    ) -> ContinuationResult:
+        """Execute the plan. The admitting store owns persistence and publication."""
+        if timeout_seconds <= 0:
+            raise ValueError("continuation timeout must be positive")
+        plan = dispatch if dispatch is not None else self._dispatch(offer, action)
         interrupted = (plan["check_cancel"] and cancelled()) or (plan["recheck_cancel"] and cancelled())
         result = result_dto(plan["cancelled" if interrupted else "result"])
         adapter = result is None
@@ -151,11 +194,6 @@ class ContinuationCoordinator(Generic[ExecutionPlan]):
         effects = plan["effects"].get(result.status)
         if effects is None or (adapter and not effects["adapter"]):
             raise ValueError("continuation adapter returned a non-terminal status")
-        self._record_attempt(offer, action, result)
-        if effects["cache"]:
-            self._completed[key] = result
-        if effects["notify"]:
-            self._notify_manual_retry(offer, result)
         return result
 
     def _run_bounded_adapter(
@@ -178,6 +216,33 @@ class ContinuationCoordinator(Generic[ExecutionPlan]):
             if evidence is None:
                 raise ValueError("missing continuation failure evidence")
             return replace(evidence, completed_at=self._now())
+
+        if self._store_plan is not None:
+            from .codex_resume import run_store_continuation_plan
+            from .native_process_stop_scope import native_process_stop_scope
+
+            deadline = time.monotonic() + timeout_seconds
+            stop = _Cancellation(cancelled)
+            try:
+                with native_process_stop_scope(stop):
+                    answer = run_store_continuation_plan(
+                        self._store_plan,
+                        offer,
+                        action,
+                        timeout_seconds,
+                        stop_event=stop,
+                        deadline=deadline,
+                        preserve_claim=True,
+                    )
+            except (OSError, RuntimeError, TypeError, ValueError):
+                answer = None
+            if answer is not None and answer.status in ("resumed", "already_resumed"):
+                return answer
+            if stop.is_set():
+                return failure("cancelled")
+            if time.monotonic() >= deadline:
+                return failure("timeout")
+            return answer if answer is not None else failure("adapter_error")
 
         if self._isolated_plan is None or self._isolated_runner is None:
             return failure("unavailable")

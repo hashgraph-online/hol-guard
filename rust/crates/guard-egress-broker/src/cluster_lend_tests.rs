@@ -169,3 +169,54 @@ fn a_host_already_lent_to_keeps_its_own_credential() {
     let kept = credentials.lent(&host).unwrap();
     assert_eq!(kept.family(), CredentialFamilyV1::PackageRegistry);
 }
+
+/// A read the cluster rule lends also passes the effect classifier, so the
+/// broker forwards it rather than holding it as an unknown effect.
+#[test]
+fn a_lent_read_passes_the_effect_classifier() {
+    use crate::http_effect::{self, CredentialRequest, PackCatalog};
+    let packs = PackCatalog::empty();
+    for (method, target) in [
+        ("GET", "/api/v1/nodes"),
+        (
+            "GET",
+            "/apis/apps/v1/namespaces/default/deployments?watch=1",
+        ),
+        ("HEAD", "/api/v1/nodes"),
+        ("GET", "/version"),
+    ] {
+        let usage = verdict(
+            &head(&format!("{method} {target} HTTP/1.1\r\nHost: {SERVER}")),
+            b"",
+        );
+        assert_eq!(usage, Use::Lend, "{target}");
+        let request = CredentialRequest {
+            family: CredentialFamilyV1::ClusterApi,
+            usage,
+            host: SERVER,
+            method,
+            target,
+            body: b"",
+            credential: true,
+        };
+        let effect = http_effect::credential(&packs, &request);
+        assert_eq!(effect.id, "cluster.api.read", "{target}");
+        assert!(effect.passes(), "{target}");
+    }
+    let usage = verdict(
+        &head(&format!(
+            "DELETE /api/v1/namespaces/default/pods/web-0 HTTP/1.1\r\nHost: {SERVER}"
+        )),
+        b"",
+    );
+    let request = CredentialRequest {
+        family: CredentialFamilyV1::ClusterApi,
+        usage,
+        host: SERVER,
+        method: "DELETE",
+        target: "/api/v1/namespaces/default/pods/web-0",
+        body: b"",
+        credential: true,
+    };
+    assert!(!http_effect::credential(&PackCatalog::empty(), &request).passes());
+}

@@ -19,7 +19,9 @@
 //! This module only names classes. The caller refuses anything held or
 //! denied with the refusal it already uses for that route.
 
-use guard_contracts::{ActionClassV2, CredentialFamilyV1, EffectRegistry, EffectTier};
+use guard_contracts::{
+    ActionClassV2, CredentialFamilyV1, EffectPolicySet, EffectRegistry, EffectTier,
+};
 
 use crate::credential::Use;
 
@@ -56,6 +58,10 @@ pub fn unknown_tier(crossing: Crossing) -> Option<EffectTier> {
 pub struct Classified {
     pub id: &'static str,
     pub tier: EffectTier,
+    /// The other class that named the request, when a built-in rule and a
+    /// cloud action pack both did and `id` won. A policy rule on it still
+    /// applies.
+    pub also: Option<&'static str>,
 }
 
 impl Classified {
@@ -143,15 +149,25 @@ impl PackCatalog {
         target: &str,
         lent: bool,
     ) -> Option<&'static str> {
+        let registry = EffectRegistry::built_in();
+        self.classes(host, method, target, lent)
+            .into_iter()
+            .max_by_key(|id| registry.tier(id))
+    }
+
+    /// Every class a matching action names, so a policy rule on one that
+    /// is not the strictest still reads the request.
+    pub fn classes(&self, host: &str, method: &str, target: &str, lent: bool) -> Vec<&'static str> {
         let host = host.to_ascii_lowercase();
         let method = if method.eq_ignore_ascii_case("HEAD") {
             "GET".to_owned()
         } else {
             method.to_ascii_uppercase()
         };
-        let segments = segments(target)?;
+        let Some(segments) = segments(target) else {
+            return Vec::new();
+        };
         let segments: Vec<&str> = segments.iter().map(String::as_str).collect();
-        let registry = EffectRegistry::built_in();
         self.routes
             .iter()
             .filter(|route| route.method == method && host_matches(route, &host))
@@ -163,7 +179,7 @@ impl PackCatalog {
                     route.class
                 }
             })
-            .max_by_key(|id| registry.tier(id))
+            .collect()
     }
 }
 
@@ -207,9 +223,10 @@ pub struct CredentialRequest<'a> {
 fn stricter(built_in: &'static str, pack: Option<&'static str>, crossing: Crossing) -> Classified {
     let registry = EffectRegistry::built_in();
     let mut id = built_in;
-    if let Some(pack) = pack {
+    let mut also = pack.filter(|pack| *pack != built_in);
+    if let Some(pack) = also {
         if registry.tier(pack) > registry.tier(built_in) {
-            id = pack;
+            (id, also) = (pack, Some(built_in));
         }
     }
     let mut tier = if id == UNKNOWN {
@@ -221,7 +238,7 @@ fn stricter(built_in: &'static str, pack: Option<&'static str>, crossing: Crossi
     if crossing == Crossing::Unpinned && tier == EffectTier::HeldCrossing {
         tier = EffectTier::Denied;
     }
-    Classified { id, tier }
+    Classified { id, tier, also }
 }
 
 /// The class the family's own rule gives a request.
@@ -235,6 +252,10 @@ fn built_in_class(request: &CredentialRequest<'_>) -> &'static str {
         (CredentialFamilyV1::CodeHostApi, Use::Lend) => "code-host.api.write",
         (CredentialFamilyV1::CodeHostApi, Use::Held) => "code-host.api.held",
         (CredentialFamilyV1::CodeHostApi, Use::Pass) if read => WEB_READ_PINNED,
+        // The cloud verdict lends only a single action it reads as a read.
+        (CredentialFamilyV1::CloudCli, Use::Lend) => "cloud.api.read",
+        // The cluster verdict lends only a read of the API's own paths.
+        (CredentialFamilyV1::ClusterApi, Use::Lend) => "cluster.api.read",
         (CredentialFamilyV1::PackageRegistry, Use::Lend) => "package.install.fetch",
         (CredentialFamilyV1::PackageRegistry, Use::Pass) if read => WEB_READ_PINNED,
         (CredentialFamilyV1::PackageRegistry, Use::Pass) => "package.install.audit",
@@ -409,6 +430,13 @@ fn accepts(piece: &Piece, segment: &str) -> bool {
         Piece::Many => !segment.is_empty(),
     }
 }
+
+#[path = "http_effect_govern.rs"]
+mod govern;
+pub(crate) use govern::credential_governed;
+#[cfg(test)]
+use govern::credential_under;
+pub use govern::governed;
 
 #[cfg(test)]
 #[path = "http_effect_tests.rs"]

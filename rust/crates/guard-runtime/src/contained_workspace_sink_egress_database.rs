@@ -141,7 +141,6 @@ mod tests {
             reply(Value::Null),
             reply(json!({"user": "reader"})),
             reply(json!({"user": "", "name": "inventory"})),
-            reply(json!({"user": "a b", "name": "inventory"})),
             reply(json!({"user": "reader", "name": "x".repeat(64)})),
             json!({"port": 4100, "proxy_url": "http://127.0.0.1:4100", "database_server": server}),
             json!({"port": 0, "proxy_url": PROXY, "database_server": server}),

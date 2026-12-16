@@ -2,6 +2,14 @@
 use super::{make_result, project, request_offer, snapshot, KindResult, ERR_INVALID};
 use serde_json::{json, Value};
 
+pub(super) fn replay_completed_at(value: &str) -> Option<String> {
+    // Preserve the established spelling; older stored rows can also use
+    // offset seconds or a comma fraction accepted by the store parser.
+    guard_contracts::canonical_utc_timestamp(value)
+        .and_then(|canonical| crate::guard_store_json::add_seconds_isoformat(&canonical, 0))
+        .or_else(|| crate::guard_store_json::add_seconds_utc_isoformat(value, 0))
+}
+
 pub(crate) fn offer_fields(offer: &Value) -> Value {
     json!({
         "correlationId": offer["correlation_id"],

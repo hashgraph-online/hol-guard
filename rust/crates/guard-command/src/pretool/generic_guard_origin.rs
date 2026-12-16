@@ -30,28 +30,56 @@ const STATE_REASON: &str = "HOL Guard refused a tool call that writes Guard's ow
 pub(super) fn refusal(
     action: &PreToolActionV1,
     signals: &GenericSignals,
+    cwd: Option<&str>,
+    home_dir: Option<&str>,
 ) -> Option<PreToolResultV1> {
     if names_guard_origin(signals) {
         return Some(generic_result(action.clone(), "block", REASON_CODE, REASON));
     }
-    (action.action_type == PreToolActionTypeV1::FileWrite && writes_guard_home(signals))
-        .then(|| generic_result(action.clone(), "block", STATE_REASON_CODE, STATE_REASON))
+    (action.action_type == PreToolActionTypeV1::FileWrite
+        && writes_guard_home(signals, cwd, home_dir))
+    .then(|| generic_result(action.clone(), "block", STATE_REASON_CODE, STATE_REASON))
 }
 
-/// Whether an absolute path the call names lies in the active Guard home,
-/// as named or as resolved. A relative path is left to the write review.
-fn writes_guard_home(signals: &GenericSignals) -> bool {
+/// Whether a path the call names lies in the active Guard home, as named or
+/// as resolved. A relative path is read from the call's working directory;
+/// without one it is left to the write review. A leading `~` is the home
+/// folder, as a tool that expands it would read it.
+fn writes_guard_home(signals: &GenericSignals, cwd: Option<&str>, home_dir: Option<&str>) -> bool {
     let Some(home) = current_guard_home() else {
         return false;
     };
     let mut homes = vec![normalized(&home)];
     homes.extend(std::fs::canonicalize(&home).ok());
+    // A Guard home that is the home folder itself, or holds it, would turn
+    // every `~` write into a state write; those stay with the write review.
+    let user_home = home_dir
+        .map(Path::new)
+        .filter(|user| user.is_absolute() && !normalized(user).starts_with(&homes[0]));
     signals
         .path_values
         .iter()
-        .map(Path::new)
-        .filter(|path| path.is_absolute())
+        .filter_map(|value| {
+            if value == "~" {
+                return user_home.map(Path::to_path_buf);
+            }
+            if let Some(rest) = value.strip_prefix("~/") {
+                // `~//x` is still under the user home; joining an absolute
+                // rest would replace the home instead.
+                let rest = rest.trim_start_matches('/');
+                return user_home.map(|user| user.join(rest));
+            }
+            let path = Path::new(value);
+            if path.is_absolute() {
+                Some(path.to_path_buf())
+            } else {
+                cwd.map(Path::new)
+                    .filter(|cwd| cwd.is_absolute())
+                    .map(|cwd| cwd.join(path))
+            }
+        })
         .flat_map(|path| {
+            let path = path.as_path();
             let named = normalized(path);
             let folded = resolved(&named);
             // The system follows a link before it applies a later `..`, so

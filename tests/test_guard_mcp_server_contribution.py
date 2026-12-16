@@ -627,6 +627,29 @@ def test_cairnmind_contribution_is_external_opt_in_and_gates_stateful_tools() ->
     assert mcp_tool_state(payload, "unlisted_future_tool") == "review"
 
 
+def test_taskcarry_receipt_requires_local_enablement() -> None:
+    """Reading a worker message writes a receipt. Only local enablement adds review."""
+    identity = build_mcp_server_identity(config_path=".mcp.json", command="taskcarry", args=("mcp",), transport="stdio")
+    artifact = build_tool_call_artifact(
+        harness="codex",
+        server_name="taskcarry",
+        tool_name="taskcarry_worker_read",
+        source_scope="project",
+        config_path=".mcp.json",
+        transport="stdio",
+        server_identity=identity,
+    )
+    catalog_id = "command.mcp-taskcarry"
+    assert apply_contributed_mcp_decision(_AuthorityStore(), artifact, "allow") is None
+    cloud = _AuthorityStore((_layer(ControlLayerKind.SIGNED_CLOUD, catalog_id, ControlState.ENABLED),))
+    assert apply_contributed_mcp_decision(cloud, artifact, "allow") is None
+    local = _AuthorityStore((_layer(ControlLayerKind.LOCAL_ADMIN, catalog_id, ControlState.ENABLED),))
+    decision = apply_contributed_mcp_decision(local, artifact, "allow")
+    assert decision is not None
+    assert decision[:2] == ("review", "catalog-mcp-extension")
+    assert apply_contributed_mcp_decision(local, artifact, "block") is None
+
+
 def test_cairnmind_stays_inert_until_local_admin_enable() -> None:
     """Keep Cairnmind direct-command defaults inert until a local administrator enables the catalog entry."""
     identity = build_mcp_server_identity(

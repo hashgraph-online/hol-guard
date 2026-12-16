@@ -54,6 +54,9 @@ pub struct Cluster {
     /// TLS toward the server: its own authority, and the client
     /// certificate when that is the credential.
     upstream: Arc<rustls::ClientConfig>,
+    /// The namespace the same configuration's context selects, so the box
+    /// never pairs this server with a namespace another context named.
+    namespace: Option<String>,
 }
 
 impl std::fmt::Debug for Cluster {
@@ -117,11 +120,23 @@ impl Cluster {
             port,
             lent,
             upstream: Arc::new(config),
+            namespace: None,
         })
     }
 
     pub fn host(&self) -> &Host {
         &self.host
+    }
+
+    /// Records the namespace read from the configuration this cluster came
+    /// from.
+    pub fn with_namespace(mut self, namespace: Option<String>) -> Self {
+        self.namespace = namespace;
+        self
+    }
+
+    pub fn namespace(&self) -> Option<&str> {
+        self.namespace.as_deref()
     }
 
     pub fn port(&self) -> u16 {

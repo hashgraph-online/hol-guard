@@ -448,3 +448,33 @@ fn a_spent_allow_once_put_back_as_signed_releases_its_digest_once_more() {
     assert_eq!(again(), Release::Once);
     assert_eq!(again(), Release::Ask);
 }
+
+#[test]
+fn a_backlog_of_old_holds_never_hides_the_newest_review() {
+    let store = Store::new("backlog");
+    let digits: Vec<char> = "0123456789abcdef".chars().collect();
+    let mut last = None;
+    for (index, (target, payload)) in digits
+        .iter()
+        .flat_map(|t| digits.iter().map(move |p| (*t, *p)))
+        .take(101)
+        .enumerate()
+    {
+        let effect = held(
+            binding("git.push.protected", target, payload),
+            EffectTier::HeldCrossing,
+        );
+        record(
+            &store.connection,
+            Some(&material(7)),
+            &effect,
+            &format!("2026-12-14T12:{:02}:{:02}+00:00", index / 60, index % 60),
+        )
+        .unwrap();
+        last = Some(effect.binding.digest);
+    }
+    let listed = pending(&store.connection).unwrap();
+    assert_eq!(listed.len(), 100);
+    // Still oldest first, and the one held last is on the list.
+    assert_eq!(listed.last().map(|r| r.effect_digest.clone()), last);
+}

@@ -31,6 +31,8 @@ mod effect_documents;
 pub use effect_documents::*;
 mod effect_model;
 pub use effect_model::*;
+mod effect_policy;
+pub use effect_policy::*;
 mod effect_registry;
 pub use effect_registry::*;
 mod effect_review;

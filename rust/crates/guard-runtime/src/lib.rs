@@ -425,6 +425,7 @@ mod continuation_lineage;
 mod continuation_metadata;
 mod continuation_resolution_copy;
 mod continuation_store;
+mod continuation_worker_client;
 #[cfg(test)]
 mod contributed_mcp_catalog_test_support;
 mod contributed_mcp_decision_op;
@@ -557,6 +558,8 @@ mod edge_review_evidence;
 mod edge_session_cascade;
 mod edge_structured;
 mod effect_review_notice;
+mod effects_cli;
+mod effects_report;
 mod encrypted_secret_store;
 mod evaluation_contract;
 mod evaluation_contract_scope;
@@ -691,7 +694,7 @@ mod guard_store_contained_root;
 mod guard_store_continuity_write;
 mod guard_store_db;
 mod guard_store_devices;
-mod guard_store_effect_legacy;
+mod guard_store_effect_command_reach;
 mod guard_store_effect_ops;
 mod guard_store_effect_presence;
 mod guard_store_effect_reviews;
@@ -704,6 +707,7 @@ mod guard_store_egress_database;
 mod guard_store_egress_outbox;
 mod guard_store_egress_packs;
 mod guard_store_egress_registry;
+mod guard_store_egress_secrets;
 mod guard_store_egress_session;
 mod guard_store_evidence;
 mod guard_store_exact_cloud_apply;
@@ -1466,6 +1470,7 @@ mod runtime_transition_record;
 mod runtime_upgrade_advice;
 mod scanner_analyzer_availability;
 mod scanner_manifest_validation;
+mod scanner_runtime_comparison;
 mod scanner_score_dimensions;
 mod secrets_cli;
 mod secrets_reference_cli;
@@ -1741,6 +1746,12 @@ pub fn launch() {
     #[cfg(unix)]
     if contained_egress_forward::is_command(&arguments) {
         std::process::exit(contained_egress_forward::main(&arguments));
+    }
+    // The session envelope's conformance probe runs the same way, as the
+    // harness of the envelope it checks.
+    #[cfg(unix)]
+    if contained_workspace_sink::envelope_probe::is_command(&arguments) {
+        std::process::exit(contained_workspace_sink::envelope_probe::main(&arguments));
     }
     // The box self-check's probe runs the same way, inside the box it checks.
     #[cfg(unix)]

@@ -48,6 +48,7 @@ fn an_unreadable_authority_lends_nothing() {
 }
 
 #[cfg(unix)]
+#[cfg(unix)]
 #[test]
 fn only_a_private_file_in_the_home_folder_lends() {
     use std::os::unix::fs::PermissionsExt;
@@ -61,6 +62,7 @@ fn only_a_private_file_in_the_home_folder_lends() {
     assert!(lend(home.path()).is_some());
 }
 
+#[cfg(unix)]
 #[test]
 fn an_authority_the_broker_cannot_read_lends_nothing() {
     use std::os::unix::fs::PermissionsExt;

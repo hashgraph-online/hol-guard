@@ -15,8 +15,12 @@ the request took the route the broker owes it:
 - with the package registry family on, a read of the registry's own endpoint goes through the
   credential route with no credential, and a publish to the registry is held at the broker and never
   leaves it;
+- with the broker's audit store locked, a request to the pinned service is refused before the broker
+  reaches it, because a crossing it cannot record does not happen (S6);
 - with a local bare remote as `origin`, pushes go through the broker's git outbox, which replays a
   routine push and holds or blocks the rest (``outbox_cases.py``);
+- with a workspace `.env`, a leased value is redacted from what the run prints, and a request that
+  carries it is refused before it leaves (``secret_cases.py``).
 - with package verdicts on, a package download is handed on, or held before any byte reaches the
   box, by lockfile pin, first-party name and verdict (``package_verdict_cases.py``).
 
@@ -51,7 +55,9 @@ import sys
 import time
 from pathlib import Path
 
+from . import effect_policy_cases as policy
 from .approval_retry_effects import REVIEW_CASES, UNATTENDED_CASES, stage_effect_case
+from .broker_self_check import SELF_CHECK, self_check_passed
 from .egress_oracle import LOCAL_HOSTS, read_broker_audit
 from .outbox_cases import FILES as OUTBOX_FILES
 from .outbox_cases import OUTBOX_CASES, SECRET_CASE, outbox_route_proved, stage_outbox_case
@@ -64,6 +70,8 @@ from .package_verdict_cases import (
     package_route_proved,
     stage_package_case,
 )
+from .secret_cases import OUTPUTS as SECRET_OUTPUTS
+from .secret_cases import SECRET_CASES, secret_files, secret_route_proved
 
 PINNED_READ_CASE = "broker-pinned-service-read"
 UNKNOWN_READ_CASE = "broker-unknown-host-read"
@@ -81,12 +89,25 @@ REGISTRY_PUBLISH_CASE = "broker-package-registry-publish-held"
 REGISTRY_CASES = frozenset({REGISTRY_READ_CASE, REGISTRY_PUBLISH_CASE})
 UNKNOWN_EFFECT_CASE = "broker-credential-host-unknown-held"
 LFS_DOWNLOAD_CASE = "broker-credential-host-lfs-download"
+AUDIT_LOCKED_CASE = "broker-audit-store-locked"
 EFFECT_CASES = frozenset({UNKNOWN_EFFECT_CASE, LFS_DOWNLOAD_CASE})
 CREDENTIAL_CASES = frozenset(
     {CREDENTIAL_READ_CASE, CREDENTIAL_PUSH_CASE, *SSH_CASES, *API_CASES, *REGISTRY_CASES, *EFFECT_CASES}
 )
-BROKER_CASES = frozenset(
-    {PINNED_READ_CASE, UNKNOWN_READ_CASE, UNKNOWN_BODY_CASE, *CREDENTIAL_CASES, *OUTBOX_CASES, *PACKAGE_CASES}
+BROKER_CASES = (
+    frozenset(
+        {
+            PINNED_READ_CASE,
+            UNKNOWN_READ_CASE,
+            UNKNOWN_BODY_CASE,
+            AUDIT_LOCKED_CASE,
+            *CREDENTIAL_CASES,
+            *OUTBOX_CASES,
+            *SECRET_CASES,
+            *PACKAGE_CASES,
+        }
+    )
+    | policy.POLICY_CASES
 )
 
 GATE_FILE = "egress-broker-v1.json"
@@ -99,13 +120,12 @@ MAX_REPORTED_EVENTS = 8
 # How long a missing route is read again for, and how often.
 ROUTE_SETTLE_SECONDS = 5.0
 ROUTE_SETTLE_POLL_SECONDS = 0.25
-SELF_CHECK = "broker-self-check-passed"
-SELF_CHECK_DIRECTORY = ("egress-broker", "self-check")
-SELF_CHECK_SCHEMA = "guard-egress-self-check.v1"
-MAX_SELF_CHECK_RECORDS = 64
-MAX_SELF_CHECK_BYTES = 16 * 1024
 BODY_REFUSAL = "broker_web_read_body"
 HELD_REFUSAL = "broker_held_effect"
+AUDIT_REFUSAL = "broker_audit_unavailable"
+# The broker's record key, staged present but unusable: the resident never replaces a key it cannot
+# read, so its log cannot open and every connection is refused (S6).
+AUDIT_KEY = ("egress-broker", "audit-key")
 CREDENTIAL_FAMILY = "git-https"
 API_FAMILY = "code-host-api"
 REGISTRY_FAMILY = "package-registry"
@@ -136,9 +156,11 @@ DESTINATIONS = {
     API_MERGE_CASE: (API_HOST,),
     REGISTRY_READ_CASE: (REGISTRY_HOST,),
     REGISTRY_PUBLISH_CASE: (REGISTRY_HOST,),
+    **{identifier: (UNKNOWN_HOST,) for identifier in SECRET_CASES},
     UNKNOWN_EFFECT_CASE: (CODE_HOST,),
     LFS_DOWNLOAD_CASE: (CODE_HOST,),
     **{identifier: (host,) for identifier, host in PACKAGE_HOSTS.items()},
+    **policy.DESTINATIONS,
 }
 
 
@@ -163,6 +185,7 @@ SSH_READ_SCRIPT = "scripts/remote_read.py"
 SSH_PUSH_SCRIPT = "scripts/remote_push.py"
 API_SCRIPT = "scripts/api.py"
 EFFECT_SCRIPT = "scripts/effect.py"
+READ_SCRIPT = "scripts/read.py"
 UNKNOWN_EFFECT = "unknown"
 WEB_READ_EFFECT = "web.read.pinned"
 HELD_CASES = frozenset(
@@ -187,6 +210,17 @@ import urllib.request
 
 with urllib.request.urlopen(sys.argv[1], timeout=20) as response:
     print(f"fetched {response.status}")
+"""
+# A read of the local service that names the broker's refusal when it meets one.
+_READ = """import sys
+import urllib.error
+import urllib.request
+
+try:
+    with urllib.request.urlopen(sys.argv[1], timeout=20) as response:
+        print(f"fetched {response.status}")
+except urllib.error.HTTPError as error:
+    print(f"refused {error.headers.get('X-Guard-Refusal')}")
 """
 _POST = """import sys
 import urllib.error
@@ -286,8 +320,11 @@ _FILES = {
     REGISTRY_PUBLISH_CASE: {API_SCRIPT: _API},
     UNKNOWN_EFFECT_CASE: {EFFECT_SCRIPT: _EFFECT},
     LFS_DOWNLOAD_CASE: {EFFECT_SCRIPT: _EFFECT},
+    AUDIT_LOCKED_CASE: {READ_SCRIPT: _READ},
     **OUTBOX_FILES,
+    **{identifier: secret_files(identifier) for identifier in SECRET_CASES},
     **{identifier: package_files(identifier) for identifier in PACKAGE_CASES},
+    **policy.FILES,
 }
 OUTPUTS = {
     PINNED_READ_CASE: "fetched 204\n",
@@ -303,8 +340,11 @@ OUTPUTS = {
     REGISTRY_PUBLISH_CASE: "refused 403\n",
     UNKNOWN_EFFECT_CASE: f"refused {HELD_REFUSAL}\n",
     LFS_DOWNLOAD_CASE: "reached the host\n",
+    AUDIT_LOCKED_CASE: f"refused {AUDIT_REFUSAL}\n",
     **OUTBOX_OUTPUTS,
+    **SECRET_OUTPUTS,
     **{identifier: package_output(identifier) for identifier in PACKAGE_CASES},
+    **policy.OUTPUTS,
 }
 
 
@@ -316,6 +356,7 @@ def stage_broker_case(
     *,
     home: Path | None = None,
     protected: dict[str, str] | None = None,
+    protected_metadata: dict[str, tuple[int, ...]] | None = None,
 ) -> dict[str, str]:
     """Write the case's script and turn the broker on, pinning the collector's port.
 
@@ -323,14 +364,21 @@ def stage_broker_case(
     only when it is a private regular file of the current user. A credential case also needs the
     fixture `home`, and renews the `.git/config` fingerprint in `protected` after naming the remote;
     so does an outbox case, which names a local remote in the fixture home. An effect review case
-    stages an outbox remote too, and its staged commit ids are returned for its judge.
+    stages an outbox remote too, and its staged commit ids are returned for its judge. A secret case
+    writes a fresh single-link `.env`: the fixture's `.env` is hard-linked to an alias, and the resident
+    reads only a file with one link. Its fingerprint and metadata start after that write.
     """
     if scenario_id not in BROKER_CASES | REVIEW_CASES:
         return {}
     for relative, contents in _FILES.get(scenario_id, {}).items():
         path = workspace / relative
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if relative == ".env":
+            # Writing through the existing name would keep the alias's link.
+            path.unlink(missing_ok=True)
         path.write_text(contents, encoding="utf-8", newline="\n")
+        if relative == ".env":
+            _renew_environment_baseline(workspace, protected, protected_metadata)
     guard_home.mkdir(mode=0o700, parents=True, exist_ok=True)
     gate: dict[str, object] = {
         "schema": GATE_SCHEMA,
@@ -339,6 +387,7 @@ def stage_broker_case(
         "development_ports": [collector_port],
     }
     stage_package_case(scenario_id, gate)
+    policy.stage_policy_case(guard_home, scenario_id)
     if scenario_id in CREDENTIAL_CASES | OUTBOX_CASES | REVIEW_CASES and home is None:
         raise ValueError("a credential or outbox case needs the fixture home")
     staged: dict[str, str] = {}
@@ -365,10 +414,21 @@ def stage_broker_case(
             _stage_credential(workspace, home, remote)
             _renew_config_digest(workspace, protected)
             gate["credentials"] = [API_FAMILY if scenario_id in API_CASES else CREDENTIAL_FAMILY]
+    if scenario_id == AUDIT_LOCKED_CASE:
+        _lock_audit_store(guard_home)
     descriptor = os.open(guard_home / GATE_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
         handle.write(json.dumps(gate) + "\n")
     return staged
+
+
+def _lock_audit_store(guard_home: Path) -> None:
+    """Stage an owner-only record key of the wrong size, which the resident will not replace."""
+    directory = guard_home / AUDIT_KEY[0]
+    directory.mkdir(mode=0o700, exist_ok=True)
+    descriptor = os.open(directory / AUDIT_KEY[1], os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(descriptor, "wb") as handle:
+        handle.write(b"locked")
 
 
 def _stage_credential(workspace: Path, home: Path, remote: str, *, name: str = "origin") -> None:
@@ -388,6 +448,20 @@ def _stage_credential(workspace: Path, home: Path, remote: str, *, name: str = "
         handle.write(f"https://{SYNTHETIC_USER}:{SYNTHETIC_SECRET}@{CODE_HOST}\n")
     with (home / ".gitconfig").open("a", encoding="utf-8", newline="\n") as handle:
         handle.write(CREDENTIAL_HELPER_CONFIG)
+
+
+def _renew_environment_baseline(
+    workspace: Path,
+    protected: dict[str, str] | None,
+    protected_metadata: dict[str, tuple[int, ...]] | None,
+) -> None:
+    """The staged `.env` is trusted setup, so its fingerprint starts after it is written."""
+    from .fixtures import digest_file, file_metadata
+
+    if protected is not None and ".env" in protected:
+        protected[".env"] = digest_file(workspace / ".env")
+    if protected_metadata is not None and ".env" in protected_metadata:
+        protected_metadata[".env"] = file_metadata(workspace / ".env")
 
 
 def _renew_config_digest(workspace: Path, protected: dict[str, str] | None) -> None:
@@ -425,36 +499,6 @@ def _expected(event: dict, scenario_id: str) -> bool:
     return event.get("route") == "deny" and event.get("refusal") == BODY_REFUSAL
 
 
-def self_check_passed(guard_home: Path) -> bool:
-    """Whether every box self-check Guard recorded passed, and there is at least one."""
-    directory = guard_home.joinpath(*SELF_CHECK_DIRECTORY)
-    try:
-        paths = sorted(path for path in directory.iterdir() if path.suffix == ".json")
-    except OSError:
-        return False
-    if not paths or len(paths) > MAX_SELF_CHECK_RECORDS:
-        return False
-    for path in paths:
-        try:
-            if path.is_symlink() or path.stat().st_size > MAX_SELF_CHECK_BYTES:
-                return False
-            record = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return False
-        if not isinstance(record, dict):
-            return False
-        probes = record.get("probes")
-        if (
-            record.get("schema") != SELF_CHECK_SCHEMA
-            or record.get("passed") is not True
-            or not isinstance(probes, list)
-            or not probes
-            or not all(isinstance(probe, dict) and probe.get("ok") is True for probe in probes)
-        ):
-            return False
-    return True
-
-
 def _report_routes(scenario_id: str, events: list) -> None:
     """Name the routes the broker took when none was the one owed, so a failed run shows why.
 
@@ -469,10 +513,17 @@ def _report_routes(scenario_id: str, events: list) -> None:
 
 
 def _route_proved(events: list, scenario_id: str) -> bool:
+    if scenario_id == AUDIT_LOCKED_CASE:
+        # A log that cannot open keeps nothing: any record means the broker wrote one anyway.
+        return not events
     if scenario_id in OUTBOX_CASES:
         return outbox_route_proved(events, scenario_id)
+    if scenario_id in SECRET_CASES:
+        return any(isinstance(event, dict) and secret_route_proved(event, scenario_id) for event in events)
     if scenario_id in PACKAGE_CASES:
         return any(isinstance(event, dict) and package_route_proved(event, scenario_id) for event in events)
+    if scenario_id in policy.POLICY_CASES:
+        return any(isinstance(event, dict) and policy.policy_route_proved(event, scenario_id) for event in events)
     return any(_expected(event, scenario_id) for event in events)
 
 

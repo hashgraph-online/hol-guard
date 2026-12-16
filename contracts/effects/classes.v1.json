@@ -455,6 +455,56 @@
     },
     {
       "schemaVersion": "guard.effect-class.v1",
+      "id": "cloud.api.read",
+      "area": "cloud-action",
+      "tier": "routine-crossing",
+      "summary": "A single read action on a cloud provider's API, signed by the broker with the person's key pair.",
+      "conditions": [
+        {
+          "id": "brokered-credential",
+          "summary": "The broker holds the credential; the box never sees it."
+        },
+        {
+          "id": "single-read-action",
+          "summary": "The request names one action the cloud adapter reads as a read."
+        }
+      ],
+      "target": "cloud-resource",
+      "preview": [
+        "provider",
+        "action",
+        "resource"
+      ],
+      "relaxable": false,
+      "source": "built-in"
+    },
+    {
+      "schemaVersion": "guard.effect-class.v1",
+      "id": "cluster.api.read",
+      "area": "cloud-action",
+      "tier": "routine-crossing",
+      "summary": "A read of a cluster API server's own paths, watches included, sent by the broker with the person's cluster credential.",
+      "conditions": [
+        {
+          "id": "brokered-credential",
+          "summary": "The broker holds the credential; the box never sees it."
+        },
+        {
+          "id": "cluster-read",
+          "summary": "The cluster adapter reads the request as a GET or HEAD of the API's own paths that names no secret, channel or impersonation."
+        }
+      ],
+      "target": "cloud-resource",
+      "preview": [
+        "provider",
+        "action",
+        "resource"
+      ],
+      "relaxable": false,
+      "source": "built-in"
+    },
+    {
+      "schemaVersion": "guard.effect-class.v1",
       "id": "cloud.write.reversible",
       "area": "cloud-action",
       "tier": "routine-crossing",
@@ -495,7 +545,7 @@
         "action",
         "resource"
       ],
-      "relaxable": false,
+      "relaxable": true,
       "source": "built-in"
     },
     {
@@ -511,7 +561,7 @@
         "action",
         "resource"
       ],
-      "relaxable": false,
+      "relaxable": true,
       "source": "built-in"
     },
     {
@@ -697,7 +747,7 @@
         "tool",
         "arguments"
       ],
-      "relaxable": false,
+      "relaxable": true,
       "source": "built-in"
     },
     {

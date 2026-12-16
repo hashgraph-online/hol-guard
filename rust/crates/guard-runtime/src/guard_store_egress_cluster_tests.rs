@@ -130,3 +130,15 @@ fn only_the_home_folder_file_is_read_and_only_when_asked() {
             .is_none()
     );
 }
+
+#[test]
+fn the_namespace_comes_from_the_same_configuration_as_the_credential() {
+    let text = config(&format!("https://{SERVER}:6443"), "", &token_user());
+    assert_eq!(from_text(&text).unwrap().namespace(), None);
+    let named = format!("{text}    namespace: team-one\n");
+    assert_eq!(from_text(&named).unwrap().namespace(), Some("team-one"));
+    for odd in ["Team", "-one", "a/b"] {
+        let named = format!("{text}    namespace: \"{odd}\"\n");
+        assert_eq!(from_text(&named).unwrap().namespace(), None, "{odd}");
+    }
+}
