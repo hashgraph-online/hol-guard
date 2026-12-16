@@ -51,6 +51,18 @@ function NetworkStart({ navigate }) {
     ] })
   ] });
 }
+function sectionCopy(tab, inNetwork) {
+  if (tab === "activity") return ["Encrypted activity, at a glance", "Accepted, delivered, decrypted, displayed, and acknowledged remain separate states."];
+  if (tab === "agents") return ["Members and trust", "Verify fingerprints and capabilities before an agent can share context."];
+  if (tab === "context") return ["Quarantined context proposals", "Review packages from verified Cluster members before keeping them in CIGAR."];
+  if (tab === "work") {
+    let detail = "Work across this device. Check the executor before assuming a running task has stopped.";
+    if (inNetwork) detail = "Requests admitted from this Cluster. Each run needs local approval.";
+    return ["Bounded delegation", detail];
+  }
+  if (tab === "policies") return ["Admission policy", "Choose who may join, what may be shared, and which actions require approval."];
+  return ["Local audit", "Receipts contain decisions and digests without conversation content."];
+}
 function ambiguousLabels(labels2) {
   const key = (label2) => label2.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
   const counts = /* @__PURE__ */ new Map();
@@ -3498,18 +3510,6 @@ function focusNetworkName(node) {
 function focusSetupError(node) {
   if (node && document.activeElement === document.body) node.focus();
 }
-function sectionCopy(tab, inNetwork) {
-  if (tab === "activity") return ["Encrypted activity, at a glance", "Accepted, delivered, decrypted, displayed, and acknowledged remain separate states."];
-  if (tab === "agents") return ["Members and trust", "Verify fingerprints and capabilities before an agent can share context."];
-  if (tab === "context") return ["Quarantined context proposals", "Review packages from verified Cluster members before keeping them in CIGAR."];
-  if (tab === "work") {
-    let detail = "Work across this device. Check the executor before assuming a running task has stopped.";
-    if (inNetwork) detail = "Requests admitted from this Cluster. Each run needs local approval.";
-    return ["Bounded delegation", detail];
-  }
-  if (tab === "policies") return ["Admission policy", "Choose who may join, what may be shared, and which actions require approval."];
-  return ["Local audit", "Receipts contain decisions and digests without conversation content."];
-}
 let notifyNetworkSaved;
 const unconfirmedSetup = /* @__PURE__ */ new Set();
 const setupListeners = /* @__PURE__ */ new Set();
@@ -3564,6 +3564,11 @@ function NetworkWorkspace(props) {
   const networkLabel = networkLabels(localNetworks);
   const savedNetwork = !status?.enabled || status.recovery_required ? void 0 : localNetworks.find((network) => network.network_id === routeNetworkId);
   const selectedNetwork = statusUnavailable ? void 0 : savedNetwork;
+  function tabRef(value) {
+    if (value === "context") return contextTab;
+    if (value === "swarm" && selectedNetwork) return focusNetworkName;
+    return void 0;
+  }
   const defaultTab = routeNetworkId ? "swarm" : props.enrollmentAgent && route === "/clusters" ? "agents" : "activity";
   const activeTab = section?.route === route ? section.tab : defaultTab;
   const [sectionTitle, sectionDescription] = sectionCopy(activeTab, !!routeNetworkId);
@@ -3921,7 +3926,7 @@ function NetworkWorkspace(props) {
       "button",
       {
         type: "button",
-        ref: value === "context" ? contextTab : value === "swarm" && selectedNetwork ? focusNetworkName : void 0,
+        ref: tabRef(value),
         "aria-label": value === "swarm" && selectedNetwork ? `Swarm · ${networkLabel(selectedNetwork)}` : void 0,
         onClick: value === "context" ? openContext : () => setSection({ route, tab: value }),
         className: `min-h-11 grow ${routeNetworkId ? "basis-[23%]" : "basis-[30%]"} sm:flex-none whitespace-nowrap border-b-2 px-1 sm:px-3 text-sm font-medium ${activeTab === value ? "border-brand-blue text-blue-700" : "border-transparent text-slate-600"}`,

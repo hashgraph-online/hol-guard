@@ -3,21 +3,20 @@ import QRCode from "react-qr-code";
 import type { GuardCloudUserProfile } from "./guard-types";
 import { HiMiniBeaker } from "react-icons/hi2";
 import { NetworkStart } from "./network-start";
-import { networkLabels } from "./network-choice-labels";
+import { networkLabels, sectionCopy } from "./network-choice-labels";
 import { NetworkAgentRecord } from "./network-agent-record";
 import { ActionButton, Badge, SectionLabel } from "./approval-center-primitives";
 import { NetworkUnavailable } from "./network-unavailable";
 import { acknowledgeAgentNetworkRecovery, createAgentNetwork, fetchAgentNetworkAgents, fetchAgentNetworkAudit, fetchAgentNetworkContextProposals, fetchAgentNetworkRecovery, fetchAgentNetworkStatus, registerAgentNetworkAgent, updateAgentNetworkAgent, type AgentNetworkAgent, type AgentNetworkAuditRecord, type AgentNetworkContextProposal, type AgentNetworkLocalStatus, type AgentNetworkRecovery } from "./guard-api";
 import { NetworkWorkPanel } from "./network-work-panel";
 import { NetworkContextPanel } from "./network-context-panel";
-import { DesktopAppHints } from "./network-app-checks";
+import { DesktopAppHints, type LocalApps } from "./network-app-checks";
 import { NetworkEnrollmentPanel } from "./network-enrollment";
 import { NetworkInvitePanel, NetworkJoinPanel, NetworkMembershipUpdateHistory, NetworkMembershipUpdatePanel } from "./network-pairing";
 import { WorkspacePageHeader } from "./workspace-page-header";
 import { keyStatus, NetworkDiagnostics } from "./network-diagnostics";
 import { NetworkSwarm } from "./network-swarm";
 import { NetworkProfiles, useEnrollmentScope } from "./network-profiles";
-import type { LocalApps } from "./network-app-checks";
 
 // Let the new label reach the accessibility tree before moving focus.
 function focusNetworkName(node: HTMLElement | null) {
@@ -30,20 +29,6 @@ function focusNetworkName(node: HTMLElement | null) {
 function focusSetupError(node: HTMLParagraphElement | null) {
   if (node && document.activeElement === document.body) node.focus();
 }
-
-function sectionCopy(tab: string, inNetwork: boolean) {
-  if (tab === "activity") return ["Encrypted activity, at a glance", "Accepted, delivered, decrypted, displayed, and acknowledged remain separate states."];
-  if (tab === "agents") return ["Members and trust", "Verify fingerprints and capabilities before an agent can share context."];
-  if (tab === "context") return ["Quarantined context proposals", "Review packages from verified Cluster members before keeping them in CIGAR."];
-  if (tab === "work") {
-    let detail = "Work across this device. Check the executor before assuming a running task has stopped.";
-    if (inNetwork) detail = "Requests admitted from this Cluster. Each run needs local approval.";
-    return ["Bounded delegation", detail];
-  }
-  if (tab === "policies") return ["Admission policy", "Choose who may join, what may be shared, and which actions require approval."];
-  return ["Local audit", "Receipts contain decisions and digests without conversation content."];
-}
-
 
 // The lazy workspace can remount while a save is in flight. Only its current
 // instance may react to completion. No membership or credentials are retained.
@@ -101,6 +86,11 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
   const savedNetwork = !status?.enabled || status.recovery_required ? undefined :
     localNetworks.find((network) => network.network_id === routeNetworkId);
   const selectedNetwork = statusUnavailable ? undefined : savedNetwork;
+  function tabRef(value: string) {
+    if (value === "context") return contextTab;
+    if (value === "swarm" && selectedNetwork) return focusNetworkName;
+    return undefined;
+  }
   const defaultTab = routeNetworkId ? 'swarm' : props.enrollmentAgent && route === '/clusters' ? 'agents' : 'activity';
   const activeTab = section?.route === route ? section.tab : defaultTab;
   const [sectionTitle, sectionDescription] = sectionCopy(activeTab, !!routeNetworkId);
@@ -446,7 +436,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
       actions={<Badge tone="warning"><HiMiniBeaker aria-hidden="true" />Alpha</Badge>} />}
     {!routeNetworkId && profiles}
     <nav className="flex flex-wrap gap-1 sm:gap-2 border-b border-slate-200" aria-label="Cluster sections">{tabs.map(([value, label]) => <button key={value} type="button"
-      ref={value === "context" ? contextTab : value === "swarm" && selectedNetwork ? focusNetworkName : undefined}
+      ref={tabRef(value)}
       aria-label={value === "swarm" && selectedNetwork ? `Swarm · ${networkLabel(selectedNetwork)}` : undefined} onClick={value === "context" ? openContext : () => setSection({ route, tab: value })} className={`min-h-11 grow ${routeNetworkId ? "basis-[23%]" : "basis-[30%]"} sm:flex-none whitespace-nowrap border-b-2 px-1 sm:px-3 text-sm font-medium ${activeTab === value ? 'border-brand-blue text-blue-700' : 'border-transparent text-slate-600'}`} aria-current={activeTab === value ? 'page' : undefined}>{label}</button>)}</nav>
     {showMembershipFirst && membership}
     {savedNetwork && activeTab === "agents" && profiles}
