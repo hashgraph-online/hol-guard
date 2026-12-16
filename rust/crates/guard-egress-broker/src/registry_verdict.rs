@@ -178,8 +178,21 @@ pub fn archive_like(target: &str) -> bool {
         .next()
         .unwrap_or_default()
         .to_ascii_lowercase();
+    // The archive formats npm and pip install from.
     const SUFFIXES: &[&str] = &[
-        ".tgz", ".whl", ".tar.gz", ".zip", ".egg", ".tar.bz2", ".tar", ".tar.xz",
+        ".tgz",
+        ".whl",
+        ".tar.gz",
+        ".zip",
+        ".egg",
+        ".tar.bz2",
+        ".tbz",
+        ".tar",
+        ".tar.xz",
+        ".txz",
+        ".tlz",
+        ".tar.lz",
+        ".tar.lzma",
     ];
     SUFFIXES.iter().any(|suffix| file.ends_with(suffix))
 }
@@ -297,7 +310,8 @@ pub struct Packages {
     pins: BTreeMap<Artifact, BTreeSet<String>>,
     verdicts: BTreeMap<Artifact, Verdict>,
     min_age: Duration,
-    holds: Mutex<BTreeSet<(Artifact, String)>>,
+    /// One hold per artifact, with the integrity first served for it.
+    holds: Mutex<BTreeMap<Artifact, String>>,
 }
 
 impl Packages {
@@ -355,7 +369,8 @@ impl Packages {
                 } else if *approved
                     || published
                         .and_then(|at| OffsetDateTime::from_unix_timestamp(at).ok())
-                        .is_some_and(|at| at + self.min_age <= now)
+                        .and_then(|at| at.checked_add(self.min_age))
+                        .is_some_and(|old_enough| old_enough <= now)
                 {
                     Decision::Pass
                 } else {
@@ -366,23 +381,30 @@ impl Packages {
         }
     }
 
-    /// Record a hold. `false` when this exact artifact was already held in
-    /// the session, so the person is asked once per artifact.
+    /// Record a hold. `false` when this artifact was already held in the
+    /// session, whatever bytes were served the second time, so the person
+    /// is asked once per artifact. The fetch is refused either way.
     pub fn hold(&self, hold: &Hold) -> bool {
         let Ok(mut holds) = self.holds.lock() else {
             return false;
         };
-        if holds.len() >= MAX_HOLDS {
+        if holds.contains_key(&hold.artifact) || holds.len() >= MAX_HOLDS {
             return false;
         }
-        holds.insert((hold.artifact.clone(), hold.integrity.clone()))
+        holds.insert(hold.artifact.clone(), hold.integrity.clone());
+        true
     }
 
     /// The holds recorded so far, for the resident to raise as reviews.
     pub fn holds(&self) -> Vec<(Artifact, String)> {
         self.holds
             .lock()
-            .map(|holds| holds.iter().cloned().collect())
+            .map(|holds| {
+                holds
+                    .iter()
+                    .map(|(artifact, integrity)| (artifact.clone(), integrity.clone()))
+                    .collect()
+            })
             .unwrap_or_default()
     }
 }

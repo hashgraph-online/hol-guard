@@ -240,3 +240,53 @@ fn an_artifact_is_held_once_per_session() {
     assert!(!packages.hold(&hold));
     assert_eq!(packages.holds().len(), 1);
 }
+
+#[test]
+fn a_publication_date_at_the_end_of_time_is_held_as_young() {
+    let mut packages = Packages::new(DEFAULT_MIN_RELEASE_AGE);
+    let artifact = npm("example-widget", "1.0.0");
+    let integrity = Integrity::of(b"bytes");
+    let last = time::Date::MAX.with_hms(23, 59, 59).unwrap().assume_utc();
+    packages.verdict(
+        artifact.clone(),
+        Verdict::Clean {
+            integrity: integrity.sha512.clone(),
+            published: Some(last.unix_timestamp()),
+            approved: false,
+        },
+    );
+    assert_eq!(
+        packages.decide("registry.example.test", &artifact, &integrity, last),
+        Decision::Held(HoldReason::Young)
+    );
+}
+
+#[test]
+fn an_artifact_is_held_once_whatever_bytes_it_is_served_with() {
+    let packages = Packages::new(DEFAULT_MIN_RELEASE_AGE);
+    let artifact = npm("example-widget", "1.0.0");
+    for bytes in [&b"first"[..], b"second", b"first"] {
+        packages.hold(&Hold {
+            artifact: artifact.clone(),
+            integrity: Integrity::of(bytes).sha512,
+            reason: HoldReason::Unknown,
+        });
+    }
+    let holds = packages.holds();
+    assert_eq!(holds.len(), 1);
+    assert_eq!(holds[0].1, Integrity::of(b"first").sha512);
+}
+
+#[test]
+fn every_archive_format_pip_installs_is_archive_like() {
+    for file in [
+        "a.tbz",
+        "a.txz",
+        "a.tlz",
+        "a.tar.lz",
+        "a.tar.lzma",
+        "A.TAR.XZ",
+    ] {
+        assert!(archive_like(&format!("/files/{file}")), "{file}");
+    }
+}

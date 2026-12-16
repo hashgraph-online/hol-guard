@@ -57,6 +57,9 @@ struct HeadScan {
     coded: bool,
 }
 
+/// The longest `Location` a head may name and still be kept.
+const MAX_LOCATION: usize = 2048;
+
 /// A response read from `inner` that ends at the end of the response.
 pub(crate) struct Framed<R> {
     inner: R,
@@ -75,6 +78,10 @@ pub(crate) struct Framed<R> {
     coded: bool,
     /// The remote closed before the framing said the response ended.
     cut: bool,
+    /// The `Location` of the head being read.
+    reading_location: Option<String>,
+    /// The final head's `Location`, once that head has ended.
+    location: Option<String>,
 }
 
 /// What one read handed on.
@@ -108,6 +115,8 @@ impl<R: BufRead> Framed<R> {
             broken: false,
             final_status: None,
             coded: false,
+            reading_location: None,
+            location: None,
             cut: false,
         }
     }
@@ -121,6 +130,12 @@ impl<R: BufRead> Framed<R> {
     /// Whether the final head names a content coding other than `identity`.
     pub(crate) fn coded(&self) -> bool {
         self.coded
+    }
+
+    /// The final head's `Location`, if it named one with no control
+    /// characters and of a bounded size.
+    pub(crate) fn location(&self) -> Option<&str> {
+        self.location.as_deref()
     }
 
     /// Whether the response ended where its framing said: a whole head, and
@@ -182,6 +197,24 @@ impl<R: BufRead> Framed<R> {
     }
 
     /// The state after one line of a head.
+    /// Keep the first `Location` header line's value. An empty one, or one
+    /// too long or holding control characters, is not kept.
+    fn keep_location(&mut self, line: &str) {
+        let Some((name, value)) = line.split_once(':') else {
+            return;
+        };
+        if !name.trim().eq_ignore_ascii_case("location") {
+            return;
+        }
+        let value = value.trim();
+        let plain = !value.is_empty()
+            && value.len() <= MAX_LOCATION
+            && !value.chars().any(char::is_control);
+        if plain && self.reading_location.is_none() {
+            self.reading_location = Some(value.to_owned());
+        }
+    }
+
     fn head_line(&mut self, mut scan: HeadScan, line: &str) -> State {
         let Some(status) = scan.status else {
             return match status_code(line) {
@@ -194,14 +227,17 @@ impl<R: BufRead> Framed<R> {
         };
         if !line.is_empty() {
             header(&mut scan, line);
+            self.keep_location(line);
             return State::Head(scan);
         }
         if (100..200).contains(&status) && status != 101 {
             // An interim answer: the final head follows.
+            self.reading_location = None;
             return State::Head(HeadScan::default());
         }
         self.final_status = Some(status);
         self.coded = scan.coded;
+        self.location = self.reading_location.take();
         if status == 101 {
             return State::UntilClose;
         }

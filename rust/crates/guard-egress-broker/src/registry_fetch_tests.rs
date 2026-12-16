@@ -101,3 +101,22 @@ fn an_artifact_is_asked_for_whole() {
     let metadata = String::from_utf8(outgoing_head(&head, "registry.example.test", false)).unwrap();
     assert!(metadata.contains("Range: bytes=0-9"));
 }
+
+#[test]
+fn a_bodyless_answer_keeps_only_a_redirect_target() {
+    let moved =
+        String::from_utf8(bodyless(302, Some("https://mirror.example.test/a.tgz"))).unwrap();
+    assert!(moved.starts_with("HTTP/1.1 302 "));
+    assert!(moved.contains("Location: https://mirror.example.test/a.tgz\r\n"));
+    assert!(moved.ends_with("Content-Length: 0\r\nConnection: close\r\n\r\n"));
+    let miss = String::from_utf8(bodyless(404, Some("https://mirror.example.test/a.tgz"))).unwrap();
+    assert!(!miss.contains("Location"));
+}
+
+#[test]
+fn the_framer_keeps_the_final_heads_location() {
+    let raw = b"HTTP/1.1 103 Early Hints\r\nLocation: /early\r\n\r\nHTTP/1.1 302 Found\r\nLocation: /final\r\nContent-Length: 0\r\n\r\n";
+    let whole = whole(raw).unwrap();
+    assert_eq!(whole.status, Some(302));
+    assert_eq!(whole.location.as_deref(), Some("/final"));
+}

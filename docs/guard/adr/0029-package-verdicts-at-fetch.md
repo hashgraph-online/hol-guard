@@ -42,14 +42,21 @@ In order, first match wins:
    held.
 5. Anything else is held.
 
-A held or blocked artifact's bytes never reach the box. A hold is recorded once per artifact and
-version, so a retry does not add a second one.
+A held or blocked artifact's bytes never reach the box. A redirect, a miss or an error for an
+artifact path reaches the box with its status, a redirect's `Location`, and no body, because
+nothing judged what that body holds.
+
+A hold is recorded once per artifact and version, with the integrity first served for it, so a
+retry does not add a second one, even when the registry serves different bytes. A session records
+at most 256 holds. Past that, a held artifact is still refused but not recorded, so the hold list
+is not a complete record of everything refused.
 
 ### Minimum release age
 
 The default minimum release age is **72 hours**. It covers the window in which most malicious
 releases are reported and pulled, and it rarely affects day-to-day work: a lockfile pin skips the
-age check, so only a new dependency or an upgrade to a fresh release is held. An approved verdict
+age check, so only a dependency with no supported lockfile pin is held: a new dependency, an
+upgrade to a fresh release, or an existing dependency the lockfile does not pin. An approved verdict
 skips it too, so a person who needs a same-day release can let it through.
 
 ### Why it is off by default
@@ -62,8 +69,9 @@ until the verdict feed fills the cache and a held package can be approved from i
 - An install of a pinned dependency tree is silent and checked.
 - A new or upgraded dependency is held until a verdict says it is clean and old enough, or the
   person approves it.
-- The broker reads each artifact into memory, up to the session's web read limit. An artifact over
-  that limit is refused.
+- The broker reads each artifact into memory, up to its `max_web_read_response` setting (64 MiB by
+  default). An artifact over that limit is refused. This is a broker setting, not the session's
+  web-read budget, which limits what goes up to a host rather than what comes back.
 
 ## Open work
 

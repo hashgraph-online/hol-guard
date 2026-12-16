@@ -59,7 +59,12 @@ pub(crate) fn fetch(box_tls: &mut BoxTls, request: &Request<'_>) -> Event {
     if !download || !matches!(head.has_body(), Ok(false)) {
         return deny(box_tls, 403, Refusal::RegistryWrite);
     }
-    if matches!(route, Route::Registry(PinSource::ProjectRegistry)) {
+    // A registry only the project names, and a repository remote that is
+    // also a registry, keep the web-read limits on what goes up to them.
+    if matches!(
+        route,
+        Route::Registry(PinSource::ProjectRegistry) | Route::Credential(_)
+    ) {
         if let Err(refusal) = crate::terminate::admit_web_read(session, head, name) {
             return deny(box_tls, 403, refusal);
         }
@@ -101,17 +106,21 @@ pub(crate) fn fetch(box_tls: &mut BoxTls, request: &Request<'_>) -> Event {
         sent: outgoing.len() as u64,
         ..upstream.through
     };
-    // Only a whole served artifact is judged: a redirect, a miss or an
-    // error carries no package code. Any other success (a 206 range, say)
-    // could carry part of one, and is refused.
+    // Only a whole served artifact is judged. Any other success (a 206
+    // range, say) could carry part of one, and is refused. A redirect, a
+    // miss or an error is answered with its status and no body, because
+    // nothing judged what its body holds. A switch of protocols is refused.
     match read.status {
-        None => return deny(box_tls, 502, Refusal::Upstream),
+        None | Some(101) => return deny(box_tls, 502, Refusal::Upstream),
         Some(_) if head.method == "HEAD" => return hand_on(box_tls, &read.raw, through),
         Some(200) => {}
         Some(status) if (200..300).contains(&status) => {
             return deny(box_tls, 502, Refusal::Upstream);
         }
-        Some(_) => return hand_on(box_tls, &read.raw, through),
+        Some(status) => {
+            let answer = bodyless(status, read.location.as_deref());
+            return hand_on(box_tls, &answer, through);
+        }
     }
     if read.coded || !read.complete {
         return deny(box_tls, 502, Refusal::Upstream);
@@ -156,6 +165,17 @@ fn hand_on(box_tls: &mut BoxTls, raw: &[u8], through: Event) -> Event {
     }
 }
 
+/// A response with `status`, the redirect target when there is one, and no
+/// body.
+pub(crate) fn bodyless(status: u16, location: Option<&str>) -> Vec<u8> {
+    let mut out = format!("HTTP/1.1 {status} Upstream\r\n");
+    if let Some(location) = location.filter(|_| (300..400).contains(&status)) {
+        out.push_str(&format!("Location: {location}\r\n"));
+    }
+    out.push_str("Content-Length: 0\r\nConnection: close\r\n\r\n");
+    out.into_bytes()
+}
+
 /// The request upstream, rebuilt from parsed parts. An artifact is asked
 /// for whole and with no content coding: range and conditional-range
 /// headers are dropped.
@@ -191,6 +211,7 @@ pub(crate) struct Whole {
     pub status: Option<u16>,
     pub coded: bool,
     pub complete: bool,
+    pub location: Option<String>,
 }
 
 /// Read a response through the end its framing names. `None` when it
@@ -230,6 +251,7 @@ pub(crate) fn read_whole<R: std::io::BufRead>(
         status: framed.final_status(),
         coded: framed.coded(),
         complete: framed.complete(),
+        location: framed.location().map(str::to_owned),
     })
 }
 

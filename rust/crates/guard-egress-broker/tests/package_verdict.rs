@@ -23,7 +23,9 @@ const TARBALL: &[u8] = b"synthetic package tarball bytes";
 const METADATA: &str = "{\"name\":\"example-widget\"}";
 
 /// Serves the tarball for any `.tgz` path and a package document for any
-/// other, and records each request head it receives.
+/// other, and records each request head it receives. Version 4.0.4 is a
+/// miss, 3.0.2 a redirect and 1.0.1 a switch of protocols, each carrying
+/// the tarball's bytes.
 fn registry_server(public: &Authority, seen: Arc<Mutex<Vec<String>>>) -> SocketAddr {
     let leaf = public.leaf(&Host::parse(REGISTRY).unwrap()).unwrap();
     let config = Arc::new(
@@ -56,10 +58,20 @@ fn registry_server(public: &Authority, seen: Arc<Mutex<Vec<String>>>) -> SocketA
                 } else {
                     METADATA.as_bytes()
                 };
+                let first = head.lines().next().unwrap_or_default().to_owned();
                 seen.lock().unwrap().push(head);
+                let status = if first.contains("-4.0.4.tgz") {
+                    "404 Not Found"
+                } else if first.contains("-3.0.2.tgz") {
+                    "302 Found\r\nLocation: https://mirror.example.test/widget.tgz"
+                } else if first.contains("-1.0.1.tgz") {
+                    "101 Switching Protocols\r\nUpgrade: example"
+                } else {
+                    "200 OK"
+                };
                 let _ = write!(
                     tls,
-                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                     body.len()
                 );
                 let _ = tls.write_all(body);
@@ -265,4 +277,44 @@ fn a_registry_that_is_also_the_repository_remote_still_judges_downloads() {
     assert_eq!((status, refusal.as_str()), (403, "broker_package_held"));
     assert!(!body.windows(TARBALL.len()).any(|window| window == TARBALL));
     assert_eq!(packages.holds().len(), 1);
+}
+
+/// The whole response a request gets, head and body.
+fn raw_response(setup: &Setup, line: &str) -> String {
+    let (context, _) = context(Packages::new(DEFAULT_MIN_RELEASE_AGE));
+    let session = setup.rig.session_with(context, 64 * 1024);
+    let (status, _, stream) = connect_to(&setup.rig, &session, &format!("{REGISTRY}:443"));
+    assert_eq!(status, 200);
+    let mut tls = box_tls(&setup.rig, stream, REGISTRY);
+    write!(tls, "{line} HTTP/1.1\r\nHost: {REGISTRY}\r\n\r\n").unwrap();
+    tls.flush().unwrap();
+    let mut response = Vec::new();
+    let _ = tls.read_to_end(&mut response);
+    String::from_utf8_lossy(&response).into_owned()
+}
+
+#[test]
+fn a_miss_or_redirect_for_an_artifact_reaches_the_box_without_its_body() {
+    let setup = setup();
+    let tarball = String::from_utf8_lossy(TARBALL).into_owned();
+    let miss = raw_response(&setup, "GET /example-widget/-/example-widget-4.0.4.tgz");
+    assert!(miss.starts_with("HTTP/1.1 404 "), "{miss}");
+    assert!(miss.ends_with("\r\n\r\n") && !miss.contains(&tarball));
+    let moved = raw_response(&setup, "GET /example-widget/-/example-widget-3.0.2.tgz");
+    assert!(moved.starts_with("HTTP/1.1 302 "), "{moved}");
+    assert!(moved.contains("Location: https://mirror.example.test/widget.tgz\r\n"));
+    assert!(moved.ends_with("\r\n\r\n") && !moved.contains(&tarball));
+}
+
+#[test]
+fn a_switch_of_protocols_for_an_artifact_is_refused() {
+    let setup = setup();
+    for line in [
+        "GET /example-widget/-/example-widget-1.0.1.tgz",
+        "HEAD /example-widget/-/example-widget-1.0.1.tgz",
+    ] {
+        let answer = raw_response(&setup, line);
+        assert!(answer.starts_with("HTTP/1.1 502 "), "{answer}");
+        assert!(!answer.contains(&String::from_utf8_lossy(TARBALL).into_owned()));
+    }
 }

@@ -217,12 +217,15 @@ const PACKAGE_HOSTS: &[&str] = &[
     "files.pythonhosted.org",
 ];
 
+/// Whether the read-host catalog names `host` as a package registry.
+pub(crate) fn package_host(host: &Host) -> bool {
+    matches!(host, Host::Name(name) if PACKAGE_HOSTS.contains(&name.as_str()))
+}
+
 fn mediated(source: PinSource, host: &Host) -> bool {
     match source {
         PinSource::UserRegistry | PinSource::ProjectRegistry => true,
-        PinSource::ReadCatalog => {
-            matches!(host, Host::Name(name) if PACKAGE_HOSTS.contains(&name.as_str()))
-        }
+        PinSource::ReadCatalog => package_host(host),
         _ => false,
     }
 }

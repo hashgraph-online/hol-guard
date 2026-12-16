@@ -263,3 +263,12 @@ fn package_registries_are_mediated_only_when_the_session_checks_packages() {
         Route::Registry(PinSource::ReadCatalog)
     );
 }
+
+#[test]
+fn the_catalog_names_its_package_registries() {
+    assert!(package_host(&Host::parse("registry.npmjs.org").unwrap()));
+    assert!(package_host(
+        &Host::parse("files.pythonhosted.org").unwrap()
+    ));
+    assert!(!package_host(&Host::parse("github.com").unwrap()));
+}
