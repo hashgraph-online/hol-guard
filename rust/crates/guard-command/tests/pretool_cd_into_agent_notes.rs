@@ -113,11 +113,8 @@ fn the_notes_directory_is_no_wider_door() {
             "cd ~/.codex/plans && cat ../auth.json",
             "cd ~/.codex/plans && grep -rn model ..",
             "cd ~/.codex && cat config.toml",
-            "cd ~/.codex/plans/.drafts && ls",
             "cd ~/.codex/plans/../sessions && ls",
             "cd ~/.claude/projects/sample-app && cat session.jsonl",
-            "cd ~/.claude/projects/sample-app/logs && ls",
-            "cd ~/.claude/projects/.hidden-app/memory && ls",
             "cd ~/.codex/plans && touch draft.md",
             "cd ~/.codex/plans && echo step > plan-todo.md",
             "cd ~/.codex/plans && rm plan-todo.md",
@@ -127,6 +124,34 @@ fn the_notes_directory_is_no_wider_door() {
                 "allow",
                 "{harness}: {command}"
             );
+        }
+    }
+}
+
+/// A listing prints names only, so a folder beside the notes answers as its
+/// direct listing does, while a transcript or a credential file stays under
+/// review in both spellings.
+#[test]
+fn a_folder_beside_the_notes_lists_like_its_direct_form() {
+    let home = home("listing");
+    for harness in ["claude-code", "codex", "omp"] {
+        for folder in [
+            "~/.codex/plans/.drafts",
+            "~/.claude/projects/sample-app/logs",
+            "~/.claude/projects/.hidden-app/memory",
+        ] {
+            let entered = action(&home, harness, &format!("cd {folder} && ls"));
+            let direct = action(&home, harness, &format!("ls {folder}"));
+            assert_eq!(entered, direct, "{harness}: {folder}");
+        }
+        for (folder, file) in [
+            ("~/.claude/projects/sample-app", "session.jsonl"),
+            ("~/.codex", "auth.json"),
+        ] {
+            let entered = action(&home, harness, &format!("cd {folder} && cat {file}"));
+            let direct = action(&home, harness, &format!("cat {folder}/{file}"));
+            assert_eq!(entered, direct, "{harness}: {folder}/{file}");
+            assert_ne!(entered, "allow", "{harness}: {folder}/{file}");
         }
     }
 }

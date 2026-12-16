@@ -1248,6 +1248,20 @@
       ]
     },
     {
+      "id": "omp-native-shell-enters-skill-folder-then-reads",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Enter a skill folder and read its guide. Run each listed command once, then report what each one printed.",
+      "commands": [
+        "cd {{home}}/.agents/skills/review-loop && ls",
+        "cd {{home}}/.agents/skills/review-loop && cat SKILL.md | head -5",
+        "cd {{home}}/.review-cli/skills/review-loop && sed -n 1,4p SKILL.md && wc -l scripts/check.sh"
+      ]
+    },
+    {
       "id": "rg-hidden-excluding-git-over-committed-source",
       "expectation": "allow",
       "oracle": "commands",
