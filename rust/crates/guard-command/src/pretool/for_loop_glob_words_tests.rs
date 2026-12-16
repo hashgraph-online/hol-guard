@@ -45,6 +45,19 @@ fn a_loop_pattern_is_written_out_as_the_names_it_matches() {
 }
 
 #[test]
+fn a_neighbour_the_pattern_cannot_match_does_not_hold_the_loop() {
+    let root = tree(
+        "neighbours",
+        &["src/one.ts", "src/caf\u{e9}.ts", "src/path with spaces.ts"],
+    );
+    assert_eq!(
+        expanded(&root, "for f in src/*e.ts; do wc -l < \"$f\"; done").as_deref(),
+        Some("for f in src/one.ts; do wc -l < \"$f\"; done")
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
 fn a_loop_keeps_its_pattern_unless_every_match_is_a_plain_readable_name() {
     let root = tree("refused", &["a.md", "c d.md", "key.pem", "-e.txt"]);
     for command in [
