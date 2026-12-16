@@ -100,6 +100,27 @@ def test_local_schema_targets_in_older_drafts(keyword, target, valid):
     assert valid_tool_schemas([{"inputSchema": schema}]) is valid
 
 
+@pytest.mark.parametrize("failure", [ImportError, KeyError])
+def test_missing_schema_analyzer_withholds_discovery(tmp_path, monkeypatch, failure):
+    def unavailable():
+        raise failure("private-marker")
+
+    stdout = '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}}}}\n'
+    stdout += '{"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"sample","inputSchema":{"type":"object"}}]}}'
+    monkeypatch.setattr("codex_plugin_scanner.mcp_tool_schema._meta_validators", unavailable)
+    monkeypatch.setattr(
+        "codex_plugin_scanner.mcp_stdio_verification.run_bounded_scanner_process",
+        lambda *a, **k: ScannerProcessResult(0, stdout, ""),
+    )
+    cases, trace = probe_mcp_stdio_server(tmp_path, "sample", {"command": sys.executable})
+    discovery = next(case for case in cases if case.name == "stdio discovery:sample")
+    assert not discovery.passed and discovery.classification == "unavailable"
+    assert "analyzer" in discovery.message
+    assert trace is not None and not trace.discovery_complete
+    assert not trace.capabilities and trace.tool_inventory_sha256 is None
+    assert "private-marker" not in repr((cases, trace))
+
+
 def test_stdio_receipt_counts_captured_bytes_before_diagnostic_escaping(tmp_path, monkeypatch):
     stdout = b'{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}}}}\n'
     stdout += b'{"jsonrpc":"2.0","id":2,"result":{"tools":[],"extra":"\xc3\xa9"}}'
