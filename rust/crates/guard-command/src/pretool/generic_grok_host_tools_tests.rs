@@ -34,6 +34,11 @@ fn decide(harness: &str, tool: &str, input: &Value, extra: Option<(&str, Value)>
     format!("{} {}", result.minimum_action, result.reason_code)
 }
 
+/// The input of a call recorded from Grok's own hook.
+fn recorded(fixture: &str) -> Value {
+    serde_json::from_str::<Value>(fixture).unwrap()["toolInput"].clone()
+}
+
 fn plain_calls() -> Vec<(&'static str, Value)> {
     let question = json!({"question": "Which layout?", "options": [
         {"label": "Grid", "description": "Two columns"}, {"label": "List"}]});
@@ -60,6 +65,12 @@ fn plain_calls() -> Vec<(&'static str, Value)> {
             "spawn_subagent",
             json!({"prompt": "List the test files that cover the date parser.",
                 "description": "list tests", "run_in_background": true, "isolation": "none"}),
+        ),
+        (
+            "spawn_subagent",
+            recorded(include_str!(
+                "../../../../../tests/fixtures/grok/pretooluse_spawn_subagent.json"
+            )),
         ),
     ]
 }
@@ -143,6 +154,16 @@ fn other_task_and_schedule_calls_keep_their_review() {
             json!({"prompt": "List tests", "cwd": "/etc"}),
         ),
         ("spawn_subagent", json!({"description": "list tests"})),
+        (
+            "spawn_subagent",
+            json!({"prompt": "List tests", "capability_mode": "unguarded"}),
+        ),
+        (
+            "spawn_subagent",
+            recorded(include_str!(
+                "../../../../../tests/fixtures/grok/pretooluse_spawn_subagent_secret.json"
+            )),
+        ),
     ] {
         let decided = decide("grok", tool, &input, None);
         assert!(!decided.starts_with("allow"), "{tool} {input}: {decided}");

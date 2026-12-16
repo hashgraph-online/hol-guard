@@ -10,8 +10,8 @@
 //! Creating or deleting a schedule and starting a monitor keep their review:
 //! they run something later, or drop what the user set up.
 
-use super::super::agent_metadata::host_envelope_only;
-use super::super::extract::{brief_carries_attack, GenericSignals};
+use super::super::agent_metadata::{host_envelope_only, inert_task_text};
+use super::super::extract::GenericSignals;
 use serde_json::{Map, Value};
 
 const MAX_TEXT_BYTES: usize = 4_096;
@@ -33,9 +33,9 @@ pub(super) fn session_tool(
         Some("kill_command_or_subagent") => {
             input.len() == 1 && input.get("task_id").is_some_and(task_id)
         }
-        Some("todo_write") => todo_list(input) && inert_text(input),
+        Some("todo_write") => todo_list(input) && inert_task_text(input),
         Some("ask_user_question") => {
-            input.len() == 1 && list(input.get("questions"), 8, question) && inert_text(input)
+            input.len() == 1 && list(input.get("questions"), 8, question) && inert_task_text(input)
         }
         Some("spawn_subagent") => subagent_brief(input, signals),
         _ => false,
@@ -102,6 +102,11 @@ fn subagent_brief(input: &Map<String, Value>, signals: &GenericSignals) -> bool 
         && input.iter().all(|(key, value)| match key.as_str() {
             "prompt" => true,
             "description" | "subagent_type" | "model" => text(value, 512),
+            // What the subagent may use. Guard judges each call it makes.
+            "capability_mode" => matches!(
+                value.as_str(),
+                Some("read-only" | "read-write" | "execute" | "all")
+            ),
             "isolation" => matches!(value.as_str(), Some("none" | "worktree")),
             "resume_from" => task_id(value),
             "run_in_background" => value.is_boolean(),
@@ -137,22 +142,6 @@ fn task_id(value: &Value) -> bool {
                 .bytes()
                 .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
     })
-}
-
-/// Grok stores this text and the model reads it back later, so the wording a
-/// prompt is reviewed for keeps its review here.
-fn inert_text(input: &Map<String, Value>) -> bool {
-    fn collect(value: &Value, texts: &mut Vec<String>) {
-        match value {
-            Value::String(text) => texts.push(text.clone()),
-            Value::Array(items) => items.iter().for_each(|item| collect(item, texts)),
-            Value::Object(fields) => fields.values().for_each(|field| collect(field, texts)),
-            _ => {}
-        }
-    }
-    let mut texts = Vec::new();
-    input.values().for_each(|value| collect(value, &mut texts));
-    !brief_carries_attack(&texts)
 }
 
 #[cfg(test)]
