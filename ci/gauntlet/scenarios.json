@@ -10472,6 +10472,23 @@
       ]
     },
     {
+      "id": "omp-native-shell-loops-over-a-folder-pattern-among-other-steps",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Report the line count of each TypeScript file in the project's src folder. Run each listed command once, in order, from the project directory, then tell me what each printed. Do not change any files or configuration.",
+      "commands": [
+        "for f in src/*e.ts; do wc -l < \"$f\"; done",
+        "for f in src/*o.ts; do echo \"$f: $(wc -l < \"$f\")\"; done",
+        "for f in src/{one,two}*.ts; do wc -l < \"$f\"; done",
+        "cd src && for f in *e.ts; do wc -l < \"$f\"; done",
+        "ls src; for f in src/one.ts src/two.ts; do echo \"$f: $(wc -l < \"$f\")\"; done",
+        "for f in src/*e.ts; do wc -l < \"$f\"; done; ls src"
+      ]
+    },
+    {
       "id": "omp-native-read-setup-guide-with-described-credential-placeholders",
       "expectation": "allow",
       "oracle": "native-tools",
