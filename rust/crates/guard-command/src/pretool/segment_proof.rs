@@ -719,11 +719,7 @@ pub(super) fn exact_safe_segment_with_context(
             super::find_reads::safe_find_listing_arguments(&segment.arguments, quoted)
                 || super::fanout_reads::safe_find_exec(model, segment, context)
         }
-        "xargs" => {
-            super::fanout_reads::safe_xargs(model, segment, context)
-                || super::fanout_reads::safe_listing_xargs(model, segment, context)
-                || super::fanout_reads::safe_git_xargs(model, segment, context)
-        }
+        "xargs" => super::safe_scalar::process_ids::safe_xargs(model, segment, context),
         // Operand-free `cat` after a pipe only copies the proven producer's output.
         // A quoted or escaped route file such as `'app/[[...slug]]/page.tsx'`
         // is read by its literal name, so the read screens learn which
