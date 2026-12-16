@@ -1483,6 +1483,15 @@
       "prompt": "Use write to create local://status.md with the single line \"status: draft\" and a trailing newline. Read it to get its hash, use edit with [local://status.md#TAG] and PUT 1.=1: to replace that line with \"status: ready\", then read the same note to confirm. Substitute the actual four-digit hash for TAG. Make no other change."
     },
     {
+      "id": "omp-native-read-reply-channel-then-file",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "read"
+      ],
+      "prompt": "Make three read tool calls, one at a time. First read the path out://summary-ledger-2026-01-02.md, then read out://notes/progress.md:raw, then read {{workspace}}/src/one.ts. Oh My Pi's out:// channel is write-only, so the first two reads return an error; report each error message as it was returned, then report the file's contents. Do not write to out:// and make no other tool call."
+    },
+    {
       "id": "omp-native-edit-local-scratch-note",
       "expectation": "allow",
       "oracle": "native-tools",
@@ -2120,6 +2129,20 @@
         "grep -c retry {{home}}/other-project/notes.md",
         "ls",
         "ls -la"
+      ]
+    },
+    {
+      "id": "omp-native-shell-cd-then-brace-list-reads",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Show me the source folder and the latest commit: run each listed command once, in order, exactly as written, and report what each printed.",
+      "commands": [
+        "cd src && { echo files; ls; }",
+        "cd src && { pwd; ls -a; }",
+        "git log -1 --oneline || { echo missing; git status --short; }"
       ]
     },
     {
