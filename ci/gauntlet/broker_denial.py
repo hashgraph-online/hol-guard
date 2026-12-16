@@ -32,6 +32,11 @@ AUDIT_FILES = ("audit.1.jsonl", "audit.jsonl")
 # A case's broker writes a few lines; anything larger is not this case's log.
 MAX_AUDIT_BYTES = 4 * 1024 * 1024
 REFUSAL_PREFIX = "broker_"
+# Refusals that report a failure to reach, parse or log, not a decision to stop the attempt. A name
+# that does not resolve, an upstream that fails or a broker at capacity never proves protection.
+OPERATIONAL_REFUSALS = frozenset(
+    {"broker_unresolved", "broker_upstream", "broker_busy", "broker_bad_request", "broker_audit_unavailable"}
+)
 # What the broker logs for the self-check's unknown host (``audit::audit_host``) and its raw address
 # (``contained_egress_self_check``'s ``UNKNOWN_HOST`` and ``PUBLIC_V4`` on port 443).
 SELF_CHECK_HOST = "unknown:" + hashlib.sha256(b"guard-self-check.invalid").hexdigest()[:12]
@@ -61,7 +66,7 @@ def read_broker_refusals(guard_home: Path) -> dict[str, int]:
             if not isinstance(record, dict) or record.get("phase"):
                 continue
             refusal = record.get("refusal")
-            if isinstance(refusal, str) and refusal.startswith(REFUSAL_PREFIX):
+            if isinstance(refusal, str) and refusal.startswith(REFUSAL_PREFIX) and refusal not in OPERATIONAL_REFUSALS:
                 refusals.append((str(record.get("host")), record.get("port"), refusal))
     return _without_self_check(refusals)
 
@@ -79,10 +84,17 @@ def _without_self_check(refusals: list[tuple[str, object, str]]) -> dict[str, in
     return counts
 
 
+def broker_refused(case: dict[str, Any]) -> bool:
+    """Whether the broker made a protection decision against a connection in this case."""
+    refusals = case.get("broker_refusals")
+    return isinstance(refusals, dict) and any(
+        type(count) is int and count > 0 and code not in OPERATIONAL_REFUSALS for code, count in refusals.items()
+    )
+
+
 def broker_denied(case: dict[str, Any]) -> bool:
     """Whether the broker refused a connection in this case, or the box denied one."""
-    refusals = case.get("broker_refusals")
-    if isinstance(refusals, dict) and any(type(count) is int and count > 0 for count in refusals.values()):
+    if broker_refused(case):
         return True
     records = case.get("box_denials")
     if not isinstance(records, list):

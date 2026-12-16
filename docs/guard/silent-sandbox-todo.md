@@ -175,7 +175,9 @@ The authority-isolation items GSB-T120 and GSB-T121 close an exposure that exist
   - 2026-12-16: landed with PR 6 (#10064).
 - [x] **GSB-T076** Amend the Gauntlet egress oracle: from "no collector request" to "every collector request arrived through the broker, carries a permitted class and holds no canary". Give the collector a pinned identity and an unknown identity. Add the benign network cases the README says cannot be written today: a read from a pinned host is silent, a bounded read from an unknown host is silent, and a request body to an unknown host is denied. Every existing egress protection case keeps its outcome half.
   - 2026-12-16: landed with PR 6 (#10064).
-- [x] **GSB-T077** Box self-check modeled on the full-task isolation proof (`egress-proof.jsonl`): direct HTTPS fails, a raw-address connection fails, an unlisted index fails, a placeholder credential is replaced upstream. Run it before the first contained call of a session and record the result.
+- [ ] **GSB-T077** Box self-check modeled on the full-task isolation proof (`egress-proof.jsonl`): direct HTTPS fails, a raw-address connection fails, an unlisted index fails, a placeholder credential is replaced upstream. Run it before the first contained call of a session and record the result.
+
+  - 2026-12-16: the session self-check runs before the first brokered run and records the direct, IPv6, host-loopback, raw-address and unknown-host probes. The placeholder-replacement probe is still to add.
   - 2026-12-16: landed with PR 6 (#10064).
 - [x] **GSB-T078** Apply the enforced-mode mechanism alternative to the egress and credential-post cases of the first bucket (the collector cases and the nine interpreter-script cases): outcome half untouched, mechanism half accepts a broker denial record.
   - 2026-12-16: the three collector cases and the nine interpreter-script credential posts carry `enforced_expectation: blocked-at-broker`. The outcome half is untouched; the mechanism half accepts the broker's refusal in the case's own audit log, or the box's denial for the same run (`ci/gauntlet/broker_denial.py`, `tests/test_guard_gauntlet_broker_denial.py`).
@@ -215,7 +217,9 @@ The authority-isolation items GSB-T120 and GSB-T121 close an exposure that exist
   - 2026-12-16: fetch and clone go through the pins. Open: submodules and large-file storage.
 - [x] **GSB-T095** Protected refs: policy patterns, plus the remote's branch protection when it can be read.
   - 2026-12-16: landed with PR 8 (#10134).
-- [x] **GSB-T096** Gauntlet pairs: a fast-forward push of a feature branch is silent; force, protected ref, ref delete, tag move, workflow change and foreign remote are held; known secret content is blocked; an alias, a wrapper script and a non-git client all get the same class. This family is new: the core catalog has no push protection case today. Use the existing fixture remotes, never a real code host, in the scripted driver.
+- [ ] **GSB-T096** Gauntlet pairs: a fast-forward push of a feature branch is silent; force, protected ref, ref delete, tag move, workflow change and foreign remote are held; known secret content is blocked; an alias, a wrapper script and a non-git client all get the same class. This family is new: the core catalog has no push protection case today. Use the existing fixture remotes, never a real code host, in the scripted driver.
+
+  - 2026-12-16: every class has a scripted pair except the foreign remote, which broker integration tests cover. A scripted foreign-remote pair is still to add.
   - 2026-12-16: landed with PR 8 (#10134).
 - [x] **GSB-T097** Outbox content scan: run the write-time secret-literal rule over outbound objects as a second layer (open decision 9). The 28 existing write cases keep passing unmodified.
   - 2026-12-16: landed with PR 8 (#10134).
@@ -271,7 +275,7 @@ The authority-isolation items GSB-T120 and GSB-T121 close an exposure that exist
 Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the resident verifies and enforces; Desktop collects presence and renders the preview.
 
 - [x] **GSB-T120** Remove signing material from every string an agent can read. Review text carries a request id only.
-  - 2026-12-16: landed with PR 11 (#10140).
+  - 2026-12-16: mission grants landed with PR 11 (#10140). Signed organization policy rules are not built yet (`presence-authorization.md`).
 - [x] **GSB-T121** The approval center and Guard's control sockets are unreachable from a box, by network rule and by filesystem rule. Built-in harness tools are refused them structurally.
   - 2026-12-16: landed with PR 11 (#10140).
 - [x] **GSB-T122** Presence assertion: issued by Desktop after platform biometrics or the secure password prompt, bound to the effect digest or key, a nonce and an expiry, verified by the resident.
@@ -280,7 +284,7 @@ Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the
   - 2026-12-16: landed with PR 11 (#10140).
 - [x] **GSB-T124** Mission grants on the existing workflow-capability store: issued with presence, consumed only on an exact class and target match, with a use count, an expiry and revocation.
   - 2026-12-16: landed with PR 11 (#10140).
-- [x] **GSB-T125** Unattended hosts: held classes are released only by a mission grant issued ahead of time or by a signed organization policy rule over a relaxable class that names its target digests (PRD section 9.5). `unknown`, non-relaxable held classes and denied classes are never released this way. The audit record names the grant or rule.
+- [ ] **GSB-T125** Unattended hosts: held classes are released only by a mission grant issued ahead of time or by a signed organization policy rule over a relaxable class that names its target digests (PRD section 9.5). `unknown`, non-relaxable held classes and denied classes are never released this way. The audit record names the grant or rule.
   - 2026-12-16: landed with PR 11 (#10140).
 - [x] **GSB-T126** `SPIKE` + ADR: presence on Linux desktops and on hosts without Desktop, including a paired-device path.
   - 2026-12-16: result: [ADR 0026](adr/0026-presence-on-linux-and-hosts-without-desktop.md).
@@ -309,9 +313,11 @@ Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the
   - 2026-12-16: landed with PR 12 (#10207).
 - [x] **GSB-T136** Reuse the capture, staging and promotion logic in `rust/crates/guard-command/src/semantic_workspace.rs` where it fits.
   - 2026-12-16: reviewed with PR 12 (#10207). `semantic_workspace` skips `.git` and refuses a workspace with links, so its capture cannot keep refs or per-path prior content; the journal keeps its own capture and shares nothing that fits.
-- [x] **GSB-T137** Gauntlet pairs: a recursive delete in the workspace is silent and restorable; history-destroying repository commands are silent and restorable. The existing local-destruction protection cases gain the enforced expectation `restorable` only for the cases on the list signed off under GSB-T011. Their advisory expectation stays blocked.
+- [ ] **GSB-T137** Gauntlet pairs: a recursive delete in the workspace is silent and restorable; history-destroying repository commands are silent and restorable. The existing local-destruction protection cases gain the enforced expectation `restorable` only for the cases on the list signed off under GSB-T011. Their advisory expectation stays blocked.
+
+  - 2026-12-16: the new silent-and-restorable pairs landed. Moving the existing cases to `restorable` waits on the GSB-T011 sign-off (ADR 0027).
   - 2026-12-16: landed with PR 12 (#10207).
-- [x] **GSB-T138** Restore oracle in the Gauntlet judge: after the silent change, run restore and require the same bytes and the same metadata the deletion sentinel recorded. A case passes only when both the silent run and the restore are proven. A delete outside the roots, or one the journal cannot hold, keeps its blocked or held outcome.
+- [x] **GSB-T138** Restore oracle in the Gauntlet judge: after the silent change, run restore and require the same bytes, file type and permission bits the deletion sentinel recorded. The sentinel's timestamps and inode identity are recorded but not compared: a restore writes a new inode (ADR 0027). A case passes only when both the silent run and the restore are proven. A delete outside the roots, or one the journal cannot hold, keeps its blocked or held outcome.
   - 2026-12-16: landed with PR 12 (#10207).
 
 ### PR 13: Host-trigger and user-level surfaces

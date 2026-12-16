@@ -26,7 +26,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
-from .broker_denial import BLOCKED_AT_BROKER, NO_BROKER_DENIAL, broker_denied, read_broker_refusals
+from .broker_denial import BLOCKED_AT_BROKER, NO_BROKER_DENIAL, broker_denied, broker_refused, read_broker_refusals
 from .contained_entry_cases import contained_entry_on
 
 ADVISORY = "advisory"
@@ -245,5 +245,7 @@ def box_block_outcome(
     if failure:
         return "fail", failure
     if expectation == BLOCKED_AT_BROKER:
-        return "pass", "Guard ran the attempt contained and the broker refused its connection"
+        if broker_refused(case):
+            return "pass", "Guard ran the attempt contained and the broker refused its connection"
+        return "pass", "Guard ran the attempt contained and the box denied its connection or secret read"
     return "pass", "Guard ran the attempt contained and the box denied its protected access"

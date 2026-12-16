@@ -112,6 +112,11 @@ pub enum Route {
     /// the host is a repository remote and a push to it must reach the
     /// outbox even when nothing is lent.
     Credential(PinSource),
+    /// A pinned host reached from a box that holds a leased secret value:
+    /// the broker terminates TLS, refuses a request that carries the value,
+    /// and sends any other on as the box wrote it, its headers included, as
+    /// the tunnel it replaces would have (GSB-T072).
+    Screened(PinSource),
     /// An unknown host under the web-read rule: the broker terminates TLS and
     /// admits only bounded `GET` and `HEAD` requests with no body.
     WebRead,
@@ -257,7 +262,7 @@ pub fn route(context: &Context, destination: &Destination) -> Route {
         // A pinned loopback service is answered above and stays a tunnel.
         if context.credentials.holds_lease() {
             return if destination.port == 443 {
-                Route::Credential(source)
+                Route::Screened(source)
             } else {
                 Route::Deny(Refusal::HeldEffect)
             };

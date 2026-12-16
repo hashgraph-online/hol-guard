@@ -123,6 +123,7 @@ pub fn route_name(route: &Route) -> &'static str {
     match route {
         Route::Tunnel(_) => "tunnel",
         Route::Credential(_) => "credential",
+        Route::Screened(_) => "screened",
         Route::WebRead => "web-read",
         Route::Outbox => "outbox",
         Route::Registry(_) => "registry",
@@ -132,9 +133,10 @@ pub fn route_name(route: &Route) -> &'static str {
 
 pub fn route_source(route: &Route) -> Option<PinSource> {
     match route {
-        Route::Tunnel(source) | Route::Credential(source) | Route::Registry(source) => {
-            Some(*source)
-        }
+        Route::Tunnel(source)
+        | Route::Credential(source)
+        | Route::Screened(source)
+        | Route::Registry(source) => Some(*source),
         Route::WebRead | Route::Outbox | Route::Deny(_) => None,
     }
 }

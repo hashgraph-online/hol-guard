@@ -359,7 +359,7 @@ fn a_box_holding_a_leased_secret_gets_no_blind_tunnel() {
     // A remote pinned host is read on 443, so the filter sees each request.
     assert_eq!(
         route(&context, &at("docs.example.test:443")),
-        Route::Credential(PinSource::ReadCatalog)
+        Route::Screened(PinSource::ReadCatalog)
     );
     // Any other port is a channel the broker cannot read.
     assert_eq!(

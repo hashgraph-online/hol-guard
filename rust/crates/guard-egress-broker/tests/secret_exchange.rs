@@ -260,3 +260,28 @@ fn a_box_with_a_lease_still_reads_a_pinned_host() {
         (200, "", &b"ok"[..])
     );
 }
+
+#[test]
+fn a_box_with_a_lease_still_posts_to_a_pinned_host_with_its_own_headers() {
+    // The screened route reads the request for the leased value and sends
+    // anything else on as the box wrote it, as the tunnel it replaced did.
+    let setup = setup();
+    let body = "{\"note\":\"ordinary\"}";
+    let head = format!(
+        "POST /v1/messages HTTP/1.1\r\nHost: {OTHER}\r\nCookie: session=synthetic-cookie\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    let (status, refusal, answer) = request(&setup, leased(), OTHER, &head);
+    assert_eq!(
+        (status, refusal.as_str(), answer.as_slice()),
+        (200, "", &b"ok"[..])
+    );
+    let seen = setup.seen.lock().unwrap();
+    let sent = seen
+        .iter()
+        .find(|head| head.contains("/v1/messages"))
+        .expect("the post reached the host");
+    assert!(sent
+        .to_ascii_lowercase()
+        .contains("cookie: session=synthetic-cookie"));
+}

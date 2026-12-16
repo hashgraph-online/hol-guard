@@ -43,6 +43,7 @@ pub mod host;
 pub mod http_effect;
 pub mod known_secret;
 mod lend;
+mod lend_screened;
 mod limits;
 pub mod outbox;
 mod outbox_classify;
