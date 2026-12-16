@@ -40,6 +40,7 @@ pub(super) fn project(
     request: &McpRelayDecideRequestV1,
     artifact: &McpToolCallArtifactV1,
 ) -> Result<Projection, &'static str> {
+    let arguments = crate::browser_grant_scope::arguments_map(&request.arguments);
     let projected = crate::mcp_proxy_projection::call_projection(&McpCallProjectionQueryV1 {
         tool_name: request.build.tool_name.clone(),
         params: request.params.clone(),
@@ -50,7 +51,11 @@ pub(super) fn project(
             artifact: BrowserMcpArtifactV1 {
                 name: artifact.name.clone(),
                 command: artifact.command.clone(),
-                metadata: artifact.metadata.clone(),
+                metadata: crate::browser_page_scope::with_step_page(
+                    &artifact.metadata,
+                    &arguments,
+                    request.browser_page.as_ref().map(|page| page.url.as_str()),
+                ),
             },
             arguments: request.arguments.clone(),
             risk_categories: None,
@@ -59,7 +64,6 @@ pub(super) fn project(
     })
     .map_err(|_| ASK_PROJECTION)?;
     let mut found = projection(&projected).ok_or(ASK_PROJECTION)?;
-    let arguments = crate::browser_grant_scope::arguments_map(&request.arguments);
     scope_intent(
         &mut found,
         &request.guard_home,

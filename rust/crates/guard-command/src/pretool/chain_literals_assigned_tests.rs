@@ -207,6 +207,62 @@ fn a_value_any_other_slot_reads_is_written_as_the_substitution() {
 }
 
 #[test]
+fn an_option_spelled_like_the_name_is_no_use_of_it() {
+    for (command, expected) in [
+        ("n=$(ls); head -n \"$n\" a", "ls; head -n \"$(ls)\" a"),
+        (
+            "name=$(ls); find docs -name \"$name\"",
+            "ls; find docs -name \"$(ls)\"",
+        ),
+        (
+            "sort=$(ls); git tag --sort=\"$sort\" -l",
+            "ls; git tag --sort=\"$(ls)\" -l",
+        ),
+        (
+            "n=$(ls); [ -d src ] && echo \"${HOME}\" && head -n \"$n\" a",
+            "ls; [ -d src ] && echo \"${HOME}\" && head -n \"$(ls)\" a",
+        ),
+    ] {
+        assert_eq!(
+            inlined(command).map(|(text, _)| text).as_deref(),
+            Some(expected),
+            "{command}"
+        );
+    }
+    // Arithmetic reads a bare name after a dash, and a word of its own
+    // without one can be a name some builtin sets.
+    for command in [
+        "n=$(ls); echo $((4 -n )) \"$n\"",
+        "n=$(ls); echo ${a: -n } \"$n\"",
+        "n=$(ls); echo ${a: -n +1} \"$n\"",
+        "n=$(ls); echo ${a: 4|1 -n +1} \"$n\"",
+        "n=$(ls); echo $((4|1 -n +1)) \"$n\"",
+        "n=$(ls); a[4 -n ]=1; cat \"$n\"",
+        "n=$(ls); [[ 4 -eq 5 -n ]] && cat \"$n\"",
+        "n=$(ls); cat \"$n\"; let 4 -n +1",
+        "n=$(ls); cat \"$n\"; builtin \"let\" 4 -n",
+        "n=$(ls); cat \"$n\"; declare -i x=\"4 -n\"",
+        "n=$(ls); cat \"$n\"; x=\"4 -n\"",
+        "n=$(ls); cat \"$n\"; $run 4 -n",
+        "n=$(ls); cat \"$n\"; builtin $run 4 -n",
+        "n=$(ls); cat \"$n\"; A='one two' builtin $run 4 -n",
+        "n=$(ls); cat \"$n\"; A=\"one two\" $run 4 -n",
+        "n=$(ls); cat \"$n\"; eval 'let 4' -n",
+        "n=$(ls); cat \"$n\"; command -- $run 4 -n",
+        "n=$(ls); cat \"$n\"; 2>/dev/null $run 4 -n",
+        "n=$(ls); cat \"$n\"; 2> /dev/null $run 4 -n",
+        "n=$(ls); cat \"$n\"; if $run 4 -n; then ls; fi",
+        "n=$(ls); cat \"$n\"; test 4 -gt -n",
+        "n=$(ls); cat \"$n\"; builtin exit -n",
+        "n=$(ls); read -r n; cat \"$n\"",
+        "n=$(ls); cat n \"$n\"",
+        "n=$(ls); cat -n; unset n; cat \"$n\"",
+    ] {
+        assert!(inlined(command).is_none(), "{command}");
+    }
+}
+
+#[test]
 fn an_assignment_this_scan_cannot_follow_keeps_the_chain_opaque() {
     for command in [
         // Names the shell or a program reads, or a credential.

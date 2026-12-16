@@ -368,3 +368,49 @@ fn the_temporary_grant_hint_follows_the_intent_the_row_carries() {
 
 #[path = "mcp_relay_decide_ask_invariant_tests.rs"]
 mod invariant;
+
+/// BPN-T043: the review row files the step the decision found on the open page, with the page's
+/// site, so the Always allow saved from it is looked up under the same step and site. A click in a
+/// frame files neither.
+#[test]
+fn a_consent_click_files_the_step_and_site_of_its_page() {
+    let filed = |reference: &str| {
+        let mut request = request();
+        request.build.server_name = "playwright".to_owned();
+        request.build.tool_name = "browser_click".to_owned();
+        request.arguments = serde_json::from_value(json!({
+            "format": "mapping",
+            "entries": [["element", "Allow"], ["ref", reference]],
+        }))
+        .unwrap();
+        request.params = json!({
+            "name": "browser_click",
+            "arguments": {"element": "Allow", "ref": reference},
+        });
+        request.browser_page = Some(
+            serde_json::from_value(json!({"url": "https://id.example.test/oauth/consent"}))
+                .unwrap(),
+        );
+        let mut artifact = artifact();
+        artifact.name = "playwright:browser_click".to_owned();
+        artifact.command = Some("browser_click".to_owned());
+        artifact.metadata = json!({
+            "server_name": "playwright",
+            "mcp_tool_identity": {"tool_name": "browser_click"},
+        })
+        .as_object()
+        .cloned()
+        .unwrap();
+        project(&request, &artifact)
+            .unwrap_or_else(|reason| panic!("{reason}"))
+            .browser_intent
+            .expect("browser intent")
+    };
+    let page = filed("e2");
+    assert_eq!(page["step_kind"], json!("grant_access"));
+    assert_eq!(page["target_origin"], json!("https://id.example.test"));
+    assert!(page["target_path_prefix"].is_null(), "{page}");
+    let frame = filed("f2e7");
+    assert!(frame["step_kind"].is_null(), "{frame}");
+    assert!(frame["target_origin"].is_null(), "{frame}");
+}
