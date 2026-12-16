@@ -173,3 +173,103 @@ fn the_operation_refuses_a_record_inside_the_workspace_or_the_upper_layer() {
         assert!(reply.get("value").is_none(), "{reply}");
     }
 }
+
+#[cfg(target_os = "linux")]
+fn opaque(path: &Path) {
+    fs::create_dir_all(path).unwrap();
+    rustix::fs::lsetxattr(
+        path,
+        "user.overlay.opaque",
+        b"y",
+        rustix::fs::XattrFlags::empty(),
+    )
+    .unwrap();
+}
+
+#[cfg(target_os = "linux")]
+fn whiteout(path: &Path) {
+    use nix::sys::stat::{mknod, Mode, SFlag};
+    mknod(path, SFlag::S_IFCHR, Mode::from_bits_truncate(0o600), 0).unwrap();
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_directory_the_envelope_replaces_after_a_sync_replaces_the_live_one() {
+    let l = layers("replace");
+    write(&l.upper.join("d/a.txt"), "one");
+    let mut record = Record::new();
+    sync_twice(&l, &mut record);
+    assert!(l.workspace.join("d/a.txt").exists());
+    // The envelope removes `d` and makes a new one. The old copy is moved
+    // aside rather than deleted so the new one cannot reuse its inode.
+    fs::rename(l.upper.join("d"), l.upper.with_file_name("old-d")).unwrap();
+    opaque(&l.upper.join("d"));
+    write(&l.upper.join("d/b.txt"), "two");
+    let synced = sync_twice(&l, &mut record);
+    assert!(synced.applied.contains(&PathBuf::from("d")));
+    assert!(!l.workspace.join("d/a.txt").exists());
+    assert_eq!(
+        fs::read_to_string(l.workspace.join("d/b.txt")).unwrap(),
+        "two"
+    );
+    assert!(!record.contains_key(Path::new("d/a.txt")));
+    assert_eq!(sync_twice(&l, &mut record), Synced::default());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn removing_a_directory_with_a_host_edit_below_it_is_a_conflict() {
+    let l = layers("remove-edited");
+    write(&l.workspace.join("d/a.txt"), "one");
+    write(&l.upper.join("d/a.txt"), "two");
+    let mut record = Record::new();
+    sync_twice(&l, &mut record);
+    write(&l.workspace.join("d/a.txt"), "host");
+    fs::remove_dir_all(l.upper.join("d")).unwrap();
+    whiteout(&l.upper.join("d"));
+    let synced = sync_twice(&l, &mut record);
+    assert_eq!(synced.conflicts, vec![PathBuf::from("d")]);
+    assert_eq!(
+        fs::read_to_string(l.workspace.join("d/a.txt")).unwrap(),
+        "host"
+    );
+
+    // Without the host edit the removal goes ahead.
+    let l = layers("remove-clean");
+    write(&l.workspace.join("d/a.txt"), "one");
+    write(&l.upper.join("d/a.txt"), "two");
+    let mut record = Record::new();
+    sync_twice(&l, &mut record);
+    fs::remove_dir_all(l.upper.join("d")).unwrap();
+    whiteout(&l.upper.join("d"));
+    let synced = sync_twice(&l, &mut record);
+    assert_eq!(synced.applied, vec![PathBuf::from("d")]);
+    assert!(!l.workspace.join("d").exists());
+    assert!(!record.contains_key(Path::new("d/a.txt")));
+}
+
+#[test]
+fn a_file_swapped_for_a_link_in_the_upper_layer_is_never_read_through_it() {
+    let l = layers("swap");
+    let secret = l.upper.with_file_name("host-secret.txt");
+    write(&secret, "synthetic-secret");
+    std::os::unix::fs::symlink(&secret, l.upper.join("notes.txt")).unwrap();
+    let change = Change {
+        relative: PathBuf::from("notes.txt"),
+        kind: Kind::File,
+    };
+    // Classified as a file, then swapped for a link before the read.
+    assert!(wanted(&change, &l.upper).is_err());
+    assert!(apply_change(&change, &l.upper, &l.workspace).is_err());
+    assert!(!l.workspace.join("notes.txt").exists());
+    // A link in a parent component is refused the same way.
+    fs::create_dir_all(l.upper.with_file_name("elsewhere")).unwrap();
+    write(
+        &l.upper.with_file_name("elsewhere/inner.txt"),
+        "synthetic-secret",
+    );
+    std::os::unix::fs::symlink(l.upper.with_file_name("elsewhere"), l.upper.join("sub")).unwrap();
+    assert!(open_beneath(&l.upper, Path::new("sub/inner.txt")).is_err());
+    write(&l.upper.join("real/inner.txt"), "fine");
+    assert!(open_beneath(&l.upper, Path::new("real/inner.txt")).is_ok());
+}

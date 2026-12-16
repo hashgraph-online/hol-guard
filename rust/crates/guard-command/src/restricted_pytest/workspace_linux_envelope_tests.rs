@@ -3,7 +3,13 @@ use super::*;
 fn root(name: &str) -> PathBuf {
     let root = std::env::temp_dir().join(format!("guard-env-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
-    for directory in ["ws", "session/upper", "session/work", "home/.harness"] {
+    for directory in [
+        "ws",
+        "session/upper",
+        "session/work",
+        "home/.harness",
+        "tools",
+    ] {
         std::fs::create_dir_all(root.join(directory)).unwrap();
     }
     root.canonicalize().unwrap()
@@ -16,7 +22,7 @@ fn input(root: &Path) -> EnvelopeInput {
         workspace: root.join("ws"),
         upper: root.join("session/upper"),
         work: root.join("session/work"),
-        exec_roots: vec![PathBuf::from("/opt/harness")],
+        exec_roots: vec![root.join("tools")],
         state_dirs: vec![root.join("home/.harness")],
         config_files: Vec::new(),
         hook_socket: None,
@@ -163,4 +169,48 @@ fn the_operation_answers_with_the_argv() {
     .unwrap();
     assert!(reply["value"].is_array(), "{reply}");
     assert!(evaluate("other_operation", &json!({})).is_none());
+}
+
+#[test]
+fn an_executable_root_that_reaches_the_home_or_guard_state_or_is_missing_is_refused() {
+    let root = root("exec");
+    std::fs::create_dir_all(root.join("home/.guard")).unwrap();
+    for exec_root in [
+        root.join("home"),
+        root.clone(),
+        root.join("home/.guard"),
+        PathBuf::from("/"),
+        root.join("missing"),
+    ] {
+        let mut input = input(&root);
+        input.exec_roots = vec![exec_root];
+        assert!(envelope_argv(&input).is_err());
+    }
+    // A root inside the workspace is dropped: the workspace is already there.
+    let mut input = input(&root);
+    input.exec_roots = vec![root.join("ws")];
+    assert!(envelope_argv(&input).is_ok());
+}
+
+#[test]
+fn credential_files_in_a_bound_state_directory_or_executable_root_are_hidden() {
+    let root = root("creds");
+    std::fs::write(root.join("home/.harness/.env"), "TOKEN=synthetic\n").unwrap();
+    std::fs::write(root.join("tools/.env"), "TOKEN=synthetic\n").unwrap();
+    let argv = envelope_argv(&input(&root)).unwrap();
+    for file in [root.join("home/.harness/.env"), root.join("tools/.env")] {
+        let file = file.to_string_lossy().into_owned();
+        assert!(argv
+            .windows(3)
+            .any(|mount| mount[0] == "--ro-bind" && mount[1] == "/dev/null" && mount[2] == file));
+    }
+    // The state directory's mask comes after its read-write bind.
+    let state = root.join("home/.harness").to_string_lossy().into_owned();
+    let masked = root
+        .join("home/.harness/.env")
+        .to_string_lossy()
+        .into_owned();
+    let bound = argv.iter().position(|value| *value == state).unwrap();
+    let hidden = argv.iter().position(|value| *value == masked).unwrap();
+    assert!(bound < hidden);
 }

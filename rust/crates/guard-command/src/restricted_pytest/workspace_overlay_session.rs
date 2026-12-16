@@ -72,13 +72,69 @@ pub(crate) fn state(path: &Path) -> Result<String, RestrictedPytestError> {
     ))
 }
 
-/// The state the live path will hold once `change` is applied.
+/// The state the live path will hold once `change` is applied. A directory
+/// the envelope created or replaced carries the identity of its upper-layer
+/// copy, so a later replacement inside the envelope reads as a new change
+/// even though the live path is a directory both times. A file is read
+/// without following a link at any component, since the envelope can swap
+/// an entry for a link while the sync runs.
 fn wanted(change: &Change, upper: &Path) -> Result<String, RestrictedPytestError> {
+    let source = upper.join(&change.relative);
     match change.kind {
         Kind::Whiteout => Ok(ABSENT.to_owned()),
-        Kind::Directory | Kind::NewDirectory => Ok(DIRECTORY.to_owned()),
-        Kind::File | Kind::Symlink => state(&upper.join(&change.relative)),
+        Kind::Directory => Ok(DIRECTORY.to_owned()),
+        Kind::NewDirectory => {
+            let metadata = source.symlink_metadata().map_err(|_| failed())?;
+            if !metadata.is_dir() {
+                return Err(failed());
+            }
+            Ok(format!("{DIRECTORY}@{}:{}", metadata.dev(), metadata.ino()))
+        }
+        Kind::Symlink => state(&source),
+        Kind::File => {
+            let mut file = open_beneath(upper, &change.relative).map_err(|_| failed())?;
+            let mode = file.metadata().map_err(|_| failed())?.mode() & 0o777;
+            let mut hasher = Sha256::new();
+            std::io::copy(&mut file, &mut hasher).map_err(|_| failed())?;
+            Ok(format!("file:{mode:o}:{}", hex::encode(hasher.finalize())))
+        }
     }
+}
+
+/// Whether the live path still holds the state a sync recorded for it. A
+/// directory recorded with its upper-layer identity is any live directory.
+fn holds(recorded: &str, live: &str) -> bool {
+    recorded == live
+        || (live == DIRECTORY
+            && recorded
+                .strip_prefix(DIRECTORY)
+                .is_some_and(|rest| rest.starts_with('@')))
+}
+
+/// Recorded paths strictly below `relative`.
+fn recorded_below(record: &Record, relative: &Path) -> Vec<PathBuf> {
+    record
+        .range(relative.to_path_buf()..)
+        .map(|(path, _)| path)
+        .take_while(|path| path.starts_with(relative))
+        .filter(|path| *path != relative)
+        .cloned()
+        .collect()
+}
+
+/// Whether the host changed any recorded path below `relative` since a sync
+/// settled it. Removing or replacing the directory would discard that edit.
+fn host_changed_below(
+    record: &Record,
+    relative: &Path,
+    workspace: &Path,
+) -> Result<bool, RestrictedPytestError> {
+    for path in recorded_below(record, relative) {
+        if !holds(&record[&path], &state(&workspace.join(&path))?) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Check the session overlay in `upper` against `workspace`, and when
@@ -108,14 +164,16 @@ pub(crate) fn sync(
         let live = state(&target)?;
         let wanted = wanted(change, upper)?;
         match record.get(relative) {
-            Some(previous) if *previous != live => {
+            Some(previous) if !holds(previous, &live) => {
                 if wanted != *previous {
                     synced.conflicts.push(relative.clone());
                 }
                 waiting.push(relative.clone());
                 continue;
             }
-            Some(previous) if *previous == wanted => continue,
+            // A directory the envelope only copied up matches any record of
+            // a directory; one it replaced carries a new identity.
+            Some(previous) if holds(previous, &wanted) => continue,
             None if live == wanted && change.kind != Kind::NewDirectory => {
                 record.insert(relative.clone(), wanted);
                 continue;
@@ -129,6 +187,13 @@ pub(crate) fn sync(
             continue;
         }
         let lower_dir = live == DIRECTORY;
+        // Removing or replacing a directory removes everything below it, so a
+        // host edit to a path below it since the last sync is a conflict.
+        if lower_dir && host_changed_below(record, relative, workspace)? {
+            synced.conflicts.push(relative.clone());
+            waiting.push(relative.clone());
+            continue;
+        }
         if denials.denies(&target) || (lower_dir && removal_denied(&target, &denials, &mut budget)?)
         {
             synced.held.push(relative.clone());
@@ -150,6 +215,13 @@ pub(crate) fn sync(
         }
         if change.kind == Kind::NewDirectory {
             created.push(relative.clone());
+        }
+        // A removed or replaced directory takes its recorded children with it;
+        // the children the envelope keeps are settled again below.
+        if matches!(change.kind, Kind::NewDirectory | Kind::Whiteout) {
+            for path in recorded_below(record, relative) {
+                record.remove(&path);
+            }
         }
         record.insert(relative.clone(), wanted);
         synced.applied.push(relative.clone());

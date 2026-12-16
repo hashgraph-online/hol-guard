@@ -511,3 +511,30 @@ def test_metrics_reports_its_own_schema_when_the_runtime_is_missing(monkeypatch,
         "status": "unavailable",
         "code": "native_runtime_unavailable",
     }
+
+
+def test_sandbox_envelope_forwards_the_harness_command_unread(monkeypatch, prerequisite, tmp_path: Path) -> None:
+    from codex_plugin_scanner.cli import _build_parser
+    from codex_plugin_scanner.guard.cli.commands_router import run_guard_command
+
+    calls: list[list[str]] = []
+
+    def run(argv: list[str], **options: object) -> SimpleNamespace:
+        calls.append(list(argv))
+        return SimpleNamespace(returncode=0, stdout=None)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    tail = ["agent", "--help", "--guard-home", "agent-state", "--json"]
+    args = _build_parser("hol-guard", program_mode="hol-guard").parse_args(
+        ["sandbox", "--guard-home", str(tmp_path), "envelope", "--harness", "codex", "--", *tail]
+    )
+    output = io.StringIO()
+    assert run_guard_command(args, output_stream=output) == 0
+    argv = calls[0]
+    # Guard's home is prepared and passed once; the command's own flags are
+    # neither help for Guard, JSON for Guard, nor Guard's home.
+    assert argv[1:4] == ["sandbox", "--guard-home", str(tmp_path)]
+    assert argv.count("--guard-home") == 2
+    assert argv[-len(tail) :] == tail
+    assert "--json" not in argv[: -len(tail)]
+    assert output.getvalue() == ""

@@ -104,3 +104,21 @@ fn a_sync_applies_a_new_file_and_holds_a_git_hook() {
     drop(session);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn a_stop_signal_the_launcher_receives_reaches_the_harness() {
+    use std::os::unix::process::ExitStatusExt;
+    let mut child = Command::new("/bin/sh")
+        .args(["-c", "sleep 30"])
+        .spawn()
+        .unwrap();
+    let received = AtomicI32::new(0);
+    // Nothing received: nothing is sent.
+    forward_stop(&received, child.id());
+    assert!(child.try_wait().unwrap().is_none());
+    received.store(nix::sys::signal::Signal::SIGTERM as i32, Ordering::SeqCst);
+    forward_stop(&received, child.id());
+    let status = child.wait().unwrap();
+    assert_eq!(status.signal(), Some(15));
+    assert_eq!(received.load(Ordering::SeqCst), 0);
+}

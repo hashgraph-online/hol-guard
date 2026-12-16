@@ -62,3 +62,35 @@ mod tests {
         );
     }
 }
+
+/// Opens the regular file at `relative` below `root` for reading, following
+/// no symlink at any component and never blocking on a special file. A
+/// session envelope keeps writing its upper layer while a sync reads it, so a
+/// directory or file there can turn into a link to a host path between the
+/// check and the copy; each component is opened relative to its parent's
+/// handle, so the copy reads only what is really inside the layer.
+pub(super) fn open_beneath(root: &Path, relative: &Path) -> std::io::Result<std::fs::File> {
+    use rustix::fs::{Mode, OFlags};
+    use std::path::Component;
+    let directory = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    let invalid = || std::io::Error::from(std::io::ErrorKind::InvalidInput);
+    let mut parent = rustix::fs::open(root, directory, Mode::empty())?;
+    let mut components = relative.components().peekable();
+    while let Some(component) = components.next() {
+        let Component::Normal(name) = component else {
+            return Err(invalid());
+        };
+        if components.peek().is_some() {
+            parent = rustix::fs::openat(&parent, name, directory, Mode::empty())?;
+            continue;
+        }
+        let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
+        let file = std::fs::File::from(rustix::fs::openat(&parent, name, flags, Mode::empty())?);
+        return if file.metadata()?.is_file() {
+            Ok(file)
+        } else {
+            Err(invalid())
+        };
+    }
+    Err(invalid())
+}

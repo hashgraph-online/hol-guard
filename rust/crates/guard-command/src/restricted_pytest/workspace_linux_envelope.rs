@@ -6,8 +6,9 @@
 //! of an overlay at its own path. On top of that it binds only what the
 //! harness profile names: the harness's state directories read-write, its
 //! configuration files read-only, the session's hook socket, and the broker
-//! relay. The Guard home, the rest of the home directory and every other
-//! workspace are absent.
+//! relay. Credential files below a bound state directory or executable
+//! root are hidden as they are in the workspace. The Guard home, the rest of
+//! the home directory and every other workspace are absent.
 //!
 //! The upper layer is never bound into the box: the launcher syncs it to the
 //! workspace through `sync_session_overlay`, which checks every change.
@@ -117,6 +118,30 @@ fn regular_file(path: &Path) -> bool {
         && std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_file())
 }
 
+/// The mounts that hide every credential file and directory below `root`,
+/// a directory bound whole into the envelope. A tree the walk cannot finish
+/// is refused rather than bound with credentials showing.
+fn tree_masks(root: &Path) -> Result<Vec<String>, RestrictedPytestError> {
+    let found = credential_masks(root, Unreadable::Refuse).ok_or_else(|| {
+        unavailable("The session envelope could not inspect all of a directory it binds.")
+    })?;
+    // Drop masks inside a hidden directory, which have nothing to mount over.
+    let hidden: Vec<PathBuf> = found
+        .iter()
+        .filter(|(_, directory)| *directory)
+        .map(|(path, _)| path.clone())
+        .collect();
+    let found = found
+        .into_iter()
+        .filter(|(path, _)| {
+            !hidden
+                .iter()
+                .any(|directory| path != directory && path.starts_with(directory))
+        })
+        .collect();
+    Ok(masks::mount_argv(found, Vec::new()))
+}
+
 fn bind(argv: &mut Vec<String>, option: &str, source: &Path, target: &str) {
     argv.extend([
         option.to_owned(),
@@ -154,19 +179,31 @@ fn envelope_argv(input: &EnvelopeInput) -> Result<Vec<String>, RestrictedPytestE
         unavailable("The session envelope could not inspect all of the workspace.")
     })?;
     let (found, documents) = masks::settle(found, &input.workspace, input.guard_home.as_deref());
+    // The workspace is already visible; every other executable root passes
+    // the same checks as a state directory and has its credentials hidden.
     let exec_roots: Vec<PathBuf> = input
         .exec_roots
         .iter()
         .filter(|root| !root.starts_with(&input.workspace))
         .cloned()
         .collect();
+    if exec_roots
+        .iter()
+        .any(|root| !bindable(input, root) || !root.is_dir())
+    {
+        return Err(invalid());
+    }
     let mut argv = base_argv(&backend, &exec_roots);
+    for root in &exec_roots {
+        argv.extend(tree_masks(root)?);
+    }
     for directory in &input.state_dirs {
         if !bindable(input, directory) || !directory.is_dir() {
             return Err(invalid());
         }
         let text = directory.to_string_lossy().into_owned();
         bind(&mut argv, "--bind", directory, &text);
+        argv.extend(tree_masks(directory)?);
     }
     for file in &input.config_files {
         if !bindable(input, file) || !regular_file(file) {

@@ -13,6 +13,7 @@ use super::profiles::workspace_profile::{
     bare_head_pattern, git_exec_pattern, protected_patterns, ref_store_repository_pattern,
 };
 use super::workspace_linked::LinkedGit;
+use super::workspace_overlay_paths::open_beneath;
 use super::*;
 use regex::Regex;
 use std::fs::{FileTimes, OpenOptions};
@@ -297,8 +298,12 @@ fn commit(staging: &Path, target: &Path) -> Result<(), RestrictedPytestError> {
     })
 }
 
-fn copy_file(source: &Path, target: &Path) -> Result<(), RestrictedPytestError> {
-    let metadata = source.symlink_metadata().map_err(|_| failed())?;
+/// Copy the file at `relative` in `upper` over `target`. The source is opened
+/// once, without following a link, and its mode and time are read from that
+/// handle, so all three describe the same file.
+fn copy_file(upper: &Path, relative: &Path, target: &Path) -> Result<(), RestrictedPytestError> {
+    let source = open_beneath(upper, relative).map_err(|_| failed())?;
+    let metadata = source.metadata().map_err(|_| failed())?;
     let staging = stage(target, |path| {
         let mut output = OpenOptions::new()
             .write(true)
@@ -306,12 +311,11 @@ fn copy_file(source: &Path, target: &Path) -> Result<(), RestrictedPytestError> 
             .custom_flags(libc::O_NOFOLLOW)
             .mode(0o600)
             .open(path)?;
-        let written = std::io::copy(
-            &mut crate::pretool::regular_file::open_regular(source)?,
-            &mut output,
-        )
-        .and_then(|_| output.set_permissions(fs::Permissions::from_mode(metadata.mode() & 0o777)))
-        .and_then(|_| output.set_times(FileTimes::new().set_modified(metadata.modified()?)));
+        let written = std::io::copy(&mut &source, &mut output)
+            .and_then(|_| {
+                output.set_permissions(fs::Permissions::from_mode(metadata.mode() & 0o777))
+            })
+            .and_then(|_| output.set_times(FileTimes::new().set_modified(metadata.modified()?)));
         if let Err(error) = written {
             let _ = fs::remove_file(path);
             // Any failure after creation must not read as a name collision.
@@ -361,7 +365,7 @@ fn apply_change(
                 .create(&target)
                 .map_err(|_| failed())
         }
-        Kind::File => copy_file(&source, &target),
+        Kind::File => copy_file(upper, &change.relative, &target),
         Kind::Symlink => copy_symlink(&source, &target),
     }
 }

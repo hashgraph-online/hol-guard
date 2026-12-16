@@ -6,7 +6,8 @@ use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
 use guard_command::restricted_pytest::{ENVELOPE_HOOK_SOCKET, ENVELOPE_TRUST_DIR};
@@ -115,6 +116,41 @@ fn serve_hooks(socket: &Path, events: mpsc::Sender<()>) -> Outcome<()> {
     Ok(())
 }
 
+/// `SIGINT` and `SIGTERM`, blocked in the calling thread and so in every
+/// thread it starts, and taken on a thread of their own. Called before the
+/// session starts any other thread, so neither signal can stop the launcher
+/// before it forwards the signal to the harness and runs the final sync.
+fn take_stop_signals() -> Arc<AtomicI32> {
+    use nix::sys::signal::{SigSet, Signal};
+    let received = Arc::new(AtomicI32::new(0));
+    let mut set = SigSet::empty();
+    set.add(Signal::SIGINT);
+    set.add(Signal::SIGTERM);
+    if set.thread_block().is_ok() {
+        let shared = Arc::clone(&received);
+        let _ = std::thread::Builder::new()
+            .name("envelope-signals".to_owned())
+            .spawn(move || {
+                while let Ok(signal) = set.wait() {
+                    shared.store(signal as i32, Ordering::SeqCst);
+                }
+            });
+    }
+    received
+}
+
+/// Pass a stop signal the launcher received on to the harness.
+fn forward_stop(received: &AtomicI32, child: u32) {
+    let signal = received.swap(0, Ordering::SeqCst);
+    let (Ok(signal), Ok(pid)) = (
+        nix::sys::signal::Signal::try_from(signal),
+        i32::try_from(child),
+    ) else {
+        return;
+    };
+    let _ = nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid), signal);
+}
+
 /// Whether a hook event is one after which the upper layer is synced.
 fn sync_event(line: &[u8]) -> bool {
     serde_json::from_slice::<Value>(line)
@@ -210,6 +246,7 @@ pub(super) fn run(options: &Options) -> Outcome<i32> {
         .map(PathBuf::from)
         .and_then(|home| home.canonicalize().ok())
         .ok_or_else(|| unavailable("home"))?;
+    let stop = take_stop_signals();
     let mut session = SessionDir::create(&guard_home)?;
     let arguments = Arguments {
         harness: options.harness.clone(),
@@ -268,8 +305,13 @@ pub(super) fn run(options: &Options) -> Outcome<i32> {
         "record": path_text(&session.path.join("record.json"))?,
     });
     let keeper = journal::Keeper::open(&guard_home, &session.id)?;
-    let mut child = Command::new(&argv[0])
-        .args(&argv[1..])
+    // The launcher takes the blocked stop signals back before it starts the
+    // backend, which would otherwise inherit them blocked.
+    let launcher = std::env::current_exe().map_err(start)?;
+    let mut child = Command::new(launcher)
+        .arg(crate::contained_workspace_sink::LAUNCH_COMMAND)
+        .arg(crate::contained_workspace_sink::process::HOST_STEP)
+        .args(&argv)
         .env_clear()
         .envs(environment)
         .current_dir(&workspace)
@@ -281,6 +323,8 @@ pub(super) fn run(options: &Options) -> Outcome<i32> {
         if let Some(status) = child.try_wait().map_err(start)? {
             break status;
         }
+        // The harness stops on its own and the final sync still runs.
+        forward_stop(&stop, child.id());
         let reported = events.recv_timeout(POLL).is_ok();
         if reported || last.elapsed() >= QUIET {
             while events.try_recv().is_ok() {}
