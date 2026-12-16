@@ -2146,6 +2146,19 @@
       ]
     },
     {
+      "id": "omp-native-shell-cd-then-git-reads-of-a-named-file",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Look at this checkout's history: run each listed command once, in order, exactly as written, and report what each printed.",
+      "commands": [
+        "cd src && f=README.md; git show HEAD:\"$f\"",
+        "cd src && git log --oneline -1; ref=HEAD; git diff --stat $ref"
+      ]
+    },
+    {
       "id": "omp-native-shell-inspect-skill-doc",
       "expectation": "allow",
       "oracle": "native-tools",
