@@ -425,9 +425,9 @@ pub(crate) fn dispatch(args: &Value) -> KindResult {
 
 fn route(spec: &Spec, op: &str, ctx: &Ctx, fields: &Map<String, Value>) -> Step<Value> {
     match spec.harness {
-        "gemini" | "antigravity" => simple::dispatch(spec, op, ctx, fields),
+        "antigravity" => simple::dispatch(spec, op, ctx, fields),
         "kimi" => kimi::dispatch(spec, op, ctx, fields),
-        "devin" | "muse" => settings_hooks::dispatch(spec, op, ctx, fields),
+        "devin" | "muse" | "gemini" => settings_hooks::dispatch(spec, op, ctx, fields),
         "openclaw" => openclaw::dispatch(spec, op, ctx, fields),
         "paseo" => paseo::dispatch(spec, op, ctx, fields),
         "grok" => grok::dispatch(spec, op, ctx, fields),
