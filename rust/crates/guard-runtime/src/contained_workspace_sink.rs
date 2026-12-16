@@ -85,6 +85,8 @@ use runner::{bootstrap_init, Launch, PrivateRoot};
 use snapshot::read_request;
 
 pub(crate) use directory::directory_change;
+#[cfg(unix)]
+pub(crate) use envelope::conformance as envelope_probe;
 pub(crate) use envelope::{run as run_envelope, VERB as ENVELOPE_VERB};
 #[cfg(all(unix, test))]
 pub(crate) use filters::matched;
